@@ -1,0 +1,559 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.gencore.io/ngfw/policy/v1.schema.json",
+  "$defs": {
+    "Absolute": {
+      "properties": {
+        "start": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "end": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "AddressObject": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "prefix",
+            "range",
+            "fqdn",
+            "geo",
+            "group"
+          ]
+        },
+        "values": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Prefixes, ranges, FQDNs or country codes depending on type"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Names of member address objects (type=group)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "type"
+      ]
+    },
+    "AppObject": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "apps": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "DPI application names (nDPI protocol names, e.g. TLS.YouTube)"
+        },
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "DPI categories (e.g. Streaming, SocialNetwork)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "Defaults": {
+      "properties": {
+        "inter_zone_action": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny",
+            "reject"
+          ],
+          "default": "deny"
+        },
+        "log": {
+          "type": "string",
+          "enum": [
+            "none",
+            "start",
+            "end",
+            "both"
+          ],
+          "default": "none"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "inter_zone_action"
+      ]
+    },
+    "NATMatch": {
+      "properties": {
+        "from_zone": {
+          "type": "string",
+          "description": "Ingress zone or \"any\""
+        },
+        "to_zone": {
+          "type": "string",
+          "description": "Egress zone or \"any\""
+        },
+        "src": {
+          "type": "string",
+          "description": "Source address object; empty means any"
+        },
+        "dst": {
+          "type": "string",
+          "description": "Destination address object (for dnat: the public address)"
+        },
+        "service": {
+          "type": "string",
+          "description": "Service object; for dnat the public port(s)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "NATRule": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "snat",
+            "dnat",
+            "static",
+            "nat64"
+          ]
+        },
+        "match": {
+          "$ref": "#/$defs/NATMatch"
+        },
+        "translate": {
+          "$ref": "#/$defs/NATTranslate"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "type"
+      ]
+    },
+    "NATTranslate": {
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "Single IP address (dnat/static target, or snat address)"
+        },
+        "pool": {
+          "type": "string",
+          "description": "Address object (prefix/range) used as snat pool or nat64 pool"
+        },
+        "interface": {
+          "type": "string",
+          "description": "Use the egress interface address (snat masquerade)"
+        },
+        "port": {
+          "type": "integer",
+          "description": "Translated destination port (dnat)"
+        },
+        "port_range": {
+          "$ref": "#/$defs/PortRange",
+          "description": "Port range for snat pool allocation"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "PortRange": {
+      "properties": {
+        "start": {
+          "type": "integer"
+        },
+        "end": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Recurring": {
+      "properties": {
+        "days": {
+          "items": {
+            "type": "string",
+            "enum": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri",
+              "sat",
+              "sun"
+            ]
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "start": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "description": "HH:MM local time"
+        },
+        "end": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "description": "HH:MM local time; may be earlier than start to wrap midnight"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "days",
+        "start",
+        "end"
+      ]
+    },
+    "Rule": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Stable UUID; survives reordering and renames"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "from": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Source zone names or \"any\""
+        },
+        "to": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Destination zone names or \"any\""
+        },
+        "src": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Source address object names; empty means any"
+        },
+        "dst": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Destination address object names; empty means any"
+        },
+        "services": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Service object names; empty means any"
+        },
+        "apps": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "App object names; empty means any application"
+        },
+        "users": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "User or group identities; empty means any user"
+        },
+        "schedule": {
+          "type": "string",
+          "description": "Schedule object name; empty means always"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny",
+            "reject"
+          ]
+        },
+        "log": {
+          "type": "string",
+          "enum": [
+            "none",
+            "start",
+            "end",
+            "both"
+          ],
+          "default": "none"
+        },
+        "ips_profile": {
+          "type": "string",
+          "description": "IDS/IPS profile name (IDS-08); empty means no inspection"
+        },
+        "capture_profile": {
+          "type": "string",
+          "description": "Packet capture profile name (CAP-01)"
+        },
+        "rate_limit_kbps": {
+          "type": "integer",
+          "description": "Per-rule policer in kbit/s; 0 means unlimited"
+        },
+        "dscp": {
+          "type": "integer",
+          "maximum": 63,
+          "minimum": 0,
+          "description": "Rewrite DSCP of matching traffic"
+        },
+        "description": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "from",
+        "to",
+        "action"
+      ]
+    },
+    "Schedule": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "recurring": {
+          "$ref": "#/$defs/Recurring"
+        },
+        "absolute": {
+          "$ref": "#/$defs/Absolute"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "ServiceObject": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "udp",
+            "sctp",
+            "icmp",
+            "icmp6",
+            "any",
+            "group"
+          ]
+        },
+        "ports": {
+          "type": "string",
+          "description": "Destination port spec for tcp/udp/sctp e.g. 80,443,1000-2000; empty means any"
+        },
+        "source_ports": {
+          "type": "string",
+          "description": "Optional source port spec"
+        },
+        "icmp_type": {
+          "type": "integer"
+        },
+        "icmp_code": {
+          "type": "integer"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Names of member service objects (protocol=group)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "protocol"
+      ]
+    },
+    "Zone": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "interfaces": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Logical interface names (e.g. eth1, eth1.100, bond0, wg0)"
+        },
+        "intra_zone_action": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny",
+            "reject"
+          ],
+          "description": "Verdict for traffic between interfaces of the same zone when no rule matches",
+          "default": "allow"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Policy document format version"
+    },
+    "zones": {
+      "items": {
+        "$ref": "#/$defs/Zone"
+      },
+      "type": "array",
+      "description": "Security zones; every interface belongs to exactly one zone"
+    },
+    "address_objects": {
+      "items": {
+        "$ref": "#/$defs/AddressObject"
+      },
+      "type": "array"
+    },
+    "service_objects": {
+      "items": {
+        "$ref": "#/$defs/ServiceObject"
+      },
+      "type": "array"
+    },
+    "app_objects": {
+      "items": {
+        "$ref": "#/$defs/AppObject"
+      },
+      "type": "array"
+    },
+    "schedules": {
+      "items": {
+        "$ref": "#/$defs/Schedule"
+      },
+      "type": "array"
+    },
+    "rules": {
+      "items": {
+        "$ref": "#/$defs/Rule"
+      },
+      "type": "array",
+      "description": "Ordered firewall rules; first match wins"
+    },
+    "nat_rules": {
+      "items": {
+        "$ref": "#/$defs/NATRule"
+      },
+      "type": "array",
+      "description": "Ordered NAT rules; first match wins per NAT type"
+    },
+    "defaults": {
+      "$ref": "#/$defs/Defaults"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "required": [
+    "schema_version",
+    "zones"
+  ],
+  "title": "Gencore NGFW Policy",
+  "description": "Engine-agnostic security policy document (zones, objects, rules, NAT) — schema_version 1"
+}

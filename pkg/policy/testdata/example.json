@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "zones": [
+    { "name": "lan", "description": "Trusted office LAN", "interfaces": ["eth1", "eth1.10"], "intra_zone_action": "allow" },
+    { "name": "wan", "description": "Internet uplink", "interfaces": ["eth0"], "intra_zone_action": "deny" },
+    { "name": "dmz", "description": "Public servers", "interfaces": ["eth2"], "intra_zone_action": "deny" }
+  ],
+  "address_objects": [
+    { "name": "lan-net", "type": "prefix", "values": ["10.10.0.0/16", "fd00:10::/48"] },
+    { "name": "dmz-net", "type": "prefix", "values": ["192.168.100.0/24"] },
+    { "name": "web-server", "type": "prefix", "values": ["192.168.100.10/32"] },
+    { "name": "mail-server", "type": "prefix", "values": ["192.168.100.20/32"] },
+    { "name": "dmz-servers", "type": "group", "members": ["web-server", "mail-server"] },
+    { "name": "mgmt-hosts", "type": "range", "values": ["10.10.1.10-10.10.1.20"] },
+    { "name": "wan-public-ip", "type": "prefix", "values": ["203.0.113.10/32"] },
+    { "name": "snat-pool", "type": "range", "values": ["203.0.113.11-203.0.113.14"] },
+    { "name": "update-servers", "type": "fqdn", "values": ["*.debian.org", "deb.gencore.io"] },
+    { "name": "blocked-countries", "type": "geo", "values": ["KP", "IR"] }
+  ],
+  "service_objects": [
+    { "name": "http", "protocol": "tcp", "ports": "80" },
+    { "name": "https", "protocol": "tcp", "ports": "443" },
+    { "name": "web", "protocol": "group", "members": ["http", "https"] },
+    { "name": "smtp", "protocol": "tcp", "ports": "25,465,587" },
+    { "name": "dns", "protocol": "udp", "ports": "53" },
+    { "name": "ssh", "protocol": "tcp", "ports": "22" },
+    { "name": "ping", "protocol": "icmp", "icmp_type": 8 },
+    { "name": "ephemeral-udp", "protocol": "udp", "ports": "1024-65535" }
+  ],
+  "app_objects": [
+    { "name": "streaming", "categories": ["Streaming", "Video"] },
+    { "name": "social", "apps": ["TLS.Facebook", "TLS.Instagram", "TLS.TikTok"], "categories": ["SocialNetwork"] }
+  ],
+  "schedules": [
+    { "name": "business-hours", "recurring": { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "08:00", "end": "18:00" } },
+    { "name": "migration-window", "absolute": { "start": "2026-12-01T22:00:00Z", "end": "2026-12-02T04:00:00Z" } }
+  ],
+  "rules": [
+    {
+      "id": "6f1d2c3e-1111-4a5b-9c8d-0123456789ab",
+      "name": "block-sanctioned-countries",
+      "enabled": true,
+      "from": ["wan"], "to": ["any"],
+      "src": ["blocked-countries"],
+      "action": "deny", "log": "start",
+      "tags": ["compliance"]
+    },
+    {
+      "id": "6f1d2c3e-2222-4a5b-9c8d-0123456789ab",
+      "name": "lan-to-internet",
+      "enabled": true,
+      "from": ["lan"], "to": ["wan"],
+      "src": ["lan-net"],
+      "action": "allow", "log": "end",
+      "ips_profile": "balanced",
+      "description": "General outbound access with IPS"
+    },
+    {
+      "id": "6f1d2c3e-3333-4a5b-9c8d-0123456789ab",
+      "name": "throttle-streaming-business-hours",
+      "enabled": true,
+      "from": ["lan"], "to": ["wan"],
+      "apps": ["streaming", "social"],
+      "schedule": "business-hours",
+      "action": "allow", "log": "none",
+      "rate_limit_kbps": 2000, "dscp": 8
+    },
+    {
+      "id": "6f1d2c3e-4444-4a5b-9c8d-0123456789ab",
+      "name": "internet-to-dmz-web",
+      "enabled": true,
+      "from": ["wan"], "to": ["dmz"],
+      "dst": ["web-server"], "services": ["web"],
+      "action": "allow", "log": "both",
+      "ips_profile": "strict", "capture_profile": "dmz-web-alerts"
+    },
+    {
+      "id": "6f1d2c3e-5555-4a5b-9c8d-0123456789ab",
+      "name": "mgmt-ssh-to-dmz",
+      "enabled": true,
+      "from": ["lan"], "to": ["dmz"],
+      "src": ["mgmt-hosts"], "dst": ["dmz-servers"], "services": ["ssh", "ping"],
+      "action": "allow", "log": "both"
+    },
+    {
+      "id": "6f1d2c3e-6666-4a5b-9c8d-0123456789ab",
+      "name": "dmz-to-lan-denied",
+      "enabled": true,
+      "from": ["dmz"], "to": ["lan"],
+      "action": "reject", "log": "start"
+    }
+  ],
+  "nat_rules": [
+    {
+      "id": "7a2e3d4f-1111-4b6c-8d9e-0123456789ab",
+      "name": "lan-masquerade",
+      "enabled": true,
+      "type": "snat",
+      "match": { "from_zone": "lan", "to_zone": "wan", "src": "lan-net" },
+      "translate": { "pool": "snat-pool", "port_range": { "start": 1024, "end": 65535 } }
+    },
+    {
+      "id": "7a2e3d4f-2222-4b6c-8d9e-0123456789ab",
+      "name": "dmz-masquerade",
+      "enabled": true,
+      "type": "snat",
+      "match": { "from_zone": "dmz", "to_zone": "wan", "src": "dmz-net" },
+      "translate": { "interface": "eth0" }
+    },
+    {
+      "id": "7a2e3d4f-3333-4b6c-8d9e-0123456789ab",
+      "name": "forward-https-to-web",
+      "enabled": true,
+      "type": "dnat",
+      "match": { "from_zone": "wan", "dst": "wan-public-ip", "service": "https" },
+      "translate": { "address": "192.168.100.10", "port": 8443 }
+    }
+  ],
+  "defaults": { "inter_zone_action": "deny", "log": "start" }
+}

@@ -1,0 +1,199 @@
+package policy
+
+// SchemaVersion is the current version of the policy document format.
+const SchemaVersion = 1
+
+// Policy is a complete security policy for one appliance (or a compiled policy
+// package in Gencore Central).
+type Policy struct {
+	SchemaVersion  int             `json:"schema_version" jsonschema:"required,minimum=1,description=Policy document format version"`
+	Zones          []Zone          `json:"zones" jsonschema:"required,description=Security zones; every interface belongs to exactly one zone"`
+	AddressObjects []AddressObject `json:"address_objects,omitempty"`
+	ServiceObjects []ServiceObject `json:"service_objects,omitempty"`
+	AppObjects     []AppObject     `json:"app_objects,omitempty"`
+	Schedules      []Schedule      `json:"schedules,omitempty"`
+	Rules          []Rule          `json:"rules" jsonschema:"description=Ordered firewall rules; first match wins"`
+	NATRules       []NATRule       `json:"nat_rules,omitempty" jsonschema:"description=Ordered NAT rules; first match wins per NAT type"`
+	Defaults       Defaults        `json:"defaults"`
+}
+
+// Action is a firewall verdict.
+type Action string
+
+const (
+	ActionAllow  Action = "allow"
+	ActionDeny   Action = "deny"   // silent drop
+	ActionReject Action = "reject" // drop with TCP RST / ICMP unreachable
+)
+
+// LogMode selects which session events a rule logs.
+type LogMode string
+
+const (
+	LogNone  LogMode = "none"
+	LogStart LogMode = "start"
+	LogEnd   LogMode = "end"
+	LogBoth  LogMode = "both"
+)
+
+// AnyZone is the wildcard accepted in Rule.From/To and NATMatch zones.
+const AnyZone = "any"
+
+// Zone groups interfaces that share a trust level.
+type Zone struct {
+	Name            string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
+	Description     string   `json:"description,omitempty"`
+	Interfaces      []string `json:"interfaces,omitempty" jsonschema:"description=Logical interface names (e.g. eth1\\, eth1.100\\, bond0\\, wg0)"`
+	IntraZoneAction Action   `json:"intra_zone_action,omitempty" jsonschema:"enum=allow,enum=deny,enum=reject,default=allow,description=Verdict for traffic between interfaces of the same zone when no rule matches"`
+}
+
+// AddressType enumerates address object kinds.
+type AddressType string
+
+const (
+	AddressPrefix AddressType = "prefix" // CIDR, IPv4 or IPv6
+	AddressRange  AddressType = "range"  // "a.b.c.d-e.f.g.h"
+	AddressFQDN   AddressType = "fqdn"   // resolved periodically by the agent
+	AddressGeo    AddressType = "geo"    // ISO 3166-1 alpha-2 country codes
+	AddressGroup  AddressType = "group"  // members reference other address objects
+)
+
+// AddressObject is a named set of addresses.
+type AddressObject struct {
+	Name        string      `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,64}$"`
+	Description string      `json:"description,omitempty"`
+	Type        AddressType `json:"type" jsonschema:"required,enum=prefix,enum=range,enum=fqdn,enum=geo,enum=group"`
+	Values      []string    `json:"values,omitempty" jsonschema:"description=Prefixes\\, ranges\\, FQDNs or country codes depending on type"`
+	Members     []string    `json:"members,omitempty" jsonschema:"description=Names of member address objects (type=group)"`
+}
+
+// Protocol enumerates L4 protocols for service objects.
+type Protocol string
+
+const (
+	ProtoTCP   Protocol = "tcp"
+	ProtoUDP   Protocol = "udp"
+	ProtoSCTP  Protocol = "sctp"
+	ProtoICMP  Protocol = "icmp"
+	ProtoICMP6 Protocol = "icmp6"
+	ProtoAny   Protocol = "any"
+	ProtoGroup Protocol = "group"
+)
+
+// ServiceObject is a named L4 service or a group of services.
+type ServiceObject struct {
+	Name        string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,64}$"`
+	Description string   `json:"description,omitempty"`
+	Protocol    Protocol `json:"protocol" jsonschema:"required,enum=tcp,enum=udp,enum=sctp,enum=icmp,enum=icmp6,enum=any,enum=group"`
+	Ports       string   `json:"ports,omitempty" jsonschema:"description=Destination port spec for tcp/udp/sctp e.g. 80\\,443\\,1000-2000; empty means any"`
+	SourcePorts string   `json:"source_ports,omitempty" jsonschema:"description=Optional source port spec"`
+	ICMPType    *uint8   `json:"icmp_type,omitempty"`
+	ICMPCode    *uint8   `json:"icmp_code,omitempty"`
+	Members     []string `json:"members,omitempty" jsonschema:"description=Names of member service objects (protocol=group)"`
+}
+
+// PortRange is an inclusive port interval.
+type PortRange struct {
+	Start uint16 `json:"start"`
+	End   uint16 `json:"end"`
+}
+
+// AppObject names applications and categories as classified by the DPI engine.
+type AppObject struct {
+	Name        string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,64}$"`
+	Description string   `json:"description,omitempty"`
+	Apps        []string `json:"apps,omitempty" jsonschema:"description=DPI application names (nDPI protocol names\\, e.g. TLS.YouTube)"`
+	Categories  []string `json:"categories,omitempty" jsonschema:"description=DPI categories (e.g. Streaming\\, SocialNetwork)"`
+}
+
+// Weekday is a three-letter lowercase weekday abbreviation (mon..sun).
+type Weekday string
+
+// Recurring is a weekly schedule window in the appliance local time zone.
+type Recurring struct {
+	Days  []Weekday `json:"days" jsonschema:"required,minItems=1,enum=mon,enum=tue,enum=wed,enum=thu,enum=fri,enum=sat,enum=sun"`
+	Start string    `json:"start" jsonschema:"required,pattern=^([01][0-9]|2[0-3]):[0-5][0-9]$,description=HH:MM local time"`
+	End   string    `json:"end" jsonschema:"required,pattern=^([01][0-9]|2[0-3]):[0-5][0-9]$,description=HH:MM local time; may be earlier than start to wrap midnight"`
+}
+
+// Absolute is a one-off window in RFC 3339.
+type Absolute struct {
+	Start string `json:"start" jsonschema:"required,format=date-time"`
+	End   string `json:"end" jsonschema:"required,format=date-time"`
+}
+
+// Schedule constrains when a rule is active. Exactly one of Recurring or Absolute is set.
+type Schedule struct {
+	Name        string     `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,64}$"`
+	Description string     `json:"description,omitempty"`
+	Recurring   *Recurring `json:"recurring,omitempty"`
+	Absolute    *Absolute  `json:"absolute,omitempty"`
+}
+
+// Rule is one firewall policy rule between zone sets.
+type Rule struct {
+	ID             string   `json:"id" jsonschema:"required,format=uuid,description=Stable UUID; survives reordering and renames"`
+	Name           string   `json:"name" jsonschema:"required,minLength=1,maxLength=128"`
+	Enabled        bool     `json:"enabled"`
+	From           []string `json:"from" jsonschema:"required,minItems=1,description=Source zone names or \"any\""`
+	To             []string `json:"to" jsonschema:"required,minItems=1,description=Destination zone names or \"any\""`
+	Src            []string `json:"src,omitempty" jsonschema:"description=Source address object names; empty means any"`
+	Dst            []string `json:"dst,omitempty" jsonschema:"description=Destination address object names; empty means any"`
+	Services       []string `json:"services,omitempty" jsonschema:"description=Service object names; empty means any"`
+	Apps           []string `json:"apps,omitempty" jsonschema:"description=App object names; empty means any application"`
+	Users          []string `json:"users,omitempty" jsonschema:"description=User or group identities; empty means any user"`
+	Schedule       string   `json:"schedule,omitempty" jsonschema:"description=Schedule object name; empty means always"`
+	Action         Action   `json:"action" jsonschema:"required,enum=allow,enum=deny,enum=reject"`
+	Log            LogMode  `json:"log,omitempty" jsonschema:"enum=none,enum=start,enum=end,enum=both,default=none"`
+	IPSProfile     string   `json:"ips_profile,omitempty" jsonschema:"description=IDS/IPS profile name (IDS-08); empty means no inspection"`
+	CaptureProfile string   `json:"capture_profile,omitempty" jsonschema:"description=Packet capture profile name (CAP-01)"`
+	RateLimitKbps  uint32   `json:"rate_limit_kbps,omitempty" jsonschema:"description=Per-rule policer in kbit/s; 0 means unlimited"`
+	DSCP           *uint8   `json:"dscp,omitempty" jsonschema:"minimum=0,maximum=63,description=Rewrite DSCP of matching traffic"`
+	Description    string   `json:"description,omitempty"`
+	Tags           []string `json:"tags,omitempty"`
+}
+
+// NATType enumerates NAT rule kinds.
+type NATType string
+
+const (
+	NATSource NATType = "snat"   // source NAT (masquerade / pool)
+	NATDest   NATType = "dnat"   // destination NAT / port forward
+	NATStatic NATType = "static" // 1:1 bidirectional
+	NAT64     NATType = "nat64"  // IPv6 clients to IPv4 servers
+)
+
+// NATMatch selects the traffic a NAT rule applies to.
+type NATMatch struct {
+	FromZone string `json:"from_zone,omitempty" jsonschema:"description=Ingress zone or \"any\""`
+	ToZone   string `json:"to_zone,omitempty" jsonschema:"description=Egress zone or \"any\""`
+	Src      string `json:"src,omitempty" jsonschema:"description=Source address object; empty means any"`
+	Dst      string `json:"dst,omitempty" jsonschema:"description=Destination address object (for dnat: the public address)"`
+	Service  string `json:"service,omitempty" jsonschema:"description=Service object; for dnat the public port(s)"`
+}
+
+// NATTranslate describes the rewrite.
+type NATTranslate struct {
+	Address   string     `json:"address,omitempty" jsonschema:"description=Single IP address (dnat/static target\\, or snat address)"`
+	Pool      string     `json:"pool,omitempty" jsonschema:"description=Address object (prefix/range) used as snat pool or nat64 pool"`
+	Interface string     `json:"interface,omitempty" jsonschema:"description=Use the egress interface address (snat masquerade)"`
+	Port      uint16     `json:"port,omitempty" jsonschema:"description=Translated destination port (dnat)"`
+	PortRange *PortRange `json:"port_range,omitempty" jsonschema:"description=Port range for snat pool allocation"`
+}
+
+// NATRule is one NAT policy entry.
+type NATRule struct {
+	ID          string       `json:"id" jsonschema:"required,format=uuid"`
+	Name        string       `json:"name" jsonschema:"required,minLength=1,maxLength=128"`
+	Enabled     bool         `json:"enabled"`
+	Type        NATType      `json:"type" jsonschema:"required,enum=snat,enum=dnat,enum=static,enum=nat64"`
+	Match       NATMatch     `json:"match"`
+	Translate   NATTranslate `json:"translate"`
+	Description string       `json:"description,omitempty"`
+}
+
+// Defaults apply when no rule matches.
+type Defaults struct {
+	InterZoneAction Action  `json:"inter_zone_action" jsonschema:"required,enum=allow,enum=deny,enum=reject,default=deny"`
+	Log             LogMode `json:"log,omitempty" jsonschema:"enum=none,enum=start,enum=end,enum=both,default=none"`
+}
