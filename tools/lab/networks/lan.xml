@@ -1,0 +1,5 @@
+<network>
+  <name>gencore-lan</name>
+  <!-- isolated L2 segment: client <-> appliance (and trex port 0) -->
+  <bridge name='gcbr-lan' stp='off' delay='0'/>
+</network>

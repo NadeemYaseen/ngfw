@@ -1,0 +1,5 @@
+<network>
+  <name>gencore-wan</name>
+  <!-- isolated L2 segment: appliance <-> server (and trex port 1) -->
+  <bridge name='gcbr-wan' stp='off' delay='0'/>
+</network>

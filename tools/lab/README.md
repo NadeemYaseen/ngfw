@@ -1,0 +1,110 @@
+# Gencore NGFW virtual lab (KVM / libvirt) — task INF-03
+
+A three-node topology (plus optional TRex generator) that boots in minutes on any Linux host with
+KVM. CI uses it for end-to-end smoke tests of the data plane and agent before anything touches the
+physical lab (LAB-01). It is **functional**, not a performance environment: virtio numbers are not
+targets (see `docs/plan/04-performance-targets.md`).
+
+## Topology
+
+```
+                      gencore-mgmt  10.99.0.0/24  (libvirt NAT, gw 10.99.0.1, SSH for all VMs)
+      ┌─────────────────┬───────────────────┬──────────────────┬──────────────────┐
+      │ .11             │ .10               │ .12              │ .13 (optional)   │
+ ┌────┴─────┐      ┌────┴──────────────┐    ┌┴─────────┐      ┌─┴──────────────┐
+ │  client  │ lan  │    appliance      │wan │  server  │      │     trex       │
+ │ Debian13 ├──────┤ Debian13 + VPP    ├────┤ Debian13 │      │ Debian13+TRex  │
+ │ 10.1.0.10│      │ lan 10.1.0.1      │    │10.2.0.10 │      │ p0: lan .100   │
+ │ iperf3   │      │ wan 10.2.0.1      │    │ iperf3 -s│      │ p1: wan .100   │
+ └──────────┘      │ nat44-ed, acl     │    └──────────┘      └───┬────────┬───┘
+                   │ 4 vCPU 8 GB       │                          │        │
+                   │ hugepages, vIOMMU │     gencore-lan ─────────┘        │
+                   │ virtio multiqueue │     gencore-wan ──────────────────┘
+                   └───────────────────┘
+```
+
+- `gencore-lan` and `gencore-wan` are isolated L2 bridges (no host IP). `gencore-mgmt` is NAT'd so
+  VMs can `apt-get`.
+- Appliance lan/wan NICs sit at fixed PCI addresses `0000:02:00.0` / `0000:03:00.0`, are bound to
+  `vfio-pci` in the guest and driven by VPP/DPDK (virtio-net PMD). The mgmt NIC stays in the kernel.
+- The appliance can boot a **GencoreOS** image instead of Debian + provisioning: set
+  `APPLIANCE_IMAGE=/path/to/gencoreos.qcow2` (OS-01/OS-04).
+
+## Host requirements
+
+- Linux with KVM, `libvirt-daemon-system`, `virsh`, `qemu-system-x86_64`, `qemu-img`,
+  `genisoimage` (or `mkisofs`/`xorriso`), `curl`, `ssh`; user in the `libvirt` group.
+- 2 MiB hugepages for the appliance (and TRex): `sudo sysctl vm.nr_hugepages=4352` (8 GB + slack);
+  add TRex: `6400`. `lab.sh up` warns if too few are free.
+- ~25 GB disk in `$LAB_DIR` (default `~/.cache/gencore-lab`): base image (~400 MB) + qcow2 overlays.
+- An SSH key (`~/.ssh/id_ed25519.pub` or `SSH_PUBKEY_FILE=...`).
+
+The base image is Debian 13 "trixie" genericcloud
+(`https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2`), verified
+against the published `SHA512SUMS` before use (URL and sums file checked 2026-11-13).
+
+## Usage
+
+```
+make lab-up            # or: tools/lab/lab.sh up [--with-trex]
+make lab-provision     # installs VPP (dataplane/out/*.deb if present, else fd.io packagecloud fallback)
+make lab-test          # ping, iperf3, NAT44 session check — exit code is the result
+make lab-ssh VM=appliance
+make lab-down          # keep disks; make lab-purge removes networks/disks too
+make lab-check         # bash -n / py_compile / shellcheck, no VMs needed
+```
+
+(Root `Makefile` must `include tools/lab/Makefile.inc`.) Overrides go in `tools/lab/lab.env.local`
+(git-ignored) or the environment: `APPLIANCE_VCPUS`, `APPLIANCE_MEM_MB`, `APPLIANCE_QUEUES`,
+`WITH_TREX=1`, `LAB_DIR`, `LIBVIRT_URI`, `APPLIANCE_IMAGE`, `SMOKE_ACL=0`.
+
+## What `provision` configures on the appliance
+
+`tools/lab/provision/appliance.sh` (runs as root inside the VM):
+
+1. Installs `vpp vpp-plugin-core vpp-plugin-dpdk vpp-dev python3-vpp-api` from `/tmp/vpp-debs`
+   (copied from `dataplane/out/` when `dataplane/scripts/build-vpp.sh` has run). Fallback: the fd.io
+   packagecloud repo `fdio/2610`, **bookworm** dist, because packagecloud has no trixie dist as of
+   2026-11-13 (HTTP 404). The fallback is for convenience only; shipping builds come from `dataplane/`.
+2. Binds lan/wan to `vfio-pci` (vIOMMU is enabled in the domain XML; falls back to no-IOMMU mode).
+3. Renders `/etc/vpp/startup.conf` (dev variant of `dataplane/startup.conf.tmpl`: main core 0, workers
+   `1..N-2`, `dev ... { name lan|wan }`, plugin allow-list: dpdk, acl, nat, ping, flowprobe, linux_cp).
+4. Writes `/etc/vpp/lab.vpp` startup config: lan/wan addresses, `nat44 plugin enable`, `set interface
+   nat44 in lan out wan`, SNAT pool = wan address, reflexive ACL (`permit+reflect` on wan output,
+   `deny` on wan input), IPFIX export (flowprobe l3/l4) towards the client address port 4739 as a stand-in
+   for the agent collector.
+
+Known check for the real lab (DP-04/FW-02): confirm `acl-plugin-in-ip4-fa` runs before
+`nat44-ed-out2in` on the wan input arc (`vppctl show features`); otherwise return traffic of SNAT'd
+flows will not match the reflexive session. `SMOKE_ACL=0` disables the ACL lines meanwhile.
+
+## CI integration (INF-02 / INF-03)
+
+A self-hosted runner with nested KVM runs:
+
+```
+make lab-up && make lab-provision && make lab-test; rc=$?; make lab-down; exit $rc
+```
+
+Artifacts to collect on failure: `virsh console` logs (`lab.sh console <vm>`), `journalctl -u vpp`,
+`/var/log/vpp/vpp.log` from the appliance.
+
+## Files
+
+| Path | Purpose |
+|---|---|
+| `lab.sh` | orchestrator: networks, base image + checksum, qcow2 overlays, cloud-init seeds, domains, ssh wait |
+| `lab.env` | defaults (sizes, addressing, image URL); `lab.env.local` for overrides |
+| `networks/*.xml` | libvirt networks `gencore-mgmt` (NAT), `gencore-lan`, `gencore-wan` (isolated) |
+| `domains/*.xml.tmpl` | domain templates: `host` (client/server), `appliance` (hugepages, vIOMMU, multiqueue, fixed PCI), `trex` |
+| `cloud-init/*.tmpl` | NoCloud `meta-data`, `network-config` (v2, MAC-matched), `user-data` (user, key, packages, IOMMU kernel args + reboot) |
+| `provision/appliance.sh` | VPP install + vfio bind + startup.conf + lab firewall/NAT config |
+| `smoke-test.sh` | end-to-end check used by `make lab-test` |
+| `Makefile.inc` | `lab-*` targets |
+
+## Not yet verified here
+
+This host could not create VMs in this session; scripts pass `bash -n`/`py_compile` only. First run
+on a KVM host should confirm: cloud-init reboot timing after the IOMMU grub change, virtio-net PMD
+multiqueue with `vfio-pci` under the vIOMMU, VPP package installability on trixie, and the ACL/NAT
+feature ordering noted above.
