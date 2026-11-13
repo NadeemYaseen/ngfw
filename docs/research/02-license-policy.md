@@ -65,7 +65,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | Debian | 13 (trixie) | DFSG-free mix (GPL kernel etc.) | base OS, unmodified packages | approved |
 | syft / grype | latest | Apache-2.0 | SBOM + CVE scanning in CI | approved |
 | DB-IP Lite / IPinfo Lite | monthly | CC-BY-4.0 / IPinfo free terms | GeoIP/ASN data | approved with attribution |
-| invopop/jsonschema | 0.13+ | MIT | JSON Schema generation for policy model (pkg/policy) | approved |
+| invopop/jsonschema | 0.14.0 | MIT | JSON Schema generation for policy model (pkg/policy) | approved |
+| pb33f/ordered-map/v2, go.yaml.in/yaml/v4, bahlo/generic-list-go, buger/jsonparser | indirect via jsonschema | Apache-2.0 / MIT+Apache-2.0 / BSD-3 / MIT | indirect Go deps | approved |
 | google/uuid | 1.6+ | BSD-3-Clause | rule ids | approved |
 | React Router | 7.x | MIT | web routing | approved |
 | TanStack Query | 5.x | MIT | web data fetching/cache | approved |

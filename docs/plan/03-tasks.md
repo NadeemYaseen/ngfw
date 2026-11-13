@@ -60,7 +60,7 @@ Owner column is filled when staffing is known.
 ## FW — Firewall policy engine (gfw)
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| FW-01 | Policy data model v1: zones, interfaces→zones, address/FQDN/geo objects, service objects, app objects (placeholder), schedules, rule (zone pair, match, action allow/deny/reject, log, IPS profile, capture profile), NAT rules (SNAT pool/interface, DNAT/port-forward, 1:1, NAT64), default policies; JSON Schema + Go types + validation | 1 | M | AGT-02 | doing |
+| FW-01 | Policy data model v1: zones, interfaces→zones, address/FQDN/geo objects, service objects, app objects (placeholder), schedules, rule (zone pair, match, action allow/deny/reject, log, IPS profile, capture profile), NAT rules (SNAT pool/interface, DNAT/port-forward, 1:1, NAT64), default policies; JSON Schema + Go types + validation | 1 | M | AGT-02 | done |
 | FW-02 | gfw-compiler: policy → VPP acl (permit+reflect/deny), ordering, tags for logging, incremental diffs (minimal churn on change) | 1 | L | FW-01, DP-06 | todo |
 | FW-03 | NAT compiler: NAT rules → nat44-ed (pools, static, port forwards, hairpin), nat64; session limits; interaction tests with ACL reflect | 1 | M | FW-02 | todo |
 | FW-04 | FQDN objects resolver (Unbound events) and geo-IP objects → ACL sets with periodic refresh | 2 | M | FW-02, ENG-05 | todo |
