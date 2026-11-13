@@ -1,0 +1,30 @@
+# gencore-dp startup.conf — rendered by gencore-agent from the hardware profile (OS-05 / DP-02).
+# Template variables: {{.MainCore}} {{.WorkerCores}} {{.HugepageMB}} {{.Devices}} {{.Plugins}}
+unix {
+  nodaemon
+  log /var/log/vpp/vpp.log
+  full-coredump
+  cli-listen /run/vpp/cli.sock
+  gid vpp
+  poll-sleep-usec 0
+}
+api-segment { gid vpp }
+socksvr { socket-name /run/vpp/api.sock }
+statseg { socket-name /run/vpp/stats.sock size 256M per-node-counters on }
+cpu {
+  main-core {{.MainCore}}
+  corelist-workers {{.WorkerCores}}
+}
+buffers { buffers-per-numa 262144 default data-size 2048 }
+memory { main-heap-size 2G main-heap-page-size 1G }
+dpdk {
+{{range .Devices}}  dev {{.PCI}} { num-rx-queues {{.RxQueues}} num-tx-queues {{.TxQueues}} }
+{{end}}  no-multi-seg
+  uio-driver vfio-pci
+}
+linux-cp { default netns dataplane lcp-sync lcp-auto-subint }
+plugins {
+  plugin default { disable }
+{{range .Plugins}}  plugin {{.}} { enable }
+{{end}}}
+logging { default-log-level notice default-syslog-log-level notice }

@@ -59,16 +59,21 @@ docs/plan/04-performance-targets.md ← numbers we commit to and how we measure 
 docs/plan/05-security-and-compliance.md ← secure development, hardening, certification path
 ```
 
-Source code (when it starts) will live in:
+Source code layout (single Go module `github.com/gencore/ngfw` at repo root; `make` targets in Makefile):
 ```
-os/        GencoreOS image build (mkosi/debos), RAUC, kernel config, hardening
-dataplane/ VPP build, patches, Gencore VPP plugins (gfw, gdpi, gsteer, gcap)
-agent/     gencore-agent (Go): config store, renderers (govpp/FRR/Suricata/Kea/Unbound), telemetry, correlation
-central/   Gencore Central (Go services) + web/ (React) + migrations (PostgreSQL, ClickHouse)
-engines/   Suricata/Zeek/strongSwan packaging, rule pipelines
-tests/     conformance, performance (TRex), integration, e2e
-tools/     dev scripts, lab automation
+go.mod, Makefile, CODEOWNERS, CONTRIBUTING.md, .github/workflows/  ← CI (lint/test/build/schema/SBOM; nightly VPP build on self-hosted runner)
+pkg/        shared Go packages: policy (FW-01 model+schema), hwprofile (DP-02 core/queue layout, startup.conf render)
+agent/      gencore-agent (Go): cmd/gencore-agent, internal/{agentcfg,health,vppconn,version,...}
+central/    Gencore Central (Go services) + migrations/{postgres,clickhouse} (ClickHouse schema v1 validated by tools/ch-validate.sh)
+web/        React/TypeScript UI (Vite, pnpm): src/design (tokens, components, ECharts wrappers), pages, api
+dataplane/  VERSIONS (pins), Dockerfile.build + scripts/build-vpp.sh (VPP .deb build), plugins.allowlist, startup.conf.tmpl, patches/, plugins/{gfw,gdpi,gsteer,gcap}
+os/         GencoreOS: mkosi/ (image), rauc/ (A/B bundles, dev keys), scripts/
+engines/    Suricata/FRR/strongSwan/Kea/Unbound packaging and config templates
+tests/      conformance, perf (TRex profiles, NDR search), integration, e2e
+tools/      ch-validate.sh, check-deps-registered.sh, lab/ (KVM virtual lab)
 ```
+Local toolchain notes: Go is installed at `~/.local/go/bin/go` (not on PATH by default); Node 22 + pnpm 11; Docker available.
+This dev box has ~16 GB free disk: do not run the full VPP Docker build here (needs ~12 GB); use the CI runner.
 
 ## Working rules for Claude in this repo
 

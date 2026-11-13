@@ -6,3 +6,4 @@ build/
 .env
 *.pcap
 *.pcapng
+.claude/

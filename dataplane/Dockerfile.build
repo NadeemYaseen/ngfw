@@ -1,0 +1,25 @@
+# Reproducible VPP build container for gencore-dp (DP-01).
+# Usage: docker build -f dataplane/Dockerfile.build -t gencore/vpp-build --build-arg VPP_TAG=v26.10 .
+# Output: /out/*.deb (vpp, vpp-plugin-core, vpp-plugin-dpdk, vpp-dev, libvppinfra, python3-vpp-api)
+FROM debian:trixie-slim AS build
+ARG VPP_TAG=v26.10
+ARG VPP_REPO=https://github.com/FDio/vpp
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git ca-certificates build-essential sudo python3 python3-pip python3-ply \
+      pkg-config cmake ninja-build nasm libssl-dev libmnl-dev libnl-3-dev libnl-route-3-dev \
+      libpcap-dev libelf-dev libbpf-dev libnuma-dev libdaq-dev libibverbs-dev libmlx5-1 \
+      debhelper dh-python chrpath check clang-format iproute2 \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+RUN git clone --depth 1 --branch ${VPP_TAG} ${VPP_REPO} vpp
+WORKDIR /src/vpp
+# Gencore patches (kept minimal; each must have an upstream Gerrit change ID in its header)
+COPY dataplane/patches/ /src/patches/
+RUN set -e; for p in /src/patches/*.patch; do [ -e "$p" ] && git apply --3way "$p"; done; true
+RUN UNATTENDED=y make install-dep install-ext-deps
+RUN make pkg-deb VPP_EXTRA_CMAKE_ARGS="-DVPP_PLATFORM=default" \
+    && mkdir -p /out && cp build-root/*.deb /out/
+
+FROM scratch AS export
+COPY --from=build /out/ /

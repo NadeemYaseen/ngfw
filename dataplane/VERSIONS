@@ -1,0 +1,10 @@
+# Pinned upstream versions for the Gencore data plane build. Change only via PR + DP-10 regression run.
+VPP_TAG=v26.10
+VPP_REPO=https://github.com/FDio/vpp
+# DPDK is vendored by the VPP build (external/ in the VPP tree) — version comes from VPP_TAG (26.x → DPDK 25.11).
+NDPI_TAG=6.0
+NDPI_REPO=https://github.com/ntop/nDPI
+SURICATA_TAG=suricata-8.0.8
+SURICATA_REPO=https://github.com/OISF/suricata
+GOVPP_VERSION=v0.13.0
+GOFLOW2_VERSION=v2.2.7

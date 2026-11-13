@@ -1,0 +1,9 @@
+# Default owners (update when team is staffed)
+*                 @gencore/tech-lead
+/dataplane/       @gencore/dataplane
+/agent/           @gencore/backend
+/central/         @gencore/backend
+/web/             @gencore/frontend
+/os/              @gencore/platform
+/docs/adr/        @gencore/tech-lead
+/docs/research/02-license-policy.md @gencore/tech-lead

@@ -1,0 +1,54 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: true }
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v6
+        with: { version: latest }
+      - run: go test -race -count=1 -coverprofile=cover.out ./...
+      - run: go build -trimpath -o bin/gencore-agent ./agent/cmd/gencore-agent
+      - name: policy schema up to date
+        run: |
+          go run ./pkg/policy/cmd/policy-schema > /tmp/schema.json
+          diff -u pkg/policy/schema/policy.schema.json /tmp/schema.json
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 11 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm build
+  clickhouse-schema:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/ch-validate.sh
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DavidAnson/markdownlint-cli2-action@v17
+        with: { globs: "docs/**/*.md CLAUDE.md README.md", config: .markdownlint.yaml }
+      - name: license register covers go.mod
+        run: tools/check-deps-registered.sh
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: anchore/sbom-action@v0
+        with: { path: ., format: cyclonedx-json, output-file: sbom.cdx.json }
+      - uses: anchore/scan-action@v5
+        with: { sbom: sbom.cdx.json, fail-build: true, severity-cutoff: critical }
