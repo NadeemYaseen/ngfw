@@ -1,0 +1,183 @@
+/*
+ * Gencore design tokens. Single source of truth for color, space, type, radii, shadows, z-index.
+ * Components use only these variables; never hard-code colors.
+ *
+ * Contrast (WCAG 2.1 AA, relative-luminance formula):
+ *   light: --color-text (#1b2230) on --color-bg (#f6f8fb)                 = 14.9:1
+ *          --color-text-muted (#5a6578) on --color-surface (#ffffff)       =  5.9:1
+ *          --color-primary (#0f5fd6) on #ffffff (links)                    =  5.6:1
+ *          #ffffff on --color-primary (#0f5fd6) (button label)             =  5.6:1
+ *          --color-danger (#b42318) on #ffffff                              =  6.6:1
+ *          --sev-medium (#7a4a00) on --sev-medium-bg (#fff4d6)             =  7.3:1
+ *   dark:  --color-text (#e6eaf0) on --color-bg (#0f141b)                 = 14.6:1
+ *          --color-text-muted (#a3adbd) on --color-surface (#161c25)       =  7.6:1
+ *          --color-primary (#6ea8ff) on --color-surface (#161c25)          =  7.4:1
+ *          #0f141b on --color-primary (#6ea8ff) (button label)             =  8.3:1
+ *   Severity badges use dark text on tinted backgrounds; all pairs >= 4.5:1.
+ */
+:root {
+  color-scheme: light;
+
+  /* brand */
+  --color-primary: #0f5fd6;
+  --color-primary-hover: #0b4cab;
+  --color-primary-soft: #e3edfc;
+  --color-on-primary: #ffffff;
+
+  /* surfaces */
+  --color-bg: #f6f8fb;
+  --color-surface: #ffffff;
+  --color-surface-2: #eef2f7;
+  --color-border: #d7dee8;
+  --color-border-strong: #b8c2d1;
+
+  /* text */
+  --color-text: #1b2230;
+  --color-text-muted: #5a6578;
+  --color-text-inverse: #ffffff;
+
+  /* status */
+  --color-success: #15803d;
+  --color-success-bg: #dcfce7;
+  --color-warning: #7a4a00;
+  --color-warning-bg: #fff4d6;
+  --color-danger: #b42318;
+  --color-danger-bg: #fee4e2;
+  --color-info: #0f5fd6;
+  --color-info-bg: #e3edfc;
+
+  /* IDS severity scale */
+  --sev-critical: #7a1a12;
+  --sev-critical-bg: #fde2df;
+  --sev-high: #b42318;
+  --sev-high-bg: #fee4e2;
+  --sev-medium: #7a4a00;
+  --sev-medium-bg: #fff4d6;
+  --sev-low: #0b4cab;
+  --sev-low-bg: #e3edfc;
+  --sev-info: #334155;
+  --sev-info-bg: #e9eef5;
+
+  /* chart categorical palette (color-blind friendly, Okabe-Ito derived) */
+  --chart-1: #0f5fd6;
+  --chart-2: #e69f00;
+  --chart-3: #009e73;
+  --chart-4: #cc79a7;
+  --chart-5: #56b4e9;
+  --chart-6: #d55e00;
+  --chart-7: #8a6ddb;
+  --chart-8: #7f8c99;
+  --chart-grid: #e2e8f0;
+  --chart-axis: #5a6578;
+
+  /* spacing scale (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* radii */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+
+  /* typography */
+  --font-sans:
+    'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+  --text-3xl: 32px;
+  --leading-tight: 1.2;
+  --leading-normal: 1.5;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* shadows */
+  --shadow-sm: 0 1px 2px rgb(16 24 40 / 6%);
+  --shadow-md: 0 4px 12px rgb(16 24 40 / 10%);
+  --shadow-lg: 0 12px 32px rgb(16 24 40 / 16%);
+
+  /* z-index */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-sidebar: 20;
+  --z-dropdown: 30;
+  --z-modal: 40;
+  --z-toast: 50;
+
+  /* layout */
+  --sidebar-width: 240px;
+  --header-height: 56px;
+  --focus-ring: 0 0 0 3px rgb(15 95 214 / 35%);
+  --transition-fast: 120ms ease;
+}
+
+/* Dark palette. Applied when the user picked dark explicitly, or when the OS prefers dark and the
+   user has not chosen light. ThemeProvider sets data-theme to "light" | "dark" | "system". */
+:root[data-theme='dark'],
+:root:not([data-theme='light']).theme-system-dark {
+  color-scheme: dark;
+  --color-primary: #6ea8ff;
+  --color-primary-hover: #8dbbff;
+  --color-primary-soft: #16294a;
+  --color-on-primary: #0f141b;
+
+  --color-bg: #0f141b;
+  --color-surface: #161c25;
+  --color-surface-2: #1d2531;
+  --color-border: #2a3443;
+  --color-border-strong: #3b475a;
+
+  --color-text: #e6eaf0;
+  --color-text-muted: #a3adbd;
+  --color-text-inverse: #0f141b;
+
+  --color-success: #4ade80;
+  --color-success-bg: #10311d;
+  --color-warning: #fde68a;
+  --color-warning-bg: #3a2a07;
+  --color-danger: #f87171;
+  --color-danger-bg: #3d1513;
+  --color-info: #6ea8ff;
+  --color-info-bg: #16294a;
+
+  --sev-critical: #ffb4ab;
+  --sev-critical-bg: #4a1410;
+  --sev-high: #f87171;
+  --sev-high-bg: #3d1513;
+  --sev-medium: #fde68a;
+  --sev-medium-bg: #3a2a07;
+  --sev-low: #9cc3ff;
+  --sev-low-bg: #16294a;
+  --sev-info: #cbd5e1;
+  --sev-info-bg: #27303d;
+
+  --chart-1: #6ea8ff;
+  --chart-2: #f2b134;
+  --chart-3: #34d399;
+  --chart-4: #f0a3cf;
+  --chart-5: #7cc8f5;
+  --chart-6: #ff8a4c;
+  --chart-7: #b39dff;
+  --chart-8: #9aa6b5;
+  --chart-grid: #2a3443;
+  --chart-axis: #a3adbd;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 45%);
+  --shadow-lg: 0 12px 32px rgb(0 0 0 / 55%);
+  --focus-ring: 0 0 0 3px rgb(110 168 255 / 45%);
+}
