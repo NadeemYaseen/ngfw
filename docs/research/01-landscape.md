@@ -33,6 +33,7 @@ integration, firewall engine, steering, analytics and management**.
 ## 3. Component-level findings (building blocks we CAN use)
 
 ### 3.1 Data plane: FD.io VPP + DPDK
+
 - VPP releases: 25.10, 26.02 (DPDK 25.11, rdma-core 60), 26.06 (CSIT report exists), 26.10 docs online. Apache-2.0. DPDK BSD-3.
 - Native (non-DPDK) drivers: `rdma` (Mellanox ConnectX-4/5, ibverbs), `avf`/`dev_iavf` (Intel VFs), af_xdp, af_packet, virtio, and a new native driver for Intel i211/i225/i226 in 26.02. Intel E810/X710 physical functions go via DPDK (`ice`, `i40e`) bound to vfio-pci.
 - **Stateful firewall primitives available today (verified in docs):**
@@ -48,18 +49,21 @@ integration, firewall engine, steering, analytics and management**.
 - Third-party **`sfw`** plugin (justindthomas/sfw): unified zone-based stateful FW + NAT44/NAT64 on one session table, dual LGPL-3/GPL-3, 49 commits, no releases. **Use as design reference only** (license would force publishing modifications; small, unproven).
 
 ### 3.2 DPI: nDPI
+
 - ntop nDPI library: LGPL-3.0, 400+ protocols, flow risks, SNI/JA3/JA4 extraction, QUIC/TLS/HTTP/DNS parsing. Dynamic linking from our plugin is license-compliant. **nProbe/ntopng are not used** (nProbe commercial, ntopng GPL).
 - **vpp-ndpi** (packetlens): Apache-2.0 VPP plugin wrapping nDPI as a feature-arc node: per-worker bihash flow tables, classify first 3–8 packets then cache, policy (drop/permit), per-app policer with DSCP, IPFIX export enriched with app metadata, FlowSpec, SIP CDR/HEP. Requires VPP ≥25.10. ~150 ns/pkt during classification, ~8 ns cached (author bench, unverified). **Pre-production, 1 commit, 5 stars.** Verdict: strong proof that the design works; we author our own `gdpi` plugin (Apache-2.0 or proprietary) using the same pattern and may borrow Apache-licensed code with attribution.
 - nDPId (utoni): LGPL daemon exporting nDPI flow events as JSON; reference for event schema.
 - Commercial alternative (ipoque R&S vPACE for VPP) is **excluded** by license policy.
 
 ### 3.3 Flow intelligence
+
 - VPP flowprobe → IPFIX (L2/L3/L4 + our enterprise IEs for app/category/SNI/risk from gdpi).
 - **GoFlow2** (netsampler): BSD-3 Go library/collector for NetFlow v5/v9, IPFIX, sFlow → protobuf; we embed it as a library in gencore-agent and Gencore Central to ingest both our appliances' IPFIX and third-party routers/switches.
 - Storage: **ClickHouse** (Apache-2.0). Reference schemas: Akvorado (do not copy code — AGPL — only the ideas), GoFlow2 compose examples.
 - GeoIP/ASN enrichment: **DB-IP Lite** (CC-BY-4.0, attribution required) or **IPinfo Lite** (free commercial use, country+ASN) — not MaxMind GeoLite2 (redistribution license is paid, $5k–10k/yr).
 
 ### 3.4 IDS/IPS: Suricata
+
 - Suricata 8.x (GPLv2, separate process → license-compatible). Capture modes: AF_PACKET, AF_XDP, **DPDK** (IDS and `copy-mode: ips` inline), Netmap. Pinned worker cores, RSS 1:1 queues.
 - **VPP integration options found:**
   1. **memif via DPDK vdev** (`net_memif`): community-reported working with VPP 23.02 + Suricata 7.0.1 + DPDK 22.11; Suricata runs as DPDK primary with its own EAL; **memif has no RSS**, so per-worker scaling needs one memif queue pair per Suricata worker (VPP side can hash to N memif queues). An early bug in IPS mode throughput was patched. This is our **Phase 2 path** (`gsteer` plugin: VPP hashes flows to N memif queues, Suricata workers 1:1).
@@ -69,9 +73,11 @@ integration, firewall engine, steering, analytics and management**.
 - No published benchmark of Suricata over VPP memif exists; we must measure (task PERF-04).
 
 ### 3.5 Forensics / packet capture
+
 - Arkime (Apache-2.0): full PCAP capture + session indexing, but tied to OpenSearch. Zeek (BSD-3): protocol logs. We build **gcap**: VPP `span`/policy-steered copy to a memif ring → Go/C capture daemon writing pcapng segments with a ClickHouse flow→file index; UI does session search → pcap slice download. Zeek optional in Phase 3 for protocol-level forensic logs.
 
 ### 3.6 Control plane / management building blocks
+
 - **govpp** (go.fd.io/govpp): pure-Go VPP binary API + stats API client, binapi generated from `/usr/share/vpp/api/*.json`. Apache-2.0. Active (GoVPP community meetings Oct/Nov 2025).
 - Config modelling: TNSR uses Clixon (Apache-2) + YANG. Alternatives: sysrepo/netopeer2 (BSD-3), or our own Go config engine with JSON Schema/CUE and optional YANG export via openconfig/ygot (Apache-2). Decision in ADR-0006.
 - Routing: **FRR** (GPLv2, separate process) via linux-cp.
@@ -84,6 +90,7 @@ integration, firewall engine, steering, analytics and management**.
 - Traffic generation/benchmark: **TRex** (Apache-2.0), FD.io CSIT methodology.
 
 ### 3.7 Threat intelligence / categorization (open sources only)
+
 - URL categorization: UT1 blacklists (Université Toulouse, CC-BY-SA — data attribution, check), plus own crawler-based categorizer later. (Commercial URL DBs excluded.)
 - IP reputation: abuse.ch Feodo Tracker, Spamhaus DROP (free for non-commercial? → **verify**; treat as excluded until confirmed), CINS Army, Tor exit list, Team Cymru bogons.
 - Malware hashes: MalwareBazaar (CC0). Certificates: SSLBL (CC0).
@@ -102,18 +109,19 @@ SIEM/syslog/CEF/STIX-TAXII; reports; threat dashboards; forensic PCAP. Our roadm
 (`docs/plan/02-roadmap.md`) sequences these; TLS decryption and AV are Phase 4+.
 
 ## 5. Sources (primary)
-- VPP docs: https://s3-docs.fd.io/vpp/26.06/ , release notes 26.02: https://s3-docs.fd.io/vpp/26.02/aboutvpp/releasenotes/v26.02.html , 25.10: https://s3-docs.fd.io/vpp/25.10/aboutvpp/releasenotes/v25.10.html
-- VPP ACL use case: https://s3-docs.fd.io/vpp/26.10/_sources/usecases/acls.rst.txt ; NAT44-ED: https://s3-docs.fd.io/vpp/24.02/developer/plugins/nat44_ed_doc.html ; flowprobe: https://s3-docs.fd.io/vpp/22.02/developer/plugins/flowprobe.html ; RDMA driver: https://s3-docs.fd.io/vpp/24.06/developer/devicedrivers/rdma.html
-- SFDP write-up (Cisco engineers, guest post): https://fastnetmon.com/2026/11/06/sfdp-vpps-stateful-data-plane/
-- vpp-ndpi: https://github.com/packetlens/vpp-ndpi ; sfw: https://github.com/justindthomas/sfw ; nDPId: https://github.com/utoni/nDPId
-- Suricata DPDK docs: https://docs.suricata.io/en/latest/capture-hardware/dpdk.html ; memif threads: https://forum.suricata.io/t/can-suricata-version-7-0-0-rc2-receive-packets-from-memif-via-dpdk/3610 , https://forum.suricata.io/t/suricata-7-0-1-dpdk-mode-with-memif-vdev-does-it-support-receive-packets-from-multiple-rss-queues/4055 , library mode: https://forum.suricata.io/t/vpp-suricata-integration-library-mode-packet-injection/6078
-- GoVPP: https://github.com/FDio/govpp ; GoFlow2: https://github.com/netsampler/goflow2
-- TNSR licensing (VPF = BSD-2, published forks list): https://docs.netgate.com/tnsr/en/latest/licensing/index.html ; TNSR features: https://www.netgate.com/tnsr-software/features ; 25.06 state sync: https://www.netgate.com/blog/netgate-releases-tnsr-software-version-25.06
-- VyOS VPP: https://docs.vyos.io/en/1.5/vpp/limitations.html , https://docs.vyos.io/en/1.5/vpp/configuration/ipfix.html
-- OPNsense/Zenarmor: https://www.zenarmor.com/docs/about-zenarmor , https://en.wikipedia.org/wiki/OPNsense
-- Malcolm: https://cisagov.github.io/Malcolm/docs ; Akvorado: https://vincent.bernat.ch/en/blog/2022-akvorado-flow-collector
-- ET Open licensing FAQ: https://community.emergingthreats.net/t/frequently-asked-questions/56 , https://community.emergingthreats.net/t/licensing-of-third-party-rules/2396
-- GeoIP: https://db-ip.com/db/lite.php , https://www.maxmind.com/en/geolite2-developer-package
-- Intel/LFN vpp-sswan: https://wiki.lfnetworking.org/download/attachments/82906141/2023-06-07-LFN-DTF__Intel-ipsec-sswan-vpp-v3.pdf
-- RAUC/Mender/OSTree comparison: https://fosdem.org/2025/events/attachments/fosdem-2025-6299-exploring-open-source-dual-a-b-update-solutions-for-embedded-linux/slides/236750/leon-anav_nHAgFc8.pdf
-- DANOS: https://www.danosproject.org/
+
+- VPP docs: <https://s3-docs.fd.io/vpp/26.06/> , release notes 26.02: <https://s3-docs.fd.io/vpp/26.02/aboutvpp/releasenotes/v26.02.html> , 25.10: <https://s3-docs.fd.io/vpp/25.10/aboutvpp/releasenotes/v25.10.html>
+- VPP ACL use case: <https://s3-docs.fd.io/vpp/26.10/_sources/usecases/acls.rst.txt> ; NAT44-ED: <https://s3-docs.fd.io/vpp/24.02/developer/plugins/nat44_ed_doc.html> ; flowprobe: <https://s3-docs.fd.io/vpp/22.02/developer/plugins/flowprobe.html> ; RDMA driver: <https://s3-docs.fd.io/vpp/24.06/developer/devicedrivers/rdma.html>
+- SFDP write-up (Cisco engineers, guest post): <https://fastnetmon.com/2026/11/06/sfdp-vpps-stateful-data-plane/>
+- vpp-ndpi: <https://github.com/packetlens/vpp-ndpi> ; sfw: <https://github.com/justindthomas/sfw> ; nDPId: <https://github.com/utoni/nDPId>
+- Suricata DPDK docs: <https://docs.suricata.io/en/latest/capture-hardware/dpdk.html> ; memif threads: <https://forum.suricata.io/t/can-suricata-version-7-0-0-rc2-receive-packets-from-memif-via-dpdk/3610> , <https://forum.suricata.io/t/suricata-7-0-1-dpdk-mode-with-memif-vdev-does-it-support-receive-packets-from-multiple-rss-queues/4055> , library mode: <https://forum.suricata.io/t/vpp-suricata-integration-library-mode-packet-injection/6078>
+- GoVPP: <https://github.com/FDio/govpp> ; GoFlow2: <https://github.com/netsampler/goflow2>
+- TNSR licensing (VPF = BSD-2, published forks list): <https://docs.netgate.com/tnsr/en/latest/licensing/index.html> ; TNSR features: <https://www.netgate.com/tnsr-software/features> ; 25.06 state sync: <https://www.netgate.com/blog/netgate-releases-tnsr-software-version-25.06>
+- VyOS VPP: <https://docs.vyos.io/en/1.5/vpp/limitations.html> , <https://docs.vyos.io/en/1.5/vpp/configuration/ipfix.html>
+- OPNsense/Zenarmor: <https://www.zenarmor.com/docs/about-zenarmor> , <https://en.wikipedia.org/wiki/OPNsense>
+- Malcolm: <https://cisagov.github.io/Malcolm/docs> ; Akvorado: <https://vincent.bernat.ch/en/blog/2022-akvorado-flow-collector>
+- ET Open licensing FAQ: <https://community.emergingthreats.net/t/frequently-asked-questions/56> , <https://community.emergingthreats.net/t/licensing-of-third-party-rules/2396>
+- GeoIP: <https://db-ip.com/db/lite.php> , <https://www.maxmind.com/en/geolite2-developer-package>
+- Intel/LFN vpp-sswan: <https://wiki.lfnetworking.org/download/attachments/82906141/2023-06-07-LFN-DTF__Intel-ipsec-sswan-vpp-v3.pdf>
+- RAUC/Mender/OSTree comparison: <https://fosdem.org/2025/events/attachments/fosdem-2025-6299-exploring-open-source-dual-a-b-update-solutions-for-embedded-linux/slides/236750/leon-anav_nHAgFc8.pdf>
+- DANOS: <https://www.danosproject.org/>

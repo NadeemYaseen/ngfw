@@ -4,11 +4,13 @@
 - Date: 2026-11-13
 
 ## Context
+
 Requirement: centralized management on React/Go/PostgreSQL/ClickHouse; appliances must
 also work standalone. Config must be transactional with rollback. Analytics volume is
 high (flows, sessions, alerts).
 
 ## Decision
+
 - **gencore-agent** (Go, one binary per appliance): owns the appliance. Transactional
   config store (candidate → validate → commit → rollback-on-failure, versioned, diffable),
   renderers to VPP (govpp), FRR, Suricata, strongSwan, Kea, Unbound, systemd; telemetry
@@ -25,9 +27,11 @@ high (flows, sessions, alerts).
 - APIs are first-class: OpenAPI 3.1 for REST, protobuf for gRPC; Terraform provider later.
 
 ## Alternatives considered
+
 - Clixon/YANG/RESTCONF like TNSR: heavy, C-centric; our team is Go. Keep YANG export optional.
 - Grafana for dashboards: AGPL. Rejected.
 - Kafka: operational weight; NATS JetStream suffices at our scale.
 
 ## Consequences
+
 - Appliance hardware profiles decide whether ClickHouse runs locally (≥16 GB RAM) or data streams to Central with a small local buffer (task TEL-06).

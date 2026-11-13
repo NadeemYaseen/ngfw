@@ -1,6 +1,7 @@
 # Gencore NGFW — Vision and Scope
 
 ## Positioning
+
 **GENCORE NGFW — Integrated Network Security Appliance & Management Platform.**
 A software-defined NGFW that runs on commodity x86 hardware (and as a virtual appliance)
 delivering 10–100 Gbps-class stateful firewalling with application awareness, IDS/IPS,
@@ -9,6 +10,7 @@ MSSPs, enterprises and campuses, data centers, government/defense networks that 
 full ownership of the stack (no third-party cloud dependency, no per-feature licenses).
 
 ## Product tiers (same software, different hardware profiles and entitlements)
+
 | Tier | Form factor | Throughput class | Local analytics |
 |---|---|---|---|
 | **Edge** | 4–8 core, 16 GB, 2×10G | 5–10 Gbps FW, 1–2 Gbps IPS | streamed to Central, 24h local buffer |
@@ -18,6 +20,7 @@ full ownership of the stack (no third-party cloud dependency, no per-feature lic
 | **Central** | VM/cluster | manages up to 1,000+ appliances | PostgreSQL + ClickHouse cluster |
 
 ## Functional scope (v1.0 GA)
+
 1. **Networking**: L2 (bridge, VLAN, LACP), L3 IPv4/IPv6, VRF, static routes, BGP/OSPF/BFD (FRR), ECMP, PBR, DHCP server/relay, DNS resolver with filtering, NTP, VRRP HA.
 2. **Firewall**: zone-based stateful policy; address/service/app/user/schedule objects; NAT44 (SNAT pools, DNAT/port-forward, 1:1), NAT64; DoS/session limits; logging per rule; QoS policers/shapers; geo-IP rules.
 3. **VPN**: IPsec site-to-site and remote access (IKEv2 via strongSwan, ESP in VPP, QAT optional), WireGuard; route-based tunnels.
@@ -30,12 +33,15 @@ full ownership of the stack (no third-party cloud dependency, no per-feature lic
 10. **Platform**: GencoreOS signed A/B updates, health monitoring, support bundles, HA pairs, hardware compatibility list.
 
 ## Post-1.0 roadmap (see 02-roadmap.md Phase 5+)
+
 TLS inspection (forward proxy with policy exceptions), file/AV scanning (ClamAV is GPL → separate process), URL categorization engine, SD-WAN path steering, identity agents (AD event log, RADIUS accounting, captive portal), encrypted traffic analytics with ML, SmartNIC/DPU offload, Terraform provider, multi-tenant MSSP mode.
 
 ## Non-goals (v1)
+
 Endpoint agents; email security; WAF; cloud SaaS CASB; proprietary ASIC hardware.
 
 ## Success criteria for v1.0 GA
+
 - Meets performance targets in 04-performance-targets.md on reference hardware, measured by CI.
 - 3+ design-partner deployments running 90 days with no data-plane crash.
 - Security review (external pentest) passed; SBOM and CVE process operating.

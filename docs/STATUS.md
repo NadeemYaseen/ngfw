@@ -3,16 +3,61 @@
 Update at the end of every working session. Newest entry first.
 
 ## Current snapshot
-- **Phase:** 0 (Foundations) — not started; research and planning complete.
+
+- **Phase:** 0 (Foundations) in progress. Everything that can be built without hardware is done or
+  underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
+- **Done (Phase 0/1 pre-work):** INF-01, INF-02, INF-03, DP-01, DP-02, FW-01, TEL-02, TEL-04,
+  PERF-01, AGT-01, UI-01, QA-01, SEC-01. Design docs: `docs/plan/06-ipfix-design.md`,
+  `docs/plan/07-config-store-design.md`, `docs/qa/test-strategy.md`, `docs/security/threat-model-*.md`.
 - **Next actions:**
-  1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market).
-  2. Start tasks INF-01, INF-02, LAB-01 (repo/CI/lab) as soon as hardware is confirmed.
-  3. Start DP-01 (VPP build pipeline) in the virtual lab even before hardware arrives.
-- **Blockers:** hardware procurement; staffing confirmation.
+  1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
+  2. AGT-02 config store (design in `docs/plan/07-config-store-design.md`) and AGT-03 renderer framework.
+  3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
+  4. INF-04 SBOM/CVE stage in CI; DP-03 baseline benchmarks once LAB-01 hardware exists.
+  5. Run the first full VPP build on the CI runner (`dataplane-nightly.yml`); this box lacks the disk.
+- **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
 
+### 2026-11-14 — Merge stranded worktree output; agent, web UI, design docs on master (Claude)
+
+- Found three stale `.claude/worktrees/` checkouts holding finished but **uncommitted** work from the
+  previous session (UI-01 web design system, AGT-01 agent skeleton, TEL-02/QA-01/SEC-01 docs). Brought
+  all of it onto `master`.
+- **agent/** (AGT-01): gencore-agent skeleton with config loading, health/readiness HTTP, Prometheus
+  metrics, govpp connection manager with backoff and reconnect hooks, stats client. Fixed the retry unit
+  test to use a fake govpp adapter (the real socketclient waits 3 s per attempt, so the old test could
+  never observe failures). `go test -race ./...` green.
+- **web/** (UI-01): tokens (light/dark, WCAG AA documented), components, ECharts wrappers, theme
+  provider, i18n scaffold. Fixed two type errors (Card `title` prop vs HTML attribute; Vite 8/Rolldown
+  `advancedChunks` instead of `manualChunks`), pinned TypeScript to 5.9 (typescript-eslint 8 rejects
+  TS 7), replaced the Vite template `App.tsx` with an app shell (sidebar nav, header, theme toggle, skip
+  link) and a sample-data Dashboard page, and added 19 unit tests (components, i18n, theme, routing).
+  `pnpm typecheck && pnpm lint && pnpm test && pnpm build` green.
+- **docs:** IPFIX design (TEL-02), test strategy (QA-01), four threat models (SEC-01) added.
+  `markdownlint-cli2 --fix` applied repo-wide (the CI docs job was failing on formatting); fixes are
+  blank lines, `text` on bare fences and angle-bracketed URLs only.
+- License register: added prometheus/client_golang, logrus (govpp transitive) and indirect deps;
+  corrected React Router 8.x, ECharts 6.x, TypeScript 5.9.x rows; `tools/check-deps-registered.sh` passes.
+- Task table: UI-01, AGT-01, TEL-02, QA-01, SEC-01 → done. OS-01/02/03 reset to `todo` (they were
+  marked `doing` with no deliverable on disk). Fixed a stray typo in OPEN-QUESTIONS.md.
+- Housekeeping still open: the three worktrees under `.claude/worktrees/` and their branches can be
+  removed now that their content is on `master` (left in place; see end-of-session note).
+
+### 2026-11-13 — Foundations build-out (Claude + Nadeem)
+
+- INF-01/INF-02: monorepo layout, CODEOWNERS, CONTRIBUTING, CI (Go lint/test/build, web, ClickHouse
+  schema validation, markdownlint, dependency-register check, SBOM), nightly VPP build workflow.
+- DP-01: reproducible VPP 26.06 build scaffold (`dataplane/`), plugin allow-list, `startup.conf` template.
+- DP-02: `pkg/hwprofile` hardware detection, core/queue planner, startup.conf renderer, `hwplan` CLI.
+- TEL-04: ClickHouse schema v1 (`central/migrations/clickhouse/001_schema.sql`) with validation script.
+- FW-01: `pkg/policy` data model, JSON Schema generation and validation, example policy.
+- INF-03: KVM virtual lab (`tools/lab/`) with cloud-init provisioning and smoke test.
+- PERF-01: benchmark framework skeleton (`tests/perf/`: TRex profiles, NDR search, result ingest).
+- Design docs for AGT-02/03/04 (`docs/plan/07-config-store-design.md`).
+
 ### 2026-11-13 — Research and planning (Claude + Nadeem)
+
 - Researched the landscape online (VPP/SFDP, TNSR, VyOS 1.5 VPP, OPNsense/Zenarmor, DANOS, vpp-ndpi, sfw, Suricata↔VPP memif/library experiments, GoFlow2/Akvorado, Malcolm/Arkime/Zeek, RAUC/Mender/OSTree, GeoIP and ruleset licensing).
 - Conclusion: no existing foundation covers the scope; assemble permissive components + own integration (ADR-0001).
 - Wrote CLAUDE.md, research docs, license policy, ADR-0001..0008, vision/scope, architecture, roadmap, performance targets, security plan, task breakdown, glossary, open questions.

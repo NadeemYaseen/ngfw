@@ -21,6 +21,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 ## Dependency register
 
 ### Data plane
+
 | Component | Version target | SPDX | Integration | Status |
 |---|---|---|---|---|
 | FD.io VPP | 26.06 (track 26.10) | Apache-2.0 | core of gencore-dp; our plugins link against it | approved |
@@ -32,6 +33,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | TRex | latest | Apache-2.0 | lab traffic generator (not shipped) | approved |
 
 ### Security engines (separate processes)
+
 | Component | Version | SPDX | Integration | Status |
 |---|---|---|---|---|
 | Suricata | 8.0.x | GPL-2.0-only | separate process; memif/DPDK capture; EVE JSON over unix socket | approved (process boundary) |
@@ -48,17 +50,18 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | Spamhaus DROP/EDROP | live | **custom terms; commercial use needs confirmation** | — | **blocked until verified** |
 
 ### Management / agent
+
 | Component | Version | SPDX | Integration | Status |
 |---|---|---|---|---|
 | Go toolchain | 1.24+ | BSD-3-Clause | all services | approved |
-| govpp | latest | Apache-2.0 | VPP binary/stats API | approved |
+| govpp (go.fd.io/govpp) | 0.13.0 | Apache-2.0 | VPP binary/stats API | approved |
 | GoFlow2 | 2.x | BSD-3-Clause | embedded library for IPFIX/NetFlow/sFlow decode | approved |
 | ClickHouse | 25.x LTS | Apache-2.0 | analytics store (appliance-local + Central) | approved |
 | PostgreSQL | 17 | PostgreSQL License | config/inventory/IAM/audit | approved |
 | NATS + JetStream | 2.11+ | Apache-2.0 | appliance↔Central event bus (optional; gRPC default) | approved |
 | gRPC-Go, protobuf | latest | Apache-2.0 / BSD-3 | APIs | approved |
 | React, TypeScript, Vite | latest | MIT / Apache-2.0 | web UI | approved |
-| Apache ECharts | 5.x | Apache-2.0 | charts (replaces Grafana) | approved |
+| Apache ECharts | 6.x | Apache-2.0 | charts (replaces Grafana); tree-shaken via echarts/core | approved |
 | go-oidc, crewjam/saml, go-webauthn | latest | Apache-2.0 / BSD-2 / BSD-3 | IAM federation & MFA | approved |
 | RAUC | 1.13+ | LGPL-2.1 | OS updater (separate process/binary) | approved |
 | mkosi | latest | LGPL-2.1 (tool only) | image build tool, not shipped | approved |
@@ -68,15 +71,20 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | invopop/jsonschema | 0.14.0 | MIT | JSON Schema generation for policy model (pkg/policy) | approved |
 | pb33f/ordered-map/v2, go.yaml.in/yaml/v4, bahlo/generic-list-go, buger/jsonparser | indirect via jsonschema | Apache-2.0 / MIT+Apache-2.0 / BSD-3 / MIT | indirect Go deps | approved |
 | google/uuid | 1.6+ | BSD-3-Clause | rule ids | approved |
-| React Router | 7.x | MIT | web routing | approved |
+| React Router | 8.x | MIT | web routing | approved |
 | TanStack Query | 5.x | MIT | web data fetching/cache | approved |
 | zod | 3.x/4.x | MIT | web runtime validation | approved |
 | Vitest, Testing Library, Playwright | latest | MIT / MIT / Apache-2.0 | web tests | approved |
 | ESLint, Prettier | latest | MIT | web lint/format | approved |
-| TypeScript | 5.x | Apache-2.0 | web | approved |
+| TypeScript | 5.9.x (6/7 blocked by typescript-eslint peer range) | Apache-2.0 | web | approved |
 | testcontainers-go | latest | MIT | Go integration tests (ClickHouse/PostgreSQL) | approved |
+| prometheus/client_golang | 1.25.0 | Apache-2.0 | agent metrics endpoint (AGT-01) | approved |
+| sirupsen/logrus | 1.10.x | MIT | required by govpp for its internal logging; agent itself uses log/slog | approved (transitive) |
+| beorn7/perks, cespare/xxhash, prometheus/{client_model,common,procfs}, munnerz/goautoneg, golang.org/x/sys, google.golang.org/protobuf | indirect via client_golang | MIT / MIT / Apache-2.0 / BSD-3 / BSD-3 / BSD-3 | indirect Go deps | approved |
+| fsnotify/fsnotify, ftrvxmtrx/fd, kylelemons/godebug, lunixbochs/struc | indirect via govpp | BSD-3 / MIT / Apache-2.0 / MIT | indirect Go deps | approved |
 
 ### Explicitly rejected
+
 | Component | Reason |
 |---|---|
 | Zenarmor / Sensei engine | proprietary |

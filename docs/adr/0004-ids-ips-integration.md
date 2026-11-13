@@ -4,11 +4,13 @@
 - Date: 2026-11-13
 
 ## Context
+
 Suricata (GPLv2) must stay a separate process. Options: AF_PACKET via linux-cp tap
 (slow), DPDK memif vdev from VPP (works per community reports, no RSS on memif),
 libsuricata embedded in VPP (crashes, immature), or VPP snort shm protocol (Snort only).
 
 ## Decision
+
 - Gencore `gsteer` VPP plugin: per-zone-pair policy decides none / IDS copy / IPS inline.
   It hashes flows symmetrically onto N memif queue pairs (one per Suricata worker core),
   and for IPS waits for the packet to return on the paired memif before forwarding
@@ -21,9 +23,11 @@ libsuricata embedded in VPP (crashes, immature), or VPP snort shm protocol (Snor
   (zero copy) and upstream it.
 
 ## Alternatives considered
+
 - libsuricata in-process: license risk (GPL linking) and instability. Rejected.
 - Span to AF_PACKET: ~1–3 Gbps ceiling. Rejected except for low-end profile.
 
 ## Consequences
+
 - Must benchmark memif IPS path early (task PERF-04); if below target, prioritize the shm capture module.
 - Suricata rule management, reload, and tuning become part of gencore-agent (tasks IDS-01..08).

@@ -2,7 +2,7 @@
 
 ## 1. Appliance (one node)
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │ GencoreOS (Debian 13, immutable A/B, RAUC, dm-verity, hardened systemd)     │
 │                                                                             │
@@ -34,6 +34,7 @@
 ```
 
 ### Packet path (forward direction, Phase 2+)
+
 NIC → `ethernet-input` → L2/VLAN → `ip4-input` → **gfw ingress** (zone lookup, session
 lookup/create, policy verdict incl. app if known) → **gdpi** (first N packets per flow;
 updates session app/category; may re-evaluate policy) → **gsteer** (if policy says
@@ -43,12 +44,13 @@ NAT44-ED/NAT64 → IPsec/WireGuard encap if route says so → `ip4-lookup` → *
 interface-output. Reverse direction matches the same session (reflexive).
 
 ### CPU layout (Enterprise reference 24 cores)
+
 - cores 0–1: OS/housekeeping; 2–9: VPP workers (8); 10–15: Suricata workers (6);
   16–19: agent/ClickHouse/capd; 20–23: spare/burst. Configured by hardware profile.
 
 ## 2. Gencore Central
 
-```
+```text
 React/TS UI ──► API gateway (Go, OpenAPI/gRPC-web, authn/z)
                  ├ IAM svc (users, roles, OIDC/SAML, MFA, API keys)      → PostgreSQL
                  ├ Inventory & enrollment (mTLS CA, device certs, groups) → PostgreSQL
@@ -59,9 +61,11 @@ React/TS UI ──► API gateway (Go, OpenAPI/gRPC-web, authn/z)
                  ├ Alerting & reporting (rules, schedules, email/webhook/syslog/CEF)
                  └ Audit log (append-only) → PostgreSQL (+ClickHouse mirror)
 ```
+
 Deployable as a single VM (docker-compose/podman) or Kubernetes (Helm) for scale.
 
 ## 3. Data model highlights
+
 - **Config**: `Device` ← `ConfigVersion` (immutable JSON, schema version, author, diff),
   `PolicyPackage` (objects + rules) assignable to device groups; compile step renders
   device-specific config; agent reports `applied_version` + validation results.
@@ -73,13 +77,16 @@ Deployable as a single VM (docker-compose/podman) or Kubernetes (Helm) for scale
 - **Identity**: `client_identity` (ip, mac, hostname, dhcp fingerprint, user, source, validity) maintained by agent from DHCP/ARP/ND/RADIUS/LDAP.
 
 ## 4. Interfaces and protocols
+
 - Agent ↔ VPP: govpp binary API over unix socket; stats via shared memory segment; EVE and capd via unix sockets; memif for packets.
 - Agent ↔ Central: gRPC/mTLS (device cert from enrollment), bidirectional streams for config push/telemetry; NATS JetStream optional for large fleets.
 - Northbound: REST (OpenAPI 3.1), gRPC, WebSocket for live views; syslog/CEF/JSON export; IPFIX/sFlow ingest; SNMP v3 read-only (via net-snmp? BSD-ish license → check) or our own exporter; Prometheus `/metrics`.
 
 ## 5. High availability
+
 - Phase 3: active/passive pair with VRRP (VPP vrrp plugin), config sync via Central or peer link, connection-less failover.
 - Phase 4: SFDP session export/import for stateful failover; IPsec SA sync via strongSwan HA plugin (evaluate) or re-key on failover.
 
 ## 6. Security architecture
+
 - Management plane reachable only on designated zones; VPP punt filters + nftables on LCP namespace; mTLS everywhere; secrets in `/data/secrets` encrypted (TPM-sealed when present); signed images and rulesets; least-privilege systemd sandboxing; SBOM per release; CVE monitoring (grype) with SLA. See 05-security-and-compliance.md.

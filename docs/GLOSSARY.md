@@ -1,4 +1,5 @@
 # Glossary
+
 - **NGFW** Next-Generation Firewall: stateful firewall + application awareness + IPS + identity.
 - **NVA** Network Virtual Appliance (cloud deployment form of the product).
 - **VPP** FD.io Vector Packet Processing: user-space packet processing graph framework.

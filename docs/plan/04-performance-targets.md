@@ -5,11 +5,13 @@ methodology: NDR/PDR binary search, 64B and IMIX, 60 s trials, 3 runs). Vendor f
 in research docs are unverified and are not targets.
 
 ## Reference platforms
+
 - **ENT-24**: 24 cores (e.g. EPYC 9004/Xeon SPR), 64 GB, Intel E810 2×100G (or 4×25G), NVMe 2 TB.
 - **EDGE-8**: 8 cores (Xeon-D/Atom P/ i5-class), 16 GB, 2×10G (X710/i226).
 - **DC-64**: 64 cores, 256 GB, 2×100G ConnectX-6/E810, NVMe 8 TB (Phase 4).
 
 ## Targets (ENT-24 unless stated), IMIX unless stated
+
 | Metric | Phase 1 (0.1) | GA (1.0) |
 |---|---|---|
 | L3 forwarding, 8 workers, 64B | ≥ 40 Mpps | ≥ 60 Mpps |
@@ -28,6 +30,7 @@ in research docs are unverified and are not targets.
 | EDGE-8 stateful FW / IPS | ≥ 5 Gbps / ≥ 1 Gbps | ≥ 10 Gbps / ≥ 2 Gbps |
 
 ## Method
+
 - `tests/perf/` TRex profiles (stateless + ASTF stateful), results JSON → ClickHouse `perf_runs`, regressions > 5% fail CI nightly.
 - Latency: p50/p99 at 50% NDR.
 - Soak: 72 h at 70% NDR with session churn; zero crashes/leaks (memory growth < 1%).

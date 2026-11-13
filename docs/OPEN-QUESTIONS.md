@@ -15,5 +15,6 @@ Answers go here with date; resolved items move to the bottom.
 11. **Virtual appliance images for public clouds** at GA or later?
 
 ## Resolved
+
 - 2026-11-13: No purchased components; no licenses that restrict commercial use or force opening our code. (Owner)
 - 2026-11-13: Commercial, state-of-the-art product quality bar; not a prototype. (Owner)

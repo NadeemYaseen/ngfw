@@ -42,7 +42,7 @@ firewall engine, DPI/IDS steering, analytics and management ourselves**. See
 
 ## Repository map
 
-```
+```text
 CLAUDE.md                     ← you are here (rules + pointers)
 README.md                     ← public-facing summary
 docs/STATUS.md                ← living status log: what is done, in progress, next (update every session)
@@ -60,7 +60,8 @@ docs/plan/05-security-and-compliance.md ← secure development, hardening, certi
 ```
 
 Source code layout (single Go module `github.com/gencore/ngfw` at repo root; `make` targets in Makefile):
-```
+
+```text
 go.mod, Makefile, CODEOWNERS, CONTRIBUTING.md, .github/workflows/  ← CI (lint/test/build/schema/SBOM; nightly VPP build on self-hosted runner)
 pkg/        shared Go packages: policy (FW-01 model+schema), hwprofile (DP-02 core/queue layout, startup.conf render)
 agent/      gencore-agent (Go): cmd/gencore-agent, internal/{agentcfg,health,vppconn,version,...}
@@ -72,6 +73,7 @@ engines/    Suricata/FRR/strongSwan/Kea/Unbound packaging and config templates
 tests/      conformance, perf (TRex profiles, NDR search), integration, e2e
 tools/      ch-validate.sh, check-deps-registered.sh, lab/ (KVM virtual lab)
 ```
+
 Local toolchain notes: Go is installed at `~/.local/go/bin/go` (not on PATH by default); Node 22 + pnpm 11; Docker available.
 This dev box has ~16 GB free disk: do not run the full VPP Docker build here (needs ~12 GB); use the CI runner.
 
