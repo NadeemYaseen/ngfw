@@ -1,0 +1,97 @@
+package agentcfg
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLoadDefaultsWhenFileMissing(t *testing.T) {
+	cfg, err := Load(filepath.Join(t.TempDir(), "nope.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg != Default() {
+		t.Fatalf("expected defaults, got %+v", cfg)
+	}
+}
+
+func TestLoadFileAndEnvOverride(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "agent.json")
+	body := `{"listen_addr":"0.0.0.0:9200","log_level":"debug","vpp":{"reconnect_min":"1s","reconnect_max":"5s"}}`
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvPrefix+"LOG_LEVEL", "warn")
+	t.Setenv(EnvPrefix+"VPP_API_SOCKET", "/tmp/api.sock")
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ListenAddr != "0.0.0.0:9200" {
+		t.Errorf("listen_addr = %q", cfg.ListenAddr)
+	}
+	if cfg.LogLevel != "warn" {
+		t.Errorf("env override failed: log_level = %q", cfg.LogLevel)
+	}
+	if cfg.VPP.APISocket != "/tmp/api.sock" {
+		t.Errorf("env override failed: api_socket = %q", cfg.VPP.APISocket)
+	}
+	if cfg.VPP.ReconnectMin.Std() != time.Second || cfg.VPP.ReconnectMax.Std() != 5*time.Second {
+		t.Errorf("durations not parsed: %+v", cfg.VPP)
+	}
+	if cfg.DataDir != "/data/gencore" {
+		t.Errorf("default not kept: %q", cfg.DataDir)
+	}
+}
+
+func TestLoadRejectsUnknownFieldAndBadValues(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "agent.json")
+	if err := os.WriteFile(p, []byte(`{"bogus":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "bogus") {
+		t.Fatalf("expected unknown field error, got %v", err)
+	}
+	t.Setenv(EnvPrefix+"VPP_RECONNECT_MIN", "banana")
+	if _, err := Load(""); err == nil {
+		t.Fatal("expected duration parse error")
+	}
+}
+
+func TestDurationJSONRoundTrip(t *testing.T) {
+	var d Duration
+	if err := d.UnmarshalJSON([]byte(`"1m30s"`)); err != nil || d.Std() != 90*time.Second {
+		t.Fatalf("string form: %v %v", d, err)
+	}
+	if err := d.UnmarshalJSON([]byte(`1000`)); err != nil || d.Std() != time.Microsecond {
+		t.Fatalf("int form: %v %v", d, err)
+	}
+	if err := d.UnmarshalJSON([]byte(`true`)); err == nil {
+		t.Fatal("expected error for bool")
+	}
+	b, err := Duration(2 * time.Second).MarshalJSON()
+	if err != nil || string(b) != `"2s"` {
+		t.Fatalf("marshal: %s %v", b, err)
+	}
+}
+
+func TestValidate(t *testing.T) {
+	cfg := Default()
+	cfg.LogLevel = "loud"
+	cfg.VPP.ReconnectMax = cfg.VPP.ReconnectMin / 2
+	cfg.ListenAddr = ""
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	for _, want := range []string{"log_level", "reconnect_max", "listen_addr"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q should mention %s", err, want)
+		}
+	}
+}

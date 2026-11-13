@@ -8,3 +8,6 @@ build/
 *.pcapng
 .claude/
 tools/lab/lab.env.local
+bin/
+cover.out
+sbom.cdx.json
