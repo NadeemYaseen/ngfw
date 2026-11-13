@@ -1,0 +1,83 @@
+# License Policy and Dependency Register
+
+Owner rule (2026-11-13): *"This will be our product completely — don't involve or put
+something that needs buying or whose license prohibits."*
+
+## Policy
+
+| Class | Licenses | Allowed use |
+|---|---|---|
+| **Permissive** | Apache-2.0, MIT, BSD-2/3, ISC, MPL-2.0 (file-level), Zlib, OpenSSL/Apache | Link, modify, embed, redistribute. Preferred. |
+| **Weak copyleft** | LGPL-2.1 / LGPL-3.0 | **Dynamic linking only**, unmodified or with our modifications published for that library only. Never statically link into proprietary code. |
+| **Strong copyleft** | GPL-2.0 / GPL-3.0 | **Separate process only**, communicating via sockets/files/shared memory protocols. We ship unmodified upstream packages; if we patch, we publish the patched source of that package only. Never link. |
+| **Network copyleft** | AGPL-3.0 | **Forbidden** inside the product. External integration via public API only (e.g. a customer's own MISP). |
+| **Source-available / proprietary** | SSPL, BSL, Elastic-2.0, commercial EULAs, OEM-only | **Forbidden.** |
+| **Data licenses** | CC0, CC-BY-4.0 (attribution in UI "About"), public domain | Allowed. CC-BY-SA data: allowed only if kept as separate data files and attributed; **CC-BY-NC forbidden**. |
+
+Procedure: before adding a dependency, append a row to the register below, with license
+verified from the upstream LICENSE file (not from a blog). Record SPDX identifier.
+Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
+
+## Dependency register
+
+### Data plane
+| Component | Version target | SPDX | Integration | Status |
+|---|---|---|---|---|
+| FD.io VPP | 26.06 (track 26.10) | Apache-2.0 | core of gencore-dp; our plugins link against it | approved |
+| DPDK | 25.11 (as bundled by VPP 26.02+) | BSD-3-Clause | VPP driver backend | approved |
+| rdma-core | 60.x | (BSD-2 OR GPL-2.0) dual | VPP rdma plugin (Mellanox) | approved (BSD option) |
+| nDPI (libndpi) | 4.14+ / 5.x | LGPL-3.0-or-later | **dynamic link** from gdpi plugin | approved with constraint |
+| vpp-ndpi (reference code) | git (2026) | Apache-2.0 | code may be borrowed with NOTICE attribution | approved as reference |
+| sfw (justindthomas) | git | LGPL-3.0 OR GPL-3.0 | **reference only**, no code copy | reference only |
+| TRex | latest | Apache-2.0 | lab traffic generator (not shipped) | approved |
+
+### Security engines (separate processes)
+| Component | Version | SPDX | Integration | Status |
+|---|---|---|---|---|
+| Suricata | 8.0.x | GPL-2.0-only | separate process; memif/DPDK capture; EVE JSON over unix socket | approved (process boundary) |
+| libdaq (for optional Snort path) | 3.x | GPL-2.0 | not shipped in v1 | deferred |
+| Zeek | 7.x | BSD-3-Clause | separate process, optional | approved (Phase 3) |
+| strongSwan | 6.x | GPL-2.0-or-later | separate process; vpp-sswan plugin (Apache, in VPP tree) | approved (process boundary) |
+| FRR | 10.x | GPL-2.0-or-later | separate process via linux-cp; configured via vtysh/northbound | approved (process boundary) |
+| Kea DHCP | 2.6+ | MPL-2.0 | separate process, hook/REST API | approved |
+| Unbound | 1.2x | BSD-3-Clause | separate process; RPZ for DNS filtering | approved |
+| chrony | 4.x | GPL-2.0 | separate process | approved |
+| ET Open rules | daily | BSD (most), GPL-2.0 (some SIDs) | data, redistributed with headers intact | approved; verify per release (task IDS-07) |
+| abuse.ch feeds (URLhaus, ThreatFox, SSLBL, Feodo, MalwareBazaar) | live | CC0-1.0 | data | approved |
+| UT1 URL blacklists | live | CC-BY-SA-4.0 | separate data files with attribution | approved with constraint |
+| Spamhaus DROP/EDROP | live | **custom terms; commercial use needs confirmation** | — | **blocked until verified** |
+
+### Management / agent
+| Component | Version | SPDX | Integration | Status |
+|---|---|---|---|---|
+| Go toolchain | 1.24+ | BSD-3-Clause | all services | approved |
+| govpp | latest | Apache-2.0 | VPP binary/stats API | approved |
+| GoFlow2 | 2.x | BSD-3-Clause | embedded library for IPFIX/NetFlow/sFlow decode | approved |
+| ClickHouse | 25.x LTS | Apache-2.0 | analytics store (appliance-local + Central) | approved |
+| PostgreSQL | 17 | PostgreSQL License | config/inventory/IAM/audit | approved |
+| NATS + JetStream | 2.11+ | Apache-2.0 | appliance↔Central event bus (optional; gRPC default) | approved |
+| gRPC-Go, protobuf | latest | Apache-2.0 / BSD-3 | APIs | approved |
+| React, TypeScript, Vite | latest | MIT / Apache-2.0 | web UI | approved |
+| Apache ECharts | 5.x | Apache-2.0 | charts (replaces Grafana) | approved |
+| go-oidc, crewjam/saml, go-webauthn | latest | Apache-2.0 / BSD-2 / BSD-3 | IAM federation & MFA | approved |
+| RAUC | 1.13+ | LGPL-2.1 | OS updater (separate process/binary) | approved |
+| mkosi | latest | LGPL-2.1 (tool only) | image build tool, not shipped | approved |
+| Debian | 13 (trixie) | DFSG-free mix (GPL kernel etc.) | base OS, unmodified packages | approved |
+| syft / grype | latest | Apache-2.0 | SBOM + CVE scanning in CI | approved |
+| DB-IP Lite / IPinfo Lite | monthly | CC-BY-4.0 / IPinfo free terms | GeoIP/ASN data | approved with attribution |
+
+### Explicitly rejected
+| Component | Reason |
+|---|---|
+| Zenarmor / Sensei engine | proprietary |
+| ipoque R&S vPACE (VPP DPI) | commercial OEM |
+| ntop nProbe, nProbe Cento, n2disk | commercial |
+| ntopng | GPL-3 web app; we build our own UI |
+| ET Pro ruleset | commercial OEM license |
+| MaxMind GeoLite2 (redistribution) | paid redistribution license |
+| Grafana, Grafana Loki | AGPL-3.0 |
+| Akvorado, MISP (embedded) | AGPL-3.0 |
+| Elasticsearch / Kibana | SSPL/Elastic-2.0 |
+| Mender server | enterprise license (client is Apache-2 but we chose RAUC) |
+| Netgate TNSR / VPF | commercial; source not published |
+| Snort 3 Subscriber rules | commercial |

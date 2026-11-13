@@ -1,0 +1,221 @@
+# Work Breakdown Structure (WBS)
+
+Conventions: `ID | Title | Phase | Size (S≤1w, M≤3w, L≤6w, XL>6w) | Depends on | Status`.
+Status values: todo / doing / done / blocked. Each task lists **Deliverable** and
+**Acceptance** (how we know it is done). Update status in place; never delete tasks.
+Owner column is filled when staffing is known.
+
+---
+## INF — Infrastructure, CI, repo
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| INF-01 | Monorepo layout, branching model, conventional commits, CODEOWNERS | 0 | S | – | todo |
+| INF-02 | CI pipeline skeleton (lint, unit, build VPP/agent/UI containers, artifact registry) | 0 | M | INF-01 | todo |
+| INF-03 | Virtual lab on KVM: 3-node topology (client, appliance, server) + TRex VM, spun up by CI | 0 | M | INF-02 | todo |
+| INF-04 | SBOM (syft) + CVE scan (grype) stage; fail on critical | 0 | S | INF-02 | todo |
+| INF-05 | Release signing infrastructure plan (HSM/offline key, cosign for containers, RAUC cert) | 1 | M | INF-02 | todo |
+| INF-06 | Nightly performance CI job on physical lab, results → ClickHouse `perf_runs`, regression gate | 1 | M | LAB-01, PERF-01 | todo |
+- INF-01 Deliverable: repo skeleton per CLAUDE.md map, `Makefile`/`task` entry points. Acceptance: fresh clone builds docs and lints.
+- INF-03 Acceptance: `make lab-up` yields a reachable appliance VM running VPP with virtio; e2e smoke test passes in CI.
+
+## LAB — Physical lab
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| LAB-01 | Procure/rack 2× ENT-24 appliances, 1 TRex server (2×100G), 1 switch; cabling diagram | 0 | M | OPEN-Q2 | blocked |
+| LAB-02 | TRex install, stateless + ASTF profiles (64B/IMIX, NAT, HTTP), remote control scripts | 0 | S | LAB-01 | todo |
+| LAB-03 | Out-of-band management (IPMI), PXE/HTTP boot for image testing, power control | 0 | S | LAB-01 | todo |
+
+## OS — GencoreOS
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| OS-01 | mkosi Debian 13 minimal image: read-only root, dm-verity, `/data` + `/var/log` volumes, systemd | 0 | M | INF-02 | todo |
+| OS-02 | Kernel/boot tuning profile: hugepages (1G), isolcpus/nohz_full/rcu_nocbs, IOMMU, vfio-pci binding service, irqbalance policy | 0 | S | OS-01 | todo |
+| OS-03 | RAUC A/B: slot layout, bundle format, signing, install/activate/rollback, health-check hook (VPP up, agent up, mgmt reachable) | 0 | M | OS-01 | todo |
+| OS-04 | Installer: ISO/USB with TUI (disk, mgmt IP, admin password), unattended answer file; qcow2/OVA export | 1 | M | OS-03 | todo |
+| OS-05 | Hardware profiles (EDGE-8/ENT-24/DC-64/VIRT): CPU layout, hugepage sizing, ClickHouse on/off, capture disk; auto-detect at first boot | 1 | M | OS-02 | todo |
+| OS-06 | systemd hardening of all services (sandboxing, users, seccomp), no-SSH default, console login | 1 | S | OS-01 | todo |
+| OS-07 | Hardware Compatibility List process + NIC driver matrix (DPDK ice/i40e/ixgbe/mlx5, rdma, avf, af_xdp fallback) | 1 | S | DP-01 | todo |
+| OS-08 | Support bundle generator (configs, logs, VPP show outputs, perf counters), redaction | 1 | S | AGT-01 | todo |
+| OS-09 | Cloud images (AWS ENA, Azure, GCP) with cloud-init bootstrap | 3 | M | OS-04 | todo |
+| OS-10 | UEFI Secure Boot (shim/signed kernel) + TPM2-sealed `/data` encryption option | 4 | L | OS-03, SEC-02 | todo |
+- OS-03 Acceptance: install bundle B while running A, reboot into B; kill health check → automatic rollback to A within 2 reboots.
+
+## DP — Data plane (VPP) build and base features
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| DP-01 | Reproducible VPP 26.06 + DPDK build (Debian packages), plugin allow-list, `startup.conf` generator, `dataplane/VERSIONS` | 0 | M | INF-02 | todo |
+| DP-02 | CPU/NIC layout and RSS configuration per hardware profile; worker/queue mapping; symmetric RSS hash | 0 | S | DP-01, OS-05 | todo |
+| DP-03 | Baseline benchmarks: L3 fwd, 1k-rule ACL, NAT44-ED, IPsec, WireGuard on ENT-24 (report in docs/perf/) | 0 | M | DP-01, LAB-02 | todo |
+| DP-04 | linux-cp + linux-nl integration: netns `dataplane`, interface mirroring, FRR route sync, punt policies for mgmt/ICMP/DHCP/VRRP | 1 | M | DP-01 | todo |
+| DP-05 | L2 features: bridge domains, VLAN sub-interfaces, LACP bonds, MTU, LLDP | 1 | M | DP-04 | todo |
+| DP-06 | L3 features: IPv4/IPv6, VRF, static routes, ECMP, uRPF, ABF policy routing, ICMP handling, path MTU | 1 | M | DP-04 | todo |
+| DP-07 | VPN data path: IPsec ESP tunnels + vpp-sswan hookup; WireGuard plugin wiring; route-based tunnel interfaces; QAT/crypto engine selection | 1 | L | DP-06, ENG-03 | todo |
+| DP-08 | QoS: policers per rule/app, interface shaping, DSCP marking | 2 | M | FW-03 | todo |
+| DP-09 | VRRP for HA + interface tracking | 3 | S | DP-06 | todo |
+| DP-10 | VPP upgrade cadence: move to next release, regression suite, patch rebase (recurring) | all | S | DP-01 | todo |
+| DP-11 | Upstream contributions process (patches in `dataplane/patches/`, Gerrit submissions) | 1 | S | DP-01 | todo |
+
+## FW — Firewall policy engine (gfw)
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| FW-01 | Policy data model v1: zones, interfaces→zones, address/FQDN/geo objects, service objects, app objects (placeholder), schedules, rule (zone pair, match, action allow/deny/reject, log, IPS profile, capture profile), NAT rules (SNAT pool/interface, DNAT/port-forward, 1:1, NAT64), default policies; JSON Schema + Go types + validation | 1 | M | AGT-02 | todo |
+| FW-02 | gfw-compiler: policy → VPP acl (permit+reflect/deny), ordering, tags for logging, incremental diffs (minimal churn on change) | 1 | L | FW-01, DP-06 | todo |
+| FW-03 | NAT compiler: NAT rules → nat44-ed (pools, static, port forwards, hairpin), nat64; session limits; interaction tests with ACL reflect | 1 | M | FW-02 | todo |
+| FW-04 | FQDN objects resolver (Unbound events) and geo-IP objects → ACL sets with periodic refresh | 2 | M | FW-02, ENG-05 | todo |
+| FW-05 | Session visibility: live session table (from acl/nat44 sessions), per-rule hit counters, rule logs (start/end) into ClickHouse | 1 | M | FW-02, TEL-01 | todo |
+| FW-06 | DoS protection v1: SYN flood thresholds, per-source session limits, bogon/uRPF defaults | 2 | M | FW-03 | todo |
+| FW-07 | Firewall conformance test suite (stateful behaviours, TCP state edge cases, ICMP errors, NAT RFC 4787/5382/5508 behaviours, IPv6) runnable against any engine | 1 | L | FW-03, INF-03 | todo |
+| FW-08 | **gfw v2 on SFDP**: Gencore session plugin (tenants per zone, service chain: policy→dpi→steer→nat→log), session table sizing, timers, handoff | 4 | XL | DP-10, ADR-0003 | todo |
+| FW-09 | gfw v2 ALGs (FTP, SIP, TFTP, PPTP), per-session logging, session limits, HA session export/import | 4 | L | FW-08 | todo |
+| FW-10 | Cut-over: FW-07 parity, perf parity, migration of running configs to gfw v2 | 4 | M | FW-08, FW-09 | todo |
+- FW-02 Acceptance: 10k-rule policy compiles in < 1 s; change of one rule touches only affected ACL; FW-07 suite green.
+
+## DPI — gdpi plugin (nDPI)
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| DPI-01 | nDPI packaging (libndpi .deb, pinned version), license compliance notes, ABI check in CI | 2 | S | DP-01 | todo |
+| DPI-02 | gdpi plugin core: feature-arc node ip4/ip6, per-worker bihash flow table, classify first N packets, buffer-metadata result, flow expiry | 2 | L | DPI-01, DP-06 | todo |
+| DPI-03 | Metadata extraction: app, category, SNI/hostname, JA4/JA3, nDPI risks, confidence; binary API + CLI + stats | 2 | M | DPI-02 | todo |
+| DPI-04 | Policy integration: app objects in FW-01, app-aware allow/deny (mid-flow re-verdict), rate limit/DSCP via policer | 2 | M | DPI-03, FW-02 | todo |
+| DPI-05 | DPI records export: Gencore IPFIX enterprise IEs (PEN) or shm ring to agent; one record per flow at classification and at end | 2 | M | DPI-03, TEL-02 | todo |
+| DPI-06 | Custom app signatures (nDPI custom protocols file) managed from UI/Central; signature update pipeline | 3 | S | DPI-03 | todo |
+| DPI-07 | Performance tuning & fuzzing (packet fuzz into nDPI boundaries), memory caps, bypass for unclassifiable after N packets | 2 | M | DPI-02 | todo |
+
+## IDS — Suricata integration (gsteer)
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| IDS-01 | Suricata 8 packaging with DPDK support, pinned, systemd unit, EAL isolation (file-prefix), core pinning from hardware profile | 2 | S | DP-01, OS-05 | todo |
+| IDS-02 | gsteer plugin: per-zone-pair inspection mode (none/IDS/IPS), symmetric flow hash → N memif queue pairs, copy vs divert, return-path reinjection, fail-open/closed, health watchdog | 2 | L | DP-06, FW-02 | todo |
+| IDS-03 | Suricata DPDK memif capture config generator (N workers ↔ N memif), IPS copy-mode, mempool sizing; reload without packet loss | 2 | M | IDS-01, IDS-02 | todo |
+| IDS-04 | Elephant-flow/app bypass: gdpi-driven and byte-count-driven bypass marking in gsteer; Suricata bypass events | 2 | M | IDS-02, DPI-03 | todo |
+| IDS-05 | EVE consumer in agent: unix socket, schema mapping → ClickHouse `ids_alerts`, `dns/tls/http_events`, `fileinfo`; backpressure | 2 | M | AGT-05 | todo |
+| IDS-06 | Rule management: sources (ET Open, abuse.ch, Gencore, custom upload), scheduled fetch, categories→profiles, enable/disable/drop conversion, suppression/threshold, rule validation (`-T`), reload | 2 | L | IDS-01 | todo |
+| IDS-07 | Ruleset license audit automation: parse headers per release, record GPL SIDs, generate NOTICE | 2 | S | IDS-06 | todo |
+| IDS-08 | IPS profiles attachable to firewall rules (FW-01), per-rule alert/drop policy, UI | 2 | M | IDS-06, FW-01 | todo |
+| IDS-09 | Zero-copy Suricata capture module speaking VPP snort shm protocol (if PERF-04 misses target); upstream | 4 | XL | PERF-04 | todo |
+| IDS-10 | Optional Zeek sensor on mirrored memif; logs → ClickHouse | 3 | M | IDS-02 | todo |
+- IDS-02 Acceptance: Suricata crash → traffic continues (fail-open) or blocks (fail-closed) within 100 ms as configured; no VPP crash.
+
+## TEL — Telemetry, flows, correlation
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| TEL-01 | VPP stats segment → Prometheus exporter + internal metrics API (interfaces, nodes, sessions, errors) | 1 | S | AGT-01 | todo |
+| TEL-02 | IPFIX design: flowprobe L3/L4 config, Gencore PEN application (OPEN-Q7), IE registry doc, template versions | 1 | S | – | todo |
+| TEL-03 | Embedded IPFIX/NetFlow/sFlow collector in agent using GoFlow2 library; decode flowprobe + gdpi IEs; batch to ClickHouse | 1 | M | TEL-02, AGT-05 | todo |
+| TEL-04 | ClickHouse schema v1: `flows`, `sessions`, `ids_alerts`, protocol event tables, `client_stats_1m` MVs, TTL/retention, compression codecs | 1 | M | – | todo |
+| TEL-05 | Identity sources: Kea lease events, VPP ARP/ND tables, RADIUS accounting listener, LDAP/AD user→IP (Phase 3), captive portal (Phase 5) → `client_identity` | 2 | M | ENG-04 | todo |
+| TEL-06 | Correlation engine v1: join flows + DPI + alerts + NAT translations + identity into `sessions`; windowing, late data; stream to local CH or Central | 2 | L | TEL-03, TEL-04, TEL-05, IDS-05 | todo |
+| TEL-07 | Client analytics: per-client/user bandwidth, apps, destinations, risks, timeline; device fingerprinting (DHCP options, JA4, UA) | 2 | M | TEL-06 | todo |
+| TEL-08 | GeoIP/ASN enrichment (DB-IP Lite / IPinfo Lite) with attribution, monthly update job | 3 | S | TEL-03 | todo |
+| TEL-09 | Third-party flow ingestion in Central (routers/switches), sampling normalization, interface naming via SNMP (optional) | 3 | M | CEN-06 | todo |
+| TEL-10 | Anomaly baselines (per client/app/zone EWMA + seasonal), alert rules, tunable | 3 | M | TEL-07 | todo |
+| TEL-11 | Syslog/CEF/JSON export of alerts/logs; SIEM connectors | 3 | S | TEL-06 | todo |
+
+## CAP — Forensics and capture
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| CAP-01 | gcap VPP node: capture profiles (zone pair/app/5-tuple filter/alert-triggered), snaplen, per-session ring for pre-alert window, memif ring out | 3 | L | FW-02, IDS-02 | todo |
+| CAP-02 | capd: memif consumer, pcapng segment writer (NVMe, direct I/O), rotation, retention by size/time, encryption at rest option | 3 | M | CAP-01 | todo |
+| CAP-03 | Capture index in ClickHouse (session ↔ file/offset/time), slice extraction API, download with filters | 3 | M | CAP-02, TEL-04 | todo |
+| CAP-04 | UI: capture profiles, live/scheduled captures, session→pcap download, alert→pcap | 3 | M | CAP-03, UI-06 | todo |
+| CAP-05 | Capture performance to 10 Gbps sustained; drop accounting | 4 | M | CAP-02 | todo |
+
+## ENG — Engines/services packaging (separate processes)
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| ENG-01 | FRR packaging + agent renderer (BGP, OSPF, BFD, route maps, prefix lists), vtysh/reload, state readback | 1 | L | DP-04 | todo |
+| ENG-02 | Kea DHCPv4/v6 server & relay renderer; lease event hook → agent | 1 | M | DP-04 | todo |
+| ENG-03 | strongSwan + vpp-sswan: IKEv2 site-to-site, remote-access (EAP-MSCHAPv2/certs), dead-peer detection, SA readback | 1 | L | DP-07 | todo |
+| ENG-04 | Unbound resolver renderer with RPZ-based DNS filtering lists, DoT upstream, per-zone views | 1 | M | DP-04 | todo |
+| ENG-05 | Threat feed pipeline (abuse.ch, UT1 categories, Tor exits, bogons): fetch, verify, normalize, distribute to appliances; attribution | 2 | M | CEN-05 | todo |
+| ENG-06 | chrony, LLDP, SNMPv3 (read-only) or Prometheus-only decision, syslog-ng/rsyslog forwarding | 1 | S | OS-01 | todo |
+
+## AGT — gencore-agent
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| AGT-01 | Agent skeleton: process model, logging, metrics, health endpoint, systemd integration, govpp connection management & VPP restart recovery | 0 | M | DP-01 | todo |
+| AGT-02 | Config store: schema-versioned JSON, candidate/running/startup, validate → commit (two-phase across renderers) → rollback on failure, history, diff, import/export, migrations | 1 | L | AGT-01 | todo |
+| AGT-03 | govpp renderer framework: desired-state reconciliation for interfaces, IPs, routes, VRFs, ACLs, NAT, tunnels; idempotent; readback & drift detection | 1 | L | AGT-02, DP-06 | todo |
+| AGT-04 | Renderers for FRR/Kea/Unbound/strongSwan/Suricata/systemd with validation (`-T` style dry-runs) | 1 | L | AGT-03, ENG-01..04 | todo |
+| AGT-05 | Telemetry pipeline framework: sources (stats, IPFIX, EVE, leases) → batcher → ClickHouse (local/remote) with disk-backed buffer and backpressure | 1 | M | AGT-01, TEL-04 | todo |
+| AGT-06 | Local API: REST (OpenAPI 3.1) + gRPC + WebSocket live streams; authn (local users, API keys), authz (roles), audit log | 1 | M | AGT-02 | todo |
+| AGT-07 | Central link: enrollment (token → mTLS cert), bidirectional gRPC stream (config push, telemetry, commands), offline operation & reconciliation | 2 | M | AGT-06, CEN-02 | todo |
+| AGT-08 | Updater: RAUC bundle fetch (from Central or URL), verify, staged install, maintenance windows, rollback reporting | 1 | M | OS-03, AGT-06 | todo |
+| AGT-09 | Backup/restore (config + secrets), factory reset, config snapshots | 1 | S | AGT-02 | todo |
+| AGT-10 | HA pair: peer discovery, config sync, VRRP orchestration, failover tests | 3 | L | DP-09, AGT-02 | todo |
+| AGT-11 | Session sync for gfw v2 (SFDP export/import over dedicated link) | 4 | L | FW-09, AGT-10 | todo |
+
+## UI — Web UI (React/TypeScript)
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| UI-01 | Design system: tokens, components, dark/light, accessibility, i18n scaffold; ECharts wrappers | 1 | M | – | todo |
+| UI-02 | Setup wizard + system pages (interfaces, hardware profile, updates, backup, users, support bundle) | 1 | M | UI-01, AGT-06 | todo |
+| UI-03 | Networking pages: interfaces/VLAN/bond, routing (static, BGP, OSPF), DHCP, DNS, VPN (IPsec, WireGuard) | 1 | L | UI-02 | todo |
+| UI-04 | Policy editor: zones, objects, rule table with drag/reorder, bulk edit, hit counters, search, NAT rules, commit/diff/rollback UX | 1 | L | UI-02, FW-01 | todo |
+| UI-05 | Dashboards v1: traffic, interfaces, top talkers/apps/countries, sessions, system health | 1 | M | UI-01, TEL-04 | todo |
+| UI-06 | Explorers: sessions, flows, clients/users timeline, IDS alerts with drill-down and pivoting | 2 | L | TEL-06, TEL-07 | todo |
+| UI-07 | Application control & IPS profile pages, threat feed status, rule tuning | 2 | M | DPI-04, IDS-08 | todo |
+| UI-08 | Central mode: fleet overview, device groups, policy packages/templates, deploy wizard with preview/diff, firmware/ruleset rollout, IAM, audit | 2 | XL | CEN-03..05 | todo |
+| UI-09 | Reports and alerting configuration pages | 3 | M | CEN-07 | todo |
+| UI-10 | E2E test suite (Playwright), visual regression, accessibility audit | 2 | M | UI-04 | todo |
+
+## CEN — Gencore Central (Go services)
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| CEN-01 | Service skeleton, PostgreSQL migrations, API gateway, OpenAPI, deployment (compose + Helm) | 2 | M | INF-02 | todo |
+| CEN-02 | Enrollment & inventory: internal CA, device certs rotation, groups, tags, health | 2 | M | CEN-01 | todo |
+| CEN-03 | IAM: users, roles/RBAC (scoped by device group), OIDC/SAML, TOTP/WebAuthn MFA, API keys, sessions | 2 | L | CEN-01 | todo |
+| CEN-04 | Policy & config service: shared objects, policy packages, templates with variables, per-device overrides, compile → device config, versions, diff, scheduled push, rollback, drift detection | 2 | XL | CEN-02, FW-01 | todo |
+| CEN-05 | Release service: GencoreOS bundles, rulesets, feeds, signatures; staged rollouts (canary %), maintenance windows | 2 | M | CEN-02, INF-05 | todo |
+| CEN-06 | Telemetry ingest at scale: gRPC streams/NATS, ClickHouse cluster schema (sharding/replication), 3rd-party flows | 2 | L | CEN-01, TEL-04 | todo |
+| CEN-07 | Alerting & reporting: rule engine, channels (email/webhook/syslog), scheduled PDF/CSV reports, templates | 3 | M | CEN-06 | todo |
+| CEN-08 | Audit log (append-only, hash-chained), export; compliance views | 2 | S | CEN-03 | todo |
+| CEN-09 | Multi-tenancy (MSSP) model & data isolation | 5 | L | CEN-03 | todo |
+| CEN-10 | Scale test: 1,000 simulated agents, 200k flows/s ingest, policy push to 1,000 devices < 5 min | 3 | M | CEN-04, CEN-06 | todo |
+
+## PERF — Performance engineering
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| PERF-01 | Benchmark framework: TRex profiles, NDR/PDR search, latency, result schema, report generator | 0 | M | LAB-02 | todo |
+| PERF-02 | Phase-1 targets validation (FW, NAT, IPsec, WG) and tuning guide | 1 | M | PERF-01, FW-03 | todo |
+| PERF-03 | gdpi overhead measurement & optimization (prefetch, batching, flow table sizing) | 2 | M | DPI-02 | todo |
+| PERF-04 | **Suricata over memif IPS benchmark** (decides IDS-09): throughput, latency, loss vs. workers | 2 | M | IDS-03 | todo |
+| PERF-05 | 72 h soak with session churn; leak/crash detection | 2 | S | PERF-02 | todo |
+| PERF-06 | GA targets validation incl. gfw v2, 100G, QAT; publish datasheet numbers | 4 | L | FW-10 | todo |
+
+## QA — Quality
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| QA-01 | Test strategy doc; unit/integration/e2e/perf/security pyramids; coverage gates | 0 | S | INF-02 | todo |
+| QA-02 | VPP plugin tests in VPP `make test` framework for gfw/gdpi/gsteer/gcap | 2 | M | FW-02 | todo |
+| QA-03 | Conformance suites (FW-07) + VPN interop (strongSwan↔Cisco/Fortinet/Linux), routing interop (FRR↔other vendors) | 1 | L | FW-07, ENG-01, ENG-03 | todo |
+| QA-04 | Upgrade/rollback matrix tests per release (N-2 → N) | 1 | S | OS-03 | todo |
+| QA-05 | Chaos tests: process kills (VPP/Suricata/agent), NIC flaps, disk full, clock jumps | 3 | M | AGT-10 | todo |
+
+## SEC — Security program
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| SEC-01 | Threat models for data plane, agent API, Central, update path | 1 | M | – | todo |
+| SEC-02 | Key ceremony & signing policy (images, bundles, rules, containers) | 1 | S | INF-05 | todo |
+| SEC-03 | Fuzzing harnesses for gfw/gdpi/gcap parsers & agent decoders (IPFIX, EVE); continuous fuzz job | 2 | M | DPI-02 | todo |
+| SEC-04 | Management-plane hardening: punt filters, nftables in LCP ns, TLS policy, lockout, CSP, secure headers | 1 | S | AGT-06 | todo |
+| SEC-05 | Secrets & encryption at rest (TPM where available), pcap encryption option | 3 | M | OS-10 | todo |
+| SEC-06 | External penetration test + remediation | 4 | M | all | todo |
+| SEC-07 | Vulnerability disclosure policy, CVE monitoring SLA operations | 3 | S | INF-04 | todo |
+
+## DOC — Documentation & product
+| ID | Title | Ph | Size | Depends | Status |
+|---|---|---|---|---|---|
+| DOC-01 | Docs site (static, versioned): admin guide, API reference (generated), release notes, HCL | 1 | M | AGT-06 | todo |
+| DOC-02 | Third-party notices/NOTICE file generation from dependency register; About page attribution | 1 | S | INF-04 | todo |
+| DOC-03 | Datasheet, architecture whitepaper, competitive positioning | 3 | M | PERF-02 | todo |
+| DOC-04 | Entitlement/licensing system for Gencore product (offline-capable license files, feature flags) | 4 | M | CEN-05 | todo |
+| DOC-05 | Support processes: tiers, SLA, support bundle intake, knowledge base | 4 | S | OS-08 | todo |
+
+---
+## Critical path (first 9 months)
+LAB-01 → DP-01/DP-03 → DP-04/06 → AGT-02/03 → FW-01/02/03 → UI-04 → **M1** → DPI-02 →
+IDS-02/03 → PERF-04 → TEL-06 → CEN-04 → **M2**.
+
+## Immediate next tasks (can start without hardware)
+INF-01, INF-02, INF-03, QA-01, OS-01, DP-01, AGT-01, TEL-02, TEL-04, FW-01 (model only), UI-01, SEC-01.

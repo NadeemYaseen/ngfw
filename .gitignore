@@ -1,0 +1,8 @@
+*.swp
+*.pyc
+node_modules/
+dist/
+build/
+.env
+*.pcap
+*.pcapng

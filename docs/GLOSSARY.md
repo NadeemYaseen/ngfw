@@ -1,0 +1,22 @@
+# Glossary
+- **NGFW** Next-Generation Firewall: stateful firewall + application awareness + IPS + identity.
+- **NVA** Network Virtual Appliance (cloud deployment form of the product).
+- **VPP** FD.io Vector Packet Processing: user-space packet processing graph framework.
+- **DPDK** Data Plane Development Kit: user-space NIC drivers and packet libraries used by VPP.
+- **SFDP** StateFul Data Plane: VPP's session-tracking framework (2026) used by Gencore's Phase-4 firewall engine.
+- **linux-cp / LCP** VPP plugin mirroring VPP interfaces into Linux so FRR etc. can run.
+- **memif** shared-memory packet interface between VPP and another process (Suricata, capd).
+- **govpp** Go client for the VPP binary API.
+- **nDPI** ntop deep packet inspection library (LGPL).
+- **IPFIX** IP Flow Information Export (RFC 7011); **flowprobe** is VPP's IPFIX exporter plugin.
+- **GoFlow2** Go library/collector for NetFlow/IPFIX/sFlow.
+- **EVE** Suricata's JSON event output.
+- **ET Open** Emerging Threats open IDS ruleset.
+- **gfw / gdpi / gsteer / gcap** Gencore VPP plugins: firewall, DPI, IDS steering, capture.
+- **gencore-agent / capd** Gencore appliance control daemon / capture daemon.
+- **Gencore Central** fleet management platform.
+- **GencoreOS** appliance operating system image.
+- **RAUC** Robust Auto-Update Controller: A/B image updater.
+- **TRex** Cisco's open-source traffic generator used for benchmarks.
+- **NDR/PDR** Non-/Partial-Drop Rate (CSIT benchmark terms).
+- **HCL** Hardware Compatibility List.

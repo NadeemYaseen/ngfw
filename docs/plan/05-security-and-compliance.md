@@ -1,0 +1,22 @@
+# Secure Development, Hardening and Compliance Path
+
+## Secure development lifecycle
+- Threat model per component (STRIDE) before implementation; stored in `docs/security/`.
+- Code review mandatory; static analysis (gosec, staticcheck, clang-tidy, CodeQL); fuzzing for every packet parser we write (libFuzzer/AFL++ on gfw/gdpi/gcap nodes; VPP's own test harness `make test`).
+- Dependency scanning (grype) + SBOM (syft, CycloneDX) per image; CVE SLA: critical 7 days, high 30 days.
+- Reproducible builds; signed commits; protected release branches; release signing with HSM-held keys; key ceremony documented.
+- Coordinated disclosure policy and security@ contact; CVE numbering via CNA partner later.
+
+## Appliance hardening
+- Read-only, dm-verity root; A/B signed updates; optional Secure Boot + TPM2 measured boot; encrypted `/data`.
+- No default passwords; first-boot enforced admin credential; MFA for admins; API keys scoped and expiring.
+- Management plane exposure only on configured zones; rate limits and lockout; TLS 1.3 only; HSTS; CSP.
+- systemd sandboxing (ProtectSystem, NoNewPrivileges, seccomp), separate users for agent/suricata/capd/clickhouse; no SSH by default (opt-in with keys only).
+- Audit log for every config change and login; tamper-evident (hash chain), exportable.
+- Secure defaults for firewall: implicit deny, anti-spoofing (uRPF), bogon filtering, SYN-flood protection.
+
+## Compliance and certification path (post-GA, informs design now)
+- ICSA Labs Firewall / IPS certification readiness.
+- Common Criteria NDcPP v3 alignment: audit, cryptographic self-tests, trusted update, admin session management, TLS/IPsec requirements → design logging and crypto module boundaries accordingly (use OpenSSL 3 FIPS provider option).
+- GDPR-friendly data handling: retention controls, pseudonymization option for client identities.
+- Export-control review for cryptography.
