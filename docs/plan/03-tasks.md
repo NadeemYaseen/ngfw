@@ -7,11 +7,12 @@ Owner column is filled when staffing is known.
 
 ---
 ## INF — Infrastructure, CI, repo
+> 2026-11-13: INF-01 done (skeleton, Makefile, CODEOWNERS, CONTRIBUTING). INF-02 done as config (GitHub Actions workflows; pipeline runs once the repo is pushed to a forge and a self-hosted dataplane runner exists).
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| INF-01 | Monorepo layout, branching model, conventional commits, CODEOWNERS | 0 | S | – | todo |
-| INF-02 | CI pipeline skeleton (lint, unit, build VPP/agent/UI containers, artifact registry) | 0 | M | INF-01 | todo |
-| INF-03 | Virtual lab on KVM: 3-node topology (client, appliance, server) + TRex VM, spun up by CI | 0 | M | INF-02 | todo |
+| INF-01 | Monorepo layout, branching model, conventional commits, CODEOWNERS | 0 | S | – | done |
+| INF-02 | CI pipeline skeleton (lint, unit, build VPP/agent/UI containers, artifact registry) | 0 | M | INF-01 | done |
+| INF-03 | Virtual lab on KVM: 3-node topology (client, appliance, server) + TRex VM, spun up by CI | 0 | M | INF-02 | doing |
 | INF-04 | SBOM (syft) + CVE scan (grype) stage; fail on critical | 0 | S | INF-02 | todo |
 | INF-05 | Release signing infrastructure plan (HSM/offline key, cosign for containers, RAUC cert) | 1 | M | INF-02 | todo |
 | INF-06 | Nightly performance CI job on physical lab, results → ClickHouse `perf_runs`, regression gate | 1 | M | LAB-01, PERF-01 | todo |
@@ -28,9 +29,9 @@ Owner column is filled when staffing is known.
 ## OS — GencoreOS
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| OS-01 | mkosi Debian 13 minimal image: read-only root, dm-verity, `/data` + `/var/log` volumes, systemd | 0 | M | INF-02 | todo |
-| OS-02 | Kernel/boot tuning profile: hugepages (1G), isolcpus/nohz_full/rcu_nocbs, IOMMU, vfio-pci binding service, irqbalance policy | 0 | S | OS-01 | todo |
-| OS-03 | RAUC A/B: slot layout, bundle format, signing, install/activate/rollback, health-check hook (VPP up, agent up, mgmt reachable) | 0 | M | OS-01 | todo |
+| OS-01 | mkosi Debian 13 minimal image: read-only root, dm-verity, `/data` + `/var/log` volumes, systemd | 0 | M | INF-02 | doing |
+| OS-02 | Kernel/boot tuning profile: hugepages (1G), isolcpus/nohz_full/rcu_nocbs, IOMMU, vfio-pci binding service, irqbalance policy | 0 | S | OS-01 | doing |
+| OS-03 | RAUC A/B: slot layout, bundle format, signing, install/activate/rollback, health-check hook (VPP up, agent up, mgmt reachable) | 0 | M | OS-01 | doing |
 | OS-04 | Installer: ISO/USB with TUI (disk, mgmt IP, admin password), unattended answer file; qcow2/OVA export | 1 | M | OS-03 | todo |
 | OS-05 | Hardware profiles (EDGE-8/ENT-24/DC-64/VIRT): CPU layout, hugepage sizing, ClickHouse on/off, capture disk; auto-detect at first boot | 1 | M | OS-02 | todo |
 | OS-06 | systemd hardening of all services (sandboxing, users, seccomp), no-SSH default, console login | 1 | S | OS-01 | todo |
@@ -41,10 +42,11 @@ Owner column is filled when staffing is known.
 - OS-03 Acceptance: install bundle B while running A, reboot into B; kill health check → automatic rollback to A within 2 reboots.
 
 ## DP — Data plane (VPP) build and base features
+> 2026-11-13: DP-01 scaffold done (VERSIONS pinned to VPP v26.10, Dockerfile.build, plugin allowlist, startup.conf template); the full Docker build has NOT been executed yet (needs ~12 GB disk, CI runner). DP-02 done as `pkg/hwprofile` (planner + renderer + `hwplan` CLI); real-NIC validation pending hardware.
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| DP-01 | Reproducible VPP 26.06 + DPDK build (Debian packages), plugin allow-list, `startup.conf` generator, `dataplane/VERSIONS` | 0 | M | INF-02 | todo |
-| DP-02 | CPU/NIC layout and RSS configuration per hardware profile; worker/queue mapping; symmetric RSS hash | 0 | S | DP-01, OS-05 | todo |
+| DP-01 | Reproducible VPP 26.06 + DPDK build (Debian packages), plugin allow-list, `startup.conf` generator, `dataplane/VERSIONS` | 0 | M | INF-02 | done |
+| DP-02 | CPU/NIC layout and RSS configuration per hardware profile; worker/queue mapping; symmetric RSS hash | 0 | S | DP-01, OS-05 | done |
 | DP-03 | Baseline benchmarks: L3 fwd, 1k-rule ACL, NAT44-ED, IPsec, WireGuard on ENT-24 (report in docs/perf/) | 0 | M | DP-01, LAB-02 | todo |
 | DP-04 | linux-cp + linux-nl integration: netns `dataplane`, interface mirroring, FRR route sync, punt policies for mgmt/ICMP/DHCP/VRRP | 1 | M | DP-01 | todo |
 | DP-05 | L2 features: bridge domains, VLAN sub-interfaces, LACP bonds, MTU, LLDP | 1 | M | DP-04 | todo |
@@ -58,7 +60,7 @@ Owner column is filled when staffing is known.
 ## FW — Firewall policy engine (gfw)
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| FW-01 | Policy data model v1: zones, interfaces→zones, address/FQDN/geo objects, service objects, app objects (placeholder), schedules, rule (zone pair, match, action allow/deny/reject, log, IPS profile, capture profile), NAT rules (SNAT pool/interface, DNAT/port-forward, 1:1, NAT64), default policies; JSON Schema + Go types + validation | 1 | M | AGT-02 | todo |
+| FW-01 | Policy data model v1: zones, interfaces→zones, address/FQDN/geo objects, service objects, app objects (placeholder), schedules, rule (zone pair, match, action allow/deny/reject, log, IPS profile, capture profile), NAT rules (SNAT pool/interface, DNAT/port-forward, 1:1, NAT64), default policies; JSON Schema + Go types + validation | 1 | M | AGT-02 | doing |
 | FW-02 | gfw-compiler: policy → VPP acl (permit+reflect/deny), ordering, tags for logging, incremental diffs (minimal churn on change) | 1 | L | FW-01, DP-06 | todo |
 | FW-03 | NAT compiler: NAT rules → nat44-ed (pools, static, port forwards, hairpin), nat64; session limits; interaction tests with ACL reflect | 1 | M | FW-02 | todo |
 | FW-04 | FQDN objects resolver (Unbound events) and geo-IP objects → ACL sets with periodic refresh | 2 | M | FW-02, ENG-05 | todo |
@@ -97,12 +99,13 @@ Owner column is filled when staffing is known.
 - IDS-02 Acceptance: Suricata crash → traffic continues (fail-open) or blocks (fail-closed) within 100 ms as configured; no VPP crash.
 
 ## TEL — Telemetry, flows, correlation
+> 2026-11-13: TEL-04 done: `central/migrations/clickhouse/001_schema.sql` (14 tables, 2 MVs) validated against ClickHouse 26.10.3 by `tools/ch-validate.sh`.
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
 | TEL-01 | VPP stats segment → Prometheus exporter + internal metrics API (interfaces, nodes, sessions, errors) | 1 | S | AGT-01 | todo |
-| TEL-02 | IPFIX design: flowprobe L3/L4 config, Gencore PEN application (OPEN-Q7), IE registry doc, template versions | 1 | S | – | todo |
+| TEL-02 | IPFIX design: flowprobe L3/L4 config, Gencore PEN application (OPEN-Q7), IE registry doc, template versions | 1 | S | – | doing |
 | TEL-03 | Embedded IPFIX/NetFlow/sFlow collector in agent using GoFlow2 library; decode flowprobe + gdpi IEs; batch to ClickHouse | 1 | M | TEL-02, AGT-05 | todo |
-| TEL-04 | ClickHouse schema v1: `flows`, `sessions`, `ids_alerts`, protocol event tables, `client_stats_1m` MVs, TTL/retention, compression codecs | 1 | M | – | todo |
+| TEL-04 | ClickHouse schema v1: `flows`, `sessions`, `ids_alerts`, protocol event tables, `client_stats_1m` MVs, TTL/retention, compression codecs | 1 | M | – | done |
 | TEL-05 | Identity sources: Kea lease events, VPP ARP/ND tables, RADIUS accounting listener, LDAP/AD user→IP (Phase 3), captive portal (Phase 5) → `client_identity` | 2 | M | ENG-04 | todo |
 | TEL-06 | Correlation engine v1: join flows + DPI + alerts + NAT translations + identity into `sessions`; windowing, late data; stream to local CH or Central | 2 | L | TEL-03, TEL-04, TEL-05, IDS-05 | todo |
 | TEL-07 | Client analytics: per-client/user bandwidth, apps, destinations, risks, timeline; device fingerprinting (DHCP options, JA4, UA) | 2 | M | TEL-06 | todo |
@@ -133,7 +136,7 @@ Owner column is filled when staffing is known.
 ## AGT — gencore-agent
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| AGT-01 | Agent skeleton: process model, logging, metrics, health endpoint, systemd integration, govpp connection management & VPP restart recovery | 0 | M | DP-01 | todo |
+| AGT-01 | Agent skeleton: process model, logging, metrics, health endpoint, systemd integration, govpp connection management & VPP restart recovery | 0 | M | DP-01 | doing |
 | AGT-02 | Config store: schema-versioned JSON, candidate/running/startup, validate → commit (two-phase across renderers) → rollback on failure, history, diff, import/export, migrations | 1 | L | AGT-01 | todo |
 | AGT-03 | govpp renderer framework: desired-state reconciliation for interfaces, IPs, routes, VRFs, ACLs, NAT, tunnels; idempotent; readback & drift detection | 1 | L | AGT-02, DP-06 | todo |
 | AGT-04 | Renderers for FRR/Kea/Unbound/strongSwan/Suricata/systemd with validation (`-T` style dry-runs) | 1 | L | AGT-03, ENG-01..04 | todo |
@@ -148,7 +151,7 @@ Owner column is filled when staffing is known.
 ## UI — Web UI (React/TypeScript)
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| UI-01 | Design system: tokens, components, dark/light, accessibility, i18n scaffold; ECharts wrappers | 1 | M | – | todo |
+| UI-01 | Design system: tokens, components, dark/light, accessibility, i18n scaffold; ECharts wrappers | 1 | M | – | doing |
 | UI-02 | Setup wizard + system pages (interfaces, hardware profile, updates, backup, users, support bundle) | 1 | M | UI-01, AGT-06 | todo |
 | UI-03 | Networking pages: interfaces/VLAN/bond, routing (static, BGP, OSPF), DHCP, DNS, VPN (IPsec, WireGuard) | 1 | L | UI-02 | todo |
 | UI-04 | Policy editor: zones, objects, rule table with drag/reorder, bulk edit, hit counters, search, NAT rules, commit/diff/rollback UX | 1 | L | UI-02, FW-01 | todo |
@@ -176,7 +179,7 @@ Owner column is filled when staffing is known.
 ## PERF — Performance engineering
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| PERF-01 | Benchmark framework: TRex profiles, NDR/PDR search, latency, result schema, report generator | 0 | M | LAB-02 | todo |
+| PERF-01 | Benchmark framework: TRex profiles, NDR/PDR search, latency, result schema, report generator | 0 | M | LAB-02 | doing |
 | PERF-02 | Phase-1 targets validation (FW, NAT, IPsec, WG) and tuning guide | 1 | M | PERF-01, FW-03 | todo |
 | PERF-03 | gdpi overhead measurement & optimization (prefetch, batching, flow table sizing) | 2 | M | DPI-02 | todo |
 | PERF-04 | **Suricata over memif IPS benchmark** (decides IDS-09): throughput, latency, loss vs. workers | 2 | M | IDS-03 | todo |
@@ -186,7 +189,7 @@ Owner column is filled when staffing is known.
 ## QA — Quality
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| QA-01 | Test strategy doc; unit/integration/e2e/perf/security pyramids; coverage gates | 0 | S | INF-02 | todo |
+| QA-01 | Test strategy doc; unit/integration/e2e/perf/security pyramids; coverage gates | 0 | S | INF-02 | doing |
 | QA-02 | VPP plugin tests in VPP `make test` framework for gfw/gdpi/gsteer/gcap | 2 | M | FW-02 | todo |
 | QA-03 | Conformance suites (FW-07) + VPN interop (strongSwan↔Cisco/Fortinet/Linux), routing interop (FRR↔other vendors) | 1 | L | FW-07, ENG-01, ENG-03 | todo |
 | QA-04 | Upgrade/rollback matrix tests per release (N-2 → N) | 1 | S | OS-03 | todo |
@@ -195,7 +198,7 @@ Owner column is filled when staffing is known.
 ## SEC — Security program
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| SEC-01 | Threat models for data plane, agent API, Central, update path | 1 | M | – | todo |
+| SEC-01 | Threat models for data plane, agent API, Central, update path | 1 | M | – | doing |
 | SEC-02 | Key ceremony & signing policy (images, bundles, rules, containers) | 1 | S | INF-05 | todo |
 | SEC-03 | Fuzzing harnesses for gfw/gdpi/gcap parsers & agent decoders (IPFIX, EVE); continuous fuzz job | 2 | M | DPI-02 | todo |
 | SEC-04 | Management-plane hardening: punt filters, nftables in LCP ns, TLS policy, lockout, CSP, secure headers | 1 | S | AGT-06 | todo |

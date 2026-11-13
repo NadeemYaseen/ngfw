@@ -1,5 +1,5 @@
 # gencore-dp startup.conf — rendered by gencore-agent from the hardware profile (OS-05 / DP-02).
-# Template variables: {{.MainCore}} {{.WorkerCores}} {{.HugepageMB}} {{.Devices}} {{.Plugins}}
+# Template variables: MainCore, WorkerCores, HugepageMB, Devices (dpdk only), Plugins — see pkg/hwprofile/render.go
 unix {
   nodaemon
   log /var/log/vpp/vpp.log
