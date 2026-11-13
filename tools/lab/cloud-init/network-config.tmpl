@@ -1,0 +1,10 @@
+# cloud-init network v2. Interfaces are matched by MAC so kernel renames do not matter.
+version: 2
+ethernets:
+  mgmt:
+    match: { macaddress: "__MAC_MGMT__" }
+    set-name: mgmt
+    addresses: [ "__IP_MGMT__/24" ]
+    routes: [ { to: default, via: 10.99.0.1 } ]
+    nameservers: { addresses: [ 10.99.0.1, 9.9.9.9 ] }
+__DATA_IFACES__

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# End-to-end smoke test for the virtual lab (INF-03 acceptance): client -> appliance (VPP) -> server.
+#   1. ICMP from client to server through the appliance
+#   2. iperf3 TCP from client to server (reports Gbit/s; virtio lab is not a performance number)
+#   3. NAT44 translation present on the appliance for the client's flow
+#   4. (optional) reflexive ACL sessions present
+# Exit non-zero on any failure. Run from the host after `lab.sh up` and `lab.sh provision`.
+set -uo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck disable=SC1091
+source "$here/lab.env"
+[ -f "$here/lab.env.local" ] && source "$here/lab.env.local"
+
+fail=0
+ok()   { printf '\e[1;32m  PASS\e[0m %s\n' "$*"; }
+bad()  { printf '\e[1;31m  FAIL\e[0m %s\n' "$*"; fail=1; }
+# shellcheck disable=SC2086
+rsh()  { local vm=$1; shift; local ipvar="IP_MGMT_$vm"; ssh $SSH_OPTS "gencore@${!ipvar}" "$@"; }
+
+echo "== 1. connectivity"
+if rsh client "ping -c 3 -W 2 $IP_WAN_server" >/dev/null 2>&1; then ok "client -> server ICMP via appliance"; else bad "client cannot ping server ($IP_WAN_server)"; fi
+if rsh client "ping -c 1 -W 2 $IP_LAN_appliance" >/dev/null 2>&1; then ok "client -> appliance lan address"; else bad "client cannot ping appliance lan ($IP_LAN_appliance)"; fi
+
+echo "== 2. TCP throughput (iperf3, 10 s)"
+rsh server "pkill iperf3 >/dev/null 2>&1; nohup iperf3 -s -D >/dev/null 2>&1" || true
+sleep 1
+json=$(rsh client "iperf3 -c $IP_WAN_server -t 10 -P 4 -J" 2>/dev/null || true)
+if [ -n "$json" ] && echo "$json" | grep -q '"end"'; then
+  gbps=$(echo "$json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(round(d["end"]["sum_received"]["bits_per_second"]/1e9,2))' 2>/dev/null || echo "?")
+  ok "iperf3 client -> server: ${gbps} Gbit/s"
+else
+  bad "iperf3 run failed"
+fi
+
+echo "== 3. NAT44 sessions on appliance"
+nat=$(rsh appliance "sudo vppctl show nat44 sessions" 2>/dev/null || true)
+if echo "$nat" | grep -q "$IP_LAN_client"; then
+  ok "nat44 session(s) for $IP_LAN_client present"
+  echo "$nat" | grep -m3 "$IP_LAN_client" | sed 's/^/       /'
+else
+  bad "no nat44 sessions for $IP_LAN_client (output: $(echo "$nat" | head -3 | tr '\n' ' '))"
+fi
+
+echo "== 4. reflexive ACL sessions (informational unless SMOKE_ACL=1)"
+acl=$(rsh appliance "sudo vppctl show acl-plugin sessions" 2>/dev/null || true)
+if echo "$acl" | grep -qiE 'sessions|total'; then ok "acl-plugin session table readable"; else
+  if [ "${SMOKE_ACL:-1}" = "1" ]; then bad "acl-plugin sessions not readable"; else echo "  SKIP acl disabled"; fi
+fi
+
+echo "== 5. data plane health"
+errs=$(rsh appliance "sudo vppctl show errors" 2>/dev/null | grep -Ei 'drop|error' | grep -vE ' 0 ' | head -5 || true)
+if [ -z "$errs" ]; then ok "no notable node errors"; else echo "  INFO node counters:"; echo "$errs" | sed 's/^/       /'; fi
+
+[ $fail -eq 0 ] && { echo "SMOKE TEST PASSED"; exit 0; } || { echo "SMOKE TEST FAILED"; exit 1; }

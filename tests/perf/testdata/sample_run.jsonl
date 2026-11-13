@@ -1,0 +1,1 @@
+{"ts":"2026-11-13 20:00:00","git_commit":"7ca5e27","platform":"VIRT","test":"l3-forward","frame_size":"64","workers":2,"ndr_mpps":1.5,"pdr_mpps":1.6,"ndr_gbps":1.008,"lat_p50_us":50.0,"lat_p99_us":90.0,"notes":"sample row for ingest_results.py --dry-run"}

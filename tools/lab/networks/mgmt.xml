@@ -1,0 +1,6 @@
+<network>
+  <name>gencore-mgmt</name>
+  <forward mode='nat'/>
+  <bridge name='gcbr-mgmt' stp='on' delay='0'/>
+  <ip address='10.99.0.1' netmask='255.255.255.0'/>
+</network>

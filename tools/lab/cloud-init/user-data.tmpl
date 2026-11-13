@@ -1,0 +1,28 @@
+#cloud-config
+hostname: __NAME__
+manage_etc_hosts: true
+users:
+  - name: gencore
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - __SSH_PUBKEY__
+package_update: true
+packages:
+  - iperf3
+  - tcpdump
+  - curl
+  - jq
+  - ethtool
+  - iproute2
+  - pciutils
+__EXTRA_PACKAGES__
+write_files:
+  - path: /etc/sysctl.d/90-gencore-lab.conf
+    content: |
+      net.ipv4.ip_forward = __IP_FORWARD__
+      net.ipv6.conf.all.forwarding = __IP_FORWARD__
+runcmd:
+  - sysctl --system
+__RUNCMD__
