@@ -46,3 +46,5 @@ docs-check:
 
 clean:
 	rm -rf bin web/dist
+
+include tools/lab/Makefile.inc

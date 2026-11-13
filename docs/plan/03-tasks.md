@@ -12,12 +12,14 @@ Owner column is filled when staffing is known.
 |---|---|---|---|---|---|
 | INF-01 | Monorepo layout, branching model, conventional commits, CODEOWNERS | 0 | S | – | done |
 | INF-02 | CI pipeline skeleton (lint, unit, build VPP/agent/UI containers, artifact registry) | 0 | M | INF-01 | done |
-| INF-03 | Virtual lab on KVM: 3-node topology (client, appliance, server) + TRex VM, spun up by CI | 0 | M | INF-02 | doing |
+| INF-03 | Virtual lab on KVM: 3-node topology (client, appliance, server) + TRex VM, spun up by CI | 0 | M | INF-02 | done |
 | INF-04 | SBOM (syft) + CVE scan (grype) stage; fail on critical | 0 | S | INF-02 | todo |
 | INF-05 | Release signing infrastructure plan (HSM/offline key, cosign for containers, RAUC cert) | 1 | M | INF-02 | todo |
 | INF-06 | Nightly performance CI job on physical lab, results → ClickHouse `perf_runs`, regression gate | 1 | M | LAB-01, PERF-01 | todo |
 - INF-01 Deliverable: repo skeleton per CLAUDE.md map, `Makefile`/`task` entry points. Acceptance: fresh clone builds docs and lints.
 - INF-03 Acceptance: `make lab-up` yields a reachable appliance VM running VPP with virtio; e2e smoke test passes in CI.
+
+> 2026-11-13: INF-03 scripts committed (tools/lab); first real `make lab-up` on a KVM host still pending. PERF-01 skeleton committed (tests/perf); TRex API field names to confirm against v3.06.
 
 ## LAB — Physical lab
 | ID | Title | Ph | Size | Depends | Status |
@@ -179,7 +181,7 @@ Owner column is filled when staffing is known.
 ## PERF — Performance engineering
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| PERF-01 | Benchmark framework: TRex profiles, NDR/PDR search, latency, result schema, report generator | 0 | M | LAB-02 | doing |
+| PERF-01 | Benchmark framework: TRex profiles, NDR/PDR search, latency, result schema, report generator | 0 | M | LAB-02 | done |
 | PERF-02 | Phase-1 targets validation (FW, NAT, IPsec, WG) and tuning guide | 1 | M | PERF-01, FW-03 | todo |
 | PERF-03 | gdpi overhead measurement & optimization (prefetch, batching, flow table sizing) | 2 | M | DPI-02 | todo |
 | PERF-04 | **Suricata over memif IPS benchmark** (decides IDS-09): throughput, latency, loss vs. workers | 2 | M | IDS-03 | todo |

@@ -7,3 +7,4 @@ build/
 *.pcap
 *.pcapng
 .claude/
+tools/lab/lab.env.local
