@@ -1,0 +1,33 @@
+# Gencore strongSwan swanctl configuration (ENG-03) — rendered by gencore-agent.
+# IKE runs in strongSwan (GPLv2, separate process); ESP is installed into VPP through the
+# vpp-sswan kernel-interface plugin (in VPP tree, Apache-2.0). Tunnels are route-based
+# (ipsec interfaces in VPP, if_id matched to the connection).
+connections {
+{{range .Connections}}  {{.Name}} {
+    version = 2
+    local_addrs = {{.LocalAddr}}
+    remote_addrs = {{.RemoteAddr}}
+    local { auth = {{.LocalAuth}}{{if .LocalID}} id = {{.LocalID}}{{end}}{{if .LocalCert}} certs = {{.LocalCert}}{{end}} }
+    remote { auth = {{.RemoteAuth}}{{if .RemoteID}} id = {{.RemoteID}}{{end}} }
+    proposals = {{.IKEProposals}}
+    rekey_time = {{.IKERekey}}
+    dpd_delay = 30s
+    mobike = {{.Mobike}}
+    if_id_in = {{.IfID}}
+    if_id_out = {{.IfID}}
+    children {
+      {{.Name}}-child {
+        local_ts = {{.LocalTS}}
+        remote_ts = {{.RemoteTS}}
+        esp_proposals = {{.ESPProposals}}
+        rekey_time = {{.ESPRekey}}
+        start_action = {{.StartAction}}
+        dpd_action = restart
+        mode = tunnel
+      }
+    }
+  }
+{{end}}}
+secrets {
+{{range .PSKs}}  ike-{{.Name}} { id = {{.ID}} secret = "{{.Secret}}" }
+{{end}}}

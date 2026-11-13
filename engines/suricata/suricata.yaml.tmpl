@@ -1,0 +1,123 @@
+%YAML 1.1
+---
+# Gencore Suricata configuration (IDS-03) — rendered by gencore-agent.
+# Capture: DPDK memif vdevs fed by the gsteer VPP plugin (ADR-0004). One memif queue pair
+# per Suricata worker; VPP hashes flows symmetrically so both directions hit one worker.
+# Variables: .Workers (core ids) .Memifs (list of {Socket, ID, Role}) .Mode ("ids"|"ips")
+#            .RulesDir .LogDir .MgmtCores .HomeNets
+vars:
+  address-groups:
+    HOME_NET: "[{{join .HomeNets ","}}]"
+    EXTERNAL_NET: "!$HOME_NET"
+  port-groups:
+    HTTP_PORTS: "80"
+    SHELLCODE_PORTS: "!80"
+    SSH_PORTS: 22
+    DNP3_PORTS: 20000
+    MODBUS_PORTS: 502
+
+default-log-dir: {{.LogDir}}
+stats:
+  enabled: yes
+  interval: 8
+
+outputs:
+  - eve-log:
+      enabled: yes
+      filetype: unix_stream            # consumed by gencore-agent (IDS-05)
+      filename: /run/gencore/suricata-eve.sock
+      pcap-file: false
+      community-id: true
+      types:
+        - alert:
+            payload-printable: yes
+            metadata: yes
+            tagged-packets: yes
+        - anomaly: { enabled: yes }
+        - http: { extended: yes }
+        - dns: { enabled: yes }
+        - tls: { extended: yes, ja4: yes }
+        - files: { force-magic: no }
+        - drop: { alerts: yes, flows: start }
+        - flow
+        - stats: { totals: yes, threads: no, deltas: no }
+  - stats:
+      enabled: no
+
+dpdk:
+  eal-params:
+    proc-type: primary
+    file-prefix: gencore-suricata        # separate hugepage namespace from VPP
+    in-memory: true
+    no-pci: true                          # memif vdevs only; never touch physical NICs
+{{range $i, $m := .Memifs}}    vdev: "net_memif{{$i}},role={{$m.Role}},id={{$m.ID}},socket={{$m.Socket}},socket-abstract=no,zero-copy=no"
+{{end}}
+  interfaces:
+{{range $i, $m := .Memifs}}    - interface: net_memif{{$i}}
+      threads: 1                          # memif has no RSS: exactly one worker per vdev
+      promisc: true
+      multicast: true
+      checksum-checks: yes
+      checksum-checks-offload: no
+      mtu: 9000
+      mempool-size: 65535
+      mempool-cache-size: 257
+      rx-descriptors: 4096
+      tx-descriptors: 4096
+{{if eq $.Mode "ips"}}      copy-mode: ips
+      copy-iface: net_memif{{$i}}          # inline: packets return to VPP on the same memif
+{{else}}      copy-mode: none
+{{end}}
+{{end}}
+
+threading:
+  set-cpu-affinity: yes
+  cpu-affinity:
+    management-cpu-set:
+      cpu: [ {{join .MgmtCores ","}} ]
+    receive-cpu-set:
+      cpu: [ {{join .MgmtCores ","}} ]
+    worker-cpu-set:
+      cpu: [ {{join .Workers ","}} ]
+      mode: "exclusive"
+      prio: { default: "high" }
+  detect-thread-ratio: 1.0
+
+default-rule-path: {{.RulesDir}}
+rule-files:
+  - gencore.rules                       # merged/tuned ruleset produced by IDS-06
+
+classification-file: {{.RulesDir}}/classification.config
+reference-config-file: {{.RulesDir}}/reference.config
+threshold-file: {{.RulesDir}}/threshold.config
+
+app-layer:
+  protocols:
+    tls: { enabled: yes, ja4-fingerprints: yes, encryption-handling: bypass }
+    http: { enabled: yes }
+    dns: { enabled: yes }
+    quic: { enabled: yes }
+    ssh: { enabled: yes }
+    smb: { enabled: yes }
+    modbus: { enabled: no }
+
+stream:
+  memcap: 4gb
+  checksum-validation: no
+  inline: {{if eq .Mode "ips"}}yes{{else}}auto{{end}}
+  bypass: yes                            # with gsteer bypass marking (IDS-04)
+  reassembly:
+    memcap: 8gb
+    depth: 1mb
+flow:
+  memcap: 2gb
+  hash-size: 1048576
+  prealloc: 1000000
+  emergency-recovery: 30
+defrag:
+  memcap: 512mb
+host-mode: sniffer-only
+unix-command:
+  enabled: yes
+  filename: /run/gencore/suricata-command.sock
+runmode: workers

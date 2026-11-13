@@ -1,0 +1,40 @@
+! Gencore FRR configuration (ENG-01) — rendered by gencore-agent into the `dataplane` netns.
+! Interfaces are linux-cp mirrors of VPP interfaces (same names). Routes learnt here are
+! synced into VPP FIB by linux-nl.
+frr version 10
+frr defaults datacenter
+hostname {{.Hostname}}
+log syslog informational
+service integrated-vtysh-config
+!
+{{range .VRFs}}vrf {{.Name}}
+ vni {{.VNI}}
+exit-vrf
+{{end}}
+{{if .BGP}}router bgp {{.BGP.ASN}}
+ bgp router-id {{.BGP.RouterID}}
+ bgp log-neighbor-changes
+ no bgp ebgp-requires-policy
+{{range .BGP.Neighbors}} neighbor {{.Address}} remote-as {{.RemoteAS}}
+{{if .Description}} neighbor {{.Address}} description {{.Description}}
+{{end}}{{if .BFD}} neighbor {{.Address}} bfd
+{{end}}{{if .Password}} neighbor {{.Address}} password {{.Password}}
+{{end}}{{end}} !
+ address-family ipv4 unicast
+{{range .BGP.Networks4}}  network {{.}}
+{{end}}{{range .BGP.Neighbors}}  neighbor {{.Address}} activate
+  neighbor {{.Address}} route-map {{.InMap}} in
+  neighbor {{.Address}} route-map {{.OutMap}} out
+{{end}} exit-address-family
+exit
+{{end}}
+{{if .OSPF}}router ospf
+ ospf router-id {{.OSPF.RouterID}}
+{{range .OSPF.Networks}} network {{.Prefix}} area {{.Area}}
+{{end}}exit
+{{end}}
+{{range .RouteMaps}}route-map {{.Name}} {{.Action}} {{.Seq}}
+{{range .Match}} match {{.}}
+{{end}}exit
+{{end}}
+end

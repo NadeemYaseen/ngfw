@@ -1,0 +1,50 @@
+# Gencore Unbound resolver (ENG-04) — rendered by gencore-agent. DNS filtering via RPZ zones
+# produced by the threat-feed pipeline (ENG-05); query events for TEL-05 come from dnstap.
+server:
+  interface: {{join .ListenAddrs "\n  interface: "}}
+  port: 53
+  do-ip4: yes
+  do-ip6: yes
+  do-udp: yes
+  do-tcp: yes
+{{range .AccessControl}}  access-control: {{.}} allow
+{{end}}  hide-identity: yes
+  hide-version: yes
+  harden-glue: yes
+  harden-dnssec-stripped: yes
+  qname-minimisation: yes
+  aggressive-nsec: yes
+  prefetch: yes
+  cache-min-ttl: 0
+  cache-max-ttl: 86400
+  num-threads: {{.Threads}}
+  msg-cache-size: 128m
+  rrset-cache-size: 256m
+  so-reuseport: yes
+  tls-cert-bundle: /etc/ssl/certs/ca-certificates.crt
+  log-queries: no
+  module-config: "respip validator iterator"
+{{range .LocalZones}}  local-zone: "{{.Name}}" {{.Type}}
+{{range .Data}}  local-data: "{{.}}"
+{{end}}{{end}}
+dnstap:
+  dnstap-enable: yes
+  dnstap-socket-path: /run/gencore/unbound-dnstap.sock
+  dnstap-log-resolver-response-messages: yes
+  dnstap-log-client-query-messages: yes
+remote-control:
+  control-enable: yes
+  control-interface: /run/gencore/unbound-ctrl.sock
+{{range .RPZ}}
+rpz:
+  name: {{.Name}}
+  zonefile: /data/gencore/rpz/{{.Name}}.zone
+  rpz-action-override: {{.Action}}
+  rpz-log: yes
+  rpz-log-name: {{.Name}}
+{{end}}
+{{if .Upstreams}}forward-zone:
+  name: "."
+{{if .UpstreamTLS}}  forward-tls-upstream: yes
+{{end}}{{range .Upstreams}}  forward-addr: {{.}}
+{{end}}{{end}}
