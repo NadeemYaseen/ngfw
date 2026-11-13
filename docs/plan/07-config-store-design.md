@@ -1,0 +1,74 @@
+# Agent Config Store and Renderer Framework (design for AGT-02 / AGT-03 / AGT-04)
+
+Status: draft 2026-11-13. Implements ADR-0006. Owner: backend.
+
+## Goals
+- One transactional source of truth per appliance for *everything* the operator configures
+  (network, firewall policy, VPN, services, system). The same document is produced by the
+  standalone UI, the local API, or Gencore Central.
+- Commit is atomic across VPP, FRR, Suricata, strongSwan, Kea, Unbound and systemd: either
+  all renderers apply, or the previous running config is restored.
+- Every version is kept, diffable, and restorable. Schema upgrades are explicit migrations.
+- Deterministic: the same config document always renders the same engine state (drift detection).
+
+## Document model
+```
+Config (schema_version, metadata{author, source, message, created_at})
+ ├ system   {hostname, timezone, ntp, dns_client, admin_users, api, logging, hw_profile_override}
+ ├ network  {interfaces[], vlans[], bonds[], bridges[], vrfs[], static_routes[], routing{bgp,ospf}, dhcp{server,relay}, dns{resolver,rpz}}
+ ├ policy   → pkg/policy.Policy (FW-01)
+ ├ vpn      {ipsec{connections[], psk refs}, wireguard{interfaces[], peers[]}}
+ ├ security {ips_profiles[], capture_profiles[], feeds[], dpi{custom_apps}}
+ ├ ha       {mode, vrrp[], peer}
+ └ telemetry{flows, central{url, enrolled}, retention}
+```
+Secrets (PSKs, private keys, passwords) are stored by reference: the document holds
+`secret://<id>`; values live in `/data/gencore/secrets/` (0600, TPM-sealed when available, SEC-05).
+
+## State machine
+```
+ candidate ──validate──▶ validated ──commit──▶ applying ──ok──▶ running (vN)
+     ▲                                     │
+     └──────────── edit ◀──────────────────┘ fail ──▶ rollback(vN-1) ──▶ running (vN-1) + error report
+ startup = last confirmed running; "commit-confirmed <timeout>" auto-reverts unless confirmed (like JunOS).
+```
+Storage: `/data/gencore/config/versions/<n>.json` (immutable, zstd), `running -> <n>` symlink,
+`candidate.json`, SQLite index (`versions` table: n, hash, author, message, ts, parent, result) using
+modernc.org/sqlite (pure Go, BSD-3) so no cgo.
+
+## Validation layers
+1. Schema: JSON Schema (generated from Go types; `pkg/policy` already does this).
+2. Semantic: cross-references, address overlap, interface uniqueness, zone ↔ interface mapping, VRF consistency, route next-hop reachability, MTU rules.
+3. Engine dry-run: each renderer validates its rendered artefact (`suricata -T`, `vtysh -C -f`, `kea-dhcp4 -t`, `unbound-checkconf`, `swanctl --load-all --noprompt` in a sandbox, VPP: API-level dry-run against a shadow model).
+Errors are returned as a list `{path (JSON pointer), code, message, severity}`; UI maps them to fields.
+
+## Renderer framework (AGT-03/04)
+```go
+type Renderer interface {
+    Name() string
+    // Plan computes the diff between desired and the renderer's view of current state.
+    Plan(ctx, desired *Config, current *Config) (Plan, error)
+    // Apply executes the plan; must be idempotent and report partial failure precisely.
+    Apply(ctx, Plan) error
+    // Verify reads back engine state and returns drift (used after apply and periodically).
+    Verify(ctx, desired *Config) ([]Drift, error)
+}
+```
+Order of application: system → network interfaces (VPP) → VRFs/routes → services (Kea/Unbound/FRR) →
+policy (ACL/NAT) → VPN → IDS/DPI → telemetry. Rollback applies renderers in reverse with the previous
+config. VPP renderer uses govpp with a **shadow model** (desired VPP object graph) and reconciles
+against `sw_interface_dump`, `acl_dump`, `nat44_ed_*_dump` etc., so a VPP restart (detected by vppconn
+OnConnect) triggers a full re-sync without an operator commit.
+
+## API surface (AGT-06)
+`GET /api/v1/config/running|candidate|versions/{n}`, `PUT /api/v1/config/candidate` (full or JSON Patch RFC 6902),
+`POST /api/v1/config/validate`, `POST /api/v1/config/commit {message, confirm_timeout}`, `POST /api/v1/config/confirm`,
+`POST /api/v1/config/rollback/{n}`, `GET /api/v1/config/diff?from=&to=`. All mutations audited (who, what, result, duration).
+
+## Migration
+`schema_version` integer; `agent/internal/configstore/migrations/NNN_*.go` transform documents forward only.
+Agent refuses to load a newer schema than it knows (prevents downgrade corruption; RAUC rollback restores the older agent AND the older running config version).
+
+## Open points
+- Commit latency target < 1 s for 1k rules (04-performance-targets.md) implies incremental ACL updates (FW-02).
+- Decide whether Central pushes full documents (simple, deterministic) or patches (less bandwidth). Default: full documents + server-side diff.
