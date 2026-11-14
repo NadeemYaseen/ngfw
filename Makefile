@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \
            -X github.com/gencore/ngfw/agent/internal/version.Commit=$(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
-.PHONY: all tidy fmt lint test build agent web web-build schema ch-validate sbom docs-check clean
+.PHONY: all tidy fmt lint test build agent web web-build schema ch-validate sbom scan docs-check clean
 
 all: fmt lint test build
 
@@ -39,8 +39,11 @@ web-build:
 ch-validate: ## apply ClickHouse migrations against a throwaway container
 	tools/ch-validate.sh
 
-sbom:
+sbom: ## CycloneDX SBOM of the source tree (needs syft)
 	syft dir:. -o cyclonedx-json > sbom.cdx.json
+
+scan: sbom ## CVE scan of the SBOM with the CI policy (needs grype)
+	grype sbom:sbom.cdx.json --config .grype.yaml
 
 docs-check:
 	@grep -rl "TODO(" docs && exit 1 || echo "docs ok"

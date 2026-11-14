@@ -1,0 +1,15 @@
+# grype configuration for the CI CVE gate (INF-04).
+# The gate fails on CRITICAL findings; HIGH findings are reported and tracked under the 30-day
+# SLA in docs/plan/05-security-and-compliance.md.
+#
+# Exceptions: add an entry below with the CVE id, the reason (not reachable / false positive /
+# fix pending upstream), the tracking ticket and an expiry date. Remove it when the fix lands.
+# Example:
+#   ignore:
+#     - vulnerability: CVE-2026-00000
+#       reason: "not reachable: package X is build-time only; ticket NGFW-123; expires 2027-01-31"
+ignore: []
+# Do not ignore unfixed vulnerabilities: we want to see them.
+only-fixed: false
+# Fail on anything the DB marks as critical.
+fail-on-severity: critical

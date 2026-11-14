@@ -7,14 +7,15 @@ Update at the end of every working session. Newest entry first.
 - **Phase:** 0 (Foundations) in progress. Everything that can be built without hardware is done or
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done (Phase 0/1 pre-work):** INF-01, INF-02, INF-03, DP-01, DP-02, FW-01, TEL-02, TEL-04,
-  PERF-01, AGT-01, AGT-02, UI-01, QA-01, SEC-01. Design docs: `docs/plan/06-ipfix-design.md`,
+  PERF-01, AGT-01, AGT-02, UI-01, QA-01, SEC-01, INF-04. Design docs: `docs/plan/06-ipfix-design.md`,
   `docs/plan/07-config-store-design.md`, `docs/qa/test-strategy.md`, `docs/security/threat-model-*.md`.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 renderer framework (govpp shadow model, reconciliation) implementing `configstore.Applier`;
      then AGT-06 local API exposing the store (`/api/v1/config/...`).
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
-  4. INF-04 SBOM/CVE stage in CI; DP-03 baseline benchmarks once LAB-01 hardware exists.
+  4. DP-03 baseline benchmarks once LAB-01 hardware exists; AGT-06 local API and AGT-09 backup/restore
+     can proceed on the config store now.
   5. Run the first full VPP build on the CI runner (`dataplane-nightly.yml`); this box lacks the disk.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
@@ -35,6 +36,8 @@ Update at the end of every working session. Newest entry first.
   check; `gencore-agent validate <file>` CLI added and wired into CI.
 - Design doc 07 updated with the implemented storage layout and the decision to drop SQLite/zstd.
 - New dependency evanphx/json-patch/v5 (BSD-3) registered.
+- INF-04: CI `sbom` job now keeps the CycloneDX SBOM as a 90-day artifact, gates on critical CVEs
+  via `.grype.yaml` (documented exception process), reports highs; `make sbom` / `make scan` targets.
 
 ### 2026-11-14 — Merge stranded worktree output; agent, web UI, design docs on master (Claude)
 

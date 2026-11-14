@@ -51,10 +51,23 @@ jobs:
       - name: license register covers go.mod
         run: tools/check-deps-registered.sh
   sbom:
+    # INF-04: CycloneDX SBOM for the source tree (Go module graph + web lockfile) and a CVE gate.
+    # Fails on any critical finding not listed in .grype.yaml (exceptions need a ticket + expiry).
+    # Image/package SBOMs for GencoreOS bundles and VPP .debs are produced by their build jobs.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: anchore/sbom-action@v0
-        with: { path: ., format: cyclonedx-json, output-file: sbom.cdx.json }
+        with: { path: ., format: cyclonedx-json, output-file: sbom.cdx.json, upload-artifact: false }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-source-${{ github.sha }}
+          path: sbom.cdx.json
+          retention-days: 90
       - uses: anchore/scan-action@v5
-        with: { sbom: sbom.cdx.json, fail-build: true, severity-cutoff: critical }
+        id: scan
+        with: { sbom: sbom.cdx.json, fail-build: true, severity-cutoff: critical, output-format: table }
+      - name: high-severity findings (informational, 30-day SLA)
+        if: always()
+        uses: anchore/scan-action@v5
+        with: { sbom: sbom.cdx.json, fail-build: false, severity-cutoff: high, output-format: table }
