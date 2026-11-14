@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -132,8 +133,20 @@ func TestAPIKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !IsAPIKey(tok) || key.Fingerprint != "" || key.ExpiresAt != now.Add(time.Hour) {
+	if !IsAPIKey(tok) || key.Fingerprint != "" || key.ExpiresAt != now.Add(time.Hour) || strings.ContainsAny(key.ID, "_-") || len(key.ID) != 8 {
 		t.Fatalf("key = %+v tok=%q", key, tok)
+	}
+	for i := 0; i < 200; i++ { // ids must never contain the token separator
+		tok2, k2, err := k.Create(fmt.Sprintf("k%d", i), "", appconfig.RoleAuditor, "admin", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := k.Lookup(tok2); !ok {
+			t.Fatalf("lookup failed for id %q", k2.ID)
+		}
+		if err := k.Delete(k2.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, _, err := k.Create("Central", "", appconfig.RoleAuditor, "admin", 0); !errors.Is(err, ErrKeyExists) {
 		t.Fatalf("duplicate name: %v", err)

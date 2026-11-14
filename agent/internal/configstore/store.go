@@ -46,6 +46,7 @@ const (
 	KindCommit   Kind = "commit"   // operator commit of a candidate
 	KindRollback Kind = "rollback" // explicit rollback to an earlier version
 	KindRevert   Kind = "revert"   // automatic revert of an unconfirmed commit
+	KindReset    Kind = "reset"    // factory reset: history wiped, factory document applied as version 1
 )
 
 // Result is the outcome recorded for a version.
@@ -116,6 +117,8 @@ const (
 	EventCommitted          EventKind = "config.committed" // also rollback and revert; see Version.Kind
 	EventCommitFailed       EventKind = "config.commit_failed"
 	EventConfirmed          EventKind = "config.confirmed"
+	EventReset              EventKind = "config.reset"
+	EventSnapshotsChanged   EventKind = "config.snapshots_changed"
 )
 
 // Event describes a store state change delivered to Options.OnEvent.
@@ -139,6 +142,10 @@ type Options struct {
 	Validate func(*appconfig.Config) appconfig.Problems
 	// RevertTimeout bounds the Applier calls made by an automatic revert.
 	RevertTimeout time.Duration
+	// ReadOnly opens an existing store for inspection without taking the process lock, seeding
+	// or reverting; every mutating method returns ErrReadOnly. Used by CLI tools while the agent
+	// runs.
+	ReadOnly bool
 }
 
 // CommitOptions describes a commit or rollback request.
@@ -167,6 +174,11 @@ var (
 	ErrNotFound         = errors.New("configstore: version not found")
 	ErrSchemaTooNew     = errors.New("configstore: document schema_version is newer than this agent supports")
 	ErrClosed           = errors.New("configstore: store is closed")
+	ErrReadOnly         = errors.New("configstore: store opened read-only")
+	ErrLocked           = errors.New("configstore: directory is in use by another process")
+	ErrEmpty            = errors.New("configstore: store is empty")
+	ErrSnapshotExists   = errors.New("configstore: snapshot name already exists")
+	ErrSnapshotNotFound = errors.New("configstore: snapshot not found")
 )
 
 // CommitError reports a commit rejected by validation.
@@ -204,9 +216,11 @@ type Store struct {
 	idx       index
 	running   *appconfig.Config
 	candidate *appconfig.Config
+	snapshots []Snapshot
 	timer     *time.Timer
 	degraded  error
 	closed    bool
+	lock      *os.File
 }
 
 // Open loads (or initialises) the store at opts.Dir. An empty store is seeded with
@@ -232,28 +246,58 @@ func Open(opts Options) (*Store, error) {
 		opts.RevertTimeout = 60 * time.Second
 	}
 	s := &Store{opts: opts, log: opts.Logger.With("component", "configstore", "dir", opts.Dir)}
+	if opts.ReadOnly {
+		if _, err := os.Stat(s.versionsDir()); errors.Is(err, os.ErrNotExist) {
+			return nil, ErrEmpty
+		}
+		if err := s.loadIndex(); err != nil {
+			return nil, err
+		}
+		if len(s.idx.Versions) == 0 {
+			return nil, ErrEmpty
+		}
+		if err := s.loadRunning(); err != nil {
+			return nil, err
+		}
+		s.loadCandidate()
+		s.loadSnapshots()
+		return s, nil
+	}
 	if err := os.MkdirAll(s.versionsDir(), 0o750); err != nil {
 		return nil, fmt.Errorf("configstore: create %s: %w", s.versionsDir(), err)
 	}
-	if err := s.loadIndex(); err != nil {
+	if err := s.acquireLock(); err != nil {
 		return nil, err
+	}
+	fail := func(err error) (*Store, error) { s.releaseLock(); return nil, err }
+	if err := s.loadIndex(); err != nil {
+		return fail(err)
 	}
 	if len(s.idx.Versions) == 0 {
 		if err := s.seed(); err != nil {
-			return nil, err
+			return fail(err)
 		}
 	}
 	if err := s.loadRunning(); err != nil {
-		return nil, err
+		return fail(err)
 	}
 	s.loadCandidate()
+	s.loadSnapshots()
 	if s.idx.Pending != nil {
 		if err := s.revertOnOpen(); err != nil {
-			return nil, err
+			return fail(err)
 		}
 	}
 	return s, nil
 }
+
+// OpenReadOnly is Open with Options.ReadOnly set.
+func OpenReadOnly(dir string, logger *slog.Logger) (*Store, error) {
+	return Open(Options{Dir: dir, Logger: logger, ReadOnly: true})
+}
+
+// Dir returns the store directory.
+func (s *Store) Dir() string { return s.opts.Dir }
 
 func (s *Store) versionsDir() string { return filepath.Join(s.opts.Dir, "versions") }
 func (s *Store) indexPath() string   { return filepath.Join(s.opts.Dir, "index.json") }
@@ -415,8 +459,8 @@ func (s *Store) SetCandidate(cfg *appconfig.Config) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return ErrClosed
+	if err := s.writable(); err != nil {
+		return err
 	}
 	return s.setCandidateLocked(clone(cfg))
 }
@@ -430,8 +474,8 @@ func (s *Store) SetCandidateJSON(raw []byte) (*appconfig.Config, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return nil, ErrClosed
+	if err := s.writable(); err != nil {
+		return nil, err
 	}
 	if err := s.setCandidateLocked(cfg); err != nil {
 		return nil, err
@@ -448,8 +492,8 @@ func (s *Store) PatchCandidate(patch []byte) (*appconfig.Config, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return nil, ErrClosed
+	if err := s.writable(); err != nil {
+		return nil, err
 	}
 	base := s.candidate
 	if base == nil {
@@ -477,8 +521,8 @@ func (s *Store) PatchCandidate(patch []byte) (*appconfig.Config, error) {
 func (s *Store) DiscardCandidate() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return ErrClosed
+	if err := s.writable(); err != nil {
+		return err
 	}
 	had := s.candidate != nil
 	s.candidate = nil
@@ -535,8 +579,8 @@ func (s *Store) validateLocked(ctx context.Context, cfg *appconfig.Config) (appc
 func (s *Store) Commit(ctx context.Context, opts CommitOptions) (Version, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return Version{}, ErrClosed
+	if err := s.writable(); err != nil {
+		return Version{}, err
 	}
 	if s.idx.Pending != nil {
 		return Version{}, ErrConfirmPending
@@ -561,8 +605,8 @@ func (s *Store) Commit(ctx context.Context, opts CommitOptions) (Version, error)
 func (s *Store) Rollback(ctx context.Context, n uint64, opts CommitOptions) (Version, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return Version{}, ErrClosed
+	if err := s.writable(); err != nil {
+		return Version{}, err
 	}
 	if s.idx.Pending != nil {
 		return Version{}, ErrConfirmPending
@@ -649,6 +693,9 @@ func (s *Store) commitLocked(ctx context.Context, doc *appconfig.Config, kind Ki
 func (s *Store) Confirm() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.writable(); err != nil {
+		return err
+	}
 	if s.idx.Pending == nil {
 		return ErrNoPendingConfirm
 	}
@@ -723,7 +770,8 @@ func (s *Store) revertOnOpen() error {
 	return s.writeIndex()
 }
 
-// Close stops background timers. A pending confirm stays recorded and is reverted at next Open.
+// Close stops background timers and releases the process lock. A pending confirm stays recorded
+// and is reverted at next Open.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -732,7 +780,73 @@ func (s *Store) Close() error {
 		s.timer.Stop()
 		s.timer = nil
 	}
+	s.releaseLock()
 	return nil
+}
+
+// writable is the common precondition of mutating methods (caller holds s.mu).
+func (s *Store) writable() error {
+	if s.closed {
+		return ErrClosed
+	}
+	if s.opts.ReadOnly {
+		return ErrReadOnly
+	}
+	return nil
+}
+
+// Reset performs a factory reset: the factory document is applied through the Applier, then the
+// whole history, the candidate and all snapshots are deleted and the factory document becomes
+// version 1 (kind reset). Nothing changes when the Applier rejects the factory document. Callers
+// are responsible for clearing secrets, API keys and sessions.
+func (s *Store) Reset(ctx context.Context, opts CommitOptions) (Version, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.writable(); err != nil {
+		return Version{}, err
+	}
+	if s.idx.Pending != nil {
+		return Version{}, ErrConfirmPending
+	}
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+	now := s.opts.Now().UTC()
+	doc := appconfig.Factory()
+	doc.Metadata = appconfig.Metadata{Author: opts.Author, Source: opts.Source, Message: "factory reset", CreatedAt: now}
+	if opts.Message != "" {
+		doc.Metadata.Message = "factory reset: " + opts.Message
+	}
+	if err := s.opts.Applier.Apply(ctx, doc, s.running); err != nil {
+		return Version{}, &ApplyError{Version: 0, Err: err}
+	}
+	// Remove everything, then write the new version 1 and index.
+	entries, err := os.ReadDir(s.versionsDir())
+	if err != nil {
+		return Version{}, err
+	}
+	for _, e := range entries {
+		_ = os.Remove(filepath.Join(s.versionsDir(), e.Name()))
+	}
+	_ = os.Remove(s.candPath())
+	_ = os.Remove(s.snapshotsPath())
+	s.candidate = nil
+	s.snapshots = nil
+	s.degraded = nil
+	hash, err := s.writeVersion(1, doc)
+	if err != nil {
+		return Version{}, err
+	}
+	v := Version{N: 1, Hash: hash, Kind: KindReset, Author: opts.Author, Source: opts.Source, Message: doc.Metadata.Message, CreatedAt: now, Result: ResultApplied}
+	s.idx = index{Running: 1, Versions: []Version{v}}
+	s.running = doc
+	if err := s.writeIndex(); err != nil {
+		return v, err
+	}
+	s.log.Warn("factory reset performed", "author", opts.Author, "source", opts.Source)
+	s.emit(EventReset, &v)
+	return v, nil
 }
 
 // ---------------------------------------------------------------------------------------------

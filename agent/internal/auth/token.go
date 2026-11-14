@@ -16,6 +16,15 @@ func randomToken(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// randomID returns n random bytes hex-encoded (no '_' or '-', so it can be a token segment).
+func randomID(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+
 // fingerprint is the hex sha256 of a secret; only fingerprints are stored.
 func fingerprint(secret string) string {
 	sum := sha256.Sum256([]byte(secret))

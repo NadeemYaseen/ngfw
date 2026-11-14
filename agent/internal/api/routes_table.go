@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -22,6 +23,7 @@ type JSONPatchOp struct {
 var (
 	paramN      = Param{Name: "n", In: "path", Required: true, Description: "Configuration version number", Schema: map[string]any{"type": "integer", "minimum": 1}}
 	paramName   = Param{Name: "name", In: "path", Required: true, Description: "Local user name", Schema: map[string]any{"type": "string"}}
+	paramSnap   = Param{Name: "name", In: "path", Required: true, Description: "Snapshot name", Schema: map[string]any{"type": "string"}}
 	paramKeyID  = Param{Name: "id", In: "path", Required: true, Description: "API key id", Schema: map[string]any{"type": "string"}}
 	paramLimit  = Param{Name: "limit", In: "query", Description: "Page size (default 100, max 1000)", Schema: map[string]any{"type": "integer", "minimum": 1, "maximum": 1000}}
 	paramBefore = Param{Name: "before", In: "query", Description: "Return items with a number lower than this (paging)", Schema: map[string]any{"type": "integer", "minimum": 1}}
@@ -113,6 +115,35 @@ func (s *Server) routeTable() []Route {
 				{Name: "from", In: "query", Description: "Base version (default: running)", Schema: map[string]any{"type": "integer", "minimum": 1}},
 				{Name: "to", In: "query", Description: "Target version; 0 or absent = candidate", Schema: map[string]any{"type": "integer", "minimum": 0}},
 			}, Response: configstore.Diff{}, Handler: s.handleDiff},
+
+		// --- snapshots ---------------------------------------------------------------------------
+		{Method: http.MethodGet, Path: "/api/v1/config/snapshots", OperationID: "snapshots.list", Tag: tagConfig, Permission: PermConfigRead,
+			Summary: "Named snapshots (pointers to stored versions)", Response: SnapshotList{}, Handler: s.handleSnapshots},
+		{Method: http.MethodPost, Path: "/api/v1/config/snapshots", OperationID: "snapshots.create", Tag: tagConfig, Permission: PermConfigWrite, Audit: true, Status: http.StatusCreated,
+			Summary: "Name the running version", Request: SnapshotCreateRequest{}, Response: configstore.Snapshot{}, Handler: s.handleSnapshotCreate},
+		{Method: http.MethodDelete, Path: "/api/v1/config/snapshots/{name}", OperationID: "snapshots.delete", Tag: tagConfig, Permission: PermConfigWrite, Audit: true,
+			Summary: "Delete a snapshot (the version is kept)", Params: []Param{paramSnap}, Handler: s.handleSnapshotDelete},
+		{Method: http.MethodPost, Path: "/api/v1/config/snapshots/{name}/restore", OperationID: "snapshots.restore", Tag: tagConfig, Permission: PermConfigWrite, Audit: true,
+			Summary: "Load a snapshot's document as the candidate", Params: []Param{paramSnap}, Response: CandidateResponse{}, Handler: s.handleSnapshotRestore},
+
+		// --- backup / restore / reset ------------------------------------------------------------
+		{Method: http.MethodPost, Path: "/api/v1/system/backup", OperationID: "system.backup", Tag: tagSystem, Permission: PermSystemBackup, Audit: true,
+			Summary: "Download a backup bundle", Description: "Returns a gencore-backup/1 JSON file. With include_secrets the bundle holds password hashes, secrets and API keys; it must then be encrypted (passphrase) and the caller must re-enter their password (sessions only).",
+			Request: BackupRequest{}, Response: map[string]any{}, Handler: s.handleBackup},
+		{Method: http.MethodPost, Path: "/api/v1/system/backup/inspect", OperationID: "system.backup_inspect", Tag: tagSystem, Permission: PermSystemBackup,
+			Summary: "Read a bundle's manifest without restoring it", Request: map[string]any{}, Response: backup.Manifest{}, Handler: s.handleBackupInspect},
+		{Method: http.MethodPost, Path: "/api/v1/system/restore", OperationID: "system.restore", Tag: tagSystem, Permission: PermSystemBackup, Audit: true,
+			Summary:     "Restore a bundle as the candidate (default) or commit it",
+			Description: "Body: the bundle. Encrypted bundles need the X-Backup-Passphrase header. ?mode=commit also requires config:commit; ?secrets=true and ?api_keys=true import credentials and require an interactive session.",
+			Params: []Param{
+				{Name: "mode", In: "query", Description: "candidate (default) or commit", Schema: map[string]any{"type": "string", "enum": []string{"candidate", "commit"}}},
+				{Name: "secrets", In: "query", Description: "true to restore secrets from the bundle", Schema: map[string]any{"type": "boolean"}},
+				{Name: "api_keys", In: "query", Description: "true to restore API keys from the bundle", Schema: map[string]any{"type": "boolean"}},
+			}, Request: map[string]any{}, Response: RestoreResponse{}, Handler: s.handleRestore},
+		{Method: http.MethodPost, Path: "/api/v1/system/factory-reset", OperationID: "system.factory_reset", Tag: tagSystem, Permission: PermSystemReset, SessionOnly: true, Audit: true,
+			Summary:     "Factory reset: apply the factory document, wipe history, snapshots, secrets, API keys and sessions",
+			Description: "Requires the caller's password and confirm=\"RESET\". The audit log is kept. After the reset first-boot setup is required again.",
+			Request:     FactoryResetRequest{}, Response: FactoryResetResponse{}, Handler: s.handleFactoryReset},
 
 		// --- system / audit / events ----------------------------------------------------------
 		{Method: http.MethodGet, Path: "/api/v1/system/version", OperationID: "system.version", Tag: tagSystem, Permission: PermSystemRead,

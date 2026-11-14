@@ -84,3 +84,45 @@ func TestSetPasswordSubcommand(t *testing.T) {
 		t.Fatalf("weak password exit %d", code)
 	}
 }
+
+func TestBackupRestoreSubcommands(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "agent.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"data_dir":"`+dir+`","api":{"disabled":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pw := filepath.Join(dir, "pw")
+	_ = os.WriteFile(pw, []byte("console-recovery-pass-1\n"), 0o600)
+	pp := filepath.Join(dir, "pp")
+	_ = os.WriteFile(pp, []byte("bundle-passphrase-xyz\n"), 0o600)
+	stdout, stderr := captureFile(t), captureFile(t)
+	if code := run([]string{"set-password", "-config", cfgPath, "-password-file", pw, "admin"}, stdout, stderr); code != 0 {
+		t.Fatalf("set-password exit %d: %s", code, readAll(t, stderr))
+	}
+	out := filepath.Join(dir, "b.json")
+	if code := run([]string{"backup", "-config", cfgPath, "-out", out, "-include-secrets", "-passphrase-file", pp}, stdout, stderr); code != 0 {
+		t.Fatalf("backup exit %d: %s", code, readAll(t, stderr))
+	}
+	if code := run([]string{"backup", "-config", cfgPath, "-out", out, "-include-secrets"}, stdout, stderr); code != 1 {
+		t.Fatalf("secrets without passphrase exit %d", code)
+	}
+	// Restore into a second data dir in commit mode with secrets.
+	dir2 := t.TempDir()
+	cfg2 := filepath.Join(dir2, "agent.json")
+	_ = os.WriteFile(cfg2, []byte(`{"data_dir":"`+dir2+`","api":{"disabled":true}}`), 0o600)
+	if code := run([]string{"restore", "-config", cfg2, "-mode", "commit", "-secrets", "-passphrase-file", pp, out}, stdout, stderr); code != 0 {
+		t.Fatalf("restore exit %d: %s", code, readAll(t, stderr))
+	}
+	if got := readAll(t, stdout); !strings.Contains(got, "as version 2") || !strings.Contains(got, "1 secret(s)") {
+		t.Fatalf("restore output = %q", got)
+	}
+	sec, _ := secrets.Open(filepath.Join(dir2, "secrets"))
+	if hash, err := sec.Get("admin-password"); err != nil {
+		t.Fatal(err)
+	} else if ok, _ := auth.VerifyPassword(hash, "console-recovery-pass-1"); !ok {
+		t.Fatal("restored secret does not verify")
+	}
+	if code := run([]string{"restore", "-config", cfg2, out}, stdout, stderr); code != 1 {
+		t.Fatalf("restore without passphrase exit %d", code)
+	}
+}

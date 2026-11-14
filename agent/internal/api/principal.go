@@ -38,6 +38,7 @@ type Principal struct {
 // view is the API's cached projection of the running configuration.
 type view struct {
 	n        uint64
+	hash     string
 	hostname string
 	users    map[string]appconfig.AdminUser
 	cidrs    []netip.Prefix
@@ -48,11 +49,11 @@ func (s *Server) view() *view {
 	meta := s.opts.Store.RunningMeta()
 	s.viewMu.Lock()
 	defer s.viewMu.Unlock()
-	if s.cached != nil && s.cached.n == meta.N {
+	if s.cached != nil && s.cached.n == meta.N && s.cached.hash == meta.Hash {
 		return s.cached
 	}
 	cfg, _ := s.opts.Store.Running()
-	v := &view{n: meta.N, hostname: cfg.System.Hostname, users: map[string]appconfig.AdminUser{}}
+	v := &view{n: meta.N, hash: meta.Hash, hostname: cfg.System.Hostname, users: map[string]appconfig.AdminUser{}}
 	for _, u := range cfg.System.AdminUsers {
 		v.users[u.Name] = u
 	}
@@ -68,6 +69,13 @@ func (s *Server) view() *view {
 	}
 	s.cached = v
 	return v
+}
+
+// invalidateView drops the cached projection (after restores/resets that bypass version numbering).
+func (s *Server) invalidateView() {
+	s.viewMu.Lock()
+	s.cached = nil
+	s.viewMu.Unlock()
 }
 
 // bearerToken extracts the credential from the request, in order: Authorization: Bearer,

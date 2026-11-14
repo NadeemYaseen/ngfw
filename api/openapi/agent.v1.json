@@ -1173,6 +1173,198 @@
         "x-gencore-permission": "config:read"
       }
     },
+    "/api/v1/config/snapshots": {
+      "get": {
+        "operationId": "snapshots.list",
+        "summary": "Named snapshots (pointers to stored versions)",
+        "tags": [
+          "config"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      },
+      "post": {
+        "operationId": "snapshots.create",
+        "summary": "Name the running version",
+        "tags": [
+          "config"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/config/snapshots/{name}": {
+      "delete": {
+        "operationId": "snapshots.delete",
+        "summary": "Delete a snapshot (the version is kept)",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Snapshot name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/config/snapshots/{name}/restore": {
+      "post": {
+        "operationId": "snapshots.restore",
+        "summary": "Load a snapshot's document as the candidate",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Snapshot name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/config/status": {
       "get": {
         "operationId": "config.status",
@@ -1440,6 +1632,179 @@
         "security": []
       }
     },
+    "/api/v1/system/backup": {
+      "post": {
+        "operationId": "system.backup",
+        "summary": "Download a backup bundle",
+        "description": "Returns a gencore-backup/1 JSON file. With include_secrets the bundle holds password hashes, secrets and API keys; it must then be encrypted (passphrase) and the caller must re-enter their password (sessions only).",
+        "tags": [
+          "system"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:backup",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/system/backup/inspect": {
+      "post": {
+        "operationId": "system.backup_inspect",
+        "summary": "Read a bundle's manifest without restoring it",
+        "tags": [
+          "system"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Manifest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:backup"
+      }
+    },
+    "/api/v1/system/factory-reset": {
+      "post": {
+        "operationId": "system.factory_reset",
+        "summary": "Factory reset: apply the factory document, wipe history, snapshots, secrets, API keys and sessions",
+        "description": "Requires the caller's password and confirm=\"RESET\". The audit log is kept. After the reset first-boot setup is required again.",
+        "tags": [
+          "system"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FactoryResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoryResetResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
     "/api/v1/system/health": {
       "get": {
         "operationId": "system.health",
@@ -1472,6 +1837,97 @@
           }
         },
         "x-gencore-permission": "system:read"
+      }
+    },
+    "/api/v1/system/restore": {
+      "post": {
+        "operationId": "system.restore",
+        "summary": "Restore a bundle as the candidate (default) or commit it",
+        "description": "Body: the bundle. Encrypted bundles need the X-Backup-Passphrase header. ?mode=commit also requires config:commit; ?secrets=true and ?api_keys=true import credentials and require an interactive session.",
+        "tags": [
+          "system"
+        ],
+        "parameters": [
+          {
+            "description": "candidate (default) or commit",
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "enum": [
+                "candidate",
+                "commit"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "true to restore secrets from the bundle",
+            "in": "query",
+            "name": "secrets",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "true to restore API keys from the bundle",
+            "in": "query",
+            "name": "api_keys",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:backup",
+        "x-gencore-audited": true
       }
     },
     "/api/v1/system/version": {
@@ -1899,6 +2355,52 @@
           "address",
           "remote_asn"
         ]
+      },
+      "BackupRequest": {
+        "properties": {
+          "include_secrets": {
+            "type": "boolean",
+            "description": "Include secrets (password hashes"
+          },
+          "include_history": {
+            "type": "boolean",
+            "description": "Include every stored version"
+          },
+          "passphrase": {
+            "type": "string",
+            "description": "Encrypts the bundle (AES-256-GCM"
+          },
+          "password": {
+            "type": "string",
+            "description": "The caller's current password; required with include_secrets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "BackupResult": {
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/ConfigVersion"
+          },
+          "candidate": {
+            "type": "boolean"
+          },
+          "problems": {
+            "$ref": "#/components/schemas/Problems"
+          },
+          "secrets_restored": {
+            "type": "integer"
+          },
+          "api_keys_restored": {
+            "type": "integer"
+          },
+          "snapshots_restored": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "Bond": {
         "properties": {
@@ -2536,6 +3038,52 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "FactoryResetRequest": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The caller's current password"
+          },
+          "confirm": {
+            "type": "string",
+            "enum": [
+              "RESET"
+            ],
+            "description": "Must be the literal string RESET"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "password",
+          "confirm"
+        ]
+      },
+      "FactoryResetResponse": {
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/ConfigVersion"
+          },
+          "secrets_deleted": {
+            "type": "integer"
+          },
+          "api_keys_deleted": {
+            "type": "integer"
+          },
+          "sessions_revoked": {
+            "type": "integer"
+          },
+          "setup_required": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Feed": {
         "properties": {
           "name": {
@@ -2885,6 +3433,52 @@
               "type": "string"
             },
             "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Manifest": {
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "agent_version": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "running": {
+            "$ref": "#/components/schemas/ConfigVersion"
+          },
+          "has_secrets": {
+            "type": "boolean"
+          },
+          "has_history": {
+            "type": "boolean"
+          },
+          "has_api_keys": {
+            "type": "boolean"
+          },
+          "versions": {
+            "type": "integer"
+          },
+          "snapshots": {
+            "type": "integer"
+          },
+          "encrypted": {
+            "type": "boolean"
+          },
+          "checksum": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -3348,6 +3942,18 @@
           "listen_interfaces"
         ]
       },
+      "RestoreResponse": {
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/Manifest"
+          },
+          "result": {
+            "$ref": "#/components/schemas/BackupResult"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Retention": {
         "properties": {
           "flows_days": {
@@ -3716,6 +4322,60 @@
             },
             "type": "array",
             "description": "Enabled admin users that have no credential yet"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Snapshot": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SnapshotCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      },
+      "SnapshotList": {
+        "properties": {
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/Snapshot"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,

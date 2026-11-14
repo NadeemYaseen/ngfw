@@ -97,6 +97,27 @@ All mutations and exports are audited (who, what, result, duration). Store event
 (`configstore.Event`) are pushed to `GET /api/v1/events` (WebSocket). Authentication, roles and
 the audit log are specified in ADR-0009; the full contract is `api/openapi/agent.v1.json`.
 
+## Snapshots, backup and factory reset (AGT-09, implemented 2026-11-14)
+
+- **Snapshots** are named pointers (`snapshots.json`: name, version, hash) to immutable stored
+  versions; restoring one loads that document as the candidate. They cost nothing and survive
+  until deleted or until a factory reset.
+- **Backup bundle** (`gencore-backup/1`, one JSON file, `agent/internal/backup`): a clear-text
+  manifest (host, time, running version, flags, payload checksum) plus the payload (running
+  document, snapshots, optional full history, optional secrets and API keys). When a passphrase is
+  given, and always when secrets are included, the payload is AES-256-GCM encrypted under an
+  Argon2id-derived key with the manifest as authenticated data. Restore writes secrets first, then
+  imports the document as candidate or commits it; snapshots are re-imported only when the
+  referenced version exists with the same hash. Available via `POST /api/v1/system/backup|restore`
+  (secrets require interactive re-authentication) and `gencore-agent backup|restore` on the console.
+- **Factory reset** (`Store.Reset`): the factory document is applied through the Applier; only on
+  success are all versions, the candidate and snapshots deleted and the factory document written as
+  version 1 (kind `reset`). The API layer additionally wipes secrets, API keys and sessions; the
+  audit log is kept. The agent then requires first-boot setup again.
+- **Process lock**: `Open` takes an exclusive `flock` on `<dir>/.lock`; CLI tools use
+  `OpenReadOnly` (no lock, no seeding) for inspection and fail with a clear message when they need
+  write access while the agent runs.
+
 ## Migration
 
 `schema_version` integer; `agent/internal/configstore/migrations/NNN_*.go` transform documents forward only.

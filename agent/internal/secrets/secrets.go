@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -138,6 +139,37 @@ func (s *Store) Delete(id string) error {
 		return fmt.Errorf("secrets: delete %s: %w", id, err)
 	}
 	return nil
+}
+
+// List returns the identifiers of all stored secrets, sorted.
+func (s *Store) List() ([]string, error) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, fmt.Errorf("secrets: list: %w", err)
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() || !reID.MatchString(e.Name()) {
+			continue
+		}
+		out = append(out, e.Name())
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// DeleteAll removes every secret (factory reset). It returns the number removed.
+func (s *Store) DeleteAll() (int, error) {
+	ids, err := s.List()
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		if err := s.Delete(id); err != nil {
+			return 0, err
+		}
+	}
+	return len(ids), nil
 }
 
 // Resolve returns the stored value when v is a secret:// reference, otherwise v itself.

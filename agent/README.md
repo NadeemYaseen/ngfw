@@ -6,8 +6,8 @@ The appliance control daemon of Gencore NGFW. One binary per appliance; it owns 
 
 Current scope: process skeleton, operational HTTP endpoints and a self-healing VPP binary-API
 connection (AGT-01); transactional configuration store (AGT-02); local management API with
-authentication, roles, audit log and live events (AGT-06, ADR-0009). Renderers, telemetry and
-the Central link follow in AGT-03+.
+authentication, roles, audit log and live events (AGT-06, ADR-0009); backup/restore, factory
+reset and snapshots (AGT-09). Renderers, telemetry and the Central link follow in AGT-03+.
 
 ## Build
 
@@ -24,6 +24,8 @@ bin/gencore-agent -version
 bin/gencore-agent validate [-json] config.json   # migrate + decode + semantic validation, exit 1 on errors
 bin/gencore-agent openapi > api/openapi/agent.v1.json          # regenerate the API contract (also: make schema)
 echo 'a-long-passphrase' | bin/gencore-agent set-password admin  # console/recovery: set a local user's password
+bin/gencore-agent backup -out b.json [-include-secrets -passphrase-file pp] [-include-history]  # works while the agent runs
+bin/gencore-agent restore [-mode candidate|commit] [-secrets] [-api-keys] [-passphrase-file pp] b.json  # agent must be stopped
 ```
 
 Exit codes: 0 ok, 2 configuration error, 3 startup error (e.g. port in use), 4 component failure.
@@ -85,6 +87,8 @@ Design decisions: `docs/adr/0009-local-api-auth.md`.
 | Sessions | `POST /api/v1/auth/login` (bearer token + `gencore_session` cookie + CSRF token), `GET /api/v1/auth/session`, `POST /api/v1/auth/logout`, `PUT /api/v1/auth/password` |
 | Users / keys (admin) | `GET /api/v1/auth/users`, `PUT /api/v1/auth/users/{name}/password`, `DELETE /api/v1/auth/users/{name}/sessions`, `GET /api/v1/auth/sessions`, `GET/POST /api/v1/auth/api-keys`, `DELETE /api/v1/auth/api-keys/{id}` |
 | Configuration | `GET /api/v1/config/{status,running,export,candidate,versions,versions/{n},diff}`, `PUT/PATCH/DELETE /api/v1/config/candidate`, `POST /api/v1/config/{validate,commit,confirm,rollback/{n}}` |
+| Snapshots | `GET/POST /api/v1/config/snapshots`, `DELETE /api/v1/config/snapshots/{name}`, `POST /api/v1/config/snapshots/{name}/restore` |
+| Backup / reset (admin) | `POST /api/v1/system/backup` (download; secrets need passphrase + password), `POST /api/v1/system/backup/inspect`, `POST /api/v1/system/restore?mode=candidate\|commit&secrets=&api_keys=` (`X-Backup-Passphrase`), `POST /api/v1/system/factory-reset` |
 | System / audit | `GET /api/v1/system/{version,health}`, `GET /api/v1/audit`, `GET /api/v1/audit/verify` |
 | Live events | `GET /api/v1/events` (WebSocket; `hello`, `config.*`, `vpp.state`) |
 | Schemas | `GET /api/v1/schemas/config`, `GET /api/v1/openapi.json` |
@@ -117,6 +121,8 @@ stats segment lazily and reconnects after errors.
 versions/000000001.json   immutable committed documents (pretty JSON; sha256 recorded in the index)
 candidate.json            the candidate being edited, if any
 index.json                running pointer, version metadata, pending commit-confirm
+snapshots.json            named pointers to versions (AGT-09)
+.lock                     flock taken by the running agent; CLI tools open read-only
 ```
 
 Lifecycle: `SetCandidate` / `SetCandidateJSON` / `PatchCandidate` (RFC 6902) → `Validate`
@@ -134,7 +140,8 @@ fails while the appliance is degraded (a rollback failed).
 ```text
 cmd/gencore-agent/   main: flags, logging, signal handling, component supervision
 internal/agentcfg/   process config (defaults → JSON file → env), validation
-internal/configstore/ versioned appliance configuration: candidate/commit/confirm/rollback, diff, migrations
+internal/configstore/ versioned appliance configuration: candidate/commit/confirm/rollback, diff, migrations, snapshots, factory reset, process lock
+internal/backup/     backup bundles (gencore-backup/1): manifest + AES-GCM/Argon2id encrypted payload, restore
 internal/api/        management API: route table, authn/authz middleware, handlers, OpenAPI generator, WebSocket events, TLS bootstrap
 internal/auth/       Argon2id/bcrypt passwords, in-memory sessions, persisted API keys, lockout + IP rate limit
 internal/audit/      hash-chained append-only audit log with rotation and verification

@@ -162,7 +162,7 @@ Owner column is filled when staffing is known.
 | AGT-06 | Local API: REST (OpenAPI 3.1, generated from the route table) + WebSocket live streams; authn (local users with Argon2id, first-boot setup, API keys), authz (roles, matrix-tested), hash-chained audit log, TLS 1.3 listener. gRPC surface moved to AGT-07 (ADR-0009) | 1 | M | AGT-02 | done |
 | AGT-07 | Central link: enrollment (token → mTLS cert), bidirectional gRPC stream (config push, telemetry, commands) reusing AGT-06 permissions, offline operation & reconciliation | 2 | M | AGT-06, CEN-02 | todo |
 | AGT-08 | Updater: RAUC bundle fetch (from Central or URL), verify, staged install, maintenance windows, rollback reporting | 1 | M | OS-03, AGT-06 | todo |
-| AGT-09 | Backup/restore (config + secrets), factory reset, config snapshots | 1 | S | AGT-02 | todo |
+| AGT-09 | Backup/restore (config + secrets, encrypted bundles, API + CLI), factory reset, named config snapshots | 1 | S | AGT-02 | done |
 | AGT-10 | HA pair: peer discovery, config sync, VRRP orchestration, failover tests | 3 | L | DP-09, AGT-02 | todo |
 | AGT-11 | Session sync for gfw v2 (SFDP export/import over dedicated link) | 4 | L | FW-09, AGT-10 | todo |
 

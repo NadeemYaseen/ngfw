@@ -30,6 +30,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/api"
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/auth"
+	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
@@ -57,6 +58,10 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runOpenAPI(stdout, stderr)
 		case "set-password":
 			return runSetPassword(args[1:], stdout, stderr)
+		case "backup":
+			return runBackup(args[1:], stdout, stderr)
+		case "restore":
+			return runRestore(args[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("gencore-agent", flag.ContinueOnError)
@@ -347,8 +352,7 @@ func runSetPassword(args []string, stdout, stderr *os.File) int {
 		return exitConfig
 	}
 	password := strings.TrimRight(string(raw), "\r\n")
-	log := slog.New(slog.DiscardHandler)
-	store, err := configstore.Open(configstore.Options{Dir: filepath.Join(cfg.DataDir, "config"), Logger: log})
+	store, err := openStoreForCLI(cfg, false)
 	if err != nil {
 		fmt.Fprintf(stderr, "open configuration store: %v\n", err)
 		return exitStartup
@@ -393,6 +397,180 @@ func runSetPassword(args []string, stdout, stderr *os.File) int {
 		_ = al.Close()
 	}
 	fmt.Fprintf(stdout, "password for %q stored in secret://%s\n", user, id)
+	return exitOK
+}
+
+// openStoreForCLI opens the store read-only (works while the agent runs; seeds nothing) or, for
+// write access, exclusively (fails with ErrLocked while the agent runs).
+func openStoreForCLI(cfg agentcfg.Config, write bool) (*configstore.Store, error) {
+	dir := filepath.Join(cfg.DataDir, "config")
+	log := slog.New(slog.DiscardHandler)
+	if write {
+		s, err := configstore.Open(configstore.Options{Dir: dir, Logger: log})
+		if errors.Is(err, configstore.ErrLocked) {
+			return nil, fmt.Errorf("%w (stop gencore-agent first, or use the API)", err)
+		}
+		return s, err
+	}
+	s, err := configstore.OpenReadOnly(dir, log)
+	if errors.Is(err, configstore.ErrEmpty) {
+		// First use on a fresh data dir: seed it, then reopen read-only.
+		w, err := configstore.Open(configstore.Options{Dir: dir, Logger: log})
+		if err != nil {
+			return nil, err
+		}
+		_ = w.Close()
+		return configstore.OpenReadOnly(dir, log)
+	}
+	return s, err
+}
+
+func readPassphrase(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(string(b), "\r\n"), nil
+}
+
+// runBackup implements "gencore-agent backup -out file [-include-secrets] [-include-history]
+// [-passphrase-file f]". It reads the store read-only, so it works while the agent runs.
+func runBackup(args []string, stdout, stderr *os.File) int {
+	fs := flag.NewFlagSet("gencore-agent backup", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cfgPath := fs.String("config", "/etc/gencore/agent.json", "path to agent process config (JSON)")
+	out := fs.String("out", "", "output file (default: stdout)")
+	withSecrets := fs.Bool("include-secrets", false, "include secrets and API keys (requires -passphrase-file)")
+	withHistory := fs.Bool("include-history", false, "include every stored version")
+	ppFile := fs.String("passphrase-file", "", "encrypt the bundle with the passphrase in this file")
+	if err := fs.Parse(args); err != nil {
+		return exitConfig
+	}
+	cfg, err := agentcfg.Load(*cfgPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "config error: %v\n", err)
+		return exitConfig
+	}
+	pp, err := readPassphrase(*ppFile)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitConfig
+	}
+	store, err := openStoreForCLI(cfg, false)
+	if err != nil {
+		fmt.Fprintf(stderr, "open configuration store: %v\n", err)
+		return exitStartup
+	}
+	defer store.Close()
+	var sec *secrets.Store
+	var keys *auth.APIKeys
+	if *withSecrets {
+		if sec, err = secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitStartup
+		}
+		if keys, err = auth.OpenAPIKeys(filepath.Join(cfg.DataDir, "apikeys.json")); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitStartup
+		}
+	}
+	data, m, err := backup.Create(store, sec, keys, backup.CreateOptions{IncludeSecrets: *withSecrets, IncludeHistory: *withHistory, Passphrase: pp, Author: "cli", AgentVersion: version.Version})
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if *out == "" {
+		_, _ = stdout.Write(data)
+	} else {
+		if err := os.WriteFile(*out, data, 0o600); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "backup of %s (version %d, %d version(s), secrets=%v, encrypted=%v) written to %s\n", m.Hostname, m.Running.N, m.Versions, m.HasSecrets, m.Encrypted, *out)
+	}
+	return exitOK
+}
+
+// runRestore implements "gencore-agent restore [-mode candidate|commit] [-secrets] [-api-keys]
+// [-passphrase-file f] <bundle>". It needs exclusive access: stop the agent first. In commit mode
+// the document is recorded as a new version; engines are reconciled when the agent starts.
+func runRestore(args []string, stdout, stderr *os.File) int {
+	fs := flag.NewFlagSet("gencore-agent restore", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cfgPath := fs.String("config", "/etc/gencore/agent.json", "path to agent process config (JSON)")
+	mode := fs.String("mode", "candidate", "candidate (review via API/UI) or commit")
+	withSecrets := fs.Bool("secrets", false, "restore secrets from the bundle")
+	withKeys := fs.Bool("api-keys", false, "restore API keys from the bundle")
+	ppFile := fs.String("passphrase-file", "", "passphrase of an encrypted bundle")
+	if err := fs.Parse(args); err != nil {
+		return exitConfig
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintln(stderr, "usage: gencore-agent restore [-mode candidate|commit] [-secrets] [-api-keys] [-passphrase-file f] <bundle>")
+		return exitConfig
+	}
+	cfg, err := agentcfg.Load(*cfgPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "config error: %v\n", err)
+		return exitConfig
+	}
+	data, err := os.ReadFile(fs.Arg(0))
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitConfig
+	}
+	pp, err := readPassphrase(*ppFile)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitConfig
+	}
+	payload, m, err := backup.Decode(data, pp)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	store, err := openStoreForCLI(cfg, true)
+	if err != nil {
+		fmt.Fprintf(stderr, "open configuration store: %v\n", err)
+		return exitStartup
+	}
+	defer store.Close()
+	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitStartup
+	}
+	keys, err := auth.OpenAPIKeys(filepath.Join(cfg.DataDir, "apikeys.json"))
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitStartup
+	}
+	res, err := backup.Restore(context.Background(), store, sec, keys, payload, backup.RestoreOptions{
+		Mode: backup.RestoreMode(*mode), RestoreSecrets: *withSecrets, RestoreAPIKeys: *withKeys, Author: "cli", Source: "cli",
+		Message: fmt.Sprintf("restored from backup of %s (%s)", m.Hostname, m.CreatedAt.Format(time.RFC3339)),
+	})
+	if al, aerr := audit.Open(filepath.Join(cfg.DataDir, "audit"), audit.Options{}); aerr == nil {
+		result := audit.ResultSuccess
+		if err != nil {
+			result = audit.ResultFailure
+		}
+		_, _ = al.Append(audit.Entry{Actor: audit.Actor{Method: "cli"}, Action: "system.restore", Target: fs.Arg(0), Result: result,
+			Detail: audit.JSON(map[string]any{"bundle_host": m.Hostname, "bundle_created": m.CreatedAt, "mode": *mode, "secrets": *withSecrets})})
+		_ = al.Close()
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	switch {
+	case res.Version != nil:
+		fmt.Fprintf(stdout, "restored bundle of %s as version %d (%d secret(s), %d api key(s), %d snapshot(s))\n", m.Hostname, res.Version.N, res.SecretsRestored, res.APIKeysRestored, res.SnapshotsRestored)
+	default:
+		fmt.Fprintf(stdout, "restored bundle of %s as candidate with %d validation error(s); review and commit via the API or UI\n", m.Hostname, len(res.Problems.Errors()))
+	}
 	return exitOK
 }
 

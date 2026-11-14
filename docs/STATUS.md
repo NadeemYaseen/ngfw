@@ -7,20 +7,41 @@ Update at the end of every working session. Newest entry first.
 - **Phase:** 0 (Foundations) in progress. Everything that can be built without hardware is done or
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done (Phase 0/1 pre-work):** INF-01, INF-02, INF-03, INF-04, DP-01, DP-02, FW-01, TEL-02, TEL-04,
-  PERF-01, AGT-01, AGT-02, AGT-06, UI-01, QA-01, SEC-01. Design docs: `docs/plan/06-ipfix-design.md`,
+  PERF-01, AGT-01, AGT-02, AGT-06, AGT-09, UI-01, QA-01, SEC-01. Design docs: `docs/plan/06-ipfix-design.md`,
   `docs/plan/07-config-store-design.md`, `docs/qa/test-strategy.md`, `docs/security/threat-model-*.md`,
   ADR-0009 (local API auth/audit).
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 renderer framework (govpp shadow model, reconciliation) implementing `configstore.Applier`
-     (needs the first VPP build); AGT-09 backup/restore and UI-02 (setup wizard, users, API keys
-     pages against the new API) can proceed now.
+     (needs the first VPP build); UI-02 (setup wizard, users, API keys, backup pages against the new
+     API) and AGT-05 telemetry framework can proceed now.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
   5. Run the first full VPP build on the CI runner (`dataplane-nightly.yml`); this box lacks the disk.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-14 — AGT-09 backup/restore, factory reset, snapshots (Claude)
+
+- `configstore`: named snapshots (`snapshots.json`, pointers to hash-verified versions; restore →
+  candidate), `Reset` (factory document applied through the Applier, then history/candidate/snapshots
+  wiped and rewritten as version 1 of kind `reset`), exclusive `flock` process lock and `OpenReadOnly`
+  for CLI tools, `ErrReadOnly`/`ErrLocked`/`ErrEmpty`.
+- `agent/internal/backup`: `gencore-backup/1` bundles — clear manifest + payload (running document,
+  snapshots, optional history, optional secrets and API keys) encrypted with AES-256-GCM under an
+  Argon2id key when a passphrase is given (mandatory with secrets), manifest bound as AAD, checksum
+  for plain bundles; `Restore` in candidate or commit mode with secrets/API-key import and snapshot
+  re-import. Secrets store gained `List`/`DeleteAll`; API keys `Export`/`Import`/`DeleteAll`.
+- API: `/api/v1/config/snapshots…`, `POST /api/v1/system/backup` (secrets need passphrase +
+  password re-auth, sessions only), `/system/backup/inspect`, `/system/restore` (`X-Backup-Passphrase`,
+  `?mode=`, `?secrets=`, `?api_keys=`), `/system/factory-reset` (password + `confirm: RESET`; wipes
+  secrets, keys, sessions; keeps audit; setup required again). New permissions `system:backup`,
+  `system:reset` (admin). OpenAPI regenerated.
+- CLI: `gencore-agent backup` (read-only, works while the agent runs) and `gencore-agent restore`
+  (needs the agent stopped; audited). `set-password` now opens the store read-only.
+- Tests for all of the above; `go test -race ./...` green. Design doc 07 gained a snapshots/backup/
+  reset section; AGT-09 → done.
 
 ### 2026-11-14 — AGT-06 local management API (Claude)
 

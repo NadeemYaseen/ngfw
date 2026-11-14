@@ -280,6 +280,9 @@ func (s *Server) handleConfigSchema(w http.ResponseWriter, _ *http.Request, _ *P
 	return responded, nil
 }
 
+// nonNilProblems validates cfg semantically and never returns nil.
+func nonNilProblems(cfg *appconfig.Config) appconfig.Problems { return nonNil(appconfig.Validate(cfg)) }
+
 func nonNil(p appconfig.Problems) appconfig.Problems {
 	if p == nil {
 		return appconfig.Problems{}

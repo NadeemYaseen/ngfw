@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gencore/ngfw/agent/internal/auth"
+	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
@@ -70,6 +71,20 @@ func toError(err error) *Error {
 		return errf(http.StatusUnprocessableEntity, "config.schema_too_new", "%s", err.Error())
 	case errors.Is(err, configstore.ErrClosed):
 		return errf(http.StatusServiceUnavailable, "config.store_closed", "the configuration store is shutting down")
+	case errors.Is(err, configstore.ErrReadOnly):
+		return errf(http.StatusServiceUnavailable, "config.store_read_only", "the configuration store is read-only")
+	case errors.Is(err, configstore.ErrSnapshotExists):
+		return errf(http.StatusConflict, "config.snapshot_exists", "a snapshot with that name already exists")
+	case errors.Is(err, configstore.ErrSnapshotNotFound):
+		return errf(http.StatusNotFound, "config.snapshot_not_found", "snapshot not found")
+	case errors.Is(err, backup.ErrPassphraseRequired):
+		return errf(http.StatusBadRequest, "backup.passphrase_required", "the bundle is encrypted; send the passphrase in %s", BackupPassphraseHeader)
+	case errors.Is(err, backup.ErrBadPassphrase):
+		return errf(http.StatusBadRequest, "backup.bad_passphrase", "wrong passphrase or corrupted bundle")
+	case errors.Is(err, backup.ErrBadFormat), errors.Is(err, backup.ErrChecksum):
+		return errf(http.StatusUnprocessableEntity, "backup.bad_bundle", "%s", err.Error())
+	case errors.Is(err, backup.ErrSecretsNeedPassphrase), errors.Is(err, backup.ErrWeakPassphrase):
+		return errf(http.StatusBadRequest, "backup.passphrase", "%s", strings.TrimPrefix(err.Error(), "backup: "))
 	case errors.Is(err, auth.ErrWeakPassword):
 		return errf(http.StatusUnprocessableEntity, "auth.weak_password", "%s", strings.TrimPrefix(err.Error(), "auth: "))
 	case errors.Is(err, auth.ErrKeyExists):

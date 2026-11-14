@@ -85,9 +85,7 @@ func (k *APIKeys) Create(name, description string, role appconfig.Role, createdB
 	if !reKeyName.MatchString(name) {
 		return "", APIKey{}, errors.New("auth: api key name must be 1-64 characters: letters, digits, space, '.', '_', '-'")
 	}
-	switch role {
-	case appconfig.RoleAdmin, appconfig.RoleOperator, appconfig.RoleAuditor:
-	default:
+	if !RoleKnown(role) {
 		return "", APIKey{}, fmt.Errorf("auth: unknown role %q", role)
 	}
 	if len(description) > 256 {
@@ -103,9 +101,9 @@ func (k *APIKeys) Create(name, description string, role appconfig.Role, createdB
 			return "", APIKey{}, ErrKeyExists
 		}
 	}
-	id := randomToken(6) // 8 chars, url-safe
+	id := randomID(4) // 8 hex chars; must not contain the '_' separator of the token
 	for k.indexLocked(id) >= 0 {
-		id = randomToken(6)
+		id = randomID(4)
 	}
 	token = KeyPrefix + id + "_" + randomToken(32)
 	now := k.now().UTC()
@@ -186,6 +184,67 @@ func (k *APIKeys) Delete(id string) error {
 	}
 	k.keys = append(k.keys[:i], k.keys[i+1:]...)
 	return k.saveLocked()
+}
+
+// Export returns all keys including fingerprints (for encrypted backups only).
+func (k *APIKeys) Export() []APIKey {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	out := make([]APIKey, len(k.keys))
+	copy(out, k.keys)
+	return out
+}
+
+// Import merges keys from a backup: a key with a known id replaces the stored one, others are
+// added (subject to MaxAPIKeys). Keys with missing fields are skipped. It returns the number
+// imported.
+func (k *APIKeys) Import(keys []APIKey) (int, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	n := 0
+	for _, key := range keys {
+		if key.ID == "" || key.Fingerprint == "" || !reKeyName.MatchString(key.Name) || RoleKnown(key.Role) == false {
+			continue
+		}
+		key.LastUsed = time.Time{}
+		if i := k.indexLocked(key.ID); i >= 0 {
+			k.keys[i] = key
+			n++
+			continue
+		}
+		if len(k.keys) >= MaxAPIKeys {
+			continue
+		}
+		dup := false
+		for _, e := range k.keys {
+			if strings.EqualFold(e.Name, key.Name) {
+				dup = true
+			}
+		}
+		if dup {
+			continue
+		}
+		k.keys = append(k.keys, key)
+		n++
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, k.saveLocked()
+}
+
+// DeleteAll revokes every key (factory reset). It returns the number removed.
+func (k *APIKeys) DeleteAll() (int, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	n := len(k.keys)
+	k.keys = nil
+	return n, k.saveLocked()
+}
+
+// RoleKnown reports whether r is one of the three management roles.
+func RoleKnown(r appconfig.Role) bool {
+	return r == appconfig.RoleAdmin || r == appconfig.RoleOperator || r == appconfig.RoleAuditor
 }
 
 func (k *APIKeys) indexLocked(id string) int {
