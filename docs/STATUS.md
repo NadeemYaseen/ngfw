@@ -13,14 +13,37 @@ Update at the end of every working session. Newest entry first.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 renderer framework (govpp shadow model, reconciliation) implementing `configstore.Applier`
-     (needs the first VPP build); UI-02 (setup wizard, users, API keys, backup pages against the new
-     API) and AGT-05 telemetry framework can proceed now.
+     (needs the first VPP build); AGT-05 telemetry framework and UI-03/UI-04 (networking and policy
+     pages on top of the UI-02 client) can proceed now.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
   5. Run the first full VPP build on the CI runner (`dataplane-nightly.yml`); this box lacks the disk.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-14 — UI-02 setup wizard, authentication and System area (Claude)
+
+- `web/src/api`: typed client for the agent API (fetch wrapper with cookie session, per-tab CSRF
+  token, RFC 9457 problem parsing into `ApiError`, 401 broadcast), endpoint functions for every
+  AGT-06/AGT-09 operation, TanStack Query hooks and a WebSocket subscription that invalidates config
+  queries on `config.*` events.
+- `web/src/auth`: `AuthProvider` (setup-required → wizard, anonymous → login, authenticated) and
+  `RequireAuth` guard; header shows the user/role and a logout button.
+- Pages: Login; first-boot Setup wizard (two steps, 12-char minimum, confirm); System area with
+  secondary navigation filtered by the session's permissions — Overview (version, readiness checks,
+  pending-confirm banner with Confirm), Configuration (candidate with findings, validate, commit with
+  commit-confirmed timeout, discard, versions table with diff/rollback dialogs, export, snapshots),
+  Users (status, set password, revoke sessions, live sessions), API keys (create with role/TTL, token
+  shown once, revoke), Backup & restore (download with secrets/passphrase/re-auth, upload → inspect →
+  restore as candidate/commit, factory reset dialog), Audit log (paged, verify chain), Account
+  (permissions, change password). Placeholders for hardware profile, updates and support bundle.
+- New design-system components: Alert, Dialog (focus management, Escape), Checkbox, Textarea.
+- Agent serves the embedded UI at `/` (package `webui`, `make appliance`) with a UI-specific CSP and
+  history-API fallback; API paths keep the strict CSP. 24 web tests (fetch-mocked flows for login,
+  setup, commit, API key creation, role-based navigation) and 2 Go tests for static serving.
+- UI-02 stays `doing`: hardware profile, updates and support-bundle pages need their backends
+  (DP-02 API, AGT-08, OS-08).
 
 ### 2026-11-14 — AGT-09 backup/restore, factory reset, snapshots (Claude)
 

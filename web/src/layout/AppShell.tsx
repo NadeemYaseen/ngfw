@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from 'react-router'
+import { useAuth } from '../auth/AuthProvider'
 import { Badge, Button } from '../design/components'
 import { useTheme } from '../design/theme/ThemeProvider'
 import { t } from '../i18n'
@@ -19,6 +20,7 @@ const NAV: Array<{ to: string; key: MessageKey }> = [
 /** Application frame: skip link, sidebar navigation, header with theme toggle, routed content. */
 export function AppShell() {
   const { resolved, toggle } = useTheme()
+  const { session, logout } = useAuth()
   return (
     <div className="gc-shell">
       <a className="gc-skip" href="#main">
@@ -49,6 +51,17 @@ export function AppShell() {
       <header className="gc-header">
         <Badge tone="info">{t('app.mode.standalone')}</Badge>
         <div className="gc-header__spacer" />
+        {session && (
+          <NavLink to="/system/account" className="gc-header__user">
+            <span className="mono">{session.user}</span>
+            <Badge>{session.role}</Badge>
+          </NavLink>
+        )}
+        {session && (
+          <Button variant="ghost" size="sm" onClick={() => void logout()}>
+            {t('app.logout')}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="sm"

@@ -14,11 +14,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"regexp"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,6 +53,8 @@ type Options struct {
 	// InsecureCookies drops the Secure cookie flag and HSTS; only for plaintext development
 	// listeners on loopback (enforced by agentcfg).
 	InsecureCookies bool
+	// UI is the built single-page app to serve at / (nil = API only).
+	UI fs.FS
 }
 
 // Server is the API HTTP server.
@@ -105,6 +109,11 @@ func New(opts Options) (*Server, error) {
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, errf(http.StatusNotFound, "not_found", "no such endpoint"))
 	})
+	if opts.UI != nil {
+		s.mux.Handle("/", uiHandler(opts.UI))
+	} else {
+		s.mux.Handle("/", noUIHandler())
+	}
 	s.srv = &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -253,8 +262,10 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-		h.Set("Cache-Control", "no-store")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+			h.Set("Cache-Control", "no-store")
+		}
 		if !s.opts.InsecureCookies {
 			h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
 		}

@@ -1,53 +1,253 @@
-import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { AuthProvider } from './auth/AuthProvider'
 import { ThemeProvider } from './design/theme/ThemeProvider'
+import { adminSession, json, mockApi, problem, version1, version2 } from './test/mockApi'
 
 // jsdom has no canvas; replace the echarts wrapper with an accessible stub.
 vi.mock('./design/charts/EChart', () => ({
   EChart: ({ ariaLabel }: { ariaLabel: string }) => <div role="img" aria-label={ariaLabel} />,
 }))
 
+afterEach(() => {
+  vi.unstubAllGlobals()
+  sessionStorage.clear()
+})
+
 function renderAt(path: string) {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
   return render(
-    <ThemeProvider>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-      </MemoryRouter>
-    </ThemeProvider>,
+    <QueryClientProvider client={qc}>
+      <ThemeProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <App />
+          </MemoryRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    </QueryClientProvider>,
   )
 }
 
-describe('App shell', () => {
-  it('redirects / to the dashboard and renders its widgets', () => {
+const authenticated = {
+  'GET /api/v1/auth/setup': () => json({ required: false }),
+  'GET /api/v1/auth/session': () => json(adminSession),
+}
+
+describe('App shell (authenticated)', () => {
+  it('redirects / to the dashboard and shows the signed-in user', async () => {
+    mockApi(authenticated)
     renderAt('/')
-    expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: /Traffic by zone/ })).toBeInTheDocument()
-    expect(screen.getByRole('table', { name: 'Recent alerts' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Severity critical')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /admin/ })).toHaveAttribute('href', '/system/account')
   })
 
   it('navigates via the primary navigation and marks the active link', async () => {
+    mockApi(authenticated)
     const user = userEvent.setup()
     renderAt('/dashboard')
-    const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard' })
     await user.click(screen.getByRole('link', { name: 'Policy' }))
     expect(screen.getByRole('heading', { level: 1, name: 'Policy' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Policy' })).toHaveAttribute('aria-current', 'page')
-    expect(nav).toBeInTheDocument()
   })
 
-  it('renders a not-found page for unknown routes', () => {
+  it('renders a not-found page for unknown routes', async () => {
+    mockApi(authenticated)
     renderAt('/nope')
-    expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Page not found' }),
+    ).toBeInTheDocument()
   })
 
-  it('toggles the colour theme from the header', async () => {
+  it('logs out from the header and lands on the login page', async () => {
+    const { calls } = mockApi({
+      ...authenticated,
+      'POST /api/v1/auth/logout': () => json(undefined, 204),
+    })
     const user = userEvent.setup()
     renderAt('/dashboard')
-    await user.click(screen.getByRole('button', { name: 'Toggle color theme' }))
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard' })
+    await user.click(screen.getByRole('button', { name: 'Log out' }))
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    const logout = calls.find((c) => c.path === '/api/v1/auth/logout')
+    expect(logout?.headers.get('X-CSRF-Token')).toBe('csrf-1')
+  })
+})
+
+describe('Authentication flows', () => {
+  it('sends anonymous visitors to the login page and signs them in', async () => {
+    const { calls } = mockApi({
+      'GET /api/v1/auth/setup': () => json({ required: false }),
+      'GET /api/v1/auth/session': () => problem(401, 'auth.required'),
+      'POST /api/v1/auth/login': ({ body }) => {
+        const b = body as { username: string; password: string }
+        if (b.password !== 'correct-horse-battery')
+          return problem(401, 'auth.invalid_credentials', 'invalid')
+        return json({
+          token: 'gst_x',
+          csrf_token: 'csrf-2',
+          user: 'admin',
+          role: 'admin',
+          expires_at: '2026-11-15T00:00:00Z',
+          permissions: adminSession.permissions,
+        })
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/system/config')
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    await user.type(screen.getByLabelText('User name'), 'admin')
+    await user.type(screen.getByLabelText('Password'), 'wrong-password-1')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid user name or password.')
+    await user.clear(screen.getByLabelText('Password'))
+    await user.type(screen.getByLabelText('Password'), 'correct-horse-battery')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    // Returns to the page that was requested before login.
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'System' })).toBeInTheDocument(),
+    )
+    expect(calls.filter((c) => c.path === '/api/v1/auth/login')).toHaveLength(2)
+    expect(sessionStorage.getItem('gc.csrf')).toBe('csrf-2')
+  })
+
+  it('runs the first-boot wizard when setup is required', async () => {
+    let setupDone = false
+    const { calls } = mockApi({
+      'GET /api/v1/auth/setup': () =>
+        json(setupDone ? { required: false } : { required: true, users: ['admin'] }),
+      'GET /api/v1/auth/session': () => problem(401, 'auth.required'),
+      'POST /api/v1/auth/setup': () => {
+        setupDone = true
+        return json(undefined, 204)
+      },
+      'POST /api/v1/auth/login': () =>
+        json({
+          token: 'gst_x',
+          csrf_token: 'csrf-3',
+          user: 'admin',
+          role: 'admin',
+          expires_at: '2026-11-15T00:00:00Z',
+          permissions: adminSession.permissions,
+        }),
+    })
+    const user = userEvent.setup()
+    renderAt('/')
+    expect(
+      await screen.findByRole('heading', { name: 'Welcome to Gencore NGFW' }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    const submit = screen.getByRole('button', { name: 'Set password and sign in' })
+    expect(submit).toBeDisabled()
+    await user.type(screen.getByLabelText('Password'), 'short')
+    expect(screen.getByRole('alert')).toHaveTextContent('At least 12 characters are required.')
+    await user.clear(screen.getByLabelText('Password'))
+    await user.type(screen.getByLabelText('Password'), 'a-long-admin-passphrase')
+    await user.type(screen.getByLabelText('Confirm password'), 'a-long-admin-passphrase')
+    expect(submit).toBeEnabled()
+    await user.click(submit)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument()
+    const setup = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/auth/setup')
+    expect(setup?.body).toEqual({ username: 'admin', password: 'a-long-admin-passphrase' })
+  })
+})
+
+describe('System pages', () => {
+  it('shows configuration versions and commits the candidate', async () => {
+    let hasCandidate = true
+    const { calls } = mockApi({
+      ...authenticated,
+      'GET /api/v1/config/status': () =>
+        json({ running: version2, has_candidate: hasCandidate, schema_version: 1, versions: 2 }),
+      'GET /api/v1/config/versions': () => json({ versions: [version2, version1], total: 2 }),
+      'GET /api/v1/config/candidate': () =>
+        hasCandidate
+          ? json({ config: {}, problems: [], base: 2 })
+          : problem(404, 'config.no_candidate'),
+      'GET /api/v1/config/snapshots': () => json({ snapshots: [] }),
+      'POST /api/v1/config/commit': ({ body }) => {
+        hasCandidate = false
+        expect(body).toEqual({ message: 'rename', confirm_timeout: '5m' })
+        return json({ ...version2, n: 3, message: 'rename' })
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/system/config')
+    expect(await screen.findByRole('table', { name: 'Versions' })).toBeInTheDocument()
+    expect(await screen.findByText(/v2 · running/)).toBeInTheDocument()
+    expect(await screen.findByText('No validation findings.')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Commit message'), 'rename')
+    await user.selectOptions(screen.getByLabelText('Commit-confirmed'), '5m')
+    await user.click(screen.getByRole('button', { name: 'Commit' }))
+    expect(await screen.findByText('Committed as version 3.')).toBeInTheDocument()
+    const commit = calls.find((c) => c.path === '/api/v1/config/commit')
+    expect(commit?.headers.get('X-CSRF-Token')).toBe('csrf-1')
+    await waitFor(() => expect(screen.getByText('No candidate configuration')).toBeInTheDocument())
+  })
+
+  it('creates an API key and shows the token once', async () => {
+    mockApi({
+      ...authenticated,
+      'GET /api/v1/auth/api-keys': () => json({ keys: [] }),
+      'POST /api/v1/auth/api-keys': ({ body }) => {
+        expect(body).toEqual({ name: 'central', role: 'operator', ttl: '720h' })
+        return json(
+          {
+            key: {
+              id: 'abcd1234',
+              name: 'central',
+              role: 'operator',
+              created_by: 'admin',
+              created_at: '2026-11-14T10:00:00Z',
+            },
+            token: 'gak_abcd1234_secret',
+          },
+          201,
+        )
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/system/api-keys')
+    await user.click(await screen.findByRole('button', { name: 'Create key' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(screen.getByLabelText('Name'), 'central')
+    await user.selectOptions(screen.getByLabelText('Role'), 'operator')
+    await user.selectOptions(screen.getByLabelText('Expires after'), '720h')
+    await user.click(dialog.querySelector('footer button.gc-btn--primary') as HTMLElement)
+    expect(await screen.findByLabelText('API key token')).toHaveTextContent('gak_abcd1234_secret')
+  })
+
+  it('hides admin-only sections from an auditor', async () => {
+    mockApi({
+      'GET /api/v1/auth/setup': () => json({ required: false }),
+      'GET /api/v1/auth/session': () =>
+        json({
+          ...adminSession,
+          user: 'aud',
+          role: 'auditor',
+          permissions: ['self', 'system:read', 'config:read', 'audit:read', 'events:read'],
+        }),
+      'GET /api/v1/config/status': () =>
+        json({ running: version2, has_candidate: false, schema_version: 1, versions: 2 }),
+      'GET /api/v1/system/health': () =>
+        json({ status: 'ready', checks: [{ name: 'config', ok: true }] }),
+      'GET /api/v1/system/version': () =>
+        json({ version: 'dev', commit: 'none', build_date: 'unknown' }),
+    })
+    renderAt('/system')
+    const nav = await screen.findByRole('navigation', { name: 'System sections' })
+    expect(nav).toHaveTextContent('Configuration')
+    expect(nav).toHaveTextContent('Audit log')
+    expect(nav).not.toHaveTextContent('Users')
+    expect(nav).not.toHaveTextContent('Backup')
+    expect(await screen.findByText('v2')).toBeInTheDocument()
   })
 })

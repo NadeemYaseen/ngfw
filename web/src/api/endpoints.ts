@@ -1,0 +1,139 @@
+import { api, attachmentName, request } from './client'
+import type {
+  APIKey,
+  AuditPage,
+  AuditVerify,
+  BackupManifest,
+  BuildInfo,
+  CandidateResponse,
+  ConfigDiff,
+  ConfigDocument,
+  ConfigStatus,
+  ConfigVersion,
+  FactoryResetResponse,
+  HealthResponse,
+  LoginResponse,
+  RestoreResponse,
+  Role,
+  Session,
+  SessionInfo,
+  SetupStatus,
+  Snapshot,
+  UserInfo,
+  ValidateResponse,
+  VersionList,
+} from './types'
+
+const base = '/api/v1'
+
+export const auth = {
+  setupStatus: () => api<SetupStatus>(`${base}/auth/setup`, { quiet401: true }),
+  setup: (username: string, password: string) =>
+    api<void>(`${base}/auth/setup`, {
+      method: 'POST',
+      body: { username, password },
+      quiet401: true,
+    }),
+  login: (username: string, password: string) =>
+    api<LoginResponse>(`${base}/auth/login`, {
+      method: 'POST',
+      body: { username, password },
+      quiet401: true,
+    }),
+  logout: () => api<void>(`${base}/auth/logout`, { method: 'POST', quiet401: true }),
+  session: () => api<SessionInfo>(`${base}/auth/session`, { quiet401: true }),
+  changePassword: (current_password: string, new_password: string) =>
+    api<void>(`${base}/auth/password`, { method: 'PUT', body: { current_password, new_password } }),
+  users: () => api<{ users: UserInfo[] }>(`${base}/auth/users`),
+  resetPassword: (name: string, new_password: string) =>
+    api<void>(`${base}/auth/users/${encodeURIComponent(name)}/password`, {
+      method: 'PUT',
+      body: { new_password },
+    }),
+  revokeSessions: (name: string) =>
+    api<void>(`${base}/auth/users/${encodeURIComponent(name)}/sessions`, { method: 'DELETE' }),
+  sessions: () => api<{ sessions: Session[] }>(`${base}/auth/sessions`),
+  apiKeys: () => api<{ keys: APIKey[] }>(`${base}/auth/api-keys`),
+  createApiKey: (body: { name: string; role: Role; description?: string; ttl?: string }) =>
+    api<{ key: APIKey; token: string }>(`${base}/auth/api-keys`, { method: 'POST', body }),
+  deleteApiKey: (id: string) =>
+    api<void>(`${base}/auth/api-keys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+}
+
+export const config = {
+  status: () => api<ConfigStatus>(`${base}/config/status`),
+  running: () => api<ConfigDocument>(`${base}/config/running`),
+  candidate: () => api<CandidateResponse>(`${base}/config/candidate`),
+  replaceCandidate: (doc: unknown) =>
+    api<CandidateResponse>(`${base}/config/candidate`, { method: 'PUT', body: doc }),
+  discardCandidate: () => api<void>(`${base}/config/candidate`, { method: 'DELETE' }),
+  validate: () => api<ValidateResponse>(`${base}/config/validate`, { method: 'POST' }),
+  commit: (body: { message?: string; confirm_timeout?: string }) =>
+    api<ConfigVersion>(`${base}/config/commit`, { method: 'POST', body }),
+  confirm: () => api<ConfigVersion>(`${base}/config/confirm`, { method: 'POST' }),
+  rollback: (n: number, message?: string) =>
+    api<ConfigVersion>(`${base}/config/rollback/${n}`, { method: 'POST', body: { message } }),
+  versions: (limit = 100, before?: number) =>
+    api<VersionList>(`${base}/config/versions`, { query: { limit, before } }),
+  version: (n: number) => api<ConfigDocument>(`${base}/config/versions/${n}`),
+  diff: (from?: number, to?: number) =>
+    api<ConfigDiff>(`${base}/config/diff`, { query: { from, to } }),
+  export: async () => {
+    const res = await request(`${base}/config/export`)
+    return { blob: await res.blob(), name: attachmentName(res, 'config.json') }
+  },
+  snapshots: () => api<{ snapshots: Snapshot[] }>(`${base}/config/snapshots`),
+  createSnapshot: (name: string, note?: string) =>
+    api<Snapshot>(`${base}/config/snapshots`, { method: 'POST', body: { name, note } }),
+  deleteSnapshot: (name: string) =>
+    api<void>(`${base}/config/snapshots/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  restoreSnapshot: (name: string) =>
+    api<CandidateResponse>(`${base}/config/snapshots/${encodeURIComponent(name)}/restore`, {
+      method: 'POST',
+    }),
+}
+
+export const system = {
+  version: () => api<BuildInfo>(`${base}/system/version`),
+  health: () => api<HealthResponse>(`${base}/system/health`),
+  backup: async (body: {
+    include_secrets?: boolean
+    include_history?: boolean
+    passphrase?: string
+    password?: string
+  }) => {
+    const res = await request(`${base}/system/backup`, { method: 'POST', body })
+    return { blob: await res.blob(), name: attachmentName(res, 'backup.gencore.json') }
+  },
+  inspectBackup: (bundle: string) =>
+    api<BackupManifest>(`${base}/system/backup/inspect`, {
+      method: 'POST',
+      raw: { body: bundle, contentType: 'application/json' },
+    }),
+  restore: (
+    bundle: string,
+    opts: {
+      mode: 'candidate' | 'commit'
+      secrets: boolean
+      api_keys: boolean
+      passphrase?: string
+    },
+  ) =>
+    api<RestoreResponse>(`${base}/system/restore`, {
+      method: 'POST',
+      raw: { body: bundle, contentType: 'application/json' },
+      query: { mode: opts.mode, secrets: opts.secrets, api_keys: opts.api_keys },
+      headers: opts.passphrase ? { 'X-Backup-Passphrase': opts.passphrase } : undefined,
+    }),
+  factoryReset: (password: string, message?: string) =>
+    api<FactoryResetResponse>(`${base}/system/factory-reset`, {
+      method: 'POST',
+      body: { password, confirm: 'RESET', message },
+    }),
+}
+
+export const audit = {
+  list: (limit = 100, before?: number) =>
+    api<AuditPage>(`${base}/audit`, { query: { limit, before } }),
+  verify: () => api<AuditVerify>(`${base}/audit/verify`),
+}

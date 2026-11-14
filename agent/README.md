@@ -78,6 +78,9 @@ self-signed on first start; replace them with an operator certificate for produc
 
 ## Management API (AGT-06, on `api.listen_addr`, HTTPS)
 
+The same listener serves the web UI at `/` when it is embedded (`make appliance` builds `web/dist`
+into the binary via package `webui`); API-only builds answer `/` with a short notice.
+
 The full contract is `api/openapi/agent.v1.json` (also served at `GET /api/v1/openapi.json`).
 Design decisions: `docs/adr/0009-local-api-auth.md`.
 

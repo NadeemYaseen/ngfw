@@ -1,0 +1,89 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { audit, auth, config, system } from './endpoints'
+import type { LiveEvent } from './types'
+
+/** Query keys. Every config-related key starts with 'config' so live events can invalidate them. */
+export const keys = {
+  configStatus: ['config', 'status'] as const,
+  configVersions: ['config', 'versions'] as const,
+  candidate: ['config', 'candidate'] as const,
+  snapshots: ['config', 'snapshots'] as const,
+  diff: (from?: number, to?: number) => ['config', 'diff', from ?? 0, to ?? 0] as const,
+  users: ['auth', 'users'] as const,
+  sessions: ['auth', 'sessions'] as const,
+  apiKeys: ['auth', 'api-keys'] as const,
+  version: ['system', 'version'] as const,
+  health: ['system', 'health'] as const,
+  audit: (before?: number) => ['audit', before ?? 0] as const,
+}
+
+export const useConfigStatus = () =>
+  useQuery({ queryKey: keys.configStatus, queryFn: config.status })
+export const useVersions = () =>
+  useQuery({ queryKey: keys.configVersions, queryFn: () => config.versions(200) })
+export const useCandidate = (enabled: boolean) =>
+  useQuery({ queryKey: keys.candidate, queryFn: config.candidate, enabled, retry: false })
+export const useSnapshots = () => useQuery({ queryKey: keys.snapshots, queryFn: config.snapshots })
+export const useDiff = (from?: number, to?: number, enabled = true) =>
+  useQuery({
+    queryKey: keys.diff(from, to),
+    queryFn: () => config.diff(from, to),
+    enabled,
+    retry: false,
+  })
+export const useUsers = () => useQuery({ queryKey: keys.users, queryFn: auth.users })
+export const useSessions = () => useQuery({ queryKey: keys.sessions, queryFn: auth.sessions })
+export const useApiKeys = () => useQuery({ queryKey: keys.apiKeys, queryFn: auth.apiKeys })
+export const useBuildInfo = () => useQuery({ queryKey: keys.version, queryFn: system.version })
+export const useHealth = () =>
+  useQuery({ queryKey: keys.health, queryFn: system.health, refetchInterval: 10_000 })
+export const useAudit = (before?: number) =>
+  useQuery({ queryKey: keys.audit(before), queryFn: () => audit.list(100, before) })
+
+/**
+ * Subscribes to the agent's WebSocket event stream (cookie-authenticated) and invalidates the
+ * config queries on config.* events, so every open tab follows commits made elsewhere.
+ */
+export function useLiveInvalidation(enabled: boolean) {
+  const qc = useQueryClient()
+  useEffect(() => {
+    if (!enabled || typeof WebSocket === 'undefined' || import.meta.env.MODE === 'test') return
+    let ws: WebSocket | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let delay = 1000
+    let closed = false
+    const connect = () => {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+      ws = new WebSocket(`${proto}://${location.host}/api/v1/events`)
+      ws.onopen = () => {
+        delay = 1000
+      }
+      ws.onmessage = (m) => {
+        try {
+          const ev = JSON.parse(String(m.data)) as LiveEvent
+          if (ev.type.startsWith('config.')) {
+            void qc.invalidateQueries({ queryKey: ['config'] })
+          }
+          if (ev.type === 'config.reset') {
+            window.dispatchEvent(new Event('gc:unauthorized'))
+          }
+        } catch {
+          // ignore malformed frames
+        }
+      }
+      ws.onclose = () => {
+        if (closed) return
+        timer = setTimeout(connect, delay)
+        delay = Math.min(delay * 2, 30_000)
+      }
+      ws.onerror = () => ws?.close()
+    }
+    connect()
+    return () => {
+      closed = true
+      if (timer) clearTimeout(timer)
+      ws?.close()
+    }
+  }, [enabled, qc])
+}

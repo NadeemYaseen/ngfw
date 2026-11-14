@@ -38,6 +38,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/pkg/appconfig"
+	webui "github.com/gencore/ngfw/web"
 )
 
 const (
@@ -250,6 +251,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Logger:          log,
 		MaxBodyBytes:    cfg.API.MaxBodyBytes,
 		InsecureCookies: cfg.API.InsecureHTTP,
+		UI:              webui.FS(),
 	})
 	if err != nil {
 		return nil, err

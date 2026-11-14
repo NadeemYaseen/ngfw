@@ -171,7 +171,7 @@ Owner column is filled when staffing is known.
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
 | UI-01 | Design system: tokens, components, dark/light, accessibility, i18n scaffold; ECharts wrappers | 1 | M | – | done |
-| UI-02 | Setup wizard + system pages (interfaces, hardware profile, updates, backup, users, support bundle) | 1 | M | UI-01, AGT-06 | todo |
+| UI-02 | Setup wizard + system pages (interfaces, hardware profile, updates, backup, users, support bundle) — delivered 2026-11-14: setup wizard, login, API client, System area (overview, configuration/versions/diff/snapshots, users, API keys, backup/restore/factory reset, audit, account), UI embedded in the agent. Hardware profile, updates and support bundle pages wait for their backends (DP-02 API, AGT-08, OS-08); interfaces page is UI-03 | 1 | M | UI-01, AGT-06 | doing |
 | UI-03 | Networking pages: interfaces/VLAN/bond, routing (static, BGP, OSPF), DHCP, DNS, VPN (IPsec, WireGuard) | 1 | L | UI-02 | todo |
 | UI-04 | Policy editor: zones, objects, rule table with drag/reorder, bulk edit, hit counters, search, NAT rules, commit/diff/rollback UX | 1 | L | UI-02, FW-01 | todo |
 | UI-05 | Dashboards v1: traffic, interfaces, top talkers/apps/countries, sessions, system health | 1 | M | UI-01, TEL-04 | todo |

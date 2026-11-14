@@ -1,31 +1,70 @@
 import { Navigate, Route, Routes } from 'react-router'
+import { useLiveInvalidation } from './api/hooks'
+import { useAuth } from './auth/AuthProvider'
+import { RequireAuth } from './auth/RequireAuth'
 import { AppShell } from './layout/AppShell'
+import { Login } from './pages/auth/Login'
+import { Setup } from './pages/auth/Setup'
 import { Dashboard } from './pages/Dashboard'
 import { Placeholder } from './pages/Placeholder'
+import { Account } from './pages/system/Account'
+import { ApiKeys } from './pages/system/ApiKeys'
+import { Audit } from './pages/system/Audit'
+import { Backup } from './pages/system/Backup'
+import { Configuration } from './pages/system/Configuration'
+import { Overview } from './pages/system/Overview'
+import { SystemLayout } from './pages/system/SystemLayout'
+import { Users } from './pages/system/Users'
 import { t } from './i18n'
 
 /** Route table. Every primary navigation entry has a page; unbuilt areas render a Placeholder
  *  pointing at the task that delivers them (docs/plan/03-tasks.md). */
 export default function App() {
+  const { status } = useAuth()
+  useLiveInvalidation(status === 'authenticated')
   return (
     <Routes>
-      <Route element={<AppShell />}>
-        <Route index element={<Navigate to="/dashboard" replace />} />
-        <Route path="dashboard" element={<Dashboard />} />
-        <Route path="network" element={<Placeholder title={t('nav.network')} task="UI-03" />} />
-        <Route path="policy" element={<Placeholder title={t('nav.policy')} task="UI-04" />} />
-        <Route
-          path="applications"
-          element={<Placeholder title={t('nav.applications')} task="UI-07" />}
-        />
-        <Route path="threats" element={<Placeholder title={t('nav.threats')} task="UI-06" />} />
-        <Route path="clients" element={<Placeholder title={t('nav.clients')} task="UI-06" />} />
-        <Route
-          path="forensics"
-          element={<Placeholder title={t('nav.forensics')} task="CAP-04" />}
-        />
-        <Route path="system" element={<Placeholder title={t('nav.system')} task="UI-02" />} />
-        <Route path="*" element={<Placeholder title={t('app.notFound')} />} />
+      <Route path="login" element={<Login />} />
+      <Route path="setup" element={<Setup />} />
+      <Route element={<RequireAuth />}>
+        <Route element={<AppShell />}>
+          <Route index element={<Navigate to="/dashboard" replace />} />
+          <Route path="dashboard" element={<Dashboard />} />
+          <Route path="network" element={<Placeholder title={t('nav.network')} task="UI-03" />} />
+          <Route path="policy" element={<Placeholder title={t('nav.policy')} task="UI-04" />} />
+          <Route
+            path="applications"
+            element={<Placeholder title={t('nav.applications')} task="UI-07" />}
+          />
+          <Route path="threats" element={<Placeholder title={t('nav.threats')} task="UI-06" />} />
+          <Route path="clients" element={<Placeholder title={t('nav.clients')} task="UI-06" />} />
+          <Route
+            path="forensics"
+            element={<Placeholder title={t('nav.forensics')} task="CAP-04" />}
+          />
+          <Route path="system" element={<SystemLayout />}>
+            <Route index element={<Overview />} />
+            <Route path="config" element={<Configuration />} />
+            <Route path="users" element={<Users />} />
+            <Route path="api-keys" element={<ApiKeys />} />
+            <Route path="backup" element={<Backup />} />
+            <Route path="audit" element={<Audit />} />
+            <Route path="account" element={<Account />} />
+            <Route
+              path="hardware"
+              element={<Placeholder title={t('system.hardware')} task="DP-02 API" />}
+            />
+            <Route
+              path="updates"
+              element={<Placeholder title={t('system.updates')} task="AGT-08" />}
+            />
+            <Route
+              path="support"
+              element={<Placeholder title={t('system.support')} task="OS-08" />}
+            />
+          </Route>
+          <Route path="*" element={<Placeholder title={t('app.notFound')} />} />
+        </Route>
       </Route>
     </Routes>
   )

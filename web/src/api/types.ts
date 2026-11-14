@@ -1,0 +1,234 @@
+/** Hand-maintained TypeScript mirror of api/openapi/agent.v1.json (components used by the UI). */
+
+export type Role = 'admin' | 'operator' | 'auditor'
+
+export interface Problem {
+  path: string
+  code: string
+  message: string
+  severity: 'error' | 'warning'
+}
+
+export interface ApiProblem {
+  type: string
+  title: string
+  status: number
+  code?: string
+  detail?: string
+  instance?: string
+  request_id?: string
+  problems?: Problem[]
+  version?: ConfigVersion
+}
+
+export interface ConfigVersion {
+  n: number
+  hash: string
+  kind: 'seed' | 'commit' | 'rollback' | 'revert' | 'reset'
+  author?: string
+  source?: string
+  message?: string
+  created_at: string
+  parent: number
+  result: 'seeded' | 'applied' | 'failed' | 'failed_rollback' | 'reverted'
+  error?: string
+  duration_ms?: number
+  rollback_of?: number
+}
+
+export interface ConfigStatus {
+  running: ConfigVersion
+  has_candidate: boolean
+  pending?: { version: number; deadline: string }
+  degraded?: string
+  schema_version: number
+  versions: number
+}
+
+export interface VersionList {
+  versions: ConfigVersion[]
+  total: number
+}
+
+export interface ConfigDocument {
+  version: ConfigVersion
+  config: Record<string, unknown>
+}
+
+export interface CandidateResponse {
+  config: Record<string, unknown>
+  problems: Problem[]
+  base: number
+}
+
+export interface ValidateResponse {
+  valid: boolean
+  problems: Problem[]
+}
+
+export interface ConfigDiff {
+  from: number
+  to: number
+  merge_patch: unknown
+  unified: string
+}
+
+export interface Snapshot {
+  name: string
+  version: number
+  hash: string
+  author?: string
+  note?: string
+  created_at: string
+}
+
+export interface SessionInfo {
+  user: string
+  role: Role
+  method: 'session' | 'apikey'
+  key_id?: string
+  csrf_token?: string
+  expires_at?: string
+  permissions: string[]
+}
+
+export interface LoginResponse {
+  token: string
+  csrf_token: string
+  user: string
+  role: Role
+  expires_at: string
+  permissions: string[]
+}
+
+export interface SetupStatus {
+  required: boolean
+  users?: string[]
+}
+
+export interface UserInfo {
+  name: string
+  role: Role
+  disabled: boolean
+  credential_set: boolean
+  credential_ref?: string
+  ssh_keys: number
+  sessions: number
+}
+
+export interface Session {
+  id: string
+  user: string
+  role: Role
+  created_at: string
+  last_seen: string
+  expires_at: string
+  remote_ip?: string
+  user_agent?: string
+}
+
+export interface APIKey {
+  id: string
+  name: string
+  role: Role
+  description?: string
+  created_by: string
+  created_at: string
+  expires_at?: string
+  last_used?: string
+}
+
+export interface AuditActor {
+  name?: string
+  role?: string
+  method?: string
+  key_id?: string
+}
+
+export interface AuditEntry {
+  seq: number
+  ts: string
+  actor: AuditActor
+  src_ip?: string
+  action: string
+  target?: string
+  result: 'success' | 'failure' | 'denied'
+  status?: number
+  detail?: Record<string, unknown>
+  duration_ms?: number
+  request_id?: string
+  prev: string
+  hash: string
+}
+
+export interface AuditPage {
+  entries: AuditEntry[]
+  next_before?: number
+}
+
+export interface AuditVerify {
+  ok: boolean
+  entries: number
+  error?: string
+}
+
+export interface BackupManifest {
+  format: string
+  created_at: string
+  hostname: string
+  agent_version?: string
+  author?: string
+  running: ConfigVersion
+  has_secrets: boolean
+  has_history: boolean
+  has_api_keys: boolean
+  versions: number
+  snapshots: number
+  encrypted: boolean
+  checksum: string
+}
+
+export interface RestoreResult {
+  version?: ConfigVersion
+  candidate: boolean
+  problems: Problem[]
+  secrets_restored: number
+  api_keys_restored: number
+  snapshots_restored: number
+}
+
+export interface RestoreResponse {
+  manifest: BackupManifest
+  result: RestoreResult
+}
+
+export interface FactoryResetResponse {
+  version: ConfigVersion
+  secrets_deleted: number
+  api_keys_deleted: number
+  sessions_revoked: number
+  setup_required: boolean
+}
+
+export interface HealthCheck {
+  name: string
+  ok: boolean
+  error?: string
+}
+
+export interface HealthResponse {
+  status: 'ready' | 'not_ready'
+  checks: HealthCheck[]
+}
+
+export interface BuildInfo {
+  version: string
+  commit: string
+  build_date: string
+}
+
+export interface LiveEvent {
+  type: string
+  ts: string
+  data?: unknown
+}

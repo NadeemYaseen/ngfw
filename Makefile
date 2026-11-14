@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \
            -X github.com/gencore/ngfw/agent/internal/version.Commit=$(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
-.PHONY: all tidy fmt lint test build agent web web-build schema ch-validate sbom scan docs-check clean
+.PHONY: all tidy fmt lint test build appliance agent web web-build schema ch-validate sbom scan docs-check clean
 
 all: fmt lint test build
 
@@ -22,6 +22,8 @@ test:
 	$(GO) test -race -count=1 ./...
 
 build: agent
+
+appliance: web-build agent ## agent binary with the web UI embedded (web/dist)
 
 agent:
 	mkdir -p bin && $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/gencore-agent ./agent/cmd/gencore-agent
