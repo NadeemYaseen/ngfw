@@ -1,6 +1,6 @@
 # Agent Config Store and Renderer Framework (design for AGT-02 / AGT-03 / AGT-04)
 
-Status: draft 2026-11-13. Implements ADR-0006. Owner: backend.
+Status: AGT-02 implemented 2026-11-14 (`pkg/appconfig`, `agent/internal/configstore`); AGT-03/04 (renderers) still design. Implements ADR-0006. Owner: backend.
 
 ## Goals
 
@@ -37,9 +37,26 @@ Secrets (PSKs, private keys, passwords) are stored by reference: the document ho
  startup = last confirmed running; "commit-confirmed <timeout>" auto-reverts unless confirmed (like JunOS).
 ```
 
-Storage: `/data/gencore/config/versions/<n>.json` (immutable, zstd), `running -> <n>` symlink,
-`candidate.json`, SQLite index (`versions` table: n, hash, author, message, ts, parent, result) using
-modernc.org/sqlite (pure Go, BSD-3) so no cgo.
+Storage (as implemented): `/data/gencore/config/versions/<n>.json` (immutable, pretty JSON),
+`candidate.json`, and `index.json` holding the running pointer, per-version metadata (n, hash,
+kind, author, source, message, ts, parent, result, error, duration) and any pending
+commit-confirm. All writes are temp-file + fsync + rename. The index is rebuilt from the version
+files when missing; the running document's sha256 is verified at open.
+
+Deviations from the first draft, decided 2026-11-14: no SQLite (a JSON index is sufficient for
+the few thousand versions an appliance accumulates and avoids a 10 MB pure-Go dependency), no
+zstd (documents are tens of kilobytes; plain JSON keeps them greppable and diffable on the box),
+and the running pointer lives in the index rather than a symlink (one atomic write for
+pointer + metadata). Revisit if version counts or document sizes grow by two orders of magnitude.
+
+Commit-confirmed: a commit made with a confirm timeout is reverted automatically when not
+confirmed in time. If the agent restarts inside the window, Open reverts the *document* (new
+version of kind `revert`) and startup re-applies the running document, so engines never keep an
+unconfirmed configuration.
+
+Failed applies are recorded as versions with result `failed` (or `failed_rollback` when
+re-applying the previous document also failed; the `config` readiness check then fails until a
+commit succeeds).
 
 ## Validation layers
 
@@ -47,6 +64,8 @@ modernc.org/sqlite (pure Go, BSD-3) so no cgo.
 2. Semantic: cross-references, address overlap, interface uniqueness, zone ↔ interface mapping, VRF consistency, route next-hop reachability, MTU rules.
 3. Engine dry-run: each renderer validates its rendered artefact (`suricata -T`, `vtysh -C -f`, `kea-dhcp4 -t`, `unbound-checkconf`, `swanctl --load-all --noprompt` in a sandbox, VPP: API-level dry-run against a shadow model).
 Errors are returned as a list `{path (JSON pointer), code, message, severity}`; UI maps them to fields.
+Layers 1–2 live in `pkg/appconfig` (`Validate`, generated `schema/config.schema.json`); layer 3 is the
+`Applier.DryRun` hook that the renderer pipeline (AGT-03/04) implements.
 
 ## Renderer framework (AGT-03/04)
 

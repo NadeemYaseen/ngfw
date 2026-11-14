@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "metadata": { "author": "nadeem", "source": "cli", "message": "branch office baseline" },
+  "system": {
+    "hostname": "bo-fw-01",
+    "domain": "corp.example",
+    "timezone": "Asia/Karachi",
+    "ntp": { "servers": ["time.cloudflare.com", "10.10.0.5"] },
+    "dns_client": { "servers": ["10.10.0.53"], "search_domains": ["corp.example"] },
+    "admin_users": [
+      { "name": "admin", "role": "admin", "password_hash": "secret://admin-password" },
+      { "name": "noc", "role": "operator", "ssh_keys": ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample noc@corp"] }
+    ],
+    "api": { "https_port": 8443, "allowed_cidrs": ["10.10.0.0/16"], "session_ttl": "12h" },
+    "logging": { "remote": [{ "address": "10.10.0.20:6514", "protocol": "tls", "format": "cef" }] }
+  },
+  "network": {
+    "interfaces": [
+      { "name": "mgmt0", "management": true, "addresses": ["10.10.0.1/24"] },
+      { "name": "wan0", "description": "ISP uplink", "addresses": ["203.0.113.2/30"], "mtu": 1500 },
+      { "name": "eth1" },
+      { "name": "eth2" },
+      { "name": "dmz0", "addresses": ["198.51.100.1/24"], "vrf": "dmz" }
+    ],
+    "bonds": [
+      { "name": "bond0", "mode": "lacp", "members": ["eth1", "eth2"], "lacp_fast": true, "mtu": 9000 }
+    ],
+    "vlans": [
+      { "name": "bond0.10", "parent": "bond0", "id": 10, "addresses": ["10.20.10.1/24", "2001:db8:10::1/64"], "mtu": 1500 },
+      { "name": "bond0.20", "parent": "bond0", "id": 20, "addresses": ["10.20.20.1/24"] }
+    ],
+    "vrfs": [{ "name": "dmz", "table_id": 100 }],
+    "static_routes": [
+      { "prefix": "0.0.0.0/0", "next_hop": "203.0.113.1", "description": "default via ISP" },
+      { "prefix": "10.99.0.0/16", "blackhole": true },
+      { "prefix": "0.0.0.0/0", "next_hop": "198.51.100.254", "vrf": "dmz" }
+    ],
+    "routing": {
+      "bgp": { "asn": 65010, "router_id": "203.0.113.2", "neighbors": [{ "address": "203.0.113.1", "remote_asn": 64500, "password": "secret://bgp-isp" }], "networks": ["10.20.0.0/16"] }
+    },
+    "dhcp": {
+      "server": { "subnets": [
+        { "interface": "bond0.10", "subnet": "10.20.10.0/24", "pools": ["10.20.10.100-10.20.10.200"], "gateway": "10.20.10.1", "lease_time": "12h",
+          "reservations": [{ "mac": "52:54:00:12:34:56", "address": "10.20.10.50", "hostname": "printer" }] }
+      ] },
+      "relay": { "interfaces": ["bond0.20"], "servers": ["10.10.0.67"] }
+    },
+    "dns": { "resolver": { "listen_interfaces": ["bond0.10", "bond0.20"], "upstreams": ["1.1.1.1", "9.9.9.9"], "rpz": [{ "name": "urlhaus", "url": "https://urlhaus.abuse.ch/downloads/rpz/" }] } }
+  },
+  "policy": {
+    "schema_version": 1,
+    "zones": [
+      { "name": "wan", "interfaces": ["wan0"] },
+      { "name": "lan", "interfaces": ["bond0.10", "bond0.20"] },
+      { "name": "dmz", "interfaces": ["dmz0"] }
+    ],
+    "service_objects": [{ "name": "web", "protocol": "tcp", "ports": "80,443" }],
+    "rules": [
+      { "id": "7f1c6a4e-0e4b-4f5b-9a3e-1d2c3b4a5f60", "name": "lan to internet", "from": ["lan"], "to": ["wan"], "action": "allow", "log": "end", "ips_profile": "balanced" },
+      { "id": "9a2d7b5f-1f5c-4a6c-8b4f-2e3d4c5b6a71", "name": "internet to dmz web", "from": ["wan"], "to": ["dmz"], "services": ["web"], "action": "allow", "log": "both", "ips_profile": "strict", "capture_profile": "dmz-web" }
+    ],
+    "defaults": { "inter_zone_action": "deny", "log": "both" }
+  },
+  "vpn": {
+    "wireguard": [{ "name": "wg0", "listen_port": 51820, "private_key": "secret://wg0-key", "addresses": ["10.250.0.1/24"],
+      "peers": [{ "name": "laptop", "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "allowed_ips": ["10.250.0.2/32"], "keepalive": 25 }] }]
+  },
+  "security": {
+    "ips_profiles": [
+      { "name": "balanced", "mode": "ips", "drop_on_severity": 1 },
+      { "name": "strict", "mode": "ips", "drop_on_severity": 2 }
+    ],
+    "capture_profiles": [{ "name": "dmz-web", "snaplen": 1600, "on_alert_only": true }],
+    "feeds": [{ "name": "et-open", "type": "suricata-rules", "interval": "6h" }],
+    "dpi": {}
+  },
+  "ha": { "mode": "standalone" },
+  "telemetry": { "flows": { "active_timeout": "60s", "idle_timeout": "15s" }, "central": {}, "retention": { "flows_days": 30, "alerts_days": 90, "captures_days": 7 } }
+}

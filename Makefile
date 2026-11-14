@@ -26,8 +26,9 @@ build: agent
 agent:
 	mkdir -p bin && $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/gencore-agent ./agent/cmd/gencore-agent
 
-schema: ## regenerate pkg/policy/schema/policy.schema.json
+schema: ## regenerate committed JSON Schemas (policy, appliance config)
 	$(GO) run ./pkg/policy/cmd/policy-schema > pkg/policy/schema/policy.schema.json
+	$(GO) run ./pkg/appconfig/cmd/appconfig-schema > pkg/appconfig/schema/config.schema.json
 
 web:
 	cd web && $(PNPM) install && $(PNPM) dev

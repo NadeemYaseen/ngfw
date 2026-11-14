@@ -1,0 +1,1934 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.gencore.io/ngfw/config/v1.schema.json",
+  "$defs": {
+    "API": {
+      "properties": {
+        "https_port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1,
+          "default": 443
+        },
+        "allowed_cidrs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Source prefixes allowed to reach the management API; empty = any source on management interfaces"
+        },
+        "tls_cert": {
+          "type": "string",
+          "description": "secret:// reference to a PEM certificate+key; empty = self-signed"
+        },
+        "session_ttl": {
+          "$ref": "#/$defs/Duration",
+          "description": "UI/API session lifetime (e.g. 12h)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Absolute": {
+      "properties": {
+        "start": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "end": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "AddressObject": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "prefix",
+            "range",
+            "fqdn",
+            "geo",
+            "group"
+          ]
+        },
+        "values": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Prefixes, ranges, FQDNs or country codes depending on type"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Names of member address objects (type=group)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "type"
+      ]
+    },
+    "AdminUser": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_-]{0,31}$"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "admin",
+            "operator",
+            "auditor"
+          ]
+        },
+        "password_hash": {
+          "type": "string",
+          "description": "Argon2id/bcrypt hash or a secret:// reference"
+        },
+        "ssh_keys": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "authorized_keys lines (console/SSH is disabled by default)"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "role"
+      ]
+    },
+    "AppObject": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "apps": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "DPI application names (nDPI protocol names, e.g. TLS.YouTube)"
+        },
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "DPI categories (e.g. Streaming, SocialNetwork)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "BGP": {
+      "properties": {
+        "asn": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "router_id": {
+          "type": "string",
+          "description": "IPv4 router id; default = highest interface address"
+        },
+        "neighbors": {
+          "items": {
+            "$ref": "#/$defs/BGPNeighbor"
+          },
+          "type": "array"
+        },
+        "networks": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Prefixes to originate"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "asn"
+      ]
+    },
+    "BGPNeighbor": {
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "remote_asn": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string",
+          "description": "secret:// reference (TCP-MD5)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "address",
+        "remote_asn"
+      ]
+    },
+    "Bond": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,14}$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "lacp",
+            "active-backup",
+            "xor"
+          ]
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Physical interface names"
+        },
+        "lacp_fast": {
+          "type": "boolean",
+          "description": "1 s LACPDU rate instead of 30 s"
+        },
+        "description": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Administratively down"
+        },
+        "mtu": {
+          "type": "integer",
+          "maximum": 9216,
+          "minimum": 68,
+          "default": 1500
+        },
+        "vrf": {
+          "type": "string",
+          "description": "VRF name; empty = default"
+        },
+        "addresses": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "CIDR addresses (IPv4 and/or IPv6)"
+        },
+        "dhcp_client": {
+          "type": "boolean",
+          "description": "Obtain an IPv4 address via DHCP"
+        },
+        "management": {
+          "type": "boolean",
+          "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "mode",
+        "members"
+      ]
+    },
+    "Bridge": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,14}$"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Interface, VLAN or bond names"
+        },
+        "description": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Administratively down"
+        },
+        "mtu": {
+          "type": "integer",
+          "maximum": 9216,
+          "minimum": 68,
+          "default": 1500
+        },
+        "vrf": {
+          "type": "string",
+          "description": "VRF name; empty = default"
+        },
+        "addresses": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "CIDR addresses (IPv4 and/or IPv6)"
+        },
+        "dhcp_client": {
+          "type": "boolean",
+          "description": "Obtain an IPv4 address via DHCP"
+        },
+        "management": {
+          "type": "boolean",
+          "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "members"
+      ]
+    },
+    "CaptureProfile": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+        },
+        "snaplen": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 64,
+          "default": 1600
+        },
+        "on_alert_only": {
+          "type": "boolean"
+        },
+        "max_mb_per_day": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "Central": {
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "https://central.example:443; empty = standalone"
+        },
+        "enrolled": {
+          "type": "boolean",
+          "description": "Set by the agent after enrollment"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "CustomApp": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]{1,48}$"
+        },
+        "hosts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Hostname/SNI suffixes"
+        },
+        "prefixes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "IP prefixes"
+        },
+        "ports": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "tcp:443 style port specs"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "DHCP": {
+      "properties": {
+        "server": {
+          "$ref": "#/$defs/DHCPServer"
+        },
+        "relay": {
+          "$ref": "#/$defs/DHCPRelay"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "DHCPRelay": {
+      "properties": {
+        "interfaces": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "servers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "interfaces",
+        "servers"
+      ]
+    },
+    "DHCPReservation": {
+      "properties": {
+        "mac": {
+          "type": "string"
+        },
+        "address": {
+          "type": "string"
+        },
+        "hostname": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "mac",
+        "address"
+      ]
+    },
+    "DHCPServer": {
+      "properties": {
+        "subnets": {
+          "items": {
+            "$ref": "#/$defs/DHCPSubnet"
+          },
+          "type": "array",
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "subnets"
+      ]
+    },
+    "DHCPSubnet": {
+      "properties": {
+        "interface": {
+          "type": "string",
+          "description": "Interface that has an address in subnet"
+        },
+        "subnet": {
+          "type": "string",
+          "description": "IPv4 CIDR"
+        },
+        "pools": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Ranges \"a.b.c.d-a.b.c.e\" inside subnet"
+        },
+        "gateway": {
+          "type": "string",
+          "description": "Router option; default = interface address"
+        },
+        "dns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "DNS servers offered; default = this appliance if the resolver listens on the interface"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "lease_time": {
+          "$ref": "#/$defs/Duration",
+          "description": "e.g. 12h"
+        },
+        "reservations": {
+          "items": {
+            "$ref": "#/$defs/DHCPReservation"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "interface",
+        "subnet",
+        "pools"
+      ]
+    },
+    "DNSClient": {
+      "properties": {
+        "servers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "search_domains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "DNSService": {
+      "properties": {
+        "resolver": {
+          "$ref": "#/$defs/Resolver"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "DPI": {
+      "properties": {
+        "disabled": {
+          "type": "boolean"
+        },
+        "custom_apps": {
+          "items": {
+            "$ref": "#/$defs/CustomApp"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Defaults": {
+      "properties": {
+        "inter_zone_action": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny",
+            "reject"
+          ],
+          "default": "deny"
+        },
+        "log": {
+          "type": "string",
+          "enum": [
+            "none",
+            "start",
+            "end",
+            "both"
+          ],
+          "default": "none"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "inter_zone_action"
+      ]
+    },
+    "Duration": {
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+      "description": "Go duration string, e.g. 30s, 12h"
+    },
+    "Feed": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "ip",
+            "domain",
+            "url",
+            "suricata-rules"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "description": "Empty = distributed by Gencore Central"
+        },
+        "interval": {
+          "$ref": "#/$defs/Duration",
+          "description": "Refresh interval (e.g. 1h)"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "type"
+      ]
+    },
+    "Flows": {
+      "properties": {
+        "disabled": {
+          "type": "boolean"
+        },
+        "active_timeout": {
+          "$ref": "#/$defs/Duration"
+        },
+        "idle_timeout": {
+          "$ref": "#/$defs/Duration"
+        },
+        "sampling": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1 = every packet",
+          "default": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "HA": {
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "standalone",
+            "active-passive"
+          ],
+          "default": "standalone"
+        },
+        "peer_addr": {
+          "type": "string",
+          "description": "Peer sync address (dedicated link)"
+        },
+        "vrrp": {
+          "items": {
+            "$ref": "#/$defs/VRRPGroup"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "IPSProfile": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "ids",
+            "ips"
+          ]
+        },
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Enabled rule categories; empty = all"
+        },
+        "drop_on_severity": {
+          "type": "integer",
+          "maximum": 4,
+          "minimum": 0,
+          "description": "In IPS mode, drop alerts with Suricata severity \u003c= this (1 = highest); 0 = alert only"
+        },
+        "suppress": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array",
+          "description": "Rule SIDs to suppress"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "mode"
+      ]
+    },
+    "IPsecConnection": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "local_addr": {
+          "type": "string"
+        },
+        "remote_addr": {
+          "type": "string",
+          "description": "Peer IP or FQDN; %any for road warriors"
+        },
+        "local_id": {
+          "type": "string"
+        },
+        "remote_id": {
+          "type": "string"
+        },
+        "psk": {
+          "type": "string",
+          "description": "secret:// reference"
+        },
+        "local_ts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Local traffic selectors (CIDR)"
+        },
+        "remote_ts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ike_proposal": {
+          "type": "string",
+          "default": "aes256gcm16-prfsha384-ecp384"
+        },
+        "esp_proposal": {
+          "type": "string",
+          "default": "aes256gcm16-ecp384"
+        },
+        "interface": {
+          "type": "string",
+          "description": "Route-based tunnel interface name (ipsec0); empty = policy-based"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "remote_addr"
+      ]
+    },
+    "Interface": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,14}$",
+          "description": "Logical name (e.g. eth1, wan0); mapping to PCI address is in the hardware profile"
+        },
+        "mac": {
+          "type": "string",
+          "description": "Override MAC address"
+        },
+        "description": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Administratively down"
+        },
+        "mtu": {
+          "type": "integer",
+          "maximum": 9216,
+          "minimum": 68,
+          "default": 1500
+        },
+        "vrf": {
+          "type": "string",
+          "description": "VRF name; empty = default"
+        },
+        "addresses": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "CIDR addresses (IPv4 and/or IPv6)"
+        },
+        "dhcp_client": {
+          "type": "boolean",
+          "description": "Obtain an IPv4 address via DHCP"
+        },
+        "management": {
+          "type": "boolean",
+          "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "Logging": {
+      "properties": {
+        "remote": {
+          "items": {
+            "$ref": "#/$defs/SyslogTarget"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Metadata": {
+      "properties": {
+        "author": {
+          "type": "string",
+          "description": "User or system that produced the document"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "ui",
+            "api",
+            "central",
+            "cli",
+            "system"
+          ],
+          "description": "Channel the document came from"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Commit message"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "NATMatch": {
+      "properties": {
+        "from_zone": {
+          "type": "string",
+          "description": "Ingress zone or \"any\""
+        },
+        "to_zone": {
+          "type": "string",
+          "description": "Egress zone or \"any\""
+        },
+        "src": {
+          "type": "string",
+          "description": "Source address object; empty means any"
+        },
+        "dst": {
+          "type": "string",
+          "description": "Destination address object (for dnat: the public address)"
+        },
+        "service": {
+          "type": "string",
+          "description": "Service object; for dnat the public port(s)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "NATRule": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "snat",
+            "dnat",
+            "static",
+            "nat64"
+          ]
+        },
+        "match": {
+          "$ref": "#/$defs/NATMatch"
+        },
+        "translate": {
+          "$ref": "#/$defs/NATTranslate"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "type"
+      ]
+    },
+    "NATTranslate": {
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "Single IP address (dnat/static target, or snat address)"
+        },
+        "pool": {
+          "type": "string",
+          "description": "Address object (prefix/range) used as snat pool or nat64 pool"
+        },
+        "interface": {
+          "type": "string",
+          "description": "Use the egress interface address (snat masquerade)"
+        },
+        "port": {
+          "type": "integer",
+          "description": "Translated destination port (dnat)"
+        },
+        "port_range": {
+          "$ref": "#/$defs/PortRange",
+          "description": "Port range for snat pool allocation"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "NTP": {
+      "properties": {
+        "servers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "NTP server IPs or hostnames"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Network": {
+      "properties": {
+        "interfaces": {
+          "items": {
+            "$ref": "#/$defs/Interface"
+          },
+          "type": "array",
+          "description": "Physical (or virtual NIC) interfaces"
+        },
+        "vlans": {
+          "items": {
+            "$ref": "#/$defs/VLAN"
+          },
+          "type": "array"
+        },
+        "bonds": {
+          "items": {
+            "$ref": "#/$defs/Bond"
+          },
+          "type": "array"
+        },
+        "bridges": {
+          "items": {
+            "$ref": "#/$defs/Bridge"
+          },
+          "type": "array"
+        },
+        "vrfs": {
+          "items": {
+            "$ref": "#/$defs/VRF"
+          },
+          "type": "array"
+        },
+        "static_routes": {
+          "items": {
+            "$ref": "#/$defs/StaticRoute"
+          },
+          "type": "array"
+        },
+        "routing": {
+          "$ref": "#/$defs/Routing"
+        },
+        "dhcp": {
+          "$ref": "#/$defs/DHCP"
+        },
+        "dns": {
+          "$ref": "#/$defs/DNSService"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "OSPF": {
+      "properties": {
+        "router_id": {
+          "type": "string"
+        },
+        "areas": {
+          "items": {
+            "$ref": "#/$defs/OSPFArea"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "OSPFArea": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Area id (dotted quad or integer)"
+        },
+        "interfaces": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "passive": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Interfaces advertised but not forming adjacencies"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "interfaces"
+      ]
+    },
+    "Policy": {
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Policy document format version"
+        },
+        "zones": {
+          "items": {
+            "$ref": "#/$defs/Zone"
+          },
+          "type": "array",
+          "description": "Security zones; every interface belongs to exactly one zone"
+        },
+        "address_objects": {
+          "items": {
+            "$ref": "#/$defs/AddressObject"
+          },
+          "type": "array"
+        },
+        "service_objects": {
+          "items": {
+            "$ref": "#/$defs/ServiceObject"
+          },
+          "type": "array"
+        },
+        "app_objects": {
+          "items": {
+            "$ref": "#/$defs/AppObject"
+          },
+          "type": "array"
+        },
+        "schedules": {
+          "items": {
+            "$ref": "#/$defs/Schedule"
+          },
+          "type": "array"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/Rule"
+          },
+          "type": "array",
+          "description": "Ordered firewall rules; first match wins"
+        },
+        "nat_rules": {
+          "items": {
+            "$ref": "#/$defs/NATRule"
+          },
+          "type": "array",
+          "description": "Ordered NAT rules; first match wins per NAT type"
+        },
+        "defaults": {
+          "$ref": "#/$defs/Defaults"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "schema_version",
+        "zones"
+      ]
+    },
+    "PortRange": {
+      "properties": {
+        "start": {
+          "type": "integer"
+        },
+        "end": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "RPZFeed": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "nxdomain",
+            "nodata",
+            "drop",
+            "passthru"
+          ],
+          "default": "nxdomain"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "url"
+      ]
+    },
+    "Recurring": {
+      "properties": {
+        "days": {
+          "items": {
+            "type": "string",
+            "enum": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri",
+              "sat",
+              "sun"
+            ]
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "start": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "description": "HH:MM local time"
+        },
+        "end": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "description": "HH:MM local time; may be earlier than start to wrap midnight"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "days",
+        "start",
+        "end"
+      ]
+    },
+    "Resolver": {
+      "properties": {
+        "listen_interfaces": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "upstreams": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Forwarders (IP[:port] or hostname for DoT); empty = full recursion"
+        },
+        "dot": {
+          "type": "boolean",
+          "description": "Use DNS over TLS to upstreams"
+        },
+        "rpz": {
+          "items": {
+            "$ref": "#/$defs/RPZFeed"
+          },
+          "type": "array",
+          "description": "Response policy zones for DNS filtering"
+        },
+        "cache_size_mb": {
+          "type": "integer",
+          "maximum": 4096,
+          "minimum": 4,
+          "default": 64
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "listen_interfaces"
+      ]
+    },
+    "Retention": {
+      "properties": {
+        "flows_days": {
+          "type": "integer",
+          "maximum": 3650,
+          "minimum": 1,
+          "default": 30
+        },
+        "alerts_days": {
+          "type": "integer",
+          "maximum": 3650,
+          "minimum": 1,
+          "default": 90
+        },
+        "captures_days": {
+          "type": "integer",
+          "maximum": 3650,
+          "minimum": 1,
+          "default": 7
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Routing": {
+      "properties": {
+        "bgp": {
+          "$ref": "#/$defs/BGP"
+        },
+        "ospf": {
+          "$ref": "#/$defs/OSPF"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Rule": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Stable UUID; survives reordering and renames"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "from": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Source zone names or \"any\""
+        },
+        "to": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Destination zone names or \"any\""
+        },
+        "src": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Source address object names; empty means any"
+        },
+        "dst": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Destination address object names; empty means any"
+        },
+        "services": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Service object names; empty means any"
+        },
+        "apps": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "App object names; empty means any application"
+        },
+        "users": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "User or group identities; empty means any user"
+        },
+        "schedule": {
+          "type": "string",
+          "description": "Schedule object name; empty means always"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny",
+            "reject"
+          ]
+        },
+        "log": {
+          "type": "string",
+          "enum": [
+            "none",
+            "start",
+            "end",
+            "both"
+          ],
+          "default": "none"
+        },
+        "ips_profile": {
+          "type": "string",
+          "description": "IDS/IPS profile name (IDS-08); empty means no inspection"
+        },
+        "capture_profile": {
+          "type": "string",
+          "description": "Packet capture profile name (CAP-01)"
+        },
+        "rate_limit_kbps": {
+          "type": "integer",
+          "description": "Per-rule policer in kbit/s; 0 means unlimited"
+        },
+        "dscp": {
+          "type": "integer",
+          "maximum": 63,
+          "minimum": 0,
+          "description": "Rewrite DSCP of matching traffic"
+        },
+        "description": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "from",
+        "to",
+        "action"
+      ]
+    },
+    "Schedule": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "recurring": {
+          "$ref": "#/$defs/Recurring"
+        },
+        "absolute": {
+          "$ref": "#/$defs/Absolute"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "Security": {
+      "properties": {
+        "ips_profiles": {
+          "items": {
+            "$ref": "#/$defs/IPSProfile"
+          },
+          "type": "array"
+        },
+        "capture_profiles": {
+          "items": {
+            "$ref": "#/$defs/CaptureProfile"
+          },
+          "type": "array"
+        },
+        "feeds": {
+          "items": {
+            "$ref": "#/$defs/Feed"
+          },
+          "type": "array"
+        },
+        "dpi": {
+          "$ref": "#/$defs/DPI"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "ServiceObject": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "udp",
+            "sctp",
+            "icmp",
+            "icmp6",
+            "any",
+            "group"
+          ]
+        },
+        "ports": {
+          "type": "string",
+          "description": "Destination port spec for tcp/udp/sctp e.g. 80,443,1000-2000; empty means any"
+        },
+        "source_ports": {
+          "type": "string",
+          "description": "Optional source port spec"
+        },
+        "icmp_type": {
+          "type": "integer"
+        },
+        "icmp_code": {
+          "type": "integer"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Names of member service objects (protocol=group)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "protocol"
+      ]
+    },
+    "StaticRoute": {
+      "properties": {
+        "prefix": {
+          "type": "string",
+          "description": "Destination CIDR"
+        },
+        "next_hop": {
+          "type": "string",
+          "description": "Gateway IP; must be inside a connected prefix of the same VRF"
+        },
+        "interface": {
+          "type": "string",
+          "description": "Egress interface (point-to-point or with next_hop)"
+        },
+        "blackhole": {
+          "type": "boolean"
+        },
+        "vrf": {
+          "type": "string"
+        },
+        "metric": {
+          "type": "integer",
+          "maximum": 255,
+          "minimum": 0,
+          "default": 1
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "prefix"
+      ]
+    },
+    "SyslogTarget": {
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "host:port"
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "udp",
+            "tcp",
+            "tls"
+          ],
+          "default": "udp"
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "rfc5424",
+            "cef",
+            "json"
+          ],
+          "default": "rfc5424"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "address"
+      ]
+    },
+    "System": {
+      "properties": {
+        "hostname": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$"
+        },
+        "domain": {
+          "type": "string",
+          "description": "DNS domain of the appliance"
+        },
+        "timezone": {
+          "type": "string",
+          "description": "IANA time zone name",
+          "default": "UTC"
+        },
+        "ntp": {
+          "$ref": "#/$defs/NTP"
+        },
+        "dns_client": {
+          "$ref": "#/$defs/DNSClient"
+        },
+        "admin_users": {
+          "items": {
+            "$ref": "#/$defs/AdminUser"
+          },
+          "type": "array",
+          "description": "Local management users; at least one admin"
+        },
+        "api": {
+          "$ref": "#/$defs/API"
+        },
+        "logging": {
+          "$ref": "#/$defs/Logging"
+        },
+        "hw_profile_override": {
+          "type": "string",
+          "enum": [
+            "",
+            "EDGE-8",
+            "ENT-24",
+            "DC-64",
+            "VIRT"
+          ],
+          "description": "Force a hardware profile instead of auto-detection"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "hostname",
+        "admin_users"
+      ]
+    },
+    "Telemetry": {
+      "properties": {
+        "flows": {
+          "$ref": "#/$defs/Flows"
+        },
+        "central": {
+          "$ref": "#/$defs/Central"
+        },
+        "retention": {
+          "$ref": "#/$defs/Retention"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "VLAN": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$"
+        },
+        "parent": {
+          "type": "string",
+          "description": "Interface or bond name"
+        },
+        "id": {
+          "type": "integer",
+          "maximum": 4094,
+          "minimum": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Administratively down"
+        },
+        "mtu": {
+          "type": "integer",
+          "maximum": 9216,
+          "minimum": 68,
+          "default": 1500
+        },
+        "vrf": {
+          "type": "string",
+          "description": "VRF name; empty = default"
+        },
+        "addresses": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "CIDR addresses (IPv4 and/or IPv6)"
+        },
+        "dhcp_client": {
+          "type": "boolean",
+          "description": "Obtain an IPv4 address via DHCP"
+        },
+        "management": {
+          "type": "boolean",
+          "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "parent",
+        "id"
+      ]
+    },
+    "VPN": {
+      "properties": {
+        "ipsec": {
+          "items": {
+            "$ref": "#/$defs/IPsecConnection"
+          },
+          "type": "array"
+        },
+        "wireguard": {
+          "items": {
+            "$ref": "#/$defs/WireGuardInterface"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "VRF": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"
+        },
+        "table_id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Kernel/VPP table id; unique"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "table_id"
+      ]
+    },
+    "VRRPGroup": {
+      "properties": {
+        "interface": {
+          "type": "string"
+        },
+        "vrid": {
+          "type": "integer",
+          "maximum": 255,
+          "minimum": 1
+        },
+        "priority": {
+          "type": "integer",
+          "maximum": 254,
+          "minimum": 1,
+          "default": 100
+        },
+        "vips": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Virtual addresses (CIDR)"
+        },
+        "preempt": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "interface",
+        "vrid",
+        "vips"
+      ]
+    },
+    "WireGuardInterface": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^wg[0-9]{1,3}$"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "listen_port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "private_key": {
+          "type": "string",
+          "description": "secret:// reference"
+        },
+        "addresses": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mtu": {
+          "type": "integer",
+          "maximum": 9216,
+          "minimum": 1280
+        },
+        "peers": {
+          "items": {
+            "$ref": "#/$defs/WireGuardPeer"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "listen_port",
+        "private_key"
+      ]
+    },
+    "WireGuardPeer": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "public_key": {
+          "type": "string"
+        },
+        "preshared_key": {
+          "type": "string",
+          "description": "secret:// reference"
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "host:port"
+        },
+        "allowed_ips": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "keepalive": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "public_key",
+        "allowed_ips"
+      ]
+    },
+    "Zone": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "interfaces": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Logical interface names (e.g. eth1, eth1.100, bond0, wg0)"
+        },
+        "intra_zone_action": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny",
+            "reject"
+          ],
+          "description": "Verdict for traffic between interfaces of the same zone when no rule matches",
+          "default": "allow"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Configuration document format version"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "system": {
+      "$ref": "#/$defs/System"
+    },
+    "network": {
+      "$ref": "#/$defs/Network"
+    },
+    "policy": {
+      "$ref": "#/$defs/Policy",
+      "description": "Security policy (zones, objects, rules, NAT); see pkg/policy"
+    },
+    "vpn": {
+      "$ref": "#/$defs/VPN"
+    },
+    "security": {
+      "$ref": "#/$defs/Security"
+    },
+    "ha": {
+      "$ref": "#/$defs/HA"
+    },
+    "telemetry": {
+      "$ref": "#/$defs/Telemetry"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "required": [
+    "schema_version",
+    "system"
+  ],
+  "title": "Gencore NGFW Appliance Configuration",
+  "description": "Complete appliance configuration document (system, network, policy, vpn, security, ha, telemetry) — schema_version 1"
+}

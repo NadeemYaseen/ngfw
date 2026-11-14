@@ -1,0 +1,1130 @@
+package appconfig
+
+import (
+	"fmt"
+	"net"
+	"net/netip"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	_ "time/tzdata" // embed tz database so Timezone validation works on minimal images
+
+	"github.com/gencore/ngfw/pkg/policy"
+)
+
+var (
+	reHostname   = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+	reIfName     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$`)
+	reUser       = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	reSecretRef  = regexp.MustCompile(`^secret://[a-zA-Z0-9_.-]{1,64}$`)
+	reName       = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
+	reDottedQuad = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
+)
+
+// l3iface is any interface kind that can carry addresses.
+type l3iface struct {
+	kind string // interface | vlan | bond | bridge
+	path string
+	name string
+	ip   *IPConfig
+}
+
+type validator struct {
+	c        *Config
+	problems Problems
+
+	ifaces   map[string]l3iface // every named interface of any kind
+	order    []string           // interface names in document order (deterministic reports)
+	vrfs     map[string]bool
+	members  map[string]string // interface name -> "bond:<name>" or "bridge:<name>"
+	prefixes []connected
+}
+
+type connected struct {
+	iface  string
+	vrf    string
+	prefix netip.Prefix
+	path   string
+}
+
+func (v *validator) err(path, code, format string, args ...any) {
+	v.problems = append(v.problems, Problem{Path: path, Code: code, Message: fmt.Sprintf(format, args...), Severity: SeverityError})
+}
+
+func (v *validator) warn(path, code, format string, args ...any) {
+	v.problems = append(v.problems, Problem{Path: path, Code: code, Message: fmt.Sprintf(format, args...), Severity: SeverityWarning})
+}
+
+// Validate performs semantic validation of c and returns every finding. Structural checks
+// (types, enums, patterns) are the JSON Schema's job; Validate assumes a structurally sound
+// document but is defensive about nil pointers and empty strings.
+func Validate(c *Config) Problems {
+	if c == nil {
+		return Problems{{Path: "", Code: "doc.nil", Message: "configuration is empty", Severity: SeverityError}}
+	}
+	v := &validator{c: c, ifaces: map[string]l3iface{}, vrfs: map[string]bool{}, members: map[string]string{}}
+	v.header()
+	v.system()
+	v.collectVRFs()
+	v.collectInterfaces()
+	v.checkAddresses()
+	v.staticRoutes()
+	v.routing()
+	v.dhcp()
+	v.dns()
+	v.policy()
+	v.vpn()
+	v.security()
+	v.ha()
+	v.telemetry()
+	return v.problems
+}
+
+func (v *validator) header() {
+	switch {
+	case v.c.SchemaVersion <= 0:
+		v.err(ptr("schema_version"), "doc.schema_version", "schema_version must be >= 1")
+	case v.c.SchemaVersion > SchemaVersion:
+		v.err(ptr("schema_version"), "doc.schema_too_new", "schema_version %d is newer than supported %d", v.c.SchemaVersion, SchemaVersion)
+	}
+	if s := v.c.Metadata.Source; s != "" {
+		switch s {
+		case "ui", "api", "central", "cli", "system":
+		default:
+			v.err(ptr("metadata", "source"), "doc.source", "unknown source %q", s)
+		}
+	}
+}
+
+func (v *validator) system() {
+	s := &v.c.System
+	p := ptr("system")
+	if !reHostname.MatchString(s.Hostname) {
+		v.err(p+"/hostname", "sys.hostname", "hostname %q is not a valid RFC 1123 label", s.Hostname)
+	}
+	if s.Domain != "" && !validFQDN(s.Domain) {
+		v.err(p+"/domain", "sys.domain", "domain %q is not a valid DNS name", s.Domain)
+	}
+	if s.Timezone != "" {
+		if _, err := time.LoadLocation(s.Timezone); err != nil {
+			v.err(p+"/timezone", "sys.timezone", "unknown time zone %q", s.Timezone)
+		}
+	}
+	for i, h := range s.NTP.Servers {
+		if !validHostOrIP(h) {
+			v.err(ptr("system", "ntp", "servers", i), "sys.ntp_server", "%q is not an IP address or hostname", h)
+		}
+	}
+	for i, h := range s.DNSClient.Servers {
+		if _, err := netip.ParseAddr(h); err != nil {
+			v.err(ptr("system", "dns_client", "servers", i), "sys.dns_server", "%q is not an IP address", h)
+		}
+	}
+	for i, d := range s.DNSClient.SearchDomains {
+		if !validFQDN(d) {
+			v.err(ptr("system", "dns_client", "search_domains", i), "sys.search_domain", "%q is not a valid DNS name", d)
+		}
+	}
+
+	seen := map[string]int{}
+	admins := 0
+	for i, u := range s.AdminUsers {
+		up := ptr("system", "admin_users", i)
+		if !reUser.MatchString(u.Name) {
+			v.err(up+"/name", "sys.user_name", "user name %q is invalid", u.Name)
+		}
+		if j, dup := seen[u.Name]; dup {
+			v.err(up+"/name", "sys.user_duplicate", "user %q already defined at index %d", u.Name, j)
+		}
+		seen[u.Name] = i
+		switch u.Role {
+		case RoleAdmin:
+			if !u.Disabled {
+				admins++
+			}
+		case RoleOperator, RoleAuditor:
+		default:
+			v.err(up+"/role", "sys.user_role", "unknown role %q", u.Role)
+		}
+		if u.PasswordHash == "" && len(u.SSHKeys) == 0 {
+			v.err(up, "sys.user_no_credential", "user %q has neither password_hash nor ssh_keys", u.Name)
+		}
+		if u.PasswordHash != "" && !validPasswordHash(u.PasswordHash) {
+			v.err(up+"/password_hash", "sys.user_hash", "password_hash must be an argon2id/bcrypt hash or a secret:// reference")
+		}
+		for k, key := range u.SSHKeys {
+			if !strings.HasPrefix(key, "ssh-") && !strings.HasPrefix(key, "ecdsa-") && !strings.HasPrefix(key, "sk-") {
+				v.err(ptr("system", "admin_users", i, "ssh_keys", k), "sys.ssh_key", "not an OpenSSH public key line")
+			}
+		}
+	}
+	if admins == 0 {
+		v.err(p+"/admin_users", "sys.no_admin", "at least one enabled admin user is required")
+	}
+
+	if s.API.HTTPSPort != 0 && (s.API.HTTPSPort < 1 || s.API.HTTPSPort > 65535) {
+		v.err(p+"/api/https_port", "sys.api_port", "https_port out of range")
+	}
+	for i, c := range s.API.AllowedCIDRs {
+		if _, err := netip.ParsePrefix(c); err != nil {
+			v.err(ptr("system", "api", "allowed_cidrs", i), "sys.api_cidr", "%q is not a CIDR prefix", c)
+		}
+	}
+	if s.API.TLSCert != "" && !reSecretRef.MatchString(s.API.TLSCert) {
+		v.err(p+"/api/tls_cert", "sys.secret_ref", "tls_cert must be a secret:// reference")
+	}
+	if s.API.SessionTTL != 0 && (s.API.SessionTTL.Std() < time.Minute || s.API.SessionTTL.Std() > 30*24*time.Hour) {
+		v.err(p+"/api/session_ttl", "sys.session_ttl", "session_ttl must be between 1m and 720h")
+	}
+	for i, t := range s.Logging.Remote {
+		tp := ptr("system", "logging", "remote", i)
+		if _, _, err := net.SplitHostPort(t.Address); err != nil {
+			v.err(tp+"/address", "sys.syslog_addr", "address must be host:port")
+		}
+		switch t.Protocol {
+		case "", "udp", "tcp", "tls":
+		default:
+			v.err(tp+"/protocol", "sys.syslog_proto", "unknown protocol %q", t.Protocol)
+		}
+		switch t.Format {
+		case "", "rfc5424", "cef", "json":
+		default:
+			v.err(tp+"/format", "sys.syslog_format", "unknown format %q", t.Format)
+		}
+	}
+	switch s.HWProfileOverride {
+	case "", "EDGE-8", "ENT-24", "DC-64", "VIRT":
+	default:
+		v.err(p+"/hw_profile_override", "sys.hw_profile", "unknown hardware profile %q", s.HWProfileOverride)
+	}
+}
+
+func (v *validator) collectVRFs() {
+	tables := map[uint32]int{}
+	for i, r := range v.c.Network.VRFs {
+		p := ptr("network", "vrfs", i)
+		if !reName.MatchString(r.Name) || r.Name == "default" {
+			v.err(p+"/name", "net.vrf_name", "VRF name %q is invalid (\"default\" is reserved)", r.Name)
+		}
+		if v.vrfs[r.Name] {
+			v.err(p+"/name", "net.vrf_duplicate", "VRF %q defined twice", r.Name)
+		}
+		v.vrfs[r.Name] = true
+		if r.TableID == 0 {
+			v.err(p+"/table_id", "net.vrf_table", "table_id must be >= 1")
+		}
+		if j, dup := tables[r.TableID]; dup {
+			v.err(p+"/table_id", "net.vrf_table_duplicate", "table_id %d already used by VRF at index %d", r.TableID, j)
+		}
+		tables[r.TableID] = i
+	}
+}
+
+func (v *validator) addIface(kind, path, name string, ip *IPConfig) {
+	if !reIfName.MatchString(name) {
+		v.err(path+"/name", "net.if_name", "%s name %q is invalid", kind, name)
+	}
+	if prev, dup := v.ifaces[name]; dup {
+		v.err(path+"/name", "net.if_duplicate", "%s %q collides with %s at %s", kind, name, prev.kind, prev.path)
+		return
+	}
+	v.ifaces[name] = l3iface{kind: kind, path: path, name: name, ip: ip}
+	v.order = append(v.order, name)
+}
+
+func (v *validator) collectInterfaces() {
+	n := &v.c.Network
+	for i := range n.Interfaces {
+		it := &n.Interfaces[i]
+		p := ptr("network", "interfaces", i)
+		v.addIface("interface", p, it.Name, &it.IPConfig)
+		if it.MAC != "" {
+			if _, err := net.ParseMAC(it.MAC); err != nil {
+				v.err(p+"/mac", "net.mac", "%q is not a MAC address", it.MAC)
+			}
+		}
+	}
+	for i := range n.Bonds {
+		b := &n.Bonds[i]
+		v.addIface("bond", ptr("network", "bonds", i), b.Name, &b.IPConfig)
+	}
+	for i := range n.VLANs {
+		vl := &n.VLANs[i]
+		v.addIface("vlan", ptr("network", "vlans", i), vl.Name, &vl.IPConfig)
+	}
+	for i := range n.Bridges {
+		br := &n.Bridges[i]
+		v.addIface("bridge", ptr("network", "bridges", i), br.Name, &br.IPConfig)
+	}
+
+	// Bonds: members must be physical, exclusive, address-less.
+	for i := range n.Bonds {
+		b := &n.Bonds[i]
+		p := ptr("network", "bonds", i)
+		switch b.Mode {
+		case BondLACP, BondActiveBackup, BondXOR:
+		default:
+			v.err(p+"/mode", "net.bond_mode", "unknown bond mode %q", b.Mode)
+		}
+		if len(b.Members) == 0 {
+			v.err(p+"/members", "net.bond_members", "bond needs at least one member")
+		}
+		for k, m := range b.Members {
+			mp := ptr("network", "bonds", i, "members", k)
+			v.claimMember(mp, m, "bond:"+b.Name, "interface")
+		}
+	}
+	// VLANs: parent must be interface or bond; (parent,id) unique.
+	vids := map[string]int{}
+	for i := range n.VLANs {
+		vl := &n.VLANs[i]
+		p := ptr("network", "vlans", i)
+		if vl.ID < 1 || vl.ID > 4094 {
+			v.err(p+"/id", "net.vlan_id", "VLAN id %d out of range 1..4094", vl.ID)
+		}
+		parent, ok := v.ifaces[vl.Parent]
+		switch {
+		case !ok:
+			v.err(p+"/parent", "net.vlan_parent", "parent %q does not exist", vl.Parent)
+		case parent.kind != "interface" && parent.kind != "bond":
+			v.err(p+"/parent", "net.vlan_parent_kind", "parent %q is a %s; VLANs attach to interfaces or bonds", vl.Parent, parent.kind)
+		default:
+			if parent.ip.Management != vl.Management {
+				v.err(p+"/management", "net.vlan_mgmt_mismatch", "VLAN and parent %q must both be management or both data-plane", vl.Parent)
+			}
+			if vl.MTU != 0 && parent.ip.MTU != 0 && vl.MTU > parent.ip.MTU {
+				v.err(p+"/mtu", "net.vlan_mtu", "VLAN MTU %d exceeds parent MTU %d", vl.MTU, parent.ip.MTU)
+			}
+			if _, isMember := v.members[vl.Parent]; isMember {
+				v.err(p+"/parent", "net.vlan_parent_member", "parent %q is a bond member and cannot carry VLANs", vl.Parent)
+			}
+		}
+		key := vl.Parent + "/" + strconv.Itoa(vl.ID)
+		if j, dup := vids[key]; dup {
+			v.err(p+"/id", "net.vlan_duplicate", "VLAN %d on %s already defined at index %d", vl.ID, vl.Parent, j)
+		}
+		vids[key] = i
+	}
+	// Bridges: members are interfaces, vlans or bonds; exclusive; address-less.
+	for i := range n.Bridges {
+		br := &n.Bridges[i]
+		if len(br.Members) == 0 {
+			v.err(ptr("network", "bridges", i, "members"), "net.bridge_members", "bridge needs at least one member")
+		}
+		for k, m := range br.Members {
+			v.claimMember(ptr("network", "bridges", i, "members", k), m, "bridge:"+br.Name, "interface", "vlan", "bond")
+		}
+	}
+	// Per-interface L3 checks, in document order so overlap reports are deterministic.
+	for _, name := range v.order {
+		it := v.ifaces[name]
+		v.checkIPConfig(it.path, name, it.ip)
+	}
+}
+
+// claimMember records m as a member of owner and validates kind/exclusivity.
+func (v *validator) claimMember(path, m, owner string, kinds ...string) {
+	it, ok := v.ifaces[m]
+	if !ok {
+		v.err(path, "net.member_missing", "member %q does not exist", m)
+		return
+	}
+	allowed := false
+	for _, k := range kinds {
+		if it.kind == k {
+			allowed = true
+		}
+	}
+	if !allowed {
+		v.err(path, "net.member_kind", "member %q is a %s; allowed: %s", m, it.kind, strings.Join(kinds, ", "))
+		return
+	}
+	if prev, used := v.members[m]; used {
+		v.err(path, "net.member_exclusive", "%q is already a member of %s", m, prev)
+		return
+	}
+	v.members[m] = owner
+	if len(it.ip.Addresses) > 0 || it.ip.DHCPClient {
+		v.err(it.path+"/addresses", "net.member_has_address", "%q is a member of %s and must not carry addresses", m, owner)
+	}
+	if it.ip.Management {
+		v.err(it.path+"/management", "net.member_mgmt", "management interface %q cannot be a member of %s", m, owner)
+	}
+	if it.ip.VRF != "" {
+		v.err(it.path+"/vrf", "net.member_vrf", "member %q must not set a VRF; set it on %s", m, owner)
+	}
+}
+
+func (v *validator) checkIPConfig(path, name string, ip *IPConfig) {
+	if ip.MTU != 0 && (ip.MTU < 68 || ip.MTU > 9216) {
+		v.err(path+"/mtu", "net.mtu", "MTU %d out of range 68..9216", ip.MTU)
+	}
+	if ip.VRF != "" && !v.vrfs[ip.VRF] {
+		v.err(path+"/vrf", "net.vrf_missing", "VRF %q does not exist", ip.VRF)
+	}
+	if ip.Management && ip.VRF != "" {
+		v.err(path+"/vrf", "net.mgmt_vrf", "management interfaces live in the host stack and cannot be in a data-plane VRF")
+	}
+	hasV6 := false
+	seen := map[netip.Prefix]bool{}
+	for i, a := range ip.Addresses {
+		ap := path + ptr("addresses", i)
+		pfx, err := netip.ParsePrefix(a)
+		if err != nil {
+			v.err(ap, "net.address", "%q is not a CIDR address", a)
+			continue
+		}
+		if pfx.Addr().IsUnspecified() || pfx.Addr().IsMulticast() {
+			v.err(ap, "net.address_kind", "%q is not a usable unicast address", a)
+		}
+		if pfx.Addr().Is6() {
+			hasV6 = true
+		}
+		if seen[pfx] {
+			v.err(ap, "net.address_duplicate", "address %q repeated", a)
+		}
+		seen[pfx] = true
+		v.prefixes = append(v.prefixes, connected{iface: name, vrf: ip.VRF, prefix: pfx.Masked(), path: ap})
+	}
+	if hasV6 && ip.MTU != 0 && ip.MTU < 1280 {
+		v.err(path+"/mtu", "net.mtu_ipv6", "MTU %d is below the IPv6 minimum of 1280", ip.MTU)
+	}
+}
+
+// checkAddresses flags overlapping connected prefixes within a VRF.
+func (v *validator) checkAddresses() {
+	for i := 0; i < len(v.prefixes); i++ {
+		for j := i + 1; j < len(v.prefixes); j++ {
+			a, b := v.prefixes[i], v.prefixes[j]
+			if a.vrf != b.vrf || a.iface == b.iface || a.prefix.Addr().Is4() != b.prefix.Addr().Is4() {
+				continue
+			}
+			if a.prefix.Overlaps(b.prefix) {
+				v.err(b.path, "net.address_overlap", "%s on %s overlaps %s on %s (VRF %q)", b.prefix, b.iface, a.prefix, a.iface, vrfName(a.vrf))
+			}
+		}
+	}
+}
+
+func vrfName(s string) string {
+	if s == "" {
+		return "default"
+	}
+	return s
+}
+
+func (v *validator) staticRoutes() {
+	for i, r := range v.c.Network.StaticRoutes {
+		p := ptr("network", "static_routes", i)
+		pfx, err := netip.ParsePrefix(r.Prefix)
+		if err != nil {
+			v.err(p+"/prefix", "net.route_prefix", "%q is not a CIDR prefix", r.Prefix)
+			continue
+		}
+		if r.VRF != "" && !v.vrfs[r.VRF] {
+			v.err(p+"/vrf", "net.vrf_missing", "VRF %q does not exist", r.VRF)
+		}
+		if r.Metric < 0 || r.Metric > 255 {
+			v.err(p+"/metric", "net.route_metric", "metric out of range 0..255")
+		}
+		set := 0
+		if r.NextHop != "" {
+			set++
+		}
+		if r.Blackhole {
+			set++
+		}
+		if r.Interface != "" && r.NextHop == "" {
+			set++
+		}
+		if set != 1 {
+			v.err(p, "net.route_target", "exactly one of next_hop (optionally with interface), interface or blackhole is required")
+			continue
+		}
+		if r.Interface != "" {
+			it, ok := v.ifaces[r.Interface]
+			switch {
+			case !ok:
+				v.err(p+"/interface", "net.route_if_missing", "interface %q does not exist", r.Interface)
+			case it.ip.Management:
+				v.err(p+"/interface", "net.route_if_mgmt", "data-plane routes cannot egress a management interface")
+			case it.ip.VRF != r.VRF:
+				v.err(p+"/interface", "net.route_if_vrf", "interface %q is in VRF %q, route is in VRF %q", r.Interface, vrfName(it.ip.VRF), vrfName(r.VRF))
+			}
+		}
+		if r.NextHop != "" {
+			nh, err := netip.ParseAddr(r.NextHop)
+			if err != nil {
+				v.err(p+"/next_hop", "net.route_nexthop", "%q is not an IP address", r.NextHop)
+				continue
+			}
+			if nh.Is4() != pfx.Addr().Is4() {
+				v.err(p+"/next_hop", "net.route_family", "next_hop family does not match prefix family")
+				continue
+			}
+			if !nh.IsLinkLocalUnicast() && !v.reachable(nh, r.VRF, r.Interface) {
+				v.err(p+"/next_hop", "net.route_nexthop_unreachable", "next_hop %s is not inside any connected prefix of VRF %q", nh, vrfName(r.VRF))
+			}
+			if nh.IsLinkLocalUnicast() && r.Interface == "" {
+				v.err(p+"/interface", "net.route_ll_interface", "link-local next_hop requires interface")
+			}
+		}
+	}
+}
+
+func (v *validator) reachable(nh netip.Addr, vrf, iface string) bool {
+	for _, c := range v.prefixes {
+		if c.vrf != vrf || (iface != "" && c.iface != iface) {
+			continue
+		}
+		if c.prefix.Contains(nh) {
+			return true
+		}
+	}
+	return false
+}
+
+func (v *validator) routing() {
+	if b := v.c.Network.Routing.BGP; b != nil {
+		p := ptr("network", "routing", "bgp")
+		if b.ASN == 0 {
+			v.err(p+"/asn", "rt.bgp_asn", "asn must be >= 1")
+		}
+		if b.RouterID != "" && !isIPv4(b.RouterID) {
+			v.err(p+"/router_id", "rt.router_id", "router_id must be an IPv4 address")
+		}
+		seen := map[string]int{}
+		for i, n := range b.Neighbors {
+			np := ptr("network", "routing", "bgp", "neighbors", i)
+			if _, err := netip.ParseAddr(n.Address); err != nil {
+				v.err(np+"/address", "rt.bgp_neighbor", "%q is not an IP address", n.Address)
+			}
+			if j, dup := seen[n.Address]; dup {
+				v.err(np+"/address", "rt.bgp_neighbor_duplicate", "neighbor %s already defined at index %d", n.Address, j)
+			}
+			seen[n.Address] = i
+			if n.RemoteASN == 0 {
+				v.err(np+"/remote_asn", "rt.bgp_asn", "remote_asn must be >= 1")
+			}
+			if n.Password != "" && !reSecretRef.MatchString(n.Password) {
+				v.err(np+"/password", "sys.secret_ref", "password must be a secret:// reference")
+			}
+		}
+		for i, n := range b.Networks {
+			if _, err := netip.ParsePrefix(n); err != nil {
+				v.err(ptr("network", "routing", "bgp", "networks", i), "rt.bgp_network", "%q is not a CIDR prefix", n)
+			}
+		}
+	}
+	if o := v.c.Network.Routing.OSPF; o != nil {
+		p := ptr("network", "routing", "ospf")
+		if o.RouterID != "" && !isIPv4(o.RouterID) {
+			v.err(p+"/router_id", "rt.router_id", "router_id must be an IPv4 address")
+		}
+		used := map[string]string{}
+		for i, a := range o.Areas {
+			ap := ptr("network", "routing", "ospf", "areas", i)
+			if !validArea(a.ID) {
+				v.err(ap+"/id", "rt.ospf_area", "area id %q must be an integer or dotted quad", a.ID)
+			}
+			for k, name := range append(append([]string{}, a.Interfaces...), a.Passive...) {
+				ip := ap + ptr("interfaces", k)
+				if k >= len(a.Interfaces) {
+					ip = ap + ptr("passive", k-len(a.Interfaces))
+				}
+				v.requireDataIface(ip, name, "rt.ospf_interface")
+				if prev, dup := used[name]; dup && prev != a.ID {
+					v.err(ip, "rt.ospf_interface_area", "interface %q is in area %s and %s", name, prev, a.ID)
+				}
+				used[name] = a.ID
+			}
+		}
+	}
+}
+
+// requireDataIface checks that name is an existing non-management interface that is not a member.
+func (v *validator) requireDataIface(path, name, code string) (l3iface, bool) {
+	it, ok := v.ifaces[name]
+	if !ok {
+		v.err(path, code, "interface %q does not exist", name)
+		return it, false
+	}
+	if it.ip.Management {
+		v.err(path, code+"_mgmt", "interface %q is a management interface", name)
+		return it, false
+	}
+	if owner, member := v.members[name]; member {
+		v.err(path, code+"_member", "interface %q is a member of %s; reference %s instead", name, owner, strings.TrimPrefix(strings.TrimPrefix(owner, "bond:"), "bridge:"))
+		return it, false
+	}
+	return it, true
+}
+
+func (v *validator) dhcp() {
+	if s := v.c.Network.DHCP.Server; s != nil {
+		if len(s.Subnets) == 0 {
+			v.err(ptr("network", "dhcp", "server", "subnets"), "dhcp.no_subnets", "server needs at least one subnet")
+		}
+		seenSubnet := map[netip.Prefix]int{}
+		for i, sn := range s.Subnets {
+			p := ptr("network", "dhcp", "server", "subnets", i)
+			pfx, err := netip.ParsePrefix(sn.Subnet)
+			if err != nil || !pfx.Addr().Is4() {
+				v.err(p+"/subnet", "dhcp.subnet", "%q is not an IPv4 CIDR", sn.Subnet)
+				continue
+			}
+			pfx = pfx.Masked()
+			if j, dup := seenSubnet[pfx]; dup {
+				v.err(p+"/subnet", "dhcp.subnet_duplicate", "subnet %s already served at index %d", pfx, j)
+			}
+			seenSubnet[pfx] = i
+			if it, ok := v.requireDataIface(p+"/interface", sn.Interface, "dhcp.interface"); ok {
+				has := false
+				for _, a := range it.ip.Addresses {
+					if ap, err := netip.ParsePrefix(a); err == nil && ap.Masked() == pfx {
+						has = true
+					}
+				}
+				if !has {
+					v.err(p+"/interface", "dhcp.interface_subnet", "interface %q has no address in %s", sn.Interface, pfx)
+				}
+			}
+			if len(sn.Pools) == 0 {
+				v.err(p+"/pools", "dhcp.no_pools", "subnet needs at least one pool")
+			}
+			for k, pool := range sn.Pools {
+				lo, hi, err := parseRange(pool)
+				if err != nil {
+					v.err(p+ptr("pools", k), "dhcp.pool", "%q: %v", pool, err)
+					continue
+				}
+				if !pfx.Contains(lo) || !pfx.Contains(hi) {
+					v.err(p+ptr("pools", k), "dhcp.pool_outside", "pool %q is not inside %s", pool, pfx)
+				}
+			}
+			if sn.Gateway != "" {
+				gw, err := netip.ParseAddr(sn.Gateway)
+				if err != nil || !pfx.Contains(gw) {
+					v.err(p+"/gateway", "dhcp.gateway", "gateway %q must be an address inside %s", sn.Gateway, pfx)
+				}
+			}
+			for k, d := range sn.DNS {
+				if _, err := netip.ParseAddr(d); err != nil {
+					v.err(p+ptr("dns", k), "dhcp.dns", "%q is not an IP address", d)
+				}
+			}
+			if sn.Domain != "" && !validFQDN(sn.Domain) {
+				v.err(p+"/domain", "dhcp.domain", "%q is not a valid DNS name", sn.Domain)
+			}
+			if sn.LeaseTime != 0 && (sn.LeaseTime.Std() < time.Minute || sn.LeaseTime.Std() > 30*24*time.Hour) {
+				v.err(p+"/lease_time", "dhcp.lease_time", "lease_time must be between 1m and 720h")
+			}
+			seenMAC := map[string]int{}
+			for k, r := range sn.Reservations {
+				rp := p + ptr("reservations", k)
+				mac, err := net.ParseMAC(r.MAC)
+				if err != nil {
+					v.err(rp+"/mac", "dhcp.reservation_mac", "%q is not a MAC address", r.MAC)
+				} else {
+					if j, dup := seenMAC[mac.String()]; dup {
+						v.err(rp+"/mac", "dhcp.reservation_duplicate", "MAC %s already reserved at index %d", mac, j)
+					}
+					seenMAC[mac.String()] = k
+				}
+				if a, err := netip.ParseAddr(r.Address); err != nil || !pfx.Contains(a) {
+					v.err(rp+"/address", "dhcp.reservation_addr", "address %q must be inside %s", r.Address, pfx)
+				}
+			}
+		}
+	}
+	if r := v.c.Network.DHCP.Relay; r != nil {
+		p := ptr("network", "dhcp", "relay")
+		if len(r.Interfaces) == 0 {
+			v.err(p+"/interfaces", "dhcp.relay_interfaces", "relay needs at least one interface")
+		}
+		for i, name := range r.Interfaces {
+			v.requireDataIface(p+ptr("interfaces", i), name, "dhcp.relay_interface")
+		}
+		if len(r.Servers) == 0 {
+			v.err(p+"/servers", "dhcp.relay_servers", "relay needs at least one server")
+		}
+		for i, s := range r.Servers {
+			if _, err := netip.ParseAddr(s); err != nil {
+				v.err(p+ptr("servers", i), "dhcp.relay_server", "%q is not an IP address", s)
+			}
+		}
+		if v.c.Network.DHCP.Server != nil {
+			for i, name := range r.Interfaces {
+				for _, sn := range v.c.Network.DHCP.Server.Subnets {
+					if sn.Interface == name {
+						v.err(p+ptr("interfaces", i), "dhcp.relay_and_server", "interface %q cannot both serve and relay DHCP", name)
+					}
+				}
+			}
+		}
+	}
+}
+
+func (v *validator) dns() {
+	r := v.c.Network.DNS.Resolver
+	if r == nil {
+		return
+	}
+	p := ptr("network", "dns", "resolver")
+	if len(r.ListenInterfaces) == 0 {
+		v.err(p+"/listen_interfaces", "dns.listen", "resolver needs at least one listen interface")
+	}
+	for i, name := range r.ListenInterfaces {
+		v.requireDataIface(p+ptr("listen_interfaces", i), name, "dns.listen_interface")
+	}
+	for i, u := range r.Upstreams {
+		up := p + ptr("upstreams", i)
+		host := u
+		if h, _, err := net.SplitHostPort(u); err == nil {
+			host = h
+		}
+		if r.DoT {
+			if !validHostOrIP(host) {
+				v.err(up, "dns.upstream", "%q is not a hostname or IP", u)
+			}
+		} else if _, err := netip.ParseAddr(host); err != nil {
+			v.err(up, "dns.upstream_ip", "%q must be an IP[:port] unless dot is enabled", u)
+		}
+	}
+	if r.CacheSizeMB != 0 && (r.CacheSizeMB < 4 || r.CacheSizeMB > 4096) {
+		v.err(p+"/cache_size_mb", "dns.cache", "cache_size_mb out of range 4..4096")
+	}
+	seen := map[string]int{}
+	for i, f := range r.RPZ {
+		fp := p + ptr("rpz", i)
+		if !reName.MatchString(f.Name) {
+			v.err(fp+"/name", "dns.rpz_name", "invalid RPZ name %q", f.Name)
+		}
+		if j, dup := seen[f.Name]; dup {
+			v.err(fp+"/name", "dns.rpz_duplicate", "RPZ %q already defined at index %d", f.Name, j)
+		}
+		seen[f.Name] = i
+		if !strings.HasPrefix(f.URL, "https://") && !strings.HasPrefix(f.URL, "file://") {
+			v.err(fp+"/url", "dns.rpz_url", "RPZ url must be https:// or file://")
+		}
+		switch f.Action {
+		case "", "nxdomain", "nodata", "drop", "passthru":
+		default:
+			v.err(fp+"/action", "dns.rpz_action", "unknown action %q", f.Action)
+		}
+	}
+}
+
+func (v *validator) policy() {
+	pol := v.c.Policy
+	if pol == nil {
+		// A data-plane interface without any policy would forward nothing (default deny) or
+		// everything depending on defaults; flag it.
+		for name, it := range v.ifaces {
+			if !it.ip.Management {
+				if _, member := v.members[name]; !member {
+					v.warn(ptr("policy"), "pol.missing", "data-plane interfaces exist but no policy is defined; default action applies")
+					break
+				}
+			}
+		}
+		return
+	}
+	if err := policy.Validate(pol); err != nil {
+		// policy.Validate returns a joined error; surface it as one problem per line.
+		lines := strings.Split(err.Error(), "\n")
+		if len(lines) > 1 {
+			lines = lines[1:] // drop the "policy invalid: N problem(s):" header
+		}
+		for _, line := range lines {
+			line = strings.TrimPrefix(strings.TrimSpace(line), "- ")
+			if line == "" {
+				continue
+			}
+			v.err(ptr("policy"), "pol.invalid", "%s", line)
+		}
+	}
+	zoned := map[string]string{}
+	for zi, z := range pol.Zones {
+		for ii, name := range z.Interfaces {
+			ip := ptr("policy", "zones", zi, "interfaces", ii)
+			if _, ok := v.requireDataIface(ip, name, "pol.zone_interface"); !ok {
+				continue
+			}
+			if prev, dup := zoned[name]; dup && prev != z.Name {
+				v.err(ip, "pol.zone_interface_twice", "interface %q is in zone %q and %q", name, prev, z.Name)
+			}
+			zoned[name] = z.Name
+		}
+	}
+	for _, name := range v.order {
+		it := v.ifaces[name]
+		if it.ip.Management || it.ip.Disabled {
+			continue
+		}
+		if _, member := v.members[name]; member {
+			continue
+		}
+		if len(it.ip.Addresses) == 0 && !it.ip.DHCPClient {
+			continue // L2-only parent (e.g. a bond carrying VLANs) forwards nothing itself
+		}
+		if _, ok := zoned[name]; !ok {
+			v.warn(it.path, "pol.unzoned_interface", "%s %q is not assigned to any zone; policy default action applies", it.kind, name)
+		}
+	}
+	// Cross-section references: IPS and capture profiles named in rules must exist.
+	ips := map[string]bool{}
+	for _, p := range v.c.Security.IPSProfiles {
+		ips[p.Name] = true
+	}
+	caps := map[string]bool{}
+	for _, p := range v.c.Security.CaptureProfiles {
+		caps[p.Name] = true
+	}
+	for ri, r := range pol.Rules {
+		if r.IPSProfile != "" && !ips[r.IPSProfile] {
+			v.err(ptr("policy", "rules", ri, "ips_profile"), "pol.ips_profile_missing", "IPS profile %q is not defined in security.ips_profiles", r.IPSProfile)
+		}
+		if r.CaptureProfile != "" && !caps[r.CaptureProfile] {
+			v.err(ptr("policy", "rules", ri, "capture_profile"), "pol.capture_profile_missing", "capture profile %q is not defined in security.capture_profiles", r.CaptureProfile)
+		}
+	}
+}
+
+func (v *validator) vpn() {
+	seen := map[string]int{}
+	for i, c := range v.c.VPN.IPsec {
+		p := ptr("vpn", "ipsec", i)
+		if !reName.MatchString(c.Name) {
+			v.err(p+"/name", "vpn.name", "invalid connection name %q", c.Name)
+		}
+		if j, dup := seen[c.Name]; dup {
+			v.err(p+"/name", "vpn.duplicate", "connection %q already defined at index %d", c.Name, j)
+		}
+		seen[c.Name] = i
+		if c.RemoteAddr != "%any" && !validHostOrIP(c.RemoteAddr) {
+			v.err(p+"/remote_addr", "vpn.remote", "%q is not an IP, hostname or %%any", c.RemoteAddr)
+		}
+		if c.LocalAddr != "" {
+			if a, err := netip.ParseAddr(c.LocalAddr); err != nil {
+				v.err(p+"/local_addr", "vpn.local", "%q is not an IP address", c.LocalAddr)
+			} else if !v.hasAddress(a) {
+				v.err(p+"/local_addr", "vpn.local_not_configured", "%s is not configured on any interface", a)
+			}
+		}
+		if c.PSK != "" && !reSecretRef.MatchString(c.PSK) {
+			v.err(p+"/psk", "sys.secret_ref", "psk must be a secret:// reference")
+		}
+		if c.PSK == "" {
+			v.warn(p, "vpn.no_psk", "connection %q has no PSK; certificate authentication is configured via secrets (ENG-03)", c.Name)
+		}
+		for k, ts := range c.LocalTS {
+			if _, err := netip.ParsePrefix(ts); err != nil {
+				v.err(p+ptr("local_ts", k), "vpn.ts", "%q is not a CIDR prefix", ts)
+			}
+		}
+		for k, ts := range c.RemoteTS {
+			if _, err := netip.ParsePrefix(ts); err != nil {
+				v.err(p+ptr("remote_ts", k), "vpn.ts", "%q is not a CIDR prefix", ts)
+			}
+		}
+		if c.Interface != "" {
+			if _, exists := v.ifaces[c.Interface]; exists {
+				v.err(p+"/interface", "vpn.if_collision", "tunnel interface %q collides with a configured interface", c.Interface)
+			}
+			if !strings.HasPrefix(c.Interface, "ipsec") {
+				v.err(p+"/interface", "vpn.if_name", "route-based tunnel interfaces are named ipsecN")
+			}
+		}
+	}
+	ports := map[int]int{}
+	for i, w := range v.c.VPN.WireGuard {
+		p := ptr("vpn", "wireguard", i)
+		if _, exists := v.ifaces[w.Name]; exists {
+			v.err(p+"/name", "vpn.if_collision", "WireGuard interface %q collides with a configured interface", w.Name)
+		}
+		if w.ListenPort < 1 || w.ListenPort > 65535 {
+			v.err(p+"/listen_port", "vpn.wg_port", "listen_port out of range")
+		}
+		if j, dup := ports[w.ListenPort]; dup {
+			v.err(p+"/listen_port", "vpn.wg_port_duplicate", "listen_port %d already used at index %d", w.ListenPort, j)
+		}
+		ports[w.ListenPort] = i
+		if !reSecretRef.MatchString(w.PrivateKey) {
+			v.err(p+"/private_key", "sys.secret_ref", "private_key must be a secret:// reference")
+		}
+		for k, a := range w.Addresses {
+			if _, err := netip.ParsePrefix(a); err != nil {
+				v.err(p+ptr("addresses", k), "net.address", "%q is not a CIDR address", a)
+			}
+		}
+		if w.MTU != 0 && (w.MTU < 1280 || w.MTU > 9216) {
+			v.err(p+"/mtu", "net.mtu", "MTU out of range 1280..9216")
+		}
+		keys := map[string]int{}
+		for k, peer := range w.Peers {
+			pp := p + ptr("peers", k)
+			if len(peer.PublicKey) != 44 {
+				v.err(pp+"/public_key", "vpn.wg_key", "public_key must be a 44-character base64 key")
+			}
+			if j, dup := keys[peer.PublicKey]; dup {
+				v.err(pp+"/public_key", "vpn.wg_peer_duplicate", "peer key already used at index %d", j)
+			}
+			keys[peer.PublicKey] = k
+			if peer.PresharedKey != "" && !reSecretRef.MatchString(peer.PresharedKey) {
+				v.err(pp+"/preshared_key", "sys.secret_ref", "preshared_key must be a secret:// reference")
+			}
+			if peer.Endpoint != "" {
+				if h, _, err := net.SplitHostPort(peer.Endpoint); err != nil || !validHostOrIP(h) {
+					v.err(pp+"/endpoint", "vpn.wg_endpoint", "endpoint must be host:port")
+				}
+			}
+			if len(peer.AllowedIPs) == 0 {
+				v.err(pp+"/allowed_ips", "vpn.wg_allowed", "peer needs at least one allowed prefix")
+			}
+			for m, a := range peer.AllowedIPs {
+				if _, err := netip.ParsePrefix(a); err != nil {
+					v.err(pp+ptr("allowed_ips", m), "vpn.wg_allowed", "%q is not a CIDR prefix", a)
+				}
+			}
+		}
+	}
+}
+
+func (v *validator) hasAddress(a netip.Addr) bool {
+	for _, it := range v.ifaces {
+		for _, s := range it.ip.Addresses {
+			if p, err := netip.ParsePrefix(s); err == nil && p.Addr() == a {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (v *validator) security() {
+	seen := map[string]int{}
+	for i, p := range v.c.Security.IPSProfiles {
+		pp := ptr("security", "ips_profiles", i)
+		if !reName.MatchString(p.Name) {
+			v.err(pp+"/name", "sec.name", "invalid profile name %q", p.Name)
+		}
+		if j, dup := seen[p.Name]; dup {
+			v.err(pp+"/name", "sec.duplicate", "profile %q already defined at index %d", p.Name, j)
+		}
+		seen[p.Name] = i
+		switch p.Mode {
+		case "ids", "ips":
+		default:
+			v.err(pp+"/mode", "sec.ips_mode", "mode must be ids or ips")
+		}
+		if p.DropOnSeverity < 0 || p.DropOnSeverity > 4 {
+			v.err(pp+"/drop_on_severity", "sec.ips_severity", "drop_on_severity out of range 0..4")
+		}
+		if p.Mode == "ids" && p.DropOnSeverity != 0 {
+			v.warn(pp+"/drop_on_severity", "sec.ips_drop_in_ids", "drop_on_severity has no effect in ids mode")
+		}
+	}
+	seen = map[string]int{}
+	for i, p := range v.c.Security.CaptureProfiles {
+		pp := ptr("security", "capture_profiles", i)
+		if !reName.MatchString(p.Name) {
+			v.err(pp+"/name", "sec.name", "invalid profile name %q", p.Name)
+		}
+		if j, dup := seen[p.Name]; dup {
+			v.err(pp+"/name", "sec.duplicate", "profile %q already defined at index %d", p.Name, j)
+		}
+		seen[p.Name] = i
+		if p.Snaplen != 0 && (p.Snaplen < 64 || p.Snaplen > 65535) {
+			v.err(pp+"/snaplen", "sec.snaplen", "snaplen out of range 64..65535")
+		}
+	}
+	seen = map[string]int{}
+	for i, f := range v.c.Security.Feeds {
+		fp := ptr("security", "feeds", i)
+		if j, dup := seen[f.Name]; dup {
+			v.err(fp+"/name", "sec.duplicate", "feed %q already defined at index %d", f.Name, j)
+		}
+		seen[f.Name] = i
+		switch f.Type {
+		case "ip", "domain", "url", "suricata-rules":
+		default:
+			v.err(fp+"/type", "sec.feed_type", "unknown feed type %q", f.Type)
+		}
+		if f.URL != "" && !strings.HasPrefix(f.URL, "https://") {
+			v.err(fp+"/url", "sec.feed_url", "feed url must use https://")
+		}
+		if f.Interval != 0 && f.Interval.Std() < 5*time.Minute {
+			v.err(fp+"/interval", "sec.feed_interval", "interval must be >= 5m")
+		}
+	}
+	seen = map[string]int{}
+	for i, a := range v.c.Security.DPI.CustomApps {
+		ap := ptr("security", "dpi", "custom_apps", i)
+		if j, dup := seen[a.Name]; dup {
+			v.err(ap+"/name", "sec.duplicate", "custom app %q already defined at index %d", a.Name, j)
+		}
+		seen[a.Name] = i
+		if len(a.Hosts)+len(a.Prefixes)+len(a.Ports) == 0 {
+			v.err(ap, "sec.app_empty", "custom app %q has no hosts, prefixes or ports", a.Name)
+		}
+		for k, p := range a.Prefixes {
+			if _, err := netip.ParsePrefix(p); err != nil {
+				v.err(ap+ptr("prefixes", k), "sec.app_prefix", "%q is not a CIDR prefix", p)
+			}
+		}
+		for k, p := range a.Ports {
+			proto, spec, ok := strings.Cut(p, ":")
+			if !ok || (proto != "tcp" && proto != "udp") {
+				v.err(ap+ptr("ports", k), "sec.app_port", "%q must be tcp:<ports> or udp:<ports>", p)
+				continue
+			}
+			if _, err := policy.ParsePorts(spec); err != nil {
+				v.err(ap+ptr("ports", k), "sec.app_port", "%q: %v", p, err)
+			}
+		}
+	}
+}
+
+func (v *validator) ha() {
+	h := &v.c.HA
+	p := ptr("ha")
+	switch h.Mode {
+	case "", "standalone":
+		if h.PeerAddr != "" || len(h.VRRP) > 0 {
+			v.err(p+"/mode", "ha.standalone_with_peer", "peer_addr/vrrp require mode active-passive")
+		}
+		return
+	case "active-passive":
+	default:
+		v.err(p+"/mode", "ha.mode", "unknown HA mode %q", h.Mode)
+		return
+	}
+	if _, err := netip.ParseAddr(h.PeerAddr); err != nil {
+		v.err(p+"/peer_addr", "ha.peer", "peer_addr must be an IP address")
+	}
+	if len(h.VRRP) == 0 {
+		v.err(p+"/vrrp", "ha.no_vrrp", "active-passive requires at least one VRRP group")
+	}
+	seen := map[string]int{}
+	for i, g := range h.VRRP {
+		gp := ptr("ha", "vrrp", i)
+		it, ok := v.requireDataIface(gp+"/interface", g.Interface, "ha.vrrp_interface")
+		if g.VRID < 1 || g.VRID > 255 {
+			v.err(gp+"/vrid", "ha.vrid", "vrid out of range 1..255")
+		}
+		key := g.Interface + "/" + strconv.Itoa(g.VRID)
+		if j, dup := seen[key]; dup {
+			v.err(gp+"/vrid", "ha.vrid_duplicate", "vrid %d on %s already defined at index %d", g.VRID, g.Interface, j)
+		}
+		seen[key] = i
+		if g.Priority != 0 && (g.Priority < 1 || g.Priority > 254) {
+			v.err(gp+"/priority", "ha.priority", "priority out of range 1..254")
+		}
+		if len(g.VIPs) == 0 {
+			v.err(gp+"/vips", "ha.no_vips", "VRRP group needs at least one virtual address")
+		}
+		for k, vip := range g.VIPs {
+			vp, err := netip.ParsePrefix(vip)
+			if err != nil {
+				v.err(gp+ptr("vips", k), "ha.vip", "%q is not a CIDR address", vip)
+				continue
+			}
+			if ok {
+				inSubnet := false
+				for _, a := range it.ip.Addresses {
+					if ap, err := netip.ParsePrefix(a); err == nil && ap.Masked().Contains(vp.Addr()) {
+						inSubnet = true
+					}
+				}
+				if !inSubnet {
+					v.err(gp+ptr("vips", k), "ha.vip_subnet", "virtual address %s is not in a subnet of %s", vip, g.Interface)
+				}
+			}
+		}
+	}
+}
+
+func (v *validator) telemetry() {
+	t := &v.c.Telemetry
+	if t.Flows.ActiveTimeout != 0 && (t.Flows.ActiveTimeout.Std() < 10*time.Second || t.Flows.ActiveTimeout.Std() > time.Hour) {
+		v.err(ptr("telemetry", "flows", "active_timeout"), "tel.active_timeout", "active_timeout must be between 10s and 1h")
+	}
+	if t.Flows.IdleTimeout != 0 && (t.Flows.IdleTimeout.Std() < time.Second || t.Flows.IdleTimeout.Std() > 10*time.Minute) {
+		v.err(ptr("telemetry", "flows", "idle_timeout"), "tel.idle_timeout", "idle_timeout must be between 1s and 10m")
+	}
+	if t.Flows.Sampling < 0 {
+		v.err(ptr("telemetry", "flows", "sampling"), "tel.sampling", "sampling must be >= 1")
+	}
+	if t.Central.URL != "" && !strings.HasPrefix(t.Central.URL, "https://") {
+		v.err(ptr("telemetry", "central", "url"), "tel.central_url", "central url must use https://")
+	}
+	if t.Central.Enrolled && t.Central.URL == "" {
+		v.err(ptr("telemetry", "central", "enrolled"), "tel.central_enrolled", "enrolled requires a central url")
+	}
+	for name, d := range map[string]int{"flows_days": t.Retention.FlowsDays, "alerts_days": t.Retention.AlertsDays, "captures_days": t.Retention.CapturesDays} {
+		if d != 0 && (d < 1 || d > 3650) {
+			v.err(ptr("telemetry", "retention", name), "tel.retention", "%s out of range 1..3650", name)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// helpers
+
+func validFQDN(s string) bool {
+	if len(s) == 0 || len(s) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(strings.TrimSuffix(s, "."), ".") {
+		if !reHostname.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
+func validHostOrIP(s string) bool {
+	if _, err := netip.ParseAddr(s); err == nil {
+		return true
+	}
+	return validFQDN(s)
+}
+
+func isIPv4(s string) bool {
+	a, err := netip.ParseAddr(s)
+	return err == nil && a.Is4()
+}
+
+func validArea(s string) bool {
+	if reDottedQuad.MatchString(s) {
+		return isIPv4(s)
+	}
+	n, err := strconv.ParseUint(s, 10, 32)
+	return err == nil && n <= 4294967295
+}
+
+func validPasswordHash(s string) bool {
+	return reSecretRef.MatchString(s) || strings.HasPrefix(s, "$argon2id$") || strings.HasPrefix(s, "$2a$") || strings.HasPrefix(s, "$2b$") || strings.HasPrefix(s, "$6$")
+}
+
+// parseRange parses "a.b.c.d-e.f.g.h" into ordered IPv4 bounds.
+func parseRange(s string) (lo, hi netip.Addr, err error) {
+	a, b, ok := strings.Cut(s, "-")
+	if !ok {
+		return lo, hi, fmt.Errorf("range must be start-end")
+	}
+	lo, err = netip.ParseAddr(strings.TrimSpace(a))
+	if err != nil || !lo.Is4() {
+		return lo, hi, fmt.Errorf("start %q is not an IPv4 address", a)
+	}
+	hi, err = netip.ParseAddr(strings.TrimSpace(b))
+	if err != nil || !hi.Is4() {
+		return lo, hi, fmt.Errorf("end %q is not an IPv4 address", b)
+	}
+	if hi.Less(lo) {
+		return lo, hi, fmt.Errorf("end precedes start")
+	}
+	return lo, hi, nil
+}

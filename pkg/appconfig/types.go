@@ -1,0 +1,414 @@
+package appconfig
+
+import (
+	"time"
+
+	"github.com/gencore/ngfw/pkg/policy"
+)
+
+// SchemaVersion is the current version of the appliance configuration document format.
+// Bump it together with a migration in agent/internal/configstore/migrations.go.
+const SchemaVersion = 1
+
+// Config is the complete configuration of one appliance.
+type Config struct {
+	SchemaVersion int            `json:"schema_version" jsonschema:"required,minimum=1,description=Configuration document format version"`
+	Metadata      Metadata       `json:"metadata"`
+	System        System         `json:"system" jsonschema:"required"`
+	Network       Network        `json:"network"`
+	Policy        *policy.Policy `json:"policy,omitempty" jsonschema:"description=Security policy (zones\\, objects\\, rules\\, NAT); see pkg/policy"`
+	VPN           VPN            `json:"vpn"`
+	Security      Security       `json:"security"`
+	HA            HA             `json:"ha"`
+	Telemetry     Telemetry      `json:"telemetry"`
+}
+
+// Metadata records who produced this document and why. The store fills CreatedAt on commit.
+type Metadata struct {
+	Author    string    `json:"author,omitempty" jsonschema:"description=User or system that produced the document"`
+	Source    string    `json:"source,omitempty" jsonschema:"enum=ui,enum=api,enum=central,enum=cli,enum=system,description=Channel the document came from"`
+	Message   string    `json:"message,omitempty" jsonschema:"maxLength=512,description=Commit message"`
+	CreatedAt time.Time `json:"created_at,omitzero"`
+}
+
+// ---------------------------------------------------------------------------------------------
+// System
+
+// System holds appliance-wide settings.
+type System struct {
+	Hostname          string      `json:"hostname" jsonschema:"required,pattern=^[a-zA-Z0-9]([a-zA-Z0-9-]{0\\,61}[a-zA-Z0-9])?$"`
+	Domain            string      `json:"domain,omitempty" jsonschema:"description=DNS domain of the appliance"`
+	Timezone          string      `json:"timezone,omitempty" jsonschema:"default=UTC,description=IANA time zone name"`
+	NTP               NTP         `json:"ntp"`
+	DNSClient         DNSClient   `json:"dns_client"`
+	AdminUsers        []AdminUser `json:"admin_users" jsonschema:"required,description=Local management users; at least one admin"`
+	API               API         `json:"api"`
+	Logging           Logging     `json:"logging"`
+	HWProfileOverride string      `json:"hw_profile_override,omitempty" jsonschema:"enum=,enum=EDGE-8,enum=ENT-24,enum=DC-64,enum=VIRT,description=Force a hardware profile instead of auto-detection"`
+}
+
+// NTP configures time synchronisation (chrony).
+type NTP struct {
+	Servers []string `json:"servers,omitempty" jsonschema:"description=NTP server IPs or hostnames"`
+}
+
+// DNSClient configures the appliance's own resolver settings (not the DNS service it offers).
+type DNSClient struct {
+	Servers       []string `json:"servers,omitempty"`
+	SearchDomains []string `json:"search_domains,omitempty"`
+}
+
+// Role is a management role.
+type Role string
+
+const (
+	RoleAdmin    Role = "admin"
+	RoleOperator Role = "operator"
+	RoleAuditor  Role = "auditor"
+)
+
+// AdminUser is a local management account.
+type AdminUser struct {
+	Name         string   `json:"name" jsonschema:"required,pattern=^[a-z_][a-z0-9_-]{0\\,31}$"`
+	Role         Role     `json:"role" jsonschema:"required,enum=admin,enum=operator,enum=auditor"`
+	PasswordHash string   `json:"password_hash,omitempty" jsonschema:"description=Argon2id/bcrypt hash or a secret:// reference"`
+	SSHKeys      []string `json:"ssh_keys,omitempty" jsonschema:"description=authorized_keys lines (console/SSH is disabled by default)"`
+	Disabled     bool     `json:"disabled,omitempty"`
+}
+
+// API configures the local management plane endpoint.
+type API struct {
+	HTTPSPort    int      `json:"https_port,omitempty" jsonschema:"minimum=1,maximum=65535,default=443"`
+	AllowedCIDRs []string `json:"allowed_cidrs,omitempty" jsonschema:"description=Source prefixes allowed to reach the management API; empty = any source on management interfaces"`
+	TLSCert      string   `json:"tls_cert,omitempty" jsonschema:"description=secret:// reference to a PEM certificate+key; empty = self-signed"`
+	SessionTTL   Duration `json:"session_ttl,omitempty" jsonschema:"description=UI/API session lifetime (e.g. 12h)"`
+}
+
+// Logging configures remote log forwarding.
+type Logging struct {
+	Remote []SyslogTarget `json:"remote,omitempty"`
+}
+
+// SyslogTarget is one remote syslog/SIEM destination.
+type SyslogTarget struct {
+	Address  string `json:"address" jsonschema:"required,description=host:port"`
+	Protocol string `json:"protocol,omitempty" jsonschema:"enum=udp,enum=tcp,enum=tls,default=udp"`
+	Format   string `json:"format,omitempty" jsonschema:"enum=rfc5424,enum=cef,enum=json,default=rfc5424"`
+}
+
+// ---------------------------------------------------------------------------------------------
+// Network
+
+// Network holds all L2/L3 and network-service configuration.
+type Network struct {
+	Interfaces   []Interface   `json:"interfaces,omitempty" jsonschema:"description=Physical (or virtual NIC) interfaces"`
+	VLANs        []VLAN        `json:"vlans,omitempty"`
+	Bonds        []Bond        `json:"bonds,omitempty"`
+	Bridges      []Bridge      `json:"bridges,omitempty"`
+	VRFs         []VRF         `json:"vrfs,omitempty"`
+	StaticRoutes []StaticRoute `json:"static_routes,omitempty"`
+	Routing      Routing       `json:"routing"`
+	DHCP         DHCP          `json:"dhcp"`
+	DNS          DNSService    `json:"dns"`
+}
+
+// IPConfig is the L3 configuration shared by every interface kind.
+type IPConfig struct {
+	Description string   `json:"description,omitempty"`
+	Disabled    bool     `json:"disabled,omitempty" jsonschema:"description=Administratively down"`
+	MTU         int      `json:"mtu,omitempty" jsonschema:"minimum=68,maximum=9216,default=1500"`
+	VRF         string   `json:"vrf,omitempty" jsonschema:"description=VRF name; empty = default"`
+	Addresses   []string `json:"addresses,omitempty" jsonschema:"description=CIDR addresses (IPv4 and/or IPv6)"`
+	DHCPClient  bool     `json:"dhcp_client,omitempty" jsonschema:"description=Obtain an IPv4 address via DHCP"`
+	Management  bool     `json:"management,omitempty" jsonschema:"description=Management interface: handled by the host stack\\, never by the data plane\\, carries the API/UI"`
+}
+
+// Interface is a physical interface (or virtual NIC on VIRT profiles).
+type Interface struct {
+	Name string `json:"name" jsonschema:"required,pattern=^[a-zA-Z][a-zA-Z0-9_-]{0\\,14}$,description=Logical name (e.g. eth1\\, wan0); mapping to PCI address is in the hardware profile"`
+	MAC  string `json:"mac,omitempty" jsonschema:"description=Override MAC address"`
+	IPConfig
+}
+
+// VLAN is an 802.1Q sub-interface.
+type VLAN struct {
+	Name   string `json:"name" jsonschema:"required,pattern=^[a-zA-Z][a-zA-Z0-9_.-]{0\\,14}$"`
+	Parent string `json:"parent" jsonschema:"required,description=Interface or bond name"`
+	ID     int    `json:"id" jsonschema:"required,minimum=1,maximum=4094"`
+	IPConfig
+}
+
+// BondMode enumerates link aggregation modes.
+type BondMode string
+
+const (
+	BondLACP         BondMode = "lacp"
+	BondActiveBackup BondMode = "active-backup"
+	BondXOR          BondMode = "xor"
+)
+
+// Bond is a link aggregation group.
+type Bond struct {
+	Name     string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z][a-zA-Z0-9_-]{0\\,14}$"`
+	Mode     BondMode `json:"mode" jsonschema:"required,enum=lacp,enum=active-backup,enum=xor"`
+	Members  []string `json:"members" jsonschema:"required,minItems=1,description=Physical interface names"`
+	LACPFast bool     `json:"lacp_fast,omitempty" jsonschema:"description=1 s LACPDU rate instead of 30 s"`
+	IPConfig
+}
+
+// Bridge is an L2 bridge domain with an optional L3 (BVI) address.
+type Bridge struct {
+	Name    string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z][a-zA-Z0-9_-]{0\\,14}$"`
+	Members []string `json:"members" jsonschema:"required,minItems=1,description=Interface\\, VLAN or bond names"`
+	IPConfig
+}
+
+// VRF is a routing instance.
+type VRF struct {
+	Name        string `json:"name" jsonschema:"required,pattern=^[a-zA-Z][a-zA-Z0-9_-]{0\\,31}$"`
+	TableID     uint32 `json:"table_id" jsonschema:"required,minimum=1,description=Kernel/VPP table id; unique"`
+	Description string `json:"description,omitempty"`
+}
+
+// StaticRoute is a static route in a VRF. Exactly one of NextHop, Interface or Blackhole is set
+// (a next hop may additionally pin an interface).
+type StaticRoute struct {
+	Prefix      string `json:"prefix" jsonschema:"required,description=Destination CIDR"`
+	NextHop     string `json:"next_hop,omitempty" jsonschema:"description=Gateway IP; must be inside a connected prefix of the same VRF"`
+	Interface   string `json:"interface,omitempty" jsonschema:"description=Egress interface (point-to-point or with next_hop)"`
+	Blackhole   bool   `json:"blackhole,omitempty"`
+	VRF         string `json:"vrf,omitempty"`
+	Metric      int    `json:"metric,omitempty" jsonschema:"minimum=0,maximum=255,default=1"`
+	Description string `json:"description,omitempty"`
+}
+
+// Routing holds dynamic routing protocol settings (rendered to FRR).
+type Routing struct {
+	BGP  *BGP  `json:"bgp,omitempty"`
+	OSPF *OSPF `json:"ospf,omitempty"`
+}
+
+// BGP configures a BGP speaker in the default VRF.
+type BGP struct {
+	ASN       uint32        `json:"asn" jsonschema:"required,minimum=1"`
+	RouterID  string        `json:"router_id,omitempty" jsonschema:"description=IPv4 router id; default = highest interface address"`
+	Neighbors []BGPNeighbor `json:"neighbors,omitempty"`
+	Networks  []string      `json:"networks,omitempty" jsonschema:"description=Prefixes to originate"`
+}
+
+// BGPNeighbor is one BGP peer.
+type BGPNeighbor struct {
+	Address     string `json:"address" jsonschema:"required"`
+	RemoteASN   uint32 `json:"remote_asn" jsonschema:"required,minimum=1"`
+	Description string `json:"description,omitempty"`
+	Password    string `json:"password,omitempty" jsonschema:"description=secret:// reference (TCP-MD5)"`
+}
+
+// OSPF configures OSPFv2 in the default VRF.
+type OSPF struct {
+	RouterID string     `json:"router_id,omitempty"`
+	Areas    []OSPFArea `json:"areas,omitempty"`
+}
+
+// OSPFArea attaches interfaces to an area.
+type OSPFArea struct {
+	ID         string   `json:"id" jsonschema:"required,description=Area id (dotted quad or integer)"`
+	Interfaces []string `json:"interfaces" jsonschema:"required,minItems=1"`
+	Passive    []string `json:"passive,omitempty" jsonschema:"description=Interfaces advertised but not forming adjacencies"`
+}
+
+// DHCP holds server and relay configuration (rendered to Kea).
+type DHCP struct {
+	Server *DHCPServer `json:"server,omitempty"`
+	Relay  *DHCPRelay  `json:"relay,omitempty"`
+}
+
+// DHCPServer serves IPv4 leases on the listed subnets.
+type DHCPServer struct {
+	Subnets []DHCPSubnet `json:"subnets" jsonschema:"required,minItems=1"`
+}
+
+// DHCPSubnet is one served subnet.
+type DHCPSubnet struct {
+	Interface    string            `json:"interface" jsonschema:"required,description=Interface that has an address in subnet"`
+	Subnet       string            `json:"subnet" jsonschema:"required,description=IPv4 CIDR"`
+	Pools        []string          `json:"pools" jsonschema:"required,minItems=1,description=Ranges \"a.b.c.d-a.b.c.e\" inside subnet"`
+	Gateway      string            `json:"gateway,omitempty" jsonschema:"description=Router option; default = interface address"`
+	DNS          []string          `json:"dns,omitempty" jsonschema:"description=DNS servers offered; default = this appliance if the resolver listens on the interface"`
+	Domain       string            `json:"domain,omitempty"`
+	LeaseTime    Duration          `json:"lease_time,omitempty" jsonschema:"description=e.g. 12h"`
+	Reservations []DHCPReservation `json:"reservations,omitempty"`
+}
+
+// DHCPReservation pins an address to a client.
+type DHCPReservation struct {
+	MAC      string `json:"mac" jsonschema:"required"`
+	Address  string `json:"address" jsonschema:"required"`
+	Hostname string `json:"hostname,omitempty"`
+}
+
+// DHCPRelay forwards DHCP from the listed interfaces to servers.
+type DHCPRelay struct {
+	Interfaces []string `json:"interfaces" jsonschema:"required,minItems=1"`
+	Servers    []string `json:"servers" jsonschema:"required,minItems=1"`
+}
+
+// DNSService configures the recursive resolver offered to clients (Unbound).
+type DNSService struct {
+	Resolver *Resolver `json:"resolver,omitempty"`
+}
+
+// Resolver is the client-facing recursive resolver.
+type Resolver struct {
+	ListenInterfaces []string  `json:"listen_interfaces" jsonschema:"required,minItems=1"`
+	Upstreams        []string  `json:"upstreams,omitempty" jsonschema:"description=Forwarders (IP[:port] or hostname for DoT); empty = full recursion"`
+	DoT              bool      `json:"dot,omitempty" jsonschema:"description=Use DNS over TLS to upstreams"`
+	RPZ              []RPZFeed `json:"rpz,omitempty" jsonschema:"description=Response policy zones for DNS filtering"`
+	CacheSizeMB      int       `json:"cache_size_mb,omitempty" jsonschema:"minimum=4,maximum=4096,default=64"`
+}
+
+// RPZFeed is a response-policy-zone source.
+type RPZFeed struct {
+	Name   string `json:"name" jsonschema:"required"`
+	URL    string `json:"url" jsonschema:"required"`
+	Action string `json:"action,omitempty" jsonschema:"enum=nxdomain,enum=nodata,enum=drop,enum=passthru,default=nxdomain"`
+}
+
+// ---------------------------------------------------------------------------------------------
+// VPN, security services, HA, telemetry (minimal shapes; filled in by DP-07/ENG-03, IDS-08,
+// CAP-01, AGT-10, TEL-03)
+
+// VPN groups tunnel configuration.
+type VPN struct {
+	IPsec     []IPsecConnection    `json:"ipsec,omitempty"`
+	WireGuard []WireGuardInterface `json:"wireguard,omitempty"`
+}
+
+// IPsecConnection is an IKEv2 connection (strongSwan + vpp-sswan).
+type IPsecConnection struct {
+	Name        string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
+	Disabled    bool     `json:"disabled,omitempty"`
+	LocalAddr   string   `json:"local_addr,omitempty"`
+	RemoteAddr  string   `json:"remote_addr" jsonschema:"required,description=Peer IP or FQDN; %any for road warriors"`
+	LocalID     string   `json:"local_id,omitempty"`
+	RemoteID    string   `json:"remote_id,omitempty"`
+	PSK         string   `json:"psk,omitempty" jsonschema:"description=secret:// reference"`
+	LocalTS     []string `json:"local_ts,omitempty" jsonschema:"description=Local traffic selectors (CIDR)"`
+	RemoteTS    []string `json:"remote_ts,omitempty"`
+	IKEProposal string   `json:"ike_proposal,omitempty" jsonschema:"default=aes256gcm16-prfsha384-ecp384"`
+	ESPProposal string   `json:"esp_proposal,omitempty" jsonschema:"default=aes256gcm16-ecp384"`
+	Interface   string   `json:"interface,omitempty" jsonschema:"description=Route-based tunnel interface name (ipsec0); empty = policy-based"`
+}
+
+// WireGuardInterface is a WireGuard tunnel endpoint.
+type WireGuardInterface struct {
+	Name       string          `json:"name" jsonschema:"required,pattern=^wg[0-9]{1\\,3}$"`
+	Disabled   bool            `json:"disabled,omitempty"`
+	ListenPort int             `json:"listen_port" jsonschema:"required,minimum=1,maximum=65535"`
+	PrivateKey string          `json:"private_key" jsonschema:"required,description=secret:// reference"`
+	Addresses  []string        `json:"addresses,omitempty"`
+	MTU        int             `json:"mtu,omitempty" jsonschema:"minimum=1280,maximum=9216"`
+	Peers      []WireGuardPeer `json:"peers,omitempty"`
+}
+
+// WireGuardPeer is one remote peer.
+type WireGuardPeer struct {
+	Name         string   `json:"name,omitempty"`
+	PublicKey    string   `json:"public_key" jsonschema:"required"`
+	PresharedKey string   `json:"preshared_key,omitempty" jsonschema:"description=secret:// reference"`
+	Endpoint     string   `json:"endpoint,omitempty" jsonschema:"description=host:port"`
+	AllowedIPs   []string `json:"allowed_ips" jsonschema:"required,minItems=1"`
+	Keepalive    int      `json:"keepalive,omitempty" jsonschema:"minimum=0,maximum=65535"`
+}
+
+// Security groups IDS/IPS, capture, feeds and DPI settings.
+type Security struct {
+	IPSProfiles     []IPSProfile     `json:"ips_profiles,omitempty"`
+	CaptureProfiles []CaptureProfile `json:"capture_profiles,omitempty"`
+	Feeds           []Feed           `json:"feeds,omitempty"`
+	DPI             DPI              `json:"dpi"`
+}
+
+// IPSProfile selects rule categories and their actions; referenced from policy rules.
+type IPSProfile struct {
+	Name           string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
+	Mode           string   `json:"mode" jsonschema:"required,enum=ids,enum=ips"`
+	Categories     []string `json:"categories,omitempty" jsonschema:"description=Enabled rule categories; empty = all"`
+	DropOnSeverity int      `json:"drop_on_severity,omitempty" jsonschema:"minimum=0,maximum=4,description=In IPS mode\\, drop alerts with Suricata severity <= this (1 = highest); 0 = alert only"`
+	Suppress       []uint32 `json:"suppress,omitempty" jsonschema:"description=Rule SIDs to suppress"`
+}
+
+// CaptureProfile defines what to capture for forensic storage; referenced from policy rules.
+type CaptureProfile struct {
+	Name        string `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
+	Snaplen     int    `json:"snaplen,omitempty" jsonschema:"minimum=64,maximum=65535,default=1600"`
+	OnAlertOnly bool   `json:"on_alert_only,omitempty"`
+	MaxMBPerDay int    `json:"max_mb_per_day,omitempty" jsonschema:"minimum=0"`
+}
+
+// Feed is a threat-intelligence or category list source.
+type Feed struct {
+	Name     string   `json:"name" jsonschema:"required"`
+	Type     string   `json:"type" jsonschema:"required,enum=ip,enum=domain,enum=url,enum=suricata-rules"`
+	URL      string   `json:"url,omitempty" jsonschema:"description=Empty = distributed by Gencore Central"`
+	Interval Duration `json:"interval,omitempty" jsonschema:"description=Refresh interval (e.g. 1h)"`
+	Disabled bool     `json:"disabled,omitempty"`
+}
+
+// DPI holds deep-packet-inspection settings.
+type DPI struct {
+	Disabled   bool        `json:"disabled,omitempty"`
+	CustomApps []CustomApp `json:"custom_apps,omitempty"`
+}
+
+// CustomApp is an operator-defined application signature (nDPI custom protocol).
+type CustomApp struct {
+	Name     string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,48}$"`
+	Hosts    []string `json:"hosts,omitempty" jsonschema:"description=Hostname/SNI suffixes"`
+	Prefixes []string `json:"prefixes,omitempty" jsonschema:"description=IP prefixes"`
+	Ports    []string `json:"ports,omitempty" jsonschema:"description=tcp:443 style port specs"`
+}
+
+// HA configures an active/passive pair.
+type HA struct {
+	Mode     string      `json:"mode,omitempty" jsonschema:"enum=standalone,enum=active-passive,default=standalone"`
+	PeerAddr string      `json:"peer_addr,omitempty" jsonschema:"description=Peer sync address (dedicated link)"`
+	VRRP     []VRRPGroup `json:"vrrp,omitempty"`
+}
+
+// VRRPGroup is one virtual router.
+type VRRPGroup struct {
+	Interface string   `json:"interface" jsonschema:"required"`
+	VRID      int      `json:"vrid" jsonschema:"required,minimum=1,maximum=255"`
+	Priority  int      `json:"priority,omitempty" jsonschema:"minimum=1,maximum=254,default=100"`
+	VIPs      []string `json:"vips" jsonschema:"required,minItems=1,description=Virtual addresses (CIDR)"`
+	Preempt   bool     `json:"preempt,omitempty"`
+}
+
+// Telemetry configures flow export, Central connectivity and local retention.
+type Telemetry struct {
+	Flows     Flows     `json:"flows"`
+	Central   Central   `json:"central"`
+	Retention Retention `json:"retention"`
+}
+
+// Flows configures IPFIX export from the data plane (docs/plan/06-ipfix-design.md).
+type Flows struct {
+	Disabled      bool     `json:"disabled,omitempty"`
+	ActiveTimeout Duration `json:"active_timeout,omitempty" jsonschema:"default=60s"`
+	IdleTimeout   Duration `json:"idle_timeout,omitempty" jsonschema:"default=15s"`
+	Sampling      int      `json:"sampling,omitempty" jsonschema:"minimum=1,default=1,description=1 = every packet"`
+}
+
+// Central configures the link to Gencore Central.
+type Central struct {
+	URL      string `json:"url,omitempty" jsonschema:"description=https://central.example:443; empty = standalone"`
+	Enrolled bool   `json:"enrolled,omitempty" jsonschema:"description=Set by the agent after enrollment"`
+}
+
+// Retention sets local ClickHouse retention.
+type Retention struct {
+	FlowsDays    int `json:"flows_days,omitempty" jsonschema:"minimum=1,maximum=3650,default=30"`
+	AlertsDays   int `json:"alerts_days,omitempty" jsonschema:"minimum=1,maximum=3650,default=90"`
+	CapturesDays int `json:"captures_days,omitempty" jsonschema:"minimum=1,maximum=3650,default=7"`
+}

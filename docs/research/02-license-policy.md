@@ -79,6 +79,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | TypeScript | 5.9.x (6/7 blocked by typescript-eslint peer range) | Apache-2.0 | web | approved |
 | testcontainers-go | latest | MIT | Go integration tests (ClickHouse/PostgreSQL) | approved |
 | prometheus/client_golang | 1.25.0 | Apache-2.0 | agent metrics endpoint (AGT-01) | approved |
+| evanphx/json-patch/v5 | 5.9.11 | BSD-3-Clause | RFC 6902 JSON Patch and RFC 7386 merge patch for the config store (AGT-02) | approved |
+| pkg/errors | indirect via json-patch | BSD-2-Clause | indirect Go dep | approved |
 | sirupsen/logrus | 1.10.x | MIT | required by govpp for its internal logging; agent itself uses log/slog | approved (transitive) |
 | beorn7/perks, cespare/xxhash, prometheus/{client_model,common,procfs}, munnerz/goautoneg, golang.org/x/sys, google.golang.org/protobuf | indirect via client_golang | MIT / MIT / Apache-2.0 / BSD-3 / BSD-3 / BSD-3 | indirect Go deps | approved |
 | fsnotify/fsnotify, ftrvxmtrx/fd, kylelemons/godebug, lunixbochs/struc | indirect via govpp | BSD-3 / MIT / Apache-2.0 / MIT | indirect Go deps | approved |

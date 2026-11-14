@@ -1,0 +1,287 @@
+package appconfig
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/gencore/ngfw/pkg/policy"
+)
+
+func load(t *testing.T) *Config {
+	t.Helper()
+	b, err := os.ReadFile("testdata/example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Config
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		t.Fatalf("decode example: %v", err)
+	}
+	return &c
+}
+
+func codes(ps Problems) []string {
+	var out []string
+	for _, p := range ps {
+		out = append(out, p.Code)
+	}
+	return out
+}
+
+func mustHave(t *testing.T, ps Problems, code, pathPrefix string) {
+	t.Helper()
+	for _, p := range ps {
+		if p.Code == code && strings.HasPrefix(p.Path, pathPrefix) {
+			return
+		}
+	}
+	t.Fatalf("expected problem %s at %s; got:\n%s", code, pathPrefix, ps.Error())
+}
+
+func TestExampleIsValid(t *testing.T) {
+	c := load(t)
+	ps := Validate(c)
+	if ps.HasErrors() {
+		t.Fatalf("example has errors:\n%s", ps.Errors().Error())
+	}
+	// Only the expected warning (wg0 is not an interface; bond members etc. are fine).
+	for _, p := range ps {
+		t.Logf("warning: %s", p)
+	}
+}
+
+func TestFactoryIsValid(t *testing.T) {
+	if ps := Validate(Factory()); ps.HasErrors() {
+		t.Fatalf("factory config invalid:\n%s", ps.Error())
+	}
+	b, err := json.Marshal(Factory())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var round Config
+	if err := json.Unmarshal(b, &round); err != nil {
+		t.Fatal(err)
+	}
+	if round.System.Hostname != "gencore" || round.Policy != nil {
+		t.Fatalf("round trip lost data: %+v", round)
+	}
+}
+
+func TestRoundTripPreservesDocument(t *testing.T) {
+	c := load(t)
+	b1, _ := json.Marshal(c)
+	var c2 Config
+	if err := json.Unmarshal(b1, &c2); err != nil {
+		t.Fatal(err)
+	}
+	b2, _ := json.Marshal(&c2)
+	if !bytes.Equal(b1, b2) {
+		t.Fatal("marshal/unmarshal is not stable")
+	}
+}
+
+func TestDurationJSON(t *testing.T) {
+	var s struct {
+		D Duration `json:"d"`
+	}
+	if err := json.Unmarshal([]byte(`{"d":"90m"}`), &s); err != nil || s.D.Std().Minutes() != 90 {
+		t.Fatalf("parse: %v %v", err, s.D)
+	}
+	out, _ := json.Marshal(s)
+	if string(out) != `{"d":"1h30m0s"}` {
+		t.Fatalf("marshal = %s", out)
+	}
+	if err := json.Unmarshal([]byte(`{"d":"soon"}`), &s); err == nil {
+		t.Fatal("expected error for bad duration")
+	}
+}
+
+func TestSystemChecks(t *testing.T) {
+	c := load(t)
+	c.System.Hostname = "-bad"
+	c.System.Timezone = "Mars/Olympus"
+	c.System.AdminUsers = []AdminUser{{Name: "ops", Role: RoleOperator, PasswordHash: "plain"}}
+	c.System.API.AllowedCIDRs = []string{"10.0.0.0"}
+	c.System.Logging.Remote = []SyslogTarget{{Address: "nohost", Protocol: "sctp"}}
+	ps := Validate(c)
+	mustHave(t, ps, "sys.hostname", "/system/hostname")
+	mustHave(t, ps, "sys.timezone", "/system/timezone")
+	mustHave(t, ps, "sys.no_admin", "/system/admin_users")
+	mustHave(t, ps, "sys.user_hash", "/system/admin_users/0/password_hash")
+	mustHave(t, ps, "sys.api_cidr", "/system/api/allowed_cidrs/0")
+	mustHave(t, ps, "sys.syslog_addr", "/system/logging/remote/0/address")
+	mustHave(t, ps, "sys.syslog_proto", "/system/logging/remote/0/protocol")
+}
+
+func TestInterfaceTopology(t *testing.T) {
+	c := load(t)
+	n := &c.Network
+	// duplicate name across kinds, bond member with an address, vlan on a member, bad parent
+	n.Bridges = append(n.Bridges, Bridge{Name: "wan0", Members: []string{"eth1"}})
+	n.Interfaces[2].Addresses = []string{"10.0.0.1/24"} // eth1 is a bond member
+	n.VLANs = append(n.VLANs, VLAN{Name: "eth2.5", Parent: "eth2", ID: 5}, VLAN{Name: "x", Parent: "nope", ID: 7}, VLAN{Name: "dup", Parent: "bond0", ID: 10})
+	n.VLANs[0].MTU = 9500
+	ps := Validate(c)
+	mustHave(t, ps, "net.if_duplicate", "/network/bridges/0/name")
+	mustHave(t, ps, "net.member_has_address", "/network/interfaces/2/addresses")
+	mustHave(t, ps, "net.member_exclusive", "/network/bridges/0/members/0")
+	mustHave(t, ps, "net.vlan_parent_member", "/network/vlans/2/parent")
+	mustHave(t, ps, "net.vlan_parent", "/network/vlans/3/parent")
+	mustHave(t, ps, "net.vlan_duplicate", "/network/vlans/4/id")
+	mustHave(t, ps, "net.vlan_mtu", "/network/vlans/0/mtu")
+}
+
+func TestAddressOverlapAndMTU(t *testing.T) {
+	c := load(t)
+	c.Network.VLANs[1].Addresses = []string{"10.20.10.129/25"}    // overlaps bond0.10 in default VRF
+	c.Network.Interfaces[4].Addresses = []string{"10.20.10.5/24"} // dmz0 is in VRF dmz: no overlap
+	c.Network.VLANs[0].MTU = 1200                                 // carries IPv6
+	ps := Validate(c)
+	mustHave(t, ps, "net.address_overlap", "/network/vlans/1/addresses/0")
+	mustHave(t, ps, "net.mtu_ipv6", "/network/vlans/0/mtu")
+	for _, p := range ps {
+		if p.Code == "net.address_overlap" && strings.HasPrefix(p.Path, "/network/interfaces/4") {
+			t.Fatal("VRF-separated prefixes must not be reported as overlapping")
+		}
+	}
+}
+
+func TestStaticRoutes(t *testing.T) {
+	c := load(t)
+	c.Network.StaticRoutes = []StaticRoute{
+		{Prefix: "10.1.0.0/16", NextHop: "192.0.2.1"},                           // unreachable
+		{Prefix: "10.2.0.0/16", NextHop: "203.0.113.1", Blackhole: true},        // two targets
+		{Prefix: "10.3.0.0/16", NextHop: "2001:db8::1"},                         // family mismatch
+		{Prefix: "10.4.0.0/16", Interface: "mgmt0"},                             // mgmt egress
+		{Prefix: "10.5.0.0/16", NextHop: "198.51.100.254"},                      // next hop is in VRF dmz, route in default
+		{Prefix: "10.6.0.0/16", NextHop: "198.51.100.254", VRF: "dmz"},          // ok
+		{Prefix: "2001:db8:99::/48", NextHop: "fe80::1", Interface: "bond0.10"}, // ok link-local
+		{Prefix: "2001:db8:98::/48", NextHop: "fe80::1"},                        // link-local needs interface
+	}
+	ps := Validate(c)
+	mustHave(t, ps, "net.route_nexthop_unreachable", "/network/static_routes/0/next_hop")
+	mustHave(t, ps, "net.route_target", "/network/static_routes/1")
+	mustHave(t, ps, "net.route_family", "/network/static_routes/2/next_hop")
+	mustHave(t, ps, "net.route_if_mgmt", "/network/static_routes/3/interface")
+	mustHave(t, ps, "net.route_nexthop_unreachable", "/network/static_routes/4/next_hop")
+	mustHave(t, ps, "net.route_ll_interface", "/network/static_routes/7/interface")
+	for _, p := range ps {
+		if strings.HasPrefix(p.Path, "/network/static_routes/5") || strings.HasPrefix(p.Path, "/network/static_routes/6") {
+			t.Fatalf("unexpected problem on valid route: %s", p)
+		}
+	}
+}
+
+func TestDHCPAndDNS(t *testing.T) {
+	c := load(t)
+	s := c.Network.DHCP.Server
+	s.Subnets[0].Pools = []string{"10.20.11.1-10.20.11.9", "10.20.10.9-10.20.10.1"}
+	s.Subnets[0].Gateway = "10.20.20.1"
+	s.Subnets = append(s.Subnets, DHCPSubnet{Interface: "wan0", Subnet: "10.20.30.0/24", Pools: []string{"10.20.30.10-10.20.30.20"}})
+	c.Network.DHCP.Relay.Interfaces = []string{"bond0.10"}     // also served
+	c.Network.DNS.Resolver.Upstreams = []string{"dns.google"}  // hostname without DoT
+	c.Network.DNS.Resolver.ListenInterfaces = []string{"eth1"} // bond member
+	ps := Validate(c)
+	mustHave(t, ps, "dhcp.pool_outside", "/network/dhcp/server/subnets/0/pools/0")
+	mustHave(t, ps, "dhcp.pool", "/network/dhcp/server/subnets/0/pools/1")
+	mustHave(t, ps, "dhcp.gateway", "/network/dhcp/server/subnets/0/gateway")
+	mustHave(t, ps, "dhcp.interface_subnet", "/network/dhcp/server/subnets/1/interface")
+	mustHave(t, ps, "dhcp.relay_and_server", "/network/dhcp/relay/interfaces/0")
+	mustHave(t, ps, "dns.upstream_ip", "/network/dns/resolver/upstreams/0")
+	mustHave(t, ps, "dns.listen_interface_member", "/network/dns/resolver/listen_interfaces/0")
+}
+
+func TestPolicyCrossReferences(t *testing.T) {
+	c := load(t)
+	c.Policy.Zones[0].Interfaces = append(c.Policy.Zones[0].Interfaces, "bond0.10", "ghost0", "eth1")
+	c.Policy.Rules[0].IPSProfile = "nope"
+	c.Policy.Rules[1].CaptureProfile = "nope"
+	c.Network.Interfaces = append(c.Network.Interfaces, Interface{Name: "spare0", IPConfig: IPConfig{Addresses: []string{"172.16.0.1/24"}}})
+	ps := Validate(c)
+	mustHave(t, ps, "pol.zone_interface_twice", "/policy/zones/1/interfaces/0")
+	mustHave(t, ps, "pol.zone_interface", "/policy/zones/0/interfaces/2")
+	mustHave(t, ps, "pol.zone_interface_member", "/policy/zones/0/interfaces/3")
+	mustHave(t, ps, "pol.ips_profile_missing", "/policy/rules/0/ips_profile")
+	mustHave(t, ps, "pol.capture_profile_missing", "/policy/rules/1/capture_profile")
+	mustHave(t, ps, "pol.unzoned_interface", "/network/interfaces/5")
+	if !ps.HasErrors() {
+		t.Fatal("expected errors")
+	}
+	// An invalid embedded policy surfaces as pol.invalid.
+	c = load(t)
+	c.Policy.Rules[0].From = []string{"nozone"}
+	mustHave(t, Validate(c), "pol.invalid", "/policy")
+	// No policy at all is a warning only.
+	c = load(t)
+	c.Policy = nil
+	ps = Validate(c)
+	if ps.HasErrors() {
+		t.Fatalf("missing policy must not be an error:\n%s", ps.Error())
+	}
+	mustHave(t, ps, "pol.missing", "/policy")
+}
+
+func TestVPNSecurityHA(t *testing.T) {
+	c := load(t)
+	c.VPN.IPsec = []IPsecConnection{{Name: "site-b", RemoteAddr: "not a host", PSK: "plaintext", LocalAddr: "192.0.2.9", Interface: "wan0"}}
+	c.VPN.WireGuard[0].Peers = append(c.VPN.WireGuard[0].Peers, WireGuardPeer{PublicKey: "short", AllowedIPs: nil})
+	c.Security.IPSProfiles = append(c.Security.IPSProfiles, IPSProfile{Name: "balanced", Mode: "idps"})
+	c.Security.Feeds[0].URL = "http://insecure"
+	c.HA = HA{Mode: "active-passive", PeerAddr: "bad", VRRP: []VRRPGroup{{Interface: "bond0.10", VRID: 1, VIPs: []string{"10.99.0.1/24"}}}}
+	ps := Validate(c)
+	mustHave(t, ps, "vpn.remote", "/vpn/ipsec/0/remote_addr")
+	mustHave(t, ps, "sys.secret_ref", "/vpn/ipsec/0/psk")
+	mustHave(t, ps, "vpn.local_not_configured", "/vpn/ipsec/0/local_addr")
+	mustHave(t, ps, "vpn.if_collision", "/vpn/ipsec/0/interface")
+	mustHave(t, ps, "vpn.wg_key", "/vpn/wireguard/0/peers/1/public_key")
+	mustHave(t, ps, "vpn.wg_allowed", "/vpn/wireguard/0/peers/1/allowed_ips")
+	mustHave(t, ps, "sec.duplicate", "/security/ips_profiles/2/name")
+	mustHave(t, ps, "sec.ips_mode", "/security/ips_profiles/2/mode")
+	mustHave(t, ps, "sec.feed_url", "/security/feeds/0/url")
+	mustHave(t, ps, "ha.peer", "/ha/peer_addr")
+	mustHave(t, ps, "ha.vip_subnet", "/ha/vrrp/0/vips/0")
+}
+
+func TestSchemaUpToDateAndValidatesExample(t *testing.T) {
+	gen, err := json.MarshalIndent(GenerateSchema(), "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(append(gen, '\n'), Schema()) {
+		t.Fatal("schema/config.schema.json is stale; run: go run ./pkg/appconfig/cmd/appconfig-schema > pkg/appconfig/schema/config.schema.json")
+	}
+	var s map[string]any
+	if err := json.Unmarshal(Schema(), &s); err != nil {
+		t.Fatal(err)
+	}
+	defs := s["$defs"].(map[string]any)
+	for _, want := range []string{"Policy", "Interface", "StaticRoute", "Duration"} {
+		if _, ok := defs[want]; !ok {
+			t.Fatalf("schema lacks $defs.%s", want)
+		}
+	}
+	iface := defs["Interface"].(map[string]any)["properties"].(map[string]any)
+	if _, ok := iface["addresses"]; !ok {
+		t.Fatal("embedded IPConfig fields must be flattened into Interface")
+	}
+}
+
+func TestProblemsHelpers(t *testing.T) {
+	ps := Problems{{Path: "/a", Code: "x", Severity: SeverityWarning}}
+	if ps.HasErrors() || ps.AsError() != nil {
+		t.Fatal("warnings only must not be an error")
+	}
+	ps = append(ps, Problem{Path: "/b~1c", Code: "y", Severity: SeverityError, Message: "boom"})
+	if !ps.HasErrors() || ps.AsError() == nil || len(ps.Errors()) != 1 {
+		t.Fatal("error accounting wrong")
+	}
+	if got := ptr("a/b", "c~d", 3); got != "/a~1b/c~0d/3" {
+		t.Fatalf("ptr escaping = %q", got)
+	}
+	_ = policy.SchemaVersion
+}

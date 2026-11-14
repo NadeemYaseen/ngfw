@@ -19,6 +19,12 @@ jobs:
         run: |
           go run ./pkg/policy/cmd/policy-schema > /tmp/schema.json
           diff -u pkg/policy/schema/policy.schema.json /tmp/schema.json
+      - name: appliance config schema up to date
+        run: |
+          go run ./pkg/appconfig/cmd/appconfig-schema > /tmp/config.schema.json
+          diff -u pkg/appconfig/schema/config.schema.json /tmp/config.schema.json
+      - name: example appliance config validates
+        run: go run ./agent/cmd/gencore-agent validate pkg/appconfig/testdata/example.json
   web:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: web } }

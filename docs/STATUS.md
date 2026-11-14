@@ -7,17 +7,34 @@ Update at the end of every working session. Newest entry first.
 - **Phase:** 0 (Foundations) in progress. Everything that can be built without hardware is done or
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done (Phase 0/1 pre-work):** INF-01, INF-02, INF-03, DP-01, DP-02, FW-01, TEL-02, TEL-04,
-  PERF-01, AGT-01, UI-01, QA-01, SEC-01. Design docs: `docs/plan/06-ipfix-design.md`,
+  PERF-01, AGT-01, AGT-02, UI-01, QA-01, SEC-01. Design docs: `docs/plan/06-ipfix-design.md`,
   `docs/plan/07-config-store-design.md`, `docs/qa/test-strategy.md`, `docs/security/threat-model-*.md`.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
-  2. AGT-02 config store (design in `docs/plan/07-config-store-design.md`) and AGT-03 renderer framework.
+  2. AGT-03 renderer framework (govpp shadow model, reconciliation) implementing `configstore.Applier`;
+     then AGT-06 local API exposing the store (`/api/v1/config/...`).
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. INF-04 SBOM/CVE stage in CI; DP-03 baseline benchmarks once LAB-01 hardware exists.
   5. Run the first full VPP build on the CI runner (`dataplane-nightly.yml`); this box lacks the disk.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-14 — AGT-02 transactional configuration store (Claude)
+
+- `pkg/appconfig`: the complete appliance configuration document (system, network incl. VLAN/bond/
+  bridge/VRF/static routes/BGP/OSPF/DHCP/DNS, policy via `pkg/policy`, VPN, security, HA, telemetry),
+  semantic validation returning JSON-Pointer-addressed problems (address overlap per VRF, next-hop
+  reachability, bond/bridge membership rules, zone↔interface mapping, cross-section references…),
+  generated JSON Schema (`schema/config.schema.json`, CI-checked), factory default, example document.
+- `agent/internal/configstore`: versions on disk with atomic writes and sha256 integrity, candidate
+  (full / JSON import with migration / RFC 6902 patch), validate (semantic + Applier dry-run), commit
+  with automatic restore of the previous document on apply failure, commit-confirmed with auto-revert
+  (also across restarts), rollback, diff (RFC 7386 merge patch + unified text), index rebuild.
+  22 tests incl. race detector. Agent opens the store at startup and exposes a `config` readiness
+  check; `gencore-agent validate <file>` CLI added and wired into CI.
+- Design doc 07 updated with the implemented storage layout and the decision to drop SQLite/zstd.
+- New dependency evanphx/json-patch/v5 (BSD-3) registered.
 
 ### 2026-11-14 — Merge stranded worktree output; agent, web UI, design docs on master (Claude)
 

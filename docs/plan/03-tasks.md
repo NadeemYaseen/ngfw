@@ -155,7 +155,7 @@ Owner column is filled when staffing is known.
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
 | AGT-01 | Agent skeleton: process model, logging, metrics, health endpoint, systemd integration, govpp connection management & VPP restart recovery | 0 | M | DP-01 | done |
-| AGT-02 | Config store: schema-versioned JSON, candidate/running/startup, validate → commit (two-phase across renderers) → rollback on failure, history, diff, import/export, migrations | 1 | L | AGT-01 | todo |
+| AGT-02 | Config store: schema-versioned JSON, candidate/running/startup, validate → commit (two-phase across renderers) → rollback on failure, history, diff, import/export, migrations | 1 | L | AGT-01 | done |
 | AGT-03 | govpp renderer framework: desired-state reconciliation for interfaces, IPs, routes, VRFs, ACLs, NAT, tunnels; idempotent; readback & drift detection | 1 | L | AGT-02, DP-06 | todo |
 | AGT-04 | Renderers for FRR/Kea/Unbound/strongSwan/Suricata/systemd with validation (`-T` style dry-runs) | 1 | L | AGT-03, ENG-01..04 | todo |
 | AGT-05 | Telemetry pipeline framework: sources (stats, IPFIX, EVE, leases) → batcher → ClickHouse (local/remote) with disk-backed buffer and backpressure | 1 | M | AGT-01, TEL-04 | todo |
