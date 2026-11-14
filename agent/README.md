@@ -5,8 +5,9 @@ The appliance control daemon of Gencore NGFW. One binary per appliance; it owns 
 `docs/plan/01-architecture.md`).
 
 Current scope: process skeleton, operational HTTP endpoints and a self-healing VPP binary-API
-connection (AGT-01); transactional configuration store (AGT-02). Renderers, telemetry and the
-Central link follow in AGT-03+.
+connection (AGT-01); transactional configuration store (AGT-02); local management API with
+authentication, roles, audit log and live events (AGT-06, ADR-0009). Renderers, telemetry and
+the Central link follow in AGT-03+.
 
 ## Build
 
@@ -21,6 +22,8 @@ go test -race ./agent/...
 bin/gencore-agent -config /etc/gencore/agent.json -log-level debug -log-format text
 bin/gencore-agent -version
 bin/gencore-agent validate [-json] config.json   # migrate + decode + semantic validation, exit 1 on errors
+bin/gencore-agent openapi > api/openapi/agent.v1.json          # regenerate the API contract (also: make schema)
+echo 'a-long-passphrase' | bin/gencore-agent set-password admin  # console/recovery: set a local user's password
 ```
 
 Exit codes: 0 ok, 2 configuration error, 3 startup error (e.g. port in use), 4 component failure.
@@ -42,11 +45,25 @@ environment variable `GENCORE_AGENT_<KEY>` (e.g. `GENCORE_AGENT_VPP_API_SOCKET`)
     "stats_socket": "/run/vpp/stats.sock",
     "reconnect_min": "500ms",
     "reconnect_max": "30s"
+  },
+  "api": {
+    "disabled": false,
+    "listen_addr": ":443",
+    "tls_cert_file": "",
+    "tls_key_file": "",
+    "insecure_http": false,
+    "session_ttl": "12h",
+    "idle_timeout": "30m",
+    "lockout_threshold": 5,
+    "lockout_duration": "15m",
+    "max_body_bytes": 4194304
   }
 }
 ```
 
-Unknown keys are rejected so typos fail fast.
+Unknown keys are rejected so typos fail fast. `api.insecure_http` is only accepted with a loopback
+`api.listen_addr` (development). Empty TLS paths mean `<data_dir>/tls/api.{crt,key}`, generated
+self-signed on first start; replace them with an operator certificate for production.
 
 ## Endpoints (on `listen_addr`)
 
@@ -56,6 +73,32 @@ Unknown keys are rejected so typos fail fast.
 | `GET /readyz` | readiness: runs registered checks (`vpp`, `config`), 503 + JSON when any fails |
 | `GET /version` | build info |
 | `GET /metrics` | Prometheus: Go/process metrics, `gencore_vpp_connected`, `gencore_vpp_reconnects_total`, `gencore_vpp_connect_failures_total` |
+
+## Management API (AGT-06, on `api.listen_addr`, HTTPS)
+
+The full contract is `api/openapi/agent.v1.json` (also served at `GET /api/v1/openapi.json`).
+Design decisions: `docs/adr/0009-local-api-auth.md`.
+
+| Area | Endpoints |
+|---|---|
+| First boot | `GET/POST /api/v1/auth/setup` — set the first admin password while no admin has a credential (the factory config has **no default password**) |
+| Sessions | `POST /api/v1/auth/login` (bearer token + `gencore_session` cookie + CSRF token), `GET /api/v1/auth/session`, `POST /api/v1/auth/logout`, `PUT /api/v1/auth/password` |
+| Users / keys (admin) | `GET /api/v1/auth/users`, `PUT /api/v1/auth/users/{name}/password`, `DELETE /api/v1/auth/users/{name}/sessions`, `GET /api/v1/auth/sessions`, `GET/POST /api/v1/auth/api-keys`, `DELETE /api/v1/auth/api-keys/{id}` |
+| Configuration | `GET /api/v1/config/{status,running,export,candidate,versions,versions/{n},diff}`, `PUT/PATCH/DELETE /api/v1/config/candidate`, `POST /api/v1/config/{validate,commit,confirm,rollback/{n}}` |
+| System / audit | `GET /api/v1/system/{version,health}`, `GET /api/v1/audit`, `GET /api/v1/audit/verify` |
+| Live events | `GET /api/v1/events` (WebSocket; `hello`, `config.*`, `vpp.state`) |
+| Schemas | `GET /api/v1/schemas/config`, `GET /api/v1/openapi.json` |
+
+Authentication: `Authorization: Bearer <session or API key>`, `X-API-Key`, or the session cookie
+(browser; mutating requests must add `X-CSRF-Token`). Roles: `auditor` ⊂ `operator` ⊂ `admin`;
+every route declares one permission and `TestAuthzMatrix` checks the matrix. Local users and
+`system.api.allowed_cidrs` come from the running appliance configuration; password hashes are
+`secret://` references resolved from `<data_dir>/secrets/`. Errors are RFC 9457 problem details
+(`application/problem+json`) with a stable `code`.
+
+Audit: `<data_dir>/audit/audit.jsonl`, hash-chained JSON Lines (rotated by size); every mutation,
+export, login attempt, lockout and denied request is recorded; `GET /api/v1/audit/verify` re-hashes
+the chain.
 
 ## VPP connection behaviour
 
@@ -92,6 +135,11 @@ fails while the appliance is degraded (a rollback failed).
 cmd/gencore-agent/   main: flags, logging, signal handling, component supervision
 internal/agentcfg/   process config (defaults → JSON file → env), validation
 internal/configstore/ versioned appliance configuration: candidate/commit/confirm/rollback, diff, migrations
+internal/api/        management API: route table, authn/authz middleware, handlers, OpenAPI generator, WebSocket events, TLS bootstrap
+internal/auth/       Argon2id/bcrypt passwords, in-memory sessions, persisted API keys, lockout + IP rate limit
+internal/audit/      hash-chained append-only audit log with rotation and verification
+internal/secrets/    file-backed secret:// resolver (SEC-05 baseline)
+internal/events/     non-blocking in-process event bus
 internal/health/     /healthz /readyz /version /metrics, readiness check registry
 internal/vppconn/    VPP binary API connection manager, backoff, stats reader
 internal/version/    build info

@@ -1,0 +1,4295 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "contact": {
+      "name": "Gencore"
+    },
+    "description": "Local management API of gencore-agent: configuration store (candidate/commit/rollback), authentication, audit log and live events. Served over HTTPS (TLS 1.3) on the management interfaces. Errors use RFC 9457 problem details (application/problem+json) with a stable `code`.",
+    "title": "Gencore NGFW appliance API",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "description": "The appliance itself",
+      "url": "/"
+    }
+  ],
+  "tags": [
+    {
+      "name": "audit"
+    },
+    {
+      "name": "auth"
+    },
+    {
+      "name": "config"
+    },
+    {
+      "name": "events"
+    },
+    {
+      "name": "system"
+    }
+  ],
+  "paths": {
+    "/api/v1/audit": {
+      "get": {
+        "operationId": "audit.list",
+        "summary": "Audit log entries, newest first",
+        "tags": [
+          "audit"
+        ],
+        "parameters": [
+          {
+            "description": "Page size (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return items with a number lower than this (paging)",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "audit:read"
+      }
+    },
+    "/api/v1/audit/verify": {
+      "get": {
+        "operationId": "audit.verify",
+        "summary": "Re-hash the audit chain and report its integrity",
+        "tags": [
+          "audit"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditVerifyResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "audit:read"
+      }
+    },
+    "/api/v1/auth/api-keys": {
+      "get": {
+        "operationId": "apikeys.list",
+        "summary": "List API keys",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIKeyList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "apikeys:manage"
+      },
+      "post": {
+        "operationId": "apikeys.create",
+        "summary": "Create an API key (the token is returned once)",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APIKeyCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIKeyCreateResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "apikeys:manage",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/auth/api-keys/{id}": {
+      "delete": {
+        "operationId": "apikeys.delete",
+        "summary": "Revoke an API key",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "API key id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "apikeys:manage",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "auth.login",
+        "summary": "Log in with a local user",
+        "description": "Returns a bearer token and sets the gencore_session cookie (HttpOnly, SameSite=Strict). Cookie-authenticated mutating requests must send X-CSRF-Token. Five failures lock the account for 15 minutes; attempts are rate limited per source address.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "auth.logout",
+        "summary": "Revoke the current session",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/password": {
+      "put": {
+        "operationId": "auth.change_password",
+        "summary": "Change the caller's password (revokes the caller's other sessions)",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/session": {
+      "get": {
+        "operationId": "auth.session",
+        "summary": "Describe the calling principal and its permissions",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self"
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "operationId": "sessions.list",
+        "summary": "List live sessions",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "users:manage"
+      }
+    },
+    "/api/v1/auth/setup": {
+      "get": {
+        "operationId": "auth.setup_status",
+        "summary": "Whether first-boot credential setup is required",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": []
+      },
+      "post": {
+        "operationId": "auth.setup",
+        "summary": "Set the first admin password (only while no admin has a credential)",
+        "description": "Allowed without authentication only while setup is required. The user must be an enabled admin of the running configuration whose password_hash is a secret:// reference. Rate limited per source address.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/users": {
+      "get": {
+        "operationId": "users.list",
+        "summary": "List local users of the running configuration",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "users:manage"
+      }
+    },
+    "/api/v1/auth/users/{name}/password": {
+      "put": {
+        "operationId": "users.reset_password",
+        "summary": "Set a user's password (revokes that user's sessions)",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Local user name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "users:manage",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/auth/users/{name}/sessions": {
+      "delete": {
+        "operationId": "users.revoke_sessions",
+        "summary": "Revoke all sessions of a user",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Local user name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "users:manage",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/config/candidate": {
+      "delete": {
+        "operationId": "config.candidate_discard",
+        "summary": "Discard the candidate",
+        "tags": [
+          "config"
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      },
+      "get": {
+        "operationId": "config.candidate",
+        "summary": "The candidate configuration with semantic validation findings",
+        "tags": [
+          "config"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      },
+      "patch": {
+        "operationId": "config.candidate_patch",
+        "summary": "Apply an RFC 6902 JSON Patch to the candidate (or to the running document when none exists)",
+        "tags": [
+          "config"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/JSONPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      },
+      "put": {
+        "operationId": "config.candidate_replace",
+        "summary": "Replace the candidate with a full document",
+        "description": "The document is migrated to the current schema_version and decoded strictly (unknown fields are rejected). Semantic findings are returned but do not block storing the candidate.",
+        "tags": [
+          "config"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Config"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/config/commit": {
+      "post": {
+        "operationId": "config.commit",
+        "summary": "Commit the candidate",
+        "description": "Validates, stores a new version and applies it. On apply failure the previous configuration is restored and the version is recorded with result failed (HTTP 500, code config.apply_failed). With confirm_timeout the commit reverts automatically unless confirmed.",
+        "tags": [
+          "config"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:commit",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/config/confirm": {
+      "post": {
+        "operationId": "config.confirm",
+        "summary": "Confirm a provisional commit",
+        "tags": [
+          "config"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:commit",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/config/diff": {
+      "get": {
+        "operationId": "config.diff",
+        "summary": "Diff two documents (RFC 7386 merge patch + unified text)",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Base version (default: running)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Target version; 0 or absent = candidate",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDiff"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
+    "/api/v1/config/export": {
+      "get": {
+        "operationId": "config.export",
+        "summary": "Download the running configuration as a JSON file",
+        "description": "Secrets are referenced (secret://), never included.",
+        "tags": [
+          "config"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Config"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/config/rollback/{n}": {
+      "post": {
+        "operationId": "config.rollback",
+        "summary": "Re-apply the document of version n as a new version",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Configuration version number",
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:commit",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/config/running": {
+      "get": {
+        "operationId": "config.running",
+        "summary": "The running configuration",
+        "tags": [
+          "config"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDocument"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
+    "/api/v1/config/status": {
+      "get": {
+        "operationId": "config.status",
+        "summary": "Running version, candidate presence, pending confirm and degraded state",
+        "tags": [
+          "config"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
+    "/api/v1/config/validate": {
+      "post": {
+        "operationId": "config.validate",
+        "summary": "Validate the candidate (semantics + engine dry-runs)",
+        "tags": [
+          "config"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write"
+      }
+    },
+    "/api/v1/config/versions": {
+      "get": {
+        "operationId": "config.versions",
+        "summary": "List version metadata, newest first",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Page size (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return items with a number lower than this (paging)",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
+    "/api/v1/config/versions/{n}": {
+      "get": {
+        "operationId": "config.version",
+        "summary": "A stored version with its document",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Configuration version number",
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDocument"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "operationId": "events.stream",
+        "summary": "WebSocket stream of configuration, health and data-plane events",
+        "description": "Upgrade to WebSocket. The first message is type \"hello\"; subsequent messages are Event objects (config.* carry a configstore Event, vpp.state carries {state}). Slow consumers are disconnected with close code 1013.",
+        "tags": [
+          "events"
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching Protocols: WebSocket stream of Event messages (JSON text frames)",
+            "x-gencore-message-schema": {
+              "$ref": "#/components/schemas/Event"
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "events:read",
+        "x-gencore-websocket": true
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "meta.openapi",
+        "summary": "OpenAPI 3.1 document of this API",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.oai.openapi+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "This document"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/schemas/config": {
+      "get": {
+        "operationId": "meta.config_schema",
+        "summary": "JSON Schema (draft 2020-12) of the appliance configuration document",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/system/health": {
+      "get": {
+        "operationId": "system.health",
+        "summary": "Readiness checks (vpp, config, ...)",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    },
+    "/api/v1/system/version": {
+      "get": {
+        "operationId": "system.version",
+        "summary": "Agent build information",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "API": {
+        "properties": {
+          "https_port": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 1,
+            "default": 443
+          },
+          "allowed_cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Source prefixes allowed to reach the management API; empty = any source on management interfaces"
+          },
+          "tls_cert": {
+            "type": "string",
+            "description": "secret:// reference to a PEM certificate+key; empty = self-signed"
+          },
+          "session_ttl": {
+            "$ref": "#/components/schemas/Duration",
+            "description": "UI/API session lifetime (e.g. 12h)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "APIKey": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "APIKeyCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "operator",
+              "auditor"
+            ]
+          },
+          "ttl": {
+            "$ref": "#/components/schemas/Duration",
+            "description": "Lifetime (e.g. \"720h\"); empty = never expires"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "role"
+        ]
+      },
+      "APIKeyCreateResponse": {
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/APIKey"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "APIKeyList": {
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/APIKey"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Absolute": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start",
+          "end"
+        ]
+      },
+      "AddressObject": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+          },
+          "description": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "prefix",
+              "range",
+              "fqdn",
+              "geo",
+              "group"
+            ]
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Prefixes, ranges, FQDNs or country codes depending on type"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Names of member address objects (type=group)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "type"
+        ]
+      },
+      "AdminUser": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z_][a-z0-9_-]{0,31}$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "operator",
+              "auditor"
+            ]
+          },
+          "password_hash": {
+            "type": "string",
+            "description": "Argon2id/bcrypt hash or a secret:// reference"
+          },
+          "ssh_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "authorized_keys lines (console/SSH is disabled by default)"
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "role"
+        ]
+      },
+      "AppObject": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+          },
+          "description": {
+            "type": "string"
+          },
+          "apps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "DPI application names (nDPI protocol names, e.g. TLS.YouTube)"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "DPI categories (e.g. Streaming, SocialNetwork)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      },
+      "AuditActor": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "AuditEntry": {
+        "properties": {
+          "seq": {
+            "type": "integer"
+          },
+          "ts": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditActor"
+          },
+          "src_ip": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": true,
+          "duration_ms": {
+            "type": "integer"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "prev": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "AuditPage": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            },
+            "type": "array"
+          },
+          "next_before": {
+            "type": "integer",
+            "description": "Pass as ?before= to fetch the next (older) page; absent on the last page"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "AuditVerifyResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "BGP": {
+        "properties": {
+          "asn": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "router_id": {
+            "type": "string",
+            "description": "IPv4 router id; default = highest interface address"
+          },
+          "neighbors": {
+            "items": {
+              "$ref": "#/components/schemas/BGPNeighbor"
+            },
+            "type": "array"
+          },
+          "networks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Prefixes to originate"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asn"
+        ]
+      },
+      "BGPNeighbor": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "remote_asn": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "description": "secret:// reference (TCP-MD5)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "address",
+          "remote_asn"
+        ]
+      },
+      "Bond": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,14}$"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "lacp",
+              "active-backup",
+              "xor"
+            ]
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Physical interface names"
+          },
+          "lacp_fast": {
+            "type": "boolean",
+            "description": "1 s LACPDU rate instead of 30 s"
+          },
+          "description": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "Administratively down"
+          },
+          "mtu": {
+            "type": "integer",
+            "maximum": 9216,
+            "minimum": 68,
+            "default": 1500
+          },
+          "vrf": {
+            "type": "string",
+            "description": "VRF name; empty = default"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "CIDR addresses (IPv4 and/or IPv6)"
+          },
+          "dhcp_client": {
+            "type": "boolean",
+            "description": "Obtain an IPv4 address via DHCP"
+          },
+          "management": {
+            "type": "boolean",
+            "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "mode",
+          "members"
+        ]
+      },
+      "Bridge": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,14}$"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Interface, VLAN or bond names"
+          },
+          "description": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "Administratively down"
+          },
+          "mtu": {
+            "type": "integer",
+            "maximum": 9216,
+            "minimum": 68,
+            "default": 1500
+          },
+          "vrf": {
+            "type": "string",
+            "description": "VRF name; empty = default"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "CIDR addresses (IPv4 and/or IPv6)"
+          },
+          "dhcp_client": {
+            "type": "boolean",
+            "description": "Obtain an IPv4 address via DHCP"
+          },
+          "management": {
+            "type": "boolean",
+            "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "members"
+        ]
+      },
+      "BuildInfo": {
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "build_date": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CandidateResponse": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/Config"
+          },
+          "problems": {
+            "$ref": "#/components/schemas/Problems"
+          },
+          "base": {
+            "type": "integer",
+            "description": "Running version the candidate was derived from"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CaptureProfile": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+          },
+          "snaplen": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 64,
+            "default": 1600
+          },
+          "on_alert_only": {
+            "type": "boolean"
+          },
+          "max_mb_per_day": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      },
+      "Central": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "https://central.example:443; empty = standalone"
+          },
+          "enrolled": {
+            "type": "boolean",
+            "description": "Set by the agent after enrollment"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ChangePasswordRequest": {
+        "properties": {
+          "current_password": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ]
+      },
+      "CommitRequest": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "confirm_timeout": {
+            "$ref": "#/components/schemas/Duration",
+            "description": "Revert automatically unless confirmed within this duration (e.g. \"5m\"); empty = permanent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Config": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Configuration document format version"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/Metadata"
+          },
+          "system": {
+            "$ref": "#/components/schemas/System"
+          },
+          "network": {
+            "$ref": "#/components/schemas/Network"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy",
+            "description": "Security policy (zones, objects, rules, NAT); see pkg/policy"
+          },
+          "vpn": {
+            "$ref": "#/components/schemas/VPN"
+          },
+          "security": {
+            "$ref": "#/components/schemas/Security"
+          },
+          "ha": {
+            "$ref": "#/components/schemas/HA"
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/Telemetry"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "system"
+        ]
+      },
+      "ConfigDiff": {
+        "properties": {
+          "from": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "integer"
+          },
+          "merge_patch": true,
+          "unified": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ConfigDocument": {
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/ConfigVersion"
+          },
+          "config": {
+            "$ref": "#/components/schemas/Config"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ConfigStatus": {
+        "properties": {
+          "running": {
+            "$ref": "#/components/schemas/ConfigVersion"
+          },
+          "has_candidate": {
+            "type": "boolean"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/PendingConfirm"
+          },
+          "degraded": {
+            "type": "string",
+            "description": "Set when the last apply failed and the previous configuration could not be restored"
+          },
+          "schema_version": {
+            "type": "integer"
+          },
+          "versions": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ConfigVersion": {
+        "properties": {
+          "n": {
+            "type": "integer"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "parent": {
+            "type": "integer"
+          },
+          "result": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": "integer"
+          },
+          "rollback_of": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CustomApp": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,48}$"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Hostname/SNI suffixes"
+          },
+          "prefixes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "IP prefixes"
+          },
+          "ports": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "tcp:443 style port specs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      },
+      "DHCP": {
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/DHCPServer"
+          },
+          "relay": {
+            "$ref": "#/components/schemas/DHCPRelay"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "DHCPRelay": {
+        "properties": {
+          "interfaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1
+          },
+          "servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "interfaces",
+          "servers"
+        ]
+      },
+      "DHCPReservation": {
+        "properties": {
+          "mac": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mac",
+          "address"
+        ]
+      },
+      "DHCPServer": {
+        "properties": {
+          "subnets": {
+            "items": {
+              "$ref": "#/components/schemas/DHCPSubnet"
+            },
+            "type": "array",
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "subnets"
+        ]
+      },
+      "DHCPSubnet": {
+        "properties": {
+          "interface": {
+            "type": "string",
+            "description": "Interface that has an address in subnet"
+          },
+          "subnet": {
+            "type": "string",
+            "description": "IPv4 CIDR"
+          },
+          "pools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Ranges \"a.b.c.d-a.b.c.e\" inside subnet"
+          },
+          "gateway": {
+            "type": "string",
+            "description": "Router option; default = interface address"
+          },
+          "dns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "DNS servers offered; default = this appliance if the resolver listens on the interface"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "lease_time": {
+            "$ref": "#/components/schemas/Duration",
+            "description": "e.g. 12h"
+          },
+          "reservations": {
+            "items": {
+              "$ref": "#/components/schemas/DHCPReservation"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "interface",
+          "subnet",
+          "pools"
+        ]
+      },
+      "DNSClient": {
+        "properties": {
+          "servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "search_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "DNSService": {
+        "properties": {
+          "resolver": {
+            "$ref": "#/components/schemas/Resolver"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "DPI": {
+        "properties": {
+          "disabled": {
+            "type": "boolean"
+          },
+          "custom_apps": {
+            "items": {
+              "$ref": "#/components/schemas/CustomApp"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Defaults": {
+        "properties": {
+          "inter_zone_action": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny",
+              "reject"
+            ],
+            "default": "deny"
+          },
+          "log": {
+            "type": "string",
+            "enum": [
+              "none",
+              "start",
+              "end",
+              "both"
+            ],
+            "default": "none"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "inter_zone_action"
+        ]
+      },
+      "Duration": {
+        "type": "string",
+        "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+        "description": "Go duration string, e.g. 30s, 12h"
+      },
+      "Error": {
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "problems": {
+            "$ref": "#/components/schemas/Problems"
+          },
+          "version": {
+            "$ref": "#/components/schemas/ConfigVersion"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Event": {
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "ts": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": true
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Feed": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "ip",
+              "domain",
+              "url",
+              "suricata-rules"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "Empty = distributed by Gencore Central"
+          },
+          "interval": {
+            "$ref": "#/components/schemas/Duration",
+            "description": "Refresh interval (e.g. 1h)"
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "type"
+        ]
+      },
+      "Flows": {
+        "properties": {
+          "disabled": {
+            "type": "boolean"
+          },
+          "active_timeout": {
+            "$ref": "#/components/schemas/Duration"
+          },
+          "idle_timeout": {
+            "$ref": "#/components/schemas/Duration"
+          },
+          "sampling": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1 = every packet",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "HA": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "standalone",
+              "active-passive"
+            ],
+            "default": "standalone"
+          },
+          "peer_addr": {
+            "type": "string",
+            "description": "Peer sync address (dedicated link)"
+          },
+          "vrrp": {
+            "items": {
+              "$ref": "#/components/schemas/VRRPGroup"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "HealthCheck": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "not_ready"
+            ]
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/HealthCheck"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPSProfile": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ids",
+              "ips"
+            ]
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Enabled rule categories; empty = all"
+          },
+          "drop_on_severity": {
+            "type": "integer",
+            "maximum": 4,
+            "minimum": 0,
+            "description": "In IPS mode, drop alerts with Suricata severity \u003c= this (1 = highest); 0 = alert only"
+          },
+          "suppress": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "description": "Rule SIDs to suppress"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "mode"
+        ]
+      },
+      "IPsecConnection": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "local_addr": {
+            "type": "string"
+          },
+          "remote_addr": {
+            "type": "string",
+            "description": "Peer IP or FQDN; %any for road warriors"
+          },
+          "local_id": {
+            "type": "string"
+          },
+          "remote_id": {
+            "type": "string"
+          },
+          "psk": {
+            "type": "string",
+            "description": "secret:// reference"
+          },
+          "local_ts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Local traffic selectors (CIDR)"
+          },
+          "remote_ts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ike_proposal": {
+            "type": "string",
+            "default": "aes256gcm16-prfsha384-ecp384"
+          },
+          "esp_proposal": {
+            "type": "string",
+            "default": "aes256gcm16-ecp384"
+          },
+          "interface": {
+            "type": "string",
+            "description": "Route-based tunnel interface name (ipsec0); empty = policy-based"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "remote_addr"
+        ]
+      },
+      "Interface": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,14}$",
+            "description": "Logical name (e.g. eth1, wan0); mapping to PCI address is in the hardware profile"
+          },
+          "mac": {
+            "type": "string",
+            "description": "Override MAC address"
+          },
+          "description": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "Administratively down"
+          },
+          "mtu": {
+            "type": "integer",
+            "maximum": 9216,
+            "minimum": 68,
+            "default": 1500
+          },
+          "vrf": {
+            "type": "string",
+            "description": "VRF name; empty = default"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "CIDR addresses (IPv4 and/or IPv6)"
+          },
+          "dhcp_client": {
+            "type": "boolean",
+            "description": "Obtain an IPv4 address via DHCP"
+          },
+          "management": {
+            "type": "boolean",
+            "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      },
+      "JSONPatch": {
+        "items": {
+          "$ref": "#/components/schemas/JSONPatchOp"
+        },
+        "type": "array"
+      },
+      "JSONPatchOp": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove",
+              "replace",
+              "move",
+              "copy",
+              "test"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "JSON Pointer (RFC 6901)"
+          },
+          "from": {
+            "type": "string",
+            "description": "Source pointer for move/copy"
+          },
+          "value": true
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "path"
+        ]
+      },
+      "Logging": {
+        "properties": {
+          "remote": {
+            "items": {
+              "$ref": "#/components/schemas/SyslogTarget"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LoginRequest": {
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "LoginResponse": {
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "csrf_token": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Metadata": {
+        "properties": {
+          "author": {
+            "type": "string",
+            "description": "User or system that produced the document"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "ui",
+              "api",
+              "central",
+              "cli",
+              "system"
+            ],
+            "description": "Channel the document came from"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Commit message"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "NATMatch": {
+        "properties": {
+          "from_zone": {
+            "type": "string",
+            "description": "Ingress zone or \"any\""
+          },
+          "to_zone": {
+            "type": "string",
+            "description": "Egress zone or \"any\""
+          },
+          "src": {
+            "type": "string",
+            "description": "Source address object; empty means any"
+          },
+          "dst": {
+            "type": "string",
+            "description": "Destination address object (for dnat: the public address)"
+          },
+          "service": {
+            "type": "string",
+            "description": "Service object; for dnat the public port(s)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "NATRule": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "snat",
+              "dnat",
+              "static",
+              "nat64"
+            ]
+          },
+          "match": {
+            "$ref": "#/components/schemas/NATMatch"
+          },
+          "translate": {
+            "$ref": "#/components/schemas/NATTranslate"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type"
+        ]
+      },
+      "NATTranslate": {
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Single IP address (dnat/static target, or snat address)"
+          },
+          "pool": {
+            "type": "string",
+            "description": "Address object (prefix/range) used as snat pool or nat64 pool"
+          },
+          "interface": {
+            "type": "string",
+            "description": "Use the egress interface address (snat masquerade)"
+          },
+          "port": {
+            "type": "integer",
+            "description": "Translated destination port (dnat)"
+          },
+          "port_range": {
+            "$ref": "#/components/schemas/PortRange",
+            "description": "Port range for snat pool allocation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "NTP": {
+        "properties": {
+          "servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "NTP server IPs or hostnames"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Network": {
+        "properties": {
+          "interfaces": {
+            "items": {
+              "$ref": "#/components/schemas/Interface"
+            },
+            "type": "array",
+            "description": "Physical (or virtual NIC) interfaces"
+          },
+          "vlans": {
+            "items": {
+              "$ref": "#/components/schemas/VLAN"
+            },
+            "type": "array"
+          },
+          "bonds": {
+            "items": {
+              "$ref": "#/components/schemas/Bond"
+            },
+            "type": "array"
+          },
+          "bridges": {
+            "items": {
+              "$ref": "#/components/schemas/Bridge"
+            },
+            "type": "array"
+          },
+          "vrfs": {
+            "items": {
+              "$ref": "#/components/schemas/VRF"
+            },
+            "type": "array"
+          },
+          "static_routes": {
+            "items": {
+              "$ref": "#/components/schemas/StaticRoute"
+            },
+            "type": "array"
+          },
+          "routing": {
+            "$ref": "#/components/schemas/Routing"
+          },
+          "dhcp": {
+            "$ref": "#/components/schemas/DHCP"
+          },
+          "dns": {
+            "$ref": "#/components/schemas/DNSService"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "OSPF": {
+        "properties": {
+          "router_id": {
+            "type": "string"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/OSPFArea"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "OSPFArea": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Area id (dotted quad or integer)"
+          },
+          "interfaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1
+          },
+          "passive": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Interfaces advertised but not forming adjacencies"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "interfaces"
+        ]
+      },
+      "PendingConfirm": {
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Policy": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Policy document format version"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/Zone"
+            },
+            "type": "array",
+            "description": "Security zones; every interface belongs to exactly one zone"
+          },
+          "address_objects": {
+            "items": {
+              "$ref": "#/components/schemas/AddressObject"
+            },
+            "type": "array"
+          },
+          "service_objects": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceObject"
+            },
+            "type": "array"
+          },
+          "app_objects": {
+            "items": {
+              "$ref": "#/components/schemas/AppObject"
+            },
+            "type": "array"
+          },
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/Schedule"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            },
+            "type": "array",
+            "description": "Ordered firewall rules; first match wins"
+          },
+          "nat_rules": {
+            "items": {
+              "$ref": "#/components/schemas/NATRule"
+            },
+            "type": "array",
+            "description": "Ordered NAT rules; first match wins per NAT type"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/Defaults"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "zones"
+        ]
+      },
+      "PortRange": {
+        "properties": {
+          "start": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Problem": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Problems": {
+        "items": {
+          "$ref": "#/components/schemas/Problem"
+        },
+        "type": "array"
+      },
+      "RPZFeed": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "nxdomain",
+              "nodata",
+              "drop",
+              "passthru"
+            ],
+            "default": "nxdomain"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "url"
+        ]
+      },
+      "Recurring": {
+        "properties": {
+          "days": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ]
+            },
+            "type": "array",
+            "minItems": 1
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "description": "HH:MM local time"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "description": "HH:MM local time; may be earlier than start to wrap midnight"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "days",
+          "start",
+          "end"
+        ]
+      },
+      "ResetPasswordRequest": {
+        "properties": {
+          "new_password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "new_password"
+        ]
+      },
+      "Resolver": {
+        "properties": {
+          "listen_interfaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1
+          },
+          "upstreams": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Forwarders (IP[:port] or hostname for DoT); empty = full recursion"
+          },
+          "dot": {
+            "type": "boolean",
+            "description": "Use DNS over TLS to upstreams"
+          },
+          "rpz": {
+            "items": {
+              "$ref": "#/components/schemas/RPZFeed"
+            },
+            "type": "array",
+            "description": "Response policy zones for DNS filtering"
+          },
+          "cache_size_mb": {
+            "type": "integer",
+            "maximum": 4096,
+            "minimum": 4,
+            "default": 64
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "listen_interfaces"
+        ]
+      },
+      "Retention": {
+        "properties": {
+          "flows_days": {
+            "type": "integer",
+            "maximum": 3650,
+            "minimum": 1,
+            "default": 30
+          },
+          "alerts_days": {
+            "type": "integer",
+            "maximum": 3650,
+            "minimum": 1,
+            "default": 90
+          },
+          "captures_days": {
+            "type": "integer",
+            "maximum": 3650,
+            "minimum": 1,
+            "default": 7
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Routing": {
+        "properties": {
+          "bgp": {
+            "$ref": "#/components/schemas/BGP"
+          },
+          "ospf": {
+            "$ref": "#/components/schemas/OSPF"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Rule": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Stable UUID; survives reordering and renames"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "from": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Source zone names or \"any\""
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Destination zone names or \"any\""
+          },
+          "src": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Source address object names; empty means any"
+          },
+          "dst": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Destination address object names; empty means any"
+          },
+          "services": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Service object names; empty means any"
+          },
+          "apps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "App object names; empty means any application"
+          },
+          "users": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "User or group identities; empty means any user"
+          },
+          "schedule": {
+            "type": "string",
+            "description": "Schedule object name; empty means always"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny",
+              "reject"
+            ]
+          },
+          "log": {
+            "type": "string",
+            "enum": [
+              "none",
+              "start",
+              "end",
+              "both"
+            ],
+            "default": "none"
+          },
+          "ips_profile": {
+            "type": "string",
+            "description": "IDS/IPS profile name (IDS-08); empty means no inspection"
+          },
+          "capture_profile": {
+            "type": "string",
+            "description": "Packet capture profile name (CAP-01)"
+          },
+          "rate_limit_kbps": {
+            "type": "integer",
+            "description": "Per-rule policer in kbit/s; 0 means unlimited"
+          },
+          "dscp": {
+            "type": "integer",
+            "maximum": 63,
+            "minimum": 0,
+            "description": "Rewrite DSCP of matching traffic"
+          },
+          "description": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "from",
+          "to",
+          "action"
+        ]
+      },
+      "Schedule": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+          },
+          "description": {
+            "type": "string"
+          },
+          "recurring": {
+            "$ref": "#/components/schemas/Recurring"
+          },
+          "absolute": {
+            "$ref": "#/components/schemas/Absolute"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      },
+      "Security": {
+        "properties": {
+          "ips_profiles": {
+            "items": {
+              "$ref": "#/components/schemas/IPSProfile"
+            },
+            "type": "array"
+          },
+          "capture_profiles": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureProfile"
+            },
+            "type": "array"
+          },
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/Feed"
+            },
+            "type": "array"
+          },
+          "dpi": {
+            "$ref": "#/components/schemas/DPI"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ServiceObject": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+          },
+          "description": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "tcp",
+              "udp",
+              "sctp",
+              "icmp",
+              "icmp6",
+              "any",
+              "group"
+            ]
+          },
+          "ports": {
+            "type": "string",
+            "description": "Destination port spec for tcp/udp/sctp e.g. 80,443,1000-2000; empty means any"
+          },
+          "source_ports": {
+            "type": "string",
+            "description": "Optional source port spec"
+          },
+          "icmp_type": {
+            "type": "integer"
+          },
+          "icmp_code": {
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Names of member service objects (protocol=group)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "protocol"
+        ]
+      },
+      "Session": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "remote_ip": {
+            "type": "string"
+          },
+          "user_agent": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SessionInfo": {
+        "properties": {
+          "user": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "session",
+              "apikey"
+            ]
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "csrf_token": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SessionList": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SetupRequest": {
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "SetupStatus": {
+        "properties": {
+          "required": {
+            "type": "boolean"
+          },
+          "users": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Enabled admin users that have no credential yet"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "StaticRoute": {
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "description": "Destination CIDR"
+          },
+          "next_hop": {
+            "type": "string",
+            "description": "Gateway IP; must be inside a connected prefix of the same VRF"
+          },
+          "interface": {
+            "type": "string",
+            "description": "Egress interface (point-to-point or with next_hop)"
+          },
+          "blackhole": {
+            "type": "boolean"
+          },
+          "vrf": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "integer",
+            "maximum": 255,
+            "minimum": 0,
+            "default": 1
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prefix"
+        ]
+      },
+      "SyslogTarget": {
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "host:port"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "udp",
+              "tcp",
+              "tls"
+            ],
+            "default": "udp"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "rfc5424",
+              "cef",
+              "json"
+            ],
+            "default": "rfc5424"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "address"
+        ]
+      },
+      "System": {
+        "properties": {
+          "hostname": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$"
+          },
+          "domain": {
+            "type": "string",
+            "description": "DNS domain of the appliance"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA time zone name",
+            "default": "UTC"
+          },
+          "ntp": {
+            "$ref": "#/components/schemas/NTP"
+          },
+          "dns_client": {
+            "$ref": "#/components/schemas/DNSClient"
+          },
+          "admin_users": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUser"
+            },
+            "type": "array",
+            "description": "Local management users; at least one admin"
+          },
+          "api": {
+            "$ref": "#/components/schemas/API"
+          },
+          "logging": {
+            "$ref": "#/components/schemas/Logging"
+          },
+          "hw_profile_override": {
+            "type": "string",
+            "enum": [
+              "",
+              "EDGE-8",
+              "ENT-24",
+              "DC-64",
+              "VIRT"
+            ],
+            "description": "Force a hardware profile instead of auto-detection"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostname",
+          "admin_users"
+        ]
+      },
+      "Telemetry": {
+        "properties": {
+          "flows": {
+            "$ref": "#/components/schemas/Flows"
+          },
+          "central": {
+            "$ref": "#/components/schemas/Central"
+          },
+          "retention": {
+            "$ref": "#/components/schemas/Retention"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "UserInfo": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "credential_set": {
+            "type": "boolean"
+          },
+          "credential_ref": {
+            "type": "string",
+            "description": "secret:// reference holding the password hash; empty when the hash is inline in the configuration"
+          },
+          "ssh_keys": {
+            "type": "integer"
+          },
+          "sessions": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "UserList": {
+        "properties": {
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/UserInfo"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "VLAN": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$"
+          },
+          "parent": {
+            "type": "string",
+            "description": "Interface or bond name"
+          },
+          "id": {
+            "type": "integer",
+            "maximum": 4094,
+            "minimum": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "Administratively down"
+          },
+          "mtu": {
+            "type": "integer",
+            "maximum": 9216,
+            "minimum": 68,
+            "default": 1500
+          },
+          "vrf": {
+            "type": "string",
+            "description": "VRF name; empty = default"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "CIDR addresses (IPv4 and/or IPv6)"
+          },
+          "dhcp_client": {
+            "type": "boolean",
+            "description": "Obtain an IPv4 address via DHCP"
+          },
+          "management": {
+            "type": "boolean",
+            "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "parent",
+          "id"
+        ]
+      },
+      "VPN": {
+        "properties": {
+          "ipsec": {
+            "items": {
+              "$ref": "#/components/schemas/IPsecConnection"
+            },
+            "type": "array"
+          },
+          "wireguard": {
+            "items": {
+              "$ref": "#/components/schemas/WireGuardInterface"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "VRF": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"
+          },
+          "table_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Kernel/VPP table id; unique"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "table_id"
+        ]
+      },
+      "VRRPGroup": {
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "vrid": {
+            "type": "integer",
+            "maximum": 255,
+            "minimum": 1
+          },
+          "priority": {
+            "type": "integer",
+            "maximum": 254,
+            "minimum": 1,
+            "default": 100
+          },
+          "vips": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Virtual addresses (CIDR)"
+          },
+          "preempt": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "interface",
+          "vrid",
+          "vips"
+        ]
+      },
+      "ValidateResponse": {
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "problems": {
+            "$ref": "#/components/schemas/Problems"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "VersionList": {
+        "properties": {
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigVersion"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WireGuardInterface": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^wg[0-9]{1,3}$"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "listen_port": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 1
+          },
+          "private_key": {
+            "type": "string",
+            "description": "secret:// reference"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mtu": {
+            "type": "integer",
+            "maximum": 9216,
+            "minimum": 1280
+          },
+          "peers": {
+            "items": {
+              "$ref": "#/components/schemas/WireGuardPeer"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "listen_port",
+          "private_key"
+        ]
+      },
+      "WireGuardPeer": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string"
+          },
+          "preshared_key": {
+            "type": "string",
+            "description": "secret:// reference"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "host:port"
+          },
+          "allowed_ips": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1
+          },
+          "keepalive": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "public_key",
+          "allowed_ips"
+        ]
+      },
+      "Zone": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+          },
+          "description": {
+            "type": "string"
+          },
+          "interfaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Logical interface names (e.g. eth1, eth1.100, bond0, wg0)"
+          },
+          "intra_zone_action": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny",
+              "reject"
+            ],
+            "description": "Verdict for traffic between interfaces of the same zone when no rule matches",
+            "default": "allow"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "securitySchemes": {
+      "apiKeyAuth": {
+        "description": "API key as a header instead of Authorization: Bearer",
+        "in": "header",
+        "name": "X-API-Key",
+        "type": "apiKey"
+      },
+      "bearerAuth": {
+        "description": "Session token (gst_…) from POST /auth/login or API key (gak_…) from POST /auth/api-keys",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "cookieAuth": {
+        "description": "Browser session cookie set by POST /auth/login; mutating requests must also send X-CSRF-Token",
+        "in": "cookie",
+        "name": "gencore_session",
+        "type": "apiKey"
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Malformed request (code request.*, config.bad_patch)"
+      },
+      "Conflict": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "State conflict (pending confirm, duplicate name, setup already done)"
+      },
+      "Forbidden": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Authenticated but not permitted, CSRF failure, or source address not allowed"
+      },
+      "InternalServerError": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Unexpected failure; for commits, apply failed and the previous configuration was restored (`version` carries the failed version)"
+      },
+      "NotFound": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "No such version, candidate, user or key"
+      },
+      "RequestEntityTooLarge": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Body exceeds the size limit"
+      },
+      "TooManyRequests": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Rate limited or account locked (Retry-After)"
+      },
+      "Unauthorized": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Missing or invalid credential (code auth.*)"
+      },
+      "UnprocessableEntity": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Semantic validation failed; `problems` lists findings with JSON Pointer paths"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    },
+    {
+      "cookieAuth": []
+    }
+  ]
+}

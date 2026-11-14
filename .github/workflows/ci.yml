@@ -23,6 +23,10 @@ jobs:
         run: |
           go run ./pkg/appconfig/cmd/appconfig-schema > /tmp/config.schema.json
           diff -u pkg/appconfig/schema/config.schema.json /tmp/config.schema.json
+      - name: agent OpenAPI document up to date
+        run: |
+          go run ./agent/cmd/gencore-agent openapi > /tmp/agent.v1.json
+          diff -u api/openapi/agent.v1.json /tmp/agent.v1.json
       - name: example appliance config validates
         run: go run ./agent/cmd/gencore-agent validate pkg/appconfig/testdata/example.json
   web:

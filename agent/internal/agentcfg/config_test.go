@@ -95,3 +95,49 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIValidation(t *testing.T) {
+	cfg := Default()
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("defaults invalid: %v", err)
+	}
+	cfg.API.InsecureHTTP = true
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "insecure_http") {
+		t.Fatalf("insecure_http on :443 accepted: %v", err)
+	}
+	cfg.API.ListenAddr = "127.0.0.1:8080"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("loopback insecure rejected: %v", err)
+	}
+	cfg.API.ListenAddr = "[::1]:8080"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("ipv6 loopback insecure rejected: %v", err)
+	}
+	cfg.API.TLSCertFile = "/x.crt"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "together") {
+		t.Fatalf("cert without key accepted: %v", err)
+	}
+	cfg = Default()
+	cfg.API.Disabled = true
+	cfg.API.ListenAddr = ""
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("disabled api should skip checks: %v", err)
+	}
+	cfg = Default()
+	if err := cfg.applyEnv(func(k string) (string, bool) {
+		switch k {
+		case EnvPrefix + "API_LISTEN_ADDR":
+			return "127.0.0.1:9443", true
+		case EnvPrefix + "API_INSECURE_HTTP":
+			return "true", true
+		case EnvPrefix + "API_SESSION_TTL":
+			return "1h", true
+		}
+		return "", false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.API.ListenAddr != "127.0.0.1:9443" || !cfg.API.InsecureHTTP || cfg.API.SessionTTL.Std() != time.Hour {
+		t.Fatalf("env overrides not applied: %+v", cfg.API)
+	}
+}

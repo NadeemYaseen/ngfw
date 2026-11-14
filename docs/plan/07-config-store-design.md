@@ -1,6 +1,6 @@
 # Agent Config Store and Renderer Framework (design for AGT-02 / AGT-03 / AGT-04)
 
-Status: AGT-02 implemented 2026-11-14 (`pkg/appconfig`, `agent/internal/configstore`); AGT-03/04 (renderers) still design. Implements ADR-0006. Owner: backend.
+Status: AGT-02 implemented 2026-11-14 (`pkg/appconfig`, `agent/internal/configstore`); AGT-06 API implemented 2026-11-14 (`agent/internal/api`); AGT-03/04 (renderers) still design. Implements ADR-0006. Owner: backend.
 
 ## Goals
 
@@ -87,11 +87,15 @@ config. VPP renderer uses govpp with a **shadow model** (desired VPP object grap
 against `sw_interface_dump`, `acl_dump`, `nat44_ed_*_dump` etc., so a VPP restart (detected by vppconn
 OnConnect) triggers a full re-sync without an operator commit.
 
-## API surface (AGT-06)
+## API surface (AGT-06, implemented 2026-11-14)
 
-`GET /api/v1/config/running|candidate|versions/{n}`, `PUT /api/v1/config/candidate` (full or JSON Patch RFC 6902),
-`POST /api/v1/config/validate`, `POST /api/v1/config/commit {message, confirm_timeout}`, `POST /api/v1/config/confirm`,
-`POST /api/v1/config/rollback/{n}`, `GET /api/v1/config/diff?from=&to=`. All mutations audited (who, what, result, duration).
+`GET /api/v1/config/status|running|export|candidate|versions|versions/{n}|diff?from=&to=`,
+`PUT /api/v1/config/candidate` (full document), `PATCH /api/v1/config/candidate` (RFC 6902),
+`DELETE /api/v1/config/candidate`, `POST /api/v1/config/validate`, `POST /api/v1/config/commit
+{message, confirm_timeout}`, `POST /api/v1/config/confirm`, `POST /api/v1/config/rollback/{n}`.
+All mutations and exports are audited (who, what, result, duration). Store events
+(`configstore.Event`) are pushed to `GET /api/v1/events` (WebSocket). Authentication, roles and
+the audit log are specified in ADR-0009; the full contract is `api/openapi/agent.v1.json`.
 
 ## Migration
 

@@ -1,0 +1,119 @@
+package audit
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func openTest(t *testing.T, dir string, maxBytes int64) *Log {
+	t.Helper()
+	noSync := false
+	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
+	l, err := Open(dir, Options{MaxFileBytes: maxBytes, KeepFiles: 3, Sync: &noSync, Now: func() time.Time { now = now.Add(time.Second); return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	return l
+}
+
+func TestChainAndVerify(t *testing.T) {
+	dir := t.TempDir()
+	l := openTest(t, dir, 1<<20)
+	for i := 0; i < 5; i++ {
+		e, err := l.Append(Entry{Actor: Actor{Name: "admin", Method: "session"}, Action: "config.commit", Detail: JSON(map[string]int{"n": i})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.Seq != uint64(i+1) || e.Hash == "" || e.Result != ResultSuccess {
+			t.Fatalf("entry = %+v", e)
+		}
+	}
+	if n, err := l.Verify(); err != nil || n != 5 {
+		t.Fatalf("verify = %d %v", n, err)
+	}
+	tail, err := l.Tail(2, 0)
+	if err != nil || len(tail) != 2 || tail[0].Seq != 5 || tail[1].Seq != 4 {
+		t.Fatalf("tail = %+v %v", tail, err)
+	}
+	tail, _ = l.Tail(10, 3)
+	if len(tail) != 2 || tail[0].Seq != 2 {
+		t.Fatalf("tail before 3 = %+v", tail)
+	}
+	// Reopen continues the chain.
+	_ = l.Close()
+	l2 := openTest(t, dir, 1<<20)
+	seq, prev := l2.Head()
+	if seq != 5 || prev == "" {
+		t.Fatalf("head = %d %q", seq, prev)
+	}
+	e, _ := l2.Append(Entry{Action: "auth.login", Result: ResultFailure})
+	if e.Seq != 6 || e.Prev != prev {
+		t.Fatalf("chain not continued: %+v", e)
+	}
+	if n, err := l2.Verify(); err != nil || n != 6 {
+		t.Fatalf("verify after reopen = %d %v", n, err)
+	}
+}
+
+func TestTamperDetected(t *testing.T) {
+	dir := t.TempDir()
+	l := openTest(t, dir, 1<<20)
+	for i := 0; i < 3; i++ {
+		if _, err := l.Append(Entry{Action: "a", Actor: Actor{Name: "u"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := filepath.Join(dir, currentName)
+	b, _ := os.ReadFile(p)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	// Modify the actor of entry 2.
+	lines[1] = strings.Replace(lines[1], `"name":"u"`, `"name":"x"`, 1)
+	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Verify(); err == nil || !strings.Contains(err.Error(), "entry 2") {
+		t.Fatalf("tamper not detected: %v", err)
+	}
+	// Delete entry 2 entirely → chain break at entry 3.
+	lines = append(lines[:1], lines[2:]...)
+	_ = os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+	if _, err := l.Verify(); err == nil || !strings.Contains(err.Error(), "broken chain") {
+		t.Fatalf("deletion not detected: %v", err)
+	}
+}
+
+func TestRotation(t *testing.T) {
+	dir := t.TempDir()
+	l := openTest(t, dir, 600) // ~2-3 entries per file
+	for i := 0; i < 12; i++ {
+		if _, err := l.Append(Entry{Action: "config.commit", Actor: Actor{Name: "admin"}, Target: "/api/v1/config/commit"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rotated, _ := filepath.Glob(filepath.Join(dir, "audit.*.jsonl"))
+	if len(rotated) != 3 {
+		t.Fatalf("rotated files = %v (want 3 kept)", rotated)
+	}
+	// Chain across the kept files still verifies; the oldest files were pruned so the first
+	// kept entry's prev is unverifiable but internally consistent.
+	n, err := l.Verify()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n < 6 || n > 12 {
+		t.Fatalf("verified %d entries", n)
+	}
+	tail, err := l.Tail(5, 0)
+	if err != nil || len(tail) != 5 || tail[0].Seq != 12 || tail[4].Seq != 8 {
+		t.Fatalf("tail across files = %v %v", tail, err)
+	}
+	_ = l.Close()
+	l2 := openTest(t, dir, 600)
+	if seq, _ := l2.Head(); seq != 12 {
+		t.Fatalf("head after reopen = %d", seq)
+	}
+}

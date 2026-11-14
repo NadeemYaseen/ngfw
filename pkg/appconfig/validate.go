@@ -1106,7 +1106,7 @@ func validArea(s string) bool {
 }
 
 func validPasswordHash(s string) bool {
-	return reSecretRef.MatchString(s) || strings.HasPrefix(s, "$argon2id$") || strings.HasPrefix(s, "$2a$") || strings.HasPrefix(s, "$2b$") || strings.HasPrefix(s, "$6$")
+	return reSecretRef.MatchString(s) || strings.HasPrefix(s, "$argon2id$") || strings.HasPrefix(s, "$2a$") || strings.HasPrefix(s, "$2b$")
 }
 
 // parseRange parses "a.b.c.d-e.f.g.h" into ordered IPv4 bounds.

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -51,6 +52,31 @@ type VPP struct {
 	ReconnectMax Duration `json:"reconnect_max"`
 }
 
+// API holds the local management API settings (AGT-06). Appliance-level policy (allowed source
+// prefixes, session lifetime, users) lives in the appliance configuration (system.api); these are
+// process-level knobs.
+type API struct {
+	// Disabled turns the management API off (tests, headless builds).
+	Disabled bool `json:"disabled"`
+	// ListenAddr is the HTTPS listener (default ":443"; needs CAP_NET_BIND_SERVICE).
+	ListenAddr string `json:"listen_addr"`
+	// TLSCertFile/TLSKeyFile hold the PEM pair; empty = <data_dir>/tls/api.{crt,key}, generated
+	// self-signed when missing.
+	TLSCertFile string `json:"tls_cert_file"`
+	TLSKeyFile  string `json:"tls_key_file"`
+	// InsecureHTTP serves plaintext HTTP; only accepted for loopback listen addresses.
+	InsecureHTTP bool `json:"insecure_http"`
+	// SessionTTL is the default absolute session lifetime; system.api.session_ttl overrides it.
+	SessionTTL Duration `json:"session_ttl"`
+	// IdleTimeout ends sessions after inactivity (0 disables).
+	IdleTimeout Duration `json:"idle_timeout"`
+	// LockoutThreshold failed logins lock an account for LockoutDuration.
+	LockoutThreshold int      `json:"lockout_threshold"`
+	LockoutDuration  Duration `json:"lockout_duration"`
+	// MaxBodyBytes bounds request bodies.
+	MaxBodyBytes int64 `json:"max_body_bytes"`
+}
+
 // Config is the agent process configuration.
 type Config struct {
 	ListenAddr string `json:"listen_addr"`
@@ -58,6 +84,7 @@ type Config struct {
 	LogLevel   string `json:"log_level"`
 	LogFormat  string `json:"log_format"`
 	VPP        VPP    `json:"vpp"`
+	API        API    `json:"api"`
 }
 
 // Default returns the built-in defaults.
@@ -72,6 +99,14 @@ func Default() Config {
 			StatsSocket:  "/run/vpp/stats.sock",
 			ReconnectMin: Duration(500 * time.Millisecond),
 			ReconnectMax: Duration(30 * time.Second),
+		},
+		API: API{
+			ListenAddr:       ":443",
+			SessionTTL:       Duration(12 * time.Hour),
+			IdleTimeout:      Duration(30 * time.Minute),
+			LockoutThreshold: 5,
+			LockoutDuration:  Duration(15 * time.Minute),
+			MaxBodyBytes:     4 << 20,
 		},
 	}
 }
@@ -134,7 +169,29 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) error {
 	if err := dur("VPP_RECONNECT_MIN", &c.VPP.ReconnectMin); err != nil {
 		return err
 	}
-	return dur("VPP_RECONNECT_MAX", &c.VPP.ReconnectMax)
+	if err := dur("VPP_RECONNECT_MAX", &c.VPP.ReconnectMax); err != nil {
+		return err
+	}
+	str("API_LISTEN_ADDR", &c.API.ListenAddr)
+	str("API_TLS_CERT_FILE", &c.API.TLSCertFile)
+	str("API_TLS_KEY_FILE", &c.API.TLSKeyFile)
+	if v, ok := lookup(EnvPrefix + "API_INSECURE_HTTP"); ok {
+		c.API.InsecureHTTP = v == "1" || strings.EqualFold(v, "true")
+	}
+	if v, ok := lookup(EnvPrefix + "API_DISABLED"); ok {
+		c.API.Disabled = v == "1" || strings.EqualFold(v, "true")
+	}
+	return dur("API_SESSION_TTL", &c.API.SessionTTL)
+}
+
+// isLoopbackListen reports whether addr binds only to a loopback interface.
+func isLoopbackListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
 }
 
 // Validate checks the configuration for consistency.
@@ -164,6 +221,29 @@ func (c *Config) Validate() error {
 	}
 	if c.VPP.ReconnectMax < c.VPP.ReconnectMin {
 		errs = append(errs, errors.New("vpp.reconnect_max must be >= vpp.reconnect_min"))
+	}
+	if !c.API.Disabled {
+		if c.API.ListenAddr == "" {
+			errs = append(errs, errors.New("api.listen_addr must not be empty (or set api.disabled)"))
+		}
+		if c.API.InsecureHTTP && !isLoopbackListen(c.API.ListenAddr) {
+			errs = append(errs, fmt.Errorf("api.insecure_http is only allowed with a loopback api.listen_addr, got %q", c.API.ListenAddr))
+		}
+		if (c.API.TLSCertFile == "") != (c.API.TLSKeyFile == "") {
+			errs = append(errs, errors.New("api.tls_cert_file and api.tls_key_file must be set together"))
+		}
+		if c.API.SessionTTL <= 0 {
+			errs = append(errs, errors.New("api.session_ttl must be > 0"))
+		}
+		if c.API.IdleTimeout < 0 {
+			errs = append(errs, errors.New("api.idle_timeout must be >= 0"))
+		}
+		if c.API.LockoutThreshold <= 0 || c.API.LockoutDuration <= 0 {
+			errs = append(errs, errors.New("api.lockout_threshold and api.lockout_duration must be > 0"))
+		}
+		if c.API.MaxBodyBytes < 64*1024 {
+			errs = append(errs, errors.New("api.max_body_bytes must be at least 65536"))
+		}
 	}
 	return errors.Join(errs...)
 }

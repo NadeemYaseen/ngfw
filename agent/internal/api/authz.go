@@ -1,0 +1,65 @@
+package api
+
+import "github.com/gencore/ngfw/pkg/appconfig"
+
+// Permission is a capability required by a route. Every route declares exactly one.
+type Permission string
+
+const (
+	// PermNone marks public routes (login, setup, OpenAPI document).
+	PermNone Permission = ""
+	// PermSelf is any authenticated principal acting on its own session/password.
+	PermSelf          Permission = "self"
+	PermSystemRead    Permission = "system:read"
+	PermConfigRead    Permission = "config:read"
+	PermConfigWrite   Permission = "config:write"
+	PermConfigCommit  Permission = "config:commit"
+	PermAuditRead     Permission = "audit:read"
+	PermEventsRead    Permission = "events:read"
+	PermAPIKeysManage Permission = "apikeys:manage"
+	PermUsersManage   Permission = "users:manage"
+)
+
+// grants is the role → permission matrix. Roles are cumulative: operator ⊇ auditor, admin ⊇ operator.
+var grants = map[appconfig.Role][]Permission{
+	appconfig.RoleAuditor:  {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead},
+	appconfig.RoleOperator: {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermConfigWrite, PermConfigCommit},
+	appconfig.RoleAdmin:    {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermConfigWrite, PermConfigCommit, PermAPIKeysManage, PermUsersManage},
+}
+
+// AllPermissions lists every permission (documentation and tests).
+var AllPermissions = []Permission{PermSelf, PermSystemRead, PermConfigRead, PermConfigWrite, PermConfigCommit, PermAuditRead, PermEventsRead, PermAPIKeysManage, PermUsersManage}
+
+// Allowed reports whether role holds permission p.
+func Allowed(role appconfig.Role, p Permission) bool {
+	if p == PermNone {
+		return true
+	}
+	for _, g := range grants[role] {
+		if g == p {
+			return true
+		}
+	}
+	return false
+}
+
+// Permissions returns the permissions of a role (nil for unknown roles).
+func Permissions(role appconfig.Role) []Permission {
+	g := grants[role]
+	out := make([]Permission, len(g))
+	copy(out, g)
+	return out
+}
+
+// RoleRank orders roles for "may not grant more than you hold" checks.
+func RoleRank(role appconfig.Role) int {
+	switch role {
+	case appconfig.RoleAdmin:
+		return 3
+	case appconfig.RoleOperator:
+		return 2
+	case appconfig.RoleAuditor:
+		return 1
+	}
+	return 0
+}

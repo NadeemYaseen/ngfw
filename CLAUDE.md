@@ -63,8 +63,9 @@ Source code layout (single Go module `github.com/gencore/ngfw` at repo root; `ma
 
 ```text
 go.mod, Makefile, CODEOWNERS, CONTRIBUTING.md, .github/workflows/  ← CI (lint/test/build/schema/SBOM; nightly VPP build on self-hosted runner)
-pkg/        shared Go packages: policy (FW-01 model+schema), hwprofile (DP-02 core/queue layout, startup.conf render)
-agent/      gencore-agent (Go): cmd/gencore-agent, internal/{agentcfg,health,vppconn,version,...}
+pkg/        shared Go packages: policy (FW-01 model+schema), appconfig (AGT-02 appliance document+validation+schema), hwprofile (DP-02 core/queue layout, startup.conf render)
+agent/      gencore-agent (Go): cmd/gencore-agent (validate/openapi/set-password subcommands), internal/{agentcfg,health,vppconn,configstore,api,auth,audit,secrets,events,version}
+api/        openapi/agent.v1.json — generated OpenAPI 3.1 contract of the agent API (make schema; CI-checked)
 central/    Gencore Central (Go services) + migrations/{postgres,clickhouse} (ClickHouse schema v1 validated by tools/ch-validate.sh)
 web/        React/TypeScript UI (Vite, pnpm): src/design (tokens, components, ECharts wrappers), pages, api
 dataplane/  VERSIONS (pins), Dockerfile.build + scripts/build-vpp.sh (VPP .deb build), plugins.allowlist, startup.conf.tmpl, patches/, plugins/{gfw,gdpi,gsteer,gcap}

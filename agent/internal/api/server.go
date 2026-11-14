@@ -1,0 +1,283 @@
+// Package api is the gencore-agent local management API (AGT-06).
+//
+// It exposes the configuration store, authentication, audit log and a live event stream over
+// HTTPS (REST + WebSocket) with local users and API keys, role-based authorization and an
+// append-only audit log. Every route is declared once in routes.go with its permission; the
+// OpenAPI 3.1 document is generated from that table. Design: docs/plan/07-config-store-design.md
+// (API surface) and docs/adr/0009-local-api-auth.md.
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"regexp"
+	"runtime/debug"
+	"sync"
+	"time"
+
+	"github.com/gencore/ngfw/agent/internal/audit"
+	"github.com/gencore/ngfw/agent/internal/auth"
+	"github.com/gencore/ngfw/agent/internal/configstore"
+	"github.com/gencore/ngfw/agent/internal/events"
+	"github.com/gencore/ngfw/agent/internal/health"
+	"github.com/gencore/ngfw/agent/internal/secrets"
+)
+
+// Options wires the server to its collaborators.
+type Options struct {
+	Store    *configstore.Store
+	Secrets  *secrets.Store
+	Sessions *auth.Sessions
+	APIKeys  *auth.APIKeys
+	Lockout  *auth.Lockout // nil → auth.NewLockout(5, 15m)
+	Audit    *audit.Log
+	Bus      *events.Bus
+	Health   *health.Registry // optional; GET /system/health reports "no checks" without it
+	Logger   *slog.Logger
+	Now      func() time.Time
+
+	// MaxBodyBytes limits request bodies (default 4 MiB; configuration documents are ~100 KiB).
+	MaxBodyBytes int64
+	// RequestTimeout bounds handler execution for non-streaming routes (default 2 min: commits
+	// include engine dry-runs).
+	RequestTimeout time.Duration
+	// InsecureCookies drops the Secure cookie flag and HSTS; only for plaintext development
+	// listeners on loopback (enforced by agentcfg).
+	InsecureCookies bool
+}
+
+// Server is the API HTTP server.
+type Server struct {
+	opts   Options
+	log    *slog.Logger
+	mux    *http.ServeMux
+	routes []Route
+
+	viewMu sync.Mutex
+	cached *view
+
+	srv *http.Server
+}
+
+// New validates options and builds the router.
+func New(opts Options) (*Server, error) {
+	switch {
+	case opts.Store == nil:
+		return nil, errors.New("api: Store is required")
+	case opts.Secrets == nil:
+		return nil, errors.New("api: Secrets is required")
+	case opts.Sessions == nil:
+		return nil, errors.New("api: Sessions is required")
+	case opts.APIKeys == nil:
+		return nil, errors.New("api: APIKeys is required")
+	case opts.Audit == nil:
+		return nil, errors.New("api: Audit is required")
+	case opts.Bus == nil:
+		return nil, errors.New("api: Bus is required")
+	}
+	if opts.Lockout == nil {
+		opts.Lockout = auth.NewLockout(5, 15*time.Minute)
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.MaxBodyBytes <= 0 {
+		opts.MaxBodyBytes = 4 << 20
+	}
+	if opts.RequestTimeout <= 0 {
+		opts.RequestTimeout = 2 * time.Minute
+	}
+	s := &Server{opts: opts, log: opts.Logger.With("component", "api"), mux: http.NewServeMux()}
+	s.routes = s.routeTable()
+	for _, rt := range s.routes {
+		s.mux.Handle(rt.Method+" "+rt.Path, s.wrap(rt))
+	}
+	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		s.writeError(w, r, errf(http.StatusNotFound, "not_found", "no such endpoint"))
+	})
+	s.srv = &http.Server{
+		Handler:           s.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		// No WriteTimeout: WebSocket streams are long-lived; handler contexts carry RequestTimeout.
+		ErrorLog: slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
+	}
+	return s, nil
+}
+
+// Routes returns the route table (for the OpenAPI generator and tests).
+func (s *Server) Routes() []Route { return s.routes }
+
+// Handler returns the fully wrapped HTTP handler (middleware + router).
+func (s *Server) Handler() http.Handler {
+	var h http.Handler = s.mux
+	h = s.bodyLimit(h)
+	h = s.sourceFilter(h)
+	h = s.securityHeaders(h)
+	h = s.requestLog(h)
+	h = s.recoverer(h)
+	return h
+}
+
+// Serve accepts connections on ln until ctx is cancelled. With tlsConf != nil the listener is
+// upgraded to TLS (HTTP/2 enabled).
+func (s *Server) Serve(ctx context.Context, ln net.Listener, tlsConf *tls.Config) error {
+	errCh := make(chan error, 1)
+	if tlsConf != nil {
+		s.srv.TLSConfig = tlsConf
+		go func() { errCh <- s.srv.ServeTLS(ln, "", "") }()
+		s.log.Info("api listening", "addr", ln.Addr().String(), "tls", true)
+	} else {
+		go func() { errCh <- s.srv.Serve(ln) }()
+		s.log.Warn("api listening without TLS (development mode)", "addr", ln.Addr().String())
+	}
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return s.srv.Shutdown(shutdownCtx)
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Middleware
+
+type ctxKey int
+
+const reqInfoKey ctxKey = iota
+
+// reqInfo is per-request state shared between middleware, handlers and the audit writer.
+type reqInfo struct {
+	id     string
+	detail map[string]any
+}
+
+func info(r *http.Request) *reqInfo {
+	if ri, ok := r.Context().Value(reqInfoKey).(*reqInfo); ok {
+		return ri
+	}
+	return &reqInfo{detail: map[string]any{}}
+}
+
+// auditDetail records a key/value pair in the audit entry of the current request.
+func auditDetail(r *http.Request, key string, v any) { info(r).detail[key] = v }
+
+var reRequestID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+func newRequestID() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func (s *Server) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				if rec == http.ErrAbortHandler {
+					panic(rec)
+				}
+				s.log.Error("panic in handler", "path", r.URL.Path, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+				s.writeError(w, r, errf(http.StatusInternalServerError, "internal", "internal server error"))
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+	bytes  int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	n, err := w.ResponseWriter.Write(b)
+	w.bytes += n
+	return n, err
+}
+
+// Unwrap lets http.ResponseController reach Hijack/Flush for WebSocket upgrades.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (s *Server) requestLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.Header.Get("X-Request-ID")
+		if !reRequestID.MatchString(id) {
+			id = newRequestID()
+		}
+		ri := &reqInfo{id: id, detail: map[string]any{}}
+		r = r.WithContext(context.WithValue(r.Context(), reqInfoKey, ri))
+		w.Header().Set("X-Request-ID", id)
+		sw := &statusWriter{ResponseWriter: w}
+		start := s.opts.Now()
+		next.ServeHTTP(sw, r)
+		lvl := slog.LevelDebug
+		if sw.status >= 500 {
+			lvl = slog.LevelWarn
+		}
+		s.log.Log(r.Context(), lvl, "request", "id", id, "method", r.Method, "path", r.URL.Path, "status", sw.status,
+			"bytes", sw.bytes, "ms", s.opts.Now().Sub(start).Milliseconds(), "src", clientIP(r))
+	})
+}
+
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		h.Set("Cache-Control", "no-store")
+		if !s.opts.InsecureCookies {
+			h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) sourceFilter(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.view().sourceAllowed(clientIP(r)) {
+			s.log.Warn("request from disallowed source", "src", clientIP(r), "path", r.URL.Path)
+			s.writeError(w, r, errf(http.StatusForbidden, "auth.source_not_allowed", "management access from this address is not allowed"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) bodyLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, s.opts.MaxBodyBytes)
+		}
+		next.ServeHTTP(w, r)
+	})
+}

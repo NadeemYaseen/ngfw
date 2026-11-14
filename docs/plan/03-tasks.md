@@ -159,8 +159,8 @@ Owner column is filled when staffing is known.
 | AGT-03 | govpp renderer framework: desired-state reconciliation for interfaces, IPs, routes, VRFs, ACLs, NAT, tunnels; idempotent; readback & drift detection | 1 | L | AGT-02, DP-06 | todo |
 | AGT-04 | Renderers for FRR/Kea/Unbound/strongSwan/Suricata/systemd with validation (`-T` style dry-runs) | 1 | L | AGT-03, ENG-01..04 | todo |
 | AGT-05 | Telemetry pipeline framework: sources (stats, IPFIX, EVE, leases) → batcher → ClickHouse (local/remote) with disk-backed buffer and backpressure | 1 | M | AGT-01, TEL-04 | todo |
-| AGT-06 | Local API: REST (OpenAPI 3.1) + gRPC + WebSocket live streams; authn (local users, API keys), authz (roles), audit log | 1 | M | AGT-02 | todo |
-| AGT-07 | Central link: enrollment (token → mTLS cert), bidirectional gRPC stream (config push, telemetry, commands), offline operation & reconciliation | 2 | M | AGT-06, CEN-02 | todo |
+| AGT-06 | Local API: REST (OpenAPI 3.1, generated from the route table) + WebSocket live streams; authn (local users with Argon2id, first-boot setup, API keys), authz (roles, matrix-tested), hash-chained audit log, TLS 1.3 listener. gRPC surface moved to AGT-07 (ADR-0009) | 1 | M | AGT-02 | done |
+| AGT-07 | Central link: enrollment (token → mTLS cert), bidirectional gRPC stream (config push, telemetry, commands) reusing AGT-06 permissions, offline operation & reconciliation | 2 | M | AGT-06, CEN-02 | todo |
 | AGT-08 | Updater: RAUC bundle fetch (from Central or URL), verify, staged install, maintenance windows, rollback reporting | 1 | M | OS-03, AGT-06 | todo |
 | AGT-09 | Backup/restore (config + secrets), factory reset, config snapshots | 1 | S | AGT-02 | todo |
 | AGT-10 | HA pair: peer discovery, config sync, VRRP orchestration, failover tests | 3 | L | DP-09, AGT-02 | todo |

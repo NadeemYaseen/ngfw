@@ -84,6 +84,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | sirupsen/logrus | 1.10.x | MIT | required by govpp for its internal logging; agent itself uses log/slog | approved (transitive) |
 | beorn7/perks, cespare/xxhash, prometheus/{client_model,common,procfs}, munnerz/goautoneg, golang.org/x/sys, google.golang.org/protobuf | indirect via client_golang | MIT / MIT / Apache-2.0 / BSD-3 / BSD-3 / BSD-3 | indirect Go deps | approved |
 | fsnotify/fsnotify, ftrvxmtrx/fd, kylelemons/godebug, lunixbochs/struc | indirect via govpp | BSD-3 / MIT / Apache-2.0 / MIT | indirect Go deps | approved |
+| golang.org/x/crypto | 0.59.0 | BSD-3-Clause | Argon2id password hashing and bcrypt verification for local API accounts (AGT-06) | approved |
+| coder/websocket (github.com/coder/websocket) | 1.8.15 | ISC | WebSocket server for local API live event streams (AGT-06); pure Go, no transitive deps | approved |
 
 ### Explicitly rejected
 

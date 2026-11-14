@@ -1,0 +1,135 @@
+package api
+
+import (
+	"net/http"
+
+	"github.com/gencore/ngfw/agent/internal/configstore"
+	"github.com/gencore/ngfw/agent/internal/version"
+	"github.com/gencore/ngfw/pkg/appconfig"
+)
+
+// JSONPatch is an RFC 6902 patch document (documentation type for PATCH /config/candidate).
+type JSONPatch []JSONPatchOp
+
+// JSONPatchOp is one RFC 6902 operation.
+type JSONPatchOp struct {
+	Op    string `json:"op" jsonschema:"required,enum=add,enum=remove,enum=replace,enum=move,enum=copy,enum=test"`
+	Path  string `json:"path" jsonschema:"required,description=JSON Pointer (RFC 6901)"`
+	From  string `json:"from,omitempty" jsonschema:"description=Source pointer for move/copy"`
+	Value any    `json:"value,omitempty"`
+}
+
+var (
+	paramN      = Param{Name: "n", In: "path", Required: true, Description: "Configuration version number", Schema: map[string]any{"type": "integer", "minimum": 1}}
+	paramName   = Param{Name: "name", In: "path", Required: true, Description: "Local user name", Schema: map[string]any{"type": "string"}}
+	paramKeyID  = Param{Name: "id", In: "path", Required: true, Description: "API key id", Schema: map[string]any{"type": "string"}}
+	paramLimit  = Param{Name: "limit", In: "query", Description: "Page size (default 100, max 1000)", Schema: map[string]any{"type": "integer", "minimum": 1, "maximum": 1000}}
+	paramBefore = Param{Name: "before", In: "query", Description: "Return items with a number lower than this (paging)", Schema: map[string]any{"type": "integer", "minimum": 1}}
+)
+
+// routeTable declares every operation. Order determines the OpenAPI document order.
+func (s *Server) routeTable() []Route {
+	const (
+		tagAuth   = "auth"
+		tagConfig = "config"
+		tagSystem = "system"
+		tagAudit  = "audit"
+		tagEvents = "events"
+	)
+	return []Route{
+		// --- public -----------------------------------------------------------------------
+		{Method: http.MethodGet, Path: "/api/v1/openapi.json", OperationID: "meta.openapi", Tag: tagSystem, Permission: PermNone,
+			Summary: "OpenAPI 3.1 document of this API", Handler: s.handleOpenAPI},
+		{Method: http.MethodGet, Path: "/api/v1/schemas/config", OperationID: "meta.config_schema", Tag: tagSystem, Permission: PermNone,
+			Summary: "JSON Schema (draft 2020-12) of the appliance configuration document", Handler: s.handleConfigSchema},
+		{Method: http.MethodGet, Path: "/api/v1/auth/setup", OperationID: "auth.setup_status", Tag: tagAuth, Permission: PermNone,
+			Summary: "Whether first-boot credential setup is required", Response: SetupStatus{}, Handler: s.handleSetupStatus},
+		{Method: http.MethodPost, Path: "/api/v1/auth/setup", OperationID: "auth.setup", Tag: tagAuth, Permission: PermNone,
+			Summary:     "Set the first admin password (only while no admin has a credential)",
+			Description: "Allowed without authentication only while setup is required. The user must be an enabled admin of the running configuration whose password_hash is a secret:// reference. Rate limited per source address.",
+			Request:     SetupRequest{}, Handler: s.handleSetup},
+		{Method: http.MethodPost, Path: "/api/v1/auth/login", OperationID: "auth.login", Tag: tagAuth, Permission: PermNone,
+			Summary:     "Log in with a local user",
+			Description: "Returns a bearer token and sets the gencore_session cookie (HttpOnly, SameSite=Strict). Cookie-authenticated mutating requests must send X-CSRF-Token. Five failures lock the account for 15 minutes; attempts are rate limited per source address.",
+			Request:     LoginRequest{}, Response: LoginResponse{}, Handler: s.handleLogin},
+
+		// --- session / self ---------------------------------------------------------------
+		{Method: http.MethodGet, Path: "/api/v1/auth/session", OperationID: "auth.session", Tag: tagAuth, Permission: PermSelf,
+			Summary: "Describe the calling principal and its permissions", Response: SessionInfo{}, Handler: s.handleSession},
+		{Method: http.MethodPost, Path: "/api/v1/auth/logout", OperationID: "auth.logout", Tag: tagAuth, Permission: PermSelf, SessionOnly: true, Audit: true,
+			Summary: "Revoke the current session", Handler: s.handleLogout},
+		{Method: http.MethodPut, Path: "/api/v1/auth/password", OperationID: "auth.change_password", Tag: tagAuth, Permission: PermSelf, SessionOnly: true, Audit: true,
+			Summary: "Change the caller's password (revokes the caller's other sessions)", Request: ChangePasswordRequest{}, Handler: s.handleChangePassword},
+
+		// --- user administration ------------------------------------------------------------
+		{Method: http.MethodGet, Path: "/api/v1/auth/users", OperationID: "users.list", Tag: tagAuth, Permission: PermUsersManage,
+			Summary: "List local users of the running configuration", Response: UserList{}, Handler: s.handleUsers},
+		{Method: http.MethodPut, Path: "/api/v1/auth/users/{name}/password", OperationID: "users.reset_password", Tag: tagAuth, Permission: PermUsersManage, Audit: true,
+			Summary: "Set a user's password (revokes that user's sessions)", Params: []Param{paramName}, Request: ResetPasswordRequest{}, Handler: s.handleResetPassword},
+		{Method: http.MethodDelete, Path: "/api/v1/auth/users/{name}/sessions", OperationID: "users.revoke_sessions", Tag: tagAuth, Permission: PermUsersManage, Audit: true,
+			Summary: "Revoke all sessions of a user", Params: []Param{paramName}, Handler: s.handleRevokeUserSessions},
+		{Method: http.MethodGet, Path: "/api/v1/auth/sessions", OperationID: "sessions.list", Tag: tagAuth, Permission: PermUsersManage,
+			Summary: "List live sessions", Response: SessionList{}, Handler: s.handleSessions},
+		{Method: http.MethodGet, Path: "/api/v1/auth/api-keys", OperationID: "apikeys.list", Tag: tagAuth, Permission: PermAPIKeysManage,
+			Summary: "List API keys", Response: APIKeyList{}, Handler: s.handleAPIKeys},
+		{Method: http.MethodPost, Path: "/api/v1/auth/api-keys", OperationID: "apikeys.create", Tag: tagAuth, Permission: PermAPIKeysManage, Audit: true, Status: http.StatusCreated,
+			Summary: "Create an API key (the token is returned once)", Request: APIKeyCreateRequest{}, Response: APIKeyCreateResponse{}, Handler: s.handleAPIKeyCreate},
+		{Method: http.MethodDelete, Path: "/api/v1/auth/api-keys/{id}", OperationID: "apikeys.delete", Tag: tagAuth, Permission: PermAPIKeysManage, Audit: true,
+			Summary: "Revoke an API key", Params: []Param{paramKeyID}, Handler: s.handleAPIKeyDelete},
+
+		// --- configuration --------------------------------------------------------------------
+		{Method: http.MethodGet, Path: "/api/v1/config/status", OperationID: "config.status", Tag: tagConfig, Permission: PermConfigRead,
+			Summary: "Running version, candidate presence, pending confirm and degraded state", Response: ConfigStatus{}, Handler: s.handleConfigStatus},
+		{Method: http.MethodGet, Path: "/api/v1/config/running", OperationID: "config.running", Tag: tagConfig, Permission: PermConfigRead,
+			Summary: "The running configuration", Response: ConfigDocument{}, Handler: s.handleConfigRunning},
+		{Method: http.MethodGet, Path: "/api/v1/config/export", OperationID: "config.export", Tag: tagConfig, Permission: PermConfigRead, Audit: true,
+			Summary: "Download the running configuration as a JSON file", Description: "Secrets are referenced (secret://), never included.", Response: appconfig.Config{}, Handler: s.handleConfigExport},
+		{Method: http.MethodGet, Path: "/api/v1/config/candidate", OperationID: "config.candidate", Tag: tagConfig, Permission: PermConfigRead,
+			Summary: "The candidate configuration with semantic validation findings", Response: CandidateResponse{}, Handler: s.handleCandidateGet},
+		{Method: http.MethodPut, Path: "/api/v1/config/candidate", OperationID: "config.candidate_replace", Tag: tagConfig, Permission: PermConfigWrite, Audit: true,
+			Summary: "Replace the candidate with a full document", Description: "The document is migrated to the current schema_version and decoded strictly (unknown fields are rejected). Semantic findings are returned but do not block storing the candidate.",
+			Request: appconfig.Config{}, Response: CandidateResponse{}, Handler: s.handleCandidatePut},
+		{Method: http.MethodPatch, Path: "/api/v1/config/candidate", OperationID: "config.candidate_patch", Tag: tagConfig, Permission: PermConfigWrite, Audit: true,
+			Summary: "Apply an RFC 6902 JSON Patch to the candidate (or to the running document when none exists)",
+			Request: JSONPatch{}, RequestMedia: "application/json-patch+json", Response: CandidateResponse{}, Handler: s.handleCandidatePatch},
+		{Method: http.MethodDelete, Path: "/api/v1/config/candidate", OperationID: "config.candidate_discard", Tag: tagConfig, Permission: PermConfigWrite, Audit: true,
+			Summary: "Discard the candidate", Handler: s.handleCandidateDelete},
+		{Method: http.MethodPost, Path: "/api/v1/config/validate", OperationID: "config.validate", Tag: tagConfig, Permission: PermConfigWrite,
+			Summary: "Validate the candidate (semantics + engine dry-runs)", Response: ValidateResponse{}, Handler: s.handleValidate},
+		{Method: http.MethodPost, Path: "/api/v1/config/commit", OperationID: "config.commit", Tag: tagConfig, Permission: PermConfigCommit, Audit: true,
+			Summary: "Commit the candidate", Description: "Validates, stores a new version and applies it. On apply failure the previous configuration is restored and the version is recorded with result failed (HTTP 500, code config.apply_failed). With confirm_timeout the commit reverts automatically unless confirmed.",
+			Request: CommitRequest{}, Response: configstore.Version{}, Handler: s.handleCommit},
+		{Method: http.MethodPost, Path: "/api/v1/config/confirm", OperationID: "config.confirm", Tag: tagConfig, Permission: PermConfigCommit, Audit: true,
+			Summary: "Confirm a provisional commit", Response: configstore.Version{}, Handler: s.handleConfirm},
+		{Method: http.MethodPost, Path: "/api/v1/config/rollback/{n}", OperationID: "config.rollback", Tag: tagConfig, Permission: PermConfigCommit, Audit: true,
+			Summary: "Re-apply the document of version n as a new version", Params: []Param{paramN}, Request: CommitRequest{}, Response: configstore.Version{}, Handler: s.handleRollback},
+		{Method: http.MethodGet, Path: "/api/v1/config/versions", OperationID: "config.versions", Tag: tagConfig, Permission: PermConfigRead,
+			Summary: "List version metadata, newest first", Params: []Param{paramLimit, paramBefore}, Response: VersionList{}, Handler: s.handleVersions},
+		{Method: http.MethodGet, Path: "/api/v1/config/versions/{n}", OperationID: "config.version", Tag: tagConfig, Permission: PermConfigRead,
+			Summary: "A stored version with its document", Params: []Param{paramN}, Response: ConfigDocument{}, Handler: s.handleVersionGet},
+		{Method: http.MethodGet, Path: "/api/v1/config/diff", OperationID: "config.diff", Tag: tagConfig, Permission: PermConfigRead,
+			Summary: "Diff two documents (RFC 7386 merge patch + unified text)",
+			Params: []Param{
+				{Name: "from", In: "query", Description: "Base version (default: running)", Schema: map[string]any{"type": "integer", "minimum": 1}},
+				{Name: "to", In: "query", Description: "Target version; 0 or absent = candidate", Schema: map[string]any{"type": "integer", "minimum": 0}},
+			}, Response: configstore.Diff{}, Handler: s.handleDiff},
+
+		// --- system / audit / events ----------------------------------------------------------
+		{Method: http.MethodGet, Path: "/api/v1/system/version", OperationID: "system.version", Tag: tagSystem, Permission: PermSystemRead,
+			Summary: "Agent build information", Response: version.Info{}, Handler: s.handleVersion},
+		{Method: http.MethodGet, Path: "/api/v1/system/health", OperationID: "system.health", Tag: tagSystem, Permission: PermSystemRead,
+			Summary: "Readiness checks (vpp, config, ...)", Response: HealthResponse{}, Handler: s.handleHealth},
+		{Method: http.MethodGet, Path: "/api/v1/audit", OperationID: "audit.list", Tag: tagAudit, Permission: PermAuditRead,
+			Summary: "Audit log entries, newest first", Params: []Param{paramLimit, paramBefore}, Response: AuditPage{}, Handler: s.handleAudit},
+		{Method: http.MethodGet, Path: "/api/v1/audit/verify", OperationID: "audit.verify", Tag: tagAudit, Permission: PermAuditRead,
+			Summary: "Re-hash the audit chain and report its integrity", Response: AuditVerifyResponse{}, Handler: s.handleAuditVerify},
+		{Method: http.MethodGet, Path: "/api/v1/events", OperationID: "events.stream", Tag: tagEvents, Permission: PermEventsRead, WebSocket: true,
+			Summary:     "WebSocket stream of configuration, health and data-plane events",
+			Description: "Upgrade to WebSocket. The first message is type \"hello\"; subsequent messages are Event objects (config.* carry a configstore Event, vpp.state carries {state}). Slow consumers are disconnected with close code 1013.",
+			Response:    EventMessage{}, Handler: s.handleEvents},
+	}
+}
+
+// RouteTable returns the declared routes of a zero Server (for the OpenAPI CLI); handlers are
+// bound to the receiver but never invoked.
+func (s *Server) RouteTable() []Route { return s.routeTable() }

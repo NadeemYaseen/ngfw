@@ -6,20 +6,49 @@ Update at the end of every working session. Newest entry first.
 
 - **Phase:** 0 (Foundations) in progress. Everything that can be built without hardware is done or
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
-- **Done (Phase 0/1 pre-work):** INF-01, INF-02, INF-03, DP-01, DP-02, FW-01, TEL-02, TEL-04,
-  PERF-01, AGT-01, AGT-02, UI-01, QA-01, SEC-01, INF-04. Design docs: `docs/plan/06-ipfix-design.md`,
-  `docs/plan/07-config-store-design.md`, `docs/qa/test-strategy.md`, `docs/security/threat-model-*.md`.
+- **Done (Phase 0/1 pre-work):** INF-01, INF-02, INF-03, INF-04, DP-01, DP-02, FW-01, TEL-02, TEL-04,
+  PERF-01, AGT-01, AGT-02, AGT-06, UI-01, QA-01, SEC-01. Design docs: `docs/plan/06-ipfix-design.md`,
+  `docs/plan/07-config-store-design.md`, `docs/qa/test-strategy.md`, `docs/security/threat-model-*.md`,
+  ADR-0009 (local API auth/audit).
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
-  2. AGT-03 renderer framework (govpp shadow model, reconciliation) implementing `configstore.Applier`;
-     then AGT-06 local API exposing the store (`/api/v1/config/...`).
+  2. AGT-03 renderer framework (govpp shadow model, reconciliation) implementing `configstore.Applier`
+     (needs the first VPP build); AGT-09 backup/restore and UI-02 (setup wizard, users, API keys
+     pages against the new API) can proceed now.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
-  4. DP-03 baseline benchmarks once LAB-01 hardware exists; AGT-06 local API and AGT-09 backup/restore
-     can proceed on the config store now.
+  4. DP-03 baseline benchmarks once LAB-01 hardware exists.
   5. Run the first full VPP build on the CI runner (`dataplane-nightly.yml`); this box lacks the disk.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-14 — AGT-06 local management API (Claude)
+
+- `agent/internal/api`: HTTPS REST API over the config store, declared in one route table that
+  drives routing, per-route permissions, audit action names and the generated OpenAPI 3.1 document
+  (`api/openapi/agent.v1.json`, `make schema`, CI diff-checked). Endpoints: first-boot setup, login/
+  logout/session, password change/reset, users, sessions, API keys, config status/running/export/
+  candidate (PUT full, PATCH RFC 6902, DELETE)/validate/commit (incl. commit-confirmed)/confirm/
+  rollback/versions/diff, system version/health, audit list/verify, config schema, and a WebSocket
+  event stream (`/api/v1/events`: store events + VPP state).
+- Security model (ADR-0009): roles auditor ⊂ operator ⊂ admin re-read from the running config per
+  request; Argon2id passwords held as `secret://` references (no default password; setup endpoint or
+  `gencore-agent set-password` creates the first credential); lockout + per-IP rate limit; in-memory
+  sessions with absolute + idle lifetime; HttpOnly/SameSite=Strict cookie + CSRF token for browsers,
+  bearer tokens / `X-API-Key` for clients; API keys with role ≤ creator and optional expiry stored
+  as fingerprints; `system.api.allowed_cidrs` source filter (loopback always allowed); TLS 1.3 with
+  a self-signed bootstrap certificate; RFC 9457 problem responses; security headers.
+- `agent/internal/audit`: hash-chained append-only JSON Lines log with rotation and `Verify`
+  (startup + `GET /api/v1/audit/verify`); mutations, exports, logins, lockouts and denied requests
+  are recorded. `agent/internal/auth`, `secrets`, `events` support packages.
+- `configstore` gained `Options.OnEvent` and `RunningMeta()`; `agentcfg` gained the `api` section
+  (listener, TLS files, dev-only plaintext on loopback, session/lockout knobs).
+- Tests: authorization matrix over every route × role, setup flow, lockout/rate limit, CSRF, API
+  keys, password management, source filter, WebSocket stream, error mapping incl. apply failure,
+  TLS bootstrap, audit chain tamper/rotation, CLI subcommands. `go test -race ./...` green.
+- Dependencies registered: golang.org/x/crypto 0.59.0 (BSD-3), coder/websocket 1.8.15 (ISC).
+- Scope note: gRPC was listed under AGT-06; it is only needed by the Central link and moved to
+  AGT-07 (ADR-0009). AGT-06 → done.
 
 ### 2026-11-14 — AGT-02 transactional configuration store (Claude)
 

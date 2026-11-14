@@ -107,12 +107,34 @@ func (NoopApplier) DryRun(context.Context, *appconfig.Config) (appconfig.Problem
 // Apply does nothing.
 func (NoopApplier) Apply(context.Context, *appconfig.Config, *appconfig.Config) error { return nil }
 
+// EventKind identifies a store state change.
+type EventKind string
+
+const (
+	EventCandidateChanged   EventKind = "config.candidate_changed"
+	EventCandidateDiscarded EventKind = "config.candidate_discarded"
+	EventCommitted          EventKind = "config.committed" // also rollback and revert; see Version.Kind
+	EventCommitFailed       EventKind = "config.commit_failed"
+	EventConfirmed          EventKind = "config.confirmed"
+)
+
+// Event describes a store state change delivered to Options.OnEvent.
+type Event struct {
+	Kind    EventKind `json:"kind"`
+	Version *Version  `json:"version,omitempty"` // the version created (commit/rollback/revert/failed) or confirmed
+	Running uint64    `json:"running"`           // running version after the change
+	Pending bool      `json:"pending"`           // a commit-confirm is outstanding
+}
+
 // Options configures a Store.
 type Options struct {
 	Dir     string
 	Applier Applier // nil → NoopApplier
 	Logger  *slog.Logger
 	Now     func() time.Time // nil → time.Now
+	// OnEvent is called synchronously after every state change while the store lock is held.
+	// It must return quickly and must not call back into the Store.
+	OnEvent func(Event)
 	// Validate overrides semantic validation (tests); nil → appconfig.Validate.
 	Validate func(*appconfig.Config) appconfig.Problems
 	// RevertTimeout bounds the Applier calls made by an automatic revert.
@@ -240,6 +262,19 @@ func (s *Store) versionPath(n uint64) string {
 	return filepath.Join(s.versionsDir(), fmt.Sprintf("%09d.json", n))
 }
 
+// emit delivers an event to Options.OnEvent (caller holds s.mu).
+func (s *Store) emit(kind EventKind, v *Version) {
+	if s.opts.OnEvent == nil {
+		return
+	}
+	ev := Event{Kind: kind, Running: s.idx.Running, Pending: s.idx.Pending != nil}
+	if v != nil {
+		vv := *v
+		ev.Version = &vv
+	}
+	s.opts.OnEvent(ev)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Read side
 
@@ -248,6 +283,13 @@ func (s *Store) Running() (*appconfig.Config, Version) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return clone(s.running), s.versionMeta(s.idx.Running)
+}
+
+// RunningMeta returns the running version metadata without copying the document.
+func (s *Store) RunningMeta() Version {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.versionMeta(s.idx.Running)
 }
 
 // Candidate returns a copy of the candidate, or nil,false when none exists.
@@ -438,9 +480,13 @@ func (s *Store) DiscardCandidate() error {
 	if s.closed {
 		return ErrClosed
 	}
+	had := s.candidate != nil
 	s.candidate = nil
 	if err := os.Remove(s.candPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("configstore: remove candidate: %w", err)
+	}
+	if had {
+		s.emit(EventCandidateDiscarded, nil)
 	}
 	return nil
 }
@@ -454,6 +500,7 @@ func (s *Store) setCandidateLocked(cfg *appconfig.Config) error {
 		return err
 	}
 	s.candidate = cfg
+	s.emit(EventCandidateChanged, nil)
 	return nil
 }
 
@@ -505,6 +552,7 @@ func (s *Store) Commit(ctx context.Context, opts CommitOptions) (Version, error)
 	if err := os.Remove(s.candPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		s.log.Warn("remove candidate after commit", "err", err)
 	}
+	s.emit(EventCandidateDiscarded, nil)
 	return v, nil
 }
 
@@ -575,6 +623,7 @@ func (s *Store) commitLocked(ctx context.Context, doc *appconfig.Config, kind Ki
 		if err := s.writeIndex(); err != nil {
 			return v, err
 		}
+		s.emit(EventCommitFailed, &v)
 		return v, &ApplyError{Version: n, Err: applyErr, RollbackErr: rbErr}
 	}
 
@@ -592,6 +641,7 @@ func (s *Store) commitLocked(ctx context.Context, doc *appconfig.Config, kind Ki
 		return v, err
 	}
 	s.log.Info("configuration committed", "version", n, "kind", kind, "author", opts.Author, "source", opts.Source, "confirm_timeout", opts.ConfirmTimeout)
+	s.emit(EventCommitted, &v)
 	return v, nil
 }
 
@@ -612,6 +662,8 @@ func (s *Store) Confirm() error {
 		return err
 	}
 	s.log.Info("configuration confirmed", "version", n)
+	v := s.versionMeta(n)
+	s.emit(EventConfirmed, &v)
 	return nil
 }
 
