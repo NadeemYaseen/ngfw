@@ -7,20 +7,35 @@ Update at the end of every working session. Newest entry first.
 - **Phase:** 0 (Foundations) in progress. Everything that can be built without hardware is done or
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done (Phase 0/1 pre-work):** INF-01, INF-02, INF-03, INF-04, DP-01, DP-02, FW-01, TEL-02, TEL-04,
-  PERF-01, AGT-01, AGT-02, AGT-06, AGT-09, UI-01, QA-01, SEC-01. Design docs: `docs/plan/06-ipfix-design.md`,
+  PERF-01, AGT-01, AGT-02, AGT-05, AGT-06, AGT-09, UI-01, QA-01, SEC-01. Design docs: `docs/plan/06-ipfix-design.md`,
   `docs/plan/07-config-store-design.md`, `docs/qa/test-strategy.md`, `docs/security/threat-model-*.md`,
   ADR-0009 (local API auth/audit).
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 renderer framework (govpp shadow model, reconciliation) implementing `configstore.Applier`
-     (needs the first VPP build); AGT-05 telemetry framework and UI-03/UI-04 (networking and policy
-     pages on top of the UI-02 client) can proceed now.
+     (needs the first VPP build); TEL-03 IPFIX collector and IDS-05 EVE consumer as telemetry sources,
+     TEL-01 stats exporter, and UI-03/UI-04 (networking and policy pages) can proceed now.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
   5. Run the first full VPP build on the CI runner (`dataplane-nightly.yml`); this box lacks the disk.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-15 — AGT-05 telemetry pipeline (Claude)
+
+- `agent/internal/telemetry` (ADR-0010): ClickHouse HTTP sink (`INSERT … FORMAT JSONEachRow`,
+  gzip, no new dependency), per-table batchers with max rows/bytes/age policies, disk spill
+  under `<data_dir>/telemetry` with a byte quota and in-order replay after recovery, exponential
+  sink backoff, per-table backpressure (drop-newest for flows, evict-oldest for alerts), bounded
+  in-memory queues, non-retryable 4xx batches discarded, Prometheus metrics, `Status()` and a
+  `telemetry` readiness check that fails only when data is being lost. `Source` interface with
+  supervised restarts; first source `HealthSource` writes `device_health` (VPP interface counters
+  via the stats segment, agent runtime). `agent/internal/deviceid` provides the appliance UUID.
+- `agentcfg` gained the `telemetry` section; the agent wires the pipeline, registers the six v1
+  tables with their policies and exposes the metrics on the operational port.
+- 9 tests incl. race detector (fake ClickHouse HTTP server: batching, spill/replay order, quota
+  policies, memory cap, non-retryable, backoff window, health source, disk recovery). AGT-05 → done.
 
 ### 2026-11-14 — UI-02 setup wizard, authentication and System area (Claude)
 

@@ -48,6 +48,18 @@ environment variable `GENCORE_AGENT_<KEY>` (e.g. `GENCORE_AGENT_VPP_API_SOCKET`)
     "reconnect_min": "500ms",
     "reconnect_max": "30s"
   },
+  "telemetry": {
+    "disabled": false,
+    "clickhouse_url": "http://127.0.0.1:8123",
+    "database": "gencore",
+    "username": "",
+    "password_file": "",
+    "flush_interval": "2s",
+    "batch_rows": 10000,
+    "batch_bytes": 4194304,
+    "disk_quota_bytes": 536870912,
+    "health_interval": "10s"
+  },
   "api": {
     "disabled": false,
     "listen_addr": ":443",
@@ -72,7 +84,7 @@ self-signed on first start; replace them with an operator certificate for produc
 | Path | Purpose |
 |---|---|
 | `GET /healthz` | liveness: process is up |
-| `GET /readyz` | readiness: runs registered checks (`vpp`, `config`), 503 + JSON when any fails |
+| `GET /readyz` | readiness: runs registered checks (`vpp`, `config`, `telemetry`), 503 + JSON when any fails |
 | `GET /version` | build info |
 | `GET /metrics` | Prometheus: Go/process metrics, `gencore_vpp_connected`, `gencore_vpp_reconnects_total`, `gencore_vpp_connect_failures_total` |
 
@@ -106,6 +118,19 @@ every route declares one permission and `TestAuthzMatrix` checks the matrix. Loc
 Audit: `<data_dir>/audit/audit.jsonl`, hash-chained JSON Lines (rotated by size); every mutation,
 export, login attempt, lockout and denied request is recorded; `GET /api/v1/audit/verify` re-hashes
 the chain.
+
+## Telemetry pipeline (AGT-05)
+
+`internal/telemetry` batches rows per ClickHouse table and inserts them through the HTTP
+interface (`INSERT … FORMAT JSONEachRow`, gzip). When ClickHouse is unreachable, batches spill to
+`<data_dir>/telemetry/<table>/` (quota `telemetry.disk_quota_bytes`) and are replayed in order
+once it answers again; flow-like tables drop the newest data when the quota is reached, alert-like
+tables evict the oldest. Rows carry `device_id` from `<data_dir>/device-id`. The `telemetry`
+readiness check fails only when data is being lost. Metrics: `gencore_telemetry_rows_total`,
+`gencore_telemetry_batches_total`, `gencore_telemetry_flush_seconds`,
+`gencore_telemetry_disk_buffer_bytes`, `gencore_telemetry_sink_up`. The first source samples
+`device_health` (VPP interface counters, agent runtime) every `telemetry.health_interval`.
+Design: `docs/adr/0010-telemetry-pipeline.md`.
 
 ## VPP connection behaviour
 
@@ -150,6 +175,8 @@ internal/auth/       Argon2id/bcrypt passwords, in-memory sessions, persisted AP
 internal/audit/      hash-chained append-only audit log with rotation and verification
 internal/secrets/    file-backed secret:// resolver (SEC-05 baseline)
 internal/events/     non-blocking in-process event bus
+internal/telemetry/  ClickHouse HTTP sink, per-table batchers, disk spill/replay, device_health source
+internal/deviceid/   stable appliance UUID (<data_dir>/device-id)
 internal/health/     /healthz /readyz /version /metrics, readiness check registry
 internal/vppconn/    VPP binary API connection manager, backoff, stats reader
 internal/version/    build info

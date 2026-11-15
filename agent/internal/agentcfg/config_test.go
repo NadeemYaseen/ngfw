@@ -141,3 +141,27 @@ func TestAPIValidation(t *testing.T) {
 		t.Fatalf("env overrides not applied: %+v", cfg.API)
 	}
 }
+
+func TestTelemetryValidation(t *testing.T) {
+	cfg := Default()
+	cfg.Telemetry.ClickHouseURL = "localhost:8123"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "clickhouse_url") {
+		t.Fatalf("bad url accepted: %v", err)
+	}
+	cfg.Telemetry.Disabled = true
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("disabled telemetry should skip checks: %v", err)
+	}
+	cfg = Default()
+	if err := cfg.applyEnv(func(k string) (string, bool) {
+		if k == EnvPrefix+"TELEMETRY_CLICKHOUSE_URL" {
+			return "https://central.example:8443", true
+		}
+		return "", false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Telemetry.ClickHouseURL != "https://central.example:8443" {
+		t.Fatalf("env override not applied: %+v", cfg.Telemetry)
+	}
+}

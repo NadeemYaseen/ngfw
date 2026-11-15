@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -77,14 +78,35 @@ type API struct {
 	MaxBodyBytes int64 `json:"max_body_bytes"`
 }
 
+// Telemetry holds the ClickHouse writer settings (AGT-05, ADR-0010). Retention is appliance
+// configuration (telemetry.retention); these are process-level knobs.
+type Telemetry struct {
+	Disabled bool `json:"disabled"`
+	// ClickHouseURL is the HTTP interface of the local or Central ClickHouse.
+	ClickHouseURL string `json:"clickhouse_url"`
+	Database      string `json:"database"`
+	Username      string `json:"username"`
+	// PasswordFile holds the ClickHouse password (0600); empty = no authentication.
+	PasswordFile string `json:"password_file"`
+	// FlushInterval / BatchRows / BatchBytes bound the in-memory batches.
+	FlushInterval Duration `json:"flush_interval"`
+	BatchRows     int      `json:"batch_rows"`
+	BatchBytes    int      `json:"batch_bytes"`
+	// DiskQuotaBytes bounds the spill buffer under <data_dir>/telemetry (0 disables spilling).
+	DiskQuotaBytes int64 `json:"disk_quota_bytes"`
+	// HealthInterval is the device_health sampling period.
+	HealthInterval Duration `json:"health_interval"`
+}
+
 // Config is the agent process configuration.
 type Config struct {
-	ListenAddr string `json:"listen_addr"`
-	DataDir    string `json:"data_dir"`
-	LogLevel   string `json:"log_level"`
-	LogFormat  string `json:"log_format"`
-	VPP        VPP    `json:"vpp"`
-	API        API    `json:"api"`
+	ListenAddr string    `json:"listen_addr"`
+	DataDir    string    `json:"data_dir"`
+	LogLevel   string    `json:"log_level"`
+	LogFormat  string    `json:"log_format"`
+	VPP        VPP       `json:"vpp"`
+	API        API       `json:"api"`
+	Telemetry  Telemetry `json:"telemetry"`
 }
 
 // Default returns the built-in defaults.
@@ -107,6 +129,15 @@ func Default() Config {
 			LockoutThreshold: 5,
 			LockoutDuration:  Duration(15 * time.Minute),
 			MaxBodyBytes:     4 << 20,
+		},
+		Telemetry: Telemetry{
+			ClickHouseURL:  "http://127.0.0.1:8123",
+			Database:       "gencore",
+			FlushInterval:  Duration(2 * time.Second),
+			BatchRows:      10000,
+			BatchBytes:     4 << 20,
+			DiskQuotaBytes: 512 << 20,
+			HealthInterval: Duration(10 * time.Second),
 		},
 	}
 }
@@ -181,7 +212,17 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) error {
 	if v, ok := lookup(EnvPrefix + "API_DISABLED"); ok {
 		c.API.Disabled = v == "1" || strings.EqualFold(v, "true")
 	}
-	return dur("API_SESSION_TTL", &c.API.SessionTTL)
+	if err := dur("API_SESSION_TTL", &c.API.SessionTTL); err != nil {
+		return err
+	}
+	str("TELEMETRY_CLICKHOUSE_URL", &c.Telemetry.ClickHouseURL)
+	str("TELEMETRY_DATABASE", &c.Telemetry.Database)
+	str("TELEMETRY_USERNAME", &c.Telemetry.Username)
+	str("TELEMETRY_PASSWORD_FILE", &c.Telemetry.PasswordFile)
+	if v, ok := lookup(EnvPrefix + "TELEMETRY_DISABLED"); ok {
+		c.Telemetry.Disabled = v == "1" || strings.EqualFold(v, "true")
+	}
+	return nil
 }
 
 // isLoopbackListen reports whether addr binds only to a loopback interface.
@@ -243,6 +284,23 @@ func (c *Config) Validate() error {
 		}
 		if c.API.MaxBodyBytes < 64*1024 {
 			errs = append(errs, errors.New("api.max_body_bytes must be at least 65536"))
+		}
+	}
+	if !c.Telemetry.Disabled {
+		if u, err := url.Parse(c.Telemetry.ClickHouseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, fmt.Errorf("telemetry.clickhouse_url must be http(s)://host:port, got %q", c.Telemetry.ClickHouseURL))
+		}
+		if c.Telemetry.Database == "" {
+			errs = append(errs, errors.New("telemetry.database must not be empty"))
+		}
+		if c.Telemetry.FlushInterval <= 0 || c.Telemetry.BatchRows <= 0 || c.Telemetry.BatchBytes <= 0 {
+			errs = append(errs, errors.New("telemetry.flush_interval, batch_rows and batch_bytes must be > 0"))
+		}
+		if c.Telemetry.DiskQuotaBytes < 0 {
+			errs = append(errs, errors.New("telemetry.disk_quota_bytes must be >= 0"))
+		}
+		if c.Telemetry.HealthInterval <= 0 {
+			errs = append(errs, errors.New("telemetry.health_interval must be > 0"))
 		}
 	}
 	return errors.Join(errs...)

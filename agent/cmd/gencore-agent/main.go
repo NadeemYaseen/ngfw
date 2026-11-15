@@ -5,7 +5,9 @@
 // "gencore-agent validate <file>" subcommand.
 // AGT-06: local management API (HTTPS REST + WebSocket events) with local users, API keys,
 // roles and the hash-chained audit log; "openapi" and "set-password" subcommands.
-// Renderers (AGT-03/04), telemetry and the Central link follow.
+// AGT-09: backup/restore, factory reset, snapshots. AGT-05: telemetry pipeline to ClickHouse
+// with a disk-backed buffer and the device_health source.
+// Renderers (AGT-03/04) and the Central link follow.
 package main
 
 import (
@@ -26,15 +28,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/gencore/ngfw/agent/internal/agentcfg"
 	"github.com/gencore/ngfw/agent/internal/api"
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/auth"
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
+	"github.com/gencore/ngfw/agent/internal/deviceid"
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/secrets"
+	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -139,6 +145,16 @@ func run(args []string, stdout, stderr *os.File) int {
 	go func() { errCh <- wrap("health server", hs.Serve(ctx)) }()
 	go func() { errCh <- wrap("vpp connection manager", vpp.Run(ctx)) }()
 	go publishVPPState(ctx, vpp, bus)
+
+	if !cfg.Telemetry.Disabled {
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus())
+		if err != nil {
+			log.Error("cannot start telemetry pipeline", "err", err)
+			return exitStartup
+		}
+		components++
+		go func() { errCh <- wrap("telemetry pipeline", runTelemetry(ctx)) }()
+	}
 
 	if !cfg.API.Disabled {
 		serveAPI, err := setupAPI(cfg, log, store, bus, checks)
@@ -287,6 +303,60 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 	return func(ctx context.Context) error {
 		defer auditLog.Close()
 		return srv.Serve(ctx, ln, tlsConf)
+	}, nil
+}
+
+// setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry) (func(context.Context) error, error) {
+	id, err := deviceid.Load(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	password := ""
+	if cfg.Telemetry.PasswordFile != "" {
+		b, err := os.ReadFile(cfg.Telemetry.PasswordFile)
+		if err != nil {
+			return nil, fmt.Errorf("telemetry password file: %w", err)
+		}
+		password = strings.TrimRight(string(b), "\r\n")
+	}
+	sink, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{
+		URL: cfg.Telemetry.ClickHouseURL, Database: cfg.Telemetry.Database, Username: cfg.Telemetry.Username, Password: password,
+	})
+	if err != nil {
+		return nil, err
+	}
+	dir := ""
+	if cfg.Telemetry.DiskQuotaBytes > 0 {
+		dir = filepath.Join(cfg.DataDir, "telemetry")
+	}
+	p, err := telemetry.New(telemetry.Options{
+		Sink: sink, Dir: dir, DiskQuota: cfg.Telemetry.DiskQuotaBytes, DeviceID: id, Logger: log, Registerer: reg,
+	})
+	if err != nil {
+		return nil, err
+	}
+	policy := telemetry.Policy{MaxRows: cfg.Telemetry.BatchRows, MaxBytes: cfg.Telemetry.BatchBytes, FlushEvery: cfg.Telemetry.FlushInterval.Std(), DropNewest: true}
+	for _, table := range []string{"flows", "device_health"} {
+		if _, err := p.Table(table, policy); err != nil {
+			return nil, err
+		}
+	}
+	alerts := policy
+	alerts.DropNewest = false
+	for _, table := range []string{"ids_alerts", "dns_events", "tls_events", "http_events"} {
+		if _, err := p.Table(table, alerts); err != nil {
+			return nil, err
+		}
+	}
+	checks.Register("telemetry", p.ReadyCheck)
+	log.Info("telemetry pipeline ready", "clickhouse", cfg.Telemetry.ClickHouseURL, "device_id", id, "disk_buffer", dir)
+	stats := vppconn.NewStats(cfg.VPP.StatsSocket)
+	src := &telemetry.HealthSource{Counters: stats, Interval: cfg.Telemetry.HealthInterval.Std(), Policy: telemetry.Policy{MaxRows: 2000, FlushEvery: cfg.Telemetry.HealthInterval.Std(), DropNewest: true}}
+	return func(ctx context.Context) error {
+		defer stats.Close()
+		go p.RunSources(ctx, src)
+		return p.Run(ctx)
 	}, nil
 }
 
