@@ -35,6 +35,207 @@
     }
   ],
   "paths": {
+    "/api/v1/analytics/alerts": {
+      "get": {
+        "operationId": "analytics.alerts",
+        "summary": "IDS alerts, newest first (filters: window, ip, port, severity, q on signature/category)",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "15m, 1h, 6h, 24h (default) or 7d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source or destination address",
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source or destination port",
+            "in": "query",
+            "name": "port",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unix ms cursor from next_before",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "At least this severe (1 = most severe)",
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
+    "/api/v1/analytics/clients": {
+      "get": {
+        "operationId": "analytics.clients",
+        "summary": "Clients by traffic with their latest identity (filters: window, ip, q on host name/MAC)",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "15m, 1h, 6h, 24h (default) or 7d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source or destination address",
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source or destination port",
+            "in": "query",
+            "name": "port",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unix ms cursor from next_before",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/analytics/dashboard": {
       "get": {
         "operationId": "analytics.dashboard",
@@ -68,6 +269,129 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AnalyticsDashboard"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
+    "/api/v1/analytics/sessions": {
+      "get": {
+        "operationId": "analytics.sessions",
+        "summary": "Correlated sessions, newest first (filters: window, ip, port, app, zone, verdict, q on SNI/host)",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "15m, 1h, 6h, 24h (default) or 7d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source or destination address",
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source or destination port",
+            "in": "query",
+            "name": "port",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive substring",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unix ms cursor from next_before",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Application name",
+            "in": "query",
+            "name": "app",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "In or out zone",
+            "in": "query",
+            "name": "zone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "allow, deny, reject or bypass",
+            "in": "query",
+            "name": "verdict",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPage"
                 }
               }
             },
@@ -2601,6 +2925,21 @@
           "role"
         ]
       },
+      "AlertPage": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsAlertDetail"
+            },
+            "type": "array"
+          },
+          "next_before": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "AnalyticsAlert": {
         "properties": {
           "ts": {
@@ -2629,6 +2968,93 @@
           },
           "sid": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "AnalyticsAlertDetail": {
+        "properties": {
+          "ts": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "integer"
+          },
+          "signature": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "src": {
+            "type": "string"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "dst_port": {
+            "type": "integer"
+          },
+          "action": {
+            "type": "string"
+          },
+          "sid": {
+            "type": "integer"
+          },
+          "flow_id": {
+            "type": "string"
+          },
+          "src_port": {
+            "type": "integer"
+          },
+          "proto": {
+            "type": "string"
+          },
+          "app_proto": {
+            "type": "string"
+          },
+          "ruleset": {
+            "type": "string"
+          },
+          "payload_printable": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "AnalyticsClient": {
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "flows": {
+            "type": "number"
+          },
+          "apps": {
+            "type": "integer"
+          },
+          "top_app": {
+            "type": "string"
+          },
+          "last_seen": {
+            "type": "integer"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -2669,6 +3095,90 @@
           },
           "totals": {
             "$ref": "#/components/schemas/Totals"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "AnalyticsSession": {
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          },
+          "closed": {
+            "type": "integer"
+          },
+          "in_zone": {
+            "type": "string"
+          },
+          "out_zone": {
+            "type": "string"
+          },
+          "proto": {
+            "type": "integer"
+          },
+          "src": {
+            "type": "string"
+          },
+          "src_port": {
+            "type": "integer"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "dst_port": {
+            "type": "integer"
+          },
+          "nat_src": {
+            "type": "string"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "sni": {
+            "type": "string"
+          },
+          "dpi_risks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client_host": {
+            "type": "string"
+          },
+          "client_mac": {
+            "type": "string"
+          },
+          "client_user": {
+            "type": "string"
+          },
+          "bytes_fwd": {
+            "type": "integer"
+          },
+          "bytes_rev": {
+            "type": "integer"
+          },
+          "ids_alert_count": {
+            "type": "integer"
+          },
+          "ids_max_severity": {
+            "type": "integer"
+          },
+          "ips_action": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -3140,6 +3650,18 @@
           "current_password",
           "new_password"
         ]
+      },
+      "ClientPage": {
+        "properties": {
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsClient"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "CommitRequest": {
         "properties": {
@@ -5181,6 +5703,21 @@
               "$ref": "#/components/schemas/Session"
             },
             "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SessionPage": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsSession"
+            },
+            "type": "array"
+          },
+          "next_before": {
+            "type": "integer"
           }
         },
         "additionalProperties": false,

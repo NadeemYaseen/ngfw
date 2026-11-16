@@ -340,3 +340,53 @@ export interface HardwareInfo {
   }
   plan_error?: string
 }
+
+export interface AnalyticsSession {
+  session_id: string
+  start: number
+  end: number
+  closed: number
+  in_zone: string
+  out_zone: string
+  proto: number
+  src: string
+  src_port: number
+  dst: string
+  dst_port: number
+  nat_src: string
+  rule_name: string
+  verdict: string
+  app: string
+  sni: string
+  dpi_risks: string[]
+  client_host: string
+  client_mac: string
+  client_user: string
+  bytes_fwd: number
+  bytes_rev: number
+  ids_alert_count: number
+  ids_max_severity: number
+  ips_action: string
+}
+
+export interface AnalyticsAlertDetail extends AnalyticsAlert {
+  flow_id: string
+  src_port: number
+  proto: string
+  app_proto: string
+  ruleset: string
+  payload_printable: string
+}
+
+export interface AnalyticsClient {
+  ip: string
+  bytes: number
+  flows: number
+  apps: number
+  top_app: string
+  last_seen: number
+  mac: string
+  hostname: string
+  user: string
+  zone: string
+}

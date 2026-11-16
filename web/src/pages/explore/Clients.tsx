@@ -1,0 +1,297 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { analytics } from '../../api/endpoints'
+import type { AnalyticsClient, AnalyticsSession } from '../../api/types'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  Input,
+  PageHeader,
+  Select,
+} from '../../design/components'
+import type { Column } from '../../design/components'
+import { formatBytes, formatNumber, t } from '../../i18n'
+import { errorMessage } from '../system/util'
+import { endpoint, formatDateTimeMs, protoName, useFilters, WindowSelect } from './common'
+
+const VERDICTS = [
+  { value: '', label: t('clients.anyVerdict') },
+  { value: 'allow', label: 'allow' },
+  { value: 'deny', label: 'deny' },
+  { value: 'reject', label: 'reject' },
+]
+
+export function Clients() {
+  const f = useFilters({ window: '24h', view: 'clients' })
+  const view = f.get('view')
+  return (
+    <>
+      <PageHeader title={t('nav.clients')} subtitle={t('clients.subtitle')} />
+      <nav className="gc-subnav" aria-label={t('clients.views')}>
+        <a
+          href="?view=clients"
+          className={view === 'clients' ? 'is-active' : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            f.set({ view: 'clients', ip: '', port: '', app: '', zone: '', verdict: '' })
+          }}
+        >
+          {t('clients.clients')}
+        </a>
+        <a
+          href="?view=sessions"
+          className={view === 'sessions' ? 'is-active' : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            f.set({ view: 'sessions' })
+          }}
+        >
+          {t('clients.sessions')}
+        </a>
+      </nav>
+      {view === 'sessions' ? <Sessions filters={f} /> : <ClientList filters={f} />}
+    </>
+  )
+}
+
+type Filters = ReturnType<typeof useFilters>
+
+function ClientList({ filters: f }: { filters: Filters }) {
+  const query = f.query(['window', 'q'])
+  const q = useQuery({
+    queryKey: ['analytics', 'clients', query],
+    queryFn: () => analytics.clients(query),
+    retry: false,
+  })
+  const columns: Column<AnalyticsClient>[] = [
+    {
+      id: 'ip',
+      header: t('clients.address'),
+      accessor: (c) => c.ip,
+      sortable: true,
+      cell: (c) => (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => f.set({ view: 'sessions', ip: c.ip })}
+          aria-label={t('clients.sessionsOf', { ip: c.ip })}
+        >
+          <span className="mono">{c.ip}</span>
+        </Button>
+      ),
+    },
+    { id: 'host', header: t('clients.host'), accessor: (c) => c.hostname, sortable: true },
+    {
+      id: 'mac',
+      header: 'MAC',
+      accessor: (c) => c.mac,
+      cell: (c) => <span className="mono">{c.mac}</span>,
+    },
+    {
+      id: 'bytes',
+      header: t('table.bytes'),
+      accessor: (c) => c.bytes,
+      numeric: true,
+      sortable: true,
+      cell: (c) => formatBytes(c.bytes),
+    },
+    {
+      id: 'flows',
+      header: t('dashboard.flows'),
+      accessor: (c) => c.flows,
+      numeric: true,
+      sortable: true,
+      cell: (c) => formatNumber(c.flows),
+    },
+    { id: 'apps', header: t('policy.apps'), accessor: (c) => c.apps, numeric: true },
+    { id: 'top', header: t('clients.topApp'), accessor: (c) => c.top_app },
+    {
+      id: 'seen',
+      header: t('users.lastSeen'),
+      accessor: (c) => c.last_seen,
+      sortable: true,
+      cell: (c) => formatDateTimeMs(c.last_seen),
+    },
+  ]
+  return (
+    <>
+      <Card>
+        <div className="gc-form__row">
+          <WindowSelect value={f.get('window')} onChange={(v) => f.set({ window: v })} />
+          <Input
+            label={t('clients.search')}
+            value={f.get('q')}
+            onChange={(e) => f.set({ q: e.target.value })}
+            placeholder={t('clients.searchHint')}
+          />
+        </div>
+      </Card>
+      {q.isError && (
+        <Alert tone="info" title={t('dashboard.unavailableTitle')}>
+          {errorMessage(q.error)}
+        </Alert>
+      )}
+      <Card title={t('clients.clients')} flush>
+        <DataTable
+          columns={columns}
+          rows={q.data?.clients ?? []}
+          rowKey={(c) => c.ip}
+          caption={t('clients.clients')}
+          loading={q.isLoading}
+          emptyMessage={t('clients.none')}
+          initialSort={{ column: 'bytes', dir: 'desc' }}
+        />
+      </Card>
+    </>
+  )
+}
+
+function Sessions({ filters: f }: { filters: Filters }) {
+  const [before, setBefore] = useState<number | undefined>()
+  const query = { ...f.query(['window', 'ip', 'port', 'app', 'zone', 'verdict', 'q']), before }
+  const q = useQuery({
+    queryKey: ['analytics', 'sessions', query],
+    queryFn: () => analytics.sessions(query),
+    retry: false,
+  })
+  const reset = (patch: Record<string, string>) => {
+    setBefore(undefined)
+    f.set(patch)
+  }
+  const columns: Column<AnalyticsSession>[] = [
+    {
+      id: 'start',
+      header: t('clients.start'),
+      accessor: (s) => s.start,
+      cell: (s) => <span className="mono">{formatDateTimeMs(s.start)}</span>,
+      width: 170,
+    },
+    {
+      id: 'flow',
+      header: t('threats.flow'),
+      accessor: (s) => s.src,
+      cell: (s) => (
+        <span className="mono">
+          {protoName(s.proto)} {endpoint(s.src, s.src_port)} → {endpoint(s.dst, s.dst_port)}
+        </span>
+      ),
+    },
+    {
+      id: 'client',
+      header: t('clients.host'),
+      accessor: (s) => s.client_host || s.client_mac,
+      cell: (s) => s.client_host || <span className="mono">{s.client_mac}</span>,
+    },
+    {
+      id: 'app',
+      header: t('table.app'),
+      accessor: (s) => s.app,
+      cell: (s) => (
+        <span>
+          {s.app || '—'}
+          {s.sni && <span className="gc-note"> {s.sni}</span>}
+        </span>
+      ),
+    },
+    {
+      id: 'zones',
+      header: t('policy.fromTo'),
+      accessor: (s) => `${s.in_zone}>${s.out_zone}`,
+      cell: (s) => (
+        <span className="mono">
+          {s.in_zone} → {s.out_zone}
+        </span>
+      ),
+    },
+    {
+      id: 'verdict',
+      header: t('clients.verdict'),
+      accessor: (s) => s.verdict,
+      cell: (s) => (
+        <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+          <Badge tone={s.verdict === 'allow' ? 'success' : 'danger'}>{s.verdict}</Badge>
+          {s.ids_alert_count > 0 && (
+            <Badge tone={s.ips_action === 'drop' ? 'danger' : 'warning'}>
+              {t('clients.alerts', { n: s.ids_alert_count })}
+            </Badge>
+          )}
+          {!s.closed && <Badge tone="info">{t('clients.open')}</Badge>}
+        </span>
+      ),
+    },
+    {
+      id: 'bytes',
+      header: t('table.bytes'),
+      accessor: (s) => s.bytes_fwd + s.bytes_rev,
+      numeric: true,
+      cell: (s) => `${formatBytes(s.bytes_fwd)} / ${formatBytes(s.bytes_rev)}`,
+    },
+    {
+      id: 'rule',
+      header: t('clients.rule'),
+      accessor: (s) => s.rule_name,
+      cell: (s) => s.rule_name || '—',
+    },
+  ]
+  return (
+    <>
+      <Card>
+        <div className="gc-form__row">
+          <WindowSelect value={f.get('window')} onChange={(v) => reset({ window: v })} />
+          <Input
+            label={t('threats.ip')}
+            value={f.get('ip')}
+            onChange={(e) => reset({ ip: e.target.value.trim() })}
+          />
+          <Input
+            label={t('clients.port')}
+            inputMode="numeric"
+            value={f.get('port')}
+            onChange={(e) => reset({ port: e.target.value.replace(/\D/g, '') })}
+          />
+          <Input
+            label={t('table.app')}
+            value={f.get('app')}
+            onChange={(e) => reset({ app: e.target.value })}
+          />
+          <Select
+            label={t('clients.verdict')}
+            value={f.get('verdict')}
+            onChange={(e) => reset({ verdict: e.target.value })}
+            options={VERDICTS}
+          />
+          <Input
+            label={t('clients.sessionSearch')}
+            value={f.get('q')}
+            onChange={(e) => reset({ q: e.target.value })}
+            placeholder={t('clients.sessionSearchHint')}
+          />
+        </div>
+      </Card>
+      {q.isError && (
+        <Alert tone="info" title={t('dashboard.unavailableTitle')}>
+          {errorMessage(q.error)}
+        </Alert>
+      )}
+      <Card title={t('clients.sessions')} flush>
+        <DataTable
+          columns={columns}
+          rows={q.data?.sessions ?? []}
+          rowKey={(s) => s.session_id}
+          caption={t('clients.sessions')}
+          loading={q.isLoading}
+          emptyMessage={t('clients.noSessions')}
+        />
+      </Card>
+      <div className="gc-form__actions" style={{ marginTop: 'var(--space-3)' }}>
+        {before && <Button onClick={() => setBefore(undefined)}>{t('threats.newest')}</Button>}
+        {q.data?.next_before && (
+          <Button onClick={() => setBefore(q.data!.next_before)}>{t('audit.older')}</Button>
+        )}
+      </div>
+    </>
+  )
+}

@@ -6,6 +6,8 @@ import { AppShell } from './layout/AppShell'
 import { Login } from './pages/auth/Login'
 import { Setup } from './pages/auth/Setup'
 import { Dashboard } from './pages/Dashboard'
+import { Clients } from './pages/explore/Clients'
+import { Threats } from './pages/explore/Threats'
 import { Placeholder } from './pages/Placeholder'
 import { Advanced } from './pages/network/Advanced'
 import { Dhcp } from './pages/network/Dhcp'
@@ -62,8 +64,8 @@ export default function App() {
             path="applications"
             element={<Placeholder title={t('nav.applications')} task="UI-07" />}
           />
-          <Route path="threats" element={<Placeholder title={t('nav.threats')} task="UI-06" />} />
-          <Route path="clients" element={<Placeholder title={t('nav.clients')} task="UI-06" />} />
+          <Route path="threats" element={<Threats />} />
+          <Route path="clients" element={<Clients />} />
           <Route
             path="forensics"
             element={<Placeholder title={t('nav.forensics')} task="CAP-04" />}

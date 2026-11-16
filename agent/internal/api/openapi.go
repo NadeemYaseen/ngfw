@@ -59,20 +59,23 @@ type operation struct {
 
 // schemaNames gives stable, readable component names to types whose Go names are ambiguous.
 var schemaNames = map[reflect.Type]string{
-	reflect.TypeOf(version.Info{}):        "BuildInfo",
-	reflect.TypeOf(configstore.Version{}): "ConfigVersion",
-	reflect.TypeOf(configstore.Diff{}):    "ConfigDiff",
-	reflect.TypeOf(configstore.Event{}):   "ConfigEvent",
-	reflect.TypeOf(health.Result{}):       "HealthCheck",
-	reflect.TypeOf(audit.Entry{}):         "AuditEntry",
-	reflect.TypeOf(audit.Actor{}):         "AuditActor",
-	reflect.TypeOf(auth.Session{}):        "Session",
-	reflect.TypeOf(auth.APIKey{}):         "APIKey",
-	reflect.TypeOf(events.Event{}):        "Event",
-	reflect.TypeOf(Error{}):               "Error",
-	reflect.TypeOf(vppconn.Snapshot{}):    "DataplaneSnapshot",
-	reflect.TypeOf(analytics.Dashboard{}): "AnalyticsDashboard",
-	reflect.TypeOf(analytics.Alert{}):     "AnalyticsAlert",
+	reflect.TypeOf(version.Info{}):          "BuildInfo",
+	reflect.TypeOf(configstore.Version{}):   "ConfigVersion",
+	reflect.TypeOf(configstore.Diff{}):      "ConfigDiff",
+	reflect.TypeOf(configstore.Event{}):     "ConfigEvent",
+	reflect.TypeOf(health.Result{}):         "HealthCheck",
+	reflect.TypeOf(audit.Entry{}):           "AuditEntry",
+	reflect.TypeOf(audit.Actor{}):           "AuditActor",
+	reflect.TypeOf(auth.Session{}):          "Session",
+	reflect.TypeOf(auth.APIKey{}):           "APIKey",
+	reflect.TypeOf(events.Event{}):          "Event",
+	reflect.TypeOf(Error{}):                 "Error",
+	reflect.TypeOf(vppconn.Snapshot{}):      "DataplaneSnapshot",
+	reflect.TypeOf(analytics.Dashboard{}):   "AnalyticsDashboard",
+	reflect.TypeOf(analytics.Alert{}):       "AnalyticsAlert",
+	reflect.TypeOf(analytics.AlertDetail{}): "AnalyticsAlertDetail",
+	reflect.TypeOf(analytics.Session{}):     "AnalyticsSession",
+	reflect.TypeOf(analytics.ClientStat{}):  "AnalyticsClient",
 }
 
 type schemaBuilder struct {
@@ -257,7 +260,7 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		if rt.Request != nil {
 			op.Responses["413"] = ref("RequestEntityTooLarge")
 		}
-		if rt.OperationID == "system.dataplane" || rt.OperationID == "analytics.dashboard" || rt.OperationID == "system.hardware" {
+		if rt.OperationID == "system.dataplane" || rt.OperationID == "system.hardware" || strings.HasPrefix(rt.OperationID, "analytics.") {
 			op.Responses["503"] = ref("ServiceUnavailable")
 		}
 		if rt.OperationID == "auth.login" || rt.OperationID == "auth.setup" {

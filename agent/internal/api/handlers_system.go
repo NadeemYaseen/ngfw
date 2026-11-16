@@ -1,7 +1,10 @@
 package api
 
 import (
+	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/analytics"
@@ -80,6 +83,125 @@ func (s *Server) handleAnalyticsDashboard(_ http.ResponseWriter, r *http.Request
 		return nil, errf(http.StatusServiceUnavailable, "analytics.unavailable", "the analytics store cannot answer right now")
 	}
 	return d, nil
+}
+
+// SessionPage, AlertPage and ClientPage wrap explorer results (next_before pages backwards).
+type SessionPage struct {
+	Sessions   []analytics.Session `json:"sessions"`
+	NextBefore int64               `json:"next_before,omitempty"`
+}
+
+// AlertPage is a page of IDS alerts, newest first.
+type AlertPage struct {
+	Alerts     []analytics.AlertDetail `json:"alerts"`
+	NextBefore int64                   `json:"next_before,omitempty"`
+}
+
+// ClientPage lists clients by traffic.
+type ClientPage struct {
+	Clients []analytics.ClientStat `json:"clients"`
+}
+
+func explorerFilter(r *http.Request) (analytics.Filter, error) {
+	q := r.URL.Query()
+	f := analytics.Filter{Window: q.Get("window"), IP: q.Get("ip"), App: q.Get("app"), Zone: q.Get("zone"), Verdict: q.Get("verdict"), Text: q.Get("q")}
+	num := func(name string, bits int) (uint64, error) {
+		v := q.Get(name)
+		if v == "" {
+			return 0, nil
+		}
+		n, err := strconv.ParseUint(v, 10, bits)
+		if err != nil {
+			return 0, errf(http.StatusBadRequest, "request.bad_query", "%s must be a number", name)
+		}
+		return n, nil
+	}
+	port, err := num("port", 16)
+	if err != nil {
+		return f, err
+	}
+	sev, err := num("severity", 8)
+	if err != nil {
+		return f, err
+	}
+	limit, err := num("limit", 16)
+	if err != nil {
+		return f, err
+	}
+	before, err := num("before", 63)
+	if err != nil {
+		return f, err
+	}
+	f.Port, f.Severity, f.Limit, f.Before = uint16(port), uint8(sev), int(limit), int64(before)
+	return f, nil
+}
+
+func (s *Server) explore(r *http.Request, run func(analytics.Filter) (any, error)) (any, error) {
+	if s.opts.Analytics == nil {
+		return nil, errf(http.StatusServiceUnavailable, "analytics.unavailable", "analytics are not configured (telemetry disabled)")
+	}
+	f, err := explorerFilter(r)
+	if err != nil {
+		return nil, err
+	}
+	out, err := run(f)
+	switch {
+	case err == nil:
+		return out, nil
+	case errors.Is(err, analytics.ErrBadFilter), errors.Is(err, analytics.ErrBadWindow):
+		return nil, errf(http.StatusBadRequest, "request.bad_query", "%s", strings.TrimPrefix(err.Error(), "analytics: "))
+	default:
+		s.log.Warn("analytics query failed", "path", r.URL.Path, "err", err)
+		return nil, errf(http.StatusServiceUnavailable, "analytics.unavailable", "the analytics store cannot answer right now")
+	}
+}
+
+func (s *Server) handleSessionsExplorer(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		rows, err := s.opts.Analytics.Sessions(r.Context(), f)
+		if err != nil {
+			return nil, err
+		}
+		page := SessionPage{Sessions: rows}
+		if n := len(rows); n > 0 && n == limitOr(f.Limit) {
+			page.NextBefore = rows[n-1].Start
+		}
+		return page, nil
+	})
+}
+
+func (s *Server) handleAlertsExplorer(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		rows, err := s.opts.Analytics.Alerts(r.Context(), f)
+		if err != nil {
+			return nil, err
+		}
+		page := AlertPage{Alerts: rows}
+		if n := len(rows); n > 0 && n == limitOr(f.Limit) {
+			page.NextBefore = rows[n-1].TS
+		}
+		return page, nil
+	})
+}
+
+func (s *Server) handleClientsExplorer(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		rows, err := s.opts.Analytics.Clients(r.Context(), f)
+		if err != nil {
+			return nil, err
+		}
+		return ClientPage{Clients: rows}, nil
+	})
+}
+
+func limitOr(n int) int {
+	switch {
+	case n <= 0:
+		return 100
+	case n > 1000:
+		return 1000
+	}
+	return n
 }
 
 func (s *Server) handleAudit(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {

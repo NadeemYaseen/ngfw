@@ -1,0 +1,142 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from '../../App'
+import { AuthProvider } from '../../auth/AuthProvider'
+import { ThemeProvider } from '../../design/theme/ThemeProvider'
+import { adminSession, json, mockApi } from '../../test/mockApi'
+
+vi.mock('../../design/charts/EChart', () => ({
+  EChart: ({ ariaLabel }: { ariaLabel: string }) => <div role="img" aria-label={ariaLabel} />,
+}))
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  sessionStorage.clear()
+})
+
+function renderAt(path: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <ThemeProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <App />
+          </MemoryRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    </QueryClientProvider>,
+  )
+}
+
+const base = {
+  'GET /api/v1/auth/setup': () => json({ required: false }),
+  'GET /api/v1/auth/session': () => json(adminSession),
+}
+
+const alert = {
+  ts: 1763290800000,
+  severity: 1,
+  signature: 'ET EXPLOIT SMB',
+  category: 'Attempted Admin',
+  src: '203.0.113.9',
+  src_port: 4444,
+  dst: '10.20.10.5',
+  dst_port: 445,
+  action: 'blocked',
+  sid: 2024217,
+  flow_id: '42',
+  proto: 'TCP',
+  app_proto: 'smb',
+  ruleset: 'et-open',
+  payload_printable: 'SMB payload',
+}
+
+const session = {
+  session_id: '6281185939831494068',
+  start: 1763290800000,
+  end: 1763290820000,
+  closed: 0,
+  in_zone: 'lan',
+  out_zone: 'wan',
+  proto: 6,
+  src: '10.20.10.5',
+  src_port: 51000,
+  dst: '142.250.1.1',
+  dst_port: 443,
+  nat_src: '203.0.113.2',
+  rule_name: 'lan to internet',
+  verdict: 'allow',
+  app: 'TLS.YouTube',
+  sni: 'www.youtube.com',
+  dpi_risks: [],
+  client_host: 'laptop-1',
+  client_mac: '52:54:00:12:34:56',
+  client_user: '',
+  bytes_fwd: 2000,
+  bytes_rev: 90000,
+  ids_alert_count: 1,
+  ids_max_severity: 2,
+  ips_action: 'drop',
+}
+
+describe('Explorers', () => {
+  it('filters alerts and opens the detail', async () => {
+    const { calls } = mockApi({
+      ...base,
+      'GET /api/v1/analytics/alerts': () => json({ alerts: [alert] }),
+    })
+    const user = userEvent.setup()
+    renderAt('/threats')
+    await user.click(await screen.findByRole('button', { name: 'ET EXPLOIT SMB' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('SMB payload')).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('link', { name: 'Show sessions to this destination' }),
+    ).toHaveAttribute('href', '/clients?view=sessions&ip=10.20.10.5&port=445')
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await user.selectOptions(screen.getByLabelText('Severity'), '1')
+    await waitFor(() => {
+      const last = calls.filter((c) => c.path === '/api/v1/analytics/alerts').at(-1)
+      expect(last?.query.get('severity')).toBe('1')
+      expect(last?.query.get('window')).toBe('24h')
+    })
+  })
+
+  it('drills from a client into its sessions', async () => {
+    const { calls } = mockApi({
+      ...base,
+      'GET /api/v1/analytics/clients': () =>
+        json({
+          clients: [
+            {
+              ip: '10.20.10.5',
+              bytes: 92000,
+              flows: 2,
+              apps: 1,
+              top_app: 'TLS.YouTube',
+              last_seen: 1763290800000,
+              mac: '52:54:00:12:34:56',
+              hostname: 'laptop-1',
+              user: '',
+              zone: 'lan',
+            },
+          ],
+        }),
+      'GET /api/v1/analytics/sessions': () => json({ sessions: [session] }),
+    })
+    const user = userEvent.setup()
+    renderAt('/clients')
+    await user.click(await screen.findByRole('button', { name: 'Sessions of 10.20.10.5' }))
+    const table = await screen.findByRole('table', { name: 'Sessions' })
+    expect(
+      await within(table).findByText('tcp 10.20.10.5:51000 → 142.250.1.1:443'),
+    ).toBeInTheDocument()
+    expect(within(table).getByText('1 alert(s)')).toBeInTheDocument()
+    const last = calls.filter((c) => c.path === '/api/v1/analytics/sessions').at(-1)
+    expect(last?.query.get('ip')).toBe('10.20.10.5')
+  })
+})

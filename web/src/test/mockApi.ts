@@ -34,7 +34,13 @@ export function problem(
  * JSON) and the URL. Unmatched requests fail the test loudly.
  */
 export function mockApi(routes: Record<string, Handler>) {
-  const calls: Array<{ method: string; path: string; body: unknown; headers: Headers }> = []
+  const calls: Array<{
+    method: string
+    path: string
+    query: URLSearchParams
+    body: unknown
+    headers: Headers
+  }> = []
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url,
@@ -50,7 +56,7 @@ export function mockApi(routes: Record<string, Handler>) {
         // keep raw
       }
     }
-    calls.push({ method, path: url.pathname, body, headers })
+    calls.push({ method, path: url.pathname, query: url.searchParams, body, headers })
     const key = `${method} ${url.pathname}`
     const h = routes[key] ?? routes[`${method} *`]
     if (!h) return problem(404, 'test.unrouted', `no mock for ${key}`)

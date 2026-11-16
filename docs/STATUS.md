@@ -24,6 +24,23 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — UI-06 explorers; two analytics bugs found against real ClickHouse (Claude)
+
+- API: `GET /api/v1/analytics/sessions` (window, ip, port, app, zone, verdict, text on SNI/host),
+  `/alerts` (window, ip, port, minimum severity, text on signature/category) and `/clients`
+  (traffic per client with latest identity) with `before` cursors; all filters validated and bound
+  as parameters; 64-bit ids are returned as strings for JavaScript.
+- Web: Threats page (alert explorer, detail dialog with payload, pivot to the destination's
+  sessions) and Clients page (client inventory with host/MAC, sessions explorer); filters live in the
+  URL. 44 web tests.
+- Bugs found by running the queries against a real server and fixed:
+  1. `client_stats_1m` (migration 001) attributed reverse-direction flows to the server, so
+     servers showed up as top clients; migration 003 rebuilds the view to credit the client of
+     both directions.
+  2. The dashboard's 24 h alert filter compared the millisecond alias `ts` with a DateTime, so it
+     never filtered; columns are now table-qualified where an alias shadows them.
+- UI-06 → doing: raw flow explorer, per-client timeline (TEL-07), saved views.
+
 ### 2026-11-16 — TEL-06 correlation engine v1 (Claude)
 
 - ADR-0013: correlation runs as two parameterised `INSERT … SELECT` statements per minute inside

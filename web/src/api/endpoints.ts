@@ -1,7 +1,10 @@
 import type { PatchOp } from './appconfig'
 import { api, attachmentName, request } from './client'
 import type {
+  AnalyticsAlertDetail,
+  AnalyticsClient,
   AnalyticsDashboard,
+  AnalyticsSession,
   APIKey,
   AuditPage,
   AuditVerify,
@@ -163,7 +166,19 @@ export const audit = {
   verify: () => api<AuditVerify>(`${base}/audit/verify`),
 }
 
+export type ExplorerQuery = Record<string, string | number | undefined>
+
 export const analytics = {
   dashboard: (window: string) =>
     api<AnalyticsDashboard>(`${base}/analytics/dashboard`, { query: { window } }),
+  sessions: (q: ExplorerQuery) =>
+    api<{ sessions: AnalyticsSession[]; next_before?: number }>(`${base}/analytics/sessions`, {
+      query: q,
+    }),
+  alerts: (q: ExplorerQuery) =>
+    api<{ alerts: AnalyticsAlertDetail[]; next_before?: number }>(`${base}/analytics/alerts`, {
+      query: q,
+    }),
+  clients: (q: ExplorerQuery) =>
+    api<{ clients: AnalyticsClient[] }>(`${base}/analytics/clients`, { query: q }),
 }

@@ -76,6 +76,9 @@ type Options struct {
 // AnalyticsSource runs the fixed dashboard query set; *analytics.Client implements it.
 type AnalyticsSource interface {
 	Dashboard(ctx context.Context, window string) (*analytics.Dashboard, error)
+	Sessions(ctx context.Context, f analytics.Filter) ([]analytics.Session, error)
+	Alerts(ctx context.Context, f analytics.Filter) ([]analytics.AlertDetail, error)
+	Clients(ctx context.Context, f analytics.Filter) ([]analytics.ClientStat, error)
 }
 
 // DataplaneSource returns a (cached) VPP stats snapshot; *vppmetrics.Exporter implements it.

@@ -199,8 +199,8 @@ GROUP BY label ORDER BY value DESC LIMIT {limit:UInt16}`
        IPv6NumToString(src_addr) AS src, IPv6NumToString(dst_addr) AS dst, dst_port,
        toString(action) AS action, sid
 FROM ids_alerts
-WHERE device_id = {device:String} AND ts >= now() - toIntervalMinute({minutes:UInt32})
-ORDER BY ts DESC LIMIT {limit:UInt16}`
+WHERE device_id = {device:String} AND ids_alerts.ts >= now() - toIntervalMinute({minutes:UInt32})
+ORDER BY ids_alerts.ts DESC LIMIT {limit:UInt16}`
 
 	qTotals = `SELECT
   (SELECT toFloat64(sum(bytes)) FROM app_stats_1m WHERE device_id = {device:String} AND ts >= now() - toIntervalMinute({minutes:UInt32})) AS bytes_window,

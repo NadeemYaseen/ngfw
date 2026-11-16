@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/correlate"
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/identity"
@@ -153,6 +154,45 @@ func TestCorrelationEngine(t *testing.T) {
 	}
 	if dns.SessionID != 777 || dns.BytesFwd != 300 || dns.Closed != 0 {
 		t.Fatalf("gfw session: %+v", dns)
+	}
+
+	// Explorer queries over the correlated data.
+	ac, err := analytics.New(analytics.Config{URL: base, DeviceID: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss, err := ac.Sessions(ctx, analytics.Filter{IP: "10.20.10.5"})
+	if err != nil {
+		t.Fatalf("sessions query: %v", err)
+	}
+	if len(ss) != 1 || ss[0].Src != "10.20.10.5" || ss[0].ClientHost != "laptop-1" || ss[0].App != "TLS.YouTube" || ss[0].NATSrc != "203.0.113.2" || ss[0].BytesRev != 90000 {
+		t.Fatalf("sessions = %+v", ss)
+	}
+	if ss, _ = ac.Sessions(ctx, analytics.Filter{Port: 53}); len(ss) != 1 || ss[0].SessionID != 777 {
+		t.Fatalf("port filter = %+v", ss)
+	}
+	if ss, _ = ac.Sessions(ctx, analytics.Filter{Text: "LAPTOP", Verdict: "allow", Zone: "lan"}); len(ss) != 1 || ss[0].ClientHost != "laptop-1" {
+		t.Fatalf("text/verdict/zone filter = %+v", ss)
+	}
+	if ss, _ = ac.Sessions(ctx, analytics.Filter{Verdict: "deny"}); len(ss) != 0 {
+		t.Fatalf("deny filter = %+v", ss)
+	}
+	al, err := ac.Alerts(ctx, analytics.Filter{Severity: 2})
+	if err != nil || len(al) != 1 || al[0].Src != "142.250.1.1" || al[0].SrcPort != 443 {
+		t.Fatalf("alerts = %+v %v", al, err)
+	}
+	if al, _ = ac.Alerts(ctx, analytics.Filter{Severity: 1}); len(al) != 0 {
+		t.Fatalf("severity filter = %+v", al)
+	}
+	cl, err := ac.Clients(ctx, analytics.Filter{})
+	if err != nil || len(cl) != 2 {
+		t.Fatalf("clients (servers must not appear) = %+v %v", cl, err)
+	}
+	if cl[0].IP != "10.20.10.5" || cl[0].Bytes != 92000 || cl[0].Hostname != "laptop-1" || cl[0].MAC != "52:54:00:12:34:56" || cl[0].TopApp != "TLS.YouTube" {
+		t.Fatalf("top client = %+v", cl[0])
+	}
+	if cl, _ = ac.Clients(ctx, analytics.Filter{Text: "laptop"}); len(cl) != 1 {
+		t.Fatalf("client text filter = %+v", cl)
 	}
 
 	// A second export interval for the same session adds bytes once; nothing is double counted.

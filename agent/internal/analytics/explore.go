@@ -1,0 +1,250 @@
+package analytics
+
+import (
+	"context"
+	"fmt"
+	"net/netip"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Filter narrows explorer queries. Every field is validated here and sent as a bound parameter;
+// empty fields match everything.
+type Filter struct {
+	Window   string // one of Windows (default 24h)
+	IP       string // matches source or destination (or the client for client queries)
+	Port     uint16 // matches source or destination port
+	App      string // exact application name
+	Zone     string // in or out zone
+	Verdict  string // allow | deny | reject | bypass
+	Severity uint8  // alerts at least this severe (Suricata scale: 1 most severe)
+	Text     string // substring of signature / SNI / host name (case-insensitive)
+	Limit    int    // default 100, max 1000
+	Before   int64  // unix ms cursor: rows strictly older than this
+}
+
+var (
+	reFilterName = regexp.MustCompile(`^[A-Za-z0-9 ._:/()+-]{0,128}$`)
+	verdicts     = map[string]bool{"": true, "allow": true, "deny": true, "reject": true, "bypass": true}
+)
+
+// params validates f and returns the bound parameters common to explorer queries.
+func (f Filter) params() (map[string]string, error) {
+	window := f.Window
+	if window == "" {
+		window = "24h"
+	}
+	minutes, ok := Windows[window]
+	if !ok {
+		return nil, fmt.Errorf("%w %q", ErrBadWindow, window)
+	}
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	ip := "::"
+	hasIP := "0"
+	if f.IP != "" {
+		a, err := netip.ParseAddr(strings.TrimSpace(f.IP))
+		if err != nil {
+			return nil, fmt.Errorf("%w: ip %q", ErrBadFilter, f.IP)
+		}
+		ip = netip.AddrFrom16(a.As16()).String()
+		hasIP = "1"
+	}
+	if !reFilterName.MatchString(f.App) || !reFilterName.MatchString(f.Zone) {
+		return nil, fmt.Errorf("%w: app/zone contain unsupported characters", ErrBadFilter)
+	}
+	if !verdicts[f.Verdict] {
+		return nil, fmt.Errorf("%w: verdict %q", ErrBadFilter, f.Verdict)
+	}
+	if f.Severity > 4 {
+		return nil, fmt.Errorf("%w: severity must be 1-4", ErrBadFilter)
+	}
+	if len(f.Text) > 128 {
+		return nil, fmt.Errorf("%w: text is too long", ErrBadFilter)
+	}
+	before := f.Before
+	if before <= 0 {
+		before = 1 << 62
+	}
+	sev := f.Severity
+	if sev == 0 {
+		sev = 255
+	}
+	return map[string]string{
+		"minutes": strconv.Itoa(minutes), "limit": strconv.Itoa(limit), "ip": ip, "has_ip": hasIP,
+		"port": strconv.Itoa(int(f.Port)), "app": f.App, "zone": f.Zone, "verdict": f.Verdict,
+		"severity": strconv.Itoa(int(sev)), "text": strings.ToLower(f.Text), "before": strconv.FormatInt(before, 10),
+	}, nil
+}
+
+// ErrBadFilter is returned for invalid explorer filters.
+var ErrBadFilter = fmt.Errorf("analytics: invalid filter")
+
+// Session is one correlated session (TEL-06).
+type Session struct {
+	SessionID   uint64   `json:"session_id,string"`
+	Start       int64    `json:"start"` // unix ms
+	End         int64    `json:"end"`
+	Closed      uint8    `json:"closed"`
+	InZone      string   `json:"in_zone"`
+	OutZone     string   `json:"out_zone"`
+	Proto       uint8    `json:"proto"`
+	Src         string   `json:"src"`
+	SrcPort     uint16   `json:"src_port"`
+	Dst         string   `json:"dst"`
+	DstPort     uint16   `json:"dst_port"`
+	NATSrc      string   `json:"nat_src"`
+	RuleName    string   `json:"rule_name"`
+	Verdict     string   `json:"verdict"`
+	App         string   `json:"app"`
+	SNI         string   `json:"sni"`
+	Risks       []string `json:"dpi_risks"`
+	ClientHost  string   `json:"client_host"`
+	ClientMAC   string   `json:"client_mac"`
+	ClientUser  string   `json:"client_user"`
+	BytesFwd    uint64   `json:"bytes_fwd"`
+	BytesRev    uint64   `json:"bytes_rev"`
+	AlertCount  uint32   `json:"ids_alert_count"`
+	MaxSeverity uint8    `json:"ids_max_severity"`
+	IPSAction   string   `json:"ips_action"`
+}
+
+// AlertDetail is one IDS alert for the explorer.
+type AlertDetail struct {
+	Alert
+	FlowID   uint64 `json:"flow_id,string"`
+	SrcPort  uint16 `json:"src_port"`
+	Proto    string `json:"proto"`
+	AppProto string `json:"app_proto"`
+	Ruleset  string `json:"ruleset"`
+	Payload  string `json:"payload_printable"`
+}
+
+// ClientStat is one client address with traffic and identity.
+type ClientStat struct {
+	IP       string  `json:"ip"`
+	Bytes    float64 `json:"bytes"`
+	Flows    float64 `json:"flows"`
+	Apps     uint32  `json:"apps"`
+	TopApp   string  `json:"top_app"`
+	LastSeen int64   `json:"last_seen"` // unix ms
+	MAC      string  `json:"mac"`
+	Hostname string  `json:"hostname"`
+	User     string  `json:"user"`
+	Zone     string  `json:"zone"`
+}
+
+const qSessions = `SELECT toString(session_id) AS session_id, toUnixTimestamp64Milli(start_ts) AS start, toUnixTimestamp64Milli(end_ts) AS end, closed,
+  in_zone, out_zone, proto, IPv6NumToString(src_addr) AS src, src_port, IPv6NumToString(dst_addr) AS dst, dst_port,
+  IPv6NumToString(nat_src_addr) AS nat_src, rule_name, toString(verdict) AS verdict, app, sni, dpi_risks,
+  client_host, client_mac, client_user, bytes_fwd, bytes_rev, ids_alert_count, ids_max_severity, ips_action
+FROM sessions FINAL
+WHERE device_id = {device:String}
+  AND start_ts >= now() - toIntervalMinute({minutes:UInt32})
+  AND toUnixTimestamp64Milli(start_ts) < {before:Int64}
+  AND ({has_ip:UInt8} = 0 OR src_addr = toIPv6({ip:String}) OR dst_addr = toIPv6({ip:String}))
+  AND ({port:UInt16} = 0 OR src_port = {port:UInt16} OR dst_port = {port:UInt16})
+  AND ({app:String} = '' OR app = {app:String})
+  AND ({zone:String} = '' OR in_zone = {zone:String} OR out_zone = {zone:String})
+  AND ({verdict:String} = '' OR toString(verdict) = {verdict:String})
+  AND ({text:String} = '' OR positionCaseInsensitive(sni, {text:String}) > 0 OR positionCaseInsensitive(client_host, {text:String}) > 0)
+ORDER BY start_ts DESC
+LIMIT {limit:UInt16}`
+
+const qAlertExplorer = `SELECT toUnixTimestamp64Milli(ts) AS ts, severity, signature, category,
+  IPv6NumToString(src_addr) AS src, src_port, IPv6NumToString(dst_addr) AS dst, dst_port, toString(action) AS action, sid,
+  toString(flow_id) AS flow_id, proto, app_proto, ruleset, payload_printable
+FROM ids_alerts
+WHERE device_id = {device:String}
+  AND ids_alerts.ts >= now() - toIntervalMinute({minutes:UInt32})
+  AND toUnixTimestamp64Milli(ids_alerts.ts) < {before:Int64}
+  AND severity <= {severity:UInt8}
+  AND ({has_ip:UInt8} = 0 OR src_addr = toIPv6({ip:String}) OR dst_addr = toIPv6({ip:String}))
+  AND ({port:UInt16} = 0 OR src_port = {port:UInt16} OR dst_port = {port:UInt16})
+  AND ({text:String} = '' OR positionCaseInsensitive(signature, {text:String}) > 0 OR positionCaseInsensitive(category, {text:String}) > 0)
+ORDER BY ids_alerts.ts DESC
+LIMIT {limit:UInt16}`
+
+const qClients = `SELECT IPv6NumToString(c.src_addr) AS ip, toFloat64(c.total_bytes) AS bytes, toFloat64(c.total_flows) AS flows, c.apps, c.top_app,
+  toUnixTimestamp(c.last_ts) * 1000 AS last_seen, i.mac, i.hostname, i.usr AS user, i.zone
+FROM (
+  SELECT src_addr, sum(bytes) AS total_bytes, sum(flows) AS total_flows, toUInt32(uniqExactIf(app, app != '')) AS apps,
+         argMaxIf(app, bytes, app != '') AS top_app, max(ts) AS last_ts
+  FROM client_stats_1m
+  WHERE device_id = {device:String} AND ts >= now() - toIntervalMinute({minutes:UInt32})
+    AND ({has_ip:UInt8} = 0 OR src_addr = toIPv6({ip:String}))
+  GROUP BY src_addr
+) AS c
+LEFT JOIN (
+  SELECT ip, argMax(mac, updated_at) AS mac, argMax(hostname, updated_at) AS hostname,
+         argMax(user, updated_at) AS usr, argMax(zone, updated_at) AS zone
+  FROM client_identity WHERE device_id = {device:String} GROUP BY ip
+) AS i ON i.ip = c.src_addr
+WHERE ({text:String} = '' OR positionCaseInsensitive(i.hostname, {text:String}) > 0 OR positionCaseInsensitive(i.mac, {text:String}) > 0)
+ORDER BY c.total_bytes DESC
+LIMIT {limit:UInt16}`
+
+// Sessions lists correlated sessions, newest first.
+func (c *Client) Sessions(ctx context.Context, f Filter) ([]Session, error) {
+	p, err := f.params()
+	if err != nil {
+		return nil, err
+	}
+	out := []Session{}
+	if err := c.query(ctx, qSessions, p, &out); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		s := &out[i]
+		s.Src, s.Dst, s.NATSrc = unmap(s.Src), unmap(s.Dst), unmapOrEmpty(s.NATSrc)
+		if s.Risks == nil {
+			s.Risks = []string{}
+		}
+	}
+	return out, nil
+}
+
+// Alerts lists IDS alerts, newest first.
+func (c *Client) Alerts(ctx context.Context, f Filter) ([]AlertDetail, error) {
+	p, err := f.params()
+	if err != nil {
+		return nil, err
+	}
+	out := []AlertDetail{}
+	if err := c.query(ctx, qAlertExplorer, p, &out); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Src, out[i].Dst = unmap(out[i].Src), unmap(out[i].Dst)
+	}
+	return out, nil
+}
+
+// Clients lists client addresses by traffic with their latest identity.
+func (c *Client) Clients(ctx context.Context, f Filter) ([]ClientStat, error) {
+	p, err := f.params()
+	if err != nil {
+		return nil, err
+	}
+	out := []ClientStat{}
+	if err := c.query(ctx, qClients, p, &out); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].IP = unmap(out[i].IP)
+	}
+	return out, nil
+}
+
+func unmapOrEmpty(s string) string {
+	if s == "::" {
+		return ""
+	}
+	return unmap(s)
+}

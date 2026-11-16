@@ -12,6 +12,29 @@ import (
 type fakeAnalytics struct {
 	err    error
 	window string
+	filter analytics.Filter
+}
+
+func (f *fakeAnalytics) Sessions(_ context.Context, fl analytics.Filter) ([]analytics.Session, error) {
+	f.filter = fl
+	if fl.IP == "bad" {
+		return nil, analytics.ErrBadFilter
+	}
+	out := make([]analytics.Session, max(fl.Limit, 1))
+	for i := range out {
+		out[i] = analytics.Session{SessionID: uint64(i + 1), Start: int64(1000 - i)}
+	}
+	return out, f.err
+}
+
+func (f *fakeAnalytics) Alerts(_ context.Context, fl analytics.Filter) ([]analytics.AlertDetail, error) {
+	f.filter = fl
+	return []analytics.AlertDetail{{Alert: analytics.Alert{TS: 5, Signature: "x"}}}, f.err
+}
+
+func (f *fakeAnalytics) Clients(_ context.Context, fl analytics.Filter) ([]analytics.ClientStat, error) {
+	f.filter = fl
+	return []analytics.ClientStat{{IP: "10.0.0.1", Bytes: 1}}, f.err
 }
 
 func (f *fakeAnalytics) Dashboard(_ context.Context, window string) (*analytics.Dashboard, error) {
@@ -43,6 +66,37 @@ func TestAnalyticsDashboardEndpoint(t *testing.T) {
 	}
 	fa.err = errors.New("connection refused")
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/dashboard", nil, 503); errCode(t, body) != "analytics.unavailable" {
+		t.Fatalf("store down: %s", body)
+	}
+}
+
+func TestExplorerEndpoints(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	aud.expect(http.MethodGet, "/api/v1/analytics/sessions", nil, 503)
+	fa := &fakeAnalytics{}
+	env.srv.opts.Analytics = fa
+	page := decode[SessionPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/sessions?ip=10.0.0.5&port=443&app=TLS.YouTube&zone=lan&verdict=allow&q=you&limit=2&window=6h", nil, 200))
+	want := analytics.Filter{Window: "6h", IP: "10.0.0.5", Port: 443, App: "TLS.YouTube", Zone: "lan", Verdict: "allow", Text: "you", Limit: 2}
+	if fa.filter != want || len(page.Sessions) != 2 || page.NextBefore != 999 {
+		t.Fatalf("filter = %+v page = %+v", fa.filter, page)
+	}
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/sessions?port=99999", nil, 400); errCode(t, body) != "request.bad_query" {
+		t.Fatalf("bad port: %s", body)
+	}
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/sessions?ip=bad", nil, 400); errCode(t, body) != "request.bad_query" {
+		t.Fatalf("bad filter: %s", body)
+	}
+	ap := decode[AlertPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/alerts?severity=2&before=99", nil, 200))
+	if fa.filter.Severity != 2 || fa.filter.Before != 99 || len(ap.Alerts) != 1 || ap.NextBefore != 0 {
+		t.Fatalf("alerts = %+v filter %+v", ap, fa.filter)
+	}
+	cp := decode[ClientPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/clients?q=laptop", nil, 200))
+	if fa.filter.Text != "laptop" || len(cp.Clients) != 1 {
+		t.Fatalf("clients = %+v", cp)
+	}
+	fa.err = errors.New("down")
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/clients", nil, 503); errCode(t, body) != "analytics.unavailable" {
 		t.Fatalf("store down: %s", body)
 	}
 }
