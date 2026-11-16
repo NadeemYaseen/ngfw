@@ -246,5 +246,21 @@
   "audit.verified": "Chain intact: {n} entries verified.",
   "audit.broken": "Chain broken: {err}",
   "audit.none": "No audit entries.",
-  "audit.older": "Load older entries"
+  "audit.older": "Load older entries",
+  "dataplane.title": "Data plane",
+  "dataplane.subtitle": "VPP stats segment, refreshed every 5 seconds",
+  "dataplane.unavailable": "The data plane is not running or its statistics cannot be read.",
+  "dataplane.workers": "Worker threads",
+  "dataplane.vectorRate": "Vector rate",
+  "dataplane.inputRate": "Input rate",
+  "dataplane.errorCounters": "Non-zero error counters",
+  "dataplane.interfaces": "Data-plane interfaces",
+  "dataplane.noInterfaces": "No interfaces.",
+  "dataplane.interface": "Interface",
+  "dataplane.rxPackets": "RX packets",
+  "dataplane.rxBytes": "RX bytes",
+  "dataplane.txPackets": "TX packets",
+  "dataplane.txBytes": "TX bytes",
+  "dataplane.drops": "Drops",
+  "dataplane.errors": "Errors"
 }

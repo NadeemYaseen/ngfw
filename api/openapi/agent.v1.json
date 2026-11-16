@@ -1746,6 +1746,44 @@
         "x-gencore-permission": "system:backup"
       }
     },
+    "/api/v1/system/dataplane": {
+      "get": {
+        "operationId": "system.dataplane",
+        "summary": "VPP stats-segment snapshot: system rates, interfaces, non-zero error counters, buffer pools",
+        "description": "Cached for 2 s and shared with the Prometheus exporter. 503 (dataplane.unavailable) while VPP is not running.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataplaneSnapshot"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    },
     "/api/v1/system/factory-reset": {
       "post": {
         "operationId": "system.factory_reset",
@@ -2523,6 +2561,24 @@
           "members"
         ]
       },
+      "BufferPool": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "cached": {
+            "type": "number"
+          },
+          "used": {
+            "type": "number"
+          },
+          "available": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "BuildInfo": {
         "properties": {
           "version": {
@@ -2958,6 +3014,43 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "DataplaneSnapshot": {
+        "properties": {
+          "taken_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemCounters"
+          },
+          "interfaces": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceCounter"
+            },
+            "type": "array"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorCounter"
+            },
+            "type": "array"
+          },
+          "buffers": {
+            "items": {
+              "$ref": "#/components/schemas/BufferPool"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/NodeCounter"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Defaults": {
         "properties": {
           "inter_zone_action": {
@@ -3019,6 +3112,18 @@
           },
           "version": {
             "$ref": "#/components/schemas/ConfigVersion"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ErrorCounter": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer"
           }
         },
         "additionalProperties": false,
@@ -3346,6 +3451,48 @@
           "name"
         ]
       },
+      "InterfaceCounter": {
+        "properties": {
+          "index": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rx_packets": {
+            "type": "integer"
+          },
+          "rx_bytes": {
+            "type": "integer"
+          },
+          "tx_packets": {
+            "type": "integer"
+          },
+          "tx_bytes": {
+            "type": "integer"
+          },
+          "rx_errors": {
+            "type": "integer"
+          },
+          "tx_errors": {
+            "type": "integer"
+          },
+          "drops": {
+            "type": "integer"
+          },
+          "punts": {
+            "type": "integer"
+          },
+          "rx_no_buf": {
+            "type": "integer"
+          },
+          "rx_miss": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "JSONPatch": {
         "items": {
           "$ref": "#/components/schemas/JSONPatchOp"
@@ -3667,6 +3814,24 @@
           },
           "dns": {
             "$ref": "#/components/schemas/DNSService"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "NodeCounter": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "calls": {
+            "type": "integer"
+          },
+          "vectors": {
+            "type": "integer"
+          },
+          "clocks": {
+            "type": "integer"
           }
         },
         "additionalProperties": false,
@@ -4500,6 +4665,30 @@
           "hostname",
           "admin_users"
         ]
+      },
+      "SystemCounters": {
+        "properties": {
+          "vector_rate": {
+            "type": "integer"
+          },
+          "input_rate": {
+            "type": "integer"
+          },
+          "workers": {
+            "type": "integer"
+          },
+          "vector_rate_per_worker": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "heartbeat": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "Telemetry": {
         "properties": {

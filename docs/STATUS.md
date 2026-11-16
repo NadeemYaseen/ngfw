@@ -13,8 +13,8 @@ Update at the end of every working session. Newest entry first.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 renderer framework (govpp shadow model, reconciliation) implementing `configstore.Applier`
-     (needs the first VPP build); TEL-01 stats exporter, TEL-05 identity sources and UI-03/UI-04
-     (networking and policy pages) can proceed now. TEL-03 and IDS-05 need lab runs against real
+     (needs the first VPP build); TEL-05 identity sources and UI-03/UI-04 (networking and policy
+     pages) can proceed now. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
@@ -22,6 +22,19 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — TEL-01 VPP stats exporter and dataplane API (Claude)
+
+- `vppconn.Stats.Snapshot`: one locked pass over the stats segment (system rates, extended
+  interface counters, non-zero error counters summed over threads, buffer pools, optional node
+  runtimes).
+- `agent/internal/vppmetrics`: Prometheus collector with a 2 s snapshot cache shared with the API,
+  so concurrent scrapes never multiply segment reads; `gencore_vpp_stats_up 0` and nothing else
+  while VPP is absent; duplicate/empty interface names fall back to `sw_if_index_<n>`.
+- Agent: one shared stats reader for the exporter, the API and the device_health source.
+  `GET /api/v1/system/dataplane` (system:read; 503 `dataplane.unavailable` without VPP), OpenAPI
+  regenerated; System overview in the web UI gained a data-plane card.
+- TEL-01 → doing: session counters wait for gfw (FW-02); needs a check against a running VPP.
 
 ### 2026-11-16 — IDS-05 Suricata EVE consumer (Claude)
 

@@ -6,6 +6,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/version"
+	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
@@ -150,6 +151,10 @@ func (s *Server) routeTable() []Route {
 			Summary: "Agent build information", Response: version.Info{}, Handler: s.handleVersion},
 		{Method: http.MethodGet, Path: "/api/v1/system/health", OperationID: "system.health", Tag: tagSystem, Permission: PermSystemRead,
 			Summary: "Readiness checks (vpp, config, ...)", Response: HealthResponse{}, Handler: s.handleHealth},
+		{Method: http.MethodGet, Path: "/api/v1/system/dataplane", OperationID: "system.dataplane", Tag: tagSystem, Permission: PermSystemRead,
+			Summary:     "VPP stats-segment snapshot: system rates, interfaces, non-zero error counters, buffer pools",
+			Description: "Cached for 2 s and shared with the Prometheus exporter. 503 (dataplane.unavailable) while VPP is not running.",
+			Response:    vppconn.Snapshot{}, Handler: s.handleDataplane},
 		{Method: http.MethodGet, Path: "/api/v1/audit", OperationID: "audit.list", Tag: tagAudit, Permission: PermAuditRead,
 			Summary: "Audit log entries, newest first", Params: []Param{paramLimit, paramBefore}, Response: AuditPage{}, Handler: s.handleAudit},
 		{Method: http.MethodGet, Path: "/api/v1/audit/verify", OperationID: "audit.verify", Tag: tagAudit, Permission: PermAuditRead,

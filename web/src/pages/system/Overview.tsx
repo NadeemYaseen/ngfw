@@ -1,11 +1,97 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { config } from '../../api/endpoints'
-import { useBuildInfo, useConfigStatus, useHealth } from '../../api/hooks'
+import { useBuildInfo, useConfigStatus, useDataplane, useHealth } from '../../api/hooks'
+import type { DataplaneInterface } from '../../api/types'
 import { useAuth } from '../../auth/AuthProvider'
-import { Alert, Badge, Button, Card, StatTile } from '../../design/components'
-import { t } from '../../i18n'
+import { Alert, Badge, Button, Card, DataTable, StatTile } from '../../design/components'
+import type { Column } from '../../design/components'
+import { formatBytes, formatNumber, t } from '../../i18n'
 import { errorMessage, formatDateTime, VersionBadge } from './util'
+
+const ifColumns: Column<DataplaneInterface>[] = [
+  {
+    id: 'name',
+    header: t('dataplane.interface'),
+    accessor: (i) => i.name || `#${i.index}`,
+    sortable: true,
+  },
+  {
+    id: 'rxp',
+    header: t('dataplane.rxPackets'),
+    accessor: (i) => i.rx_packets,
+    numeric: true,
+    sortable: true,
+    cell: (i) => formatNumber(i.rx_packets),
+  },
+  {
+    id: 'rxb',
+    header: t('dataplane.rxBytes'),
+    accessor: (i) => i.rx_bytes,
+    numeric: true,
+    cell: (i) => formatBytes(i.rx_bytes),
+  },
+  {
+    id: 'txp',
+    header: t('dataplane.txPackets'),
+    accessor: (i) => i.tx_packets,
+    numeric: true,
+    cell: (i) => formatNumber(i.tx_packets),
+  },
+  {
+    id: 'txb',
+    header: t('dataplane.txBytes'),
+    accessor: (i) => i.tx_bytes,
+    numeric: true,
+    cell: (i) => formatBytes(i.tx_bytes),
+  },
+  {
+    id: 'drops',
+    header: t('dataplane.drops'),
+    accessor: (i) => i.drops,
+    numeric: true,
+    sortable: true,
+    cell: (i) => formatNumber(i.drops),
+  },
+  {
+    id: 'err',
+    header: t('dataplane.errors'),
+    accessor: (i) => i.rx_errors + i.tx_errors,
+    numeric: true,
+    cell: (i) => formatNumber(i.rx_errors + i.tx_errors),
+  },
+]
+
+function DataplaneCard() {
+  const dp = useDataplane()
+  const snap = dp.data
+  return (
+    <Card title={t('dataplane.title')} subtitle={t('dataplane.subtitle')}>
+      {dp.isError && <Alert tone="warning">{t('dataplane.unavailable')}</Alert>}
+      {snap && (
+        <div className="gc-stack">
+          <dl className="gc-kv">
+            <dt>{t('dataplane.workers')}</dt>
+            <dd>{snap.system.workers}</dd>
+            <dt>{t('dataplane.vectorRate')}</dt>
+            <dd>{formatNumber(snap.system.vector_rate)}</dd>
+            <dt>{t('dataplane.inputRate')}</dt>
+            <dd>{formatNumber(snap.system.input_rate)} pps</dd>
+            <dt>{t('dataplane.errorCounters')}</dt>
+            <dd>{snap.errors.length}</dd>
+          </dl>
+          <DataTable
+            columns={ifColumns}
+            rows={snap.interfaces ?? []}
+            rowKey={(i) => String(i.index)}
+            caption={t('dataplane.interfaces')}
+            emptyMessage={t('dataplane.noInterfaces')}
+          />
+        </div>
+      )}
+    </Card>
+  )
+}
 
 export function Overview() {
   const { session, can } = useAuth()
@@ -115,6 +201,7 @@ export function Overview() {
           </ul>
         </Card>
       </div>
+      <DataplaneCard />
     </div>
   )
 }

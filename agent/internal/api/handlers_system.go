@@ -47,6 +47,21 @@ func (s *Server) handleHealth(_ http.ResponseWriter, r *http.Request, _ *Princip
 	return out, nil
 }
 
+func (s *Server) handleDataplane(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.Dataplane == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "data-plane statistics are not available in this build")
+	}
+	snap, err := s.opts.Dataplane.Snapshot(r.Context())
+	if err != nil || snap == nil {
+		detail := "the VPP stats segment cannot be read"
+		if err != nil {
+			detail += ": " + err.Error()
+		}
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%s", detail)
+	}
+	return snap, nil
+}
+
 func (s *Server) handleAudit(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	limit, err := queryUint(r, "limit", 100)
 	if err != nil {

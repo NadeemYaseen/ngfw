@@ -89,7 +89,7 @@ self-signed on first start; replace them with an operator certificate for produc
 | `GET /healthz` | liveness: process is up |
 | `GET /readyz` | readiness: runs registered checks (`vpp`, `config`, `telemetry`), 503 + JSON when any fails |
 | `GET /version` | build info |
-| `GET /metrics` | Prometheus: Go/process metrics, `gencore_vpp_connected`, `gencore_vpp_reconnects_total`, `gencore_vpp_connect_failures_total` |
+| `GET /metrics` | Prometheus: Go/process metrics, VPP connection (`gencore_vpp_connected`, `gencore_vpp_reconnects_total`, `gencore_vpp_connect_failures_total`), VPP stats segment (`gencore_vpp_stats_up`, `gencore_vpp_interface_*_total{interface}`, `gencore_vpp_vector_rate`, `gencore_vpp_input_rate`, `gencore_vpp_worker_vector_rate{worker}`, `gencore_vpp_errors_total{counter}` for non-zero counters, `gencore_vpp_buffer_pool_*{pool}`), telemetry, IPFIX and EVE metrics |
 
 ## Management API (AGT-06, on `api.listen_addr`, HTTPS)
 
@@ -107,7 +107,7 @@ Design decisions: `docs/adr/0009-local-api-auth.md`.
 | Configuration | `GET /api/v1/config/{status,running,export,candidate,versions,versions/{n},diff}`, `PUT/PATCH/DELETE /api/v1/config/candidate`, `POST /api/v1/config/{validate,commit,confirm,rollback/{n}}` |
 | Snapshots | `GET/POST /api/v1/config/snapshots`, `DELETE /api/v1/config/snapshots/{name}`, `POST /api/v1/config/snapshots/{name}/restore` |
 | Backup / reset (admin) | `POST /api/v1/system/backup` (download; secrets need passphrase + password), `POST /api/v1/system/backup/inspect`, `POST /api/v1/system/restore?mode=candidate\|commit&secrets=&api_keys=` (`X-Backup-Passphrase`), `POST /api/v1/system/factory-reset` |
-| System / audit | `GET /api/v1/system/{version,health}`, `GET /api/v1/audit`, `GET /api/v1/audit/verify` |
+| System / audit | `GET /api/v1/system/{version,health,dataplane}`, `GET /api/v1/audit`, `GET /api/v1/audit/verify` |
 | Live events | `GET /api/v1/events` (WebSocket; `hello`, `config.*`, `vpp.state`) |
 | Schemas | `GET /api/v1/schemas/config`, `GET /api/v1/openapi.json` |
 
@@ -201,6 +201,7 @@ internal/deviceid/   stable appliance UUID (<data_dir>/device-id)
 internal/ipfix/      IPFIX/NetFlow v9 collector: GoFlow2 decoder, Gencore IE mapper, session-context join → flows
 internal/eve/        Suricata EVE consumer (unix socket) → ids_alerts, dns/tls/http_events
 internal/health/     /healthz /readyz /version /metrics, readiness check registry
-internal/vppconn/    VPP binary API connection manager, backoff, stats reader
+internal/vppconn/    VPP binary API connection manager, backoff, stats reader and snapshot
+internal/vppmetrics/ stats segment → Prometheus collector and cached snapshots for the API (TEL-01)
 internal/version/    build info
 ```

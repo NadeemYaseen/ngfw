@@ -30,6 +30,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/secrets"
+	"github.com/gencore/ngfw/agent/internal/vppconn"
 )
 
 // Options wires the server to its collaborators.
@@ -55,6 +56,13 @@ type Options struct {
 	InsecureCookies bool
 	// UI is the built single-page app to serve at / (nil = API only).
 	UI fs.FS
+	// Dataplane supplies VPP stats-segment snapshots for GET /system/dataplane (nil = 503).
+	Dataplane DataplaneSource
+}
+
+// DataplaneSource returns a (cached) VPP stats snapshot; *vppmetrics.Exporter implements it.
+type DataplaneSource interface {
+	Snapshot(ctx context.Context) (*vppconn.Snapshot, error)
 }
 
 // Server is the API HTTP server.

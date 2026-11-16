@@ -10,6 +10,7 @@ import type {
   ConfigDocument,
   ConfigStatus,
   ConfigVersion,
+  DataplaneSnapshot,
   FactoryResetResponse,
   HealthResponse,
   LoginResponse,
@@ -96,6 +97,7 @@ export const config = {
 export const system = {
   version: () => api<BuildInfo>(`${base}/system/version`),
   health: () => api<HealthResponse>(`${base}/system/health`),
+  dataplane: () => api<DataplaneSnapshot>(`${base}/system/dataplane`),
   backup: async (body: {
     include_secrets?: boolean
     include_history?: boolean

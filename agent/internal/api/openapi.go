@@ -19,6 +19,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/version"
+	"github.com/gencore/ngfw/agent/internal/vppconn"
 )
 
 // APIVersion is the OpenAPI info.version of the local API contract (independent of the build).
@@ -68,6 +69,7 @@ var schemaNames = map[reflect.Type]string{
 	reflect.TypeOf(auth.APIKey{}):         "APIKey",
 	reflect.TypeOf(events.Event{}):        "Event",
 	reflect.TypeOf(Error{}):               "Error",
+	reflect.TypeOf(vppconn.Snapshot{}):    "DataplaneSnapshot",
 }
 
 type schemaBuilder struct {
@@ -247,6 +249,9 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		}
 		if rt.Request != nil {
 			op.Responses["413"] = ref("RequestEntityTooLarge")
+		}
+		if rt.OperationID == "system.dataplane" {
+			op.Responses["503"] = ref("ServiceUnavailable")
 		}
 		if rt.OperationID == "auth.login" || rt.OperationID == "auth.setup" {
 			op.Responses["429"] = ref("TooManyRequests")

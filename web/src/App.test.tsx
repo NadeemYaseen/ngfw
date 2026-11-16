@@ -241,6 +241,35 @@ describe('System pages', () => {
         json({ status: 'ready', checks: [{ name: 'config', ok: true }] }),
       'GET /api/v1/system/version': () =>
         json({ version: 'dev', commit: 'none', build_date: 'unknown' }),
+      'GET /api/v1/system/dataplane': () =>
+        json({
+          taken_at: '2026-11-16T12:00:00Z',
+          system: {
+            vector_rate: 4,
+            input_rate: 120000,
+            workers: 2,
+            vector_rate_per_worker: [3, 5],
+            heartbeat: 1,
+          },
+          interfaces: [
+            {
+              index: 1,
+              name: 'eth0',
+              rx_packets: 100,
+              rx_bytes: 6400,
+              tx_packets: 90,
+              tx_bytes: 5760,
+              rx_errors: 0,
+              tx_errors: 0,
+              drops: 3,
+              punts: 0,
+              rx_no_buf: 0,
+              rx_miss: 0,
+            },
+          ],
+          errors: [],
+          buffers: [],
+        }),
     })
     renderAt('/system')
     const nav = await screen.findByRole('navigation', { name: 'System sections' })
@@ -249,5 +278,8 @@ describe('System pages', () => {
     expect(nav).not.toHaveTextContent('Users')
     expect(nav).not.toHaveTextContent('Backup')
     expect(await screen.findByText('v2')).toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: 'Data-plane interfaces' })).toHaveTextContent(
+      'eth0',
+    )
   })
 })

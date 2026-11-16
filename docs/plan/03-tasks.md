@@ -117,7 +117,7 @@ Owner column is filled when staffing is known.
 > 2026-11-13: TEL-04 done: `central/migrations/clickhouse/001_schema.sql` (14 tables, 2 MVs) validated against ClickHouse 26.10.3 by `tools/ch-validate.sh`.
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| TEL-01 | VPP stats segment → Prometheus exporter + internal metrics API (interfaces, nodes, sessions, errors) | 1 | S | AGT-01 | todo |
+| TEL-01 | VPP stats segment → Prometheus exporter + internal metrics API (interfaces, nodes, sessions, errors). 2026-11-16: `agent/internal/vppmetrics` (cached snapshot → `gencore_vpp_*` metrics on /metrics), `GET /api/v1/system/dataplane`, UI card. Open: session counters need gfw (FW-02); verification against a running VPP (CI runner / INF-03) | 1 | S | AGT-01 | doing |
 | TEL-02 | IPFIX design: flowprobe L3/L4 config, Gencore PEN application (OPEN-Q7), IE registry doc, template versions | 1 | S | – | done |
 | TEL-03 | Embedded IPFIX/NetFlow/sFlow collector in agent using GoFlow2 library; decode flowprobe + gdpi IEs; batch to ClickHouse. 2026-11-16: `agent/internal/ipfix` decodes IPFIX/NFv9 (flowprobe IEs, NAT IEs, Gencore IEs under a configurable PEN), joins session-context/app-metadata records on the 5-tuple and writes `gencore.flows` via AGT-05; fuzzed. Open: sFlow, VPP sw_if_index→name resolver (needs AGT-03), lab check against real flowprobe export (INF-03), production PEN (OPEN-Q7) | 1 | M | TEL-02, AGT-05 | doing |
 | TEL-04 | ClickHouse schema v1: `flows`, `sessions`, `ids_alerts`, protocol event tables, `client_stats_1m` MVs, TTL/retention, compression codecs | 1 | M | – | done |

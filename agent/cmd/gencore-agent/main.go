@@ -45,6 +45,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
+	"github.com/gencore/ngfw/agent/internal/vppmetrics"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	webui "github.com/gencore/ngfw/web"
 )
@@ -126,6 +127,12 @@ func run(args []string, stdout, stderr *os.File) int {
 	})
 	checks.Register("vpp", vpp.ReadyCheck)
 
+	// One stats-segment reader shared by the Prometheus exporter, the API and telemetry (TEL-01).
+	stats := vppconn.NewStats(cfg.VPP.StatsSocket)
+	defer stats.Close()
+	dataplane := vppmetrics.New(vppmetrics.Options{Source: stats})
+	hs.Prometheus().MustRegister(dataplane)
+
 	bus := events.New()
 	store, err := configstore.Open(configstore.Options{
 		Dir:    filepath.Join(cfg.DataDir, "config"),
@@ -149,7 +156,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	go publishVPPState(ctx, vpp, bus)
 
 	if !cfg.Telemetry.Disabled {
-		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus())
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats)
 		if err != nil {
 			log.Error("cannot start telemetry pipeline", "err", err)
 			return exitStartup
@@ -159,7 +166,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -239,7 +246,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -270,6 +277,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		MaxBodyBytes:    cfg.API.MaxBodyBytes,
 		InsecureCookies: cfg.API.InsecureHTTP,
 		UI:              webui.FS(),
+		Dataplane:       dataplane,
 	})
 	if err != nil {
 		return nil, err
@@ -309,7 +317,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
-func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry) (func(context.Context) error, error) {
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats) (func(context.Context) error, error) {
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -353,7 +361,6 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 	}
 	checks.Register("telemetry", p.ReadyCheck)
 	log.Info("telemetry pipeline ready", "clickhouse", cfg.Telemetry.ClickHouseURL, "device_id", id, "disk_buffer", dir)
-	stats := vppconn.NewStats(cfg.VPP.StatsSocket)
 	sources := []telemetry.Source{
 		&telemetry.HealthSource{Counters: stats, Interval: cfg.Telemetry.HealthInterval.Std(), Policy: telemetry.Policy{MaxRows: 2000, FlushEvery: cfg.Telemetry.HealthInterval.Std(), DropNewest: true}},
 	}
@@ -364,7 +371,6 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		sources = append(sources, eve.New(eve.Options{Socket: cfg.Telemetry.EVESocket, Logger: log, Registerer: reg, AlertPolicy: alerts, EventPolicy: alerts}))
 	}
 	return func(ctx context.Context) error {
-		defer stats.Close()
 		go p.RunSources(ctx, sources...)
 		return p.Run(ctx)
 	}, nil

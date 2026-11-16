@@ -15,6 +15,7 @@ export const keys = {
   apiKeys: ['auth', 'api-keys'] as const,
   version: ['system', 'version'] as const,
   health: ['system', 'health'] as const,
+  dataplane: ['system', 'dataplane'] as const,
   audit: (before?: number) => ['audit', before ?? 0] as const,
 }
 
@@ -38,6 +39,13 @@ export const useApiKeys = () => useQuery({ queryKey: keys.apiKeys, queryFn: auth
 export const useBuildInfo = () => useQuery({ queryKey: keys.version, queryFn: system.version })
 export const useHealth = () =>
   useQuery({ queryKey: keys.health, queryFn: system.health, refetchInterval: 10_000 })
+export const useDataplane = () =>
+  useQuery({
+    queryKey: keys.dataplane,
+    queryFn: system.dataplane,
+    refetchInterval: 5_000,
+    retry: false,
+  })
 export const useAudit = (before?: number) =>
   useQuery({ queryKey: keys.audit(before), queryFn: () => audit.list(100, before) })
 

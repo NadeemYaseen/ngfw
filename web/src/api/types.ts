@@ -232,3 +232,32 @@ export interface LiveEvent {
   ts: string
   data?: unknown
 }
+
+export interface DataplaneInterface {
+  index: number
+  name: string
+  rx_packets: number
+  rx_bytes: number
+  tx_packets: number
+  tx_bytes: number
+  rx_errors: number
+  tx_errors: number
+  drops: number
+  punts: number
+  rx_no_buf: number
+  rx_miss: number
+}
+
+export interface DataplaneSnapshot {
+  taken_at: string
+  system: {
+    vector_rate: number
+    input_rate: number
+    workers: number
+    vector_rate_per_worker: number[] | null
+    heartbeat: number
+  }
+  interfaces: DataplaneInterface[] | null
+  errors: Array<{ name: string; value: number }>
+  buffers: Array<{ name: string; cached: number; used: number; available: number }>
+}
