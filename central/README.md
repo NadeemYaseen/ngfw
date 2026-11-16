@@ -7,6 +7,7 @@ cmd/gencore-central/   serve | migrate | create-token | openapi | version
 internal/api/          API gateway: route table → routing, minimum role, audit, OpenAPI (api/openapi/central.v1.json)
 internal/store/        PostgreSQL access: device groups, devices, enrolment, API tokens, hash-chained audit log
 internal/ca/           internal device CA: init/load, CSR signing, device listener certificate
+internal/seal/         AES-256-GCM sealing of secrets at rest (TOTP seeds)
 internal/db/           pool, embedded ordered/checksummed migrations under an advisory lock
 migrations/postgres/   NNN_name.sql (forward-only; never edit a released file)
 migrations/clickhouse/ analytics schema shared with the appliance (tools/ch-validate.sh)
@@ -21,13 +22,21 @@ deploy/helm/           Kubernetes chart (external PostgreSQL, 2 replicas, PDB)
 |---|---|---|
 | meta | `/healthz`, `/readyz`, `/api/v1/openapi.json` | public |
 | inventory | groups list/create/delete; devices list (group, status, `label=k=v`), get, create, patch, delete | auditor reads, operator writes |
+| auth | login (password + TOTP), logout, me, password change, TOTP setup/confirm/disable, own sessions | public (login), any signed-in user |
+| iam | users list/create/get/update/delete, bindings, password and MFA reset, security settings | admin (global) |
 | access | API tokens list/create/revoke | admin |
 | enrollment | device CA; enrolment tokens list/create/revoke; approve; reset enrolment | auditor (CA), operator, admin (auto-approve tokens, reset) |
 | device channel (`:8443`) | CA fetch, enrol (public, token); renew, heartbeat (device certificate) | device |
 | audit | entries (cursor paging), chain verification | auditor |
 
-Authenticate with `Authorization: Bearer gct_…`. Create the first admin token with
-`gencore-central create-token --role admin`. Errors are RFC 9457 problem details with a stable
+Sign in with `POST /api/v1/auth/login`: browsers keep the `gc_session` cookie and send
+`X-Gencore-CSRF` on changes, and API clients send the returned `gcs_…` token as a bearer token.
+Automation uses API tokens (`Authorization: Bearer gct_…`). Create the first administrator with
+`gencore-central create-user --name admin` (password on stdin), or a token with `create-token`.
+
+Roles are auditor < operator < admin, bound globally or to one device group (ADR-0016). A
+group-scoped user sees only that group's devices, groups and enrolment tokens; fleet-wide areas
+(users, tokens, audit, CA, creating groups) need a global binding. Errors are RFC 9457 problem details with a stable
 `code`. Every mutation, every 403 and every presented-but-invalid token is audited.
 
 ## Enrolling an appliance (ADR-0015)
@@ -56,6 +65,7 @@ device or resetting its enrolment takes effect on its next call.
 | `GENCORE_CENTRAL_CA_DIR` | device CA directory (`ca.crt`, `ca.key`); enables the device listener |
 | `GENCORE_CENTRAL_DEVICE_LISTEN` | device listener address (default `:8443`) |
 | `GENCORE_CENTRAL_DEVICE_HOSTNAMES` | comma-separated names and IPs in the listener's certificate |
+| `GENCORE_CENTRAL_SECRETS_KEY_FILE` | 64 hex characters that seal TOTP secrets; without it TOTP enrolment is refused |
 
 ## Tests
 

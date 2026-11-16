@@ -8,13 +8,13 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02. **Doing:** IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0015.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02. **Doing:** IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0016. CEN-03 step 1 done (local IAM); step 2 (OIDC/SAML/WebAuthn) open.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
      pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
      remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now.
-     Central: CEN-03 IAM (OIDC/SAML, MFA, scoped RBAC) and CEN-04 policy/config push are next;
+     Central: CEN-03 step 2 (OIDC/SAML federation, WebAuthn) and CEN-04 policy/config push are next;
      CEN-04 adds the gRPC streams on the device listener from ADR-0015. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
@@ -24,6 +24,22 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — CEN-03 step 1: Central IAM with local users (Claude)
+
+- `pkg/authn`: Argon2id/bcrypt, password policy and TOTP moved out of the agent (re-exported
+  there unchanged) so Central shares them; `MatchTOTP` returns the accepted step.
+- ADR-0016; migration 003 (users, role bindings, sessions, settings). Group-scoped bindings are
+  enforced on device, group and enrolment routes: list filtering, 404 for invisible devices, 403
+  for moves into foreign groups. Sessions live in PostgreSQL (cookie with CSRF, or bearer),
+  slide on use and die on password change or disable. Logins burn equal time for unknown users,
+  lock after five failures (shared by replicas) and are rate-limited per address. TOTP secrets
+  are AES-GCM-sealed (`internal/seal`), the last step is persisted (no replay across replicas),
+  and `require_admin_mfa` confines admins without MFA to self-service. Last global admin cannot
+  be disabled, deleted or demoted.
+- `gencore-central create-user`; compose/Helm carry the secrets key.
+- Tests: store and HTTP integration on PostgreSQL 18 (login, CSRF, scope, TOTP enrolment, MFA
+  login, replay, policy restriction, lockout, last admin, session revocation, bearer sessions).
 
 ### 2026-11-16 — CEN-02 enrolment and device identity (Claude)
 

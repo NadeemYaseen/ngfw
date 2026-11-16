@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -158,9 +159,11 @@ func scanDevice(r pgx.Row) (Device, error) {
 // DeviceFilter narrows ListDevices.
 type DeviceFilter struct {
 	GroupID string
-	Status  string
-	Label   string // key=value
-	Limit   int
+	// GroupIDs restricts results to these groups (nil = no restriction; empty = nothing).
+	GroupIDs []string
+	Status   string
+	Label    string // key=value
+	Limit    int
 }
 
 // ListDevices returns devices ordered by name.
@@ -176,6 +179,9 @@ func (s *Store) ListDevices(ctx context.Context, f DeviceFilter) ([]Device, erro
 	}
 	if f.Status != "" {
 		add("status = $%d", f.Status)
+	}
+	if f.GroupIDs != nil {
+		add("group_id = ANY($%d::uuid[])", f.GroupIDs)
 	}
 	if f.Label != "" {
 		k, v, ok := strings.Cut(f.Label, "=")
@@ -309,6 +315,8 @@ type Token struct {
 
 // TokenPrefix marks Central API tokens.
 const TokenPrefix = "gct_"
+
+func subtleEq(a, b []byte) bool { return subtle.ConstantTimeCompare(a, b) == 1 }
 
 func hashToken(tok string) []byte {
 	h := sha256.Sum256([]byte(tok))

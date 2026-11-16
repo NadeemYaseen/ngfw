@@ -8,6 +8,10 @@ database:
   existingSecret: gencore-central-db
   secretKey: url
 logLevel: info
+# Secret with key "key" holding 64 hex characters (openssl rand -hex 32) that seals TOTP secrets.
+# Empty disables TOTP enrolment.
+secretsKey:
+  existingSecret: ""
 deviceCA:
   # Secret with ca.crt and ca.key created by `gencore-central init-ca` (ADR-0015). Empty disables
   # enrolment and the device listener.

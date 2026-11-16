@@ -67,11 +67,11 @@ func (s *Server) deviceFromTLS(r *http.Request) (Principal, string, error) {
 	serial := ca.SerialHex(leaf)
 	if _, err := s.b.DeviceByCertificate(r.Context(), id, serial); err != nil {
 		if errors.Is(err, store.ErrDenied) {
-			return Principal{Name: "device:" + id, Role: RoleDevice}, "", errf(http.StatusForbidden, "auth.device_denied", "%v", err)
+			return Principal{Kind: KindDevice, Name: "device:" + id, Role: RoleDevice}, "", errf(http.StatusForbidden, "auth.device_denied", "%v", err)
 		}
 		return Principal{}, "", err
 	}
-	return Principal{TokenID: id, Name: "device:" + id, Role: RoleDevice}, serial, nil
+	return Principal{Kind: KindDevice, TokenID: id, Name: "device:" + id, Role: RoleDevice}, serial, nil
 }
 
 func hasClientAuth(c *x509.Certificate) bool {
@@ -116,9 +116,22 @@ func (s *Server) enrollmentRoutes() []Route {
 				}
 				return CAInfo{Certificate: string(s.ca.PEM), Fingerprint: enroll.Fingerprint(s.ca.Cert), NotAfter: s.ca.Cert.NotAfter}, nil
 			}},
-		{Method: "GET", Path: "/api/v1/enrollment-tokens", ID: "enrollment_tokens.list", Tag: "enrollment", Summary: "List live enrolment tokens", MinRole: RoleOperator, Response: []store.EnrollToken{},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) { return s.b.ListEnrollTokens(r.Context()) }},
-		{Method: "POST", Path: "/api/v1/enrollment-tokens", ID: "enrollment_tokens.create", Tag: "enrollment", Summary: "Create an enrolment token (the secret is returned once)", MinRole: RoleOperator, Audit: true,
+		{Method: "GET", Path: "/api/v1/enrollment-tokens", ID: "enrollment_tokens.list", Tag: "enrollment", Summary: "List live enrolment tokens", MinRole: RoleOperator, Scoped: true, Response: []store.EnrollToken{},
+			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
+				all, err := s.b.ListEnrollTokens(r.Context())
+				p := principal(r.Context())
+				if err != nil || p.global(RoleOperator) {
+					return all, err
+				}
+				out := []store.EnrollToken{}
+				for _, t := range all {
+					if p.can(RoleOperator, t.GroupID) {
+						out = append(out, t)
+					}
+				}
+				return out, nil
+			}},
+		{Method: "POST", Path: "/api/v1/enrollment-tokens", ID: "enrollment_tokens.create", Tag: "enrollment", Summary: "Create an enrolment token (the secret is returned once)", MinRole: RoleOperator, Scoped: true, Audit: true,
 			Request: EnrollTokenInput{}, Response: CreatedEnrollToken{}, Status: http.StatusCreated,
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				if err := s.needCA(); err != nil {
@@ -135,7 +148,10 @@ func (s *Server) enrollmentRoutes() []Route {
 					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "group_id must be a UUID")
 				}
 				p := principal(r.Context())
-				if in.AutoApprove && roleLevel[p.Role] < roleLevel[RoleAdmin] {
+				if !p.can(RoleOperator, in.GroupID) {
+					return nil, forbidden(p, "create enrolment tokens for that group")
+				}
+				if in.AutoApprove && !p.can(RoleAdmin, in.GroupID) {
 					return nil, errf(http.StatusForbidden, "auth.forbidden", "only admins may create auto-approving tokens")
 				}
 				tok, secret, err := s.b.CreateEnrollToken(r.Context(), in.Name, in.GroupID, in.MaxUses, time.Duration(in.TTLHours)*time.Hour, in.AutoApprove, p.Name)
@@ -146,35 +162,42 @@ func (s *Server) enrollmentRoutes() []Route {
 				return CreatedEnrollToken{EnrollToken: tok, Secret: secret, CAFingerprint: fp,
 					Command: "gencore-agent enroll --central https://CENTRAL:8443 --token " + secret + " --ca-fingerprint " + fp}, nil
 			}},
-		{Method: "DELETE", Path: "/api/v1/enrollment-tokens/{id}", ID: "enrollment_tokens.revoke", Tag: "enrollment", Summary: "Revoke an enrolment token", MinRole: RoleOperator, Audit: true,
+		{Method: "DELETE", Path: "/api/v1/enrollment-tokens/{id}", ID: "enrollment_tokens.revoke", Tag: "enrollment", Summary: "Revoke an enrolment token", MinRole: RoleOperator, Scoped: true, Audit: true,
 			Params: []openapi.Param{idParam},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				id, err := pathID(r)
 				if err != nil {
 					return nil, err
 				}
+				t, err := s.b.GetEnrollToken(r.Context(), id)
+				if err != nil {
+					return nil, err
+				}
+				if p := principal(r.Context()); !p.can(RoleOperator, t.GroupID) {
+					return nil, store.ErrNotFound
+				}
 				return nil, s.b.RevokeEnrollToken(r.Context(), id)
 			}},
-		{Method: "POST", Path: "/api/v1/devices/{id}/approve", ID: "devices.approve", Tag: "enrollment", Summary: "Approve a device awaiting enrolment approval (issues its certificate)", MinRole: RoleOperator, Audit: true,
+		{Method: "POST", Path: "/api/v1/devices/{id}/approve", ID: "devices.approve", Tag: "enrollment", Summary: "Approve a device awaiting enrolment approval (issues its certificate)", MinRole: RoleOperator, Scoped: true, Audit: true,
 			Params: []openapi.Param{idParam}, Response: store.Device{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				if err := s.needCA(); err != nil {
 					return nil, err
 				}
-				id, err := pathID(r)
+				d, err := s.deviceFor(r, RoleOperator)
 				if err != nil {
 					return nil, err
 				}
-				return s.b.ApproveDevice(r.Context(), id, s.signer())
+				return s.b.ApproveDevice(r.Context(), d.ID, s.signer())
 			}},
-		{Method: "POST", Path: "/api/v1/devices/{id}/reset-enrollment", ID: "devices.reset_enrollment", Tag: "enrollment", Summary: "Invalidate the device certificate; the device must enrol again with a new token", MinRole: RoleAdmin, Audit: true,
+		{Method: "POST", Path: "/api/v1/devices/{id}/reset-enrollment", ID: "devices.reset_enrollment", Tag: "enrollment", Summary: "Invalidate the device certificate; the device must enrol again with a new token", MinRole: RoleAdmin, Scoped: true, Audit: true,
 			Params: []openapi.Param{idParam}, Response: store.Device{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				id, err := pathID(r)
+				d, err := s.deviceFor(r, RoleAdmin)
 				if err != nil {
 					return nil, err
 				}
-				return s.b.ResetEnrollment(r.Context(), id)
+				return s.b.ResetEnrollment(r.Context(), d.ID)
 			}},
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/ca"
+	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/openapi"
@@ -30,6 +31,9 @@ const (
 	RoleOperator = "operator"
 	RoleAdmin    = "admin"
 )
+
+// RoleSelf routes need any authenticated principal (account self-service).
+const RoleSelf = "self"
 
 var roleLevel = map[string]int{RoleAuditor: 1, RoleOperator: 2, RoleAdmin: 3}
 
@@ -54,28 +58,90 @@ func errf(status int, code, format string, a ...any) error {
 	return &httpError{status: status, code: code, detail: fmt.Sprintf(format, a...)}
 }
 
+// Principal kinds.
+const (
+	KindToken  = "token"
+	KindUser   = "user"
+	KindDevice = "device"
+)
+
 // Principal is the authenticated caller.
 type Principal struct {
-	TokenID, Name, Role string
+	Kind string
+	// TokenID is the API token id, the user id or the device id, by Kind.
+	TokenID, Name string
+	// Role is the global role ("" when the user has only group bindings).
+	Role string
+	// Groups maps device group id → role for group-scoped bindings (users only).
+	Groups    map[string]string
+	SessionID string
+	MFA       bool
+	// Restricted sessions (admin without MFA while require_admin_mfa is on) may only use
+	// self-service routes.
+	Restricted bool
 }
+
+// level is the caller's role level for a device group (nil = ungrouped / fleet-wide).
+func (p Principal) level(groupID *string) int {
+	l := roleLevel[p.Role]
+	if groupID != nil {
+		l = max(l, roleLevel[p.Groups[*groupID]])
+	}
+	return l
+}
+
+// maxLevel is the caller's highest level in any scope.
+func (p Principal) maxLevel() int {
+	l := roleLevel[p.Role]
+	for _, r := range p.Groups {
+		l = max(l, roleLevel[r])
+	}
+	return l
+}
+
+// can reports whether the caller holds at least min for a group.
+func (p Principal) can(min string, groupID *string) bool { return p.level(groupID) >= roleLevel[min] }
+
+// global reports whether the caller holds at least min fleet-wide.
+func (p Principal) global(min string) bool { return roleLevel[p.Role] >= roleLevel[min] }
 
 type ctxKey struct{}
 
 func principal(ctx context.Context) Principal {
-	p, _ := ctx.Value(ctxKey{}).(Principal)
-	return p
+	if p, ok := ctx.Value(ctxKey{}).(*Principal); ok {
+		return *p
+	}
+	return Principal{}
+}
+
+// setActor names the actor of a public route (login) for the audit entry.
+func setActor(r *http.Request, name string) {
+	if p, ok := r.Context().Value(ctxKey{}).(*Principal); ok {
+		p.Name = name
+	}
+}
+
+func forbidden(p Principal, op string) error {
+	return errf(http.StatusForbidden, "auth.forbidden", "%s may not %s in this scope", p.Name, op)
 }
 
 // Route is one API operation.
 type Route struct {
 	Method, Path, ID, Tag, Summary string
 	MinRole                        string
-	Audit                          bool
-	Request, Response              any
-	Status                         int
-	Params                         []openapi.Param
-	Handler                        func(w http.ResponseWriter, r *http.Request) (any, error)
-	RawSuccess                     map[string]any
+	// Scoped routes accept callers holding MinRole on any device group; the handler checks the
+	// specific group. Other routes need MinRole globally.
+	Scoped bool
+	// SelfService routes stay available to restricted sessions.
+	SelfService bool
+	// SessionOnly routes need a user session (not an API token).
+	SessionOnly       bool
+	Audit             bool
+	Request, Response any
+	Status            int
+	Params            []openapi.Param
+	Handler           func(w http.ResponseWriter, r *http.Request) (any, error)
+	RawSuccess        map[string]any
 }
 
 // Backend is what the API needs from the store.
@@ -102,14 +168,50 @@ type Backend interface {
 	DeviceByCertificate(ctx context.Context, id, serial string) (store.Device, error)
 	RenewCertificate(ctx context.Context, id, presented, csr string, sign store.Signer) (string, error)
 	RecordHeartbeat(ctx context.Context, id string, hb enroll.Heartbeat) error
+	GetEnrollToken(ctx context.Context, id string) (store.EnrollToken, error)
+	CreateUser(ctx context.Context, username, displayName, email, passwordHash, createdBy string, bs []store.Binding) (store.User, error)
+	GetUser(ctx context.Context, id string) (store.User, error)
+	UserByName(ctx context.Context, username string) (store.User, store.Credentials, error)
+	Credentials(ctx context.Context, id string) (store.Credentials, error)
+	ListUsers(ctx context.Context) ([]store.User, error)
+	UpdateUser(ctx context.Context, id string, p store.UserPatch) (store.User, error)
+	SetBindings(ctx context.Context, id string, bs []store.Binding) (store.User, error)
+	DeleteUser(ctx context.Context, id string) error
+	CountGlobalAdmins(ctx context.Context, exceptUser string) (int, error)
+	SetPassword(ctx context.Context, id, hash, keepSession string) error
+	RecordLoginFailure(ctx context.Context, id string) error
+	RecordLoginSuccess(ctx context.Context, id string) error
+	UseTOTPStep(ctx context.Context, id string, step uint64) (bool, error)
+	SetPendingTOTP(ctx context.Context, id, sealed string) error
+	ActivateTOTP(ctx context.Context, id string) error
+	ClearTOTP(ctx context.Context, id string) error
+	Setting(ctx context.Context, key string) (bool, error)
+	SetSetting(ctx context.Context, key string, v bool) error
+	CreateSession(ctx context.Context, userID string, mfa bool, srcIP, userAgent string) (store.Session, string, string, error)
+	SessionByToken(ctx context.Context, secret string) (store.Session, store.User, error)
+	ListSessions(ctx context.Context, userID string) ([]store.Session, error)
+	DeleteSession(ctx context.Context, userID, id string) error
 	AppendAudit(ctx context.Context, e store.AuditEntry) (store.AuditEntry, error)
 	ListAudit(ctx context.Context, before int64, limit int) ([]store.AuditEntry, error)
 	VerifyAudit(ctx context.Context) (int64, error)
 }
 
+// Options configures the server.
+type Options struct {
+	Backend Backend
+	// CA enables enrolment and the device listener (nil: those routes answer 503).
+	CA *ca.CA
+	// Seal protects TOTP secrets (nil: MFA enrolment answers 503).
+	Seal    *seal.Box
+	Logger  *slog.Logger
+	Version string
+}
+
 // Server serves the operator API and the device listener.
 type Server struct {
 	b         Backend
+	box       *seal.Box
+	limiter   *ipLimiter
 	ca        *ca.CA
 	log       *slog.Logger
 	routes    []Route // operator API
@@ -120,13 +222,15 @@ type Server struct {
 	version   string
 }
 
-// New builds the server. authority may be nil (enrolment then answers 503).
-func New(b Backend, authority *ca.CA, log *slog.Logger, version string) *Server {
+// New builds the server.
+func New(o Options) *Server {
+	log := o.Logger
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Server{b: b, ca: authority, log: log.With("component", "api"), mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: version}
-	s.routes = append(s.routeTable(), s.enrollmentRoutes()...)
+	s := &Server{b: o.Backend, box: o.Seal, limiter: newIPLimiter(), ca: o.CA, log: log.With("component", "api"),
+		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version}
+	s.routes = append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...)
 	s.devRoutes = s.deviceRoutes()
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
@@ -203,8 +307,10 @@ func (s *Server) wrap(rt Route) http.Handler {
 		p, err := s.authenticate(r, rt)
 		var out any
 		if err == nil {
-			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, p))
+			pp := &p
+			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, pp))
 			out, err = rt.Handler(w, r)
+			p = *pp
 		}
 		status := rt.Status
 		if status == 0 {
@@ -243,10 +349,60 @@ func (s *Server) authenticate(r *http.Request, rt Route) (Principal, error) {
 		p, _, err := s.deviceFromTLS(r)
 		return p, err
 	}
-	auth := r.Header.Get("Authorization")
-	secret, ok := strings.CutPrefix(auth, "Bearer ")
-	if !ok || secret == "" {
-		return Principal{}, errf(http.StatusUnauthorized, "auth.missing", "an API token is required (Authorization: Bearer gct_…)")
+	p, err := s.credential(r)
+	if err != nil {
+		return p, err
+	}
+	switch {
+	case rt.SessionOnly && p.Kind != KindUser:
+		return p, errf(http.StatusForbidden, "auth.session_only", "%s needs a user session, not an API token", rt.ID)
+	case p.Restricted && !rt.SelfService:
+		return p, errf(http.StatusForbidden, "auth.mfa_enrollment_required", "administrators must enrol a second factor before using Central (POST /api/v1/auth/mfa/totp)")
+	case rt.MinRole == RoleSelf:
+		return p, nil
+	case rt.Scoped && p.maxLevel() < roleLevel[rt.MinRole], !rt.Scoped && !p.global(rt.MinRole):
+		return p, errf(http.StatusForbidden, "auth.forbidden", "%s may not %s (needs %s%s)", p.Name, rt.ID, rt.MinRole, map[bool]string{true: " on a device group", false: " globally"}[rt.Scoped])
+	}
+	return p, nil
+}
+
+// credential resolves the bearer token (API token or session) or the session cookie.
+func (s *Server) credential(r *http.Request) (Principal, error) {
+	secret, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !bearer || secret == "" {
+		c, err := r.Cookie(SessionCookie)
+		if err != nil || c.Value == "" {
+			return Principal{}, errf(http.StatusUnauthorized, "auth.missing", "sign in or send an API token (Authorization: Bearer gct_…)")
+		}
+		secret = c.Value
+	}
+	if strings.HasPrefix(secret, store.SessionPrefix) {
+		sess, u, err := s.b.SessionByToken(r.Context(), secret)
+		if errors.Is(err, store.ErrNotFound) {
+			return Principal{}, errf(http.StatusUnauthorized, "auth.session_expired", "the session is unknown, expired or revoked; sign in again")
+		}
+		if err != nil {
+			return Principal{}, err
+		}
+		if !bearer && r.Method != http.MethodGet && r.Method != http.MethodHead && !sess.CSRFMatches(r.Header.Get(CSRFHeader)) {
+			return Principal{}, errf(http.StatusForbidden, "auth.csrf", "cookie-authenticated changes must send %s", CSRFHeader)
+		}
+		p := Principal{Kind: KindUser, TokenID: u.ID, Name: u.Username, Groups: map[string]string{}, SessionID: sess.ID, MFA: sess.MFA}
+		admin := false
+		for _, b := range u.Bindings {
+			if b.GroupID == nil {
+				p.Role = b.Role
+			} else {
+				p.Groups[*b.GroupID] = b.Role
+			}
+			admin = admin || b.Role == RoleAdmin
+		}
+		if admin && !u.MFAEnabled {
+			if req, err := s.b.Setting(r.Context(), "require_admin_mfa"); err == nil && req {
+				p.Restricted = true
+			}
+		}
+		return p, nil
 	}
 	tok, err := s.b.Authenticate(r.Context(), secret)
 	if errors.Is(err, store.ErrNotFound) {
@@ -255,11 +411,7 @@ func (s *Server) authenticate(r *http.Request, rt Route) (Principal, error) {
 	if err != nil {
 		return Principal{}, err
 	}
-	p := Principal{TokenID: tok.ID, Name: tok.Name, Role: tok.Role}
-	if roleLevel[p.Role] < roleLevel[rt.MinRole] {
-		return p, errf(http.StatusForbidden, "auth.forbidden", "role %s may not %s (needs %s)", p.Role, rt.ID, rt.MinRole)
-	}
-	return p, nil
+	return Principal{Kind: KindToken, TokenID: tok.ID, Name: tok.Name, Role: tok.Role}, nil
 }
 
 func (s *Server) audit(r *http.Request, rt Route, p Principal, status int) {
@@ -278,7 +430,13 @@ func (s *Server) audit(r *http.Request, rt Route, p Principal, status int) {
 		actor = "anonymous"
 	}
 	target := r.PathValue("id")
-	method := "token"
+	method := p.Kind
+	if method == "" {
+		method = "anonymous"
+	}
+	if rt.ID == "auth.login" {
+		method = "password"
+	}
 	if rt.MinRole == RoleDevice || strings.HasPrefix(rt.Path, "/enroll/") {
 		method = "device"
 		if target == "" && p.TokenID != "" {
@@ -357,6 +515,16 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		if rt.MinRole == RoleDevice {
 			op.Security = deviceSecurity
 		}
+		op.SessionOnly = rt.SessionOnly
+		if rt.Scoped {
+			op.Description = "Group-scoped: callers holding the role on a device group see and change only that group's resources."
+		}
+		if rt.ID == "auth.login" {
+			op.Errors = append(op.Errors, "TooManyRequests", "ServiceUnavailable")
+		}
+		if rt.ID == "auth.totp_setup" || rt.ID == "auth.totp_confirm" {
+			op.Errors = append(op.Errors, "ServiceUnavailable")
+		}
 		if rt.Tag == "device-channel" {
 			op.Description = "Served on the device listener (default :8443, TLS 1.3, CA-issued server certificate), not on the operator API."
 		}
@@ -371,20 +539,22 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 	return openapi.Generate(openapi.Document{
 		Title:       "Gencore Central API",
 		Version:     APIVersion,
-		Description: "Fleet management API of Gencore Central: device inventory and groups, enrolment, API tokens and the audit log; plus the device channel served on the separate device listener. Authenticate with an API token (Authorization: Bearer gct_…). `x-gencore-permission` is the minimum role (auditor < operator < admin). Errors use RFC 9457 problem details with a stable `code`.",
+		Description: "Fleet management API of Gencore Central: users and sign-in, device inventory and groups, enrolment, API tokens and the audit log; plus the device channel served on the separate device listener. Authenticate with an API token or session token (Authorization: Bearer …) or the browser session cookie. `x-gencore-permission` is the minimum role (auditor < operator < admin; `self` = any signed-in caller); group-scoped operations accept that role on the resource's device group. Errors use RFC 9457 problem details with a stable `code`.",
 		Servers:     []map[string]any{{"url": "/", "description": "This Central instance"}},
 		SecuritySchemes: map[string]any{
-			"bearerAuth": map[string]any{"type": "http", "scheme": "bearer", "description": "API token (gct_…) created with `gencore-central create-token` or POST /api/v1/tokens"},
-			"deviceCert": map[string]any{"type": "mutualTLS", "description": "Device certificate issued at enrolment (URI SAN urn:gencore:device:<uuid>); the device must be active and the certificate current"},
+			"bearerAuth":    map[string]any{"type": "http", "scheme": "bearer", "description": "API token (gct_…) from `gencore-central create-token` or POST /api/v1/tokens, or a session token (gcs_…) from POST /api/v1/auth/login"},
+			"sessionCookie": map[string]any{"type": "apiKey", "in": "cookie", "name": SessionCookie, "description": "Browser session from POST /api/v1/auth/login; changes must also send " + CSRFHeader},
+			"deviceCert":    map[string]any{"type": "mutualTLS", "description": "Device certificate issued at enrolment (URI SAN urn:gencore:device:<uuid>); the device must be active and the certificate current"},
 		},
-		Security:  []map[string][]string{{"bearerAuth": {}}},
+		Security:  []map[string][]string{{"bearerAuth": {}}, {"sessionCookie": {}}},
 		ErrorType: Error{},
 		ErrorResponses: map[string]string{
 			"BadRequest":            "Malformed request (code request.*)",
-			"Unauthorized":          "Missing or invalid token (code auth.missing, auth.invalid)",
-			"Forbidden":             "The token's role is below the operation's minimum (code auth.forbidden)",
+			"TooManyRequests":       "Too many login attempts or account locked (Retry-After)",
+			"Unauthorized":          "Missing or invalid credential (auth.missing, auth.invalid, auth.session_expired, auth.invalid_credentials, auth.mfa_required, auth.invalid_otp)",
+			"Forbidden":             "Role below the operation's minimum or outside the caller's group scope (auth.forbidden), CSRF failure (auth.csrf), or MFA enrolment required (auth.mfa_enrollment_required)",
 			"NotFound":              "No such resource",
-			"Conflict":              "Duplicate name or id (code resource.conflict)",
+			"Conflict":              "Duplicate name or id (resource.conflict) or a state conflict such as removing the last administrator (iam.last_admin)",
 			"UnprocessableEntity":   "A field failed validation (code resource.invalid)",
 			"RequestEntityTooLarge": "Body exceeds 1 MiB",
 			"InternalServerError":   "Unexpected failure",

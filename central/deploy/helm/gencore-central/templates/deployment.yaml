@@ -30,6 +30,10 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.database.existingSecret }}
                   key: {{ .Values.database.secretKey }}
+            {{- if .Values.secretsKey.existingSecret }}
+            - name: GENCORE_CENTRAL_SECRETS_KEY_FILE
+              value: /var/run/gencore-central/secrets-key/key
+            {{- end }}
             {{- if .Values.deviceCA.existingSecret }}
             - name: GENCORE_CENTRAL_CA_DIR
               value: /var/lib/gencore-central/ca
@@ -49,18 +53,31 @@ spec:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5
           resources: {{- toYaml .Values.resources | nindent 12 }}
-          {{- if .Values.deviceCA.existingSecret }}
+          {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret }}
           volumeMounts:
+            {{- if .Values.deviceCA.existingSecret }}
             - { name: device-ca, mountPath: /var/lib/gencore-central/ca, readOnly: true }
+            {{- end }}
+            {{- if .Values.secretsKey.existingSecret }}
+            - { name: secrets-key, mountPath: /var/run/gencore-central/secrets-key, readOnly: true }
+            {{- end }}
           {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
-      {{- if .Values.deviceCA.existingSecret }}
+      {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret }}
       volumes:
+        {{- if .Values.deviceCA.existingSecret }}
         - name: device-ca
           secret:
             secretName: {{ .Values.deviceCA.existingSecret }}
             defaultMode: 0400
+        {{- end }}
+        {{- if .Values.secretsKey.existingSecret }}
+        - name: secrets-key
+          secret:
+            secretName: {{ .Values.secretsKey.existingSecret }}
+            defaultMode: 0400
+        {{- end }}
       {{- end }}

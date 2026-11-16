@@ -4,7 +4,7 @@
     "contact": {
       "name": "Gencore"
     },
-    "description": "Fleet management API of Gencore Central: device inventory and groups, enrolment, API tokens and the audit log; plus the device channel served on the separate device listener. Authenticate with an API token (Authorization: Bearer gct_…). `x-gencore-permission` is the minimum role (auditor \u003c operator \u003c admin). Errors use RFC 9457 problem details with a stable `code`.",
+    "description": "Fleet management API of Gencore Central: users and sign-in, device inventory and groups, enrolment, API tokens and the audit log; plus the device channel served on the separate device listener. Authenticate with an API token or session token (Authorization: Bearer …) or the browser session cookie. `x-gencore-permission` is the minimum role (auditor \u003c operator \u003c admin; `self` = any signed-in caller); group-scoped operations accept that role on the resource's device group. Errors use RFC 9457 problem details with a stable `code`.",
     "title": "Gencore Central API",
     "version": "0.1.0"
   },
@@ -22,10 +22,16 @@
       "name": "audit"
     },
     {
+      "name": "auth"
+    },
+    {
       "name": "device-channel"
     },
     {
       "name": "enrollment"
+    },
+    {
+      "name": "iam"
     },
     {
       "name": "inventory"
@@ -129,6 +135,425 @@
         "x-gencore-permission": "auditor"
       }
     },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "auth.login",
+        "summary": "Sign in with user name, password and (if enrolled) a TOTP code",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [],
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "auth.logout",
+        "summary": "End the current session",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "operationId": "auth.me",
+        "summary": "The caller: kind, global role, group bindings, MFA state",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self"
+      }
+    },
+    "/api/v1/auth/mfa/totp": {
+      "delete": {
+        "operationId": "auth.totp_disable",
+        "summary": "Remove the caller's TOTP (password required)",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      },
+      "post": {
+        "operationId": "auth.totp_setup",
+        "summary": "Start TOTP enrolment (returns the secret and otpauth URI)",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TOTPSetup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/mfa/totp/confirm": {
+      "post": {
+        "operationId": "auth.totp_confirm",
+        "summary": "Confirm TOTP enrolment with a first code",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TOTPCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/password": {
+      "post": {
+        "operationId": "auth.password",
+        "summary": "Change the caller's password (other sessions are signed out)",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "operationId": "auth.sessions",
+        "summary": "The caller's live sessions",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Session"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/sessions/{id}": {
+      "delete": {
+        "operationId": "auth.session_revoke",
+        "summary": "Sign one of the caller's sessions out",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
     "/api/v1/ca": {
       "get": {
         "operationId": "ca.get",
@@ -170,6 +595,7 @@
       "get": {
         "operationId": "devices.list",
         "summary": "List devices",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "inventory"
         ],
@@ -254,6 +680,7 @@
       "post": {
         "operationId": "devices.create",
         "summary": "Pre-register a device (pending until it enrolls)",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "inventory"
         ],
@@ -311,6 +738,7 @@
       "delete": {
         "operationId": "devices.delete",
         "summary": "Remove a device from the inventory",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "inventory"
         ],
@@ -358,6 +786,7 @@
       "get": {
         "operationId": "devices.get",
         "summary": "Get a device",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "inventory"
         ],
@@ -405,6 +834,7 @@
       "patch": {
         "operationId": "devices.update",
         "summary": "Rename, regroup, relabel, enable or disable a device",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "inventory"
         ],
@@ -474,6 +904,7 @@
       "post": {
         "operationId": "devices.approve",
         "summary": "Approve a device awaiting enrolment approval (issues its certificate)",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "enrollment"
         ],
@@ -533,6 +964,7 @@
       "post": {
         "operationId": "devices.reset_enrollment",
         "summary": "Invalidate the device certificate; the device must enrol again with a new token",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "enrollment"
         ],
@@ -589,6 +1021,7 @@
       "get": {
         "operationId": "enrollment_tokens.list",
         "summary": "List live enrolment tokens",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "enrollment"
         ],
@@ -624,6 +1057,7 @@
       "post": {
         "operationId": "enrollment_tokens.create",
         "summary": "Create an enrolment token (the secret is returned once)",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "enrollment"
         ],
@@ -684,6 +1118,7 @@
       "delete": {
         "operationId": "enrollment_tokens.revoke",
         "summary": "Revoke an enrolment token",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "enrollment"
         ],
@@ -733,6 +1168,7 @@
       "get": {
         "operationId": "groups.list",
         "summary": "List device groups",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "inventory"
         ],
@@ -898,6 +1334,95 @@
         "security": []
       }
     },
+    "/api/v1/settings/security": {
+      "get": {
+        "operationId": "settings.security_get",
+        "summary": "Login security settings",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecuritySettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      },
+      "put": {
+        "operationId": "settings.security_put",
+        "summary": "Change login security settings",
+        "tags": [
+          "iam"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecuritySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecuritySettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/tokens": {
       "get": {
         "operationId": "tokens.list",
@@ -1027,6 +1552,444 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/users": {
+      "get": {
+        "operationId": "users.list",
+        "summary": "List users with their bindings",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      },
+      "post": {
+        "operationId": "users.create",
+        "summary": "Create a local user",
+        "tags": [
+          "iam"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/users/{id}": {
+      "delete": {
+        "operationId": "users.delete",
+        "summary": "Delete a user",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      },
+      "get": {
+        "operationId": "users.get",
+        "summary": "Get a user",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      },
+      "patch": {
+        "operationId": "users.update",
+        "summary": "Change name, e-mail, disable/enable or unlock a user",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/users/{id}/bindings": {
+      "put": {
+        "operationId": "users.bindings",
+        "summary": "Replace a user's role bindings",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/Binding"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/users/{id}/mfa": {
+      "delete": {
+        "operationId": "users.mfa_reset",
+        "summary": "Remove a user's TOTP (lost authenticator)",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/users/{id}/password": {
+      "post": {
+        "operationId": "users.password_reset",
+        "summary": "Set a user's password (signs all their sessions out)",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordReset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableEntity"
@@ -1391,6 +2354,27 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "Binding": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "auditor",
+              "operator",
+              "admin"
+            ]
+          },
+          "group_id": {
+            "type": "string",
+            "description": "Device group; null = all groups (global)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role"
+        ]
       },
       "CAInfo": {
         "properties": {
@@ -1812,6 +2796,130 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "LoginRequest": {
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "otp": {
+            "type": "string",
+            "description": "TOTP code; required when the account has MFA (the first attempt without it answers auth.mfa_required)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "LoginResponse": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Session token (gcs_…) for API clients; browsers use the cookie"
+          },
+          "csrf_token": {
+            "type": "string",
+            "description": "Send as X-Gencore-CSRF on cookie-authenticated changes"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          },
+          "restricted": {
+            "type": "boolean",
+            "description": "true when an admin must enrol MFA before doing anything else"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Me": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "token"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "description": "Global role (empty when only group-scoped)"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/Binding"
+            },
+            "type": "array"
+          },
+          "mfa_enabled": {
+            "type": "boolean"
+          },
+          "restricted": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "PasswordChange": {
+        "properties": {
+          "current": {
+            "type": "string"
+          },
+          "new": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 12
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "current",
+          "new"
+        ]
+      },
+      "PasswordConfirm": {
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "password"
+        ]
+      },
+      "PasswordReset": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 12
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "password"
+        ]
+      },
       "RenewRequest": {
         "properties": {
           "csr": {
@@ -1885,6 +2993,51 @@
           "status"
         ]
       },
+      "SecuritySettings": {
+        "properties": {
+          "require_admin_mfa": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Session": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "mfa": {
+            "type": "boolean"
+          },
+          "src_ip": {
+            "type": "string"
+          },
+          "user_agent": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "StoreHealth": {
         "properties": {
           "healthy": {
@@ -1895,6 +3048,33 @@
               "type": "string"
             },
             "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "TOTPCode": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 6,
+            "minLength": 6
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code"
+        ]
+      },
+      "TOTPSetup": {
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string",
+            "description": "otpauth:// URI for authenticator apps"
           }
         },
         "additionalProperties": false,
@@ -1958,17 +3138,130 @@
           "name",
           "role"
         ]
+      },
+      "User": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "local",
+              "oidc",
+              "saml"
+            ]
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "mfa_enabled": {
+            "type": "boolean"
+          },
+          "locked_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_login": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/Binding"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "UserInput": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._@-]{0,63}$"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 12
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/Binding"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password",
+          "bindings"
+        ]
+      },
+      "UserPatch": {
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "Disabling also revokes the user's sessions"
+          },
+          "unlock": {
+            "type": "boolean",
+            "description": "Clear a failed-login lockout"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       }
     },
     "securitySchemes": {
       "bearerAuth": {
-        "description": "API token (gct_…) created with `gencore-central create-token` or POST /api/v1/tokens",
+        "description": "API token (gct_…) from `gencore-central create-token` or POST /api/v1/tokens, or a session token (gcs_…) from POST /api/v1/auth/login",
         "scheme": "bearer",
         "type": "http"
       },
       "deviceCert": {
         "description": "Device certificate issued at enrolment (URI SAN urn:gencore:device:\u003cuuid\u003e); the device must be active and the certificate current",
         "type": "mutualTLS"
+      },
+      "sessionCookie": {
+        "description": "Browser session from POST /api/v1/auth/login; changes must also send X-Gencore-CSRF",
+        "in": "cookie",
+        "name": "gc_session",
+        "type": "apiKey"
       }
     },
     "responses": {
@@ -1990,7 +3283,7 @@
             }
           }
         },
-        "description": "Duplicate name or id (code resource.conflict)"
+        "description": "Duplicate name or id (resource.conflict) or a state conflict such as removing the last administrator (iam.last_admin)"
       },
       "Forbidden": {
         "content": {
@@ -2000,7 +3293,7 @@
             }
           }
         },
-        "description": "The token's role is below the operation's minimum (code auth.forbidden)"
+        "description": "Role below the operation's minimum or outside the caller's group scope (auth.forbidden), CSRF failure (auth.csrf), or MFA enrolment required (auth.mfa_enrollment_required)"
       },
       "InternalServerError": {
         "content": {
@@ -2042,6 +3335,16 @@
         },
         "description": "The database is not reachable, or the device CA is not configured"
       },
+      "TooManyRequests": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Too many login attempts or account locked (Retry-After)"
+      },
       "Unauthorized": {
         "content": {
           "application/problem+json": {
@@ -2050,7 +3353,7 @@
             }
           }
         },
-        "description": "Missing or invalid token (code auth.missing, auth.invalid)"
+        "description": "Missing or invalid credential (auth.missing, auth.invalid, auth.session_expired, auth.invalid_credentials, auth.mfa_required, auth.invalid_otp)"
       },
       "UnprocessableEntity": {
         "content": {
@@ -2067,6 +3370,9 @@
   "security": [
     {
       "bearerAuth": []
+    },
+    {
+      "sessionCookie": []
     }
   ]
 }

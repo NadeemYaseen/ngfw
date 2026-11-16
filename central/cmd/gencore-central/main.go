@@ -4,6 +4,7 @@
 //	gencore-central migrate        apply pending migrations and exit
 //	gencore-central create-token   issue an API token (bootstrap: the first admin token)
 //	gencore-central init-ca        create the device CA in GENCORE_CENTRAL_CA_DIR (never overwrites)
+//	gencore-central create-user    create a local user; the password is read from stdin
 //	gencore-central openapi        print the OpenAPI document
 //	gencore-central version
 //
@@ -16,9 +17,11 @@
 //	GENCORE_CENTRAL_CA_DIR       device CA directory (ca.crt, ca.key); enables the device listener
 //	GENCORE_CENTRAL_DEVICE_LISTEN    device listener address (default :8443, mTLS)
 //	GENCORE_CENTRAL_DEVICE_HOSTNAMES comma-separated names/IPs agents use to reach Central
+//	GENCORE_CENTRAL_SECRETS_KEY_FILE 64 hex chars (openssl rand -hex 32); seals TOTP secrets
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -36,8 +39,10 @@ import (
 	"github.com/gencore/ngfw/central/internal/api"
 	"github.com/gencore/ngfw/central/internal/ca"
 	"github.com/gencore/ngfw/central/internal/db"
+	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/central/migrations"
+	"github.com/gencore/ngfw/pkg/authn"
 	"github.com/gencore/ngfw/pkg/enroll"
 )
 
@@ -45,12 +50,25 @@ import (
 var version = "dev"
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
+// readPassword reads one line from r (a pipe or a terminal without echo control).
+func readPassword(r io.Reader) (string, error) {
+	line, err := bufio.NewReader(io.LimitReader(r, 4096)).ReadString('\n')
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	line = strings.TrimRight(line, "\r\n")
+	if line == "" {
+		return "", errors.New("create-user: provide the password on stdin")
+	}
+	return line, nil
+}
+
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: gencore-central serve|migrate|create-token|init-ca|openapi|version")
+		fmt.Fprintln(stderr, "usage: gencore-central serve|migrate|create-token|create-user|init-ca|openapi|version")
 		return 2
 	}
 	log := newLogger(stderr)
@@ -62,7 +80,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, version)
 	case "openapi":
 		var doc []byte
-		doc, err = api.New(nil, nil, log, version).OpenAPI()
+		doc, err = api.New(api.Options{Logger: log, Version: version}).OpenAPI()
 		if err == nil {
 			_, err = stdout.Write(doc)
 		}
@@ -96,6 +114,37 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, secret)
 			return nil
 		})
+	case "create-user":
+		fs := flag.NewFlagSet("create-user", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		name := fs.String("name", "", "user name (lower case)")
+		role := fs.String("role", "admin", "global role: auditor | operator | admin")
+		display := fs.String("display-name", "", "display name")
+		if err := fs.Parse(args[1:]); err != nil {
+			return 2
+		}
+		password, rerr := readPassword(stdin)
+		if rerr != nil {
+			fmt.Fprintln(stderr, rerr)
+			return 2
+		}
+		if perr := authn.CheckPasswordPolicy(password, *name); perr != nil {
+			fmt.Fprintln(stderr, perr)
+			return 2
+		}
+		err = withDB(ctx, log, func(s *store.Store) error {
+			hash, err := authn.HashPassword(password)
+			if err != nil {
+				return err
+			}
+			u, err := s.CreateUser(ctx, *name, *display, "", hash, "cli", []store.Binding{{Role: *role}})
+			if err != nil {
+				return err
+			}
+			_, _ = s.AppendAudit(ctx, store.AuditEntry{Actor: "cli", Method: "local", Action: "users.create", Target: u.ID, Result: "success"})
+			fmt.Fprintln(stdout, u.ID)
+			return nil
+		})
 	case "serve":
 		var authority *ca.CA
 		if dir := os.Getenv("GENCORE_CENTRAL_CA_DIR"); dir != "" {
@@ -103,7 +152,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 				break
 			}
 		}
-		err = withDB(ctx, log, func(s *store.Store) error { return serve(ctx, log, s, authority) })
+		var box *seal.Box
+		if f := os.Getenv("GENCORE_CENTRAL_SECRETS_KEY_FILE"); f != "" {
+			if box, err = seal.LoadFile(f); err != nil {
+				break
+			}
+		}
+		err = withDB(ctx, log, func(s *store.Store) error { return serve(ctx, log, s, authority, box) })
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n", args[0])
 		return 2
@@ -165,11 +220,30 @@ func withDB(ctx context.Context, log *slog.Logger, fn func(*store.Store) error) 
 	return fn(store.New(pool))
 }
 
-func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.CA) error {
+func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.CA, box *seal.Box) error {
 	if n, err := s.CountTokens(ctx); err == nil && n == 0 {
-		log.Warn("no API tokens exist; create the first admin token with `gencore-central create-token`")
+		if admins, err := s.CountGlobalAdmins(ctx, ""); err == nil && admins == 0 {
+			log.Warn("no API tokens or administrators exist; run `gencore-central create-user --name admin` or `create-token`")
+		}
 	}
-	h := api.New(s, authority, log, version)
+	if box == nil {
+		log.Warn("GENCORE_CENTRAL_SECRETS_KEY_FILE not set: TOTP enrolment is disabled")
+	}
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if n, err := s.PurgeSessions(ctx); err == nil && n > 0 {
+					log.Info("expired sessions purged", "count", n)
+				}
+			}
+		}
+	}()
+	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version})
 	srv := &http.Server{
 		Addr:              env("GENCORE_CENTRAL_LISTEN", ":8080"),
 		Handler:           h,

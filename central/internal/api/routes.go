@@ -60,6 +60,27 @@ type AuditVerification struct {
 	Error   string `json:"error,omitempty"`
 }
 
+// deviceFor loads the path's device and checks the caller's role on its group. Devices the
+// caller cannot even read are reported as not found.
+func (s *Server) deviceFor(r *http.Request, min string) (store.Device, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return store.Device{}, err
+	}
+	d, err := s.b.GetDevice(r.Context(), id)
+	if err != nil {
+		return d, err
+	}
+	p := principal(r.Context())
+	if !p.can(RoleAuditor, d.GroupID) {
+		return store.Device{}, store.ErrNotFound
+	}
+	if !p.can(min, d.GroupID) {
+		return store.Device{}, forbidden(p, "change this device")
+	}
+	return d, nil
+}
+
 func (s *Server) routeTable() []Route {
 	return []Route{
 		{Method: "GET", Path: "/healthz", ID: "meta.live", Tag: "meta", Summary: "Liveness", Response: Health{},
@@ -85,8 +106,21 @@ func (s *Server) routeTable() []Route {
 				return nil, nil
 			}},
 
-		{Method: "GET", Path: "/api/v1/groups", ID: "groups.list", Tag: "inventory", Summary: "List device groups", MinRole: RoleAuditor, Response: []store.Group{},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) { return s.b.ListGroups(r.Context()) }},
+		{Method: "GET", Path: "/api/v1/groups", ID: "groups.list", Tag: "inventory", Summary: "List device groups", MinRole: RoleAuditor, Scoped: true, Response: []store.Group{},
+			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
+				all, err := s.b.ListGroups(r.Context())
+				p := principal(r.Context())
+				if err != nil || p.global(RoleAuditor) {
+					return all, err
+				}
+				out := []store.Group{}
+				for _, g := range all {
+					if p.can(RoleAuditor, &g.ID) {
+						out = append(out, g)
+					}
+				}
+				return out, nil
+			}},
 		{Method: "POST", Path: "/api/v1/groups", ID: "groups.create", Tag: "inventory", Summary: "Create a device group", MinRole: RoleOperator, Audit: true,
 			Request: GroupInput{}, Response: store.Group{}, Status: http.StatusCreated,
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -106,7 +140,7 @@ func (s *Server) routeTable() []Route {
 				return nil, s.b.DeleteGroup(r.Context(), id)
 			}},
 
-		{Method: "GET", Path: "/api/v1/devices", ID: "devices.list", Tag: "inventory", Summary: "List devices", MinRole: RoleAuditor, Response: []store.Device{},
+		{Method: "GET", Path: "/api/v1/devices", ID: "devices.list", Tag: "inventory", Summary: "List devices", MinRole: RoleAuditor, Scoped: true, Response: []store.Device{},
 			Params: []openapi.Param{
 				{Name: "group_id", In: "query", Description: "Only devices in this group", Schema: map[string]any{"type": "string", "format": "uuid"}},
 				{Name: "status", In: "query", Description: "pending | active | disabled", Schema: map[string]any{"type": "string", "enum": []string{"pending", "active", "disabled"}}},
@@ -127,9 +161,17 @@ func (s *Server) routeTable() []Route {
 					return nil, err
 				}
 				f.Limit = int(limit)
+				if p := principal(r.Context()); !p.global(RoleAuditor) {
+					f.GroupIDs = []string{}
+					for g := range p.Groups {
+						if p.can(RoleAuditor, &g) {
+							f.GroupIDs = append(f.GroupIDs, g)
+						}
+					}
+				}
 				return s.b.ListDevices(r.Context(), f)
 			}},
-		{Method: "POST", Path: "/api/v1/devices", ID: "devices.create", Tag: "inventory", Summary: "Pre-register a device (pending until it enrolls)", MinRole: RoleOperator, Audit: true,
+		{Method: "POST", Path: "/api/v1/devices", ID: "devices.create", Tag: "inventory", Summary: "Pre-register a device (pending until it enrolls)", MinRole: RoleOperator, Scoped: true, Audit: true,
 			Request: store.DeviceInput{}, Response: store.Device{}, Status: http.StatusCreated,
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				var in store.DeviceInput
@@ -139,24 +181,22 @@ func (s *Server) routeTable() []Route {
 				if !reUUID.MatchString(in.ID) {
 					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "id must be the agent's device id (UUID)")
 				}
+				if p := principal(r.Context()); !p.can(RoleOperator, in.GroupID) {
+					return nil, forbidden(p, "create devices")
+				}
 				return s.b.CreateDevice(r.Context(), in)
 			}},
-		{Method: "GET", Path: "/api/v1/devices/{id}", ID: "devices.get", Tag: "inventory", Summary: "Get a device", MinRole: RoleAuditor, Response: store.Device{},
-			Params: []openapi.Param{idParam},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				id, err := pathID(r)
-				if err != nil {
-					return nil, err
-				}
-				return s.b.GetDevice(r.Context(), id)
-			}},
-		{Method: "PATCH", Path: "/api/v1/devices/{id}", ID: "devices.update", Tag: "inventory", Summary: "Rename, regroup, relabel, enable or disable a device", MinRole: RoleOperator, Audit: true,
+		{Method: "GET", Path: "/api/v1/devices/{id}", ID: "devices.get", Tag: "inventory", Summary: "Get a device", MinRole: RoleAuditor, Scoped: true, Response: store.Device{},
+			Params:  []openapi.Param{idParam},
+			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) { return s.deviceFor(r, RoleAuditor) }},
+		{Method: "PATCH", Path: "/api/v1/devices/{id}", ID: "devices.update", Tag: "inventory", Summary: "Rename, regroup, relabel, enable or disable a device", MinRole: RoleOperator, Scoped: true, Audit: true,
 			Params: []openapi.Param{idParam}, Request: store.DevicePatch{}, Response: store.Device{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				id, err := pathID(r)
+				d, err := s.deviceFor(r, RoleOperator)
 				if err != nil {
 					return nil, err
 				}
+				id := d.ID
 				var p store.DevicePatch
 				if err := decode(r, &p); err != nil {
 					return nil, err
@@ -164,16 +204,25 @@ func (s *Server) routeTable() []Route {
 				if p.GroupID != nil && *p.GroupID != "" && !reUUID.MatchString(*p.GroupID) {
 					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "group_id must be a UUID or empty")
 				}
+				if p.GroupID != nil {
+					var target *string
+					if *p.GroupID != "" {
+						target = p.GroupID
+					}
+					if caller := principal(r.Context()); !caller.can(RoleOperator, target) {
+						return nil, forbidden(caller, "move devices into that group")
+					}
+				}
 				return s.b.UpdateDevice(r.Context(), id, p)
 			}},
-		{Method: "DELETE", Path: "/api/v1/devices/{id}", ID: "devices.delete", Tag: "inventory", Summary: "Remove a device from the inventory", MinRole: RoleOperator, Audit: true,
+		{Method: "DELETE", Path: "/api/v1/devices/{id}", ID: "devices.delete", Tag: "inventory", Summary: "Remove a device from the inventory", MinRole: RoleOperator, Scoped: true, Audit: true,
 			Params: []openapi.Param{idParam},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				id, err := pathID(r)
+				d, err := s.deviceFor(r, RoleOperator)
 				if err != nil {
 					return nil, err
 				}
-				return nil, s.b.DeleteDevice(r.Context(), id)
+				return nil, s.b.DeleteDevice(r.Context(), d.ID)
 			}},
 
 		{Method: "GET", Path: "/api/v1/tokens", ID: "tokens.list", Tag: "access", Summary: "List live API tokens", MinRole: RoleAdmin, Response: []store.Token{},

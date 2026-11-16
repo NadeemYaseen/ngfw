@@ -17,7 +17,7 @@ import (
 )
 
 func TestOpenAPIDocument(t *testing.T) {
-	doc, err := New(nil, nil, nil, "test").OpenAPI()
+	doc, err := New(Options{Version: "test"}).OpenAPI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestOpenAPIDocument(t *testing.T) {
 }
 
 func TestMissingTokenNeedsNoDatabase(t *testing.T) {
-	srv := New(nil, nil, slog.New(slog.DiscardHandler), "test")
+	srv := New(Options{Logger: slog.New(slog.DiscardHandler), Version: "test"})
 	for _, path := range []string{"/api/v1/devices", "/api/v1/tokens", "/api/v1/audit"} {
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
@@ -86,7 +86,7 @@ func TestAPIIntegration(t *testing.T) {
 	_, admin, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
 	_, operator, _ := st.CreateToken(ctx, "op", "operator", "test", 0)
 	_, auditor, _ := st.CreateToken(ctx, "aud", "auditor", "test", 0)
-	ts := httptest.NewServer(New(st, nil, slog.New(slog.DiscardHandler), "test"))
+	ts := httptest.NewServer(New(Options{Backend: st, Logger: slog.New(slog.DiscardHandler), Version: "test"}))
 	defer ts.Close()
 	c := client{t, ts.URL}
 
@@ -173,7 +173,7 @@ func TestAPIIntegration(t *testing.T) {
 }
 
 func TestDeviceListenerWithoutDatabase(t *testing.T) {
-	srv := New(nil, nil, slog.New(slog.DiscardHandler), "test")
+	srv := New(Options{Logger: slog.New(slog.DiscardHandler), Version: "test"})
 	rec := httptest.NewRecorder()
 	srv.DeviceHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/enroll/v1/enroll", strings.NewReader(`{}`)))
 	if rec.Code != 503 || !strings.Contains(rec.Body.String(), "ca.unavailable") {

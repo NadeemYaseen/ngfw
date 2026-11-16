@@ -33,7 +33,8 @@ services:
       GENCORE_CENTRAL_CA_DIR: /var/lib/gencore-central/ca
       GENCORE_CENTRAL_DEVICE_LISTEN: ":8443"
       GENCORE_CENTRAL_DEVICE_HOSTNAMES: ${CENTRAL_HOSTNAMES:-localhost}
-    secrets: [db-url]
+      GENCORE_CENTRAL_SECRETS_KEY_FILE: /run/secrets/secrets-key   # seals TOTP secrets (ADR-0016)
+    secrets: [db-url, secrets-key]
     volumes: [ca:/var/lib/gencore-central/ca]
     ports: ["127.0.0.1:8080:8080", "8443:8443"]
     read_only: true
@@ -44,6 +45,8 @@ secrets:
     file: ./pg-password
   db-url:
     file: ./db-url
+  secrets-key:
+    file: ./secrets-key
 volumes:
   pgdata: {}
   ca: {}
