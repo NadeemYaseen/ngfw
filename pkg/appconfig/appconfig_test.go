@@ -285,3 +285,18 @@ func TestProblemsHelpers(t *testing.T) {
 	}
 	_ = policy.SchemaVersion
 }
+
+func TestContentHashIgnoresMetadata(t *testing.T) {
+	a := Factory()
+	b := Factory()
+	b.Metadata = Metadata{Author: "someone", Source: "central", Message: "x"}
+	ha, _ := ContentHash(a)
+	hb, _ := ContentHash(b)
+	if ha != hb || len(ha) != 64 {
+		t.Fatalf("hashes differ: %s %s", ha, hb)
+	}
+	b.System.Hostname = "other"
+	if hc, _ := ContentHash(b); hc == ha {
+		t.Fatal("content change not reflected")
+	}
+}

@@ -127,6 +127,18 @@ type Device struct {
 	CertNotAfter     *time.Time `json:"cert_not_after"`
 	EnrolledAt       *time.Time `json:"enrolled_at"`
 	Health           Health     `json:"health"`
+	// Configuration state (CEN-04).
+	Config DeviceConfigState `json:"config"`
+}
+
+// DeviceConfigState is where a device stands against its Central configuration.
+type DeviceConfigState struct {
+	DesiredVersion int    `json:"desired_version"`
+	AppliedVersion int    `json:"applied_version"`
+	Status         string `json:"status" jsonschema:"enum=none,enum=pending,enum=applied,enum=failed"`
+	Error          string `json:"error,omitempty"`
+	// Drift is true when the running configuration differs from the last applied Central version.
+	Drift bool `json:"drift"`
 }
 
 // Health is the last reported device health.
@@ -136,13 +148,15 @@ type Health struct {
 }
 
 const deviceCols = `id::text, name, serial, group_id::text, labels, status, agent_version, running_version, last_seen, created_at, updated_at,
-	hostname, pending_csr IS NOT NULL, cert_serial, cert_not_after, enrolled_at, health`
+	hostname, pending_csr IS NOT NULL, cert_serial, cert_not_after, enrolled_at, health,
+	desired_version, applied_version, apply_status, apply_error, (applied_version > 0 AND running_hash <> '' AND running_hash <> applied_hash)`
 
 func scanDevice(r pgx.Row) (Device, error) {
 	var d Device
 	var labels, health []byte
 	err := r.Scan(&d.ID, &d.Name, &d.Serial, &d.GroupID, &labels, &d.Status, &d.AgentVersion, &d.RunningVersion, &d.LastSeen, &d.CreatedAt, &d.UpdatedAt,
-		&d.Hostname, &d.AwaitingApproval, &d.CertSerial, &d.CertNotAfter, &d.EnrolledAt, &health)
+		&d.Hostname, &d.AwaitingApproval, &d.CertSerial, &d.CertNotAfter, &d.EnrolledAt, &health,
+		&d.Config.DesiredVersion, &d.Config.AppliedVersion, &d.Config.Status, &d.Config.Error, &d.Config.Drift)
 	if err != nil {
 		return d, mapErr(err)
 	}

@@ -8,14 +8,15 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02. **Doing:** IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0017. CEN-03: local IAM and OIDC done; SAML and WebAuthn open.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02. **Doing:** IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0018. CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
      pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
      remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now.
-     Central: rest of CEN-03 (SAML, WebAuthn) and CEN-04 policy/config push are next;
-     CEN-04 adds the gRPC streams on the device listener from ADR-0015. OS-01 must ship an agent.json with
+     Central: CEN-05 staged rollouts, CEN-06 telemetry ingest (gRPC streams on the device
+     listener), UI-08 Central UI; SAML/WebAuthn and the CEN-04 follow-ups (secret distribution,
+     AGT-07 local override) after that. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
@@ -24,6 +25,25 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — CEN-04 config management and push (Claude)
+
+- ADR-0018. `pkg/textdiff` (moved from the config store) and `appconfig.Canonical` /
+  `ContentHash` (hash without metadata) are shared by agent and Central.
+- `central/internal/compile`: template → policy package → override merge patch → variables in
+  the JSON tree (typed whole values, string interpolation, `$${` escape, no structure
+  injection) → strict decode → `appconfig.Validate`.
+- Migration 005 and API: templates and policy packages (validated as `pkg/policy`), group and
+  device assignment, preview with diff, device and group deploy, scheduled `not_before`,
+  versions, diff, redeploy; problems returned with JSON pointers; deleting assigned objects is
+  refused; group scope enforced.
+- Delivery: heartbeat reply names the desired version; the agent fetches it, checks the hash,
+  commits with `CommitDocument` (local candidate untouched) under commit-confirmed, confirms only
+  its own version at the next heartbeat, reports applied or failed, and does not retry a failed
+  version. Heartbeats carry the running content hash, so Central flags drift.
+- Tests: compiler unit tests, Central API integration on PostgreSQL, end-to-end push against a
+  real agent config store (apply, confirm, drift after a local change, redeploy repair, rejected
+  push reported once). CI runs all end-to-end tests.
 
 ### 2026-11-16 — CEN-03 step 2: OIDC federation (Claude)
 

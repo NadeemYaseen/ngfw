@@ -25,6 +25,9 @@
       "name": "auth"
     },
     {
+      "name": "config"
+    },
+    {
       "name": "device-channel"
     },
     {
@@ -1093,6 +1096,513 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/devices/{id}/config": {
+      "get": {
+        "operationId": "devices.config_get",
+        "summary": "A device's own template, package, variables and overrides",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigAssignment"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "put": {
+        "operationId": "devices.config_put",
+        "summary": "Set a device's own template, package, variables and override patch",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigAssignment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigAssignment"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/devices/{id}/config/deploy": {
+      "post": {
+        "operationId": "devices.config_deploy",
+        "summary": "Compile, validate and store a new desired version (delivered at the next heartbeat or at not_before)",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeployRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/devices/{id}/config/diff": {
+      "get": {
+        "operationId": "devices.config_diff",
+        "summary": "Difference between two config versions",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDiff"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/devices/{id}/config/preview": {
+      "post": {
+        "operationId": "devices.config_preview",
+        "summary": "Compile the device configuration and diff it against the desired version",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/devices/{id}/config/versions": {
+      "get": {
+        "operationId": "devices.config_versions",
+        "summary": "Deployed config versions, newest first",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConfigVersion"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/devices/{id}/config/versions/{n}": {
+      "get": {
+        "operationId": "devices.config_version",
+        "summary": "One config version with its document",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Config version",
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/devices/{id}/config/versions/{n}/redeploy": {
+      "post": {
+        "operationId": "devices.config_redeploy",
+        "summary": "Roll back: deploy an earlier version's document again as a new version",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Config version",
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeployRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersion"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/devices/{id}/reset-enrollment": {
       "post": {
         "operationId": "devices.reset_enrollment",
@@ -1439,6 +1949,197 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/groups/{id}/config": {
+      "get": {
+        "operationId": "groups.config_get",
+        "summary": "A group's template, policy package and variables",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigAssignment"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "put": {
+        "operationId": "groups.config_put",
+        "summary": "Assign a template, policy package and variables to a group",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigAssignment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigAssignment"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/groups/{id}/config/deploy": {
+      "post": {
+        "operationId": "groups.config_deploy",
+        "summary": "Deploy to every device in a group; each device is compiled and validated on its own",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeployRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DeployResult"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/oidc-providers": {
       "get": {
         "operationId": "oidc_providers.list",
@@ -1675,6 +2376,263 @@
         "security": []
       }
     },
+    "/api/v1/policy-packages": {
+      "get": {
+        "operationId": "packages.list",
+        "summary": "List policy packages",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PolicyPackage"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "post": {
+        "operationId": "packages.create",
+        "summary": "Create a policy package (validated as a pkg/policy document)",
+        "tags": [
+          "config"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPackage"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/policy-packages/{id}": {
+      "delete": {
+        "operationId": "packages.delete",
+        "summary": "Delete an unassigned policy package",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      },
+      "get": {
+        "operationId": "packages.get",
+        "summary": "Get a policy package",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPackage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "put": {
+        "operationId": "packages.update",
+        "summary": "Replace a policy package (bumps its revision; deploy to apply)",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPackage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/settings/security": {
       "get": {
         "operationId": "settings.security_get",
@@ -1761,6 +2719,263 @@
           }
         },
         "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/templates": {
+      "get": {
+        "operationId": "templates.list",
+        "summary": "List config templates",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Template"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "post": {
+        "operationId": "templates.create",
+        "summary": "Create a config template",
+        "tags": [
+          "config"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/templates/{id}": {
+      "delete": {
+        "operationId": "templates.delete",
+        "summary": "Delete an unassigned config template",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      },
+      "get": {
+        "operationId": "templates.get",
+        "summary": "Get a config template",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "put": {
+        "operationId": "templates.update",
+        "summary": "Replace a config template (bumps its revision; deploy to apply)",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
         "x-gencore-audited": true
       }
     },
@@ -2343,6 +3558,108 @@
         "x-gencore-audited": true
       }
     },
+    "/device/v1/config": {
+      "get": {
+        "operationId": "device.config",
+        "summary": "The caller's desired configuration",
+        "description": "Served on the device listener (default :8443, TLS 1.3, CA-issued server certificate), not on the operator API.",
+        "tags": [
+          "device-channel"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDocument"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "deviceCert": []
+          }
+        ],
+        "x-gencore-permission": "device"
+      }
+    },
+    "/device/v1/config/status": {
+      "post": {
+        "operationId": "device.config_status",
+        "summary": "Report the outcome of applying a configuration version",
+        "description": "Served on the device listener (default :8443, TLS 1.3, CA-issued server certificate), not on the operator API.",
+        "tags": [
+          "device-channel"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigStatus"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "deviceCert": []
+          }
+        ],
+        "x-gencore-permission": "device",
+        "x-gencore-audited": true
+      }
+    },
     "/device/v1/heartbeat": {
       "post": {
         "operationId": "device.heartbeat",
@@ -2733,6 +4050,123 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "ConfigAssignment": {
+        "properties": {
+          "template_id": {
+            "type": "string"
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "variables": {
+            "type": "object"
+          },
+          "overrides": {
+            "description": "Device only: RFC 7386 merge patch applied after template and package"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ConfigDiff": {
+        "properties": {
+          "from": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "integer",
+            "description": "0 = the preview"
+          },
+          "merge_patch": true,
+          "unified": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ConfigDocument": {
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "content_hash": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "document": true
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ConfigStatus": {
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "running_hash": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ConfigVersion": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "document": true,
+          "content_hash": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "template_id": {
+            "type": "string"
+          },
+          "template_rev": {
+            "type": "integer"
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "package_rev": {
+            "type": "integer"
+          },
+          "redeploy_of": {
+            "type": "integer"
+          },
+          "not_before": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "CreatedEnrollToken": {
         "properties": {
           "id": {
@@ -2816,6 +4250,45 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "DeployRequest": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "not_before": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Scheduled push: devices receive the version from this time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message"
+        ]
+      },
+      "DeployResult": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/ConfigVersion"
+          },
+          "error": {
+            "type": "string"
+          },
+          "problems": {
+            "$ref": "#/components/schemas/Problems"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Device": {
         "properties": {
           "id": {
@@ -2881,6 +4354,9 @@
           },
           "health": {
             "$ref": "#/components/schemas/StoreHealth"
+          },
+          "config": {
+            "$ref": "#/components/schemas/DeviceConfigState"
           }
         },
         "additionalProperties": false,
@@ -2889,6 +4365,33 @@
           "id",
           "name"
         ]
+      },
+      "DeviceConfigState": {
+        "properties": {
+          "desired_version": {
+            "type": "integer"
+          },
+          "applied_version": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "none",
+              "pending",
+              "applied",
+              "failed"
+            ]
+          },
+          "error": {
+            "type": "string"
+          },
+          "drift": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "DeviceInput": {
         "properties": {
@@ -3035,6 +4538,9 @@
           },
           "detail": {
             "type": "string"
+          },
+          "problems": {
+            "$ref": "#/components/schemas/Problems"
           }
         },
         "additionalProperties": false,
@@ -3120,6 +4626,12 @@
             },
             "type": "object",
             "description": "Failing health checks and their errors"
+          },
+          "running_hash": {
+            "type": "string"
+          },
+          "applied_version": {
+            "type": "integer"
           }
         },
         "additionalProperties": false,
@@ -3132,6 +4644,12 @@
           },
           "interval": {
             "type": "integer"
+          },
+          "desired_version": {
+            "type": "integer"
+          },
+          "desired_hash": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -3297,6 +4815,23 @@
           "client_id"
         ]
       },
+      "PackageInput": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "document": true
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "document"
+        ]
+      },
       "PasswordChange": {
         "properties": {
           "current": {
@@ -3340,6 +4875,82 @@
         "required": [
           "password"
         ]
+      },
+      "PolicyPackage": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "document": {
+            "description": "Security policy document (pkg/policy)"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "document"
+        ]
+      },
+      "Preview": {
+        "properties": {
+          "document": true,
+          "content_hash": {
+            "type": "string"
+          },
+          "problems": {
+            "$ref": "#/components/schemas/Problems"
+          },
+          "diff": {
+            "$ref": "#/components/schemas/ConfigDiff"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Problem": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Problems": {
+        "items": {
+          "$ref": "#/components/schemas/Problem"
+        },
+        "type": "array"
       },
       "ProviderInput": {
         "properties": {
@@ -3561,6 +5172,66 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "Template": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "document": {
+            "description": "Appliance configuration document (pkg/appconfig) with ${variable} placeholders"
+          },
+          "defaults": {
+            "type": "object",
+            "description": "Default variable values"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "document"
+        ]
+      },
+      "TemplateInput": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "document": true,
+          "defaults": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "document"
+        ]
       },
       "Token": {
         "properties": {

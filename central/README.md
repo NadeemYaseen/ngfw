@@ -7,6 +7,7 @@ cmd/gencore-central/   serve | migrate | create-token | openapi | version
 internal/api/          API gateway: route table → routing, minimum role, audit, OpenAPI (api/openapi/central.v1.json)
 internal/store/        PostgreSQL access: device groups, devices, enrolment, API tokens, hash-chained audit log
 internal/ca/           internal device CA: init/load, CSR signing, device listener certificate
+internal/compile/      template + package + overrides + variables → validated appliance document
 internal/seal/         AES-256-GCM sealing of secrets at rest (TOTP seeds, IdP client secrets)
 internal/oidctest/     in-process OpenID provider for tests
 internal/db/           pool, embedded ordered/checksummed migrations under an advisory lock
@@ -28,7 +29,8 @@ deploy/helm/           Kubernetes chart (external PostgreSQL, 2 replicas, PDB)
 | iam | users list/create/get/update/delete, bindings, password and MFA reset, security settings, OIDC providers | admin (global) |
 | access | API tokens list/create/revoke | admin |
 | enrollment | device CA; enrolment tokens list/create/revoke; approve; reset enrolment | auditor (CA), operator, admin (auto-approve tokens, reset) |
-| device channel (`:8443`) | CA fetch, enrol (public, token); renew, heartbeat (device certificate) | device |
+| config | templates, policy packages; group and device assignment (variables, overrides); preview, deploy (device, group, scheduled), versions, diff, redeploy | auditor reads, operator writes (templates/packages global; the rest group-scoped) |
+| device channel (`:8443`) | CA fetch, enrol (public, token); renew, heartbeat, config fetch and status (device certificate) | device |
 | audit | entries (cursor paging), chain verification | auditor |
 
 Sign in with `POST /api/v1/auth/login`: browsers keep the `gc_session` cookie and send
@@ -73,6 +75,20 @@ curl -H "Authorization: Bearer gct_…" -d '{
 The login page links to `/api/v1/auth/oidc/<id>/start?return_to=/`. Users are created on first
 login. With mappings, their bindings follow their IdP groups at every login. Keep one local admin
 as break-glass access.
+
+## Managing appliance configuration (ADR-0018)
+
+A device's document is compiled from three layers. The template comes first, a full appliance
+document with `${variables}`. The policy package then replaces `policy`. The device's override
+merge patch goes last. Variables resolve device first, then group, then template defaults, then
+the built-ins `device.name`, `device.id`, `device.serial` and `group.name`. The result is
+validated with the appliance's own validator before it is stored as a version.
+
+Devices pick up the newest due version at their next heartbeat and commit it with
+commit-confirmed. The commit is confirmed at the following heartbeat, so a push that cuts a
+device off reverts by itself. Each device reports applied or failed. A device whose running
+configuration no longer matches its applied version shows `drift: true`; redeploying restores
+it.
 
 ## Configuration
 

@@ -600,6 +600,43 @@ func (s *Store) Commit(ctx context.Context, opts CommitOptions) (Version, error)
 	return v, nil
 }
 
+// CommitDocument validates, stores and applies doc directly, leaving any local candidate
+// untouched (configuration pushed by Gencore Central, ADR-0018). Like Commit it returns
+// *CommitError or *ApplyError.
+func (s *Store) CommitDocument(ctx context.Context, doc *appconfig.Config, opts CommitOptions) (Version, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.writable(); err != nil {
+		return Version{}, err
+	}
+	if s.idx.Pending != nil {
+		return Version{}, ErrConfirmPending
+	}
+	if doc == nil {
+		return Version{}, ErrNoCandidate
+	}
+	return s.commitLocked(ctx, clone(doc), KindCommit, 0, opts)
+}
+
+// PendingVersion returns the version awaiting confirmation, or 0.
+func (s *Store) PendingVersion() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.idx.Pending == nil {
+		return 0
+	}
+	return s.idx.Pending.N
+}
+
+// ConfirmVersion confirms the pending commit only if it is version n, so a caller never
+// confirms someone else's provisional commit.
+func (s *Store) ConfirmVersion(n uint64) error {
+	if p := s.PendingVersion(); p != n {
+		return ErrNoPendingConfirm
+	}
+	return s.Confirm()
+}
+
 // Rollback commits the document of version n as a new version and applies it. The candidate,
 // if any, is left untouched.
 func (s *Store) Rollback(ctx context.Context, n uint64, opts CommitOptions) (Version, error) {

@@ -223,6 +223,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 	if cc, err := central.Open(cfg.DataDir, log); err == nil {
 		checks.Register("central", cc.Health)
+		cc.SetApplier(storeApplier{store})
 		components++
 		go func() {
 			errCh <- wrap("central device channel", cc.Run(ctx, func(ctx context.Context) enroll.Heartbeat {
@@ -702,6 +703,26 @@ func readPassphrase(path string) (string, error) {
 	}
 	return strings.TrimRight(string(b), "\r\n"), nil
 }
+
+// storeApplier commits Central configuration (ADR-0018) with commit-confirmed so a push that
+// cuts the device off from Central reverts by itself.
+type storeApplier struct{ s *configstore.Store }
+
+func (a storeApplier) RunningContentHash() string {
+	c, _ := a.s.Running()
+	h, _ := appconfig.ContentHash(c)
+	return h
+}
+
+func (a storeApplier) Apply(ctx context.Context, doc *appconfig.Config, author, message string) (uint64, error) {
+	if author == "" {
+		author = "central"
+	}
+	v, err := a.s.CommitDocument(ctx, doc, configstore.CommitOptions{Author: author, Source: "central", Message: message, ConfirmTimeout: 10 * time.Minute})
+	return v.N, err
+}
+
+func (a storeApplier) Confirm(n uint64) error { return a.s.ConfirmVersion(n) }
 
 // runEnroll implements "gencore-agent enroll --central URL --token gce_… --ca-fingerprint sha256:…
 // [--name n] [--serial s] [--wait 10m]". It enrols the appliance with Gencore Central; the running

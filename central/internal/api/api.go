@@ -17,6 +17,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/ca"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/openapi"
 )
@@ -44,6 +45,8 @@ type Error struct {
 	Status int    `json:"status" jsonschema:"required"`
 	Code   string `json:"code" jsonschema:"required,description=Stable machine-readable error code"`
 	Detail string `json:"detail,omitempty"`
+	// Problems lists configuration validation findings (code config.invalid).
+	Problems appconfig.Problems `json:"problems,omitempty"`
 }
 
 type httpError struct {
@@ -199,6 +202,26 @@ type Backend interface {
 	SaveOIDCState(ctx context.Context, state string, st store.OIDCState) error
 	TakeOIDCState(ctx context.Context, state string) (store.OIDCState, error)
 	UpsertFederatedUser(ctx context.Context, id store.FederatedIdentity) (store.User, error)
+	ListTemplates(ctx context.Context) ([]store.Template, error)
+	GetTemplate(ctx context.Context, id string) (store.Template, error)
+	CreateTemplate(ctx context.Context, in store.TemplateInput, by string) (store.Template, error)
+	UpdateTemplate(ctx context.Context, id string, in store.TemplateInput, by string) (store.Template, error)
+	DeleteTemplate(ctx context.Context, id string) error
+	ListPackages(ctx context.Context) ([]store.PolicyPackage, error)
+	GetPackage(ctx context.Context, id string) (store.PolicyPackage, error)
+	CreatePackage(ctx context.Context, in store.PackageInput, by string) (store.PolicyPackage, error)
+	UpdatePackage(ctx context.Context, id string, in store.PackageInput, by string) (store.PolicyPackage, error)
+	DeletePackage(ctx context.Context, id string) error
+	GroupConfig(ctx context.Context, groupID string) (store.ConfigAssignment, error)
+	SetGroupConfig(ctx context.Context, groupID string, a store.ConfigAssignment) (store.ConfigAssignment, error)
+	DeviceConfig(ctx context.Context, deviceID string) (store.ConfigAssignment, error)
+	SetDeviceConfig(ctx context.Context, deviceID string, a store.ConfigAssignment) (store.ConfigAssignment, error)
+	CompileLayers(ctx context.Context, deviceID string) (store.Layers, error)
+	CreateConfigVersion(ctx context.Context, deviceID string, v store.NewConfigVersion) (store.ConfigVersion, error)
+	GetConfigVersion(ctx context.Context, deviceID string, n int, withDoc bool) (store.ConfigVersion, error)
+	ListConfigVersions(ctx context.Context, deviceID string) ([]store.ConfigVersion, error)
+	DesiredConfig(ctx context.Context, deviceID string, withDoc bool) (store.ConfigVersion, error)
+	RecordApply(ctx context.Context, deviceID string, r store.ApplyReport) error
 	AppendAudit(ctx context.Context, e store.AuditEntry) (store.AuditEntry, error)
 	ListAudit(ctx context.Context, before int64, limit int) ([]store.AuditEntry, error)
 	VerifyAudit(ctx context.Context) (int64, error)
@@ -246,8 +269,8 @@ func New(o Options) *Server {
 	s := &Server{b: o.Backend, box: o.Seal, limiter: newIPLimiter(), ca: o.CA, log: log.With("component", "api"),
 		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
 		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, oidc: oidcCache{m: map[string]cachedProvider{}}}
-	s.routes = append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...)
-	s.devRoutes = s.deviceRoutes()
+	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), s.configRoutes()...)
+	s.devRoutes = append(s.deviceRoutes(), s.deviceConfigRoutes()...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
 	}
@@ -468,6 +491,13 @@ func (s *Server) audit(r *http.Request, rt Route, p Principal, status int) {
 }
 
 func writeError(w http.ResponseWriter, err error) int {
+	var pe *problemsError
+	if errors.As(err, &pe) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(pe.status)
+		_ = json.NewEncoder(w).Encode(Error{Type: "about:blank", Title: http.StatusText(pe.status), Status: pe.status, Code: pe.code, Detail: pe.detail, Problems: pe.Problems})
+		return pe.status
+	}
 	var he *httpError
 	var mbe *http.MaxBytesError
 	switch {

@@ -343,6 +343,9 @@ type Client struct {
 	key     *ecdsa.PrivateKey
 	lastOK  time.Time
 	lastErr error
+
+	applier  ConfigApplier
+	cfgState configState
 }
 
 // Open loads the state of an enrolled device.
@@ -513,13 +516,22 @@ func (c *Client) Run(ctx context.Context, report func(context.Context) enroll.He
 	interval := time.Minute
 	backoff := 5 * time.Second
 	for {
-		reply, err := c.Heartbeat(ctx, report(ctx))
+		hb := report(ctx)
+		c.mu.Lock()
+		if c.applier != nil {
+			hb.RunningHash, hb.AppliedVersion = c.applier.RunningContentHash(), c.cfgState.AppliedVersion
+		}
+		c.mu.Unlock()
+		reply, err := c.Heartbeat(ctx, hb)
 		var ae *apiError
 		switch {
 		case err == nil:
 			backoff = 5 * time.Second
 			if reply.Interval >= 10 && reply.Interval <= 3600 {
 				interval = time.Duration(reply.Interval) * time.Second
+			}
+			if err := c.Sync(ctx, reply); err != nil {
+				c.log.Warn("configuration sync failed", "err", err)
 			}
 			renewAt, perr := time.Parse(time.RFC3339, reply.RenewAfter)
 			if perr == nil && time.Now().After(renewAt) {

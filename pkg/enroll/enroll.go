@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -62,6 +63,10 @@ type Heartbeat struct {
 	Hostname       string            `json:"hostname"`
 	Healthy        bool              `json:"healthy"`
 	Checks         map[string]string `json:"checks,omitempty" jsonschema:"description=Failing health checks and their errors"`
+	// RunningHash is appconfig.ContentHash of the running configuration (drift detection).
+	RunningHash string `json:"running_hash,omitempty"`
+	// AppliedVersion is the last Central config version this device applied.
+	AppliedVersion int `json:"applied_version,omitempty"`
 }
 
 // HeartbeatReply tells the agent what Central expects next.
@@ -70,6 +75,34 @@ type HeartbeatReply struct {
 	RenewAfter string `json:"renew_after"`
 	// Interval is the heartbeat interval in seconds.
 	Interval int `json:"interval"`
+	// DesiredVersion and DesiredHash name the Central configuration the device should run
+	// (0 = Central does not manage its configuration).
+	DesiredVersion int    `json:"desired_version,omitempty"`
+	DesiredHash    string `json:"desired_hash,omitempty"`
+}
+
+// PathConfig serves the desired configuration (GET → ConfigDocument); PathConfigStatus takes
+// the apply report (POST store.ApplyReport-compatible ConfigStatus).
+const (
+	PathConfig       = "/device/v1/config"
+	PathConfigStatus = "/device/v1/config/status"
+)
+
+// ConfigDocument is the desired configuration.
+type ConfigDocument struct {
+	Version     int             `json:"version"`
+	ContentHash string          `json:"content_hash"`
+	Message     string          `json:"message"`
+	Author      string          `json:"author"`
+	Document    json.RawMessage `json:"document"`
+}
+
+// ConfigStatus reports the outcome of applying a version.
+type ConfigStatus struct {
+	Version     int    `json:"version"`
+	Applied     bool   `json:"applied"`
+	Error       string `json:"error,omitempty"`
+	RunningHash string `json:"running_hash"`
 }
 
 var reUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

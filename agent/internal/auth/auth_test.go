@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
 

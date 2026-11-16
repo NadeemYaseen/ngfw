@@ -99,7 +99,9 @@ func (c *centralProc) call(t *testing.T, method, path, body string, out any) int
 	return resp.StatusCode
 }
 
-func TestEnrollmentEndToEnd(t *testing.T) {
+// startCentral builds gencore-central, creates its CA and an admin token, and serves it.
+func startCentral(t *testing.T) (c *centralProc, devAddr, caFP string) {
+	t.Helper()
 	dbURL := freshDatabase(t)
 	tmp := t.TempDir()
 	bin := filepath.Join(tmp, "gencore-central")
@@ -107,13 +109,14 @@ func TestEnrollmentEndToEnd(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build central: %v\n%s", err, out)
 	}
-	apiAddr, devAddr := freeAddr(t), freeAddr(t)
-	c := &centralProc{bin: []string{bin}, api: "http://" + apiAddr, env: []string{
+	apiAddr := freeAddr(t)
+	devAddr = freeAddr(t)
+	c = &centralProc{bin: []string{bin}, api: "http://" + apiAddr, env: []string{
 		"GENCORE_CENTRAL_DB_URL=" + dbURL, "GENCORE_CENTRAL_CA_DIR=" + filepath.Join(tmp, "ca"),
 		"GENCORE_CENTRAL_LISTEN=" + apiAddr, "GENCORE_CENTRAL_DEVICE_LISTEN=" + devAddr,
 		"GENCORE_CENTRAL_DEVICE_HOSTNAMES=127.0.0.1", "GENCORE_CENTRAL_LOG_LEVEL=warn",
 	}}
-	caFP := c.run(t, "init-ca")
+	caFP = c.run(t, "init-ca")
 	c.admin = c.run(t, "create-token", "--name", "e2e-admin", "--role", "admin")
 	srv := osexec.Command(bin, "serve")
 	srv.Env = append(os.Environ(), c.env...)
@@ -139,6 +142,11 @@ func TestEnrollmentEndToEnd(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	return c, devAddr, caFP
+}
+
+func TestEnrollmentEndToEnd(t *testing.T) {
+	c, devAddr, caFP := startCentral(t)
 
 	var tok struct {
 		Secret        string `json:"secret"`

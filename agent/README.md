@@ -230,7 +230,7 @@ internal/telemetry/  ClickHouse HTTP sink, per-table batchers, disk spill/replay
 internal/deviceid/   stable appliance UUID (<data_dir>/device-id)
 internal/ipfix/      IPFIX/NetFlow v9 collector: GoFlow2 decoder, Gencore IE mapper, session-context join → flows
 internal/eve/        Suricata EVE consumer (unix socket) → ids_alerts, dns/tls/http_events
-internal/central/    Gencore Central enrolment (pinned CA fingerprint) and mTLS device channel: heartbeat, renewal
+internal/central/    Gencore Central enrolment (pinned CA fingerprint) and mTLS device channel: heartbeat, renewal, config sync (commit-confirmed, drift hash)
 internal/syslogfwd/  SIEM forwarding of audit entries and IDS alerts (RFC 5424 / CEF / JSON over UDP, TCP, TLS)
 internal/support/    support bundle (tar.gz, redaction, best-effort collectors, manifest)
 internal/correlate/  session correlation engine (ADR-0013): incremental INSERT…SELECT into sessions, watermark

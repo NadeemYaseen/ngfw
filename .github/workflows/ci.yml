@@ -91,7 +91,7 @@ jobs:
           GENCORE_PG_URL: postgres://postgres:ci@127.0.0.1:5432/central?sslmode=disable
         run: |
           go test -race -count=1 ./central/...
-          go test -count=1 -run Enrollment ./agent/internal/integration/
+          go test -count=1 -run EndToEnd ./agent/internal/integration/
       - name: container image
         run: docker build -f central/Dockerfile -t gencore/central:ci .
       - name: compose file

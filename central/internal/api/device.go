@@ -273,7 +273,13 @@ func (s *Server) deviceRoutes() []Route {
 				leaf := r.TLS.VerifiedChains[0][0]
 				life := leaf.NotAfter.Sub(leaf.NotBefore)
 				renew := leaf.NotAfter.Add(-life / 3)
-				return enroll.HeartbeatReply{RenewAfter: renew.UTC().Format(time.RFC3339), Interval: int(HeartbeatInterval / time.Second)}, nil
+				reply := enroll.HeartbeatReply{RenewAfter: renew.UTC().Format(time.RFC3339), Interval: int(HeartbeatInterval / time.Second)}
+				if v, err := s.b.DesiredConfig(r.Context(), p.TokenID, false); err == nil {
+					reply.DesiredVersion, reply.DesiredHash = v.Version, v.ContentHash
+				} else if !errors.Is(err, store.ErrNotFound) {
+					return nil, err
+				}
+				return reply, nil
 			}},
 	}
 }

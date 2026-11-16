@@ -500,3 +500,34 @@ func TestClosedStore(t *testing.T) {
 		t.Fatalf("health after close: %v", err)
 	}
 }
+
+func TestCommitDocumentKeepsCandidate(t *testing.T) {
+	s := open(t, t.TempDir(), nil)
+	ctx := context.Background()
+	cand, _ := s.Running()
+	cand.System.Timezone = "Europe/Berlin"
+	if err := s.SetCandidate(cand); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := s.Running()
+	doc.System.Domain = "central.example"
+	v, err := s.CommitDocument(ctx, doc, CommitOptions{Author: "central:alice", Source: "central", Message: "push", ConfirmTimeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := s.Candidate(); !ok || c.System.Timezone != "Europe/Berlin" {
+		t.Fatal("local candidate was touched")
+	}
+	if s.PendingVersion() != v.N {
+		t.Fatalf("pending = %d, want %d", s.PendingVersion(), v.N)
+	}
+	if err := s.ConfirmVersion(v.N + 1); err == nil {
+		t.Fatal("confirmed a version that is not pending")
+	}
+	if err := s.ConfirmVersion(v.N); err != nil || s.PendingVersion() != 0 {
+		t.Fatalf("confirm: %v", err)
+	}
+	if r, _ := s.Running(); r.System.Domain != "central.example" || r.Metadata.Source != "central" {
+		t.Fatalf("running: %+v", r.Metadata)
+	}
+}
