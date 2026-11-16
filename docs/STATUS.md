@@ -13,7 +13,7 @@ Update at the end of every working session. Newest entry first.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
-     pipeline (needs the first VPP build); strongSwan/Suricata renderers, TEL-05 identity sources and
+     pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and
      UI-03/UI-04 (networking and policy pages) can proceed now. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
@@ -24,7 +24,7 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
-### 2026-11-16 — AGT-04 engine renderers: FRR, Kea, Unbound (Claude)
+### 2026-11-16 — AGT-04 engine renderers: FRR, Kea, Unbound, strongSwan (Claude)
 
 - ADR-0011: engine configs are generated in Go (JSON by marshalling, line formats through typed
   token whitelists) because the earlier `text/template` scaffold allowed configuration injection
@@ -42,7 +42,11 @@ Update at the end of every working session. Newest entry first.
 - Tests: golden files for the example appliance config, injection attempts (newline/comment in
   descriptions, hostnames, URLs, router ids, upstreams, passwords), dry-run problem mapping, strict
   mode, idempotent apply, restore after a failed reload, stop on disable.
-- AGT-04, ENG-01, ENG-02, ENG-04 → doing.
+- strongSwan renderer (ENG-03): swanctl include with site-to-site (start/close_action start) and
+  responder (`%any`) connections, route-based `if_id` per ipsecN interface (collisions rejected),
+  quoted IKE identities through a whitelist, PSK resolved from secrets and written base64-encoded
+  (`0s…`, file mode 0600). strongSwan has no offline checker, so the whitelist is the validation.
+- AGT-04, ENG-01, ENG-02, ENG-03, ENG-04 → doing.
 
 ### 2026-11-16 — TEL-01 VPP stats exporter and dataplane API (Claude)
 

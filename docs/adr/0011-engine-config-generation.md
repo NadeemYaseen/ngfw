@@ -50,7 +50,9 @@ problem with quotes.
 ## Consequences
 
 - `agent/internal/render`: `Pipeline` (implements `configstore.Applier`), `Engine`, `Kea`,
-  `Unbound`, `FRR`, `Systemd`, `ExecRunner`; wired when `renderers.enabled` is true.
+  `Unbound`, `FRR`, `StrongSwan`, `Systemd`, `ExecRunner`; wired when `renderers.enabled` is true.
+- strongSwan has no offline syntax checker; its renderer relies on the whitelist and writes the PSK
+  base64-encoded so no secret character can alter the syntax.
 - New engines follow the same pattern (strongSwan for ENG-03, Suricata for IDS-03). The VPP
   renderer (AGT-03) is a separate engine-like stage using govpp instead of files.
 - The token checks duplicate some `pkg/appconfig` validation on purpose: the validator protects the

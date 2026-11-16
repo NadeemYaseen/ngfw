@@ -163,7 +163,8 @@ and zones are filled by the correlation engine (TEL-06) from `flow_id` and the 5
 
 With `renderers.enabled` (off by default; the GencoreOS image turns it on) the config store's
 `Applier` is `internal/render.Pipeline`: FRR (`/etc/frr/frr.conf`), Kea (`/etc/kea/kea-dhcp4.conf`)
-and Unbound (`/etc/unbound/unbound.conf`) are generated in Go (ADR-0011), validated on staged
+Unbound (`/etc/unbound/unbound.conf`) and strongSwan (`/etc/swanctl/conf.d/gencore.conf`) are
+generated in Go (ADR-0011), validated on staged
 copies during validate/commit (`vtysh --dryrun`, `kea-dhcp4 -t`, `unbound-checkconf`; a missing
 tool is an error when `renderers.strict`), written only when changed and reloaded through
 systemd; a failed reload restores the previous file. At startup the running configuration is
@@ -216,7 +217,7 @@ internal/telemetry/  ClickHouse HTTP sink, per-table batchers, disk spill/replay
 internal/deviceid/   stable appliance UUID (<data_dir>/device-id)
 internal/ipfix/      IPFIX/NetFlow v9 collector: GoFlow2 decoder, Gencore IE mapper, session-context join → flows
 internal/eve/        Suricata EVE consumer (unix socket) → ids_alerts, dns/tls/http_events
-internal/render/     engine renderer pipeline (configstore.Applier): FRR, Kea, Unbound; systemd control
+internal/render/     engine renderer pipeline (configstore.Applier): FRR, Kea, Unbound, strongSwan; systemd control
 internal/health/     /healthz /readyz /version /metrics, readiness check registry
 internal/vppconn/    VPP binary API connection manager, backoff, stats reader and snapshot
 internal/vppmetrics/ stats segment → Prometheus collector and cached snapshots for the API (TEL-01)

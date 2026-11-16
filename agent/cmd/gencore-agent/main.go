@@ -341,7 +341,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 	}, nil
 }
 
-// newRenderPipeline builds the engine renderers (Kea, Unbound, FRR) in application order.
+// newRenderPipeline builds the engine renderers in application order: routing, services, VPN.
 func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger) (*render.Pipeline, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
@@ -352,6 +352,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger) (*render.Pipeline,
 			render.FRR{},
 			render.Kea{HookDir: cfg.Renderers.KeaHookDir, LeaseFile: filepath.Join(cfg.DataDir, "kea", "dhcp4.leases")},
 			render.Unbound{RPZDir: filepath.Join(cfg.DataDir, "rpz")},
+			render.StrongSwan{},
 		},
 		Root:   cfg.Renderers.Root,
 		Runner: render.ExecRunner{},
