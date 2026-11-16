@@ -63,6 +63,12 @@ environment variable `GENCORE_AGENT_<KEY>` (e.g. `GENCORE_AGENT_VPP_API_SOCKET`)
     "ipfix_pen": 0,
     "eve_socket": "/run/gencore/suricata-eve.sock"
   },
+  "renderers": {
+    "enabled": false,
+    "root": "/",
+    "strict": true,
+    "kea_hook_dir": ""
+  },
   "api": {
     "disabled": false,
     "listen_addr": ":443",
@@ -153,6 +159,16 @@ counted and skipped (flows come from IPFIX; `fileinfo` has no table in schema v1
 and zones are filled by the correlation engine (TEL-06) from `flow_id` and the 5-tuple. Metrics:
 `gencore_eve_events_total{type}`, `gencore_eve_errors_total{reason}`, `gencore_eve_connections`.
 
+## Engine renderers (AGT-04)
+
+With `renderers.enabled` (off by default; the GencoreOS image turns it on) the config store's
+`Applier` is `internal/render.Pipeline`: FRR (`/etc/frr/frr.conf`), Kea (`/etc/kea/kea-dhcp4.conf`)
+and Unbound (`/etc/unbound/unbound.conf`) are generated in Go (ADR-0011), validated on staged
+copies during validate/commit (`vtysh --dryrun`, `kea-dhcp4 -t`, `unbound-checkconf`; a missing
+tool is an error when `renderers.strict`), written only when changed and reloaded through
+systemd; a failed reload restores the previous file. At startup the running configuration is
+re-applied. Reference output: `internal/render/testdata/`.
+
 ## VPP connection behaviour
 
 `internal/vppconn.Manager` keeps retrying while VPP is absent (exponential backoff with jitter,
@@ -200,6 +216,7 @@ internal/telemetry/  ClickHouse HTTP sink, per-table batchers, disk spill/replay
 internal/deviceid/   stable appliance UUID (<data_dir>/device-id)
 internal/ipfix/      IPFIX/NetFlow v9 collector: GoFlow2 decoder, Gencore IE mapper, session-context join → flows
 internal/eve/        Suricata EVE consumer (unix socket) → ids_alerts, dns/tls/http_events
+internal/render/     engine renderer pipeline (configstore.Applier): FRR, Kea, Unbound; systemd control
 internal/health/     /healthz /readyz /version /metrics, readiness check registry
 internal/vppconn/    VPP binary API connection manager, backoff, stats reader and snapshot
 internal/vppmetrics/ stats segment → Prometheus collector and cached snapshots for the API (TEL-01)

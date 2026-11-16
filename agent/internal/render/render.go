@@ -1,0 +1,304 @@
+// Package render turns the appliance configuration into engine configuration files and applies
+// them (AGT-04; framework part of AGT-03). A Pipeline implements configstore.Applier:
+//
+//   - DryRun renders every engine into a staging directory and runs the engine's own validator
+//     (kea-dhcp4 -t, unbound-checkconf, vtysh --dryrun) against the staged files; failures become
+//     appconfig.Problems addressed to the owning config section.
+//   - Apply renders every engine in order, writes changed files atomically and reloads (or stops)
+//     the engine's systemd unit. An engine whose files are unchanged is not touched. If an engine
+//     fails, its files are restored from the previous on-disk content before the error is
+//     returned; the config store then re-applies the previous document to all engines.
+//
+// Engines generate their files in Go (ADR-0011): JSON engines marshal Go values, line-based
+// engines pass every operator-supplied value through a token whitelist, so configuration data can
+// never inject engine commands.
+package render
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+)
+
+// File is one rendered artifact. Path is absolute on the appliance (e.g. /etc/kea/kea-dhcp4.conf).
+type File struct {
+	Path    string
+	Content []byte
+	Mode    os.FileMode
+}
+
+// Output is what an engine renders for one configuration.
+type Output struct {
+	// Enabled says whether the engine should run. Disabled engines are stopped and their files
+	// left untouched.
+	Enabled bool
+	Files   []File
+}
+
+// Context is passed to engines while rendering.
+type Context struct {
+	Config *appconfig.Config
+	// Secret resolves secret:// references (nil = references are an error).
+	Secret func(ref string) (string, error)
+	Net    *NetInfo
+}
+
+// Engine renders and validates one third-party engine.
+type Engine interface {
+	// Name is a short id (kea, unbound, frr) used in problem codes and logs.
+	Name() string
+	// Unit is the systemd unit to reload/stop.
+	Unit() string
+	// Section is the JSON Pointer of the configuration section the engine renders, used as the
+	// path of problems it reports.
+	Section() string
+	Render(c *Context) (*Output, error)
+	// Validate checks staged files; root is the staging directory that holds them at their
+	// absolute paths (root + File.Path). It returns ErrValidatorMissing when the tool is absent.
+	Validate(ctx context.Context, run Runner, root string, out *Output) error
+}
+
+// ErrValidatorMissing marks a validator binary that is not installed.
+var ErrValidatorMissing = errors.New("render: validator not installed")
+
+// Options configures a Pipeline.
+type Options struct {
+	Engines []Engine
+	// Root prefixes every file path (tests and chroots); default "/".
+	Root     string
+	Runner   Runner
+	Services ServiceManager
+	// Secret resolves secret:// references for engines that need plaintext (BGP passwords).
+	Secret func(ref string) (string, error)
+	// Strict turns a missing validator into an error (appliance builds); otherwise a warning.
+	Strict bool
+	// StageDir is the parent of staging directories (default os.TempDir()).
+	StageDir string
+	Logger   *slog.Logger
+	// Timeout bounds one validator or service command (default 30 s).
+	Timeout time.Duration
+}
+
+// Pipeline renders and applies engines in order.
+type Pipeline struct {
+	opts Options
+	log  *slog.Logger
+}
+
+// New creates a pipeline.
+func New(opts Options) (*Pipeline, error) {
+	if opts.Runner == nil {
+		return nil, errors.New("render: Runner is required")
+	}
+	if opts.Services == nil {
+		opts.Services = Systemd{Runner: opts.Runner}
+	}
+	if opts.Root == "" {
+		opts.Root = "/"
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	if opts.Timeout <= 0 {
+		opts.Timeout = 30 * time.Second
+	}
+	seen := map[string]bool{}
+	for _, e := range opts.Engines {
+		if seen[e.Name()] {
+			return nil, fmt.Errorf("render: duplicate engine %q", e.Name())
+		}
+		seen[e.Name()] = true
+	}
+	return &Pipeline{opts: opts, log: opts.Logger.With("component", "render")}, nil
+}
+
+func (p *Pipeline) context(cfg *appconfig.Config) *Context {
+	return &Context{Config: cfg, Secret: p.opts.Secret, Net: NewNetInfo(cfg)}
+}
+
+// DryRun implements configstore.Applier.
+func (p *Pipeline) DryRun(ctx context.Context, desired *appconfig.Config) (appconfig.Problems, error) {
+	stage, err := os.MkdirTemp(p.opts.StageDir, "gencore-render-")
+	if err != nil {
+		return nil, fmt.Errorf("render: staging dir: %w", err)
+	}
+	defer os.RemoveAll(stage)
+	var problems appconfig.Problems
+	c := p.context(desired)
+	for _, e := range p.opts.Engines {
+		out, err := e.Render(c)
+		if err != nil {
+			problems = append(problems, appconfig.Problem{Path: e.Section(), Code: "engine." + e.Name() + ".render", Message: err.Error(), Severity: appconfig.SeverityError})
+			continue
+		}
+		if !out.Enabled {
+			continue
+		}
+		dir := filepath.Join(stage, e.Name())
+		if err := writeFiles(dir, out.Files); err != nil {
+			return nil, err
+		}
+		vctx, cancel := context.WithTimeout(ctx, p.opts.Timeout)
+		err = e.Validate(vctx, p.opts.Runner, dir, out)
+		cancel()
+		switch {
+		case err == nil:
+		case errors.Is(err, ErrValidatorMissing):
+			sev := appconfig.SeverityWarning
+			if p.opts.Strict {
+				sev = appconfig.SeverityError
+			}
+			problems = append(problems, appconfig.Problem{Path: e.Section(), Code: "engine." + e.Name() + ".validator_missing", Message: err.Error(), Severity: sev})
+		default:
+			problems = append(problems, appconfig.Problem{Path: e.Section(), Code: "engine." + e.Name() + ".invalid", Message: trimOutput(err.Error()), Severity: appconfig.SeverityError})
+		}
+	}
+	return problems, nil
+}
+
+// Apply implements configstore.Applier. previous is unused: engines are reconciled against the
+// files on disk, which makes Apply idempotent and lets the store use it for rollback.
+func (p *Pipeline) Apply(ctx context.Context, desired, _ *appconfig.Config) error {
+	c := p.context(desired)
+	for _, e := range p.opts.Engines {
+		if err := p.applyEngine(ctx, c, e); err != nil {
+			return fmt.Errorf("render: %s: %w", e.Name(), err)
+		}
+	}
+	return nil
+}
+
+func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error {
+	out, err := e.Render(c)
+	if err != nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, p.opts.Timeout)
+	defer cancel()
+	if !out.Enabled {
+		if err := p.opts.Services.Stop(cctx, e.Unit()); err != nil {
+			return fmt.Errorf("stop %s: %w", e.Unit(), err)
+		}
+		p.log.Debug("engine disabled", "engine", e.Name())
+		return nil
+	}
+	// Snapshot current content so a failed reload can be undone.
+	type backup struct {
+		path    string
+		content []byte
+		existed bool
+	}
+	var backups []backup
+	var changed []File
+	for _, f := range out.Files {
+		full := filepath.Join(p.opts.Root, f.Path)
+		old, err := os.ReadFile(full)
+		switch {
+		case err == nil:
+			if bytes.Equal(old, f.Content) {
+				continue
+			}
+			backups = append(backups, backup{path: full, content: old, existed: true})
+		case errors.Is(err, os.ErrNotExist):
+			backups = append(backups, backup{path: full})
+		default:
+			return fmt.Errorf("read %s: %w", full, err)
+		}
+		changed = append(changed, f)
+	}
+	if len(changed) == 0 {
+		// Files match; make sure the engine runs (idempotent start).
+		if err := p.opts.Services.Start(cctx, e.Unit()); err != nil {
+			return fmt.Errorf("start %s: %w", e.Unit(), err)
+		}
+		return nil
+	}
+	restore := func() {
+		for _, b := range backups {
+			if b.existed {
+				_ = writeAtomic(b.path, b.content, 0o640)
+			} else {
+				_ = os.Remove(b.path)
+			}
+		}
+	}
+	if err := writeFiles(p.opts.Root, changed); err != nil {
+		restore()
+		return err
+	}
+	if err := p.opts.Services.ReloadOrRestart(cctx, e.Unit()); err != nil {
+		restore()
+		rctx, rcancel := context.WithTimeout(context.Background(), p.opts.Timeout)
+		defer rcancel()
+		_ = p.opts.Services.ReloadOrRestart(rctx, e.Unit())
+		return fmt.Errorf("reload %s: %w", e.Unit(), err)
+	}
+	p.log.Info("engine configuration applied", "engine", e.Name(), "files", len(changed))
+	return nil
+}
+
+// writeFiles writes files under root at their absolute paths.
+func writeFiles(root string, files []File) error {
+	for _, f := range files {
+		full := filepath.Join(root, f.Path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return fmt.Errorf("create %s: %w", filepath.Dir(full), err)
+		}
+		mode := f.Mode
+		if mode == 0 {
+			mode = 0o640
+		}
+		if err := writeAtomic(full, f.Content, mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	name := tmp.Name()
+	fail := func(err error) error {
+		_ = tmp.Close()
+		_ = os.Remove(name)
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		return fail(err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(name)
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := os.Rename(name, path); err != nil {
+		_ = os.Remove(name)
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
+}
+
+// trimOutput keeps validator output readable in a problem message.
+func trimOutput(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > 2000 {
+		s = s[:2000] + "…"
+	}
+	return s
+}

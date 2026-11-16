@@ -105,6 +105,19 @@ type Telemetry struct {
 	EVESocket string `json:"eve_socket"`
 }
 
+// Renderers controls the engine renderer pipeline (AGT-04, ADR-0011).
+type Renderers struct {
+	// Enabled makes commits write engine configs and reload their units. Off by default so a
+	// development agent never touches /etc; the GencoreOS image enables it.
+	Enabled bool `json:"enabled"`
+	// Root prefixes every written path (default "/").
+	Root string `json:"root"`
+	// Strict turns a missing validator binary into a commit error (default true).
+	Strict bool `json:"strict"`
+	// KeaHookDir overrides the Kea hook library directory (architecture-specific).
+	KeaHookDir string `json:"kea_hook_dir"`
+}
+
 // Config is the agent process configuration.
 type Config struct {
 	ListenAddr string    `json:"listen_addr"`
@@ -114,6 +127,7 @@ type Config struct {
 	VPP        VPP       `json:"vpp"`
 	API        API       `json:"api"`
 	Telemetry  Telemetry `json:"telemetry"`
+	Renderers  Renderers `json:"renderers"`
 }
 
 // Default returns the built-in defaults.
@@ -148,6 +162,7 @@ func Default() Config {
 			IPFIXListen:    "127.0.0.1:4739",
 			EVESocket:      "/run/gencore/suricata-eve.sock",
 		},
+		Renderers: Renderers{Root: "/", Strict: true},
 	}
 }
 
@@ -230,6 +245,10 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) error {
 	str("TELEMETRY_PASSWORD_FILE", &c.Telemetry.PasswordFile)
 	str("TELEMETRY_IPFIX_LISTEN", &c.Telemetry.IPFIXListen)
 	str("TELEMETRY_EVE_SOCKET", &c.Telemetry.EVESocket)
+	if v, ok := lookup(EnvPrefix + "RENDERERS_ENABLED"); ok {
+		c.Renderers.Enabled = v == "1" || strings.EqualFold(v, "true")
+	}
+	str("RENDERERS_ROOT", &c.Renderers.Root)
 	if v, ok := lookup(EnvPrefix + "TELEMETRY_DISABLED"); ok {
 		c.Telemetry.Disabled = v == "1" || strings.EqualFold(v, "true")
 	}
@@ -296,6 +315,9 @@ func (c *Config) Validate() error {
 		if c.API.MaxBodyBytes < 64*1024 {
 			errs = append(errs, errors.New("api.max_body_bytes must be at least 65536"))
 		}
+	}
+	if c.Renderers.Enabled && !strings.HasPrefix(c.Renderers.Root, "/") {
+		errs = append(errs, fmt.Errorf("renderers.root must be an absolute path, got %q", c.Renderers.Root))
 	}
 	if !c.Telemetry.Disabled {
 		if u, err := url.Parse(c.Telemetry.ClickHouseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

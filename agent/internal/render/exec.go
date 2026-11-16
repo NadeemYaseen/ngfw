@@ -1,0 +1,84 @@
+package render
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"regexp"
+)
+
+// Runner executes external commands; tests substitute a fake.
+type Runner interface {
+	// Run executes name with args and returns combined output. A missing binary returns an error
+	// wrapping exec.ErrNotFound.
+	Run(ctx context.Context, name string, args ...string) ([]byte, error)
+}
+
+// ExecRunner runs real commands (no shell; arguments are passed verbatim).
+type ExecRunner struct{}
+
+// Run implements Runner.
+func (ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err = cmd.Run()
+	return out.Bytes(), err
+}
+
+// runValidator executes a validator and maps a missing binary to ErrValidatorMissing and a
+// failure to an error carrying the tool's output.
+func runValidator(ctx context.Context, run Runner, name string, args ...string) error {
+	out, err := run.Run(ctx, name, args...)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, exec.ErrNotFound) {
+		return fmt.Errorf("%w: %s", ErrValidatorMissing, name)
+	}
+	if len(bytes.TrimSpace(out)) > 0 {
+		return fmt.Errorf("%s: %s", name, bytes.TrimSpace(out))
+	}
+	return fmt.Errorf("%s: %w", name, err)
+}
+
+// ServiceManager controls engine units.
+type ServiceManager interface {
+	ReloadOrRestart(ctx context.Context, unit string) error
+	Start(ctx context.Context, unit string) error
+	Stop(ctx context.Context, unit string) error
+}
+
+var reUnit = regexp.MustCompile(`^[A-Za-z0-9@._-]{1,128}\.service$`)
+
+// Systemd controls units through systemctl.
+type Systemd struct{ Runner Runner }
+
+func (s Systemd) do(ctx context.Context, verb, unit string) error {
+	if !reUnit.MatchString(unit) {
+		return fmt.Errorf("render: invalid unit name %q", unit)
+	}
+	out, err := s.Runner.Run(ctx, "systemctl", verb, unit)
+	if err != nil {
+		return fmt.Errorf("systemctl %s %s: %w: %s", verb, unit, err, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// ReloadOrRestart implements ServiceManager (also starts a stopped unit).
+func (s Systemd) ReloadOrRestart(ctx context.Context, unit string) error {
+	return s.do(ctx, "reload-or-restart", unit)
+}
+
+// Start implements ServiceManager.
+func (s Systemd) Start(ctx context.Context, unit string) error { return s.do(ctx, "start", unit) }
+
+// Stop implements ServiceManager.
+func (s Systemd) Stop(ctx context.Context, unit string) error { return s.do(ctx, "stop", unit) }

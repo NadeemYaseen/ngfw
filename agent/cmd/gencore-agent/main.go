@@ -41,6 +41,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
+	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/agent/internal/version"
@@ -134,10 +135,22 @@ func run(args []string, stdout, stderr *os.File) int {
 	hs.Prometheus().MustRegister(dataplane)
 
 	bus := events.New()
+	var applier configstore.Applier = configstore.NoopApplier{}
+	var pipeline *render.Pipeline
+	if cfg.Renderers.Enabled {
+		pipeline, err = newRenderPipeline(cfg, log)
+		if err != nil {
+			log.Error("cannot build renderer pipeline", "err", err)
+			return exitStartup
+		}
+		applier = pipeline
+	} else {
+		log.Warn("engine renderers disabled (renderers.enabled=false): commits are stored but not applied to engines")
+	}
 	store, err := configstore.Open(configstore.Options{
-		Dir:    filepath.Join(cfg.DataDir, "config"),
-		Logger: log,
-		// Applier: the renderer pipeline (AGT-03) replaces the default no-op.
+		Dir:     filepath.Join(cfg.DataDir, "config"),
+		Logger:  log,
+		Applier: applier,
 		OnEvent: func(ev configstore.Event) { bus.Publish(string(ev.Kind), ev) },
 	})
 	if err != nil {
@@ -145,9 +158,21 @@ func run(args []string, stdout, stderr *os.File) int {
 		return exitStartup
 	}
 	defer store.Close()
-	_, running := store.Running()
+	runningCfg, running := store.Running()
 	log.Info("configuration loaded", "version", running.N, "kind", running.Kind, "hash", running.Hash[:12])
 	checks.Register("config", store.Health)
+	if pipeline != nil {
+		// Startup reconciles engines with the running document (design doc 07: startup = last
+		// confirmed running). A failure is logged and reported; the agent keeps serving so the
+		// operator can repair the configuration.
+		actx, acancel := context.WithTimeout(ctx, 2*time.Minute)
+		if err := pipeline.Apply(actx, runningCfg, runningCfg); err != nil {
+			log.Error("applying the running configuration at startup failed", "version", running.N, "err", err)
+		} else {
+			log.Info("running configuration applied to engines", "version", running.N)
+		}
+		acancel()
+	}
 
 	components := 2
 	errCh := make(chan error, 4)
@@ -314,6 +339,26 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		defer auditLog.Close()
 		return srv.Serve(ctx, ln, tlsConf)
 	}, nil
+}
+
+// newRenderPipeline builds the engine renderers (Kea, Unbound, FRR) in application order.
+func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger) (*render.Pipeline, error) {
+	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	if err != nil {
+		return nil, err
+	}
+	return render.New(render.Options{
+		Engines: []render.Engine{
+			render.FRR{},
+			render.Kea{HookDir: cfg.Renderers.KeaHookDir, LeaseFile: filepath.Join(cfg.DataDir, "kea", "dhcp4.leases")},
+			render.Unbound{RPZDir: filepath.Join(cfg.DataDir, "rpz")},
+		},
+		Root:   cfg.Renderers.Root,
+		Runner: render.ExecRunner{},
+		Secret: sec.Resolve,
+		Strict: cfg.Renderers.Strict,
+		Logger: log,
+	})
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.

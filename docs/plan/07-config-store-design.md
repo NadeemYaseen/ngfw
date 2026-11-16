@@ -69,6 +69,13 @@ Layers 1–2 live in `pkg/appconfig` (`Validate`, generated `schema/config.schem
 
 ## Renderer framework (AGT-03/04)
 
+As implemented for the engines (2026-11-16, ADR-0011): `agent/internal/render.Pipeline` implements
+`configstore.Applier`. `DryRun` renders each engine into a staging directory and runs its native
+validator; `Apply` reconciles against files on disk (only changed files are written; unchanged
+engines are just ensured running), reloads the unit, restores the old files if the reload fails,
+and stops engines the configuration does not use. The interface below remains the target for the
+VPP renderer, which needs `Plan`/`Verify` against live state rather than files.
+
 ```go
 type Renderer interface {
     Name() string

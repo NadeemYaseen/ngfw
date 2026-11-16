@@ -12,9 +12,10 @@ Update at the end of every working session. Newest entry first.
   ADR-0009 (local API auth/audit).
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
-  2. AGT-03 renderer framework (govpp shadow model, reconciliation) implementing `configstore.Applier`
-     (needs the first VPP build); TEL-05 identity sources and UI-03/UI-04 (networking and policy
-     pages) can proceed now. TEL-03 and IDS-05 need lab runs against real
+  2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
+     pipeline (needs the first VPP build); strongSwan/Suricata renderers, TEL-05 identity sources and
+     UI-03/UI-04 (networking and policy pages) can proceed now. OS-01 must ship an agent.json with
+     `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
@@ -22,6 +23,26 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — AGT-04 engine renderers: FRR, Kea, Unbound (Claude)
+
+- ADR-0011: engine configs are generated in Go (JSON by marshalling, line formats through typed
+  token whitelists) because the earlier `text/template` scaffold allowed configuration injection
+  (threat model TB1). The Kea/Unbound/FRR templates under `engines/` were removed.
+- `agent/internal/render`: `Pipeline` implements `configstore.Applier` — staged dry-run with the
+  engines' own validators (problems addressed to the owning section; missing validator is an error
+  in strict mode), change-only atomic writes, `systemctl reload-or-restart`, restore on a failed
+  reload, stop for unused engines; `Systemd` (unit-name whitelist) and `ExecRunner` (no shell).
+- Renderers: FRR (BGP with IPv4/IPv6 families and secret-resolved MD5 passwords, OSPF areas and
+  passive interfaces), Kea DHCPv4 (pools, gateway/DNS defaults from interface addresses, lease
+  timers, reservations, lease_cmds hook), Unbound (listen addresses and ACLs from interfaces,
+  RPZ with URL and cached zonefile, forwarders incl. DoT and host names, cache sizing).
+- Agent: `renderers` process setting (off by default), pipeline as the store's Applier, running
+  configuration re-applied at startup.
+- Tests: golden files for the example appliance config, injection attempts (newline/comment in
+  descriptions, hostnames, URLs, router ids, upstreams, passwords), dry-run problem mapping, strict
+  mode, idempotent apply, restore after a failed reload, stop on disable.
+- AGT-04, ENG-01, ENG-02, ENG-04 → doing.
 
 ### 2026-11-16 — TEL-01 VPP stats exporter and dataplane API (Claude)
 

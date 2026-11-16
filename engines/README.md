@@ -8,6 +8,7 @@
 | unbound/ | Unbound resolver + RPZ filtering + dnstap | BSD-3 | agent (ENG-04) | ENG-04 |
 | strongswan/ | strongSwan IKEv2 with vpp-sswan | GPLv2 process | agent (ENG-03) | ENG-03 |
 
-Templates use Go `text/template` with helper funcs `join` and `quote` (provided by the agent renderer
-framework, AGT-04). Each engine gets: package pin, systemd unit (in `os/`), config template here,
+Kea, Unbound and FRR configs are generated in Go by `agent/internal/render` with token whitelists
+(ADR-0011); their old text templates were removed. The remaining templates (Suricata, strongSwan)
+are reference material until their renderers replace them the same way. Each engine gets: package pin, systemd unit (in `os/`), config template here,
 renderer + validator (`suricata -T`, `vtysh -C`, `kea-dhcp4 -t`, `unbound-checkconf`, `swanctl --load-all` dry-run) in the agent.
