@@ -37,6 +37,14 @@ func (f *fakeAnalytics) Clients(_ context.Context, fl analytics.Filter) ([]analy
 	return []analytics.ClientStat{{IP: "10.0.0.1", Bytes: 1}}, f.err
 }
 
+func (f *fakeAnalytics) ClientDetail(_ context.Context, ip, window string) (*analytics.ClientDetail, error) {
+	f.window = window
+	if ip == "bad" {
+		return nil, analytics.ErrBadFilter
+	}
+	return &analytics.ClientDetail{IP: ip, Window: window, BytesUp: 10}, f.err
+}
+
 func (f *fakeAnalytics) Dashboard(_ context.Context, window string) (*analytics.Dashboard, error) {
 	f.window = window
 	if f.err != nil {
@@ -98,5 +106,19 @@ func TestExplorerEndpoints(t *testing.T) {
 	fa.err = errors.New("down")
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/clients", nil, 503); errCode(t, body) != "analytics.unavailable" {
 		t.Fatalf("store down: %s", body)
+	}
+}
+
+func TestClientDetailEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	fa := &fakeAnalytics{}
+	env.srv.opts.Analytics = fa
+	d := decode[analytics.ClientDetail](t, aud.expect(http.MethodGet, "/api/v1/analytics/clients/10.0.0.5?window=6h", nil, 200))
+	if d.IP != "10.0.0.5" || d.BytesUp != 10 || fa.window != "6h" {
+		t.Fatalf("detail = %+v (window %s)", d, fa.window)
+	}
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/clients/bad", nil, 400); errCode(t, body) != "request.bad_query" {
+		t.Fatalf("bad ip: %s", body)
 	}
 }

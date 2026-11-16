@@ -390,3 +390,37 @@ export interface AnalyticsClient {
   user: string
   zone: string
 }
+
+export interface AnalyticsClientDetail {
+  ip: string
+  window: string
+  identity: {
+    mac: string
+    hostname: string
+    user: string
+    user_source: string
+    vlan: number
+    zone: string
+    dhcp_fingerprint: string
+    device_type: string
+    vendor: string
+    updated_at: number
+  } | null
+  bytes_up: number
+  bytes_down: number
+  flows: number
+  timeline: Array<{ ts: number; up: number; down: number }>
+  apps: Array<{ app: string; bytes: number; flows: number }>
+  destinations: Array<{
+    addr: string
+    sni: string
+    country: string
+    asn: number
+    bytes: number
+    flows: number
+  }>
+  risks: Array<{ risk: string; flows: number }>
+  ja4: string[]
+  user_agents: string[]
+  alerts: AnalyticsAlertDetail[]
+}

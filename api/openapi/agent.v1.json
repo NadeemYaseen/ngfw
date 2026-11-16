@@ -236,6 +236,66 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/analytics/clients/{ip}": {
+      "get": {
+        "operationId": "analytics.client",
+        "summary": "One client: identity, upload/download timeline, top applications and destinations (with country/ASN), DPI risks, fingerprints, recent alerts",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "Client address (IPv4 or IPv6)",
+            "in": "path",
+            "name": "ip",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "15m, 1h, 6h, 24h (default) or 7d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsClientDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/analytics/dashboard": {
       "get": {
         "operationId": "analytics.dashboard",
@@ -3060,6 +3120,73 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "AnalyticsClientDetail": {
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "window": {
+            "type": "string"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/ClientIdentity"
+          },
+          "bytes_up": {
+            "type": "number"
+          },
+          "bytes_down": {
+            "type": "number"
+          },
+          "flows": {
+            "type": "number"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/ClientPoint"
+            },
+            "type": "array"
+          },
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/ClientApp"
+            },
+            "type": "array"
+          },
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/ClientDestination"
+            },
+            "type": "array"
+          },
+          "risks": {
+            "items": {
+              "$ref": "#/components/schemas/ClientRisk"
+            },
+            "type": "array"
+          },
+          "ja4": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "TLS client fingerprints seen from this address"
+          },
+          "user_agents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsAlertDetail"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "AnalyticsDashboard": {
         "properties": {
           "window": {
@@ -3651,6 +3778,81 @@
           "new_password"
         ]
       },
+      "ClientApp": {
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "flows": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ClientDestination": {
+        "properties": {
+          "addr": {
+            "type": "string"
+          },
+          "sni": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "asn": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "flows": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ClientIdentity": {
+        "properties": {
+          "mac": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "user_source": {
+            "type": "string"
+          },
+          "vlan": {
+            "type": "integer"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "dhcp_fingerprint": {
+            "type": "string"
+          },
+          "device_type": {
+            "type": "string"
+          },
+          "vendor": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "ClientPage": {
         "properties": {
           "clients": {
@@ -3658,6 +3860,33 @@
               "$ref": "#/components/schemas/AnalyticsClient"
             },
             "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ClientPoint": {
+        "properties": {
+          "ts": {
+            "type": "integer"
+          },
+          "up": {
+            "type": "number"
+          },
+          "down": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ClientRisk": {
+        "properties": {
+          "risk": {
+            "type": "string"
+          },
+          "flows": {
+            "type": "number"
           }
         },
         "additionalProperties": false,

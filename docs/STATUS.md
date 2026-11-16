@@ -26,6 +26,16 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — TEL-07 client detail analytics (Claude)
+
+- `analytics.ClientDetail` and `GET /api/v1/analytics/clients/{ip}`: identity, direction-aware
+  upload/download totals and a ~60-point timeline, top applications, top remote ends with SNI
+  and GeoIP country/ASN (TEL-08), DPI risks, JA4 and user-agent fingerprints, recent IDS
+  alerts; all parameters bound.
+- Appliance UI: client page (chart, identity and fingerprints, tables, DB-IP attribution) linked
+  from the clients table.
+- Tests: real-ClickHouse query test, agent API test, UI test.
+
 ### 2026-11-16 — TEL-08 GeoIP/ASN enrichment (Claude)
 
 - `pkg/geoip`: DB-IP Lite country and ASN CSV (optionally gzip) loaded into sorted 16-byte range

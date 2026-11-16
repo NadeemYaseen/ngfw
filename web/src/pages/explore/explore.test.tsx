@@ -140,3 +140,60 @@ describe('Explorers', () => {
     expect(last?.query.get('ip')).toBe('10.20.10.5')
   })
 })
+
+describe('Client detail', () => {
+  it('shows traffic, identity, destinations with country, risks and alerts for one client', async () => {
+    const { calls } = mockApi({
+      ...base,
+      'GET /api/v1/analytics/clients/10.0.0.5': () =>
+        json({
+          ip: '10.0.0.5',
+          window: '6h',
+          identity: {
+            mac: '52:54:00:aa:bb:cc',
+            hostname: 'laptop-5',
+            user: 'alice',
+            user_source: 'dhcp',
+            vlan: 0,
+            zone: 'lan',
+            dhcp_fingerprint: '1,3,6,15',
+            device_type: '',
+            vendor: '',
+            updated_at: 1,
+          },
+          bytes_up: 2000,
+          bytes_down: 90000,
+          flows: 2,
+          timeline: [{ ts: 1763290000000, up: 2000, down: 90000 }],
+          apps: [{ app: 'TLS.YouTube', bytes: 92000, flows: 2 }],
+          destinations: [
+            {
+              addr: '142.250.1.1',
+              sni: 'www.youtube.com',
+              country: 'US',
+              asn: 15169,
+              bytes: 92000,
+              flows: 2,
+            },
+          ],
+          risks: [{ risk: 'TLS_MISSING_SNI', flows: 1 }],
+          ja4: ['t13d1516h2_8daaf6152771'],
+          user_agents: [],
+          alerts: [],
+        }),
+    })
+    renderAt('/clients/10.0.0.5?window=6h')
+    const dests = await screen.findByRole('table', { name: 'Top destinations' })
+    expect(await within(dests).findByText('www.youtube.com')).toBeInTheDocument()
+    expect(within(dests).getByText('US')).toBeInTheDocument()
+    expect(within(dests).getByText('AS15169')).toBeInTheDocument()
+    expect(screen.getByText('laptop-5')).toBeInTheDocument()
+    expect(screen.getByText('t13d1516h2_8daaf6152771')).toBeInTheDocument()
+    expect(screen.getByText('TLS_MISSING_SNI')).toBeInTheDocument()
+    expect(screen.getByText('No IDS alerts involving this client.')).toBeInTheDocument()
+    expect(screen.getByText(/IP geolocation by DB-IP/)).toBeInTheDocument()
+    expect(
+      calls.find((c) => c.path === '/api/v1/analytics/clients/10.0.0.5')?.query.get('window'),
+    ).toBe('6h')
+  })
+})

@@ -214,6 +214,12 @@ func (s *Server) routeTable() []Route {
 				{Name: "limit", In: "query", Description: "Page size (default 100, max 1000)", Schema: map[string]any{"type": "integer"}},
 				{Name: "before", In: "query", Description: "Unix ms cursor from next_before", Schema: map[string]any{"type": "integer"}},
 			}, Response: ClientPage{}, Handler: s.handleClientsExplorer},
+		{Method: http.MethodGet, Path: "/api/v1/analytics/clients/{ip}", OperationID: "analytics.client", Tag: "analytics", Permission: PermAnalyticsRead,
+			Summary: "One client: identity, upload/download timeline, top applications and destinations (with country/ASN), DPI risks, fingerprints, recent alerts",
+			Params: []Param{
+				{Name: "ip", In: "path", Description: "Client address (IPv4 or IPv6)", Schema: map[string]any{"type": "string"}},
+				{Name: "window", In: "query", Description: "15m, 1h, 6h, 24h (default) or 7d", Schema: map[string]any{"type": "string"}},
+			}, Response: analytics.ClientDetail{}, Handler: s.handleClientDetail},
 		{Method: http.MethodGet, Path: "/api/v1/audit", OperationID: "audit.list", Tag: tagAudit, Permission: PermAuditRead,
 			Summary: "Audit log entries, newest first", Params: []Param{paramLimit, paramBefore}, Response: AuditPage{}, Handler: s.handleAudit},
 		{Method: http.MethodGet, Path: "/api/v1/audit/verify", OperationID: "audit.verify", Tag: tagAudit, Permission: PermAuditRead,

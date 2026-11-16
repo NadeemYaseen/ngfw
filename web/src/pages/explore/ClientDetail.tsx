@@ -1,0 +1,250 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link, useParams, useSearchParams } from 'react-router'
+import { analytics } from '../../api/endpoints'
+import type { AnalyticsClientDetail } from '../../api/types'
+import { TimeSeriesChart } from '../../design/charts'
+import {
+  Alert,
+  Badge,
+  Card,
+  DataTable,
+  PageHeader,
+  SeverityBadge,
+  StatTile,
+  severityFromSuricata,
+} from '../../design/components'
+import type { Column } from '../../design/components'
+import { formatBytes, formatNumber, t } from '../../i18n'
+import { errorMessage } from '../system/util'
+import { formatDateTimeMs } from './common'
+
+type Dest = AnalyticsClientDetail['destinations'][number]
+type App = AnalyticsClientDetail['apps'][number]
+type Risk = AnalyticsClientDetail['risks'][number]
+type AlertRow = AnalyticsClientDetail['alerts'][number]
+
+/** One client address (TEL-07): identity, traffic over time, applications, destinations, risks, alerts. */
+export function ClientDetail() {
+  const { ip = '' } = useParams()
+  const [params] = useSearchParams()
+  const window = params.get('window') || '24h'
+  const q = useQuery({
+    queryKey: ['analytics', 'client', ip, window],
+    queryFn: () => analytics.client(ip, window),
+    retry: false,
+  })
+  const d = q.data
+  const apps: Column<App>[] = [
+    { id: 'app', header: t('table.app'), accessor: (a) => a.app },
+    {
+      id: 'bytes',
+      header: t('table.bytes'),
+      accessor: (a) => a.bytes,
+      numeric: true,
+      sortable: true,
+      cell: (a) => formatBytes(a.bytes),
+    },
+    {
+      id: 'flows',
+      header: t('clientDetail.flows'),
+      accessor: (a) => a.flows,
+      numeric: true,
+      cell: (a) => formatNumber(a.flows),
+    },
+  ]
+  const dests: Column<Dest>[] = [
+    {
+      id: 'addr',
+      header: t('table.destination'),
+      accessor: (x) => x.addr,
+      cell: (x) => <span className="mono">{x.addr}</span>,
+    },
+    { id: 'sni', header: 'SNI', accessor: (x) => x.sni },
+    {
+      id: 'country',
+      header: t('clientDetail.country'),
+      accessor: (x) => x.country,
+      cell: (x) => (x.country ? <Badge>{x.country}</Badge> : null),
+    },
+    {
+      id: 'asn',
+      header: 'ASN',
+      accessor: (x) => x.asn,
+      cell: (x) => (x.asn ? <span className="mono">AS{x.asn}</span> : null),
+    },
+    {
+      id: 'bytes',
+      header: t('table.bytes'),
+      accessor: (x) => x.bytes,
+      numeric: true,
+      sortable: true,
+      cell: (x) => formatBytes(x.bytes),
+    },
+  ]
+  const risks: Column<Risk>[] = [
+    {
+      id: 'risk',
+      header: t('clientDetail.risks'),
+      accessor: (r) => r.risk,
+      cell: (r) => <Badge tone="warning">{r.risk}</Badge>,
+    },
+    { id: 'flows', header: t('clientDetail.flows'), accessor: (r) => r.flows, numeric: true },
+  ]
+  const alerts: Column<AlertRow>[] = [
+    {
+      id: 'ts',
+      header: t('table.time'),
+      accessor: (a) => a.ts,
+      cell: (a) => formatDateTimeMs(a.ts),
+    },
+    {
+      id: 'sev',
+      header: t('table.severity'),
+      accessor: (a) => a.severity,
+      cell: (a) => <SeverityBadge severity={severityFromSuricata(a.severity)} />,
+    },
+    { id: 'sig', header: t('table.signature'), accessor: (a) => a.signature },
+    {
+      id: 'dst',
+      header: t('table.destination'),
+      accessor: (a) => a.dst,
+      cell: (a) => <span className="mono">{`${a.dst}:${a.dst_port}`}</span>,
+    },
+  ]
+  return (
+    <>
+      <PageHeader
+        title={<span className="mono">{ip}</span>}
+        subtitle={<Link to={`/clients?window=${window}`}>{t('clientDetail.back')}</Link>}
+      />
+      {q.error && <Alert tone="danger">{errorMessage(q.error)}</Alert>}
+      <div className="gc-grid gc-grid--stats">
+        <StatTile
+          label={t('clientDetail.up')}
+          value={d ? formatBytes(d.bytes_up) : '–'}
+          loading={q.isLoading}
+        />
+        <StatTile
+          label={t('clientDetail.down')}
+          value={d ? formatBytes(d.bytes_down) : '–'}
+          loading={q.isLoading}
+        />
+        <StatTile
+          label={t('clientDetail.flows')}
+          value={d ? formatNumber(d.flows) : '–'}
+          loading={q.isLoading}
+        />
+      </div>
+      <div className="gc-grid gc-grid--2">
+        <Card title={t('clientDetail.traffic')}>
+          <TimeSeriesChart
+            ariaLabel={t('clientDetail.traffic')}
+            loading={q.isLoading}
+            valueFormatter={formatBytes}
+            series={[
+              {
+                name: t('clientDetail.up'),
+                points: (d?.timeline ?? []).map((p) => [p.ts, p.up]),
+                area: true,
+              },
+              {
+                name: t('clientDetail.down'),
+                points: (d?.timeline ?? []).map((p) => [p.ts, p.down]),
+                area: true,
+              },
+            ]}
+          />
+        </Card>
+        <Card title={t('clientDetail.identity')}>
+          {d && !d.identity && <p className="gc-empty">{t('clientDetail.noIdentity')}</p>}
+          {d?.identity && (
+            <dl className="gc-kv">
+              <dt>{t('clients.host')}</dt>
+              <dd>{d.identity.hostname || '–'}</dd>
+              <dt>MAC</dt>
+              <dd className="mono">{d.identity.mac || '–'}</dd>
+              <dt>{t('clientDetail.user')}</dt>
+              <dd>{d.identity.user || '–'}</dd>
+              <dt>{t('clientDetail.source')}</dt>
+              <dd>{d.identity.user_source || '–'}</dd>
+              <dt>{t('clientDetail.zone')}</dt>
+              <dd>{d.identity.zone || '–'}</dd>
+              <dt>{t('clientDetail.vendor')}</dt>
+              <dd>{d.identity.vendor || '–'}</dd>
+              <dt>{t('clientDetail.deviceType')}</dt>
+              <dd>{d.identity.device_type || '–'}</dd>
+            </dl>
+          )}
+          {d && (d.ja4.length > 0 || d.user_agents.length > 0 || d.identity?.dhcp_fingerprint) && (
+            <>
+              <h3>{t('clientDetail.fingerprints')}</h3>
+              <dl className="gc-kv">
+                {d.identity?.dhcp_fingerprint && (
+                  <>
+                    <dt>DHCP</dt>
+                    <dd className="mono">{d.identity.dhcp_fingerprint}</dd>
+                  </>
+                )}
+                {d.ja4.length > 0 && (
+                  <>
+                    <dt>JA4</dt>
+                    <dd className="mono">{d.ja4.join(', ')}</dd>
+                  </>
+                )}
+                {d.user_agents.length > 0 && (
+                  <>
+                    <dt>User-Agent</dt>
+                    <dd>{d.user_agents.join(' · ')}</dd>
+                  </>
+                )}
+              </dl>
+            </>
+          )}
+        </Card>
+      </div>
+      <div className="gc-grid gc-grid--2">
+        <Card title={t('clientDetail.apps')} flush>
+          <DataTable
+            columns={apps}
+            rows={d?.apps ?? []}
+            rowKey={(a) => a.app}
+            loading={q.isLoading}
+            caption={t('clientDetail.apps')}
+          />
+        </Card>
+        <Card title={t('clientDetail.destinations')} flush>
+          <DataTable
+            columns={dests}
+            rows={d?.destinations ?? []}
+            rowKey={(x) => x.addr}
+            loading={q.isLoading}
+            caption={t('clientDetail.destinations')}
+          />
+        </Card>
+      </div>
+      <div className="gc-grid gc-grid--2">
+        <Card title={t('clientDetail.risks')} flush>
+          <DataTable
+            columns={risks}
+            rows={d?.risks ?? []}
+            rowKey={(r) => r.risk}
+            loading={q.isLoading}
+            caption={t('clientDetail.risks')}
+            emptyMessage={t('clientDetail.noRisks')}
+          />
+        </Card>
+        <Card title={t('clientDetail.alerts')} flush>
+          <DataTable
+            columns={alerts}
+            rows={d?.alerts ?? []}
+            rowKey={(a) => `${a.ts}-${a.sid}-${a.src_port}`}
+            loading={q.isLoading}
+            caption={t('clientDetail.alerts')}
+            emptyMessage={t('clientDetail.noAlerts')}
+          />
+        </Card>
+      </div>
+      <p className="gc-note">{t('overview.attribution')}</p>
+    </>
+  )
+}

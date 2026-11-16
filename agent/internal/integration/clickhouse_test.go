@@ -174,3 +174,70 @@ func TestTelemetryRowsAndDashboardQueries(t *testing.T) {
 		t.Fatalf("device isolation: %+v %v", d2, err)
 	}
 }
+
+func TestClientDetailQueries(t *testing.T) {
+	base := strings.TrimRight(chURL(t), "/")
+	applySchema(t, base)
+	sink, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{URL: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Now().UTC()
+	ms := now.Format("2006-01-02T15:04:05.000Z07:00")
+	flow := func(dir, src, dst string, bytes uint64, app, sni, country string, risks []string) ipfix.FlowRow {
+		r := ipfix.FlowRow{TS: ms, FlowStart: ms, FlowEnd: ms, DeviceID: "dev-1", Direction: dir, IPVersion: 4, Proto: 6,
+			SrcAddr: "::ffff:" + src, DstAddr: "::ffff:" + dst, SrcPort: 51000, DstPort: 443, NATSrcAddr: "::", NATDstAddr: "::",
+			Packets: 10, Bytes: bytes, Verdict: "allow", App: app, SNI: sni, DPIRisks: risks, Exporter: "vpp", JA4: "t13d1516h2_8daaf6152771"}
+		if dir == "fwd" {
+			r.DstCountry, r.DstASN = country, 15169
+		} else {
+			r.SrcCountry, r.SrcASN = country, 15169
+			r.JA4 = ""
+		}
+		return r
+	}
+	rows := []any{
+		flow("fwd", "10.0.0.5", "142.250.1.1", 2000, "TLS.YouTube", "www.youtube.com", "US", []string{"TLS_MISSING_SNI"}),
+		flow("rev", "142.250.1.1", "10.0.0.5", 90000, "", "", "US", []string{}),
+		flow("fwd", "10.0.0.6", "1.1.1.1", 500, "DNS", "", "AU", []string{}), // another client
+	}
+	var b strings.Builder
+	for _, r := range rows {
+		j, _ := json.Marshal(r)
+		b.Write(j)
+		b.WriteByte('\n')
+	}
+	if err := sink.Write(ctx, "flows", []byte(b.String()), len(rows)); err != nil {
+		t.Fatal(err)
+	}
+	id := identity.Row{DeviceID: "dev-1", IP: "::ffff:10.0.0.5", UpdatedAt: ms, MAC: "52:54:00:aa:bb:cc", Hostname: "laptop-5", UserSource: "dhcp", ValidUntil: ms}
+	j, _ := json.Marshal(id)
+	if err := sink.Write(ctx, "client_identity", append(j, '\n'), 1); err != nil {
+		t.Fatal(err)
+	}
+	ac, err := analytics.New(analytics.Config{URL: base, DeviceID: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := ac.ClientDetail(ctx, "10.0.0.5", "1h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.IP != "10.0.0.5" || d.BytesUp != 2000 || d.BytesDown != 90000 || d.Flows != 2 {
+		t.Fatalf("totals: %+v", d)
+	}
+	if d.Identity == nil || d.Identity.Hostname != "laptop-5" {
+		t.Fatalf("identity: %+v", d.Identity)
+	}
+	if len(d.Apps) != 1 || d.Apps[0].App != "TLS.YouTube" || len(d.Destinations) != 1 || d.Destinations[0].Addr != "142.250.1.1" ||
+		d.Destinations[0].Country != "US" || d.Destinations[0].SNI != "www.youtube.com" || d.Destinations[0].Bytes != 92000 {
+		t.Fatalf("apps/destinations: %+v %+v", d.Apps, d.Destinations)
+	}
+	if len(d.Risks) != 1 || d.Risks[0].Risk != "TLS_MISSING_SNI" || len(d.JA4) != 1 || len(d.Timeline) == 0 {
+		t.Fatalf("risks/ja4/timeline: %+v %+v %+v", d.Risks, d.JA4, d.Timeline)
+	}
+	if _, err := ac.ClientDetail(ctx, "not-an-ip", "1h"); err == nil {
+		t.Fatal("bad ip accepted")
+	}
+}

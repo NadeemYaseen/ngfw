@@ -3,6 +3,7 @@ import { api, attachmentName, request } from './client'
 import type {
   AnalyticsAlertDetail,
   AnalyticsClient,
+  AnalyticsClientDetail,
   AnalyticsDashboard,
   AnalyticsSession,
   APIKey,
@@ -181,4 +182,8 @@ export const analytics = {
     }),
   clients: (q: ExplorerQuery) =>
     api<{ clients: AnalyticsClient[] }>(`${base}/analytics/clients`, { query: q }),
+  client: (ip: string, window: string) =>
+    api<AnalyticsClientDetail>(`${base}/analytics/clients/${encodeURIComponent(ip)}`, {
+      query: { window },
+    }),
 }

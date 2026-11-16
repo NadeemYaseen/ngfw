@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { analytics } from '../../api/endpoints'
@@ -83,7 +84,20 @@ function ClientList({ filters: f }: { filters: Filters }) {
         </Button>
       ),
     },
-    { id: 'host', header: t('clients.host'), accessor: (c) => c.hostname, sortable: true },
+    {
+      id: 'host',
+      header: t('clients.host'),
+      accessor: (c) => c.hostname,
+      sortable: true,
+      cell: (c) => (
+        <Link
+          to={`/clients/${encodeURIComponent(c.ip)}?window=${f.get('window')}`}
+          aria-label={t('clients.detailsOf', { ip: c.ip })}
+        >
+          {c.hostname || t('clients.details')}
+        </Link>
+      ),
+    },
     {
       id: 'mac',
       header: 'MAC',

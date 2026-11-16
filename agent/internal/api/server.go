@@ -79,6 +79,7 @@ type AnalyticsSource interface {
 	Sessions(ctx context.Context, f analytics.Filter) ([]analytics.Session, error)
 	Alerts(ctx context.Context, f analytics.Filter) ([]analytics.AlertDetail, error)
 	Clients(ctx context.Context, f analytics.Filter) ([]analytics.ClientStat, error)
+	ClientDetail(ctx context.Context, ip, window string) (*analytics.ClientDetail, error)
 }
 
 // DataplaneSource returns a (cached) VPP stats snapshot; *vppmetrics.Exporter implements it.

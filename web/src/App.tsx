@@ -6,6 +6,7 @@ import { AppShell } from './layout/AppShell'
 import { Login } from './pages/auth/Login'
 import { Setup } from './pages/auth/Setup'
 import { Dashboard } from './pages/Dashboard'
+import { ClientDetail } from './pages/explore/ClientDetail'
 import { Clients } from './pages/explore/Clients'
 import { Threats } from './pages/explore/Threats'
 import { Placeholder } from './pages/Placeholder'
@@ -66,6 +67,7 @@ export default function App() {
           />
           <Route path="threats" element={<Threats />} />
           <Route path="clients" element={<Clients />} />
+          <Route path="clients/:ip" element={<ClientDetail />} />
           <Route
             path="forensics"
             element={<Placeholder title={t('nav.forensics')} task="CAP-04" />}
