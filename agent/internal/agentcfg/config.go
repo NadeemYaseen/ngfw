@@ -110,6 +110,10 @@ type Telemetry struct {
 	// (ADR-0020) once the appliance is enrolled; ClickHouse settings, correlation and the local
 	// analytics API are then unused.
 	ViaCentral bool `json:"via_central"`
+	// GeoIPCountryFile and GeoIPASNFile are DB-IP Lite CSV files (optionally gzip) used to add
+	// country and ASN to flow records (TEL-08); empty or missing files disable enrichment.
+	GeoIPCountryFile string `json:"geoip_country_file"`
+	GeoIPASNFile     string `json:"geoip_asn_file"`
 }
 
 // Renderers controls the engine renderer pipeline (AGT-04, ADR-0011).
@@ -159,16 +163,18 @@ func Default() Config {
 			MaxBodyBytes:     4 << 20,
 		},
 		Telemetry: Telemetry{
-			ClickHouseURL:  "http://127.0.0.1:8123",
-			Database:       "gencore",
-			FlushInterval:  Duration(2 * time.Second),
-			BatchRows:      10000,
-			BatchBytes:     4 << 20,
-			DiskQuotaBytes: 512 << 20,
-			HealthInterval: Duration(10 * time.Second),
-			IPFIXListen:    "127.0.0.1:4739",
-			EVESocket:      "/run/gencore/suricata-eve.sock",
-			Correlate:      true,
+			ClickHouseURL:    "http://127.0.0.1:8123",
+			Database:         "gencore",
+			FlushInterval:    Duration(2 * time.Second),
+			BatchRows:        10000,
+			BatchBytes:       4 << 20,
+			DiskQuotaBytes:   512 << 20,
+			HealthInterval:   Duration(10 * time.Second),
+			IPFIXListen:      "127.0.0.1:4739",
+			EVESocket:        "/run/gencore/suricata-eve.sock",
+			GeoIPCountryFile: "/var/lib/gencore/geoip/dbip-country-lite.csv.gz",
+			GeoIPASNFile:     "/var/lib/gencore/geoip/dbip-asn-lite.csv.gz",
+			Correlate:        true,
 		},
 		Renderers: Renderers{Root: "/", Strict: true},
 	}

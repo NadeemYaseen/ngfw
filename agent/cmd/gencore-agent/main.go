@@ -20,6 +20,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -38,7 +39,6 @@ import (
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/central"
 	"github.com/gencore/ngfw/agent/internal/configstore"
-	"github.com/gencore/ngfw/pkg/correlate"
 	"github.com/gencore/ngfw/agent/internal/deviceid"
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/events"
@@ -47,13 +47,15 @@ import (
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/agent/internal/secrets"
-	"github.com/gencore/ngfw/pkg/syslogfwd"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/agent/internal/vppmetrics"
 	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/correlate"
 	"github.com/gencore/ngfw/pkg/enroll"
+	"github.com/gencore/ngfw/pkg/geoip"
+	"github.com/gencore/ngfw/pkg/syslogfwd"
 	webui "github.com/gencore/ngfw/web"
 )
 
@@ -81,6 +83,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runRestore(args[1:], stdout, stderr)
 		case "enroll":
 			return runEnroll(args[1:], stdout, stderr)
+		case "geoip-update":
+			return runGeoIPUpdate(args[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("gencore-agent", flag.ContinueOnError)
@@ -481,7 +485,8 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		&telemetry.HealthSource{Counters: stats, Interval: cfg.Telemetry.HealthInterval.Std(), Policy: telemetry.Policy{MaxRows: 2000, FlushEvery: cfg.Telemetry.HealthInterval.Std(), DropNewest: true}},
 	}
 	if cfg.Telemetry.IPFIXListen != "" {
-		sources = append(sources, ipfix.New(ipfix.Options{Listen: cfg.Telemetry.IPFIXListen, PEN: cfg.Telemetry.IPFIXPEN, Logger: log, Registerer: reg, Policy: policy}))
+		sources = append(sources, ipfix.New(ipfix.Options{Listen: cfg.Telemetry.IPFIXListen, PEN: cfg.Telemetry.IPFIXPEN, Logger: log, Registerer: reg, Policy: policy,
+			Geo: geoEnricher(cfg, log)}))
 	}
 	// DHCP leases → client_identity (TEL-05); harmless when Kea is not running.
 	sources = append(sources, identity.NewKeaLeases(identity.KeaOptions{
@@ -714,6 +719,72 @@ func readPassphrase(path string) (string, error) {
 		return "", err
 	}
 	return strings.TrimRight(string(b), "\r\n"), nil
+}
+
+// runGeoIPUpdate implements "gencore-agent geoip-update [-dir d]": it fetches this month's DB-IP
+// Lite country and ASN files (TEL-08). The running agent picks them up within an hour.
+func runGeoIPUpdate(args []string, stdout, stderr *os.File) int {
+	fs := flag.NewFlagSet("geoip-update", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dir := fs.String("dir", "/var/lib/gencore/geoip", "directory for the GeoIP files (agent.json telemetry.geoip_*_file)")
+	base := fs.String("base-url", geoip.DefaultBaseURL, "download location")
+	if err := fs.Parse(args); err != nil {
+		return exitConfig
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	month, err := geoip.Update(ctx, nil, *base, *dir, time.Now())
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitRunFailed
+	}
+	fmt.Fprintf(stdout, "GeoIP data for %s installed in %s (%s)\n", month, *dir, geoip.Attribution)
+	return exitOK
+}
+
+// geoEnricher loads the DB-IP Lite files (TEL-08) and reloads them hourly when they change; it
+// returns nil (no enrichment) when neither file exists.
+func geoEnricher(cfg agentcfg.Config, log *slog.Logger) func(netip.Addr) (string, uint32) {
+	exists := func(p string) bool {
+		if p == "" {
+			return false
+		}
+		_, err := os.Stat(p)
+		return err == nil
+	}
+	country, asn := cfg.Telemetry.GeoIPCountryFile, cfg.Telemetry.GeoIPASNFile
+	if !exists(country) {
+		country = ""
+	}
+	if !exists(asn) {
+		asn = ""
+	}
+	if country == "" && asn == "" {
+		log.Info("no GeoIP files; flows are not enriched with country/ASN")
+		return nil
+	}
+	h := geoip.NewHolder(country, asn)
+	if _, err := h.Reload(); err != nil {
+		log.Warn("GeoIP load failed; flows are not enriched", "err", err)
+		return nil
+	}
+	go func() {
+		for range time.Tick(time.Hour) {
+			if ok, err := h.Reload(); err != nil {
+				log.Warn("GeoIP reload failed; keeping the previous data", "err", err)
+			} else if ok {
+				log.Info("GeoIP data reloaded")
+			}
+		}
+	}()
+	log.Info("flows are enriched with GeoIP data", "attribution", geoip.Attribution)
+	return func(a netip.Addr) (string, uint32) {
+		if !geoip.Public(a) {
+			return "", 0
+		}
+		r := h.Lookup(a)
+		return r.Country, r.ASN
+	}
 }
 
 // storeApplier commits Central configuration (ADR-0018) with commit-confirmed so a push that

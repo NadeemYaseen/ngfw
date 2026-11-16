@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05. **Doing:** CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0021. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0021. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
@@ -25,6 +25,17 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — TEL-08 GeoIP/ASN enrichment (Claude)
+
+- `pkg/geoip`: DB-IP Lite country and ASN CSV (optionally gzip) loaded into sorted 16-byte range
+  tables (IPv4 mapped), binary-search lookup (~90 ns over 200 k ranges), `Holder` with
+  change-driven reload that keeps the last good data, `Public` filter (private, CGNAT, loopback,
+  link-local, multicast skipped), and `Update` (monthly download with previous-month fallback,
+  validation by loading, atomic replace).
+- Agent: collector fills `src/dst_country` and `src/dst_asn`; `gencore-agent geoip-update`;
+  attribution on the appliance's system overview. No new dependency (the data source was
+  already registered as CC BY 4.0 with attribution).
 
 ### 2026-11-16 — CEN-10 fleet simulator and first scale numbers (Claude)
 

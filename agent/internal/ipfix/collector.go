@@ -80,6 +80,8 @@ type Options struct {
 	Now         func() time.Time
 	// Policy for the flows table.
 	Policy telemetry.Policy
+	// Geo enriches public addresses with country and ASN (TEL-08); nil disables it.
+	Geo func(netip.Addr) (country string, asn uint32)
 }
 
 // Collector is a telemetry.Source that turns IPFIX export into gencore.flows rows.
@@ -233,6 +235,10 @@ func (c *Collector) row(r *Record, exporter, deviceID string) FlowRow {
 		IPVersion: r.IPVersion, Proto: r.Proto, SrcAddr: ip6(r.Src), DstAddr: ip6(r.Dst), SrcPort: r.SrcPort, DstPort: r.DstPort,
 		NATSrcAddr: ip6(r.NATSrc), NATDstAddr: ip6(r.NATDst), NATSrcPort: r.NATSrcPort, NATDstPort: r.NATDstPort,
 		TCPFlags: r.TCPFlags, Packets: r.Packets, Bytes: r.Bytes, TOS: r.TOS, Verdict: "allow", DPIRisks: []string{}, Exporter: exporter,
+	}
+	if c.opts.Geo != nil {
+		row.SrcCountry, row.SrcASN = c.opts.Geo(r.Src)
+		row.DstCountry, row.DstASN = c.opts.Geo(r.Dst)
 	}
 	if r.FlowStart.IsZero() {
 		row.FlowStart = row.TS

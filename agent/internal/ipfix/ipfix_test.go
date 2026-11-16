@@ -402,3 +402,17 @@ func FuzzDecode(f *testing.F) {
 		_, _ = d.Decode(data) // must never panic
 	})
 }
+
+func TestGeoEnrichment(t *testing.T) {
+	c := New(Options{Logger: slog.New(slog.DiscardHandler), Registerer: prometheus.NewRegistry(), Resolver: func(i uint32) string { return "" },
+		Geo: func(a netip.Addr) (string, uint32) {
+			if a == netip.MustParseAddr("8.8.8.8") {
+				return "US", 15169
+			}
+			return "", 0
+		}})
+	row := c.row(&Record{Src: netip.MustParseAddr("10.0.0.5"), Dst: netip.MustParseAddr("8.8.8.8"), ExportTime: time.Now()}, "vpp", "dev-1")
+	if row.DstCountry != "US" || row.DstASN != 15169 || row.SrcCountry != "" || row.SrcASN != 0 {
+		t.Fatalf("enrichment: %+v", row)
+	}
+}

@@ -173,6 +173,14 @@ tool is an error when `renderers.strict`), written only when changed and reloade
 systemd; a failed reload restores the previous file. At startup the running configuration is
 re-applied. Reference output: `internal/render/testdata/`.
 
+## GeoIP enrichment (TEL-08)
+
+When the DB-IP Lite files exist (`telemetry.geoip_country_file`, `telemetry.geoip_asn_file`,
+by default under `/var/lib/gencore/geoip/`), the IPFIX collector adds country and ASN to public
+addresses in `flows`. `gencore-agent geoip-update` fetches the month's files, validates them and
+swaps them in atomically. The agent reloads them within an hour. The data is CC BY 4.0, so UIs
+showing it must credit DB-IP (`geoip.Attribution`).
+
 ## SIEM forwarding (TEL-11)
 
 `system.logging.remote` in the appliance configuration lists syslog/SIEM targets

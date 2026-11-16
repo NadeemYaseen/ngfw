@@ -202,6 +202,7 @@ export function Overview() {
         </Card>
       </div>
       <DataplaneCard />
+      <p className="gc-note">{t('overview.attribution')}</p>
     </div>
   )
 }

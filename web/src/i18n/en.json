@@ -792,5 +792,6 @@
   "central.alerts.paramsHint.config_drift": "No parameters.",
   "central.alerts.paramsHint.cert_expiring": "{\"days\": 14}: the certificate expires within this many days.",
   "central.alerts.paramsHint.ids_alerts": "{\"count\": 10, \"severity\": 2, \"window_minutes\": 15}: needs the telemetry store.",
-  "central.alerts.paramsHint.audit_denied": "{\"count\": 20, \"window_minutes\": 15}: fleet-wide."
+  "central.alerts.paramsHint.audit_denied": "{\"count\": 20, \"window_minutes\": 15}: fleet-wide.",
+  "overview.attribution": "Flow records include country and ASN from IP geolocation by DB-IP (https://db-ip.com), licensed CC BY 4.0."
 }
