@@ -434,11 +434,23 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		}
 		password = strings.TrimRight(string(b), "\r\n")
 	}
-	sink, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{
-		URL: cfg.Telemetry.ClickHouseURL, Database: cfg.Telemetry.Database, Username: cfg.Telemetry.Username, Password: password,
-	})
-	if err != nil {
-		return nil, err
+	var sink telemetry.Sink
+	if cfg.Telemetry.ViaCentral {
+		cc, err := central.Open(cfg.DataDir, log)
+		if err != nil {
+			return nil, fmt.Errorf("telemetry.via_central needs an enrolled appliance: %w", err)
+		}
+		sink = cc.TelemetrySink()
+		cfg.Telemetry.Correlate = false // Central correlates for gateway-fed devices (ADR-0020 §5)
+		log.Info("telemetry goes through the Central ingest gateway")
+	} else {
+		ch, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{
+			URL: cfg.Telemetry.ClickHouseURL, Database: cfg.Telemetry.Database, Username: cfg.Telemetry.Username, Password: password,
+		})
+		if err != nil {
+			return nil, err
+		}
+		sink = ch
 	}
 	dir := ""
 	if cfg.Telemetry.DiskQuotaBytes > 0 {
@@ -531,8 +543,8 @@ func deviceIDOrEmpty(dataDir string) string {
 // analyticsClient builds the dashboard query client from the telemetry settings (nil when
 // telemetry is disabled or misconfigured; the API then answers 503).
 func analyticsClient(cfg agentcfg.Config, log *slog.Logger) api.AnalyticsSource {
-	if cfg.Telemetry.Disabled {
-		return nil
+	if cfg.Telemetry.Disabled || cfg.Telemetry.ViaCentral {
+		return nil // gateway-fed appliances have no local analytics store (ADR-0020 §5)
 	}
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {

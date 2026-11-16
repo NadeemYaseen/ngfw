@@ -30,6 +30,16 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.database.existingSecret }}
                   key: {{ .Values.database.secretKey }}
+            {{- if .Values.clickhouse.url }}
+            - name: GENCORE_CENTRAL_CLICKHOUSE_URL
+              value: {{ .Values.clickhouse.url | quote }}
+            - name: GENCORE_CENTRAL_CLICKHOUSE_USER
+              value: {{ .Values.clickhouse.user | quote }}
+            {{- if .Values.clickhouse.passwordSecret }}
+            - name: GENCORE_CENTRAL_CLICKHOUSE_PASSWORD_FILE
+              value: /var/run/gencore-central/clickhouse/password
+            {{- end }}
+            {{- end }}
             {{- with .Values.publicURL }}
             - name: GENCORE_CENTRAL_PUBLIC_URL
               value: {{ . | quote }}
@@ -57,7 +67,7 @@ spec:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5
           resources: {{- toYaml .Values.resources | nindent 12 }}
-          {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret }}
+          {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret .Values.clickhouse.passwordSecret }}
           volumeMounts:
             {{- if .Values.deviceCA.existingSecret }}
             - { name: device-ca, mountPath: /var/lib/gencore-central/ca, readOnly: true }
@@ -65,12 +75,15 @@ spec:
             {{- if .Values.secretsKey.existingSecret }}
             - { name: secrets-key, mountPath: /var/run/gencore-central/secrets-key, readOnly: true }
             {{- end }}
+            {{- if .Values.clickhouse.passwordSecret }}
+            - { name: clickhouse-password, mountPath: /var/run/gencore-central/clickhouse, readOnly: true }
+            {{- end }}
           {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
-      {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret }}
+      {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret .Values.clickhouse.passwordSecret }}
       volumes:
         {{- if .Values.deviceCA.existingSecret }}
         - name: device-ca
@@ -82,6 +95,12 @@ spec:
         - name: secrets-key
           secret:
             secretName: {{ .Values.secretsKey.existingSecret }}
+            defaultMode: 0400
+        {{- end }}
+        {{- if .Values.clickhouse.passwordSecret }}
+        - name: clickhouse-password
+          secret:
+            secretName: {{ .Values.clickhouse.passwordSecret }}
             defaultMode: 0400
         {{- end }}
       {{- end }}

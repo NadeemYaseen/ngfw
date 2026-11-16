@@ -8,6 +8,8 @@ internal/api/          API gateway: route table → routing, minimum role, audit
 internal/store/        PostgreSQL access: device groups, devices, enrolment, API tokens, hash-chained audit log
 internal/ca/           internal device CA: init/load, CSR signing, device listener certificate
 internal/api/static.go embedded Central UI (central.html, history fallback, CSP)
+internal/ingest/       telemetry gateway: table allow-list, identity stamping, limits, forwarding
+internal/chmigrate/    embedded ClickHouse migrations over HTTP
 internal/compile/      template + package + overrides + variables → validated appliance document
 internal/seal/         AES-256-GCM sealing of secrets at rest (TOTP seeds, IdP client secrets)
 internal/oidctest/     in-process OpenID provider for tests
@@ -31,7 +33,7 @@ deploy/helm/           Kubernetes chart (external PostgreSQL, 2 replicas, PDB)
 | access | API tokens list/create/revoke | admin |
 | enrollment | device CA; enrolment tokens list/create/revoke; approve; reset enrolment | auditor (CA), operator, admin (auto-approve tokens, reset) |
 | config | templates, policy packages; group and device assignment (variables, overrides); preview, deploy (device, group, scheduled), versions, diff, redeploy | auditor reads, operator writes (templates/packages global; the rest group-scoped) |
-| device channel (`:8443`) | CA fetch, enrol (public, token); renew, heartbeat, config fetch and status (device certificate) | device |
+| device channel (`:8443`) | CA fetch, enrol (public, token); renew, heartbeat, config fetch and status, telemetry ingest (device certificate) | device |
 | audit | entries (cursor paging), chain verification | auditor |
 
 Sign in with `POST /api/v1/auth/login`: browsers keep the `gc_session` cookie and send
@@ -98,6 +100,15 @@ always includes it. Central serves it at `/`, and every client route falls back 
 Session cookies are `Secure`, so serve Central over HTTPS (a TLS proxy, or the TLS variables
 below). Browsers also accept them on `http://localhost`.
 
+## Telemetry ingest (ADR-0020)
+
+With `GENCORE_CENTRAL_CLICKHOUSE_URL` set, Central creates its ClickHouse schema at start-up.
+It then accepts telemetry batches from enrolled devices at `/device/v1/telemetry/<table>`.
+Each row is stamped with the device id from the client certificate, and a row naming another
+device rejects the batch. Appliances opt in with `telemetry.via_central: true` in `agent.json`.
+They then need no ClickHouse credentials. In compose, start ClickHouse with
+`--profile telemetry` and set `CENTRAL_CLICKHOUSE_URL=http://clickhouse:8123`.
+
 ## Configuration
 
 | Variable | Meaning |
@@ -111,6 +122,7 @@ below). Browsers also accept them on `http://localhost`.
 | `GENCORE_CENTRAL_DEVICE_HOSTNAMES` | comma-separated names and IPs in the listener's certificate |
 | `GENCORE_CENTRAL_SECRETS_KEY_FILE` | 64 hex characters that seal TOTP and IdP client secrets; without it they cannot be stored |
 | `GENCORE_CENTRAL_PUBLIC_URL` | external base URL; required for OIDC login |
+| `GENCORE_CENTRAL_CLICKHOUSE_URL`, `_USER`, `_PASSWORD_FILE` | telemetry store; enables the ingest gateway and ClickHouse migrations |
 
 ## Tests
 

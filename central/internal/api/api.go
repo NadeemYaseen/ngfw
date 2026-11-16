@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/ca"
+	"github.com/gencore/ngfw/central/internal/ingest"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -243,6 +244,8 @@ type Options struct {
 	HTTPClient *http.Client
 	// UI is the web build (web/dist); when it holds central.html the UI is served at /.
 	UI fs.FS
+	// Ingest forwards device telemetry to ClickHouse (nil: the telemetry route answers 503).
+	Ingest *ingest.Gateway
 }
 
 // Server serves the operator API and the device listener.
@@ -252,6 +255,7 @@ type Server struct {
 	limiter    *ipLimiter
 	publicURL  string
 	httpClient *http.Client
+	ingest     *ingest.Gateway
 	oidc       oidcCache
 	ca         *ca.CA
 	log        *slog.Logger
@@ -271,9 +275,9 @@ func New(o Options) *Server {
 	}
 	s := &Server{b: o.Backend, box: o.Seal, limiter: newIPLimiter(), ca: o.CA, log: log.With("component", "api"),
 		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
-		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, oidc: oidcCache{m: map[string]cachedProvider{}}}
+		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, oidc: oidcCache{m: map[string]cachedProvider{}}}
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), s.configRoutes()...)
-	s.devRoutes = append(s.deviceRoutes(), s.deviceConfigRoutes()...)
+	s.devRoutes = append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
 	}
@@ -350,7 +354,11 @@ func (s *Server) wrap(rt Route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		w = &statusWriter{ResponseWriter: w}
-		r.Body = http.MaxBytesReader(w, r.Body, s.maxBody)
+		limit := s.maxBody
+		if rt.ID == "device.telemetry" {
+			limit = ingest.MaxCompressed
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		p, err := s.authenticate(r, rt)
 		var out any
 		if err == nil {
@@ -576,6 +584,10 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		}
 		if rt.ID == "auth.login" {
 			op.Errors = append(op.Errors, "TooManyRequests", "ServiceUnavailable")
+		}
+		if rt.ID == "device.telemetry" {
+			op.Errors = append(op.Errors, "TooManyRequests", "ServiceUnavailable", "UnprocessableEntity", "RequestEntityTooLarge", "NotFound")
+			op.RequestMedia = "application/x-ndjson"
 		}
 		if rt.ID == "auth.oidc_start" || rt.ID == "auth.oidc_callback" {
 			op.Errors = append(op.Errors, "ServiceUnavailable", "BadGateway")

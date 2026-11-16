@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02. **Doing:** IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0019. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02. **Doing:** IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0020. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
@@ -25,6 +25,21 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — CEN-06 step 1: telemetry ingest gateway (Claude)
+
+- ADR-0020: devices managed by Central send telemetry over the mTLS device channel instead of
+  holding ClickHouse credentials. `central/internal/ingest` allows only the raw device tables,
+  stamps `device_id` from the certificate (rejects batches naming another device), limits batch
+  and row size and in-flight batches, and maps ClickHouse failures to the agent's retry rules
+  (503/429 retry, 4xx drop).
+- Agent: `telemetry.via_central` selects `central.Client.TelemetrySink`; correlation and local
+  analytics are off in that mode.
+- `central/internal/chmigrate` applies the embedded ClickHouse migrations at start-up with a
+  checksum table; compose gained an optional ClickHouse service, Helm the ingest settings, CI a
+  ClickHouse service for the Central job.
+- Tests: gateway units; migrator and end-to-end gateway test on real ClickHouse and PostgreSQL
+  (rows land stamped; spoofed and derived-table batches refused, nothing written).
 
 ### 2026-11-16 — UI-08 slice 2: Central configuration, users and audit pages (Claude)
 

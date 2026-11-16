@@ -16,6 +16,17 @@ services:
       test: ["CMD", "pg_isready", "-U", "central", "-d", "central"]
       interval: 5s
       retries: 20
+  # Telemetry store for the ingest gateway (ADR-0020). Start with `--profile telemetry` and set
+  # CENTRAL_CLICKHOUSE_URL=http://clickhouse:8123; Central creates the schema at start-up.
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    profiles: [telemetry]
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    volumes: [chdata:/var/lib/clickhouse]
   central:
     build:
       context: ../../..
@@ -35,6 +46,7 @@ services:
       GENCORE_CENTRAL_DEVICE_HOSTNAMES: ${CENTRAL_HOSTNAMES:-localhost}
       GENCORE_CENTRAL_SECRETS_KEY_FILE: /run/secrets/secrets-key   # seals TOTP and IdP secrets (ADR-0016)
       GENCORE_CENTRAL_PUBLIC_URL: ${CENTRAL_PUBLIC_URL:-}           # https://central.example.com; enables OIDC login
+      GENCORE_CENTRAL_CLICKHOUSE_URL: ${CENTRAL_CLICKHOUSE_URL:-}   # enables the telemetry ingest gateway
     secrets: [db-url, secrets-key]
     volumes: [ca:/var/lib/gencore-central/ca]
     ports: ["127.0.0.1:8080:8080", "8443:8443"]
@@ -51,3 +63,4 @@ secrets:
 volumes:
   pgdata: {}
   ca: {}
+  chdata: {}

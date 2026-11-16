@@ -19,6 +19,7 @@
 //	GENCORE_CENTRAL_DEVICE_HOSTNAMES comma-separated names/IPs agents use to reach Central
 //	GENCORE_CENTRAL_SECRETS_KEY_FILE 64 hex chars (openssl rand -hex 32); seals TOTP and IdP secrets
 //	GENCORE_CENTRAL_PUBLIC_URL   external base URL (https://central.example.com); enables OIDC login
+//	GENCORE_CENTRAL_CLICKHOUSE_URL / _USER / _PASSWORD_FILE  telemetry store for the ingest gateway
 package main
 
 import (
@@ -40,7 +41,9 @@ import (
 
 	"github.com/gencore/ngfw/central/internal/api"
 	"github.com/gencore/ngfw/central/internal/ca"
+	"github.com/gencore/ngfw/central/internal/chmigrate"
 	"github.com/gencore/ngfw/central/internal/db"
+	"github.com/gencore/ngfw/central/internal/ingest"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/central/migrations"
@@ -256,7 +259,27 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 	if !api.HasCentralUI(ui) {
 		log.Info("this build has no web UI (make central builds it); serving the API only")
 	}
-	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui})
+	var gw *ingest.Gateway
+	if u := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_URL"); u != "" {
+		pw := ""
+		if f := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_PASSWORD_FILE"); f != "" {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				return err
+			}
+			pw = strings.TrimSpace(string(b))
+		}
+		chUser := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_USER")
+		if _, err := chmigrate.Migrate(ctx, chmigrate.Config{URL: u, Username: chUser, Password: pw}, migrations.ClickHouse, "clickhouse", log); err != nil {
+			return fmt.Errorf("clickhouse schema: %w", err)
+		}
+		var err error
+		if gw, err = ingest.New(ingest.Config{URL: u, Username: chUser, Password: pw}); err != nil {
+			return err
+		}
+		log.Info("telemetry ingest gateway enabled", "clickhouse", u)
+	}
+	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw})
 	srv := &http.Server{
 		Addr:              env("GENCORE_CENTRAL_LISTEN", ":8080"),
 		Handler:           h,

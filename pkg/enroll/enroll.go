@@ -86,6 +86,8 @@ type HeartbeatReply struct {
 const (
 	PathConfig       = "/device/v1/config"
 	PathConfigStatus = "/device/v1/config/status"
+	// PathTelemetry + "/<table>" ingests one JSONEachRow batch (ADR-0020).
+	PathTelemetry = "/device/v1/telemetry"
 )
 
 // ConfigDocument is the desired configuration.

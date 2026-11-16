@@ -10,6 +10,12 @@ database:
 logLevel: info
 # External base URL users reach Central at (OIDC redirect URI = publicURL + /api/v1/auth/oidc/callback).
 publicURL: ""
+# Telemetry ingest gateway (ADR-0020): ClickHouse HTTP URL and an optional Secret with key
+# "password". Empty url disables ingest.
+clickhouse:
+  url: ""
+  user: ""
+  passwordSecret: ""
 # Secret with key "key" holding 64 hex characters (openssl rand -hex 32) that seals TOTP secrets.
 # Empty disables TOTP enrolment.
 secretsKey:

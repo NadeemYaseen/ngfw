@@ -106,6 +106,10 @@ type Telemetry struct {
 	// Correlate runs the session correlation engine against this ClickHouse (TEL-06). Turn it
 	// off when Central correlates for the appliance.
 	Correlate bool `json:"correlate"`
+	// ViaCentral sends telemetry through Central's ingest gateway over the device channel
+	// (ADR-0020) once the appliance is enrolled; ClickHouse settings, correlation and the local
+	// analytics API are then unused.
+	ViaCentral bool `json:"via_central"`
 }
 
 // Renderers controls the engine renderer pipeline (AGT-04, ADR-0011).

@@ -100,7 +100,7 @@ func (c *centralProc) call(t *testing.T, method, path, body string, out any) int
 }
 
 // startCentral builds gencore-central, creates its CA and an admin token, and serves it.
-func startCentral(t *testing.T) (c *centralProc, devAddr, caFP string) {
+func startCentral(t *testing.T, extraEnv ...string) (c *centralProc, devAddr, caFP string) {
 	t.Helper()
 	dbURL := freshDatabase(t)
 	tmp := t.TempDir()
@@ -116,6 +116,7 @@ func startCentral(t *testing.T) (c *centralProc, devAddr, caFP string) {
 		"GENCORE_CENTRAL_LISTEN=" + apiAddr, "GENCORE_CENTRAL_DEVICE_LISTEN=" + devAddr,
 		"GENCORE_CENTRAL_DEVICE_HOSTNAMES=127.0.0.1", "GENCORE_CENTRAL_LOG_LEVEL=warn",
 	}}
+	c.env = append(c.env, extraEnv...)
 	caFP = c.run(t, "init-ca")
 	c.admin = c.run(t, "create-token", "--name", "e2e-admin", "--role", "admin")
 	srv := osexec.Command(bin, "serve")

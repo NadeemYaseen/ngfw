@@ -7,3 +7,9 @@ import "embed"
 //
 //go:embed postgres/*.sql
 var Postgres embed.FS
+
+// ClickHouse holds clickhouse/NNN_name.sql, applied in order by central/internal/chmigrate
+// (statements must be idempotent: IF [NOT] EXISTS).
+//
+//go:embed clickhouse/*.sql
+var ClickHouse embed.FS
