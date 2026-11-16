@@ -40,6 +40,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gencore/ngfw/central/internal/alerting"
 	"github.com/gencore/ngfw/central/internal/api"
 	"github.com/gencore/ngfw/central/internal/ca"
 	"github.com/gencore/ngfw/central/internal/chmigrate"
@@ -263,6 +264,7 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 		log.Info("this build has no web UI (make central builds it); serving the API only")
 	}
 	var gw *ingest.Gateway
+	chPassword := ""
 	if u := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_URL"); u != "" {
 		pw := ""
 		if f := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_PASSWORD_FILE"); f != "" {
@@ -272,6 +274,7 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 			}
 			pw = strings.TrimSpace(string(b))
 		}
+		chPassword = pw
 		chUser := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_USER")
 		if _, err := chmigrate.Migrate(ctx, chmigrate.Config{URL: u, Username: chUser, Password: pw}, migrations.ClickHouse, "clickhouse", log); err != nil {
 			return fmt.Errorf("clickhouse schema: %w", err)
@@ -288,7 +291,13 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 	}
 	fwd := syslogfwd.New(syslogfwd.Options{Version: version, Logger: log, AppName: "gencore-central", Product: "Central"})
 	defer fwd.Close()
-	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd})
+	alerts := &alerting.Engine{St: s, Box: box, Log: log, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL")}
+	if gw != nil {
+		alerts.CH = &alerting.ClickHouse{URL: os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_URL"), Username: os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_USER"), Password: chPassword}
+	}
+	defer alerts.Close()
+	go func() { _ = alerts.Run(ctx, time.Minute) }()
+	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts})
 	// Audit forwarding targets are a shared setting; every replica reloads them each minute.
 	go func() {
 		host, _ := os.Hostname()

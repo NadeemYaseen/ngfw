@@ -10,6 +10,7 @@ internal/ca/           internal device CA: init/load, CSR signing, device listen
 internal/api/static.go embedded Central UI (central.html, history fallback, CSP)
 internal/ingest/       telemetry gateway: table allow-list, identity stamping, limits, forwarding
 internal/chmigrate/    embedded ClickHouse migrations over HTTP
+internal/alerting/     alert rules, deduplicated state, webhook/email/syslog delivery (ADR-0021)
 internal/correlator/   session correlation for gateway-fed devices (leader-elected, pkg/correlate)
 internal/compile/      template + package + overrides + variables → validated appliance document
 internal/seal/         AES-256-GCM sealing of secrets at rest (TOTP seeds, IdP client secrets)
@@ -36,6 +37,7 @@ deploy/helm/           Kubernetes chart (external PostgreSQL, 2 replicas, PDB)
 | config | templates, policy packages; group and device assignment (variables, overrides); preview, deploy (device, group, scheduled), versions, diff, redeploy | auditor reads, operator writes (templates/packages global; the rest group-scoped) |
 | device channel (`:8443`) | CA fetch, enrol (public, token); renew, heartbeat, config fetch and status, telemetry ingest (device certificate) | device |
 | audit | entries (cursor paging, filters), export (CSV/NDJSON), chain verification, compliance summary; SIEM forwarding settings (admin) | auditor |
+| alerting | active alerts, history, rules (operator), channels with test (admin) | auditor reads |
 
 Sign in with `POST /api/v1/auth/login`: browsers keep the `gc_session` cookie and send
 `X-Gencore-CSRF` on changes, and API clients send the returned `gcs_…` token as a bearer token.

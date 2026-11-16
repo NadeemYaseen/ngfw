@@ -244,6 +244,50 @@ export function auditExportUrl(format: 'csv' | 'ndjson', filter: AuditQuery): st
   return `/api/v1/audit/export?${qs}`
 }
 
+export interface Firing {
+  rule_id: string
+  rule_name: string
+  kind: string
+  severity: 'critical' | 'warning' | 'info'
+  subject: string
+  subject_name: string
+  value: number
+  firing_since: string
+}
+
+export interface AlertRule {
+  id: string
+  name: string
+  kind: string
+  params: Record<string, number>
+  group_id: string | null
+  severity: 'critical' | 'warning' | 'info'
+  channel_ids: string[]
+  enabled: boolean
+}
+
+export interface AlertChannel {
+  id: string
+  name: string
+  kind: 'webhook' | 'email' | 'syslog'
+  config: Record<string, unknown>
+  has_secret: boolean
+  enabled: boolean
+}
+
+export interface AlertEvent {
+  id: number
+  ts: string
+  rule_name: string
+  subject_name: string
+  transition: 'firing' | 'resolved' | 'test'
+  severity: string
+  message: string
+  channel_name: string
+  delivered: boolean
+  error: string
+}
+
 export const api = {
   me: () => call<Me>('/api/v1/auth/me', { quiet401: true }),
   login: (username: string, password: string, otp?: string) =>
@@ -337,6 +381,25 @@ export const api = {
   audit: (before?: number, filter: AuditQuery = {}) =>
     call<{ entries: AuditEntry[] }>('/api/v1/audit', { query: { before, limit: 100, ...filter } }),
   compliance: () => call<Compliance>('/api/v1/compliance'),
+  activeAlerts: () => call<Firing[]>('/api/v1/alerts'),
+  alertEvents: () => call<AlertEvent[]>('/api/v1/alerts/events', { query: { limit: 200 } }),
+  alertRules: () => call<AlertRule[]>('/api/v1/alert-rules'),
+  createAlertRule: (body: {
+    name: string
+    kind: string
+    params: Record<string, number>
+    severity: string
+    group_id: string | null
+    channel_ids: string[]
+  }) => call<AlertRule>('/api/v1/alert-rules', { method: 'POST', body }),
+  deleteAlertRule: (id: string) => call<void>(`/api/v1/alert-rules/${id}`, { method: 'DELETE' }),
+  alertChannels: () => call<AlertChannel[]>('/api/v1/alert-channels'),
+  createAlertChannel: (body: { name: string; kind: string; config: unknown; secret?: string }) =>
+    call<AlertChannel>('/api/v1/alert-channels', { method: 'POST', body }),
+  testAlertChannel: (id: string) =>
+    call<void>(`/api/v1/alert-channels/${id}/test`, { method: 'POST' }),
+  deleteAlertChannel: (id: string) =>
+    call<void>(`/api/v1/alert-channels/${id}`, { method: 'DELETE' }),
   verifyAudit: () =>
     call<{ entries: number; valid: boolean; error?: string }>('/api/v1/audit/verify'),
 }

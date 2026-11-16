@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gencore/ngfw/central/internal/alerting"
 	"github.com/gencore/ngfw/central/internal/ca"
 	"github.com/gencore/ngfw/central/internal/ingest"
 	"github.com/gencore/ngfw/central/internal/seal"
@@ -234,6 +235,15 @@ type Backend interface {
 	ComplianceSummary(ctx context.Context) (store.Compliance, error)
 	SettingJSON(ctx context.Context, key string, v any) (bool, error)
 	SetSettingJSON(ctx context.Context, key string, v any) error
+	ListChannels(ctx context.Context) ([]store.AlertChannel, error)
+	GetChannel(ctx context.Context, id string) (store.AlertChannel, error)
+	SaveChannel(ctx context.Context, id string, c store.AlertChannel, sealedSecret *string) (store.AlertChannel, error)
+	DeleteChannel(ctx context.Context, id string) error
+	ListRules(ctx context.Context) ([]store.AlertRule, error)
+	SaveRule(ctx context.Context, id string, a store.AlertRule) (store.AlertRule, error)
+	DeleteRule(ctx context.Context, id string) error
+	ActiveAlerts(ctx context.Context) ([]store.Firing, error)
+	ListAlertEvents(ctx context.Context, limit int) ([]store.AlertEvent, error)
 	VerifyAudit(ctx context.Context) (int64, error)
 }
 
@@ -256,6 +266,8 @@ type Options struct {
 	Ingest *ingest.Gateway
 	// Forwarder sends audit entries to SIEM targets (nil: forwarding disabled).
 	Forwarder *syslogfwd.Forwarder
+	// Alerts delivers channel test notifications (nil: the test route answers 503).
+	Alerts *alerting.Engine
 }
 
 // Server serves the operator API and the device listener.
@@ -267,6 +279,7 @@ type Server struct {
 	httpClient *http.Client
 	ingest     *ingest.Gateway
 	fwd        *syslogfwd.Forwarder
+	alerts     *alerting.Engine
 	touched    sync.Map // device id → time.Time of the last TouchTelemetry
 	oidc       oidcCache
 	ca         *ca.CA
@@ -287,8 +300,8 @@ func New(o Options) *Server {
 	}
 	s := &Server{b: o.Backend, box: o.Seal, limiter: newIPLimiter(), ca: o.CA, log: log.With("component", "api"),
 		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
-		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, oidc: oidcCache{m: map[string]cachedProvider{}}}
-	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(s.configRoutes(), s.auditRoutes()...)...)
+		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, alerts: o.Alerts, oidc: oidcCache{m: map[string]cachedProvider{}}}
+	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), s.auditRoutes()...), s.alertRoutes()...)...)
 	s.devRoutes = append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
@@ -599,6 +612,12 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		}
 		if rt.ID == "auth.login" {
 			op.Errors = append(op.Errors, "TooManyRequests", "ServiceUnavailable")
+		}
+		if rt.ID == "alert_channels.test" {
+			op.Errors = append(op.Errors, "ServiceUnavailable", "BadGateway")
+		}
+		if rt.ID == "alert_channels.test" {
+			op.Errors = append(op.Errors, "ServiceUnavailable", "BadGateway")
 		}
 		if rt.ID == "device.telemetry" {
 			op.Errors = append(op.Errors, "TooManyRequests", "ServiceUnavailable", "UnprocessableEntity", "RequestEntityTooLarge", "NotFound")

@@ -3,6 +3,7 @@ import { t } from '../i18n'
 import { CentralShell } from './Shell'
 import { DeviceDetail } from './pages/DeviceDetail'
 import { Devices } from './pages/Devices'
+import { Alerts } from './pages/Alerts'
 import { Audit } from './pages/Audit'
 import { ConfigObjects } from './pages/ConfigObjects'
 import { Enrollment } from './pages/Enrollment'
@@ -25,6 +26,7 @@ export function CentralApp() {
         <Route path="config" element={<ConfigObjects />} />
         <Route path="users" element={<Users />} />
         <Route path="audit" element={<Audit />} />
+        <Route path="alerts" element={<Alerts />} />
         <Route path="enrollment" element={<Enrollment />} />
         <Route path="*" element={<p className="gc-empty">{t('app.notFound')}</p>} />
       </Route>

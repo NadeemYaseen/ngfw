@@ -1,0 +1,395 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// AlertChannel delivers notifications (the secret is write-only).
+type AlertChannel struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name" jsonschema:"required"`
+	Kind      string          `json:"kind" jsonschema:"required,enum=webhook,enum=email,enum=syslog"`
+	Config    json.RawMessage `json:"config" jsonschema:"description=webhook: {url}; email: {host, port, from, to[], username, tls: starttls|implicit}; syslog: {address, protocol, format}"`
+	HasSecret bool            `json:"has_secret"`
+	Enabled   bool            `json:"enabled"`
+	CreatedAt time.Time       `json:"created_at"`
+	sealed    string
+}
+
+// SealedSecret returns the sealed secret (webhook HMAC key or SMTP password).
+func (c AlertChannel) SealedSecret() string { return c.sealed }
+
+// AlertRule is an alerting rule.
+type AlertRule struct {
+	ID         string          `json:"id"`
+	Name       string          `json:"name" jsonschema:"required"`
+	Kind       string          `json:"kind" jsonschema:"required,enum=device_offline,enum=config_failed,enum=config_drift,enum=cert_expiring,enum=ids_alerts,enum=audit_denied"`
+	Params     json.RawMessage `json:"params" jsonschema:"description=device_offline: {minutes}; cert_expiring: {days}; ids_alerts: {count, severity, window_minutes}; audit_denied: {count, window_minutes}"`
+	GroupID    *string         `json:"group_id"`
+	Severity   string          `json:"severity" jsonschema:"enum=critical,enum=warning,enum=info"`
+	ChannelIDs []string        `json:"channel_ids"`
+	Enabled    bool            `json:"enabled"`
+	CreatedAt  time.Time       `json:"created_at"`
+	UpdatedAt  time.Time       `json:"updated_at"`
+}
+
+const channelCols = `id::text, name, kind, config, secret_sealed, enabled, created_at`
+
+func scanChannel(r pgx.Row) (AlertChannel, error) {
+	var c AlertChannel
+	var cfg []byte
+	var sealed *string
+	if err := r.Scan(&c.ID, &c.Name, &c.Kind, &cfg, &sealed, &c.Enabled, &c.CreatedAt); err != nil {
+		return c, mapErr(err)
+	}
+	c.Config = cfg
+	if sealed != nil {
+		c.sealed, c.HasSecret = *sealed, true
+	}
+	return c, nil
+}
+
+// ListChannels returns all channels.
+func (s *Store) ListChannels(ctx context.Context) ([]AlertChannel, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+channelCols+` FROM alert_channels ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AlertChannel{}
+	for rows.Next() {
+		c, err := scanChannel(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// GetChannel returns one channel.
+func (s *Store) GetChannel(ctx context.Context, id string) (AlertChannel, error) {
+	return scanChannel(s.pool.QueryRow(ctx, `SELECT `+channelCols+` FROM alert_channels WHERE id = $1`, id))
+}
+
+// SaveChannel creates (id == "") or replaces a channel; sealedSecret nil keeps the stored one,
+// a pointer to "" removes it.
+func (s *Store) SaveChannel(ctx context.Context, id string, c AlertChannel, sealedSecret *string) (AlertChannel, error) {
+	cfg := string(c.Config)
+	if cfg == "" {
+		cfg = "{}"
+	}
+	var err error
+	if id == "" {
+		err = s.pool.QueryRow(ctx, `INSERT INTO alert_channels (name, kind, config, enabled) VALUES ($1, $2, $3::jsonb, $4) RETURNING id::text`,
+			c.Name, c.Kind, cfg, c.Enabled).Scan(&id)
+	} else {
+		var tag interface{ RowsAffected() int64 }
+		tag, err = s.pool.Exec(ctx, `UPDATE alert_channels SET name = $2, kind = $3, config = $4::jsonb, enabled = $5 WHERE id = $1`, id, c.Name, c.Kind, cfg, c.Enabled)
+		if err == nil && tag.RowsAffected() == 0 {
+			return AlertChannel{}, ErrNotFound
+		}
+	}
+	if err != nil {
+		return AlertChannel{}, mapErr(err)
+	}
+	if sealedSecret != nil {
+		var v any
+		if *sealedSecret != "" {
+			v = *sealedSecret
+		}
+		if _, err := s.pool.Exec(ctx, `UPDATE alert_channels SET secret_sealed = $2 WHERE id = $1`, id, v); err != nil {
+			return AlertChannel{}, err
+		}
+	}
+	return s.GetChannel(ctx, id)
+}
+
+// DeleteChannel removes a channel and drops it from rules.
+func (s *Store) DeleteChannel(ctx context.Context, id string) error {
+	return mapErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE alert_rules SET channel_ids = array_remove(channel_ids, $1::uuid)`, id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM alert_channels WHERE id = $1`, id)
+		if err == nil && tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return err
+	}))
+}
+
+const ruleCols = `id::text, name, kind, params, group_id::text, severity, channel_ids::text[], enabled, created_at, updated_at`
+
+func scanRule(r pgx.Row) (AlertRule, error) {
+	var a AlertRule
+	var params []byte
+	if err := r.Scan(&a.ID, &a.Name, &a.Kind, &params, &a.GroupID, &a.Severity, &a.ChannelIDs, &a.Enabled, &a.CreatedAt, &a.UpdatedAt); err != nil {
+		return a, mapErr(err)
+	}
+	a.Params = params
+	if a.ChannelIDs == nil {
+		a.ChannelIDs = []string{}
+	}
+	return a, nil
+}
+
+// ListRules returns all rules.
+func (s *Store) ListRules(ctx context.Context) ([]AlertRule, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+ruleCols+` FROM alert_rules ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AlertRule{}
+	for rows.Next() {
+		a, err := scanRule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// SaveRule creates (id == "") or replaces a rule; disabling clears its firing state.
+func (s *Store) SaveRule(ctx context.Context, id string, a AlertRule) (AlertRule, error) {
+	params := string(a.Params)
+	if params == "" {
+		params = "{}"
+	}
+	if a.ChannelIDs == nil {
+		a.ChannelIDs = []string{}
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if id == "" {
+			return tx.QueryRow(ctx, `INSERT INTO alert_rules (name, kind, params, group_id, severity, channel_ids, enabled)
+				VALUES ($1, $2, $3::jsonb, $4, $5, $6::uuid[], $7) RETURNING id::text`,
+				a.Name, a.Kind, params, a.GroupID, a.Severity, a.ChannelIDs, a.Enabled).Scan(&id)
+		}
+		tag, err := tx.Exec(ctx, `UPDATE alert_rules SET name = $2, kind = $3, params = $4::jsonb, group_id = $5, severity = $6,
+			channel_ids = $7::uuid[], enabled = $8, updated_at = now() WHERE id = $1`, id, a.Name, a.Kind, params, a.GroupID, a.Severity, a.ChannelIDs, a.Enabled)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if !a.Enabled {
+			_, err = tx.Exec(ctx, `DELETE FROM alert_state WHERE rule_id = $1`, id)
+		}
+		return err
+	})
+	if err != nil {
+		return AlertRule{}, mapErr(err)
+	}
+	return scanRule(s.pool.QueryRow(ctx, `SELECT `+ruleCols+` FROM alert_rules WHERE id = $1`, id))
+}
+
+// DeleteRule removes a rule (its state cascades).
+func (s *Store) DeleteRule(ctx context.Context, id string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM alert_rules WHERE id = $1`, id)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Firing is one firing (rule, subject).
+type Firing struct {
+	RuleID      string    `json:"rule_id"`
+	RuleName    string    `json:"rule_name"`
+	Kind        string    `json:"kind"`
+	Severity    string    `json:"severity"`
+	Subject     string    `json:"subject"`
+	SubjectName string    `json:"subject_name"`
+	Value       float64   `json:"value"`
+	Since       time.Time `json:"firing_since"`
+}
+
+// FiringFor returns a rule's firing subjects.
+func (s *Store) FiringFor(ctx context.Context, ruleID string) (map[string]Firing, error) {
+	rows, err := s.pool.Query(ctx, `SELECT subject, subject_name, value, firing_since FROM alert_state WHERE rule_id = $1`, ruleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Firing{}
+	for rows.Next() {
+		f := Firing{RuleID: ruleID}
+		if err := rows.Scan(&f.Subject, &f.SubjectName, &f.Value, &f.Since); err != nil {
+			return nil, err
+		}
+		out[f.Subject] = f
+	}
+	return out, rows.Err()
+}
+
+// SetFiring records a subject as firing (insert or refresh value).
+func (s *Store) SetFiring(ctx context.Context, ruleID, subject, name string, value float64) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO alert_state (rule_id, subject, subject_name, value) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (rule_id, subject) DO UPDATE SET value = excluded.value, subject_name = excluded.subject_name`, ruleID, subject, name, value)
+	return err
+}
+
+// Resolve removes a firing subject.
+func (s *Store) Resolve(ctx context.Context, ruleID, subject string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM alert_state WHERE rule_id = $1 AND subject = $2`, ruleID, subject)
+	return err
+}
+
+// ActiveAlerts lists everything firing.
+func (s *Store) ActiveAlerts(ctx context.Context) ([]Firing, error) {
+	rows, err := s.pool.Query(ctx, `SELECT st.rule_id::text, r.name, r.kind, r.severity, st.subject, st.subject_name, st.value, st.firing_since
+		FROM alert_state st JOIN alert_rules r ON r.id = st.rule_id ORDER BY st.firing_since DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Firing{}
+	for rows.Next() {
+		var f Firing
+		if err := rows.Scan(&f.RuleID, &f.RuleName, &f.Kind, &f.Severity, &f.Subject, &f.SubjectName, &f.Value, &f.Since); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// AlertEvent is one delivery attempt record.
+type AlertEvent struct {
+	ID          int64     `json:"id"`
+	Time        time.Time `json:"ts"`
+	RuleID      *string   `json:"rule_id"`
+	RuleName    string    `json:"rule_name"`
+	Subject     string    `json:"subject"`
+	SubjectName string    `json:"subject_name"`
+	Transition  string    `json:"transition" jsonschema:"enum=firing,enum=resolved,enum=test"`
+	Severity    string    `json:"severity"`
+	Message     string    `json:"message"`
+	ChannelID   *string   `json:"channel_id"`
+	ChannelName string    `json:"channel_name"`
+	Delivered   bool      `json:"delivered"`
+	Error       string    `json:"error"`
+}
+
+// RecordAlertEvent stores a delivery outcome.
+func (s *Store) RecordAlertEvent(ctx context.Context, e AlertEvent) error {
+	if len(e.Error) > 1024 {
+		e.Error = e.Error[:1024]
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO alert_events (rule_id, rule_name, subject, subject_name, transition, severity, message, channel_id, channel_name, delivered, error)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		e.RuleID, e.RuleName, e.Subject, e.SubjectName, e.Transition, e.Severity, e.Message, e.ChannelID, e.ChannelName, e.Delivered, e.Error)
+	return err
+}
+
+// ListAlertEvents returns recent events, newest first.
+func (s *Store) ListAlertEvents(ctx context.Context, limit int) ([]AlertEvent, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id, ts, rule_id::text, rule_name, subject, subject_name, transition, severity, message, channel_id::text, channel_name, delivered, error
+		FROM alert_events ORDER BY id DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AlertEvent{}
+	for rows.Next() {
+		var e AlertEvent
+		if err := rows.Scan(&e.ID, &e.Time, &e.RuleID, &e.RuleName, &e.Subject, &e.SubjectName, &e.Transition, &e.Severity, &e.Message, &e.ChannelID, &e.ChannelName, &e.Delivered, &e.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// PurgeAlertEvents deletes events older than 90 days.
+func (s *Store) PurgeAlertEvents(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM alert_events WHERE ts < now() - interval '90 days'`)
+	return err
+}
+
+// Subject is a device that matches an alert condition.
+type Subject struct {
+	ID, Name string
+	Value    float64
+}
+
+func groupCond(groupID *string, args *[]any) string {
+	if groupID == nil {
+		return "true"
+	}
+	*args = append(*args, *groupID)
+	return fmt.Sprintf("group_id = $%d", len(*args))
+}
+
+func (s *Store) subjects(ctx context.Context, cond string, args []any) ([]Subject, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id::text, name, 0 FROM devices WHERE `+cond+` ORDER BY name`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Subject
+	for rows.Next() {
+		var sub Subject
+		if err := rows.Scan(&sub.ID, &sub.Name, &sub.Value); err != nil {
+			return nil, err
+		}
+		out = append(out, sub)
+	}
+	return out, rows.Err()
+}
+
+// OfflineDevices are enrolled active devices without a heartbeat for minutes.
+func (s *Store) OfflineDevices(ctx context.Context, groupID *string, minutes int) ([]Subject, error) {
+	args := []any{fmt.Sprintf("%d minutes", minutes)}
+	return s.subjects(ctx, `status = 'active' AND cert_serial IS NOT NULL AND (last_seen IS NULL OR last_seen < now() - $1::interval) AND `+groupCond(groupID, &args), args)
+}
+
+// ConfigFailedDevices are devices whose latest deploy failed.
+func (s *Store) ConfigFailedDevices(ctx context.Context, groupID *string) ([]Subject, error) {
+	args := []any{}
+	return s.subjects(ctx, `apply_status = 'failed' AND `+groupCond(groupID, &args), args)
+}
+
+// DriftDevices are devices whose running config differs from the applied version.
+func (s *Store) DriftDevices(ctx context.Context, groupID *string) ([]Subject, error) {
+	args := []any{}
+	return s.subjects(ctx, `applied_version > 0 AND running_hash <> '' AND running_hash <> applied_hash AND `+groupCond(groupID, &args), args)
+}
+
+// CertExpiringDevices are devices whose certificate expires within days.
+func (s *Store) CertExpiringDevices(ctx context.Context, groupID *string, days int) ([]Subject, error) {
+	args := []any{fmt.Sprintf("%d days", days)}
+	return s.subjects(ctx, `status = 'active' AND cert_not_after < now() + $1::interval AND `+groupCond(groupID, &args), args)
+}
+
+// DevicesIn returns device ids and names of a group (nil = all).
+func (s *Store) DevicesIn(ctx context.Context, groupID *string) (map[string]string, error) {
+	args := []any{}
+	subs, err := s.subjects(ctx, groupCond(groupID, &args), args)
+	out := map[string]string{}
+	for _, sub := range subs {
+		out[sub.ID] = sub.Name
+	}
+	return out, err
+}
+
+// DeniedRequests counts denied audit entries within minutes.
+func (s *Store) DeniedRequests(ctx context.Context, minutes int) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE result = 'denied' AND ts > now() - $1::interval`, fmt.Sprintf("%d minutes", minutes)).Scan(&n)
+	return n, err
+}

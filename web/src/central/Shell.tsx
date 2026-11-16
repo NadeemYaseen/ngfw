@@ -13,6 +13,7 @@ const NAV: Array<{ to: string; key: MessageKey; need?: (me: Me) => boolean }> = 
   { to: '/devices', key: 'central.nav.devices' },
   { to: '/groups', key: 'central.nav.groups' },
   { to: '/config', key: 'central.nav.config' },
+  { to: '/alerts', key: 'central.nav.alerts' },
   {
     to: '/enrollment',
     key: 'central.nav.enrollment',

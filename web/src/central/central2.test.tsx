@@ -250,3 +250,63 @@ describe('Central users and audit', () => {
     expect(within(nav).getByRole('link', { name: 'Audit log' })).toBeInTheDocument()
   })
 })
+
+describe('Central alerts', () => {
+  it('shows active alerts and creates a rule with selected channels', async () => {
+    const { calls } = mockApi({
+      'GET /api/v1/auth/me': () => json(admin),
+      'GET /api/v1/groups': () => json(groups),
+      'GET /api/v1/alerts': () =>
+        json([
+          {
+            rule_id: 'r1',
+            rule_name: 'offline',
+            kind: 'device_offline',
+            severity: 'critical',
+            subject: 'd1',
+            subject_name: 'lhr-fw-1',
+            value: 0,
+            firing_since: '2026-11-16T10:00:00Z',
+          },
+        ]),
+      'GET /api/v1/alert-rules': () => json([]),
+      'GET /api/v1/alert-channels': () =>
+        json([
+          {
+            id: 'c1',
+            name: 'noc-hook',
+            kind: 'webhook',
+            config: { url: 'https://hooks.example.com' },
+            has_secret: true,
+            enabled: true,
+          },
+        ]),
+      'GET /api/v1/alerts/events': () => json([]),
+      'POST /api/v1/alert-rules': ({ body }) => json({ id: 'r2', ...(body as object) }, 201),
+    })
+    const user = userEvent.setup()
+    renderAt('/alerts')
+    const table = await screen.findByRole('table', { name: 'Active alerts' })
+    expect(await within(table).findByText('lhr-fw-1')).toBeInTheDocument()
+    expect(within(table).getByText('Device offline')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Rules' }))
+    await user.click(await screen.findByRole('button', { name: 'New rule' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'offline-emea')
+    await user.selectOptions(within(dialog).getByLabelText('Severity'), 'critical')
+    fireEvent.change(within(dialog).getByLabelText('Parameters (JSON)'), {
+      target: { value: '{"minutes": 15}' },
+    })
+    await user.click(within(dialog).getByLabelText('noc-hook (webhook)'))
+    await user.click(within(dialog).getByRole('button', { name: 'Create rule' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+      name: 'offline-emea',
+      kind: 'device_offline',
+      severity: 'critical',
+      group_id: null,
+      channel_ids: ['c1'],
+      params: { minutes: 15 },
+    })
+  })
+})
