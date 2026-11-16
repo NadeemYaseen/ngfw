@@ -13,6 +13,11 @@ Answers go here with date; resolved items move to the bottom.
 9. **Certification ambitions**: ICSA / Common Criteria within 2 years? Drives logging/crypto design cost.
 10. **Spamhaus and other feeds with custom terms**: accept exclusion, or will Gencore negotiate? Currently excluded.
 11. **Virtual appliance images for public clouds** at GA or later?
+12. **Signing HSMs** (ADR-0019): approve buying release-signing hardware: Nitrokey HSM 2
+    (open hardware) or YubiHSM 2, about four units for three root officers and the signing
+    service. This is hardware, not software licensing; development uses SoftHSM2 until then.
+13. **Root key officers** (ADR-0019): name three people at Gencore to hold the TUF root keys and
+    attend the yearly key ceremony.
 
 ## Resolved
 

@@ -93,6 +93,9 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | go-oidc (github.com/coreos/go-oidc/v3) | 3.21.0 | Apache-2.0 | Central OIDC login: discovery, ID token verification (CEN-03) | approved |
 | golang.org/x/oauth2 | 0.38.0 | BSD-3-Clause | OAuth 2.0 authorisation-code exchange with PKCE for OIDC (CEN-03) | approved |
 | go-jose (github.com/go-jose/go-jose/v4) | 4.1.x (via go-oidc) | Apache-2.0 | JWS/JWK verification inside go-oidc; signing in the test IdP | approved |
+| go-tuf (github.com/theupdateframework/go-tuf/v2) | 2.x (planned, CEN-05/AGT-08) | Apache-2.0 | TUF update metadata signing and verification (ADR-0019) | approved |
+| cosign (sigstore) | 2.x CLI (planned) | Apache-2.0 | Central container image signatures and attestations (release tooling only) | approved |
+| SoftHSM2 | 2.6+ (planned) | BSD-2-Clause | PKCS#11 software token for signing tests in CI (separate process) | approved |
 | pgx (github.com/jackc/pgx/v5) | 5.13.0 | MIT | Central PostgreSQL driver and pool (CEN-01) | approved |
 | jackc/pgpassfile, jackc/pgservicefile, jackc/puddle/v2, golang.org/x/text, golang.org/x/sync | indirect via pgx | MIT / MIT / MIT / BSD-3 / BSD-3 | indirect Go deps | approved |
 | coder/websocket (github.com/coder/websocket) | 1.8.15 | ISC | WebSocket server for local API live event streams (AGT-06); pure Go, no transitive deps | approved |
