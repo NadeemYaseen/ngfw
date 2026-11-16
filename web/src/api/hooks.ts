@@ -1,13 +1,15 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { audit, auth, config, system } from './endpoints'
-import type { LiveEvent } from './types'
+import type { ApplianceConfig, PatchOp } from './appconfig'
+import type { LiveEvent, Problem } from './types'
 
 /** Query keys. Every config-related key starts with 'config' so live events can invalidate them. */
 export const keys = {
   configStatus: ['config', 'status'] as const,
   configVersions: ['config', 'versions'] as const,
   candidate: ['config', 'candidate'] as const,
+  working: ['config', 'working'] as const,
   snapshots: ['config', 'snapshots'] as const,
   diff: (from?: number, to?: number) => ['config', 'diff', from ?? 0, to ?? 0] as const,
   users: ['auth', 'users'] as const,
@@ -94,4 +96,46 @@ export function useLiveInvalidation(enabled: boolean) {
       ws?.close()
     }
   }, [enabled, qc])
+}
+
+/** The document being edited: the candidate when one exists, otherwise the running config. */
+export interface WorkingConfig {
+  config: ApplianceConfig
+  source: 'candidate' | 'running'
+  problems: Problem[]
+  base: number
+}
+
+export function useWorkingConfig() {
+  return useQuery({
+    queryKey: keys.working,
+    queryFn: async (): Promise<WorkingConfig> => {
+      const st = await config.status()
+      if (st.has_candidate) {
+        const c = await config.candidate()
+        return {
+          config: c.config as ApplianceConfig,
+          source: 'candidate',
+          problems: c.problems,
+          base: c.base,
+        }
+      }
+      const r = await config.running()
+      return {
+        config: r.config as ApplianceConfig,
+        source: 'running',
+        problems: [],
+        base: r.version.n,
+      }
+    },
+  })
+}
+
+/** Applies a JSON Patch to the candidate (creating it from running) and refreshes config queries. */
+export function usePatchCandidate() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (ops: PatchOp[]) => config.patchCandidate(ops),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['config'] }),
+  })
 }

@@ -1,0 +1,368 @@
+import { useMemo, useState } from 'react'
+import { compact, ptr, splitList } from '../../api/appconfig'
+import type { IPConfig, Network, VLAN } from '../../api/appconfig'
+import { useWorkingConfig } from '../../api/hooks'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  DataTable,
+  Dialog,
+  Input,
+  Select,
+  Textarea,
+} from '../../design/components'
+import type { Column } from '../../design/components'
+import { t } from '../../i18n'
+import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
+
+type Kind = 'interfaces' | 'vlans' | 'bonds' | 'bridges'
+
+interface Row {
+  kind: Kind
+  index: number
+  name: string
+  item: IPConfig & { name: string; parent?: string; id?: number; members?: string[]; mode?: string }
+}
+
+const KIND_LABEL: Record<Kind, string> = {
+  interfaces: t('network.kind.interface'),
+  vlans: t('network.kind.vlan'),
+  bonds: t('network.kind.bond'),
+  bridges: t('network.kind.bridge'),
+}
+
+function rowsOf(net: Network): Row[] {
+  const out: Row[] = []
+  const add = (kind: Kind, list?: Array<Row['item']>) =>
+    list?.forEach((item, index) => out.push({ kind, index, name: item.name, item }))
+  add('interfaces', net.interfaces)
+  add('bonds', net.bonds)
+  add('vlans', net.vlans)
+  add('bridges', net.bridges)
+  return out
+}
+
+/** Names that may carry VLANs: physical interfaces and bonds. */
+function vlanParents(net: Network): string[] {
+  return [...(net.interfaces ?? []).map((i) => i.name), ...(net.bonds ?? []).map((b) => b.name)]
+}
+
+export function Interfaces() {
+  const working = useWorkingConfig()
+  const canEdit = useCanEdit()
+  const [editing, setEditing] = useState<Row | null>(null)
+  const [adding, setAdding] = useState(false)
+  const net = working.data?.config.network ?? {}
+  const problems = working.data?.problems ?? []
+  const rows = useMemo(() => rowsOf(net), [net])
+  const del = useSave()
+
+  const remove = (r: Row) =>
+    del.save([
+      { op: 'test', path: ptr('network', r.kind, r.index, 'name'), value: r.name },
+      { op: 'remove', path: ptr('network', r.kind, r.index) },
+    ])
+
+  const columns: Column<Row>[] = [
+    {
+      id: 'name',
+      header: t('network.name'),
+      accessor: (r) => r.name,
+      sortable: true,
+      cell: (r) => <span className="mono">{r.name}</span>,
+    },
+    { id: 'kind', header: t('network.kind'), accessor: (r) => KIND_LABEL[r.kind], sortable: true },
+    {
+      id: 'addresses',
+      header: t('network.addresses'),
+      accessor: (r) => (r.item.addresses ?? []).join(', '),
+      cell: (r) =>
+        r.item.dhcp_client ? (
+          <Badge>DHCP</Badge>
+        ) : (
+          <span className="mono">{(r.item.addresses ?? []).join(', ') || '—'}</span>
+        ),
+    },
+    { id: 'vrf', header: 'VRF', accessor: (r) => r.item.vrf ?? '' },
+    { id: 'mtu', header: 'MTU', accessor: (r) => r.item.mtu ?? 1500, numeric: true },
+    {
+      id: 'detail',
+      header: t('network.detail'),
+      accessor: () => '',
+      cell: (r) =>
+        r.kind === 'vlans'
+          ? `${r.item.parent}.${r.item.id}`
+          : r.item.members
+            ? `${r.item.mode ?? ''} ${r.item.members.join(', ')}`.trim()
+            : '',
+    },
+    {
+      id: 'state',
+      header: t('users.status'),
+      accessor: (r) => (r.item.disabled ? 'down' : 'up'),
+      cell: (r) => (
+        <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+          {r.item.disabled ? (
+            <Badge>{t('network.down')}</Badge>
+          ) : (
+            <Badge tone="success">{t('network.up')}</Badge>
+          )}
+          {r.item.management && <Badge tone="info">{t('network.mgmt')}</Badge>}
+          <RowProblems problems={problemsUnder(problems, ptr('network', r.kind, r.index))} />
+        </span>
+      ),
+    },
+    {
+      id: 'actions',
+      header: t('table.action'),
+      accessor: () => '',
+      cell: (r) =>
+        canEdit && (
+          <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+            <Button
+              size="sm"
+              onClick={() => setEditing(r)}
+              aria-label={t('network.editNamed', { name: r.name })}
+            >
+              {t('network.edit')}
+            </Button>
+            {r.kind === 'vlans' && (
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => remove(r)}
+                aria-label={t('network.deleteNamed', { name: r.name })}
+              >
+                {t('common.delete')}
+              </Button>
+            )}
+          </span>
+        ),
+    },
+  ]
+
+  return (
+    <div className="gc-stack">
+      {del.error && <Alert tone="danger">{del.error}</Alert>}
+      <Card
+        title={t('network.interfaces')}
+        subtitle={t('network.interfacesSub')}
+        actions={
+          canEdit && (
+            <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
+              {t('network.addVlan')}
+            </Button>
+          )
+        }
+      >
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(r) => `${r.kind}/${r.index}`}
+          caption={t('network.interfaces')}
+          loading={working.isLoading}
+          emptyMessage={t('network.noInterfaces')}
+        />
+      </Card>
+      {editing && (
+        <EditInterface
+          row={editing}
+          vrfs={(net.vrfs ?? []).map((v) => v.name)}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {adding && (
+        <AddVlan
+          parents={vlanParents(net)}
+          existing={rows.map((r) => r.name)}
+          onClose={() => setAdding(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+function EditInterface({ row, vrfs, onClose }: { row: Row; vrfs: string[]; onClose: () => void }) {
+  const it = row.item
+  const [description, setDescription] = useState(it.description ?? '')
+  const [addresses, setAddresses] = useState((it.addresses ?? []).join('\n'))
+  const [mtu, setMtu] = useState(it.mtu ? String(it.mtu) : '')
+  const [vrf, setVrf] = useState(it.vrf ?? '')
+  const [disabled, setDisabled] = useState(!!it.disabled)
+  const [dhcp, setDhcp] = useState(!!it.dhcp_client)
+  const { save, busy, error } = useSave(onClose)
+  const mtuNum = mtu === '' ? undefined : Number(mtu)
+  const mtuBad = mtuNum !== undefined && (!Number.isInteger(mtuNum) || mtuNum < 68 || mtuNum > 9216)
+
+  const submit = () => {
+    const next = compact({
+      ...it,
+      description: description.trim() || undefined,
+      addresses: dhcp ? undefined : splitList(addresses),
+      mtu: mtuNum,
+      vrf: vrf || undefined,
+      disabled: disabled || undefined,
+      dhcp_client: dhcp || undefined,
+    })
+    save([
+      { op: 'test', path: ptr('network', row.kind, row.index, 'name'), value: row.name },
+      { op: 'replace', path: ptr('network', row.kind, row.index), value: next },
+    ])
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('network.editNamed', { name: row.name })}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" onClick={submit} disabled={busy || mtuBad}>
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        {it.management && <Alert tone="warning">{t('network.mgmtWarning')}</Alert>}
+        <Input
+          label={t('network.description')}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={128}
+        />
+        <Checkbox
+          label={t('network.dhcpClient')}
+          checked={dhcp}
+          onChange={(e) => setDhcp(e.target.checked)}
+        />
+        {!dhcp && (
+          <Textarea
+            label={t('network.addresses')}
+            hint={t('network.addressesHint')}
+            value={addresses}
+            onChange={(e) => setAddresses(e.target.value)}
+            rows={3}
+          />
+        )}
+        <div className="gc-form__row">
+          <Input
+            label="MTU"
+            inputMode="numeric"
+            value={mtu}
+            onChange={(e) => setMtu(e.target.value)}
+            placeholder="1500"
+            error={mtuBad ? t('network.mtuRange') : undefined}
+          />
+          <Select
+            label="VRF"
+            value={vrf}
+            onChange={(e) => setVrf(e.target.value)}
+            options={[
+              { value: '', label: t('network.defaultVrf') },
+              ...vrfs.map((v) => ({ value: v, label: v })),
+            ]}
+          />
+        </div>
+        <Checkbox
+          label={t('network.adminDown')}
+          checked={disabled}
+          onChange={(e) => setDisabled(e.target.checked)}
+        />
+      </div>
+    </Dialog>
+  )
+}
+
+function AddVlan({
+  parents,
+  existing,
+  onClose,
+}: {
+  parents: string[]
+  existing: string[]
+  onClose: () => void
+}) {
+  const [parent, setParent] = useState(parents[0] ?? '')
+  const [id, setId] = useState('')
+  const [addresses, setAddresses] = useState('')
+  const [description, setDescription] = useState('')
+  const { save, busy, error } = useSave(onClose)
+  const idNum = Number(id)
+  const idBad = id !== '' && (!Number.isInteger(idNum) || idNum < 1 || idNum > 4094)
+  const name = parent && id && !idBad ? `${parent}.${idNum}` : ''
+  const dup = name !== '' && existing.includes(name)
+
+  const submit = () => {
+    const vlan: VLAN = compact({
+      name,
+      parent,
+      id: idNum,
+      addresses: splitList(addresses),
+      description: description.trim() || undefined,
+    })
+    save([{ op: 'add', path: '/network/vlans/-', value: vlan }])
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('network.addVlan')}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" onClick={submit} disabled={busy || !name || dup}>
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <div className="gc-form__row">
+          <Select
+            label={t('network.parent')}
+            value={parent}
+            onChange={(e) => setParent(e.target.value)}
+            options={parents.map((p) => ({ value: p, label: p }))}
+          />
+          <Input
+            label={t('network.vlanId')}
+            inputMode="numeric"
+            value={id}
+            onChange={(e) => setId(e.target.value)}
+            error={
+              idBad ? t('network.vlanRange') : dup ? t('network.duplicate', { name }) : undefined
+            }
+          />
+        </div>
+        <Textarea
+          label={t('network.addresses')}
+          hint={t('network.addressesHint')}
+          value={addresses}
+          onChange={(e) => setAddresses(e.target.value)}
+          rows={2}
+        />
+        <Input
+          label={t('network.description')}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={128}
+        />
+        {name && <p className="gc-note">{t('network.vlanName', { name })}</p>}
+      </div>
+    </Dialog>
+  )
+}

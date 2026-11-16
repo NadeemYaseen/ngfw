@@ -1,0 +1,132 @@
+/** TypeScript view of the network part of the appliance document (pkg/appconfig, schema v1). */
+
+export interface IPConfig {
+  description?: string
+  disabled?: boolean
+  mtu?: number
+  vrf?: string
+  addresses?: string[]
+  dhcp_client?: boolean
+  management?: boolean
+}
+
+export interface PhysInterface extends IPConfig {
+  name: string
+  mac?: string
+}
+
+export interface VLAN extends IPConfig {
+  name: string
+  parent: string
+  id: number
+}
+
+export interface Bond extends IPConfig {
+  name: string
+  mode: 'lacp' | 'active-backup' | 'xor'
+  members: string[]
+  lacp_fast?: boolean
+}
+
+export interface Bridge extends IPConfig {
+  name: string
+  members: string[]
+}
+
+export interface VRF {
+  name: string
+  table_id: number
+  description?: string
+}
+
+export interface StaticRoute {
+  prefix: string
+  next_hop?: string
+  interface?: string
+  blackhole?: boolean
+  vrf?: string
+  metric?: number
+  description?: string
+}
+
+export interface DHCPReservation {
+  mac: string
+  address: string
+  hostname?: string
+}
+
+export interface DHCPSubnet {
+  interface: string
+  subnet: string
+  pools: string[]
+  gateway?: string
+  dns?: string[]
+  domain?: string
+  lease_time?: string
+  reservations?: DHCPReservation[]
+}
+
+export interface RPZFeed {
+  name: string
+  url: string
+  action?: 'nxdomain' | 'nodata' | 'drop' | 'passthru'
+}
+
+export interface Resolver {
+  listen_interfaces: string[]
+  upstreams?: string[]
+  dot?: boolean
+  rpz?: RPZFeed[]
+  cache_size_mb?: number
+}
+
+export interface Network {
+  interfaces?: PhysInterface[]
+  vlans?: VLAN[]
+  bonds?: Bond[]
+  bridges?: Bridge[]
+  vrfs?: VRF[]
+  static_routes?: StaticRoute[]
+  routing?: Record<string, unknown>
+  dhcp?: { server?: { subnets: DHCPSubnet[] }; relay?: { interfaces: string[]; servers: string[] } }
+  dns?: { resolver?: Resolver }
+}
+
+export interface ApplianceConfig {
+  schema_version: number
+  system: { hostname: string; [k: string]: unknown }
+  network: Network
+  [k: string]: unknown
+}
+
+/** One RFC 6902 operation. */
+export type PatchOp =
+  { op: 'add' | 'replace' | 'test'; path: string; value: unknown } | { op: 'remove'; path: string }
+
+/** Escapes a JSON Pointer segment (RFC 6901). */
+export function ptrSeg(s: string | number): string {
+  return String(s).replace(/~/g, '~0').replace(/\//g, '~1')
+}
+
+/** Builds a JSON Pointer from segments. */
+export function ptr(...segs: Array<string | number>): string {
+  return segs.map((s) => '/' + ptrSeg(s)).join('')
+}
+
+/** Splits a multi-line / comma-separated text field into trimmed, non-empty entries. */
+export function splitList(text: string): string[] {
+  return text
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
+/** Removes keys whose value is undefined, '' or an empty array (keeps documents minimal). */
+export function compact<T extends object>(obj: T): T {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === undefined || v === '' || (Array.isArray(v) && v.length === 0)) continue
+    out[k] = v
+  }
+  return out as T
+}

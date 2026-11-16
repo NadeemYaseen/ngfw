@@ -16,12 +16,15 @@ src/design/theme/            ThemeProvider: light | dark | system, persisted in 
 src/i18n/                    message catalogue (en.json) and t(), formatBits/Bytes/Number/Time
 src/layout/AppShell.tsx      sidebar navigation, header (user, logout, theme), skip link, routed outlet
 src/api/                     typed client for api/openapi/agent.v1.json: client.ts (fetch, CSRF, problem+json → ApiError),
-                             endpoints.ts, hooks.ts (TanStack Query + WebSocket live invalidation), types.ts
+                             endpoints.ts, hooks.ts (TanStack Query + WebSocket live invalidation, working config,
+                             patch mutation), types.ts, appconfig.ts (appliance document types, JSON Pointer helpers)
 src/auth/                    AuthProvider (setup → login → session), RequireAuth route guard
 src/pages/auth/              Login, first-boot Setup wizard
 src/pages/system/            Overview, Configuration (candidate/commit/versions/diff/snapshots), Users,
                              API keys, Backup & restore (+ factory reset), Audit log, Account; placeholders
                              for Hardware profile (DP-02 API), Updates (AGT-08), Support bundle (OS-08)
+src/pages/network/           Interfaces (L3 edit, VLANs), Static routes, DHCP, DNS resolver, Advanced (JSON
+                             sections); edits are JSON Patch ops on the candidate, guarded by `test` ops
 src/pages/                   Dashboard (sample data until TEL-03/UI-05), Placeholder
 src/test/                    vitest setup and the fetch mock used by page tests
 embed.go                     Go package `webui`: embeds dist/ into gencore-agent (`make appliance`)

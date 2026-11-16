@@ -7,6 +7,12 @@ import { Login } from './pages/auth/Login'
 import { Setup } from './pages/auth/Setup'
 import { Dashboard } from './pages/Dashboard'
 import { Placeholder } from './pages/Placeholder'
+import { Advanced } from './pages/network/Advanced'
+import { Dhcp } from './pages/network/Dhcp'
+import { Dns } from './pages/network/Dns'
+import { Interfaces } from './pages/network/Interfaces'
+import { NetworkLayout } from './pages/network/shared'
+import { StaticRoutes } from './pages/network/StaticRoutes'
 import { Account } from './pages/system/Account'
 import { ApiKeys } from './pages/system/ApiKeys'
 import { Audit } from './pages/system/Audit'
@@ -30,7 +36,13 @@ export default function App() {
         <Route element={<AppShell />}>
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<Dashboard />} />
-          <Route path="network" element={<Placeholder title={t('nav.network')} task="UI-03" />} />
+          <Route path="network" element={<NetworkLayout />}>
+            <Route index element={<Interfaces />} />
+            <Route path="routes" element={<StaticRoutes />} />
+            <Route path="dhcp" element={<Dhcp />} />
+            <Route path="dns" element={<Dns />} />
+            <Route path="advanced" element={<Advanced />} />
+          </Route>
           <Route path="policy" element={<Placeholder title={t('nav.policy')} task="UI-04" />} />
           <Route
             path="applications"

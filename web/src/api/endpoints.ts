@@ -1,3 +1,4 @@
+import type { PatchOp } from './appconfig'
 import { api, attachmentName, request } from './client'
 import type {
   APIKey,
@@ -68,6 +69,11 @@ export const config = {
   replaceCandidate: (doc: unknown) =>
     api<CandidateResponse>(`${base}/config/candidate`, { method: 'PUT', body: doc }),
   discardCandidate: () => api<void>(`${base}/config/candidate`, { method: 'DELETE' }),
+  patchCandidate: (ops: PatchOp[]) =>
+    api<CandidateResponse>(`${base}/config/candidate`, {
+      method: 'PATCH',
+      raw: { body: JSON.stringify(ops), contentType: 'application/json-patch+json' },
+    }),
   validate: () => api<ValidateResponse>(`${base}/config/validate`, { method: 'POST' }),
   commit: (body: { message?: string; confirm_timeout?: string }) =>
     api<ConfigVersion>(`${base}/config/commit`, { method: 'POST', body }),

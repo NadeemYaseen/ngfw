@@ -13,8 +13,8 @@ Update at the end of every working session. Newest entry first.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
-     pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and
-     UI-03/UI-04 (networking and policy pages) can proceed now. OS-01 must ship an agent.json with
+     pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources, UI-04
+     policy editor and the remaining UI-03 forms (BGP/OSPF, VPN) can proceed now. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
@@ -23,6 +23,22 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — UI-03 network pages (Claude)
+
+- Web: Network area reading the candidate (or running when none exists) and writing JSON Patch
+  operations to `PATCH /api/v1/config/candidate`; every replace/remove is preceded by a `test` op
+  on the item's name/prefix so an edit against a stale index fails instead of hitting the wrong
+  entry. Banner shows whether a candidate exists and how many errors block a commit, with a link
+  to System › Configuration; table rows carry validation badges from the agent's problems.
+- Pages: Interfaces (all kinds; edit description, addresses, DHCP client, MTU, VRF, admin state;
+  management-interface warning; add/delete VLANs with duplicate check), Static routes (add/edit/
+  delete, blackhole, VRF, metric), DHCP (subnets with pools, gateway/DNS defaults, lease time,
+  reservations; relay summary), DNS resolver (enable, listen interfaces, upstreams, DoT, cache,
+  RPZ feeds), Advanced (JSON editor for routing, VRFs, bonds, bridges, relay and VPN).
+- Read-only for roles without `config:write`. Six page tests check the exact patch documents;
+  30 web tests in total.
+- UI-03 → doing: dedicated BGP/OSPF, bond/bridge and VPN forms remain.
 
 ### 2026-11-16 — AGT-04 engine renderers: FRR, Kea, Unbound, strongSwan (Claude)
 
