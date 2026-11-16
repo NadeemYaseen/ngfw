@@ -233,7 +233,7 @@ internal/eve/        Suricata EVE consumer (unix socket) → ids_alerts, dns/tls
 internal/central/    Gencore Central enrolment (pinned CA fingerprint) and mTLS device channel: heartbeat, renewal, config sync (commit-confirmed, drift hash), telemetry sink (via_central)
 internal/syslogfwd/  SIEM forwarding of audit entries and IDS alerts (RFC 5424 / CEF / JSON over UDP, TCP, TLS)
 internal/support/    support bundle (tar.gz, redaction, best-effort collectors, manifest)
-internal/correlate/  session correlation engine (ADR-0013): incremental INSERT…SELECT into sessions, watermark
+../pkg/correlate/    session correlation engine (ADR-0013): incremental INSERT…SELECT into sessions, watermark
 internal/identity/   client identity sources → client_identity (Kea DHCPv4 leases via the control socket)
 internal/analytics/  dashboard query catalogue over the ClickHouse HTTP interface (GET = read-only, bound params)
 internal/integration/ tests against real services (GENCORE_CH_URL=http://…:8123 go test ./agent/internal/integration/)

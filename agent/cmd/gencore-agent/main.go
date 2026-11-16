@@ -38,7 +38,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/central"
 	"github.com/gencore/ngfw/agent/internal/configstore"
-	"github.com/gencore/ngfw/agent/internal/correlate"
+	"github.com/gencore/ngfw/pkg/correlate"
 	"github.com/gencore/ngfw/agent/internal/deviceid"
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/events"

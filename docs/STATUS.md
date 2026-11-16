@@ -26,6 +26,17 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — CEN-06 step 2: correlation in Central (Claude)
+
+- `agent/internal/correlate` moved to `pkg/correlate` (unchanged behaviour) with a pluggable
+  `WatermarkStore`.
+- Migration 006: `devices.telemetry_at` (touched by the ingest route, throttled per replica and
+  in SQL) and `correlation_state`. `central/internal/correlator` runs one engine per gateway-fed
+  device on the replica holding a PostgreSQL advisory lock; watermarks live in PostgreSQL so
+  leadership can move; rule names come from the device's applied (else desired) config.
+- Test on real PostgreSQL and ClickHouse: leader exclusivity, one session row with the policy
+  rule name and both directions' bytes, watermark persisted.
+
 ### 2026-11-16 — CEN-06 step 1: telemetry ingest gateway (Claude)
 
 - ADR-0020: devices managed by Central send telemetry over the mTLS device channel instead of

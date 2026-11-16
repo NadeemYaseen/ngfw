@@ -10,6 +10,7 @@ internal/ca/           internal device CA: init/load, CSR signing, device listen
 internal/api/static.go embedded Central UI (central.html, history fallback, CSP)
 internal/ingest/       telemetry gateway: table allow-list, identity stamping, limits, forwarding
 internal/chmigrate/    embedded ClickHouse migrations over HTTP
+internal/correlator/   session correlation for gateway-fed devices (leader-elected, pkg/correlate)
 internal/compile/      template + package + overrides + variables → validated appliance document
 internal/seal/         AES-256-GCM sealing of secrets at rest (TOTP seeds, IdP client secrets)
 internal/oidctest/     in-process OpenID provider for tests
@@ -105,7 +106,8 @@ below). Browsers also accept them on `http://localhost`.
 With `GENCORE_CENTRAL_CLICKHOUSE_URL` set, Central creates its ClickHouse schema at start-up.
 It then accepts telemetry batches from enrolled devices at `/device/v1/telemetry/<table>`.
 Each row is stamped with the device id from the client certificate, and a row naming another
-device rejects the batch. Appliances opt in with `telemetry.via_central: true` in `agent.json`.
+device rejects the batch. One replica, elected through PostgreSQL, correlates sessions for these
+devices every minute. Set `GENCORE_CENTRAL_CORRELATE=false` to turn that off. Appliances opt in with `telemetry.via_central: true` in `agent.json`.
 They then need no ClickHouse credentials. In compose, start ClickHouse with
 `--profile telemetry` and set `CENTRAL_CLICKHOUSE_URL=http://clickhouse:8123`.
 

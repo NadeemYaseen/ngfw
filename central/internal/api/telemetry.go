@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gencore/ngfw/central/internal/ingest"
 	"github.com/gencore/ngfw/pkg/enroll"
@@ -35,6 +36,7 @@ func (s *Server) telemetryRoutes() []Route {
 				n, err := s.ingest.Ingest(r.Context(), principal(r.Context()).TokenID, r.PathValue("table"), r.Body, gz)
 				switch {
 				case err == nil:
+					s.touchTelemetry(r, principal(r.Context()).TokenID)
 					return IngestResult{Rows: n}, nil
 				case errors.Is(err, ingest.ErrTable):
 					return nil, errf(http.StatusNotFound, "telemetry.table", "%v", err)
@@ -53,5 +55,18 @@ func (s *Server) telemetryRoutes() []Route {
 					return nil, errf(http.StatusUnprocessableEntity, "telemetry.rejected", "%v", err)
 				}
 			}},
+	}
+}
+
+// touchTelemetry marks the device as gateway-fed for the correlator, at most once a minute per
+// device and replica (the store throttles across replicas).
+func (s *Server) touchTelemetry(r *http.Request, deviceID string) {
+	now := time.Now()
+	if last, ok := s.touched.Load(deviceID); ok && now.Sub(last.(time.Time)) < time.Minute {
+		return
+	}
+	s.touched.Store(deviceID, now)
+	if err := s.b.TouchTelemetry(r.Context(), deviceID); err != nil {
+		s.log.Warn("record telemetry activity", "device", deviceID, "err", err)
 	}
 }

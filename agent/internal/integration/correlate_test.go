@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/analytics"
-	"github.com/gencore/ngfw/agent/internal/correlate"
+	"github.com/gencore/ngfw/pkg/correlate"
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"

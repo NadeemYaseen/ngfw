@@ -46,6 +46,9 @@ type Options struct {
 	IdleTimeout time.Duration
 	// StateFile persists the watermark (default: none; restart resumes from now - Interval).
 	StateFile string
+	// State persists the watermark elsewhere (Central keeps it in PostgreSQL); it takes
+	// precedence over StateFile.
+	State WatermarkStore
 	// Rules maps rule ids to names for sessions.rule_name; called every tick.
 	Rules      func() map[string]string
 	Logger     *slog.Logger
@@ -116,7 +119,19 @@ type state struct {
 	WatermarkMS int64 `json:"watermark_ms"`
 }
 
+// WatermarkStore loads and saves the processed-up-to ingestion time.
+type WatermarkStore interface {
+	// LoadWatermark returns the zero time when nothing is stored.
+	LoadWatermark() (time.Time, error)
+	SaveWatermark(time.Time) error
+}
+
 func (e *Engine) loadWatermark() time.Time {
+	if e.opts.State != nil {
+		if t, err := e.opts.State.LoadWatermark(); err == nil && !t.IsZero() {
+			return t.UTC()
+		}
+	}
 	if e.opts.StateFile != "" {
 		if b, err := os.ReadFile(e.opts.StateFile); err == nil {
 			var s state
@@ -129,6 +144,9 @@ func (e *Engine) loadWatermark() time.Time {
 }
 
 func (e *Engine) saveWatermark(t time.Time) error {
+	if e.opts.State != nil {
+		return e.opts.State.SaveWatermark(t)
+	}
 	if e.opts.StateFile == "" {
 		return nil
 	}

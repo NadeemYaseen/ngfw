@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/ca"
@@ -224,6 +225,7 @@ type Backend interface {
 	ListConfigVersions(ctx context.Context, deviceID string) ([]store.ConfigVersion, error)
 	DesiredConfig(ctx context.Context, deviceID string, withDoc bool) (store.ConfigVersion, error)
 	RecordApply(ctx context.Context, deviceID string, r store.ApplyReport) error
+	TouchTelemetry(ctx context.Context, deviceID string) error
 	AppendAudit(ctx context.Context, e store.AuditEntry) (store.AuditEntry, error)
 	ListAudit(ctx context.Context, before int64, limit int) ([]store.AuditEntry, error)
 	VerifyAudit(ctx context.Context) (int64, error)
@@ -256,6 +258,7 @@ type Server struct {
 	publicURL  string
 	httpClient *http.Client
 	ingest     *ingest.Gateway
+	touched    sync.Map // device id → time.Time of the last TouchTelemetry
 	oidc       oidcCache
 	ca         *ca.CA
 	log        *slog.Logger

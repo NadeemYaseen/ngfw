@@ -20,6 +20,7 @@
 //	GENCORE_CENTRAL_SECRETS_KEY_FILE 64 hex chars (openssl rand -hex 32); seals TOTP and IdP secrets
 //	GENCORE_CENTRAL_PUBLIC_URL   external base URL (https://central.example.com); enables OIDC login
 //	GENCORE_CENTRAL_CLICKHOUSE_URL / _USER / _PASSWORD_FILE  telemetry store for the ingest gateway
+//	GENCORE_CENTRAL_CORRELATE    "false" disables session correlation for gateway-fed devices
 package main
 
 import (
@@ -42,6 +43,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/api"
 	"github.com/gencore/ngfw/central/internal/ca"
 	"github.com/gencore/ngfw/central/internal/chmigrate"
+	"github.com/gencore/ngfw/central/internal/correlator"
 	"github.com/gencore/ngfw/central/internal/db"
 	"github.com/gencore/ngfw/central/internal/ingest"
 	"github.com/gencore/ngfw/central/internal/seal"
@@ -278,6 +280,10 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 			return err
 		}
 		log.Info("telemetry ingest gateway enabled", "clickhouse", u)
+		if os.Getenv("GENCORE_CENTRAL_CORRELATE") != "false" {
+			r := correlator.New(correlator.Options{Store: s, URL: u, Username: chUser, Password: pw, Logger: log})
+			go func() { _ = r.Run(ctx) }()
+		}
 	}
 	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw})
 	srv := &http.Server{
