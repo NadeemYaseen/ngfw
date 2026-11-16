@@ -24,6 +24,7 @@ import (
 
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/eve"
+	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 )
@@ -127,9 +128,10 @@ func TestTelemetryRowsAndDashboardQueries(t *testing.T) {
 	write("dns_events", eve.DNSRow{TS: stamp, DeviceID: "dev-1", SrcAddr: "::ffff:10.20.10.5", DstAddr: "::ffff:9.9.9.9", Query: "example.com", QType: "A", RCode: "NOERROR", Answers: []string{"93.184.216.34"}, TTL: 60})
 	write("tls_events", eve.TLSRow{TS: stamp, DeviceID: "dev-1", SrcAddr: "::ffff:10.20.10.5", DstAddr: "::ffff:1.1.1.1", DstPort: 443, SNI: "one.one.one.one", Version: "TLS 1.3", CertFingerprint: strings.Repeat("ab", 20), CertNotBefore: "2026-01-01T00:00:00Z", CertNotAfter: "2027-01-01T00:00:00Z", Risks: []string{}})
 	write("http_events", eve.HTTPRow{TS: stamp, DeviceID: "dev-1", SrcAddr: "::ffff:10.20.10.5", DstAddr: "::ffff:203.0.113.9", DstPort: 80, Host: "example.org", URL: "/", Method: "GET", Status: 200})
+	write("client_identity", identity.Row{DeviceID: "dev-1", IP: "::ffff:10.20.10.5", UpdatedAt: stamp, MAC: "52:54:00:12:34:56", Hostname: "printer", UserSource: "dhcp", VLAN: 10, Zone: "lan", ValidUntil: now.Add(12 * time.Hour).Format("2006-01-02T15:04:05.000Z07:00")})
 	write("device_health", telemetry.HealthRow{TS: now.Format(time.RFC3339), DeviceID: "dev-1", Metric: "if.rx_bytes", Labels: map[string]string{"if": "eth0"}, Value: 100})
 
-	for table, want := range map[string]string{"flows": "3", "ids_alerts": "1", "dns_events": "1", "tls_events": "1", "http_events": "1", "device_health": "1", "app_stats_1m": "3", "client_stats_1m": "3"} {
+	for table, want := range map[string]string{"flows": "3", "ids_alerts": "1", "dns_events": "1", "tls_events": "1", "http_events": "1", "device_health": "1", "client_identity": "1", "app_stats_1m": "3", "client_stats_1m": "3"} {
 		if got := strings.TrimSpace(exec(t, base, fmt.Sprintf("SELECT count() FROM gencore.%s", table))); got != want {
 			t.Errorf("%s rows = %s, want %s", table, got, want)
 		}

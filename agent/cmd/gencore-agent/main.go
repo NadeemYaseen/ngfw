@@ -41,6 +41,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
+	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/agent/internal/secrets"
@@ -182,7 +183,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	go publishVPPState(ctx, vpp, bus)
 
 	if !cfg.Telemetry.Disabled {
-		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats)
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store)
 		if err != nil {
 			log.Error("cannot start telemetry pipeline", "err", err)
 			return exitStartup
@@ -365,7 +366,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger) (*render.Pipeline,
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
-func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats) (func(context.Context) error, error) {
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store) (func(context.Context) error, error) {
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -415,6 +416,11 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 	if cfg.Telemetry.IPFIXListen != "" {
 		sources = append(sources, ipfix.New(ipfix.Options{Listen: cfg.Telemetry.IPFIXListen, PEN: cfg.Telemetry.IPFIXPEN, Logger: log, Registerer: reg, Policy: policy}))
 	}
+	// DHCP leases → client_identity (TEL-05); harmless when Kea is not running.
+	sources = append(sources, identity.NewKeaLeases(identity.KeaOptions{
+		Logger: log, Registerer: reg,
+		Subnets: func() map[int]identity.Subnet { c, _ := store.Running(); return identity.SubnetsFromConfig(c) },
+	}))
 	if cfg.Telemetry.EVESocket != "" {
 		sources = append(sources, eve.New(eve.Options{Socket: cfg.Telemetry.EVESocket, Logger: log, Registerer: reg, AlertPolicy: alerts, EventPolicy: alerts}))
 	}

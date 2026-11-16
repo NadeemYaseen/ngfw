@@ -219,6 +219,7 @@ internal/telemetry/  ClickHouse HTTP sink, per-table batchers, disk spill/replay
 internal/deviceid/   stable appliance UUID (<data_dir>/device-id)
 internal/ipfix/      IPFIX/NetFlow v9 collector: GoFlow2 decoder, Gencore IE mapper, session-context join → flows
 internal/eve/        Suricata EVE consumer (unix socket) → ids_alerts, dns/tls/http_events
+internal/identity/   client identity sources → client_identity (Kea DHCPv4 leases via the control socket)
 internal/analytics/  dashboard query catalogue over the ClickHouse HTTP interface (GET = read-only, bound params)
 internal/integration/ tests against real services (GENCORE_CH_URL=http://…:8123 go test ./agent/internal/integration/)
 internal/render/     engine renderer pipeline (configstore.Applier): FRR, Kea, Unbound, strongSwan; systemd control

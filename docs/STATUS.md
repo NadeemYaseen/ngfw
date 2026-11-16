@@ -24,6 +24,17 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — TEL-05 Kea lease identity source (Claude)
+
+- `agent/internal/identity`: polls Kea's control socket (`lease4-get-all`; object or control-agent
+  array replies, `result 3` = empty) every 30 s, ignores declined/reclaimed leases, emits
+  `client_identity` rows only for new or changed leases plus an hourly full refresh for the
+  ReplacingMergeTree, maps Kea subnet ids to interface, VLAN and policy zone from the running
+  configuration (same 1-based ids the Kea renderer assigns). Metrics for polls and active leases.
+- Wired as a telemetry source; the ClickHouse integration test now inserts `client_identity` rows
+  too and passes against a real server.
+- TEL-05 → doing: VPP ARP/ND, RADIUS accounting, LDAP and captive-portal sources remain.
+
 ### 2026-11-16 — Two-factor authentication (SEC-04, ADR-0012) (Claude)
 
 - `agent/internal/auth/totp.go`: RFC 6238 TOTP (checked against the RFC's test vectors), one step
