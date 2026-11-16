@@ -24,6 +24,17 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — TEL-11 SIEM forwarding (Claude)
+
+- `agent/internal/syslogfwd`: forwards every audit entry (facility log-audit) and IDS alert
+  (facility security, severity mapped from Suricata) to `system.logging.remote` targets as RFC 5424
+  with structured data, CEF or JSON; UDP (2048-byte datagrams), TCP and TLS (system roots, TLS 1.2+)
+  with RFC 6587 octet counting; per-target 10 000-message drop-oldest queues, reconnect with
+  backoff, metrics; injection-safe escaping for SD values, CEF headers/extensions and syslog headers.
+- Hooks: `audit.Options.OnAppend`, `eve.Options.OnAlert`; the agent reconfigures targets on every
+  commit and factory reset. `/system/logging` is editable in Network › Advanced.
+- TEL-11 → done (session export and vendor connectors are follow-ups).
+
 ### 2026-11-16 — UI-06 explorers; two analytics bugs found against real ClickHouse (Claude)
 
 - API: `GET /api/v1/analytics/sessions` (window, ip, port, app, zone, verdict, text on SNI/host),

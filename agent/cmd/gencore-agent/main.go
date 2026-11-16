@@ -46,6 +46,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/agent/internal/secrets"
+	"github.com/gencore/ngfw/agent/internal/syslogfwd"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
@@ -138,6 +139,9 @@ func run(args []string, stdout, stderr *os.File) int {
 	hs.Prometheus().MustRegister(dataplane)
 
 	bus := events.New()
+	// SIEM forwarding of audit entries and IDS alerts (TEL-11); targets follow system.logging.remote.
+	fwd := syslogfwd.New(syslogfwd.Options{Version: version.Version, Logger: log, Registerer: hs.Prometheus()})
+	defer fwd.Close()
 	var applier configstore.Applier = configstore.NoopApplier{}
 	var pipeline *render.Pipeline
 	if cfg.Renderers.Enabled {
@@ -164,6 +168,22 @@ func run(args []string, stdout, stderr *os.File) int {
 	runningCfg, running := store.Running()
 	log.Info("configuration loaded", "version", running.N, "kind", running.Kind, "hash", running.Hash[:12])
 	checks.Register("config", store.Health)
+	fwd.Configure(runningCfg.System.Hostname, runningCfg.System.Logging.Remote)
+	go func() {
+		sub := bus.Subscribe(16)
+		defer sub.Close()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case ev := <-sub.C():
+				if ev.Type == string(configstore.EventCommitted) || ev.Type == string(configstore.EventReset) {
+					c, _ := store.Running()
+					fwd.Configure(c.System.Hostname, c.System.Logging.Remote)
+				}
+			}
+		}
+	}()
 	if pipeline != nil {
 		// Startup reconciles engines with the running document (design doc 07: startup = last
 		// confirmed running). A failure is logged and reported; the agent keeps serving so the
@@ -184,7 +204,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	go publishVPPState(ctx, vpp, bus)
 
 	if !cfg.Telemetry.Disabled {
-		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store)
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd)
 		if err != nil {
 			log.Error("cannot start telemetry pipeline", "err", err)
 			return exitStartup
@@ -194,7 +214,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -274,7 +294,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -283,7 +303,9 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 	if err != nil {
 		return nil, err
 	}
-	auditLog, err := audit.Open(filepath.Join(cfg.DataDir, "audit"), audit.Options{})
+	auditLog, err := audit.Open(filepath.Join(cfg.DataDir, "audit"), audit.Options{OnAppend: func(e audit.Entry) {
+		fwd.Send(syslogfwd.AuditMessage(e.Time, e.Seq, e.Action, string(e.Result), e.Actor.Name, e.Actor.Role, e.Actor.Method, e.SourceIP, e.Target, e.Status, e.String()))
+	}})
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +392,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger) (*render.Pipeline,
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
-func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store) (func(context.Context) error, error) {
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder) (func(context.Context) error, error) {
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -426,7 +448,18 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		Subnets: func() map[int]identity.Subnet { c, _ := store.Running(); return identity.SubnetsFromConfig(c) },
 	}))
 	if cfg.Telemetry.EVESocket != "" {
-		sources = append(sources, eve.New(eve.Options{Socket: cfg.Telemetry.EVESocket, Logger: log, Registerer: reg, AlertPolicy: alerts, EventPolicy: alerts}))
+		sources = append(sources, eve.New(eve.Options{Socket: cfg.Telemetry.EVESocket, Logger: log, Registerer: reg, AlertPolicy: alerts, EventPolicy: alerts,
+			OnAlert: func(ev *eve.Event) {
+				a := ev.Alert
+				fwd.Send(syslogfwd.Message{
+					Severity: syslogfwd.IDSSeverity(a.Severity), Kind: "ids", ID: strconv.FormatUint(uint64(a.SignatureID), 10), Text: a.Signature,
+					Fields: map[string]string{
+						"src": ev.SrcIP, "sport": strconv.Itoa(int(ev.SrcPort)), "dst": ev.DestIP, "dport": strconv.Itoa(int(ev.DestPort)),
+						"proto": ev.Proto, "app_proto": ev.AppProto, "category": a.Category, "action": a.Action,
+						"gid": strconv.FormatUint(uint64(a.GID), 10), "rev": strconv.FormatUint(uint64(a.Rev), 10), "flow_id": strconv.FormatUint(ev.FlowID, 10),
+					},
+				})
+			}}))
 	}
 	var engine *correlate.Engine
 	if cfg.Telemetry.Correlate {

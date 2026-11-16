@@ -139,6 +139,15 @@ func TestMapping(t *testing.T) {
 	if testutil.ToFloat64(c.mErrors.WithLabelValues("parse")) != 1 || testutil.ToFloat64(c.mErrors.WithLabelValues("too_long")) != 1 {
 		t.Fatal("error counters")
 	}
+	// The alert hook sees every alert record.
+	var sids []uint32
+	c.opts.OnAlert = func(ev *Event) { sids = append(sids, ev.Alert.SignatureID) }
+	if err := c.Consume(strings.NewReader(alertJSON+"\n"+dnsV3JSON+"\n"), tb, "dev-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(sids) != 1 || sids[0] != 2019401 {
+		t.Fatalf("alert hook = %v", sids)
+	}
 }
 
 func TestHelpers(t *testing.T) {

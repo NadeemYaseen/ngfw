@@ -63,6 +63,8 @@ type Options struct {
 	Now          func() time.Time // default time.Now
 	// Sync fsyncs every append (default true; tests disable it).
 	Sync *bool
+	// OnAppend is called with every stored entry (SIEM forwarding); it must not block.
+	OnAppend func(Entry)
 }
 
 // Log is an open audit log. Safe for concurrent use.
@@ -225,6 +227,9 @@ func (l *Log) Append(e Entry) (Entry, error) {
 	l.size += int64(len(line))
 	l.seq = e.Seq
 	l.prev = e.Hash
+	if l.opts.OnAppend != nil {
+		l.opts.OnAppend(e)
+	}
 	return e, nil
 }
 

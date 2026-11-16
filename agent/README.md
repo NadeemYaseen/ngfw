@@ -173,6 +173,16 @@ tool is an error when `renderers.strict`), written only when changed and reloade
 systemd; a failed reload restores the previous file. At startup the running configuration is
 re-applied. Reference output: `internal/render/testdata/`.
 
+## SIEM forwarding (TEL-11)
+
+`system.logging.remote` in the appliance configuration lists syslog/SIEM targets
+(`address` host:port, `protocol` udp|tcp|tls, `format` rfc5424|cef|json). Every audit entry and
+every IDS alert is forwarded to each target; TCP/TLS use octet-counting framing and TLS verifies the
+server certificate. Each target has a 10 000-message queue that drops the oldest message when the
+SIEM is down (`gencore_syslog_sent_total`, `gencore_syslog_dropped_total`, `gencore_syslog_errors_total`).
+Targets are reconfigured on every commit. The RFC 5424 SD-ID uses the IANA example PEN until
+Gencore's is assigned.
+
 ## VPP connection behaviour
 
 `internal/vppconn.Manager` keeps retrying while VPP is absent (exponential backoff with jitter,
@@ -220,6 +230,7 @@ internal/telemetry/  ClickHouse HTTP sink, per-table batchers, disk spill/replay
 internal/deviceid/   stable appliance UUID (<data_dir>/device-id)
 internal/ipfix/      IPFIX/NetFlow v9 collector: GoFlow2 decoder, Gencore IE mapper, session-context join → flows
 internal/eve/        Suricata EVE consumer (unix socket) → ids_alerts, dns/tls/http_events
+internal/syslogfwd/  SIEM forwarding of audit entries and IDS alerts (RFC 5424 / CEF / JSON over UDP, TCP, TLS)
 internal/support/    support bundle (tar.gz, redaction, best-effort collectors, manifest)
 internal/correlate/  session correlation engine (ADR-0013): incremental INSERT…SELECT into sessions, watermark
 internal/identity/   client identity sources → client_identity (Kea DHCPv4 leases via the control socket)

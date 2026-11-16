@@ -43,6 +43,8 @@ type Options struct {
 	// AlertPolicy / EventPolicy for the tables (alerts evict-oldest, protocol events drop-newest).
 	AlertPolicy telemetry.Policy
 	EventPolicy telemetry.Policy
+	// OnAlert is called for every alert record (SIEM forwarding); it must not block.
+	OnAlert func(*Event)
 }
 
 // Consumer is a telemetry.Source reading Suricata EVE over a unix socket.
@@ -254,6 +256,9 @@ func (c *Consumer) handle(line []byte, tb *tables, device string) {
 	case ev.EventType == "alert" && ev.Alert != nil:
 		c.mLines.WithLabelValues("alert").Inc()
 		push(tb.alerts, alertRow(&ev, line, device, now))
+		if c.opts.OnAlert != nil {
+			c.opts.OnAlert(&ev)
+		}
 	case ev.EventType == "dns" && ev.DNS != nil:
 		c.mLines.WithLabelValues("dns").Inc()
 		for _, r := range dnsRows(&ev, device, now) {

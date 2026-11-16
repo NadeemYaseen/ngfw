@@ -117,3 +117,17 @@ func TestRotation(t *testing.T) {
 		t.Fatalf("head after reopen = %d", seq)
 	}
 }
+
+func TestOnAppendHook(t *testing.T) {
+	noSync := false
+	var got []Entry
+	l, err := Open(t.TempDir(), Options{Sync: &noSync, OnAppend: func(e Entry) { got = append(got, e) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	e, _ := l.Append(Entry{Action: "auth.login", Result: ResultDenied})
+	if len(got) != 1 || got[0].Seq != e.Seq || got[0].Hash != e.Hash {
+		t.Fatalf("hook entries = %+v", got)
+	}
+}

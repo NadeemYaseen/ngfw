@@ -13,6 +13,7 @@ const SECTIONS = [
   { path: '/network/bridges', label: 'network.bridges' },
   { path: '/network/dhcp/relay', label: 'network.dhcp.relay' },
   { path: '/vpn', label: 'vpn (IPsec, WireGuard)' },
+  { path: '/system/logging', label: 'system.logging (remote syslog / SIEM)' },
 ] as const
 
 function lookup(doc: unknown, path: string): unknown {

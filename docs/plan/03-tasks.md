@@ -127,7 +127,7 @@ Owner column is filled when staffing is known.
 | TEL-08 | GeoIP/ASN enrichment (DB-IP Lite / IPinfo Lite) with attribution, monthly update job | 3 | S | TEL-03 | todo |
 | TEL-09 | Third-party flow ingestion in Central (routers/switches), sampling normalization, interface naming via SNMP (optional) | 3 | M | CEN-06 | todo |
 | TEL-10 | Anomaly baselines (per client/app/zone EWMA + seasonal), alert rules, tunable | 3 | M | TEL-07 | todo |
-| TEL-11 | Syslog/CEF/JSON export of alerts/logs; SIEM connectors | 3 | S | TEL-06 | todo |
+| TEL-11 | Syslog/CEF/JSON export of alerts/logs; SIEM connectors. 2026-11-16: `agent/internal/syslogfwd` forwards audit entries and IDS alerts to `system.logging.remote` (RFC 5424 with structured data, CEF, JSON; UDP, TCP and TLS with octet counting; bounded drop-oldest queues; reconfigured on commit). Open: session export, vendor-specific connectors, the PEN in the SD-ID (Q7) | 3 | S | TEL-06 | done |
 
 ## CAP — Forensics and capture
 
