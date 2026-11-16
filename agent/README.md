@@ -60,7 +60,8 @@ environment variable `GENCORE_AGENT_<KEY>` (e.g. `GENCORE_AGENT_VPP_API_SOCKET`)
     "disk_quota_bytes": 536870912,
     "health_interval": "10s",
     "ipfix_listen": "127.0.0.1:4739",
-    "ipfix_pen": 0
+    "ipfix_pen": 0,
+    "eve_socket": "/run/gencore/suricata-eve.sock"
   },
   "api": {
     "disabled": false,
@@ -141,6 +142,17 @@ records (enterprise IEs under `telemetry.ipfix_pen`), joins them on the 5-tuple 
 `gencore_ipfix_joins_total{result}`, `gencore_ipfix_errors_total{reason}`,
 `gencore_ipfix_session_contexts`. Design: `docs/plan/06-ipfix-design.md`.
 
+The EVE consumer (`internal/eve`, IDS-05) listens on `telemetry.eve_socket` (default
+`/run/gencore/suricata-eve.sock`, mode 0660) for Suricata's EVE output and writes `ids_alerts`,
+`dns_events` (EVE DNS v2 and v3), `tls_events` and `http_events`. Suricata side: `engines/suricata/suricata.yaml.tmpl` already points its `eve-log` output
+(`filetype: unix_stream`) at this socket.
+
+The consumer never blocks Suricata; pressure is handled by the pipeline policies (alerts evict
+the oldest buffered data, protocol events likewise). `flow`, `stats` and `fileinfo` records are
+counted and skipped (flows come from IPFIX; `fileinfo` has no table in schema v1). Session ids
+and zones are filled by the correlation engine (TEL-06) from `flow_id` and the 5-tuple. Metrics:
+`gencore_eve_events_total{type}`, `gencore_eve_errors_total{reason}`, `gencore_eve_connections`.
+
 ## VPP connection behaviour
 
 `internal/vppconn.Manager` keeps retrying while VPP is absent (exponential backoff with jitter,
@@ -187,6 +199,7 @@ internal/events/     non-blocking in-process event bus
 internal/telemetry/  ClickHouse HTTP sink, per-table batchers, disk spill/replay, device_health source
 internal/deviceid/   stable appliance UUID (<data_dir>/device-id)
 internal/ipfix/      IPFIX/NetFlow v9 collector: GoFlow2 decoder, Gencore IE mapper, session-context join → flows
+internal/eve/        Suricata EVE consumer (unix socket) → ids_alerts, dns/tls/http_events
 internal/health/     /healthz /readyz /version /metrics, readiness check registry
 internal/vppconn/    VPP binary API connection manager, backoff, stats reader
 internal/version/    build info

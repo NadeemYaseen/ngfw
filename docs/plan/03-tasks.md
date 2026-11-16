@@ -103,7 +103,7 @@ Owner column is filled when staffing is known.
 | IDS-02 | gsteer plugin: per-zone-pair inspection mode (none/IDS/IPS), symmetric flow hash → N memif queue pairs, copy vs divert, return-path reinjection, fail-open/closed, health watchdog | 2 | L | DP-06, FW-02 | todo |
 | IDS-03 | Suricata DPDK memif capture config generator (N workers ↔ N memif), IPS copy-mode, mempool sizing; reload without packet loss | 2 | M | IDS-01, IDS-02 | todo |
 | IDS-04 | Elephant-flow/app bypass: gdpi-driven and byte-count-driven bypass marking in gsteer; Suricata bypass events | 2 | M | IDS-02, DPI-03 | todo |
-| IDS-05 | EVE consumer in agent: unix socket, schema mapping → ClickHouse `ids_alerts`, `dns/tls/http_events`, `fileinfo`; backpressure | 2 | M | AGT-05 | todo |
+| IDS-05 | EVE consumer in agent: unix socket, schema mapping → ClickHouse `ids_alerts`, `dns/tls/http_events`, `fileinfo`; backpressure. 2026-11-16: `agent/internal/eve` (unix_stream listener, alert/DNS v2+v3/TLS/HTTP mapping with size limits, non-blocking pushes under AGT-05 policies, fuzzed). Open: `fileinfo` needs a schema v2 table; end-to-end check with Suricata 8 in the lab (IDS-01) | 2 | M | AGT-05 | doing |
 | IDS-06 | Rule management: sources (ET Open, abuse.ch, Gencore, custom upload), scheduled fetch, categories→profiles, enable/disable/drop conversion, suppression/threshold, rule validation (`-T`), reload | 2 | L | IDS-01 | todo |
 | IDS-07 | Ruleset license audit automation: parse headers per release, record GPL SIDs, generate NOTICE | 2 | S | IDS-06 | todo |
 | IDS-08 | IPS profiles attachable to firewall rules (FW-01), per-rule alert/drop policy, UI | 2 | M | IDS-06, FW-01 | todo |

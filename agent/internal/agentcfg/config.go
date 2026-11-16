@@ -100,6 +100,9 @@ type Telemetry struct {
 	IPFIXListen string `json:"ipfix_listen"`
 	// IPFIXPEN is the enterprise number of the Gencore IEs (0 = lab placeholder 0xFFFF).
 	IPFIXPEN uint32 `json:"ipfix_pen"`
+	// EVESocket is the unix socket Suricata's eve-log (filetype unix_stream) connects to
+	// ("" disables the EVE consumer).
+	EVESocket string `json:"eve_socket"`
 }
 
 // Config is the agent process configuration.
@@ -143,6 +146,7 @@ func Default() Config {
 			DiskQuotaBytes: 512 << 20,
 			HealthInterval: Duration(10 * time.Second),
 			IPFIXListen:    "127.0.0.1:4739",
+			EVESocket:      "/run/gencore/suricata-eve.sock",
 		},
 	}
 }
@@ -225,6 +229,7 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) error {
 	str("TELEMETRY_USERNAME", &c.Telemetry.Username)
 	str("TELEMETRY_PASSWORD_FILE", &c.Telemetry.PasswordFile)
 	str("TELEMETRY_IPFIX_LISTEN", &c.Telemetry.IPFIXListen)
+	str("TELEMETRY_EVE_SOCKET", &c.Telemetry.EVESocket)
 	if v, ok := lookup(EnvPrefix + "TELEMETRY_DISABLED"); ok {
 		c.Telemetry.Disabled = v == "1" || strings.EqualFold(v, "true")
 	}
@@ -307,6 +312,9 @@ func (c *Config) Validate() error {
 		}
 		if c.Telemetry.HealthInterval <= 0 {
 			errs = append(errs, errors.New("telemetry.health_interval must be > 0"))
+		}
+		if c.Telemetry.EVESocket != "" && (!strings.HasPrefix(c.Telemetry.EVESocket, "/") || len(c.Telemetry.EVESocket) > 100) {
+			errs = append(errs, fmt.Errorf("telemetry.eve_socket must be an absolute path of at most 100 bytes, got %q", c.Telemetry.EVESocket))
 		}
 		if c.Telemetry.IPFIXListen != "" {
 			if _, _, err := net.SplitHostPort(c.Telemetry.IPFIXListen); err != nil {

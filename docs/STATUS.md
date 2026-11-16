@@ -13,15 +13,30 @@ Update at the end of every working session. Newest entry first.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 renderer framework (govpp shadow model, reconciliation) implementing `configstore.Applier`
-     (needs the first VPP build); IDS-05 EVE consumer as the next telemetry source, TEL-01 stats
-     exporter, and UI-03/UI-04 (networking and policy pages) can proceed now. TEL-03 needs a lab
-     run against real flowprobe export (INF-03) and the production PEN (Q7) to close.
+     (needs the first VPP build); TEL-01 stats exporter, TEL-05 identity sources and UI-03/UI-04
+     (networking and policy pages) can proceed now. TEL-03 and IDS-05 need lab runs against real
+     flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
   5. Run the first full VPP build on the CI runner (`dataplane-nightly.yml`); this box lacks the disk.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — IDS-05 Suricata EVE consumer (Claude)
+
+- `agent/internal/eve`: unix-stream listener for Suricata `eve-log` (stale socket cleanup,
+  0660 mode, connection cap, socket removed on shutdown), bounded line reader (oversized records
+  skipped and counted), mapping of `alert` → `ids_alerts` (sid/gid/rev, action, severity,
+  flattened metadata, ruleset from `gencore_ruleset` metadata, printable payload, raw JSON capped
+  at 64 KiB), `dns` v2 and v3 → `dns_events` (one row per query, answers capped, minimum TTL),
+  `tls` → `tls_events` (normalised SHA-1 fingerprint, cert validity, JA3/JA4), `http` →
+  `http_events`. All strings length-bounded at rune boundaries.
+- Pushes are non-blocking; the AGT-05 policies decide what is dropped. Wired into the agent via
+  `telemetry.eve_socket`. Tests (mapping, helpers, real unix socket with split writes and the
+  connection cap) and a fuzz target (no crash).
+- IDS-05 → doing: `fileinfo` needs a schema v2 table, and the consumer needs a lab run against
+  Suricata 8 (IDS-01).
 
 ### 2026-11-16 — TEL-03 embedded IPFIX collector (Claude)
 
