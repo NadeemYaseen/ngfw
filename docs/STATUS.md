@@ -26,6 +26,17 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — UI-08 slice 2: Central configuration, users and audit pages (Claude)
+
+- Configuration page: templates and policy packages with JSON editors that parse as you type
+  and block saving invalid JSON; server problems are shown. Editors remount per item (no state
+  sync in effects).
+- Assignment card on group and device pages (template, package, variables, device override
+  patch); group page with members and group deploy results per device.
+- Users page (create with global or group-scoped role, disable or enable, MFA reset, delete) and
+  audit log (paging, chain verification). Navigation hides entries the caller cannot use.
+- 5 more vitest cases (54 total).
+
 ### 2026-11-16 — UI-08 slice 1: Central web UI (Claude)
 
 - `web/central.html` + `web/src/central/`: a second single-page app on the shared design

@@ -3,11 +3,15 @@ import { t } from '../i18n'
 import { CentralShell } from './Shell'
 import { DeviceDetail } from './pages/DeviceDetail'
 import { Devices } from './pages/Devices'
+import { Audit } from './pages/Audit'
+import { ConfigObjects } from './pages/ConfigObjects'
 import { Enrollment } from './pages/Enrollment'
+import { GroupDetail } from './pages/GroupDetail'
 import { Groups } from './pages/Groups'
 import { CentralLogin } from './pages/Login'
+import { Users } from './pages/Users'
 
-/** Gencore Central routes (UI-08 slice 1). */
+/** Gencore Central routes (UI-08). */
 export function CentralApp() {
   return (
     <Routes>
@@ -17,6 +21,10 @@ export function CentralApp() {
         <Route path="devices" element={<Devices />} />
         <Route path="devices/:id" element={<DeviceDetail />} />
         <Route path="groups" element={<Groups />} />
+        <Route path="groups/:id" element={<GroupDetail />} />
+        <Route path="config" element={<ConfigObjects />} />
+        <Route path="users" element={<Users />} />
+        <Route path="audit" element={<Audit />} />
         <Route path="enrollment" element={<Enrollment />} />
         <Route path="*" element={<p className="gc-empty">{t('app.notFound')}</p>} />
       </Route>

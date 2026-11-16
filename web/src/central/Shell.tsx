@@ -4,12 +4,22 @@ import { useTheme } from '../design/theme/ThemeProvider'
 import { t } from '../i18n'
 import type { MessageKey } from '../i18n'
 import '../layout/shell.css'
+import { can } from './access'
+import type { Me } from './api'
 import { useCentralAuth } from './auth'
 
-const NAV: Array<{ to: string; key: MessageKey }> = [
+/** Navigation; `need` hides entries the caller cannot use (the API enforces it regardless). */
+const NAV: Array<{ to: string; key: MessageKey; need?: (me: Me) => boolean }> = [
   { to: '/devices', key: 'central.nav.devices' },
   { to: '/groups', key: 'central.nav.groups' },
-  { to: '/enrollment', key: 'central.nav.enrollment' },
+  { to: '/config', key: 'central.nav.config' },
+  {
+    to: '/enrollment',
+    key: 'central.nav.enrollment',
+    need: (me) => can(me, 'operator') || me.bindings.some((b) => b.role !== 'auditor'),
+  },
+  { to: '/users', key: 'central.nav.users', need: (me) => can(me, 'admin') },
+  { to: '/audit', key: 'central.nav.audit', need: (me) => can(me, 'auditor') },
 ]
 
 /** Requires a session; restricted sessions (admin without MFA) see a notice instead of pages. */
@@ -32,7 +42,7 @@ export function CentralShell() {
         </div>
         <nav aria-label={t('nav.primary')}>
           <ul className="gc-nav">
-            {NAV.map((item) => (
+            {NAV.filter((item) => !item.need || (me && item.need(me))).map((item) => (
               <li key={item.to}>
                 <NavLink
                   to={item.to}

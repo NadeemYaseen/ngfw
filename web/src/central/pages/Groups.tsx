@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { Alert, Button, Card, DataTable, Dialog, Input, PageHeader } from '../../design/components'
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
@@ -28,7 +29,13 @@ export function Groups() {
     onError: (e) => setNotice(errorMessage(e)),
   })
   const columns: Column<Group>[] = [
-    { id: 'name', header: t('central.groups.name'), accessor: (g) => g.name, sortable: true },
+    {
+      id: 'name',
+      header: t('central.groups.name'),
+      accessor: (g) => g.name,
+      sortable: true,
+      cell: (g) => <Link to={`/groups/${g.id}`}>{g.name}</Link>,
+    },
     { id: 'description', header: t('central.groups.description'), accessor: (g) => g.description },
     {
       id: 'devices',

@@ -153,6 +153,67 @@ export interface Provider {
   name: string
 }
 
+export interface Template {
+  id: string
+  name: string
+  description: string
+  document: unknown
+  defaults: Record<string, unknown>
+  revision: number
+  updated_by: string
+  updated_at: string
+}
+
+export interface PolicyPackage {
+  id: string
+  name: string
+  description: string
+  document: unknown
+  revision: number
+  updated_by: string
+  updated_at: string
+}
+
+export interface Assignment {
+  template_id: string | null
+  package_id: string | null
+  variables: Record<string, unknown>
+  overrides?: unknown
+}
+
+export interface DeployResult {
+  device_id: string
+  name: string
+  version?: ConfigVersion
+  error?: string
+  problems?: ConfigProblem[]
+}
+
+export interface User {
+  id: string
+  username: string
+  display_name: string
+  email: string
+  source: 'local' | 'oidc' | 'saml'
+  disabled: boolean
+  mfa_enabled: boolean
+  locked_until: string | null
+  last_login: string | null
+  bindings: Binding[]
+}
+
+export interface AuditEntry {
+  seq: number
+  ts: string
+  actor: string
+  method: string
+  action: string
+  target: string
+  result: 'success' | 'failure' | 'denied'
+  status: number
+  src_ip: string
+}
+
 export const api = {
   me: () => call<Me>('/api/v1/auth/me', { quiet401: true }),
   login: (username: string, password: string, otp?: string) =>
@@ -193,4 +254,68 @@ export const api = {
   }) => call<CreatedEnrollToken>('/api/v1/enrollment-tokens', { method: 'POST', body }),
   revokeEnrollToken: (id: string) =>
     call<void>(`/api/v1/enrollment-tokens/${id}`, { method: 'DELETE' }),
+
+  templates: () => call<Template[]>('/api/v1/templates'),
+  saveTemplate: (
+    id: string | null,
+    body: {
+      name: string
+      description: string
+      document: unknown
+      defaults: Record<string, unknown>
+    },
+  ) =>
+    id
+      ? call<Template>(`/api/v1/templates/${id}`, { method: 'PUT', body })
+      : call<Template>('/api/v1/templates', { method: 'POST', body }),
+  deleteTemplate: (id: string) => call<void>(`/api/v1/templates/${id}`, { method: 'DELETE' }),
+  packages: () => call<PolicyPackage[]>('/api/v1/policy-packages'),
+  savePackage: (
+    id: string | null,
+    body: { name: string; description: string; document: unknown },
+  ) =>
+    id
+      ? call<PolicyPackage>(`/api/v1/policy-packages/${id}`, { method: 'PUT', body })
+      : call<PolicyPackage>('/api/v1/policy-packages', { method: 'POST', body }),
+  deletePackage: (id: string) => call<void>(`/api/v1/policy-packages/${id}`, { method: 'DELETE' }),
+  groupConfig: (id: string) => call<Assignment>(`/api/v1/groups/${id}/config`),
+  setGroupConfig: (id: string, a: Assignment) =>
+    call<Assignment>(`/api/v1/groups/${id}/config`, { method: 'PUT', body: a }),
+  deviceConfig: (id: string) => call<Assignment>(`/api/v1/devices/${id}/config`),
+  setDeviceConfig: (id: string, a: Assignment) =>
+    call<Assignment>(`/api/v1/devices/${id}/config`, { method: 'PUT', body: a }),
+  groupDeploy: (id: string, message: string) =>
+    call<DeployResult[]>(`/api/v1/groups/${id}/config/deploy`, {
+      method: 'POST',
+      body: { message },
+    }),
+
+  users: () => call<User[]>('/api/v1/users'),
+  createUser: (body: {
+    username: string
+    display_name: string
+    password: string
+    bindings: Binding[]
+  }) => call<User>('/api/v1/users', { method: 'POST', body }),
+  setUserDisabled: (id: string, disabled: boolean) =>
+    call<User>(`/api/v1/users/${id}`, { method: 'PATCH', body: { disabled } }),
+  setBindings: (id: string, bindings: Binding[]) =>
+    call<User>(`/api/v1/users/${id}/bindings`, { method: 'PUT', body: bindings }),
+  resetMfa: (id: string) => call<void>(`/api/v1/users/${id}/mfa`, { method: 'DELETE' }),
+  deleteUser: (id: string) => call<void>(`/api/v1/users/${id}`, { method: 'DELETE' }),
+
+  audit: (before?: number) =>
+    call<{ entries: AuditEntry[] }>('/api/v1/audit', { query: { before, limit: 100 } }),
+  verifyAudit: () =>
+    call<{ entries: number; valid: boolean; error?: string }>('/api/v1/audit/verify'),
+}
+
+/** Parses JSON typed by an operator; returns an error message instead of throwing. */
+export function parseJSON(text: string): { value?: unknown; error?: string } {
+  if (!text.trim()) return { value: {} }
+  try {
+    return { value: JSON.parse(text) as unknown }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'invalid JSON' }
+  }
 }

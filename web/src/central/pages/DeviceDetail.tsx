@@ -18,6 +18,7 @@ import { api } from '../api'
 import type { ConfigVersion, Preview } from '../api'
 import { can } from '../access'
 import { useCentralAuth } from '../auth'
+import { AssignmentCard } from './AssignmentCard'
 import { configBadge, isOnline } from './deviceState'
 
 /** One device: identity and health, enrolment approval, configuration preview/deploy, versions. */
@@ -193,6 +194,7 @@ export function DeviceDetail() {
           {d.config.drift && <Alert tone="warning">{t('central.config.driftHelp')}</Alert>}
         </Card>
       </div>
+      <AssignmentCard scope="device" id={d.id} writable={operator} />
       <Card title={t('central.versions.title')} flush>
         <DataTable
           columns={columns}
