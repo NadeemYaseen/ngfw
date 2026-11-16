@@ -30,15 +30,37 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.database.existingSecret }}
                   key: {{ .Values.database.secretKey }}
+            {{- if .Values.deviceCA.existingSecret }}
+            - name: GENCORE_CENTRAL_CA_DIR
+              value: /var/lib/gencore-central/ca
+            - name: GENCORE_CENTRAL_DEVICE_LISTEN
+              value: ":8443"
+            - name: GENCORE_CENTRAL_DEVICE_HOSTNAMES
+              value: {{ .Values.deviceCA.hostnames | quote }}
+            {{- end }}
           ports:
             - { name: http, containerPort: 8080 }
+            {{- if .Values.deviceCA.existingSecret }}
+            - { name: device, containerPort: 8443 }
+            {{- end }}
           livenessProbe:
             httpGet: { path: /healthz, port: http }
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5
           resources: {{- toYaml .Values.resources | nindent 12 }}
+          {{- if .Values.deviceCA.existingSecret }}
+          volumeMounts:
+            - { name: device-ca, mountPath: /var/lib/gencore-central/ca, readOnly: true }
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
+      {{- if .Values.deviceCA.existingSecret }}
+      volumes:
+        - name: device-ca
+          secret:
+            secretName: {{ .Values.deviceCA.existingSecret }}
+            defaultMode: 0400
+      {{- end }}

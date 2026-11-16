@@ -49,6 +49,8 @@ type Operation struct {
 	NotFound bool
 	// Errors lists additional component responses (e.g. ServiceUnavailable, TooManyRequests).
 	Errors []string
+	// Security overrides the document-level requirement for a non-public operation.
+	Security []map[string][]string
 }
 
 // Document holds the document-level fields.
@@ -240,6 +242,10 @@ func Generate(d Document, ops []Operation) ([]byte, error) {
 		names := []string{"BadRequest", "InternalServerError"}
 		if !rt.Public {
 			names = append(names, "Unauthorized", "Forbidden")
+			if rt.Security != nil {
+				sec := rt.Security
+				op.Security = &sec
+			}
 		} else {
 			op.Security = &[]map[string][]string{}
 		}

@@ -8,13 +8,14 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01. **Doing:** IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0014.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02. **Doing:** IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0015.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
      pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
      remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now.
-     Central: CEN-02 enrolment (internal CA, device certs) and CEN-03 IAM build on CEN-01. OS-01 must ship an agent.json with
+     Central: CEN-03 IAM (OIDC/SAML, MFA, scoped RBAC) and CEN-04 policy/config push are next;
+     CEN-04 adds the gRPC streams on the device listener from ADR-0015. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
@@ -23,6 +24,24 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — CEN-02 enrolment and device identity (Claude)
+
+- ADR-0015: internal ECDSA P-256 device CA; agent-generated keys and CSRs; 90-day certificates
+  with `urn:gencore:device:<uuid>` SANs; trust anchored by an out-of-band CA fingerprint; device
+  status and current serial checked on every call (no CRL); HTTPS/JSON device channel in v1,
+  gRPC streams with CEN-04/CEN-06.
+- Central: migration 002, `init-ca`, enrolment tokens API (auto-approve admin-only), approve and
+  reset, device listener (TLS 1.3, client certificates verified against the CA) with enrol,
+  renew and heartbeat; renewal keeps the previous serial valid until the new one is used, so a
+  lost response cannot strand a device. Device JSON now shows enrolment, certificate and health.
+- Agent: `gencore-agent enroll`, `agent/internal/central` (CA fingerprint pinning, key reuse
+  while polling, atomic renewal with crash recovery, heartbeat loop with health and running
+  version, `central` health check).
+- Tests: store lifecycle on PostgreSQL (approval, polling, token reuse, serial binding, disable,
+  reset, grace window); end-to-end test builds and runs the real `gencore-central`, enrols the
+  agent package through approval, heartbeats, renews and is refused once disabled. Compose and
+  Helm expose the device listener and mount the CA.
 
 ### 2026-11-16 — CEN-01 Gencore Central skeleton (Claude)
 

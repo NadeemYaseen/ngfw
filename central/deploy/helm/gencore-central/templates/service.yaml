@@ -8,6 +8,19 @@ spec:
   selector: {{- include "gc.selector" . | nindent 4 }}
   ports:
     - { name: http, port: {{ .Values.service.port }}, targetPort: http }
+{{- if .Values.deviceCA.existingSecret }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "gc.name" . }}-device
+  labels: {{- include "gc.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.deviceService.type }}
+  selector: {{- include "gc.selector" . | nindent 4 }}
+  ports:
+    - { name: device, port: {{ .Values.deviceService.port }}, targetPort: device }
+{{- end }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

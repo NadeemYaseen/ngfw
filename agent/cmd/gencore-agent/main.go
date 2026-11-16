@@ -36,6 +36,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/auth"
 	"github.com/gencore/ngfw/agent/internal/backup"
+	"github.com/gencore/ngfw/agent/internal/central"
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/correlate"
 	"github.com/gencore/ngfw/agent/internal/deviceid"
@@ -52,6 +53,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/agent/internal/vppmetrics"
 	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/enroll"
 	webui "github.com/gencore/ngfw/web"
 )
 
@@ -77,6 +79,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runBackup(args[1:], stdout, stderr)
 		case "restore":
 			return runRestore(args[1:], stdout, stderr)
+		case "enroll":
+			return runEnroll(args[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("gencore-agent", flag.ContinueOnError)
@@ -198,7 +202,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	components := 2
-	errCh := make(chan error, 4)
+	errCh := make(chan error, 5)
 	go func() { errCh <- wrap("health server", hs.Serve(ctx)) }()
 	go func() { errCh <- wrap("vpp connection manager", vpp.Run(ctx)) }()
 	go publishVPPState(ctx, vpp, bus)
@@ -211,6 +215,30 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 		components++
 		go func() { errCh <- wrap("telemetry pipeline", runTelemetry(ctx)) }()
+	}
+
+	// Device channel to Gencore Central once enrolled (CEN-02, ADR-0015).
+	if err := central.RecoverPair(cfg.DataDir); err != nil {
+		log.Error("cannot recover interrupted certificate renewal", "err", err)
+	}
+	if cc, err := central.Open(cfg.DataDir, log); err == nil {
+		checks.Register("central", cc.Health)
+		components++
+		go func() {
+			errCh <- wrap("central device channel", cc.Run(ctx, func(ctx context.Context) enroll.Heartbeat {
+				results, ok := checks.Run(ctx, 2*time.Second)
+				failing := map[string]string{}
+				for _, r := range results {
+					if !r.OK && r.Name != "central" {
+						failing[r.Name] = r.Error
+					}
+				}
+				c, meta := store.Running()
+				return enroll.Heartbeat{AgentVersion: version.Version, RunningVersion: int64(meta.N), Hostname: c.System.Hostname, Healthy: ok || len(failing) == 0, Checks: failing}
+			}))
+		}()
+	} else if !errors.Is(err, central.ErrNotEnrolled) {
+		log.Error("Central enrolment state unreadable; device channel disabled", "err", err)
 	}
 
 	if !cfg.API.Disabled {
@@ -673,6 +701,75 @@ func readPassphrase(path string) (string, error) {
 		return "", err
 	}
 	return strings.TrimRight(string(b), "\r\n"), nil
+}
+
+// runEnroll implements "gencore-agent enroll --central URL --token gce_… --ca-fingerprint sha256:…
+// [--name n] [--serial s] [--wait 10m]". It enrols the appliance with Gencore Central; the running
+// agent picks the device channel up on its next start.
+func runEnroll(args []string, stdout, stderr *os.File) int {
+	fs := flag.NewFlagSet("enroll", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cfgPath := fs.String("config", "/etc/gencore/agent.json", "agent process config")
+	url := fs.String("central", "", "Central device listener URL (https://host:8443)")
+	token := fs.String("token", "", "enrolment token (gce_…)")
+	tokenFile := fs.String("token-file", "", "read the enrolment token from a file instead")
+	fp := fs.String("ca-fingerprint", "", "SHA-256 fingerprint of Central's device CA, as shown with the token")
+	name := fs.String("name", "", "proposed device name (default: running hostname)")
+	serial := fs.String("serial", "", "hardware serial (default: DMI product serial when readable)")
+	wait := fs.Duration("wait", 10*time.Minute, "how long to wait for manual approval")
+	if err := fs.Parse(args); err != nil {
+		return exitConfig
+	}
+	if *tokenFile != "" {
+		b, err := os.ReadFile(*tokenFile)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitConfig
+		}
+		*token = strings.TrimSpace(string(b))
+	}
+	if *url == "" || *token == "" || *fp == "" {
+		fmt.Fprintln(stderr, "enroll: --central, --token (or --token-file) and --ca-fingerprint are required")
+		return exitConfig
+	}
+	cfg, err := agentcfg.Load(*cfgPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "config error: %v\n", err)
+		return exitConfig
+	}
+	id, err := deviceid.Load(cfg.DataDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitStartup
+	}
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+	if *name == "" {
+		if st, err := configstore.OpenReadOnly(filepath.Join(cfg.DataDir, "config"), log); err == nil {
+			if c, _ := st.Running(); c != nil {
+				*name = c.System.Hostname
+			}
+			_ = st.Close()
+		}
+	}
+	if *serial == "" {
+		if b, err := os.ReadFile("/sys/class/dmi/id/product_serial"); err == nil {
+			*serial = strings.TrimSpace(string(b))
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	err = central.Enroll(ctx, central.EnrollOptions{DataDir: cfg.DataDir, URL: *url, Token: *token, CAFingerprint: *fp,
+		DeviceID: id, Name: *name, Serial: *serial, Version: version.Version, Wait: *wait, Logger: log})
+	if errors.Is(err, central.ErrPending) {
+		fmt.Fprintln(stderr, "enrolment is awaiting approval in Central; approve it there and run this command again")
+		return exitRunFailed
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "enroll: %v\n", err)
+		return exitRunFailed
+	}
+	fmt.Fprintf(stdout, "enrolled as device %s; restart gencore-agent to start the device channel\n", id)
+	return exitOK
 }
 
 // runBackup implements "gencore-agent backup -out file [-include-secrets] [-include-history]

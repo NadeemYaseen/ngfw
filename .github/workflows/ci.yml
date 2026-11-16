@@ -89,14 +89,16 @@ jobs:
       - name: integration tests
         env:
           GENCORE_PG_URL: postgres://postgres:ci@127.0.0.1:5432/central?sslmode=disable
-        run: go test -race -count=1 ./central/...
+        run: |
+          go test -race -count=1 ./central/...
+          go test -count=1 -run Enrollment ./agent/internal/integration/
       - name: container image
         run: docker build -f central/Dockerfile -t gencore/central:ci .
       - name: compose file
         run: docker compose -f central/deploy/compose/docker-compose.yml config -q
       - uses: azure/setup-helm@v4
       - name: helm lint
-        run: helm lint central/deploy/helm/gencore-central && helm template t central/deploy/helm/gencore-central --set ingress.enabled=true > /dev/null
+        run: helm lint central/deploy/helm/gencore-central && helm template t central/deploy/helm/gencore-central --set ingress.enabled=true --set deviceCA.existingSecret=ca > /dev/null
   docs:
     runs-on: ubuntu-latest
     steps:

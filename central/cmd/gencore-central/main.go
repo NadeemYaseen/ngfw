@@ -3,6 +3,7 @@
 //	gencore-central serve          migrate the database and serve the API
 //	gencore-central migrate        apply pending migrations and exit
 //	gencore-central create-token   issue an API token (bootstrap: the first admin token)
+//	gencore-central init-ca        create the device CA in GENCORE_CENTRAL_CA_DIR (never overwrites)
 //	gencore-central openapi        print the OpenAPI document
 //	gencore-central version
 //
@@ -12,6 +13,9 @@
 //	GENCORE_CENTRAL_LISTEN       listen address (default :8080)
 //	GENCORE_CENTRAL_TLS_CERT/KEY serve HTTPS when both are set (otherwise TLS terminates at the ingress)
 //	GENCORE_CENTRAL_LOG_LEVEL    debug | info | warn | error
+//	GENCORE_CENTRAL_CA_DIR       device CA directory (ca.crt, ca.key); enables the device listener
+//	GENCORE_CENTRAL_DEVICE_LISTEN    device listener address (default :8443, mTLS)
+//	GENCORE_CENTRAL_DEVICE_HOSTNAMES comma-separated names/IPs agents use to reach Central
 package main
 
 import (
@@ -30,9 +34,11 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/api"
+	"github.com/gencore/ngfw/central/internal/ca"
 	"github.com/gencore/ngfw/central/internal/db"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/central/migrations"
+	"github.com/gencore/ngfw/pkg/enroll"
 )
 
 // version is set at build time (-ldflags "-X main.version=…").
@@ -44,7 +50,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: gencore-central serve|migrate|create-token|openapi|version")
+		fmt.Fprintln(stderr, "usage: gencore-central serve|migrate|create-token|init-ca|openapi|version")
 		return 2
 	}
 	log := newLogger(stderr)
@@ -56,9 +62,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, version)
 	case "openapi":
 		var doc []byte
-		doc, err = api.New(nil, log, version).OpenAPI()
+		doc, err = api.New(nil, nil, log, version).OpenAPI()
 		if err == nil {
 			_, err = stdout.Write(doc)
+		}
+	case "init-ca":
+		dir := os.Getenv("GENCORE_CENTRAL_CA_DIR")
+		if dir == "" {
+			fmt.Fprintln(stderr, "GENCORE_CENTRAL_CA_DIR is required")
+			return 2
+		}
+		var c *ca.CA
+		if c, err = ca.Init(dir, "Gencore"); err == nil {
+			fmt.Fprintln(stdout, enroll.Fingerprint(c.Cert))
 		}
 	case "migrate":
 		err = withDB(ctx, log, func(*store.Store) error { return nil })
@@ -81,7 +97,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return nil
 		})
 	case "serve":
-		err = withDB(ctx, log, func(s *store.Store) error { return serve(ctx, log, s) })
+		var authority *ca.CA
+		if dir := os.Getenv("GENCORE_CENTRAL_CA_DIR"); dir != "" {
+			if authority, err = ca.Load(dir); err != nil {
+				break
+			}
+		}
+		err = withDB(ctx, log, func(s *store.Store) error { return serve(ctx, log, s, authority) })
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n", args[0])
 		return 2
@@ -143,13 +165,14 @@ func withDB(ctx context.Context, log *slog.Logger, fn func(*store.Store) error) 
 	return fn(store.New(pool))
 }
 
-func serve(ctx context.Context, log *slog.Logger, s *store.Store) error {
+func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.CA) error {
 	if n, err := s.CountTokens(ctx); err == nil && n == 0 {
 		log.Warn("no API tokens exist; create the first admin token with `gencore-central create-token`")
 	}
+	h := api.New(s, authority, log, version)
 	srv := &http.Server{
 		Addr:              env("GENCORE_CENTRAL_LISTEN", ":8080"),
-		Handler:           api.New(s, log, version),
+		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -157,9 +180,10 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store) error {
 		MaxHeaderBytes:    64 << 10,
 	}
 	cert, key := os.Getenv("GENCORE_CENTRAL_TLS_CERT"), os.Getenv("GENCORE_CENTRAL_TLS_KEY")
-	errc := make(chan error, 1)
+	servers := []*http.Server{srv}
+	errc := make(chan error, 2)
 	go func() {
-		log.Info("serving", "addr", srv.Addr, "tls", cert != "", "version", version)
+		log.Info("serving operator API", "addr", srv.Addr, "tls", cert != "", "version", version)
 		if cert != "" && key != "" {
 			srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 			errc <- srv.ListenAndServeTLS(cert, key)
@@ -167,6 +191,29 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store) error {
 			errc <- srv.ListenAndServe()
 		}
 	}()
+	if authority == nil {
+		log.Warn("GENCORE_CENTRAL_CA_DIR not set: device enrolment and the device listener are disabled")
+	} else {
+		var hosts []string
+		for _, h := range strings.Split(env("GENCORE_CENTRAL_DEVICE_HOSTNAMES", "localhost"), ",") {
+			if h = strings.TrimSpace(h); h != "" {
+				hosts = append(hosts, h)
+			}
+		}
+		tc, err := api.DeviceTLSConfig(authority, hosts)
+		if err != nil {
+			return err
+		}
+		dev := &http.Server{
+			Addr: env("GENCORE_CENTRAL_DEVICE_LISTEN", ":8443"), Handler: h.DeviceHandler(), TLSConfig: tc,
+			ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10,
+		}
+		servers = append(servers, dev)
+		go func() {
+			log.Info("serving device listener", "addr", dev.Addr, "hosts", hosts, "ca", enroll.Fingerprint(authority.Cert))
+			errc <- dev.ListenAndServeTLS("", "")
+		}()
+	}
 	select {
 	case err := <-errc:
 		return err
@@ -174,5 +221,11 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store) error {
 	}
 	shut, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	return srv.Shutdown(shut)
+	var firstErr error
+	for _, s := range servers {
+		if err := s.Shutdown(shut); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }

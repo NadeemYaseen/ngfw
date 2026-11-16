@@ -14,7 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gencore/ngfw/central/internal/ca"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/openapi"
 )
 
@@ -91,35 +93,64 @@ type Backend interface {
 	CreateToken(ctx context.Context, name, role, createdBy string, ttl time.Duration) (store.Token, string, error)
 	ListTokens(ctx context.Context) ([]store.Token, error)
 	RevokeToken(ctx context.Context, id string) error
+	CreateEnrollToken(ctx context.Context, name string, groupID *string, maxUses int, ttl time.Duration, autoApprove bool, createdBy string) (store.EnrollToken, string, error)
+	ListEnrollTokens(ctx context.Context) ([]store.EnrollToken, error)
+	RevokeEnrollToken(ctx context.Context, id string) error
+	Enroll(ctx context.Context, req enroll.Request, sign store.Signer) (store.EnrollResult, error)
+	ApproveDevice(ctx context.Context, id string, sign store.Signer) (store.Device, error)
+	ResetEnrollment(ctx context.Context, id string) (store.Device, error)
+	DeviceByCertificate(ctx context.Context, id, serial string) (store.Device, error)
+	RenewCertificate(ctx context.Context, id, presented, csr string, sign store.Signer) (string, error)
+	RecordHeartbeat(ctx context.Context, id string, hb enroll.Heartbeat) error
 	AppendAudit(ctx context.Context, e store.AuditEntry) (store.AuditEntry, error)
 	ListAudit(ctx context.Context, before int64, limit int) ([]store.AuditEntry, error)
 	VerifyAudit(ctx context.Context) (int64, error)
 }
 
-// Server serves the API.
+// Server serves the operator API and the device listener.
 type Server struct {
-	b       Backend
-	log     *slog.Logger
-	routes  []Route
-	mux     *http.ServeMux
-	maxBody int64
-	version string
+	b         Backend
+	ca        *ca.CA
+	log       *slog.Logger
+	routes    []Route // operator API
+	devRoutes []Route // device listener
+	mux       *http.ServeMux
+	deviceMux *http.ServeMux
+	maxBody   int64
+	version   string
 }
 
-// New builds the server.
-func New(b Backend, log *slog.Logger, version string) *Server {
+// New builds the server. authority may be nil (enrolment then answers 503).
+func New(b Backend, authority *ca.CA, log *slog.Logger, version string) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Server{b: b, log: log.With("component", "api"), mux: http.NewServeMux(), maxBody: 1 << 20, version: version}
-	s.routes = s.routeTable()
+	s := &Server{b: b, ca: authority, log: log.With("component", "api"), mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: version}
+	s.routes = append(s.routeTable(), s.enrollmentRoutes()...)
+	s.devRoutes = s.deviceRoutes()
+	notFound := func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
+	}
 	for _, rt := range s.routes {
 		s.mux.Handle(rt.Method+" "+rt.Path, s.wrap(rt))
 	}
-	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
+	s.mux.HandleFunc("/", notFound)
+	for _, rt := range s.devRoutes {
+		s.deviceMux.Handle(rt.Method+" "+rt.Path, s.wrap(rt))
+	}
+	s.deviceMux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, Health{Status: "ok", Version: s.version})
 	})
+	s.deviceMux.HandleFunc("/", notFound)
 	return s
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
 }
 
 // ServeHTTP implements http.Handler.
@@ -129,6 +160,31 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 	s.mux.ServeHTTP(w, r)
+}
+
+// statusWriter records whether a handler wrote its own response.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func written(w http.ResponseWriter) bool {
+	sw, ok := w.(*statusWriter)
+	return ok && sw.status != 0
 }
 
 func clientIP(r *http.Request) string {
@@ -142,6 +198,7 @@ func clientIP(r *http.Request) string {
 func (s *Server) wrap(rt Route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		w = &statusWriter{ResponseWriter: w}
 		r.Body = http.MaxBytesReader(w, r.Body, s.maxBody)
 		p, err := s.authenticate(r, rt)
 		var out any
@@ -156,21 +213,22 @@ func (s *Server) wrap(rt Route) http.Handler {
 				status = http.StatusNoContent
 			}
 		}
+		if rw, ok := w.(*statusWriter); ok && rw.status != 0 && err == nil && out == nil {
+			status = rw.status
+		}
 		if err != nil {
 			status = writeError(w, err)
 		} else if out != nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(status)
-			enc := json.NewEncoder(w)
-			enc.SetEscapeHTML(false)
-			_ = enc.Encode(out)
-		} else if rt.RawSuccess == nil {
+			writeJSON(w, status, out)
+		} else if rt.RawSuccess == nil && !written(w) {
 			w.WriteHeader(status)
 		}
 		// Anonymous 401s are not audited (scanners would flood the log); a presented but invalid
 		// token and every 403 are.
 		denied := status == http.StatusForbidden || (status == http.StatusUnauthorized && r.Header.Get("Authorization") != "")
-		if rt.Audit || denied {
+		// Malformed bodies on public routes (the enrolment endpoint) are scanner noise, not events.
+		junk := rt.MinRole == RolePublic && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge)
+		if (rt.Audit || denied) && !junk {
 			s.audit(r, rt, p, status)
 		}
 		s.log.Debug("request", "op", rt.ID, "status", status, "dur", time.Since(start))
@@ -180,6 +238,10 @@ func (s *Server) wrap(rt Route) http.Handler {
 func (s *Server) authenticate(r *http.Request, rt Route) (Principal, error) {
 	if rt.MinRole == RolePublic {
 		return Principal{}, nil
+	}
+	if rt.MinRole == RoleDevice {
+		p, _, err := s.deviceFromTLS(r)
+		return p, err
 	}
 	auth := r.Header.Get("Authorization")
 	secret, ok := strings.CutPrefix(auth, "Bearer ")
@@ -201,6 +263,9 @@ func (s *Server) authenticate(r *http.Request, rt Route) (Principal, error) {
 }
 
 func (s *Server) audit(r *http.Request, rt Route, p Principal, status int) {
+	if s.b == nil {
+		return // document generation and database-free tests
+	}
 	result := "success"
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
@@ -213,9 +278,16 @@ func (s *Server) audit(r *http.Request, rt Route, p Principal, status int) {
 		actor = "anonymous"
 	}
 	target := r.PathValue("id")
+	method := "token"
+	if rt.MinRole == RoleDevice || strings.HasPrefix(rt.Path, "/enroll/") {
+		method = "device"
+		if target == "" && p.TokenID != "" {
+			target = p.TokenID
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
-	if _, err := s.b.AppendAudit(ctx, store.AuditEntry{Actor: actor, Method: "token", Action: rt.ID, Target: target, Result: result, Status: status, SourceIP: clientIP(r)}); err != nil {
+	if _, err := s.b.AppendAudit(ctx, store.AuditEntry{Actor: actor, Method: method, Action: rt.ID, Target: target, Result: result, Status: status, SourceIP: clientIP(r)}); err != nil {
 		s.log.Error("audit append failed", "op", rt.ID, "err", err)
 	}
 }
@@ -269,7 +341,9 @@ func queryInt(r *http.Request, name string) (int64, error) {
 }
 
 // OpenAPI renders the document for this server's routes.
-func (s *Server) OpenAPI() ([]byte, error) { return GenerateOpenAPI(s.routes) }
+func (s *Server) OpenAPI() ([]byte, error) {
+	return GenerateOpenAPI(append(append([]Route{}, s.routes...), s.devRoutes...))
+}
 
 // GenerateOpenAPI renders the document for a route table.
 func GenerateOpenAPI(routes []Route) ([]byte, error) {
@@ -280,6 +354,15 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 			Public: rt.MinRole == RolePublic, Permission: rt.MinRole, Audited: rt.Audit,
 			Request: rt.Request, Response: rt.Response, Status: rt.Status, Params: rt.Params, RawSuccess: rt.RawSuccess,
 		}
+		if rt.MinRole == RoleDevice {
+			op.Security = deviceSecurity
+		}
+		if rt.Tag == "device-channel" {
+			op.Description = "Served on the device listener (default :8443, TLS 1.3, CA-issued server certificate), not on the operator API."
+		}
+		if rt.Tag == "device-channel" || rt.ID == "ca.get" || rt.ID == "enrollment_tokens.create" || rt.ID == "devices.approve" {
+			op.Errors = append(op.Errors, "ServiceUnavailable")
+		}
 		if rt.ID == "meta.ready" {
 			op.Errors = []string{"ServiceUnavailable"}
 		}
@@ -288,10 +371,11 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 	return openapi.Generate(openapi.Document{
 		Title:       "Gencore Central API",
 		Version:     APIVersion,
-		Description: "Fleet management API of Gencore Central: device inventory and groups, API tokens and the audit log. Authenticate with an API token (Authorization: Bearer gct_…). `x-gencore-permission` is the minimum role (auditor < operator < admin). Errors use RFC 9457 problem details with a stable `code`.",
+		Description: "Fleet management API of Gencore Central: device inventory and groups, enrolment, API tokens and the audit log; plus the device channel served on the separate device listener. Authenticate with an API token (Authorization: Bearer gct_…). `x-gencore-permission` is the minimum role (auditor < operator < admin). Errors use RFC 9457 problem details with a stable `code`.",
 		Servers:     []map[string]any{{"url": "/", "description": "This Central instance"}},
 		SecuritySchemes: map[string]any{
 			"bearerAuth": map[string]any{"type": "http", "scheme": "bearer", "description": "API token (gct_…) created with `gencore-central create-token` or POST /api/v1/tokens"},
+			"deviceCert": map[string]any{"type": "mutualTLS", "description": "Device certificate issued at enrolment (URI SAN urn:gencore:device:<uuid>); the device must be active and the certificate current"},
 		},
 		Security:  []map[string][]string{{"bearerAuth": {}}},
 		ErrorType: Error{},
@@ -304,7 +388,7 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 			"UnprocessableEntity":   "A field failed validation (code resource.invalid)",
 			"RequestEntityTooLarge": "Body exceeds 1 MiB",
 			"InternalServerError":   "Unexpected failure",
-			"ServiceUnavailable":    "The database is not reachable",
+			"ServiceUnavailable":    "The database is not reachable, or the device CA is not configured",
 		},
 	}, ops)
 }

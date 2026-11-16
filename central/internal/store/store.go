@@ -44,6 +44,9 @@ func mapErr(err error) error {
 		case "23505":
 			return fmt.Errorf("%w: %s", ErrConflict, pe.ConstraintName)
 		case "23514", "22P02", "23503":
+			if pe.Code == "22P02" {
+				return fmt.Errorf("%w: malformed value", ErrInvalid)
+			}
 			return fmt.Errorf("%w: %s", ErrInvalid, firstNonEmpty(pe.ConstraintName, pe.Message))
 		}
 	}
@@ -116,19 +119,37 @@ type Device struct {
 	LastSeen       *time.Time        `json:"last_seen"`
 	CreatedAt      time.Time         `json:"created_at"`
 	UpdatedAt      time.Time         `json:"updated_at"`
+	Hostname       string            `json:"hostname"`
+	// Enrolment state (CEN-02).
+	AwaitingApproval bool       `json:"awaiting_approval"`
+	CertSerial       *string    `json:"cert_serial"`
+	CertNotAfter     *time.Time `json:"cert_not_after"`
+	EnrolledAt       *time.Time `json:"enrolled_at"`
+	Health           Health     `json:"health"`
 }
 
-const deviceCols = `id::text, name, serial, group_id::text, labels, status, agent_version, running_version, last_seen, created_at, updated_at`
+// Health is the last reported device health.
+type Health struct {
+	Healthy bool              `json:"healthy"`
+	Checks  map[string]string `json:"checks,omitempty"`
+}
+
+const deviceCols = `id::text, name, serial, group_id::text, labels, status, agent_version, running_version, last_seen, created_at, updated_at,
+	hostname, pending_csr IS NOT NULL, cert_serial, cert_not_after, enrolled_at, health`
 
 func scanDevice(r pgx.Row) (Device, error) {
 	var d Device
-	var labels []byte
-	err := r.Scan(&d.ID, &d.Name, &d.Serial, &d.GroupID, &labels, &d.Status, &d.AgentVersion, &d.RunningVersion, &d.LastSeen, &d.CreatedAt, &d.UpdatedAt)
+	var labels, health []byte
+	err := r.Scan(&d.ID, &d.Name, &d.Serial, &d.GroupID, &labels, &d.Status, &d.AgentVersion, &d.RunningVersion, &d.LastSeen, &d.CreatedAt, &d.UpdatedAt,
+		&d.Hostname, &d.AwaitingApproval, &d.CertSerial, &d.CertNotAfter, &d.EnrolledAt, &health)
 	if err != nil {
 		return d, mapErr(err)
 	}
 	d.Labels = map[string]string{}
 	if err := json.Unmarshal(labels, &d.Labels); err != nil {
+		return d, err
+	}
+	if err := json.Unmarshal(health, &d.Health); err != nil {
 		return d, err
 	}
 	return d, nil

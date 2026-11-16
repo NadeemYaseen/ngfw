@@ -17,7 +17,7 @@ import (
 )
 
 func TestOpenAPIDocument(t *testing.T) {
-	doc, err := New(nil, nil, "test").OpenAPI()
+	doc, err := New(nil, nil, nil, "test").OpenAPI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestOpenAPIDocument(t *testing.T) {
 }
 
 func TestMissingTokenNeedsNoDatabase(t *testing.T) {
-	srv := New(nil, slog.New(slog.DiscardHandler), "test")
+	srv := New(nil, nil, slog.New(slog.DiscardHandler), "test")
 	for _, path := range []string{"/api/v1/devices", "/api/v1/tokens", "/api/v1/audit"} {
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
@@ -86,7 +86,7 @@ func TestAPIIntegration(t *testing.T) {
 	_, admin, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
 	_, operator, _ := st.CreateToken(ctx, "op", "operator", "test", 0)
 	_, auditor, _ := st.CreateToken(ctx, "aud", "auditor", "test", 0)
-	ts := httptest.NewServer(New(st, slog.New(slog.DiscardHandler), "test"))
+	ts := httptest.NewServer(New(st, nil, slog.New(slog.DiscardHandler), "test"))
 	defer ts.Close()
 	c := client{t, ts.URL}
 
@@ -169,5 +169,30 @@ func TestAPIIntegration(t *testing.T) {
 	}
 	if _, v, _ := c.do(auditor, "GET", "/api/v1/audit/verify", ""); v["valid"] != true {
 		t.Fatalf("verify: %v", v)
+	}
+}
+
+func TestDeviceListenerWithoutDatabase(t *testing.T) {
+	srv := New(nil, nil, slog.New(slog.DiscardHandler), "test")
+	rec := httptest.NewRecorder()
+	srv.DeviceHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/enroll/v1/enroll", strings.NewReader(`{}`)))
+	if rec.Code != 503 || !strings.Contains(rec.Body.String(), "ca.unavailable") {
+		t.Fatalf("enrol without CA: %d %s", rec.Code, rec.Body)
+	}
+	rec = httptest.NewRecorder()
+	srv.DeviceHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/device/v1/heartbeat", strings.NewReader(`{}`)))
+	if rec.Code != 401 || !strings.Contains(rec.Body.String(), "auth.device_cert") {
+		t.Fatalf("heartbeat without client cert: %d %s", rec.Code, rec.Body)
+	}
+	// Operator routes are not served on the device listener and vice versa.
+	rec = httptest.NewRecorder()
+	srv.DeviceHandler().ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/devices", nil))
+	if rec.Code != 404 {
+		t.Fatalf("operator route on device listener: %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest("POST", "/enroll/v1/enroll", nil))
+	if rec.Code != 404 {
+		t.Fatalf("device route on operator API: %d", rec.Code)
 	}
 }

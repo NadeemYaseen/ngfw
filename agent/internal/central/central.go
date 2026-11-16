@@ -1,0 +1,545 @@
+// Package central is the agent side of Gencore Central enrolment and the v1 device channel
+// (ADR-0015): one-time enrolment with a token and a pinned CA fingerprint, then mTLS heartbeats
+// and automatic certificate renewal. State lives in <data_dir>/central/.
+package central
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gencore/ngfw/pkg/enroll"
+)
+
+// State file names under <data_dir>/central.
+const (
+	fileKey   = "device.key"
+	fileCert  = "device.crt"
+	fileCA    = "ca.crt"
+	fileState = "central.json"
+)
+
+// ErrNotEnrolled is returned by Open when the device has not enrolled.
+var ErrNotEnrolled = errors.New("central: device is not enrolled")
+
+type stateFile struct {
+	URL        string    `json:"url"`
+	DeviceID   string    `json:"device_id"`
+	EnrolledAt time.Time `json:"enrolled_at"`
+}
+
+// Dir returns the state directory.
+func Dir(dataDir string) string { return filepath.Join(dataDir, "central") }
+
+// Enrolled reports whether enrolment completed.
+func Enrolled(dataDir string) bool {
+	_, err := os.Stat(filepath.Join(Dir(dataDir), fileState))
+	return err == nil
+}
+
+func newKey() (*ecdsa.PrivateKey, []byte, error) {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		return nil, nil, err
+	}
+	return k, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
+}
+
+func csrFor(k *ecdsa.PrivateKey, deviceID string) (string, error) {
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: deviceID}}, k)
+	if err != nil {
+		return "", err
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})), nil
+}
+
+func parseKey(b []byte) (*ecdsa.PrivateKey, error) {
+	blk, _ := pem.Decode(b)
+	if blk == nil {
+		return nil, errors.New("central: device key is not PEM")
+	}
+	k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	ek, ok := k.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("central: device key is not ECDSA")
+	}
+	return ek, nil
+}
+
+func parseCert(b []byte) (*x509.Certificate, error) {
+	blk, _ := pem.Decode(b)
+	if blk == nil || blk.Type != "CERTIFICATE" {
+		return nil, errors.New("central: not a PEM certificate")
+	}
+	return x509.ParseCertificate(blk.Bytes)
+}
+
+// writeAtomic writes via a temp file and rename.
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// EnrollOptions configures Enroll.
+type EnrollOptions struct {
+	DataDir       string
+	URL           string // https://central:8443
+	Token         string
+	CAFingerprint string
+	DeviceID      string
+	Name          string
+	Serial        string
+	Version       string
+	// Wait bounds the time spent waiting for manual approval (0 = return ErrPending at once).
+	Wait time.Duration
+	// Poll overrides the server's polling interval (tests).
+	Poll   time.Duration
+	Logger *slog.Logger
+}
+
+// ErrPending means the device awaits approval in Central; run enroll again to keep polling.
+var ErrPending = errors.New("central: enrolment awaits approval in Central")
+
+func normURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimRight(raw, "/"))
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", fmt.Errorf("central: url must be https://host[:port], got %q", raw)
+	}
+	return u.String(), nil
+}
+
+// fetchCA downloads the device CA and checks it against the out-of-band fingerprint. The TLS
+// server certificate cannot be verified yet (we do not have the CA); the fingerprint check on
+// the content is what anchors trust.
+func fetchCA(ctx context.Context, base, fingerprint string) (*x509.Certificate, []byte, error) {
+	tr := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true}} //nolint:gosec // content verified by fingerprint below
+	defer tr.CloseIdleConnections()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+enroll.PathCA, nil)
+	resp, err := (&http.Client{Transport: tr, Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("central: fetch CA: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode != http.StatusOK {
+		return nil, nil, fmt.Errorf("central: fetch CA: HTTP %d", resp.StatusCode)
+	}
+	ca, err := parseCert(body)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := enroll.CheckFingerprint(ca, fingerprint); err != nil {
+		return nil, nil, err
+	}
+	if !ca.IsCA {
+		return nil, nil, errors.New("central: fetched certificate is not a CA")
+	}
+	return ca, body, nil
+}
+
+func pinnedClient(caCert *x509.Certificate, getCert func(*tls.CertificateRequestInfo) (*tls.Certificate, error)) *http.Client {
+	pool := x509.NewCertPool()
+	pool.AddCert(caCert)
+	tc := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, GetClientCertificate: getCert}
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: tc, ForceAttemptHTTP2: true}, Timeout: 30 * time.Second}
+}
+
+type apiError struct {
+	Status int
+	Code   string
+	Detail string
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("central: HTTP %d %s: %s", e.Status, e.Code, e.Detail)
+}
+
+func postJSON(ctx context.Context, c *http.Client, u string, in, out any) (int, http.Header, error) {
+	b, _ := json.Marshal(in)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 300 {
+		var p struct{ Code, Detail string }
+		_ = json.Unmarshal(body, &p)
+		return resp.StatusCode, resp.Header, &apiError{resp.StatusCode, p.Code, p.Detail}
+	}
+	if out != nil {
+		if err := json.Unmarshal(body, out); err != nil {
+			return resp.StatusCode, resp.Header, fmt.Errorf("central: bad response: %w", err)
+		}
+	}
+	return resp.StatusCode, resp.Header, nil
+}
+
+// Enroll performs enrolment and writes the state directory. The device key is created once and
+// reused while polling, so the certificate Central issues on approval matches it.
+func Enroll(ctx context.Context, o EnrollOptions) error {
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	if Enrolled(o.DataDir) {
+		return errors.New("central: already enrolled (remove <data_dir>/central after an admin resets the enrolment in Central)")
+	}
+	if !strings.HasPrefix(o.Token, enroll.TokenPrefix) {
+		return fmt.Errorf("central: token must start with %s", enroll.TokenPrefix)
+	}
+	base, err := normURL(o.URL)
+	if err != nil {
+		return err
+	}
+	dir := Dir(o.DataDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	caCert, caPEM, err := fetchCA(ctx, base, o.CAFingerprint)
+	if err != nil {
+		return err
+	}
+	keyPath := filepath.Join(dir, fileKey)
+	var key *ecdsa.PrivateKey
+	if b, err := os.ReadFile(keyPath); err == nil {
+		if key, err = parseKey(b); err != nil {
+			return err
+		}
+	} else {
+		var keyPEM []byte
+		if key, keyPEM, err = newKey(); err != nil {
+			return err
+		}
+		if err := writeAtomic(keyPath, keyPEM, 0o600); err != nil {
+			return err
+		}
+	}
+	csr, err := csrFor(key, o.DeviceID)
+	if err != nil {
+		return err
+	}
+	client := pinnedClient(caCert, nil)
+	defer client.CloseIdleConnections()
+	req := enroll.Request{Token: o.Token, DeviceID: o.DeviceID, Name: o.Name, Serial: o.Serial, Version: o.Version, CSR: csr}
+	deadline := time.Now().Add(o.Wait)
+	for {
+		var resp enroll.Response
+		status, hdr, err := postJSON(ctx, client, base+enroll.PathEnroll, req, &resp)
+		if err != nil {
+			return err
+		}
+		if status == http.StatusCreated && resp.Status == enroll.StatusIssued {
+			cert, err := parseCert([]byte(resp.Certificate))
+			if err != nil {
+				return err
+			}
+			if err := verifyDeviceCert(cert, caCert, o.DeviceID, &key.PublicKey); err != nil {
+				return err
+			}
+			if err := writeAtomic(filepath.Join(dir, fileCA), caPEM, 0o644); err != nil {
+				return err
+			}
+			if err := writeAtomic(filepath.Join(dir, fileCert), []byte(resp.Certificate), 0o644); err != nil {
+				return err
+			}
+			st, _ := json.MarshalIndent(stateFile{URL: base, DeviceID: o.DeviceID, EnrolledAt: time.Now().UTC()}, "", "  ")
+			if err := writeAtomic(filepath.Join(dir, fileState), st, 0o644); err != nil {
+				return err
+			}
+			o.Logger.Info("enrolled with Central", "url", base, "device_id", o.DeviceID, "cert_not_after", cert.NotAfter)
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return ErrPending
+		}
+		wait := o.Poll
+		if wait == 0 {
+			wait = 30 * time.Second
+			if n, err := strconv.Atoi(hdr.Get("Retry-After")); err == nil && n > 0 && n <= 600 {
+				wait = time.Duration(n) * time.Second
+			}
+		}
+		o.Logger.Info("awaiting approval in Central", "device_id", o.DeviceID, "retry_in", wait)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+}
+
+func verifyDeviceCert(cert, caCert *x509.Certificate, deviceID string, pub *ecdsa.PublicKey) error {
+	pool := x509.NewCertPool()
+	pool.AddCert(caCert)
+	if _, err := cert.Verify(x509.VerifyOptions{Roots: pool, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+		return fmt.Errorf("central: issued certificate does not verify: %w", err)
+	}
+	if id, err := enroll.DeviceIDFromCert(cert); err != nil || id != deviceID {
+		return fmt.Errorf("central: issued certificate names device %q", id)
+	}
+	if cp, ok := cert.PublicKey.(*ecdsa.PublicKey); !ok || !cp.Equal(pub) {
+		return errors.New("central: issued certificate does not match the device key")
+	}
+	return nil
+}
+
+// Client runs the device channel for an enrolled device.
+type Client struct {
+	dir     string
+	st      stateFile
+	ca      *x509.Certificate
+	log     *slog.Logger
+	http    *http.Client
+	mu      sync.Mutex
+	cert    *tls.Certificate
+	leaf    *x509.Certificate
+	key     *ecdsa.PrivateKey
+	lastOK  time.Time
+	lastErr error
+}
+
+// Open loads the state of an enrolled device.
+func Open(dataDir string, log *slog.Logger) (*Client, error) {
+	if log == nil {
+		log = slog.Default()
+	}
+	dir := Dir(dataDir)
+	b, err := os.ReadFile(filepath.Join(dir, fileState))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotEnrolled
+	}
+	if err != nil {
+		return nil, err
+	}
+	c := &Client{dir: dir, log: log.With("component", "central")}
+	if err := json.Unmarshal(b, &c.st); err != nil {
+		return nil, err
+	}
+	caPEM, err := os.ReadFile(filepath.Join(dir, fileCA))
+	if err != nil {
+		return nil, err
+	}
+	if c.ca, err = parseCert(caPEM); err != nil {
+		return nil, err
+	}
+	if err := c.loadIdentity(); err != nil {
+		return nil, err
+	}
+	c.http = pinnedClient(c.ca, func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.cert, nil
+	})
+	return c, nil
+}
+
+func (c *Client) loadIdentity() error {
+	keyPEM, err := os.ReadFile(filepath.Join(c.dir, fileKey))
+	if err != nil {
+		return err
+	}
+	certPEM, err := os.ReadFile(filepath.Join(c.dir, fileCert))
+	if err != nil {
+		return err
+	}
+	pair, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return fmt.Errorf("central: device key and certificate do not match: %w", err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		return err
+	}
+	key, err := parseKey(keyPEM)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.cert, c.leaf, c.key = &pair, leaf, key
+	c.mu.Unlock()
+	return nil
+}
+
+// DeviceID is the enrolled device id.
+func (c *Client) DeviceID() string { return c.st.DeviceID }
+
+// NotAfter is the current certificate's expiry.
+func (c *Client) NotAfter() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.leaf.NotAfter
+}
+
+// Heartbeat sends one heartbeat and returns Central's reply.
+func (c *Client) Heartbeat(ctx context.Context, hb enroll.Heartbeat) (enroll.HeartbeatReply, error) {
+	var reply enroll.HeartbeatReply
+	_, _, err := postJSON(ctx, c.http, c.st.URL+enroll.PathHeartbeat, hb, &reply)
+	c.mu.Lock()
+	if err == nil {
+		c.lastOK, c.lastErr = time.Now(), nil
+	} else {
+		c.lastErr = err
+	}
+	c.mu.Unlock()
+	return reply, err
+}
+
+// Renew obtains a new certificate for a fresh key and swaps it in. The new key is written only
+// after Central returns a matching certificate; a crash in between leaves the old pair intact.
+func (c *Client) Renew(ctx context.Context) error {
+	key, keyPEM, err := newKey()
+	if err != nil {
+		return err
+	}
+	csr, err := csrFor(key, c.st.DeviceID)
+	if err != nil {
+		return err
+	}
+	var resp enroll.Response
+	if _, _, err := postJSON(ctx, c.http, c.st.URL+enroll.PathRenew, enroll.RenewRequest{CSR: csr}, &resp); err != nil {
+		return err
+	}
+	cert, err := parseCert([]byte(resp.Certificate))
+	if err != nil {
+		return err
+	}
+	if err := verifyDeviceCert(cert, c.ca, c.st.DeviceID, &key.PublicKey); err != nil {
+		return err
+	}
+	// Write the pair under temporary names, then rename the key and the certificate. If the
+	// process dies between the two renames, loadIdentity fails on the mismatch and the
+	// .next files let it recover (see recoverPair).
+	if err := writeAtomic(filepath.Join(c.dir, fileKey+".next"), keyPEM, 0o600); err != nil {
+		return err
+	}
+	if err := writeAtomic(filepath.Join(c.dir, fileCert+".next"), []byte(resp.Certificate), 0o644); err != nil {
+		return err
+	}
+	if err := commitPair(c.dir); err != nil {
+		return err
+	}
+	if err := c.loadIdentity(); err != nil {
+		return err
+	}
+	c.http.CloseIdleConnections() // new handshakes present the new certificate
+	c.log.Info("device certificate renewed", "not_after", cert.NotAfter)
+	return nil
+}
+
+func commitPair(dir string) error {
+	if err := os.Rename(filepath.Join(dir, fileKey+".next"), filepath.Join(dir, fileKey)); err != nil {
+		return err
+	}
+	return os.Rename(filepath.Join(dir, fileCert+".next"), filepath.Join(dir, fileCert))
+}
+
+// RecoverPair completes an interrupted renewal: if a .next certificate is left over, the key was
+// already moved, so the certificate must follow. Called before Open.
+func RecoverPair(dataDir string) error {
+	dir := Dir(dataDir)
+	next := filepath.Join(dir, fileCert+".next")
+	if _, err := os.Stat(next); err != nil {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(dir, fileKey+".next")); err == nil {
+		return commitPair(dir) // crashed before either rename
+	}
+	return os.Rename(next, filepath.Join(dir, fileCert))
+}
+
+// Health reports the device-channel state for the agent's health registry.
+func (c *Client) Health(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lastErr != nil && time.Since(c.lastOK) > 5*time.Minute {
+		return fmt.Errorf("central unreachable: %v", c.lastErr)
+	}
+	if time.Until(c.leaf.NotAfter) < 7*24*time.Hour {
+		return fmt.Errorf("device certificate expires %s", c.leaf.NotAfter.Format(time.RFC3339))
+	}
+	return nil
+}
+
+// Run sends heartbeats and renews the certificate when Central says so (or when a third of its
+// lifetime remains, if Central is unreachable). report is called before every heartbeat.
+func (c *Client) Run(ctx context.Context, report func(context.Context) enroll.Heartbeat) error {
+	interval := time.Minute
+	backoff := 5 * time.Second
+	for {
+		reply, err := c.Heartbeat(ctx, report(ctx))
+		var ae *apiError
+		switch {
+		case err == nil:
+			backoff = 5 * time.Second
+			if reply.Interval >= 10 && reply.Interval <= 3600 {
+				interval = time.Duration(reply.Interval) * time.Second
+			}
+			renewAt, perr := time.Parse(time.RFC3339, reply.RenewAfter)
+			if perr == nil && time.Now().After(renewAt) {
+				if err := c.Renew(ctx); err != nil {
+					c.log.Warn("certificate renewal failed", "err", err)
+				}
+			}
+		case errors.As(err, &ae) && (ae.Status == http.StatusForbidden || ae.Status == http.StatusUnauthorized):
+			// Disabled, reset or unknown in Central: keep trying slowly so re-enabling works.
+			c.log.Error("Central refused the device", "status", ae.Status, "code", ae.Code, "detail", ae.Detail)
+			interval = 5 * time.Minute
+		default:
+			c.log.Warn("heartbeat failed", "err", err, "retry_in", backoff)
+			interval = backoff
+			backoff = min(2*backoff, 5*time.Minute)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(interval):
+		}
+	}
+}

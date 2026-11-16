@@ -4,7 +4,7 @@
     "contact": {
       "name": "Gencore"
     },
-    "description": "Fleet management API of Gencore Central: device inventory and groups, API tokens and the audit log. Authenticate with an API token (Authorization: Bearer gct_…). `x-gencore-permission` is the minimum role (auditor \u003c operator \u003c admin). Errors use RFC 9457 problem details with a stable `code`.",
+    "description": "Fleet management API of Gencore Central: device inventory and groups, enrolment, API tokens and the audit log; plus the device channel served on the separate device listener. Authenticate with an API token (Authorization: Bearer gct_…). `x-gencore-permission` is the minimum role (auditor \u003c operator \u003c admin). Errors use RFC 9457 problem details with a stable `code`.",
     "title": "Gencore Central API",
     "version": "0.1.0"
   },
@@ -20,6 +20,12 @@
     },
     {
       "name": "audit"
+    },
+    {
+      "name": "device-channel"
+    },
+    {
+      "name": "enrollment"
     },
     {
       "name": "inventory"
@@ -118,6 +124,43 @@
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/ca": {
+      "get": {
+        "operationId": "ca.get",
+        "summary": "The device CA certificate and its fingerprint",
+        "tags": [
+          "enrollment"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CAInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         },
         "x-gencore-permission": "auditor"
@@ -415,6 +458,265 @@
           },
           "413": {
             "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/devices/{id}/approve": {
+      "post": {
+        "operationId": "devices.approve",
+        "summary": "Approve a device awaiting enrolment approval (issues its certificate)",
+        "tags": [
+          "enrollment"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/devices/{id}/reset-enrollment": {
+      "post": {
+        "operationId": "devices.reset_enrollment",
+        "summary": "Invalidate the device certificate; the device must enrol again with a new token",
+        "tags": [
+          "enrollment"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/enrollment-tokens": {
+      "get": {
+        "operationId": "enrollment_tokens.list",
+        "summary": "List live enrolment tokens",
+        "tags": [
+          "enrollment"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EnrollToken"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator"
+      },
+      "post": {
+        "operationId": "enrollment_tokens.create",
+        "summary": "Create an enrolment token (the secret is returned once)",
+        "tags": [
+          "enrollment"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollTokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedEnrollToken"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/enrollment-tokens/{id}": {
+      "delete": {
+        "operationId": "enrollment_tokens.revoke",
+        "summary": "Revoke an enrolment token",
+        "tags": [
+          "enrollment"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableEntity"
@@ -737,6 +1039,224 @@
         "x-gencore-audited": true
       }
     },
+    "/device/v1/heartbeat": {
+      "post": {
+        "operationId": "device.heartbeat",
+        "summary": "Report device state; the reply says when to renew",
+        "description": "Served on the device listener (default :8443, TLS 1.3, CA-issued server certificate), not on the operator API.",
+        "tags": [
+          "device-channel"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Heartbeat"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatReply"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "deviceCert": []
+          }
+        ],
+        "x-gencore-permission": "device"
+      }
+    },
+    "/device/v1/renew": {
+      "post": {
+        "operationId": "device.renew",
+        "summary": "Renew the caller's own device certificate",
+        "description": "Served on the device listener (default :8443, TLS 1.3, CA-issued server certificate), not on the operator API.",
+        "tags": [
+          "device-channel"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "deviceCert": []
+          }
+        ],
+        "x-gencore-permission": "device",
+        "x-gencore-audited": true
+      }
+    },
+    "/enroll/v1/ca": {
+      "get": {
+        "operationId": "device.ca",
+        "summary": "Device CA certificate (PEM); verify its fingerprint before trusting it",
+        "description": "Served on the device listener (default :8443, TLS 1.3, CA-issued server certificate), not on the operator API.",
+        "tags": [
+          "device-channel"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-pem-file": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "PEM certificate"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": []
+      }
+    },
+    "/enroll/v1/enroll": {
+      "post": {
+        "operationId": "device.enroll",
+        "summary": "Enrol with a token: 201 with the certificate, or 202 while awaiting approval (re-send to poll)",
+        "description": "Served on the device listener (default :8443, TLS 1.3, CA-issued server certificate), not on the operator API.",
+        "tags": [
+          "device-channel"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [],
+        "x-gencore-audited": true
+      }
+    },
     "/healthz": {
       "get": {
         "operationId": "meta.live",
@@ -872,6 +1392,71 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "CAInfo": {
+        "properties": {
+          "certificate": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "not_after": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CreatedEnrollToken": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "max_uses": {
+            "type": "integer"
+          },
+          "uses": {
+            "type": "integer"
+          },
+          "auto_approve": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revoked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "secret": {
+            "type": "string"
+          },
+          "ca_fingerprint": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string",
+            "description": "Run on the appliance (replace CENTRAL with the device listener URL)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "CreatedToken": {
         "properties": {
           "id": {
@@ -951,6 +1536,26 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "awaiting_approval": {
+            "type": "boolean"
+          },
+          "cert_serial": {
+            "type": "string"
+          },
+          "cert_not_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "enrolled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "health": {
+            "$ref": "#/components/schemas/StoreHealth"
           }
         },
         "additionalProperties": false,
@@ -1014,6 +1619,79 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "EnrollToken": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "max_uses": {
+            "type": "integer"
+          },
+          "uses": {
+            "type": "integer"
+          },
+          "auto_approve": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revoked_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "EnrollTokenInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "group_id": {
+            "type": "string",
+            "description": "Group assigned to devices enrolling with this token"
+          },
+          "max_uses": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 1,
+            "description": "Default 1"
+          },
+          "ttl_hours": {
+            "type": "integer",
+            "maximum": 720,
+            "minimum": 1
+          },
+          "auto_approve": {
+            "type": "boolean",
+            "description": "Issue certificates without manual approval (admin only)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "ttl_hours"
+        ]
       },
       "Error": {
         "properties": {
@@ -1097,6 +1775,131 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "Heartbeat": {
+        "properties": {
+          "agent_version": {
+            "type": "string"
+          },
+          "running_version": {
+            "type": "integer"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "checks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "Failing health checks and their errors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "HeartbeatReply": {
+        "properties": {
+          "renew_after": {
+            "type": "string"
+          },
+          "interval": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RenewRequest": {
+        "properties": {
+          "csr": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "csr"
+        ]
+      },
+      "Request": {
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Proposed device name (defaults to the hostname)"
+          },
+          "serial": {
+            "type": "string"
+          },
+          "agent_version": {
+            "type": "string"
+          },
+          "csr": {
+            "type": "string",
+            "description": "PEM certificate signing request"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "device_id",
+          "csr"
+        ]
+      },
+      "Response": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "issued",
+              "pending_approval"
+            ]
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "certificate": {
+            "type": "string",
+            "description": "PEM device certificate"
+          },
+          "ca": {
+            "type": "string",
+            "description": "PEM device CA"
+          },
+          "retry_after": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ]
+      },
+      "StoreHealth": {
+        "properties": {
+          "healthy": {
+            "type": "boolean"
+          },
+          "checks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Token": {
         "properties": {
           "id": {
@@ -1162,6 +1965,10 @@
         "description": "API token (gct_…) created with `gencore-central create-token` or POST /api/v1/tokens",
         "scheme": "bearer",
         "type": "http"
+      },
+      "deviceCert": {
+        "description": "Device certificate issued at enrolment (URI SAN urn:gencore:device:\u003cuuid\u003e); the device must be active and the certificate current",
+        "type": "mutualTLS"
       }
     },
     "responses": {
@@ -1233,7 +2040,7 @@
             }
           }
         },
-        "description": "The database is not reachable"
+        "description": "The database is not reachable, or the device CA is not configured"
       },
       "Unauthorized": {
         "content": {

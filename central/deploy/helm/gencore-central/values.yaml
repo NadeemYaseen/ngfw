@@ -8,6 +8,14 @@ database:
   existingSecret: gencore-central-db
   secretKey: url
 logLevel: info
+deviceCA:
+  # Secret with ca.crt and ca.key created by `gencore-central init-ca` (ADR-0015). Empty disables
+  # enrolment and the device listener.
+  existingSecret: ""
+  hostnames: central.example.com   # comma-separated names/IPs appliances use
+deviceService:
+  type: LoadBalancer   # mTLS terminates in the pod: do not put an HTTP ingress in front
+  port: 8443
 service:
   type: ClusterIP
   port: 8080

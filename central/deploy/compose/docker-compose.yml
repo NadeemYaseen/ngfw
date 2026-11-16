@@ -28,8 +28,14 @@ services:
     environment:
       GENCORE_CENTRAL_DB_URL_FILE: /run/secrets/db-url
       GENCORE_CENTRAL_LISTEN: ":8080"
+      # Device enrolment and the mTLS device channel (ADR-0015). Create the CA once with
+      # `docker compose run --rm central init-ca`; set the names appliances use to reach Central.
+      GENCORE_CENTRAL_CA_DIR: /var/lib/gencore-central/ca
+      GENCORE_CENTRAL_DEVICE_LISTEN: ":8443"
+      GENCORE_CENTRAL_DEVICE_HOSTNAMES: ${CENTRAL_HOSTNAMES:-localhost}
     secrets: [db-url]
-    ports: ["127.0.0.1:8080:8080"]
+    volumes: [ca:/var/lib/gencore-central/ca]
+    ports: ["127.0.0.1:8080:8080", "8443:8443"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -40,3 +46,4 @@ secrets:
     file: ./db-url
 volumes:
   pgdata: {}
+  ca: {}

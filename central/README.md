@@ -5,7 +5,8 @@ Fleet management for Gencore NGFW appliances. Design: ADR-0014 and `docs/plan/01
 ```text
 cmd/gencore-central/   serve | migrate | create-token | openapi | version
 internal/api/          API gateway: route table → routing, minimum role, audit, OpenAPI (api/openapi/central.v1.json)
-internal/store/        PostgreSQL access: device groups, devices, API tokens, hash-chained audit log
+internal/store/        PostgreSQL access: device groups, devices, enrolment, API tokens, hash-chained audit log
+internal/ca/           internal device CA: init/load, CSR signing, device listener certificate
 internal/db/           pool, embedded ordered/checksummed migrations under an advisory lock
 migrations/postgres/   NNN_name.sql (forward-only; never edit a released file)
 migrations/clickhouse/ analytics schema shared with the appliance (tools/ch-validate.sh)
@@ -21,11 +22,28 @@ deploy/helm/           Kubernetes chart (external PostgreSQL, 2 replicas, PDB)
 | meta | `/healthz`, `/readyz`, `/api/v1/openapi.json` | public |
 | inventory | groups list/create/delete; devices list (group, status, `label=k=v`), get, create, patch, delete | auditor reads, operator writes |
 | access | API tokens list/create/revoke | admin |
+| enrollment | device CA; enrolment tokens list/create/revoke; approve; reset enrolment | auditor (CA), operator, admin (auto-approve tokens, reset) |
+| device channel (`:8443`) | CA fetch, enrol (public, token); renew, heartbeat (device certificate) | device |
 | audit | entries (cursor paging), chain verification | auditor |
 
 Authenticate with `Authorization: Bearer gct_…`. Create the first admin token with
 `gencore-central create-token --role admin`. Errors are RFC 9457 problem details with a stable
 `code`. Every mutation, every 403 and every presented-but-invalid token is audited.
+
+## Enrolling an appliance (ADR-0015)
+
+```sh
+gencore-central init-ca                       # once; prints the CA fingerprint
+curl -H "Authorization: Bearer gct_…" -d '{"name":"branch","ttl_hours":24}' \
+  http://central:8080/api/v1/enrollment-tokens  # returns secret, ca_fingerprint and the command
+# on the appliance:
+gencore-agent enroll --central https://central:8443 --token gce_… --ca-fingerprint sha256:…
+# approve in Central (unless the token auto-approves), then restart gencore-agent
+```
+
+The agent keeps its key in `<data_dir>/central/device.key` (0600). It sends a heartbeat every
+minute and renews its 90-day certificate once two thirds of the lifetime has passed. Disabling a
+device or resetting its enrolment takes effect on its next call.
 
 ## Configuration
 
@@ -35,6 +53,9 @@ Authenticate with `Authorization: Bearer gct_…`. Create the first admin token 
 | `GENCORE_CENTRAL_LISTEN` | listen address (default `:8080`) |
 | `GENCORE_CENTRAL_TLS_CERT`, `GENCORE_CENTRAL_TLS_KEY` | serve HTTPS directly |
 | `GENCORE_CENTRAL_LOG_LEVEL` | debug, info, warn, error |
+| `GENCORE_CENTRAL_CA_DIR` | device CA directory (`ca.crt`, `ca.key`); enables the device listener |
+| `GENCORE_CENTRAL_DEVICE_LISTEN` | device listener address (default `:8443`) |
+| `GENCORE_CENTRAL_DEVICE_HOSTNAMES` | comma-separated names and IPs in the listener's certificate |
 
 ## Tests
 
