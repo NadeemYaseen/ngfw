@@ -1,6 +1,6 @@
 # IPFIX and Flow Export Design (TEL-02)
 
-Status: proposed, 2026-11-13. Implements ADR-0005 (gdpi) and feeds TEL-03/TEL-04/TEL-06.
+Status: proposed, 2026-11-13; collector side implemented 2026-11-16 (`agent/internal/ipfix`, TEL-03). Implements ADR-0005 (gdpi) and feeds TEL-03/TEL-04/TEL-06.
 Verified against VPP `src/plugins/flowprobe/flowprobe.c` and `src/vnet/ipfix-export/flow_report.c`
 (master, Nov 2026) and GoFlow2 v2 sources; items marked VERIFY need a lab check.
 
@@ -143,6 +143,25 @@ Mapping to `gencore.flows` columns:
 | app, app_category, app_confidence, sni, ja4, dpi_risks | template 301 (IEs 2–8); risk bitmap → names table |
 | src/dst_country, src/dst_asn | agent enrichment (TEL-08) |
 | exporter | `vpp` for local, exporter IP for third-party |
+
+### As implemented (TEL-03, 2026-11-16)
+
+- Decoding uses `goflow2/v2/decoders/netflow` only (template cache per observation domain,
+  NFv9 and IPFIX). A data set that arrives before its template is counted
+  (`gencore_ipfix_errors_total{reason="undecodable_set"}`) and the rest of the packet is used.
+- Records are classified by content: counters present → flow; Gencore session id plus 5-tuple →
+  session context; session id plus application IEs → app metadata. Template ids are not relied on.
+- Join: direction-independent (vrf, proto, sorted endpoints) key, so both directions of a flow
+  pick up the context exported for the initiator. App metadata that arrives before its context is
+  parked briefly and attached when the context arrives. Contexts expire after `ContextTTL`
+  (default 6 min) and the table is capped (`MaxContexts`, default 1 M); overflow is counted.
+- Gencore fields carried inline on a flow record (gfw v2 whole-session export) take precedence
+  over joined context.
+- Exporter address 127.0.0.1 / 169.254.255.1 is reported as `vpp`; other exporters keep their IP.
+- `ipfix_listen` and `ipfix_pen` live in the agent process config (`telemetry` section); the
+  default PEN is the lab placeholder 0xFFFF until OPEN-Q7 is answered.
+- Not yet: sFlow, interface index → name resolution from VPP (renders `if<n>` until AGT-03
+  provides the interface table), risk-name table versioning against the pinned nDPI release.
 
 ## 8. Security
 

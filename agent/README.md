@@ -58,7 +58,9 @@ environment variable `GENCORE_AGENT_<KEY>` (e.g. `GENCORE_AGENT_VPP_API_SOCKET`)
     "batch_rows": 10000,
     "batch_bytes": 4194304,
     "disk_quota_bytes": 536870912,
-    "health_interval": "10s"
+    "health_interval": "10s",
+    "ipfix_listen": "127.0.0.1:4739",
+    "ipfix_pen": 0
   },
   "api": {
     "disabled": false,
@@ -132,6 +134,13 @@ readiness check fails only when data is being lost. Metrics: `gencore_telemetry_
 `device_health` (VPP interface counters, agent runtime) every `telemetry.health_interval`.
 Design: `docs/adr/0010-telemetry-pipeline.md`.
 
+The embedded IPFIX collector (`internal/ipfix`, TEL-03) listens on `telemetry.ipfix_listen`
+(default `127.0.0.1:4739`), decodes VPP flowprobe and Gencore session-context/app-metadata
+records (enterprise IEs under `telemetry.ipfix_pen`), joins them on the 5-tuple and writes
+`gencore.flows`. Metrics: `gencore_ipfix_packets_total`, `gencore_ipfix_records_total{kind}`,
+`gencore_ipfix_joins_total{result}`, `gencore_ipfix_errors_total{reason}`,
+`gencore_ipfix_session_contexts`. Design: `docs/plan/06-ipfix-design.md`.
+
 ## VPP connection behaviour
 
 `internal/vppconn.Manager` keeps retrying while VPP is absent (exponential backoff with jitter,
@@ -177,6 +186,7 @@ internal/secrets/    file-backed secret:// resolver (SEC-05 baseline)
 internal/events/     non-blocking in-process event bus
 internal/telemetry/  ClickHouse HTTP sink, per-table batchers, disk spill/replay, device_health source
 internal/deviceid/   stable appliance UUID (<data_dir>/device-id)
+internal/ipfix/      IPFIX/NetFlow v9 collector: GoFlow2 decoder, Gencore IE mapper, session-context join → flows
 internal/health/     /healthz /readyz /version /metrics, readiness check registry
 internal/vppconn/    VPP binary API connection manager, backoff, stats reader
 internal/version/    build info

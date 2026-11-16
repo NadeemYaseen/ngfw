@@ -1,0 +1,404 @@
+package ipfix
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"log/slog"
+	"net"
+	"net/netip"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/gencore/ngfw/agent/internal/telemetry"
+)
+
+// ---------------------------------------------------------------------------------------------
+// Minimal IPFIX encoder for tests (RFC 7011): templates with optional enterprise fields and data
+// sets with fixed- and variable-length values.
+
+type tfield struct {
+	id     uint16
+	length uint16 // 0xffff = variable
+	pen    uint32 // 0 = IANA
+}
+
+type msgBuilder struct {
+	sets [][]byte
+}
+
+func (b *msgBuilder) template(id uint16, fields []tfield) {
+	var rec []byte
+	rec = binary.BigEndian.AppendUint16(rec, id)
+	rec = binary.BigEndian.AppendUint16(rec, uint16(len(fields)))
+	for _, f := range fields {
+		t := f.id
+		if f.pen != 0 {
+			t |= 0x8000
+		}
+		rec = binary.BigEndian.AppendUint16(rec, t)
+		rec = binary.BigEndian.AppendUint16(rec, f.length)
+		if f.pen != 0 {
+			rec = binary.BigEndian.AppendUint32(rec, f.pen)
+		}
+	}
+	b.sets = append(b.sets, set(2, rec))
+}
+
+func (b *msgBuilder) data(templateID uint16, records ...[]byte) {
+	var body []byte
+	for _, r := range records {
+		body = append(body, r...)
+	}
+	b.sets = append(b.sets, set(templateID, body))
+}
+
+func set(id uint16, body []byte) []byte {
+	var s []byte
+	s = binary.BigEndian.AppendUint16(s, id)
+	s = binary.BigEndian.AppendUint16(s, uint16(4+len(body)))
+	return append(s, body...)
+}
+
+func (b *msgBuilder) bytes(exportTime uint32, seq uint32) []byte {
+	var body []byte
+	for _, s := range b.sets {
+		body = append(body, s...)
+	}
+	var h []byte
+	h = binary.BigEndian.AppendUint16(h, 10)
+	h = binary.BigEndian.AppendUint16(h, uint16(16+len(body)))
+	h = binary.BigEndian.AppendUint32(h, exportTime)
+	h = binary.BigEndian.AppendUint32(h, seq)
+	h = binary.BigEndian.AppendUint32(h, 7) // observation domain
+	return append(h, body...)
+}
+
+// record helpers
+type rec []byte
+
+func (r rec) u8(v uint8) rec   { return append(r, v) }
+func (r rec) u16(v uint16) rec { return binary.BigEndian.AppendUint16(r, v) }
+func (r rec) u32(v uint32) rec { return binary.BigEndian.AppendUint32(r, v) }
+func (r rec) u64(v uint64) rec { return binary.BigEndian.AppendUint64(r, v) }
+func (r rec) ip(s string) rec {
+	a := netip.MustParseAddr(s)
+	if a.Is4() {
+		b := a.As4()
+		return append(r, b[:]...)
+	}
+	b := a.As16()
+	return append(r, b[:]...)
+}
+func (r rec) vstr(s string) rec { return append(append(r, byte(len(s))), s...) }
+func (r rec) ntp(t time.Time) rec {
+	sec := uint32(t.Unix() + 2208988800)
+	frac := uint32((uint64(t.Nanosecond()) << 32) / 1_000_000_000)
+	return r.u32(sec).u32(frac)
+}
+
+const pen = LabPEN
+
+var (
+	flowTemplate = []tfield{
+		{ieIngressInterface, 4, 0}, {ieEgressInterface, 4, 0}, {ieFlowDirection, 1, 0},
+		{iePacketDeltaCount, 8, 0}, {ieFlowStartNanos, 8, 0}, {ieFlowEndNanos, 8, 0},
+		{ieSourceIPv4, 4, 0}, {ieDestinationIPv4, 4, 0}, {ieProtocolIdentifier, 1, 0}, {ieOctetDeltaCount, 8, 0},
+		{ieSourcePort, 2, 0}, {ieDestinationPort, 2, 0}, {ieTCPControlBits, 2, 0},
+	}
+	flow6Template = []tfield{
+		{ieIngressInterface, 4, 0}, {ieEgressInterface, 4, 0}, {ieFlowDirection, 1, 0},
+		{iePacketDeltaCount, 8, 0}, {ieSourceIPv6, 16, 0}, {ieDestinationIPv6, 16, 0},
+		{ieProtocolIdentifier, 1, 0}, {ieOctetDeltaCount, 8, 0}, {ieSourcePort, 2, 0}, {ieDestinationPort, 2, 0},
+	}
+	contextTemplate = []tfield{
+		{geSessionID, 8, pen}, {ieSourceIPv4, 4, 0}, {ieDestinationIPv4, 4, 0}, {ieProtocolIdentifier, 1, 0},
+		{ieSourcePort, 2, 0}, {ieDestinationPort, 2, 0}, {geVRF, 4, pen},
+		{geRuleID, 0xffff, pen}, {geVerdict, 1, pen}, {geInZone, 0xffff, pen}, {geOutZone, 0xffff, pen},
+		{iePostNATSourceIPv4, 4, 0}, {iePostNAPTSourcePort, 2, 0},
+	}
+	appTemplate = []tfield{
+		{geSessionID, 8, pen}, {geAppID, 4, pen}, {geAppName, 0xffff, pen}, {geAppCategory, 0xffff, pen},
+		{geAppConfidence, 1, pen}, {geSNI, 0xffff, pen}, {geJA4, 0xffff, pen}, {geDPIRiskBitmap, 8, pen}, {geDPIState, 1, pen},
+	}
+)
+
+var t0 = time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)
+
+func flowRec(src, dst string, sport, dport uint16, dir uint8, pkts, bytes uint64) []byte {
+	return rec(nil).u32(1).u32(2).u8(dir).u64(pkts).ntp(t0).ntp(t0.Add(1500 * time.Millisecond)).
+		ip(src).ip(dst).u8(6).u64(bytes).u16(sport).u16(dport).u16(0x18)
+}
+
+func contextRec(session uint64, src, dst string, sport, dport uint16) []byte {
+	return rec(nil).u64(session).ip(src).ip(dst).u8(6).u16(sport).u16(dport).u32(0).
+		vstr("6f1c2c1e-0000-4000-8000-000000000001").u8(1).vstr("lan").vstr("wan").ip("203.0.113.5").u16(40000)
+}
+
+func appRec(session uint64) []byte {
+	return rec(nil).u64(session).u32(0x00070123).vstr("TLS.Cloudflare").vstr("Web").u8(6).
+		vstr("one.one.one.one").vstr("t13d1516h2_8daaf6152771_e5627efa2ab1").u64(1<<6 | 1<<24).u8(1)
+}
+
+// ---------------------------------------------------------------------------------------------
+
+type captureSink struct {
+	mu   sync.Mutex
+	rows []string
+}
+
+func (s *captureSink) Write(_ context.Context, table string, rows []byte, _ int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range strings.Split(strings.TrimRight(string(rows), "\n"), "\n") {
+		s.rows = append(s.rows, table+"|"+l)
+	}
+	return nil
+}
+func (s *captureSink) Ping(context.Context) error { return nil }
+
+func (s *captureSink) flows(t *testing.T) []FlowRow {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []FlowRow
+	for _, r := range s.rows {
+		table, js, _ := strings.Cut(r, "|")
+		if table != "flows" {
+			continue
+		}
+		var f FlowRow
+		if err := json.Unmarshal([]byte(js), &f); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+func setup(t *testing.T) (*Collector, *telemetry.Pipeline, *telemetry.Table, *captureSink) {
+	t.Helper()
+	sink := &captureSink{}
+	p, err := telemetry.New(telemetry.Options{Sink: sink, DeviceID: "dev-1", Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := New(Options{Logger: slog.New(slog.DiscardHandler), Registerer: prometheus.NewRegistry(),
+		Resolver: func(i uint32) string { return map[uint32]string{1: "eth1", 2: "wan0"}[i] }})
+	tbl, err := p.Table("flows", c.opts.Policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, p, tbl, sink
+}
+
+func TestDecodeFlowprobeRecord(t *testing.T) {
+	var b msgBuilder
+	b.template(256, flowTemplate)
+	b.data(256, flowRec("192.168.1.10", "1.1.1.1", 51000, 443, 0, 10, 5000))
+	d := NewDecoder(pen)
+	msg, err := d.Decode(b.bytes(uint32(t0.Unix()), 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg.Templates != 1 || len(msg.Records) != 1 || msg.ObservationDomain != 7 {
+		t.Fatalf("msg = %+v", msg)
+	}
+	r := msg.Records[0]
+	if r.Kind != KindFlow || r.IPVersion != 4 || r.Src.String() != "192.168.1.10" || r.DstPort != 443 || r.Packets != 10 || r.Bytes != 5000 || r.TCPFlags != 0x18 {
+		t.Fatalf("record = %+v", r)
+	}
+	if !r.FlowStart.Equal(t0) || r.FlowEnd.Sub(r.FlowStart) != 1500*time.Millisecond {
+		t.Fatalf("times = %v %v", r.FlowStart, r.FlowEnd)
+	}
+	// Data before its template is counted as undecodable, not an error.
+	var b2 msgBuilder
+	b2.data(300, contextRec(1, "10.0.0.1", "10.0.0.2", 1, 2))
+	msg, err = NewDecoder(pen).Decode(b2.bytes(0, 2))
+	if err != nil || msg.Undecodable != 1 || len(msg.Records) != 0 {
+		t.Fatalf("unknown template: %+v %v", msg, err)
+	}
+	if _, err := d.Decode([]byte{0, 5, 0, 0}); err == nil {
+		t.Fatal("short packet accepted")
+	}
+	if _, err := d.Decode(append([]byte{0, 99}, make([]byte, 30)...)); err == nil {
+		t.Fatal("unknown version accepted")
+	}
+}
+
+func TestJoinContextAndAppMetadata(t *testing.T) {
+	c, p, tbl, sink := setup(t)
+	var b msgBuilder
+	b.template(256, flowTemplate)
+	b.template(300, contextTemplate)
+	b.template(301, appTemplate)
+	// Context and app metadata first, then both directions of the flow plus an unrelated flow.
+	b.data(300, contextRec(42, "192.168.1.10", "1.1.1.1", 51000, 443))
+	b.data(301, appRec(42))
+	b.data(256,
+		flowRec("192.168.1.10", "1.1.1.1", 51000, 443, 0, 10, 5000),
+		flowRec("1.1.1.1", "192.168.1.10", 443, 51000, 1, 8, 9000),
+		flowRec("192.168.1.11", "8.8.8.8", 5353, 53, 0, 1, 80),
+	)
+	c.Handle(b.bytes(uint32(t0.Unix()), 1), "127.0.0.1", p.DeviceID(), tbl)
+	p.Flush(context.Background(), "flows")
+	rows := sink.flows(t)
+	if len(rows) != 3 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+	fwd, rev, other := rows[0], rows[1], rows[2]
+	if fwd.SessionID != 42 || rev.SessionID != 42 || other.SessionID != 0 {
+		t.Fatalf("session ids = %d %d %d", fwd.SessionID, rev.SessionID, other.SessionID)
+	}
+	if fwd.App != "TLS.Cloudflare" || fwd.SNI != "one.one.one.one" || fwd.AppConfidence != 6 || fwd.AppCategory != "Web" || !strings.HasPrefix(fwd.JA4, "t13d") {
+		t.Fatalf("app fields = %+v", fwd)
+	}
+	if strings.Join(fwd.DPIRisks, ",") != "TLS_SELFSIGNED_CERTIFICATE,TLS_MISSING_SNI" {
+		t.Fatalf("risks = %v", fwd.DPIRisks)
+	}
+	if fwd.InZone != "lan" || fwd.OutZone != "wan" || fwd.Verdict != "allow" || fwd.RuleID == "" {
+		t.Fatalf("context = %+v", fwd)
+	}
+	if fwd.NATSrcAddr != "::ffff:203.0.113.5" || fwd.NATSrcPort != 40000 {
+		t.Fatalf("nat = %s %d", fwd.NATSrcAddr, fwd.NATSrcPort)
+	}
+	if fwd.SrcAddr != "::ffff:192.168.1.10" || fwd.InIf != "eth1" || fwd.OutIf != "wan0" || fwd.Direction != "fwd" || rev.Direction != "rev" {
+		t.Fatalf("addressing = %+v", fwd)
+	}
+	if fwd.Exporter != "vpp" || fwd.DeviceID != "dev-1" || fwd.FlowStart != "2026-11-16T09:00:00.000Z" || fwd.FlowEnd != "2026-11-16T09:00:01.500Z" {
+		t.Fatalf("meta = %+v", fwd)
+	}
+	if other.Verdict != "allow" || other.App != "" || other.DPIRisks == nil {
+		t.Fatalf("unjoined row = %+v", other)
+	}
+	if got := testutil.ToFloat64(c.mJoins.WithLabelValues("hit")); got != 2 {
+		t.Fatalf("join hits = %v", got)
+	}
+	if got := testutil.ToFloat64(c.mRecords.WithLabelValues("context")); got != 1 {
+		t.Fatalf("context records = %v", got)
+	}
+}
+
+func TestAppBeforeContextAndIPv6(t *testing.T) {
+	c, p, tbl, sink := setup(t)
+	var b msgBuilder
+	b.template(301, appTemplate)
+	b.template(300, contextTemplate)
+	b.template(257, flow6Template)
+	b.data(301, appRec(7)) // orphan, attached when the context arrives
+	b.data(300, contextRec(7, "192.168.1.20", "9.9.9.9", 1000, 853))
+	v6 := rec(nil).u32(1).u32(2).u8(0).u64(3).ip("2001:db8::1").ip("2001:db8::2").u8(17).u64(300).u16(5000).u16(53)
+	b.data(257, v6)
+	c.Handle(b.bytes(uint32(t0.Unix()), 1), "192.0.2.9", p.DeviceID(), tbl)
+	var b2 msgBuilder
+	b2.template(256, flowTemplate)
+	b2.data(256, flowRec("9.9.9.9", "192.168.1.20", 853, 1000, 1, 2, 200))
+	c.Handle(b2.bytes(uint32(t0.Unix()), 2), "192.0.2.9", p.DeviceID(), tbl)
+	p.Flush(context.Background(), "flows")
+	rows := sink.flows(t)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+	if rows[0].IPVersion != 6 || rows[0].SrcAddr != "2001:db8::1" || rows[0].Proto != 17 || rows[0].Exporter != "192.0.2.9" {
+		t.Fatalf("v6 row = %+v", rows[0])
+	}
+	if rows[1].SessionID != 7 || rows[1].App != "TLS.Cloudflare" {
+		t.Fatalf("orphan app not attached: %+v", rows[1])
+	}
+}
+
+func TestContextTableBoundsAndTTL(t *testing.T) {
+	now := t0
+	tbl := newContextTable(2, time.Minute, func() time.Time { return now })
+	mk := func(id uint64, port uint16) *Record {
+		return &Record{SessionID: id, HasSession: true, Proto: 6, Src: netip.MustParseAddr("10.0.0.1"), Dst: netip.MustParseAddr("10.0.0.2"), SrcPort: port, DstPort: 80}
+	}
+	if !tbl.putContext(mk(1, 1)) || !tbl.putContext(mk(2, 2)) {
+		t.Fatal("put failed")
+	}
+	if tbl.putContext(mk(3, 3)) {
+		t.Fatal("table over its cap")
+	}
+	if !tbl.putContext(mk(1, 1)) {
+		t.Fatal("refresh of an existing key must succeed when full")
+	}
+	now = now.Add(30 * time.Second)
+	_ = tbl.lookup(mk(0, 1)) // refreshes session 1
+	now = now.Add(45 * time.Second)
+	tbl.sweep()
+	if tbl.len() != 1 || tbl.lookup(mk(0, 1)) == nil || tbl.lookup(mk(0, 2)) != nil {
+		t.Fatalf("after sweep len=%d", tbl.len())
+	}
+}
+
+func TestRiskNames(t *testing.T) {
+	if RiskNamesFromBitmap(0) != nil || RiskNamesFromBitmap(1) != nil {
+		t.Fatal("NO_RISK must yield nothing")
+	}
+	got := RiskNamesFromBitmap(1<<1 | 1<<63)
+	if len(got) != 2 || got[0] != "URL_POSSIBLE_XSS" || got[1] != "RISK_63" {
+		t.Fatalf("risks = %v", got)
+	}
+}
+
+func TestCollectorOverUDP(t *testing.T) {
+	sink := &captureSink{}
+	p, err := telemetry.New(telemetry.Options{Sink: sink, DeviceID: "dev-1", Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Reserve a free port.
+	l, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.LocalAddr().String()
+	_ = l.Close()
+	c := New(Options{Listen: addr, Logger: slog.New(slog.DiscardHandler), Registerer: prometheus.NewRegistry(),
+		Policy: telemetry.Policy{MaxRows: 1, FlushEvery: 50 * time.Millisecond, DropNewest: true}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = c.Run(ctx, p); close(done) }()
+	go func() { _ = p.Run(ctx) }()
+
+	var b msgBuilder
+	b.template(256, flowTemplate)
+	b.data(256, flowRec("192.168.1.10", "1.1.1.1", 51000, 443, 0, 10, 5000))
+	pkt := b.bytes(uint32(t0.Unix()), 1)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(sink.flows(t)) == 0 && time.Now().Before(deadline) {
+		if conn, err := net.Dial("udp", addr); err == nil {
+			_, _ = conn.Write(pkt)
+			_ = conn.Close()
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	rows := sink.flows(t)
+	if len(rows) == 0 || rows[0].Exporter != "vpp" || rows[0].Bytes != 5000 {
+		t.Fatalf("rows over UDP = %+v", rows)
+	}
+	if testutil.ToFloat64(c.mPackets) == 0 {
+		t.Fatal("packet counter")
+	}
+}
+
+func FuzzDecode(f *testing.F) {
+	var b msgBuilder
+	b.template(256, flowTemplate)
+	b.template(300, contextTemplate)
+	b.data(256, flowRec("192.168.1.10", "1.1.1.1", 51000, 443, 0, 10, 5000))
+	b.data(300, contextRec(1, "192.168.1.10", "1.1.1.1", 51000, 443))
+	f.Add(b.bytes(1, 1))
+	f.Add([]byte{0, 10, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+	f.Fuzz(func(t *testing.T, data []byte) {
+		d := NewDecoder(pen)
+		_, _ = d.Decode(data) // must never panic
+	})
+}

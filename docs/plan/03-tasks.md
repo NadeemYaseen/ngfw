@@ -119,7 +119,7 @@ Owner column is filled when staffing is known.
 |---|---|---|---|---|---|
 | TEL-01 | VPP stats segment → Prometheus exporter + internal metrics API (interfaces, nodes, sessions, errors) | 1 | S | AGT-01 | todo |
 | TEL-02 | IPFIX design: flowprobe L3/L4 config, Gencore PEN application (OPEN-Q7), IE registry doc, template versions | 1 | S | – | done |
-| TEL-03 | Embedded IPFIX/NetFlow/sFlow collector in agent using GoFlow2 library; decode flowprobe + gdpi IEs; batch to ClickHouse | 1 | M | TEL-02, AGT-05 | todo |
+| TEL-03 | Embedded IPFIX/NetFlow/sFlow collector in agent using GoFlow2 library; decode flowprobe + gdpi IEs; batch to ClickHouse. 2026-11-16: `agent/internal/ipfix` decodes IPFIX/NFv9 (flowprobe IEs, NAT IEs, Gencore IEs under a configurable PEN), joins session-context/app-metadata records on the 5-tuple and writes `gencore.flows` via AGT-05; fuzzed. Open: sFlow, VPP sw_if_index→name resolver (needs AGT-03), lab check against real flowprobe export (INF-03), production PEN (OPEN-Q7) | 1 | M | TEL-02, AGT-05 | doing |
 | TEL-04 | ClickHouse schema v1: `flows`, `sessions`, `ids_alerts`, protocol event tables, `client_stats_1m` MVs, TTL/retention, compression codecs | 1 | M | – | done |
 | TEL-05 | Identity sources: Kea lease events, VPP ARP/ND tables, RADIUS accounting listener, LDAP/AD user→IP (Phase 3), captive portal (Phase 5) → `client_identity` | 2 | M | ENG-04 | todo |
 | TEL-06 | Correlation engine v1: join flows + DPI + alerts + NAT translations + identity into `sessions`; windowing, late data; stream to local CH or Central | 2 | L | TEL-03, TEL-04, TEL-05, IDS-05 | todo |

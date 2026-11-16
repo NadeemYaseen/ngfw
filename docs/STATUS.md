@@ -13,14 +13,33 @@ Update at the end of every working session. Newest entry first.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 renderer framework (govpp shadow model, reconciliation) implementing `configstore.Applier`
-     (needs the first VPP build); TEL-03 IPFIX collector and IDS-05 EVE consumer as telemetry sources,
-     TEL-01 stats exporter, and UI-03/UI-04 (networking and policy pages) can proceed now.
+     (needs the first VPP build); IDS-05 EVE consumer as the next telemetry source, TEL-01 stats
+     exporter, and UI-03/UI-04 (networking and policy pages) can proceed now. TEL-03 needs a lab
+     run against real flowprobe export (INF-03) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
   5. Run the first full VPP build on the CI runner (`dataplane-nightly.yml`); this box lacks the disk.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — TEL-03 embedded IPFIX collector (Claude)
+
+- `agent/internal/ipfix`: UDP collector implementing `telemetry.Source`. GoFlow2 v2.2.7
+  `decoders/netflow` (BSD-3, registered) decodes IPFIX and NetFlow v9 with per-domain template
+  caches; our mapper turns data records into typed records (flowprobe IEs incl. NTP nanosecond
+  timestamps, NAT IEs 225–228/281–282, Gencore IEs 1–17 under a configurable PEN) and classifies
+  them as flow, session context or app metadata.
+- Join table: direction-independent 5-tuple key, TTL and size cap, app metadata that precedes its
+  context is attached later; joined rows carry session id, rule, verdict, zones, NAT, app, SNI,
+  JA4 and nDPI risk names. Rows go to `gencore.flows` through the AGT-05 pipeline.
+- A data set whose template is unknown no longer drops the whole packet (GoFlow2 reports it as
+  a joined error; we count it and keep the rest).
+- Tests with a synthetic IPFIX encoder (decode, join both directions, orphan app metadata, IPv6,
+  table bounds/TTL, risk names, real UDP socket) and a fuzz target (≈950 k executions, no
+  crash). Agent config gained `telemetry.ipfix_listen` / `ipfix_pen`.
+- TEL-03 → doing: sFlow, VPP interface-name resolution (AGT-03), lab verification and the
+  production PEN remain.
 
 ### 2026-11-15 — AGT-05 telemetry pipeline (Claude)
 

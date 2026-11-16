@@ -55,7 +55,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 |---|---|---|---|---|
 | Go toolchain | 1.24+ | BSD-3-Clause | all services | approved |
 | govpp (go.fd.io/govpp) | 0.13.0 | Apache-2.0 | VPP binary/stats API | approved |
-| GoFlow2 | 2.x | BSD-3-Clause | embedded library for IPFIX/NetFlow/sFlow decode | approved |
+| GoFlow2 (github.com/netsampler/goflow2/v2) | 2.2.7 | BSD-3-Clause | embedded library: `decoders/netflow` for IPFIX/NetFlow decode in the agent collector (TEL-03); only the decoder package is imported, not its Kafka/GeoIP transports | approved |
 | ClickHouse | 25.x LTS | Apache-2.0 | analytics store (appliance-local + Central) | approved |
 | PostgreSQL | 17 | PostgreSQL License | config/inventory/IAM/audit | approved |
 | NATS + JetStream | 2.11+ | Apache-2.0 | appliance↔Central event bus (optional; gRPC default) | approved |

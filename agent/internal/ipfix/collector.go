@@ -1,0 +1,437 @@
+package ipfix
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/netip"
+	"sync"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/gencore/ngfw/agent/internal/telemetry"
+)
+
+// FlowRow mirrors gencore.flows (central/migrations/clickhouse/001_schema.sql).
+type FlowRow struct {
+	TS            string   `json:"ts"`
+	FlowStart     string   `json:"flow_start"`
+	FlowEnd       string   `json:"flow_end"`
+	DeviceID      string   `json:"device_id"`
+	SessionID     uint64   `json:"session_id"`
+	VRF           uint32   `json:"vrf"`
+	InIf          string   `json:"in_if"`
+	OutIf         string   `json:"out_if"`
+	InZone        string   `json:"in_zone"`
+	OutZone       string   `json:"out_zone"`
+	Direction     string   `json:"direction"`
+	IPVersion     uint8    `json:"ip_version"`
+	Proto         uint8    `json:"proto"`
+	SrcAddr       string   `json:"src_addr"`
+	DstAddr       string   `json:"dst_addr"`
+	SrcPort       uint16   `json:"src_port"`
+	DstPort       uint16   `json:"dst_port"`
+	NATSrcAddr    string   `json:"nat_src_addr"`
+	NATDstAddr    string   `json:"nat_dst_addr"`
+	NATSrcPort    uint16   `json:"nat_src_port"`
+	NATDstPort    uint16   `json:"nat_dst_port"`
+	TCPFlags      uint8    `json:"tcp_flags"`
+	Packets       uint64   `json:"packets"`
+	Bytes         uint64   `json:"bytes"`
+	TOS           uint8    `json:"tos"`
+	RuleID        string   `json:"rule_id"`
+	Verdict       string   `json:"verdict"`
+	App           string   `json:"app"`
+	AppCategory   string   `json:"app_category"`
+	AppConfidence uint8    `json:"app_confidence"`
+	SNI           string   `json:"sni"`
+	JA4           string   `json:"ja4"`
+	DPIRisks      []string `json:"dpi_risks"`
+	SrcCountry    string   `json:"src_country"`
+	DstCountry    string   `json:"dst_country"`
+	SrcASN        uint32   `json:"src_asn"`
+	DstASN        uint32   `json:"dst_asn"`
+	Exporter      string   `json:"exporter"`
+}
+
+// InterfaceResolver maps VPP sw_if_index values to names; nil renders "if<n>".
+type InterfaceResolver func(index uint32) string
+
+// Options configures the collector.
+type Options struct {
+	// Listen is the UDP address (default 127.0.0.1:4739; the production path binds the
+	// link-local tap address inside the data-plane namespace, 06-ipfix-design.md §3).
+	Listen string
+	// PEN is the enterprise number of the Gencore IEs (LabPEN until IANA assigns one).
+	PEN uint32
+	// ReadBuffer sets SO_RCVBUF (default 16 MiB; needs net.core.rmem_max).
+	ReadBuffer int
+	// ContextTTL evicts session context not refreshed for this long (default 6 min = passive
+	// timer + 60 s on the Enterprise tier).
+	ContextTTL time.Duration
+	// MaxContexts caps the join table; beyond it new contexts are dropped and counted.
+	MaxContexts int
+	Resolver    InterfaceResolver
+	Logger      *slog.Logger
+	Registerer  prometheus.Registerer
+	Now         func() time.Time
+	// Policy for the flows table.
+	Policy telemetry.Policy
+}
+
+// Collector is a telemetry.Source that turns IPFIX export into gencore.flows rows.
+type Collector struct {
+	opts Options
+	log  *slog.Logger
+	dec  *Decoder
+	ctxs *contextTable
+
+	mPackets  prometheus.Counter
+	mRecords  *prometheus.CounterVec
+	mErrors   *prometheus.CounterVec
+	mContexts prometheus.Gauge
+	mJoins    *prometheus.CounterVec
+}
+
+// New creates a collector.
+func New(opts Options) *Collector {
+	if opts.Listen == "" {
+		opts.Listen = "127.0.0.1:4739"
+	}
+	if opts.PEN == 0 {
+		opts.PEN = LabPEN
+	}
+	if opts.ReadBuffer <= 0 {
+		opts.ReadBuffer = 16 << 20
+	}
+	if opts.ContextTTL <= 0 {
+		opts.ContextTTL = 6 * time.Minute
+	}
+	if opts.MaxContexts <= 0 {
+		opts.MaxContexts = 1_000_000
+	}
+	if opts.Resolver == nil {
+		opts.Resolver = func(i uint32) string { return fmt.Sprintf("if%d", i) }
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.Policy.MaxRows == 0 {
+		opts.Policy = telemetry.Policy{MaxRows: 10000, MaxBytes: 4 << 20, FlushEvery: 2 * time.Second, DropNewest: true}
+	}
+	c := &Collector{opts: opts, log: opts.Logger.With("component", "ipfix"), dec: NewDecoder(opts.PEN)}
+	c.ctxs = newContextTable(opts.MaxContexts, opts.ContextTTL, opts.Now)
+	c.mPackets = prometheus.NewCounter(prometheus.CounterOpts{Name: "gencore_ipfix_packets_total", Help: "IPFIX/NetFlow packets received."})
+	c.mRecords = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_ipfix_records_total", Help: "Decoded data records by kind."}, []string{"kind"})
+	c.mErrors = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_ipfix_errors_total", Help: "Receive/decode problems by reason (decode, undecodable_set, context_table_full, push)."}, []string{"reason"})
+	c.mContexts = prometheus.NewGauge(prometheus.GaugeOpts{Name: "gencore_ipfix_session_contexts", Help: "Session contexts held for the flow join."})
+	c.mJoins = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_ipfix_joins_total", Help: "Flow records joined with session context (hit) or written without (miss)."}, []string{"result"})
+	if opts.Registerer != nil {
+		opts.Registerer.MustRegister(c.mPackets, c.mRecords, c.mErrors, c.mContexts, c.mJoins)
+	}
+	return c
+}
+
+// Name implements telemetry.Source.
+func (c *Collector) Name() string { return "ipfix" }
+
+// Run implements telemetry.Source: it binds the UDP socket and feeds the flows table until ctx ends.
+func (c *Collector) Run(ctx context.Context, p *telemetry.Pipeline) error {
+	table, err := p.Table("flows", c.opts.Policy)
+	if err != nil {
+		return err
+	}
+	addr, err := net.ResolveUDPAddr("udp", c.opts.Listen)
+	if err != nil {
+		return fmt.Errorf("ipfix: listen address: %w", err)
+	}
+	conn, err := net.ListenUDP("udp", addr)
+	if err != nil {
+		return fmt.Errorf("ipfix: bind %s: %w", c.opts.Listen, err)
+	}
+	defer conn.Close()
+	if err := conn.SetReadBuffer(c.opts.ReadBuffer); err != nil {
+		c.log.Warn("cannot set receive buffer; raise net.core.rmem_max", "want", c.opts.ReadBuffer, "err", err)
+	}
+	c.log.Info("ipfix collector listening", "addr", conn.LocalAddr().String(), "pen", c.opts.PEN)
+	go func() {
+		<-ctx.Done()
+		_ = conn.Close()
+	}()
+	sweep := time.NewTicker(30 * time.Second)
+	defer sweep.Stop()
+	buf := make([]byte, 65535)
+	for {
+		select {
+		case <-sweep.C:
+			c.ctxs.sweep()
+			c.mContexts.Set(float64(c.ctxs.len()))
+		default:
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		n, from, err := conn.ReadFromUDP(buf)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				continue
+			}
+			return fmt.Errorf("ipfix: read: %w", err)
+		}
+		c.Handle(buf[:n], from.IP.String(), p.DeviceID(), table)
+	}
+}
+
+// Handle decodes one packet and pushes the resulting flow rows (exported for tests and for
+// in-process feeds).
+func (c *Collector) Handle(packet []byte, exporter, deviceID string, table *telemetry.Table) {
+	c.mPackets.Inc()
+	msg, err := c.dec.Decode(packet)
+	if err != nil {
+		c.mErrors.WithLabelValues("decode").Inc()
+		c.log.Debug("ipfix decode failed", "exporter", exporter, "err", err)
+		return
+	}
+	if msg.Undecodable > 0 {
+		c.mErrors.WithLabelValues("undecodable_set").Add(float64(msg.Undecodable))
+	}
+	if exporter == "127.0.0.1" || exporter == "::1" || exporter == "169.254.255.1" {
+		exporter = "vpp"
+	}
+	for i := range msg.Records {
+		r := &msg.Records[i]
+		c.mRecords.WithLabelValues(r.Kind.String()).Inc()
+		switch r.Kind {
+		case KindContext:
+			if !c.ctxs.putContext(r) {
+				c.mErrors.WithLabelValues("context_table_full").Inc()
+			}
+		case KindApp:
+			c.ctxs.putApp(r)
+		case KindFlow:
+			row := c.row(r, exporter, deviceID)
+			if err := table.Push(row); err != nil {
+				c.mErrors.WithLabelValues("push").Inc()
+			}
+		}
+	}
+	c.mContexts.Set(float64(c.ctxs.len()))
+}
+
+func (c *Collector) row(r *Record, exporter, deviceID string) FlowRow {
+	row := FlowRow{
+		TS: stamp(r.ExportTime), FlowStart: stamp(r.FlowStart), FlowEnd: stamp(r.FlowEnd), DeviceID: deviceID,
+		VRF: r.VRF, InIf: c.opts.Resolver(r.InIf), OutIf: c.opts.Resolver(r.OutIf), Direction: direction(r.Direction),
+		IPVersion: r.IPVersion, Proto: r.Proto, SrcAddr: ip6(r.Src), DstAddr: ip6(r.Dst), SrcPort: r.SrcPort, DstPort: r.DstPort,
+		NATSrcAddr: ip6(r.NATSrc), NATDstAddr: ip6(r.NATDst), NATSrcPort: r.NATSrcPort, NATDstPort: r.NATDstPort,
+		TCPFlags: r.TCPFlags, Packets: r.Packets, Bytes: r.Bytes, TOS: r.TOS, Verdict: "allow", DPIRisks: []string{}, Exporter: exporter,
+	}
+	if r.FlowStart.IsZero() {
+		row.FlowStart = row.TS
+	}
+	if r.FlowEnd.IsZero() {
+		row.FlowEnd = row.TS
+	}
+	if ctx := c.ctxs.lookup(r); ctx != nil {
+		c.mJoins.WithLabelValues("hit").Inc()
+		row.SessionID = ctx.sessionID
+		row.RuleID = ctx.ruleID
+		if v, ok := verdictNames[ctx.verdict]; ok {
+			row.Verdict = v
+		}
+		row.InZone, row.OutZone = ctx.inZone, ctx.outZone
+		if !r.HasVRF {
+			row.VRF = ctx.vrf
+		}
+		if ctx.natSrc.IsValid() && !r.NATSrc.IsValid() {
+			row.NATSrcAddr, row.NATDstAddr, row.NATSrcPort, row.NATDstPort = ip6(ctx.natSrc), ip6(ctx.natDst), ctx.natSrcPort, ctx.natDstPort
+		}
+		if ctx.app != nil {
+			a := ctx.app
+			row.App, row.AppCategory, row.AppConfidence, row.SNI, row.JA4 = a.AppName, a.AppCategory, a.AppConfidence, a.SNI, a.JA4
+			if risks := RiskNamesFromBitmap(a.RiskBitmap); risks != nil {
+				row.DPIRisks = risks
+			}
+		}
+	} else {
+		c.mJoins.WithLabelValues("miss").Inc()
+	}
+	// Inline Gencore fields on the flow record itself win over joined context (gfw v2 exports).
+	if r.HasSession {
+		row.SessionID = r.SessionID
+	}
+	if r.RuleID != "" {
+		row.RuleID = r.RuleID
+	}
+	if v, ok := verdictNames[r.Verdict]; ok {
+		row.Verdict = v
+	}
+	if r.InZone != "" {
+		row.InZone = r.InZone
+	}
+	if r.OutZone != "" {
+		row.OutZone = r.OutZone
+	}
+	if r.HasApp {
+		row.App, row.AppCategory, row.AppConfidence, row.SNI, row.JA4 = r.AppName, r.AppCategory, r.AppConfidence, r.SNI, r.JA4
+		if risks := RiskNamesFromBitmap(r.RiskBitmap); risks != nil {
+			row.DPIRisks = risks
+		}
+	}
+	return row
+}
+
+func stamp(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format("2006-01-02T15:04:05.000Z07:00")
+}
+
+func direction(d uint8) string {
+	if d == 1 {
+		return "rev"
+	}
+	return "fwd"
+}
+
+// ip6 renders an address in the IPv6 column form (IPv4 mapped as ::ffff:a.b.c.d); invalid → ::.
+func ip6(a netip.Addr) string {
+	if !a.IsValid() {
+		return "::"
+	}
+	if a.Is4() {
+		return netip.AddrFrom16(a.As16()).String()
+	}
+	return a.String()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Session-context join table
+
+type tupleKey struct {
+	vrf    uint32
+	proto  uint8
+	a, b   netip.Addr
+	ap, bp uint16
+}
+
+// key builds a direction-independent 5-tuple key so both directions of a flow join the same
+// context (contexts are exported from the initiator's point of view).
+func key(r *Record) tupleKey {
+	k := tupleKey{vrf: r.VRF, proto: r.Proto}
+	if r.Src.Less(r.Dst) || (r.Src == r.Dst && r.SrcPort <= r.DstPort) {
+		k.a, k.ap, k.b, k.bp = r.Src, r.SrcPort, r.Dst, r.DstPort
+	} else {
+		k.a, k.ap, k.b, k.bp = r.Dst, r.DstPort, r.Src, r.SrcPort
+	}
+	return k
+}
+
+type sessionContext struct {
+	sessionID  uint64
+	ruleID     string
+	verdict    uint8
+	inZone     string
+	outZone    string
+	vrf        uint32
+	natSrc     netip.Addr
+	natDst     netip.Addr
+	natSrcPort uint16
+	natDstPort uint16
+	app        *Record
+	seen       time.Time
+}
+
+type contextTable struct {
+	mu     sync.Mutex
+	byKey  map[tupleKey]*sessionContext
+	byID   map[uint64]*sessionContext
+	orphan map[uint64]*Record // app metadata that arrived before its context
+	max    int
+	ttl    time.Duration
+	now    func() time.Time
+}
+
+func newContextTable(max int, ttl time.Duration, now func() time.Time) *contextTable {
+	return &contextTable{byKey: map[tupleKey]*sessionContext{}, byID: map[uint64]*sessionContext{}, orphan: map[uint64]*Record{}, max: max, ttl: ttl, now: now}
+}
+
+func (t *contextTable) putContext(r *Record) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	k := key(r)
+	sc, ok := t.byKey[k]
+	if !ok {
+		if len(t.byKey) >= t.max {
+			return false
+		}
+		sc = &sessionContext{}
+		t.byKey[k] = sc
+	}
+	if old, ok := t.byID[r.SessionID]; ok && old != sc {
+		delete(t.byID, r.SessionID)
+	}
+	sc.sessionID, sc.ruleID, sc.verdict, sc.inZone, sc.outZone, sc.vrf = r.SessionID, r.RuleID, r.Verdict, r.InZone, r.OutZone, r.VRF
+	sc.natSrc, sc.natDst, sc.natSrcPort, sc.natDstPort = r.NATSrc, r.NATDst, r.NATSrcPort, r.NATDstPort
+	sc.seen = t.now()
+	t.byID[r.SessionID] = sc
+	if app, ok := t.orphan[r.SessionID]; ok {
+		sc.app = app
+		delete(t.orphan, r.SessionID)
+	}
+	return true
+}
+
+func (t *contextTable) putApp(r *Record) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	cp := *r
+	if sc, ok := t.byID[r.SessionID]; ok {
+		sc.app = &cp
+		sc.seen = t.now()
+		return
+	}
+	if len(t.orphan) < t.max/10+1 {
+		t.orphan[r.SessionID] = &cp
+	}
+}
+
+func (t *contextTable) lookup(r *Record) *sessionContext {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	sc, ok := t.byKey[key(r)]
+	if !ok {
+		return nil
+	}
+	sc.seen = t.now()
+	cp := *sc
+	return &cp
+}
+
+func (t *contextTable) sweep() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	cutoff := t.now().Add(-t.ttl)
+	for k, sc := range t.byKey {
+		if sc.seen.Before(cutoff) {
+			delete(t.byKey, k)
+			if t.byID[sc.sessionID] == sc {
+				delete(t.byID, sc.sessionID)
+			}
+		}
+	}
+	if len(t.orphan) > 0 {
+		t.orphan = map[uint64]*Record{} // orphans are only useful briefly
+	}
+}
+
+func (t *contextTable) len() int { t.mu.Lock(); defer t.mu.Unlock(); return len(t.byKey) }

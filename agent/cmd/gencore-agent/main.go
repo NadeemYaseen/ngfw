@@ -39,6 +39,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/deviceid"
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
+	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/agent/internal/version"
@@ -352,10 +353,15 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 	checks.Register("telemetry", p.ReadyCheck)
 	log.Info("telemetry pipeline ready", "clickhouse", cfg.Telemetry.ClickHouseURL, "device_id", id, "disk_buffer", dir)
 	stats := vppconn.NewStats(cfg.VPP.StatsSocket)
-	src := &telemetry.HealthSource{Counters: stats, Interval: cfg.Telemetry.HealthInterval.Std(), Policy: telemetry.Policy{MaxRows: 2000, FlushEvery: cfg.Telemetry.HealthInterval.Std(), DropNewest: true}}
+	sources := []telemetry.Source{
+		&telemetry.HealthSource{Counters: stats, Interval: cfg.Telemetry.HealthInterval.Std(), Policy: telemetry.Policy{MaxRows: 2000, FlushEvery: cfg.Telemetry.HealthInterval.Std(), DropNewest: true}},
+	}
+	if cfg.Telemetry.IPFIXListen != "" {
+		sources = append(sources, ipfix.New(ipfix.Options{Listen: cfg.Telemetry.IPFIXListen, PEN: cfg.Telemetry.IPFIXPEN, Logger: log, Registerer: reg, Policy: policy}))
+	}
 	return func(ctx context.Context) error {
 		defer stats.Close()
-		go p.RunSources(ctx, src)
+		go p.RunSources(ctx, sources...)
 		return p.Run(ctx)
 	}, nil
 }

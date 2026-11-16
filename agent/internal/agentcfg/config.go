@@ -96,6 +96,10 @@ type Telemetry struct {
 	DiskQuotaBytes int64 `json:"disk_quota_bytes"`
 	// HealthInterval is the device_health sampling period.
 	HealthInterval Duration `json:"health_interval"`
+	// IPFIXListen is the UDP address of the embedded IPFIX collector ("" disables it).
+	IPFIXListen string `json:"ipfix_listen"`
+	// IPFIXPEN is the enterprise number of the Gencore IEs (0 = lab placeholder 0xFFFF).
+	IPFIXPEN uint32 `json:"ipfix_pen"`
 }
 
 // Config is the agent process configuration.
@@ -138,6 +142,7 @@ func Default() Config {
 			BatchBytes:     4 << 20,
 			DiskQuotaBytes: 512 << 20,
 			HealthInterval: Duration(10 * time.Second),
+			IPFIXListen:    "127.0.0.1:4739",
 		},
 	}
 }
@@ -219,6 +224,7 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) error {
 	str("TELEMETRY_DATABASE", &c.Telemetry.Database)
 	str("TELEMETRY_USERNAME", &c.Telemetry.Username)
 	str("TELEMETRY_PASSWORD_FILE", &c.Telemetry.PasswordFile)
+	str("TELEMETRY_IPFIX_LISTEN", &c.Telemetry.IPFIXListen)
 	if v, ok := lookup(EnvPrefix + "TELEMETRY_DISABLED"); ok {
 		c.Telemetry.Disabled = v == "1" || strings.EqualFold(v, "true")
 	}
@@ -301,6 +307,11 @@ func (c *Config) Validate() error {
 		}
 		if c.Telemetry.HealthInterval <= 0 {
 			errs = append(errs, errors.New("telemetry.health_interval must be > 0"))
+		}
+		if c.Telemetry.IPFIXListen != "" {
+			if _, _, err := net.SplitHostPort(c.Telemetry.IPFIXListen); err != nil {
+				errs = append(errs, fmt.Errorf("telemetry.ipfix_listen must be host:port, got %q", c.Telemetry.IPFIXListen))
+			}
 		}
 	}
 	return errors.Join(errs...)

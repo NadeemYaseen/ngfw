@@ -1,0 +1,334 @@
+package ipfix
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"net/netip"
+	"time"
+
+	"github.com/netsampler/goflow2/v2/decoders/netflow"
+)
+
+// Kind classifies a decoded record by the fields it carries.
+type Kind int
+
+const (
+	// KindUnknown carries neither counters nor Gencore context.
+	KindUnknown Kind = iota
+	// KindFlow is a flowprobe record (has packetDeltaCount).
+	KindFlow
+	// KindContext is a Gencore session-context record (5-tuple + session id, no counters).
+	KindContext
+	// KindApp is a Gencore application-metadata record (session id + app fields, no 5-tuple).
+	KindApp
+)
+
+func (k Kind) String() string {
+	switch k {
+	case KindFlow:
+		return "flow"
+	case KindContext:
+		return "context"
+	case KindApp:
+		return "app"
+	}
+	return "unknown"
+}
+
+// Record is one decoded data record with typed fields; absent fields keep their zero value and
+// the Has* flags say which groups were present.
+type Record struct {
+	Kind       Kind
+	TemplateID uint16
+	ExportTime time.Time
+
+	// 5-tuple and L3/L4
+	IPVersion uint8
+	Proto     uint8
+	Src, Dst  netip.Addr
+	SrcPort   uint16
+	DstPort   uint16
+	TCPFlags  uint8
+	TOS       uint8
+	HasTuple  bool
+
+	// flowprobe
+	InIf, OutIf    uint32
+	Direction      uint8
+	Packets, Bytes uint64
+	FlowStart      time.Time
+	FlowEnd        time.Time
+
+	// NAT (IANA)
+	NATSrc, NATDst         netip.Addr
+	NATSrcPort, NATDstPort uint16
+
+	// Gencore context
+	SessionID  uint64
+	HasSession bool
+	RuleID     string
+	Verdict    uint8
+	InZone     string
+	OutZone    string
+	ClientUser string
+	CaptureRef string
+	VRF        uint32
+	HasVRF     bool
+	TenantID   uint32
+
+	// Gencore application metadata
+	AppID         uint32
+	AppName       string
+	AppCategory   string
+	AppConfidence uint8
+	SNI           string
+	JA4           string
+	RiskBitmap    uint64
+	DPIState      uint8
+	HasApp        bool
+}
+
+// Message is a decoded IPFIX packet.
+type Message struct {
+	ExportTime        time.Time
+	Sequence          uint32
+	ObservationDomain uint32
+	Records           []Record
+	// Templates counts template records seen in this message.
+	Templates int
+	// Undecodable counts data sets whose template is not known yet.
+	Undecodable int
+}
+
+// Decoder keeps per-observation-domain templates and maps data records.
+type Decoder struct {
+	templates netflow.NetFlowTemplateSystem
+	pen       uint32
+}
+
+// NewDecoder creates a decoder that recognises Gencore IEs under the given enterprise number.
+func NewDecoder(pen uint32) *Decoder {
+	return &Decoder{templates: netflow.CreateTemplateSystem(), pen: pen}
+}
+
+// ErrNotIPFIX is returned for packets that are not IPFIX (version 10) or NetFlow v9.
+var ErrNotIPFIX = errors.New("ipfix: not an IPFIX/NetFlow v9 packet")
+
+// Decode parses one UDP payload. Templates are remembered for later data sets.
+func (d *Decoder) Decode(payload []byte) (*Message, error) {
+	if len(payload) < 16 {
+		return nil, ErrNotIPFIX
+	}
+	buf := bytes.NewBuffer(payload)
+	var nfv9 netflow.NFv9Packet
+	var pkt netflow.IPFIXPacket
+	if err := netflow.DecodeMessageVersion(buf, d.templates, &nfv9, &pkt); err != nil && !errors.Is(err, netflow.ErrorTemplateNotFound) {
+		return nil, fmt.Errorf("ipfix: %w", err)
+	}
+	// A data set whose template has not arrived yet is returned as a RawFlowSet and counted as
+	// undecodable below; the rest of the message is still used.
+	msg := &Message{Sequence: pkt.SequenceNumber, ObservationDomain: pkt.ObservationDomainId}
+	if pkt.Version != 10 {
+		// NetFlow v9 (third-party exporters) decodes too; map its data sets the same way.
+		msg.ExportTime = time.Unix(int64(nfv9.UnixSeconds), 0).UTC()
+		msg.Sequence, msg.ObservationDomain = nfv9.SequenceNumber, nfv9.SourceId
+		d.collect(msg, nfv9.FlowSets)
+		return msg, nil
+	}
+	msg.ExportTime = time.Unix(int64(pkt.ExportTime), 0).UTC()
+	d.collect(msg, pkt.FlowSets)
+	return msg, nil
+}
+
+func (d *Decoder) collect(msg *Message, sets []interface{}) {
+	for _, set := range sets {
+		switch fs := set.(type) {
+		case netflow.TemplateFlowSet:
+			msg.Templates += len(fs.Records)
+		case netflow.IPFIXOptionsTemplateFlowSet, netflow.NFv9OptionsTemplateFlowSet:
+			msg.Templates++
+		case netflow.RawFlowSet:
+			msg.Undecodable++
+		case netflow.DataFlowSet:
+			for _, rec := range fs.Records {
+				r := d.mapRecord(rec, fs.Id)
+				r.ExportTime = msg.ExportTime
+				msg.Records = append(msg.Records, r)
+			}
+		}
+	}
+}
+
+// mapRecord converts raw data fields into a typed Record and classifies it.
+func (d *Decoder) mapRecord(rec netflow.DataRecord, templateID uint16) Record {
+	r := Record{TemplateID: templateID}
+	hasPackets := false
+	for _, f := range rec.Values {
+		v, _ := f.Value.([]byte)
+		if f.PenProvided {
+			if f.Pen == d.pen {
+				d.mapGencore(&r, f.Type, v)
+			}
+			continue
+		}
+		switch f.Type {
+		case ieOctetDeltaCount:
+			r.Bytes = u64(v)
+		case iePacketDeltaCount:
+			r.Packets = u64(v)
+			hasPackets = true
+		case ieProtocolIdentifier:
+			r.Proto = uint8(u64(v))
+		case ieIPClassOfService:
+			r.TOS = uint8(u64(v))
+		case ieTCPControlBits:
+			r.TCPFlags = uint8(u64(v))
+		case ieSourcePort:
+			r.SrcPort = uint16(u64(v))
+		case ieDestinationPort:
+			r.DstPort = uint16(u64(v))
+		case ieSourceIPv4, ieSourceIPv6:
+			r.Src = addr(v)
+			r.HasTuple = true
+		case ieDestinationIPv4, ieDestinationIPv6:
+			r.Dst = addr(v)
+			r.HasTuple = true
+		case ieIngressInterface:
+			r.InIf = uint32(u64(v))
+		case ieEgressInterface:
+			r.OutIf = uint32(u64(v))
+		case ieFlowDirection:
+			r.Direction = uint8(u64(v))
+		case ieFlowStartNanos:
+			r.FlowStart = ntpTime(v)
+		case ieFlowEndNanos:
+			r.FlowEnd = ntpTime(v)
+		case ieFlowStartMillis:
+			r.FlowStart = time.UnixMilli(int64(u64(v))).UTC()
+		case ieFlowEndMillis:
+			r.FlowEnd = time.UnixMilli(int64(u64(v))).UTC()
+		case iePostNATSourceIPv4, iePostNATSourceIPv6:
+			r.NATSrc = addr(v)
+		case iePostNATDestIPv4, iePostNATDestIPv6:
+			r.NATDst = addr(v)
+		case iePostNAPTSourcePort:
+			r.NATSrcPort = uint16(u64(v))
+		case iePostNAPTDestPort:
+			r.NATDstPort = uint16(u64(v))
+		}
+	}
+	if r.Src.IsValid() {
+		if r.Src.Is4() {
+			r.IPVersion = 4
+		} else {
+			r.IPVersion = 6
+		}
+	}
+	switch {
+	case hasPackets:
+		r.Kind = KindFlow
+	case r.HasSession && r.HasTuple:
+		r.Kind = KindContext
+	case r.HasSession && r.HasApp:
+		r.Kind = KindApp
+	default:
+		r.Kind = KindUnknown
+	}
+	return r
+}
+
+func (d *Decoder) mapGencore(r *Record, ie uint16, v []byte) {
+	switch ie {
+	case geSessionID:
+		r.SessionID = u64(v)
+		r.HasSession = true
+	case geAppID:
+		r.AppID = uint32(u64(v))
+		r.HasApp = true
+	case geAppName:
+		r.AppName = str(v, 64)
+		r.HasApp = true
+	case geAppCategory:
+		r.AppCategory = str(v, 32)
+		r.HasApp = true
+	case geAppConfidence:
+		r.AppConfidence = uint8(u64(v))
+		r.HasApp = true
+	case geSNI:
+		r.SNI = str(v, 255)
+		r.HasApp = true
+	case geJA4:
+		r.JA4 = str(v, 36)
+		r.HasApp = true
+	case geDPIRiskBitmap:
+		r.RiskBitmap = u64(v)
+		r.HasApp = true
+	case geRuleID:
+		r.RuleID = str(v, 36)
+	case geVerdict:
+		r.Verdict = uint8(u64(v))
+	case geInZone:
+		r.InZone = str(v, 32)
+	case geOutZone:
+		r.OutZone = str(v, 32)
+	case geClientUser:
+		r.ClientUser = str(v, 64)
+	case geCaptureRef:
+		r.CaptureRef = str(v, 64)
+	case geVRF:
+		r.VRF = uint32(u64(v))
+		r.HasVRF = true
+	case geDPIState:
+		r.DPIState = uint8(u64(v))
+		r.HasApp = true
+	case geTenantID:
+		r.TenantID = uint32(u64(v))
+	}
+}
+
+// u64 reads a big-endian unsigned integer of 1..8 bytes (reduced-size encoding, RFC 7011 §6.2).
+func u64(b []byte) uint64 {
+	if len(b) > 8 {
+		b = b[len(b)-8:]
+	}
+	var out uint64
+	for _, c := range b {
+		out = out<<8 | uint64(c)
+	}
+	return out
+}
+
+func addr(b []byte) netip.Addr {
+	switch len(b) {
+	case 4:
+		return netip.AddrFrom4([4]byte(b))
+	case 16:
+		return netip.AddrFrom16([16]byte(b))
+	}
+	return netip.Addr{}
+}
+
+// str returns a trimmed, length-bounded string; NUL padding (fixed-length strings) is removed.
+func str(b []byte, max int) string {
+	if i := bytes.IndexByte(b, 0); i >= 0 {
+		b = b[:i]
+	}
+	if len(b) > max {
+		b = b[:max]
+	}
+	return string(b)
+}
+
+// ntpTime converts dateTimeNanoseconds (NTP 64-bit: seconds since 1900 + fraction) to time.
+func ntpTime(b []byte) time.Time {
+	if len(b) != 8 {
+		return time.Time{}
+	}
+	sec := binary.BigEndian.Uint32(b[:4])
+	frac := binary.BigEndian.Uint32(b[4:])
+	const ntpEpochOffset = 2208988800 // 1900-01-01 → 1970-01-01
+	ns := (uint64(frac) * 1_000_000_000) >> 32
+	return time.Unix(int64(sec)-ntpEpochOffset, int64(ns)).UTC()
+}
