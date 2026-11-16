@@ -65,11 +65,22 @@ func (s *Server) routeTable() []Route {
 		{Method: http.MethodPut, Path: "/api/v1/auth/password", OperationID: "auth.change_password", Tag: tagAuth, Permission: PermSelf, SessionOnly: true, Audit: true,
 			Summary: "Change the caller's password (revokes the caller's other sessions)", Request: ChangePasswordRequest{}, Handler: s.handleChangePassword},
 
+		{Method: http.MethodGet, Path: "/api/v1/auth/mfa", OperationID: "auth.mfa_status", Tag: tagAuth, Permission: PermSelf,
+			Summary: "The caller's second-factor status", Response: MFAStatus{}, Handler: s.handleMFAStatus},
+		{Method: http.MethodPost, Path: "/api/v1/auth/mfa/enroll", OperationID: "auth.mfa_enroll", Tag: tagAuth, Permission: PermSelf, SessionOnly: true, Audit: true,
+			Summary: "Start TOTP enrolment (returns the secret once; confirm within 10 minutes)", Response: MFAEnrollResponse{}, Handler: s.handleMFAEnroll},
+		{Method: http.MethodPost, Path: "/api/v1/auth/mfa/confirm", OperationID: "auth.mfa_confirm", Tag: tagAuth, Permission: PermSelf, SessionOnly: true, Audit: true,
+			Summary: "Confirm enrolment with a code from the authenticator app", Request: MFAConfirmRequest{}, Response: MFAStatus{}, Handler: s.handleMFAConfirm},
+		{Method: http.MethodDelete, Path: "/api/v1/auth/mfa", OperationID: "auth.mfa_disable", Tag: tagAuth, Permission: PermSelf, SessionOnly: true, Audit: true,
+			Summary: "Disable the caller's second factor (password and current code required)", Request: MFADisableRequest{}, Handler: s.handleMFADisable},
+
 		// --- user administration ------------------------------------------------------------
 		{Method: http.MethodGet, Path: "/api/v1/auth/users", OperationID: "users.list", Tag: tagAuth, Permission: PermUsersManage,
 			Summary: "List local users of the running configuration", Response: UserList{}, Handler: s.handleUsers},
 		{Method: http.MethodPut, Path: "/api/v1/auth/users/{name}/password", OperationID: "users.reset_password", Tag: tagAuth, Permission: PermUsersManage, Audit: true,
 			Summary: "Set a user's password (revokes that user's sessions)", Params: []Param{paramName}, Request: ResetPasswordRequest{}, Handler: s.handleResetPassword},
+		{Method: http.MethodDelete, Path: "/api/v1/auth/users/{name}/mfa", OperationID: "users.reset_mfa", Tag: tagAuth, Permission: PermUsersManage, Audit: true,
+			Summary: "Remove a user's second factor (lost device) and revoke their sessions", Params: []Param{paramName}, Handler: s.handleMFAReset},
 		{Method: http.MethodDelete, Path: "/api/v1/auth/users/{name}/sessions", OperationID: "users.revoke_sessions", Tag: tagAuth, Permission: PermUsersManage, Audit: true,
 			Summary: "Revoke all sessions of a user", Params: []Param{paramName}, Handler: s.handleRevokeUserSessions},
 		{Method: http.MethodGet, Path: "/api/v1/auth/sessions", OperationID: "sessions.list", Tag: tagAuth, Permission: PermUsersManage,

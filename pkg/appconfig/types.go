@@ -82,6 +82,9 @@ type API struct {
 	AllowedCIDRs []string `json:"allowed_cidrs,omitempty" jsonschema:"description=Source prefixes allowed to reach the management API; empty = any source on management interfaces"`
 	TLSCert      string   `json:"tls_cert,omitempty" jsonschema:"description=secret:// reference to a PEM certificate+key; empty = self-signed"`
 	SessionTTL   Duration `json:"session_ttl,omitempty" jsonschema:"description=UI/API session lifetime (e.g. 12h)"`
+	// RequireAdminMFA forces admins to enrol a TOTP authenticator: until they do, their sessions
+	// can only reach the enrolment endpoints.
+	RequireAdminMFA bool `json:"require_admin_mfa,omitempty" jsonschema:"description=Admins must use a TOTP second factor; admins without one can only enrol"`
 }
 
 // Logging configures remote log forwarding.

@@ -16,6 +16,8 @@ import type {
   FactoryResetResponse,
   HealthResponse,
   LoginResponse,
+  MFAEnrollResponse,
+  MFAStatus,
   RestoreResponse,
   Role,
   Session,
@@ -37,12 +39,20 @@ export const auth = {
       body: { username, password },
       quiet401: true,
     }),
-  login: (username: string, password: string) =>
+  login: (username: string, password: string, otp?: string) =>
     api<LoginResponse>(`${base}/auth/login`, {
       method: 'POST',
-      body: { username, password },
+      body: otp ? { username, password, otp } : { username, password },
       quiet401: true,
     }),
+  mfaStatus: () => api<MFAStatus>(`${base}/auth/mfa`),
+  mfaEnroll: () => api<MFAEnrollResponse>(`${base}/auth/mfa/enroll`, { method: 'POST' }),
+  mfaConfirm: (code: string) =>
+    api<MFAStatus>(`${base}/auth/mfa/confirm`, { method: 'POST', body: { code } }),
+  mfaDisable: (password: string, code: string) =>
+    api<void>(`${base}/auth/mfa`, { method: 'DELETE', body: { password, code } }),
+  resetMfa: (name: string) =>
+    api<void>(`${base}/auth/users/${encodeURIComponent(name)}/mfa`, { method: 'DELETE' }),
   logout: () => api<void>(`${base}/auth/logout`, { method: 'POST', quiet401: true }),
   session: () => api<SessionInfo>(`${base}/auth/session`, { quiet401: true }),
   changePassword: (current_password: string, new_password: string) =>

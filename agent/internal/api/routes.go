@@ -73,6 +73,9 @@ func (s *Server) wrap(rt Route) http.Handler {
 			case !Allowed(pr.Role, rt.Permission):
 				p = &pr
 				err = errf(http.StatusForbidden, "auth.forbidden", "role %q lacks permission %q", pr.Role, rt.Permission)
+			case pr.session.MFAPending && !mfaAllowed[rt.OperationID]:
+				p = &pr
+				err = errf(http.StatusForbidden, "auth.mfa_enrollment_required", "enrol a second factor (POST /api/v1/auth/mfa/enroll) before using the API")
 			default:
 				p = &pr
 			}

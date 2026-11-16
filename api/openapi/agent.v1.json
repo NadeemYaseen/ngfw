@@ -418,6 +418,192 @@
         "x-gencore-session-only": true
       }
     },
+    "/api/v1/auth/mfa": {
+      "delete": {
+        "operationId": "auth.mfa_disable",
+        "summary": "Disable the caller's second factor (password and current code required)",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MFADisableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      },
+      "get": {
+        "operationId": "auth.mfa_status",
+        "summary": "The caller's second-factor status",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MFAStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self"
+      }
+    },
+    "/api/v1/auth/mfa/confirm": {
+      "post": {
+        "operationId": "auth.mfa_confirm",
+        "summary": "Confirm enrolment with a code from the authenticator app",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MFAConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MFAStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/mfa/enroll": {
+      "post": {
+        "operationId": "auth.mfa_enroll",
+        "summary": "Start TOTP enrolment (returns the secret once; confirm within 10 minutes)",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MFAEnrollResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
     "/api/v1/auth/password": {
       "put": {
         "operationId": "auth.change_password",
@@ -642,6 +828,54 @@
           }
         },
         "x-gencore-permission": "users:manage"
+      }
+    },
+    "/api/v1/auth/users/{name}/mfa": {
+      "delete": {
+        "operationId": "users.reset_mfa",
+        "summary": "Remove a user's second factor (lost device) and revoke their sessions",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Local user name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "users:manage",
+        "x-gencore-audited": true
       }
     },
     "/api/v1/auth/users/{name}/password": {
@@ -2090,6 +2324,10 @@
           "session_ttl": {
             "$ref": "#/components/schemas/Duration",
             "description": "UI/API session lifetime (e.g. 12h)"
+          },
+          "require_admin_mfa": {
+            "type": "boolean",
+            "description": "Admins must use a TOTP second factor; admins without one can only enrol"
           }
         },
         "additionalProperties": false,
@@ -3684,6 +3922,10 @@
           },
           "password": {
             "type": "string"
+          },
+          "otp": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
           }
         },
         "additionalProperties": false,
@@ -3716,6 +3958,73 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "mfa_enrollment_required": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "MFAConfirmRequest": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code"
+        ]
+      },
+      "MFADisableRequest": {
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "password",
+          "code"
+        ]
+      },
+      "MFAEnrollResponse": {
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "Base32 TOTP secret (RFC 6238; SHA1, 6 digits, 30 s)"
+          },
+          "uri": {
+            "type": "string",
+            "description": "otpauth:// URI for QR codes"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Confirm before this time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "MFAStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "enrollment_required": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -4567,6 +4876,9 @@
           },
           "user_agent": {
             "type": "string"
+          },
+          "mfa_pending": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -4602,6 +4914,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "mfa_enrollment_required": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -4917,6 +5232,10 @@
           "credential_ref": {
             "type": "string",
             "description": "secret:// reference holding the password hash; empty when the hash is inline in the configuration"
+          },
+          "mfa": {
+            "type": "boolean",
+            "description": "A TOTP second factor is enrolled"
           },
           "ssh_keys": {
             "type": "integer"

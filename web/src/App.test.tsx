@@ -350,3 +350,78 @@ describe('Dashboard', () => {
     await waitFor(() => expect(screen.getAllByText('last 24 hours').length).toBeGreaterThan(0))
   })
 })
+
+describe('Two-factor authentication', () => {
+  it('asks for the authenticator code after a correct password', async () => {
+    const { calls } = mockApi({
+      'GET /api/v1/auth/setup': () => json({ required: false }),
+      'GET /api/v1/auth/session': () => problem(401, 'auth.required'),
+      'GET /api/v1/analytics/dashboard': () => json(dashboard),
+      'POST /api/v1/auth/login': ({ body }) => {
+        const b = body as { otp?: string }
+        if (!b.otp) return problem(401, 'auth.mfa_required', 'enter the code')
+        if (b.otp !== '123456') return problem(401, 'auth.invalid_otp', 'bad')
+        return json({
+          token: 'gst_x',
+          csrf_token: 'c',
+          user: 'admin',
+          role: 'admin',
+          expires_at: '2026-11-17T00:00:00Z',
+          permissions: adminSession.permissions,
+        })
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/dashboard')
+    await user.type(await screen.findByLabelText('User name'), 'admin')
+    await user.type(screen.getByLabelText('Password'), 'correct-horse-battery')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    const otp = await screen.findByLabelText('Authenticator code')
+    await user.type(otp, '000000')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That code is not valid')
+    await user.type(screen.getByLabelText('Authenticator code'), '12a3456')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument()
+    const logins = calls
+      .filter((c) => c.path === '/api/v1/auth/login')
+      .map((c) => (c.body as { otp?: string }).otp)
+    expect(logins).toEqual([undefined, '000000', '123456'])
+  })
+
+  it('sends a restricted admin session to enrolment and confirms the code', async () => {
+    let restricted = true
+    const { calls } = mockApi({
+      'GET /api/v1/auth/setup': () => json({ required: false }),
+      'GET /api/v1/auth/session': () =>
+        json({ ...adminSession, mfa_enrollment_required: restricted }),
+      'GET /api/v1/auth/mfa': () =>
+        json({ enabled: !restricted, required: true, enrollment_required: restricted }),
+      'POST /api/v1/auth/mfa/enroll': () =>
+        json({
+          secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+          uri: 'otpauth://totp/Gencore%20NGFW:admin@fw?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+          expires_at: '2026-11-16T12:10:00Z',
+        }),
+      'POST /api/v1/auth/mfa/confirm': () => {
+        restricted = false
+        return json({ enabled: true, required: true, enrollment_required: false })
+      },
+      'GET /api/v1/analytics/dashboard': () => json(dashboard),
+    })
+    const user = userEvent.setup()
+    renderAt('/policy')
+    expect(await screen.findByText(/requires two-factor authentication/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'System' })).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Set up authenticator' }))
+    expect(await screen.findByLabelText('Key')).toHaveTextContent('JBSW Y3DP EHPK 3PXP')
+    await user.type(screen.getByLabelText('Current code'), '654321')
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByText('Two-factor authentication is enabled.')).toBeInTheDocument()
+    const confirm = calls.find((c) => c.path === '/api/v1/auth/mfa/confirm')
+    expect(confirm?.body).toEqual({ code: '654321' })
+    await waitFor(() =>
+      expect(screen.queryByText(/requires two-factor authentication/)).not.toBeInTheDocument(),
+    )
+  })
+})

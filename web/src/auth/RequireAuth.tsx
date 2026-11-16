@@ -4,7 +4,7 @@ import { useAuth } from './AuthProvider'
 
 /** Route guard: sends unauthenticated visitors to /login and fresh appliances to /setup. */
 export function RequireAuth() {
-  const { status } = useAuth()
+  const { status, session } = useAuth()
   const location = useLocation()
   if (status === 'loading') {
     return (
@@ -16,6 +16,10 @@ export function RequireAuth() {
   if (status === 'setup') return <Navigate to="/setup" replace />
   if (status === 'anonymous') {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  }
+  // Policy requires a second factor this admin has not enrolled: only enrolment is reachable.
+  if (session?.mfa_enrollment_required && location.pathname !== '/system/account') {
+    return <Navigate to="/system/account" replace />
   }
   return <Outlet />
 }

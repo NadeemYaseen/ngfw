@@ -18,6 +18,9 @@ import (
 type LoginRequest struct {
 	Username string `json:"username" jsonschema:"required"`
 	Password string `json:"password" jsonschema:"required"`
+	// OTP is the 6-digit TOTP code; required when the user has enrolled a second factor
+	// (the first attempt without it answers 401 auth.mfa_required).
+	OTP string `json:"otp,omitempty" jsonschema:"pattern=^[0-9]{6}$"`
 }
 
 // LoginResponse returns the session token (also set as the gencore_session cookie) and the CSRF
@@ -29,6 +32,9 @@ type LoginResponse struct {
 	Role        appconfig.Role `json:"role"`
 	ExpiresAt   time.Time      `json:"expires_at"`
 	Permissions []Permission   `json:"permissions"`
+	// MFAEnrollmentRequired: policy requires a second factor the user has not enrolled; the
+	// session can only reach the enrolment endpoints until it is confirmed.
+	MFAEnrollmentRequired bool `json:"mfa_enrollment_required,omitempty"`
 }
 
 // SessionInfo describes the calling principal.
@@ -40,6 +46,8 @@ type SessionInfo struct {
 	CSRFToken   string         `json:"csrf_token,omitempty"`
 	ExpiresAt   time.Time      `json:"expires_at,omitzero"`
 	Permissions []Permission   `json:"permissions"`
+	// MFAEnrollmentRequired mirrors LoginResponse.MFAEnrollmentRequired for the current session.
+	MFAEnrollmentRequired bool `json:"mfa_enrollment_required,omitempty"`
 }
 
 // SetupStatus reports whether first-boot credential setup is still required.
@@ -72,6 +80,7 @@ type UserInfo struct {
 	Disabled      bool           `json:"disabled"`
 	CredentialSet bool           `json:"credential_set"`
 	CredentialRef string         `json:"credential_ref,omitempty" jsonschema:"description=secret:// reference holding the password hash; empty when the hash is inline in the configuration"`
+	MFA           bool           `json:"mfa" jsonschema:"description=A TOTP second factor is enrolled"`
 	SSHKeys       int            `json:"ssh_keys"`
 	Sessions      int            `json:"sessions"`
 }
@@ -190,11 +199,29 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, _ *Principa
 		}
 		return fail("auth.invalid_credentials", "invalid user name or password", http.StatusUnauthorized)
 	}
+	pending := false
+	if secret, enrolled := s.totpSecret(u.Name); enrolled {
+		if req.OTP == "" {
+			// Correct password, second factor missing: ask for it without counting a failure.
+			return fail("auth.mfa_required", "enter the code from your authenticator app", http.StatusUnauthorized)
+		}
+		if !s.opts.TOTP.Verify(u.Name, secret, req.OTP) {
+			if s.opts.Lockout.Fail(req.Username) {
+				s.auditEvent(r, "auth.lockout", actor, audit.ResultFailure, 0, map[string]any{"user": req.Username})
+			}
+			return fail("auth.invalid_otp", "the authenticator code is not valid", http.StatusUnauthorized)
+		}
+	} else if s.mfaRequired(s.view(), u.Role) {
+		pending = true
+	}
 	s.opts.Lockout.Reset(req.Username)
 	token, sess := s.opts.Sessions.Create(u.Name, u.Role, clientIP(r), r.UserAgent())
+	if pending {
+		s.opts.Sessions.SetMFAPending(token, true)
+	}
 	s.setSessionCookie(w, token, sess.ExpiresAt)
-	s.auditEvent(r, "auth.login", audit.Actor{Name: u.Name, Role: string(u.Role), Method: methodSession}, audit.ResultSuccess, http.StatusOK, nil)
-	return LoginResponse{Token: token, CSRFToken: sess.CSRF, User: u.Name, Role: u.Role, ExpiresAt: sess.ExpiresAt, Permissions: Permissions(u.Role)}, nil
+	s.auditEvent(r, "auth.login", audit.Actor{Name: u.Name, Role: string(u.Role), Method: methodSession}, audit.ResultSuccess, http.StatusOK, map[string]any{"mfa": req.OTP != "", "mfa_enrollment_required": pending})
+	return LoginResponse{Token: token, CSRFToken: sess.CSRF, User: u.Name, Role: u.Role, ExpiresAt: sess.ExpiresAt, Permissions: Permissions(u.Role), MFAEnrollmentRequired: pending}, nil
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, _ *http.Request, p *Principal) (any, error) {
@@ -208,6 +235,7 @@ func (s *Server) handleSession(_ http.ResponseWriter, _ *http.Request, p *Princi
 	if p.Method == methodSession {
 		out.CSRFToken = p.session.CSRF
 		out.ExpiresAt = p.session.ExpiresAt
+		out.MFAEnrollmentRequired = p.session.MFAPending
 	}
 	return out, nil
 }
@@ -320,7 +348,8 @@ func (s *Server) handleUsers(_ http.ResponseWriter, _ *http.Request, _ *Principa
 	out := UserList{Users: []UserInfo{}}
 	for _, u := range v.users {
 		_, set, _ := s.credential(u)
-		ui := UserInfo{Name: u.Name, Role: u.Role, Disabled: u.Disabled, CredentialSet: set, SSHKeys: len(u.SSHKeys), Sessions: len(s.opts.Sessions.List(u.Name))}
+		_, mfa := s.totpSecret(u.Name)
+		ui := UserInfo{Name: u.Name, Role: u.Role, Disabled: u.Disabled, CredentialSet: set, MFA: mfa, SSHKeys: len(u.SSHKeys), Sessions: len(s.opts.Sessions.List(u.Name))}
 		if secrets.IsRef(u.PasswordHash) {
 			ui.CredentialRef = u.PasswordHash
 		}

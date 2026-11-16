@@ -23,6 +23,9 @@ type Session struct {
 	ExpiresAt time.Time      `json:"expires_at"`
 	RemoteIP  string         `json:"remote_ip,omitempty"`
 	UserAgent string         `json:"user_agent,omitempty"`
+	// MFAPending marks a session of an admin who must enrol a second factor before using
+	// anything but the enrolment endpoints.
+	MFAPending bool `json:"mfa_pending,omitempty"`
 }
 
 // Sessions is the in-memory session store. Sessions do not survive an agent restart by design
@@ -99,6 +102,15 @@ func (s *Sessions) Lookup(token string) (Session, bool) {
 	}
 	sess.LastSeen = now
 	return *sess, true
+}
+
+// SetMFAPending updates the MFA-pending flag of the session identified by token.
+func (s *Sessions) SetMFAPending(token string, pending bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sess, ok := s.byID[fingerprint(token)]; ok {
+		sess.MFAPending = pending
+	}
 }
 
 // CheckCSRF compares a presented CSRF token with the session's in constant time.

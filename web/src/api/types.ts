@@ -90,6 +90,7 @@ export interface SessionInfo {
   csrf_token?: string
   expires_at?: string
   permissions: string[]
+  mfa_enrollment_required?: boolean
 }
 
 export interface LoginResponse {
@@ -99,6 +100,7 @@ export interface LoginResponse {
   role: Role
   expires_at: string
   permissions: string[]
+  mfa_enrollment_required?: boolean
 }
 
 export interface SetupStatus {
@@ -112,6 +114,7 @@ export interface UserInfo {
   disabled: boolean
   credential_set: boolean
   credential_ref?: string
+  mfa: boolean
   ssh_keys: number
   sessions: number
 }
@@ -289,4 +292,16 @@ export interface AnalyticsDashboard {
     current_bps: number
     active_clients: number
   }
+}
+
+export interface MFAStatus {
+  enabled: boolean
+  required: boolean
+  enrollment_required: boolean
+}
+
+export interface MFAEnrollResponse {
+  secret: string
+  uri: string
+  expires_at: string
 }

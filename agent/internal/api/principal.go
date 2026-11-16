@@ -37,11 +37,12 @@ type Principal struct {
 
 // view is the API's cached projection of the running configuration.
 type view struct {
-	n        uint64
-	hash     string
-	hostname string
-	users    map[string]appconfig.AdminUser
-	cidrs    []netip.Prefix
+	n               uint64
+	hash            string
+	hostname        string
+	requireAdminMFA bool
+	users           map[string]appconfig.AdminUser
+	cidrs           []netip.Prefix
 }
 
 // view returns the projection of the current running version, rebuilding it after a commit.
@@ -53,7 +54,7 @@ func (s *Server) view() *view {
 		return s.cached
 	}
 	cfg, _ := s.opts.Store.Running()
-	v := &view{n: meta.N, hash: meta.Hash, hostname: cfg.System.Hostname, users: map[string]appconfig.AdminUser{}}
+	v := &view{n: meta.N, hash: meta.Hash, hostname: cfg.System.Hostname, requireAdminMFA: cfg.System.API.RequireAdminMFA, users: map[string]appconfig.AdminUser{}}
 	for _, u := range cfg.System.AdminUsers {
 		v.users[u.Name] = u
 	}

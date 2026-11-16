@@ -40,7 +40,8 @@ type Options struct {
 	Secrets  *secrets.Store
 	Sessions *auth.Sessions
 	APIKeys  *auth.APIKeys
-	Lockout  *auth.Lockout // nil → auth.NewLockout(5, 15m)
+	Lockout  *auth.Lockout   // nil → auth.NewLockout(5, 15m)
+	TOTP     *auth.TOTPGuard // nil → auth.NewTOTPGuard()
 	Audit    *audit.Log
 	Bus      *events.Bus
 	Health   *health.Registry // optional; GET /system/health reports "no checks" without it
@@ -83,6 +84,9 @@ type Server struct {
 	viewMu sync.Mutex
 	cached *view
 
+	mfaMu       sync.Mutex
+	enrollments map[string]pendingEnrollment
+
 	srv *http.Server
 }
 
@@ -105,6 +109,9 @@ func New(opts Options) (*Server, error) {
 	if opts.Lockout == nil {
 		opts.Lockout = auth.NewLockout(5, 15*time.Minute)
 	}
+	if opts.TOTP == nil {
+		opts.TOTP = auth.NewTOTPGuard()
+	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
@@ -117,7 +124,7 @@ func New(opts Options) (*Server, error) {
 	if opts.RequestTimeout <= 0 {
 		opts.RequestTimeout = 2 * time.Minute
 	}
-	s := &Server{opts: opts, log: opts.Logger.With("component", "api"), mux: http.NewServeMux()}
+	s := &Server{opts: opts, log: opts.Logger.With("component", "api"), mux: http.NewServeMux(), enrollments: map[string]pendingEnrollment{}}
 	s.routes = s.routeTable()
 	for _, rt := range s.routes {
 		s.mux.Handle(rt.Method+" "+rt.Path, s.wrap(rt))

@@ -24,6 +24,10 @@
         "session_ttl": {
           "$ref": "#/$defs/Duration",
           "description": "UI/API session lifetime (e.g. 12h)"
+        },
+        "require_admin_mfa": {
+          "type": "boolean",
+          "description": "Admins must use a TOTP second factor; admins without one can only enrol"
         }
       },
       "additionalProperties": false,

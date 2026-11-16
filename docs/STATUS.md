@@ -24,6 +24,20 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — Two-factor authentication (SEC-04, ADR-0012) (Claude)
+
+- `agent/internal/auth/totp.go`: RFC 6238 TOTP (checked against the RFC's test vectors), one step
+  of clock skew, per-user replay protection, otpauth:// URIs.
+- API: self-service enrolment (secret returned once, confirm within 10 minutes), disable with
+  password + code, admin reset (revokes the user's sessions), two-step login (`auth.mfa_required`
+  after a correct password, wrong codes count towards lockout), `system.api.require_admin_mfa`
+  restricting admins without a factor to the enrolment endpoints. Secrets live in the secret
+  store, so backups and factory reset cover them. OpenAPI and the appliance JSON Schema
+  regenerated.
+- Web: authenticator step on the login page, enrolment/disable card on My account, 2FA column and
+  reset on Users, restricted sessions redirected to enrolment. 40 web tests.
+- SEC-04 → doing: VPP punt filters and nftables remain (need DP-06/OS-02).
+
 ### 2026-11-16 — UI-05 live dashboard and ClickHouse integration test (Claude)
 
 - `agent/internal/analytics`: fixed query catalogue (traffic by zone at an adaptive resolution,

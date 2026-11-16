@@ -12,7 +12,7 @@ export interface AuthContextValue {
   session: SessionInfo | null
   /** Admin users without a credential while first-boot setup is pending. */
   setupUsers: string[]
-  login: (username: string, password: string) => Promise<void>
+  login: (username: string, password: string, otp?: string) => Promise<void>
   logout: () => Promise<void>
   completeSetup: (username: string, password: string) => Promise<void>
   refresh: () => Promise<void>
@@ -72,8 +72,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc, refresh])
 
   const login = useCallback(
-    async (username: string, password: string) => {
-      const res = await authApi.login(username, password)
+    async (username: string, password: string, otp?: string) => {
+      const res = await authApi.login(username, password, otp)
       setCsrfToken(res.csrf_token)
       setSession({
         user: res.user,
@@ -82,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         csrf_token: res.csrf_token,
         expires_at: res.expires_at,
         permissions: res.permissions,
+        mfa_enrollment_required: res.mfa_enrollment_required,
       })
       setStatus('authenticated')
       qc.clear()

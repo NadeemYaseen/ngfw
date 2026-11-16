@@ -12,6 +12,8 @@ export function Login() {
   const location = useLocation()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [otp, setOtp] = useState('')
+  const [needOtp, setNeedOtp] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -26,10 +28,16 @@ export function Login() {
     setBusy(true)
     setError(null)
     try {
-      await login(username, password)
+      await login(username, password, needOtp ? otp : undefined)
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.code === 'auth.locked') setError(t('login.locked'))
+        if (err.code === 'auth.mfa_required') {
+          setNeedOtp(true)
+          setError(null)
+        } else if (err.code === 'auth.invalid_otp') {
+          setOtp('')
+          setError(t('login.invalidOtp'))
+        } else if (err.code === 'auth.locked') setError(t('login.locked'))
         else if (err.code === 'auth.rate_limited') setError(t('login.rateLimited'))
         else if (err.status === 401) setError(t('login.invalid'))
         else setError(err.message)
@@ -64,8 +72,24 @@ export function Login() {
             onChange={(e) => setPassword(e.target.value)}
             required
           />
+          {needOtp && (
+            <Input
+              label={t('login.otp')}
+              name="otp"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              hint={t('login.otpHint')}
+              autoFocus
+            />
+          )}
           <div className="gc-form__actions">
-            <Button type="submit" variant="primary" disabled={busy || !username || !password}>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || !username || !password || (needOtp && otp.length !== 6)}
+            >
               {busy ? t('common.loading') : t('login.submit')}
             </Button>
           </div>

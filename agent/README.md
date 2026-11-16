@@ -109,6 +109,7 @@ Design decisions: `docs/adr/0009-local-api-auth.md`.
 |---|---|
 | First boot | `GET/POST /api/v1/auth/setup` — set the first admin password while no admin has a credential (the factory config has **no default password**) |
 | Sessions | `POST /api/v1/auth/login` (bearer token + `gencore_session` cookie + CSRF token), `GET /api/v1/auth/session`, `POST /api/v1/auth/logout`, `PUT /api/v1/auth/password` |
+| Two-factor (ADR-0012) | `GET /api/v1/auth/mfa`, `POST /api/v1/auth/mfa/enroll`, `POST /api/v1/auth/mfa/confirm`, `DELETE /api/v1/auth/mfa`, `DELETE /api/v1/auth/users/{name}/mfa`; login takes `otp`; `system.api.require_admin_mfa` restricts admins without a factor to enrolment |
 | Users / keys (admin) | `GET /api/v1/auth/users`, `PUT /api/v1/auth/users/{name}/password`, `DELETE /api/v1/auth/users/{name}/sessions`, `GET /api/v1/auth/sessions`, `GET/POST /api/v1/auth/api-keys`, `DELETE /api/v1/auth/api-keys/{id}` |
 | Configuration | `GET /api/v1/config/{status,running,export,candidate,versions,versions/{n},diff}`, `PUT/PATCH/DELETE /api/v1/config/candidate`, `POST /api/v1/config/{validate,commit,confirm,rollback/{n}}` |
 | Snapshots | `GET/POST /api/v1/config/snapshots`, `DELETE /api/v1/config/snapshots/{name}`, `POST /api/v1/config/snapshots/{name}/restore` |

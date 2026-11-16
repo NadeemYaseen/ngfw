@@ -228,3 +228,64 @@ func TestLockout(t *testing.T) {
 		t.Fatal("bucket did not refill")
 	}
 }
+
+func TestTOTPRFC6238Vectors(t *testing.T) {
+	// RFC 6238 Appendix B, SHA1 seed "12345678901234567890"; we use 6 digits (last 6 of the 8).
+	key := []byte("12345678901234567890")
+	for _, v := range []struct {
+		unix int64
+		code string
+	}{{59, "94287082"}, {1111111109, "07081804"}, {1111111111, "14050471"}, {1234567890, "89005924"}, {2000000000, "69279037"}} {
+		if got := hotp(key, uint64(v.unix)/30, 8); got != v.code {
+			t.Errorf("T=%d: got %s, want %s", v.unix, got, v.code)
+		}
+	}
+	secret := b32.EncodeToString(key)
+	code, err := TOTPCode(secret, time.Unix(59, 0))
+	if err != nil || code != "287082" {
+		t.Fatalf("6-digit code = %s %v", code, err)
+	}
+}
+
+func TestTOTPGuard(t *testing.T) {
+	secret := NewTOTPSecret()
+	if len(secret) != 32 {
+		t.Fatalf("secret length %d", len(secret))
+	}
+	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	g := NewTOTPGuard()
+	g.SetNow(func() time.Time { return now })
+	code, _ := TOTPCode(secret, now)
+	if !g.Verify("admin", secret, code) {
+		t.Fatal("valid code rejected")
+	}
+	if g.Verify("admin", secret, code) {
+		t.Fatal("replayed code accepted")
+	}
+	// Previous-step code (clock drift) is accepted once, but not after a newer step was used.
+	prev, _ := TOTPCode(secret, now.Add(-30*time.Second))
+	if g.Verify("admin", secret, prev) {
+		t.Fatal("older step accepted after a newer one")
+	}
+	now = now.Add(30 * time.Second)
+	next, _ := TOTPCode(secret, now.Add(30*time.Second))
+	if !g.Verify("admin", secret, next) {
+		t.Fatal("next-step code (skew) rejected")
+	}
+	far, _ := TOTPCode(secret, now.Add(5*time.Minute))
+	if g.Verify("other", secret, far) {
+		t.Fatal("code outside the skew window accepted")
+	}
+	for _, bad := range []string{"", "12345", "abcdef", "1234567"} {
+		if g.Verify("x", secret, bad) {
+			t.Fatalf("malformed code %q accepted", bad)
+		}
+	}
+	if g.Verify("x", "not base32!", "123456") {
+		t.Fatal("bad secret accepted")
+	}
+	uri := TOTPURI("Gencore NGFW", "admin@fw1", secret)
+	if !strings.HasPrefix(uri, "otpauth://totp/Gencore%20NGFW:admin@fw1?") || !strings.Contains(uri, "secret="+secret) {
+		t.Fatalf("uri = %s", uri)
+	}
+}

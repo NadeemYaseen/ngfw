@@ -224,7 +224,7 @@ Owner column is filled when staffing is known.
 | SEC-01 | Threat models for data plane, agent API, Central, update path | 1 | M | – | done |
 | SEC-02 | Key ceremony & signing policy (images, bundles, rules, containers) | 1 | S | INF-05 | todo |
 | SEC-03 | Fuzzing harnesses for gfw/gdpi/gcap parsers & agent decoders (IPFIX, EVE); continuous fuzz job | 2 | M | DPI-02 | todo |
-| SEC-04 | Management-plane hardening: punt filters, nftables in LCP ns, TLS policy, lockout, CSP, secure headers | 1 | S | AGT-06 | todo |
+| SEC-04 | Management-plane hardening: punt filters, nftables in LCP ns, TLS policy, lockout, CSP, secure headers. Done so far: TLS 1.3 only, lockout and per-IP rate limit, CSP/HSTS/secure headers, source CIDR filter (AGT-06), TOTP second factor with an admin enforcement policy (2026-11-16, ADR-0012). Open: VPP punt filters and nftables in the LCP namespace (need DP-06/OS-02) | 1 | S | AGT-06 | doing |
 | SEC-05 | Secrets & encryption at rest (TPM where available), pcap encryption option | 3 | M | OS-10 | todo |
 | SEC-06 | External penetration test + remediation | 4 | M | all | todo |
 | SEC-07 | Vulnerability disclosure policy, CVE monitoring SLA operations | 3 | S | INF-04 | todo |

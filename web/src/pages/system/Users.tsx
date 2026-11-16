@@ -29,6 +29,14 @@ export function Users() {
     },
     onError: (e) => setNotice({ tone: 'danger', text: errorMessage(e) }),
   })
+  const resetMfa = useMutation({
+    mutationFn: auth.resetMfa,
+    onSuccess: (_, name) => {
+      setNotice({ tone: 'success', text: t('users.mfaReset', { name }) })
+      refresh()
+    },
+    onError: (e) => setNotice({ tone: 'danger', text: errorMessage(e) }),
+  })
   const revoke = useMutation({
     mutationFn: auth.revokeSessions,
     onSuccess: (_, name) => {
@@ -71,6 +79,17 @@ export function Users() {
       accessor: (u) => u.credential_ref ?? '',
       cell: (u) => (u.credential_ref ? <code>{u.credential_ref}</code> : t('users.inline')),
     },
+    {
+      id: 'mfa',
+      header: t('users.mfa'),
+      accessor: (u) => (u.mfa ? 1 : 0),
+      cell: (u) =>
+        u.mfa ? (
+          <Badge tone="success">{t('mfa.enabled')}</Badge>
+        ) : (
+          <Badge>{t('mfa.disabled')}</Badge>
+        ),
+    },
     { id: 'sessions', header: t('users.sessions'), accessor: (u) => u.sessions, numeric: true },
     { id: 'ssh', header: t('users.sshKeys'), accessor: (u) => u.ssh_keys, numeric: true },
     {
@@ -90,6 +109,11 @@ export function Users() {
           >
             {t('users.revoke')}
           </Button>
+          {u.mfa && (
+            <Button size="sm" variant="ghost" onClick={() => resetMfa.mutate(u.name)}>
+              {t('users.resetMfa')}
+            </Button>
+          )}
         </span>
       ),
     },

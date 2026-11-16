@@ -5,6 +5,7 @@ import { auth } from '../../api/endpoints'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, Badge, Button, Card, Input } from '../../design/components'
 import { t } from '../../i18n'
+import { MfaCard } from './Mfa'
 import { errorMessage, formatDateTime } from './util'
 
 /** The caller's own account: session details, permissions, password change. */
@@ -87,6 +88,7 @@ export function Account() {
           </div>
         </form>
       </Card>
+      <MfaCard />
     </div>
   )
 }
