@@ -17,7 +17,8 @@
 //	GENCORE_CENTRAL_CA_DIR       device CA directory (ca.crt, ca.key); enables the device listener
 //	GENCORE_CENTRAL_DEVICE_LISTEN    device listener address (default :8443, mTLS)
 //	GENCORE_CENTRAL_DEVICE_HOSTNAMES comma-separated names/IPs agents use to reach Central
-//	GENCORE_CENTRAL_SECRETS_KEY_FILE 64 hex chars (openssl rand -hex 32); seals TOTP secrets
+//	GENCORE_CENTRAL_SECRETS_KEY_FILE 64 hex chars (openssl rand -hex 32); seals TOTP and IdP secrets
+//	GENCORE_CENTRAL_PUBLIC_URL   external base URL (https://central.example.com); enables OIDC login
 package main
 
 import (
@@ -243,7 +244,7 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 			}
 		}
 	}()
-	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version})
+	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL")})
 	srv := &http.Server{
 		Addr:              env("GENCORE_CENTRAL_LISTEN", ":8080"),
 		Handler:           h,

@@ -191,6 +191,14 @@ type Backend interface {
 	SessionByToken(ctx context.Context, secret string) (store.Session, store.User, error)
 	ListSessions(ctx context.Context, userID string) ([]store.Session, error)
 	DeleteSession(ctx context.Context, userID, id string) error
+	GetProvider(ctx context.Context, id string) (store.OIDCProvider, error)
+	ListProviders(ctx context.Context) ([]store.OIDCProvider, error)
+	CreateProvider(ctx context.Context, in store.ProviderInput, seal func(id, secret string) (string, error)) (store.OIDCProvider, error)
+	UpdateProvider(ctx context.Context, id string, in store.ProviderInput, seal func(id, secret string) (string, error)) (store.OIDCProvider, error)
+	DeleteProvider(ctx context.Context, id string) error
+	SaveOIDCState(ctx context.Context, state string, st store.OIDCState) error
+	TakeOIDCState(ctx context.Context, state string) (store.OIDCState, error)
+	UpsertFederatedUser(ctx context.Context, id store.FederatedIdentity) (store.User, error)
 	AppendAudit(ctx context.Context, e store.AuditEntry) (store.AuditEntry, error)
 	ListAudit(ctx context.Context, before int64, limit int) ([]store.AuditEntry, error)
 	VerifyAudit(ctx context.Context) (int64, error)
@@ -205,21 +213,28 @@ type Options struct {
 	Seal    *seal.Box
 	Logger  *slog.Logger
 	Version string
+	// PublicURL is Central's external base URL (OIDC redirect URI); empty disables OIDC login.
+	PublicURL string
+	// HTTPClient is used for identity-provider calls (default http.DefaultClient).
+	HTTPClient *http.Client
 }
 
 // Server serves the operator API and the device listener.
 type Server struct {
-	b         Backend
-	box       *seal.Box
-	limiter   *ipLimiter
-	ca        *ca.CA
-	log       *slog.Logger
-	routes    []Route // operator API
-	devRoutes []Route // device listener
-	mux       *http.ServeMux
-	deviceMux *http.ServeMux
-	maxBody   int64
-	version   string
+	b          Backend
+	box        *seal.Box
+	limiter    *ipLimiter
+	publicURL  string
+	httpClient *http.Client
+	oidc       oidcCache
+	ca         *ca.CA
+	log        *slog.Logger
+	routes     []Route // operator API
+	devRoutes  []Route // device listener
+	mux        *http.ServeMux
+	deviceMux  *http.ServeMux
+	maxBody    int64
+	version    string
 }
 
 // New builds the server.
@@ -229,8 +244,9 @@ func New(o Options) *Server {
 		log = slog.Default()
 	}
 	s := &Server{b: o.Backend, box: o.Seal, limiter: newIPLimiter(), ca: o.CA, log: log.With("component", "api"),
-		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version}
-	s.routes = append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...)
+		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
+		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, oidc: oidcCache{m: map[string]cachedProvider{}}}
+	s.routes = append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...)
 	s.devRoutes = s.deviceRoutes()
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
@@ -397,7 +413,8 @@ func (s *Server) credential(r *http.Request) (Principal, error) {
 			}
 			admin = admin || b.Role == RoleAdmin
 		}
-		if admin && !u.MFAEnabled {
+		// A session is second-factor verified by a local TOTP at login or by a trusted IdP (ADR-0017 §6).
+		if admin && !u.MFAEnabled && !sess.MFA {
 			if req, err := s.b.Setting(r.Context(), "require_admin_mfa"); err == nil && req {
 				p.Restricted = true
 			}
@@ -522,6 +539,9 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		if rt.ID == "auth.login" {
 			op.Errors = append(op.Errors, "TooManyRequests", "ServiceUnavailable")
 		}
+		if rt.ID == "auth.oidc_start" || rt.ID == "auth.oidc_callback" {
+			op.Errors = append(op.Errors, "ServiceUnavailable", "BadGateway")
+		}
 		if rt.ID == "auth.totp_setup" || rt.ID == "auth.totp_confirm" {
 			op.Errors = append(op.Errors, "ServiceUnavailable")
 		}
@@ -558,7 +578,8 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 			"UnprocessableEntity":   "A field failed validation (code resource.invalid)",
 			"RequestEntityTooLarge": "Body exceeds 1 MiB",
 			"InternalServerError":   "Unexpected failure",
-			"ServiceUnavailable":    "The database is not reachable, or the device CA is not configured",
+			"ServiceUnavailable":    "The database is not reachable, or the device CA, secrets key or public URL is not configured",
+			"BadGateway":            "The identity provider is unreachable or misconfigured (oidc.discovery_failed)",
 		},
 	}, ops)
 }

@@ -487,10 +487,14 @@ func (s *Store) DeleteSession(ctx context.Context, userID, id string) error {
 	return nil
 }
 
-// PurgeSessions deletes expired sessions (housekeeping).
+// PurgeSessions deletes expired sessions and abandoned OIDC logins (housekeeping).
 func (s *Store) PurgeSessions(ctx context.Context) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at <= now() OR last_seen <= now() - $1::interval`,
 		fmt.Sprintf("%d seconds", int(SessionIdle/time.Second)))
+	if err != nil {
+		return 0, err
+	}
+	_, err = s.pool.Exec(ctx, `DELETE FROM oidc_states WHERE expires_at <= now()`)
 	return tag.RowsAffected(), err
 }
 

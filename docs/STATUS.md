@@ -8,13 +8,13 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02. **Doing:** IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0016. CEN-03 step 1 done (local IAM); step 2 (OIDC/SAML/WebAuthn) open.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02. **Doing:** IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0017. CEN-03: local IAM and OIDC done; SAML and WebAuthn open.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
      pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
      remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now.
-     Central: CEN-03 step 2 (OIDC/SAML federation, WebAuthn) and CEN-04 policy/config push are next;
+     Central: rest of CEN-03 (SAML, WebAuthn) and CEN-04 policy/config push are next;
      CEN-04 adds the gRPC streams on the device listener from ADR-0015. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
@@ -24,6 +24,21 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — CEN-03 step 2: OIDC federation (Claude)
+
+- ADR-0017; migration 004 (providers, login states, external identities). Authorisation code
+  with PKCE, state and nonce; login state in PostgreSQL, single use, 10 minutes; client secrets
+  sealed; issuer must be HTTPS; return paths restricted to local paths.
+- Users are provisioned by (issuer, subject); a name owned by a local or other-provider user is
+  refused; disabling in Central wins. Provider mappings turn group claims into bindings (highest
+  role per scope), refreshed every login. `trust_idp_mfa` plus an `amr` of mfa/otp/hwk/swk
+  satisfies `require_admin_mfa`; this also fixed the restriction check to honour session MFA.
+- `gc_csrf` cookie delivers the CSRF token after redirect logins; logout clears both cookies.
+- `internal/oidctest`: in-process provider (discovery, JWKS, ES256 ID tokens, PKCE and client
+  secret checks). Integration test covers provisioning, group-driven bindings and their removal,
+  CSRF, identity conflict, bad nonce, state replay, open redirect, IdP MFA, disabled users.
+- License register: go-oidc, x/oauth2, go-jose.
 
 ### 2026-11-16 — CEN-03 step 1: Central IAM with local users (Claude)
 

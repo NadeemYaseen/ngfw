@@ -262,7 +262,7 @@ func Generate(d Document, ops []Operation) ([]byte, error) {
 		codes := map[string]string{
 			"BadRequest": "400", "Unauthorized": "401", "Forbidden": "403", "NotFound": "404", "Conflict": "409",
 			"RequestEntityTooLarge": "413", "UnprocessableEntity": "422", "TooManyRequests": "429",
-			"InternalServerError": "500", "ServiceUnavailable": "503",
+			"InternalServerError": "500", "BadGateway": "502", "ServiceUnavailable": "503",
 		}
 		for _, n := range names {
 			code, ok := codes[n]

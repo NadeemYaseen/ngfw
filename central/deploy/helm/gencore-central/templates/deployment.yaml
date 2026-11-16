@@ -30,6 +30,10 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.database.existingSecret }}
                   key: {{ .Values.database.secretKey }}
+            {{- with .Values.publicURL }}
+            - name: GENCORE_CENTRAL_PUBLIC_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .Values.secretsKey.existingSecret }}
             - name: GENCORE_CENTRAL_SECRETS_KEY_FILE
               value: /var/run/gencore-central/secrets-key/key

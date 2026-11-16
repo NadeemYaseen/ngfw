@@ -196,6 +196,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	s.setSessionCookie(w, token, int(store.SessionLifetime/time.Second))
+	s.setCSRFCookie(w, csrf)
 	restricted := false
 	if !u.MFAEnabled {
 		for _, b := range u.Bindings {
@@ -237,6 +238,7 @@ func (s *Server) iamRoutes() []Route {
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				p := principal(r.Context())
 				s.setSessionCookie(w, "", -1)
+				http.SetCookie(w, &http.Cookie{Name: CSRFCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, SameSite: http.SameSiteStrictMode})
 				return nil, s.b.DeleteSession(r.Context(), p.TokenID, p.SessionID)
 			}}),
 		self(Route{Method: "GET", Path: "/api/v1/auth/me", ID: "auth.me", Tag: "auth", Summary: "The caller: kind, global role, group bindings, MFA state", Response: Me{},

@@ -33,7 +33,8 @@ services:
       GENCORE_CENTRAL_CA_DIR: /var/lib/gencore-central/ca
       GENCORE_CENTRAL_DEVICE_LISTEN: ":8443"
       GENCORE_CENTRAL_DEVICE_HOSTNAMES: ${CENTRAL_HOSTNAMES:-localhost}
-      GENCORE_CENTRAL_SECRETS_KEY_FILE: /run/secrets/secrets-key   # seals TOTP secrets (ADR-0016)
+      GENCORE_CENTRAL_SECRETS_KEY_FILE: /run/secrets/secrets-key   # seals TOTP and IdP secrets (ADR-0016)
+      GENCORE_CENTRAL_PUBLIC_URL: ${CENTRAL_PUBLIC_URL:-}           # https://central.example.com; enables OIDC login
     secrets: [db-url, secrets-key]
     volumes: [ca:/var/lib/gencore-central/ca]
     ports: ["127.0.0.1:8080:8080", "8443:8443"]
