@@ -214,6 +214,36 @@ export interface AuditEntry {
   src_ip: string
 }
 
+export interface AuditQuery {
+  actor?: string
+  action?: string
+  result?: string
+}
+
+export interface Compliance {
+  users: number
+  disabled_users: number
+  admins_without_mfa: number
+  require_admin_mfa: boolean
+  api_tokens_without_expiry: number
+  auto_approve_enrollment_tokens: number
+  changes_30d: number
+  denied_30d: number
+  devices: number
+  devices_with_drift: number
+  devices_with_failed_config: number
+  device_certs_expiring_30d: number
+  devices_offline_24h: number
+  audit_entries: number
+}
+
+/** URL of a filtered audit export (downloaded by the browser with the session cookie). */
+export function auditExportUrl(format: 'csv' | 'ndjson', filter: AuditQuery): string {
+  const qs = new URLSearchParams({ format })
+  for (const [k, v] of Object.entries(filter)) if (v) qs.set(k, v)
+  return `/api/v1/audit/export?${qs}`
+}
+
 export const api = {
   me: () => call<Me>('/api/v1/auth/me', { quiet401: true }),
   login: (username: string, password: string, otp?: string) =>
@@ -304,8 +334,9 @@ export const api = {
   resetMfa: (id: string) => call<void>(`/api/v1/users/${id}/mfa`, { method: 'DELETE' }),
   deleteUser: (id: string) => call<void>(`/api/v1/users/${id}`, { method: 'DELETE' }),
 
-  audit: (before?: number) =>
-    call<{ entries: AuditEntry[] }>('/api/v1/audit', { query: { before, limit: 100 } }),
+  audit: (before?: number, filter: AuditQuery = {}) =>
+    call<{ entries: AuditEntry[] }>('/api/v1/audit', { query: { before, limit: 100, ...filter } }),
+  compliance: () => call<Compliance>('/api/v1/compliance'),
   verifyAudit: () =>
     call<{ entries: number; valid: boolean; error?: string }>('/api/v1/audit/verify'),
 }

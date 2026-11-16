@@ -35,7 +35,7 @@ deploy/helm/           Kubernetes chart (external PostgreSQL, 2 replicas, PDB)
 | enrollment | device CA; enrolment tokens list/create/revoke; approve; reset enrolment | auditor (CA), operator, admin (auto-approve tokens, reset) |
 | config | templates, policy packages; group and device assignment (variables, overrides); preview, deploy (device, group, scheduled), versions, diff, redeploy | auditor reads, operator writes (templates/packages global; the rest group-scoped) |
 | device channel (`:8443`) | CA fetch, enrol (public, token); renew, heartbeat, config fetch and status, telemetry ingest (device certificate) | device |
-| audit | entries (cursor paging), chain verification | auditor |
+| audit | entries (cursor paging, filters), export (CSV/NDJSON), chain verification, compliance summary; SIEM forwarding settings (admin) | auditor |
 
 Sign in with `POST /api/v1/auth/login`: browsers keep the `gc_session` cookie and send
 `X-Gencore-CSRF` on changes, and API clients send the returned `gcs_…` token as a bearer token.

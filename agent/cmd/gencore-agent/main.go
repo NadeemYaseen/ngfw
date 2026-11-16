@@ -47,7 +47,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/agent/internal/secrets"
-	"github.com/gencore/ngfw/agent/internal/syslogfwd"
+	"github.com/gencore/ngfw/pkg/syslogfwd"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"

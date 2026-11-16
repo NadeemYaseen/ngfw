@@ -254,20 +254,16 @@ func (s *Server) routeTable() []Route {
 			}},
 
 		{Method: "GET", Path: "/api/v1/audit", ID: "audit.list", Tag: "audit", Summary: "Audit entries, newest first", MinRole: RoleAuditor, Response: AuditPage{},
-			Params: []openapi.Param{
+			Params: append([]openapi.Param{
 				{Name: "before", In: "query", Description: "Only entries with seq below this (paging cursor)", Schema: map[string]any{"type": "integer", "minimum": 0}},
 				{Name: "limit", In: "query", Description: "Page size (default 100, max 1000)", Schema: map[string]any{"type": "integer", "minimum": 1, "maximum": 1000}},
-			},
+			}, auditFilterParams...),
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				before, err := queryInt(r, "before")
+				f, err := auditFilter(r)
 				if err != nil {
 					return nil, err
 				}
-				limit, err := queryInt(r, "limit")
-				if err != nil {
-					return nil, err
-				}
-				e, err := s.b.ListAudit(r.Context(), before, int(limit))
+				e, err := s.b.QueryAudit(r.Context(), f)
 				return AuditPage{Entries: e}, err
 			}},
 		{Method: "GET", Path: "/api/v1/audit/verify", ID: "audit.verify", Tag: "audit", Summary: "Verify the audit hash chain", MinRole: RoleAuditor, Response: AuditVerification{},

@@ -72,6 +72,58 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "Entries at or after this time (RFC 3339)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Entries before this time (RFC 3339)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact actor name",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Action prefix, e.g. devices. or auth.login",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "success | failure | denied",
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "success",
+                "failure",
+                "denied"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -102,6 +154,116 @@
           }
         },
         "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/audit/export": {
+      "get": {
+        "operationId": "audit.export",
+        "summary": "Export filtered audit entries, oldest first, as CSV or NDJSON (includes hashes for offline verification)",
+        "tags": [
+          "audit"
+        ],
+        "parameters": [
+          {
+            "description": "csv (default) | ndjson",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "enum": [
+                "csv",
+                "ndjson"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Entries at or after this time (RFC 3339)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Entries before this time (RFC 3339)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact actor name",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Action prefix, e.g. devices. or auth.login",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "success | failure | denied",
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "success",
+                "failure",
+                "denied"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Export"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor",
+        "x-gencore-audited": true
       }
     },
     "/api/v1/audit/verify": {
@@ -722,6 +884,40 @@
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/compliance": {
+      "get": {
+        "operationId": "compliance.summary",
+        "summary": "Access hygiene and fleet state for compliance reviews",
+        "tags": [
+          "audit"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Compliance"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
           }
         },
         "x-gencore-permission": "auditor"
@@ -2633,6 +2829,95 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/settings/audit-forwarding": {
+      "get": {
+        "operationId": "settings.audit_forwarding_get",
+        "summary": "SIEM targets that receive every Central audit entry",
+        "tags": [
+          "audit"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditForwarding"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      },
+      "put": {
+        "operationId": "settings.audit_forwarding_put",
+        "summary": "Replace the audit SIEM targets (RFC 5424, CEF or JSON over UDP, TCP or TLS)",
+        "tags": [
+          "audit"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuditForwarding"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditForwarding"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/settings/security": {
       "get": {
         "operationId": "settings.security_get",
@@ -4075,6 +4360,18 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "AuditForwarding": {
+        "properties": {
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/SyslogTarget"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "AuditPage": {
         "properties": {
           "entries": {
@@ -4134,6 +4431,58 @@
           "not_after": {
             "type": "string",
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Compliance": {
+        "properties": {
+          "users": {
+            "type": "integer"
+          },
+          "disabled_users": {
+            "type": "integer"
+          },
+          "admins_without_mfa": {
+            "type": "integer",
+            "description": "Enabled local users with an admin binding and no TOTP"
+          },
+          "require_admin_mfa": {
+            "type": "boolean"
+          },
+          "api_tokens_without_expiry": {
+            "type": "integer"
+          },
+          "auto_approve_enrollment_tokens": {
+            "type": "integer",
+            "description": "Live enrolment tokens that issue certificates without approval"
+          },
+          "changes_30d": {
+            "type": "integer",
+            "description": "Successful audited changes in the last 30 days"
+          },
+          "denied_30d": {
+            "type": "integer"
+          },
+          "devices": {
+            "type": "integer"
+          },
+          "devices_with_drift": {
+            "type": "integer"
+          },
+          "devices_with_failed_config": {
+            "type": "integer"
+          },
+          "device_certs_expiring_30d": {
+            "type": "integer"
+          },
+          "devices_offline_24h": {
+            "type": "integer",
+            "description": "Active devices without a heartbeat for 24 hours"
+          },
+          "audit_entries": {
+            "type": "integer"
           }
         },
         "additionalProperties": false,
@@ -5243,6 +5592,37 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "SyslogTarget": {
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "host:port"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "udp",
+              "tcp",
+              "tls"
+            ],
+            "default": "udp"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "rfc5424",
+              "cef",
+              "json"
+            ],
+            "default": "rfc5424"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "address"
+        ]
       },
       "TOTPCode": {
         "properties": {

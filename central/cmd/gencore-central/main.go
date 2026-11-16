@@ -51,6 +51,7 @@ import (
 	"github.com/gencore/ngfw/central/migrations"
 	"github.com/gencore/ngfw/pkg/authn"
 	"github.com/gencore/ngfw/pkg/enroll"
+	"github.com/gencore/ngfw/pkg/syslogfwd"
 	webui "github.com/gencore/ngfw/web"
 )
 
@@ -285,7 +286,25 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 			go func() { _ = r.Run(ctx) }()
 		}
 	}
-	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw})
+	fwd := syslogfwd.New(syslogfwd.Options{Version: version, Logger: log, AppName: "gencore-central", Product: "Central"})
+	defer fwd.Close()
+	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd})
+	// Audit forwarding targets are a shared setting; every replica reloads them each minute.
+	go func() {
+		host, _ := os.Hostname()
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			if err := h.LoadAuditForwarding(ctx, host); err != nil {
+				log.Warn("load audit forwarding targets", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	srv := &http.Server{
 		Addr:              env("GENCORE_CENTRAL_LISTEN", ":8080"),
 		Handler:           h,

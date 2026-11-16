@@ -468,16 +468,59 @@ func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) (AuditEntry, erro
 	return e, mapErr(err)
 }
 
+// AuditFilter narrows audit queries; zero fields match everything.
+type AuditFilter struct {
+	Before       int64 // seq cursor (exclusive)
+	Limit        int
+	From, To     time.Time
+	Actor        string
+	ActionPrefix string
+	Result       string
+}
+
+func (f AuditFilter) where() (string, []any) {
+	conds := []string{"true"}
+	var args []any
+	add := func(cond string, v any) {
+		args = append(args, v)
+		conds = append(conds, fmt.Sprintf(cond, len(args)))
+	}
+	if f.Before > 0 {
+		add("seq < $%d", f.Before)
+	}
+	if !f.From.IsZero() {
+		add("ts >= $%d", f.From)
+	}
+	if !f.To.IsZero() {
+		add("ts < $%d", f.To)
+	}
+	if f.Actor != "" {
+		add("actor = $%d", f.Actor)
+	}
+	if f.ActionPrefix != "" {
+		add("starts_with(action, $%d)", f.ActionPrefix)
+	}
+	if f.Result != "" {
+		add("result = $%d", f.Result)
+	}
+	return strings.Join(conds, " AND "), args
+}
+
+const auditCols = `seq, ts, actor, method, action, target, result, status, src_ip, detail::text, prev_hash, hash`
+
 // ListAudit returns entries newest first, older than before (0 = latest).
 func (s *Store) ListAudit(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
-	if limit <= 0 || limit > 1000 {
-		limit = 100
+	return s.QueryAudit(ctx, AuditFilter{Before: before, Limit: limit})
+}
+
+// QueryAudit returns filtered entries newest first (at most 1000).
+func (s *Store) QueryAudit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) {
+	if f.Limit <= 0 || f.Limit > 1000 {
+		f.Limit = 100
 	}
-	if before <= 0 {
-		before = 1 << 62
-	}
-	rows, err := s.pool.Query(ctx, `SELECT seq, ts, actor, method, action, target, result, status, src_ip, detail::text, prev_hash, hash
-		FROM audit_log WHERE seq < $1 ORDER BY seq DESC LIMIT $2`, before, limit)
+	where, args := f.where()
+	args = append(args, f.Limit)
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(`SELECT %s FROM audit_log WHERE %s ORDER BY seq DESC LIMIT $%d`, auditCols, where, len(args)), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -486,6 +529,26 @@ func (s *Store) ListAudit(ctx context.Context, before int64, limit int) ([]Audit
 		out = []AuditEntry{}
 	}
 	return out, err
+}
+
+// EachAudit streams filtered entries oldest first (exports); fn stops the walk by returning an error.
+func (s *Store) EachAudit(ctx context.Context, f AuditFilter, fn func(AuditEntry) error) error {
+	where, args := f.where()
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(`SELECT %s FROM audit_log WHERE %s ORDER BY seq`, auditCols, where), args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		e, err := scanAudit(rows)
+		if err != nil {
+			return err
+		}
+		if err := fn(e); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 func scanAudit(r pgx.CollectableRow) (AuditEntry, error) {
@@ -499,8 +562,7 @@ func scanAudit(r pgx.CollectableRow) (AuditEntry, error) {
 // VerifyAudit walks the whole chain and returns the number of entries checked, or an error
 // naming the first broken sequence number.
 func (s *Store) VerifyAudit(ctx context.Context) (int64, error) {
-	rows, err := s.pool.Query(ctx, `SELECT seq, ts, actor, method, action, target, result, status, src_ip, detail::text, prev_hash, hash
-		FROM audit_log ORDER BY seq`)
+	rows, err := s.pool.Query(ctx, `SELECT `+auditCols+` FROM audit_log ORDER BY seq`)
 	if err != nil {
 		return 0, err
 	}

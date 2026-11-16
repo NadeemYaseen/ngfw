@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -185,7 +185,7 @@ describe('Central users and audit', () => {
       role: 'auditor',
       bindings: [{ role: 'auditor', group_id: null }],
     }
-    mockApi({
+    const { calls } = mockApi({
       'GET /api/v1/auth/me': () => json(auditor),
       'GET /api/v1/audit': () =>
         json({
@@ -204,6 +204,23 @@ describe('Central users and audit', () => {
           ],
         }),
       'GET /api/v1/audit/verify': () => json({ entries: 7, valid: true }),
+      'GET /api/v1/compliance': () =>
+        json({
+          users: 3,
+          disabled_users: 0,
+          admins_without_mfa: 1,
+          require_admin_mfa: false,
+          api_tokens_without_expiry: 0,
+          auto_approve_enrollment_tokens: 0,
+          changes_30d: 12,
+          denied_30d: 2,
+          devices: 5,
+          devices_with_drift: 1,
+          devices_with_failed_config: 0,
+          device_certs_expiring_30d: 0,
+          devices_offline_24h: 0,
+          audit_entries: 40,
+        }),
       'GET /api/v1/users': () => problem(403, 'auth.forbidden'),
     })
     const user = userEvent.setup()
@@ -211,6 +228,23 @@ describe('Central users and audit', () => {
     expect(await screen.findByText('devices.config_deploy')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Verify chain' }))
     expect(await screen.findByText('Chain intact: 7 entries verified.')).toBeInTheDocument()
+    const findingsList = await screen.findByRole('list', { name: 'Findings' })
+    expect(
+      within(findingsList).getByText('1 administrator(s) without a second factor'),
+    ).toBeInTheDocument()
+    expect(
+      within(findingsList).getByText('1 device(s) have configuration drift'),
+    ).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Action'), 'devices.')
+    await user.click(screen.getByRole('button', { name: 'Filter' }))
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.path === '/api/v1/audit' && c.query.get('action') === 'devices.'),
+      ).toBe(true),
+    )
+    expect(screen.getByRole('link', { name: 'Export CSV' }).getAttribute('href')).toBe(
+      '/api/v1/audit/export?format=csv&action=devices.',
+    )
     const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
     expect(within(nav).queryByRole('link', { name: 'Users' })).not.toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: 'Audit log' })).toBeInTheDocument()

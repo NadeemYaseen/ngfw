@@ -23,6 +23,7 @@ import (
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/openapi"
+	"github.com/gencore/ngfw/pkg/syslogfwd"
 )
 
 // APIVersion is the contract version of the Central API.
@@ -228,6 +229,11 @@ type Backend interface {
 	TouchTelemetry(ctx context.Context, deviceID string) error
 	AppendAudit(ctx context.Context, e store.AuditEntry) (store.AuditEntry, error)
 	ListAudit(ctx context.Context, before int64, limit int) ([]store.AuditEntry, error)
+	QueryAudit(ctx context.Context, f store.AuditFilter) ([]store.AuditEntry, error)
+	EachAudit(ctx context.Context, f store.AuditFilter, fn func(store.AuditEntry) error) error
+	ComplianceSummary(ctx context.Context) (store.Compliance, error)
+	SettingJSON(ctx context.Context, key string, v any) (bool, error)
+	SetSettingJSON(ctx context.Context, key string, v any) error
 	VerifyAudit(ctx context.Context) (int64, error)
 }
 
@@ -248,6 +254,8 @@ type Options struct {
 	UI fs.FS
 	// Ingest forwards device telemetry to ClickHouse (nil: the telemetry route answers 503).
 	Ingest *ingest.Gateway
+	// Forwarder sends audit entries to SIEM targets (nil: forwarding disabled).
+	Forwarder *syslogfwd.Forwarder
 }
 
 // Server serves the operator API and the device listener.
@@ -258,6 +266,7 @@ type Server struct {
 	publicURL  string
 	httpClient *http.Client
 	ingest     *ingest.Gateway
+	fwd        *syslogfwd.Forwarder
 	touched    sync.Map // device id → time.Time of the last TouchTelemetry
 	oidc       oidcCache
 	ca         *ca.CA
@@ -278,8 +287,8 @@ func New(o Options) *Server {
 	}
 	s := &Server{b: o.Backend, box: o.Seal, limiter: newIPLimiter(), ca: o.CA, log: log.With("component", "api"),
 		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
-		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, oidc: oidcCache{m: map[string]cachedProvider{}}}
-	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), s.configRoutes()...)
+		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, oidc: oidcCache{m: map[string]cachedProvider{}}}
+	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(s.configRoutes(), s.auditRoutes()...)...)
 	s.devRoutes = append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
@@ -504,9 +513,12 @@ func (s *Server) audit(r *http.Request, rt Route, p Principal, status int) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
-	if _, err := s.b.AppendAudit(ctx, store.AuditEntry{Actor: actor, Method: method, Action: rt.ID, Target: target, Result: result, Status: status, SourceIP: clientIP(r)}); err != nil {
+	e, err := s.b.AppendAudit(ctx, store.AuditEntry{Actor: actor, Method: method, Action: rt.ID, Target: target, Result: result, Status: status, SourceIP: clientIP(r)})
+	if err != nil {
 		s.log.Error("audit append failed", "op", rt.ID, "err", err)
+		return
 	}
+	s.forwardAudit(e)
 }
 
 func writeError(w http.ResponseWriter, err error) int {

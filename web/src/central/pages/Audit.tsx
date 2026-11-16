@@ -1,19 +1,49 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Alert, Badge, Button, Card, DataTable, PageHeader } from '../../design/components'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  Input,
+  PageHeader,
+  Select,
+} from '../../design/components'
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { errorMessage, formatDateTime } from '../../pages/system/util'
-import { api } from '../api'
-import type { AuditEntry } from '../api'
+import { api, auditExportUrl } from '../api'
+import type { AuditEntry, AuditQuery, Compliance } from '../api'
 
-/** The hash-chained audit log, newest first, with paging and chain verification. */
+/** Findings worth an operator's attention, derived from the compliance summary. */
+function findings(c: Compliance): string[] {
+  const out: string[] = []
+  if (c.admins_without_mfa > 0)
+    out.push(t('central.compliance.adminsNoMfa', { n: c.admins_without_mfa }))
+  if (!c.require_admin_mfa) out.push(t('central.compliance.mfaNotRequired'))
+  if (c.api_tokens_without_expiry > 0)
+    out.push(t('central.compliance.tokensNoExpiry', { n: c.api_tokens_without_expiry }))
+  if (c.auto_approve_enrollment_tokens > 0)
+    out.push(t('central.compliance.autoApprove', { n: c.auto_approve_enrollment_tokens }))
+  if (c.devices_with_drift > 0) out.push(t('central.compliance.drift', { n: c.devices_with_drift }))
+  if (c.device_certs_expiring_30d > 0)
+    out.push(t('central.compliance.certs', { n: c.device_certs_expiring_30d }))
+  if (c.devices_offline_24h > 0)
+    out.push(t('central.compliance.offline', { n: c.devices_offline_24h }))
+  return out
+}
+
+/** The hash-chained audit log with filters, export, chain verification and a compliance summary. */
 export function Audit() {
   const [before, setBefore] = useState<number | undefined>(undefined)
+  const [draft, setDraft] = useState<AuditQuery>({})
+  const [filter, setFilter] = useState<AuditQuery>({})
   const page = useQuery({
-    queryKey: ['central', 'audit', before],
-    queryFn: () => api.audit(before),
+    queryKey: ['central', 'audit', before, filter],
+    queryFn: () => api.audit(before, filter),
   })
+  const compliance = useQuery({ queryKey: ['central', 'compliance'], queryFn: api.compliance })
   const verify = useMutation({ mutationFn: api.verifyAudit })
   const entries = page.data?.entries ?? []
   const columns: Column<AuditEntry>[] = [
@@ -55,15 +85,28 @@ export function Audit() {
     },
   ]
   const oldest = entries.length ? entries[entries.length - 1].seq : undefined
+  const issues = compliance.data ? findings(compliance.data) : []
   return (
     <>
       <PageHeader
         title={t('central.audit.title')}
         subtitle={t('central.audit.subtitle')}
         actions={
-          <Button onClick={() => verify.mutate()} disabled={verify.isPending}>
-            {t('central.audit.verify')}
-          </Button>
+          <>
+            <a className="gc-btn gc-btn--secondary" href={auditExportUrl('csv', filter)} download>
+              {t('central.audit.exportCsv')}
+            </a>
+            <a
+              className="gc-btn gc-btn--secondary"
+              href={auditExportUrl('ndjson', filter)}
+              download
+            >
+              {t('central.audit.exportJson')}
+            </a>
+            <Button onClick={() => verify.mutate()} disabled={verify.isPending}>
+              {t('central.audit.verify')}
+            </Button>
+          </>
         }
       />
       {verify.data &&
@@ -73,6 +116,61 @@ export function Audit() {
           <Alert tone="danger">{verify.data.error ?? t('common.error')}</Alert>
         ))}
       {verify.error && <Alert tone="danger">{errorMessage(verify.error)}</Alert>}
+      {compliance.data && (
+        <Card
+          title={t('central.compliance.title')}
+          subtitle={t('central.compliance.subtitle', {
+            changes: compliance.data.changes_30d,
+            denied: compliance.data.denied_30d,
+          })}
+        >
+          {issues.length === 0 ? (
+            <p>{t('central.compliance.clean')}</p>
+          ) : (
+            <ul aria-label={t('central.compliance.findings')}>
+              {issues.map((i) => (
+                <li key={i}>{i}</li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
+      <Card>
+        <form
+          className="gc-form__row"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setBefore(undefined)
+            setFilter({ ...draft })
+          }}
+        >
+          <Input
+            label={t('central.audit.action')}
+            value={draft.action ?? ''}
+            onChange={(e) => setDraft({ ...draft, action: e.target.value })}
+            placeholder="devices."
+          />
+          <Input
+            label={t('central.audit.actor')}
+            value={draft.actor ?? ''}
+            onChange={(e) => setDraft({ ...draft, actor: e.target.value })}
+          />
+          <Select
+            label={t('central.audit.result')}
+            value={draft.result ?? ''}
+            onChange={(e) => setDraft({ ...draft, result: e.target.value })}
+            options={[
+              { value: '', label: t('central.audit.any') },
+              { value: 'success', label: 'success' },
+              { value: 'failure', label: 'failure' },
+              { value: 'denied', label: 'denied' },
+            ]}
+          />
+          <div className="gc-form__actions">
+            <Button type="submit">{t('central.audit.apply')}</Button>
+          </div>
+        </form>
+      </Card>
       <Card flush>
         <DataTable
           columns={columns}

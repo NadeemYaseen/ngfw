@@ -1,5 +1,5 @@
-// Package syslogfwd forwards audit entries and IDS alerts to remote syslog/SIEM targets
-// configured in system.logging.remote (TEL-11).
+// Package syslogfwd forwards audit entries and IDS alerts to remote syslog/SIEM targets: the
+// appliance's system.logging.remote (TEL-11) and Central's audit forwarding (CEN-08).
 //
 // Formats: RFC 5424 with a structured-data element, ArcSight CEF, or one JSON object per line.
 // Transports: UDP (one message per datagram, truncated to 2048 bytes), TCP and TLS with
@@ -65,8 +65,13 @@ const (
 // assigned (OPEN-QUESTIONS Q7).
 const sdID = "gencore@32473"
 
-// Encode renders m in format f. host and version identify the appliance.
+// Encode renders m in format f as gencore-agent. host and version identify the appliance.
 func Encode(f Format, m Message, host, version string) []byte {
+	return EncodeAs(f, m, host, version, "gencore-agent", "NGFW")
+}
+
+// EncodeAs renders m with an explicit syslog APP-NAME and CEF device product.
+func EncodeAs(f Format, m Message, host, version, app, product string) []byte {
 	keys := make([]string, 0, len(m.Fields))
 	for k := range m.Fields {
 		keys = append(keys, k)
@@ -82,9 +87,9 @@ func Encode(f Format, m Message, host, version string) []byte {
 		for _, k := range keys {
 			fmt.Fprintf(&ext, " %s=%s", cefKey(k), cefExt(m.Fields[k]))
 		}
-		return []byte(fmt.Sprintf("CEF:0|Gencore|NGFW|%s|%s|%s|%d|%s", cefHdr(version), cefHdr(m.ID), cefHdr(m.Text), sev, ext.String()))
+		return []byte(fmt.Sprintf("CEF:0|Gencore|%s|%s|%s|%s|%d|%s", cefHdr(product), cefHdr(version), cefHdr(m.ID), cefHdr(m.Text), sev, ext.String()))
 	case FormatJSON:
-		obj := map[string]any{"ts": ts, "host": host, "kind": m.Kind, "id": m.ID, "severity": int(m.Severity), "msg": m.Text}
+		obj := map[string]any{"ts": ts, "host": host, "app": app, "kind": m.Kind, "id": m.ID, "severity": int(m.Severity), "msg": m.Text}
 		if len(m.Fields) > 0 {
 			obj["fields"] = m.Fields
 		}
@@ -108,7 +113,7 @@ func Encode(f Format, m Message, host, version string) []byte {
 			}
 			sd.WriteString("]")
 		}
-		return []byte(fmt.Sprintf("<%d>1 %s %s gencore-agent - %s %s %s", pri, ts, header(host), header(m.ID), sd.String(), oneLine(m.Text)))
+		return []byte(fmt.Sprintf("<%d>1 %s %s %s - %s %s %s", pri, ts, header(host), header(app), header(m.ID), sd.String(), oneLine(m.Text)))
 	}
 }
 
@@ -183,6 +188,8 @@ type Options struct {
 	Dial func(ctx context.Context, proto, addr string) (net.Conn, error)
 	// TLSConfig for tls targets (default: system roots, TLS 1.2+).
 	TLSConfig *tls.Config
+	// AppName and Product identify the sender (default gencore-agent / NGFW).
+	AppName, Product string
 }
 
 // Forwarder fans messages out to the configured targets.
@@ -208,6 +215,12 @@ func New(opts Options) *Forwarder {
 	}
 	if opts.Hostname == "" {
 		opts.Hostname, _ = os.Hostname()
+	}
+	if opts.AppName == "" {
+		opts.AppName = "gencore-agent"
+	}
+	if opts.Product == "" {
+		opts.Product = "NGFW"
 	}
 	f := &Forwarder{opts: opts, log: opts.Logger.With("component", "syslogfwd"), targets: map[string]*target{}, host: opts.Hostname}
 	f.mSent = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_syslog_sent_total", Help: "Messages delivered per target."}, []string{"target"})
@@ -274,7 +287,7 @@ func (f *Forwarder) Send(m Message) {
 		if format == "" {
 			format = FormatRFC5424
 		}
-		b := Encode(format, m, f.host, f.opts.Version)
+		b := EncodeAs(format, m, f.host, f.opts.Version, f.opts.AppName, f.opts.Product)
 		select {
 		case t.queue <- b:
 		default:

@@ -729,5 +729,20 @@
   "central.audit.valid": "Chain intact: {n} entries verified.",
   "central.audit.empty": "No entries.",
   "central.audit.older": "Older entries",
-  "central.audit.newest": "Newest entries"
+  "central.audit.newest": "Newest entries",
+  "central.audit.exportCsv": "Export CSV",
+  "central.audit.exportJson": "Export NDJSON",
+  "central.audit.any": "Any",
+  "central.audit.apply": "Filter",
+  "central.compliance.title": "Compliance",
+  "central.compliance.subtitle": "{changes} changes and {denied} denied requests in the last 30 days",
+  "central.compliance.findings": "Findings",
+  "central.compliance.clean": "No findings: access and fleet hygiene look good.",
+  "central.compliance.adminsNoMfa": "{n} administrator(s) without a second factor",
+  "central.compliance.mfaNotRequired": "MFA is not required for administrators",
+  "central.compliance.tokensNoExpiry": "{n} API token(s) never expire",
+  "central.compliance.autoApprove": "{n} live enrolment token(s) auto-approve devices",
+  "central.compliance.drift": "{n} device(s) have configuration drift",
+  "central.compliance.certs": "{n} device certificate(s) expire within 30 days",
+  "central.compliance.offline": "{n} active device(s) offline for over 24 hours"
 }
