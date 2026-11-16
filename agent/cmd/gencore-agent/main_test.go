@@ -9,6 +9,7 @@ import (
 
 	"github.com/gencore/ngfw/agent/internal/auth"
 	"github.com/gencore/ngfw/agent/internal/secrets"
+	"github.com/gencore/ngfw/pkg/openapi"
 )
 
 func captureFile(t *testing.T) *os.File {
@@ -41,6 +42,9 @@ func TestOpenAPISubcommandMatchesCommittedDocument(t *testing.T) {
 	}
 	if got := readAll(t, stdout); !bytes.Equal([]byte(got), committed) {
 		t.Fatal("api/openapi/agent.v1.json is stale; run `make schema`")
+	}
+	if err := openapi.CheckRefs(committed); err != nil {
+		t.Fatal(err)
 	}
 }
 

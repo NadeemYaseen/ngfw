@@ -57,7 +57,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | govpp (go.fd.io/govpp) | 0.13.0 | Apache-2.0 | VPP binary/stats API | approved |
 | GoFlow2 (github.com/netsampler/goflow2/v2) | 2.2.7 | BSD-3-Clause | embedded library: `decoders/netflow` for IPFIX/NetFlow decode in the agent collector (TEL-03); only the decoder package is imported, not its Kafka/GeoIP transports | approved |
 | ClickHouse | 25.x LTS | Apache-2.0 | analytics store (appliance-local + Central) | approved |
-| PostgreSQL | 17 | PostgreSQL License | config/inventory/IAM/audit | approved |
+| PostgreSQL | 17/18 (CI and dev use 18-alpine) | PostgreSQL License | Central: config/inventory/IAM/audit | approved |
 | NATS + JetStream | 2.11+ | Apache-2.0 | appliance↔Central event bus (optional; gRPC default) | approved |
 | gRPC-Go, protobuf | latest | Apache-2.0 / BSD-3 | APIs | approved |
 | React, TypeScript, Vite | latest | MIT / Apache-2.0 | web UI | approved |
@@ -85,6 +85,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | beorn7/perks, cespare/xxhash, prometheus/{client_model,common,procfs}, munnerz/goautoneg, golang.org/x/sys, google.golang.org/protobuf | indirect via client_golang | MIT / MIT / Apache-2.0 / BSD-3 / BSD-3 / BSD-3 | indirect Go deps | approved |
 | fsnotify/fsnotify, ftrvxmtrx/fd, kylelemons/godebug, lunixbochs/struc | indirect via govpp | BSD-3 / MIT / Apache-2.0 / MIT | indirect Go deps | approved |
 | golang.org/x/crypto | 0.59.0 | BSD-3-Clause | Argon2id password hashing and bcrypt verification for local API accounts (AGT-06) | approved |
+| pgx (github.com/jackc/pgx/v5) | 5.13.0 | MIT | Central PostgreSQL driver and pool (CEN-01) | approved |
+| jackc/pgpassfile, jackc/pgservicefile, jackc/puddle/v2, golang.org/x/text, golang.org/x/sync | indirect via pgx | MIT / MIT / MIT / BSD-3 / BSD-3 | indirect Go deps | approved |
 | coder/websocket (github.com/coder/websocket) | 1.8.15 | ISC | WebSocket server for local API live event streams (AGT-06); pure Go, no transitive deps | approved |
 
 ### Explicitly rejected

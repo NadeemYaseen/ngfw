@@ -6401,6 +6401,16 @@
         },
         "description": "Body exceeds the size limit"
       },
+      "ServiceUnavailable": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "A subsystem (data plane, analytics store, hardware detection) is not available right now"
+      },
       "TooManyRequests": {
         "content": {
           "application/problem+json": {
