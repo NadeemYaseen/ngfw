@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \
            -X github.com/gencore/ngfw/agent/internal/version.Commit=$(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
-.PHONY: all tidy fmt lint test build appliance agent web web-build schema ch-validate sbom scan docs-check clean
+.PHONY: all tidy fmt lint test build appliance agent central central-image pg-test web web-build schema ch-validate sbom scan docs-check clean
 
 all: fmt lint test build
 
@@ -21,17 +21,30 @@ lint:
 test:
 	$(GO) test -race -count=1 ./...
 
-build: agent
+build: agent central
+
+central: ## Gencore Central binary
+	mkdir -p bin && $(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/gencore-central ./central/cmd/gencore-central
+
+central-image: ## Gencore Central container image
+	docker build -f central/Dockerfile --build-arg VERSION=$(VERSION) -t gencore/central:$(VERSION) .
+
+pg-test: ## Central tests against a throwaway PostgreSQL 18 container
+	docker rm -f gencore-pg-it >/dev/null 2>&1 || true
+	docker run -d --name gencore-pg-it -e POSTGRES_PASSWORD=it -e POSTGRES_DB=central -p 127.0.0.1:15432:5432 postgres:18-alpine >/dev/null
+	until docker exec gencore-pg-it pg_isready -U postgres -d central >/dev/null 2>&1; do sleep 1; done; sleep 1
+	GENCORE_PG_URL=postgres://postgres:it@127.0.0.1:15432/central $(GO) test -race -count=1 ./central/...; rc=$$?; docker rm -f gencore-pg-it >/dev/null; exit $$rc
 
 appliance: web-build agent ## agent binary with the web UI embedded (web/dist)
 
 agent:
 	mkdir -p bin && $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/gencore-agent ./agent/cmd/gencore-agent
 
-schema: ## regenerate committed JSON Schemas (policy, appliance config) and the agent OpenAPI document
+schema: ## regenerate committed JSON Schemas (policy, appliance config) and the agent and Central OpenAPI documents
 	$(GO) run ./pkg/policy/cmd/policy-schema > pkg/policy/schema/policy.schema.json
 	$(GO) run ./pkg/appconfig/cmd/appconfig-schema > pkg/appconfig/schema/config.schema.json
 	$(GO) run ./agent/cmd/gencore-agent openapi > api/openapi/agent.v1.json
+	$(GO) run ./central/cmd/gencore-central openapi > api/openapi/central.v1.json
 
 web:
 	cd web && $(PNPM) install && $(PNPM) dev

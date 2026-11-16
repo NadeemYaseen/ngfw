@@ -1,0 +1,42 @@
+# Single-VM Gencore Central (CEN-01). Usage:
+#   see README.md in this directory (creates the pg-password and db-url secret files first)
+# TLS terminates at a reverse proxy in front of :8080, or set GENCORE_CENTRAL_TLS_CERT/KEY.
+name: gencore-central
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: central
+      POSTGRES_USER: central
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg-password
+    secrets: [pg-password]
+    volumes: [pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "central", "-d", "central"]
+      interval: 5s
+      retries: 20
+  central:
+    build:
+      context: ../../..
+      dockerfile: central/Dockerfile
+    image: gencore/central:dev
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    # db-url holds the full PostgreSQL URL (it embeds the password), read from a secret file.
+    environment:
+      GENCORE_CENTRAL_DB_URL_FILE: /run/secrets/db-url
+      GENCORE_CENTRAL_LISTEN: ":8080"
+    secrets: [db-url]
+    ports: ["127.0.0.1:8080:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+secrets:
+  pg-password:
+    file: ./pg-password
+  db-url:
+    file: ./db-url
+volumes:
+  pgdata: {}

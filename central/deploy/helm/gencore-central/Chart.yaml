@@ -1,0 +1,6 @@
+apiVersion: v2
+name: gencore-central
+description: Gencore Central fleet management (API gateway; PostgreSQL is external)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

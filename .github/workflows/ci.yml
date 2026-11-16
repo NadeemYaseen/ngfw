@@ -27,6 +27,10 @@ jobs:
         run: |
           go run ./agent/cmd/gencore-agent openapi > /tmp/agent.v1.json
           diff -u api/openapi/agent.v1.json /tmp/agent.v1.json
+      - name: central OpenAPI document up to date
+        run: |
+          go run ./central/cmd/gencore-central openapi > /tmp/central.v1.json
+          diff -u api/openapi/central.v1.json /tmp/central.v1.json
       - name: example appliance config validates
         run: go run ./agent/cmd/gencore-agent validate pkg/appconfig/testdata/example.json
   web:
@@ -69,6 +73,30 @@ jobs:
         env:
           GENCORE_CH_URL: http://127.0.0.1:8123
         run: go test -count=1 ./agent/internal/integration/
+  central-postgres:
+    # Central migrations, store and API against a real PostgreSQL; then the container image and deploy manifests.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env: { POSTGRES_PASSWORD: ci, POSTGRES_DB: central }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: integration tests
+        env:
+          GENCORE_PG_URL: postgres://postgres:ci@127.0.0.1:5432/central?sslmode=disable
+        run: go test -race -count=1 ./central/...
+      - name: container image
+        run: docker build -f central/Dockerfile -t gencore/central:ci .
+      - name: compose file
+        run: docker compose -f central/deploy/compose/docker-compose.yml config -q
+      - uses: azure/setup-helm@v4
+      - name: helm lint
+        run: helm lint central/deploy/helm/gencore-central && helm template t central/deploy/helm/gencore-central --set ingress.enabled=true > /dev/null
   docs:
     runs-on: ubuntu-latest
     steps:

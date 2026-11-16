@@ -1,0 +1,479 @@
+// Package store is Central's PostgreSQL data access layer (CEN-01): device groups, devices,
+// API tokens and the hash-chained audit log. All SQL uses bound parameters.
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var (
+	ErrNotFound = errors.New("store: not found")
+	ErrConflict = errors.New("store: conflict")
+	ErrInvalid  = errors.New("store: invalid")
+)
+
+// Store wraps the pool.
+type Store struct{ pool *pgxpool.Pool }
+
+// New returns a store on pool.
+func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+
+// Ping checks the database (readiness).
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
+
+// mapErr turns constraint violations into store errors.
+func mapErr(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		switch pe.Code {
+		case "23505":
+			return fmt.Errorf("%w: %s", ErrConflict, pe.ConstraintName)
+		case "23514", "22P02", "23503":
+			return fmt.Errorf("%w: %s", ErrInvalid, firstNonEmpty(pe.ConstraintName, pe.Message))
+		}
+	}
+	return err
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// Group is a device group.
+type Group struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name" jsonschema:"required"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	Devices     int       `json:"devices"`
+}
+
+// ListGroups returns all groups with their device counts.
+func (s *Store) ListGroups(ctx context.Context) ([]Group, error) {
+	rows, err := s.pool.Query(ctx, `SELECT g.id::text, g.name, g.description, g.created_at, count(d.id)
+		FROM device_groups g LEFT JOIN devices d ON d.group_id = g.id GROUP BY g.id ORDER BY g.name`)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Group, error) {
+		var g Group
+		return g, r.Scan(&g.ID, &g.Name, &g.Description, &g.CreatedAt, &g.Devices)
+	})
+	if out == nil {
+		out = []Group{}
+	}
+	return out, err
+}
+
+// CreateGroup inserts a group.
+func (s *Store) CreateGroup(ctx context.Context, name, description string) (Group, error) {
+	g := Group{Name: name, Description: description}
+	err := s.pool.QueryRow(ctx, `INSERT INTO device_groups (name, description) VALUES ($1, $2) RETURNING id::text, created_at`,
+		name, description).Scan(&g.ID, &g.CreatedAt)
+	return g, mapErr(err)
+}
+
+// DeleteGroup removes a group; its devices become ungrouped.
+func (s *Store) DeleteGroup(ctx context.Context, id string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM device_groups WHERE id = $1`, id)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Device is one managed appliance.
+type Device struct {
+	ID             string            `json:"id" jsonschema:"required"`
+	Name           string            `json:"name" jsonschema:"required"`
+	Serial         string            `json:"serial"`
+	GroupID        *string           `json:"group_id"`
+	Labels         map[string]string `json:"labels"`
+	Status         string            `json:"status" jsonschema:"enum=pending,enum=active,enum=disabled"`
+	AgentVersion   string            `json:"agent_version"`
+	RunningVersion int64             `json:"running_version"`
+	LastSeen       *time.Time        `json:"last_seen"`
+	CreatedAt      time.Time         `json:"created_at"`
+	UpdatedAt      time.Time         `json:"updated_at"`
+}
+
+const deviceCols = `id::text, name, serial, group_id::text, labels, status, agent_version, running_version, last_seen, created_at, updated_at`
+
+func scanDevice(r pgx.Row) (Device, error) {
+	var d Device
+	var labels []byte
+	err := r.Scan(&d.ID, &d.Name, &d.Serial, &d.GroupID, &labels, &d.Status, &d.AgentVersion, &d.RunningVersion, &d.LastSeen, &d.CreatedAt, &d.UpdatedAt)
+	if err != nil {
+		return d, mapErr(err)
+	}
+	d.Labels = map[string]string{}
+	if err := json.Unmarshal(labels, &d.Labels); err != nil {
+		return d, err
+	}
+	return d, nil
+}
+
+// DeviceFilter narrows ListDevices.
+type DeviceFilter struct {
+	GroupID string
+	Status  string
+	Label   string // key=value
+	Limit   int
+}
+
+// ListDevices returns devices ordered by name.
+func (s *Store) ListDevices(ctx context.Context, f DeviceFilter) ([]Device, error) {
+	where := []string{"true"}
+	args := []any{}
+	add := func(cond string, v any) {
+		args = append(args, v)
+		where = append(where, fmt.Sprintf(cond, len(args)))
+	}
+	if f.GroupID != "" {
+		add("group_id = $%d", f.GroupID)
+	}
+	if f.Status != "" {
+		add("status = $%d", f.Status)
+	}
+	if f.Label != "" {
+		k, v, ok := strings.Cut(f.Label, "=")
+		if !ok || k == "" {
+			return nil, fmt.Errorf("%w: label filter must be key=value", ErrInvalid)
+		}
+		b, _ := json.Marshal(map[string]string{k: v})
+		add("labels @> $%d::jsonb", string(b))
+	}
+	limit := f.Limit
+	if limit <= 0 || limit > 1000 {
+		limit = 1000
+	}
+	args = append(args, limit)
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(`SELECT %s FROM devices WHERE %s ORDER BY name LIMIT $%d`, deviceCols, strings.Join(where, " AND "), len(args)), args...)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer rows.Close()
+	out := []Device{}
+	for rows.Next() {
+		d, err := scanDevice(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, mapErr(rows.Err())
+}
+
+// GetDevice returns one device.
+func (s *Store) GetDevice(ctx context.Context, id string) (Device, error) {
+	return scanDevice(s.pool.QueryRow(ctx, `SELECT `+deviceCols+` FROM devices WHERE id = $1`, id))
+}
+
+// DeviceInput is the writable part of a device.
+type DeviceInput struct {
+	ID      string            `json:"id" jsonschema:"required,description=Agent device id (UUID)"`
+	Name    string            `json:"name" jsonschema:"required"`
+	Serial  string            `json:"serial,omitempty"`
+	GroupID *string           `json:"group_id,omitempty"`
+	Labels  map[string]string `json:"labels,omitempty"`
+}
+
+func labelsJSON(l map[string]string) (string, error) {
+	if l == nil {
+		l = map[string]string{}
+	}
+	if len(l) > 64 {
+		return "", fmt.Errorf("%w: at most 64 labels", ErrInvalid)
+	}
+	for k, v := range l {
+		if k == "" || len(k) > 63 || len(v) > 256 {
+			return "", fmt.Errorf("%w: label %q", ErrInvalid, k)
+		}
+	}
+	b, err := json.Marshal(l)
+	return string(b), err
+}
+
+// CreateDevice pre-registers a device (status pending until it enrolls, CEN-02).
+func (s *Store) CreateDevice(ctx context.Context, in DeviceInput) (Device, error) {
+	labels, err := labelsJSON(in.Labels)
+	if err != nil {
+		return Device{}, err
+	}
+	return scanDevice(s.pool.QueryRow(ctx, `INSERT INTO devices (id, name, serial, group_id, labels) VALUES ($1, $2, $3, $4, $5::jsonb)
+		RETURNING `+deviceCols, in.ID, in.Name, in.Serial, in.GroupID, labels))
+}
+
+// DevicePatch changes selected fields (nil = unchanged).
+type DevicePatch struct {
+	Name    *string            `json:"name,omitempty"`
+	GroupID *string            `json:"group_id,omitempty" jsonschema:"description=Group id; empty string removes the device from its group"`
+	Labels  *map[string]string `json:"labels,omitempty"`
+	Status  *string            `json:"status,omitempty" jsonschema:"enum=active,enum=disabled"`
+}
+
+// UpdateDevice applies p.
+func (s *Store) UpdateDevice(ctx context.Context, id string, p DevicePatch) (Device, error) {
+	var labels *string
+	if p.Labels != nil {
+		l, err := labelsJSON(*p.Labels)
+		if err != nil {
+			return Device{}, err
+		}
+		labels = &l
+	}
+	if p.Status != nil && *p.Status != "active" && *p.Status != "disabled" {
+		return Device{}, fmt.Errorf("%w: status must be active or disabled", ErrInvalid)
+	}
+	clearGroup := p.GroupID != nil && *p.GroupID == ""
+	var group *string
+	if p.GroupID != nil && *p.GroupID != "" {
+		group = p.GroupID
+	}
+	return scanDevice(s.pool.QueryRow(ctx, `UPDATE devices SET
+		name = coalesce($2, name),
+		group_id = CASE WHEN $3 THEN NULL ELSE coalesce($4::uuid, group_id) END,
+		labels = coalesce($5::jsonb, labels),
+		status = coalesce($6, status),
+		updated_at = now()
+		WHERE id = $1 RETURNING `+deviceCols, id, p.Name, clearGroup, group, labels, p.Status))
+}
+
+// DeleteDevice removes a device.
+func (s *Store) DeleteDevice(ctx context.Context, id string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM devices WHERE id = $1`, id)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Roles in order of privilege.
+var Roles = []string{"auditor", "operator", "admin"}
+
+// Token is an API token (the secret is only returned by CreateToken).
+type Token struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Role       string     `json:"role"`
+	CreatedBy  string     `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  *time.Time `json:"expires_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+}
+
+// TokenPrefix marks Central API tokens.
+const TokenPrefix = "gct_"
+
+func hashToken(tok string) []byte {
+	h := sha256.Sum256([]byte(tok))
+	return h[:]
+}
+
+// CreateToken issues a token and returns it with its secret (shown once).
+func (s *Store) CreateToken(ctx context.Context, name, role, createdBy string, ttl time.Duration) (Token, string, error) {
+	ok := false
+	for _, r := range Roles {
+		ok = ok || r == role
+	}
+	if !ok {
+		return Token{}, "", fmt.Errorf("%w: role %q", ErrInvalid, role)
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return Token{}, "", err
+	}
+	secret := TokenPrefix + hex.EncodeToString(raw)
+	var exp *time.Time
+	if ttl > 0 {
+		e := time.Now().Add(ttl)
+		exp = &e
+	}
+	t := Token{Name: name, Role: role, CreatedBy: createdBy}
+	err := s.pool.QueryRow(ctx, `INSERT INTO api_tokens (name, role, token_hash, created_by, expires_at) VALUES ($1, $2, $3, $4, $5)
+		RETURNING id::text, created_at, expires_at`, name, role, hashToken(secret), createdBy, exp).Scan(&t.ID, &t.CreatedAt, &t.ExpiresAt)
+	if err != nil {
+		return Token{}, "", mapErr(err)
+	}
+	return t, secret, nil
+}
+
+// Authenticate resolves a token secret to a live token and records its use.
+func (s *Store) Authenticate(ctx context.Context, secret string) (Token, error) {
+	if !strings.HasPrefix(secret, TokenPrefix) || len(secret) != len(TokenPrefix)+64 {
+		return Token{}, ErrNotFound
+	}
+	var t Token
+	err := s.pool.QueryRow(ctx, `UPDATE api_tokens SET last_used_at = now()
+		WHERE token_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
+		RETURNING id::text, name, role, created_by, created_at, expires_at, last_used_at`, hashToken(secret)).
+		Scan(&t.ID, &t.Name, &t.Role, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt)
+	return t, mapErr(err)
+}
+
+// ListTokens returns live tokens.
+func (s *Store) ListTokens(ctx context.Context) ([]Token, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id::text, name, role, created_by, created_at, expires_at, last_used_at
+		FROM api_tokens WHERE revoked_at IS NULL ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Token, error) {
+		var t Token
+		return t, r.Scan(&t.ID, &t.Name, &t.Role, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt)
+	})
+	if out == nil {
+		out = []Token{}
+	}
+	return out, err
+}
+
+// RevokeToken revokes a token.
+func (s *Store) RevokeToken(ctx context.Context, id string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, id)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// CountTokens counts live tokens (bootstrap check).
+func (s *Store) CountTokens(ctx context.Context) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM api_tokens WHERE revoked_at IS NULL`).Scan(&n)
+	return n, err
+}
+
+// AuditEntry is one audit record.
+type AuditEntry struct {
+	Seq      int64           `json:"seq"`
+	Time     time.Time       `json:"ts"`
+	Actor    string          `json:"actor"`
+	Method   string          `json:"method"`
+	Action   string          `json:"action"`
+	Target   string          `json:"target"`
+	Result   string          `json:"result" jsonschema:"enum=success,enum=failure,enum=denied"`
+	Status   int             `json:"status"`
+	SourceIP string          `json:"src_ip"`
+	Detail   json.RawMessage `json:"detail,omitempty"`
+	PrevHash string          `json:"prev_hash"`
+	Hash     string          `json:"hash"`
+}
+
+// auditLock serialises appends so the chain stays linear across replicas.
+const auditLock = 0x61756469 // "audi"
+
+func chainHash(prev string, e AuditEntry) string {
+	b, _ := json.Marshal([]any{prev, e.Time.UTC().Format(time.RFC3339Nano), e.Actor, e.Method, e.Action, e.Target, e.Result, e.Status, e.SourceIP, string(e.Detail)})
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+// AppendAudit links e to the previous entry and stores it.
+func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) (AuditEntry, error) {
+	if len(e.Detail) == 0 {
+		e.Detail = json.RawMessage(`{}`)
+	}
+	e.Time = time.Now().UTC().Truncate(time.Microsecond)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(auditLock)); err != nil {
+			return err
+		}
+		prev := ""
+		if err := tx.QueryRow(ctx, `SELECT hash FROM audit_log ORDER BY seq DESC LIMIT 1`).Scan(&prev); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		// Hash the detail in jsonb's canonical text form so verification sees the same bytes.
+		var norm string
+		if err := tx.QueryRow(ctx, `SELECT $1::jsonb::text`, string(e.Detail)).Scan(&norm); err != nil {
+			return err
+		}
+		e.Detail = json.RawMessage(norm)
+		e.PrevHash = prev
+		e.Hash = chainHash(prev, e)
+		return tx.QueryRow(ctx, `INSERT INTO audit_log (ts, actor, method, action, target, result, status, src_ip, detail, prev_hash, hash)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11) RETURNING seq`,
+			e.Time, e.Actor, e.Method, e.Action, e.Target, e.Result, e.Status, e.SourceIP, string(e.Detail), e.PrevHash, e.Hash).Scan(&e.Seq)
+	})
+	return e, mapErr(err)
+}
+
+// ListAudit returns entries newest first, older than before (0 = latest).
+func (s *Store) ListAudit(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	if before <= 0 {
+		before = 1 << 62
+	}
+	rows, err := s.pool.Query(ctx, `SELECT seq, ts, actor, method, action, target, result, status, src_ip, detail::text, prev_hash, hash
+		FROM audit_log WHERE seq < $1 ORDER BY seq DESC LIMIT $2`, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, scanAudit)
+	if out == nil {
+		out = []AuditEntry{}
+	}
+	return out, err
+}
+
+func scanAudit(r pgx.CollectableRow) (AuditEntry, error) {
+	var e AuditEntry
+	var detail string
+	err := r.Scan(&e.Seq, &e.Time, &e.Actor, &e.Method, &e.Action, &e.Target, &e.Result, &e.Status, &e.SourceIP, &detail, &e.PrevHash, &e.Hash)
+	e.Detail = json.RawMessage(detail)
+	return e, err
+}
+
+// VerifyAudit walks the whole chain and returns the number of entries checked, or an error
+// naming the first broken sequence number.
+func (s *Store) VerifyAudit(ctx context.Context) (int64, error) {
+	rows, err := s.pool.Query(ctx, `SELECT seq, ts, actor, method, action, target, result, status, src_ip, detail::text, prev_hash, hash
+		FROM audit_log ORDER BY seq`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	prev := ""
+	var n int64
+	for rows.Next() {
+		e, err := scanAudit(rows)
+		if err != nil {
+			return n, err
+		}
+		if e.PrevHash != prev || chainHash(prev, e) != e.Hash {
+			return n, fmt.Errorf("store: audit chain broken at seq %d", e.Seq)
+		}
+		prev = e.Hash
+		n++
+	}
+	return n, rows.Err()
+}

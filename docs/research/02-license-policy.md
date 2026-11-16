@@ -85,6 +85,11 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | beorn7/perks, cespare/xxhash, prometheus/{client_model,common,procfs}, munnerz/goautoneg, golang.org/x/sys, google.golang.org/protobuf | indirect via client_golang | MIT / MIT / Apache-2.0 / BSD-3 / BSD-3 / BSD-3 | indirect Go deps | approved |
 | fsnotify/fsnotify, ftrvxmtrx/fd, kylelemons/godebug, lunixbochs/struc | indirect via govpp | BSD-3 / MIT / Apache-2.0 / MIT | indirect Go deps | approved |
 | golang.org/x/crypto | 0.59.0 | BSD-3-Clause | Argon2id password hashing and bcrypt verification for local API accounts (AGT-06) | approved |
+| golang container image (docker.io/library/golang:1.27-bookworm) | 1.27 | BSD-3-Clause (Go); Debian packages | build stage only, never shipped | approved |
+| distroless static (gcr.io/distroless/static-debian12:nonroot) | debian12 | Apache-2.0; contains ca-certificates (MPL-2.0), tzdata (public domain), base-files (GPL, data only) | runtime base of the Central container image | approved |
+| GitHub Actions in CI (actions/checkout, setup-go, setup-node; pnpm/action-setup; golangci-lint-action; markdownlint-cli2-action; azure/setup-helm) | pinned majors | MIT | CI tooling only, never shipped | approved |
+| Helm | 3.x | Apache-2.0 | Central Kubernetes chart (tooling; nothing linked) | approved |
+| Docker Compose | v2 | Apache-2.0 | single-VM Central deployment (tooling) | approved |
 | pgx (github.com/jackc/pgx/v5) | 5.13.0 | MIT | Central PostgreSQL driver and pool (CEN-01) | approved |
 | jackc/pgpassfile, jackc/pgservicefile, jackc/puddle/v2, golang.org/x/text, golang.org/x/sync | indirect via pgx | MIT / MIT / MIT / BSD-3 / BSD-3 | indirect Go deps | approved |
 | coder/websocket (github.com/coder/websocket) | 1.8.15 | ISC | WebSocket server for local API live event streams (AGT-06); pure Go, no transitive deps | approved |

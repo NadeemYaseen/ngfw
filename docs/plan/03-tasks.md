@@ -185,7 +185,7 @@ Owner column is filled when staffing is known.
 
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| CEN-01 | Service skeleton, PostgreSQL migrations, API gateway, OpenAPI, deployment (compose + Helm) | 2 | M | INF-02 | todo |
+| CEN-01 | Service skeleton, PostgreSQL migrations, API gateway, OpenAPI, deployment (compose + Helm). 2026-11-16: ADR-0014; `central/` single stateless binary, embedded checksummed migrations under an advisory lock, inventory/token/audit API from one route table (shared `pkg/openapi`), API tokens with auditor/operator/admin roles, hash-chained append-only audit; distroless image, compose (smoke-tested) and Helm chart (linted); CI `central-postgres` job | 2 | M | INF-02 | done |
 | CEN-02 | Enrollment & inventory: internal CA, device certs rotation, groups, tags, health | 2 | M | CEN-01 | todo |
 | CEN-03 | IAM: users, roles/RBAC (scoped by device group), OIDC/SAML, TOTP/WebAuthn MFA, API keys, sessions | 2 | L | CEN-01 | todo |
 | CEN-04 | Policy & config service: shared objects, policy packages, templates with variables, per-device overrides, compile → device config, versions, diff, scheduled push, rollback, drift detection | 2 | XL | CEN-02, FW-01 | todo |

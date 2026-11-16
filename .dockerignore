@@ -1,0 +1,9 @@
+.git
+.claude
+**/node_modules
+web/dist
+dataplane/build
+os/mkosi/mkosi.output
+**/*.pcap
+central/deploy/compose/pg-password
+central/deploy/compose/db-url

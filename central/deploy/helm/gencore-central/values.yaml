@@ -1,0 +1,23 @@
+image:
+  repository: gencore/central
+  tag: ""            # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+replicaCount: 2      # migrations and audit appends are serialised with advisory locks
+database:
+  # Secret holding the full PostgreSQL URL under key "url" (create it before installing).
+  existingSecret: gencore-central-db
+  secretKey: url
+logLevel: info
+service:
+  type: ClusterIP
+  port: 8080
+ingress:
+  enabled: false
+  className: ""
+  host: central.example.com
+  tlsSecret: ""      # TLS terminates at the ingress
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 512Mi }
+podDisruptionBudget:
+  minAvailable: 1

@@ -6,15 +6,15 @@ Update at the end of every working session. Newest entry first.
 
 - **Phase:** 0 (Foundations) in progress. Everything that can be built without hardware is done or
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
-- **Done (Phase 0/1 pre-work):** INF-01, INF-02, INF-03, INF-04, DP-01, DP-02, FW-01, TEL-02, TEL-04,
-  PERF-01, AGT-01, AGT-02, AGT-05, AGT-06, AGT-09, UI-01, QA-01, SEC-01. Design docs: `docs/plan/06-ipfix-design.md`,
-  `docs/plan/07-config-store-design.md`, `docs/qa/test-strategy.md`, `docs/security/threat-model-*.md`,
-  ADR-0009 (local API auth/audit).
+- **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
+  ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
+  QA-01, SEC-01, SEC-04, CEN-01. **Doing:** IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0014.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
      pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
-     remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now. OS-01 must ship an agent.json with
+     remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now.
+     Central: CEN-02 enrolment (internal CA, device certs) and CEN-03 IAM build on CEN-01. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
@@ -23,6 +23,21 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — CEN-01 Gencore Central skeleton (Claude)
+
+- ADR-0014: one stateless Go service over PostgreSQL; logical services are packages until load
+  justifies a split.
+- `central/`: embedded SQL migrations (ordered, checksummed, advisory-locked; 001 = groups,
+  devices, enrolment tokens, API tokens, append-only hash-chained audit log); pgx store; API
+  gateway with one route table for routing, roles (auditor < operator < admin), auditing and
+  OpenAPI (`api/openapi/central.v1.json`); `gencore-central serve|migrate|create-token|openapi`.
+- `pkg/openapi`: generator shared with the agent. It found and fixed a dangling
+  `ServiceUnavailable` reference in the agent document; both documents are now ref-checked.
+- Deployment: 14 MB distroless non-root image; compose stack smoke-tested end to end (ready,
+  bootstrap token, inventory, audit verify); Helm chart linted and rendered.
+- Tests run against real PostgreSQL 18 (`make pg-test`; CI job `central-postgres`). License
+  register: pgx, build/runtime images, Helm, Compose and the CI actions.
 
 ### 2026-11-16 — TEL-11 SIEM forwarding (Claude)
 
