@@ -18,19 +18,20 @@ const (
 	PermEventsRead    Permission = "events:read"
 	PermAPIKeysManage Permission = "apikeys:manage"
 	PermUsersManage   Permission = "users:manage"
+	PermAnalyticsRead Permission = "analytics:read"
 	PermSystemBackup  Permission = "system:backup"
 	PermSystemReset   Permission = "system:reset"
 )
 
 // grants is the role → permission matrix. Roles are cumulative: operator ⊇ auditor, admin ⊇ operator.
 var grants = map[appconfig.Role][]Permission{
-	appconfig.RoleAuditor:  {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead},
-	appconfig.RoleOperator: {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermConfigWrite, PermConfigCommit},
-	appconfig.RoleAdmin:    {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermConfigWrite, PermConfigCommit, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset},
+	appconfig.RoleAuditor:  {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead},
+	appconfig.RoleOperator: {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead, PermConfigWrite, PermConfigCommit},
+	appconfig.RoleAdmin:    {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead, PermConfigWrite, PermConfigCommit, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset},
 }
 
 // AllPermissions lists every permission (documentation and tests).
-var AllPermissions = []Permission{PermSelf, PermSystemRead, PermConfigRead, PermConfigWrite, PermConfigCommit, PermAuditRead, PermEventsRead, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset}
+var AllPermissions = []Permission{PermSelf, PermAnalyticsRead, PermSystemRead, PermConfigRead, PermConfigWrite, PermConfigCommit, PermAuditRead, PermEventsRead, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset}
 
 // Allowed reports whether role holds permission p.
 func Allowed(role appconfig.Role, p Permission) bool {

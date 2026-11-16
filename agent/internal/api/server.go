@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/auth"
 	"github.com/gencore/ngfw/agent/internal/configstore"
@@ -58,6 +59,13 @@ type Options struct {
 	UI fs.FS
 	// Dataplane supplies VPP stats-segment snapshots for GET /system/dataplane (nil = 503).
 	Dataplane DataplaneSource
+	// Analytics answers dashboard queries from ClickHouse (nil = 503).
+	Analytics AnalyticsSource
+}
+
+// AnalyticsSource runs the fixed dashboard query set; *analytics.Client implements it.
+type AnalyticsSource interface {
+	Dashboard(ctx context.Context, window string) (*analytics.Dashboard, error)
 }
 
 // DataplaneSource returns a (cached) VPP stats snapshot; *vppmetrics.Exporter implements it.

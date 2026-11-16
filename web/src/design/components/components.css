@@ -593,3 +593,10 @@
 .gc-rule-disabled td {
   opacity: 0.55;
 }
+
+.gc-empty {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  margin: 0;
+}

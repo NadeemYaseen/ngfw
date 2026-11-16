@@ -24,6 +24,24 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — UI-05 live dashboard and ClickHouse integration test (Claude)
+
+- `agent/internal/analytics`: fixed query catalogue (traffic by zone at an adaptive resolution,
+  top applications, top clients, recent IDS alerts, totals for the window and 24 h) executed as
+  HTTP GET (read-only in ClickHouse) with bound `{name:Type}` parameters, the device id always
+  bound, row and time limits; queries run concurrently.
+- API: `GET /api/v1/analytics/dashboard?window=` behind a new `analytics:read` permission (all
+  roles); 400 for unknown windows before anything reaches ClickHouse, 503 `analytics.unavailable`
+  when the store is down. OpenAPI regenerated.
+- Web: the dashboard now shows live data with a window selector, empty states and an explanatory
+  notice when analytics are unavailable; the sample data module was removed.
+- **Verified against a real ClickHouse server** (cached `clickhouse/clickhouse-server` image):
+  `agent/internal/integration` applies the migrations, inserts rows through the telemetry sink
+  using the real IPFIX, EVE and health row types (all six tables plus both materialised views
+  fill correctly) and runs the dashboard queries, including device isolation. New CI job
+  `clickhouse-integration` runs it with a ClickHouse service container.
+- UI-05 → doing: countries need GeoIP (TEL-08), sessions need correlation (TEL-06).
+
 ### 2026-11-16 — UI-04 policy editor (Claude)
 
 - Web: Policy area on top of the UI-03 editing layer. Fresh appliances get a "Create policy"

@@ -1,6 +1,7 @@
 import type { PatchOp } from './appconfig'
 import { api, attachmentName, request } from './client'
 import type {
+  AnalyticsDashboard,
   APIKey,
   AuditPage,
   AuditVerify,
@@ -144,4 +145,9 @@ export const audit = {
   list: (limit = 100, before?: number) =>
     api<AuditPage>(`${base}/audit`, { query: { limit, before } }),
   verify: () => api<AuditVerify>(`${base}/audit/verify`),
+}
+
+export const analytics = {
+  dashboard: (window: string) =>
+    api<AnalyticsDashboard>(`${base}/analytics/dashboard`, { query: { window } }),
 }

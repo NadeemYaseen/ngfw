@@ -261,3 +261,32 @@ export interface DataplaneSnapshot {
   errors: Array<{ name: string; value: number }>
   buffers: Array<{ name: string; cached: number; used: number; available: number }>
 }
+
+export interface AnalyticsAlert {
+  ts: number
+  severity: number
+  signature: string
+  category: string
+  src: string
+  dst: string
+  dst_port: number
+  action: string
+  sid: number
+}
+
+export interface AnalyticsDashboard {
+  window: string
+  generated_at: string
+  traffic: Array<{ name: string; points: Array<[number, number]> }>
+  top_apps: Array<{ label: string; value: number }>
+  top_clients: Array<{ label: string; value: number }>
+  alerts: AnalyticsAlert[]
+  totals: {
+    bytes_window: number
+    flows_window: number
+    alerts_24h: number
+    blocked_24h: number
+    current_bps: number
+    active_clients: number
+  }
+}

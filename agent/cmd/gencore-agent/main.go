@@ -31,6 +31,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/gencore/ngfw/agent/internal/agentcfg"
+	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/api"
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/auth"
@@ -303,6 +304,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		InsecureCookies: cfg.API.InsecureHTTP,
 		UI:              webui.FS(),
 		Dataplane:       dataplane,
+		Analytics:       analyticsClient(cfg, log),
 	})
 	if err != nil {
 		return nil, err
@@ -420,6 +422,34 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		go p.RunSources(ctx, sources...)
 		return p.Run(ctx)
 	}, nil
+}
+
+// analyticsClient builds the dashboard query client from the telemetry settings (nil when
+// telemetry is disabled or misconfigured; the API then answers 503).
+func analyticsClient(cfg agentcfg.Config, log *slog.Logger) api.AnalyticsSource {
+	if cfg.Telemetry.Disabled {
+		return nil
+	}
+	id, err := deviceid.Load(cfg.DataDir)
+	if err != nil {
+		log.Warn("analytics disabled: no device id", "err", err)
+		return nil
+	}
+	password := ""
+	if cfg.Telemetry.PasswordFile != "" {
+		b, err := os.ReadFile(cfg.Telemetry.PasswordFile)
+		if err != nil {
+			log.Warn("analytics disabled: cannot read password file", "err", err)
+			return nil
+		}
+		password = strings.TrimRight(string(b), "\r\n")
+	}
+	c, err := analytics.New(analytics.Config{URL: cfg.Telemetry.ClickHouseURL, Database: cfg.Telemetry.Database, Username: cfg.Telemetry.Username, Password: password, DeviceID: id})
+	if err != nil {
+		log.Warn("analytics disabled", "err", err)
+		return nil
+	}
+	return c
 }
 
 // publishVPPState turns connection-state changes into bus events for API subscribers.

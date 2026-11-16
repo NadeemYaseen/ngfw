@@ -1,0 +1,117 @@
+package analytics
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+type fakeCH struct {
+	mu      sync.Mutex
+	queries []string
+	params  []map[string]string
+	methods []string
+	fail    bool
+}
+
+func (f *fakeCH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	q := r.URL.Query()
+	f.queries = append(f.queries, q.Get("query"))
+	f.methods = append(f.methods, r.Method)
+	p := map[string]string{}
+	for k, v := range q {
+		if strings.HasPrefix(k, "param_") {
+			p[strings.TrimPrefix(k, "param_")] = v[0]
+		}
+	}
+	f.params = append(f.params, p)
+	fail := f.fail
+	f.mu.Unlock()
+	if fail {
+		http.Error(w, "Code: 60. DB::Exception: Table gencore.app_stats_1m does not exist", http.StatusNotFound)
+		return
+	}
+	query := q.Get("query")
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case strings.Contains(query, "AS zone"):
+		_, _ = w.Write([]byte(`{"data":[{"t":1000,"zone":"lan","bps":800},{"t":1000,"zone":"wan","bps":200},{"t":2000,"zone":"lan","bps":900},{"t":2000,"zone":"wan","bps":100}]}`))
+	case strings.Contains(query, "FROM app_stats_1m") && strings.Contains(query, "AS label"):
+		_, _ = w.Write([]byte(`{"data":[{"label":"TLS.YouTube","value":5000},{"label":"Unknown","value":10}]}`))
+	case strings.Contains(query, "FROM client_stats_1m") && strings.Contains(query, "AS label"):
+		_, _ = w.Write([]byte(`{"data":[{"label":"::ffff:10.20.10.5","value":4000},{"label":"2001:db8::5","value":3}]}`))
+	case strings.Contains(query, "FROM ids_alerts") && strings.Contains(query, "signature"):
+		_, _ = w.Write([]byte(`{"data":[{"ts":1763283600123,"severity":1,"signature":"ET EXPLOIT x","category":"Attempted Admin","src":"::ffff:203.0.113.9","dst":"::ffff:10.20.10.5","dst_port":445,"action":"blocked","sid":2024217}]}`))
+	default:
+		_, _ = w.Write([]byte(`{"data":[{"bytes_window":5010,"flows_window":12,"alerts_24h":1,"blocked_24h":7,"active_clients":2}]}`))
+	}
+}
+
+func client(t *testing.T, ch *fakeCH) *Client {
+	t.Helper()
+	srv := httptest.NewServer(ch)
+	t.Cleanup(srv.Close)
+	c, err := New(Config{URL: srv.URL, DeviceID: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestDashboard(t *testing.T) {
+	ch := &fakeCH{}
+	c := client(t, ch)
+	d, err := c.Dashboard(context.Background(), "1h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Traffic) != 2 || d.Traffic[0].Name != "lan" || len(d.Traffic[0].Points) != 2 || d.Totals.CurrentBps != 1000 {
+		t.Fatalf("traffic = %+v current=%v", d.Traffic, d.Totals.CurrentBps)
+	}
+	if d.TopApps[0].Label != "TLS.YouTube" || d.TopClients[0].Label != "10.20.10.5" || d.TopClients[1].Label != "2001:db8::5" {
+		t.Fatalf("top = %+v %+v", d.TopApps, d.TopClients)
+	}
+	if len(d.Alerts) != 1 || d.Alerts[0].Src != "203.0.113.9" || d.Alerts[0].Action != "blocked" {
+		t.Fatalf("alerts = %+v", d.Alerts)
+	}
+	if d.Totals.Blocked24h != 7 || d.Totals.Alerts24h != 1 || d.Totals.BytesWindow != 5010 || d.Totals.ActiveClients != 2 {
+		t.Fatalf("totals = %+v", d.Totals)
+	}
+	// Every query is a GET (read-only) bound to this device, with no caller text in the SQL.
+	if len(ch.queries) != 5 {
+		t.Fatalf("queries = %d", len(ch.queries))
+	}
+	for i, q := range ch.queries {
+		if ch.methods[i] != http.MethodGet || ch.params[i]["device"] != "dev-1" || !strings.Contains(q, "{device:String}") {
+			t.Fatalf("query %d not parameterised: %s %v", i, ch.methods[i], ch.params[i])
+		}
+	}
+}
+
+func TestWindowsAndErrors(t *testing.T) {
+	ch := &fakeCH{}
+	c := client(t, ch)
+	if _, err := c.Dashboard(context.Background(), "1h; DROP TABLE flows"); !errors.Is(err, ErrBadWindow) {
+		t.Fatalf("bad window: %v", err)
+	}
+	if len(ch.queries) != 0 {
+		t.Fatal("a bad window must not reach ClickHouse")
+	}
+	ch.fail = true
+	_, err := c.Dashboard(context.Background(), "15m")
+	var qe *QueryError
+	if !errors.As(err, &qe) || qe.Status != 404 {
+		t.Fatalf("clickhouse error: %v", err)
+	}
+	if bucketFor(15) != 60 || bucketFor(1440) != 900 || bucketFor(10080) != 10800 {
+		t.Fatalf("buckets: %d %d %d", bucketFor(15), bucketFor(1440), bucketFor(10080))
+	}
+	if _, err := New(Config{URL: "clickhouse:8123"}); err == nil {
+		t.Fatal("bad url accepted")
+	}
+}

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { audit, auth, config, system } from './endpoints'
+import { analytics, audit, auth, config, system } from './endpoints'
 import type { ApplianceConfig, PatchOp } from './appconfig'
 import type { LiveEvent, Problem } from './types'
 
@@ -18,6 +18,7 @@ export const keys = {
   version: ['system', 'version'] as const,
   health: ['system', 'health'] as const,
   dataplane: ['system', 'dataplane'] as const,
+  dashboard: (window: string) => ['analytics', 'dashboard', window] as const,
   audit: (before?: number) => ['audit', before ?? 0] as const,
 }
 
@@ -139,3 +140,11 @@ export function usePatchCandidate() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['config'] }),
   })
 }
+
+export const useDashboard = (window: string) =>
+  useQuery({
+    queryKey: keys.dashboard(window),
+    queryFn: () => analytics.dashboard(window),
+    refetchInterval: 30_000,
+    retry: false,
+  })

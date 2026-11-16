@@ -1,0 +1,174 @@
+// Package integration holds tests that need real external services. They are skipped unless the
+// service address is given in the environment:
+//
+//	GENCORE_CH_URL=http://127.0.0.1:8123 go test ./agent/internal/integration/
+//
+// The ClickHouse test applies central/migrations/clickhouse/*.sql to a throwaway database server,
+// writes rows through the agent's telemetry sink using the real row types of the IPFIX collector,
+// the EVE consumer and the health source, and runs the dashboard query catalogue against them.
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gencore/ngfw/agent/internal/analytics"
+	"github.com/gencore/ngfw/agent/internal/eve"
+	"github.com/gencore/ngfw/agent/internal/ipfix"
+	"github.com/gencore/ngfw/agent/internal/telemetry"
+)
+
+func chURL(t *testing.T) string {
+	u := os.Getenv("GENCORE_CH_URL")
+	if u == "" {
+		t.Skip("GENCORE_CH_URL not set")
+	}
+	return u
+}
+
+func exec(t *testing.T, base, sql string) string {
+	t.Helper()
+	resp, err := http.Post(base+"/?"+url.Values{"query": {sql}}.Encode(), "text/plain", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%s\n-> %s", sql, b)
+	}
+	return string(b)
+}
+
+// applySchema runs every migration statement (files split on ';' at line ends).
+func applySchema(t *testing.T, base string) {
+	t.Helper()
+	files, _ := filepath.Glob("../../../central/migrations/clickhouse/*.sql")
+	sort.Strings(files)
+	if len(files) == 0 {
+		t.Fatal("no migrations found")
+	}
+	exec(t, base, "DROP DATABASE IF EXISTS gencore SYNC")
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cur strings.Builder
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "--") {
+				continue
+			}
+			cur.WriteString(line + "\n")
+			if strings.HasSuffix(strings.TrimSpace(line), ";") {
+				if stmt := strings.TrimSpace(cur.String()); stmt != ";" {
+					exec(t, base, strings.TrimSuffix(stmt, ";"))
+				}
+				cur.Reset()
+			}
+		}
+	}
+}
+
+func TestTelemetryRowsAndDashboardQueries(t *testing.T) {
+	base := strings.TrimRight(chURL(t), "/")
+	applySchema(t, base)
+	sink, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{URL: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Now().UTC()
+	stamp := now.Format("2006-01-02T15:04:05.000Z07:00")
+	write := func(table string, rows ...any) {
+		t.Helper()
+		var b strings.Builder
+		for _, r := range rows {
+			j, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.Write(j)
+			b.WriteByte('\n')
+		}
+		if err := sink.Write(ctx, table, []byte(b.String()), len(rows)); err != nil {
+			t.Fatalf("insert %s: %v", table, err)
+		}
+	}
+
+	flow := func(src, app, zone, verdict string, bytes uint64) ipfix.FlowRow {
+		return ipfix.FlowRow{
+			TS: stamp, FlowStart: stamp, FlowEnd: stamp, DeviceID: "dev-1", SessionID: 42, InIf: "eth1", OutIf: "wan0",
+			InZone: zone, OutZone: "wan", Direction: "fwd", IPVersion: 4, Proto: 6, SrcAddr: "::ffff:" + src, DstAddr: "::ffff:1.1.1.1",
+			SrcPort: 51000, DstPort: 443, NATSrcAddr: "::", NATDstAddr: "::", Packets: 10, Bytes: bytes, Verdict: verdict,
+			App: app, AppCategory: "Web", DPIRisks: []string{"TLS_MISSING_SNI"}, Exporter: "vpp",
+		}
+	}
+	write("flows",
+		flow("10.20.10.5", "TLS.YouTube", "lan", "allow", 9000),
+		flow("10.20.10.6", "TLS.Cloudflare", "lan", "allow", 1000),
+		flow("10.20.10.6", "", "dmz", "deny", 60),
+	)
+	write("ids_alerts", eve.AlertRow{
+		TS: stamp, DeviceID: "dev-1", FlowID: 7, SrcAddr: "::ffff:203.0.113.9", DstAddr: "::ffff:10.20.10.5", SrcPort: 4444, DstPort: 445,
+		Proto: "TCP", AppProto: "smb", SID: 2024217, GID: 1, Rev: 3, Signature: "ET EXPLOIT test", Category: "Attempted Admin",
+		Severity: 1, Action: "blocked", Ruleset: "et-open", Metadata: map[string]string{"k": "v"}, PayloadPrintable: "x", Raw: "{}",
+	})
+	write("dns_events", eve.DNSRow{TS: stamp, DeviceID: "dev-1", SrcAddr: "::ffff:10.20.10.5", DstAddr: "::ffff:9.9.9.9", Query: "example.com", QType: "A", RCode: "NOERROR", Answers: []string{"93.184.216.34"}, TTL: 60})
+	write("tls_events", eve.TLSRow{TS: stamp, DeviceID: "dev-1", SrcAddr: "::ffff:10.20.10.5", DstAddr: "::ffff:1.1.1.1", DstPort: 443, SNI: "one.one.one.one", Version: "TLS 1.3", CertFingerprint: strings.Repeat("ab", 20), CertNotBefore: "2026-01-01T00:00:00Z", CertNotAfter: "2027-01-01T00:00:00Z", Risks: []string{}})
+	write("http_events", eve.HTTPRow{TS: stamp, DeviceID: "dev-1", SrcAddr: "::ffff:10.20.10.5", DstAddr: "::ffff:203.0.113.9", DstPort: 80, Host: "example.org", URL: "/", Method: "GET", Status: 200})
+	write("device_health", telemetry.HealthRow{TS: now.Format(time.RFC3339), DeviceID: "dev-1", Metric: "if.rx_bytes", Labels: map[string]string{"if": "eth0"}, Value: 100})
+
+	for table, want := range map[string]string{"flows": "3", "ids_alerts": "1", "dns_events": "1", "tls_events": "1", "http_events": "1", "device_health": "1", "app_stats_1m": "3", "client_stats_1m": "3"} {
+		if got := strings.TrimSpace(exec(t, base, fmt.Sprintf("SELECT count() FROM gencore.%s", table))); got != want {
+			t.Errorf("%s rows = %s, want %s", table, got, want)
+		}
+	}
+
+	c, err := analytics.New(analytics.Config{URL: base, DeviceID: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := c.Dashboard(ctx, "1h")
+	if err != nil {
+		t.Fatalf("dashboard queries against real ClickHouse: %v", err)
+	}
+	if len(d.TopApps) != 3 || d.TopApps[0].Label != "TLS.YouTube" || d.TopApps[0].Value != 9000 {
+		t.Fatalf("top apps = %+v", d.TopApps)
+	}
+	if len(d.TopClients) != 2 || d.TopClients[0].Label != "10.20.10.5" {
+		t.Fatalf("top clients = %+v", d.TopClients)
+	}
+	if len(d.Alerts) != 1 || d.Alerts[0].Src != "203.0.113.9" || d.Alerts[0].Action != "blocked" || d.Alerts[0].SID != 2024217 {
+		t.Fatalf("alerts = %+v", d.Alerts)
+	}
+	if d.Totals.BytesWindow != 10060 || d.Totals.FlowsWindow != 3 || d.Totals.Alerts24h != 1 || d.Totals.Blocked24h != 1 || d.Totals.ActiveClients != 2 {
+		t.Fatalf("totals = %+v", d.Totals)
+	}
+	zones := map[string]bool{}
+	for _, s := range d.Traffic {
+		zones[s.Name] = true
+		if len(s.Points) == 0 {
+			t.Fatalf("empty series %s", s.Name)
+		}
+	}
+	if !zones["lan"] || !zones["dmz"] || d.Totals.CurrentBps <= 0 {
+		t.Fatalf("traffic = %+v current=%v", d.Traffic, d.Totals.CurrentBps)
+	}
+	// Another device sees nothing.
+	other, _ := analytics.New(analytics.Config{URL: base, DeviceID: "dev-2"})
+	d2, err := other.Dashboard(ctx, "1h")
+	if err != nil || len(d2.TopApps) != 0 || d2.Totals.BytesWindow != 0 {
+		t.Fatalf("device isolation: %+v %v", d2, err)
+	}
+}

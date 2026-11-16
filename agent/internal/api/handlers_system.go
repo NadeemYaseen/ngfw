@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/version"
@@ -60,6 +61,25 @@ func (s *Server) handleDataplane(_ http.ResponseWriter, r *http.Request, _ *Prin
 		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%s", detail)
 	}
 	return snap, nil
+}
+
+func (s *Server) handleAnalyticsDashboard(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	window := r.URL.Query().Get("window")
+	if window == "" {
+		window = "1h"
+	}
+	if _, ok := analytics.Windows[window]; !ok {
+		return nil, errf(http.StatusBadRequest, "request.bad_query", "window must be one of 15m, 1h, 6h, 24h, 7d")
+	}
+	if s.opts.Analytics == nil {
+		return nil, errf(http.StatusServiceUnavailable, "analytics.unavailable", "analytics are not configured (telemetry disabled)")
+	}
+	d, err := s.opts.Analytics.Dashboard(r.Context(), window)
+	if err != nil {
+		s.log.Warn("analytics query failed", "window", window, "err", err)
+		return nil, errf(http.StatusServiceUnavailable, "analytics.unavailable", "the analytics store cannot answer right now")
+	}
+	return d, nil
 }
 
 func (s *Server) handleAudit(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {

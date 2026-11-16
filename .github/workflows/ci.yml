@@ -46,6 +46,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: tools/ch-validate.sh
+  clickhouse-integration:
+    # Telemetry row types and the analytics query catalogue against a real ClickHouse server.
+    runs-on: ubuntu-latest
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:latest
+        env:
+          CLICKHOUSE_SKIP_USER_SETUP: "1"
+        ports:
+          - 8123:8123
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "clickhouse-client -q 'SELECT 1'"
+          --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: integration tests
+        env:
+          GENCORE_CH_URL: http://127.0.0.1:8123
+        run: go test -count=1 ./agent/internal/integration/
   docs:
     runs-on: ubuntu-latest
     steps:

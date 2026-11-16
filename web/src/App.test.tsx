@@ -35,9 +35,47 @@ function renderAt(path: string) {
   )
 }
 
+const dashboard = {
+  window: '1h',
+  generated_at: '2026-11-16T12:00:00Z',
+  traffic: [
+    {
+      name: 'lan',
+      points: [
+        [1763290800000, 800],
+        [1763290860000, 900],
+      ],
+    },
+  ],
+  top_apps: [{ label: 'TLS.YouTube', value: 9000 }],
+  top_clients: [{ label: '10.20.10.5', value: 9000 }],
+  alerts: [
+    {
+      ts: 1763290800000,
+      severity: 1,
+      signature: 'ET EXPLOIT test',
+      category: 'Attempted Admin',
+      src: '203.0.113.9',
+      dst: '10.20.10.5',
+      dst_port: 445,
+      action: 'blocked',
+      sid: 2024217,
+    },
+  ],
+  totals: {
+    bytes_window: 10060,
+    flows_window: 3,
+    alerts_24h: 1,
+    blocked_24h: 1,
+    current_bps: 900,
+    active_clients: 2,
+  },
+}
+
 const authenticated = {
   'GET /api/v1/auth/setup': () => json({ required: false }),
   'GET /api/v1/auth/session': () => json(adminSession),
+  'GET /api/v1/analytics/dashboard': () => json(dashboard),
 }
 
 describe('App shell (authenticated)', () => {
@@ -45,7 +83,9 @@ describe('App shell (authenticated)', () => {
     mockApi(authenticated)
     renderAt('/')
     expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: /Traffic by zone/ })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: /Traffic by zone/ })).toBeInTheDocument()
+    expect(screen.getByText('ET EXPLOIT test')).toBeInTheDocument()
+    expect(screen.getByLabelText('Severity critical')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /admin/ })).toHaveAttribute('href', '/system/account')
   })
 
@@ -281,5 +321,32 @@ describe('System pages', () => {
     expect(await screen.findByRole('table', { name: 'Data-plane interfaces' })).toHaveTextContent(
       'eth0',
     )
+  })
+})
+
+describe('Dashboard', () => {
+  it('shows an explanatory notice and empty states when analytics are unavailable', async () => {
+    mockApi({
+      'GET /api/v1/auth/setup': () => json({ required: false }),
+      'GET /api/v1/auth/session': () => json(adminSession),
+      'GET /api/v1/analytics/dashboard': () => problem(503, 'analytics.unavailable', 'down'),
+    })
+    renderAt('/dashboard')
+    expect(await screen.findByText('Analytics unavailable')).toBeInTheDocument()
+    expect(screen.getAllByText('No flow data in this window yet.').length).toBe(3)
+  })
+
+  it('requests the selected window', async () => {
+    const { calls } = mockApi(authenticated)
+    const user = userEvent.setup()
+    renderAt('/dashboard')
+    await screen.findByText('ET EXPLOIT test')
+    await user.selectOptions(screen.getByLabelText('Window'), '24h')
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.path === '/api/v1/analytics/dashboard' && c.headers !== undefined),
+      ).toBe(true),
+    )
+    await waitFor(() => expect(screen.getAllByText('last 24 hours').length).toBeGreaterThan(0))
   })
 })

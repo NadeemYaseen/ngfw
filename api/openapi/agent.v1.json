@@ -16,6 +16,9 @@
   ],
   "tags": [
     {
+      "name": "analytics"
+    },
+    {
       "name": "audit"
     },
     {
@@ -32,6 +35,66 @@
     }
   ],
   "paths": {
+    "/api/v1/analytics/dashboard": {
+      "get": {
+        "operationId": "analytics.dashboard",
+        "summary": "Dashboard data: traffic by zone, top applications and clients, recent IDS alerts, 24 h totals",
+        "description": "Fixed, parameterised read-only queries against ClickHouse. 503 (analytics.unavailable) while the store is unreachable.",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "Time window",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": "1h",
+              "enum": [
+                "15m",
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsDashboard"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "operationId": "audit.list",
@@ -2217,6 +2280,79 @@
           "role"
         ]
       },
+      "AnalyticsAlert": {
+        "properties": {
+          "ts": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "integer"
+          },
+          "signature": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "src": {
+            "type": "string"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "dst_port": {
+            "type": "integer"
+          },
+          "action": {
+            "type": "string"
+          },
+          "sid": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "AnalyticsDashboard": {
+        "properties": {
+          "window": {
+            "type": "string"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "traffic": {
+            "items": {
+              "$ref": "#/components/schemas/Series"
+            },
+            "type": "array"
+          },
+          "top_apps": {
+            "items": {
+              "$ref": "#/components/schemas/TopItem"
+            },
+            "type": "array"
+          },
+          "top_clients": {
+            "items": {
+              "$ref": "#/components/schemas/TopItem"
+            },
+            "type": "array"
+          },
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsAlert"
+            },
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/Totals"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "AppObject": {
         "properties": {
           "name": {
@@ -3893,6 +4029,14 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "Point": {
+        "items": {
+          "type": "number"
+        },
+        "type": "array",
+        "maxItems": 2,
+        "minItems": 2
+      },
       "Policy": {
         "properties": {
           "schema_version": {
@@ -4330,6 +4474,21 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "Series": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "ServiceObject": {
         "properties": {
           "name": {
@@ -4700,6 +4859,42 @@
           },
           "retention": {
             "$ref": "#/components/schemas/Retention"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "TopItem": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Totals": {
+        "properties": {
+          "bytes_window": {
+            "type": "number"
+          },
+          "flows_window": {
+            "type": "number"
+          },
+          "alerts_24h": {
+            "type": "number"
+          },
+          "blocked_24h": {
+            "type": "number"
+          },
+          "current_bps": {
+            "type": "number"
+          },
+          "active_clients": {
+            "type": "number"
           }
         },
         "additionalProperties": false,

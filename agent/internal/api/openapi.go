@@ -13,6 +13,7 @@ import (
 
 	"github.com/invopop/jsonschema"
 
+	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/auth"
 	"github.com/gencore/ngfw/agent/internal/configstore"
@@ -70,6 +71,8 @@ var schemaNames = map[reflect.Type]string{
 	reflect.TypeOf(events.Event{}):        "Event",
 	reflect.TypeOf(Error{}):               "Error",
 	reflect.TypeOf(vppconn.Snapshot{}):    "DataplaneSnapshot",
+	reflect.TypeOf(analytics.Dashboard{}): "AnalyticsDashboard",
+	reflect.TypeOf(analytics.Alert{}):     "AnalyticsAlert",
 }
 
 type schemaBuilder struct {
@@ -250,7 +253,7 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		if rt.Request != nil {
 			op.Responses["413"] = ref("RequestEntityTooLarge")
 		}
-		if rt.OperationID == "system.dataplane" {
+		if rt.OperationID == "system.dataplane" || rt.OperationID == "analytics.dashboard" {
 			op.Responses["503"] = ref("ServiceUnavailable")
 		}
 		if rt.OperationID == "auth.login" || rt.OperationID == "auth.setup" {

@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/version"
@@ -155,6 +156,11 @@ func (s *Server) routeTable() []Route {
 			Summary:     "VPP stats-segment snapshot: system rates, interfaces, non-zero error counters, buffer pools",
 			Description: "Cached for 2 s and shared with the Prometheus exporter. 503 (dataplane.unavailable) while VPP is not running.",
 			Response:    vppconn.Snapshot{}, Handler: s.handleDataplane},
+		{Method: http.MethodGet, Path: "/api/v1/analytics/dashboard", OperationID: "analytics.dashboard", Tag: "analytics", Permission: PermAnalyticsRead,
+			Summary:     "Dashboard data: traffic by zone, top applications and clients, recent IDS alerts, 24 h totals",
+			Description: "Fixed, parameterised read-only queries against ClickHouse. 503 (analytics.unavailable) while the store is unreachable.",
+			Params:      []Param{{Name: "window", In: "query", Description: "Time window", Schema: map[string]any{"type": "string", "enum": []string{"15m", "1h", "6h", "24h", "7d"}, "default": "1h"}}},
+			Response:    analytics.Dashboard{}, Handler: s.handleAnalyticsDashboard},
 		{Method: http.MethodGet, Path: "/api/v1/audit", OperationID: "audit.list", Tag: tagAudit, Permission: PermAuditRead,
 			Summary: "Audit log entries, newest first", Params: []Param{paramLimit, paramBefore}, Response: AuditPage{}, Handler: s.handleAudit},
 		{Method: http.MethodGet, Path: "/api/v1/audit/verify", OperationID: "audit.verify", Tag: tagAudit, Permission: PermAuditRead,
