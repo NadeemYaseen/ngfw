@@ -29,6 +29,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -45,6 +46,7 @@ import (
 	"github.com/gencore/ngfw/central/migrations"
 	"github.com/gencore/ngfw/pkg/authn"
 	"github.com/gencore/ngfw/pkg/enroll"
+	webui "github.com/gencore/ngfw/web"
 )
 
 // version is set at build time (-ldflags "-X main.version=…").
@@ -149,7 +151,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "serve":
 		var authority *ca.CA
 		if dir := os.Getenv("GENCORE_CENTRAL_CA_DIR"); dir != "" {
-			if authority, err = ca.Load(dir); err != nil {
+			authority, err = ca.Load(dir)
+			if errors.Is(err, fs.ErrNotExist) {
+				// A fresh install has no CA yet: serve without enrolment until init-ca is run.
+				log.Warn("no device CA in GENCORE_CENTRAL_CA_DIR; run `gencore-central init-ca` to enable enrolment", "dir", dir)
+				authority, err = nil, nil
+			}
+			if err != nil {
 				break
 			}
 		}
@@ -244,7 +252,11 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 			}
 		}
 	}()
-	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL")})
+	ui := webui.FS()
+	if !api.HasCentralUI(ui) {
+		log.Info("this build has no web UI (make central builds it); serving the API only")
+	}
+	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui})
 	srv := &http.Server{
 		Addr:              env("GENCORE_CENTRAL_LISTEN", ":8080"),
 		Handler:           h,

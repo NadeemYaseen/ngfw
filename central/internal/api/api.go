@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -240,6 +241,8 @@ type Options struct {
 	PublicURL string
 	// HTTPClient is used for identity-provider calls (default http.DefaultClient).
 	HTTPClient *http.Client
+	// UI is the web build (web/dist); when it holds central.html the UI is served at /.
+	UI fs.FS
 }
 
 // Server serves the operator API and the device listener.
@@ -277,7 +280,12 @@ func New(o Options) *Server {
 	for _, rt := range s.routes {
 		s.mux.Handle(rt.Method+" "+rt.Path, s.wrap(rt))
 	}
-	s.mux.HandleFunc("/", notFound)
+	s.mux.HandleFunc("/api/", notFound)
+	if HasCentralUI(o.UI) {
+		s.mux.Handle("/", uiHandler(o.UI))
+	} else {
+		s.mux.HandleFunc("/", notFound)
+	}
 	for _, rt := range s.devRoutes {
 		s.deviceMux.Handle(rt.Method+" "+rt.Path, s.wrap(rt))
 	}

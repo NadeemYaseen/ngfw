@@ -21,6 +21,8 @@ export default defineConfig({
     // echarts/zrender alone are ~590 kB minified; they live in their own cached chunk below.
     chunkSizeWarningLimit: 650,
     rollupOptions: {
+      // Two single-page apps share the design system: the appliance UI and Gencore Central.
+      input: { appliance: 'index.html', central: 'central.html' },
       output: {
         // Keep the chart engine in its own long-lived chunk (Rolldown API in Vite 8).
         advancedChunks: {

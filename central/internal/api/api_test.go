@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/store"
@@ -194,5 +195,36 @@ func TestDeviceListenerWithoutDatabase(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest("POST", "/enroll/v1/enroll", nil))
 	if rec.Code != 404 {
 		t.Fatalf("device route on operator API: %d", rec.Code)
+	}
+}
+
+func TestServesCentralUI(t *testing.T) {
+	ui := fstest.MapFS{
+		"central.html":        {Data: []byte("<html>central</html>")},
+		"index.html":          {Data: []byte("<html>appliance</html>")},
+		"assets/central-1.js": {Data: []byte("js")},
+	}
+	srv := New(Options{Logger: slog.New(slog.DiscardHandler), Version: "test", UI: ui})
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		return rec
+	}
+	for _, p := range []string{"/", "/devices/abc", "/index.html"} {
+		if rec := get(p); rec.Code != 200 || !strings.Contains(rec.Body.String(), "central") || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "script-src 'self'") {
+			t.Fatalf("%s: %d %q", p, rec.Code, rec.Body)
+		}
+	}
+	if rec := get("/assets/central-1.js"); rec.Code != 200 || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("asset: %d %v", rec.Code, rec.Header())
+	}
+	if rec := get("/assets/missing.js"); rec.Code != 404 {
+		t.Fatalf("missing asset: %d", rec.Code)
+	}
+	if rec := get("/api/v1/nope"); rec.Code != 404 || !strings.Contains(rec.Body.String(), "request.not_found") {
+		t.Fatalf("unknown API path: %d %s", rec.Code, rec.Body)
+	}
+	if rec := get("/healthz"); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"ok"`) {
+		t.Fatalf("healthz with UI: %d", rec.Code)
 	}
 }

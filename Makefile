@@ -23,7 +23,7 @@ test:
 
 build: agent central
 
-central: ## Gencore Central binary
+central: web-build ## Gencore Central binary with the web UI embedded
 	mkdir -p bin && $(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/gencore-central ./central/cmd/gencore-central
 
 central-image: ## Gencore Central container image

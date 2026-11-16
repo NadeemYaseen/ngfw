@@ -26,6 +26,23 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — UI-08 slice 1: Central web UI (Claude)
+
+- `web/central.html` + `web/src/central/`: a second single-page app on the shared design
+  system and i18n catalogue (two-page Vite build). Central API client with the `gc_csrf` cookie
+  and `X-Gencore-CSRF` header; session provider; role-aware `can()`.
+- Pages: sign-in (password, TOTP step, one button per OIDC provider), devices (online, approval,
+  config and drift badges, attention count), device detail (identity, health, approve, preview
+  diff with validation problems, deploy, versions, redeploy), groups, enrolment tokens (one-time
+  appliance command). Restricted admins see an MFA notice.
+- gencore-central serves the embedded UI with history fallback, immutable assets and a UI CSP;
+  unknown `/api/` paths still answer JSON 404. The image gained a Node build stage (17.5 MB).
+  A missing CA now starts Central without enrolment instead of failing; found in the compose
+  smoke test.
+- Tests: 5 vitest cases (MFA login, SSO links, fleet states, deploy with CSRF and blocked
+  invalid deploy, enrolment command, auditor and restricted views); Go test for UI serving;
+  compose smoke test of cookies and CSRF.
+
 ### 2026-11-16 — INF-05 release signing plan (Claude)
 
 - ADR-0019: TUF (go-tuf) for all update metadata with an offline 2-of-3 root and per-class

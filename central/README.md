@@ -7,13 +7,14 @@ cmd/gencore-central/   serve | migrate | create-token | openapi | version
 internal/api/          API gateway: route table → routing, minimum role, audit, OpenAPI (api/openapi/central.v1.json)
 internal/store/        PostgreSQL access: device groups, devices, enrolment, API tokens, hash-chained audit log
 internal/ca/           internal device CA: init/load, CSR signing, device listener certificate
+internal/api/static.go embedded Central UI (central.html, history fallback, CSP)
 internal/compile/      template + package + overrides + variables → validated appliance document
 internal/seal/         AES-256-GCM sealing of secrets at rest (TOTP seeds, IdP client secrets)
 internal/oidctest/     in-process OpenID provider for tests
 internal/db/           pool, embedded ordered/checksummed migrations under an advisory lock
 migrations/postgres/   NNN_name.sql (forward-only; never edit a released file)
 migrations/clickhouse/ analytics schema shared with the appliance (tools/ch-validate.sh)
-Dockerfile             distroless non-root image (~14 MB)
+Dockerfile             web build + Go build → distroless non-root image (~18 MB)
 deploy/compose/        single VM with PostgreSQL 18 (see its README)
 deploy/helm/           Kubernetes chart (external PostgreSQL, 2 replicas, PDB)
 ```
@@ -89,6 +90,13 @@ commit-confirmed. The commit is confirmed at the following heartbeat, so a push 
 device off reverts by itself. Each device reports applied or failed. A device whose running
 configuration no longer matches its applied version shows `drift: true`; redeploying restores
 it.
+
+## Web UI (UI-08)
+
+`make central` builds the web app (`web/central.html`) and embeds it, and the container image
+always includes it. Central serves it at `/`, and every client route falls back to the app.
+Session cookies are `Secure`, so serve Central over HTTPS (a TLS proxy, or the TLS variables
+below). Browsers also accept them on `http://localhost`.
 
 ## Configuration
 
