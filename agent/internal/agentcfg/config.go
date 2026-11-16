@@ -103,6 +103,9 @@ type Telemetry struct {
 	// EVESocket is the unix socket Suricata's eve-log (filetype unix_stream) connects to
 	// ("" disables the EVE consumer).
 	EVESocket string `json:"eve_socket"`
+	// Correlate runs the session correlation engine against this ClickHouse (TEL-06). Turn it
+	// off when Central correlates for the appliance.
+	Correlate bool `json:"correlate"`
 }
 
 // Renderers controls the engine renderer pipeline (AGT-04, ADR-0011).
@@ -161,6 +164,7 @@ func Default() Config {
 			HealthInterval: Duration(10 * time.Second),
 			IPFIXListen:    "127.0.0.1:4739",
 			EVESocket:      "/run/gencore/suricata-eve.sock",
+			Correlate:      true,
 		},
 		Renderers: Renderers{Root: "/", Strict: true},
 	}

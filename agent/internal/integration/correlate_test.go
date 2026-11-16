@@ -1,0 +1,185 @@
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gencore/ngfw/agent/internal/correlate"
+	"github.com/gencore/ngfw/agent/internal/eve"
+	"github.com/gencore/ngfw/agent/internal/identity"
+	"github.com/gencore/ngfw/agent/internal/ipfix"
+	"github.com/gencore/ngfw/agent/internal/telemetry"
+)
+
+type sessionRow struct {
+	SessionID     uint64   `json:"session_id"`
+	Closed        uint8    `json:"closed"`
+	CloseReason   string   `json:"close_reason"`
+	InZone        string   `json:"in_zone"`
+	OutZone       string   `json:"out_zone"`
+	Src           string   `json:"src"`
+	Dst           string   `json:"dst"`
+	SrcPort       uint16   `json:"src_port"`
+	DstPort       uint16   `json:"dst_port"`
+	NATSrc        string   `json:"nat_src"`
+	RuleID        string   `json:"rule_id"`
+	RuleName      string   `json:"rule_name"`
+	Verdict       string   `json:"verdict"`
+	App           string   `json:"app"`
+	SNI           string   `json:"sni"`
+	Risks         []string `json:"dpi_risks"`
+	ClientMAC     string   `json:"client_mac"`
+	ClientHost    string   `json:"client_host"`
+	PktsFwd       uint64   `json:"pkts_fwd"`
+	PktsRev       uint64   `json:"pkts_rev"`
+	BytesFwd      uint64   `json:"bytes_fwd"`
+	BytesRev      uint64   `json:"bytes_rev"`
+	AlertCount    uint32   `json:"ids_alert_count"`
+	AlertSeverity uint8    `json:"ids_max_severity"`
+	IPSAction     string   `json:"ips_action"`
+}
+
+func sessions(t *testing.T, base string) []sessionRow {
+	t.Helper()
+	out := exec(t, base, `SELECT session_id, closed, close_reason, in_zone, out_zone, IPv6NumToString(src_addr) AS src, IPv6NumToString(dst_addr) AS dst,
+	  src_port, dst_port, IPv6NumToString(nat_src_addr) AS nat_src, rule_id, rule_name, toString(verdict) AS verdict, app, sni, dpi_risks,
+	  client_mac, client_host, pkts_fwd, pkts_rev, bytes_fwd, bytes_rev, ids_alert_count, ids_max_severity, ips_action
+	FROM gencore.sessions FINAL WHERE device_id = 'dev-1' ORDER BY session_id FORMAT JSONEachRow SETTINGS output_format_json_quote_64bit_integers = 0`)
+	var rows []sessionRow
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		if l == "" {
+			continue
+		}
+		var r sessionRow
+		if err := json.Unmarshal([]byte(l), &r); err != nil {
+			t.Fatalf("%v: %s", err, l)
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+func TestCorrelationEngine(t *testing.T) {
+	base := strings.TrimRight(chURL(t), "/")
+	applySchema(t, base)
+	sink, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{URL: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Now().UTC()
+	ms := func(t time.Time) string { return t.Format("2006-01-02T15:04:05.000Z07:00") }
+	write := func(table string, rows ...any) {
+		t.Helper()
+		var b strings.Builder
+		for _, r := range rows {
+			j, _ := json.Marshal(r)
+			b.Write(j)
+			b.WriteByte('\n')
+		}
+		if err := sink.Write(ctx, table, []byte(b.String()), len(rows)); err != nil {
+			t.Fatalf("insert %s: %v", table, err)
+		}
+	}
+	flow := func(dir, src, dst string, sport, dport uint16, bytes uint64, session uint64) ipfix.FlowRow {
+		r := ipfix.FlowRow{
+			TS: ms(now), FlowStart: ms(now.Add(-20 * time.Second)), FlowEnd: ms(now), DeviceID: "dev-1", SessionID: session,
+			InIf: "eth1", OutIf: "wan0", InZone: "lan", OutZone: "wan", Direction: dir, IPVersion: 4, Proto: 6,
+			SrcAddr: "::ffff:" + src, DstAddr: "::ffff:" + dst, SrcPort: sport, DstPort: dport, NATSrcAddr: "::", NATDstAddr: "::",
+			Packets: bytes / 100, Bytes: bytes, Verdict: "allow", App: "TLS.YouTube", AppCategory: "Media", AppConfidence: 6, SNI: "www.youtube.com",
+			DPIRisks: []string{"TLS_MISSING_SNI"}, Exporter: "vpp", RuleID: "11111111-1111-4111-8111-111111111111",
+		}
+		if dir == "rev" {
+			r.InZone, r.OutZone, r.InIf, r.OutIf = "wan", "lan", "wan0", "eth1"
+			r.App, r.SNI = "", ""
+		} else {
+			r.NATSrcAddr, r.NATSrcPort = "::ffff:203.0.113.2", 40000
+		}
+		return r
+	}
+	write("flows",
+		flow("fwd", "10.20.10.5", "142.250.1.1", 51000, 443, 2000, 0),
+		flow("rev", "142.250.1.1", "10.20.10.5", 443, 51000, 90000, 0),
+		flow("fwd", "10.20.10.6", "1.1.1.1", 52000, 53, 300, 777), // data-plane session id
+	)
+	write("ids_alerts", eve.AlertRow{TS: ms(now), DeviceID: "dev-1", SrcAddr: "::ffff:142.250.1.1", DstAddr: "::ffff:10.20.10.5", SrcPort: 443, DstPort: 51000,
+		Proto: "TCP", SID: 1, GID: 1, Signature: "test", Severity: 2, Action: "blocked", Metadata: map[string]string{}})
+	write("client_identity", identity.Row{DeviceID: "dev-1", IP: "::ffff:10.20.10.5", UpdatedAt: ms(now), MAC: "52:54:00:12:34:56", Hostname: "laptop-1", UserSource: "dhcp", ValidUntil: ms(now.Add(time.Hour))})
+
+	time.Sleep(50 * time.Millisecond) // let the inserts' ingested_at fall behind the window end
+	clock := time.Now()
+	eng, err := correlate.New(correlate.Options{
+		URL: base, DeviceID: "dev-1", Now: func() time.Time { return clock }, IdleTimeout: 5 * time.Minute,
+		Lateness: 10 * time.Millisecond, Interval: time.Minute,
+		Rules: func() map[string]string {
+			return map[string]string{"11111111-1111-4111-8111-111111111111": "lan to internet"}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Tick(ctx); err != nil {
+		t.Fatalf("first tick: %v", err)
+	}
+	rows := sessions(t, base)
+	if len(rows) != 2 {
+		t.Fatalf("sessions = %+v", rows)
+	}
+	var yt, dns sessionRow
+	for _, r := range rows {
+		if r.SessionID == 777 {
+			dns = r
+		} else {
+			yt = r
+		}
+	}
+	if yt.Src != "::ffff:10.20.10.5" || yt.Dst != "::ffff:142.250.1.1" || yt.SrcPort != 51000 || yt.DstPort != 443 {
+		t.Fatalf("direction normalisation: %+v", yt)
+	}
+	if yt.InZone != "lan" || yt.OutZone != "wan" || yt.BytesFwd != 2000 || yt.BytesRev != 90000 || yt.PktsRev != 900 || yt.App != "TLS.YouTube" || yt.SNI != "www.youtube.com" {
+		t.Fatalf("merged flows: %+v", yt)
+	}
+	if yt.NATSrc != "::ffff:203.0.113.2" || yt.RuleName != "lan to internet" || yt.Verdict != "allow" || len(yt.Risks) != 1 {
+		t.Fatalf("context: %+v", yt)
+	}
+	if yt.ClientMAC != "52:54:00:12:34:56" || yt.ClientHost != "laptop-1" {
+		t.Fatalf("identity join: %+v", yt)
+	}
+	if yt.AlertCount != 1 || yt.AlertSeverity != 2 || yt.IPSAction != "drop" {
+		t.Fatalf("alert join: %+v", yt)
+	}
+	if dns.SessionID != 777 || dns.BytesFwd != 300 || dns.Closed != 0 {
+		t.Fatalf("gfw session: %+v", dns)
+	}
+
+	// A second export interval for the same session adds bytes once; nothing is double counted.
+	write("flows", flow("fwd", "10.20.10.5", "142.250.1.1", 51000, 443, 500, 0))
+	time.Sleep(1100 * time.Millisecond) // the next tick needs a later version (seconds resolution)
+	clock = time.Now()
+	if err := eng.Tick(ctx); err != nil {
+		t.Fatalf("second tick: %v", err)
+	}
+	if err := eng.Tick(ctx); err != nil { // empty window: must change nothing
+		t.Fatalf("third tick: %v", err)
+	}
+	for _, r := range sessions(t, base) {
+		if r.SessionID != 777 && (r.BytesFwd != 2500 || r.BytesRev != 90000) {
+			t.Fatalf("incremental merge: %+v", r)
+		}
+	}
+
+	// After the idle timeout both sessions are closed.
+	time.Sleep(1100 * time.Millisecond)
+	clock = time.Now().Add(10 * time.Minute)
+	if err := eng.Tick(ctx); err != nil {
+		t.Fatalf("close tick: %v", err)
+	}
+	for _, r := range sessions(t, base) {
+		if r.Closed != 1 || r.CloseReason != "timeout" {
+			t.Fatalf("not closed: %+v", r)
+		}
+	}
+}

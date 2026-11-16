@@ -24,6 +24,22 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — TEL-06 correlation engine v1 (Claude)
+
+- ADR-0013: correlation runs as two parameterised `INSERT … SELECT` statements per minute inside
+  ClickHouse, incremental and exactly-once over a new server-side `flows.ingested_at` column
+  (migration 002, minmax skip index) with a persisted watermark, so late or replayed telemetry
+  is counted once and the datacenter tier never rescans hours of flows.
+- `agent/internal/correlate`: per-session aggregation of both flow directions (client/server
+  orientation from flowprobe direction), merge with the previous session row (sums add, zones/NAT
+  kept, latest DPI verdict wins, risks unioned), recomputed alert count/severity/IPS action and
+  client identity joins, rule names from the running policy, idle close, metrics. Session ids from
+  gfw when present, otherwise a 5-tuple hash with a 15-minute bucket.
+- Verified against a real ClickHouse server: direction normalisation, no double counting across
+  export intervals, empty windows, joins, close. Found and fixed a `UInt32` version overflow that
+  would have hit in 2038. Wired into the agent behind `telemetry.correlate` (default on).
+- TEL-06 → doing: gfw session ids (FW-02), Central-side execution, capture refs, GeoIP.
+
 ### 2026-11-16 — OS-08 support bundle and hardware profile page (Claude)
 
 - `agent/internal/support`: tar.gz bundle with manifest.json (files, per-item collection errors,

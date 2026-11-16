@@ -61,7 +61,8 @@ environment variable `GENCORE_AGENT_<KEY>` (e.g. `GENCORE_AGENT_VPP_API_SOCKET`)
     "health_interval": "10s",
     "ipfix_listen": "127.0.0.1:4739",
     "ipfix_pen": 0,
-    "eve_socket": "/run/gencore/suricata-eve.sock"
+    "eve_socket": "/run/gencore/suricata-eve.sock",
+    "correlate": true
   },
   "renderers": {
     "enabled": false,
@@ -220,6 +221,7 @@ internal/deviceid/   stable appliance UUID (<data_dir>/device-id)
 internal/ipfix/      IPFIX/NetFlow v9 collector: GoFlow2 decoder, Gencore IE mapper, session-context join → flows
 internal/eve/        Suricata EVE consumer (unix socket) → ids_alerts, dns/tls/http_events
 internal/support/    support bundle (tar.gz, redaction, best-effort collectors, manifest)
+internal/correlate/  session correlation engine (ADR-0013): incremental INSERT…SELECT into sessions, watermark
 internal/identity/   client identity sources → client_identity (Kea DHCPv4 leases via the control socket)
 internal/analytics/  dashboard query catalogue over the ClickHouse HTTP interface (GET = read-only, bound params)
 internal/integration/ tests against real services (GENCORE_CH_URL=http://…:8123 go test ./agent/internal/integration/)

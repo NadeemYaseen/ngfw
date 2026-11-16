@@ -37,6 +37,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/auth"
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
+	"github.com/gencore/ngfw/agent/internal/correlate"
 	"github.com/gencore/ngfw/agent/internal/deviceid"
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/events"
@@ -427,8 +428,31 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 	if cfg.Telemetry.EVESocket != "" {
 		sources = append(sources, eve.New(eve.Options{Socket: cfg.Telemetry.EVESocket, Logger: log, Registerer: reg, AlertPolicy: alerts, EventPolicy: alerts}))
 	}
+	var engine *correlate.Engine
+	if cfg.Telemetry.Correlate {
+		engine, err = correlate.New(correlate.Options{
+			URL: cfg.Telemetry.ClickHouseURL, Database: cfg.Telemetry.Database, Username: cfg.Telemetry.Username, Password: password,
+			DeviceID: id, StateFile: filepath.Join(cfg.DataDir, "correlate.json"), Logger: log, Registerer: reg,
+			Rules: func() map[string]string {
+				c, _ := store.Running()
+				out := map[string]string{}
+				if c.Policy != nil {
+					for _, r := range c.Policy.Rules {
+						out[r.ID] = r.Name
+					}
+				}
+				return out
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 	return func(ctx context.Context) error {
 		go p.RunSources(ctx, sources...)
+		if engine != nil {
+			go func() { _ = engine.Run(ctx) }()
+		}
 		return p.Run(ctx)
 	}, nil
 }
