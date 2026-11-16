@@ -13,8 +13,8 @@ Update at the end of every working session. Newest entry first.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0008, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market) and Q7 (IANA PEN application).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
-     pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources, UI-04
-     policy editor and the remaining UI-03 forms (BGP/OSPF, VPN) can proceed now. OS-01 must ship an agent.json with
+     pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
+     remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
@@ -23,6 +23,25 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-16 — UI-04 policy editor (Claude)
+
+- Web: Policy area on top of the UI-03 editing layer. Fresh appliances get a "Create policy"
+  starter (one zone with all data interfaces, deny between zones).
+- Rules: ordered table (position, enable toggle, zones, source/destination, services, apps,
+  action with IPS/PCAP/log badges, validation badges), search (reordering disabled while
+  filtering), up/down moves as JSON Patch `move`, duplicate after the original, edit dialog with
+  checklists for zones/objects, schedule, logging, IPS and capture profiles, tags. New rules get a
+  client-side UUIDv4. Every write is guarded by a `test` op on the rule id.
+- Zones: interfaces offered from data interfaces and tunnels (bond/bridge members and management
+  excluded); moving an interface removes it from its old zone in the same patch; unassigned
+  interfaces are flagged. Objects: addresses (prefix/range/FQDN/geo/group) and services
+  (tcp/udp/sctp/icmp/any/group) with use counts; referenced objects cannot be deleted. NAT:
+  source (masquerade, address, pool), destination (port forward), static and NAT64 rules with
+  reordering. Defaults: inter-zone action with a warning for allow-by-default.
+- New design-system component `CheckList`; JSON Patch types gained `move`/`copy`.
+- Six page tests assert the exact patch documents; 36 web tests in total.
+- UI-04 → doing: drag-and-drop, bulk edit, hit counters (FW-05), app-object and schedule forms.
 
 ### 2026-11-16 — UI-03 network pages (Claude)
 

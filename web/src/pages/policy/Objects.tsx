@@ -1,0 +1,549 @@
+import { useState } from 'react'
+import { compact, ptr, splitList } from '../../api/appconfig'
+import type { AddressObject, AddressType, Policy, Protocol, ServiceObject } from '../../api/policy'
+import {
+  Alert,
+  Button,
+  Card,
+  CheckList,
+  DataTable,
+  Dialog,
+  Input,
+  Select,
+  Tabs,
+  Textarea,
+} from '../../design/components'
+import type { Column } from '../../design/components'
+import { t } from '../../i18n'
+import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
+import { NAME_RE, usePolicy } from './common'
+
+/** Rules (and NAT rules) referencing an object; deletion is refused while any exist. */
+function references(policy: Policy, name: string, kind: 'address' | 'service'): number {
+  let n = 0
+  for (const r of policy.rules) {
+    const lists = kind === 'address' ? [r.src, r.dst] : [r.services]
+    if (lists.some((l) => l?.includes(name))) n++
+  }
+  for (const r of policy.nat_rules ?? []) {
+    const m = r.match
+    if (kind === 'address' && (m.src === name || m.dst === name || r.translate.pool === name)) n++
+    if (kind === 'service' && m.service === name) n++
+  }
+  const groups = kind === 'address' ? policy.address_objects : policy.service_objects
+  for (const g of groups ?? []) if (g.members?.includes(name)) n++
+  return n
+}
+
+export function Objects() {
+  const data = usePolicy()
+  if (!data) return null
+  return (
+    <Tabs
+      items={[
+        {
+          id: 'addr',
+          label: t('policy.addressObjects'),
+          content: <AddressObjects policy={data.policy} problems={data.problems} />,
+        },
+        {
+          id: 'svc',
+          label: t('policy.serviceObjects'),
+          content: <ServiceObjects policy={data.policy} problems={data.problems} />,
+        },
+      ]}
+    />
+  )
+}
+
+type Problems = NonNullable<ReturnType<typeof usePolicy>>['problems']
+
+// ---------------------------------------------------------------------------------------------
+
+const ADDRESS_TYPES: Array<{ value: AddressType; label: string }> = [
+  { value: 'prefix', label: t('policy.addr.prefix') },
+  { value: 'range', label: t('policy.addr.range') },
+  { value: 'fqdn', label: t('policy.addr.fqdn') },
+  { value: 'geo', label: t('policy.addr.geo') },
+  { value: 'group', label: t('policy.addr.group') },
+]
+
+function AddressObjects({ policy, problems }: { policy: Policy; problems: Problems }) {
+  const canEdit = useCanEdit()
+  const [editing, setEditing] = useState<{ index: number; obj: AddressObject } | 'new' | null>(null)
+  const del = useSave()
+  const list = policy.address_objects ?? []
+  const rows = list.map((obj, index) => ({ index, obj }))
+  const columns: Column<(typeof rows)[number]>[] = [
+    {
+      id: 'name',
+      header: t('network.name'),
+      accessor: (r) => r.obj.name,
+      sortable: true,
+      cell: (r) => <span className="mono">{r.obj.name}</span>,
+    },
+    { id: 'type', header: t('network.kind'), accessor: (r) => r.obj.type, sortable: true },
+    {
+      id: 'values',
+      header: t('policy.values'),
+      accessor: (r) => (r.obj.type === 'group' ? r.obj.members : r.obj.values)?.join(', ') ?? '',
+      cell: (r) => (
+        <span className="mono">
+          {((r.obj.type === 'group' ? r.obj.members : r.obj.values) ?? []).join(', ')}
+        </span>
+      ),
+    },
+    {
+      id: 'refs',
+      header: t('policy.usedBy'),
+      accessor: (r) => references(policy, r.obj.name, 'address'),
+      numeric: true,
+    },
+    {
+      id: 'problems',
+      header: '',
+      accessor: () => '',
+      cell: (r) => (
+        <RowProblems
+          problems={problemsUnder(problems, ptr('policy', 'address_objects', r.index))}
+        />
+      ),
+    },
+    {
+      id: 'ops',
+      header: t('table.action'),
+      accessor: () => '',
+      cell: (r) => {
+        const refs = references(policy, r.obj.name, 'address')
+        return (
+          canEdit && (
+            <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+              <Button
+                size="sm"
+                onClick={() => setEditing(r)}
+                aria-label={t('network.editNamed', { name: r.obj.name })}
+              >
+                {t('network.edit')}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={refs > 0}
+                title={refs > 0 ? t('policy.inUse', { n: refs }) : undefined}
+                aria-label={t('network.deleteNamed', { name: r.obj.name })}
+                onClick={() =>
+                  del.save([
+                    {
+                      op: 'test',
+                      path: ptr('policy', 'address_objects', r.index, 'name'),
+                      value: r.obj.name,
+                    },
+                    { op: 'remove', path: ptr('policy', 'address_objects', r.index) },
+                  ])
+                }
+              >
+                {t('common.delete')}
+              </Button>
+            </span>
+          )
+        )
+      },
+    },
+  ]
+  return (
+    <div className="gc-stack">
+      {del.error && <Alert tone="danger">{del.error}</Alert>}
+      <Card
+        title={t('policy.addressObjects')}
+        actions={
+          canEdit && (
+            <Button size="sm" variant="primary" onClick={() => setEditing('new')}>
+              {t('policy.addObject')}
+            </Button>
+          )
+        }
+      >
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(r) => r.obj.name}
+          caption={t('policy.addressObjects')}
+          emptyMessage={t('policy.noObjects')}
+        />
+      </Card>
+      {editing && (
+        <AddressDialog
+          current={editing === 'new' ? null : editing}
+          names={list.map((o) => o.name)}
+          hasList={list.length > 0 || !!policy.address_objects}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function AddressDialog({
+  current,
+  names,
+  hasList,
+  onClose,
+}: {
+  current: { index: number; obj: AddressObject } | null
+  names: string[]
+  hasList: boolean
+  onClose: () => void
+}) {
+  const o = current?.obj
+  const [name, setName] = useState(o?.name ?? '')
+  const [type, setType] = useState<AddressType>(o?.type ?? 'prefix')
+  const [values, setValues] = useState((o?.values ?? []).join('\n'))
+  const [members, setMembers] = useState<string[]>(o?.members ?? [])
+  const [description, setDescription] = useState(o?.description ?? '')
+  const { save, busy, error } = useSave(onClose)
+  const dup = !current && names.includes(name)
+  const ok =
+    NAME_RE.test(name) &&
+    !dup &&
+    (type === 'group' ? members.length > 0 : splitList(values).length > 0)
+
+  const submit = () => {
+    const obj: AddressObject = compact({
+      name,
+      type,
+      values: type === 'group' ? undefined : splitList(values),
+      members: type === 'group' ? members : undefined,
+      description: description.trim() || undefined,
+    })
+    if (current) {
+      save([
+        {
+          op: 'test',
+          path: ptr('policy', 'address_objects', current.index, 'name'),
+          value: current.obj.name,
+        },
+        { op: 'replace', path: ptr('policy', 'address_objects', current.index), value: obj },
+      ])
+    } else {
+      save([
+        hasList
+          ? { op: 'add', path: '/policy/address_objects/-', value: obj }
+          : { op: 'add', path: '/policy/address_objects', value: [obj] },
+      ])
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={current ? t('network.editNamed', { name: current.obj.name }) : t('policy.addObject')}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" onClick={submit} disabled={busy || !ok}>
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <div className="gc-form__row">
+          <Input
+            label={t('network.name')}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            disabled={!!current}
+            error={
+              !current && name && (!NAME_RE.test(name) || dup) ? t('policy.nameBad') : undefined
+            }
+          />
+          <Select
+            label={t('network.kind')}
+            value={type}
+            onChange={(e) => setType(e.target.value as AddressType)}
+            options={ADDRESS_TYPES}
+          />
+        </div>
+        {type === 'group' ? (
+          <CheckList
+            label={t('policy.members')}
+            options={names.filter((n) => n !== name).map((n) => ({ value: n }))}
+            value={members}
+            onChange={setMembers}
+          />
+        ) : (
+          <Textarea
+            label={t('policy.values')}
+            hint={t(`policy.addrHint.${type}` as 'policy.addrHint.prefix')}
+            value={values}
+            onChange={(e) => setValues(e.target.value)}
+            rows={4}
+          />
+        )}
+        <Input
+          label={t('network.description')}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={128}
+        />
+      </div>
+    </Dialog>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------
+
+const PROTOCOLS: Array<{ value: Protocol; label: string }> = [
+  'tcp',
+  'udp',
+  'sctp',
+  'icmp',
+  'icmp6',
+  'any',
+  'group',
+].map((p) => ({ value: p as Protocol, label: p }))
+
+function ServiceObjects({ policy, problems }: { policy: Policy; problems: Problems }) {
+  const canEdit = useCanEdit()
+  const [editing, setEditing] = useState<{ index: number; obj: ServiceObject } | 'new' | null>(null)
+  const del = useSave()
+  const list = policy.service_objects ?? []
+  const rows = list.map((obj, index) => ({ index, obj }))
+  const columns: Column<(typeof rows)[number]>[] = [
+    {
+      id: 'name',
+      header: t('network.name'),
+      accessor: (r) => r.obj.name,
+      sortable: true,
+      cell: (r) => <span className="mono">{r.obj.name}</span>,
+    },
+    { id: 'proto', header: t('policy.protocol'), accessor: (r) => r.obj.protocol, sortable: true },
+    {
+      id: 'ports',
+      header: t('policy.ports'),
+      accessor: (r) => r.obj.ports ?? '',
+      cell: (r) => (
+        <span className="mono">
+          {r.obj.protocol === 'group'
+            ? (r.obj.members ?? []).join(', ')
+            : r.obj.ports || t('policy.any')}
+        </span>
+      ),
+    },
+    {
+      id: 'refs',
+      header: t('policy.usedBy'),
+      accessor: (r) => references(policy, r.obj.name, 'service'),
+      numeric: true,
+    },
+    {
+      id: 'problems',
+      header: '',
+      accessor: () => '',
+      cell: (r) => (
+        <RowProblems
+          problems={problemsUnder(problems, ptr('policy', 'service_objects', r.index))}
+        />
+      ),
+    },
+    {
+      id: 'ops',
+      header: t('table.action'),
+      accessor: () => '',
+      cell: (r) => {
+        const refs = references(policy, r.obj.name, 'service')
+        return (
+          canEdit && (
+            <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+              <Button
+                size="sm"
+                onClick={() => setEditing(r)}
+                aria-label={t('network.editNamed', { name: r.obj.name })}
+              >
+                {t('network.edit')}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={refs > 0}
+                title={refs > 0 ? t('policy.inUse', { n: refs }) : undefined}
+                aria-label={t('network.deleteNamed', { name: r.obj.name })}
+                onClick={() =>
+                  del.save([
+                    {
+                      op: 'test',
+                      path: ptr('policy', 'service_objects', r.index, 'name'),
+                      value: r.obj.name,
+                    },
+                    { op: 'remove', path: ptr('policy', 'service_objects', r.index) },
+                  ])
+                }
+              >
+                {t('common.delete')}
+              </Button>
+            </span>
+          )
+        )
+      },
+    },
+  ]
+  return (
+    <div className="gc-stack">
+      {del.error && <Alert tone="danger">{del.error}</Alert>}
+      <Card
+        title={t('policy.serviceObjects')}
+        actions={
+          canEdit && (
+            <Button size="sm" variant="primary" onClick={() => setEditing('new')}>
+              {t('policy.addService')}
+            </Button>
+          )
+        }
+      >
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(r) => r.obj.name}
+          caption={t('policy.serviceObjects')}
+          emptyMessage={t('policy.noObjects')}
+        />
+      </Card>
+      {editing && (
+        <ServiceDialog
+          current={editing === 'new' ? null : editing}
+          names={list.map((o) => o.name)}
+          hasList={!!policy.service_objects}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function ServiceDialog({
+  current,
+  names,
+  hasList,
+  onClose,
+}: {
+  current: { index: number; obj: ServiceObject } | null
+  names: string[]
+  hasList: boolean
+  onClose: () => void
+}) {
+  const o = current?.obj
+  const [name, setName] = useState(o?.name ?? '')
+  const [protocol, setProtocol] = useState<Protocol>(o?.protocol ?? 'tcp')
+  const [ports, setPorts] = useState(o?.ports ?? '')
+  const [sourcePorts, setSourcePorts] = useState(o?.source_ports ?? '')
+  const [members, setMembers] = useState<string[]>(o?.members ?? [])
+  const [description, setDescription] = useState(o?.description ?? '')
+  const { save, busy, error } = useSave(onClose)
+  const dup = !current && names.includes(name)
+  const portsBad =
+    ports !== '' && !/^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$/.test(ports.replace(/\s/g, ''))
+  const hasPorts = protocol === 'tcp' || protocol === 'udp' || protocol === 'sctp'
+  const ok = NAME_RE.test(name) && !dup && !portsBad && (protocol !== 'group' || members.length > 0)
+
+  const submit = () => {
+    const obj: ServiceObject = compact({
+      name,
+      protocol,
+      ports: hasPorts ? ports.replace(/\s/g, '') || undefined : undefined,
+      source_ports: hasPorts ? sourcePorts.replace(/\s/g, '') || undefined : undefined,
+      members: protocol === 'group' ? members : undefined,
+      description: description.trim() || undefined,
+    })
+    if (current) {
+      save([
+        {
+          op: 'test',
+          path: ptr('policy', 'service_objects', current.index, 'name'),
+          value: current.obj.name,
+        },
+        { op: 'replace', path: ptr('policy', 'service_objects', current.index), value: obj },
+      ])
+    } else {
+      save([
+        hasList
+          ? { op: 'add', path: '/policy/service_objects/-', value: obj }
+          : { op: 'add', path: '/policy/service_objects', value: [obj] },
+      ])
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={current ? t('network.editNamed', { name: current.obj.name }) : t('policy.addService')}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" onClick={submit} disabled={busy || !ok}>
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <div className="gc-form__row">
+          <Input
+            label={t('network.name')}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            disabled={!!current}
+            error={
+              !current && name && (!NAME_RE.test(name) || dup) ? t('policy.nameBad') : undefined
+            }
+          />
+          <Select
+            label={t('policy.protocol')}
+            value={protocol}
+            onChange={(e) => setProtocol(e.target.value as Protocol)}
+            options={PROTOCOLS}
+          />
+        </div>
+        {protocol === 'group' && (
+          <CheckList
+            label={t('policy.members')}
+            options={names.filter((n) => n !== name).map((n) => ({ value: n }))}
+            value={members}
+            onChange={setMembers}
+          />
+        )}
+        {hasPorts && (
+          <div className="gc-form__row">
+            <Input
+              label={t('policy.ports')}
+              value={ports}
+              onChange={(e) => setPorts(e.target.value)}
+              placeholder="80,443,8000-8080"
+              error={portsBad ? t('policy.portsBad') : undefined}
+            />
+            <Input
+              label={t('policy.sourcePorts')}
+              value={sourcePorts}
+              onChange={(e) => setSourcePorts(e.target.value)}
+            />
+          </div>
+        )}
+        <Input
+          label={t('network.description')}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={128}
+        />
+      </div>
+    </Dialog>
+  )
+}

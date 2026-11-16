@@ -23,6 +23,8 @@ src/pages/auth/              Login, first-boot Setup wizard
 src/pages/system/            Overview, Configuration (candidate/commit/versions/diff/snapshots), Users,
                              API keys, Backup & restore (+ factory reset), Audit log, Account; placeholders
                              for Hardware profile (DP-02 API), Updates (AGT-08), Support bundle (OS-08)
+src/pages/policy/            Rules (search, enable, reorder, duplicate), Zones, Objects (addresses, services), NAT,
+                             Defaults; starter policy for fresh appliances
 src/pages/network/           Interfaces (L3 edit, VLANs), Static routes, DHCP, DNS resolver, Advanced (JSON
                              sections); edits are JSON Patch ops on the candidate, guarded by `test` ops
 src/pages/                   Dashboard (sample data until TEL-03/UI-05), Placeholder

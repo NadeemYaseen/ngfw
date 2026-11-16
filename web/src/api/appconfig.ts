@@ -1,3 +1,5 @@
+import type { Policy } from './policy'
+
 /** TypeScript view of the network part of the appliance document (pkg/appconfig, schema v1). */
 
 export interface IPConfig {
@@ -96,12 +98,16 @@ export interface ApplianceConfig {
   schema_version: number
   system: { hostname: string; [k: string]: unknown }
   network: Network
+  policy?: Policy
+  security?: { ips_profiles?: Array<{ name: string }>; capture_profiles?: Array<{ name: string }> }
   [k: string]: unknown
 }
 
 /** One RFC 6902 operation. */
 export type PatchOp =
-  { op: 'add' | 'replace' | 'test'; path: string; value: unknown } | { op: 'remove'; path: string }
+  | { op: 'add' | 'replace' | 'test'; path: string; value: unknown }
+  | { op: 'remove'; path: string }
+  | { op: 'move' | 'copy'; from: string; path: string }
 
 /** Escapes a JSON Pointer segment (RFC 6901). */
 export function ptrSeg(s: string | number): string {

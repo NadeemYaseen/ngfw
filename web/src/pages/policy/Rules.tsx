@@ -1,0 +1,504 @@
+import { useMemo, useState } from 'react'
+import { compact, ptr, splitList } from '../../api/appconfig'
+import type { PatchOp } from '../../api/appconfig'
+import { newID } from '../../api/policy'
+import type { Action, LogMode, Policy, Rule } from '../../api/policy'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CheckList,
+  Checkbox,
+  DataTable,
+  Dialog,
+  Input,
+  Select,
+} from '../../design/components'
+import type { Column } from '../../design/components'
+import { t } from '../../i18n'
+import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
+import { ACTIONS, ActionBadge, LOG_MODES, Names, usePolicy } from './common'
+
+interface Row {
+  index: number
+  rule: Rule
+}
+
+const guard = (r: Row): PatchOp => ({
+  op: 'test',
+  path: ptr('policy', 'rules', r.index, 'id'),
+  value: r.rule.id,
+})
+
+function matches(r: Rule, q: string): boolean {
+  const hay = [
+    r.name,
+    r.description,
+    ...r.from,
+    ...r.to,
+    ...(r.src ?? []),
+    ...(r.dst ?? []),
+    ...(r.services ?? []),
+    ...(r.apps ?? []),
+    ...(r.tags ?? []),
+    r.action,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+  return hay.includes(q.toLowerCase())
+}
+
+export function Rules() {
+  const data = usePolicy()
+  const canEdit = useCanEdit()
+  const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<{ row: Row | null; insertAt: number } | null>(null)
+  const ops = useSave()
+  const policy = data?.policy
+  const problems = data?.problems ?? []
+  const rows = useMemo<Row[]>(
+    () => (policy?.rules ?? []).map((rule, index) => ({ index, rule })),
+    [policy],
+  )
+  const visible = query ? rows.filter((r) => matches(r.rule, query)) : rows
+  if (!data || !policy) return null
+  const last = rows.length - 1
+
+  const move = (r: Row, to: number) =>
+    ops.save([
+      guard(r),
+      { op: 'move', from: ptr('policy', 'rules', r.index), path: ptr('policy', 'rules', to) },
+    ])
+  const toggle = (r: Row) =>
+    ops.save([
+      guard(r),
+      { op: 'replace', path: ptr('policy', 'rules', r.index, 'enabled'), value: !r.rule.enabled },
+    ])
+  const remove = (r: Row) =>
+    ops.save([guard(r), { op: 'remove', path: ptr('policy', 'rules', r.index) }])
+  const duplicate = (r: Row) =>
+    ops.save([
+      guard(r),
+      {
+        op: 'add',
+        path: ptr('policy', 'rules', r.index + 1),
+        value: {
+          ...r.rule,
+          id: newID(),
+          name: t('policy.copyOf', { name: r.rule.name }).slice(0, 128),
+        },
+      },
+    ])
+
+  const columns: Column<Row>[] = [
+    { id: 'pos', header: '#', accessor: (r) => r.index + 1, numeric: true, width: 48 },
+    {
+      id: 'on',
+      header: t('policy.on'),
+      accessor: (r) => (r.rule.enabled ? 1 : 0),
+      width: 56,
+      cell: (r) => (
+        <input
+          type="checkbox"
+          checked={r.rule.enabled}
+          disabled={!canEdit || ops.busy}
+          onChange={() => toggle(r)}
+          aria-label={t(r.rule.enabled ? 'policy.disableNamed' : 'policy.enableNamed', {
+            name: r.rule.name,
+          })}
+        />
+      ),
+    },
+    {
+      id: 'name',
+      header: t('network.name'),
+      accessor: (r) => r.rule.name,
+      cell: (r) => (
+        <span>
+          {r.rule.name}
+          {!r.rule.enabled && (
+            <>
+              {' '}
+              <Badge>{t('policy.off')}</Badge>
+            </>
+          )}
+          {(r.rule.tags ?? []).map((tag) => (
+            <span key={tag}>
+              {' '}
+              <Badge tone="info">{tag}</Badge>
+            </span>
+          ))}
+        </span>
+      ),
+    },
+    {
+      id: 'zones',
+      header: t('policy.fromTo'),
+      accessor: (r) => `${r.rule.from.join(',')}>${r.rule.to.join(',')}`,
+      cell: (r) => (
+        <span className="mono">
+          {r.rule.from.join(', ')} → {r.rule.to.join(', ')}
+        </span>
+      ),
+    },
+    {
+      id: 'src',
+      header: t('policy.source'),
+      accessor: (r) => (r.rule.src ?? []).join(','),
+      cell: (r) => <Names list={r.rule.src} />,
+    },
+    {
+      id: 'dst',
+      header: t('policy.destination'),
+      accessor: (r) => (r.rule.dst ?? []).join(','),
+      cell: (r) => <Names list={r.rule.dst} />,
+    },
+    {
+      id: 'svc',
+      header: t('policy.services'),
+      accessor: (r) => (r.rule.services ?? []).join(','),
+      cell: (r) => <Names list={r.rule.services} />,
+    },
+    {
+      id: 'apps',
+      header: t('policy.apps'),
+      accessor: (r) => (r.rule.apps ?? []).join(','),
+      cell: (r) => <Names list={r.rule.apps} />,
+    },
+    {
+      id: 'action',
+      header: t('table.action'),
+      accessor: (r) => r.rule.action,
+      cell: (r) => (
+        <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+          <ActionBadge action={r.rule.action} />
+          {r.rule.ips_profile && <Badge tone="info">IPS</Badge>}
+          {r.rule.capture_profile && <Badge tone="info">PCAP</Badge>}
+          {r.rule.log && r.rule.log !== 'none' && <Badge>log</Badge>}
+          <RowProblems problems={problemsUnder(problems, ptr('policy', 'rules', r.index))} />
+        </span>
+      ),
+    },
+    {
+      id: 'ops',
+      header: '',
+      accessor: () => '',
+      cell: (r) =>
+        canEdit && (
+          <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!!query || r.index === 0 || ops.busy}
+              onClick={() => move(r, r.index - 1)}
+              aria-label={t('policy.moveUp', { name: r.rule.name })}
+            >
+              ↑
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!!query || r.index === last || ops.busy}
+              onClick={() => move(r, r.index + 1)}
+              aria-label={t('policy.moveDown', { name: r.rule.name })}
+            >
+              ↓
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setEditing({ row: r, insertAt: r.index })}
+              aria-label={t('network.editNamed', { name: r.rule.name })}
+            >
+              {t('network.edit')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => duplicate(r)}
+              aria-label={t('policy.duplicateNamed', { name: r.rule.name })}
+            >
+              {t('policy.duplicate')}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => remove(r)}
+              aria-label={t('network.deleteNamed', { name: r.rule.name })}
+            >
+              {t('common.delete')}
+            </Button>
+          </span>
+        ),
+    },
+  ]
+
+  return (
+    <div className="gc-stack">
+      {ops.error && <Alert tone="danger">{ops.error}</Alert>}
+      <Card
+        title={t('policy.rules')}
+        subtitle={t('policy.rulesSub', { action: policy.defaults.inter_zone_action })}
+        actions={
+          canEdit && (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => setEditing({ row: null, insertAt: rows.length })}
+            >
+              {t('policy.addRule')}
+            </Button>
+          )
+        }
+      >
+        <div className="gc-toolbar">
+          <Input
+            label={t('policy.search')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('policy.searchHint')}
+          />
+          {query && (
+            <span className="gc-note">
+              {t('policy.filtered', { shown: visible.length, total: rows.length })}
+            </span>
+          )}
+        </div>
+        <DataTable
+          columns={columns}
+          rows={visible}
+          rowKey={(r) => r.rule.id}
+          caption={t('policy.rules')}
+          emptyMessage={query ? t('policy.noMatch') : t('policy.noRules')}
+        />
+      </Card>
+      {editing && (
+        <RuleDialog
+          policy={policy}
+          profiles={profiles(data.config)}
+          row={editing.row}
+          insertAt={editing.insertAt}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function profiles(cfg: {
+  security?: { ips_profiles?: Array<{ name: string }>; capture_profiles?: Array<{ name: string }> }
+}) {
+  return {
+    ips: (cfg.security?.ips_profiles ?? []).map((p) => p.name),
+    capture: (cfg.security?.capture_profiles ?? []).map((p) => p.name),
+  }
+}
+
+function RuleDialog({
+  policy,
+  profiles,
+  row,
+  insertAt,
+  onClose,
+}: {
+  policy: Policy
+  profiles: { ips: string[]; capture: string[] }
+  row: Row | null
+  insertAt: number
+  onClose: () => void
+}) {
+  const r = row?.rule
+  const [name, setName] = useState(r?.name ?? '')
+  const [enabled, setEnabled] = useState(r?.enabled ?? true)
+  const [from, setFrom] = useState<string[]>(r?.from ?? [])
+  const [to, setTo] = useState<string[]>(r?.to ?? [])
+  const [src, setSrc] = useState<string[]>(r?.src ?? [])
+  const [dst, setDst] = useState<string[]>(r?.dst ?? [])
+  const [services, setServices] = useState<string[]>(r?.services ?? [])
+  const [apps, setApps] = useState<string[]>(r?.apps ?? [])
+  const [schedule, setSchedule] = useState(r?.schedule ?? '')
+  const [action, setAction] = useState<Action>(r?.action ?? 'allow')
+  const [log, setLog] = useState<LogMode>(r?.log ?? 'none')
+  const [ips, setIps] = useState(r?.ips_profile ?? '')
+  const [capture, setCapture] = useState(r?.capture_profile ?? '')
+  const [description, setDescription] = useState(r?.description ?? '')
+  const [tags, setTags] = useState((r?.tags ?? []).join(', '))
+  const { save, busy, error } = useSave(onClose)
+
+  const zones = [
+    { value: 'any', label: t('policy.any') },
+    ...policy.zones.map((z) => ({ value: z.name })),
+  ]
+  const addr = (policy.address_objects ?? []).map((o) => ({ value: o.name }))
+  const svc = (policy.service_objects ?? []).map((o) => ({ value: o.name }))
+  const appObjs = (policy.app_objects ?? []).map((o) => ({ value: o.name }))
+  const sched = (policy.schedules ?? []).map((s) => ({ value: s.name, label: s.name }))
+  const ok = name.trim().length > 0 && from.length > 0 && to.length > 0
+
+  const submit = () => {
+    const rule: Rule = compact({
+      id: r?.id ?? newID(),
+      name: name.trim(),
+      enabled,
+      from,
+      to,
+      src,
+      dst,
+      services,
+      apps,
+      users: r?.users,
+      schedule: schedule || undefined,
+      action,
+      log: log === 'none' ? undefined : log,
+      ips_profile: action === 'allow' ? ips || undefined : undefined,
+      capture_profile: capture || undefined,
+      rate_limit_kbps: r?.rate_limit_kbps,
+      dscp: r?.dscp,
+      description: description.trim() || undefined,
+      tags: splitList(tags),
+    })
+    if (row) {
+      save([guard(row), { op: 'replace', path: ptr('policy', 'rules', row.index), value: rule }])
+    } else {
+      save([{ op: 'add', path: ptr('policy', 'rules', insertAt), value: rule }])
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={row ? t('network.editNamed', { name: row.rule.name }) : t('policy.addRule')}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" onClick={submit} disabled={busy || !ok}>
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <div className="gc-form__row">
+          <Input
+            label={t('network.name')}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={128}
+          />
+          <Select
+            label={t('table.action')}
+            value={action}
+            onChange={(e) => setAction(e.target.value as Action)}
+            options={ACTIONS}
+          />
+        </div>
+        <Checkbox
+          label={t('policy.enabled')}
+          checked={enabled}
+          onChange={(e) => setEnabled(e.target.checked)}
+        />
+        <div className="gc-form__row">
+          <CheckList
+            label={t('policy.fromZones')}
+            options={zones}
+            value={from}
+            onChange={setFrom}
+            hint={t('policy.zoneRequired')}
+          />
+          <CheckList
+            label={t('policy.toZones')}
+            options={zones}
+            value={to}
+            onChange={setTo}
+            hint={t('policy.zoneRequired')}
+          />
+        </div>
+        <div className="gc-form__row">
+          <CheckList
+            label={t('policy.source')}
+            options={addr}
+            value={src}
+            onChange={setSrc}
+            emptyLabel={t('policy.any')}
+          />
+          <CheckList
+            label={t('policy.destination')}
+            options={addr}
+            value={dst}
+            onChange={setDst}
+            emptyLabel={t('policy.any')}
+          />
+        </div>
+        <div className="gc-form__row">
+          <CheckList
+            label={t('policy.services')}
+            options={svc}
+            value={services}
+            onChange={setServices}
+            emptyLabel={t('policy.any')}
+          />
+          <CheckList
+            label={t('policy.apps')}
+            options={appObjs}
+            value={apps}
+            onChange={setApps}
+            emptyLabel={t('policy.any')}
+          />
+        </div>
+        <div className="gc-form__row">
+          <Select
+            label={t('policy.schedule')}
+            value={schedule}
+            onChange={(e) => setSchedule(e.target.value)}
+            options={[{ value: '', label: t('policy.always') }, ...sched]}
+          />
+          <Select
+            label={t('policy.logging')}
+            value={log}
+            onChange={(e) => setLog(e.target.value as LogMode)}
+            options={LOG_MODES}
+          />
+        </div>
+        <div className="gc-form__row">
+          <Select
+            label={t('policy.ipsProfile')}
+            value={ips}
+            onChange={(e) => setIps(e.target.value)}
+            disabled={action !== 'allow'}
+            options={[
+              { value: '', label: t('policy.noInspection') },
+              ...profiles.ips.map((p) => ({ value: p, label: p })),
+            ]}
+          />
+          <Select
+            label={t('policy.captureProfile')}
+            value={capture}
+            onChange={(e) => setCapture(e.target.value)}
+            options={[
+              { value: '', label: t('policy.noCapture') },
+              ...profiles.capture.map((p) => ({ value: p, label: p })),
+            ]}
+          />
+        </div>
+        <Input
+          label={t('network.description')}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={256}
+        />
+        <Input
+          label={t('policy.tags')}
+          value={tags}
+          onChange={(e) => setTags(e.target.value)}
+          hint={t('policy.tagsHint')}
+        />
+      </div>
+    </Dialog>
+  )
+}

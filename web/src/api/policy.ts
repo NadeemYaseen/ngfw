@@ -1,0 +1,121 @@
+/** TypeScript view of pkg/policy (FW-01) as embedded at /policy in the appliance document. */
+
+export type Action = 'allow' | 'deny' | 'reject'
+export type LogMode = 'none' | 'start' | 'end' | 'both'
+
+export interface Zone {
+  name: string
+  description?: string
+  interfaces?: string[]
+  intra_zone_action?: Action
+}
+
+export type AddressType = 'prefix' | 'range' | 'fqdn' | 'geo' | 'group'
+
+export interface AddressObject {
+  name: string
+  description?: string
+  type: AddressType
+  values?: string[]
+  members?: string[]
+}
+
+export type Protocol = 'tcp' | 'udp' | 'sctp' | 'icmp' | 'icmp6' | 'any' | 'group'
+
+export interface ServiceObject {
+  name: string
+  description?: string
+  protocol: Protocol
+  ports?: string
+  source_ports?: string
+  icmp_type?: number
+  icmp_code?: number
+  members?: string[]
+}
+
+export interface AppObject {
+  name: string
+  description?: string
+  apps?: string[]
+  categories?: string[]
+}
+
+export interface Schedule {
+  name: string
+  description?: string
+}
+
+export interface Rule {
+  id: string
+  name: string
+  enabled: boolean
+  from: string[]
+  to: string[]
+  src?: string[]
+  dst?: string[]
+  services?: string[]
+  apps?: string[]
+  users?: string[]
+  schedule?: string
+  action: Action
+  log?: LogMode
+  ips_profile?: string
+  capture_profile?: string
+  rate_limit_kbps?: number
+  dscp?: number
+  description?: string
+  tags?: string[]
+}
+
+export type NATType = 'snat' | 'dnat' | 'static' | 'nat64'
+
+export interface NATRule {
+  id: string
+  name: string
+  enabled: boolean
+  type: NATType
+  match: { from_zone?: string; to_zone?: string; src?: string; dst?: string; service?: string }
+  translate: {
+    address?: string
+    pool?: string
+    interface?: string
+    port?: number
+    port_range?: { start: number; end: number }
+  }
+  description?: string
+}
+
+export interface Policy {
+  schema_version: number
+  zones: Zone[]
+  address_objects?: AddressObject[]
+  service_objects?: ServiceObject[]
+  app_objects?: AppObject[]
+  schedules?: Schedule[]
+  rules: Rule[]
+  nat_rules?: NATRule[]
+  defaults: { inter_zone_action: Action; log?: LogMode }
+}
+
+/** RFC 4122 v4 id for new rules (crypto.randomUUID where available). */
+export function newID(): string {
+  const c = globalThis.crypto
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID()
+  const b = new Uint8Array(16)
+  if (c) c.getRandomValues(b)
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256)
+  b[6] = (b[6] & 0x0f) | 0x40
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
+/** Minimal policy created when an appliance has none yet: one zone, deny between zones. */
+export function starterPolicy(zone: string, interfaces: string[]): Policy {
+  return {
+    schema_version: 1,
+    zones: [{ name: zone, interfaces }],
+    rules: [],
+    defaults: { inter_zone_action: 'deny' },
+  }
+}

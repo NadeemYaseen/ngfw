@@ -44,7 +44,7 @@ export function NetworkLayout() {
   )
 }
 
-function CandidateBanner({ working }: { working: WorkingConfig }) {
+export function CandidateBanner({ working }: { working: WorkingConfig }) {
   if (working.source !== 'candidate') {
     return <p className="gc-note">{t('network.editingRunning')}</p>
   }

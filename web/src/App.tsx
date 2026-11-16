@@ -13,6 +13,12 @@ import { Dns } from './pages/network/Dns'
 import { Interfaces } from './pages/network/Interfaces'
 import { NetworkLayout } from './pages/network/shared'
 import { StaticRoutes } from './pages/network/StaticRoutes'
+import { PolicyLayout } from './pages/policy/common'
+import { Defaults } from './pages/policy/Defaults'
+import { Nat } from './pages/policy/Nat'
+import { Objects } from './pages/policy/Objects'
+import { Rules } from './pages/policy/Rules'
+import { Zones } from './pages/policy/Zones'
 import { Account } from './pages/system/Account'
 import { ApiKeys } from './pages/system/ApiKeys'
 import { Audit } from './pages/system/Audit'
@@ -43,7 +49,13 @@ export default function App() {
             <Route path="dns" element={<Dns />} />
             <Route path="advanced" element={<Advanced />} />
           </Route>
-          <Route path="policy" element={<Placeholder title={t('nav.policy')} task="UI-04" />} />
+          <Route path="policy" element={<PolicyLayout />}>
+            <Route index element={<Rules />} />
+            <Route path="zones" element={<Zones />} />
+            <Route path="objects" element={<Objects />} />
+            <Route path="nat" element={<Nat />} />
+            <Route path="defaults" element={<Defaults />} />
+          </Route>
           <Route
             path="applications"
             element={<Placeholder title={t('nav.applications')} task="UI-07" />}
