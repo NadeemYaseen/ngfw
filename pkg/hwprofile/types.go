@@ -12,51 +12,51 @@ const (
 
 // CPU describes one logical CPU.
 type CPU struct {
-	ID      int
-	Core    int // physical core id
-	Socket  int // NUMA node / package
-	Sibling bool
+	ID      int  `json:"id"`
+	Core    int  `json:"core"`   // physical core id
+	Socket  int  `json:"socket"` // NUMA node / package
+	Sibling bool `json:"sibling"`
 }
 
 // NetDevice is a PCI network device candidate for the data plane.
 type NetDevice struct {
-	PCI       string // 0000:3b:00.0
-	Driver    string // current kernel driver (ice, i40e, mlx5_core, virtio-pci...)
-	Vendor    string // 8086, 15b3, 1af4
-	DeviceID  string
-	NUMANode  int
-	IfName    string // kernel name if bound to a netdev
-	MAC       string
-	MaxQueues int // from channels (combined); 0 if unknown
+	PCI       string `json:"pci"`    // 0000:3b:00.0
+	Driver    string `json:"driver"` // current kernel driver (ice, i40e, mlx5_core, virtio-pci...)
+	Vendor    string `json:"vendor"` // 8086, 15b3, 1af4
+	DeviceID  string `json:"device_id"`
+	NUMANode  int    `json:"numa_node"`
+	IfName    string `json:"if_name"` // kernel name if bound to a netdev
+	MAC       string `json:"mac"`
+	MaxQueues int    `json:"max_queues"` // from channels (combined); 0 if unknown
 }
 
 // Inventory is what was detected on the box.
 type Inventory struct {
-	CPUs       []CPU
-	MemoryMB   int
-	HugepageKB int // size of hugepages the kernel supports best (1048576 or 2048)
-	Devices    []NetDevice
-	Virtual    bool // hypervisor detected
+	CPUs       []CPU       `json:"cpus"`
+	MemoryMB   int         `json:"memory_mb"`
+	HugepageKB int         `json:"hugepage_kb"` // size of hugepages the kernel supports best (1048576 or 2048)
+	Devices    []NetDevice `json:"devices"`
+	Virtual    bool        `json:"virtual"` // hypervisor detected
 }
 
 // Plan is the resulting resource split.
 type Plan struct {
-	Tier            Tier
-	MainCore        int
-	VPPWorkers      []int
-	SuricataWorkers []int
-	ServiceCores    []int
-	HugepageMB      int // total hugepage memory to reserve for VPP
-	HugepageSizeKB  int
-	RunClickHouse   bool
-	Devices         []DevicePlan
-	Warnings        []string
+	Tier            Tier         `json:"tier"`
+	MainCore        int          `json:"main_core"`
+	VPPWorkers      []int        `json:"vpp_workers"`
+	SuricataWorkers []int        `json:"suricata_workers"`
+	ServiceCores    []int        `json:"service_cores"`
+	HugepageMB      int          `json:"hugepage_mb"` // total hugepage memory to reserve for VPP
+	HugepageSizeKB  int          `json:"hugepage_size_kb"`
+	RunClickHouse   bool         `json:"run_clickhouse"`
+	Devices         []DevicePlan `json:"devices"`
+	Warnings        []string     `json:"warnings"`
 }
 
 // DevicePlan is one NIC with its queue counts (RSS queues == VPP workers unless capped).
 type DevicePlan struct {
-	PCI      string
-	Driver   string // vpp driver choice: dpdk, rdma, af_xdp, virtio
-	RxQueues int
-	TxQueues int
+	PCI      string `json:"pci"`
+	Driver   string `json:"driver"` // vpp driver choice: dpdk, rdma, af_xdp, virtio
+	RxQueues int    `json:"rx_queues"`
+	TxQueues int    `json:"tx_queues"`
 }

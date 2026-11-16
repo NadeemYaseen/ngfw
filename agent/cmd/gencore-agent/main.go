@@ -306,6 +306,9 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		UI:              webui.FS(),
 		Dataplane:       dataplane,
 		Analytics:       analyticsClient(cfg, log),
+		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
+		EngineRoot:      cfg.Renderers.Root,
+		Runner:          render.ExecRunner{},
 	})
 	if err != nil {
 		return nil, err
@@ -428,6 +431,15 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		go p.RunSources(ctx, sources...)
 		return p.Run(ctx)
 	}, nil
+}
+
+// deviceIDOrEmpty loads the appliance id, or "" when it cannot be created.
+func deviceIDOrEmpty(dataDir string) string {
+	id, err := deviceid.Load(dataDir)
+	if err != nil {
+		return ""
+	}
+	return id
 }
 
 // analyticsClient builds the dashboard query client from the telemetry settings (nil when

@@ -305,3 +305,38 @@ export interface MFAEnrollResponse {
   uri: string
   expires_at: string
 }
+
+export interface HardwareInfo {
+  inventory: {
+    cpus: Array<{ id: number; core: number; socket: number; sibling: boolean }> | null
+    memory_mb: number
+    hugepage_kb: number
+    devices: Array<{
+      pci: string
+      driver: string
+      vendor: string
+      device_id: string
+      numa_node: number
+      if_name: string
+      mac: string
+      max_queues: number
+    }> | null
+    virtual: boolean
+  }
+  auto_tier: string
+  tier: string
+  override?: string
+  plan?: {
+    tier: string
+    main_core: number
+    vpp_workers: number[] | null
+    suricata_workers: number[] | null
+    service_cores: number[] | null
+    hugepage_mb: number
+    hugepage_size_kb: number
+    run_clickhouse: boolean
+    devices: Array<{ pci: string; driver: string; rx_queues: number; tx_queues: number }> | null
+    warnings: string[] | null
+  }
+  plan_error?: string
+}

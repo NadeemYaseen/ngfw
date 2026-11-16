@@ -228,6 +228,10 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 				status = http.StatusNoContent
 			}
 			desc := http.StatusText(status)
+			if rt.OperationID == "system.support_bundle" {
+				op.Responses["200"] = map[string]any{"description": "Support bundle", "content": map[string]any{"application/gzip": map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}}}}
+				break
+			}
 			if rt.OperationID == "meta.openapi" {
 				op.Responses["200"] = map[string]any{"description": "This document", "content": map[string]any{"application/vnd.oai.openapi+json": map[string]any{"schema": map[string]any{"type": "object"}}}}
 				break
@@ -253,7 +257,7 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		if rt.Request != nil {
 			op.Responses["413"] = ref("RequestEntityTooLarge")
 		}
-		if rt.OperationID == "system.dataplane" || rt.OperationID == "analytics.dashboard" {
+		if rt.OperationID == "system.dataplane" || rt.OperationID == "analytics.dashboard" || rt.OperationID == "system.hardware" {
 			op.Responses["503"] = ref("ServiceUnavailable")
 		}
 		if rt.OperationID == "auth.login" || rt.OperationID == "auth.setup" {

@@ -31,6 +31,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/secrets"
+	"github.com/gencore/ngfw/agent/internal/support"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 )
 
@@ -62,6 +63,14 @@ type Options struct {
 	Dataplane DataplaneSource
 	// Analytics answers dashboard queries from ClickHouse (nil = 503).
 	Analytics AnalyticsSource
+	// DeviceID identifies the appliance in support bundles.
+	DeviceID string
+	// EngineRoot prefixes engine config paths read into support bundles (default "/").
+	EngineRoot string
+	// HWRoot is the sysfs/procfs root for hardware detection (default "/").
+	HWRoot string
+	// Runner executes diagnostic commands for support bundles (nil = no command output).
+	Runner support.Runner
 }
 
 // AnalyticsSource runs the fixed dashboard query set; *analytics.Client implements it.
@@ -117,6 +126,12 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	if opts.EngineRoot == "" {
+		opts.EngineRoot = "/"
+	}
+	if opts.HWRoot == "" {
+		opts.HWRoot = "/"
 	}
 	if opts.MaxBodyBytes <= 0 {
 		opts.MaxBodyBytes = 4 << 20

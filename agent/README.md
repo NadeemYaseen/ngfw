@@ -114,7 +114,7 @@ Design decisions: `docs/adr/0009-local-api-auth.md`.
 | Configuration | `GET /api/v1/config/{status,running,export,candidate,versions,versions/{n},diff}`, `PUT/PATCH/DELETE /api/v1/config/candidate`, `POST /api/v1/config/{validate,commit,confirm,rollback/{n}}` |
 | Snapshots | `GET/POST /api/v1/config/snapshots`, `DELETE /api/v1/config/snapshots/{name}`, `POST /api/v1/config/snapshots/{name}/restore` |
 | Backup / reset (admin) | `POST /api/v1/system/backup` (download; secrets need passphrase + password), `POST /api/v1/system/backup/inspect`, `POST /api/v1/system/restore?mode=candidate\|commit&secrets=&api_keys=` (`X-Backup-Passphrase`), `POST /api/v1/system/factory-reset` |
-| System / audit | `GET /api/v1/system/{version,health,dataplane}`, `GET /api/v1/audit`, `GET /api/v1/audit/verify` |
+| System / audit | `GET /api/v1/system/{version,health,dataplane,hardware}`, `POST /api/v1/system/support-bundle` (admin; redacted tar.gz), `GET /api/v1/audit`, `GET /api/v1/audit/verify` |
 | Analytics | `GET /api/v1/analytics/dashboard?window=15m\|1h\|6h\|24h\|7d` (fixed, parameterised, read-only ClickHouse queries; `analytics:read`) |
 | Live events | `GET /api/v1/events` (WebSocket; `hello`, `config.*`, `vpp.state`) |
 | Schemas | `GET /api/v1/schemas/config`, `GET /api/v1/openapi.json` |
@@ -219,6 +219,7 @@ internal/telemetry/  ClickHouse HTTP sink, per-table batchers, disk spill/replay
 internal/deviceid/   stable appliance UUID (<data_dir>/device-id)
 internal/ipfix/      IPFIX/NetFlow v9 collector: GoFlow2 decoder, Gencore IE mapper, session-context join → flows
 internal/eve/        Suricata EVE consumer (unix socket) → ids_alerts, dns/tls/http_events
+internal/support/    support bundle (tar.gz, redaction, best-effort collectors, manifest)
 internal/identity/   client identity sources → client_identity (Kea DHCPv4 leases via the control socket)
 internal/analytics/  dashboard query catalogue over the ClickHouse HTTP interface (GET = read-only, bound params)
 internal/integration/ tests against real services (GENCORE_CH_URL=http://…:8123 go test ./agent/internal/integration/)

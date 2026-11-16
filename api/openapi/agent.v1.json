@@ -2140,6 +2140,43 @@
         "x-gencore-session-only": true
       }
     },
+    "/api/v1/system/hardware": {
+      "get": {
+        "operationId": "system.hardware",
+        "summary": "Detected CPUs, memory and NICs with the product tier and the core/queue/hugepage plan (DP-02)",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HardwareInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    },
     "/api/v1/system/health": {
       "get": {
         "operationId": "system.health",
@@ -2253,6 +2290,52 @@
           },
           "413": {
             "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:backup",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/system/support-bundle": {
+      "post": {
+        "operationId": "system.support_bundle",
+        "summary": "Download a redacted support bundle (tar.gz)",
+        "description": "Versions, health, redacted configuration and history metadata, audit tail, hardware plan, data-plane counters, engine configs (passwords redacted, strongSwan secrets excluded), host facts, agent/engine logs and VPP show output. manifest.json lists files and collection errors.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Support bundle"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableEntity"
@@ -2968,6 +3051,24 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "CPU": {
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "core": {
+            "type": "integer"
+          },
+          "socket": {
+            "type": "integer"
+          },
+          "sibling": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "CandidateResponse": {
         "properties": {
           "config": {
@@ -3453,6 +3554,24 @@
           "inter_zone_action"
         ]
       },
+      "DevicePlan": {
+        "properties": {
+          "pci": {
+            "type": "string"
+          },
+          "driver": {
+            "type": "string"
+          },
+          "rx_queues": {
+            "type": "integer"
+          },
+          "tx_queues": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Duration": {
         "type": "string",
         "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
@@ -3636,6 +3755,31 @@
               "$ref": "#/components/schemas/VRRPGroup"
             },
             "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "HardwareInfo": {
+        "properties": {
+          "inventory": {
+            "$ref": "#/components/schemas/Inventory"
+          },
+          "auto_tier": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "override": {
+            "type": "string",
+            "description": "system.hw_profile_override of the running configuration"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan"
+          },
+          "plan_error": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -3862,6 +4006,33 @@
           },
           "rx_miss": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Inventory": {
+        "properties": {
+          "cpus": {
+            "items": {
+              "$ref": "#/components/schemas/CPU"
+            },
+            "type": "array"
+          },
+          "memory_mb": {
+            "type": "integer"
+          },
+          "hugepage_kb": {
+            "type": "integer"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/NetDevice"
+            },
+            "type": "array"
+          },
+          "virtual": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -4212,6 +4383,36 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "NetDevice": {
+        "properties": {
+          "pci": {
+            "type": "string"
+          },
+          "driver": {
+            "type": "string"
+          },
+          "vendor": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "numa_node": {
+            "type": "integer"
+          },
+          "if_name": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "max_queues": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Network": {
         "properties": {
           "interfaces": {
@@ -4333,6 +4534,57 @@
           "deadline": {
             "type": "string",
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Plan": {
+        "properties": {
+          "tier": {
+            "type": "string"
+          },
+          "main_core": {
+            "type": "integer"
+          },
+          "vpp_workers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "suricata_workers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "service_cores": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "hugepage_mb": {
+            "type": "integer"
+          },
+          "hugepage_size_kb": {
+            "type": "integer"
+          },
+          "run_clickhouse": {
+            "type": "boolean"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/DevicePlan"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,

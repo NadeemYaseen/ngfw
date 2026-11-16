@@ -24,6 +24,21 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — OS-08 support bundle and hardware profile page (Claude)
+
+- `agent/internal/support`: tar.gz bundle with manifest.json (files, per-item collection errors,
+  redaction note). Items: version, readiness, config status, running/candidate configuration with
+  secret-bearing fields redacted (secret:// references kept), version and snapshot metadata,
+  last 1000 audit entries, hardware plan, data-plane snapshot, FRR/Kea/Unbound configs (FRR
+  passwords redacted, strongSwan secrets never included), host facts, journald logs of the agent
+  and engines, VPP show output. Items are capped at 16 MiB.
+- API: `POST /api/v1/system/support-bundle` (admin, audited, streamed) and
+  `GET /api/v1/system/hardware` (detected inventory, auto tier, `hw_profile_override`, resource
+  plan); `pkg/hwprofile` types gained snake_case JSON tags. OpenAPI regenerated.
+- Web: System › Hardware profile (tier, core split, hugepages, NICs, plan warnings) and
+  System › Support bundle pages replace their placeholders. 42 web tests.
+- OS-08 → done (a console CLI for an unreachable API remains a follow-up).
+
 ### 2026-11-16 — TEL-05 Kea lease identity source (Claude)
 
 - `agent/internal/identity`: polls Kea's control socket (`lease4-get-all`; object or control-agent

@@ -425,3 +425,84 @@ describe('Two-factor authentication', () => {
     )
   })
 })
+
+describe('Hardware and support pages', () => {
+  it('shows the detected tier, plan and NICs', async () => {
+    mockApi({
+      ...authenticated,
+      'GET /api/v1/system/hardware': () =>
+        json({
+          inventory: {
+            cpus: Array.from({ length: 16 }, (_, i) => ({
+              id: i,
+              core: i,
+              socket: 0,
+              sibling: false,
+            })),
+            memory_mb: 65536,
+            hugepage_kb: 1048576,
+            virtual: false,
+            devices: [
+              {
+                pci: '0000:3b:00.0',
+                driver: 'ice',
+                vendor: '8086',
+                device_id: '1592',
+                numa_node: 0,
+                if_name: 'ens1f0',
+                mac: '',
+                max_queues: 64,
+              },
+            ],
+          },
+          auto_tier: 'enterprise',
+          tier: 'virtual',
+          override: 'VIRT',
+          plan: {
+            tier: 'virtual',
+            main_core: 0,
+            vpp_workers: [1, 2, 3, 4],
+            suricata_workers: [5, 6],
+            service_cores: [7, 8, 9, 10, 11],
+            hugepage_mb: 4096,
+            hugepage_size_kb: 1048576,
+            run_clickhouse: false,
+            devices: [],
+            warnings: ['no NIC supports RSS'],
+          },
+        }),
+    })
+    renderAt('/system/hardware')
+    expect(await screen.findByText('1-4')).toBeInTheDocument()
+    expect(screen.getByText('7-11')).toBeInTheDocument()
+    expect(
+      screen.getByText(/set by system.hw_profile_override \(VIRT\); detection suggests enterprise/),
+    ).toBeInTheDocument()
+    expect(screen.getByText('no NIC supports RSS')).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'Network devices' })).toHaveTextContent('0000:3b:00.0')
+  })
+
+  it('downloads a support bundle', async () => {
+    const createObjectURL = vi.fn(() => 'blob:x')
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }))
+    const { calls } = mockApi({
+      ...authenticated,
+      'POST /api/v1/system/support-bundle': () =>
+        new Response('tgz', {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/gzip',
+            'Content-Disposition': 'attachment; filename="gencore-support-fw-1.tar.gz"',
+          },
+        }),
+    })
+    const user = userEvent.setup()
+    renderAt('/system/support')
+    await user.click(await screen.findByRole('button', { name: 'Create support bundle' }))
+    expect(await screen.findByText('Downloaded gencore-support-fw-1.tar.gz.')).toBeInTheDocument()
+    expect(createObjectURL).toHaveBeenCalled()
+    expect(
+      calls.find((c) => c.path === '/api/v1/system/support-bundle')?.headers.get('X-CSRF-Token'),
+    ).toBe('csrf-1')
+  })
+})

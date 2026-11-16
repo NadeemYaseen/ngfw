@@ -24,7 +24,9 @@ import { ApiKeys } from './pages/system/ApiKeys'
 import { Audit } from './pages/system/Audit'
 import { Backup } from './pages/system/Backup'
 import { Configuration } from './pages/system/Configuration'
+import { Hardware } from './pages/system/Hardware'
 import { Overview } from './pages/system/Overview'
+import { Support } from './pages/system/Support'
 import { SystemLayout } from './pages/system/SystemLayout'
 import { Users } from './pages/system/Users'
 import { t } from './i18n'
@@ -74,18 +76,12 @@ export default function App() {
             <Route path="backup" element={<Backup />} />
             <Route path="audit" element={<Audit />} />
             <Route path="account" element={<Account />} />
-            <Route
-              path="hardware"
-              element={<Placeholder title={t('system.hardware')} task="DP-02 API" />}
-            />
+            <Route path="hardware" element={<Hardware />} />
             <Route
               path="updates"
               element={<Placeholder title={t('system.updates')} task="AGT-08" />}
             />
-            <Route
-              path="support"
-              element={<Placeholder title={t('system.support')} task="OS-08" />}
-            />
+            <Route path="support" element={<Support />} />
           </Route>
           <Route path="*" element={<Placeholder title={t('app.notFound')} />} />
         </Route>

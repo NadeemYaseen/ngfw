@@ -14,6 +14,7 @@ import type {
   ConfigVersion,
   DataplaneSnapshot,
   FactoryResetResponse,
+  HardwareInfo,
   HealthResponse,
   LoginResponse,
   MFAEnrollResponse,
@@ -115,6 +116,11 @@ export const system = {
   version: () => api<BuildInfo>(`${base}/system/version`),
   health: () => api<HealthResponse>(`${base}/system/health`),
   dataplane: () => api<DataplaneSnapshot>(`${base}/system/dataplane`),
+  hardware: () => api<HardwareInfo>(`${base}/system/hardware`),
+  supportBundle: async () => {
+    const res = await request(`${base}/system/support-bundle`, { method: 'POST' })
+    return { blob: await res.blob(), name: attachmentName(res, 'gencore-support.tar.gz') }
+  },
   backup: async (body: {
     include_secrets?: boolean
     include_history?: boolean
