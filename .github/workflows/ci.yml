@@ -102,6 +102,25 @@ jobs:
         run: |
           go test -race -count=1 ./central/...
           go test -count=1 -run EndToEnd ./agent/internal/integration/
+      - name: fleet simulation smoke (20 devices, push and telemetry)
+        env:
+          GENCORE_CENTRAL_DB_URL: postgres://postgres:ci@127.0.0.1:5432/central?sslmode=disable
+          GENCORE_CENTRAL_CA_DIR: /tmp/sim-ca
+          GENCORE_CENTRAL_LISTEN: 127.0.0.1:18080
+          GENCORE_CENTRAL_DEVICE_LISTEN: 127.0.0.1:18443
+          GENCORE_CENTRAL_DEVICE_HOSTNAMES: 127.0.0.1
+          GENCORE_CENTRAL_CLICKHOUSE_URL: http://127.0.0.1:8123
+        run: |
+          go build -o /tmp/central ./central/cmd/gencore-central
+          go build -o /tmp/fleetsim ./agent/cmd/gencore-fleetsim
+          /tmp/central init-ca
+          tok=$(/tmp/central create-token --name ci-sim --role admin)
+          /tmp/central serve > /tmp/central.log 2>&1 &
+          for i in $(seq 50); do curl -sf http://127.0.0.1:18080/readyz && break; sleep 0.2; done
+          /tmp/fleetsim -api http://127.0.0.1:18080 -device-url https://127.0.0.1:18443 -token "$tok" \
+            -devices 20 -heartbeat 2s -flows-per-sec 50 -duration 20s | tee /tmp/sim.txt
+          grep -q "push applied and confirmed on all 20 devices" /tmp/sim.txt
+          grep -q "errors 0" /tmp/sim.txt
       - name: container image
         run: docker build -f central/Dockerfile -t gencore/central:ci .
       - name: compose file

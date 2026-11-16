@@ -26,6 +26,18 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-16 — CEN-10 fleet simulator and first scale numbers (Claude)
+
+- `agent/cmd/gencore-fleetsim`: N simulated appliances using the real agent client (enrolment,
+  heartbeats, config sync with an in-memory applier, telemetry through the gateway); reports
+  enrolment rate, deploy and push times, heartbeat percentiles and ingest rows/s.
+- Measured on this 8-core dev box (everything co-located): 1,000 devices enrol in 3.2 s; a group
+  deploy stores 1,000 validated versions in 1.6 s; the push is applied and confirmed everywhere
+  in 20.7 s at a 10 s heartbeat (about 2 min at 60 s, within CEN-10's 5 min); 200 devices × 100
+  flows/s sustain 19,500 rows/s with no errors. Recorded in `04-performance-targets.md`.
+- CI runs a 20-device smoke simulation against real PostgreSQL and ClickHouse. AGT-07 status
+  brought up to date (most of it shipped with CEN-02/04/06).
+
 ### 2026-11-16 — CEN-07 alerting (Claude)
 
 - ADR-0021; migration 007 (channels, rules, state, events). `central/internal/alerting`

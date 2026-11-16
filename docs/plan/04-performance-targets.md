@@ -35,3 +35,26 @@ in research docs are unverified and are not targets.
 - Latency: p50/p99 at 50% NDR.
 - Soak: 72 h at 70% NDR with session churn; zero crashes/leaks (memory growth < 1%).
 - Scale tests: 100k policy objects, 10k rules, 1,000 devices in Central (synthetic agents).
+
+## Measurements
+
+### Central fleet simulation (CEN-10, 2026-11-16)
+
+Our own measurements with `gencore-fleetsim` (`agent/cmd/gencore-fleetsim`). It enrols simulated
+devices with the real agent client, heartbeats, applies pushes in memory and optionally streams
+flows. The dev box has 8 shared cores. Central, PostgreSQL 18, ClickHouse and the simulator all
+run on that one machine, so these are lower bounds for a dedicated deployment.
+
+| Scenario | Result |
+|---|---|
+| Enrol 1,000 devices (64 parallel, auto-approve) | 3.2 s (≈ 310/s) |
+| Group deploy: compile + validate + store 1,000 versions | 1.6 s |
+| Push applied and confirmed on 1,000 devices, 10 s heartbeat | 20.7 s (two heartbeats: fetch+commit, then confirm) |
+| Heartbeat latency, 1,000 devices at 10 s | p50 87 ms, p99 645 ms |
+| Central RSS with 1,000 devices | ≈ 120 MB |
+| 200 devices × 100 flows/s through the ingest gateway | 19,500 rows/s sustained, 0 errors (heartbeat p50 287 ms under that load) |
+
+With the production 60 s heartbeat, a push to 1,000 devices completes in about two minutes,
+inside the CEN-10 target of 5 minutes. The ingest number is limited by the shared box. The
+CEN-10 target of 200 k flows/s needs a dedicated run (per-row re-encoding is the known cost,
+ADR-0020). CI runs a 20-device smoke version on every change.
