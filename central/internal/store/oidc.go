@@ -228,6 +228,8 @@ func (s *Store) TakeOIDCState(ctx context.Context, state string) (OIDCState, err
 // FederatedIdentity is what an IdP asserted about a user.
 type FederatedIdentity struct {
 	ProviderID, Issuer, Subject, Username, DisplayName, Email string
+	// Source is "oidc" (default) or "saml"; it picks the provider column (ADR-0025 §7).
+	Source string
 	// Bindings replaces the user's bindings when non-nil (provider has mappings).
 	Bindings []Binding
 	Managed  bool
@@ -244,12 +246,16 @@ func (s *Store) UpsertFederatedUser(ctx context.Context, id FederatedIdentity) (
 	if err := validBindings(id.Bindings); err != nil {
 		return User{}, err
 	}
+	source, col := "oidc", "provider_id"
+	if id.Source == "saml" {
+		source, col = "saml", "saml_provider_id"
+	}
 	var userID string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT id::text FROM users WHERE external_issuer = $1 AND external_subject = $2 FOR UPDATE`, id.Issuer, id.Subject).Scan(&userID)
 		switch {
 		case err == nil:
-			if _, err := tx.Exec(ctx, `UPDATE users SET display_name = $2, email = $3, provider_id = $4 WHERE id = $1`, userID, trunc(id.DisplayName, 128), trunc(id.Email, 254), id.ProviderID); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE users SET display_name = $2, email = $3, `+col+` = $4 WHERE id = $1`, userID, trunc(id.DisplayName, 128), trunc(id.Email, 254), id.ProviderID); err != nil {
 				return err
 			}
 		case errors.Is(err, pgx.ErrNoRows):
@@ -260,9 +266,9 @@ func (s *Store) UpsertFederatedUser(ctx context.Context, id FederatedIdentity) (
 			if taken {
 				return ErrIdentityConflict
 			}
-			if err := tx.QueryRow(ctx, `INSERT INTO users (username, display_name, email, source, external_issuer, external_subject, provider_id, created_by)
-				VALUES ($1, $2, $3, 'oidc', $4, $5, $6, 'oidc') RETURNING id::text`,
-				id.Username, trunc(id.DisplayName, 128), trunc(id.Email, 254), id.Issuer, id.Subject, id.ProviderID).Scan(&userID); err != nil {
+			if err := tx.QueryRow(ctx, `INSERT INTO users (username, display_name, email, source, external_issuer, external_subject, `+col+`, created_by)
+				VALUES ($1, $2, $3, $7, $4, $5, $6, $7) RETURNING id::text`,
+				id.Username, trunc(id.DisplayName, 128), trunc(id.Email, 254), id.Issuer, id.Subject, id.ProviderID, source).Scan(&userID); err != nil {
 				return err
 			}
 		default:

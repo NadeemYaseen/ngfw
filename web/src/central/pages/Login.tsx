@@ -10,7 +10,7 @@ import { api } from '../api'
 import { useCentralAuth } from '../auth'
 import { webauthnSupported } from '../webauthn'
 
-/** Sign-in: password with a TOTP step when the account has MFA, plus one button per OIDC provider. */
+/** Sign-in: password with a TOTP step when the account has MFA, plus one button per OIDC or SAML provider. */
 export function CentralLogin() {
   const { status, login, loginWithKey } = useCentralAuth()
   const location = useLocation()
@@ -148,7 +148,7 @@ export function CentralLogin() {
                 <a
                   key={p.id}
                   className="gc-btn gc-btn--secondary"
-                  href={`/api/v1/auth/oidc/${p.id}/start?return_to=${encodeURIComponent('/devices')}`}
+                  href={`${p.start_path}?return_to=${encodeURIComponent('/devices')}`}
                 >
                   {t('central.login.ssoWith', { name: p.name })}
                 </a>

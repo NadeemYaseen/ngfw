@@ -64,7 +64,16 @@ describe('Central login', () => {
     let signedIn = false
     const { calls } = mockApi({
       'GET /api/v1/auth/me': () => (signedIn ? json(admin) : problem(401, 'auth.missing')),
-      'GET /api/v1/auth/oidc/providers': () => json([{ id: 'p1', name: 'Corporate SSO' }]),
+      'GET /api/v1/auth/sso-providers': () =>
+        json([
+          {
+            id: 'p1',
+            name: 'Corporate SSO',
+            protocol: 'oidc',
+            start_path: '/api/v1/auth/oidc/p1/start',
+          },
+          { id: 's1', name: 'ADFS', protocol: 'saml', start_path: '/api/v1/auth/saml/s1/start' },
+        ]),
       'POST /api/v1/auth/login': ({ body }) => {
         const b = body as { otp?: string }
         if (!b.otp) return problem(401, 'auth.mfa_required')
@@ -77,7 +86,9 @@ describe('Central login', () => {
     const user = userEvent.setup()
     renderAt('/devices')
     const sso = await screen.findByRole('link', { name: 'Sign in with Corporate SSO' })
-    expect(sso.getAttribute('href')).toContain('/api/v1/auth/oidc/p1/start')
+    expect(sso.getAttribute('href')).toBe('/api/v1/auth/oidc/p1/start?return_to=%2Fdevices')
+    const saml = screen.getByRole('link', { name: 'Sign in with ADFS' })
+    expect(saml.getAttribute('href')).toBe('/api/v1/auth/saml/s1/start?return_to=%2Fdevices')
     await user.type(screen.getByLabelText('User name'), 'Root')
     await user.type(screen.getByLabelText('Password'), 'correct horse battery')
     await user.click(screen.getByRole('button', { name: 'Sign in' }))

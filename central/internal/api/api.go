@@ -218,6 +218,14 @@ type Backend interface {
 	DeleteProvider(ctx context.Context, id string) error
 	SaveOIDCState(ctx context.Context, state string, st store.OIDCState) error
 	TakeOIDCState(ctx context.Context, state string) (store.OIDCState, error)
+	CreateSAMLProvider(ctx context.Context, in store.SAMLProviderInput, entityID string) (store.SAMLProvider, error)
+	UpdateSAMLProvider(ctx context.Context, id string, in store.SAMLProviderInput, entityID string) (store.SAMLProvider, error)
+	GetSAMLProvider(ctx context.Context, id string) (store.SAMLProvider, error)
+	ListSAMLProviders(ctx context.Context) ([]store.SAMLProvider, error)
+	DeleteSAMLProvider(ctx context.Context, id string) error
+	SaveSAMLRequest(ctx context.Context, relayState string, rq store.SAMLRequest) error
+	TakeSAMLRequest(ctx context.Context, relayState string) (store.SAMLRequest, error)
+	SAMLServiceKey(ctx context.Context, gen func() (sealedKey, certPEM string, err error)) (string, string, error)
 	UpsertFederatedUser(ctx context.Context, id store.FederatedIdentity) (store.User, error)
 	ListTemplates(ctx context.Context) ([]store.Template, error)
 	GetTemplate(ctx context.Context, id string) (store.Template, error)
@@ -268,7 +276,8 @@ type Options struct {
 	Seal    *seal.Box
 	Logger  *slog.Logger
 	Version string
-	// PublicURL is Central's external base URL (OIDC redirect URI); empty disables OIDC login.
+	// PublicURL is Central's external base URL (OIDC redirect URI, WebAuthn relying party, SAML
+	// entity ID); empty disables OIDC, WebAuthn and SAML sign-in.
 	PublicURL string
 	// HTTPClient is used for identity-provider calls (default http.DefaultClient).
 	HTTPClient *http.Client
@@ -297,6 +306,7 @@ type Server struct {
 	release    *release.Service
 	touched    sync.Map // device id → time.Time of the last TouchTelemetry
 	oidc       oidcCache
+	samlKey    samlKeyCache
 	ca         *ca.CA
 	log        *slog.Logger
 	routes     []Route // operator API
@@ -317,7 +327,7 @@ func New(o Options) *Server {
 		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
 		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, alerts: o.Alerts, release: o.Release, oidc: oidcCache{m: map[string]cachedProvider{}}}
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), s.auditRoutes()...), s.alertRoutes()...)...)
-	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), s.webauthnRoutes()...)
+	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(s.webauthnRoutes(), s.samlRoutes()...)...)
 	s.devRoutes = append(append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...), s.deviceReleaseRoutes()...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))

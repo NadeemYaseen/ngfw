@@ -8,23 +8,64 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0024. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0025. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
      pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
      remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now.
      Central: CEN-06 telemetry ingest (gRPC streams on the device
-     listener), UI-08 Central UI; SAML/WebAuthn and the CEN-04 follow-up (secret distribution)
+     listener), UI-08 Central UI (IdP admin pages); the CEN-04 follow-up (secret distribution)
      after that. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
-  5. CEN-03 SAML; then UI-03/UI-04 remaining forms.
+  5. UI-03/UI-04 remaining forms (BGP/OSPF, VPN, app objects, schedules); then IdP admin pages in
+     the Central UI.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-23 — CEN-03 SAML 2.0 sign-in for Central (Claude)
+
+- **ADR-0025.** Central is one SAML service provider. Its entity ID is the metadata URL under
+  `GENCORE_CENTRAL_PUBLIC_URL`, and the ACS uses HTTP-POST. The SP key pair (RSA-3072,
+  self-signed) is generated once, sealed and kept in PostgreSQL, so every replica uses the same
+  one. It signs AuthnRequests and decrypts encrypted assertions.
+- **Dependency:** crewjam/saml v0.6.3 (BSD-2) and its modules etree (BSD-2), goxmldsig and
+  clockwork (Apache-2.0), recorded in the licence register.
+- **Central:**
+  - Migration 013 adds `saml_providers`, `saml_requests` and `saml_sp`, and
+    `users.saml_provider_id`.
+  - Admins paste IdP metadata. Central checks it for an entity ID, an https HTTP-Redirect SSO
+    service and a signing certificate, and returns the certificates' expiry. It never fetches
+    metadata.
+  - Sign-in is SP-initiated only. The request ID, provider and return path are stored for
+    10 minutes and consumed once. They are tied to the browser by an HttpOnly
+    `SameSite=None` cookie on the ACS path.
+  - Responses must be signed, and SHA-1 is refused. Transient NameIDs are refused.
+  - Users are created just in time under (`saml:` + entity ID, NameID), with attribute mapping
+    and group bindings as for OIDC. IdP MFA is trusted from REFEDS/Entra and similar contexts.
+  - The shared federated-user upsert now takes a source. Housekeeping also purges expired SAML
+    requests and WebAuthn challenges.
+  - `GET /api/v1/auth/sso-providers` lists OIDC and SAML providers with their start path.
+- **UI:** the login page shows one button per OIDC or SAML provider from the combined list.
+- **Verification:** an API test runs the real server on PostgreSQL against crewjam's identity
+  provider, which reads Central's metadata. It covers:
+  - metadata validation, provider views and the combined list;
+  - sign-in with groups, attributes and the return path;
+  - a replayed response, a response posted from another browser, and a mismatched
+    InResponseTo;
+  - an IdP-initiated response, a rogue signing key, a transient NameID and a name conflict;
+  - IdP MFA with and without an MFA context under `require_admin_mfa`;
+  - disable and delete, and no public URL (503).
+
+  The server log confirmed each refusal reason. All Central and pkg tests pass with `-race`,
+  golangci-lint reports 0 issues, the OpenAPI document is regenerated, and the dependency check
+  passes. Web: 80 tests, build OK.
+- **Not done:** single logout, SP key rotation, metadata refresh from a URL, IdP admin pages in
+  the UI, and a test against a real AD FS, Entra or Okta tenant.
 
 ### 2026-11-23 — CEN-03 WebAuthn security keys in Central (Claude)
 

@@ -90,7 +90,9 @@ Scale numbers measured with `agent/cmd/gencore-fleetsim` are in
    - standalone mirror-URL mode for appliances without Central.
 3. **AGT-07 local override:** done (2026-11-23, ADR-0023). Still open in AGT-07: a gRPC
    stream for commands and lower push latency.
-4. **CEN-03 rest:** SAML (WebAuthn done 2026-11-23, ADR-0024).
+4. **CEN-03 rest:** WebAuthn (ADR-0024) and SAML (ADR-0025) done 2026-11-23. Open: SAML single
+   logout and SP key rotation, passwordless passkeys, attestation policy, SCIM, an IdP admin page
+   in the UI.
 5. **UI-03/UI-04 rest:** BGP/OSPF, VPN, app objects, schedules forms.
 6. **CEN-07 rest:** scheduled reports (UI-09).
 

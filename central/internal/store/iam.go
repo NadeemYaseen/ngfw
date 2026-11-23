@@ -492,15 +492,20 @@ func (s *Store) DeleteSession(ctx context.Context, userID, id string) error {
 	return nil
 }
 
-// PurgeSessions deletes expired sessions and abandoned OIDC logins (housekeeping).
+// PurgeSessions deletes expired sessions and abandoned OIDC, SAML and WebAuthn ceremonies (housekeeping).
 func (s *Store) PurgeSessions(ctx context.Context) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at <= now() OR last_seen <= now() - $1::interval`,
 		fmt.Sprintf("%d seconds", int(SessionIdle/time.Second)))
 	if err != nil {
 		return 0, err
 	}
-	_, err = s.pool.Exec(ctx, `DELETE FROM oidc_states WHERE expires_at <= now()`)
-	return tag.RowsAffected(), err
+	for _, q := range []string{`DELETE FROM oidc_states WHERE expires_at <= now()`, `DELETE FROM saml_requests WHERE expires_at <= now()`,
+		`DELETE FROM webauthn_challenges WHERE expires_at <= now()`} {
+		if _, err := s.pool.Exec(ctx, q); err != nil {
+			return tag.RowsAffected(), err
+		}
+	}
+	return tag.RowsAffected(), nil
 }
 
 // GetEnrollToken returns one enrolment token.

@@ -30,8 +30,8 @@ deploy/helm/           Kubernetes chart (external PostgreSQL, 2 replicas, PDB)
 | meta | `/healthz`, `/readyz`, `/api/v1/openapi.json` | public |
 | inventory | groups list/create/delete; devices list (group, status, `label=k=v`), get, create, patch, delete | auditor reads, operator writes |
 | auth | login (password + TOTP), logout, me, password change, TOTP setup/confirm/disable, own sessions | public (login), any signed-in user |
-| auth (OIDC) | provider list, login start, callback | public |
-| iam | users list/create/get/update/delete, bindings, password and MFA reset, security settings, OIDC providers | admin (global) |
+| auth (SSO) | combined OIDC/SAML provider list; OIDC login start and callback; SAML SP metadata, login start and ACS | public |
+| iam | users list/create/get/update/delete, bindings, password and MFA reset, security settings, OIDC and SAML providers | admin (global) |
 | access | API tokens list/create/revoke | admin |
 | enrollment | device CA; enrolment tokens list/create/revoke; approve; reset enrolment | auditor (CA), operator, admin (auto-approve tokens, reset) |
 | config | templates, policy packages; group and device assignment (variables, overrides); preview, deploy (device, group, scheduled), versions, diff, redeploy | auditor reads, operator writes (templates/packages global; the rest group-scoped) |
@@ -81,6 +81,34 @@ curl -H "Authorization: Bearer gct_…" -d '{
 The login page links to `/api/v1/auth/oidc/<id>/start?return_to=/`. Users are created on first
 login. With mappings, their bindings follow their IdP groups at every login. Keep one local admin
 as break-glass access.
+
+## Single sign-on with SAML 2.0 (ADR-0025)
+
+SAML needs `GENCORE_CENTRAL_PUBLIC_URL` and the secrets key. Central generates its own
+service-provider key pair the first time it is needed.
+
+1. Give the IdP Central's metadata: `$GENCORE_CENTRAL_PUBLIC_URL/api/v1/auth/saml/metadata`.
+   That address is also the SP entity ID. The ACS is `…/api/v1/auth/saml/acs` (HTTP-POST).
+2. Configure the IdP to send a persistent NameID (or an e-mail NameID). Transient NameIDs are
+   refused. Signatures must be SHA-256 or stronger.
+3. Add the provider with the IdP's metadata XML pasted in:
+
+```sh
+jq -n --rawfile md idp-metadata.xml '{name: "ADFS", metadata_xml: $md,
+  username_attribute: "", groups_attribute: "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+  email_attribute: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+  trust_idp_mfa: true,
+  mappings: [{claim: "ngfw-admins", role: "admin", group_id: null}]}' |
+  curl -H "Authorization: Bearer gct_…" --data @- http://central:8080/api/v1/saml-providers
+```
+
+An empty `username_attribute` uses the NameID as the user name. Attributes match on `Name` or
+`FriendlyName`. The answer shows the IdP's SSO URL and signing certificates with their expiry.
+For a certificate rollover, `PUT` the provider with the new metadata. Central never fetches
+metadata by itself.
+
+Only sign-ins started from Central are accepted. To link from an IdP portal, use
+`/api/v1/auth/saml/<id>/start?return_to=/`. Single logout is not implemented.
 
 ## Security keys (WebAuthn, ADR-0024)
 
@@ -139,7 +167,7 @@ They then need no ClickHouse credentials. In compose, start ClickHouse with
 | `GENCORE_CENTRAL_DEVICE_LISTEN` | device listener address (default `:8443`) |
 | `GENCORE_CENTRAL_DEVICE_HOSTNAMES` | comma-separated names and IPs in the listener's certificate |
 | `GENCORE_CENTRAL_SECRETS_KEY_FILE` | 64 hex characters that seal TOTP and IdP client secrets; without it they cannot be stored |
-| `GENCORE_CENTRAL_PUBLIC_URL` | external base URL; required for OIDC login and security keys (WebAuthn relying party) |
+| `GENCORE_CENTRAL_PUBLIC_URL` | external base URL; required for OIDC and SAML sign-in and security keys (WebAuthn relying party) |
 | `GENCORE_CENTRAL_CLICKHOUSE_URL`, `_USER`, `_PASSWORD_FILE` | telemetry store; enables the ingest gateway and ClickHouse migrations |
 
 ## Tests

@@ -125,7 +125,7 @@ describe('Central sign-in with a security key', () => {
     const { calls } = mockApi({
       'GET /api/v1/auth/me': () =>
         signedIn ? json(me({ mfa_enabled: true, security_keys: 1 })) : problem(401, 'auth.missing'),
-      'GET /api/v1/auth/oidc/providers': () => json([]),
+      'GET /api/v1/auth/sso-providers': () => json([]),
       'POST /api/v1/auth/login': () =>
         new Response(
           JSON.stringify({
@@ -189,7 +189,7 @@ describe('Central sign-in with a security key', () => {
     fakeWebAuthn()
     mockApi({
       'GET /api/v1/auth/me': () => problem(401, 'auth.missing'),
-      'GET /api/v1/auth/oidc/providers': () => json([]),
+      'GET /api/v1/auth/sso-providers': () => json([]),
       'POST /api/v1/auth/login': () =>
         new Response(
           JSON.stringify({

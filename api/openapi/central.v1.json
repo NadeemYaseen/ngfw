@@ -1635,6 +1635,110 @@
         "x-gencore-session-only": true
       }
     },
+    "/api/v1/auth/saml/acs": {
+      "post": {
+        "operationId": "auth.saml_acs",
+        "summary": "SAML assertion consumer service (HTTP-POST): validates the response, provisions the user, starts a session",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "303": {
+            "description": "Redirect to the identity provider or, after sign-in, to return_to"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [],
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/auth/saml/metadata": {
+      "get": {
+        "operationId": "auth.saml_metadata",
+        "summary": "Central's SAML service-provider metadata (entity ID, ACS, certificate) for the IdP",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/samlmetadata+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "SP metadata"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/saml/{id}/start": {
+      "get": {
+        "operationId": "auth.saml_start",
+        "summary": "Start a SAML sign-in (AuthnRequest over HTTP-Redirect)",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Local path to open after sign-in",
+            "in": "query",
+            "name": "return_to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the identity provider or, after sign-in, to return_to"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": []
+      }
+    },
     "/api/v1/auth/sessions": {
       "get": {
         "operationId": "auth.sessions",
@@ -1721,6 +1825,37 @@
         "x-gencore-permission": "self",
         "x-gencore-audited": true,
         "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/sso-providers": {
+      "get": {
+        "operationId": "auth.sso_providers",
+        "summary": "Enabled OIDC and SAML identity providers for the login page",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SSOProvider"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": []
       }
     },
     "/api/v1/ca": {
@@ -4189,6 +4324,214 @@
           }
         },
         "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/saml-providers": {
+      "get": {
+        "operationId": "saml_providers.list",
+        "summary": "List SAML identity providers",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SAMLProviderView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      },
+      "post": {
+        "operationId": "saml_providers.create",
+        "summary": "Add a SAML identity provider from its metadata",
+        "tags": [
+          "iam"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SAMLProviderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SAMLProviderView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/saml-providers/{id}": {
+      "delete": {
+        "operationId": "saml_providers.delete",
+        "summary": "Remove a SAML identity provider (its users can no longer sign in through it)",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      },
+      "put": {
+        "operationId": "saml_providers.update",
+        "summary": "Replace a SAML identity provider's settings (paste new metadata for a certificate rollover)",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SAMLProviderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SAMLProviderView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
         "x-gencore-audited": true
       }
     },
@@ -6922,6 +7265,23 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "IdPCertificate": {
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "not_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Hex SHA-256 fingerprint of the DER certificate"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "IngestResult": {
         "properties": {
           "rows": {
@@ -7825,6 +8185,139 @@
           "name",
           "kind"
         ]
+      },
+      "SAMLProviderInput": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "metadata_xml": {
+            "type": "string",
+            "description": "The IdP's SAML metadata (EntityDescriptor) as XML"
+          },
+          "username_attribute": {
+            "type": "string",
+            "description": "Attribute holding the user name (Name or FriendlyName); empty = the NameID"
+          },
+          "email_attribute": {
+            "type": "string",
+            "description": "Default email"
+          },
+          "display_name_attribute": {
+            "type": "string",
+            "description": "Default displayName"
+          },
+          "groups_attribute": {
+            "type": "string",
+            "description": "Default groups"
+          },
+          "mappings": {
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
+            },
+            "type": "array"
+          },
+          "trust_idp_mfa": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "metadata_xml"
+        ]
+      },
+      "SAMLProviderView": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "metadata_xml": {
+            "type": "string"
+          },
+          "entity_id": {
+            "type": "string",
+            "description": "The IdP entity ID"
+          },
+          "username_attribute": {
+            "type": "string",
+            "description": "Attribute holding the user name; empty = the NameID"
+          },
+          "email_attribute": {
+            "type": "string"
+          },
+          "display_name_attribute": {
+            "type": "string"
+          },
+          "groups_attribute": {
+            "type": "string"
+          },
+          "mappings": {
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
+            },
+            "type": "array"
+          },
+          "trust_idp_mfa": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sso_url": {
+            "type": "string"
+          },
+          "certificates": {
+            "items": {
+              "$ref": "#/components/schemas/IdPCertificate"
+            },
+            "type": "array",
+            "description": "Signing certificates trusted for this IdP"
+          },
+          "sp_entity_id": {
+            "type": "string",
+            "description": "Central's entity ID to register at the IdP"
+          },
+          "acs_url": {
+            "type": "string",
+            "description": "Assertion consumer service URL to register at the IdP"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SSOProvider": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "oidc",
+              "saml"
+            ]
+          },
+          "start_path": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "SecuritySettings": {
         "properties": {

@@ -171,9 +171,13 @@ export interface Preview {
   diff?: { from: number; to: number; unified: string }
 }
 
+/** A federated sign-in option (OIDC or SAML, ADR-0017/ADR-0025). */
 export interface Provider {
   id: string
   name: string
+  protocol: 'oidc' | 'saml'
+  /** Same-origin path that starts the sign-in; takes ?return_to=. */
+  start_path: string
 }
 
 export interface Template {
@@ -451,7 +455,7 @@ export const api = {
     call<void>('/api/v1/auth/mfa/totp/confirm', { method: 'POST', body: { code } }),
   totpDisable: (password: string) =>
     call<void>('/api/v1/auth/mfa/totp', { method: 'DELETE', body: { password } }),
-  providers: () => call<Provider[]>('/api/v1/auth/oidc/providers', { quiet401: true }),
+  providers: () => call<Provider[]>('/api/v1/auth/sso-providers', { quiet401: true }),
   groups: () => call<Group[]>('/api/v1/groups'),
   createGroup: (name: string, description: string) =>
     call<Group>('/api/v1/groups', { method: 'POST', body: { name, description } }),

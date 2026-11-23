@@ -57,7 +57,7 @@ Status:
   - KVM virtual lab definition (INF-03);
   - pinned VPP build container (DP-01) and CPU/NIC layout planner (DP-02);
   - TRex benchmark framework (PERF-01), test strategy (QA-01), agent skeleton (AGT-01);
-  - ADRs 0001–0022.
+  - ADRs 0001–0025.
 - **Remaining:**
   - the first successful VPP build in CI;
   - lab hardware (LAB-01, blocked on procurement) and TRex/PXE setup (LAB-02, LAB-03);
