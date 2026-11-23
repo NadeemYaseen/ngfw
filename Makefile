@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \
            -X github.com/gencore/ngfw/agent/internal/version.Commit=$(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
-.PHONY: all tidy fmt lint test fuzz build appliance agent central central-image pg-test web web-build schema ch-validate sbom scan docs-check clean
+.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check clean
 
 all: fmt lint test build
 
@@ -24,10 +24,13 @@ test:
 fuzz: ## every fuzz target, FUZZTIME each (default 60s); SEC-03
 	GO=$(GO) tools/fuzz.sh $(or $(FUZZTIME),60s)
 
-build: agent central
+build: agent central release-tool
 
 central: web-build ## Gencore Central binary with the web UI embedded
 	mkdir -p bin && $(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/gencore-central ./central/cmd/gencore-central
+
+release-tool: ## gencore-release (TUF repository and publishing; ADR-0022)
+	mkdir -p bin && $(GO) build -trimpath -o bin/gencore-release ./central/cmd/gencore-release
 
 central-image: ## Gencore Central container image
 	docker build -f central/Dockerfile --build-arg VERSION=$(VERSION) -t gencore/central:$(VERSION) .

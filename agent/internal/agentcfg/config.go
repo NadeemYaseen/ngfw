@@ -129,6 +129,21 @@ type Renderers struct {
 	KeaHookDir string `json:"kea_hook_dir"`
 }
 
+// Updates configures the updater (AGT-08, ADR-0022 §6). It runs when the device is enrolled in
+// Central and the seed root exists.
+type Updates struct {
+	Disabled bool `json:"disabled"`
+	// SeedRoot is the TUF root shipped in the image.
+	SeedRoot string `json:"seed_root"`
+	// RAUCCommand and RAUCSystemConf locate RAUC; OS bundles are refused when RAUC is absent.
+	RAUCCommand    string `json:"rauc_command"`
+	RAUCSystemConf string `json:"rauc_system_conf"`
+	// Compatible overrides the compatible string read from RAUCSystemConf.
+	Compatible string `json:"compatible"`
+	// RebootCommand runs after an OS install when the rollout allows a reboot.
+	RebootCommand []string `json:"reboot_command"`
+}
+
 // Config is the agent process configuration.
 type Config struct {
 	ListenAddr string    `json:"listen_addr"`
@@ -139,6 +154,7 @@ type Config struct {
 	API        API       `json:"api"`
 	Telemetry  Telemetry `json:"telemetry"`
 	Renderers  Renderers `json:"renderers"`
+	Updates    Updates   `json:"updates"`
 }
 
 // Default returns the built-in defaults.
@@ -177,6 +193,12 @@ func Default() Config {
 			Correlate:        true,
 		},
 		Renderers: Renderers{Root: "/", Strict: true},
+		Updates: Updates{
+			SeedRoot:       "/usr/share/gencore/tuf/root.json",
+			RAUCCommand:    "rauc",
+			RAUCSystemConf: "/etc/rauc/system.conf",
+			RebootCommand:  []string{"systemctl", "reboot"},
+		},
 	}
 }
 
@@ -329,6 +351,9 @@ func (c *Config) Validate() error {
 		if c.API.MaxBodyBytes < 64*1024 {
 			errs = append(errs, errors.New("api.max_body_bytes must be at least 65536"))
 		}
+	}
+	if !c.Updates.Disabled && !strings.HasPrefix(c.Updates.SeedRoot, "/") {
+		errs = append(errs, fmt.Errorf("updates.seed_root must be an absolute path, got %q", c.Updates.SeedRoot))
 	}
 	if c.Renderers.Enabled && !strings.HasPrefix(c.Renderers.Root, "/") {
 		errs = append(errs, fmt.Errorf("renderers.root must be an absolute path, got %q", c.Renderers.Root))

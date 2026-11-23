@@ -70,6 +70,14 @@ environment variable `GENCORE_AGENT_<KEY>` (e.g. `GENCORE_AGENT_VPP_API_SOCKET`)
     "strict": true,
     "kea_hook_dir": ""
   },
+  "updates": {
+    "disabled": false,
+    "seed_root": "/usr/share/gencore/tuf/root.json",
+    "rauc_command": "rauc",
+    "rauc_system_conf": "/etc/rauc/system.conf",
+    "compatible": "",
+    "reboot_command": ["systemctl", "reboot"]
+  },
   "api": {
     "disabled": false,
     "listen_addr": ":443",
@@ -180,6 +188,29 @@ by default under `/var/lib/gencore/geoip/`), the IPFIX collector adds country an
 addresses in `flows`. `gencore-agent geoip-update` fetches the month's files, validates them and
 swaps them in atomically. The agent reloads them within an hour. The data is CC BY 4.0, so UIs
 showing it must credit DB-IP (`geoip.Attribution`).
+
+## Updates (AGT-08)
+
+When the device is enrolled in Central and the image ships a TUF root (`updates.seed_root`),
+`internal/updater` handles the update offers in heartbeat replies (ADR-0022 §6). For each offer
+it checks the following, and stops at the first failure:
+
+1. it refreshes TUF metadata over the device channel against its own root;
+2. it resolves the target through its class delegation;
+3. it checks the class, the RAUC `compatible` string, `min_agent_version`, and that the version
+   is not lower than the installed one (unless the rollout allows a downgrade);
+4. it streams the artefact to disk, verifying TUF's length and SHA-256.
+
+Installers:
+
+- `os` runs `rauc install` (RAUC checks its own signature) and reboots only when the rollout
+  allows it and the maintenance window is still open.
+- `geoip` validates the DB-IP file and swaps it in.
+- `rulesets` and `feeds` are refused until their installers exist.
+
+Progress is reported to `POST /device/v1/updates/status`. State lives in `<data_dir>/updater/`.
+A failed offer is retried up to three times, 15 minutes apart. Rejected and installed offers are
+final.
 
 ## SIEM forwarding (TEL-11)
 

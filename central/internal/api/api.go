@@ -308,7 +308,7 @@ func New(o Options) *Server {
 		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
 		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, alerts: o.Alerts, release: o.Release, oidc: oidcCache{m: map[string]cachedProvider{}}}
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), s.auditRoutes()...), s.alertRoutes()...)...)
-	s.routes = append(s.routes, s.releaseRoutes()...)
+	s.routes = append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...)
 	s.devRoutes = append(append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...), s.deviceReleaseRoutes()...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))

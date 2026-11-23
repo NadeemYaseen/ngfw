@@ -67,6 +67,8 @@ type Heartbeat struct {
 	RunningHash string `json:"running_hash,omitempty"`
 	// AppliedVersion is the last Central config version this device applied.
 	AppliedVersion int `json:"applied_version,omitempty"`
+	// Installed maps each artefact class to the installed version (ADR-0022 §6).
+	Installed map[string]string `json:"installed,omitempty"`
 }
 
 // HeartbeatReply tells the agent what Central expects next.
@@ -79,6 +81,45 @@ type HeartbeatReply struct {
 	// (0 = Central does not manage its configuration).
 	DesiredVersion int    `json:"desired_version,omitempty"`
 	DesiredHash    string `json:"desired_hash,omitempty"`
+	// Updates are the artefacts Central asks this device to install now (inside the rollout's
+	// maintenance window and stage).
+	Updates []UpdateOffer `json:"updates,omitempty"`
+}
+
+// UpdateOffer asks the device to install one TUF target (ADR-0022 §5). It is a request, not a
+// trust decision: the agent verifies the target against its own TUF root.
+type UpdateOffer struct {
+	RolloutID      string `json:"rollout_id"`
+	Target         string `json:"target"`
+	AllowDowngrade bool   `json:"allow_downgrade,omitempty"`
+	// Reboot permits the agent to reboot after installing a target that needs it.
+	Reboot bool `json:"reboot,omitempty"`
+	// WindowEnd is when the maintenance window closes (RFC 3339); no reboot is started after it.
+	WindowEnd string `json:"window_end,omitempty"`
+}
+
+// Update states a device reports.
+const (
+	UpdateDownloading = "downloading"
+	UpdateInstalling  = "installing"
+	UpdateInstalled   = "installed" // done; may await a reboot (RebootPending)
+	UpdateFailed      = "failed"    // download or installer failure
+	UpdateRejected    = "rejected"  // an agent check refused the target
+)
+
+// UpdateStatus reports progress on one offer (POST PathUpdateStatus).
+type UpdateStatus struct {
+	RolloutID     string `json:"rollout_id"`
+	Target        string `json:"target"`
+	State         string `json:"state" jsonschema:"enum=downloading,enum=installing,enum=installed,enum=failed,enum=rejected"`
+	Detail        string `json:"detail,omitempty" jsonschema:"maxLength=1024"`
+	Version       string `json:"version,omitempty"`
+	RebootPending bool   `json:"reboot_pending,omitempty"`
+}
+
+// Terminal reports whether a state ends the offer.
+func (s UpdateStatus) Terminal() bool {
+	return s.State == UpdateInstalled || s.State == UpdateFailed || s.State == UpdateRejected
 }
 
 // PathConfig serves the desired configuration (GET → ConfigDocument); PathConfigStatus takes
@@ -90,6 +131,8 @@ const (
 	PathTelemetry = "/device/v1/telemetry"
 	// PathTUF serves TUF metadata ("/<file>") and artefacts ("/targets/<path>") (ADR-0022).
 	PathTUF = "/device/v1/tuf"
+	// PathUpdateStatus takes UpdateStatus reports.
+	PathUpdateStatus = "/device/v1/updates/status"
 )
 
 // ConfigDocument is the desired configuration.

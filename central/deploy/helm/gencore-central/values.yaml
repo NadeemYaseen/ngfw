@@ -25,6 +25,11 @@ deviceCA:
   # enrolment and the device listener.
   existingSecret: ""
   hostnames: central.example.com   # comma-separated names/IPs appliances use
+# Release service (ADR-0022): artefacts live on this volume. With replicaCount > 1 it must be
+# ReadWriteMany (NFS, CephFS, EFS). Empty existingClaim disables the release service.
+release:
+  existingClaim: ""
+  maxBlobBytes: 4294967296
 deviceService:
   type: LoadBalancer   # mTLS terminates in the pod: do not put an HTTP ingress in front
   port: 8443

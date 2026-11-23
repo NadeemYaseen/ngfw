@@ -129,6 +129,8 @@ type Device struct {
 	Health           Health     `json:"health"`
 	// Configuration state (CEN-04).
 	Config DeviceConfigState `json:"config"`
+	// Installed is the installed artefact version per class, as last reported (CEN-05).
+	Installed map[string]string `json:"installed"`
 }
 
 // DeviceConfigState is where a device stands against its Central configuration.
@@ -149,14 +151,14 @@ type Health struct {
 
 const deviceCols = `id::text, name, serial, group_id::text, labels, status, agent_version, running_version, last_seen, created_at, updated_at,
 	hostname, pending_csr IS NOT NULL, cert_serial, cert_not_after, enrolled_at, health,
-	desired_version, applied_version, apply_status, apply_error, (applied_version > 0 AND running_hash <> '' AND running_hash <> applied_hash)`
+	desired_version, applied_version, apply_status, apply_error, (applied_version > 0 AND running_hash <> '' AND running_hash <> applied_hash), installed`
 
 func scanDevice(r pgx.Row) (Device, error) {
 	var d Device
-	var labels, health []byte
+	var labels, health, installed []byte
 	err := r.Scan(&d.ID, &d.Name, &d.Serial, &d.GroupID, &labels, &d.Status, &d.AgentVersion, &d.RunningVersion, &d.LastSeen, &d.CreatedAt, &d.UpdatedAt,
 		&d.Hostname, &d.AwaitingApproval, &d.CertSerial, &d.CertNotAfter, &d.EnrolledAt, &health,
-		&d.Config.DesiredVersion, &d.Config.AppliedVersion, &d.Config.Status, &d.Config.Error, &d.Config.Drift)
+		&d.Config.DesiredVersion, &d.Config.AppliedVersion, &d.Config.Status, &d.Config.Error, &d.Config.Drift, &installed)
 	if err != nil {
 		return d, mapErr(err)
 	}
@@ -165,6 +167,10 @@ func scanDevice(r pgx.Row) (Device, error) {
 		return d, err
 	}
 	if err := json.Unmarshal(health, &d.Health); err != nil {
+		return d, err
+	}
+	d.Installed = map[string]string{}
+	if err := json.Unmarshal(installed, &d.Installed); err != nil {
 		return d, err
 	}
 	return d, nil

@@ -3677,6 +3677,217 @@
         "x-gencore-permission": "auditor"
       }
     },
+    "/api/v1/rollouts": {
+      "get": {
+        "operationId": "rollouts.list",
+        "summary": "Rollouts, newest first",
+        "tags": [
+          "releases"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Rollout"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "post": {
+        "operationId": "rollouts.create",
+        "summary": "Start a staged rollout of a published target",
+        "tags": [
+          "releases"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolloutInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rollout"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/rollouts/{id}": {
+      "get": {
+        "operationId": "rollouts.get",
+        "summary": "A rollout with device counts and per-device status",
+        "tags": [
+          "releases"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolloutDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/rollouts/{id}/{action}": {
+      "post": {
+        "operationId": "rollouts.transition",
+        "summary": "Pause, resume or cancel a rollout (cancel needs admin)",
+        "tags": [
+          "releases"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "pause, resume or cancel",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "pause",
+                "resume",
+                "cancel"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rollout"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/settings/audit-forwarding": {
       "get": {
         "operationId": "settings.audit_forwarding_get",
@@ -5129,6 +5340,64 @@
         "x-gencore-permission": "device"
       }
     },
+    "/device/v1/updates/status": {
+      "post": {
+        "operationId": "device.update_status",
+        "summary": "Report progress on an update offer",
+        "description": "Served on the device listener (default :8443, TLS 1.3, CA-issued server certificate), not on the operator API.",
+        "tags": [
+          "device-channel"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStatus"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "deviceCert": []
+          }
+        ],
+        "x-gencore-permission": "device"
+      }
+    },
     "/enroll/v1/ca": {
       "get": {
         "operationId": "device.ca",
@@ -5974,6 +6243,12 @@
           },
           "config": {
             "$ref": "#/components/schemas/DeviceConfigState"
+          },
+          "installed": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "additionalProperties": false,
@@ -6296,6 +6571,12 @@
           },
           "applied_version": {
             "type": "integer"
+          },
+          "installed": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "additionalProperties": false,
@@ -6314,6 +6595,12 @@
           },
           "desired_hash": {
             "type": "string"
+          },
+          "updates": {
+            "items": {
+              "$ref": "#/components/schemas/UpdateOffer"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,
@@ -6368,6 +6655,34 @@
           "restricted": {
             "type": "boolean",
             "description": "true when an admin must enrol MFA before doing anything else"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "MaintenanceWindow": {
+        "properties": {
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 7,
+            "minItems": 1
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "description": "Local start time HH:MM"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "maximum": 1440,
+            "minimum": 15
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "IANA time zone"
           }
         },
         "additionalProperties": false,
@@ -6837,6 +7152,295 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "Rollout": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/RolloutStage"
+            },
+            "type": "array"
+          },
+          "max_failures": {
+            "type": "integer"
+          },
+          "max_failure_percent": {
+            "type": "integer"
+          },
+          "maintenance_window": {
+            "$ref": "#/components/schemas/MaintenanceWindow"
+          },
+          "allow_downgrade": {
+            "type": "boolean"
+          },
+          "reboot": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "stage": {
+            "type": "integer",
+            "description": "Index of the current stage"
+          },
+          "stage_started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status_reason": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RolloutDetail": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/RolloutStage"
+            },
+            "type": "array"
+          },
+          "max_failures": {
+            "type": "integer"
+          },
+          "max_failure_percent": {
+            "type": "integer"
+          },
+          "maintenance_window": {
+            "$ref": "#/components/schemas/MaintenanceWindow"
+          },
+          "allow_downgrade": {
+            "type": "boolean"
+          },
+          "reboot": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "stage": {
+            "type": "integer",
+            "description": "Index of the current stage"
+          },
+          "stage_started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status_reason": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RolloutSummary"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/RolloutDevice"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RolloutDevice": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "reboot_pending": {
+            "type": "boolean"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RolloutInput": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string",
+            "description": "Published TUF target path"
+          },
+          "group_id": {
+            "type": "string",
+            "description": "Only devices in this group (default: every active device)"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/RolloutStage"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "minItems": 1,
+            "description": "Strictly increasing percentages ending at 100"
+          },
+          "max_failures": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Pause when more devices fail (default 0: the first failure pauses)"
+          },
+          "max_failure_percent": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 0,
+            "description": "Also pause when this share of finished devices failed (0 = off)"
+          },
+          "maintenance_window": {
+            "$ref": "#/components/schemas/MaintenanceWindow"
+          },
+          "allow_downgrade": {
+            "type": "boolean",
+            "description": "Let devices install an older version than they run"
+          },
+          "reboot": {
+            "type": "boolean",
+            "description": "Let devices reboot after installing (default true)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "target",
+          "stages"
+        ]
+      },
+      "RolloutStage": {
+        "properties": {
+          "percent": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 1
+          },
+          "soak_minutes": {
+            "type": "integer",
+            "maximum": 10080,
+            "minimum": 0,
+            "description": "Wait after every device in the stage finished"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RolloutSummary": {
+        "properties": {
+          "eligible": {
+            "type": "integer",
+            "description": "Active devices the rollout covers"
+          },
+          "in_stage": {
+            "type": "integer",
+            "description": "Devices offered the update so far (current stage)"
+          },
+          "installed": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "rejected": {
+            "type": "integer"
+          },
+          "in_progress": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "integer",
+            "description": "In the stage but not reported yet (offline"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "RuleInput": {
         "properties": {
           "name": {
@@ -7158,6 +7762,59 @@
           "name",
           "role"
         ]
+      },
+      "UpdateOffer": {
+        "properties": {
+          "rollout_id": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "allow_downgrade": {
+            "type": "boolean"
+          },
+          "reboot": {
+            "type": "boolean"
+          },
+          "window_end": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "UpdateStatus": {
+        "properties": {
+          "rollout_id": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "downloading",
+              "installing",
+              "installed",
+              "failed",
+              "rejected"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "version": {
+            "type": "string"
+          },
+          "reboot_pending": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "User": {
         "properties": {

@@ -11,6 +11,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/openapi"
+	"github.com/gencore/ngfw/pkg/tufrepo"
 )
 
 // RoleDevice marks device-channel routes: the caller is an enrolled device proven by its client
@@ -263,8 +264,13 @@ func (s *Server) deviceRoutes() []Route {
 				if err := decode(r, &hb); err != nil {
 					return nil, err
 				}
-				if len(hb.Checks) > 64 || len(hb.AgentVersion) > 64 || len(hb.Hostname) > 253 {
+				if len(hb.Checks) > 64 || len(hb.AgentVersion) > 64 || len(hb.Hostname) > 253 || len(hb.Installed) > 8 {
 					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "heartbeat fields too large")
+				}
+				for k, v := range hb.Installed {
+					if !tufrepo.IsClass(k) || len(v) > 64 {
+						return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "installed: unknown class %q or version too long", k)
+					}
 				}
 				p := principal(r.Context())
 				if err := s.b.RecordHeartbeat(r.Context(), p.TokenID, hb); err != nil {
@@ -278,6 +284,13 @@ func (s *Server) deviceRoutes() []Route {
 					reply.DesiredVersion, reply.DesiredHash = v.Version, v.ContentHash
 				} else if !errors.Is(err, store.ErrNotFound) {
 					return nil, err
+				}
+				if s.release != nil {
+					offers, err := s.release.Offers(r.Context(), p.TokenID)
+					if err != nil {
+						return nil, err
+					}
+					reply.Updates = offers
 				}
 				return reply, nil
 			}},

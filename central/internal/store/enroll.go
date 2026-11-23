@@ -322,8 +322,14 @@ func (s *Store) RenewCertificate(ctx context.Context, id, presented, csr string,
 // RecordHeartbeat stores reported device state.
 func (s *Store) RecordHeartbeat(ctx context.Context, id string, hb enroll.Heartbeat) error {
 	health, _ := json.Marshal(Health{Healthy: hb.Healthy, Checks: hb.Checks})
+	var installed *string // nil keeps the stored value (agents without an updater send none)
+	if hb.Installed != nil {
+		b, _ := json.Marshal(hb.Installed)
+		v := string(b)
+		installed = &v
+	}
 	_, err := s.pool.Exec(ctx, `UPDATE devices SET last_seen = now(), agent_version = $2, running_version = $3, hostname = $4, health = $5::jsonb,
-		running_hash = CASE WHEN $6 <> '' THEN $6 ELSE running_hash END WHERE id = $1`,
-		id, hb.AgentVersion, hb.RunningVersion, hb.Hostname, string(health), hb.RunningHash)
+		running_hash = CASE WHEN $6 <> '' THEN $6 ELSE running_hash END, installed = COALESCE($7::jsonb, installed) WHERE id = $1`,
+		id, hb.AgentVersion, hb.RunningVersion, hb.Hostname, string(health), hb.RunningHash, installed)
 	return mapErr(err)
 }

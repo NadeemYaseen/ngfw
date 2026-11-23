@@ -47,8 +47,9 @@ services:
       GENCORE_CENTRAL_SECRETS_KEY_FILE: /run/secrets/secrets-key   # seals TOTP and IdP secrets (ADR-0016)
       GENCORE_CENTRAL_PUBLIC_URL: ${CENTRAL_PUBLIC_URL:-}           # https://central.example.com; enables OIDC login
       GENCORE_CENTRAL_CLICKHOUSE_URL: ${CENTRAL_CLICKHOUSE_URL:-}   # enables the telemetry ingest gateway
+      GENCORE_CENTRAL_RELEASE_DIR: /var/lib/gencore-central/release # TUF release service (ADR-0022)
     secrets: [db-url, secrets-key]
-    volumes: [ca:/var/lib/gencore-central/ca]
+    volumes: [ca:/var/lib/gencore-central/ca, release:/var/lib/gencore-central/release]
     ports: ["127.0.0.1:8080:8080", "8443:8443"]
     read_only: true
     cap_drop: [ALL]
@@ -63,4 +64,5 @@ secrets:
 volumes:
   pgdata: {}
   ca: {}
+  release: {}
   chdata: {}

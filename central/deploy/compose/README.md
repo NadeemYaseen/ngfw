@@ -21,3 +21,13 @@ certificates from the device CA) is published so appliances can enrol and connec
 in the `ca` volume, so back it up. Put a TLS reverse proxy in front of it, or mount a
 certificate and set `GENCORE_CENTRAL_TLS_CERT` and `GENCORE_CENTRAL_TLS_KEY`. The
 `pg-password`, `db-url` and `secrets-key` files are secrets; they are git-ignored.
+
+## Releases and rollouts (CEN-05)
+
+1. Run `docker compose run --rm central init-release` once. It prints Central's online TUF key.
+   The release team builds the root with this key (`gencore-release init --online-key`).
+2. Ship the same `1.root.json` in appliance images as `/usr/share/gencore/tuf/root.json`.
+3. Publish with `gencore-release publish --central http://127.0.0.1:8080` and an admin token.
+   Artefacts land in the `release` volume, so back it up with the database.
+4. Start a rollout with `POST /api/v1/rollouts`. Enrolled appliances receive the offer in their
+   heartbeat and verify everything against their own root before installing.

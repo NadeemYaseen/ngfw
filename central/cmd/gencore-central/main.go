@@ -40,6 +40,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // maintenance windows name IANA zones; do not depend on the image's tzdata
 
 	"github.com/gencore/ngfw/central/internal/alerting"
 	"github.com/gencore/ngfw/central/internal/api"
@@ -335,6 +336,15 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 			rel.MaxBlob = n
 		}
 		go rel.Run(ctx, 5*time.Minute)
+		every := time.Minute
+		if v := os.Getenv("GENCORE_CENTRAL_ROLLOUT_INTERVAL"); v != "" {
+			d, err := time.ParseDuration(v)
+			if err != nil || d < time.Second {
+				return fmt.Errorf("GENCORE_CENTRAL_ROLLOUT_INTERVAL: %q is not a duration of at least 1s", v)
+			}
+			every = d
+		}
+		go rel.RunRollouts(ctx, every)
 		log.Info("release service enabled", "dir", dir)
 	} else {
 		log.Info("GENCORE_CENTRAL_RELEASE_DIR not set: the release service is disabled")

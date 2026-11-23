@@ -186,7 +186,7 @@ func pinnedClient(caCert *x509.Certificate, getCert func(*tls.CertificateRequest
 	pool := x509.NewCertPool()
 	pool.AddCert(caCert)
 	tc := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, GetClientCertificate: getCert}
-	return &http.Client{Transport: &http.Transport{TLSClientConfig: tc, ForceAttemptHTTP2: true}, Timeout: 30 * time.Second}
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: tc, ForceAttemptHTTP2: true, ResponseHeaderTimeout: 30 * time.Second}, Timeout: 30 * time.Second}
 }
 
 type apiError struct {
@@ -346,6 +346,39 @@ type Client struct {
 
 	applier  ConfigApplier
 	cfgState configState
+	updater  UpdateHandler
+}
+
+// UpdateHandler installs offered updates (agent/internal/updater, ADR-0022 §6).
+type UpdateHandler interface {
+	// Handle starts an offer without blocking the heartbeat loop.
+	Handle(ctx context.Context, o enroll.UpdateOffer)
+	// Installed is the installed version per artefact class.
+	Installed() map[string]string
+}
+
+// SetUpdater enables update offers.
+func (c *Client) SetUpdater(h UpdateHandler) {
+	c.mu.Lock()
+	c.updater = h
+	c.mu.Unlock()
+}
+
+// ReportUpdate sends an update status to Central.
+func (c *Client) ReportUpdate(ctx context.Context, st enroll.UpdateStatus) error {
+	_, _, err := postJSON(ctx, c.http, c.st.URL+enroll.PathUpdateStatus, st, nil)
+	return err
+}
+
+// TUFURLs are the metadata and targets locations on the device channel.
+func (c *Client) TUFURLs() (metadataURL, targetsURL string) {
+	return c.st.URL + enroll.PathTUF, c.st.URL + enroll.PathTUF + "/targets"
+}
+
+// TransferClient shares the device-certificate transport but has no overall timeout, for
+// artefact downloads that the caller bounds with its context.
+func (c *Client) TransferClient() *http.Client {
+	return &http.Client{Transport: c.http.Transport}
 }
 
 // Open loads the state of an enrolled device.
@@ -521,7 +554,11 @@ func (c *Client) Run(ctx context.Context, report func(context.Context) enroll.He
 		if c.applier != nil {
 			hb.RunningHash, hb.AppliedVersion = c.applier.RunningContentHash(), c.cfgState.AppliedVersion
 		}
+		upd := c.updater
 		c.mu.Unlock()
+		if upd != nil {
+			hb.Installed = upd.Installed()
+		}
 		reply, err := c.Heartbeat(ctx, hb)
 		var ae *apiError
 		switch {
@@ -532,6 +569,13 @@ func (c *Client) Run(ctx context.Context, report func(context.Context) enroll.He
 			}
 			if err := c.Sync(ctx, reply); err != nil {
 				c.log.Warn("configuration sync failed", "err", err)
+			}
+			for _, o := range reply.Updates {
+				if upd != nil {
+					upd.Handle(ctx, o)
+				} else {
+					c.log.Warn("Central offered an update but the updater is not enabled", "target", o.Target)
+				}
 			}
 			renewAt, perr := time.Parse(time.RFC3339, reply.RenewAfter)
 			if perr == nil && time.Now().After(renewAt) {

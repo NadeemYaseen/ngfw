@@ -18,7 +18,7 @@ COPY --from=web /src/web/dist ./web/dist
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/gencore-central ./central/cmd/gencore-central
 # Owned by the runtime user so a fresh named volume mounted here inherits writable ownership.
-RUN mkdir -p /out/state/ca && chmod 700 /out/state/ca
+RUN mkdir -p /out/state/ca /out/state/release && chmod 700 /out/state/ca && chmod 750 /out/state/release
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/gencore-central /usr/bin/gencore-central

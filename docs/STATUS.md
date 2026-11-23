@@ -8,13 +8,13 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0021. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0022. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
      pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
      remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now.
-     Central: CEN-05 staged rollouts, CEN-06 telemetry ingest (gRPC streams on the device
+     Central: rollout pages for CEN-05 (UI-08), CEN-06 telemetry ingest (gRPC streams on the device
      listener), UI-08 Central UI; SAML/WebAuthn and the CEN-04 follow-ups (secret distribution,
      AGT-07 local override) after that. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
@@ -26,6 +26,54 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-23 — CEN-05 release service and rollouts, AGT-08 updater, CI on hosted runners (Claude)
+
+- ADR-0022. Central is a TUF mirror and holds only the online snapshot and timestamp key. That
+  key is created by `gencore-central init-release` and sealed with the secrets key file. The
+  release runner keeps root, targets and the per-class delegation keys.
+- `pkg/tufrepo` holds the shared pieces:
+  - the role layout, `custom.gencore` target fields and version ordering;
+  - development Ed25519 keys and a repository working copy;
+  - verification of uploads: thresholds, root chain, rollback, expiry, one terminating
+    delegation per class, and target class matching its delegation;
+  - snapshot and timestamp signing.
+- `pkg/tufrepo/tuftest` is an in-memory mirror for tests.
+- Central (`internal/release`, migrations 008 and 009):
+  - root install, metadata import under a cluster-wide lock, and automatic re-signing (snapshot
+    on change or every 3 days, timestamp every 6 hours);
+  - artefacts stored by SHA-256 and checked on upload;
+  - device-channel TUF serving, with transfer deadlines sized to the artefact.
+- Rollouts:
+  - stable per-device buckets and stages with soak time;
+  - auto-pause on failure thresholds;
+  - maintenance windows in IANA time zones, including windows that cross midnight;
+  - one active rollout per class, operator pause, resume and cancel;
+  - offers in the heartbeat reply and per-device status. Heartbeats report installed versions.
+- `gencore-release` CLI: init, add, remove, resign, rotate-online, publish and list (`make
+  release-tool`). Compose and Helm gained the release volume.
+- Agent (`internal/updater`):
+  - TUF refresh against the device's own root, which follows root rotation;
+  - class, RAUC compatible, minimum agent version and downgrade checks;
+  - streamed download with length and SHA-256 checks;
+  - installers: `rauc install` (reboot only when the rollout allows it and the window is open)
+    and GeoIP (validated, atomic swap);
+  - retries of failed offers.
+  - A custom go-tuf fetcher avoids the library's retry on 404, which cost 2 s per refresh.
+- Tests:
+  - the go-tuf client against the repository and against Central on PostgreSQL;
+  - the negative matrix from the signing plan;
+  - the rollout lifecycle;
+  - updater rejects and failures;
+  - an end-to-end run with the real `gencore-central` binary and an enrolled agent, from signing
+    to installed to the rollout completing.
+- Two new fuzz targets (TUF metadata import, target fields) ran 30 s each with no findings.
+- Bug found by the tests and fixed: a rollout report naming a different target was accepted once
+  the device already had a row.
+- CI: `ci.yml` triggered on `main`, but the branch is `master`, so it now triggers on `master`.
+  The VPP build (`dataplane.yml`) runs on GitHub-hosted runners after freeing disk, on
+  `dataplane/` changes, weekly and on demand. The fuzz job is weekly too, to stay inside free
+  Actions minutes. No self-hosted runner is needed before lab performance work (LAB-01).
 
 ### 2026-11-23 — SEC-03 fuzzing runs, nightly fuzz job, backup KDF cap (Claude)
 

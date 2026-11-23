@@ -48,7 +48,7 @@ These lived in `~/.claude/.../memory/` on the old VM, which is not in git.
 3. **Session routine:** read `docs/STATUS.md` and the task table first. Add a dated entry to
    STATUS and update task rows (`todo`, `doing`, `done`) with every piece of work.
 4. **Decided ADRs are never edited.** Write a new ADR that supersedes them. The next free number
-   is **0022**.
+   is **0023**.
 5. **Commits:** conventional commits. The old VM committed with
    `git -c core.hooksPath=/dev/null commit`. On the new VM, ordinary `git commit` is fine if
    hooks work. Gate commits on green tests (`go test … && git commit`, never `;`).
@@ -81,10 +81,12 @@ Scale numbers measured with `agent/cmd/gencore-fleetsim` are in
 
 ## 4. Good next tasks (no hardware needed)
 
-1. **SEC-03 fuzzing:** done for the Go side (12 targets, nightly job, 2026-11-23). Only the C
+1. **SEC-03 fuzzing:** done for the Go side (14 targets, weekly job, 2026-11-23). Only the C
    plugin harnesses remain, after DP-03.
-2. **CEN-05 + AGT-08:** release service and updater using TUF (ADR-0019, go-tuf already
-   registered).
+2. **CEN-05 + AGT-08 follow-ups** (core done 2026-11-23, ADR-0022):
+   - rollout and release pages in the Central UI (UI-08) and the appliance updates page (UI-02);
+   - TEL-08 GeoIP delivered through TUF in place of the direct download;
+   - standalone mirror-URL mode for appliances without Central.
 3. **AGT-07 local-override mode:** the appliance refuses Central pushes when the operator sets
    it.
 4. **CEN-03 rest:** SAML and WebAuthn.
@@ -100,7 +102,7 @@ Scale numbers measured with `agent/cmd/gencore-fleetsim` are in
 - Central session cookies are `Secure`. Use HTTPS, or localhost in a browser; curl over HTTP
   drops them.
 - Web lint forbids setState inside effects. Use key-remount patterns, as the existing pages do.
-- The VM needs gcc (`apt-get install gcc`) for `go test -race`.
+- The VM needs gcc and make (`apt-get install gcc make`); gcc is for `go test -race`.
 - ClickHouse needs PCLMULQDQ and SSE4.2. A QEMU VM with the default `qemu64` CPU model crashes it
   with "Illegal instruction". Set the VM CPU model to `host` (host passthrough) to run the
   ClickHouse tests locally.

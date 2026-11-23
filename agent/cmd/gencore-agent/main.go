@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -48,6 +49,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
+	"github.com/gencore/ngfw/agent/internal/updater"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/agent/internal/vppmetrics"
@@ -56,6 +58,7 @@ import (
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/geoip"
 	"github.com/gencore/ngfw/pkg/syslogfwd"
+	"github.com/gencore/ngfw/pkg/tufrepo"
 	webui "github.com/gencore/ngfw/web"
 )
 
@@ -228,6 +231,9 @@ func run(args []string, stdout, stderr *os.File) int {
 	if cc, err := central.Open(cfg.DataDir, log); err == nil {
 		checks.Register("central", cc.Health)
 		cc.SetApplier(storeApplier{store})
+		if u := setupUpdater(cfg, log, cc); u != nil {
+			cc.SetUpdater(u)
+		}
 		components++
 		go func() {
 			errCh <- wrap("central device channel", cc.Run(ctx, func(ctx context.Context) enroll.Heartbeat {
@@ -785,6 +791,45 @@ func geoEnricher(cfg agentcfg.Config, log *slog.Logger) func(netip.Addr) (string
 		r := h.Lookup(a)
 		return r.Country, r.ASN
 	}
+}
+
+// setupUpdater builds the TUF updater for an enrolled device (AGT-08, ADR-0022 §6). Without the
+// image's seed root it stays off: there is nothing to verify updates against.
+func setupUpdater(cfg agentcfg.Config, log *slog.Logger, cc *central.Client) *updater.Updater {
+	uc := cfg.Updates
+	if uc.Disabled {
+		return nil
+	}
+	if _, err := os.Stat(uc.SeedRoot); err != nil {
+		log.Info("no TUF seed root; updates from Central are disabled", "seed_root", uc.SeedRoot)
+		return nil
+	}
+	installers := map[string]updater.Installer{
+		tufrepo.ClassGeoIP: updater.GeoIP{Country: cfg.Telemetry.GeoIPCountryFile, ASN: cfg.Telemetry.GeoIPASNFile},
+	}
+	compatible := uc.Compatible
+	if compatible == "" {
+		if c, err := updater.ReadCompatible(uc.RAUCSystemConf); err == nil {
+			compatible = c
+		}
+	}
+	if _, err := exec.LookPath(uc.RAUCCommand); err == nil && compatible != "" {
+		installers[tufrepo.ClassOS] = updater.RAUC{Command: uc.RAUCCommand}
+	} else {
+		log.Info("RAUC not available; GencoreOS bundles will be refused", "rauc", uc.RAUCCommand, "compatible", compatible)
+	}
+	metaURL, targetsURL := cc.TUFURLs()
+	u, err := updater.New(updater.Options{
+		Dir: filepath.Join(cfg.DataDir, "updater"), SeedRoot: uc.SeedRoot, MetadataURL: metaURL, TargetsURL: targetsURL,
+		HTTP: cc.TransferClient(), AgentVersion: version.Version, Compatible: compatible, Installers: installers,
+		Report: cc.ReportUpdate, RebootCommand: uc.RebootCommand, Log: log,
+	})
+	if err != nil {
+		log.Error("updater disabled", "err", err)
+		return nil
+	}
+	log.Info("updater enabled", "compatible", compatible, "installed", u.Installed())
+	return u
 }
 
 // storeApplier commits Central configuration (ADR-0018) with commit-confirmed so a push that

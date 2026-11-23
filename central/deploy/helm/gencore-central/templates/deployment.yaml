@@ -48,6 +48,12 @@ spec:
             - name: GENCORE_CENTRAL_SECRETS_KEY_FILE
               value: /var/run/gencore-central/secrets-key/key
             {{- end }}
+            {{- if .Values.release.existingClaim }}
+            - name: GENCORE_CENTRAL_RELEASE_DIR
+              value: /var/lib/gencore-central/release
+            - name: GENCORE_CENTRAL_RELEASE_MAX_BLOB
+              value: {{ .Values.release.maxBlobBytes | int64 | quote }}
+            {{- end }}
             {{- if .Values.deviceCA.existingSecret }}
             - name: GENCORE_CENTRAL_CA_DIR
               value: /var/lib/gencore-central/ca
@@ -67,8 +73,11 @@ spec:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5
           resources: {{- toYaml .Values.resources | nindent 12 }}
-          {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret .Values.clickhouse.passwordSecret }}
+          {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret .Values.clickhouse.passwordSecret .Values.release.existingClaim }}
           volumeMounts:
+            {{- if .Values.release.existingClaim }}
+            - { name: release, mountPath: /var/lib/gencore-central/release }
+            {{- end }}
             {{- if .Values.deviceCA.existingSecret }}
             - { name: device-ca, mountPath: /var/lib/gencore-central/ca, readOnly: true }
             {{- end }}
@@ -83,8 +92,13 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
-      {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret .Values.clickhouse.passwordSecret }}
+      {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret .Values.clickhouse.passwordSecret .Values.release.existingClaim }}
       volumes:
+        {{- if .Values.release.existingClaim }}
+        - name: release
+          persistentVolumeClaim:
+            claimName: {{ .Values.release.existingClaim }}
+        {{- end }}
         {{- if .Values.deviceCA.existingSecret }}
         - name: device-ca
           secret:

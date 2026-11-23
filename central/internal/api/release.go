@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/release"
+	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/openapi"
 	"github.com/gencore/ngfw/pkg/tufrepo"
@@ -169,11 +170,119 @@ func (s *Server) releaseRoutes() []Route {
 	}
 }
 
+// RolloutInput creates a rollout.
+type RolloutInput struct {
+	Name              string                   `json:"name" jsonschema:"required"`
+	Target            string                   `json:"target" jsonschema:"required,description=Published TUF target path"`
+	GroupID           *string                  `json:"group_id,omitempty" jsonschema:"description=Only devices in this group (default: every active device)"`
+	Stages            []store.RolloutStage     `json:"stages" jsonschema:"required,minItems=1,maxItems=10,description=Strictly increasing percentages ending at 100"`
+	MaxFailures       int                      `json:"max_failures,omitempty" jsonschema:"minimum=0,description=Pause when more devices fail (default 0: the first failure pauses)"`
+	MaxFailurePercent int                      `json:"max_failure_percent,omitempty" jsonschema:"minimum=0,maximum=100,description=Also pause when this share of finished devices failed (0 = off)"`
+	Window            *store.MaintenanceWindow `json:"maintenance_window,omitempty"`
+	AllowDowngrade    bool                     `json:"allow_downgrade,omitempty" jsonschema:"description=Let devices install an older version than they run"`
+	Reboot            *bool                    `json:"reboot,omitempty" jsonschema:"description=Let devices reboot after installing (default true)"`
+}
+
+var actionParam = openapi.Param{Name: "action", In: "path", Description: "pause, resume or cancel", Schema: map[string]any{"type": "string", "enum": []string{"pause", "resume", "cancel"}}}
+
+func (s *Server) rolloutRoutes() []Route {
+	return []Route{
+		{Method: "GET", Path: "/api/v1/rollouts", ID: "rollouts.list", Tag: "releases", Summary: "Rollouts, newest first", MinRole: RoleAuditor, Response: []store.Rollout{},
+			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
+				if err := s.needRelease(); err != nil {
+					return nil, err
+				}
+				return s.release.St.ListRollouts(r.Context(), 200)
+			}},
+		{Method: "POST", Path: "/api/v1/rollouts", ID: "rollouts.create", Tag: "releases", Summary: "Start a staged rollout of a published target", MinRole: RoleAdmin, Audit: true,
+			Request: RolloutInput{}, Response: store.Rollout{}, Status: http.StatusCreated,
+			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
+				if err := s.needRelease(); err != nil {
+					return nil, err
+				}
+				var in RolloutInput
+				if err := decode(r, &in); err != nil {
+					return nil, err
+				}
+				if in.GroupID != nil && !reUUID.MatchString(*in.GroupID) {
+					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "group_id must be a UUID")
+				}
+				if err := tufrepo.ValidPath(in.Target); err != nil {
+					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "%v", err)
+				}
+				reboot := in.Reboot == nil || *in.Reboot
+				ro, err := s.release.CreateRollout(r.Context(), store.Rollout{Name: in.Name, Target: in.Target, GroupID: in.GroupID, Stages: in.Stages,
+					MaxFailures: in.MaxFailures, MaxFailurePercent: in.MaxFailurePercent, Window: in.Window, AllowDowngrade: in.AllowDowngrade, Reboot: reboot,
+					CreatedBy: principal(r.Context()).Name})
+				if errors.Is(err, release.ErrInvalidRollout) {
+					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "%v", err)
+				}
+				return ro, err
+			}},
+		{Method: "GET", Path: "/api/v1/rollouts/{id}", ID: "rollouts.get", Tag: "releases", Summary: "A rollout with device counts and per-device status", MinRole: RoleAuditor,
+			Params: []openapi.Param{idParam}, Response: release.RolloutDetail{},
+			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
+				if err := s.needRelease(); err != nil {
+					return nil, err
+				}
+				id, err := pathID(r)
+				if err != nil {
+					return nil, err
+				}
+				return s.release.Rollout(r.Context(), id)
+			}},
+		{Method: "POST", Path: "/api/v1/rollouts/{id}/{action}", ID: "rollouts.transition", Tag: "releases", Summary: "Pause, resume or cancel a rollout (cancel needs admin)", MinRole: RoleOperator, Audit: true,
+			Params: []openapi.Param{idParam, actionParam}, Response: store.Rollout{},
+			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
+				if err := s.needRelease(); err != nil {
+					return nil, err
+				}
+				id, err := pathID(r)
+				if err != nil {
+					return nil, err
+				}
+				p := principal(r.Context())
+				action := r.PathValue("action")
+				if action == "cancel" && !p.global(RoleAdmin) {
+					return nil, forbidden(p, "cancel rollouts")
+				}
+				ro, err := s.release.Transition(r.Context(), id, action, p.Name)
+				if errors.Is(err, release.ErrInvalidRollout) {
+					return nil, errf(http.StatusConflict, "rollout.state", "%v", err)
+				}
+				return ro, err
+			}},
+	}
+}
+
 func (s *Server) deviceReleaseRoutes() []Route {
 	raw := func(desc, ct string) map[string]any {
 		return map[string]any{"description": desc, "content": map[string]any{ct: map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}}}}
 	}
 	return []Route{
+		{Method: "POST", Path: enroll.PathUpdateStatus, ID: "device.update_status", Tag: "device-channel", Summary: "Report progress on an update offer", MinRole: RoleDevice,
+			Request: enroll.UpdateStatus{},
+			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
+				if err := s.needRelease(); err != nil {
+					return nil, err
+				}
+				var st enroll.UpdateStatus
+				if err := decode(r, &st); err != nil {
+					return nil, err
+				}
+				switch st.State {
+				case enroll.UpdateDownloading, enroll.UpdateInstalling, enroll.UpdateInstalled, enroll.UpdateFailed, enroll.UpdateRejected:
+				default:
+					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "unknown state %q", st.State)
+				}
+				if !reUUID.MatchString(st.RolloutID) || len(st.Target) > 220 || len(st.Version) > 64 {
+					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "rollout_id must be a UUID; target and version bounded")
+				}
+				if len(st.Detail) > 1024 {
+					st.Detail = st.Detail[:1024]
+				}
+				return nil, s.release.Report(r.Context(), principal(r.Context()).TokenID, st)
+			}},
 		{Method: "GET", Path: enroll.PathTUF + "/{file}", ID: "device.tuf_metadata", Tag: "device-channel", Summary: "TUF metadata: timestamp.json or <version>.<role>.json (ADR-0022)", MinRole: RoleDevice,
 			Params:     []openapi.Param{{Name: "file", In: "path", Description: "Metadata file name", Schema: map[string]any{"type": "string"}}},
 			RawSuccess: raw("Signed TUF metadata", "application/json"),
