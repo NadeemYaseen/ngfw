@@ -4,15 +4,19 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { api, UNAUTHORIZED_EVENT } from './api'
 import type { Me } from './api'
+import { getAssertion } from './webauthn'
 
 type Status = 'loading' | 'anonymous' | 'authenticated'
 
-export type LoginResult = 'ok' | 'mfa_required'
+/** mfa_required carries the second factors the account can use (totp, webauthn). */
+export type LoginResult = { kind: 'ok' } | { kind: 'mfa_required'; methods: string[] }
 
 interface AuthState {
   status: Status
   me: Me | null
   login: (username: string, password: string, otp?: string) => Promise<LoginResult>
+  /** Password plus security key (ADR-0024). */
+  loginWithKey: (username: string, password: string) => Promise<void>
   logout: () => Promise<void>
   refresh: () => Promise<void>
 }
@@ -56,11 +60,24 @@ export function CentralAuthProvider({ children }: { children: ReactNode }) {
       try {
         await api.login(username, password, otp)
       } catch (e) {
-        if (e instanceof ApiError && e.code === 'auth.mfa_required') return 'mfa_required'
+        if (e instanceof ApiError && e.code === 'auth.mfa_required') {
+          const methods = (e.body as { mfa_methods?: string[] } | undefined)?.mfa_methods
+          return { kind: 'mfa_required', methods: methods?.length ? methods : ['totp'] }
+        }
         throw e
       }
       await refresh()
-      return 'ok'
+      return { kind: 'ok' }
+    },
+    [refresh],
+  )
+
+  const loginWithKey = useCallback(
+    async (username: string, password: string) => {
+      const begin = await api.webauthnLoginBegin(username, password)
+      const credential = await getAssertion(begin.options)
+      await api.webauthnLoginFinish(begin.challenge_id, credential)
+      await refresh()
     },
     [refresh],
   )
@@ -76,8 +93,8 @@ export function CentralAuthProvider({ children }: { children: ReactNode }) {
   }, [qc])
 
   const value = useMemo(
-    () => ({ status, me, login, logout, refresh }),
-    [status, me, login, logout, refresh],
+    () => ({ status, me, login, loginWithKey, logout, refresh }),
+    [status, me, login, loginWithKey, logout, refresh],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

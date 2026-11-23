@@ -57,7 +57,8 @@ func (s *Store) ComplianceSummary(ctx context.Context) (Compliance, error) {
 		(SELECT count(*) FROM users),
 		(SELECT count(*) FROM users WHERE disabled),
 		(SELECT count(DISTINCT u.id) FROM users u JOIN role_bindings b ON b.user_id = u.id
-		   WHERE b.role = 'admin' AND NOT u.disabled AND u.source = 'local' AND u.totp_sealed IS NULL),
+		   WHERE b.role = 'admin' AND NOT u.disabled AND u.source = 'local' AND u.totp_sealed IS NULL
+		     AND NOT EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = u.id)),
 		coalesce((SELECT value::boolean FROM settings WHERE key = 'require_admin_mfa'), false),
 		(SELECT count(*) FROM api_tokens WHERE revoked_at IS NULL AND expires_at IS NULL),
 		(SELECT count(*) FROM enrollment_tokens WHERE revoked_at IS NULL AND expires_at > now() AND auto_approve AND uses < max_uses),

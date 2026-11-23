@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0023. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0024. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
@@ -21,10 +21,44 @@ Update at the end of every working session. Newest entry first.
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
-  5. CEN-03 WebAuthn for Central sign-in; SAML after it.
+  5. CEN-03 SAML; then UI-03/UI-04 remaining forms.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-23 — CEN-03 WebAuthn security keys in Central (Claude)
+
+- **ADR-0024.** Security keys and platform passkeys are a second factor beside TOTP. The password
+  is still required. The relying party comes from `GENCORE_CENTRAL_PUBLIC_URL` (https). Each
+  ceremony is stored in PostgreSQL and can be used once, so any replica can finish it.
+- **Dependency:** go-webauthn v0.18.2 (BSD-3) and its indirect modules, all permissive and
+  recorded in the licence register.
+- **Central:**
+  - Migration 012 adds `webauthn_credentials` and `webauthn_challenges`.
+  - Users report `totp_enabled` and `security_keys`. `mfa_enabled` means either, and the
+    compliance view counts keys.
+  - The password check is shared by both sign-in paths: rate limit, lockout and failure
+    counting.
+  - `auth.mfa_required` lists `mfa_methods`.
+  - Routes: register begin and finish, list, password-confirmed delete, and sign-in begin and
+    finish.
+  - A clone warning (counter not advancing) is refused. An administrator cannot remove their
+    last factor under `require_admin_mfa`. The admin MFA reset clears keys too.
+- **UI:**
+  - The login page offers "Use security key" and/or the code field, as the account allows.
+  - A new Account security page covers TOTP set-up and removal, and adding, listing and
+    removing keys. Restricted administrators can reach it.
+  - A browser glue module converts between base64url JSON and `navigator.credentials`.
+- **Verification:** an API test drives the real server on PostgreSQL with a software
+  authenticator (ES256, `none` attestation, hand-encoded CBOR). It covers:
+  - registration, a replayed challenge and a duplicate key;
+  - `mfa_methods`, and a code sent for a key-only account;
+  - a wrong password, a phishing origin, a wrong key and a cloned counter;
+  - a successful sign-in, the removal policy, the admin reset, and no public URL.
+  
+  A store test covers expiry, purpose and ownership. Web: 80 tests (encoding, login with a
+  key, restricted registration, removal). All Central tests pass with `-race`, and
+  golangci-lint reports 0 issues.
 
 ### 2026-11-23 — AGT-07 local override mode (Claude)
 

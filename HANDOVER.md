@@ -48,7 +48,7 @@ These lived in `~/.claude/.../memory/` on the old VM, which is not in git.
 3. **Session routine:** read `docs/STATUS.md` and the task table first. Add a dated entry to
    STATUS and update task rows (`todo`, `doing`, `done`) with every piece of work.
 4. **Decided ADRs are never edited.** Write a new ADR that supersedes them. The next free number
-   is **0024**.
+   is **0025**.
 5. **Commits:** conventional commits. The old VM committed with
    `git -c core.hooksPath=/dev/null commit`. On the new VM, ordinary `git commit` is fine if
    hooks work. Gate commits on green tests (`go test … && git commit`, never `;`).
@@ -90,7 +90,7 @@ Scale numbers measured with `agent/cmd/gencore-fleetsim` are in
    - standalone mirror-URL mode for appliances without Central.
 3. **AGT-07 local override:** done (2026-11-23, ADR-0023). Still open in AGT-07: a gRPC
    stream for commands and lower push latency.
-4. **CEN-03 rest:** SAML and WebAuthn.
+4. **CEN-03 rest:** SAML (WebAuthn done 2026-11-23, ADR-0024).
 5. **UI-03/UI-04 rest:** BGP/OSPF, VPN, app objects, schedules forms.
 6. **CEN-07 rest:** scheduled reports (UI-09).
 

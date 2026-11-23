@@ -3,6 +3,7 @@ import { t } from '../i18n'
 import { CentralShell } from './Shell'
 import { DeviceDetail } from './pages/DeviceDetail'
 import { Devices } from './pages/Devices'
+import { Account } from './pages/Account'
 import { Alerts } from './pages/Alerts'
 import { Audit } from './pages/Audit'
 import { ConfigObjects } from './pages/ConfigObjects'
@@ -29,6 +30,7 @@ export function CentralApp() {
         <Route path="users" element={<Users />} />
         <Route path="audit" element={<Audit />} />
         <Route path="alerts" element={<Alerts />} />
+        <Route path="account" element={<Account />} />
         <Route path="releases" element={<Releases />} />
         <Route path="releases/rollouts/:id" element={<RolloutDetail />} />
         <Route path="enrollment" element={<Enrollment />} />

@@ -924,6 +924,107 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/auth/login/webauthn/begin": {
+      "post": {
+        "operationId": "auth.webauthn_login_begin",
+        "summary": "Security-key sign-in, step 1: check the password and get assertion options",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebAuthnLoginBegin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebAuthnBegin"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/login/webauthn/finish": {
+      "post": {
+        "operationId": "auth.webauthn_login_finish",
+        "summary": "Security-key sign-in, step 2: verify the assertion and start a session",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebAuthnLoginFinish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [],
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/auth/logout": {
       "post": {
         "operationId": "auth.logout",
@@ -1140,6 +1241,209 @@
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/mfa/webauthn": {
+      "get": {
+        "operationId": "auth.webauthn_list",
+        "summary": "The caller's security keys",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WebAuthnKey"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/mfa/webauthn/register/begin": {
+      "post": {
+        "operationId": "auth.webauthn_register_begin",
+        "summary": "Start registering a security key (options for navigator.credentials.create)",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebAuthnBegin"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/mfa/webauthn/register/finish": {
+      "post": {
+        "operationId": "auth.webauthn_register_finish",
+        "summary": "Finish registering a security key",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebAuthnRegister"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebAuthnKey"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/mfa/webauthn/{id}": {
+      "delete": {
+        "operationId": "auth.webauthn_delete",
+        "summary": "Remove one of the caller's security keys (password required)",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Security key id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
           }
         },
         "x-gencore-permission": "self",
@@ -4794,7 +5098,7 @@
     "/api/v1/users/{id}/mfa": {
       "delete": {
         "operationId": "users.mfa_reset",
-        "summary": "Remove a user's TOTP (lost authenticator)",
+        "summary": "Remove a user's TOTP and security keys (lost authenticator)",
         "tags": [
           "iam"
         ],
@@ -6436,6 +6740,12 @@
           },
           "problems": {
             "$ref": "#/components/schemas/Problems"
+          },
+          "mfa_methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,
@@ -6765,6 +7075,12 @@
           },
           "mfa_enabled": {
             "type": "boolean"
+          },
+          "totp_enabled": {
+            "type": "boolean"
+          },
+          "security_keys": {
+            "type": "integer"
           },
           "restricted": {
             "type": "boolean"
@@ -7866,7 +8182,14 @@
             "type": "boolean"
           },
           "mfa_enabled": {
+            "type": "boolean",
+            "description": "TOTP or at least one security key"
+          },
+          "totp_enabled": {
             "type": "boolean"
+          },
+          "security_keys": {
+            "type": "integer"
           },
           "locked_until": {
             "type": "string",
@@ -7946,6 +8269,91 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "WebAuthnBegin": {
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          },
+          "options": true
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebAuthnKey": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebAuthnLoginBegin": {
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "WebAuthnLoginFinish": {
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          },
+          "credential": {
+            "description": "PublicKeyCredential (toJSON form)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "challenge_id",
+          "credential"
+        ]
+      },
+      "WebAuthnRegister": {
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "description": "Label shown in the key list"
+          },
+          "credential": {
+            "description": "PublicKeyCredential (toJSON form)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "challenge_id",
+          "name",
+          "credential"
+        ]
       }
     },
     "securitySchemes": {

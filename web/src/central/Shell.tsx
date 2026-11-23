@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Outlet, useLocation } from 'react-router'
+import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router'
 import { Badge, Button } from '../design/components'
 import { useTheme } from '../design/theme/ThemeProvider'
 import { t } from '../i18n'
@@ -23,6 +23,7 @@ const NAV: Array<{ to: string; key: MessageKey; need?: (me: Me) => boolean }> = 
   },
   { to: '/users', key: 'central.nav.users', need: (me) => can(me, 'admin') },
   { to: '/audit', key: 'central.nav.audit', need: (me) => can(me, 'auditor') },
+  { to: '/account', key: 'central.nav.account' },
 ]
 
 /** Requires a session; restricted sessions (admin without MFA) see a notice instead of pages. */
@@ -83,7 +84,13 @@ export function CentralShell() {
         </Button>
       </header>
       <main id="main" className="gc-main" tabIndex={-1}>
-        {me?.restricted ? <p className="gc-empty">{t('central.restricted')}</p> : <Outlet />}
+        {me?.restricted && location.pathname !== '/account' ? (
+          <p className="gc-empty">
+            {t('central.restricted')} <Link to="/account">{t('central.account.title')}</Link>
+          </p>
+        ) : (
+          <Outlet />
+        )}
       </main>
     </div>
   )

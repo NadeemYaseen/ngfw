@@ -72,7 +72,22 @@ export interface Me {
   role: Role | ''
   bindings: Binding[]
   mfa_enabled: boolean
+  totp_enabled?: boolean
+  security_keys?: number
   restricted: boolean
+}
+
+/** A registered WebAuthn security key (ADR-0024). */
+export interface SecurityKey {
+  id: string
+  name: string
+  created_at: string
+  last_used_at: string | null
+}
+
+export interface WebAuthnBegin {
+  challenge_id: string
+  options: unknown
 }
 
 export interface Group {
@@ -408,6 +423,34 @@ export const api = {
       quiet401: true,
     }),
   logout: () => call<void>('/api/v1/auth/logout', { method: 'POST' }),
+  webauthnLoginBegin: (username: string, password: string) =>
+    call<WebAuthnBegin>('/api/v1/auth/login/webauthn/begin', {
+      method: 'POST',
+      body: { username, password },
+      quiet401: true,
+    }),
+  webauthnLoginFinish: (challenge_id: string, credential: unknown) =>
+    call<{ restricted: boolean }>('/api/v1/auth/login/webauthn/finish', {
+      method: 'POST',
+      body: { challenge_id, credential },
+      quiet401: true,
+    }),
+  securityKeys: () => call<SecurityKey[]>('/api/v1/auth/mfa/webauthn'),
+  registerKeyBegin: () =>
+    call<WebAuthnBegin>('/api/v1/auth/mfa/webauthn/register/begin', { method: 'POST' }),
+  registerKeyFinish: (challenge_id: string, name: string, credential: unknown) =>
+    call<SecurityKey>('/api/v1/auth/mfa/webauthn/register/finish', {
+      method: 'POST',
+      body: { challenge_id, name, credential },
+    }),
+  deleteKey: (id: string, password: string) =>
+    call<void>(`/api/v1/auth/mfa/webauthn/${id}`, { method: 'DELETE', body: { password } }),
+  totpSetup: () =>
+    call<{ secret: string; uri: string }>('/api/v1/auth/mfa/totp', { method: 'POST' }),
+  totpConfirm: (code: string) =>
+    call<void>('/api/v1/auth/mfa/totp/confirm', { method: 'POST', body: { code } }),
+  totpDisable: (password: string) =>
+    call<void>('/api/v1/auth/mfa/totp', { method: 'DELETE', body: { password } }),
   providers: () => call<Provider[]>('/api/v1/auth/oidc/providers', { quiet401: true }),
   groups: () => call<Group[]>('/api/v1/groups'),
   createGroup: (name: string, description: string) =>

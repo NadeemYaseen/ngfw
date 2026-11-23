@@ -35,18 +35,21 @@ type Binding struct {
 
 // User is a Central user (secrets never leave the store).
 type User struct {
-	ID          string     `json:"id"`
-	Username    string     `json:"username"`
-	DisplayName string     `json:"display_name"`
-	Email       string     `json:"email"`
-	Source      string     `json:"source" jsonschema:"enum=local,enum=oidc,enum=saml"`
-	Disabled    bool       `json:"disabled"`
-	MFAEnabled  bool       `json:"mfa_enabled"`
-	LockedUntil *time.Time `json:"locked_until"`
-	LastLogin   *time.Time `json:"last_login"`
-	CreatedBy   string     `json:"created_by"`
-	CreatedAt   time.Time  `json:"created_at"`
-	Bindings    []Binding  `json:"bindings"`
+	ID          string `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Email       string `json:"email"`
+	Source      string `json:"source" jsonschema:"enum=local,enum=oidc,enum=saml"`
+	Disabled    bool   `json:"disabled"`
+	MFAEnabled  bool   `json:"mfa_enabled" jsonschema:"description=TOTP or at least one security key"`
+	TOTPEnabled bool   `json:"totp_enabled"`
+	// SecurityKeys counts registered WebAuthn credentials (ADR-0024).
+	SecurityKeys int        `json:"security_keys"`
+	LockedUntil  *time.Time `json:"locked_until"`
+	LastLogin    *time.Time `json:"last_login"`
+	CreatedBy    string     `json:"created_by"`
+	CreatedAt    time.Time  `json:"created_at"`
+	Bindings     []Binding  `json:"bindings"`
 }
 
 // Credentials are the secret parts used during login.
@@ -58,11 +61,13 @@ type Credentials struct {
 	FailedLogins int
 }
 
-const userCols = `id::text, username, display_name, email, source, disabled, totp_sealed IS NOT NULL, locked_until, last_login, created_by, created_at`
+const userCols = `id::text, username, display_name, email, source, disabled,
+	(totp_sealed IS NOT NULL OR EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = users.id)), totp_sealed IS NOT NULL,
+	(SELECT count(*) FROM webauthn_credentials w WHERE w.user_id = users.id), locked_until, last_login, created_by, created_at`
 
 func scanUser(r pgx.Row) (User, error) {
 	var u User
-	err := r.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Source, &u.Disabled, &u.MFAEnabled, &u.LockedUntil, &u.LastLogin, &u.CreatedBy, &u.CreatedAt)
+	err := r.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Source, &u.Disabled, &u.MFAEnabled, &u.TOTPEnabled, &u.SecurityKeys, &u.LockedUntil, &u.LastLogin, &u.CreatedBy, &u.CreatedAt)
 	return u, mapErr(err)
 }
 
@@ -210,7 +215,7 @@ func (s *Store) UserByName(ctx context.Context, username string) (User, Credenti
 	var last int64
 	var u User
 	err := s.pool.QueryRow(ctx, `SELECT `+userCols+`, password_hash, totp_sealed, totp_pending_sealed, totp_last_step, failed_logins FROM users WHERE username = $1`, username).
-		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Source, &u.Disabled, &u.MFAEnabled, &u.LockedUntil, &u.LastLogin, &u.CreatedBy, &u.CreatedAt, &hash, &sealed, &pending, &last, &c.FailedLogins)
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Source, &u.Disabled, &u.MFAEnabled, &u.TOTPEnabled, &u.SecurityKeys, &u.LockedUntil, &u.LastLogin, &u.CreatedBy, &u.CreatedAt, &hash, &sealed, &pending, &last, &c.FailedLogins)
 	if err != nil {
 		return User{}, c, mapErr(err)
 	}

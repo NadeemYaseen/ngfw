@@ -8,10 +8,11 @@ import { t } from '../../i18n'
 import '../../pages/auth/auth.css'
 import { api } from '../api'
 import { useCentralAuth } from '../auth'
+import { webauthnSupported } from '../webauthn'
 
 /** Sign-in: password with a TOTP step when the account has MFA, plus one button per OIDC provider. */
 export function CentralLogin() {
-  const { status, login } = useCentralAuth()
+  const { status, login, loginWithKey } = useCentralAuth()
   const location = useLocation()
   const providers = useQuery({
     queryKey: ['central', 'providers'],
@@ -21,7 +22,10 @@ export function CentralLogin() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [otp, setOtp] = useState('')
-  const [needOtp, setNeedOtp] = useState(false)
+  // Second factors offered after the password (from auth.mfa_required).
+  const [methods, setMethods] = useState<string[]>([])
+  const needOtp = methods.includes('totp')
+  const offerKey = methods.includes('webauthn')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -30,23 +34,46 @@ export function CentralLogin() {
     return <Navigate to={from && from !== '/login' ? from : '/devices'} replace />
   }
 
+  const showError = (err: unknown) => {
+    if (err instanceof ApiError) {
+      if (err.code === 'auth.invalid_otp') {
+        setOtp('')
+        setError(t('login.invalidOtp'))
+      } else if (err.code === 'auth.locked') setError(t('login.locked'))
+      else if (err.code === 'auth.rate_limited') setError(t('login.rateLimited'))
+      else if (err.code === 'auth.webauthn_failed' || err.code === 'webauthn.challenge_invalid')
+        setError(t('central.keys.loginFailed'))
+      else if (err.status === 401) setError(t('login.invalid'))
+      else setError(err.message)
+    } else if (err instanceof DOMException) setError(t('central.keys.cancelled'))
+    else setError(t('common.error'))
+  }
+
+  const onKey = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await loginWithKey(username.trim().toLowerCase(), password)
+    } catch (err) {
+      showError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
     setError(null)
     try {
-      const r = await login(username.trim().toLowerCase(), password, needOtp ? otp : undefined)
-      if (r === 'mfa_required') setNeedOtp(true)
+      const r = await login(
+        username.trim().toLowerCase(),
+        password,
+        needOtp && otp ? otp : undefined,
+      )
+      if (r.kind === 'mfa_required') setMethods(r.methods)
     } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.code === 'auth.invalid_otp') {
-          setOtp('')
-          setError(t('login.invalidOtp'))
-        } else if (err.code === 'auth.locked') setError(t('login.locked'))
-        else if (err.code === 'auth.rate_limited') setError(t('login.rateLimited'))
-        else if (err.status === 401) setError(t('login.invalid'))
-        else setError(err.message)
-      } else setError(t('common.error'))
+      showError(err)
     } finally {
       setBusy(false)
     }
@@ -91,14 +118,29 @@ export function CentralLogin() {
               autoFocus
             />
           )}
+          {offerKey && !webauthnSupported() && (
+            <Alert tone="warning">{t('central.keys.unsupported')}</Alert>
+          )}
           <div className="gc-form__actions">
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={busy || !username || !password || (needOtp && otp.length !== 6)}
-            >
-              {busy ? t('common.loading') : t('login.submit')}
-            </Button>
+            {offerKey && (
+              <Button
+                type="button"
+                variant={needOtp ? 'secondary' : 'primary'}
+                onClick={() => void onKey()}
+                disabled={busy || !username || !password || !webauthnSupported()}
+              >
+                {t('central.keys.useKey')}
+              </Button>
+            )}
+            {(!offerKey || needOtp) && (
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={busy || !username || !password || (needOtp && otp.length !== 6)}
+              >
+                {busy ? t('common.loading') : t('login.submit')}
+              </Button>
+            )}
           </div>
           {(providers.data ?? []).length > 0 && (
             <div className="gc-form" aria-label={t('central.login.sso')}>

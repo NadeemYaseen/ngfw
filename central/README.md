@@ -82,6 +82,20 @@ The login page links to `/api/v1/auth/oidc/<id>/start?return_to=/`. Users are cr
 login. With mappings, their bindings follow their IdP groups at every login. Keep one local admin
 as break-glass access.
 
+## Security keys (WebAuthn, ADR-0024)
+
+Users can add hardware security keys or platform passkeys as a second factor, alongside or
+instead of TOTP. Use **Account security** in the web UI, or the `/api/v1/auth/mfa/webauthn`
+routes. The password is still required. After it, the login page offers whichever factors the
+account has: `auth.mfa_required` lists them in `mfa_methods`.
+
+The relying party is the host of `GENCORE_CENTRAL_PUBLIC_URL`. It must be `https`; `localhost`
+is accepted for development. Changing that host invalidates all registered keys.
+
+An admin can clear a user's TOTP and keys with `DELETE /api/v1/users/{id}/mfa`, for a lost
+key. While `require_admin_mfa` is on, an administrator cannot remove their own last second
+factor.
+
 ## Managing appliance configuration (ADR-0018)
 
 A device's document is compiled from three layers. The template comes first, a full appliance
@@ -125,7 +139,7 @@ They then need no ClickHouse credentials. In compose, start ClickHouse with
 | `GENCORE_CENTRAL_DEVICE_LISTEN` | device listener address (default `:8443`) |
 | `GENCORE_CENTRAL_DEVICE_HOSTNAMES` | comma-separated names and IPs in the listener's certificate |
 | `GENCORE_CENTRAL_SECRETS_KEY_FILE` | 64 hex characters that seal TOTP and IdP client secrets; without it they cannot be stored |
-| `GENCORE_CENTRAL_PUBLIC_URL` | external base URL; required for OIDC login |
+| `GENCORE_CENTRAL_PUBLIC_URL` | external base URL; required for OIDC login and security keys (WebAuthn relying party) |
 | `GENCORE_CENTRAL_CLICKHOUSE_URL`, `_USER`, `_PASSWORD_FILE` | telemetry store; enables the ingest gateway and ClickHouse migrations |
 
 ## Tests

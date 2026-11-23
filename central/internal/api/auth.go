@@ -63,6 +63,23 @@ type LoginRequest struct {
 	OTP      string `json:"otp,omitempty" jsonschema:"description=TOTP code; required when the account has MFA (the first attempt without it answers auth.mfa_required)"`
 }
 
+// mfaRequiredError answers a password-only login of an account with a second factor; the client
+// learns which methods to offer.
+type mfaRequiredError struct {
+	*httpError
+	Methods []string
+}
+
+// keepAdminMFA refuses removing an administrator's last second factor under require_admin_mfa.
+func (s *Server) keepAdminMFA(r *http.Request, u store.User) error {
+	for _, b := range u.Bindings {
+		if req, _ := s.b.Setting(r.Context(), "require_admin_mfa"); req && b.Role == RoleAdmin {
+			return errf(http.StatusConflict, "auth.mfa_required_by_policy", "administrators must keep a second factor while require_admin_mfa is on")
+		}
+	}
+	return nil
+}
+
 // LoginResponse carries the session.
 type LoginResponse struct {
 	Token      string     `json:"token" jsonschema:"description=Session token (gcs_…) for API clients; browsers use the cookie"`
@@ -80,7 +97,10 @@ type Me struct {
 	Role       string          `json:"role" jsonschema:"description=Global role (empty when only group-scoped)"`
 	Bindings   []store.Binding `json:"bindings"`
 	MFAEnabled bool            `json:"mfa_enabled"`
-	Restricted bool            `json:"restricted"`
+	// TOTPEnabled and SecurityKeys say which second factors the user has (ADR-0024).
+	TOTPEnabled  bool `json:"totp_enabled"`
+	SecurityKeys int  `json:"security_keys"`
+	Restricted   bool `json:"restricted"`
 }
 
 // PasswordChange changes the caller's password.
@@ -130,44 +150,70 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, value string, maxAge in
 
 var errBadCredentials = errf(http.StatusUnauthorized, "auth.invalid_credentials", "user name or password is wrong")
 
+// checkPassword is the first factor shared by password and security-key sign-in: per-address
+// rate limit, constant-cost unknown users, lockout and failure counting.
+func (s *Server) checkPassword(w http.ResponseWriter, r *http.Request, username, password string) (store.User, store.Credentials, error) {
+	if !s.limiter.allow(clientIP(r)) {
+		w.Header().Set("Retry-After", "60")
+		return store.User{}, store.Credentials{}, errf(http.StatusTooManyRequests, "auth.rate_limited", "too many login attempts from this address")
+	}
+	if len(password) > authn.MaxPasswordLen*4 || len(username) > 64 {
+		return store.User{}, store.Credentials{}, errBadCredentials
+	}
+	setActor(r, username)
+	ctx := r.Context()
+	u, creds, err := s.b.UserByName(ctx, username)
+	if err != nil || u.Disabled || creds.PasswordHash == "" {
+		authn.BurnVerification(password)
+		if err != nil && err != store.ErrNotFound {
+			return u, creds, err
+		}
+		return store.User{}, store.Credentials{}, errBadCredentials
+	}
+	if u.LockedUntil != nil && u.LockedUntil.After(time.Now()) {
+		authn.BurnVerification(password)
+		w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(*u.LockedUntil).Seconds())+1))
+		return store.User{}, store.Credentials{}, errf(http.StatusTooManyRequests, "auth.locked", "the account is locked after repeated failures")
+	}
+	ok, err := authn.VerifyPassword(creds.PasswordHash, password)
+	if err != nil {
+		return store.User{}, store.Credentials{}, err
+	}
+	if !ok {
+		_ = s.b.RecordLoginFailure(ctx, u.ID)
+		return store.User{}, store.Credentials{}, errBadCredentials
+	}
+	return u, creds, nil
+}
+
+// mfaMethods are the second factors a user can sign in with.
+func mfaMethods(u store.User) []string {
+	var m []string
+	if u.TOTPEnabled {
+		m = append(m, "totp")
+	}
+	if u.SecurityKeys > 0 {
+		m = append(m, "webauthn")
+	}
+	return m
+}
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in LoginRequest
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
-	if !s.limiter.allow(clientIP(r)) {
-		w.Header().Set("Retry-After", "60")
-		return nil, errf(http.StatusTooManyRequests, "auth.rate_limited", "too many login attempts from this address")
-	}
-	if len(in.Password) > authn.MaxPasswordLen*4 || len(in.Username) > 64 {
-		return nil, errBadCredentials
-	}
-	setActor(r, in.Username)
-	ctx := r.Context()
-	u, creds, err := s.b.UserByName(ctx, in.Username)
-	if err != nil || u.Disabled || creds.PasswordHash == "" {
-		authn.BurnVerification(in.Password)
-		if err != nil && err != store.ErrNotFound {
-			return nil, err
-		}
-		return nil, errBadCredentials
-	}
-	if u.LockedUntil != nil && u.LockedUntil.After(time.Now()) {
-		authn.BurnVerification(in.Password)
-		w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(*u.LockedUntil).Seconds())+1))
-		return nil, errf(http.StatusTooManyRequests, "auth.locked", "the account is locked after repeated failures")
-	}
-	ok, err := authn.VerifyPassword(creds.PasswordHash, in.Password)
+	u, creds, err := s.checkPassword(w, r, in.Username, in.Password)
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
-		_ = s.b.RecordLoginFailure(ctx, u.ID)
-		return nil, errBadCredentials
-	}
+	ctx := r.Context()
 	if u.MFAEnabled {
 		if in.OTP == "" {
-			return nil, errf(http.StatusUnauthorized, "auth.mfa_required", "enter the code from your authenticator app")
+			return nil, &mfaRequiredError{httpError: &httpError{http.StatusUnauthorized, "auth.mfa_required", "a second factor is required"}, Methods: mfaMethods(u)}
+		}
+		if !u.TOTPEnabled {
+			return nil, errf(http.StatusUnauthorized, "auth.invalid_otp", "this account signs in with a security key, not a code")
 		}
 		if s.box == nil {
 			return nil, errf(http.StatusServiceUnavailable, "secrets.unavailable", "the secrets key is not configured")
@@ -188,6 +234,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 			return nil, errf(http.StatusUnauthorized, "auth.invalid_otp", "the code is wrong or was already used")
 		}
 	}
+	return s.startSession(w, r, u)
+}
+
+// startSession records a successful sign-in and issues the session cookie.
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u store.User) (any, error) {
+	ctx := r.Context()
 	if err := s.b.RecordLoginSuccess(ctx, u.ID); err != nil {
 		return nil, err
 	}
@@ -250,7 +302,7 @@ func (s *Server) iamRoutes() []Route {
 					if err != nil {
 						return nil, err
 					}
-					me.Bindings, me.MFAEnabled = u.Bindings, u.MFAEnabled
+					me.Bindings, me.MFAEnabled, me.TOTPEnabled, me.SecurityKeys = u.Bindings, u.MFAEnabled, u.TOTPEnabled, u.SecurityKeys
 				} else if p.Role != "" {
 					me.Bindings = []store.Binding{{Role: p.Role}}
 				}
@@ -350,9 +402,9 @@ func (s *Server) iamRoutes() []Route {
 				if err != nil {
 					return nil, err
 				}
-				for _, b := range u.Bindings {
-					if req, _ := s.b.Setting(r.Context(), "require_admin_mfa"); req && b.Role == RoleAdmin {
-						return nil, errf(http.StatusConflict, "auth.mfa_required_by_policy", "administrators must keep MFA while require_admin_mfa is on")
+				if u.SecurityKeys == 0 {
+					if err := s.keepAdminMFA(r, u); err != nil {
+						return nil, err
 					}
 				}
 				return nil, s.b.ClearTOTP(r.Context(), p.TokenID)
@@ -465,14 +517,17 @@ func (s *Server) iamRoutes() []Route {
 				}
 				return nil, s.b.SetPassword(r.Context(), id, hash, "")
 			}},
-		{Method: "DELETE", Path: "/api/v1/users/{id}/mfa", ID: "users.mfa_reset", Tag: "iam", Summary: "Remove a user's TOTP (lost authenticator)", MinRole: RoleAdmin, Audit: true,
+		{Method: "DELETE", Path: "/api/v1/users/{id}/mfa", ID: "users.mfa_reset", Tag: "iam", Summary: "Remove a user's TOTP and security keys (lost authenticator)", MinRole: RoleAdmin, Audit: true,
 			Params: []openapi.Param{idParam},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				id, err := pathID(r)
 				if err != nil {
 					return nil, err
 				}
-				return nil, s.b.ClearTOTP(r.Context(), id)
+				if err := s.b.ClearTOTP(r.Context(), id); err != nil {
+					return nil, err
+				}
+				return nil, s.b.ClearWebAuthn(r.Context(), id)
 			}},
 		{Method: "DELETE", Path: "/api/v1/users/{id}", ID: "users.delete", Tag: "iam", Summary: "Delete a user", MinRole: RoleAdmin, Audit: true,
 			Params: []openapi.Param{idParam},

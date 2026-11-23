@@ -53,6 +53,8 @@ type Error struct {
 	Detail string `json:"detail,omitempty"`
 	// Problems lists configuration validation findings (code config.invalid).
 	Problems appconfig.Problems `json:"problems,omitempty"`
+	// MFAMethods lists the second factors to offer (code auth.mfa_required): totp, webauthn.
+	MFAMethods []string `json:"mfa_methods,omitempty"`
 }
 
 type httpError struct {
@@ -196,6 +198,13 @@ type Backend interface {
 	SetPendingTOTP(ctx context.Context, id, sealed string) error
 	ActivateTOTP(ctx context.Context, id string) error
 	ClearTOTP(ctx context.Context, id string) error
+	SaveWebAuthnChallenge(ctx context.Context, userID, purpose string, session json.RawMessage) (string, error)
+	TakeWebAuthnChallenge(ctx context.Context, id, purpose string) (string, json.RawMessage, error)
+	AddWebAuthnCredential(ctx context.Context, userID, name string, credentialID []byte, record json.RawMessage) (store.WebAuthnKey, error)
+	WebAuthnCredentials(ctx context.Context, userID string) ([]store.WebAuthnCredential, error)
+	TouchWebAuthnCredential(ctx context.Context, userID string, credentialID []byte, record json.RawMessage) error
+	DeleteWebAuthnCredential(ctx context.Context, userID, id string) error
+	ClearWebAuthn(ctx context.Context, userID string) error
 	Setting(ctx context.Context, key string) (bool, error)
 	SetSetting(ctx context.Context, key string, v bool) error
 	CreateSession(ctx context.Context, userID string, mfa bool, srcIP, userAgent string) (store.Session, string, string, error)
@@ -308,7 +317,7 @@ func New(o Options) *Server {
 		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
 		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, alerts: o.Alerts, release: o.Release, oidc: oidcCache{m: map[string]cachedProvider{}}}
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), s.auditRoutes()...), s.alertRoutes()...)...)
-	s.routes = append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...)
+	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), s.webauthnRoutes()...)
 	s.devRoutes = append(append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...), s.deviceReleaseRoutes()...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
@@ -551,6 +560,13 @@ func writeError(w http.ResponseWriter, err error) int {
 		w.WriteHeader(pe.status)
 		_ = json.NewEncoder(w).Encode(Error{Type: "about:blank", Title: http.StatusText(pe.status), Status: pe.status, Code: pe.code, Detail: pe.detail, Problems: pe.Problems})
 		return pe.status
+	}
+	var me *mfaRequiredError
+	if errors.As(err, &me) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(me.status)
+		_ = json.NewEncoder(w).Encode(Error{Type: "about:blank", Title: http.StatusText(me.status), Status: me.status, Code: me.code, Detail: me.detail, MFAMethods: me.Methods})
+		return me.status
 	}
 	var he *httpError
 	var mbe *http.MaxBytesError
