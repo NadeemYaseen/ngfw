@@ -36,6 +36,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -47,6 +48,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/correlator"
 	"github.com/gencore/ngfw/central/internal/db"
 	"github.com/gencore/ngfw/central/internal/ingest"
+	"github.com/gencore/ngfw/central/internal/release"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/central/migrations"
@@ -78,7 +80,7 @@ func readPassword(r io.Reader) (string, error) {
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: gencore-central serve|migrate|create-token|create-user|init-ca|openapi|version")
+		fmt.Fprintln(stderr, "usage: gencore-central serve|migrate|create-token|create-user|init-ca|init-release|openapi|version")
 		return 2
 	}
 	log := newLogger(stderr)
@@ -104,6 +106,31 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if c, err = ca.Init(dir, "Gencore"); err == nil {
 			fmt.Fprintln(stdout, enroll.Fingerprint(c.Cert))
 		}
+	case "init-release":
+		// Creates Central's online snapshot/timestamp key and prints its TUF public key for the
+		// release team's root metadata (ADR-0022 §1).
+		var box *seal.Box
+		f := os.Getenv("GENCORE_CENTRAL_SECRETS_KEY_FILE")
+		if f == "" {
+			fmt.Fprintln(stderr, "GENCORE_CENTRAL_SECRETS_KEY_FILE is required to seal the online key")
+			return 2
+		}
+		if box, err = seal.LoadFile(f); err != nil {
+			break
+		}
+		err = withDB(ctx, log, func(s *store.Store) error {
+			k, err := (&release.Service{St: s, Box: box}).Init(ctx)
+			if err != nil {
+				return err
+			}
+			b, err := release.KeyJSON(k)
+			if err != nil {
+				return err
+			}
+			_, _ = s.AppendAudit(ctx, store.AuditEntry{Actor: "cli", Method: "local", Action: "releases.init", Result: "success"})
+			_, err = stdout.Write(append(b, '\n'))
+			return err
+		})
 	case "migrate":
 		err = withDB(ctx, log, func(*store.Store) error { return nil })
 	case "create-token":
@@ -297,7 +324,22 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 	}
 	defer alerts.Close()
 	go func() { _ = alerts.Run(ctx, time.Minute) }()
-	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts})
+	var rel *release.Service
+	if dir := os.Getenv("GENCORE_CENTRAL_RELEASE_DIR"); dir != "" {
+		rel = &release.Service{St: s, Box: box, Dir: dir, Log: log}
+		if v := os.Getenv("GENCORE_CENTRAL_RELEASE_MAX_BLOB"); v != "" {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n <= 0 {
+				return fmt.Errorf("GENCORE_CENTRAL_RELEASE_MAX_BLOB: %q is not a positive byte count", v)
+			}
+			rel.MaxBlob = n
+		}
+		go rel.Run(ctx, 5*time.Minute)
+		log.Info("release service enabled", "dir", dir)
+	} else {
+		log.Info("GENCORE_CENTRAL_RELEASE_DIR not set: the release service is disabled")
+	}
+	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel})
 	// Audit forwarding targets are a shared setting; every replica reloads them each minute.
 	go func() {
 		host, _ := os.Hostname()

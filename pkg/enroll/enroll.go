@@ -88,6 +88,8 @@ const (
 	PathConfigStatus = "/device/v1/config/status"
 	// PathTelemetry + "/<table>" ingests one JSONEachRow batch (ADR-0020).
 	PathTelemetry = "/device/v1/telemetry"
+	// PathTUF serves TUF metadata ("/<file>") and artefacts ("/targets/<path>") (ADR-0022).
+	PathTUF = "/device/v1/tuf"
 )
 
 // ConfigDocument is the desired configuration.

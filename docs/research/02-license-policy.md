@@ -94,7 +94,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | go-oidc (github.com/coreos/go-oidc/v3) | 3.21.0 | Apache-2.0 | Central OIDC login: discovery, ID token verification (CEN-03) | approved |
 | golang.org/x/oauth2 | 0.38.0 | BSD-3-Clause | OAuth 2.0 authorisation-code exchange with PKCE for OIDC (CEN-03) | approved |
 | go-jose (github.com/go-jose/go-jose/v4) | 4.1.x (via go-oidc) | Apache-2.0 | JWS/JWK verification inside go-oidc; signing in the test IdP | approved |
-| go-tuf (github.com/theupdateframework/go-tuf/v2) | 2.x (planned, CEN-05/AGT-08) | Apache-2.0 | TUF update metadata signing and verification (ADR-0019) | approved |
+| go-tuf (github.com/theupdateframework/go-tuf/v2) | 2.4.2 | Apache-2.0 | TUF update metadata signing and verification: Central release service, agent updater, gencore-release (ADR-0019, ADR-0022) | approved |
+| secure-systems-lab/go-securesystemslib, sigstore/sigstore, sigstore/protobuf-specs, google/go-containerregistry, opencontainers/go-digest, cenkalti/backoff/v5, google.golang.org/genproto/googleapis/api, golang.org/x/term | indirect via go-tuf (licences checked in module sources 2026-11-23) | MIT / Apache-2.0 / Apache-2.0 / Apache-2.0 / Apache-2.0 / MIT / Apache-2.0 / BSD-3 | canonical JSON, signer/verifier interfaces, retry backoff | approved |
 | cosign (sigstore) | 2.x CLI (planned) | Apache-2.0 | Central container image signatures and attestations (release tooling only) | approved |
 | SoftHSM2 | 2.6+ (planned) | BSD-2-Clause | PKCS#11 software token for signing tests in CI (separate process) | approved |
 | pgx (github.com/jackc/pgx/v5) | 5.13.0 | MIT | Central PostgreSQL driver and pool (CEN-01) | approved |

@@ -19,6 +19,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/alerting"
 	"github.com/gencore/ngfw/central/internal/ca"
 	"github.com/gencore/ngfw/central/internal/ingest"
+	"github.com/gencore/ngfw/central/internal/release"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -150,6 +151,8 @@ type Route struct {
 	Params            []openapi.Param
 	Handler           func(w http.ResponseWriter, r *http.Request) (any, error)
 	RawSuccess        map[string]any
+	// MaxBody overrides the default request body limit.
+	MaxBody int64
 }
 
 // Backend is what the API needs from the store.
@@ -268,6 +271,8 @@ type Options struct {
 	Forwarder *syslogfwd.Forwarder
 	// Alerts delivers channel test notifications (nil: the test route answers 503).
 	Alerts *alerting.Engine
+	// Release is the release service (nil: release routes answer 503).
+	Release *release.Service
 }
 
 // Server serves the operator API and the device listener.
@@ -280,6 +285,7 @@ type Server struct {
 	ingest     *ingest.Gateway
 	fwd        *syslogfwd.Forwarder
 	alerts     *alerting.Engine
+	release    *release.Service
 	touched    sync.Map // device id → time.Time of the last TouchTelemetry
 	oidc       oidcCache
 	ca         *ca.CA
@@ -300,9 +306,10 @@ func New(o Options) *Server {
 	}
 	s := &Server{b: o.Backend, box: o.Seal, limiter: newIPLimiter(), ca: o.CA, log: log.With("component", "api"),
 		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
-		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, alerts: o.Alerts, oidc: oidcCache{m: map[string]cachedProvider{}}}
+		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, alerts: o.Alerts, release: o.Release, oidc: oidcCache{m: map[string]cachedProvider{}}}
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), s.auditRoutes()...), s.alertRoutes()...)...)
-	s.devRoutes = append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...)
+	s.routes = append(s.routes, s.releaseRoutes()...)
+	s.devRoutes = append(append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...), s.deviceReleaseRoutes()...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
 	}
@@ -382,6 +389,9 @@ func (s *Server) wrap(rt Route) http.Handler {
 		limit := s.maxBody
 		if rt.ID == "device.telemetry" {
 			limit = ingest.MaxCompressed
+		}
+		if rt.MaxBody > 0 {
+			limit = rt.MaxBody
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		p, err := s.authenticate(r, rt)
