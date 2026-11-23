@@ -44,6 +44,7 @@ firewall engine, DPI/IDS steering, analytics and management ourselves**. See
 
 ```text
 CLAUDE.md                     ← you are here (rules + pointers)
+HANDOVER.md                   ← new machine? setup, carried-over rules, current state, next tasks
 README.md                     ← public-facing summary
 docs/STATUS.md                ← living status log: what is done, in progress, next (update every session)
 docs/OPEN-QUESTIONS.md        ← decisions still needed from product owner / client

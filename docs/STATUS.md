@@ -26,6 +26,15 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-23 — handover for the move to a new VM (Claude)
+
+- `HANDOVER.md`: VM setup, test commands with throwaway PostgreSQL/ClickHouse, the rules that
+  lived in Claude's local memory, current state, next tasks, gotchas.
+- SEC-03 (partial): fuzz targets for `pkg/geoip`, `central/internal/ingest` (identity stamping
+  property), `central/internal/compile` (substitution), `pkg/syslogfwd` (no line-break
+  injection property), `central/internal/ca` (CSR parsing), `agent/internal/configstore`
+  (document decode + validate); seeds pass. Long fuzz runs not yet done.
+
 ### 2026-11-16 — TEL-07 client detail analytics (Claude)
 
 - `analytics.ClientDetail` and `GET /api/v1/analytics/clients/{ip}`: identity, direction-aware
