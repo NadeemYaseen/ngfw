@@ -21,7 +21,7 @@ Update at the end of every working session. Newest entry first.
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
-  5. CEN-07 alert rule for long-running local overrides (ADR-0023 consequence).
+  5. CEN-03 WebAuthn for Central sign-in; SAML after it.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
@@ -51,8 +51,12 @@ Update at the end of every working session. Newest entry first.
     warnings in the device and group deploy dialogs.
 - **CI lint fix:** staticcheck S1016 in `updater/status.go`, committed on its own. golangci-lint
   v2.15.0 is now built locally. It reports 0 issues across the module.
+- **Alert rule:** a `local_override` kind in Central. It fires when an appliance's override has
+  been on longer than N minutes (default one day), measured from the appliance's own start time.
+  Migration 011 widens the rule-kind constraint.
 - **Verification:**
-  - Unit tests: agent central and API; web tests pass (75).
+  - Unit tests: agent central and API, and the override alert on PostgreSQL; web tests pass
+    (75).
   - The end-to-end config-push test now covers override on, a held deploy, a restart, override
     off and the version applying.
   - Live run on real binaries: Central on PostgreSQL with migration 010 on a fresh database, an

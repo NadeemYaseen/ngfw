@@ -30,6 +30,7 @@ const KINDS = [
   'cert_expiring',
   'ids_alerts',
   'audit_denied',
+  'local_override',
 ]
 const tone = (s: string): BadgeTone =>
   s === 'critical' ? 'danger' : s === 'warning' ? 'warning' : 'info'

@@ -38,7 +38,7 @@ type Params struct {
 }
 
 // Kinds lists the supported rule kinds.
-var Kinds = []string{"device_offline", "config_failed", "config_drift", "cert_expiring", "ids_alerts", "audit_denied"}
+var Kinds = []string{"device_offline", "config_failed", "config_drift", "cert_expiring", "ids_alerts", "audit_denied", "local_override"}
 
 // ParseParams decodes and validates params for kind.
 func ParseParams(kind string, raw json.RawMessage) (Params, error) {
@@ -64,6 +64,9 @@ func ParseParams(kind string, raw json.RawMessage) (Params, error) {
 		return p, def(&p.Minutes, 10, 2, 10080, "minutes")
 	case "cert_expiring":
 		return p, def(&p.Days, 14, 1, 90, "days")
+	case "local_override":
+		// Minutes the override has been on before the rule fires (default one day, max 30 days).
+		return p, def(&p.Minutes, 1440, 1, 43200, "minutes")
 	case "ids_alerts":
 		if err := def(&p.Count, 10, 1, 1000000, "count"); err != nil {
 			return p, err
@@ -133,6 +136,7 @@ func message(r store.AlertRule, p Params, sub store.Subject, transition string) 
 		"cert_expiring":  fmt.Sprintf("device %s certificate expires within %d days", sub.Name, p.Days),
 		"ids_alerts":     fmt.Sprintf("device %s raised %.0f IDS alerts of severity %d or worse in %d minutes", sub.Name, sub.Value, p.Severity, p.WindowMinutes),
 		"audit_denied":   fmt.Sprintf("%.0f denied requests to Central in %d minutes", sub.Value, p.WindowMinutes),
+		"local_override": fmt.Sprintf("device %s has refused Central changes (local override) for more than %d minutes", sub.Name, p.Minutes),
 	}[r.Kind]
 	if transition == "resolved" {
 		return "resolved: " + what
@@ -151,6 +155,8 @@ func (e *Engine) match(ctx context.Context, r store.AlertRule, p Params) ([]stor
 		return e.St.DriftDevices(ctx, r.GroupID)
 	case "cert_expiring":
 		return e.St.CertExpiringDevices(ctx, r.GroupID, p.Days)
+	case "local_override":
+		return e.St.OverrideDevices(ctx, r.GroupID, p.Minutes)
 	case "audit_denied":
 		n, err := e.St.DeniedRequests(ctx, p.WindowMinutes)
 		if err != nil || n < p.Count {

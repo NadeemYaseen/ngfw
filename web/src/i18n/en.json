@@ -1001,5 +1001,7 @@
   "central.override.reason": "Reason: {reason}.",
   "central.override.help": "Configuration deploys and software updates are not applied until the appliance's operator turns the override off. They then apply at the next heartbeat.",
   "central.override.deployWarning": "This appliance has a local override. The version is stored as desired, but the appliance applies it only after its operator turns the override off.",
-  "central.override.groupWarning": "{n} device(s) in this group have a local override. They apply this version only after their operators turn the override off."
+  "central.override.groupWarning": "{n} device(s) in this group have a local override. They apply this version only after their operators turn the override off.",
+  "central.alerts.kind.local_override": "Local override left on",
+  "central.alerts.paramsHint.local_override": "{\"minutes\": 1440}: the appliance has refused Central changes for longer than this (default one day)."
 }

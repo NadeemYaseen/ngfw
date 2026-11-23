@@ -376,6 +376,13 @@ func (s *Store) CertExpiringDevices(ctx context.Context, groupID *string, days i
 	return s.subjects(ctx, `status = 'active' AND cert_not_after < now() + $1::interval AND `+groupCond(groupID, &args), args)
 }
 
+// OverrideDevices are active devices whose local override (ADR-0023) has been on for longer than
+// minutes, by the appliance's own start time.
+func (s *Store) OverrideDevices(ctx context.Context, groupID *string, minutes int) ([]Subject, error) {
+	args := []any{fmt.Sprintf("%d minutes", minutes)}
+	return s.subjects(ctx, `status = 'active' AND local_override IS NOT NULL AND (local_override->>'since')::timestamptz < now() - $1::interval AND `+groupCond(groupID, &args), args)
+}
+
 // DevicesIn returns device ids and names of a group (nil = all).
 func (s *Store) DevicesIn(ctx context.Context, groupID *string) (map[string]string, error) {
 	args := []any{}
