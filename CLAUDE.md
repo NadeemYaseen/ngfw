@@ -63,7 +63,7 @@ docs/plan/05-security-and-compliance.md ← secure development, hardening, certi
 Source code layout (single Go module `github.com/gencore/ngfw` at repo root; `make` targets in Makefile):
 
 ```text
-go.mod, Makefile, CODEOWNERS, CONTRIBUTING.md, .github/workflows/  ← CI (lint/test/build/schema/SBOM; nightly VPP build on self-hosted runner)
+go.mod, Makefile, CODEOWNERS, CONTRIBUTING.md, .github/workflows/  ← CI (lint/test/build/schema/SBOM; VPP build and fuzzing on GitHub-hosted runners)
 pkg/        shared Go packages: policy (FW-01 model+schema), appconfig (AGT-02 appliance document+validation+schema), hwprofile (DP-02 core/queue layout, startup.conf render)
 agent/      gencore-agent (Go): cmd/gencore-agent (validate/openapi/set-password subcommands), internal/{agentcfg,health,vppconn,configstore,api,auth,audit,secrets,events,version}
 api/        openapi/agent.v1.json — generated OpenAPI 3.1 contract of the agent API (make schema; CI-checked)
@@ -77,7 +77,7 @@ tools/      ch-validate.sh, check-deps-registered.sh, lab/ (KVM virtual lab)
 ```
 
 Local toolchain notes: Go is installed at `~/.local/go/bin/go` (not on PATH by default); Node 22 + pnpm 11; Docker available.
-This dev box has ~16 GB free disk: do not run the full VPP Docker build here (needs ~12 GB); use the CI runner.
+This dev box has ~16 GB free disk: do not run the full VPP Docker build here (needs ~12 GB); CI builds it (`.github/workflows/dataplane.yml`).
 
 ## Working rules for Claude in this repo
 

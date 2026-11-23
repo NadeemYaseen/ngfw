@@ -1,8 +1,9 @@
-name: fuzz-nightly
-# SEC-03: every Go fuzz target, 5 minutes each, nightly. A failure uploads the crashing inputs;
+name: fuzz
+# SEC-03: every Go fuzz target, 5 minutes each, weekly (nightly would use most of the free
+# Actions minutes of a private repository). A failure uploads the crashing inputs;
 # commit them under <pkg>/testdata/fuzz/ with the fix so they run as seeds in every `go test`.
 on:
-  schedule: [{ cron: "0 2 * * *" }]
+  schedule: [{ cron: "0 2 * * 6" }] # Saturdays 02:00 UTC
   workflow_dispatch:
     inputs:
       fuzztime: { description: "time per target", default: "5m" }

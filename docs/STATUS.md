@@ -21,7 +21,8 @@ Update at the end of every working session. Newest entry first.
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
-  5. Run the first full VPP build on the CI runner (`dataplane-nightly.yml`); this box lacks the disk.
+  5. Run the first full VPP build in CI (`dataplane.yml`, GitHub-hosted, workflow_dispatch) once
+     the repository is pushed; this box lacks the disk.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log

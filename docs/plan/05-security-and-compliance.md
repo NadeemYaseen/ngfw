@@ -3,7 +3,7 @@
 ## Secure development lifecycle
 
 - Threat model per component (STRIDE) before implementation; stored in `docs/security/`.
-- Code review mandatory; static analysis (gosec, staticcheck, clang-tidy, CodeQL); fuzzing for every packet parser we write (libFuzzer/AFL++ on gfw/gdpi/gcap nodes; VPP's own test harness `make test`). Go decoders of untrusted input (telemetry, uploaded files, device-sent data) carry native Go fuzz targets; `tools/fuzz.sh` discovers and runs all of them and the `fuzz-nightly` workflow runs each for 5 minutes. Crashing inputs are committed under `testdata/fuzz/` with the fix.
+- Code review mandatory; static analysis (gosec, staticcheck, clang-tidy, CodeQL); fuzzing for every packet parser we write (libFuzzer/AFL++ on gfw/gdpi/gcap nodes; VPP's own test harness `make test`). Go decoders of untrusted input (telemetry, uploaded files, device-sent data) carry native Go fuzz targets; `tools/fuzz.sh` discovers and runs all of them and the weekly `fuzz` workflow runs each for 5 minutes. Crashing inputs are committed under `testdata/fuzz/` with the fix.
 - Dependency scanning (grype) + SBOM (syft, CycloneDX) per image; CVE SLA: critical 7 days, high 30 days.
 - Reproducible builds; signed commits; protected release branches; release signing with HSM-held keys; key ceremony documented.
 - Coordinated disclosure policy and security@ contact; CVE numbering via CNA partner later.

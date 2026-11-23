@@ -1,6 +1,6 @@
 name: ci
 on:
-  push: { branches: [main] }
+  push: { branches: [master] }
   pull_request:
 permissions: { contents: read }
 jobs:
@@ -127,7 +127,7 @@ jobs:
         run: docker compose -f central/deploy/compose/docker-compose.yml config -q
       - uses: azure/setup-helm@v4
       - name: helm lint
-        run: helm lint central/deploy/helm/gencore-central && helm template t central/deploy/helm/gencore-central --set ingress.enabled=true --set deviceCA.existingSecret=ca --set secretsKey.existingSecret=sk > /dev/null
+        run: helm lint central/deploy/helm/gencore-central && helm template t central/deploy/helm/gencore-central --set ingress.enabled=true --set deviceCA.existingSecret=ca --set secretsKey.existingSecret=sk --set release.existingClaim=rel > /dev/null
   docs:
     runs-on: ubuntu-latest
     steps:

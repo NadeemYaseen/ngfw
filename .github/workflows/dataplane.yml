@@ -1,0 +1,37 @@
+name: dataplane
+# VPP .deb build (DP-01) on a GitHub-hosted runner. The build needs about 12 GB of disk; the
+# runner image ships roughly 14 GB free, so preinstalled toolchains we never use are removed
+# first (frees about 30 GB). Runs when the data plane changes, weekly, and on demand, which keeps
+# it within the free Actions minutes of a private repository.
+on:
+  push:
+    branches: [master]
+    paths: ["dataplane/**", ".github/workflows/dataplane.yml"]
+  pull_request:
+    paths: ["dataplane/**", ".github/workflows/dataplane.yml"]
+  schedule: [{ cron: "0 1 * * 0" }] # Sundays 01:00 UTC
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency:
+  group: dataplane-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-vpp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost
+          sudo docker image prune --all --force
+          df -h /
+      - uses: actions/checkout@v4
+      - name: Build VPP packages
+        run: dataplane/scripts/build-vpp.sh
+      - name: Disk usage after the build
+        if: always()
+        run: df -h /
+      - uses: actions/upload-artifact@v4
+        with: { name: vpp-debs, path: dataplane/out/*.deb, retention-days: 14 }

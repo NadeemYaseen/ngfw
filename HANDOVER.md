@@ -55,8 +55,9 @@ These lived in `~/.claude/.../memory/` on the old VM, which is not in git.
 6. **Worktrees:** earlier agent sessions left work in `.claude/worktrees/` (git-ignored). On the
    old VM all of it was already merged into master, so nothing needs carrying over. On the new
    VM, run `git worktree list` at session start if agents are used.
-7. Do not run the full VPP Docker build on a small dev box (it needs about 12 GB). Use the CI
-   runner (`dataplane-nightly.yml`).
+7. Do not run the full VPP Docker build on a small dev box (it needs about 12 GB). CI builds it
+   on a GitHub-hosted runner after freeing disk (`dataplane.yml`: on `dataplane/` changes,
+   weekly, or on demand). No self-hosted runner is needed until lab performance runs (LAB-01).
 
 ## 3. Where things stand
 
