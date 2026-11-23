@@ -90,6 +90,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | distroless static (gcr.io/distroless/static-debian12:nonroot) | debian12 | Apache-2.0; contains ca-certificates (MPL-2.0), tzdata (public domain), base-files (GPL, data only) | runtime base of the Central container image | approved |
 | GitHub Actions in CI (actions/checkout, setup-go, setup-node; pnpm/action-setup; golangci-lint-action; markdownlint-cli2-action; azure/setup-helm) | pinned majors | MIT | CI tooling only, never shipped | approved |
 | Helm | 3.x | Apache-2.0 | Central Kubernetes chart (tooling; nothing linked) | approved |
+| golangci-lint | v2.15.0 | GPL-3.0 | CI linter run as a separate tool, built in CI with `go install`; never shipped or linked | approved (tooling only) |
 | Docker Compose | v2 | Apache-2.0 | single-VM Central deployment (tooling) | approved |
 | go-oidc (github.com/coreos/go-oidc/v3) | 3.21.0 | Apache-2.0 | Central OIDC login: discovery, ID token verification (CEN-03) | approved |
 | golang.org/x/oauth2 | 0.38.0 | BSD-3-Clause | OAuth 2.0 authorisation-code exchange with PKCE for OIDC (CEN-03) | approved |

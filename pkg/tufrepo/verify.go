@@ -55,10 +55,10 @@ func (t *Trusted) clone() *Trusted {
 
 // Version returns the current version of a role (0 if none).
 func (t *Trusted) Version(role string) int64 {
-	switch {
-	case role == RoleRoot:
+	switch role {
+	case RoleRoot:
 		return t.Root.Signed.Version
-	case role == RoleTargets:
+	case RoleTargets:
 		if t.Targets == nil {
 			return 0
 		}

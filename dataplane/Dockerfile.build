@@ -16,7 +16,8 @@ RUN git clone --depth 1 --branch ${VPP_TAG} ${VPP_REPO} vpp
 WORKDIR /src/vpp
 # Gencore patches (kept minimal; each must have an upstream Gerrit change ID in its header)
 COPY dataplane/patches/ /src/patches/
-RUN set -e; for p in /src/patches/*.patch; do [ -e "$p" ] && git apply --3way "$p"; done; true
+# A patch that does not apply fails the build (it must never be skipped silently).
+RUN set -e; for p in /src/patches/*.patch; do [ -e "$p" ] || continue; echo "applying $p"; git apply --3way "$p"; done
 RUN UNATTENDED=y make install-dep install-ext-deps
 RUN make pkg-deb VPP_EXTRA_CMAKE_ARGS="-DVPP_PLATFORM=default" \
     && mkdir -p /out && cp build-root/*.deb /out/

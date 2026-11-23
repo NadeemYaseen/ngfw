@@ -27,6 +27,18 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-23 — first CI run fixes (Claude)
+
+- **golangci-lint:** v1 prebuilt binaries are built with Go 1.24 and refuse a Go 1.27 module.
+  CI now builds golangci-lint v2.15.0 from source with the job's Go. A `.golangci.yml` (v2,
+  standard linters, std-error-handling preset) was added, and the 14 real findings were fixed:
+  dead assignment in `hwprofile`, unchecked `Sscanf`, unused test helpers, deprecated
+  `runtime.GOROOT`, and simplifications. golangci-lint is registered as GPL-3.0 tooling only.
+- **VPP build:** `dataplane/patches/` was never committed (git has no empty directories), so the
+  Dockerfile `COPY` failed. The directory now holds a README with the patch rules. The apply
+  loop also failed open (a patch that did not apply was skipped); it now fails the build.
+- **docs job:** it sets up Go before the dependency register check.
+
 ### 2026-11-23 — CEN-05 release service and rollouts, AGT-08 updater, CI on hosted runners (Claude)
 
 - ADR-0022. Central is a TUF mirror and holds only the online snapshot and timestamp key. That

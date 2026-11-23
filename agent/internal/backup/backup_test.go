@@ -149,7 +149,7 @@ func TestPlainBundleAndPolicy(t *testing.T) {
 		t.Fatalf("decode plain: %+v %v", p, err)
 	}
 	// Checksum protects unencrypted payloads.
-	corrupt := strings.Replace(string(data), `"hostname": "fw-src"`, `"hostname": "fw-xxx"`, -1)
+	corrupt := strings.ReplaceAll(string(data), `"hostname": "fw-src"`, `"hostname": "fw-xxx"`)
 	if _, _, err := Decode([]byte(corrupt), ""); !errors.Is(err, ErrChecksum) {
 		t.Fatalf("corrupt plain: %v", err)
 	}

@@ -203,7 +203,7 @@ func (k *APIKeys) Import(keys []APIKey) (int, error) {
 	defer k.mu.Unlock()
 	n := 0
 	for _, key := range keys {
-		if key.ID == "" || key.Fingerprint == "" || !reKeyName.MatchString(key.Name) || RoleKnown(key.Role) == false {
+		if key.ID == "" || key.Fingerprint == "" || !reKeyName.MatchString(key.Name) || !RoleKnown(key.Role) {
 			continue
 		}
 		key.LastUsed = time.Time{}

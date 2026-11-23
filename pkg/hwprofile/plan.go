@@ -126,8 +126,7 @@ func MakePlan(inv Inventory, tier Tier) (Plan, error) {
 		}
 		if nVPP+nSur+nService > n {
 			p.Warnings = append(p.Warnings, "not enough CPUs for a dedicated Suricata worker; Suricata shares service cores")
-			nSur = 0
-			nService = n - nVPP
+			nSur = 0 // service cores are the remainder of the pool (below)
 		}
 	}
 	ids := func(cs []CPU) []int {

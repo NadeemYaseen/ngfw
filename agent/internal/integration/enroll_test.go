@@ -16,7 +16,6 @@ import (
 	"os"
 	osexec "os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -105,7 +104,12 @@ func startCentral(t *testing.T, extraEnv ...string) (c *centralProc, devAddr, ca
 	dbURL := freshDatabase(t)
 	tmp := t.TempDir()
 	bin := filepath.Join(tmp, "gencore-central")
-	build := osexec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", bin, "github.com/gencore/ngfw/central/cmd/gencore-central")
+	// `go test` puts its own toolchain first on PATH for test binaries.
+	goBin, err := osexec.LookPath("go")
+	if err != nil {
+		t.Fatalf("go toolchain not on PATH: %v", err)
+	}
+	build := osexec.Command(goBin, "build", "-o", bin, "github.com/gencore/ngfw/central/cmd/gencore-central")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build central: %v\n%s", err, out)
 	}

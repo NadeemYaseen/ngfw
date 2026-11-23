@@ -45,7 +45,8 @@ func TestParamsAndChannels(t *testing.T) {
 	if err := ValidateChannel("email", json.RawMessage(`{"host":"smtp.example.com","port":25,"from":"a@b","to":["c@d"],"tls":"none"}`)); err == nil {
 		t.Fatal("plaintext SMTP to a remote host accepted")
 	}
-	if Sign("k", "1", []byte("b")) != Sign("k", "1", []byte("b")) || Sign("k", "1", []byte("b")) == Sign("k", "2", []byte("b")) {
+	a, again, other := Sign("k", "1", []byte("b")), Sign("k", "1", []byte("b")), Sign("k", "2", []byte("b"))
+	if a != again || a == other {
 		t.Fatal("signature")
 	}
 }

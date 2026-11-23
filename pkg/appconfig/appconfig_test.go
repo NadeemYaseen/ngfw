@@ -25,14 +25,6 @@ func load(t *testing.T) *Config {
 	return &c
 }
 
-func codes(ps Problems) []string {
-	var out []string
-	for _, p := range ps {
-		out = append(out, p.Code)
-	}
-	return out
-}
-
 func mustHave(t *testing.T, ps Problems, code, pathPrefix string) {
 	t.Helper()
 	for _, p := range ps {

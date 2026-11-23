@@ -375,7 +375,8 @@ func ValidateChannel(kind string, raw json.RawMessage) error {
 			return err
 		}
 		u, err := url.Parse(c.URL)
-		if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && isLocal(u.Hostname()))) {
+		localHTTP := u != nil && u.Scheme == "http" && isLocal(u.Hostname())
+		if err != nil || u.Host == "" || (u.Scheme != "https" && !localHTTP) {
 			return errors.New("webhook url must be https (http only to localhost)")
 		}
 	case "email":

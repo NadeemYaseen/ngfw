@@ -278,7 +278,11 @@ func (s *Server) sealProviderSecret() func(id, secret string) (string, error) {
 
 func validIssuer(issuer string) error {
 	u, err := url.Parse(issuer)
-	if err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) || u.Host == "" {
+	if err != nil || u.Host == "" {
+		return errf(http.StatusUnprocessableEntity, "resource.invalid", "issuer must be an https URL")
+	}
+	localHTTP := u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
+	if u.Scheme != "https" && !localHTTP {
 		return errf(http.StatusUnprocessableEntity, "resource.invalid", "issuer must be an https URL")
 	}
 	return nil

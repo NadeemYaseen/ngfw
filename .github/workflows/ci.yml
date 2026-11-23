@@ -11,8 +11,10 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod, cache: true }
       - run: go vet ./...
-      - uses: golangci/golangci-lint-action@v6
-        with: { version: latest }
+      # Built from source with the job's Go (go.mod's version): prebuilt golangci-lint binaries
+      # are compiled with an older Go and refuse to lint a newer module. Config: .golangci.yml.
+      - uses: golangci/golangci-lint-action@v8
+        with: { version: v2.15.0, install-mode: goinstall }
       - run: go test -race -count=1 -coverprofile=cover.out ./...
       - run: go build -trimpath -o bin/gencore-agent ./agent/cmd/gencore-agent
       - name: policy schema up to date
@@ -134,6 +136,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: DavidAnson/markdownlint-cli2-action@v17
         with: { globs: "docs/**/*.md CLAUDE.md README.md", config: .markdownlint.yaml }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
       - name: license register covers go.mod
         run: tools/check-deps-registered.sh
   sbom:

@@ -83,18 +83,6 @@ func (f *fakeCH) rows(table string) []string {
 	return out
 }
 
-func (f *fakeCH) batches(table string) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	n := 0
-	for _, i := range f.inserts {
-		if i.table == table {
-			n++
-		}
-	}
-	return n
-}
-
 type row struct {
 	TS    string `json:"ts"`
 	Dev   string `json:"device_id"`

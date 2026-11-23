@@ -11,8 +11,6 @@ import (
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
-var fast = Argon2Params{Memory: 8 * 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
-
 func TestSessions(t *testing.T) {
 	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	s := NewSessions(time.Hour, 10*time.Minute)
@@ -134,7 +132,8 @@ func TestLockout(t *testing.T) {
 	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	l := NewLockout(3, 10*time.Minute)
 	l.SetNow(func() time.Time { return now })
-	if l.Fail("admin") || l.Fail("admin") {
+	first, second := l.Fail("admin"), l.Fail("admin")
+	if first || second {
 		t.Fatal("locked too early")
 	}
 	if !l.Fail("admin") {
@@ -150,7 +149,8 @@ func TestLockout(t *testing.T) {
 	}
 	l.Fail("admin")
 	l.Reset("admin")
-	if l.Fail("admin") || l.Fail("admin") {
+	first, second = l.Fail("admin"), l.Fail("admin")
+	if first || second {
 		t.Fatal("reset did not clear failures")
 	}
 	// IP bucket: 10 attempts then throttled, refills over time.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/store"
@@ -58,8 +59,8 @@ func WindowOpen(w *store.MaintenanceWindow, now time.Time) (bool, time.Time) {
 	if m == nil {
 		return false, time.Time{}
 	}
-	var hh, mm int
-	fmt.Sscanf(m[1]+" "+m[2], "%d %d", &hh, &mm)
+	hh, _ := strconv.Atoi(m[1]) // both matched [0-9]{2} above
+	mm, _ := strconv.Atoi(m[2])
 	local := now.In(loc)
 	// A window may cross midnight: check windows that started today and yesterday.
 	for _, back := range []int{0, 1} {

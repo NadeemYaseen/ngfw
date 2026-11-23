@@ -1,0 +1,8 @@
+# golangci-lint v2 (CI builds it with the module's Go toolchain).
+version: "2"
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  exclusions:
+    presets:
+      - std-error-handling # unchecked Close/Flush/Fprint* and similar idioms
+      - common-false-positives
