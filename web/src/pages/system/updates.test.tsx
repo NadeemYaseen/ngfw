@@ -1,0 +1,178 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from '../../App'
+import type { UpdatesInfo } from '../../api/types'
+import { AuthProvider } from '../../auth/AuthProvider'
+import { ThemeProvider } from '../../design/theme/ThemeProvider'
+import { adminSession, json, mockApi, problem } from '../../test/mockApi'
+
+vi.mock('../../design/charts/EChart', () => ({
+  EChart: ({ ariaLabel }: { ariaLabel: string }) => <div role="img" aria-label={ariaLabel} />,
+}))
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  sessionStorage.clear()
+})
+
+function renderAt(path: string) {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={qc}>
+      <ThemeProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <App />
+          </MemoryRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    </QueryClientProvider>,
+  )
+}
+
+const session = (permissions = adminSession.permissions) => ({
+  'GET /api/v1/auth/setup': () => json({ required: false }),
+  'GET /api/v1/auth/session': () => json({ ...adminSession, permissions }),
+})
+
+const status = (over: Partial<NonNullable<UpdatesInfo['status']>> = {}): UpdatesInfo => ({
+  enabled: true,
+  status: {
+    compatible: 'gencore-edge',
+    agent_version: 'v1.2.0',
+    classes: ['geoip', 'os'],
+    installed: [
+      {
+        class: 'os',
+        version: '2026.12.0',
+        targets: ['os/edge/gencoreos-2026.12.0.raucb'],
+        installed_at: '2026-11-23T09:00:00Z',
+      },
+    ],
+    current: null,
+    reboot_pending: false,
+    can_reboot: true,
+    history: [
+      {
+        rollout_id: 'r1',
+        target: 'os/edge/gencoreos-2026.12.0.raucb',
+        state: 'installed',
+        version: '2026.12.0',
+        detail: 'reboot required; not permitted by this rollout',
+        reboot_pending: true,
+        attempts: 1,
+        at: '2026-11-23T09:00:00Z',
+      },
+      {
+        rollout_id: 'r0',
+        target: 'os/dc/gencoreos-2026.12.0.raucb',
+        state: 'rejected',
+        detail: 'bundle is for [gencore-datacenter]',
+        attempts: 1,
+        at: '2026-11-22T09:00:00Z',
+      },
+    ],
+    booted_at: '2026-11-20T08:00:00Z',
+    ...over,
+  },
+})
+
+describe('System › Updates', () => {
+  it('explains why updates are off', async () => {
+    mockApi({
+      ...session(),
+      'GET /api/v1/system/updates': () =>
+        json({ enabled: false, reason: 'this appliance is not enrolled in Gencore Central' }),
+    })
+    renderAt('/system/updates')
+    expect(await screen.findByText(/not enrolled in Gencore Central/)).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('shows installed versions, the update in progress and the history', async () => {
+    mockApi({
+      ...session(),
+      'GET /api/v1/system/updates': () =>
+        json(
+          status({
+            current: {
+              rollout_id: 'r2',
+              target: 'geoip/country-2026.11.mmdb',
+              class: 'geoip',
+              version: '2026.11',
+              state: 'downloading',
+              length: 8 << 20,
+              started_at: '2026-11-23T10:00:00Z',
+            },
+          }),
+        ),
+    })
+    renderAt('/system/updates')
+    expect(await screen.findByText('gencore-edge')).toBeInTheDocument()
+    expect(screen.getByText('geoip, os')).toBeInTheDocument()
+    expect(screen.getByText('geoip/country-2026.11.mmdb')).toBeInTheDocument()
+    expect(screen.getByText('Downloading')).toBeInTheDocument()
+    expect(screen.getByText('8 MB')).toBeInTheDocument()
+    const installed = screen.getByRole('table', { name: 'Installed' })
+    expect(installed).toHaveTextContent('2026.12.0')
+    const history = screen.getByRole('table', { name: 'Recent updates' })
+    expect(within(history).getByText('Rejected')).toBeInTheDocument()
+    expect(within(history).getByText('Needs reboot')).toBeInTheDocument()
+    // Nothing waits for a reboot: no reboot button.
+    expect(screen.queryByRole('button', { name: 'Reboot now' })).not.toBeInTheDocument()
+  })
+
+  it('reboots to finish an update after confirmation', async () => {
+    const { calls } = mockApi({
+      ...session(),
+      'GET /api/v1/system/updates': () => json(status({ reboot_pending: true })),
+      'POST /api/v1/system/updates/reboot': () => new Response(null, { status: 202 }),
+    })
+    const user = userEvent.setup()
+    renderAt('/system/updates')
+    expect(await screen.findByText(/takes effect after the next reboot/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Reboot now' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: 'Reboot now' }))
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reboot now' }),
+    )
+    expect(await screen.findByText(/The appliance is rebooting/)).toBeInTheDocument()
+    const post = calls.find((c) => c.method === 'POST')
+    expect(post?.path).toBe('/api/v1/system/updates/reboot')
+    expect(post?.headers.get('X-CSRF-Token')).toBe('csrf-1')
+  })
+
+  it('shows a refused reboot and hides the button without the permission', async () => {
+    mockApi({
+      ...session(),
+      'GET /api/v1/system/updates': () => json(status({ reboot_pending: true })),
+      'POST /api/v1/system/updates/reboot': () =>
+        problem(409, 'updates.busy', 'an update is being applied; reboot when it has finished'),
+    })
+    const user = userEvent.setup()
+    const view = renderAt('/system/updates')
+    await user.click(await screen.findByRole('button', { name: 'Reboot now' }))
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reboot now' }),
+    )
+    expect(await screen.findByText(/an update is being applied/)).toBeInTheDocument()
+    view.unmount()
+
+    mockApi({
+      ...session(adminSession.permissions.filter((p) => p !== 'system:reset')),
+      'GET /api/v1/system/updates': () => json(status({ reboot_pending: true })),
+    })
+    renderAt('/system/updates')
+    expect(await screen.findByText(/takes effect after the next reboot/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reboot now' })).not.toBeInTheDocument()
+  })
+})

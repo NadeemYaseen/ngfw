@@ -73,8 +73,11 @@ type Options struct {
 	RebootCommand []string
 	// MaxDownload bounds any one artefact (default 4 GiB).
 	MaxDownload int64
-	Now         func() time.Time
-	Log         *slog.Logger
+	// BootTime reports when the system last booted (default: /proc/stat btime, else the
+	// updater's start); an install that needs a reboot is pending until a later boot.
+	BootTime func() time.Time
+	Now      func() time.Time
+	Log      *slog.Logger
 }
 
 type classState struct {
@@ -108,6 +111,8 @@ type Updater struct {
 	mu   sync.Mutex
 	st   state
 	busy bool
+	cur  *Progress
+	boot time.Time
 }
 
 // New loads state and the trusted root.
@@ -147,6 +152,11 @@ func New(o Options) (*Updater, error) {
 	}
 	if _, err := u.trustedRoot(); err != nil {
 		return nil, err
+	}
+	if o.BootTime != nil {
+		u.boot = o.BootTime()
+	} else {
+		u.boot = bootTime("/proc/stat", u.now())
 	}
 	return u, nil
 }
@@ -231,6 +241,9 @@ func (u *Updater) report(ctx context.Context, s enroll.UpdateStatus) {
 // Apply runs one offer to completion and returns its final status.
 func (u *Updater) Apply(ctx context.Context, o enroll.UpdateOffer) enroll.UpdateStatus {
 	st := u.apply(ctx, o)
+	u.mu.Lock()
+	u.cur = nil
+	u.mu.Unlock()
 	if st.State == enroll.UpdateFailed && ctx.Err() != nil {
 		return st // shutting down: not final, the offer runs again after restart
 	}
@@ -320,6 +333,7 @@ func (u *Updater) apply(ctx context.Context, o enroll.UpdateOffer) enroll.Update
 	}
 
 	// 7. Download, verifying TUF's length and hash.
+	u.progress(o, c, tf.Length, enroll.UpdateDownloading)
 	u.report(ctx, enroll.UpdateStatus{RolloutID: o.RolloutID, Target: o.Target, State: enroll.UpdateDownloading, Version: c.Version})
 	t := Target{Path: o.Target, Custom: c, Length: tf.Length, SHA256: hex.EncodeToString(tf.Hashes["sha256"])}
 	file, err := u.download(ctx, t)
@@ -328,6 +342,7 @@ func (u *Updater) apply(ctx context.Context, o enroll.UpdateOffer) enroll.Update
 	}
 	defer os.Remove(file)
 
+	u.progress(o, c, tf.Length, enroll.UpdateInstalling)
 	u.report(ctx, enroll.UpdateStatus{RolloutID: o.RolloutID, Target: o.Target, State: enroll.UpdateInstalling, Version: c.Version})
 	reboot, err := inst.Install(ctx, file, t)
 	if err != nil {

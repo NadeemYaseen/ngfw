@@ -424,3 +424,48 @@ export interface AnalyticsClientDetail {
   user_agents: string[]
   alerts: AnalyticsAlertDetail[]
 }
+
+/** GET /system/updates (AGT-08, UI-02). */
+export interface UpdateProgress {
+  rollout_id: string
+  target: string
+  class: string
+  version: string
+  state: 'downloading' | 'installing'
+  length: number
+  started_at: string
+}
+
+export interface InstalledClass {
+  class: string
+  version: string
+  targets: string[] | null
+  installed_at: string
+}
+
+export interface UpdateResult {
+  rollout_id: string
+  target: string
+  state: string
+  detail?: string
+  version?: string
+  reboot_pending?: boolean
+  attempts: number
+  at: string
+}
+
+export interface UpdatesInfo {
+  enabled: boolean
+  reason?: string
+  status?: {
+    compatible: string
+    agent_version: string
+    classes: string[] | null
+    installed: InstalledClass[] | null
+    current: UpdateProgress | null
+    reboot_pending: boolean
+    can_reboot: boolean
+    history: UpdateResult[] | null
+    booted_at: string
+  }
+}

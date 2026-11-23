@@ -84,8 +84,8 @@ Scale numbers measured with `agent/cmd/gencore-fleetsim` are in
 1. **SEC-03 fuzzing:** done for the Go side (14 targets, weekly job, 2026-11-23). Only the C
    plugin harnesses remain, after DP-03.
 2. **CEN-05 + AGT-08 follow-ups** (core done 2026-11-23, ADR-0022):
-   - the appliance updates page (UI-02); the Central release and rollout pages are done (UI-08,
-     2026-11-23);
+   - the Central release and rollout pages (UI-08) and the appliance updates page (UI-02) are
+     done (2026-11-23);
    - TEL-08 GeoIP delivered through TUF in place of the direct download;
    - standalone mirror-URL mode for appliances without Central.
 3. **AGT-07 local-override mode:** the appliance refuses Central pushes when the operator sets

@@ -31,6 +31,7 @@ import { Hardware } from './pages/system/Hardware'
 import { Overview } from './pages/system/Overview'
 import { Support } from './pages/system/Support'
 import { SystemLayout } from './pages/system/SystemLayout'
+import { Updates } from './pages/system/Updates'
 import { Users } from './pages/system/Users'
 import { t } from './i18n'
 
@@ -81,10 +82,7 @@ export default function App() {
             <Route path="audit" element={<Audit />} />
             <Route path="account" element={<Account />} />
             <Route path="hardware" element={<Hardware />} />
-            <Route
-              path="updates"
-              element={<Placeholder title={t('system.updates')} task="AGT-08" />}
-            />
+            <Route path="updates" element={<Updates />} />
             <Route path="support" element={<Support />} />
           </Route>
           <Route path="*" element={<Placeholder title={t('app.notFound')} />} />

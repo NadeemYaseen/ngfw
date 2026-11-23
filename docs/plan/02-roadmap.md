@@ -18,7 +18,7 @@ but lab validation or follow-ups remain.
 | Phase | Done | Doing | To do | Blocked | Headline |
 |---|---|---|---|---|---|
 | 0 Foundations | 9 | 0 | 6 | 1 | CI, SBOM, KVM lab, VPP build recipe and benchmark framework ready; hardware, baseline numbers and the OS image missing |
-| 1 MVP routing firewall | 11 | 13 | 22 | 0 | agent, config store, local API/UI, engine renderers, telemetry and updater done; VPP renderer and firewall compiler missing |
+| 1 MVP routing firewall | 12 | 12 | 22 | 0 | agent, config store, local API/UI, engine renderers, telemetry and updater done; VPP renderer and firewall compiler missing |
 | 2 NGFW core | 3 | 12 | 23 | 0 | Central v1 largely done; correlation and analytics done; DPI, IPS steering and Suricata missing |
 | 3 Intelligence, forensics, HA | 2 | 2 | 16 | 0 | GeoIP, SIEM export, alerting and scale tests done; capture, HA, third-party flows and anomalies missing |
 | 4 Session engine, GA | 0 | 0 | 11 | 0 | not started (depends on the data plane) |

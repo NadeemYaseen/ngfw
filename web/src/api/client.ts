@@ -122,7 +122,9 @@ export async function request(path: string, opts: RequestOptions = {}): Promise<
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const res = await request(path, opts)
   if (res.status === 204 || res.headers.get('Content-Length') === '0') return undefined as T
-  return (await res.json()) as T
+  // An empty body (e.g. 202 Accepted without Content-Length) carries no value.
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 /** Reads the filename of an attachment response, with a fallback. */

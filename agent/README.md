@@ -212,6 +212,19 @@ Progress is reported to `POST /device/v1/updates/status`. State lives in `<data_
 A failed offer is retried up to three times, 15 minutes apart. Rejected and installed offers are
 final.
 
+The local API shows the updater's state at `GET /api/v1/system/updates`, and the appliance UI
+shows it under System › Updates. The state covers:
+
+- installed versions per class;
+- the update being applied, if any;
+- the last outcome of each offer;
+- whether an installed update is waiting for a reboot, meaning it finished after the last boot
+  (`btime` in `/proc/stat`).
+
+When updates are off, the response says why: not enrolled, no seed root, or disabled. An admin
+session can call `POST /api/v1/system/updates/reboot` to run `updates.reboot_command`. That is
+allowed only while a reboot is pending and no update is running. The call is audited.
+
 ## SIEM forwarding (TEL-11)
 
 `system.logging.remote` in the appliance configuration lists syslog/SIEM targets

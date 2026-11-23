@@ -21,10 +21,44 @@ Update at the end of every working session. Newest entry first.
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
-  5. Appliance updates page (UI-02) to go with the Central rollout pages.
+  5. AGT-07 local-override mode: the appliance refuses Central pushes when the operator sets it.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-23 — UI-02 appliance updates page (Claude)
+
+- **Updater (`internal/updater`):** `Status()` returns:
+  - installed versions per class;
+  - the update being applied, with its state, size and start time;
+  - the last outcome per offer, newest first;
+  - the classes this appliance can install and its RAUC compatible string;
+  - whether a reboot is pending: an install needing one finished after the last boot (`btime`
+    from `/proc/stat`).
+  
+  `Reboot()` runs the reboot command, only while a reboot is pending and nothing is being
+  applied.
+- **Agent API:**
+  - `GET /api/v1/system/updates` (system:read). When updates are off it returns
+    `enabled: false` with the reason: not enrolled, no seed root, disabled, or the start error.
+  - `POST /api/v1/system/updates/reboot` (admin session, audited; 409 `updates.no_reboot`,
+    `updates.busy` or `updates.unavailable`).
+  - OpenAPI regenerated.
+- **UI:** System › Updates replaces the placeholder. It shows:
+  - the software card (agent version, hardware family, installable classes, last boot);
+  - the update in progress, polled every 5 s while one runs;
+  - installed versions and recent outcomes;
+  - a reboot-pending banner with a confirmed "Reboot now" for admins.
+  
+  The API client now treats any empty success body as no content.
+- **Verification:**
+  - Go and web tests pass (web: 70).
+  - End to end on real binaries: Central on PostgreSQL, a `gencore-release` publish and a
+    rollout. An enrolled `gencore-agent` with a seed root, a stand-in `rauc` and a harmless
+    reboot command installed the bundle on its first heartbeat.
+  - `GET /system/updates` returned exactly the shape the page reads. The reboot call returned
+    202, ran the command and was audited, and Central's rollout showed the device installed with
+    a reboot pending.
 
 ### 2026-11-23 — CI green, Central release and rollout pages (Claude)
 

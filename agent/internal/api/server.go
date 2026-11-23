@@ -32,6 +32,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/support"
+	"github.com/gencore/ngfw/agent/internal/updater"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 )
 
@@ -71,6 +72,20 @@ type Options struct {
 	HWRoot string
 	// Runner executes diagnostic commands for support bundles (nil = no command output).
 	Runner support.Runner
+	// Updates is the TUF updater (AGT-08) or why it is off.
+	Updates Updates
+}
+
+// UpdatesSource is the updater as the API sees it; *updater.Updater implements it.
+type UpdatesSource interface {
+	Status() updater.Status
+	Reboot(ctx context.Context) error
+}
+
+// Updates is the updater, or (Source nil) the reason updates are off on this appliance.
+type Updates struct {
+	Source UpdatesSource
+	Off    string
 }
 
 // AnalyticsSource runs the fixed dashboard query set; *analytics.Client implements it.

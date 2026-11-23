@@ -228,11 +228,16 @@ func run(args []string, stdout, stderr *os.File) int {
 	if err := central.RecoverPair(cfg.DataDir); err != nil {
 		log.Error("cannot recover interrupted certificate renewal", "err", err)
 	}
+	updates := api.Updates{Off: "this appliance is not enrolled in Gencore Central; updates are delivered by Central rollouts"}
 	if cc, err := central.Open(cfg.DataDir, log); err == nil {
 		checks.Register("central", cc.Health)
 		cc.SetApplier(storeApplier{store})
-		if u := setupUpdater(cfg, log, cc); u != nil {
+		u, off := setupUpdater(cfg, log, cc)
+		if u != nil {
 			cc.SetUpdater(u)
+			updates = api.Updates{Source: u}
+		} else {
+			updates = api.Updates{Off: off}
 		}
 		components++
 		go func() {
@@ -253,7 +258,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -333,7 +338,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -369,6 +374,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Dataplane:       dataplane,
 		Analytics:       analyticsClient(cfg, log),
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
+		Updates:         updates,
 		EngineRoot:      cfg.Renderers.Root,
 		Runner:          render.ExecRunner{},
 	})
@@ -794,15 +800,16 @@ func geoEnricher(cfg agentcfg.Config, log *slog.Logger) func(netip.Addr) (string
 }
 
 // setupUpdater builds the TUF updater for an enrolled device (AGT-08, ADR-0022 §6). Without the
-// image's seed root it stays off: there is nothing to verify updates against.
-func setupUpdater(cfg agentcfg.Config, log *slog.Logger, cc *central.Client) *updater.Updater {
+// image's seed root it stays off: there is nothing to verify updates against. When it is off,
+// the second result says why (shown on the appliance's updates page).
+func setupUpdater(cfg agentcfg.Config, log *slog.Logger, cc *central.Client) (*updater.Updater, string) {
 	uc := cfg.Updates
 	if uc.Disabled {
-		return nil
+		return nil, "updates are disabled in the agent configuration (updates.disabled)"
 	}
 	if _, err := os.Stat(uc.SeedRoot); err != nil {
 		log.Info("no TUF seed root; updates from Central are disabled", "seed_root", uc.SeedRoot)
-		return nil
+		return nil, "no trusted update root at " + uc.SeedRoot + " (GencoreOS images ship it); updates cannot be verified"
 	}
 	installers := map[string]updater.Installer{
 		tufrepo.ClassGeoIP: updater.GeoIP{Country: cfg.Telemetry.GeoIPCountryFile, ASN: cfg.Telemetry.GeoIPASNFile},
@@ -826,10 +833,10 @@ func setupUpdater(cfg agentcfg.Config, log *slog.Logger, cc *central.Client) *up
 	})
 	if err != nil {
 		log.Error("updater disabled", "err", err)
-		return nil
+		return nil, "the updater could not start: " + err.Error()
 	}
 	log.Info("updater enabled", "compatible", compatible, "installed", u.Installed())
-	return u
+	return u, ""
 }
 
 // storeApplier commits Central configuration (ADR-0018) with commit-confirmed so a push that

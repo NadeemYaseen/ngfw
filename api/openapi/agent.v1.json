@@ -2732,6 +2732,80 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/system/updates": {
+      "get": {
+        "operationId": "system.updates",
+        "summary": "Software updates: installed versions, the update being applied, recent outcomes and a pending reboot",
+        "description": "Updates arrive as offers from Gencore Central rollouts and are verified against the appliance's TUF root (ADR-0022). enabled=false with a reason when the appliance is not enrolled or has no trusted root.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdatesInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    },
+    "/api/v1/system/updates/reboot": {
+      "post": {
+        "operationId": "system.updates_reboot",
+        "summary": "Reboot to finish an installed update",
+        "description": "Only while an installed update waits for a reboot and no update is being applied (409 otherwise). Admin session only.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
     "/api/v1/system/version": {
       "get": {
         "operationId": "system.version",
@@ -4670,6 +4744,29 @@
           "remote_addr"
         ]
       },
+      "InstalledClass": {
+        "properties": {
+          "class": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Targets installed at this version"
+          },
+          "installed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Interface": {
         "properties": {
           "name": {
@@ -5277,6 +5374,45 @@
           "interfaces"
         ]
       },
+      "OfferResult": {
+        "properties": {
+          "rollout_id": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "downloading",
+              "installing",
+              "installed",
+              "failed",
+              "rejected"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "version": {
+            "type": "string"
+          },
+          "reboot_pending": {
+            "type": "boolean"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "PendingConfirm": {
         "properties": {
           "version": {
@@ -5447,6 +5583,39 @@
           "$ref": "#/components/schemas/Problem"
         },
         "type": "array"
+      },
+      "Progress": {
+        "properties": {
+          "rollout_id": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "downloading",
+              "installing"
+            ]
+          },
+          "length": {
+            "type": "integer",
+            "description": "Artefact size in bytes"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "RPZFeed": {
         "properties": {
@@ -6074,6 +6243,53 @@
           "prefix"
         ]
       },
+      "Status": {
+        "properties": {
+          "compatible": {
+            "type": "string",
+            "description": "RAUC compatible string of this appliance (empty when RAUC is unavailable)"
+          },
+          "agent_version": {
+            "type": "string"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Artefact classes this appliance can install"
+          },
+          "installed": {
+            "items": {
+              "$ref": "#/components/schemas/InstalledClass"
+            },
+            "type": "array"
+          },
+          "current": {
+            "$ref": "#/components/schemas/Progress"
+          },
+          "reboot_pending": {
+            "type": "boolean"
+          },
+          "can_reboot": {
+            "type": "boolean",
+            "description": "A reboot command is configured"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/OfferResult"
+            },
+            "type": "array",
+            "description": "Last outcome per offer"
+          },
+          "booted_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "SyslogTarget": {
         "properties": {
           "address": {
@@ -6228,6 +6444,21 @@
           },
           "active_clients": {
             "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "UpdatesInfo": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
           }
         },
         "additionalProperties": false,
