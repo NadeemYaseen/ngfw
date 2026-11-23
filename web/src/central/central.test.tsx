@@ -267,3 +267,44 @@ describe('Central enrolment and access', () => {
     expect(await screen.findByText(/must enrol a second factor/)).toBeInTheDocument()
   })
 })
+
+describe('Central view of a local override (ADR-0023)', () => {
+  const override = { since: '2026-11-23T20:00:00Z', by: 'admin', reason: 'change freeze' }
+  const id = '6f1c2a3e-1b2c-4d5e-8f90-00000000000a'
+
+  it('marks the device in the fleet table', async () => {
+    mockApi({
+      'GET /api/v1/auth/me': () => json(admin),
+      'GET /api/v1/groups': () => json(groups),
+      'GET /api/v1/devices': () =>
+        json([device({ local_override: override }), device({ id: 'd2', name: 'fra-fw-2' })]),
+    })
+    renderAt('/devices')
+    const row = (await screen.findByRole('link', { name: 'lhr-fw-1' })).closest('tr')!
+    expect(row).toHaveTextContent('Local override')
+    const other = screen.getByRole('link', { name: 'fra-fw-2' }).closest('tr')!
+    expect(other).not.toHaveTextContent('Local override')
+  })
+
+  it('explains the override on the device page and warns before a deploy', async () => {
+    mockApi({
+      'GET /api/v1/auth/me': () => json(admin),
+      [`GET /api/v1/devices/${id}`]: () => json(device({ local_override: override })),
+      [`GET /api/v1/devices/${id}/config/versions`]: () => json([]),
+      [`POST /api/v1/devices/${id}/config/preview`]: () =>
+        json({ document: {}, content_hash: 'h', problems: [], diff: null }),
+    })
+    const user = userEvent.setup()
+    renderAt(`/devices/${id}`)
+    expect(await screen.findByText('Local override on the appliance')).toBeInTheDocument()
+    expect(screen.getByText(/set by admin on the appliance/)).toHaveTextContent(
+      'Reason: change freeze.',
+    )
+    await user.click(screen.getByRole('button', { name: 'Preview and deploy' }))
+    expect(
+      await within(await screen.findByRole('dialog')).findByText(
+        /applies it only after its operator/,
+      ),
+    ).toBeInTheDocument()
+  })
+})

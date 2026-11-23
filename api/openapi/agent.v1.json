@@ -2427,6 +2427,98 @@
         "x-gencore-permission": "system:backup"
       }
     },
+    "/api/v1/system/central": {
+      "get": {
+        "operationId": "system.central",
+        "summary": "Link to Gencore Central: enrolment, last contact, Central configuration versions and the local override",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CentralInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    },
+    "/api/v1/system/central/override": {
+      "put": {
+        "operationId": "system.central_override",
+        "summary": "Turn the local override on or off (refuse Central configuration and updates)",
+        "description": "While on, configuration versions and update offers from Central are not applied and stay pending there; heartbeats, telemetry and certificate renewal continue (ADR-0023). Turning it off applies Central's desired configuration at the next heartbeat, replacing local changes. Admin only.",
+        "tags": [
+          "system"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverrideRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CentralInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/system/dataplane": {
       "get": {
         "operationId": "system.dataplane",
@@ -3836,6 +3928,18 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "CentralInfo": {
+        "properties": {
+          "enrolled": {
+            "type": "boolean"
+          },
+          "link": {
+            "$ref": "#/components/schemas/LinkStatus"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "ChangePasswordRequest": {
         "properties": {
           "current_password": {
@@ -4922,6 +5026,60 @@
           "path"
         ]
       },
+      "LinkStatus": {
+        "properties": {
+          "central_url": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "cert_not_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_contact": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "applied_version": {
+            "type": "integer"
+          },
+          "pending_version": {
+            "type": "integer",
+            "description": "Committed provisionally; confirmed after the next heartbeat"
+          },
+          "failed_version": {
+            "type": "integer"
+          },
+          "local_override": {
+            "$ref": "#/components/schemas/LocalOverride"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LocalOverride": {
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 256
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Logging": {
         "properties": {
           "remote": {
@@ -5412,6 +5570,23 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "OverrideRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Shown in Central next to the device"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ]
       },
       "PendingConfirm": {
         "properties": {

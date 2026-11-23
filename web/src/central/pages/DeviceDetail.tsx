@@ -20,6 +20,7 @@ import { can } from '../access'
 import { useCentralAuth } from '../auth'
 import { AssignmentCard } from './AssignmentCard'
 import { configBadge, isOnline } from './deviceState'
+import { OverrideNotice } from './OverrideNotice'
 
 /** One device: identity and health, enrolment approval, configuration preview/deploy, versions. */
 export function DeviceDetail() {
@@ -137,6 +138,7 @@ export function DeviceDetail() {
         }
       />
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      {d.local_override && <OverrideNotice o={d.local_override} />}
       <div className="gc-grid gc-grid--2">
         <Card title={t('central.device.identity')}>
           <dl className="gc-kv">
@@ -225,6 +227,7 @@ export function DeviceDetail() {
           </>
         }
       >
+        {d.local_override && <Alert tone="warning">{t('central.override.deployWarning')}</Alert>}
         {errors.length > 0 && (
           <Alert tone="danger">
             {t('central.deploy.problems', { n: errors.length })}

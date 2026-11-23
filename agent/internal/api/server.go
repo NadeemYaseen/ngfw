@@ -74,6 +74,8 @@ type Options struct {
 	Runner support.Runner
 	// Updates is the TUF updater (AGT-08) or why it is off.
 	Updates Updates
+	// Central is the device channel when the appliance is enrolled (nil = not enrolled).
+	Central CentralLink
 }
 
 // UpdatesSource is the updater as the API sees it; *updater.Updater implements it.

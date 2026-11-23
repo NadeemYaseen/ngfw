@@ -45,6 +45,7 @@ export function GroupDetail() {
   })
   const group = groups.data?.find((g) => g.id === id)
   const members = (devices.data ?? []).filter((d) => d.group_id === id)
+  const overridden = members.filter((d) => d.local_override).length
   const columns: Column<Device>[] = [
     {
       id: 'name',
@@ -136,6 +137,9 @@ export function GroupDetail() {
         }
       >
         <p>{t('central.groups.deployHelp', { n: members.length })}</p>
+        {overridden > 0 && (
+          <Alert tone="warning">{t('central.override.groupWarning', { n: overridden })}</Alert>
+        )}
         <Input
           label={t('central.deploy.message')}
           value={message}

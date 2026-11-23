@@ -13,6 +13,7 @@ const SECTIONS: Array<{ to: string; key: MessageKey; perm?: string; end?: boolea
   { to: '/system/audit', key: 'system.audit', perm: 'audit:read' },
   { to: '/system/account', key: 'system.account' },
   { to: '/system/hardware', key: 'system.hardware' },
+  { to: '/system/central', key: 'system.central' },
   { to: '/system/updates', key: 'system.updates' },
   { to: '/system/support', key: 'system.support' },
 ]

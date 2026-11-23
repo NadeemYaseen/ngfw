@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Endpoint paths on Central's device listener.
@@ -69,6 +70,15 @@ type Heartbeat struct {
 	AppliedVersion int `json:"applied_version,omitempty"`
 	// Installed maps each artefact class to the installed version (ADR-0022 §6).
 	Installed map[string]string `json:"installed,omitempty"`
+	// LocalOverride is set while the operator refuses Central changes (ADR-0023); absent = off.
+	LocalOverride *LocalOverride `json:"local_override,omitempty"`
+}
+
+// LocalOverride describes an operator's local override (ADR-0023).
+type LocalOverride struct {
+	Since  time.Time `json:"since"`
+	By     string    `json:"by" jsonschema:"maxLength=64"`
+	Reason string    `json:"reason,omitempty" jsonschema:"maxLength=256"`
 }
 
 // HeartbeatReply tells the agent what Central expects next.

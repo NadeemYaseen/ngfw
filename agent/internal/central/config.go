@@ -93,25 +93,43 @@ func (c *Client) Sync(ctx context.Context, reply enroll.HeartbeatReply) error {
 	}
 	if p := c.cfgState.PendingVersion; p != 0 {
 		err := a.Confirm(c.cfgState.PendingLocal)
+		c.mu.Lock()
 		c.cfgState.PendingVersion, c.cfgState.PendingLocal = 0, 0
+		c.mu.Unlock()
 		if err != nil {
+			c.mu.Lock()
 			c.cfgState.FailedVersion = p
+			c.mu.Unlock()
 			_ = c.saveConfigState()
 			return c.report(ctx, p, false, "provisional commit was reverted before it could be confirmed: "+err.Error())
 		}
+		c.mu.Lock()
 		c.cfgState.AppliedVersion = p
+		c.mu.Unlock()
 		if err := c.saveConfigState(); err != nil {
 			return err
 		}
 		c.log.Info("Central configuration confirmed", "version", p)
 		return c.report(ctx, p, true, "")
 	}
+	c.mu.Lock()
+	override := c.override != nil
+	c.mu.Unlock()
 	want := reply.DesiredVersion
+	if override {
+		// ADR-0023: nothing is fetched or reported; the version stays pending in Central.
+		if want != 0 && want != c.cfgState.AppliedVersion && want != c.cfgState.FailedVersion {
+			c.log.Info("Central configuration not applied: local override is on", "desired_version", want)
+		}
+		return nil
+	}
 	if want == 0 || want == c.cfgState.AppliedVersion || want == c.cfgState.FailedVersion {
 		return nil
 	}
 	if reply.DesiredHash != "" && a.RunningContentHash() == reply.DesiredHash {
+		c.mu.Lock()
 		c.cfgState.AppliedVersion = want
+		c.mu.Unlock()
 		if err := c.saveConfigState(); err != nil {
 			return err
 		}
@@ -122,7 +140,9 @@ func (c *Client) Sync(ctx context.Context, reply enroll.HeartbeatReply) error {
 		return err
 	}
 	fail := func(msg string) error {
+		c.mu.Lock()
 		c.cfgState.FailedVersion = doc.Version
+		c.mu.Unlock()
 		_ = c.saveConfigState()
 		c.log.Warn("Central configuration rejected", "version", doc.Version, "err", msg)
 		return c.report(ctx, doc.Version, false, msg)
@@ -140,7 +160,9 @@ func (c *Client) Sync(ctx context.Context, reply enroll.HeartbeatReply) error {
 	if err != nil {
 		return fail(err.Error())
 	}
+	c.mu.Lock()
 	c.cfgState.PendingVersion, c.cfgState.PendingLocal = doc.Version, local
+	c.mu.Unlock()
 	c.log.Info("Central configuration committed; confirming after the next heartbeat", "version", doc.Version, "local_version", local)
 	return c.saveConfigState()
 }

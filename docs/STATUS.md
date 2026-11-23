@@ -8,23 +8,56 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0022. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0023. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
      pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
      remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now.
      Central: CEN-06 telemetry ingest (gRPC streams on the device
-     listener), UI-08 Central UI; SAML/WebAuthn and the CEN-04 follow-ups (secret distribution,
-     AGT-07 local override) after that. OS-01 must ship an agent.json with
+     listener), UI-08 Central UI; SAML/WebAuthn and the CEN-04 follow-up (secret distribution)
+     after that. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
-  5. AGT-07 local-override mode: the appliance refuses Central pushes when the operator sets it.
+  5. CEN-07 alert rule for long-running local overrides (ADR-0023 consequence).
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-23 — AGT-07 local override mode (Claude)
+
+- **ADR-0023.**
+  - An admin on the appliance can refuse Central changes. The switch is device-local state,
+    never part of the configuration document, so Central cannot turn it off.
+  - While it is on, configuration versions and update offers are not applied. They are not
+    reported as failures, so they stay pending in Central.
+  - Heartbeats, telemetry, drift and certificate renewal continue, and every heartbeat carries
+    the override.
+- **Agent:**
+  - `internal/central` holds the override: persisted with mode 0600, start time kept when it is
+    re-enabled, reason checked. Sync and the update loop skip while it is on.
+  - The client gives a link status for the local API. Writes to the config-version state are now
+    under the mutex, because the API reads them.
+  - API: `GET /api/v1/system/central` and `PUT /api/v1/system/central/override` (admin,
+    audited).
+- **Central:** migration 010 adds `devices.local_override`. A heartbeat without the field
+  clears it, so the state cannot go stale. Heartbeat validation covers the new field.
+- **UI:**
+  - appliance: System › Central page with the link status and a confirmed on/off switch with a
+    reason;
+  - Central: "Local override" badge in the fleet table, a notice on the device page, and
+    warnings in the device and group deploy dialogs.
+- **CI lint fix:** staticcheck S1016 in `updater/status.go`, committed on its own. golangci-lint
+  v2.15.0 is now built locally. It reports 0 issues across the module.
+- **Verification:**
+  - Unit tests: agent central and API; web tests pass (75).
+  - The end-to-end config-push test now covers override on, a held deploy, a restart, override
+    off and the version applying.
+  - Live run on real binaries: Central on PostgreSQL with migration 010 on a fresh database, an
+    enrolled agent, and template deploys. v2 applied; with the override on, v3 stayed pending
+    and Central showed the override; with it off, v3 applied and confirmed.
 
 ### 2026-11-23 — UI-02 appliance updates page (Claude)
 

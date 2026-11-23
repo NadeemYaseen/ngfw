@@ -134,7 +134,6 @@ Status:
   - threat feeds (ENG-05) and QoS (DP-08);
   - SAML and WebAuthn (CEN-03);
   - shared object libraries and secret distribution (CEN-04);
-  - local-override mode (AGT-07);
   - cluster schema and NATS (CEN-06);
   - application control pages (UI-07) and Playwright end-to-end tests (UI-10);
   - VPP plugin tests (QA-02);

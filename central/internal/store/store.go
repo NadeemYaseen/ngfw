@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -131,6 +132,8 @@ type Device struct {
 	Config DeviceConfigState `json:"config"`
 	// Installed is the installed artefact version per class, as last reported (CEN-05).
 	Installed map[string]string `json:"installed"`
+	// LocalOverride is set while the appliance's operator refuses Central changes (ADR-0023).
+	LocalOverride *enroll.LocalOverride `json:"local_override"`
 }
 
 // DeviceConfigState is where a device stands against its Central configuration.
@@ -151,16 +154,21 @@ type Health struct {
 
 const deviceCols = `id::text, name, serial, group_id::text, labels, status, agent_version, running_version, last_seen, created_at, updated_at,
 	hostname, pending_csr IS NOT NULL, cert_serial, cert_not_after, enrolled_at, health,
-	desired_version, applied_version, apply_status, apply_error, (applied_version > 0 AND running_hash <> '' AND running_hash <> applied_hash), installed`
+	desired_version, applied_version, apply_status, apply_error, (applied_version > 0 AND running_hash <> '' AND running_hash <> applied_hash), installed, local_override`
 
 func scanDevice(r pgx.Row) (Device, error) {
 	var d Device
-	var labels, health, installed []byte
+	var labels, health, installed, override []byte
 	err := r.Scan(&d.ID, &d.Name, &d.Serial, &d.GroupID, &labels, &d.Status, &d.AgentVersion, &d.RunningVersion, &d.LastSeen, &d.CreatedAt, &d.UpdatedAt,
 		&d.Hostname, &d.AwaitingApproval, &d.CertSerial, &d.CertNotAfter, &d.EnrolledAt, &health,
-		&d.Config.DesiredVersion, &d.Config.AppliedVersion, &d.Config.Status, &d.Config.Error, &d.Config.Drift, &installed)
+		&d.Config.DesiredVersion, &d.Config.AppliedVersion, &d.Config.Status, &d.Config.Error, &d.Config.Drift, &installed, &override)
 	if err != nil {
 		return d, mapErr(err)
+	}
+	if len(override) > 0 {
+		if err := json.Unmarshal(override, &d.LocalOverride); err != nil {
+			return d, err
+		}
 	}
 	d.Labels = map[string]string{}
 	if err := json.Unmarshal(labels, &d.Labels); err != nil {

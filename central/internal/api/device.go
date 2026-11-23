@@ -267,6 +267,9 @@ func (s *Server) deviceRoutes() []Route {
 				if len(hb.Checks) > 64 || len(hb.AgentVersion) > 64 || len(hb.Hostname) > 253 || len(hb.Installed) > 8 {
 					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "heartbeat fields too large")
 				}
+				if o := hb.LocalOverride; o != nil && (len(o.By) > 64 || len(o.Reason) > 1024 || o.Since.IsZero()) {
+					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "local_override: since required, by at most 64 and reason at most 1024 bytes")
+				}
 				for k, v := range hb.Installed {
 					if !tufrepo.IsClass(k) || len(v) > 64 {
 						return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "installed: unknown class %q or version too long", k)

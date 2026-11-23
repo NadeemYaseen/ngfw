@@ -6249,6 +6249,9 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "local_override": {
+            "$ref": "#/components/schemas/LocalOverride"
           }
         },
         "additionalProperties": false,
@@ -6577,6 +6580,9 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "local_override": {
+            "$ref": "#/components/schemas/LocalOverride"
           }
         },
         "additionalProperties": false,
@@ -6610,6 +6616,24 @@
         "properties": {
           "rows": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LocalOverride": {
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 256
           }
         },
         "additionalProperties": false,

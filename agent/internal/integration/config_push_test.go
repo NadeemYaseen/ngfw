@@ -67,7 +67,7 @@ func TestConfigPushEndToEnd(t *testing.T) {
 	beat := func() enroll.HeartbeatReply {
 		t.Helper()
 		a := storeApplier{store}
-		reply, err := cl.Heartbeat(ctx, enroll.Heartbeat{AgentVersion: "e2e", Healthy: true, RunningHash: a.RunningContentHash(), AppliedVersion: cl.AppliedVersion()})
+		reply, err := cl.Heartbeat(ctx, enroll.Heartbeat{AgentVersion: "e2e", Healthy: true, RunningHash: a.RunningContentHash(), AppliedVersion: cl.AppliedVersion(), LocalOverride: cl.Override()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -136,6 +136,49 @@ func TestConfigPushEndToEnd(t *testing.T) {
 	}
 	if r, _ := store.Running(); r.System.Timezone == "Asia/Karachi" {
 		t.Fatal("local change not reverted by redeploy")
+	}
+
+	// Local override (ADR-0023): a new deploy stays pending in Central and nothing changes here.
+	if _, err := cl.SetOverride(true, "admin", "change freeze"); err != nil {
+		t.Fatal(err)
+	}
+	before, beforeV := store.Running()
+	c.call(t, "PUT", "/api/v1/devices/"+deviceID+"/config", `{"template_id":"`+tpl.ID+`","package_id":null,"variables":{"site":"isb"}}`, nil)
+	c.call(t, "POST", "/api/v1/devices/"+deviceID+"/config/deploy", `{"message":"during the freeze"}`, nil)
+	beat()
+	beat()
+	if r, v := store.Running(); v.N != beforeV.N || r.System.Domain != before.System.Domain || store.PendingVersion() != 0 {
+		t.Fatalf("override did not hold: running v%d (was v%d) domain %s", v.N, beforeV.N, r.System.Domain)
+	}
+	c.call(t, "GET", "/api/v1/devices/"+deviceID, "", &dev)
+	if st := dev["config"].(map[string]any); st["status"] != "pending" || st["desired_version"] != float64(3) {
+		t.Fatalf("central view during override: %v", st)
+	}
+	lo, ok := dev["local_override"].(map[string]any)
+	if !ok || lo["by"] != "admin" || lo["reason"] != "change freeze" {
+		t.Fatalf("central does not show the override: %v", dev["local_override"])
+	}
+	// The override survives an agent restart.
+	cl, err = central.Open(dataDir, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl.SetApplier(storeApplier{store})
+	if cl.Override() == nil {
+		t.Fatal("override lost on restart")
+	}
+	// Off: the next heartbeats apply the pending version, and Central clears the override.
+	if _, err := cl.SetOverride(false, "admin", ""); err != nil {
+		t.Fatal(err)
+	}
+	beat()
+	beat()
+	if r, _ := store.Running(); r.System.Domain != "isb.example.com" || cl.AppliedVersion() != 3 {
+		t.Fatalf("after override off: domain %s applied %d", r.System.Domain, cl.AppliedVersion())
+	}
+	c.call(t, "GET", "/api/v1/devices/"+deviceID, "", &dev)
+	if dev["local_override"] != nil || dev["config"].(map[string]any)["status"] != "applied" {
+		t.Fatalf("central after override off: %v %v", dev["local_override"], dev["config"])
 	}
 
 	// A push the appliance rejects is reported once and not retried.

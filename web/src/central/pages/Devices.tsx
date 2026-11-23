@@ -58,7 +58,12 @@ export function Devices() {
       accessor: (d) => d.config.status,
       cell: (d) => {
         const b = configBadge(d)
-        return <Badge tone={b.tone}>{b.label}</Badge>
+        return (
+          <>
+            <Badge tone={b.tone}>{b.label}</Badge>
+            {d.local_override && <Badge tone="warning">{t('central.override.badge')}</Badge>}
+          </>
+        )
       },
     },
     {

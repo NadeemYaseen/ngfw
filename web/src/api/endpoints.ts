@@ -20,6 +20,7 @@ import type {
   FactoryResetResponse,
   HardwareInfo,
   UpdatesInfo,
+  CentralInfo,
   HealthResponse,
   LoginResponse,
   MFAEnrollResponse,
@@ -122,6 +123,12 @@ export const system = {
   health: () => api<HealthResponse>(`${base}/system/health`),
   dataplane: () => api<DataplaneSnapshot>(`${base}/system/dataplane`),
   hardware: () => api<HardwareInfo>(`${base}/system/hardware`),
+  central: () => api<CentralInfo>(`${base}/system/central`),
+  setOverride: (enabled: boolean, reason: string) =>
+    api<CentralInfo>(`${base}/system/central/override`, {
+      method: 'PUT',
+      body: { enabled, reason: reason || undefined },
+    }),
   updates: () => api<UpdatesInfo>(`${base}/system/updates`),
   rebootForUpdate: () => api<void>(`${base}/system/updates/reboot`, { method: 'POST' }),
   supportBundle: async () => {

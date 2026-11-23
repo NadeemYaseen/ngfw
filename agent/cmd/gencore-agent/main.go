@@ -229,7 +229,9 @@ func run(args []string, stdout, stderr *os.File) int {
 		log.Error("cannot recover interrupted certificate renewal", "err", err)
 	}
 	updates := api.Updates{Off: "this appliance is not enrolled in Gencore Central; updates are delivered by Central rollouts"}
+	var link api.CentralLink
 	if cc, err := central.Open(cfg.DataDir, log); err == nil {
+		link = cc
 		checks.Register("central", cc.Health)
 		cc.SetApplier(storeApplier{store})
 		u, off := setupUpdater(cfg, log, cc)
@@ -258,7 +260,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -338,7 +340,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -375,6 +377,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Analytics:       analyticsClient(cfg, log),
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
+		Central:         link,
 		EngineRoot:      cfg.Renderers.Root,
 		Runner:          render.ExecRunner{},
 	})

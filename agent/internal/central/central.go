@@ -343,10 +343,14 @@ type Client struct {
 	key     *ecdsa.PrivateKey
 	lastOK  time.Time
 	lastErr error
+	// Last heartbeat outcome, for the local status page.
+	lastContact time.Time
+	lastHBErr   error
 
 	applier  ConfigApplier
 	cfgState configState
 	updater  UpdateHandler
+	override *enroll.LocalOverride // ADR-0023; nil = off
 }
 
 // UpdateHandler installs offered updates (agent/internal/updater, ADR-0022 §6).
@@ -406,6 +410,9 @@ func Open(dataDir string, log *slog.Logger) (*Client, error) {
 		return nil, err
 	}
 	if err := c.loadIdentity(); err != nil {
+		return nil, err
+	}
+	if err := c.loadOverride(); err != nil {
 		return nil, err
 	}
 	c.http = pinnedClient(c.ca, func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
@@ -555,11 +562,19 @@ func (c *Client) Run(ctx context.Context, report func(context.Context) enroll.He
 			hb.RunningHash, hb.AppliedVersion = c.applier.RunningContentHash(), c.cfgState.AppliedVersion
 		}
 		upd := c.updater
+		override := c.overrideLocked()
+		hb.LocalOverride = override
 		c.mu.Unlock()
 		if upd != nil {
 			hb.Installed = upd.Installed()
 		}
 		reply, err := c.Heartbeat(ctx, hb)
+		c.mu.Lock()
+		if err == nil {
+			c.lastContact = time.Now()
+		}
+		c.lastHBErr = err
+		c.mu.Unlock()
 		var ae *apiError
 		switch {
 		case err == nil:
@@ -571,6 +586,11 @@ func (c *Client) Run(ctx context.Context, report func(context.Context) enroll.He
 				c.log.Warn("configuration sync failed", "err", err)
 			}
 			for _, o := range reply.Updates {
+				if override != nil {
+					// ADR-0023: left pending in Central; installed once the override ends.
+					c.log.Info("update offer not started: local override is on", "target", o.Target, "rollout", o.RolloutID)
+					continue
+				}
 				if upd != nil {
 					upd.Handle(ctx, o)
 				} else {

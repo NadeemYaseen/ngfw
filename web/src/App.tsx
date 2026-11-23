@@ -26,6 +26,7 @@ import { Account } from './pages/system/Account'
 import { ApiKeys } from './pages/system/ApiKeys'
 import { Audit } from './pages/system/Audit'
 import { Backup } from './pages/system/Backup'
+import { CentralLink } from './pages/system/CentralLink'
 import { Configuration } from './pages/system/Configuration'
 import { Hardware } from './pages/system/Hardware'
 import { Overview } from './pages/system/Overview'
@@ -82,6 +83,7 @@ export default function App() {
             <Route path="audit" element={<Audit />} />
             <Route path="account" element={<Account />} />
             <Route path="hardware" element={<Hardware />} />
+            <Route path="central" element={<CentralLink />} />
             <Route path="updates" element={<Updates />} />
             <Route path="support" element={<Support />} />
           </Route>

@@ -105,6 +105,14 @@ export interface Device {
   cert_not_after: string | null
   health: { healthy: boolean; checks?: Record<string, string> }
   config: DeviceConfigState
+  /** Set while the appliance's operator refuses Central changes (ADR-0023). */
+  local_override?: LocalOverride | null
+}
+
+export interface LocalOverride {
+  since: string
+  by: string
+  reason?: string
 }
 
 export interface EnrollToken {

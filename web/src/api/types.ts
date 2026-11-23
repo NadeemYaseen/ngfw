@@ -469,3 +469,26 @@ export interface UpdatesInfo {
     booted_at: string
   }
 }
+
+/** ADR-0023 local override: Central configuration and updates are not applied. */
+export interface LocalOverride {
+  since: string
+  by: string
+  reason?: string
+}
+
+/** GET /system/central (AGT-07). */
+export interface CentralInfo {
+  enrolled: boolean
+  link?: {
+    central_url: string
+    device_id: string
+    cert_not_after: string
+    last_contact: string
+    last_error?: string
+    applied_version: number
+    pending_version?: number
+    failed_version?: number
+    local_override: LocalOverride | null
+  }
+}

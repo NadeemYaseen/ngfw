@@ -225,6 +225,30 @@ When updates are off, the response says why: not enrolled, no seed root, or disa
 session can call `POST /api/v1/system/updates/reboot` to run `updates.reboot_command`. That is
 allowed only while a reboot is pending and no update is running. The call is audited.
 
+## Local override (AGT-07, ADR-0023)
+
+An admin can stop Central from changing an enrolled appliance. Use System › Central in the UI,
+or `PUT /api/v1/system/central/override` with `{"enabled": true, "reason": "..."}`. Each change
+is audited.
+
+The setting is stored in `<data_dir>/central/local-override.json`, outside the configuration
+document, so no Central push can turn it off.
+
+While the override is on:
+
+- Central configuration versions are not fetched or committed;
+- software update offers are not started;
+- neither is reported as failed, so both stay pending in Central;
+- heartbeats, drift reporting, telemetry and certificate renewal continue;
+- a provisional commit already in place is still confirmed;
+- every heartbeat carries the override, and Central shows it on the device.
+
+Turning it off applies Central's desired version and the open offers at the next heartbeat.
+That replaces any local changes made in the meantime. A corrupt override file stops the device
+channel from opening, rather than silently dropping the override. `GET /api/v1/system/central`
+reports the link: Central URL, device ID, last contact and error, applied, pending and rejected
+Central versions, and the override.
+
 ## SIEM forwarding (TEL-11)
 
 `system.logging.remote` in the appliance configuration lists syslog/SIEM targets
