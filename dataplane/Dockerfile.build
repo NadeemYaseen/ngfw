@@ -1,6 +1,10 @@
 # Reproducible VPP build container for gencore-dp (DP-01).
 # Usage: docker build -f dataplane/Dockerfile.build -t gencore/vpp-build --build-arg VPP_TAG=v26.10 .
 # Output: /out/*.deb (vpp, vpp-plugin-core, vpp-plugin-dpdk, vpp-dev, libvppinfra, python3-vpp-api)
+# Package names are checked against debian:trixie. libdaq-dev is deliberately absent: Debian 13
+# does not ship it, and VPP's snort plugin links libdaq.a (GPL-2.0) statically, which our licence
+# policy forbids in a shipped plugin. Without it VPP disables the snort plugin; IDS is Suricata
+# over memif (ADR-0004).
 FROM debian:trixie-slim AS build
 ARG VPP_TAG=v26.10
 ARG VPP_REPO=https://github.com/FDio/vpp
@@ -8,7 +12,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git ca-certificates build-essential sudo python3 python3-pip python3-ply \
       pkg-config cmake ninja-build nasm libssl-dev libmnl-dev libnl-3-dev libnl-route-3-dev \
-      libpcap-dev libelf-dev libbpf-dev libnuma-dev libdaq-dev libibverbs-dev libmlx5-1 \
+      libpcap-dev libelf-dev libbpf-dev libnuma-dev libibverbs-dev libmlx5-1 \
       debhelper dh-python chrpath check clang-format iproute2 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src

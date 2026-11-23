@@ -27,6 +27,19 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-23 — VPP build packages, README and roadmap progress (Claude)
+
+- **VPP build:** `apt-get` exited with 100 because `libdaq-dev` does not exist in Debian 13
+  (every package was checked against `debian:trixie`). It is removed, and so is
+  `snort_plugin.so` from the allowlist. That plugin links `libdaq.a` (GPL-2.0) statically, which
+  the licence policy forbids; libdaq is now listed as rejected. VPP v26.10's own Debian 13
+  dependency list was dry-run against trixie as well.
+- **README:** rewritten as product information: what it is, uses, features, architecture,
+  tiers and placement, developer setup, usage of agent, Central and releases, layout,
+  contributor guidelines, documentation map. The agent development recipe was run as written.
+- **Roadmap:** a "Where we are" section with task counts per phase, the critical path, and
+  built/remaining lists for every phase and milestone.
+
 ### 2026-11-23 — first CI run fixes (Claude)
 
 - **golangci-lint:** v1 prebuilt binaries are built with Go 1.24 and refuse a Go 1.27 module.

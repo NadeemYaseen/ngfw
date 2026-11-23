@@ -6,16 +6,64 @@ writer (ramping to this by Phase 2). Durations are calendar estimates for that t
 adjust in docs/OPEN-QUESTIONS.md once staffing is confirmed. Each phase ends with a
 demo build, a tagged release, updated docs, and a performance report.
 
+## Where we are (2026-11-23)
+
+The control and management software is far ahead of the plan. Everything that hardware does
+not block was built in Phases 0–3. The packet data plane and the OS image have not started:
+they need the lab hardware (LAB-01, OPEN-QUESTIONS Q2) and the first VPP build in CI.
+
+Task counts from [03-tasks.md](03-tasks.md). *Doing* means partly built: the software works,
+but lab validation or follow-ups remain.
+
+| Phase | Done | Doing | To do | Blocked | Headline |
+|---|---|---|---|---|---|
+| 0 Foundations | 9 | 0 | 6 | 1 | CI, SBOM, KVM lab, VPP build recipe and benchmark framework ready; hardware, baseline numbers and the OS image missing |
+| 1 MVP routing firewall | 11 | 13 | 22 | 0 | agent, config store, local API/UI, engine renderers, telemetry and updater done; VPP renderer and firewall compiler missing |
+| 2 NGFW core | 3 | 12 | 23 | 0 | Central v1 largely done; correlation and analytics done; DPI, IPS steering and Suricata missing |
+| 3 Intelligence, forensics, HA | 2 | 2 | 16 | 0 | GeoIP, SIEM export, alerting and scale tests done; capture, HA, third-party flows and anomalies missing |
+| 4 Session engine, GA | 0 | 0 | 11 | 0 | not started (depends on the data plane) |
+| 5+ Differentiators | 0 | 0 | 1 | 0 | not started |
+
+What this means in practice:
+
+- **Usable today:**
+  - Gencore Central: enrolment, fleet, IAM and SSO, configuration templates and push, audit,
+    alerting, releases and staged rollouts.
+  - The appliance agent with its UI and API: configuration management, users and MFA,
+    backup/restore, telemetry and analytics pipelines, the Central link and signed updates.
+- **Missing before an appliance can forward a packet:**
+  - DP-03: the VPP build running and baseline benchmarks;
+  - AGT-03: the govpp renderer;
+  - FW-02 and FW-03: the firewall and NAT compilers;
+  - OS-01 and OS-03: the GencoreOS image and A/B updates.
+- **Critical path:** LAB-01 hardware → DP-03 benchmarks → AGT-03 and FW-02/03 → the Phase 1
+  exit test. After that, DPI-01/02 and IDS-01/02 for Phase 2.
+
 ## Phase 0 — Foundations (weeks 1–6)
 
 Goal: lab, toolchain, reproducible builds, baseline numbers.
 
 - Lab: 2× reference appliances (e.g. 24-core Xeon/EPYC, 64 GB, Intel E810 2×25G or 2×100G) + 1 TRex generator + switch; virtual lab on KVM for CI.
-- Monorepo, CI (GitLab CI or GitHub Actions self-hosted runners), artifact store, signing infra plan.
+- Monorepo, CI (GitHub Actions on GitHub-hosted runners; self-hosted only for lab performance runs), artifact store, signing infra plan.
 - Build VPP 26.06 + DPDK from source with our packaging; boot on lab HW; baseline L3 forwarding and ACL benchmarks with TRex (CSIT-style).
 - GencoreOS proof: mkosi Debian image boots VPP from read-only root; RAUC A/B flip works.
 - Decide hardware profiles and CPU layout. ADRs 0001–0008 confirmed by product owner.
 **Exit:** CI produces a bootable image; baseline perf report; architecture signed off.
+
+Status:
+
+- **Built:**
+  - repository, CI (lint, tests, schemas, SBOM and CVE gate, weekly fuzzing) (INF-01..04);
+  - KVM virtual lab definition (INF-03);
+  - pinned VPP build container (DP-01) and CPU/NIC layout planner (DP-02);
+  - TRex benchmark framework (PERF-01), test strategy (QA-01), agent skeleton (AGT-01);
+  - ADRs 0001–0022.
+- **Remaining:**
+  - the first successful VPP build in CI;
+  - lab hardware (LAB-01, blocked on procurement) and TRex/PXE setup (LAB-02, LAB-03);
+  - baseline benchmarks (DP-03);
+  - GencoreOS image, boot tuning and RAUC A/B (OS-01..03);
+  - product-owner sign-off of the ADRs.
 
 ## Phase 1 — MVP Routing Firewall (months 2–5) → "Gencore NGFW 0.1"
 
@@ -28,6 +76,34 @@ Goal: lab, toolchain, reproducible builds, baseline numbers.
 - QA: firewall conformance suite v1 (stateful behaviour, NAT RFC 4787 tests), nightly perf on lab.
 **Exit:** replaces a mid-range stateful firewall in a lab network for 2 weeks; 40 Gbps FW on Enterprise reference (target table in 04-performance-targets.md); demo to stakeholders.
 
+Status:
+
+- **Built:**
+  - transactional config store and schema v1 (AGT-02, FW-01);
+  - local REST API with TLS, sessions, API keys, TOTP MFA, RBAC, audit and live events (AGT-06);
+  - backup/restore and support bundle (AGT-09, OS-08);
+  - FRR, Kea, Unbound and strongSwan renderers with validation and reload (ENG-01..04, AGT-04);
+  - telemetry pipeline (AGT-05), IPFIX design (TEL-02), embedded collector (TEL-03) and
+    ClickHouse schema (TEL-04);
+  - VPP stats exporter (TEL-01);
+  - design system, setup wizard and system pages, dashboards, network and policy pages in
+    progress (UI-01..05);
+  - TUF-verifying updater with RAUC and GeoIP installers (AGT-08);
+  - release signing plan (INF-05);
+  - management-plane hardening, apart from the parts that need VPP (SEC-04).
+- **Remaining:**
+  - govpp renderer for interfaces, routes and VRFs (AGT-03);
+  - firewall and NAT compilers (FW-02, FW-03), session view (FW-05) and conformance suite
+    (FW-07, QA-03);
+  - L2, L3 and VPN data path (DP-04..07);
+  - chrony, LLDP and SNMP (ENG-06);
+  - installer and hardware profiles (OS-04, OS-05), systemd hardening (OS-06), HCL (OS-07);
+  - mark-good after reboot and rollback reporting (AGT-08, needs OS-03);
+  - key ceremony (SEC-02);
+  - Phase-1 performance validation (PERF-02), upgrade matrix (QA-04), docs site (DOC-01) and
+    NOTICE generation (DOC-02);
+  - the remaining UI forms (BGP/OSPF, VPN, application objects, schedules).
+
 ## Phase 2 — NGFW Core (months 5–9) → "0.5"
 
 - gdpi plugin (nDPI): app/category/SNI/JA4/risk; app-based rules & rate limits; DPI IEs in IPFIX.
@@ -36,6 +112,34 @@ Goal: lab, toolchain, reproducible builds, baseline numbers.
 - Gencore Central v1: enrollment, inventory, device groups, policy packages & templates, config versions/diff/push/rollback, IAM (RBAC, local users, OIDC), audit, fleet dashboards.
 - UI: application dashboard, client/session explorer, IDS alerts views, policy editor with app/user objects.
 **Exit:** NGFW feature set demonstrable end-to-end; 10 Gbps IPS on Enterprise reference; Central managing 10 lab devices.
+
+Status:
+
+- **Built:**
+  - Central: service skeleton (CEN-01), enrolment and device CA (CEN-02), hash-chained audit,
+    exports and SIEM forwarding (CEN-08);
+  - Central IAM with local users, TOTP and OIDC (CEN-03);
+  - configuration templates, packages, push, drift and rollback (CEN-04);
+  - telemetry ingest gateway and Central-side correlation (CEN-06);
+  - release service and staged rollouts (CEN-05);
+  - correlation engine (TEL-06), client analytics (TEL-07) and identity from Kea leases
+    (TEL-05);
+  - EVE consumer (IDS-05) and explorers (UI-06);
+  - Central UI (UI-08);
+  - Go fuzzing (SEC-03).
+- **Remaining:**
+  - nDPI packaging and the `gdpi` plugin (DPI-01..05, DPI-07);
+  - Suricata packaging, `gsteer` steering, memif capture, bypass, rule management and IPS
+    profiles (IDS-01..04, IDS-06..08);
+  - threat feeds (ENG-05) and QoS (DP-08);
+  - SAML and WebAuthn (CEN-03);
+  - shared object libraries and secret distribution (CEN-04);
+  - local-override mode (AGT-07);
+  - cluster schema and NATS (CEN-06);
+  - application control pages (UI-07), rollout pages (UI-08) and Playwright end-to-end tests
+    (UI-10);
+  - VPP plugin tests (QA-02);
+  - PERF-03..05.
 
 ## Phase 3 — Intelligence, Forensics, HA (months 9–13) → "0.9 beta"
 
@@ -48,6 +152,24 @@ Goal: lab, toolchain, reproducible builds, baseline numbers.
 - Beta program with 3 design partners.
 **Exit:** beta deployed at partners; forensics workflow validated; HA failover < 3 s (connection-less).
 
+Status:
+
+- **Built:**
+  - GeoIP and ASN enrichment (TEL-08);
+  - syslog, CEF and JSON SIEM export (TEL-11);
+  - Central alerting with webhook, email and syslog channels (CEN-07; scheduled reports still
+    open);
+  - fleet simulator and first scale measurements (CEN-10).
+- **Remaining:**
+  - packet capture: `gcap`, `capd`, index and UI (CAP-01..04);
+  - third-party flow ingestion (TEL-09) and anomaly baselines (TEL-10);
+  - Zeek (IDS-10) and custom application signatures (DPI-06);
+  - HA pairs (AGT-10, DP-09);
+  - reports UI (UI-09);
+  - secrets at rest (SEC-05), disclosure process (SEC-07) and chaos tests (QA-05);
+  - cloud images (OS-09) and datasheet (DOC-03);
+  - the design-partner beta.
+
 ## Phase 4 — Gencore Session Engine, Performance, GA (months 13–18) → "1.0 GA"
 
 - gfw stage 2 on SFDP: unified session table, ALGs, session limits/DoS, per-session logging, HA session sync; conformance suite parity; cut-over.
@@ -55,6 +177,9 @@ Goal: lab, toolchain, reproducible builds, baseline numbers.
 - External penetration test; fix cycle. Secure Boot + TPM-sealed `/data` option.
 - Documentation set, HCL, release/support processes, licensing/entitlement system, pricing packaging.
 **Exit:** GA criteria in 00-vision-and-scope.md met.
+
+Status: not started. Planned: FW-08..10, IDS-09, AGT-11, CAP-05, OS-10, PERF-06, SEC-06,
+DOC-04, DOC-05.
 
 ## Phase 5+ — Differentiators (post-GA)
 
@@ -69,3 +194,11 @@ TLS inspection (forward proxy), AV/file control (ClamAV as separate process), UR
 | M2 0.5 NGFW core | 9 | DPI, IDS/IPS, correlation, Central v1 |
 | M3 0.9 beta | 13 | forensics, flow intel, HA, hardening, partners |
 | M4 1.0 GA | 18 | SFDP engine, perf targets, pentest, docs |
+
+| Milestone | State on 2026-11-23 |
+|---|---|
+| M0 | Software side done; waiting for hardware, the first VPP build and the OS image |
+| M1 | Control plane and UI mostly done; data plane renderers and firewall compiler not started |
+| M2 | Central v1 and analytics largely done; DPI and IPS not started |
+| M3 | Alerting, GeoIP and SIEM done; capture and HA not started |
+| M4 | Not started |

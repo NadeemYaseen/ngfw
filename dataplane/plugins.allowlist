@@ -24,7 +24,7 @@ ping_plugin.so
 arping_plugin.so
 lldp_plugin.so
 urpf_plugin.so
-snort_plugin.so
+# snort_plugin.so is not built: it links libdaq.a (GPL-2.0) statically. IDS is Suricata (ADR-0004).
 sfdp_plugin.so
 # Gencore plugins (built out-of-tree in dataplane/plugins/)
 gfw_plugin.so

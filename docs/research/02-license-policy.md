@@ -119,3 +119,4 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | Mender server | enterprise license (client is Apache-2 but we chose RAUC) |
 | Netgate TNSR / VPF | commercial; source not published |
 | Snort 3 Subscriber rules | commercial |
+| libdaq (Snort DAQ), and with it the VPP snort plugin | GPL-2.0 and linked statically into the plugin (`libdaq.a`); not in Debian 13 either. IDS uses Suricata over memif (ADR-0004) |
