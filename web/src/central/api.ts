@@ -288,6 +288,109 @@ export interface AlertEvent {
   error: string
 }
 
+export interface ReleaseCustom {
+  class: string
+  version: string
+  compatible?: string[]
+  min_agent_version?: string
+  channel: string
+  reboot?: boolean
+}
+
+export interface ReleaseTarget {
+  path: string
+  length: number
+  sha256: string
+  custom: ReleaseCustom
+  available: boolean
+}
+
+export interface ReleaseRole {
+  role: string
+  version: number
+  expires_at: string
+  created_at: string
+  created_by: string
+}
+
+export interface ReleaseStatus {
+  configured: boolean
+  online_key_id?: string
+  roles: ReleaseRole[]
+}
+
+export interface RolloutStage {
+  percent: number
+  soak_minutes: number
+}
+
+export interface MaintenanceWindow {
+  /** Weekdays, 0 = Sunday. */
+  days: number[]
+  start: string
+  duration_minutes: number
+  time_zone: string
+}
+
+export type RolloutStatus = 'running' | 'paused' | 'completed' | 'cancelled'
+
+export interface Rollout {
+  id: string
+  name: string
+  target: string
+  class: string
+  version: string
+  group_id: string | null
+  stages: RolloutStage[]
+  max_failures: number
+  max_failure_percent: number
+  maintenance_window: MaintenanceWindow | null
+  allow_downgrade: boolean
+  reboot: boolean
+  status: RolloutStatus
+  stage: number
+  stage_started_at: string
+  status_reason: string
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface RolloutInput {
+  name: string
+  target: string
+  group_id?: string
+  stages: RolloutStage[]
+  max_failures?: number
+  max_failure_percent?: number
+  maintenance_window?: MaintenanceWindow
+  allow_downgrade?: boolean
+  reboot?: boolean
+}
+
+export interface RolloutDevice {
+  device_id: string
+  device_name: string
+  state: string
+  detail: string
+  version: string
+  reboot_pending: boolean
+  updated_at: string
+}
+
+export interface RolloutDetail extends Rollout {
+  summary: {
+    eligible: number
+    in_stage: number
+    installed: number
+    failed: number
+    rejected: number
+    in_progress: number
+    pending: number
+  }
+  devices: RolloutDevice[]
+}
+
 export const api = {
   me: () => call<Me>('/api/v1/auth/me', { quiet401: true }),
   login: (username: string, password: string, otp?: string) =>
@@ -400,6 +503,14 @@ export const api = {
     call<void>(`/api/v1/alert-channels/${id}/test`, { method: 'POST' }),
   deleteAlertChannel: (id: string) =>
     call<void>(`/api/v1/alert-channels/${id}`, { method: 'DELETE' }),
+  releaseStatus: () => call<ReleaseStatus>('/api/v1/releases/status'),
+  releaseTargets: () => call<ReleaseTarget[]>('/api/v1/releases/targets'),
+  rollouts: () => call<Rollout[]>('/api/v1/rollouts'),
+  rollout: (id: string) => call<RolloutDetail>(`/api/v1/rollouts/${id}`),
+  createRollout: (body: RolloutInput) =>
+    call<Rollout>('/api/v1/rollouts', { method: 'POST', body }),
+  transitionRollout: (id: string, action: 'pause' | 'resume' | 'cancel') =>
+    call<Rollout>(`/api/v1/rollouts/${id}/${action}`, { method: 'POST' }),
   verifyAudit: () =>
     call<{ entries: number; valid: boolean; error?: string }>('/api/v1/audit/verify'),
 }

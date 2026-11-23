@@ -125,7 +125,7 @@ Status:
   - correlation engine (TEL-06), client analytics (TEL-07) and identity from Kea leases
     (TEL-05);
   - EVE consumer (IDS-05) and explorers (UI-06);
-  - Central UI (UI-08);
+  - Central UI (UI-08), including release and rollout pages;
   - Go fuzzing (SEC-03).
 - **Remaining:**
   - nDPI packaging and the `gdpi` plugin (DPI-01..05, DPI-07);
@@ -136,8 +136,7 @@ Status:
   - shared object libraries and secret distribution (CEN-04);
   - local-override mode (AGT-07);
   - cluster schema and NATS (CEN-06);
-  - application control pages (UI-07), rollout pages (UI-08) and Playwright end-to-end tests
-    (UI-10);
+  - application control pages (UI-07) and Playwright end-to-end tests (UI-10);
   - VPP plugin tests (QA-02);
   - PERF-03..05.
 

@@ -600,3 +600,11 @@
   min-height: 120px;
   margin: 0;
 }
+
+/* Rollout stage editor row: percentage, soak time, remove (UI-08). */
+.gc-stage-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: var(--space-2);
+  align-items: end;
+}

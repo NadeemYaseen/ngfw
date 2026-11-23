@@ -14,18 +14,41 @@ Update at the end of every working session. Newest entry first.
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
      pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
      remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now.
-     Central: rollout pages for CEN-05 (UI-08), CEN-06 telemetry ingest (gRPC streams on the device
+     Central: CEN-06 telemetry ingest (gRPC streams on the device
      listener), UI-08 Central UI; SAML/WebAuthn and the CEN-04 follow-ups (secret distribution,
      AGT-07 local override) after that. OS-01 must ship an agent.json with
      `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
      flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
   3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
   4. DP-03 baseline benchmarks once LAB-01 hardware exists.
-  5. Run the first full VPP build in CI (`dataplane.yml`, GitHub-hosted, workflow_dispatch) once
-     the repository is pushed; this box lacks the disk.
+  5. Appliance updates page (UI-02) to go with the Central rollout pages.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-23 — CI green, Central release and rollout pages (Claude)
+
+- **CI:** every job passes on GitHub-hosted runners, including the first full VPP v26.10 build
+  on Debian 13 (`dataplane.yml`). That build is no longer an open action.
+- **UI-08 slice 3 (CEN-05 rollout pages):**
+  - a Releases page with tabs:
+    - rollouts;
+    - published targets, showing whether each artefact is uploaded;
+    - repository roles with expiry warnings and Central's online key.
+  - The page explains what to do when Central has no release directory, or before
+    `init-release` and the root install (the 409 `release.not_initialised` state).
+  - A new-rollout dialog with target, group scope, a stage editor with soak times, failure
+    thresholds, maintenance window (days, start, duration, IANA zone), reboot and downgrade. The
+    server's stage rules are checked before submit.
+  - A rollout page with stage progress, device counts, per-device state with reboot pending,
+    and the safety settings. Operators can pause and resume; admins can cancel after
+    confirmation. The page refreshes while the rollout is active.
+  - The Releases navigation entry needs a global role, as the routes do.
+- **Verification:**
+  - 10 new tests; web check passes (66 tests).
+  - The request and response shapes were checked against a live Central on PostgreSQL. It ran
+    a real `gencore-release` init, add and publish of a 5 MB bundle, then a rollout with the
+    dialog's exact body, pause, cancel, and a refused resume (409 `rollout.state`).
 
 ### 2026-11-23 — VPP build packages, README and roadmap progress (Claude)
 
