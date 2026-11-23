@@ -99,7 +99,7 @@ func (u *Updater) Status() Status {
 		st.Current = &p
 	}
 	for _, d := range u.st.Done {
-		st.History = append(st.History, OfferResult{UpdateStatus: d.UpdateStatus, Attempts: d.Attempts, At: d.At})
+		st.History = append(st.History, OfferResult(d))
 	}
 	sort.Slice(st.History, func(i, j int) bool {
 		if !st.History[i].At.Equal(st.History[j].At) {
