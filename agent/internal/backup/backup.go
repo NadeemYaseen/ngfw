@@ -183,6 +183,9 @@ func Create(src Source, sec *secrets.Store, keys *auth.APIKeys, opts CreateOptio
 		if opts.KDF != nil {
 			p = *opts.KDF
 		}
+		if p.Memory == 0 || p.Time == 0 || p.Threads == 0 || p.Memory > maxKDFMemory || p.Time > maxKDFTime || p.Threads > maxKDFThreads {
+			return nil, Manifest{}, fmt.Errorf("backup: key derivation parameters %+v outside what restore accepts", p)
+		}
 		salt := make([]byte, 16)
 		if _, err := rand.Read(salt); err != nil {
 			return nil, Manifest{}, err
@@ -208,6 +211,16 @@ func Create(src Source, sec *secrets.Store, keys *auth.APIKeys, opts CreateOptio
 	}
 	return append(out, '\n'), m, nil
 }
+
+// Upper bounds on the key-derivation cost a bundle may ask for. Bundles are uploaded by operators
+// and the parameters are read before anything is authenticated, so a crafted bundle must not be
+// able to make the agent allocate gigabytes or spin for minutes. 8x the default memory and about
+// 5x the default passes leaves room for stronger settings in future releases.
+const (
+	maxKDFMemory  = 512 * 1024 // KiB
+	maxKDFTime    = 16
+	maxKDFThreads = 16
+)
 
 func newGCM(key []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(key)
@@ -257,7 +270,7 @@ func Decode(data []byte, passphrase string) (*Payload, Manifest, error) {
 		if passphrase == "" {
 			return nil, m, ErrPassphraseRequired
 		}
-		if env.KDF == nil || env.KDF.Algorithm != "argon2id" || env.KDF.Memory == 0 || env.KDF.Time == 0 || env.KDF.Threads == 0 || env.KDF.Memory > 4*1024*1024 || env.KDF.Time > 64 {
+		if env.KDF == nil || env.KDF.Algorithm != "argon2id" || env.KDF.Memory == 0 || env.KDF.Time == 0 || env.KDF.Threads == 0 || env.KDF.Memory > maxKDFMemory || env.KDF.Time > maxKDFTime || env.KDF.Threads > maxKDFThreads {
 			return nil, m, fmt.Errorf("%w: unsupported key derivation", ErrBadFormat)
 		}
 		salt, err := base64.StdEncoding.DecodeString(env.KDF.Salt)

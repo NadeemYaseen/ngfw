@@ -1,0 +1,32 @@
+name: fuzz-nightly
+# SEC-03: every Go fuzz target, 5 minutes each, nightly. A failure uploads the crashing inputs;
+# commit them under <pkg>/testdata/fuzz/ with the fix so they run as seeds in every `go test`.
+on:
+  schedule: [{ cron: "0 2 * * *" }]
+  workflow_dispatch:
+    inputs:
+      fuzztime: { description: "time per target", default: "5m" }
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: true }
+      - name: Restore fuzz corpus
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/go-build/fuzz
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - run: tools/fuzz.sh "${{ inputs.fuzztime || '5m' }}"
+      - name: Upload crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashers
+          path: "**/testdata/fuzz/**"
+          retention-days: 30

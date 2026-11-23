@@ -80,10 +80,8 @@ Scale numbers measured with `agent/cmd/gencore-fleetsim` are in
 
 ## 4. Good next tasks (no hardware needed)
 
-1. **SEC-03 fuzzing:** six fuzz targets were added in the last commit (geoip, ingest, compile,
-   syslogfwd, ca, configstore) alongside the existing IPFIX and EVE ones. Run each with
-   `go test -run x -fuzz FuzzName -fuzztime 60s ./<pkg>` and fix what they find. Then add a
-   nightly fuzz CI job.
+1. **SEC-03 fuzzing:** done for the Go side (12 targets, nightly job, 2026-11-23). Only the C
+   plugin harnesses remain, after DP-03.
 2. **CEN-05 + AGT-08:** release service and updater using TUF (ADR-0019, go-tuf already
    registered).
 3. **AGT-07 local-override mode:** the appliance refuses Central pushes when the operator sets
@@ -101,5 +99,9 @@ Scale numbers measured with `agent/cmd/gencore-fleetsim` are in
 - Central session cookies are `Secure`. Use HTTPS, or localhost in a browser; curl over HTTP
   drops them.
 - Web lint forbids setState inside effects. Use key-remount patterns, as the existing pages do.
+- The VM needs gcc (`apt-get install gcc`) for `go test -race`.
+- ClickHouse needs PCLMULQDQ and SSE4.2. A QEMU VM with the default `qemu64` CPU model crashes it
+  with "Illegal instruction". Set the VM CPU model to `host` (host passthrough) to run the
+  ClickHouse tests locally.
 - Python edit scripts used during development must assert every replacement. Prettier
   reformatting breaks naive string matching.

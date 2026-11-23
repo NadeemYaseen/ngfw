@@ -16,8 +16,9 @@ import (
 )
 
 var (
-	quiet   = slog.New(slog.DiscardHandler)
-	fastKDF = auth.Argon2Params{Memory: 8 * 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
+	quiet    = slog.New(slog.DiscardHandler)
+	fastKDF  = auth.Argon2Params{Memory: 8 * 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
+	auth4GiB = auth.Argon2Params{Memory: 4 * 1024 * 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
 )
 
 type env struct {
@@ -26,7 +27,7 @@ type env struct {
 	keys  *auth.APIKeys
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t testing.TB) *env {
 	t.Helper()
 	dir := t.TempDir()
 	store, err := configstore.Open(configstore.Options{Dir: filepath.Join(dir, "config"), Logger: quiet})
@@ -45,7 +46,7 @@ func newEnv(t *testing.T) *env {
 	return &env{store: store, sec: sec, keys: keys}
 }
 
-func (e *env) populate(t *testing.T) {
+func (e *env) populate(t testing.TB) {
 	t.Helper()
 	run, _ := e.store.Running()
 	run.System.Hostname = "fw-src"

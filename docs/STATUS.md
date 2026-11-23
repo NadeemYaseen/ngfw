@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0021. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0021. INF-05 done (release signing plan). CEN-03: local IAM and OIDC done; SAML and WebAuthn open. CEN-04 core done.
 - **Next actions:**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
@@ -25,6 +25,25 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-23 — SEC-03 fuzzing runs, nightly fuzz job, backup KDF cap (Claude)
+
+- New VM set up per HANDOVER (Go 1.27.4 with checksum verified, gcc for `-race`). All eight existing
+  fuzz targets ran 60 s each with no findings.
+- Four new targets: `backup.FuzzDecode` (uploaded bundles), `secrets.FuzzRef` (a reference the store
+  accepts always names a file directly inside the store directory), `authn.FuzzMatchTOTP` (no match
+  outside the ±1 step window or at a replayed step) and `authn.FuzzVerifyPasswordHash`. All clean
+  after 60 s.
+- Fix: a crafted backup bundle could ask restore to run Argon2id with 4 GiB of memory, 64 passes and
+  255 threads before anything is authenticated. Restore now refuses more than 512 MiB, 16 passes or
+  16 threads (the default is 64 MiB, 3 passes, 4 threads), and `Create` refuses to write a bundle that
+  restore would reject. Covered by a regression test.
+- `tools/fuzz.sh` finds every `FuzzXxx` target itself (`make fuzz FUZZTIME=…`, `FUZZ_FILTER=`).
+  `.github/workflows/fuzz-nightly.yml` runs it at 02:00 with 5 min per target and a cached corpus,
+  and uploads crashing inputs when a target fails.
+- Environment gap: this VM's QEMU CPU model has no PCLMULQDQ/AVX, so ClickHouse dies with SIGILL and
+  ClickHouse integration tests cannot run here. They skip, and CI still covers them. The full suite
+  passes with PostgreSQL.
 
 ### 2026-11-23 — handover for the move to a new VM (Claude)
 

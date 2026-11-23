@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \
            -X github.com/gencore/ngfw/agent/internal/version.Commit=$(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
-.PHONY: all tidy fmt lint test build appliance agent central central-image pg-test web web-build schema ch-validate sbom scan docs-check clean
+.PHONY: all tidy fmt lint test fuzz build appliance agent central central-image pg-test web web-build schema ch-validate sbom scan docs-check clean
 
 all: fmt lint test build
 
@@ -20,6 +20,9 @@ lint:
 
 test:
 	$(GO) test -race -count=1 ./...
+
+fuzz: ## every fuzz target, FUZZTIME each (default 60s); SEC-03
+	GO=$(GO) tools/fuzz.sh $(or $(FUZZTIME),60s)
 
 build: agent central
 
