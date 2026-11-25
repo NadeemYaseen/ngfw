@@ -102,6 +102,8 @@ func Compile(cfg *appconfig.Config, ports map[string]Port) (*State, appconfig.Pr
 		}
 		i := base(v.Name, v.IPConfig, path)
 		i.Kind, i.Parent, i.VLAN = KindVLAN, v.Parent, uint16(v.ID)
+		// VPP refuses admin-up on a sub-interface whose parent is down.
+		i.Up = i.Up && parent.Up
 		st.Interfaces[i.Name] = i
 	}
 

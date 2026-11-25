@@ -129,6 +129,25 @@ type Renderers struct {
 	KeaHookDir string `json:"kea_hook_dir"`
 }
 
+// DataplanePort binds a logical interface to a NIC (ADR-0026 §2): Device names a VPP device
+// created by startup.conf (default: the logical name), Host makes the agent create an af_packet
+// interface on a kernel interface (VMs and the virtual lab).
+type DataplanePort struct {
+	Device string `json:"device,omitempty"`
+	Host   string `json:"host,omitempty"`
+}
+
+// Dataplane controls the VPP renderer (AGT-03, ADR-0026).
+type Dataplane struct {
+	// Enabled makes commits program VPP. Off by default so a development agent without VPP
+	// can still commit; the GencoreOS image enables it.
+	Enabled bool `json:"enabled"`
+	// Ports maps logical interface names to NICs; hardware, so not in the configuration document.
+	Ports map[string]DataplanePort `json:"ports"`
+	// DriftInterval is how often VPP is compared with the configuration (default 60 s).
+	DriftInterval Duration `json:"drift_interval"`
+}
+
 // Updates configures the updater (AGT-08, ADR-0022 §6). It runs when the device is enrolled in
 // Central and the seed root exists.
 type Updates struct {
@@ -154,6 +173,7 @@ type Config struct {
 	API        API       `json:"api"`
 	Telemetry  Telemetry `json:"telemetry"`
 	Renderers  Renderers `json:"renderers"`
+	Dataplane  Dataplane `json:"dataplane"`
 	Updates    Updates   `json:"updates"`
 }
 
@@ -193,6 +213,7 @@ func Default() Config {
 			Correlate:        true,
 		},
 		Renderers: Renderers{Root: "/", Strict: true},
+		Dataplane: Dataplane{DriftInterval: Duration(time.Minute)},
 		Updates: Updates{
 			SeedRoot:       "/usr/share/gencore/tuf/root.json",
 			RAUCCommand:    "rauc",
@@ -328,6 +349,14 @@ func (c *Config) Validate() error {
 	}
 	if c.VPP.ReconnectMax < c.VPP.ReconnectMin {
 		errs = append(errs, errors.New("vpp.reconnect_max must be >= vpp.reconnect_min"))
+	}
+	if c.Dataplane.Enabled && c.Dataplane.DriftInterval < Duration(5*time.Second) {
+		errs = append(errs, errors.New("dataplane.drift_interval must be at least 5s"))
+	}
+	for name, p := range c.Dataplane.Ports {
+		if p.Device != "" && p.Host != "" {
+			errs = append(errs, fmt.Errorf("dataplane.ports.%s: set device or host, not both", name))
+		}
 	}
 	if !c.API.Disabled {
 		if c.API.ListenAddr == "" {

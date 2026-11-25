@@ -54,8 +54,35 @@ Update at the end of every working session. Newest entry first.
   400-step randomized convergence test, unavailable VPP, a failure part-way and rollback, a
   restart resync, and drift repair. A planted ordering bug made the randomized test fail, as it
   should.
-- **Waiting on:** the VPP `.deb` packages from `dataplane.yml` on this machine, to generate the
-  26.10 bindings, write the govpp adapter and run against real VPP.
+- **Against real VPP 26.10** (the `dataplane.yml` packages, in `tools/vpp-dev/`):
+  - **Bindings and adapter:** `agent/internal/vppapi` is generated from the build's `.api.json`
+    files (`tools/gen-binapi.sh`). The govpp adapter dumps tagged interfaces, `gc:` tables and
+    routes of its own FIB source `gencore-static`.
+  - **Agent wiring:** `dataplane.enabled/ports/drift_interval` in agent.json. VPP comes first in
+    the applier chain. A connect hook re-syncs, a drift loop repairs, and there is a
+    `dataplane` health check.
+  - **Real agent results:**
+    - a commit through the API was applied to VPP in 138 ms, with addresses, a VRF, a
+      blackhole, the default route and linux-cp pairs whose addresses appear in netns
+      `dataplane`;
+    - a VPP restart healed itself;
+    - a CLI `interface down` was repaired within one drift cycle;
+    - an untagged loopback and CLI routes were left alone.
+  - **Bugs found and fixed:**
+    - `tap_plugin.so` was missing from `dataplane/plugins.allowlist`, so linux-cp failed. The
+      allowlist was also corrected for 26.10: avf is now the iavf driver, the crypto plugins are
+      now crypto engines, and sfdp is now `sfdp_services`.
+    - linux-cp pairs were created after the addresses, so Linux never saw the addresses.
+    - VLANs were set up while their parent was down.
+    - linux-nl overwrote the MTU on a fresh VPP. This failed 3/3 on fresh starts. The fix is the
+      read-back-and-repeat reconcile; afterwards there were 0 failures in 15 runs, including 5
+      fresh starts.
+  - **Image requirements for OS-01** (ADR-0026 addendum):
+    - create the netns `dataplane` before VPP starts;
+    - load the tap plugin;
+    - work around the vpp postinst sysctl in image builds.
+- **Next:** FW-02, the firewall compiler (policy to the ACL plugin, as a new object kind in the
+  same reconciler), then FW-03 NAT.
 
 ### 2026-11-23 — CEN-03 SAML 2.0 sign-in for Central (Claude)
 

@@ -93,3 +93,26 @@ not own.
   `vpp-dev`/`vpp` packages contain. Generated bindings are committed and checked in CI.
 - A lab run against real VPP is required before AGT-03 is done. The unit tests use a fake data
   plane.
+
+## Addendum (2026-11-25, first run against VPP 26.10)
+
+Running against the real VPP build made these details explicit. Only the operation order
+amends a decision (Decision 1).
+
+- **Route ownership** uses a FIB source that the agent registers, `gencore-static`, at
+  priority 15. That is above linux-cp's `lcp-rt` (16.2), so static routes win over dynamic ones,
+  as administrative distance 1 would. A floating static route that should lose to BGP or OSPF
+  is not possible yet. If it is needed, it moves to FRR staticd.
+- **Tables are owned by name** (`gc:table-<id>`). Tables that linux-nl creates are left alone.
+- **Readback repeats after apply.** linux-nl opens its netlink socket when the first linux-cp
+  pair is created, and the link state it replays can overwrite an MTU set moments earlier.
+  Every reconcile therefore reads VPP back and repeats the plan, with up to three short pauses
+  (50 ms, 250 ms, 1 s), until VPP matches. Otherwise the commit fails.
+- **Operation order puts linux-cp pairs before addresses**, which amends Decision 1. linux-cp
+  copies to the host only the addresses added after a pair exists. VPP also
+  refuses admin-up on a sub-interface whose parent is down, so a VLAN is up only when its
+  parent is.
+- **The appliance image must**:
+  - create the `dataplane` network namespace before VPP starts;
+  - load `tap_plugin.so`, which linux-cp needs in 26.10;
+  - tolerate the vpp package's sysctl postinst in unprivileged image builds.

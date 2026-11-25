@@ -135,22 +135,45 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []
 	if err != nil {
 		return nil, appconfig.Problems{problem("/network", "dataplane.unavailable", "the data plane (VPP) is not running; the configuration cannot be applied: %v", err)}
 	}
-	cur, err := dp.Dump(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("vpprender: read back VPP state: %w", err)
-	}
-	ops = Diff(cur, want)
-	for k, op := range ops {
-		if err := dp.Exec(ctx, op); err != nil {
-			return ops[:k], fmt.Errorf("vpprender: %s: %w", op, err)
+	// Other writers change VPP asynchronously: linux-nl replays the host links when the first
+	// linux-cp pair opens its netlink socket and can overwrite an MTU just set. So read back after
+	// applying and repeat until VPP matches (ADR-0026 §5).
+	for pass := range len(settleDelays) + 1 {
+		cur, err := dp.Dump(ctx)
+		if err != nil {
+			return ops, fmt.Errorf("vpprender: read back VPP state: %w", err)
 		}
-		r.opsTotal.Inc()
-	}
-	if len(ops) > 0 {
-		r.log.Info("data plane reconciled", "operations", len(ops))
+		step := Diff(cur, want)
+		if len(step) == 0 {
+			if len(ops) > 0 {
+				r.log.Info("data plane reconciled", "operations", len(ops), "passes", pass)
+			}
+			return ops, nil
+		}
+		if pass == len(settleDelays) {
+			return ops, fmt.Errorf("vpprender: VPP did not converge after %d passes; still needed: %s", pass, step[0])
+		}
+		if pass > 0 {
+			r.log.Warn("VPP changed while being reconciled; repeating", "pass", pass, "first", step[0].String())
+		}
+		for _, op := range step {
+			if err := dp.Exec(ctx, op); err != nil {
+				return ops, fmt.Errorf("vpprender: %s: %w", op, err)
+			}
+			r.opsTotal.Inc()
+			ops = append(ops, op)
+		}
+		select {
+		case <-ctx.Done():
+			return ops, ctx.Err()
+		case <-time.After(settleDelays[pass]):
+		}
 	}
 	return ops, nil
 }
+
+// settleDelays are the pauses before each verification pass.
+var settleDelays = []time.Duration{50 * time.Millisecond, 250 * time.Millisecond, time.Second}
 
 // RunDriftCheck resyncs every interval until ctx ends (ADR-0026 §5). A resync that changes
 // anything after the configuration was applied is drift.

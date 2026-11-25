@@ -27,10 +27,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"go.fd.io/govpp/core"
 
 	"github.com/gencore/ngfw/agent/internal/agentcfg"
 	"github.com/gencore/ngfw/agent/internal/analytics"
@@ -53,6 +55,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/agent/internal/vppmetrics"
+	"github.com/gencore/ngfw/agent/internal/vpprender"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/correlate"
 	"github.com/gencore/ngfw/pkg/enroll"
@@ -165,6 +168,14 @@ func run(args []string, stdout, stderr *os.File) int {
 	} else {
 		log.Warn("engine renderers disabled (renderers.enabled=false): commits are stored but not applied to engines")
 	}
+	var vppRender *vpprender.Renderer
+	if cfg.Dataplane.Enabled {
+		vppRender = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus)
+		// VPP first: FRR, Kea and Unbound bind to the linux-cp interfaces it creates (ADR-0026 §4).
+		applier = configstore.Chain{vppRender, applier}
+	} else {
+		log.Warn("data plane renderer disabled (dataplane.enabled=false): commits are not programmed into VPP")
+	}
 	store, err := configstore.Open(configstore.Options{
 		Dir:     filepath.Join(cfg.DataDir, "config"),
 		Logger:  log,
@@ -179,6 +190,10 @@ func run(args []string, stdout, stderr *os.File) int {
 	runningCfg, running := store.Running()
 	log.Info("configuration loaded", "version", running.N, "kind", running.Kind, "hash", running.Hash[:12])
 	checks.Register("config", store.Health)
+	if vppRender != nil {
+		vppRender.SetRunning(runningCfg) // reconciled by the VPP connect hook
+		go vppRender.RunDriftCheck(ctx, cfg.Dataplane.DriftInterval.Std())
+	}
 	fwd.Configure(runningCfg.System.Hostname, runningCfg.System.Logging.Remote)
 	go func() {
 		sub := bus.Subscribe(16)
@@ -416,6 +431,53 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		defer auditLog.Close()
 		return srv.Serve(ctx, ln, tlsConf)
 	}, nil
+}
+
+// setupDataplane builds the VPP renderer (AGT-03, ADR-0026). Every (re)connect registers the
+// route source again and reconciles the running configuration, so a VPP restart heals itself.
+func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus) *vpprender.Renderer {
+	ports := map[string]vpprender.Port{}
+	for name, p := range cfg.Dataplane.Ports {
+		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host}
+	}
+	var current atomic.Pointer[vpprender.GoVPP]
+	r := vpprender.New(vpprender.Options{
+		Ports: ports, Logger: log, Registerer: reg,
+		Dataplane: func() (vpprender.Dataplane, error) {
+			if g := current.Load(); g != nil {
+				return g, nil
+			}
+			return nil, vpprender.ErrUnavailable
+		},
+		OnDrift: func(ops []vpprender.Op) {
+			names := make([]string, 0, len(ops))
+			for _, o := range ops {
+				names = append(names, o.String())
+			}
+			bus.Publish("dataplane.drift_repaired", map[string]any{"operations": names})
+		},
+	})
+	vpp.OnConnect(func(ctx context.Context, conn *core.Connection) {
+		g, err := vpprender.NewGoVPP(ctx, conn)
+		if err != nil {
+			log.Error("cannot prepare the VPP renderer", "err", err)
+			return
+		}
+		current.Store(g)
+		go func() { <-ctx.Done(); current.CompareAndSwap(g, nil) }()
+		if ops, err := r.Resync(ctx); err != nil {
+			log.Error("reconciling VPP after connect failed", "err", err)
+		} else {
+			log.Info("VPP reconciled after connect", "operations", len(ops))
+		}
+	})
+	checks.Register("dataplane", func(context.Context) error {
+		if st := r.Status(); st.LastError != "" {
+			return fmt.Errorf("last VPP reconcile failed: %s", st.LastError)
+		}
+		return nil
+	})
+	return r
 }
 
 // newRenderPipeline builds the engine renderers in application order: routing, services, VPN.

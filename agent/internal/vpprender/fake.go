@@ -123,6 +123,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if cur.Table != i.Table && len(cur.Addresses) > 0 {
 			return fmt.Errorf("interface %s has addresses; cannot change table", i.Name)
 		}
+		if i.Up && cur.Kind == KindVLAN && !st.Interfaces[cur.Parent].Up {
+			return fmt.Errorf("super-interface %s must be up", cur.Parent)
+		}
 		cur.MTU, cur.Up, cur.Table, cur.DHCP = i.MTU, i.Up, i.Table, i.DHCP
 		if i.MAC != "" {
 			cur.MAC = i.MAC

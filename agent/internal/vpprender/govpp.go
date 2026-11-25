@@ -1,0 +1,487 @@
+package vpprender
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/netip"
+	"strings"
+
+	"go.fd.io/govpp/api"
+
+	afpacket "github.com/gencore/ngfw/agent/internal/vppapi/af_packet"
+	"github.com/gencore/ngfw/agent/internal/vppapi/dhcp"
+	"github.com/gencore/ngfw/agent/internal/vppapi/ethernet_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/fib"
+	"github.com/gencore/ngfw/agent/internal/vppapi/fib_types"
+	interfaces "github.com/gencore/ngfw/agent/internal/vppapi/interface"
+	"github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/ip"
+	"github.com/gencore/ngfw/agent/internal/vppapi/ip_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/lcp"
+)
+
+// RouteSource is the FIB source the agent's static routes use. Priority 15 is above linux-cp's
+// lcp-rt (16.2), so configured static routes win over dynamic ones (ADR-0026 §3).
+const (
+	RouteSource         = "gencore-static"
+	routeSourcePriority = 15
+	tablePrefix         = "gc:"
+	noInterface         = ^uint32(0)
+)
+
+// GoVPP is the Dataplane adapter for a real VPP over the binary API.
+type GoVPP struct {
+	conn  api.Connection
+	src   uint8
+	index map[string]interface_types.InterfaceIndex // logical name → sw_if_index, refreshed by Dump
+	names map[interface_types.InterfaceIndex]string
+}
+
+// NewGoVPP binds to a connection and registers the agent's route source. Source ids are not
+// stable across VPP restarts, so call it again after every reconnect.
+func NewGoVPP(ctx context.Context, conn api.Connection) (*GoVPP, error) {
+	g := &GoVPP{conn: conn}
+	fc := fib.NewServiceClient(conn)
+	stream, err := fc.FibSourceDump(ctx, &fib.FibSourceDump{})
+	if err != nil {
+		return nil, err
+	}
+	found := false
+	for {
+		d, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if d.Src.Name == RouteSource {
+			g.src, found = d.Src.ID, true
+		}
+	}
+	if !found {
+		r, err := fc.FibSourceAdd(ctx, &fib.FibSourceAdd{Src: fib.FibSource{Name: RouteSource, Priority: routeSourcePriority}})
+		if err != nil {
+			return nil, fmt.Errorf("register FIB source %s: %w", RouteSource, err)
+		}
+		g.src = r.ID
+	}
+	return g, nil
+}
+
+// ---- conversions
+
+func toAddress(a netip.Addr) ip_types.Address {
+	if a.Is4() {
+		return ip_types.Address{Af: ip_types.ADDRESS_IP4, Un: ip_types.AddressUnionIP4(a.As4())}
+	}
+	return ip_types.Address{Af: ip_types.ADDRESS_IP6, Un: ip_types.AddressUnionIP6(a.As16())}
+}
+
+func fromAddress(a ip_types.Address) netip.Addr {
+	if a.Af == ip_types.ADDRESS_IP4 {
+		return netip.AddrFrom4(a.Un.GetIP4())
+	}
+	return netip.AddrFrom16(a.Un.GetIP6())
+}
+
+func toPrefix(p netip.Prefix) ip_types.Prefix {
+	return ip_types.Prefix{Address: toAddress(p.Addr()), Len: uint8(p.Bits())}
+}
+
+func fromPrefix(p ip_types.Prefix) netip.Prefix {
+	return netip.PrefixFrom(fromAddress(p.Address), int(p.Len))
+}
+
+func collect[T any](recv func() (*T, error)) ([]*T, error) {
+	var out []*T
+	for {
+		d, err := recv()
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+}
+
+// ---- Dump
+
+// Dump implements Dataplane (ADR-0026 §3: tagged interfaces, gc: tables, routes of our source).
+func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
+	ic := interfaces.NewServiceClient(g.conn)
+	st := NewState()
+	ds, err := ic.SwInterfaceDump(ctx, &interfaces.SwInterfaceDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
+	if err != nil {
+		return nil, err
+	}
+	all, err := collect(ds.Recv)
+	if err != nil {
+		return nil, fmt.Errorf("sw_interface_dump: %w", err)
+	}
+	g.index, g.names = map[string]interface_types.InterfaceIndex{}, map[interface_types.InterfaceIndex]string{}
+	for _, d := range all {
+		if name, ok := strings.CutPrefix(d.Tag, TagPrefix); ok {
+			g.index[name], g.names[d.SwIfIndex] = d.SwIfIndex, name
+		}
+	}
+	hosts := map[interface_types.InterfaceIndex]string{}
+	as, err := afpacket.NewServiceClient(g.conn).AfPacketDump(ctx, &afpacket.AfPacketDump{})
+	if err != nil {
+		return nil, err
+	}
+	afs, err := collect(as.Recv)
+	if err != nil {
+		return nil, fmt.Errorf("af_packet_dump: %w", err)
+	}
+	for _, a := range afs {
+		hosts[a.SwIfIndex] = a.HostIfName
+	}
+	dhcpOn := map[interface_types.InterfaceIndex]bool{}
+	dcs, err := dhcp.NewServiceClient(g.conn).DHCPClientDump(ctx, &dhcp.DHCPClientDump{})
+	if err != nil {
+		return nil, err
+	}
+	clients, err := collect(dcs.Recv)
+	if err != nil {
+		return nil, fmt.Errorf("dhcp_client_dump: %w", err)
+	}
+	for _, c := range clients {
+		dhcpOn[c.Client.SwIfIndex] = true
+	}
+	lcpOn := map[interface_types.InterfaceIndex]bool{}
+	ls, err := lcp.NewServiceClient(g.conn).LcpItfPairGet(ctx, &lcp.LcpItfPairGet{Cursor: noInterface})
+	if err != nil {
+		return nil, err
+	}
+	for {
+		d, _, err := ls.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("lcp_itf_pair_get: %w", err)
+		}
+		if d != nil {
+			lcpOn[d.PhySwIfIndex] = true
+		}
+	}
+
+	ipc := ip.NewServiceClient(g.conn)
+	for _, d := range all {
+		name, owned := g.names[d.SwIfIndex]
+		if !owned {
+			continue
+		}
+		i := Interface{Name: name, Up: d.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0, MAC: d.L2Address.String(),
+			DHCP: dhcpOn[d.SwIfIndex], LCP: lcpOn[d.SwIfIndex]}
+		switch {
+		case uint32(d.SwIfIndex) != d.SupSwIfIndex:
+			i.Kind, i.Parent, i.VLAN = KindVLAN, g.names[interface_types.InterfaceIndex(d.SupSwIfIndex)], d.SubOuterVlanID
+			if len(d.Mtu) > 0 {
+				i.MTU = d.Mtu[0]
+			}
+		case hosts[d.SwIfIndex] != "":
+			i.Kind, i.Port, i.MTU = KindAFPacket, hosts[d.SwIfIndex], uint32(d.LinkMtu)
+		default:
+			i.Kind, i.Port, i.MTU = KindDevice, d.InterfaceName, uint32(d.LinkMtu)
+		}
+		t, err := ic.SwInterfaceGetTable(ctx, &interfaces.SwInterfaceGetTable{SwIfIndex: d.SwIfIndex})
+		if err != nil {
+			return nil, fmt.Errorf("sw_interface_get_table %s: %w", name, err)
+		}
+		i.Table = t.VrfID
+		for _, v6 := range []bool{false, true} {
+			as, err := ipc.IPAddressDump(ctx, &ip.IPAddressDump{SwIfIndex: d.SwIfIndex, IsIPv6: v6})
+			if err != nil {
+				return nil, err
+			}
+			addrs, err := collect(as.Recv)
+			if err != nil {
+				return nil, fmt.Errorf("ip_address_dump %s: %w", name, err)
+			}
+			for _, a := range addrs {
+				p := fromPrefix(ip_types.Prefix(a.Prefix))
+				if !p.Addr().IsLinkLocalUnicast() {
+					i.Addresses = append(i.Addresses, p)
+				}
+			}
+		}
+		sortPrefixes(i.Addresses)
+		st.Interfaces[name] = i
+	}
+
+	tables := []uint32{0}
+	ts, err := ipc.IPTableDump(ctx, &ip.IPTableDump{})
+	if err != nil {
+		return nil, err
+	}
+	tds, err := collect(ts.Recv)
+	if err != nil {
+		return nil, fmt.Errorf("ip_table_dump: %w", err)
+	}
+	for _, t := range tds {
+		if !t.Table.IsIP6 && t.Table.TableID != 0 && strings.HasPrefix(t.Table.Name, tablePrefix) {
+			st.Tables[t.Table.TableID] = strings.TrimPrefix(t.Table.Name, tablePrefix)
+			tables = append(tables, t.Table.TableID)
+		}
+	}
+	for _, id := range tables {
+		for _, v6 := range []bool{false, true} {
+			rs, err := ipc.IPRouteV2Dump(ctx, &ip.IPRouteV2Dump{Src: g.src, Table: ip.IPTable{TableID: id, IsIP6: v6}})
+			if err != nil {
+				return nil, err
+			}
+			routes, err := collect(rs.Recv)
+			if err != nil {
+				return nil, fmt.Errorf("ip_route_v2_dump table %d: %w", id, err)
+			}
+			for _, r := range routes {
+				if r.Route.Src != g.src {
+					continue
+				}
+				for _, p := range r.Route.Paths {
+					key := RouteKey{Table: id, Prefix: fromPrefix(r.Route.Prefix)}
+					if p.Type == fib_types.FIB_API_PATH_TYPE_DROP {
+						key.Blackhole = true
+					} else {
+						if p.SwIfIndex != noInterface {
+							key.Interface = g.names[interface_types.InterfaceIndex(p.SwIfIndex)]
+						}
+						if nh := nextHop(p); nh.IsValid() && !nh.IsUnspecified() {
+							key.NextHop = nh
+						}
+					}
+					st.Routes[key] = Route{RouteKey: key, Preference: p.Preference}
+				}
+			}
+		}
+	}
+	return st, nil
+}
+
+func nextHop(p fib_types.FibPath) netip.Addr {
+	if p.Proto == fib_types.FIB_API_PATH_NH_PROTO_IP6 {
+		return netip.AddrFrom16(p.Nh.Address.GetIP6())
+	}
+	return netip.AddrFrom4(p.Nh.Address.GetIP4())
+}
+
+// ---- Exec
+
+func (g *GoVPP) idx(name string) (interface_types.InterfaceIndex, error) {
+	i, ok := g.index[name]
+	if !ok {
+		return 0, fmt.Errorf("interface %s is not known to VPP", name)
+	}
+	return i, nil
+}
+
+// Exec implements Dataplane.
+func (g *GoVPP) Exec(ctx context.Context, op Op) error {
+	ic := interfaces.NewServiceClient(g.conn)
+	ipc := ip.NewServiceClient(g.conn)
+	switch op.Kind {
+	case OpAddTable, OpDelTable:
+		for _, v6 := range []bool{false, true} {
+			if _, err := ipc.IPTableAddDel(ctx, &ip.IPTableAddDel{IsAdd: op.Kind == OpAddTable,
+				Table: ip.IPTable{TableID: op.Table, IsIP6: v6, Name: fmt.Sprintf("%stable-%d", tablePrefix, op.Table)}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	case OpAddInterface:
+		return g.addInterface(ctx, op.Interface)
+	case OpDelInterface:
+		return g.delInterface(ctx, op.Interface)
+	case OpSetInterface:
+		return g.setInterface(ctx, op.Interface)
+	case OpAddAddress, OpDelAddress:
+		sw, err := g.idx(op.Interface.Name)
+		if err != nil {
+			return err
+		}
+		_, err = ic.SwInterfaceAddDelAddress(ctx, &interfaces.SwInterfaceAddDelAddress{SwIfIndex: sw, IsAdd: op.Kind == OpAddAddress,
+			Prefix: ip_types.AddressWithPrefix(toPrefix(op.Address))})
+		return err
+	case OpAddLCP, OpDelLCP:
+		sw, err := g.idx(op.Interface.Name)
+		if err != nil {
+			return err
+		}
+		_, err = lcp.NewServiceClient(g.conn).LcpItfPairAddDelV2(ctx, &lcp.LcpItfPairAddDelV2{IsAdd: op.Kind == OpAddLCP, SwIfIndex: sw,
+			HostIfName: op.Interface.Name, HostIfType: lcp.LCP_API_ITF_HOST_TAP})
+		return err
+	case OpAddRoute, OpDelRoute:
+		return g.route(ctx, op.Route, op.Kind == OpAddRoute)
+	}
+	return fmt.Errorf("govpp: unknown op %s", op.Kind)
+}
+
+func (g *GoVPP) tag(ctx context.Context, sw interface_types.InterfaceIndex, name string) error {
+	_, err := interfaces.NewServiceClient(g.conn).SwInterfaceTagAddDel(ctx, &interfaces.SwInterfaceTagAddDel{IsAdd: true, SwIfIndex: sw, Tag: TagPrefix + name})
+	if err == nil {
+		g.index[name], g.names[sw] = sw, name
+	}
+	return err
+}
+
+func (g *GoVPP) addInterface(ctx context.Context, i Interface) error {
+	ic := interfaces.NewServiceClient(g.conn)
+	switch i.Kind {
+	case KindDevice:
+		ds, err := ic.SwInterfaceDump(ctx, &interfaces.SwInterfaceDump{SwIfIndex: interface_types.InterfaceIndex(noInterface), NameFilterValid: true, NameFilter: i.Port})
+		if err != nil {
+			return err
+		}
+		all, err := collect(ds.Recv)
+		if err != nil {
+			return err
+		}
+		for _, d := range all {
+			if d.InterfaceName == i.Port {
+				return g.tag(ctx, d.SwIfIndex, i.Name)
+			}
+		}
+		return fmt.Errorf("VPP has no device %s (check startup.conf and agent.json dataplane.ports)", i.Port)
+	case KindAFPacket:
+		r, err := afpacket.NewServiceClient(g.conn).AfPacketCreateV3(ctx, &afpacket.AfPacketCreateV3{Mode: afpacket.AF_PACKET_API_MODE_ETHERNET,
+			HostIfName: i.Port, UseRandomHwAddr: true, NumRxQueues: 1, NumTxQueues: 1})
+		if err != nil {
+			return fmt.Errorf("af_packet on %s: %w", i.Port, err)
+		}
+		return g.tag(ctx, r.SwIfIndex, i.Name)
+	case KindVLAN:
+		parent, err := g.idx(i.Parent)
+		if err != nil {
+			return err
+		}
+		r, err := ic.CreateVlanSubif(ctx, &interfaces.CreateVlanSubif{SwIfIndex: parent, VlanID: uint32(i.VLAN)})
+		if err != nil {
+			return err
+		}
+		return g.tag(ctx, r.SwIfIndex, i.Name)
+	}
+	return fmt.Errorf("unknown interface kind %s", i.Kind)
+}
+
+func (g *GoVPP) delInterface(ctx context.Context, i Interface) error {
+	sw, err := g.idx(i.Name)
+	if err != nil {
+		return err
+	}
+	ic := interfaces.NewServiceClient(g.conn)
+	if _, err := ic.SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: sw}); err != nil {
+		return err
+	}
+	if err := g.setDHCP(ctx, sw, false); err != nil {
+		return err
+	}
+	switch i.Kind {
+	case KindAFPacket:
+		_, err = afpacket.NewServiceClient(g.conn).AfPacketDelete(ctx, &afpacket.AfPacketDelete{HostIfName: i.Port})
+	case KindVLAN:
+		_, err = ic.DeleteSubif(ctx, &interfaces.DeleteSubif{SwIfIndex: sw})
+	default: // a device stays in VPP; it is only released
+		_, err = ic.SwInterfaceTagAddDel(ctx, &interfaces.SwInterfaceTagAddDel{IsAdd: false, SwIfIndex: sw})
+	}
+	if err == nil {
+		delete(g.index, i.Name)
+		delete(g.names, sw)
+	}
+	return err
+}
+
+func (g *GoVPP) setDHCP(ctx context.Context, sw interface_types.InterfaceIndex, on bool) error {
+	dc := dhcp.NewServiceClient(g.conn)
+	ds, err := dc.DHCPClientDump(ctx, &dhcp.DHCPClientDump{})
+	if err != nil {
+		return err
+	}
+	clients, err := collect(ds.Recv)
+	if err != nil {
+		return err
+	}
+	has := false
+	for _, c := range clients {
+		has = has || c.Client.SwIfIndex == sw
+	}
+	if has == on {
+		return nil
+	}
+	_, err = dc.DHCPClientConfig(ctx, &dhcp.DHCPClientConfig{IsAdd: on, Client: dhcp.DHCPClient{SwIfIndex: sw, Hostname: "gencore", WantDHCPEvent: false}})
+	return err
+}
+
+func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
+	sw, err := g.idx(i.Name)
+	if err != nil {
+		return err
+	}
+	ic := interfaces.NewServiceClient(g.conn)
+	if i.Kind == KindVLAN {
+		_, err = ic.SwInterfaceSetMtu(ctx, &interfaces.SwInterfaceSetMtu{SwIfIndex: sw, Mtu: []uint32{i.MTU, 0, 0, 0}})
+	} else {
+		_, err = ic.HwInterfaceSetMtu(ctx, &interfaces.HwInterfaceSetMtu{SwIfIndex: sw, Mtu: uint16(i.MTU)})
+	}
+	if err != nil {
+		return fmt.Errorf("mtu %d on %s: %w", i.MTU, i.Name, err)
+	}
+	if i.MAC != "" {
+		mac, err := ethernet_types.ParseMacAddress(i.MAC)
+		if err != nil {
+			return err
+		}
+		if _, err := ic.SwInterfaceSetMacAddress(ctx, &interfaces.SwInterfaceSetMacAddress{SwIfIndex: sw, MacAddress: mac}); err != nil {
+			return fmt.Errorf("mac on %s: %w", i.Name, err)
+		}
+	}
+	for _, v6 := range []bool{false, true} {
+		t, err := ic.SwInterfaceGetTable(ctx, &interfaces.SwInterfaceGetTable{SwIfIndex: sw, IsIPv6: v6})
+		if err != nil {
+			return err
+		}
+		if t.VrfID != i.Table {
+			if _, err := ic.SwInterfaceSetTable(ctx, &interfaces.SwInterfaceSetTable{SwIfIndex: sw, IsIPv6: v6, VrfID: i.Table}); err != nil {
+				return fmt.Errorf("table %d on %s: %w", i.Table, i.Name, err)
+			}
+		}
+	}
+	if err := g.setDHCP(ctx, sw, i.DHCP); err != nil {
+		return fmt.Errorf("dhcp client on %s: %w", i.Name, err)
+	}
+	flags := interface_types.IfStatusFlags(0)
+	if i.Up {
+		flags = interface_types.IF_STATUS_API_FLAG_ADMIN_UP
+	}
+	_, err = ic.SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: sw, Flags: flags})
+	return err
+}
+
+func (g *GoVPP) route(ctx context.Context, r Route, add bool) error {
+	path := fib_types.FibPath{SwIfIndex: noInterface, Preference: r.Preference, Weight: 1, Proto: fib_types.FIB_API_PATH_NH_PROTO_IP4}
+	if r.Prefix.Addr().Is6() {
+		path.Proto = fib_types.FIB_API_PATH_NH_PROTO_IP6
+	}
+	if r.Blackhole {
+		path.Type = fib_types.FIB_API_PATH_TYPE_DROP
+	}
+	if r.Interface != "" {
+		sw, err := g.idx(r.Interface)
+		if err != nil {
+			return err
+		}
+		path.SwIfIndex = uint32(sw)
+	}
+	if r.NextHop.IsValid() {
+		path.Nh.Address = toAddress(r.NextHop).Un
+		path.TableID = r.Table
+	}
+	_, err := ip.NewServiceClient(g.conn).IPRouteAddDelV2(ctx, &ip.IPRouteAddDelV2{IsAdd: add, IsMultipath: true,
+		Route: ip.IPRouteV2{TableID: r.Table, Prefix: toPrefix(r.Prefix), Src: g.src, NPaths: 1, Paths: []fib_types.FibPath{path}}})
+	return err
+}

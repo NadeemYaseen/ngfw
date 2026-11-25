@@ -18,8 +18,8 @@ const (
 	OpAddTable     OpKind = "add-table"
 	OpAddInterface OpKind = "add-interface"
 	OpSetInterface OpKind = "set-interface"
-	OpAddAddress   OpKind = "add-address"
 	OpAddLCP       OpKind = "add-lcp"
+	OpAddAddress   OpKind = "add-address"
 	OpAddRoute     OpKind = "add-route"
 	OpDelTable     OpKind = "del-table"
 )
@@ -143,7 +143,16 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpSetInterface, Interface: w})
 		}
 	}
-	// 8. Addresses.
+	// 8. linux-cp pairs, before addresses: linux-cp copies to the host only the addresses added
+	// after the pair exists, and FRR, Kea and Unbound need them there.
+	for _, n := range wantOrder {
+		w := want.Interfaces[n]
+		c, exists := cur.Interfaces[n]
+		if w.LCP && (!exists || recreate[n] || !c.LCP) {
+			add(Op{Kind: OpAddLCP, Interface: w})
+		}
+	}
+	// 9. Addresses.
 	for _, n := range wantOrder {
 		w := want.Interfaces[n]
 		if w.DHCP {
@@ -155,14 +164,6 @@ func Diff(cur, want *State) []Op {
 			if fresh || !slices.Contains(c.Addresses, a) {
 				add(Op{Kind: OpAddAddress, Interface: w, Address: a})
 			}
-		}
-	}
-	// 9. linux-cp pairs.
-	for _, n := range wantOrder {
-		w := want.Interfaces[n]
-		c, exists := cur.Interfaces[n]
-		if w.LCP && (!exists || recreate[n] || !c.LCP) {
-			add(Op{Kind: OpAddLCP, Interface: w})
 		}
 	}
 	// 10. Routes.

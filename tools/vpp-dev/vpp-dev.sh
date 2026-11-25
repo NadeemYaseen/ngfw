@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Disposable VPP for agent development and TestLiveVPP (ADR-0026): builds an image from the
+# dataplane.yml .debs, starts it privileged, and creates the dataplane netns and two veth pairs
+# (veth-a, veth-b) for af_packet ports.
+#
+#   tools/vpp-dev/vpp-dev.sh <dir with the .deb files>   # build and start
+#   GENCORE_VPP_SOCKET=$(tools/vpp-dev/vpp-dev.sh socket) go test -run TestLiveVPP ./agent/internal/vpprender/
+#   tools/vpp-dev/vpp-dev.sh stop
+set -euo pipefail
+name=gc-vpp
+here="$(cd "$(dirname "$0")" && pwd)"
+case "${1:-}" in
+stop) docker rm -f "$name" >/dev/null; exit 0 ;;
+socket) echo "$(docker volume inspect gc-vpp-run -f '{{.Mountpoint}}')/api.sock"; exit 0 ;;
+"") echo "usage: $0 <deb dir> | socket | stop" >&2; exit 2 ;;
+esac
+debs="$1"
+ctx="$(mktemp -d)"
+trap 'rm -rf "$ctx"' EXIT
+cp "$here/Dockerfile" "$here/startup.conf" "$ctx/"
+cp "$debs"/libvppinfra_*.deb "$debs"/vpp_*.deb "$debs"/vpp-plugin-core_*.deb "$debs"/vpp-crypto-engines_*.deb "$ctx/"
+docker build -q -t gencore-vpp-dev "$ctx" >/dev/null
+docker rm -f "$name" >/dev/null 2>&1 || true
+docker run -d --rm --privileged --name "$name" -v gc-vpp-run:/run/vpp gencore-vpp-dev >/dev/null
+# The volume keeps the previous run's socket files, so wait until VPP answers.
+for _ in $(seq 40); do docker exec "$name" vppctl -s /run/vpp/cli.sock show version >/dev/null 2>&1 && break; sleep 0.5; done
+# On the appliance the OS creates the netns before VPP starts (OS-01).
+docker exec "$name" sh -c 'ip netns add dataplane
+  for p in a b; do ip link add veth-$p type veth peer name veth-${p}p; ip link set veth-$p up; ip link set veth-${p}p up; done'
+docker exec "$name" vppctl -s /run/vpp/cli.sock show version
+echo "API socket: $("$0" socket)"

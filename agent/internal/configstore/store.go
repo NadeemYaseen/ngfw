@@ -108,6 +108,34 @@ func (NoopApplier) DryRun(context.Context, *appconfig.Config) (appconfig.Problem
 // Apply does nothing.
 func (NoopApplier) Apply(context.Context, *appconfig.Config, *appconfig.Config) error { return nil }
 
+// Chain runs appliers in order: DryRun merges their problems, Apply stops at the first error
+// (the store then re-applies the previous document through the whole chain). The VPP stage comes
+// first because the file engines bind to the interfaces it creates (ADR-0026 §4).
+type Chain []Applier
+
+// DryRun implements Applier.
+func (c Chain) DryRun(ctx context.Context, desired *appconfig.Config) (appconfig.Problems, error) {
+	var all appconfig.Problems
+	for _, a := range c {
+		ps, err := a.DryRun(ctx, desired)
+		if err != nil {
+			return all, err
+		}
+		all = append(all, ps...)
+	}
+	return all, nil
+}
+
+// Apply implements Applier.
+func (c Chain) Apply(ctx context.Context, desired, previous *appconfig.Config) error {
+	for _, a := range c {
+		if err := a.Apply(ctx, desired, previous); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // EventKind identifies a store state change.
 type EventKind string
 
