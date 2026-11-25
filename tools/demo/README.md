@@ -16,7 +16,12 @@
 ## Run it
 
 Requirements: root, Docker, Go, Python 3, curl, and the VPP `.deb` files from a `dataplane.yml`
-run.
+run. The web UIs are built into the binaries from `web/dist`. `up` builds `web/dist` when Node 22
+and pnpm are installed; without them, the API and every demo step still work, but no UI is
+served. Tested on a fresh Ubuntu 24.04 VM after installing `docker.io` and Go.
+
+To show the UIs from another machine: `ssh -L 18080:127.0.0.1:18080 -L 18082:127.0.0.1:18082
+root@<demo host>`.
 
 ```sh
 tools/demo/demo-a.sh up ~/vpp-debs   # about 30 s: build, VPP, Central, enrolment, policy push

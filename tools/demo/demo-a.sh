@@ -24,7 +24,8 @@
 # one; otherwise the demo starts a pinned ClickHouse with the Gencore schema, or, on a CPU that
 # cannot run it (no PCLMULQDQ), falls back to tools/demo/flowsink.py, which only records INSERTs.
 #
-# Needs: docker, go, python3, curl, root (VPP container, netns). State: $GENCORE_DEMO_DIR
+# Needs: docker, go, python3, curl, root (VPP container, netns); Node 22 + pnpm to build the web
+# UI if web/dist is empty (otherwise the UIs are not served). State: $GENCORE_DEMO_DIR
 # (default ~/.cache/gencore-demo-a).
 set -euo pipefail
 trap 'echo "demo-a: failed at line $LINENO; see ${W:-~/.cache/gencore-demo-a}/*.log" >&2' ERR
@@ -78,6 +79,15 @@ up() {
 	down quiet
 	mkdir -p "$W/bin" "$W/agent" "$W/ca" "$W/flows"
 
+	# The web UIs are embedded at Go build time from web/dist, which is not committed.
+	if [ ! -f "$repo/web/dist/central.html" ]; then
+		if command -v pnpm >/dev/null; then
+			say "Building the web UI"
+			(cd "$repo/web" && pnpm install --frozen-lockfile >/dev/null && pnpm build >/dev/null)
+		else
+			say "web/dist is empty and pnpm is missing: the binaries will have no web UI (API and demo still work)"
+		fi
+	fi
 	say "Building gencore-central and gencore-agent"
 	(cd "$repo" && go build -o "$W/bin/gencore-central" ./central/cmd/gencore-central && go build -o "$W/bin/gencore-agent" ./agent/cmd/gencore-agent)
 
