@@ -62,7 +62,9 @@ ensure_networks() {
     if ! virsh net-info "gencore-$n" >/dev/null 2>&1; then
       log "defining network gencore-$n"; virsh net-define "$f" >/dev/null
     fi
-    virsh net-info "gencore-$n" | grep -q 'Active:.*yes' || virsh net-start "gencore-$n" >/dev/null
+    # Capture first: with pipefail, grep -q closing the pipe early makes virsh fail (SIGPIPE).
+    local info; info=$(virsh net-info "gencore-$n")
+    grep -q 'Active:.*yes' <<<"$info" || virsh net-start "gencore-$n" >/dev/null
     virsh net-autostart "gencore-$n" >/dev/null 2>&1 || true
   done
 }
@@ -121,11 +123,18 @@ extra_packages() {
     *) :;;
   esac
 }
+# hugepages_for <vm>: 2 MiB pages to reserve inside the guest: a quarter of its RAM, at most 1024
+# (2 GiB). A fixed 1024 starved small appliances (3 GiB) into a reboot loop during provisioning.
+hugepages_for() {
+  local mb=$APPLIANCE_MEM_MB; [ "$1" = trex ] && mb=$TREX_MEM_MB
+  local n=$(( mb / 4 / 2 )); [ "$n" -gt 1024 ] && n=1024
+  echo "$n"
+}
 runcmd() {
   case "$1" in
-    appliance|trex) cat <<'EOF'
-  - [ sh, -c, "echo 'vm.nr_hugepages = 1024' > /etc/sysctl.d/80-hugepages.conf && sysctl --system" ]
-  - [ sh, -c, "sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=\"/GRUB_CMDLINE_LINUX_DEFAULT=\"intel_iommu=on iommu=pt default_hugepagesz=2M hugepagesz=2M hugepages=1024 /' /etc/default/grub && update-grub" ]
+    appliance|trex) local hp; hp=$(hugepages_for "$1"); sed "s/__HUGEPAGES__/$hp/g" <<'EOF'
+  - [ sh, -c, "echo 'vm.nr_hugepages = __HUGEPAGES__' > /etc/sysctl.d/80-hugepages.conf && sysctl --system" ]
+  - [ sh, -c, "sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=\"/GRUB_CMDLINE_LINUX_DEFAULT=\"intel_iommu=on iommu=pt default_hugepagesz=2M hugepagesz=2M hugepages=__HUGEPAGES__ /' /etc/default/grub && update-grub" ]
   - [ sh, -c, "echo vfio-pci > /etc/modules-load.d/vfio.conf" ]
 power_state:
   mode: reboot
@@ -184,7 +193,9 @@ render_domain() {
 }
 
 wait_ssh() {
-  local vm=$1 ipvar="IP_MGMT_$1" ip="${!ipvar}" i
+  # Separate statements: one `local` expands every word before assigning any.
+  local vm=$1 ipvar="IP_MGMT_$1" i
+  local ip="${!ipvar}"
   log "waiting for ssh on $vm ($ip)"
   for i in $(seq 1 180); do
     # shellcheck disable=SC2086
@@ -199,7 +210,7 @@ cmd_up() {
   local vm disk seed xml
   for vm in "${VMS[@]}"; do
     if virsh dominfo "$(vm_name "$vm")" >/dev/null 2>&1; then
-      virsh domstate "$(vm_name "$vm")" | grep -q running || virsh start "$(vm_name "$vm")" >/dev/null
+      grep -q running <<<"$(virsh domstate "$(vm_name "$vm")")" || virsh start "$(vm_name "$vm")" >/dev/null
       log "$vm already defined"; continue
     fi
     disk=$(make_disk "$vm"); seed=$(make_seed "$vm"); xml=$(render_domain "$vm" "$disk" "$seed")
@@ -214,7 +225,16 @@ cmd_up() {
 }
 
 cmd_provision() {
-  local ip="$IP_MGMT_appliance" debs="$repo/dataplane/out"
+  local ip="$IP_MGMT_appliance" debs="$repo/dataplane/out" i
+  # cloud-init ends with a reboot (power_state) to apply the IOMMU/hugepage kernel arguments, and
+  # that reboot can land after `cloud-init status` reports done. Provisioning during it is killed
+  # mid-install, so wait until the appliance runs with those arguments.
+  log "waiting for the appliance's post-cloud-init reboot"
+  for i in $(seq 1 150); do
+    # shellcheck disable=SC2086
+    ssh $SSH_OPTS "gencore@$ip" 'grep -q hugepages= /proc/cmdline && cloud-init status 2>/dev/null | grep -q done' 2>/dev/null && break
+    sleep 2
+  done
   # shellcheck disable=SC2086
   if ls "$debs"/*.deb >/dev/null 2>&1; then
     log "copying $(ls "$debs"/*.deb | wc -l) VPP packages from dataplane/out/"

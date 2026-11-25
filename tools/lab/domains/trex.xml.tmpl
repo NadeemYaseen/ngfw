@@ -36,6 +36,9 @@
       <driver name='vhost' queues='__QUEUES__'/>
       <address type='pci' domain='0x0000' bus='0x03' slot='0x00' function='0x0'/>
     </interface>
+    <!-- Debian 13 cloud images reset right after GRUB without a video device (measured under
+         nested KVM, 2026-11-25); keep a minimal VGA even though the console is serial. -->
+    <video><model type='vga' vram='16384' heads='1'/></video>
     <serial type='pty'><target port='0'/></serial>
     <console type='pty'><target type='serial' port='0'/></console>
     <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng>

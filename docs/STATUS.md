@@ -218,7 +218,26 @@ Update at the end of every working session. Newest entry first.
 - **Lab VMs from the product owner:** 192.168.2.59 and 192.168.2.170. Both are fresh Ubuntu
   24.04 with 8 vCPU, 7 GB RAM, 295 GB disk, the host CPU with VMX, root SSH by key, and one NIC.
   Plan: the nested-KVM `tools/lab` on .59 (virtio/DPDK path), the Demo A host on .170.
-- **Next:** set up the lab VMs, the UI for rule hits and connections (UI-04), then Demo B
+- **Demo A on a fresh VM (192.168.2.170):** after installing `docker.io` and Go, the full sequence
+  passes: traffic 7/7, rules, connection close, both pushes, flows on ClickHouse, both UIs.
+  `up` now builds `web/dist` when pnpm is available.
+- **KVM lab (`tools/lab`) first real run on 192.168.2.59 (nested KVM).** Fixed:
+  - disks under `/root` that libvirt cannot read;
+  - a TX queue size of 1024 that QEMU refuses for tap;
+  - `pipefail` with `grep -q` making `up` non-idempotent;
+  - a `local` indirect-expansion bug;
+  - no video device, so Debian 13 cloud images reset right after GRUB (found by bisecting
+    libvirt's QEMU command line);
+  - guest hugepages fixed at 1024, now a quarter of RAM;
+  - vpp's postinst overriding hugepages;
+  - provisioning racing cloud-init's final reboot.
+
+  Now the VMs boot, VPP 26.10 installs from our packages and the NICs bind to vfio-pci. VPP
+  still fails at start: `rte_eal_init: Cannot allocate memory`, because a 1 GB main heap on 2 MB
+  pages needs 512 pages and the 3 GB appliance has 384. The fix is a smaller heap or default
+  heap pages in `provision/appliance.sh` for small appliances. The smoke test has not run yet.
+- **Next:** finish the lab (VPP heap sizing, smoke test, then the agent on the appliance with
+  DPDK `device` ports), the UI for rule hits and connections (UI-04), then Demo B
   (DPI-01/02, IDS-01..03).
 
 ### 2026-11-23 — CEN-03 SAML 2.0 sign-in for Central (Claude)

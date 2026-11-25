@@ -23,11 +23,35 @@ die() { printf '\e[1;31m[appliance] ERROR:\e[0m %s\n' "$*" >&2; exit 1; }
 
 export DEBIAN_FRONTEND=noninteractive
 
+# A fresh VM may still be running cloud-init's own apt (package updates); wait for it, then for
+# any apt lock, so our installs do not fail with "Could not get lock".
+if command -v cloud-init >/dev/null; then
+  log "waiting for cloud-init to finish"
+  cloud-init status --wait >/dev/null 2>&1 || true
+fi
+for _ in $(seq 120); do
+  fuser /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock >/dev/null 2>&1 || break
+  sleep 2
+done
+
+# The vpp package's postinst writes /etc/sysctl.d/80-vpp.conf with vm.nr_hugepages=1024 and applies
+# it, which overrides the size the lab chose for this VM (lab.sh hugepages_for) and can starve a
+# small appliance. Keep the boot-time reservation instead.
+HUGEPAGES=$(cat /proc/sys/vm/nr_hugepages)
+keep_hugepages() {
+  if [ -f /etc/sysctl.d/80-vpp.conf ]; then
+    sed -i "s/^vm.nr_hugepages *=.*/vm.nr_hugepages=$HUGEPAGES/" /etc/sysctl.d/80-vpp.conf
+  fi
+  sysctl -q -w vm.nr_hugepages="$HUGEPAGES"
+  log "hugepages kept at $HUGEPAGES x 2 MiB"
+}
+
 install_vpp_from_debs() {
   log "installing VPP from /tmp/vpp-debs"
   apt-get update -qq
   # vpp, vpp-plugin-core, vpp-plugin-dpdk, vpp-dev (for out-of-tree plugins), python3-vpp-api
   apt-get install -y -qq /tmp/vpp-debs/*.deb
+  keep_hugepages
 }
 
 install_vpp_from_packagecloud() {
@@ -39,6 +63,7 @@ install_vpp_from_packagecloud() {
   curl -fsSL "https://packagecloud.io/install/repositories/fdio/${VPP_RELEASE}/script.deb.sh" \
     | os=debian dist=bookworm bash
   apt-get install -y -qq vpp vpp-plugin-core vpp-plugin-dpdk vpp-dev python3-vpp-api
+  keep_hugepages
 }
 
 bind_vfio() {

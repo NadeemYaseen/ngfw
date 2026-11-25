@@ -36,7 +36,8 @@ targets (see `docs/plan/04-performance-targets.md`).
   `genisoimage` (or `mkisofs`/`xorriso`), `curl`, `ssh`; user in the `libvirt` group.
 - 2 MiB hugepages for the appliance (and TRex): `sudo sysctl vm.nr_hugepages=4352` (8 GB + slack);
   add TRex: `6400`. `lab.sh up` warns if too few are free.
-- ~25 GB disk in `$LAB_DIR` (default `~/.cache/gencore-lab`): base image (~400 MB) + qcow2 overlays.
+- ~25 GB disk in `$LAB_DIR` (default `~/.cache/gencore-lab`, or `/var/lib/gencore-lab` as root:
+  libvirt's qemu user cannot open disks under `/root`): base image (~400 MB) + qcow2 overlays.
 - An SSH key (`~/.ssh/id_ed25519.pub` or `SSH_PUBKEY_FILE=...`).
 
 The base image is Debian 13 "trixie" genericcloud

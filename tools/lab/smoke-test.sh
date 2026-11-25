@@ -26,7 +26,7 @@ echo "== 2. TCP throughput (iperf3, 10 s)"
 rsh server "pkill iperf3 >/dev/null 2>&1; nohup iperf3 -s -D >/dev/null 2>&1" || true
 sleep 1
 json=$(rsh client "iperf3 -c $IP_WAN_server -t 10 -P 4 -J" 2>/dev/null || true)
-if [ -n "$json" ] && echo "$json" | grep -q '"end"'; then
+if [ -n "$json" ] && grep -q '"end"' <<<"$json"; then
   gbps=$(echo "$json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(round(d["end"]["sum_received"]["bits_per_second"]/1e9,2))' 2>/dev/null || echo "?")
   ok "iperf3 client -> server: ${gbps} Gbit/s"
 else
@@ -35,7 +35,7 @@ fi
 
 echo "== 3. NAT44 sessions on appliance"
 nat=$(rsh appliance "sudo vppctl show nat44 sessions" 2>/dev/null || true)
-if echo "$nat" | grep -q "$IP_LAN_client"; then
+if grep -q "$IP_LAN_client" <<<"$nat"; then
   ok "nat44 session(s) for $IP_LAN_client present"
   echo "$nat" | grep -m3 "$IP_LAN_client" | sed 's/^/       /'
 else
@@ -44,7 +44,7 @@ fi
 
 echo "== 4. reflexive ACL sessions (informational unless SMOKE_ACL=1)"
 acl=$(rsh appliance "sudo vppctl show acl-plugin sessions" 2>/dev/null || true)
-if echo "$acl" | grep -qiE 'sessions|total'; then ok "acl-plugin session table readable"; else
+if grep -qiE 'sessions|total' <<<"$acl"; then ok "acl-plugin session table readable"; else
   if [ "${SMOKE_ACL:-1}" = "1" ]; then bad "acl-plugin sessions not readable"; else echo "  SKIP acl disabled"; fi
 fi
 
