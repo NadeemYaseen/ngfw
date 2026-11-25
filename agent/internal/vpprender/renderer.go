@@ -56,6 +56,7 @@ type Renderer struct {
 	running  *appconfig.Config
 	status   Status
 	observed atomic.Pointer[map[string]bool]
+	zones    atomic.Pointer[map[string]string]
 
 	opsTotal    prometheus.Counter
 	driftTotal  prometheus.Counter
@@ -121,6 +122,15 @@ func (r *Renderer) Observed(name string) bool {
 	return m != nil && (*m)[name]
 }
 
+// Zone returns the policy zone of an interface as last applied ("" when unzoned or unknown).
+func (r *Renderer) Zone(name string) string {
+	m := r.zones.Load()
+	if m == nil {
+		return ""
+	}
+	return (*m)[name]
+}
+
 // Status returns the last reconcile result.
 func (r *Renderer) Status() Status {
 	r.mu.Lock()
@@ -145,8 +155,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []
 	compileFlows(want, r.opts.Flows)
 	defer func() {
 		if err == nil {
-			obs := want.Flows.Observe
+			obs, zones := want.Flows.Observe, want.Zones
 			r.observed.Store(&obs)
+			r.zones.Store(&zones)
 		}
 	}()
 	dp, err := r.opts.Dataplane()

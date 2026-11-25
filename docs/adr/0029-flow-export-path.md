@@ -69,3 +69,23 @@ did not hold:
 - Rows are written about one template interval after a fresh start. After that, the delay is the
   passive timer plus the batch flush.
 - IPv6 flow visibility is open. The appliance validator does not warn about it yet.
+
+## Addendum (2026-11-25, first run against real ClickHouse)
+
+Checking the analytics pages against Demo A traffic found three gaps. They are addressed as
+follows; Decisions 1–6 are unchanged.
+
+7. **The collector sets `direction` by initiator.**
+   - flowprobe's flowDirection only says where a record was observed (ingress or egress), and
+     design 06 had mapped it to `fwd`/`rev`. Correlation then took a published server's reply as
+     the session's initiator.
+   - The collector now processes each message's flow records in flow-start order. The tuple of
+     a connection seen first is `fwd`, and its reverse is `rev`. The entry lives for the context
+     TTL and is capped like the context table.
+   - Gencore session context (FW-08) will replace this rule when it exists.
+8. **Flow rows carry zones.** `in_zone`/`out_zone` come from the renderer's last applied
+   interface-to-zone map, unless session context provides them. Correlation takes each session
+   zone from whichever direction has it, because an ingress-only record has no egress zone.
+9. **"Client" means initiator.** Client analytics follow the correlation engine: the client is
+   the side that opened the connection. The Internet host of a port-forwarded connection is
+   therefore a client in the top-clients list, and the LAN server is its destination.

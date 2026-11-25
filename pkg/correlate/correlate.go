@@ -307,8 +307,10 @@ WITH
       key,
       min(r_start) AS start_ts,
       max(r_end) AS end_ts,
-      if(countIf(r_dir = 'fwd') > 0, anyIf(r_in_zone, r_dir = 'fwd'), anyIf(r_out_zone, r_dir = 'rev')) AS in_zone,
-      if(countIf(r_dir = 'fwd') > 0, anyIf(r_out_zone, r_dir = 'fwd'), anyIf(r_in_zone, r_dir = 'rev')) AS out_zone,
+      -- A zone can be missing on one record (an ingress-only record has no egress interface), so
+      -- take it from the initiator's record when set, else from the reverse record.
+      if(anyIf(r_in_zone, r_dir = 'fwd' AND r_in_zone != '') != '', anyIf(r_in_zone, r_dir = 'fwd' AND r_in_zone != ''), anyIf(r_out_zone, r_dir = 'rev' AND r_out_zone != '')) AS in_zone,
+      if(anyIf(r_out_zone, r_dir = 'fwd' AND r_out_zone != '') != '', anyIf(r_out_zone, r_dir = 'fwd' AND r_out_zone != ''), anyIf(r_in_zone, r_dir = 'rev' AND r_in_zone != '')) AS out_zone,
       any(r_vrf) AS vrf, any(r_ipv) AS ip_version, any(r_proto) AS proto,
       any(r_caddr) AS c_addr, any(r_saddr) AS s_addr, any(r_cport) AS c_port, any(r_sport) AS s_port,
       anyIf(r_nat_saddr, r_dir = 'fwd' AND r_nat_saddr != toIPv6('::')) AS nat_src_addr,

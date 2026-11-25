@@ -595,6 +595,7 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 				return fmt.Sprintf("if%d", idx)
 			}
 			opts.Observed = dp.r.Observed
+			opts.Zone = dp.r.Zone
 		}
 		sources = append(sources, ipfix.New(opts))
 	}

@@ -85,6 +85,12 @@ func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
 			c.zoneOf[n] = ""
 		}
 	}
+	st.Zones = map[string]string{}
+	for n, z := range c.zoneOf {
+		if z != "" {
+			st.Zones[n] = z
+		}
+	}
 	c.zoneSets(cfg)
 	c.checkUnsupported()
 	compileNAT(c)

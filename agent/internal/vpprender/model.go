@@ -115,6 +115,9 @@ type State struct {
 	ACLs  map[string][]ACLRule
 	NAT   NAT
 	Flows FlowExport
+	// Zones maps interfaces to policy zones. It is compiled, never read back from VPP: flow
+	// records use it (ADR-0029 §6).
+	Zones map[string]string
 }
 
 // Flow export to the agent's IPFIX collector (TEL-03, design 06 §3, ADR-0029): an export TAP whose

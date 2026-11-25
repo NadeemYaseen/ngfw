@@ -178,9 +178,27 @@ Update at the end of every working session. Newest entry first.
     `flows` reads `gencore.flows` and the `client_stats_1m` view the dashboards use.
   - **Pending:** the Demo A rerun against ClickHouse. The VPP `.deb`s were under `/tmp` and the
     reboot cleared them.
-- **Next:** with the `.deb`s back, rerun Demo A on ClickHouse and check the appliance and
-  Central analytics pages over live flows, then Demo B (DPI-01/02 nDPI plugin, IDS-01..03
-  Suricata steering).
+- **Demo A on real ClickHouse.**
+  - **Runs end to end:** `up` starts ClickHouse 25.8.33.6 automatically. Flows,
+    `client_stats_1m`, correlated sessions and all five appliance analytics endpoints work
+    over live traffic: dashboard, clients, client detail, sessions, alerts.
+  - **Found and fixed:**
+    - `direction` was flowprobe's observation direction, not the initiator, so the published
+      web connection showed the LAN server as initiator. The collector now orients by first
+      packet (ADR-0029 addendum §7).
+    - Flow rows had no zones, so the dashboard showed only "(unzoned)". The renderer now
+      publishes the interface-to-zone map.
+    - Sessions lost their egress zone, because the ingress record has none. Correlation now
+      takes zones from either direction.
+    - Empty countries came back as NUL bytes from `FixedString(2)`.
+    - The demo's flows query used string functions on `IPv6` columns.
+  - **Verified on the rerun:** 4 sessions with the right initiator, zones and byte counts in
+    both directions.
+  - **Not covered:** NAT translations are not in sessions yet. flowprobe has no NAT fields; that
+    needs the Gencore IEs (DPI-05) or a NAT session dump. Central's analytics need its own
+    ClickHouse ingest path (ADR-0020): in this demo the agent writes to ClickHouse directly.
+- **Next:** live connection table (FW-05: current ACL/NAT sessions from VPP, per-rule hit
+  counters, deny logging), then Demo B (DPI-01/02, IDS-01..03).
 
 ### 2026-11-23 — CEN-03 SAML 2.0 sign-in for Central (Claude)
 

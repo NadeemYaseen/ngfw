@@ -225,7 +225,7 @@ flows() {
 		done
 		[ "$n" -gt 0 ] || die "no flow rows yet; run 'traffic' first and wait a few seconds"
 		curl -sf "$url" --data-binary "SELECT direction AS dir, in_if, out_if, multiIf(proto = 1, 'icmp', proto = 6, 'tcp', proto = 17, 'udp', toString(proto)) AS proto,
-			concat(replaceOne(src_addr, '::ffff:', ''), ':', toString(src_port)) AS source, concat(replaceOne(dst_addr, '::ffff:', ''), ':', toString(dst_port)) AS destination,
+			concat(replaceOne(toString(src_addr), '::ffff:', ''), ':', toString(src_port)) AS source, concat(replaceOne(toString(dst_addr), '::ffff:', ''), ':', toString(dst_port)) AS destination,
 			packets, bytes FROM gencore.flows ORDER BY flow_start DESC LIMIT 30 FORMAT PrettyCompactMonoBlock" | sed 's/^/  /'
 		say "Top LAN clients by traffic (the client_stats_1m view the dashboards use)"
 		curl -sf "$url" --data-binary "SELECT replaceOne(toString(src_addr), '::ffff:', '') AS client, sum(bytes) AS bytes, sum(packets) AS packets, sum(flows) AS flows FROM gencore.client_stats_1m GROUP BY src_addr ORDER BY bytes DESC LIMIT 5 FORMAT PrettyCompactMonoBlock" | sed 's/^/  /' || true

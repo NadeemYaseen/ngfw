@@ -87,7 +87,7 @@ const qClientApps = `SELECT app, toFloat64(sum(bytes)) AS bytes, toFloat64(count
 FROM flows WHERE ` + clientFlowWhere + ` AND app != '' GROUP BY app ORDER BY bytes DESC LIMIT 10`
 
 const qClientDestinations = `SELECT IPv6NumToString(if(direction = 'fwd', dst_addr, src_addr)) AS addr, anyIf(sni, sni != '') AS sni,
-  any(if(direction = 'fwd', dst_country, src_country)) AS country, any(if(direction = 'fwd', dst_asn, src_asn)) AS asn,
+  replaceAll(toString(any(if(direction = 'fwd', dst_country, src_country))), '\0', '') AS country, any(if(direction = 'fwd', dst_asn, src_asn)) AS asn,
   toFloat64(sum(bytes)) AS bytes, toFloat64(count()) AS flows
 FROM flows WHERE ` + clientFlowWhere + ` GROUP BY addr ORDER BY bytes DESC LIMIT 10`
 

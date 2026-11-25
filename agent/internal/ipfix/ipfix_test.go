@@ -469,3 +469,35 @@ func TestDataBeforeTemplate(t *testing.T) {
 		t.Fatalf("replayed twice: %d rows", n)
 	}
 }
+
+// TestInitiatorDirection: flowprobe's flowDirection says where a record was observed, not who
+// opened the connection. For a connection from the Internet to a published LAN server, the LAN
+// server's reply is observed first on the inside interface; the collector still labels the
+// Internet client's direction "fwd" because its first packet starts earlier (ADR-0029 §7).
+func TestInitiatorDirection(t *testing.T) {
+	c, p, tbl, sink := setup(t)
+	at := func(src, dst string, sport, dport uint16, start time.Time) []byte {
+		return rec(nil).u32(1).u32(2).u8(0).u64(4).ntp(start).ntp(start.Add(time.Millisecond)).
+			ip(src).ip(dst).u8(6).u64(240).u16(sport).u16(dport).u16(0x12)
+	}
+	var b msgBuilder
+	b.template(256, flowTemplate)
+	b.data(256,
+		at("192.168.10.10", "198.51.100.10", 80, 48860, t0.Add(2*time.Millisecond)), // server reply, listed first
+		at("198.51.100.10", "192.168.10.10", 48860, 80, t0),                         // client SYN, starts earlier
+	)
+	c.Handle(b.bytes(uint32(t0.Unix()), 1), "169.254.255.1", p.DeviceID(), tbl)
+	// A later export of the same connection keeps the orientation.
+	var b2 msgBuilder
+	b2.data(256, at("192.168.10.10", "198.51.100.10", 80, 48860, t0.Add(time.Second)))
+	c.Handle(b2.bytes(uint32(t0.Unix()), 2), "169.254.255.1", p.DeviceID(), tbl)
+	p.Flush(context.Background(), "flows")
+	rows := sink.flows(t)
+	got := []string{}
+	for _, r := range rows {
+		got = append(got, r.Direction+" "+strings.TrimPrefix(r.SrcAddr, "::ffff:"))
+	}
+	if strings.Join(got, ",") != "fwd 198.51.100.10,rev 192.168.10.10,rev 192.168.10.10" {
+		t.Fatalf("directions: %v", got)
+	}
+}

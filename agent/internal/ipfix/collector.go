@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -89,6 +90,9 @@ type Options struct {
 	// record whose ingress interface is observed duplicates that interface's receive record and
 	// is dropped (ADR-0029 §2). Nil keeps every record.
 	Observed func(ifName string) bool
+	// Zone maps a resolved interface name to its policy zone for in_zone/out_zone; nil leaves
+	// them to the session context (Gencore IEs) or the correlation engine.
+	Zone func(ifName string) string
 }
 
 // Collector is a telemetry.Source that turns IPFIX export into gencore.flows rows.
@@ -103,6 +107,8 @@ type Collector struct {
 	// arrives. Only packets with nothing decodable are kept, so no record is counted twice.
 	pendMu  sync.Mutex
 	pending []pendingPacket
+	// orient remembers which side of each recent connection was seen first (its initiator).
+	orient *orientTable
 
 	mPackets  prometheus.Counter
 	mRecords  *prometheus.CounterVec
@@ -142,6 +148,7 @@ func New(opts Options) *Collector {
 	}
 	c := &Collector{opts: opts, log: opts.Logger.With("component", "ipfix"), dec: NewDecoder(opts.PEN)}
 	c.ctxs = newContextTable(opts.MaxContexts, opts.ContextTTL, opts.Now)
+	c.orient = newOrientTable(opts.MaxContexts, opts.ContextTTL, opts.Now)
 	c.mPackets = prometheus.NewCounter(prometheus.CounterOpts{Name: "gencore_ipfix_packets_total", Help: "IPFIX/NetFlow packets received."})
 	c.mRecords = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_ipfix_records_total", Help: "Decoded data records by kind."}, []string{"kind"})
 	c.mErrors = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_ipfix_errors_total", Help: "Receive/decode problems by reason (decode, undecodable_set, context_table_full, push)."}, []string{"reason"})
@@ -201,6 +208,7 @@ func (c *Collector) Run(ctx context.Context, p *telemetry.Pipeline) error {
 		select {
 		case <-sweep.C:
 			c.ctxs.sweep()
+			c.orient.sweep()
 			c.mContexts.Set(float64(c.ctxs.len()))
 		default:
 		}
@@ -261,6 +269,7 @@ func (c *Collector) ifName(idx uint32) string {
 
 // emit turns decoded records into context-table entries and flow rows.
 func (c *Collector) emit(msg *Message, exporter, deviceID string, table *telemetry.Table) {
+	var flows []*Record
 	for i := range msg.Records {
 		r := &msg.Records[i]
 		c.mRecords.WithLabelValues(r.Kind.String()).Inc()
@@ -276,10 +285,24 @@ func (c *Collector) emit(msg *Message, exporter, deviceID string, table *telemet
 				c.mRecords.WithLabelValues("flow_duplicate").Inc()
 				continue
 			}
-			row := c.row(r, exporter, deviceID)
-			if err := table.Push(row); err != nil {
-				c.mErrors.WithLabelValues("push").Inc()
+			flows = append(flows, r)
+		}
+	}
+	// The initiator's first packet starts the connection, so orient by flow start (ADR-0029 §7).
+	slices.SortStableFunc(flows, func(a, b *Record) int { return a.FlowStart.Compare(b.FlowStart) })
+	for _, r := range flows {
+		row := c.row(r, exporter, deviceID)
+		row.Direction = c.orient.direction(r)
+		if c.opts.Zone != nil {
+			if row.InZone == "" {
+				row.InZone = c.opts.Zone(row.InIf)
 			}
+			if row.OutZone == "" {
+				row.OutZone = c.opts.Zone(row.OutIf)
+			}
+		}
+		if err := table.Push(row); err != nil {
+			c.mErrors.WithLabelValues("push").Inc()
 		}
 	}
 }
@@ -318,7 +341,7 @@ func (c *Collector) replay(deviceID string, table *telemetry.Table) {
 func (c *Collector) row(r *Record, exporter, deviceID string) FlowRow {
 	row := FlowRow{
 		TS: stamp(r.ExportTime), FlowStart: stamp(r.FlowStart), FlowEnd: stamp(r.FlowEnd), DeviceID: deviceID,
-		VRF: r.VRF, InIf: c.ifName(r.InIf), OutIf: c.ifName(r.OutIf), Direction: direction(r.Direction),
+		VRF: r.VRF, InIf: c.ifName(r.InIf), OutIf: c.ifName(r.OutIf),
 		IPVersion: r.IPVersion, Proto: r.Proto, SrcAddr: ip6(r.Src), DstAddr: ip6(r.Dst), SrcPort: r.SrcPort, DstPort: r.DstPort,
 		NATSrcAddr: ip6(r.NATSrc), NATDstAddr: ip6(r.NATDst), NATSrcPort: r.NATSrcPort, NATDstPort: r.NATDstPort,
 		TCPFlags: r.TCPFlags, Packets: r.Packets, Bytes: r.Bytes, TOS: r.TOS, Verdict: "allow", DPIRisks: []string{}, Exporter: exporter,
@@ -387,13 +410,6 @@ func stamp(t time.Time) string {
 		return ""
 	}
 	return t.UTC().Format("2006-01-02T15:04:05.000Z07:00")
-}
-
-func direction(d uint8) string {
-	if d == 1 {
-		return "rev"
-	}
-	return "fwd"
 }
 
 // ip6 renders an address in the IPv6 column form (IPv4 mapped as ::ffff:a.b.c.d); invalid → ::.
@@ -528,3 +544,55 @@ func (t *contextTable) sweep() {
 }
 
 func (t *contextTable) len() int { t.mu.Lock(); defer t.mu.Unlock(); return len(t.byKey) }
+
+// orientTable labels flow records by connection direction (ADR-0029 §7). flowprobe's
+// flowDirection only says where a record was observed (ingress or egress). The initiator is the
+// side whose packets appear first, so the first-seen tuple of a connection is "fwd" and its
+// reverse "rev", until the entry expires.
+type orientTable struct {
+	mu  sync.Mutex
+	m   map[tupleKey]orientEntry
+	max int
+	ttl time.Duration
+	now func() time.Time
+}
+
+type orientEntry struct {
+	src  netip.Addr
+	port uint16
+	seen time.Time
+}
+
+func newOrientTable(max int, ttl time.Duration, now func() time.Time) *orientTable {
+	return &orientTable{m: map[tupleKey]orientEntry{}, max: max, ttl: ttl, now: now}
+}
+
+func (t *orientTable) direction(r *Record) string {
+	k := key(r)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e, ok := t.m[k]
+	if !ok {
+		if len(t.m) >= t.max {
+			return "fwd" // full: fall back to the observation direction's default
+		}
+		e = orientEntry{src: r.Src, port: r.SrcPort}
+	}
+	e.seen = t.now()
+	t.m[k] = e
+	if r.Src == e.src && r.SrcPort == e.port {
+		return "fwd"
+	}
+	return "rev"
+}
+
+func (t *orientTable) sweep() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	cutoff := t.now().Add(-t.ttl)
+	for k, e := range t.m {
+		if e.seen.Before(cutoff) {
+			delete(t.m, k)
+		}
+	}
+}
