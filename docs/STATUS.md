@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0027. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0028. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
 - **Next actions (Demo A, agreed 2026-11-25):** VPP renderer (AGT-03) → firewall and NAT
   compilers (FW-02, FW-03) → live flows → scripted KVM demo with Central. Management-page polish
   waits.
@@ -114,8 +114,23 @@ Update at the end of every working session. Newest entry first.
 
   Run the live tests against separate VPP instances until the cause is found in VPP's
   af_packet/linux-cp MTU code. DPDK and native ports are not affected by this path.
-- **Next:** FW-03 NAT (nat44-ed: masquerade, pools, port forwards) as the next object kind,
-  then live flows (flowprobe → IPFIX collector → dashboards) and the scripted Demo A.
+- **FW-03 NAT (ADR-0028).**
+  - **Measured first, with the firewall ACLs in place.** On the outside interface the input ACL
+    runs before NAT's out2in, and NAT's in2out-output runs before the output ACL. So
+    masquerade passes the WAN output ACL as the appliance's own address. Port forwards are
+    checked by the LAN output ACL on the translated internal address and port. The policy
+    therefore matches after destination NAT.
+  - **Compiled:** source NAT (masquerade or pool) uses the output feature on the egress zone,
+    and port forwards become tagged `out2in-only` static mappings. Without that flag nat44-ed
+    refuses a second forward to the same internal port, which the live test found.
+  - **Refused:** static 1:1, NAT64, several source NAT rules, IPv6, non-default VRFs, and
+    external addresses that are not on an interface.
+  - **Live test:** masquerade to a host with no route back, an allowed forward passes, a forward
+    to a port the policy does not allow is blocked, a change is applied in place, removal is
+    clean. Each live test passed twice on its own fresh VPP.
+- **Next:** live flows (VPP flowprobe → agent IPFIX collector → ClickHouse → dashboards), then a
+  scripted Demo A topology with Central pushing the policy. A lab host with nested KVM
+  (requested from the product owner, optional) would let the rehearsal run the virtio path.
 
 ### 2026-11-23 — CEN-03 SAML 2.0 sign-in for Central (Claude)
 

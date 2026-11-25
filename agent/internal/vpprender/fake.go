@@ -80,6 +80,10 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			}
 		}
 		delete(st.Tables, op.Table)
+	case OpEnableNAT:
+		st.NAT.Enabled = true
+	case OpAddNAT, OpDelNAT:
+		return f.natOp(op)
 	case OpSetACL:
 		st.ACLs[op.ACL] = slices.Clone(op.Rules)
 	case OpDelACL:
@@ -132,6 +136,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if cur.InACL != "" || cur.OutACL != "" {
 			return fmt.Errorf("interface %s still has ACLs bound", i.Name)
+		}
+		if st.NAT.Outputs[i.Name] || st.NAT.IfAddrs[i.Name] {
+			return fmt.Errorf("interface %s is still used by NAT", i.Name)
 		}
 		for _, r := range st.Routes {
 			if r.Interface == i.Name {
@@ -208,4 +215,40 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 	}
 	f.Ops = append(f.Ops, op)
 	return nil
+}
+
+func (f *FakeDataplane) natOp(op Op) error {
+	n, o, add := &f.st.NAT, op.NAT, op.Kind == OpAddNAT
+	if add && !n.Enabled {
+		return fmt.Errorf("nat44-ed is not enabled")
+	}
+	if o.Interface != "" {
+		if _, ok := f.st.Interfaces[o.Interface]; !ok {
+			return fmt.Errorf("nat %s: interface missing", o)
+		}
+	}
+	set := func(exists bool, put, del func()) error {
+		if add == exists {
+			return fmt.Errorf("nat %s: add %t but present %t", o, add, exists)
+		}
+		if add {
+			put()
+		} else {
+			del()
+		}
+		f.Ops = append(f.Ops, op)
+		return nil
+	}
+	switch o.Kind {
+	case NATOutput:
+		return set(n.Outputs[o.Interface], func() { n.Outputs[o.Interface] = true }, func() { delete(n.Outputs, o.Interface) })
+	case NATIfAddr:
+		return set(n.IfAddrs[o.Interface], func() { n.IfAddrs[o.Interface] = true }, func() { delete(n.IfAddrs, o.Interface) })
+	case NATPool:
+		return set(n.Pool[o.Address], func() { n.Pool[o.Address] = true }, func() { delete(n.Pool, o.Address) })
+	case NATStatic:
+		_, ok := n.Statics[o.Tag]
+		return set(ok, func() { n.Statics[o.Tag] = o.Static }, func() { delete(n.Statics, o.Tag) })
+	}
+	return fmt.Errorf("unknown nat object %s", o.Kind)
 }

@@ -22,6 +22,8 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/ip"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ip_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/lcp"
+	nat "github.com/gencore/ngfw/agent/internal/vppapi/nat44_ed"
+	"github.com/gencore/ngfw/agent/internal/vppapi/nat_types"
 )
 
 // RouteSource is the FIB source the agent's static routes use. Priority 15 is above linux-cp's
@@ -266,6 +268,10 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		st.Interfaces[name] = i
 	}
 
+	if err := g.dumpNAT(ctx, st); err != nil {
+		return nil, err
+	}
+
 	tables := []uint32{0}
 	ts, err := ipc.IPTableDump(ctx, &ip.IPTableDump{})
 	if err != nil {
@@ -383,6 +389,11 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return nil
 	case OpBindACL:
 		return g.bindACL(ctx, op.Interface)
+	case OpEnableNAT:
+		_, err := nat.NewServiceClient(g.conn).Nat44EdPluginEnableDisable(ctx, &nat.Nat44EdPluginEnableDisable{Enable: true, Sessions: natSessions})
+		return err
+	case OpAddNAT, OpDelNAT:
+		return g.natOp(ctx, op.NAT, op.Kind == OpAddNAT)
 	}
 	return fmt.Errorf("govpp: unknown op %s", op.Kind)
 }
@@ -608,4 +619,117 @@ func (g *GoVPP) bindACL(ctx context.Context, i Interface) error {
 	}
 	_, err = acl.NewServiceClient(g.conn).ACLInterfaceSetACLList(ctx, &acl.ACLInterfaceSetACLList{SwIfIndex: sw, Count: uint8(len(list)), NInput: nIn, Acls: list})
 	return err
+}
+
+// ---- nat44-ed (ADR-0028)
+
+// natSessions sizes the nat44-ed session table per worker. DP-03 tunes it per hardware profile.
+const natSessions = 1 << 18
+
+func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
+	nc := nat.NewServiceClient(g.conn)
+	cfg, err := nc.Nat44ShowRunningConfig(ctx, &nat.Nat44ShowRunningConfig{})
+	if err != nil || cfg.Sessions == 0 {
+		return nil // the plugin is not enabled: nothing to read back
+	}
+	st.NAT.Enabled = true
+	outs, err := nc.Nat44EdOutputInterfaceGet(ctx, &nat.Nat44EdOutputInterfaceGet{Cursor: noInterface})
+	if err != nil {
+		return err
+	}
+	for {
+		d, _, err := outs.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("nat44_ed_output_interface_get: %w", err)
+		}
+		if d == nil {
+			continue
+		}
+		if n, ok := g.names[d.SwIfIndex]; ok {
+			st.NAT.Outputs[n] = true
+		}
+	}
+	ias, err := nc.Nat44InterfaceAddrDump(ctx, &nat.Nat44InterfaceAddrDump{})
+	if err != nil {
+		return err
+	}
+	ifAddrs, err := collect(ias.Recv)
+	if err != nil {
+		return fmt.Errorf("nat44_interface_addr_dump: %w", err)
+	}
+	resolved := map[netip.Addr]bool{} // pool entries that come from interface addresses
+	for _, d := range ifAddrs {
+		if n, ok := g.names[d.SwIfIndex]; ok {
+			st.NAT.IfAddrs[n] = true
+			for _, a := range st.Interfaces[n].Addresses {
+				resolved[a.Addr()] = true
+			}
+		}
+	}
+	as, err := nc.Nat44AddressDump(ctx, &nat.Nat44AddressDump{})
+	if err != nil {
+		return err
+	}
+	pool, err := collect(as.Recv)
+	if err != nil {
+		return fmt.Errorf("nat44_address_dump: %w", err)
+	}
+	for _, d := range pool {
+		if a := netip.AddrFrom4(d.IPAddress); !resolved[a] {
+			st.NAT.Pool[a] = true
+		}
+	}
+	ss, err := nc.Nat44StaticMappingDump(ctx, &nat.Nat44StaticMappingDump{})
+	if err != nil {
+		return err
+	}
+	statics, err := collect(ss.Recv)
+	if err != nil {
+		return fmt.Errorf("nat44_static_mapping_dump: %w", err)
+	}
+	for _, d := range statics {
+		if strings.HasPrefix(d.Tag, TagPrefix) {
+			st.NAT.Statics[d.Tag] = StaticMapping{Local: netip.AddrFrom4(d.LocalIPAddress), External: netip.AddrFrom4(d.ExternalIPAddress),
+				Proto: d.Protocol, LocalPort: d.LocalPort, ExternalPort: d.ExternalPort}
+		}
+	}
+	return nil
+}
+
+func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
+	nc := nat.NewServiceClient(g.conn)
+	var sw interface_types.InterfaceIndex
+	if o.Interface != "" {
+		var err error
+		if sw, err = g.idx(o.Interface); err != nil {
+			return err
+		}
+	}
+	var err error
+	switch o.Kind {
+	case NATOutput:
+		_, err = nc.Nat44EdAddDelOutputInterface(ctx, &nat.Nat44EdAddDelOutputInterface{IsAdd: add, SwIfIndex: sw})
+	case NATIfAddr:
+		_, err = nc.Nat44AddDelInterfaceAddr(ctx, &nat.Nat44AddDelInterfaceAddr{IsAdd: add, SwIfIndex: sw})
+	case NATPool:
+		a := o.Address.As4()
+		_, err = nc.Nat44AddDelAddressRange(ctx, &nat.Nat44AddDelAddressRange{IsAdd: add, FirstIPAddress: a, LastIPAddress: a})
+	case NATStatic:
+		m := o.Static
+		// OUT2IN_ONLY: a port forward only admits incoming connections (the server's own outbound
+		// traffic goes through source NAT), and nat44-ed then allows several public ports to
+		// forward to the same internal address and port (measured, ADR-0028 §3).
+		_, err = nc.Nat44AddDelStaticMappingV2(ctx, &nat.Nat44AddDelStaticMappingV2{IsAdd: add, Flags: nat_types.NAT_IS_OUT2IN_ONLY,
+			LocalIPAddress: m.Local.As4(), ExternalIPAddress: m.External.As4(),
+			Protocol: m.Proto, LocalPort: m.LocalPort, ExternalPort: m.ExternalPort, ExternalSwIfIndex: interface_types.InterfaceIndex(noInterface), Tag: o.Tag})
+	default:
+		return fmt.Errorf("unknown nat object %s", o.Kind)
+	}
+	if err != nil {
+		return fmt.Errorf("nat %s: %w", o, err)
+	}
+	return nil
 }

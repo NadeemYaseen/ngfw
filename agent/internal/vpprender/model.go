@@ -113,11 +113,59 @@ type State struct {
 	Routes     map[RouteKey]Route
 	// ACLs are keyed by tag (gc:in:<interface>, gc:out:<interface>).
 	ACLs map[string][]ACLRule
+	NAT  NAT
+}
+
+// NAT is the nat44-ed configuration (ADR-0028). The agent owns all of it except static mappings,
+// which are owned by tag.
+type NAT struct {
+	Enabled bool
+	// Outputs are interfaces with the nat44-ed output feature; IfAddrs are interfaces whose
+	// address is in the pool (masquerade).
+	Outputs map[string]bool
+	IfAddrs map[string]bool
+	Pool    map[netip.Addr]bool
+	// Statics are keyed by tag (gc:nat:<rule>:<n>).
+	Statics map[string]StaticMapping
+}
+
+// StaticMapping is one port forward.
+type StaticMapping struct {
+	Local, External         netip.Addr
+	Proto                   uint8
+	LocalPort, ExternalPort uint16
+}
+
+func newNAT() NAT {
+	return NAT{Outputs: map[string]bool{}, IfAddrs: map[string]bool{}, Pool: map[netip.Addr]bool{}, Statics: map[string]StaticMapping{}}
+}
+
+// used reports whether any NAT is configured.
+func (n NAT) used() bool {
+	return len(n.Outputs)+len(n.IfAddrs)+len(n.Pool)+len(n.Statics) > 0
+}
+
+func (n NAT) clone() NAT {
+	c := newNAT()
+	c.Enabled = n.Enabled
+	for k := range n.Outputs {
+		c.Outputs[k] = true
+	}
+	for k := range n.IfAddrs {
+		c.IfAddrs[k] = true
+	}
+	for k := range n.Pool {
+		c.Pool[k] = true
+	}
+	for k, v := range n.Statics {
+		c.Statics[k] = v
+	}
+	return c
 }
 
 // NewState returns an empty state.
 func NewState() *State {
-	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}}
+	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, NAT: newNAT()}
 }
 
 // Clone returns a deep copy.
@@ -136,6 +184,7 @@ func (s *State) Clone() *State {
 	for k, v := range s.ACLs {
 		c.ACLs[k] = slices.Clone(v)
 	}
+	c.NAT = s.NAT.clone()
 	return c
 }
 

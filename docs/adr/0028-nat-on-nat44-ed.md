@@ -1,0 +1,81 @@
+# ADR-0028: Compiling NAT rules onto VPP nat44-ed (FW-03, stage 1)
+
+- Status: accepted
+- Date: 2026-11-25
+- Deciders: Nadeem Yaseen (contractor), pending product-owner review
+
+## Context
+
+ADR-0003 stage 1 maps the policy's NAT rules (FW-01) onto VPP's `nat44-ed` plugin. The zone
+firewall from ADR-0027 runs on the same interfaces, so the order of NAT and ACL nodes decides
+what the policy sees. We measured it on our VPP 26.10 build (`tools/vpp-dev`), with the ADR-0027
+ACLs in place, using two-zone hosts where the "internet" host has no route to the LAN:
+
+- **Feature order.** With NAT as an output feature on the WAN interface, the feature arcs run:
+  - input: `acl-plugin-in` → `nat-pre-out2in`;
+  - output: `nat-pre-in2out-output` → `acl-plugin-out`.
+
+  So the WAN input ACL sees packets before translation, and the WAN output ACL sees them
+  after.
+- **Masquerade works.** The LAN input ACL enforces the policy on the real addresses. The WAN
+  output ACL sees the appliance's own source address and passes it through the preamble.
+  Replies are matched by NAT and by the LAN-side ACL session.
+- **Port forwards** to an interface address and port pass the WAN input ACL through the "own
+  address" preamble. They are translated, and then checked by the LAN output ACL on the
+  translated, internal address and port. A forward to a port the policy allows worked. A
+  forward to a port no rule allows was blocked. Direct access to the private address was
+  blocked.
+
+## Decision
+
+1. **The policy matches traffic after destination NAT.** For a port forward, firewall rules
+   name the internal server and port, as most operators expect. The input check of forwarded
+   traffic is the preamble, and the output point enforces the policy. This is documented in
+   the rule editor help (UI-04).
+2. **Source NAT** (`snat`) becomes `nat44-ed` with the output feature on the egress interfaces
+   (the interfaces of `match.to_zone`), using either:
+   - **masquerade:** `translate.interface`, as an interface address;
+   - **a pool:** `translate.pool` or `translate.address` as IPv4 address ranges.
+
+   nat44-ed translates everything leaving those interfaces, whatever its source zone. A
+   `match.from_zone` or `match.src` narrower than "any" is therefore reported as a warning
+   (`dataplane.snat_scope`): access is still decided by the firewall policy. Stage 1 supports
+   one source NAT rule. Several rules with different pools per egress interface need pool
+   selection that we have not measured yet.
+3. **Destination NAT** (`dnat`) becomes static mappings with tags (`gc:nat:<rule>:<n>`), with
+   the output feature on the interfaces of `match.from_zone`.
+   - The external address is `match.dst`, which the policy validator requires. In stage 1 it
+     must be a single IPv4 address of one of the `from_zone` interfaces.
+   - Each service port becomes one `out2in-only` mapping: TCP, UDP or SCTP, at most 64 ports
+     per rule. With `out2in-only`, the mapping only admits incoming connections, and several
+     public ports may forward to the same internal address and port. Without it, nat44-ed
+     refuses a second mapping to the same internal address and port (measured).
+     `translate.port` remaps a single port.
+4. **Refused in stage 1:** `static` (1:1) and `nat64` rules, IPv6 addresses, NAT on interfaces
+   outside the default VRF, and DHCP-addressed external interfaces for port forwards. They are
+   commit errors, not silently skipped.
+5. **Ownership.** The agent owns all of nat44-ed's interface, output-feature and pool
+   configuration, because none of it carries a tag. Static mappings are owned by tag. The
+   plugin is enabled the first time NAT is configured and is not disabled again, because
+   disabling it drops every session.
+6. **Reconciliation order.** NAT objects are removed early, before interfaces and addresses go.
+   They are added after addresses: output features, then interface addresses, then pools, then
+   static mappings.
+
+## Alternatives considered
+
+- **The nat44-ed `in`/`out` interface features** instead of the output feature. They need a
+  fixed inside/outside role per interface, which zones do not give: an interface is "inside"
+  for one rule and "outside" for another. The output feature only needs the egress interface.
+- **Matching rules before DNAT (on the public address).** That would need the input ACL to run
+  after the out2in node, which is the opposite of the measured arc order, or duplicated rules.
+  It is deferred to gfw v2, where one session table carries both.
+
+## Consequences
+
+- Hairpin NAT (a LAN host reaching a port forward by the public address) is not supported yet:
+  out2in only runs on the outside interface.
+- NAT sessions come on top of the two ACL sessions per connection. This counts towards the
+  DP-03 session budget.
+- FW-07 conformance tests cover the RFC 4787/5382 behaviours of nat44-ed (endpoint-dependent
+  mapping) once the suite exists.

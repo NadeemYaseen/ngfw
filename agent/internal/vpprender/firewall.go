@@ -87,6 +87,7 @@ func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
 	}
 	c.zoneSets(cfg)
 	c.checkUnsupported()
+	compileNAT(c)
 	if c.probs.HasErrors() {
 		return c.probs
 	}

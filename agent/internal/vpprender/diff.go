@@ -12,6 +12,7 @@ type OpKind string
 // Operation kinds, listed in the order Diff emits them (ADR-0026 §1).
 const (
 	OpDelRoute     OpKind = "del-route"
+	OpDelNAT       OpKind = "del-nat"
 	OpDelLCP       OpKind = "del-lcp"
 	OpDelAddress   OpKind = "del-address"
 	OpDelInterface OpKind = "del-interface"
@@ -22,6 +23,8 @@ const (
 	OpSetInterface OpKind = "set-interface"
 	OpAddLCP       OpKind = "add-lcp"
 	OpAddAddress   OpKind = "add-address"
+	OpEnableNAT    OpKind = "enable-nat"
+	OpAddNAT       OpKind = "add-nat"
 	OpAddRoute     OpKind = "add-route"
 	OpDelACL       OpKind = "del-acl"
 	OpDelTable     OpKind = "del-table"
@@ -37,6 +40,76 @@ type Op struct {
 	// ACL is the tag of OpSetACL/OpDelACL; Rules the content of OpSetACL.
 	ACL   string
 	Rules []ACLRule
+	// NAT is the object of OpAddNAT/OpDelNAT.
+	NAT NATObject
+}
+
+// NATKind is one kind of nat44-ed object.
+type NATKind string
+
+// nat44-ed object kinds, in the order they are added (ADR-0028 §6).
+const (
+	NATOutput NATKind = "output"  // output feature on Interface
+	NATIfAddr NATKind = "if-addr" // Interface's address in the pool
+	NATPool   NATKind = "pool"    // Address in the pool
+	NATStatic NATKind = "static"  // static mapping Tag
+)
+
+// NATObject identifies one nat44-ed object.
+type NATObject struct {
+	Kind      NATKind
+	Interface string
+	Address   netip.Addr
+	Tag       string
+	Static    StaticMapping
+}
+
+func (n NATObject) String() string {
+	switch n.Kind {
+	case NATPool:
+		return fmt.Sprintf("pool %s", n.Address)
+	case NATStatic:
+		m := n.Static
+		return fmt.Sprintf("static %s proto %d %s:%d -> %s:%d", n.Tag, m.Proto, m.External, m.ExternalPort, m.Local, m.LocalPort)
+	}
+	return fmt.Sprintf("%s %s", n.Kind, n.Interface)
+}
+
+// natObjects lists a NAT config's objects in add order.
+func natObjects(n NAT) []NATObject {
+	var out []NATObject
+	for _, i := range sortedKeys(n.Outputs) {
+		out = append(out, NATObject{Kind: NATOutput, Interface: i})
+	}
+	for _, i := range sortedKeys(n.IfAddrs) {
+		out = append(out, NATObject{Kind: NATIfAddr, Interface: i})
+	}
+	addrs := make([]netip.Addr, 0, len(n.Pool))
+	for a := range n.Pool {
+		addrs = append(addrs, a)
+	}
+	slices.SortFunc(addrs, netip.Addr.Compare)
+	for _, a := range addrs {
+		out = append(out, NATObject{Kind: NATPool, Address: a})
+	}
+	tags := make([]string, 0, len(n.Statics))
+	for t := range n.Statics {
+		tags = append(tags, t)
+	}
+	slices.Sort(tags)
+	for _, t := range tags {
+		out = append(out, NATObject{Kind: NATStatic, Tag: t, Static: n.Statics[t]})
+	}
+	return out
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (o Op) String() string {
@@ -58,6 +131,10 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s (%d rules)", o.Kind, o.ACL, len(o.Rules))
 	case OpDelACL:
 		return fmt.Sprintf("%s %s", o.Kind, o.ACL)
+	case OpAddNAT, OpDelNAT:
+		return fmt.Sprintf("%s %s", o.Kind, o.NAT)
+	case OpEnableNAT:
+		return string(o.Kind)
 	case OpBindACL:
 		return fmt.Sprintf("%s %s in %q out %q", o.Kind, o.Interface.Name, o.Interface.InACL, o.Interface.OutACL)
 	case OpSetInterface:
@@ -106,6 +183,20 @@ func Diff(cur, want *State) []Op {
 		w, ok := want.Routes[r.RouteKey]
 		if !ok || w.Preference != r.Preference || (r.Interface != "" && gone(r.Interface)) {
 			add(Op{Kind: OpDelRoute, Route: r})
+		}
+	}
+	// 1b. NAT objects no longer wanted, or bound to an interface that goes away, newest first.
+	wantNAT := map[NATObject]bool{}
+	for _, o := range natObjects(want.NAT) {
+		wantNAT[o] = true
+	}
+	natGone := func(o NATObject) bool {
+		return !wantNAT[o] || (o.Interface != "" && gone(o.Interface))
+	}
+	curNAT := natObjects(cur.NAT)
+	for k := len(curNAT) - 1; k >= 0; k-- {
+		if o := curNAT[k]; natGone(o) {
+			add(Op{Kind: OpDelNAT, NAT: o})
 		}
 	}
 	curOrder := cur.ordered()
@@ -195,6 +286,21 @@ func Diff(cur, want *State) []Op {
 			if fresh || !slices.Contains(c.Addresses, a) {
 				add(Op{Kind: OpAddAddress, Interface: w, Address: a})
 			}
+		}
+	}
+	// 9b. NAT: enable the plugin once, then outputs, interface addresses, pool, static mappings.
+	if want.NAT.Enabled && !cur.NAT.Enabled {
+		add(Op{Kind: OpEnableNAT})
+	}
+	have := map[NATObject]bool{}
+	for _, o := range curNAT {
+		if !natGone(o) {
+			have[o] = true
+		}
+	}
+	for _, o := range natObjects(want.NAT) {
+		if !have[o] {
+			add(Op{Kind: OpAddNAT, NAT: o})
 		}
 	}
 	// 10. Routes.
