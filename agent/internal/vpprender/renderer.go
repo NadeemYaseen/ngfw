@@ -1,0 +1,190 @@
+package vpprender
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+)
+
+// Dataplane reads and changes owned VPP state. The govpp adapter implements it for real VPP.
+type Dataplane interface {
+	// Dump returns the owned objects currently in VPP (ADR-0026 §3).
+	Dump(ctx context.Context) (*State, error)
+	// Exec carries out one operation.
+	Exec(ctx context.Context, op Op) error
+}
+
+// ErrUnavailable means VPP is not connected; Apply reports it as dataplane.unavailable.
+var ErrUnavailable = errors.New("vpprender: data plane not connected")
+
+// Options configures a Renderer.
+type Options struct {
+	Ports map[string]Port
+	// Dataplane returns the current adapter, or ErrUnavailable while VPP is down.
+	Dataplane func() (Dataplane, error)
+	Logger    *slog.Logger
+	// Registerer receives the renderer's metrics; nil disables registration.
+	Registerer prometheus.Registerer
+	// OnDrift is called after drift was found and repaired (events bus).
+	OnDrift func(ops []Op)
+}
+
+// Status is the renderer's last reconcile, for health checks and the API.
+type Status struct {
+	LastReconcile time.Time `json:"last_reconcile,omitzero"`
+	LastError     string    `json:"last_error,omitempty"`
+	Operations    int       `json:"operations" jsonschema:"description=Operations executed by the last reconcile"`
+	DriftRepairs  int       `json:"drift_repairs"`
+}
+
+// Renderer is the VPP stage of the configuration pipeline; it implements configstore.Applier.
+type Renderer struct {
+	opts Options
+	log  *slog.Logger
+
+	mu      sync.Mutex // serialises reconciles
+	running *appconfig.Config
+	status  Status
+
+	opsTotal    prometheus.Counter
+	driftTotal  prometheus.Counter
+	errorsTotal prometheus.Counter
+}
+
+// New creates a renderer.
+func New(opts Options) *Renderer {
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	r := &Renderer{opts: opts, log: opts.Logger.With("component", "vpprender"),
+		opsTotal:    prometheus.NewCounter(prometheus.CounterOpts{Name: "gencore_vpp_render_operations_total", Help: "VPP operations executed by the renderer"}),
+		driftTotal:  prometheus.NewCounter(prometheus.CounterOpts{Name: "gencore_vpp_drift_repairs_total", Help: "Reconciles that found VPP different from the configuration"}),
+		errorsTotal: prometheus.NewCounter(prometheus.CounterOpts{Name: "gencore_vpp_render_errors_total", Help: "Failed VPP reconciles"}),
+	}
+	if opts.Registerer != nil {
+		opts.Registerer.MustRegister(r.opsTotal, r.driftTotal, r.errorsTotal)
+	}
+	return r
+}
+
+// DryRun implements configstore.Applier: compile only, VPP is not touched.
+func (r *Renderer) DryRun(_ context.Context, desired *appconfig.Config) (appconfig.Problems, error) {
+	_, probs := Compile(desired, r.opts.Ports)
+	return probs, nil
+}
+
+// Apply implements configstore.Applier.
+func (r *Renderer) Apply(ctx context.Context, desired, _ *appconfig.Config) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, err := r.reconcile(ctx, desired); err != nil {
+		return err
+	}
+	r.running = desired
+	return nil
+}
+
+// Resync reconciles the running configuration again: after a VPP (re)connect, and on the drift
+// timer. It returns the operations that were needed.
+func (r *Renderer) Resync(ctx context.Context) ([]Op, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.running == nil {
+		return nil, nil
+	}
+	return r.reconcile(ctx, r.running)
+}
+
+// SetRunning records the running document without applying it (agent start-up, before VPP is
+// connected; the connect hook then reconciles it).
+func (r *Renderer) SetRunning(cfg *appconfig.Config) {
+	r.mu.Lock()
+	r.running = cfg
+	r.mu.Unlock()
+}
+
+// Status returns the last reconcile result.
+func (r *Renderer) Status() Status {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.status
+}
+
+func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []Op, err error) {
+	defer func() {
+		r.status.LastReconcile = time.Now()
+		r.status.Operations = len(ops)
+		r.status.LastError = ""
+		if err != nil {
+			r.status.LastError = err.Error()
+			r.errorsTotal.Inc()
+		}
+	}()
+	want, probs := Compile(cfg, r.opts.Ports)
+	if probs.HasErrors() {
+		return nil, probs
+	}
+	dp, err := r.opts.Dataplane()
+	if err != nil {
+		return nil, appconfig.Problems{problem("/network", "dataplane.unavailable", "the data plane (VPP) is not running; the configuration cannot be applied: %v", err)}
+	}
+	cur, err := dp.Dump(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("vpprender: read back VPP state: %w", err)
+	}
+	ops = Diff(cur, want)
+	for k, op := range ops {
+		if err := dp.Exec(ctx, op); err != nil {
+			return ops[:k], fmt.Errorf("vpprender: %s: %w", op, err)
+		}
+		r.opsTotal.Inc()
+	}
+	if len(ops) > 0 {
+		r.log.Info("data plane reconciled", "operations", len(ops))
+	}
+	return ops, nil
+}
+
+// RunDriftCheck resyncs every interval until ctx ends (ADR-0026 §5). A resync that changes
+// anything after the configuration was applied is drift.
+func (r *Renderer) RunDriftCheck(ctx context.Context, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			r.checkDrift(ctx)
+		}
+	}
+}
+
+func (r *Renderer) checkDrift(ctx context.Context) {
+	ops, err := r.Resync(ctx)
+	if err != nil {
+		var probs appconfig.Problems
+		if !errors.As(err, &probs) { // an unavailable data plane is reported by the VPP health check
+			r.log.Warn("drift check failed", "err", err)
+		}
+		return
+	}
+	if len(ops) == 0 {
+		return
+	}
+	r.driftTotal.Inc()
+	r.mu.Lock()
+	r.status.DriftRepairs++
+	r.mu.Unlock()
+	r.log.Warn("data plane drifted from the configuration; repaired", "operations", len(ops), "first", ops[0].String())
+	if r.opts.OnDrift != nil {
+		r.opts.OnDrift(ops)
+	}
+}

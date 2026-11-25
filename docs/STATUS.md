@@ -8,8 +8,11 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0025. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
-- **Next actions:**
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0026. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
+- **Next actions (Demo A, agreed 2026-11-25):** VPP renderer (AGT-03) → firewall and NAT
+  compilers (FW-02, FW-03) → live flows → scripted KVM demo with Central. Management-page polish
+  waits.
+- **Next actions (backlog):**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
      pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
@@ -26,6 +29,33 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-25 — Demo A plan and the VPP renderer core (Claude)
+
+- **Demo A agreed with the product owner.** The goal is a routing-firewall demo in the KVM lab:
+  Central pushes a policy, traffic between VMs is allowed, blocked and NATed, and flows show on
+  the dashboards. The rough estimate is 8–12 sessions. DPI and IPS (Demo B) follow. Datasheet
+  performance still needs LAB-01.
+- **ADR-0026:** the VPP renderer is a compile, read back, diff and apply reconciler over the
+  binary API.
+  - Logical interfaces are bound to NICs through a device-local port map: a DPDK device named
+    in startup.conf, or an af_packet host interface for VMs.
+  - Ownership is by `gc:` interface tags and the API route source.
+  - A commit while VPP is down fails with `dataplane.unavailable`.
+  - The renderer resyncs on reconnect and repairs drift every 60 s.
+  - Bindings are generated from the exact VPP build.
+- **`agent/internal/vpprender` core:**
+  - the compiler from appliance config to VPP state;
+  - the ordered planner;
+  - the renderer as a configuration applier, with status, metrics and drift repair;
+  - a strict fake data plane that refuses misordered changes as VPP does.
+
+  Tests cover compile, targeted change sequences (VRF moves, VLAN re-creation, teardown), a
+  400-step randomized convergence test, unavailable VPP, a failure part-way and rollback, a
+  restart resync, and drift repair. A planted ordering bug made the randomized test fail, as it
+  should.
+- **Waiting on:** the VPP `.deb` packages from `dataplane.yml` on this machine, to generate the
+  26.10 bindings, write the govpp adapter and run against real VPP.
 
 ### 2026-11-23 — CEN-03 SAML 2.0 sign-in for Central (Claude)
 

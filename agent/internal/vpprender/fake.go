@@ -1,0 +1,179 @@
+package vpprender
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"sync"
+)
+
+// FakeDataplane is an in-memory Dataplane that refuses changes in the orders VPP refuses them
+// (tables in use, children before parents, table change with addresses). Tests and the
+// development agent use it.
+type FakeDataplane struct {
+	mu sync.Mutex
+	st *State
+	// Devices are the NIC names VPP has (KindDevice ports must be among them).
+	Devices []string
+	// Ops records every executed operation.
+	Ops []Op
+	// FailOn makes Exec fail for an operation whose String() equals it.
+	FailOn string
+}
+
+// NewFakeDataplane returns an empty fake with the given devices.
+func NewFakeDataplane(devices ...string) *FakeDataplane {
+	return &FakeDataplane{st: NewState(), Devices: devices}
+}
+
+// Dump implements Dataplane.
+func (f *FakeDataplane) Dump(context.Context) (*State, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.st.Clone(), nil
+}
+
+// Mutate changes the fake's state behind the renderer's back (drift tests).
+func (f *FakeDataplane) Mutate(fn func(*State)) {
+	f.mu.Lock()
+	fn(f.st)
+	f.mu.Unlock()
+}
+
+// Reset empties the fake, as a VPP restart would.
+func (f *FakeDataplane) Reset() {
+	f.mu.Lock()
+	f.st = NewState()
+	f.mu.Unlock()
+}
+
+func (f *FakeDataplane) tableKnown(id uint32) bool {
+	_, ok := f.st.Tables[id]
+	return id == 0 || ok
+}
+
+// Exec implements Dataplane.
+func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.FailOn != "" && op.String() == f.FailOn {
+		return fmt.Errorf("fake: injected failure on %s", op)
+	}
+	st := f.st
+	i := op.Interface
+	cur, exists := st.Interfaces[i.Name]
+	switch op.Kind {
+	case OpAddTable:
+		if _, ok := st.Tables[op.Table]; ok {
+			return fmt.Errorf("table %d exists", op.Table)
+		}
+		st.Tables[op.Table] = ""
+	case OpDelTable:
+		for _, x := range st.Interfaces {
+			if x.Table == op.Table {
+				return fmt.Errorf("table %d in use by %s", op.Table, x.Name)
+			}
+		}
+		for _, r := range st.Routes {
+			if r.Table == op.Table {
+				return fmt.Errorf("table %d holds route %s", op.Table, r.Prefix)
+			}
+		}
+		delete(st.Tables, op.Table)
+	case OpAddInterface:
+		if exists {
+			return fmt.Errorf("interface %s exists", i.Name)
+		}
+		switch i.Kind {
+		case KindDevice:
+			if !slices.Contains(f.Devices, i.Port) {
+				return fmt.Errorf("no VPP device %s", i.Port)
+			}
+		case KindVLAN:
+			if _, ok := st.Interfaces[i.Parent]; !ok {
+				return fmt.Errorf("vlan parent %s missing", i.Parent)
+			}
+		}
+		st.Interfaces[i.Name] = Interface{Name: i.Name, Kind: i.Kind, Port: i.Port, Parent: i.Parent, VLAN: i.VLAN, MTU: defaultMTU}
+	case OpDelInterface:
+		if !exists {
+			return fmt.Errorf("interface %s missing", i.Name)
+		}
+		for _, x := range st.Interfaces {
+			if x.Kind == KindVLAN && x.Parent == i.Name {
+				return fmt.Errorf("interface %s has sub-interface %s", i.Name, x.Name)
+			}
+		}
+		if cur.LCP {
+			return fmt.Errorf("interface %s still has a linux-cp pair", i.Name)
+		}
+		for _, r := range st.Routes {
+			if r.Interface == i.Name {
+				return fmt.Errorf("interface %s used by route %s", i.Name, r.Prefix)
+			}
+		}
+		delete(st.Interfaces, i.Name)
+	case OpSetInterface:
+		if !exists {
+			return fmt.Errorf("interface %s missing", i.Name)
+		}
+		if !f.tableKnown(i.Table) {
+			return fmt.Errorf("table %d missing", i.Table)
+		}
+		if cur.Table != i.Table && len(cur.Addresses) > 0 {
+			return fmt.Errorf("interface %s has addresses; cannot change table", i.Name)
+		}
+		cur.MTU, cur.Up, cur.Table, cur.DHCP = i.MTU, i.Up, i.Table, i.DHCP
+		if i.MAC != "" {
+			cur.MAC = i.MAC
+		}
+		st.Interfaces[i.Name] = cur
+	case OpAddAddress:
+		if !exists || slices.Contains(cur.Addresses, op.Address) {
+			return fmt.Errorf("add address %s on %s: missing interface or duplicate", op.Address, i.Name)
+		}
+		cur.Addresses = append(cur.Addresses, op.Address)
+		sortPrefixes(cur.Addresses)
+		st.Interfaces[i.Name] = cur
+	case OpDelAddress:
+		k := slices.Index(cur.Addresses, op.Address)
+		if !exists || k < 0 {
+			return fmt.Errorf("del address %s on %s: not present", op.Address, i.Name)
+		}
+		cur.Addresses = slices.Delete(cur.Addresses, k, k+1)
+		st.Interfaces[i.Name] = cur
+	case OpAddLCP:
+		if !exists || cur.LCP {
+			return fmt.Errorf("add lcp %s: missing interface or already paired", i.Name)
+		}
+		cur.LCP = true
+		st.Interfaces[i.Name] = cur
+	case OpDelLCP:
+		if !exists || !cur.LCP {
+			return fmt.Errorf("del lcp %s: not paired", i.Name)
+		}
+		cur.LCP = false
+		st.Interfaces[i.Name] = cur
+	case OpAddRoute:
+		r := op.Route
+		if !f.tableKnown(r.Table) {
+			return fmt.Errorf("route %s: table %d missing", r.Prefix, r.Table)
+		}
+		if _, ok := st.Interfaces[r.Interface]; r.Interface != "" && !ok {
+			return fmt.Errorf("route %s: interface %s missing", r.Prefix, r.Interface)
+		}
+		if _, ok := st.Routes[r.RouteKey]; ok {
+			return fmt.Errorf("route %s exists", r.Prefix)
+		}
+		st.Routes[r.RouteKey] = r
+	case OpDelRoute:
+		if _, ok := st.Routes[op.Route.RouteKey]; !ok {
+			return fmt.Errorf("route %s missing", op.Route.Prefix)
+		}
+		delete(st.Routes, op.Route.RouteKey)
+	default:
+		return fmt.Errorf("fake: unknown op %s", op.Kind)
+	}
+	f.Ops = append(f.Ops, op)
+	return nil
+}

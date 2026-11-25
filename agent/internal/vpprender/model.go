@@ -1,0 +1,164 @@
+// Package vpprender programs VPP from the appliance configuration (AGT-03, ADR-0026).
+//
+// The configuration and the device port map are compiled into a State. The State read back from
+// VPP is limited to objects the agent owns. Diff turns the difference into ordered operations,
+// and a Dataplane adapter carries them out. Everything except the adapter is plain Go and is
+// tested against FakeDataplane.
+package vpprender
+
+import (
+	"cmp"
+	"fmt"
+	"net/netip"
+	"slices"
+)
+
+// TagPrefix marks VPP interfaces owned by the agent (ADR-0026 §3).
+const TagPrefix = "gc:"
+
+// Port binds a logical interface name to a NIC (agent.json dataplane.ports, ADR-0026 §2).
+type Port struct {
+	// Device is the VPP interface name of a DPDK or native device created by startup.conf
+	// (default: the logical name, from `dev <pci> { name <logical> }`).
+	Device string `json:"device,omitempty"`
+	// Host makes the renderer create an af_packet interface on this kernel interface (VMs, lab).
+	Host string `json:"host,omitempty"`
+}
+
+// Kind is how an interface comes to exist in VPP.
+type Kind string
+
+const (
+	// KindDevice is a device VPP already has (DPDK, native drivers); the renderer only tags it.
+	KindDevice Kind = "device"
+	// KindAFPacket is a host interface the renderer creates.
+	KindAFPacket Kind = "af_packet"
+	// KindVLAN is an 802.1Q sub-interface of another owned interface.
+	KindVLAN Kind = "vlan"
+)
+
+// Interface is the desired or observed state of one owned VPP interface.
+type Interface struct {
+	Name string // logical name; also the linux-cp host interface name
+	Kind Kind
+	// Port is the VPP device name (KindDevice) or kernel interface (KindAFPacket).
+	Port   string
+	Parent string // KindVLAN
+	VLAN   uint16 // KindVLAN
+	MTU    uint32
+	// MAC is the configured address; empty means "leave as is".
+	MAC   string
+	Up    bool
+	Table uint32
+	// Addresses are sorted. Ignored when DHCP is set (the DHCP client owns them).
+	Addresses []netip.Prefix
+	DHCP      bool
+	// LCP pairs the interface with a tap of the same name in the dataplane netns.
+	LCP bool
+}
+
+// identity is what cannot change in place; a difference means delete and re-create.
+func (i Interface) identity() string {
+	return fmt.Sprintf("%s|%s|%s|%d", i.Kind, i.Port, i.Parent, i.VLAN)
+}
+
+// RouteKey identifies one route path.
+type RouteKey struct {
+	Table     uint32
+	Prefix    netip.Prefix
+	NextHop   netip.Addr
+	Interface string
+	Blackhole bool
+}
+
+// Route is a static route path owned by the agent (API route source).
+type Route struct {
+	RouteKey
+	// Preference is the administrative distance (config metric, default 1).
+	Preference uint8
+}
+
+// State is a set of owned VPP objects.
+type State struct {
+	// Tables are non-default VRF table ids (IPv4 and IPv6 use the same id).
+	Tables     map[uint32]string
+	Interfaces map[string]Interface
+	Routes     map[RouteKey]Route
+}
+
+// NewState returns an empty state.
+func NewState() *State {
+	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}}
+}
+
+// Clone returns a deep copy.
+func (s *State) Clone() *State {
+	c := NewState()
+	for k, v := range s.Tables {
+		c.Tables[k] = v
+	}
+	for k, v := range s.Interfaces {
+		v.Addresses = slices.Clone(v.Addresses)
+		c.Interfaces[k] = v
+	}
+	for k, v := range s.Routes {
+		c.Routes[k] = v
+	}
+	return c
+}
+
+func sortPrefixes(ps []netip.Prefix) {
+	slices.SortFunc(ps, func(a, b netip.Prefix) int {
+		if c := a.Addr().Compare(b.Addr()); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Bits(), b.Bits())
+	})
+}
+
+// depth orders interfaces so that parents come before children.
+func (s *State) depth(name string) int {
+	d := 0
+	for i := s.Interfaces[name]; i.Kind == KindVLAN && d < 8; i = s.Interfaces[i.Parent] {
+		d++
+	}
+	return d
+}
+
+// ordered returns interface names parents first, then by name.
+func (s *State) ordered() []string {
+	names := make([]string, 0, len(s.Interfaces))
+	for n := range s.Interfaces {
+		names = append(names, n)
+	}
+	slices.SortFunc(names, func(a, b string) int {
+		if c := cmp.Compare(s.depth(a), s.depth(b)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a, b)
+	})
+	return names
+}
+
+func (s *State) orderedRoutes() []Route {
+	out := make([]Route, 0, len(s.Routes))
+	for _, r := range s.Routes {
+		out = append(out, r)
+	}
+	slices.SortFunc(out, func(a, b Route) int {
+		if c := cmp.Compare(a.Table, b.Table); c != 0 {
+			return c
+		}
+		if c := a.Prefix.Addr().Compare(b.Prefix.Addr()); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Prefix.Bits(), b.Prefix.Bits()); c != 0 {
+			return c
+		}
+		if c := a.NextHop.Compare(b.NextHop); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Interface, b.Interface)
+	})
+	return out
+}
