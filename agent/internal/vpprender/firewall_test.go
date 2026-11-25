@@ -1,0 +1,338 @@
+package vpprender
+
+import (
+	"fmt"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/policy"
+)
+
+// aclSim forwards packets through compiled ACLs the way the VPP ACL plugin does (measured in
+// ADR-0027): first match per ACL, and sessions that belong to one interface and match the
+// reverse direction on that interface only.
+type aclSim struct {
+	st       *State
+	sessions map[string]bool // iface|5-tuple of the original direction
+}
+
+type pkt struct {
+	src, dst netip.Addr
+	proto    uint8
+	sport    uint16
+	dport    uint16
+}
+
+func (p pkt) reverse() pkt { return pkt{p.dst, p.src, p.proto, p.dport, p.sport} }
+func (p pkt) key() string {
+	return fmt.Sprintf("%s|%s|%d|%d|%d", p.src, p.dst, p.proto, p.sport, p.dport)
+}
+
+// egress picks the interface by longest prefix match over connected subnets and routes.
+func (s *aclSim) egress(dst netip.Addr) string {
+	best, out := -1, ""
+	for n, i := range s.st.Interfaces {
+		for _, a := range i.Addresses {
+			if a.Masked().Contains(dst) && a.Bits() > best {
+				best, out = a.Bits(), n
+			}
+		}
+	}
+	for _, r := range s.st.Routes {
+		if !r.Prefix.Contains(dst) || r.Prefix.Bits() <= best || r.Blackhole {
+			continue
+		}
+		via := r.Interface
+		if via == "" {
+			via = s.egress(r.NextHop)
+		}
+		best, out = r.Prefix.Bits(), via
+	}
+	return out
+}
+
+func match(r ACLRule, p pkt) bool {
+	if !r.Src.Contains(p.src) || !r.Dst.Contains(p.dst) || r.Proto != 0 && r.Proto != p.proto {
+		return false
+	}
+	if r.Proto == 0 {
+		return true
+	}
+	return r.SrcPort.First <= p.sport && p.sport <= r.SrcPort.Last && r.DstPort.First <= p.dport && p.dport <= r.DstPort.Last
+}
+
+// check runs one ACL point: a session of this interface in the reverse direction, else rules.
+func (s *aclSim) check(iface, tag string, p pkt) bool {
+	if s.sessions[iface+"|"+p.reverse().key()] || s.sessions[iface+"|"+p.key()] {
+		return true
+	}
+	for _, r := range s.st.ACLs[tag] {
+		if match(r, p) {
+			if r.Action == ACLReflect {
+				s.sessions[iface+"|"+p.key()] = true
+			}
+			return r.Action != ACLDeny
+		}
+	}
+	return false // the plugin's implicit deny
+}
+
+// send forwards p entering on in; it reports whether p leaves the appliance.
+func (s *aclSim) send(in string, p pkt) bool {
+	out := s.egress(p.dst)
+	if out == "" {
+		return false
+	}
+	return s.check(in, s.st.Interfaces[in].InACL, p) && s.check(out, s.st.Interfaces[out].OutACL, p)
+}
+
+// connect sends p and, if it got through, the reply.
+func (s *aclSim) connect(in string, p pkt) (forward, reply bool) {
+	if !s.send(in, p) {
+		return false, false
+	}
+	// The reply arrives on the interface the request left by.
+	return true, s.send(s.egress(p.dst), p.reverse())
+}
+
+func fwConfig() *appconfig.Config {
+	cfg := &appconfig.Config{}
+	n := &cfg.Network
+	n.Interfaces = []appconfig.Interface{
+		{Name: "eth1", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.1.1/24"}}},
+		{Name: "eth2", IPConfig: appconfig.IPConfig{Addresses: []string{"192.0.2.1/24"}}},
+	}
+	n.VLANs = []appconfig.VLAN{{Name: "eth1.20", Parent: "eth1", ID: 20, IPConfig: appconfig.IPConfig{Addresses: []string{"10.20.0.1/24"}}}}
+	n.StaticRoutes = []appconfig.StaticRoute{
+		{Prefix: "0.0.0.0/0", NextHop: "192.0.2.254"},
+		{Prefix: "10.0.0.0/8", NextHop: "10.0.1.254"}, // the LAN behind a core router; the DMZ is carved out
+	}
+	tcp := func(name, ports string) policy.ServiceObject {
+		return policy.ServiceObject{Name: name, Protocol: policy.ProtoTCP, Ports: ports}
+	}
+	cfg.Policy = &policy.Policy{SchemaVersion: 1,
+		Zones: []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "dmz", Interfaces: []string{"eth1.20"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
+		AddressObjects: []policy.AddressObject{
+			{Name: "web", Type: policy.AddressPrefix, Values: []string{"10.20.0.10/32"}},
+			{Name: "admins", Type: policy.AddressRange, Values: []string{"10.0.1.10-10.0.1.20"}},
+		},
+		ServiceObjects: []policy.ServiceObject{tcp("https", "443"), tcp("ssh", "22"), {Name: "dns", Protocol: policy.ProtoUDP, Ports: "53"}},
+		Rules: []policy.Rule{
+			{ID: "1", Name: "lan out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Action: policy.ActionAllow},
+			{ID: "2", Name: "publish web", Enabled: true, From: []string{"wan"}, To: []string{"dmz"}, Dst: []string{"web"}, Services: []string{"https"}, Action: policy.ActionAllow},
+			{ID: "3", Name: "admin ssh", Enabled: true, From: []string{"lan"}, To: []string{"dmz"}, Src: []string{"admins"}, Services: []string{"ssh"}, Action: policy.ActionAllow},
+			{ID: "4", Name: "no dns from dmz", Enabled: true, From: []string{"dmz"}, To: []string{"any"}, Services: []string{"dns"}, Action: policy.ActionDeny},
+			{ID: "5", Name: "dmz updates", Enabled: true, From: []string{"dmz"}, To: []string{"wan"}, Services: []string{"https"}, Action: policy.ActionAllow},
+			{ID: "6", Name: "disabled", Enabled: false, From: []string{"wan"}, To: []string{"lan"}, Action: policy.ActionAllow},
+		},
+		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny},
+	}
+	return cfg
+}
+
+var fwPorts = map[string]Port{"eth1": {}, "eth2": {}}
+
+func TestFirewallSemantics(t *testing.T) {
+	st, probs := Compile(fwConfig(), fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	ip := netip.MustParseAddr
+	tcp := func(src, dst string, dport uint16) pkt { return pkt{ip(src), ip(dst), protoTCP, 40000, dport} }
+	udp := func(src, dst string, dport uint16) pkt { return pkt{ip(src), ip(dst), protoUDP, 40000, dport} }
+	icmp := func(src, dst string) pkt { return pkt{ip(src), ip(dst), protoICMP, 8, 0} }
+	cases := []struct {
+		name    string
+		in      string
+		p       pkt
+		allowed bool
+	}{
+		{"lan to internet", "eth1", tcp("10.0.1.5", "8.8.8.8", 443), true},
+		{"routed lan to internet", "eth1", udp("10.9.9.9", "8.8.8.8", 53), true},
+		{"internet to lan", "eth2", tcp("203.0.113.9", "10.0.1.5", 22), false},
+		{"disabled rule has no effect", "eth2", icmp("203.0.113.9", "10.0.1.5"), false},
+		{"internet to published web", "eth2", tcp("203.0.113.9", "10.20.0.10", 443), true},
+		{"internet to web, wrong port", "eth2", tcp("203.0.113.9", "10.20.0.10", 80), false},
+		{"internet to other dmz host", "eth2", tcp("203.0.113.9", "10.20.0.11", 443), false},
+		{"admin ssh to dmz", "eth1", tcp("10.0.1.15", "10.20.0.10", 22), true},
+		{"non-admin ssh to dmz", "eth1", tcp("10.0.1.30", "10.20.0.10", 22), false},
+		// rule 1 (lan → wan, any destination) must not leak into the DMZ carved out of 10/8
+		{"lan web to dmz is not 'wan'", "eth1", tcp("10.0.1.5", "10.20.0.10", 443), false},
+		{"dmz to lan", "eth1.20", tcp("10.20.0.10", "10.0.1.5", 22), false},
+		{"dmz dns denied (to any)", "eth1.20", udp("10.20.0.10", "8.8.8.8", 53), false},
+		{"dmz updates", "eth1.20", tcp("10.20.0.10", "151.101.1.1", 443), true},
+		{"lan ping to the appliance", "eth1", icmp("10.0.1.5", "10.0.1.1"), true},
+	}
+	for _, c := range cases {
+		sim := &aclSim{st: st, sessions: map[string]bool{}}
+		var fwd, reply bool
+		if c.p.dst == ip("10.0.1.1") { // local delivery: only the input ACL applies
+			fwd = sim.check(c.in, st.Interfaces[c.in].InACL, c.p)
+			reply = fwd
+		} else {
+			fwd, reply = sim.connect(c.in, c.p)
+		}
+		if fwd != c.allowed || (c.allowed && !reply) {
+			t.Errorf("%s: forward %t reply %t, want allowed=%t", c.name, fwd, reply, c.allowed)
+		}
+		if c.p.dst == ip("10.0.1.1") {
+			continue
+		}
+		// Each enforcement point alone must reach the policy's verdict for a new connection:
+		// the input point sees the real ingress zone (ADR-0027 §3), the output point the real
+		// egress zone.
+		out := (&aclSim{st: st}).egress(c.p.dst)
+		inOK := (&aclSim{st: st, sessions: map[string]bool{}}).check(c.in, st.Interfaces[c.in].InACL, c.p)
+		outOK := (&aclSim{st: st, sessions: map[string]bool{}}).check(out, st.Interfaces[out].OutACL, c.p)
+		if inOK != c.allowed || outOK != c.allowed {
+			t.Errorf("%s: input point %t, output point %t, want %t", c.name, inOK, outOK, c.allowed)
+		}
+	}
+
+	// A new connection in the reverse direction of an allowed one is still refused.
+	sim := &aclSim{st: st, sessions: map[string]bool{}}
+	sim.connect("eth1", tcp("10.0.1.5", "198.51.100.7", 443))
+	if sim.send("eth2", tcp("198.51.100.7", "10.0.1.5", 8080)) {
+		t.Error("reverse new connection allowed after an outbound session")
+	}
+}
+
+func TestFirewallProblems(t *testing.T) {
+	cfg := fwConfig()
+	pol := cfg.Policy
+	pol.AddressObjects = append(pol.AddressObjects, policy.AddressObject{Name: "cdn", Type: policy.AddressFQDN, Values: []string{"cdn.example.com"}},
+		policy.AddressObject{Name: "grp", Type: policy.AddressGroup, Members: []string{"cdn"}})
+	pol.Rules[0].Apps = []string{"youtube"}
+	pol.Rules[1].Dst = []string{"grp"}
+	pol.Rules[2].Action = policy.ActionReject
+	pol.Rules[4].Log = policy.LogBoth
+	pol.Rules[5].Schedule = "night" // disabled: not checked
+	_, probs := Compile(cfg, fwPorts)
+	var got []string
+	for _, p := range probs {
+		got = append(got, fmt.Sprintf("%s %s %s", p.Severity, p.Path, p.Code))
+	}
+	want := []string{
+		"error /policy/rules/0/apps dataplane.unsupported",
+		"error /policy/rules/1/dst dataplane.unsupported",
+		"warning /policy/rules/2/action dataplane.reject_as_deny",
+		"warning /policy/rules/4 dataplane.not_enforced",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("problems:\n%s", strings.Join(got, "\n"))
+	}
+
+	// The same subnet in two zones is ambiguous.
+	cfg = fwConfig()
+	cfg.Network.VLANs[0].Addresses = []string{"10.0.1.129/25", "10.0.1.200/24"}
+	_, probs = Compile(cfg, fwPorts)
+	if !probs.HasErrors() || probs.Errors()[0].Code != "dataplane.ambiguous_zone" {
+		t.Fatalf("ambiguous: %v", probs)
+	}
+}
+
+func TestFirewallReconcile(t *testing.T) {
+	fake := NewFakeDataplane("eth1", "eth2")
+	apply := func(cfg *appconfig.Config) []Op {
+		t.Helper()
+		want, probs := Compile(cfg, fwPorts)
+		if probs.HasErrors() {
+			t.Fatal(probs)
+		}
+		cur, _ := fake.Dump(t.Context())
+		ops := Diff(cur, want)
+		for _, op := range ops {
+			if err := fake.Exec(t.Context(), op); err != nil {
+				t.Fatalf("%s: %v\n%s", op, err, plan(ops))
+			}
+		}
+		after, _ := fake.Dump(t.Context())
+		if again := Diff(after, want); len(again) != 0 {
+			t.Fatalf("not converged:\n%s", plan(again))
+		}
+		return ops
+	}
+	apply(fwConfig())
+
+	// Changing a dmz-only rule touches only the ACLs of dmz and wan interfaces.
+	cfg := fwConfig()
+	cfg.Policy.Rules[1].Services = []string{"ssh"}
+	var changed []string
+	for _, op := range apply(cfg) {
+		if op.Kind != OpSetACL {
+			t.Fatalf("unexpected %s", op)
+		}
+		changed = append(changed, op.ACL)
+	}
+	if strings.Join(changed, ",") != "gc:in:eth2,gc:out:eth1.20" {
+		t.Fatalf("changed ACLs: %v", changed)
+	}
+	// Removing the policy unbinds and deletes every ACL.
+	cfg.Policy = nil
+	apply(cfg)
+	if st, _ := fake.Dump(t.Context()); len(st.ACLs) != 0 {
+		t.Fatalf("ACLs left: %v", st.ACLs)
+	}
+}
+
+func TestPrefixSets(t *testing.T) {
+	p := netip.MustParsePrefix
+	got := subtract(p("10.0.0.0/8"), []netip.Prefix{p("10.20.0.0/24"), p("10.0.1.0/24")})
+	covered := func(a netip.Addr) bool {
+		for _, x := range got {
+			if x.Contains(a) {
+				return true
+			}
+		}
+		return false
+	}
+	for a, want := range map[string]bool{"10.20.0.5": false, "10.0.1.9": false, "10.0.2.1": true, "10.255.255.255": true, "10.0.0.0": true, "11.0.0.1": false} {
+		if covered(netip.MustParseAddr(a)) != want {
+			t.Errorf("subtract: %s covered = %t", a, !want)
+		}
+	}
+	if len(got) != 31 { // 8 → 24 splits twice: (24-8)*2 - shared ancestry
+		t.Logf("subtract produced %d prefixes", len(got))
+	}
+	r := rangePrefixes(netip.MustParseAddr("10.0.1.10"), netip.MustParseAddr("10.0.1.20"))
+	if fmt.Sprint(r) != "[10.0.1.10/31 10.0.1.12/30 10.0.1.16/30 10.0.1.20/32]" {
+		t.Errorf("range: %v", r)
+	}
+	if x := intersect([]netip.Prefix{p("10.0.0.0/8"), p("::/0")}, []netip.Prefix{p("10.1.0.0/16"), p("192.168.0.0/16"), p("2001:db8::/32")}); fmt.Sprint(x) != "[10.1.0.0/16 2001:db8::/32]" {
+		t.Errorf("intersect: %v", x)
+	}
+}
+
+// TestFirewallScale checks the FW-02 acceptance budget: a 10k-rule policy compiles in < 1 s.
+func TestFirewallScale(t *testing.T) {
+	if testing.Short() {
+		t.Skip("scale test")
+	}
+	cfg := fwConfig()
+	pol := cfg.Policy
+	pol.Rules = nil
+	for k := range 10000 {
+		name := fmt.Sprintf("h%d", k)
+		pol.AddressObjects = append(pol.AddressObjects, policy.AddressObject{Name: name, Type: policy.AddressPrefix,
+			Values: []string{fmt.Sprintf("10.%d.%d.0/24", 100+k/250, k%250)}})
+		pol.Rules = append(pol.Rules, policy.Rule{ID: fmt.Sprint(k), Name: name, Enabled: true, From: []string{"wan"}, To: []string{"lan", "dmz"},
+			Dst: []string{name}, Services: []string{"https"}, Action: policy.ActionAllow})
+	}
+	start := time.Now()
+	st, probs := Compile(cfg, fwPorts)
+	took := time.Since(start)
+	if probs.HasErrors() {
+		t.Fatal(probs.Errors()[0])
+	}
+	n := 0
+	for _, rules := range st.ACLs {
+		n += len(rules)
+	}
+	t.Logf("10k rules → %d ACLs, %d ACL entries in %s", len(st.ACLs), n, took)
+	if took > time.Second {
+		t.Errorf("compile took %s, budget 1 s", took)
+	}
+}

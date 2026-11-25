@@ -1,0 +1,451 @@
+package vpprender
+
+import (
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/policy"
+)
+
+// ACL tags owned by the renderer (ADR-0027 §1).
+func inTag(iface string) string  { return TagPrefix + "in:" + iface }
+func outTag(iface string) string { return TagPrefix + "out:" + iface }
+
+const (
+	protoICMP  = 1
+	protoTCP   = 6
+	protoUDP   = 17
+	protoICMP6 = 58
+	protoSCTP  = 132
+)
+
+var (
+	linkLocalMcast4 = netip.MustParsePrefix("224.0.0.0/24")
+	linkLocalMcast6 = netip.MustParsePrefix("ff02::/16")
+)
+
+func warning(path, code, format string, a ...any) appconfig.Problem {
+	p := problem(path, code, format, a...)
+	p.Severity = appconfig.SeverityWarning
+	return p
+}
+
+// service is one protocol + port match.
+type service struct {
+	proto            uint8
+	srcPort, dstPort PortRange
+}
+
+var anyService = []service{{0, AnyPort, AnyPort}}
+
+// fwCompiler holds what one compile needs.
+type fwCompiler struct {
+	pol   *policy.Policy
+	st    *State
+	addrs map[string]policy.AddressObject
+	svcs  map[string]policy.ServiceObject
+	probs appconfig.Problems
+	// zoneOf maps owned interfaces to their zone ("" = unzoned).
+	zoneOf map[string]string
+	zones  map[string]policy.Zone
+	// sets[table][zone] is the zone's address set in that table (ADR-0027 §2).
+	sets map[uint32]map[string][]netip.Prefix
+	// own[table] are the appliance's addresses (host prefixes) in that table.
+	own map[uint32][]netip.Prefix
+}
+
+// compileFirewall adds the ACLs for cfg.Policy to st (ADR-0027). No policy means no ACLs:
+// the appliance routes without filtering, which the appliance validator warns about.
+func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
+	pol := cfg.Policy
+	if pol == nil {
+		return nil
+	}
+	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
+		zoneOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{}}
+	for _, a := range pol.AddressObjects {
+		c.addrs[a.Name] = a
+	}
+	for _, s := range pol.ServiceObjects {
+		c.svcs[s.Name] = s
+	}
+	for _, z := range pol.Zones {
+		c.zones[z.Name] = z
+		for _, i := range z.Interfaces {
+			if _, ok := st.Interfaces[i]; ok {
+				c.zoneOf[i] = z.Name
+			}
+		}
+	}
+	for n := range st.Interfaces {
+		if _, ok := c.zoneOf[n]; !ok {
+			c.zoneOf[n] = ""
+		}
+	}
+	c.zoneSets(cfg)
+	c.checkUnsupported()
+	if c.probs.HasErrors() {
+		return c.probs
+	}
+	for _, n := range st.ordered() {
+		i := st.Interfaces[n]
+		in, out := c.interfaceACLs(i)
+		i.InACL, i.OutACL = inTag(n), outTag(n)
+		st.ACLs[i.InACL], st.ACLs[i.OutACL] = in, out
+		st.Interfaces[n] = i
+	}
+	return c.probs
+}
+
+// zoneSets builds the longest-prefix-match zone sets per table from connected subnets and
+// static routes (ADR-0027 §2).
+func (c *fwCompiler) zoneSets(cfg *appconfig.Config) {
+	type entry struct {
+		p    netip.Prefix
+		zone string
+	}
+	byTable := map[uint32][]entry{}
+	connected := map[uint32][]entry{}
+	for _, n := range c.st.ordered() {
+		i := c.st.Interfaces[n]
+		for _, a := range i.Addresses {
+			e := entry{a.Masked(), c.zoneOf[n]}
+			byTable[i.Table] = append(byTable[i.Table], e)
+			connected[i.Table] = append(connected[i.Table], e)
+			c.own[i.Table] = append(c.own[i.Table], netip.PrefixFrom(a.Addr(), a.Addr().BitLen()))
+		}
+		if i.DHCP {
+			c.probs = append(c.probs, warning("/network", "dataplane.dhcp_firewall",
+				"%s uses a DHCP client: traffic the appliance itself originates there is not covered by the firewall preamble", n))
+		}
+	}
+	for _, r := range c.st.orderedRoutes() {
+		if r.Blackhole {
+			continue
+		}
+		zone, ok := "", false
+		if r.Interface != "" {
+			zone, ok = c.zoneOf[r.Interface]
+		} else if r.NextHop.IsValid() {
+			best := -1
+			for _, e := range connected[r.Table] {
+				if e.p.Contains(r.NextHop) && e.p.Bits() > best {
+					zone, ok, best = e.zone, true, e.p.Bits()
+				}
+			}
+		}
+		if ok {
+			byTable[r.Table] = append(byTable[r.Table], entry{r.Prefix, zone})
+		}
+	}
+	for table, es := range byTable {
+		owner := map[netip.Prefix]string{}
+		for _, e := range es {
+			if z, seen := owner[e.p]; seen && z != e.zone {
+				c.probs = append(c.probs, problem("/policy/zones", "dataplane.ambiguous_zone",
+					"prefix %s (table %d) belongs to zone %q and zone %q; the firewall cannot tell them apart", e.p, table, zoneName(z), zoneName(e.zone)))
+				continue
+			}
+			owner[e.p] = e.zone
+		}
+		sets := map[string][]netip.Prefix{}
+		for p, z := range owner {
+			var others []netip.Prefix
+			for q, oz := range owner {
+				if oz != z && q != p && contains(p, q) {
+					others = append(others, q)
+				}
+			}
+			sets[z] = append(sets[z], subtract(p, others)...)
+		}
+		for z := range sets {
+			sets[z] = normalise(sets[z])
+		}
+		c.sets[table] = sets
+	}
+}
+
+func zoneName(z string) string {
+	if z == "" {
+		return "(no zone)"
+	}
+	return z
+}
+
+// checkUnsupported refuses what stage 1 cannot enforce (ADR-0027 §6).
+func (c *fwCompiler) checkUnsupported() {
+	for k, r := range c.pol.Rules {
+		if !r.Enabled {
+			continue
+		}
+		path := fmt.Sprintf("/policy/rules/%d", k)
+		refuse := func(field, what string) {
+			c.probs = append(c.probs, problem(path+"/"+field, "dataplane.unsupported", "rule %q: %s cannot be enforced by the stage-1 firewall yet", r.Name, what))
+		}
+		if len(r.Apps) > 0 {
+			refuse("apps", "application matching (DPI)")
+		}
+		if len(r.Users) > 0 {
+			refuse("users", "user matching")
+		}
+		if r.Schedule != "" {
+			refuse("schedule", "schedules")
+		}
+		if r.IPSProfile != "" {
+			refuse("ips_profile", "IPS inspection")
+		}
+		for _, field := range []struct {
+			name  string
+			names []string
+		}{{"src", r.Src}, {"dst", r.Dst}} {
+			for _, n := range field.names {
+				if t := c.addrKind(n, 0); t != "" {
+					refuse(field.name, fmt.Sprintf("address object %q (%s)", n, t))
+				}
+			}
+		}
+		if r.Action == policy.ActionReject {
+			c.probs = append(c.probs, warning(path+"/action", "dataplane.reject_as_deny", "rule %q: reject is enforced as deny (silent drop) by the stage-1 firewall", r.Name))
+		}
+		var noEffect []string
+		if r.Log != "" && r.Log != policy.LogNone {
+			noEffect = append(noEffect, "logging")
+		}
+		if r.CaptureProfile != "" {
+			noEffect = append(noEffect, "capture profile")
+		}
+		if r.RateLimitKbps > 0 {
+			noEffect = append(noEffect, "rate limit")
+		}
+		if r.DSCP != nil {
+			noEffect = append(noEffect, "DSCP rewrite")
+		}
+		if len(noEffect) > 0 {
+			c.probs = append(c.probs, warning(path, "dataplane.not_enforced", "rule %q: %s has no effect yet", r.Name, strings.Join(noEffect, ", ")))
+		}
+	}
+}
+
+// addrKind returns "fqdn" or "geo" when an address object (or a group member) needs FW-04.
+func (c *fwCompiler) addrKind(name string, depth int) string {
+	a, ok := c.addrs[name]
+	if !ok || depth > 16 {
+		return ""
+	}
+	switch a.Type {
+	case policy.AddressFQDN, policy.AddressGeo:
+		return string(a.Type)
+	case policy.AddressGroup:
+		for _, m := range a.Members {
+			if t := c.addrKind(m, depth+1); t != "" {
+				return t
+			}
+		}
+	}
+	return ""
+}
+
+// addresses resolves address object names; empty means any.
+func (c *fwCompiler) addresses(names []string) []netip.Prefix {
+	if len(names) == 0 {
+		return []netip.Prefix{all4, all6}
+	}
+	var out []netip.Prefix
+	var walk func(string, int)
+	walk = func(n string, depth int) {
+		a, ok := c.addrs[n]
+		if !ok || depth > 16 {
+			return
+		}
+		switch a.Type {
+		case policy.AddressPrefix:
+			for _, v := range a.Values {
+				if p, err := netip.ParsePrefix(strings.TrimSpace(v)); err == nil {
+					out = append(out, p.Masked())
+				} else if ip, err := netip.ParseAddr(strings.TrimSpace(v)); err == nil {
+					out = append(out, netip.PrefixFrom(ip, ip.BitLen()))
+				}
+			}
+		case policy.AddressRange:
+			for _, v := range a.Values {
+				lo, hi, ok := strings.Cut(v, "-")
+				l, e1 := netip.ParseAddr(strings.TrimSpace(lo))
+				h, e2 := netip.ParseAddr(strings.TrimSpace(hi))
+				if ok && e1 == nil && e2 == nil {
+					out = append(out, rangePrefixes(l, h)...)
+				}
+			}
+		case policy.AddressGroup:
+			for _, m := range a.Members {
+				walk(m, depth+1)
+			}
+		}
+	}
+	for _, n := range names {
+		walk(n, 0)
+	}
+	return normalise(out)
+}
+
+// services resolves service object names; empty means any.
+func (c *fwCompiler) services(names []string) []service {
+	if len(names) == 0 {
+		return anyService
+	}
+	var out []service
+	var walk func(string, int)
+	walk = func(n string, depth int) {
+		s, ok := c.svcs[n]
+		if !ok || depth > 16 {
+			return
+		}
+		ports := func(spec string) []PortRange {
+			if spec == "" {
+				return []PortRange{AnyPort}
+			}
+			rs, err := policy.ParsePorts(spec)
+			if err != nil {
+				return nil
+			}
+			out := make([]PortRange, 0, len(rs))
+			for _, r := range rs {
+				out = append(out, PortRange{r.Start, r.End})
+			}
+			return out
+		}
+		switch s.Protocol {
+		case policy.ProtoAny:
+			out = append(out, anyService...)
+		case policy.ProtoTCP, policy.ProtoUDP, policy.ProtoSCTP:
+			proto := map[policy.Protocol]uint8{policy.ProtoTCP: protoTCP, policy.ProtoUDP: protoUDP, policy.ProtoSCTP: protoSCTP}[s.Protocol]
+			for _, sp := range ports(s.SourcePorts) {
+				for _, dp := range ports(s.Ports) {
+					out = append(out, service{proto, sp, dp})
+				}
+			}
+		case policy.ProtoICMP, policy.ProtoICMP6:
+			proto := uint8(protoICMP)
+			if s.Protocol == policy.ProtoICMP6 {
+				proto = protoICMP6
+			}
+			typ, code := PortRange{0, 255}, PortRange{0, 255}
+			if s.ICMPType != nil {
+				typ = PortRange{uint16(*s.ICMPType), uint16(*s.ICMPType)}
+			}
+			if s.ICMPCode != nil {
+				code = PortRange{uint16(*s.ICMPCode), uint16(*s.ICMPCode)}
+			}
+			out = append(out, service{proto, typ, code})
+		case policy.ProtoGroup:
+			for _, m := range s.Members {
+				walk(m, depth+1)
+			}
+		}
+	}
+	for _, n := range names {
+		walk(n, 0)
+	}
+	return out
+}
+
+func actionOf(a policy.Action) ACLAction {
+	if a == policy.ActionAllow {
+		return ACLReflect
+	}
+	return ACLDeny
+}
+
+// emit appends src × dst × services rules of the same address family.
+func emit(rules []ACLRule, act ACLAction, srcs, dsts []netip.Prefix, svcs []service) []ACLRule {
+	for _, s := range srcs {
+		for _, d := range dsts {
+			if s.Addr().Is4() != d.Addr().Is4() {
+				continue
+			}
+			for _, sv := range svcs {
+				if sv.proto == protoICMP && !s.Addr().Is4() || sv.proto == protoICMP6 && s.Addr().Is4() {
+					continue
+				}
+				rules = append(rules, ACLRule{Action: act, Src: s, Dst: d, Proto: sv.proto, SrcPort: sv.srcPort, DstPort: sv.dstPort})
+			}
+		}
+	}
+	return rules
+}
+
+func inZones(list []string, zone string) bool {
+	return slices.Contains(list, policy.AnyZone) || zone != "" && slices.Contains(list, zone)
+}
+
+// zoneSet is a zone's address set in a table.
+func (c *fwCompiler) zoneSet(table uint32, zone string) []netip.Prefix {
+	return c.sets[table][zone]
+}
+
+// preamble lets infrastructure traffic through in one direction (ADR-0027 §4).
+func (c *fwCompiler) preamble(table uint32, input bool) []ACLRule {
+	any := []netip.Prefix{all4, all6}
+	own := normalise(c.own[table])
+	var r []ACLRule
+	if input {
+		r = emit(r, ACLPermit, any, own, anyService)
+		r = emit(r, ACLPermit, any, []netip.Prefix{linkLocalMcast4, linkLocalMcast6}, anyService)
+		r = emit(r, ACLPermit, []netip.Prefix{all4}, []netip.Prefix{all4}, []service{{protoUDP, PortRange{67, 67}, PortRange{68, 68}}})
+	} else {
+		r = emit(r, ACLPermit, own, any, anyService)
+		r = emit(r, ACLPermit, any, []netip.Prefix{linkLocalMcast4, linkLocalMcast6}, anyService)
+		r = emit(r, ACLPermit, []netip.Prefix{all4}, []netip.Prefix{all4}, []service{{protoUDP, PortRange{68, 68}, PortRange{67, 67}}})
+	}
+	r = emit(r, ACLPermit, []netip.Prefix{all6}, []netip.Prefix{all6}, []service{{protoICMP6, PortRange{133, 137}, PortRange{0, 255}}})
+	return r
+}
+
+// interfaceACLs compiles the input and output ACL of one interface (ADR-0027 §1, §5).
+func (c *fwCompiler) interfaceACLs(i Interface) (in, out []ACLRule) {
+	zone := c.zoneOf[i.Name]
+	in, out = c.preamble(i.Table, true), c.preamble(i.Table, false)
+	any := []netip.Prefix{all4, all6}
+	for _, r := range c.pol.Rules {
+		if !r.Enabled {
+			continue
+		}
+		act, svcs := actionOf(r.Action), c.services(r.Services)
+		src, dst := c.addresses(r.Src), c.addresses(r.Dst)
+		// Input: the interface is the source zone; the destination zone is by address.
+		if inZones(r.From, zone) {
+			if slices.Contains(r.To, policy.AnyZone) {
+				in = emit(in, act, src, dst, svcs)
+			} else {
+				for _, to := range r.To {
+					in = emit(in, act, src, intersect(dst, c.zoneSet(i.Table, to)), svcs)
+				}
+			}
+		}
+		// Output: the interface is the destination zone; the source zone is by address.
+		if inZones(r.To, zone) {
+			if slices.Contains(r.From, policy.AnyZone) {
+				out = emit(out, act, src, dst, svcs)
+			} else {
+				for _, from := range r.From {
+					out = emit(out, act, intersect(src, c.zoneSet(i.Table, from)), dst, svcs)
+				}
+			}
+		}
+	}
+	if zone != "" {
+		intra := actionOf(c.zones[zone].IntraZoneAction)
+		if c.zones[zone].IntraZoneAction == "" {
+			intra = ACLReflect
+		}
+		own := c.zoneSet(i.Table, zone)
+		in = emit(in, intra, any, own, anyService)
+		out = emit(out, intra, own, any, anyService)
+	}
+	def := actionOf(c.pol.Defaults.InterZoneAction)
+	in = emit(in, def, any, any, anyService)
+	out = emit(out, def, any, any, anyService)
+	return in, out
+}

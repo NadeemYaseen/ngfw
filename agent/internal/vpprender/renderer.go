@@ -151,7 +151,12 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []
 			return ops, nil
 		}
 		if pass == len(settleDelays) {
-			return ops, fmt.Errorf("vpprender: VPP did not converge after %d passes; still needed: %s", pass, step[0])
+			detail := ""
+			if n := step[0].Interface.Name; n != "" && step[0].Kind == OpSetInterface {
+				c := cur.Interfaces[n]
+				detail = fmt.Sprintf(" (VPP reports mtu %d up %t table %d mac %q dhcp %t)", c.MTU, c.Up, c.Table, c.MAC, c.DHCP)
+			}
+			return ops, fmt.Errorf("vpprender: VPP did not converge after %d passes; still needed: %s%s", pass, step[0], detail)
 		}
 		if pass > 0 {
 			r.log.Warn("VPP changed while being reconciled; repeating", "pass", pass, "first", step[0].String())

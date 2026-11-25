@@ -16,11 +16,14 @@ const (
 	OpDelAddress   OpKind = "del-address"
 	OpDelInterface OpKind = "del-interface"
 	OpAddTable     OpKind = "add-table"
+	OpSetACL       OpKind = "set-acl"
 	OpAddInterface OpKind = "add-interface"
+	OpBindACL      OpKind = "bind-acl"
 	OpSetInterface OpKind = "set-interface"
 	OpAddLCP       OpKind = "add-lcp"
 	OpAddAddress   OpKind = "add-address"
 	OpAddRoute     OpKind = "add-route"
+	OpDelACL       OpKind = "del-acl"
 	OpDelTable     OpKind = "del-table"
 )
 
@@ -31,6 +34,9 @@ type Op struct {
 	Interface Interface
 	Address   netip.Prefix
 	Route     Route
+	// ACL is the tag of OpSetACL/OpDelACL; Rules the content of OpSetACL.
+	ACL   string
+	Rules []ACLRule
 }
 
 func (o Op) String() string {
@@ -48,6 +54,12 @@ func (o Op) String() string {
 			via = "-"
 		}
 		return fmt.Sprintf("%s table %d %s via %s dev %s", o.Kind, r.Table, r.Prefix, via, r.Interface)
+	case OpSetACL:
+		return fmt.Sprintf("%s %s (%d rules)", o.Kind, o.ACL, len(o.Rules))
+	case OpDelACL:
+		return fmt.Sprintf("%s %s", o.Kind, o.ACL)
+	case OpBindACL:
+		return fmt.Sprintf("%s %s in %q out %q", o.Kind, o.Interface.Name, o.Interface.InACL, o.Interface.OutACL)
 	case OpSetInterface:
 		i := o.Interface
 		return fmt.Sprintf("%s %s mtu %d up %t table %d mac %q dhcp %t", o.Kind, i.Name, i.MTU, i.Up, i.Table, i.MAC, i.DHCP)
@@ -117,10 +129,16 @@ func Diff(cur, want *State) []Op {
 			}
 		}
 	}
-	// 4. Interfaces, children first.
+	// 4. Interfaces, children first; their ACLs are unbound first.
 	for k := len(curOrder) - 1; k >= 0; k-- {
 		if n := curOrder[k]; gone(n) {
-			add(Op{Kind: OpDelInterface, Interface: cur.Interfaces[n]})
+			c := cur.Interfaces[n]
+			if c.InACL != "" || c.OutACL != "" {
+				unbound := c
+				unbound.InACL, unbound.OutACL = "", ""
+				add(Op{Kind: OpBindACL, Interface: unbound})
+			}
+			add(Op{Kind: OpDelInterface, Interface: c})
 		}
 	}
 	// 5. New tables.
@@ -129,15 +147,28 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpAddTable, Table: id})
 		}
 	}
+	// 5b. New or changed ACLs, replaced in place (atomic), before anything binds them.
+	for _, tag := range sortedACLs(want) {
+		if c, ok := cur.ACLs[tag]; !ok || !slices.Equal(c, want.ACLs[tag]) {
+			add(Op{Kind: OpSetACL, ACL: tag, Rules: want.ACLs[tag]})
+		}
+	}
 	wantOrder := want.ordered()
-	// 6. New interfaces, parents first; 7. attributes.
+	// 6. New interfaces, parents first, with their ACLs bound before they come up (ADR-0027 §7);
+	// 7. attributes and changed bindings.
 	for _, n := range wantOrder {
 		w := want.Interfaces[n]
 		c, exists := cur.Interfaces[n]
 		if !exists || recreate[n] {
 			add(Op{Kind: OpAddInterface, Interface: w})
+			if w.InACL != "" || w.OutACL != "" {
+				add(Op{Kind: OpBindACL, Interface: w})
+			}
 			add(Op{Kind: OpSetInterface, Interface: w})
 			continue
+		}
+		if c.InACL != w.InACL || c.OutACL != w.OutACL {
+			add(Op{Kind: OpBindACL, Interface: w})
 		}
 		if attrsDiffer(c, w) {
 			add(Op{Kind: OpSetInterface, Interface: w})
@@ -173,13 +204,28 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpAddRoute, Route: r})
 		}
 	}
-	// 11. Tables no longer wanted, once nothing uses them.
+	// 11. ACLs no longer wanted, once nothing binds them.
+	for _, tag := range sortedACLs(cur) {
+		if _, ok := want.ACLs[tag]; !ok {
+			add(Op{Kind: OpDelACL, ACL: tag})
+		}
+	}
+	// 12. Tables no longer wanted, once nothing uses them.
 	for _, id := range sortedTables(cur) {
 		if _, ok := want.Tables[id]; !ok {
 			add(Op{Kind: OpDelTable, Table: id})
 		}
 	}
 	return ops
+}
+
+func sortedACLs(s *State) []string {
+	tags := make([]string, 0, len(s.ACLs))
+	for t := range s.ACLs {
+		tags = append(tags, t)
+	}
+	slices.Sort(tags)
+	return tags
 }
 
 func sortedTables(s *State) []uint32 {

@@ -80,6 +80,29 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			}
 		}
 		delete(st.Tables, op.Table)
+	case OpSetACL:
+		st.ACLs[op.ACL] = slices.Clone(op.Rules)
+	case OpDelACL:
+		if _, ok := st.ACLs[op.ACL]; !ok {
+			return fmt.Errorf("acl %s missing", op.ACL)
+		}
+		for _, x := range st.Interfaces {
+			if x.InACL == op.ACL || x.OutACL == op.ACL {
+				return fmt.Errorf("acl %s still bound to %s", op.ACL, x.Name)
+			}
+		}
+		delete(st.ACLs, op.ACL)
+	case OpBindACL:
+		if !exists {
+			return fmt.Errorf("bind acl: interface %s missing", i.Name)
+		}
+		for _, tag := range []string{i.InACL, i.OutACL} {
+			if _, ok := st.ACLs[tag]; tag != "" && !ok {
+				return fmt.Errorf("bind acl: %s missing", tag)
+			}
+		}
+		cur.InACL, cur.OutACL = i.InACL, i.OutACL
+		st.Interfaces[i.Name] = cur
 	case OpAddInterface:
 		if exists {
 			return fmt.Errorf("interface %s exists", i.Name)
@@ -107,6 +130,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if cur.LCP {
 			return fmt.Errorf("interface %s still has a linux-cp pair", i.Name)
 		}
+		if cur.InACL != "" || cur.OutACL != "" {
+			return fmt.Errorf("interface %s still has ACLs bound", i.Name)
+		}
 		for _, r := range st.Routes {
 			if r.Interface == i.Name {
 				return fmt.Errorf("interface %s used by route %s", i.Name, r.Prefix)
@@ -125,6 +151,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if i.Up && cur.Kind == KindVLAN && !st.Interfaces[cur.Parent].Up {
 			return fmt.Errorf("super-interface %s must be up", cur.Parent)
+		}
+		if i.Up && !cur.Up && (i.InACL != "" || i.OutACL != "") && (cur.InACL != i.InACL || cur.OutACL != i.OutACL) {
+			return fmt.Errorf("interface %s would come up before its ACLs are bound", i.Name)
 		}
 		cur.MTU, cur.Up, cur.Table, cur.DHCP = i.MTU, i.Up, i.Table, i.DHCP
 		if i.MAC != "" {

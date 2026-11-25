@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0026. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0027. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
 - **Next actions (Demo A, agreed 2026-11-25):** VPP renderer (AGT-03) → firewall and NAT
   compilers (FW-02, FW-03) → live flows → scripted KVM demo with Central. Management-page polish
   waits.
@@ -81,8 +81,41 @@ Update at the end of every working session. Newest entry first.
     - create the netns `dataplane` before VPP starts;
     - load the tap plugin;
     - work around the vpp postinst sysctl in image builds.
-- **Next:** FW-02, the firewall compiler (policy to the ACL plugin, as a new object kind in the
-  same reconciler), then FW-03 NAT.
+- **FW-02 firewall compiler (ADR-0027).**
+  - **Measured on VPP first:** ACL plugin sessions are per interface. With reflect on A's input
+    and deny on B's input, replies were dropped. So every rule is enforced at both points
+    (source-zone interface input, destination-zone interface output) with `permit+reflect`, and
+    each side keeps its own session. Verified with ICMP and TCP before the code was written.
+  - **Zone sets:** zone address sets come from longest prefix match over connected subnets and
+    static and default routes, with more specific zones subtracted, so "LAN → WAN" doesn't leak
+    into a DMZ inside 10/8.
+  - **Preamble:** each ACL starts with entries for the appliance's own addresses, ND, DHCP and
+    link-local multicast. Input ACLs filter traffic to VPP itself.
+  - **Unsupported parts:** these are refused (apps, users, schedules, IPS, FQDN/geo) or warned
+    about (reject as deny, logging, capture, rate limit, DSCP, DHCP interfaces).
+  - **Tests:** a packet simulator with per-interface sessions, where each point alone must reach
+    the policy verdict. Five planted bugs were all caught once the simulator's reply path was
+    fixed (it had injected replies on the wrong interface).
+  - **Live test:** real ICMP and TCP from namespace hosts through VPP, covering publish, change
+    in place and removal.
+  - **Scale:** 10k rules compile in 139 ms (170k ACL entries) and are applied to VPP in 467 ms.
+    A one-rule change takes 419 ms and 3 operations.
+- **Bug found by real traffic: TCP through af_packet ports had bad checksums.** The adapter
+  created af_packet interfaces without `CKSUM_GSO`, so VPP forwarded veth's partial TCP
+  checksums unchanged and receivers dropped every segment. ICMP was unaffected, which hid it.
+  Fixed (`QDISC_BYPASS|CKSUM_GSO`, as the CLI default).
+- **Open issue (af_packet MTU, dev/lab binding only):** when TestLiveVPP runs after
+  TestLiveFirewall on the same VPP, af_packet's hardware MTU on veth-a jumps to 65476 and VPP
+  writes 65520 to the kernel veth. This happens reproducibly, and only with `CKSUM_GSO`. The
+  renderer detects it and fails the commit with VPP's values. Ruled out so far:
+  - the leftover kernel MTU or down state;
+  - the linux-nl socket already being open;
+  - the test hosts' addresses and listeners.
+
+  Run the live tests against separate VPP instances until the cause is found in VPP's
+  af_packet/linux-cp MTU code. DPDK and native ports are not affected by this path.
+- **Next:** FW-03 NAT (nat44-ed: masquerade, pools, port forwards) as the next object kind,
+  then live flows (flowprobe → IPFIX collector → dashboards) and the scripted Demo A.
 
 ### 2026-11-23 — CEN-03 SAML 2.0 sign-in for Central (Claude)
 

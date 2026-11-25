@@ -146,5 +146,8 @@ func Compile(cfg *appconfig.Config, ports map[string]Port) (*State, appconfig.Pr
 		}
 		st.Routes[key] = Route{RouteKey: key, Preference: pref}
 	}
+	if !probs.HasErrors() {
+		probs = append(probs, compileFirewall(cfg, st)...)
+	}
 	return st, probs
 }

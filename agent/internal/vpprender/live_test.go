@@ -34,12 +34,14 @@ func TestLiveVPP(t *testing.T) {
 	livePorts := map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}
 
 	// The real renderer path: apply, read back, repeat until VPP matches.
+	applied := 0
 	r := New(Options{Ports: livePorts, Dataplane: func() (Dataplane, error) { return vpp, nil }})
 	converge := func(cfg *appconfig.Config) []Op {
 		t.Helper()
 		if err := r.Apply(ctx, cfg, nil); err != nil {
 			t.Fatal(err)
 		}
+		applied = r.Status().Operations
 		ops, err := r.Resync(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -55,7 +57,7 @@ func TestLiveVPP(t *testing.T) {
 	cfg.Network.Interfaces[2].Addresses = []string{"10.0.2.1/24"}
 	converge(&appconfig.Config{}) // start clean
 	converge(cfg)
-	t.Logf("initial apply: %d operations", r.Status().Operations)
+	t.Logf("initial apply: %d operations", applied)
 
 	// VRF move, VLAN re-creation, route and address changes.
 	next := demoConfig()
@@ -74,7 +76,7 @@ func TestLiveVPP(t *testing.T) {
 	converge(next)
 	converge(cfg)
 	converge(cfg)
-	if n := r.Status().Operations; n != 0 {
+	if n := applied; n != 0 {
 		t.Fatalf("second reconcile not idempotent: %d operations", n)
 	}
 

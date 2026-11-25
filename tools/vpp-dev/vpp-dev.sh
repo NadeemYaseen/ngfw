@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Disposable VPP for agent development and TestLiveVPP (ADR-0026): builds an image from the
-# dataplane.yml .debs, starts it privileged, and creates the dataplane netns and two veth pairs
-# (veth-a, veth-b) for af_packet ports.
+# dataplane.yml .debs, starts it privileged, and creates the dataplane netns and two veth pairs:
+# veth-a and veth-b stay in the container's netns for af_packet ports; their peers are moved
+# into the test hosts' namespaces h1 and h2 (configure them with `docker exec gc-vpp ip netns
+# exec h1 ...`).
 #
 #   tools/vpp-dev/vpp-dev.sh <dir with the .deb files>   # build and start
 #   GENCORE_VPP_SOCKET=$(tools/vpp-dev/vpp-dev.sh socket) go test -run TestLiveVPP ./agent/internal/vpprender/
@@ -26,6 +28,7 @@ docker run -d --rm --privileged --name "$name" -v gc-vpp-run:/run/vpp gencore-vp
 for _ in $(seq 40); do docker exec "$name" vppctl -s /run/vpp/cli.sock show version >/dev/null 2>&1 && break; sleep 0.5; done
 # On the appliance the OS creates the netns before VPP starts (OS-01).
 docker exec "$name" sh -c 'ip netns add dataplane
-  for p in a b; do ip link add veth-$p type veth peer name veth-${p}p; ip link set veth-$p up; ip link set veth-${p}p up; done'
+  n=1; for p in a b; do ip netns add h$n; ip link add veth-$p type veth peer name veth-${p}p
+    ip link set veth-$p up; ip link set veth-${p}p netns h$n; ip -n h$n link set veth-${p}p up; ip -n h$n link set lo up; n=$((n+1)); done'
 docker exec "$name" vppctl -s /run/vpp/cli.sock show version
 echo "API socket: $("$0" socket)"

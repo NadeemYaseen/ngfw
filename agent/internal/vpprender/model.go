@@ -55,6 +55,8 @@ type Interface struct {
 	DHCP      bool
 	// LCP pairs the interface with a tap of the same name in the dataplane netns.
 	LCP bool
+	// InACL and OutACL are the tags of the ACLs bound in each direction ("" = none, ADR-0027).
+	InACL, OutACL string
 }
 
 // identity is what cannot change in place; a difference means delete and re-create.
@@ -78,17 +80,44 @@ type Route struct {
 	Preference uint8
 }
 
+// ACLAction is what an ACL rule does with a matching packet.
+type ACLAction uint8
+
+// ACL actions (the plugin's acl_action values).
+const (
+	ACLDeny    ACLAction = 0
+	ACLPermit  ACLAction = 1
+	ACLReflect ACLAction = 2 // permit and create a session for the return traffic
+)
+
+// PortRange is an inclusive range of ports, or of ICMP types/codes.
+type PortRange struct{ First, Last uint16 }
+
+// AnyPort matches every port.
+var AnyPort = PortRange{0, 65535}
+
+// ACLRule is one ACL plugin rule.
+type ACLRule struct {
+	Action   ACLAction
+	Src, Dst netip.Prefix
+	// Proto is the IP protocol (0 = any). For ICMP, SrcPort holds the type and DstPort the code.
+	Proto            uint8
+	SrcPort, DstPort PortRange
+}
+
 // State is a set of owned VPP objects.
 type State struct {
 	// Tables are non-default VRF table ids (IPv4 and IPv6 use the same id).
 	Tables     map[uint32]string
 	Interfaces map[string]Interface
 	Routes     map[RouteKey]Route
+	// ACLs are keyed by tag (gc:in:<interface>, gc:out:<interface>).
+	ACLs map[string][]ACLRule
 }
 
 // NewState returns an empty state.
 func NewState() *State {
-	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}}
+	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}}
 }
 
 // Clone returns a deep copy.
@@ -103,6 +132,9 @@ func (s *State) Clone() *State {
 	}
 	for k, v := range s.Routes {
 		c.Routes[k] = v
+	}
+	for k, v := range s.ACLs {
+		c.ACLs[k] = slices.Clone(v)
 	}
 	return c
 }

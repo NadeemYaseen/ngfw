@@ -10,6 +10,8 @@ import (
 
 	"go.fd.io/govpp/api"
 
+	"github.com/gencore/ngfw/agent/internal/vppapi/acl"
+	"github.com/gencore/ngfw/agent/internal/vppapi/acl_types"
 	afpacket "github.com/gencore/ngfw/agent/internal/vppapi/af_packet"
 	"github.com/gencore/ngfw/agent/internal/vppapi/dhcp"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ethernet_types"
@@ -37,6 +39,7 @@ type GoVPP struct {
 	src   uint8
 	index map[string]interface_types.InterfaceIndex // logical name → sw_if_index, refreshed by Dump
 	names map[interface_types.InterfaceIndex]string
+	acls  map[string]uint32 // owned ACL tag → acl_index, refreshed by Dump
 }
 
 // NewGoVPP binds to a connection and registers the agent's route source. Source ids are not
@@ -171,6 +174,54 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		}
 	}
 
+	// ACLs tagged gc: and the per-interface bindings (ADR-0027 §7).
+	ac := acl.NewServiceClient(g.conn)
+	g.acls = map[string]uint32{}
+	tagOf := map[uint32]string{}
+	ads, err := ac.ACLDump(ctx, &acl.ACLDump{ACLIndex: noInterface})
+	if err != nil {
+		return nil, err
+	}
+	aclList, err := collect(ads.Recv)
+	if err != nil {
+		return nil, fmt.Errorf("acl_dump: %w", err)
+	}
+	for _, a := range aclList {
+		tagOf[a.ACLIndex] = a.Tag
+		if !strings.HasPrefix(a.Tag, TagPrefix) {
+			continue
+		}
+		g.acls[a.Tag] = a.ACLIndex
+		rules := make([]ACLRule, 0, len(a.R))
+		for _, r := range a.R {
+			rules = append(rules, fromACLRule(r))
+		}
+		st.ACLs[a.Tag] = rules
+	}
+	bound := map[interface_types.InterfaceIndex][2]string{}
+	bds, err := ac.ACLInterfaceListDump(ctx, &acl.ACLInterfaceListDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
+	if err != nil {
+		return nil, err
+	}
+	bindings, err := collect(bds.Recv)
+	if err != nil {
+		return nil, fmt.Errorf("acl_interface_list_dump: %w", err)
+	}
+	for _, b := range bindings {
+		// Anything other than exactly our one ACL per direction reads as foreign and is rebound.
+		side := func(list []uint32) string {
+			switch len(list) {
+			case 0:
+				return ""
+			case 1:
+				return tagOf[list[0]]
+			}
+			return "(several)"
+		}
+		n := min(int(b.NInput), len(b.Acls))
+		bound[b.SwIfIndex] = [2]string{side(b.Acls[:n]), side(b.Acls[n:])}
+	}
+
 	ipc := ip.NewServiceClient(g.conn)
 	for _, d := range all {
 		name, owned := g.names[d.SwIfIndex]
@@ -178,7 +229,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			continue
 		}
 		i := Interface{Name: name, Up: d.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0, MAC: d.L2Address.String(),
-			DHCP: dhcpOn[d.SwIfIndex], LCP: lcpOn[d.SwIfIndex]}
+			DHCP: dhcpOn[d.SwIfIndex], LCP: lcpOn[d.SwIfIndex], InACL: bound[d.SwIfIndex][0], OutACL: bound[d.SwIfIndex][1]}
 		switch {
 		case uint32(d.SwIfIndex) != d.SupSwIfIndex:
 			i.Kind, i.Parent, i.VLAN = KindVLAN, g.names[interface_types.InterfaceIndex(d.SupSwIfIndex)], d.SubOuterVlanID
@@ -318,6 +369,20 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return err
 	case OpAddRoute, OpDelRoute:
 		return g.route(ctx, op.Route, op.Kind == OpAddRoute)
+	case OpSetACL:
+		return g.setACL(ctx, op.ACL, op.Rules)
+	case OpDelACL:
+		idx, ok := g.acls[op.ACL]
+		if !ok {
+			return fmt.Errorf("acl %s is not known to VPP", op.ACL)
+		}
+		if _, err := acl.NewServiceClient(g.conn).ACLDel(ctx, &acl.ACLDel{ACLIndex: idx}); err != nil {
+			return err
+		}
+		delete(g.acls, op.ACL)
+		return nil
+	case OpBindACL:
+		return g.bindACL(ctx, op.Interface)
 	}
 	return fmt.Errorf("govpp: unknown op %s", op.Kind)
 }
@@ -349,8 +414,12 @@ func (g *GoVPP) addInterface(ctx context.Context, i Interface) error {
 		}
 		return fmt.Errorf("VPP has no device %s (check startup.conf and agent.json dataplane.ports)", i.Port)
 	case KindAFPacket:
+		// CKSUM_GSO makes VPP finish the partial checksums that veth/virtio kernel interfaces hand
+		// over; without it every forwarded TCP segment arrives with a bad checksum (ICMP survives,
+		// which hides the problem). QDISC_BYPASS matches the CLI default.
 		r, err := afpacket.NewServiceClient(g.conn).AfPacketCreateV3(ctx, &afpacket.AfPacketCreateV3{Mode: afpacket.AF_PACKET_API_MODE_ETHERNET,
-			HostIfName: i.Port, UseRandomHwAddr: true, NumRxQueues: 1, NumTxQueues: 1})
+			HostIfName: i.Port, UseRandomHwAddr: true, NumRxQueues: 1, NumTxQueues: 1,
+			Flags: afpacket.AF_PACKET_API_FLAG_QDISC_BYPASS | afpacket.AF_PACKET_API_FLAG_CKSUM_GSO})
 		if err != nil {
 			return fmt.Errorf("af_packet on %s: %w", i.Port, err)
 		}
@@ -483,5 +552,60 @@ func (g *GoVPP) route(ctx context.Context, r Route, add bool) error {
 	}
 	_, err := ip.NewServiceClient(g.conn).IPRouteAddDelV2(ctx, &ip.IPRouteAddDelV2{IsAdd: add, IsMultipath: true,
 		Route: ip.IPRouteV2{TableID: r.Table, Prefix: toPrefix(r.Prefix), Src: g.src, NPaths: 1, Paths: []fib_types.FibPath{path}}})
+	return err
+}
+
+// ---- ACLs (ADR-0027)
+
+func toACLRule(r ACLRule) acl_types.ACLRule {
+	return acl_types.ACLRule{IsPermit: acl_types.ACLAction(r.Action), SrcPrefix: toPrefix(r.Src), DstPrefix: toPrefix(r.Dst), Proto: ip_types.IPProto(r.Proto),
+		SrcportOrIcmptypeFirst: r.SrcPort.First, SrcportOrIcmptypeLast: r.SrcPort.Last,
+		DstportOrIcmpcodeFirst: r.DstPort.First, DstportOrIcmpcodeLast: r.DstPort.Last}
+}
+
+func fromACLRule(r acl_types.ACLRule) ACLRule {
+	return ACLRule{Action: ACLAction(r.IsPermit), Src: fromPrefix(r.SrcPrefix), Dst: fromPrefix(r.DstPrefix), Proto: uint8(r.Proto),
+		SrcPort: PortRange{r.SrcportOrIcmptypeFirst, r.SrcportOrIcmptypeLast}, DstPort: PortRange{r.DstportOrIcmpcodeFirst, r.DstportOrIcmpcodeLast}}
+}
+
+// setACL creates the ACL or replaces it in place, which the plugin does atomically.
+func (g *GoVPP) setACL(ctx context.Context, tag string, rules []ACLRule) error {
+	idx, ok := g.acls[tag]
+	if !ok {
+		idx = noInterface
+	}
+	rs := make([]acl_types.ACLRule, 0, len(rules))
+	for _, r := range rules {
+		rs = append(rs, toACLRule(r))
+	}
+	reply, err := acl.NewServiceClient(g.conn).ACLAddReplace(ctx, &acl.ACLAddReplace{ACLIndex: idx, Tag: tag, Count: uint32(len(rs)), R: rs})
+	if err != nil {
+		return fmt.Errorf("acl %s (%d rules): %w", tag, len(rs), err)
+	}
+	g.acls[tag] = reply.ACLIndex
+	return nil
+}
+
+func (g *GoVPP) bindACL(ctx context.Context, i Interface) error {
+	sw, err := g.idx(i.Name)
+	if err != nil {
+		return err
+	}
+	var list []uint32
+	nIn := uint8(0)
+	for k, tag := range []string{i.InACL, i.OutACL} {
+		if tag == "" {
+			continue
+		}
+		idx, ok := g.acls[tag]
+		if !ok {
+			return fmt.Errorf("acl %s is not known to VPP", tag)
+		}
+		list = append(list, idx)
+		if k == 0 {
+			nIn = 1
+		}
+	}
+	_, err = acl.NewServiceClient(g.conn).ACLInterfaceSetACLList(ctx, &acl.ACLInterfaceSetACLList{SwIfIndex: sw, Count: uint8(len(list)), NInput: nIn, Acls: list})
 	return err
 }
