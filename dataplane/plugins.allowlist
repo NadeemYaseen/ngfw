@@ -2,9 +2,11 @@
 # Everything not listed is disabled to shrink attack surface and startup time.
 dpdk_plugin.so
 rdma_plugin.so
-avf_plugin.so
+# avf_plugin.so is gone in 26.10: Intel VFs use the native iavf driver (vpp-drivers package).
 af_xdp_plugin.so
 memif_plugin.so
+# tap_plugin.so carries TAP interfaces; linux-cp pairs are TAPs and fail without it (26.10).
+tap_plugin.so
 linux_cp_plugin.so
 linux_nl_plugin.so
 acl_plugin.so
@@ -13,9 +15,8 @@ nat64_plugin.so
 abf_plugin.so
 ikev2_plugin.so
 wireguard_plugin.so
-crypto_native_plugin.so
-crypto_openssl_plugin.so
-crypto_ipsecmb_plugin.so
+# 26.10 moved crypto_{native,openssl,ipsecmb} out of the plugins into crypto engines
+# (vpp-crypto-engines package, vpp_crypto_engines/); they are not listed here.
 flowprobe_plugin.so
 policer_plugin.so
 vrrp_plugin.so
@@ -25,7 +26,8 @@ arping_plugin.so
 lldp_plugin.so
 urpf_plugin.so
 # snort_plugin.so is not built: it links libdaq.a (GPL-2.0) statically. IDS is Suricata (ADR-0004).
-sfdp_plugin.so
+# 26.10 ships the SFDP services as sfdp_services_plugin.so.
+sfdp_services_plugin.so
 # Gencore plugins (built out-of-tree in dataplane/plugins/)
 gfw_plugin.so
 gdpi_plugin.so
