@@ -169,8 +169,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		log.Warn("engine renderers disabled (renderers.enabled=false): commits are stored but not applied to engines")
 	}
 	var vppRender *vpprender.Renderer
+	var dpLink *dataplaneLink
 	if cfg.Dataplane.Enabled {
-		vppRender = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus)
+		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus)
+		vppRender = dpLink.r
 		// VPP first: FRR, Kea and Unbound bind to the linux-cp interfaces it creates (ADR-0026 §4).
 		applier = configstore.Chain{vppRender, applier}
 	} else {
@@ -230,7 +232,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	go publishVPPState(ctx, vpp, bus)
 
 	if !cfg.Telemetry.Disabled {
-		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd)
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink)
 		if err != nil {
 			log.Error("cannot start telemetry pipeline", "err", err)
 			return exitStartup
@@ -435,14 +437,25 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 
 // setupDataplane builds the VPP renderer (AGT-03, ADR-0026). Every (re)connect registers the
 // route source again and reconciles the running configuration, so a VPP restart heals itself.
-func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus) *vpprender.Renderer {
+// dataplaneLink gives telemetry the renderer and the current VPP adapter: flow records are
+// collected on the export link, interface indexes resolved to names, and duplicates dropped.
+type dataplaneLink struct {
+	r       *vpprender.Renderer
+	current *atomic.Pointer[vpprender.GoVPP]
+	netns   string // path the agent opens
+	flows   bool
+}
+
+func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus) *dataplaneLink {
 	ports := map[string]vpprender.Port{}
 	for name, p := range cfg.Dataplane.Ports {
 		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host}
 	}
-	var current atomic.Pointer[vpprender.GoVPP]
+	current := &atomic.Pointer[vpprender.GoVPP]{}
+	fl := cfg.Dataplane.Flows
 	r := vpprender.New(vpprender.Options{
 		Ports: ports, Logger: log, Registerer: reg,
+		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {
 				return g, nil
@@ -463,6 +476,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			log.Error("cannot prepare the VPP renderer", "err", err)
 			return
 		}
+		g.Netns = cfg.Dataplane.Netns
 		current.Store(g)
 		go func() { <-ctx.Done(); current.CompareAndSwap(g, nil) }()
 		if ops, err := r.Resync(ctx); err != nil {
@@ -477,7 +491,11 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		}
 		return nil
 	})
-	return r
+	path := cfg.Dataplane.NetnsPath
+	if path == "" {
+		path = "/run/netns/" + cfg.Dataplane.Netns
+	}
+	return &dataplaneLink{r: r, current: current, netns: path, flows: !fl.Disabled}
 }
 
 // newRenderPipeline builds the engine renderers in application order: routing, services, VPN.
@@ -502,7 +520,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger) (*render.Pipeline,
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
-func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder) (func(context.Context) error, error) {
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink) (func(context.Context) error, error) {
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -561,9 +579,24 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 	sources := []telemetry.Source{
 		&telemetry.HealthSource{Counters: stats, Interval: cfg.Telemetry.HealthInterval.Std(), Policy: telemetry.Policy{MaxRows: 2000, FlushEvery: cfg.Telemetry.HealthInterval.Std(), DropNewest: true}},
 	}
-	if cfg.Telemetry.IPFIXListen != "" {
-		sources = append(sources, ipfix.New(ipfix.Options{Listen: cfg.Telemetry.IPFIXListen, PEN: cfg.Telemetry.IPFIXPEN, Logger: log, Registerer: reg, Policy: policy,
-			Geo: geoEnricher(cfg, log)}))
+	if cfg.Telemetry.IPFIXListen != "" || dp != nil && dp.flows {
+		opts := ipfix.Options{Listen: cfg.Telemetry.IPFIXListen, PEN: cfg.Telemetry.IPFIXPEN, Logger: log, Registerer: reg, Policy: policy,
+			Geo: geoEnricher(cfg, log)}
+		if dp != nil && dp.flows {
+			// VPP exports over its export link into the dataplane netns (ADR-0029 §1).
+			opts.Listen = netip.AddrPortFrom(vpprender.ExportCollector.Addr(), vpprender.ExportPort).String()
+			opts.Netns = dp.netns
+			opts.Resolver = func(idx uint32) string {
+				if g := dp.current.Load(); g != nil {
+					if n := g.Name(idx); n != "" {
+						return n
+					}
+				}
+				return fmt.Sprintf("if%d", idx)
+			}
+			opts.Observed = dp.r.Observed
+		}
+		sources = append(sources, ipfix.New(opts))
 	}
 	// DHCP leases → client_identity (TEL-05); harmless when Kea is not running.
 	sources = append(sources, identity.NewKeaLeases(identity.KeaOptions{

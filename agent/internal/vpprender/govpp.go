@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/netip"
 	"strings"
+	"sync"
 
 	"go.fd.io/govpp/api"
 
@@ -17,13 +18,16 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/ethernet_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/fib"
 	"github.com/gencore/ngfw/agent/internal/vppapi/fib_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/flowprobe"
 	interfaces "github.com/gencore/ngfw/agent/internal/vppapi/interface"
 	"github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ip"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ip_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/ipfix_export"
 	"github.com/gencore/ngfw/agent/internal/vppapi/lcp"
 	nat "github.com/gencore/ngfw/agent/internal/vppapi/nat44_ed"
 	"github.com/gencore/ngfw/agent/internal/vppapi/nat_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/tapv2"
 )
 
 // RouteSource is the FIB source the agent's static routes use. Priority 15 is above linux-cp's
@@ -37,17 +41,30 @@ const (
 
 // GoVPP is the Dataplane adapter for a real VPP over the binary API.
 type GoVPP struct {
-	conn  api.Connection
-	src   uint8
-	index map[string]interface_types.InterfaceIndex // logical name → sw_if_index, refreshed by Dump
-	names map[interface_types.InterfaceIndex]string
-	acls  map[string]uint32 // owned ACL tag → acl_index, refreshed by Dump
+	conn api.Connection
+	src  uint8
+	// Netns is the network namespace of linux-cp and the flow export TAP (default dataplane).
+	Netns string
+
+	mu        sync.RWMutex                              // guards index and names for Name()
+	index     map[string]interface_types.InterfaceIndex // logical name → sw_if_index, refreshed by Dump
+	names     map[interface_types.InterfaceIndex]string
+	acls      map[string]uint32 // owned ACL tag → acl_index, refreshed by Dump
+	exportIdx interface_types.InterfaceIndex
+	hasExport bool
+}
+
+// Name returns the logical name of a VPP interface index for flow records ("" if not owned).
+func (g *GoVPP) Name(idx uint32) string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.names[interface_types.InterfaceIndex(idx)]
 }
 
 // NewGoVPP binds to a connection and registers the agent's route source. Source ids are not
 // stable across VPP restarts, so call it again after every reconnect.
 func NewGoVPP(ctx context.Context, conn api.Connection) (*GoVPP, error) {
-	g := &GoVPP{conn: conn}
+	g := &GoVPP{conn: conn, Netns: "dataplane", index: map[string]interface_types.InterfaceIndex{}, names: map[interface_types.InterfaceIndex]string{}}
 	fc := fib.NewServiceClient(conn)
 	stream, err := fc.FibSourceDump(ctx, &fib.FibSourceDump{})
 	if err != nil {
@@ -128,12 +145,20 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sw_interface_dump: %w", err)
 	}
-	g.index, g.names = map[string]interface_types.InterfaceIndex{}, map[interface_types.InterfaceIndex]string{}
+	index, names := map[string]interface_types.InterfaceIndex{}, map[interface_types.InterfaceIndex]string{}
+	g.hasExport = false
 	for _, d := range all {
+		if d.Tag == ExportTag {
+			g.exportIdx, g.hasExport = d.SwIfIndex, true
+			continue
+		}
 		if name, ok := strings.CutPrefix(d.Tag, TagPrefix); ok {
-			g.index[name], g.names[d.SwIfIndex] = d.SwIfIndex, name
+			index[name], names[d.SwIfIndex] = d.SwIfIndex, name
 		}
 	}
+	g.mu.Lock()
+	g.index, g.names = index, names
+	g.mu.Unlock()
 	hosts := map[interface_types.InterfaceIndex]string{}
 	as, err := afpacket.NewServiceClient(g.conn).AfPacketDump(ctx, &afpacket.AfPacketDump{})
 	if err != nil {
@@ -271,6 +296,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpNAT(ctx, st); err != nil {
 		return nil, err
 	}
+	if err := g.dumpFlows(ctx, st); err != nil {
+		return nil, err
+	}
 
 	tables := []uint32{0}
 	ts, err := ipc.IPTableDump(ctx, &ip.IPTableDump{})
@@ -282,7 +310,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		return nil, fmt.Errorf("ip_table_dump: %w", err)
 	}
 	for _, t := range tds {
-		if !t.Table.IsIP6 && t.Table.TableID != 0 && strings.HasPrefix(t.Table.Name, tablePrefix) {
+		if !t.Table.IsIP6 && t.Table.TableID != 0 && t.Table.TableID != ExportTable && strings.HasPrefix(t.Table.Name, tablePrefix) {
 			st.Tables[t.Table.TableID] = strings.TrimPrefix(t.Table.Name, tablePrefix)
 			tables = append(tables, t.Table.TableID)
 		}
@@ -331,7 +359,9 @@ func nextHop(p fib_types.FibPath) netip.Addr {
 // ---- Exec
 
 func (g *GoVPP) idx(name string) (interface_types.InterfaceIndex, error) {
+	g.mu.RLock()
 	i, ok := g.index[name]
+	g.mu.RUnlock()
 	if !ok {
 		return 0, fmt.Errorf("interface %s is not known to VPP", name)
 	}
@@ -394,6 +424,16 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return err
 	case OpAddNAT, OpDelNAT:
 		return g.natOp(ctx, op.NAT, op.Kind == OpAddNAT)
+	case OpAddExport:
+		return g.addExport(ctx)
+	case OpDelExport:
+		return g.delExport(ctx)
+	case OpFlowParams:
+		_, err := flowprobe.NewServiceClient(g.conn).FlowprobeSetParams(ctx, &flowprobe.FlowprobeSetParams{
+			RecordFlags: flowprobe.FLOWPROBE_RECORD_FLAG_L3 | flowprobe.FLOWPROBE_RECORD_FLAG_L4, ActiveTimer: op.Flows.Active, PassiveTimer: op.Flows.Passive})
+		return err
+	case OpAddFlowprobe, OpDelFlowprobe:
+		return g.flowprobe(ctx, op.Interface.Name, op.Kind == OpAddFlowprobe)
 	}
 	return fmt.Errorf("govpp: unknown op %s", op.Kind)
 }
@@ -401,7 +441,9 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 func (g *GoVPP) tag(ctx context.Context, sw interface_types.InterfaceIndex, name string) error {
 	_, err := interfaces.NewServiceClient(g.conn).SwInterfaceTagAddDel(ctx, &interfaces.SwInterfaceTagAddDel{IsAdd: true, SwIfIndex: sw, Tag: TagPrefix + name})
 	if err == nil {
+		g.mu.Lock()
 		g.index[name], g.names[sw] = sw, name
+		g.mu.Unlock()
 	}
 	return err
 }
@@ -470,8 +512,10 @@ func (g *GoVPP) delInterface(ctx context.Context, i Interface) error {
 		_, err = ic.SwInterfaceTagAddDel(ctx, &interfaces.SwInterfaceTagAddDel{IsAdd: false, SwIfIndex: sw})
 	}
 	if err == nil {
+		g.mu.Lock()
 		delete(g.index, i.Name)
 		delete(g.names, sw)
+		g.mu.Unlock()
 	}
 	return err
 }
@@ -730,6 +774,105 @@ func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 	}
 	if err != nil {
 		return fmt.Errorf("nat %s: %w", o, err)
+	}
+	return nil
+}
+
+// ---- flow export (ADR-0029)
+
+func (g *GoVPP) dumpFlows(ctx context.Context, st *State) error {
+	es, err := ipfix_export.NewServiceClient(g.conn).IpfixExporterDump(ctx, &ipfix_export.IpfixExporterDump{})
+	if err != nil {
+		return err
+	}
+	exporters, err := collect(es.Recv)
+	if err != nil {
+		return fmt.Errorf("ipfix_exporter_dump: %w", err)
+	}
+	exporting := false
+	for _, e := range exporters {
+		exporting = exporting || fromAddress(e.CollectorAddress) == ExportCollector.Addr() && e.VrfID == ExportTable
+	}
+	st.Flows.Enabled = g.hasExport && exporting
+	fc := flowprobe.NewServiceClient(g.conn)
+	if p, err := fc.FlowprobeGetParams(ctx, &flowprobe.FlowprobeGetParams{}); err == nil {
+		st.Flows.Active, st.Flows.Passive = p.ActiveTimer, p.PassiveTimer
+	}
+	fs, err := fc.FlowprobeInterfaceDump(ctx, &flowprobe.FlowprobeInterfaceDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
+	if err != nil {
+		return err
+	}
+	features, err := collect(fs.Recv)
+	if err != nil {
+		return fmt.Errorf("flowprobe_interface_dump: %w", err)
+	}
+	for _, f := range features {
+		if n := g.Name(uint32(f.SwIfIndex)); n != "" && f.Which == flowprobe.FLOWPROBE_WHICH_IP4 {
+			st.Flows.Observe[n] = true
+		}
+	}
+	return nil
+}
+
+// addExport creates the export link: a TAP whose host end (with the collector address) sits in
+// the dataplane netns, in a reserved table so export can never leave by a customer interface.
+func (g *GoVPP) addExport(ctx context.Context) error {
+	if !g.hasExport {
+		pfx := ExportCollector
+		r, err := tapv2.NewServiceClient(g.conn).TapCreateV3(ctx, &tapv2.TapCreateV3{ID: exportTapID, UseRandomMac: true, NumRxQueues: 1, NumTxQueues: 1,
+			TxRingSz: 256, RxRingSz: 256, HostNamespaceSet: true, HostNamespace: g.Netns, HostIfNameSet: true, HostIfName: ExportHostIf,
+			HostIP4PrefixSet: true, HostIP4Prefix: ip_types.IP4AddressWithPrefix{Address: pfx.Addr().As4(), Len: uint8(pfx.Bits())}, Tag: ExportTag})
+		if err != nil {
+			return fmt.Errorf("export tap: %w", err)
+		}
+		g.exportIdx, g.hasExport = r.SwIfIndex, true
+		ipc := ip.NewServiceClient(g.conn)
+		if _, err := ipc.IPTableAddDel(ctx, &ip.IPTableAddDel{IsAdd: true, Table: ip.IPTable{TableID: ExportTable, Name: tablePrefix + "export"}}); err != nil {
+			return err
+		}
+		ic := interfaces.NewServiceClient(g.conn)
+		if _, err := ic.SwInterfaceSetTable(ctx, &interfaces.SwInterfaceSetTable{SwIfIndex: r.SwIfIndex, VrfID: ExportTable}); err != nil {
+			return err
+		}
+		if _, err := ic.SwInterfaceAddDelAddress(ctx, &interfaces.SwInterfaceAddDelAddress{SwIfIndex: r.SwIfIndex, IsAdd: true,
+			Prefix: ip_types.AddressWithPrefix(toPrefix(ExportSrc))}); err != nil {
+			return err
+		}
+		if _, err := ic.SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: r.SwIfIndex, Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP}); err != nil {
+			return err
+		}
+	}
+	_, err := ipfix_export.NewServiceClient(g.conn).SetIpfixExporter(ctx, &ipfix_export.SetIpfixExporter{CollectorAddress: toAddress(ExportCollector.Addr()),
+		CollectorPort: ExportPort, SrcAddress: toAddress(ExportSrc.Addr()), VrfID: ExportTable, PathMtu: exportPathMTU, TemplateInterval: 20})
+	return err
+}
+
+func (g *GoVPP) delExport(ctx context.Context) error {
+	// A zero collector address disables the exporter.
+	if _, err := ipfix_export.NewServiceClient(g.conn).SetIpfixExporter(ctx, &ipfix_export.SetIpfixExporter{
+		CollectorAddress: toAddress(netip.IPv4Unspecified()), SrcAddress: toAddress(netip.IPv4Unspecified())}); err != nil {
+		return err
+	}
+	if g.hasExport {
+		if _, err := tapv2.NewServiceClient(g.conn).TapDeleteV2(ctx, &tapv2.TapDeleteV2{SwIfIndex: g.exportIdx}); err != nil {
+			return err
+		}
+		g.hasExport = false
+	}
+	_, err := ip.NewServiceClient(g.conn).IPTableAddDel(ctx, &ip.IPTableAddDel{IsAdd: false, Table: ip.IPTable{TableID: ExportTable}})
+	return err
+}
+
+func (g *GoVPP) flowprobe(ctx context.Context, name string, add bool) error {
+	sw, err := g.idx(name)
+	if err != nil {
+		return err
+	}
+	// flowprobe takes one variant per interface (ip4, ip6 or l2; measured: a second one is
+	// refused). Stage 1 exports IPv4 flows; IPv6 needs the l2 variant (ADR-0029 §4).
+	if _, err := flowprobe.NewServiceClient(g.conn).FlowprobeInterfaceAddDel(ctx, &flowprobe.FlowprobeInterfaceAddDel{IsAdd: add,
+		Which: flowprobe.FLOWPROBE_WHICH_IP4, Direction: flowprobe.FLOWPROBE_DIRECTION_BOTH, SwIfIndex: sw}); err != nil {
+		return fmt.Errorf("flowprobe on %s: %w", name, err)
 	}
 	return nil
 }

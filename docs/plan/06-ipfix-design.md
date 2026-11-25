@@ -43,6 +43,10 @@ Facts that shape the design:
 
 ## 3. Collector path: VPP → agent on the same box
 
+> 2026-11-25: superseded in detail by ADR-0029. The loopback/linux-cp variant below was measured
+> not to work (VPP drops its own export as a spoofed local address). A dedicated VPP TAP into the
+> `dataplane` netns is used instead. Observation points and template handling changed too.
+
 | Option | Mechanism | Pros | Cons |
 |---|---|---|---|
 | **A. loopback + linux-cp tap (chosen)** | VPP `loop0` with 169.254.255.1/30 in a dedicated management VRF (`fib-id 1`); linux-cp pairs it to a `tap` in netns `dataplane`; agent binds UDP 4739 on 169.254.255.2 inside that netns. Exporter: `set ipfix exporter collector 169.254.255.2 src 169.254.255.1 fib-id 1 path-mtu 1450 template-interval 20`. | Stock exporter unchanged; standard UDP so any collector can be pointed at it; isolated VRF means export can never leak to a customer interface; same path serves SNMP/syslog later. | One UDP copy per packet (200k rec/s × ~120 B ≈ 200 Mbps, far below the tap's capacity). Kernel UDP socket buffers raised (`net.core.rmem_max` 64 MB, OS-02). |

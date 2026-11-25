@@ -82,6 +82,13 @@ type Options struct {
 	Policy telemetry.Policy
 	// Geo enriches public addresses with country and ASN (TEL-08); nil disables it.
 	Geo func(netip.Addr) (country string, asn uint32)
+	// Netns binds Listen inside this network namespace (e.g. /run/netns/dataplane); empty = the
+	// agent's own namespace.
+	Netns string
+	// Observed reports whether flowprobe observes an interface (by resolved name). A transmit
+	// record whose ingress interface is observed duplicates that interface's receive record and
+	// is dropped (ADR-0029 §2). Nil keeps every record.
+	Observed func(ifName string) bool
 }
 
 // Collector is a telemetry.Source that turns IPFIX export into gencore.flows rows.
@@ -90,6 +97,12 @@ type Collector struct {
 	log  *slog.Logger
 	dec  *Decoder
 	ctxs *contextTable
+
+	// pending holds packets that arrived before their template (VPP sends templates on a timer,
+	// so the first flows after a start precede them). They are decoded again when a template
+	// arrives. Only packets with nothing decodable are kept, so no record is counted twice.
+	pendMu  sync.Mutex
+	pending []pendingPacket
 
 	mPackets  prometheus.Counter
 	mRecords  *prometheus.CounterVec
@@ -140,6 +153,17 @@ func New(opts Options) *Collector {
 	return c
 }
 
+type pendingPacket struct {
+	data     []byte
+	exporter string
+	at       time.Time
+}
+
+const (
+	maxPending = 64
+	pendingTTL = time.Minute
+)
+
 // Name implements telemetry.Source.
 func (c *Collector) Name() string { return "ipfix" }
 
@@ -149,19 +173,23 @@ func (c *Collector) Run(ctx context.Context, p *telemetry.Pipeline) error {
 	if err != nil {
 		return err
 	}
-	addr, err := net.ResolveUDPAddr("udp", c.opts.Listen)
-	if err != nil {
-		return fmt.Errorf("ipfix: listen address: %w", err)
+	var conn *net.UDPConn
+	if c.opts.Netns != "" {
+		conn, err = listenInNetns(c.opts.Netns, c.opts.Listen)
+	} else {
+		var addr *net.UDPAddr
+		if addr, err = net.ResolveUDPAddr("udp", c.opts.Listen); err == nil {
+			conn, err = net.ListenUDP("udp", addr)
+		}
 	}
-	conn, err := net.ListenUDP("udp", addr)
 	if err != nil {
-		return fmt.Errorf("ipfix: bind %s: %w", c.opts.Listen, err)
+		return fmt.Errorf("ipfix: bind %s (netns %q): %w", c.opts.Listen, c.opts.Netns, err)
 	}
 	defer conn.Close()
 	if err := conn.SetReadBuffer(c.opts.ReadBuffer); err != nil {
 		c.log.Warn("cannot set receive buffer; raise net.core.rmem_max", "want", c.opts.ReadBuffer, "err", err)
 	}
-	c.log.Info("ipfix collector listening", "addr", conn.LocalAddr().String(), "pen", c.opts.PEN)
+	c.log.Info("ipfix collector listening", "addr", conn.LocalAddr().String(), "netns", c.opts.Netns, "pen", c.opts.PEN)
 	go func() {
 		<-ctx.Done()
 		_ = conn.Close()
@@ -196,18 +224,43 @@ func (c *Collector) Run(ctx context.Context, p *telemetry.Pipeline) error {
 // in-process feeds).
 func (c *Collector) Handle(packet []byte, exporter, deviceID string, table *telemetry.Table) {
 	c.mPackets.Inc()
+	if exporter == "127.0.0.1" || exporter == "::1" || exporter == "169.254.255.1" {
+		exporter = "vpp"
+	}
 	msg, err := c.dec.Decode(packet)
 	if err != nil {
 		c.mErrors.WithLabelValues("decode").Inc()
 		c.log.Debug("ipfix decode failed", "exporter", exporter, "err", err)
 		return
 	}
+	if msg.Undecodable > 0 && msg.Templates == 0 && len(msg.Records) == 0 {
+		c.hold(packet, exporter)
+		return
+	}
 	if msg.Undecodable > 0 {
 		c.mErrors.WithLabelValues("undecodable_set").Add(float64(msg.Undecodable))
 	}
-	if exporter == "127.0.0.1" || exporter == "::1" || exporter == "169.254.255.1" {
-		exporter = "vpp"
+	defer func() {
+		if msg.Templates > 0 {
+			c.replay(deviceID, table)
+		}
+	}()
+	c.emit(msg, exporter, deviceID, table)
+	c.mContexts.Set(float64(c.ctxs.len()))
+}
+
+// noInterface is flowprobe's "no interface" (a receive record has no egress interface yet).
+const noInterface = ^uint32(0)
+
+func (c *Collector) ifName(idx uint32) string {
+	if idx == noInterface {
+		return ""
 	}
+	return c.opts.Resolver(idx)
+}
+
+// emit turns decoded records into context-table entries and flow rows.
+func (c *Collector) emit(msg *Message, exporter, deviceID string, table *telemetry.Table) {
 	for i := range msg.Records {
 		r := &msg.Records[i]
 		c.mRecords.WithLabelValues(r.Kind.String()).Inc()
@@ -219,19 +272,53 @@ func (c *Collector) Handle(packet []byte, exporter, deviceID string, table *tele
 		case KindApp:
 			c.ctxs.putApp(r)
 		case KindFlow:
+			if r.Direction == 1 && c.opts.Observed != nil && c.opts.Observed(c.ifName(r.InIf)) {
+				c.mRecords.WithLabelValues("flow_duplicate").Inc()
+				continue
+			}
 			row := c.row(r, exporter, deviceID)
 			if err := table.Push(row); err != nil {
 				c.mErrors.WithLabelValues("push").Inc()
 			}
 		}
 	}
-	c.mContexts.Set(float64(c.ctxs.len()))
+}
+
+// hold keeps a packet that arrived before its template.
+func (c *Collector) hold(packet []byte, exporter string) {
+	c.pendMu.Lock()
+	defer c.pendMu.Unlock()
+	if len(c.pending) >= maxPending {
+		c.pending = c.pending[1:]
+		c.mErrors.WithLabelValues("undecodable_set").Inc()
+	}
+	c.pending = append(c.pending, pendingPacket{data: append([]byte(nil), packet...), exporter: exporter, at: c.opts.Now()})
+}
+
+// replay decodes held packets again after a template arrived.
+func (c *Collector) replay(deviceID string, table *telemetry.Table) {
+	c.pendMu.Lock()
+	held := c.pending
+	c.pending = nil
+	c.pendMu.Unlock()
+	for _, p := range held {
+		if c.opts.Now().Sub(p.at) > pendingTTL {
+			c.mErrors.WithLabelValues("undecodable_set").Inc()
+			continue
+		}
+		msg, err := c.dec.Decode(p.data)
+		if err != nil || len(msg.Records) == 0 {
+			c.mErrors.WithLabelValues("undecodable_set").Inc()
+			continue
+		}
+		c.emit(msg, p.exporter, deviceID, table)
+	}
 }
 
 func (c *Collector) row(r *Record, exporter, deviceID string) FlowRow {
 	row := FlowRow{
 		TS: stamp(r.ExportTime), FlowStart: stamp(r.FlowStart), FlowEnd: stamp(r.FlowEnd), DeviceID: deviceID,
-		VRF: r.VRF, InIf: c.opts.Resolver(r.InIf), OutIf: c.opts.Resolver(r.OutIf), Direction: direction(r.Direction),
+		VRF: r.VRF, InIf: c.ifName(r.InIf), OutIf: c.ifName(r.OutIf), Direction: direction(r.Direction),
 		IPVersion: r.IPVersion, Proto: r.Proto, SrcAddr: ip6(r.Src), DstAddr: ip6(r.Dst), SrcPort: r.SrcPort, DstPort: r.DstPort,
 		NATSrcAddr: ip6(r.NATSrc), NATDstAddr: ip6(r.NATDst), NATSrcPort: r.NATSrcPort, NATDstPort: r.NATDstPort,
 		TCPFlags: r.TCPFlags, Packets: r.Packets, Bytes: r.Bytes, TOS: r.TOS, Verdict: "allow", DPIRisks: []string{}, Exporter: exporter,

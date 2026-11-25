@@ -12,6 +12,8 @@ type OpKind string
 // Operation kinds, listed in the order Diff emits them (ADR-0026 §1).
 const (
 	OpDelRoute     OpKind = "del-route"
+	OpDelFlowprobe OpKind = "del-flowprobe"
+	OpDelExport    OpKind = "del-export"
 	OpDelNAT       OpKind = "del-nat"
 	OpDelLCP       OpKind = "del-lcp"
 	OpDelAddress   OpKind = "del-address"
@@ -25,6 +27,9 @@ const (
 	OpAddAddress   OpKind = "add-address"
 	OpEnableNAT    OpKind = "enable-nat"
 	OpAddNAT       OpKind = "add-nat"
+	OpAddExport    OpKind = "add-export"
+	OpFlowParams   OpKind = "flow-params"
+	OpAddFlowprobe OpKind = "add-flowprobe"
 	OpAddRoute     OpKind = "add-route"
 	OpDelACL       OpKind = "del-acl"
 	OpDelTable     OpKind = "del-table"
@@ -42,6 +47,8 @@ type Op struct {
 	Rules []ACLRule
 	// NAT is the object of OpAddNAT/OpDelNAT.
 	NAT NATObject
+	// Flows carries the timers of OpFlowParams.
+	Flows FlowExport
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -133,8 +140,10 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s", o.Kind, o.ACL)
 	case OpAddNAT, OpDelNAT:
 		return fmt.Sprintf("%s %s", o.Kind, o.NAT)
-	case OpEnableNAT:
+	case OpEnableNAT, OpAddExport, OpDelExport:
 		return string(o.Kind)
+	case OpFlowParams:
+		return fmt.Sprintf("%s active %d passive %d", o.Kind, o.Flows.Active, o.Flows.Passive)
 	case OpBindACL:
 		return fmt.Sprintf("%s %s in %q out %q", o.Kind, o.Interface.Name, o.Interface.InACL, o.Interface.OutACL)
 	case OpSetInterface:
@@ -198,6 +207,17 @@ func Diff(cur, want *State) []Op {
 		if o := curNAT[k]; natGone(o) {
 			add(Op{Kind: OpDelNAT, NAT: o})
 		}
+	}
+	// 1c. Flow export (ADR-0029): flowprobe timers cannot change while any interface has the
+	// feature, so a timer change removes every feature first.
+	retime := want.Flows.Enabled && cur.Flows.Enabled && (cur.Flows.Active != want.Flows.Active || cur.Flows.Passive != want.Flows.Passive)
+	for _, n := range sortedKeys(cur.Flows.Observe) {
+		if retime || !want.Flows.Observe[n] || gone(n) {
+			add(Op{Kind: OpDelFlowprobe, Interface: cur.Interfaces[n]})
+		}
+	}
+	if cur.Flows.Enabled && !want.Flows.Enabled {
+		add(Op{Kind: OpDelExport})
 	}
 	curOrder := cur.ordered()
 	// 2. linux-cp pairs of interfaces that go away or no longer want one.
@@ -301,6 +321,20 @@ func Diff(cur, want *State) []Op {
 	for _, o := range natObjects(want.NAT) {
 		if !have[o] {
 			add(Op{Kind: OpAddNAT, NAT: o})
+		}
+	}
+	// 9c. Flow export, then flowprobe on the observed interfaces.
+	if want.Flows.Enabled {
+		if !cur.Flows.Enabled {
+			add(Op{Kind: OpAddExport})
+		}
+		if !cur.Flows.Enabled || retime {
+			add(Op{Kind: OpFlowParams, Flows: want.Flows})
+		}
+		for _, n := range sortedKeys(want.Flows.Observe) {
+			if retime || !cur.Flows.Observe[n] || recreate[n] || !cur.Flows.Enabled {
+				add(Op{Kind: OpAddFlowprobe, Interface: want.Interfaces[n]})
+			}
 		}
 	}
 	// 10. Routes.

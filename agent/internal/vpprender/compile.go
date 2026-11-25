@@ -15,6 +15,26 @@ func problem(path, code, format string, a ...any) appconfig.Problem {
 	return appconfig.Problem{Path: path, Code: code, Message: fmt.Sprintf(format, a...), Severity: appconfig.SeverityError}
 }
 
+// FlowOptions configures flow export; a zero value disables it.
+type FlowOptions struct {
+	Enabled         bool
+	Active, Passive uint32
+}
+
+// compileFlows observes every data-plane interface except NAT outside interfaces (ADR-0029 §2):
+// each forwarded packet is then recorded once, with inside addresses on both sides of NAT.
+func compileFlows(st *State, fo FlowOptions) {
+	if !fo.Enabled {
+		return
+	}
+	st.Flows = FlowExport{Enabled: true, Active: fo.Active, Passive: fo.Passive, Observe: map[string]bool{}}
+	for n := range st.Interfaces {
+		if !st.NAT.Outputs[n] {
+			st.Flows.Observe[n] = true
+		}
+	}
+}
+
 // Compile turns the configuration into the VPP state the agent should own (ADR-0026 §1–2).
 // The appliance validator has already checked names, references and addresses; Compile adds the
 // data-plane checks (ports, supported kinds) and reports them as problems.

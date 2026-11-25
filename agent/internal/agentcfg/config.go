@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -146,6 +147,20 @@ type Dataplane struct {
 	Ports map[string]DataplanePort `json:"ports"`
 	// DriftInterval is how often VPP is compared with the configuration (default 60 s).
 	DriftInterval Duration `json:"drift_interval"`
+	// Netns is the network namespace of linux-cp and of the flow-export link (default dataplane).
+	Netns string `json:"netns"`
+	// NetnsPath is where the agent opens that namespace (default /run/netns/<netns>); set it when
+	// VPP runs in a container whose /run/netns the agent sees elsewhere.
+	NetnsPath string `json:"netns_path,omitempty"`
+	// Flows exports VPP flowprobe records to the agent's IPFIX collector (ADR-0029).
+	Flows DataplaneFlows `json:"flows"`
+}
+
+// DataplaneFlows sets the flowprobe timers (design 06 §6; defaults are the Virtual tier).
+type DataplaneFlows struct {
+	Disabled bool     `json:"disabled"`
+	Active   Duration `json:"active"`
+	Passive  Duration `json:"passive"`
 }
 
 // Updates configures the updater (AGT-08, ADR-0022 §6). It runs when the device is enrolled in
@@ -176,6 +191,8 @@ type Config struct {
 	Dataplane  Dataplane `json:"dataplane"`
 	Updates    Updates   `json:"updates"`
 }
+
+var reNetns = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$`)
 
 // Default returns the built-in defaults.
 func Default() Config {
@@ -213,7 +230,8 @@ func Default() Config {
 			Correlate:        true,
 		},
 		Renderers: Renderers{Root: "/", Strict: true},
-		Dataplane: Dataplane{DriftInterval: Duration(time.Minute)},
+		Dataplane: Dataplane{DriftInterval: Duration(time.Minute), Netns: "dataplane",
+			Flows: DataplaneFlows{Active: Duration(time.Minute), Passive: Duration(5 * time.Minute)}},
 		Updates: Updates{
 			SeedRoot:       "/usr/share/gencore/tuf/root.json",
 			RAUCCommand:    "rauc",
@@ -349,6 +367,12 @@ func (c *Config) Validate() error {
 	}
 	if c.VPP.ReconnectMax < c.VPP.ReconnectMin {
 		errs = append(errs, errors.New("vpp.reconnect_max must be >= vpp.reconnect_min"))
+	}
+	if f := c.Dataplane.Flows; c.Dataplane.Enabled && !f.Disabled && (f.Active < Duration(time.Second) || f.Passive <= f.Active) {
+		errs = append(errs, errors.New("dataplane.flows: active must be at least 1s and passive greater than active"))
+	}
+	if c.Dataplane.Enabled && !reNetns.MatchString(c.Dataplane.Netns) {
+		errs = append(errs, fmt.Errorf("dataplane.netns %q is not a valid namespace name", c.Dataplane.Netns))
 	}
 	if c.Dataplane.Enabled && c.Dataplane.DriftInterval < Duration(5*time.Second) {
 		errs = append(errs, errors.New("dataplane.drift_interval must be at least 5s"))

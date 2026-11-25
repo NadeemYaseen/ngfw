@@ -416,3 +416,56 @@ func TestGeoEnrichment(t *testing.T) {
 		t.Fatalf("enrichment: %+v", row)
 	}
 }
+
+// TestObservedDedup: with flowprobe on rx and tx of observed interfaces, a packet forwarded
+// between two observed interfaces is exported twice; the tx copy is dropped (ADR-0029 §2).
+func TestObservedDedup(t *testing.T) {
+	_, p, tbl, sink := setup(t)
+	names := map[uint32]string{1: "eth1", 2: "wan0", 3: "dmz0"}
+	c := New(Options{Logger: slog.New(slog.DiscardHandler), Registerer: prometheus.NewRegistry(),
+		Resolver: func(i uint32) string { return names[i] },
+		Observed: func(n string) bool { return n == "eth1" || n == "dmz0" }}) // wan0 is the NAT outside
+	flow := func(in, out uint32, dir uint8, dport uint16) []byte {
+		return rec(nil).u32(in).u32(out).u8(dir).u64(1).ntp(t0).ntp(t0).ip("10.0.1.5").ip("10.20.0.9").u8(6).u64(60).u16(40000).u16(dport).u16(2)
+	}
+	var b msgBuilder
+	b.template(256, flowTemplate)
+	b.data(256,
+		flow(1, ^uint32(0), 0, 1), // rx on eth1 (no egress yet): kept, out_if empty
+		flow(2, 1, 1, 2),          // tx on eth1 of a packet from the unobserved WAN: kept
+		flow(1, 3, 1, 3),          // tx on dmz0 of a packet already recorded at eth1 rx: dropped
+	)
+	c.Handle(b.bytes(uint32(t0.Unix()), 1), "169.254.255.1", p.DeviceID(), tbl)
+	p.Flush(context.Background(), "flows")
+	rows := sink.flows(t)
+	if len(rows) != 2 || rows[0].DstPort != 1 || rows[0].OutIf != "" || rows[1].DstPort != 2 || rows[1].InIf != "wan0" || rows[1].Exporter != "vpp" {
+		t.Fatalf("rows: %+v", rows)
+	}
+}
+
+// TestDataBeforeTemplate: VPP sends templates on a timer, so the first data after a start
+// arrives first. The collector holds it and decodes it when the template comes.
+func TestDataBeforeTemplate(t *testing.T) {
+	c, p, tbl, sink := setup(t)
+	var data msgBuilder
+	data.data(256, flowRec("10.0.1.5", "1.1.1.1", 40000, 443, 0, 3, 300))
+	c.Handle(data.bytes(uint32(t0.Unix()), 1), "169.254.255.1", p.DeviceID(), tbl)
+	p.Flush(context.Background(), "flows")
+	if n := len(sink.flows(t)); n != 0 {
+		t.Fatalf("decoded without a template: %d rows", n)
+	}
+	var tmpl msgBuilder
+	tmpl.template(256, flowTemplate)
+	c.Handle(tmpl.bytes(uint32(t0.Unix()), 2), "169.254.255.1", p.DeviceID(), tbl)
+	p.Flush(context.Background(), "flows")
+	rows := sink.flows(t)
+	if len(rows) != 1 || rows[0].DstPort != 443 || rows[0].Exporter != "vpp" {
+		t.Fatalf("after the template: %+v", rows)
+	}
+	// Replayed once only.
+	c.Handle(tmpl.bytes(uint32(t0.Unix()), 3), "169.254.255.1", p.DeviceID(), tbl)
+	p.Flush(context.Background(), "flows")
+	if n := len(sink.flows(t)); n != 1 {
+		t.Fatalf("replayed twice: %d rows", n)
+	}
+}

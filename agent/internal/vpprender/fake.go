@@ -82,6 +82,31 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		delete(st.Tables, op.Table)
 	case OpEnableNAT:
 		st.NAT.Enabled = true
+	case OpAddExport:
+		if st.Flows.Enabled {
+			return fmt.Errorf("flow export exists")
+		}
+		st.Flows.Enabled = true
+	case OpDelExport:
+		if len(st.Flows.Observe) > 0 {
+			return fmt.Errorf("flow export still used by flowprobe")
+		}
+		st.Flows = FlowExport{Observe: map[string]bool{}}
+	case OpFlowParams:
+		if len(st.Flows.Observe) > 0 {
+			return fmt.Errorf("flowprobe params cannot change while interfaces have the feature")
+		}
+		st.Flows.Active, st.Flows.Passive = op.Flows.Active, op.Flows.Passive
+	case OpAddFlowprobe:
+		if !exists || st.Flows.Observe[i.Name] || !st.Flows.Enabled {
+			return fmt.Errorf("add flowprobe %s: missing interface, export or duplicate", i.Name)
+		}
+		st.Flows.Observe[i.Name] = true
+	case OpDelFlowprobe:
+		if !st.Flows.Observe[i.Name] {
+			return fmt.Errorf("del flowprobe %s: not enabled", i.Name)
+		}
+		delete(st.Flows.Observe, i.Name)
 	case OpAddNAT, OpDelNAT:
 		return f.natOp(op)
 	case OpSetACL:
@@ -139,6 +164,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if st.NAT.Outputs[i.Name] || st.NAT.IfAddrs[i.Name] {
 			return fmt.Errorf("interface %s is still used by NAT", i.Name)
+		}
+		if st.Flows.Observe[i.Name] {
+			return fmt.Errorf("interface %s still has flowprobe", i.Name)
 		}
 		for _, r := range st.Routes {
 			if r.Interface == i.Name {

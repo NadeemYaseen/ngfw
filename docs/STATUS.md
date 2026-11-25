@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0028. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0029. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
 - **Next actions (Demo A, agreed 2026-11-25):** VPP renderer (AGT-03) → firewall and NAT
   compilers (FW-02, FW-03) → live flows → scripted KVM demo with Central. Management-page polish
   waits.
@@ -128,9 +128,29 @@ Update at the end of every working session. Newest entry first.
   - **Live test:** masquerade to a host with no route back, an allowed forward passes, a forward
     to a port the policy does not allow is blocked, a change is applied in place, removal is
     clean. Each live test passed twice on its own fresh VPP.
-- **Next:** live flows (VPP flowprobe → agent IPFIX collector → ClickHouse → dashboards), then a
-  scripted Demo A topology with Central pushing the policy. A lab host with nested KVM
-  (requested from the product owner, optional) would let the rehearsal run the virtio path.
+- **Live flows (TEL-03, ADR-0029).**
+  - **Export path:** VPP exports over a dedicated TAP into netns `dataplane`, in a reserved table,
+    and the collector binds inside the netns. The design's loopback and linux-cp variant was
+    measured not to work: VPP drops its own export as a spoofed local address.
+  - **Observation points:** flowprobe runs on every data-plane interface except NAT outside, so
+    rows carry inside addresses in both directions. The collector drops the transmit duplicate.
+  - **Late templates:** VPP sends templates only on its timer, so the first flows after a start
+    were lost. The collector now holds those packets and replays them once a template arrives.
+  - **Names:** rows carry logical interface names, resolved from the renderer.
+  - **One variant per interface:** flowprobe accepts only one per interface, so stage 1 exports
+    IPv4 only.
+  - **End to end with the real agent:** a policy and masquerade were committed through the API
+    (applied in 243 ms). A 200 KB download and pings went through firewall and NAT, and direct
+    access from the WAN was blocked. The agent inserted 4 flow rows, one per direction, with
+    the right byte counts, inside addresses, interface names and `exporter=vpp`.
+  - **ClickHouse:** the rows went to a recording stand-in, because this dev VM's virtual CPU
+    lacks the instructions ClickHouse needs ("Illegal instruction"). Dashboards against real
+    ClickHouse are still to be checked in CI or a lab host.
+  - **Not a bug:** a download that stopped at 16 KB turned out to be a test artifact (the
+    `nc -N` client sent its FIN first). No data-path problem.
+- **Next:** script Demo A end to end (`tools/vpp-dev` topology, the real agent enrolled in
+  Central, policy and NAT pushed from Central, traffic generator, flows), and pin the CI
+  ClickHouse image (it is `latest` today).
 
 ### 2026-11-23 — CEN-03 SAML 2.0 sign-in for Central (Claude)
 

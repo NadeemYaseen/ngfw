@@ -112,8 +112,45 @@ type State struct {
 	Interfaces map[string]Interface
 	Routes     map[RouteKey]Route
 	// ACLs are keyed by tag (gc:in:<interface>, gc:out:<interface>).
-	ACLs map[string][]ACLRule
-	NAT  NAT
+	ACLs  map[string][]ACLRule
+	NAT   NAT
+	Flows FlowExport
+}
+
+// Flow export to the agent's IPFIX collector (TEL-03, design 06 §3, ADR-0029): an export TAP whose
+// host end sits in the dataplane netns, the IPFIX exporter, flowprobe timers, and flowprobe on the
+// observed interfaces.
+const (
+	ExportTag     = TagPrefix + "export"
+	ExportHostIf  = "gc-ipfix"
+	ExportTable   = uint32(0xfffffff0) // reserved VRF table for the export link
+	ExportPort    = 4739
+	exportTapID   = 4090
+	exportPathMTU = 1450
+)
+
+var (
+	// ExportSrc is VPP's end of the export link; ExportCollector the collector's (in netns).
+	ExportSrc       = netip.MustParsePrefix("169.254.255.1/30")
+	ExportCollector = netip.MustParsePrefix("169.254.255.2/30")
+)
+
+// FlowExport is the desired flow-export configuration.
+type FlowExport struct {
+	Enabled bool
+	// Active and Passive are the flowprobe timers in seconds (design 06 §6).
+	Active, Passive uint32
+	// Observe are interfaces with flowprobe on receive and transmit.
+	Observe map[string]bool
+}
+
+func (f FlowExport) clone() FlowExport {
+	c := f
+	c.Observe = map[string]bool{}
+	for k := range f.Observe {
+		c.Observe[k] = true
+	}
+	return c
 }
 
 // NAT is the nat44-ed configuration (ADR-0028). The agent owns all of it except static mappings,
@@ -165,7 +202,7 @@ func (n NAT) clone() NAT {
 
 // NewState returns an empty state.
 func NewState() *State {
-	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, NAT: newNAT()}
+	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}}
 }
 
 // Clone returns a deep copy.
@@ -185,6 +222,7 @@ func (s *State) Clone() *State {
 		c.ACLs[k] = slices.Clone(v)
 	}
 	c.NAT = s.NAT.clone()
+	c.Flows = s.Flows.clone()
 	return c
 }
 

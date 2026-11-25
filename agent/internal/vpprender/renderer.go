@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -34,6 +35,8 @@ type Options struct {
 	Registerer prometheus.Registerer
 	// OnDrift is called after drift was found and repaired (events bus).
 	OnDrift func(ops []Op)
+	// Flows enables flow export to the agent's collector (ADR-0029).
+	Flows FlowOptions
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -49,9 +52,10 @@ type Renderer struct {
 	opts Options
 	log  *slog.Logger
 
-	mu      sync.Mutex // serialises reconciles
-	running *appconfig.Config
-	status  Status
+	mu       sync.Mutex // serialises reconciles
+	running  *appconfig.Config
+	status   Status
+	observed atomic.Pointer[map[string]bool]
 
 	opsTotal    prometheus.Counter
 	driftTotal  prometheus.Counter
@@ -110,6 +114,13 @@ func (r *Renderer) SetRunning(cfg *appconfig.Config) {
 	r.mu.Unlock()
 }
 
+// Observed reports whether flowprobe observes an interface, so the collector can drop the second
+// record of a packet seen on two observed interfaces (ADR-0029 §2).
+func (r *Renderer) Observed(name string) bool {
+	m := r.observed.Load()
+	return m != nil && (*m)[name]
+}
+
 // Status returns the last reconcile result.
 func (r *Renderer) Status() Status {
 	r.mu.Lock()
@@ -131,6 +142,13 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []
 	if probs.HasErrors() {
 		return nil, probs
 	}
+	compileFlows(want, r.opts.Flows)
+	defer func() {
+		if err == nil {
+			obs := want.Flows.Observe
+			r.observed.Store(&obs)
+		}
+	}()
 	dp, err := r.opts.Dataplane()
 	if err != nil {
 		return nil, appconfig.Problems{problem("/network", "dataplane.unavailable", "the data plane (VPP) is not running; the configuration cannot be applied: %v", err)}
