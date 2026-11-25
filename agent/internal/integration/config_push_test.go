@@ -43,7 +43,7 @@ func (f failingApplier) Apply(context.Context, *appconfig.Config, string, string
 }
 
 func TestConfigPushEndToEnd(t *testing.T) {
-	c, devAddr, caFP := startCentral(t)
+	c, devAddr, caFP := startCentral(t, "GENCORE_CENTRAL_HEARTBEAT_INTERVAL=15s")
 	ctx := context.Background()
 	quiet := slog.New(slog.DiscardHandler)
 
@@ -76,8 +76,8 @@ func TestConfigPushEndToEnd(t *testing.T) {
 		}
 		return reply
 	}
-	if r := beat(); r.DesiredVersion != 0 {
-		t.Fatalf("unmanaged device got a desired version: %+v", r)
+	if r := beat(); r.DesiredVersion != 0 || r.Interval != 15 {
+		t.Fatalf("unmanaged device: desired version or heartbeat interval wrong: %+v", r)
 	}
 
 	// Template from the factory document; assign; deploy.

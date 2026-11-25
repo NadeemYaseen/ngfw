@@ -148,9 +148,26 @@ Update at the end of every working session. Newest entry first.
     ClickHouse are still to be checked in CI or a lab host.
   - **Not a bug:** a download that stopped at 16 KB turned out to be a test artifact (the
     `nc -N` client sent its FIN first). No data-path problem.
-- **Next:** script Demo A end to end (`tools/vpp-dev` topology, the real agent enrolled in
-  Central, policy and NAT pushed from Central, traffic generator, flows), and pin the CI
-  ClickHouse image (it is `latest` today).
+- **Demo A scripted (`tools/demo/demo-a.sh`, runbook in `tools/demo/README.md`).**
+  - **What runs:** one command brings up PostgreSQL and Central, VPP 26.10 with a LAN client
+    plus web server and an "internet" host, and the real agent enrolled with an auto-approve
+    token. Central then pushes a template with the zone policy, masquerade and a port forward.
+  - **`traffic`:** checks seven connections against the policy, all through real VPP, and shows
+    the NAT source address.
+  - **`allow-smtp` / `block-smtp`:** change the template in Central and push it. It is applied
+    in about 20 s (two 10 s heartbeats).
+  - **`flows`:** shows the exported rows.
+  - **Two clean runs from nothing** were identical: `up` in 32 s, 7/7 checks, both pushes
+    applied, 10 flow rows.
+  - **Found while scripting:** `pg_isready` answers during PostgreSQL's first-boot temporary
+    server, so the script waits for a TCP query.
+  - **New:** `GENCORE_CENTRAL_HEARTBEAT_INTERVAL` (10 s to 1 h; default 60 s), covered by the
+    config-push integration test.
+  - **Not shown yet:** analytics dashboards need a real ClickHouse (this dev VM cannot run it;
+    pass `GENCORE_DEMO_CLICKHOUSE`), and denied traffic is not in flow records (FW-05).
+- **Next:** rehearse Demo A on a lab host with real ClickHouse and the Central/appliance UIs (the
+  analytics pages over live flows), pin the CI ClickHouse image (`latest` today), then Demo B
+  (DPI-01/02 nDPI plugin, IDS-01..03 Suricata steering).
 
 ### 2026-11-23 — CEN-03 SAML 2.0 sign-in for Central (Claude)
 

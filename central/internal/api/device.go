@@ -18,7 +18,8 @@ import (
 // certificate (ADR-0015 §4).
 const RoleDevice = "device"
 
-// HeartbeatInterval is what Central asks agents to use.
+// HeartbeatInterval is what Central asks agents to use unless Options.HeartbeatInterval says
+// otherwise. Agents accept 10 s to 1 h.
 const HeartbeatInterval = 60 * time.Second
 
 var deviceSecurity = []map[string][]string{{"deviceCert": {}}}
@@ -282,7 +283,7 @@ func (s *Server) deviceRoutes() []Route {
 				leaf := r.TLS.VerifiedChains[0][0]
 				life := leaf.NotAfter.Sub(leaf.NotBefore)
 				renew := leaf.NotAfter.Add(-life / 3)
-				reply := enroll.HeartbeatReply{RenewAfter: renew.UTC().Format(time.RFC3339), Interval: int(HeartbeatInterval / time.Second)}
+				reply := enroll.HeartbeatReply{RenewAfter: renew.UTC().Format(time.RFC3339), Interval: int(s.heartbeat / time.Second)}
 				if v, err := s.b.DesiredConfig(r.Context(), p.TokenID, false); err == nil {
 					reply.DesiredVersion, reply.DesiredHash = v.Version, v.ContentHash
 				} else if !errors.Is(err, store.ErrNotFound) {

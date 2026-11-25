@@ -349,7 +349,16 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 	} else {
 		log.Info("GENCORE_CENTRAL_RELEASE_DIR not set: the release service is disabled")
 	}
-	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel})
+	heartbeat := api.HeartbeatInterval
+	if v := os.Getenv("GENCORE_CENTRAL_HEARTBEAT_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 10*time.Second || d > time.Hour {
+			return fmt.Errorf("GENCORE_CENTRAL_HEARTBEAT_INTERVAL: %q must be a duration from 10s to 1h", v)
+		}
+		heartbeat = d
+	}
+	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel,
+		HeartbeatInterval: heartbeat})
 	// Audit forwarding targets are a shared setting; every replica reloads them each minute.
 	go func() {
 		host, _ := os.Hostname()

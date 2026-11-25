@@ -167,6 +167,7 @@ They then need no ClickHouse credentials. In compose, start ClickHouse with
 | `GENCORE_CENTRAL_DEVICE_LISTEN` | device listener address (default `:8443`) |
 | `GENCORE_CENTRAL_DEVICE_HOSTNAMES` | comma-separated names and IPs in the listener's certificate |
 | `GENCORE_CENTRAL_SECRETS_KEY_FILE` | 64 hex characters that seal TOTP and IdP client secrets; without it they cannot be stored |
+| `GENCORE_CENTRAL_HEARTBEAT_INTERVAL` | interval devices are asked to check in at (default `60s`, `10s`–`1h`); shorter means faster pushes, more load |
 | `GENCORE_CENTRAL_PUBLIC_URL` | external base URL; required for OIDC and SAML sign-in and security keys (WebAuthn relying party) |
 | `GENCORE_CENTRAL_CLICKHOUSE_URL`, `_USER`, `_PASSWORD_FILE` | telemetry store; enables the ingest gateway and ClickHouse migrations |
 

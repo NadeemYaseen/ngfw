@@ -291,6 +291,8 @@ type Options struct {
 	Alerts *alerting.Engine
 	// Release is the release service (nil: release routes answer 503).
 	Release *release.Service
+	// HeartbeatInterval is the interval devices are asked to use (default 60 s; 10 s to 1 h).
+	HeartbeatInterval time.Duration
 }
 
 // Server serves the operator API and the device listener.
@@ -304,6 +306,7 @@ type Server struct {
 	fwd        *syslogfwd.Forwarder
 	alerts     *alerting.Engine
 	release    *release.Service
+	heartbeat  time.Duration
 	touched    sync.Map // device id → time.Time of the last TouchTelemetry
 	oidc       oidcCache
 	samlKey    samlKeyCache
@@ -326,6 +329,10 @@ func New(o Options) *Server {
 	s := &Server{b: o.Backend, box: o.Seal, limiter: newIPLimiter(), ca: o.CA, log: log.With("component", "api"),
 		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
 		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, alerts: o.Alerts, release: o.Release, oidc: oidcCache{m: map[string]cachedProvider{}}}
+	s.heartbeat = o.HeartbeatInterval
+	if s.heartbeat < 10*time.Second || s.heartbeat > time.Hour {
+		s.heartbeat = HeartbeatInterval
+	}
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), s.auditRoutes()...), s.alertRoutes()...)...)
 	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(s.webauthnRoutes(), s.samlRoutes()...)...)
 	s.devRoutes = append(append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...), s.deviceReleaseRoutes()...)

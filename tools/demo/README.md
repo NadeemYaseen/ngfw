@@ -1,0 +1,76 @@
+# Demo A: Central manages a VPP firewall, end to end
+
+`demo-a.sh` builds and runs the whole product path on one Linux machine:
+
+- **Gencore Central** on PostgreSQL;
+- the real **gencore-agent**, enrolled in Central;
+- **VPP 26.10** from our `dataplane.yml` build, in the `tools/vpp-dev` container;
+- two test hosts in network namespaces.
+
+```text
+ h1  LAN client + web server        VPP firewall (agent-programmed)       h2  "Internet" server
+ 192.168.10.10 ── eth1 192.168.10.1 [zone lan] | [zone wan] eth2 198.51.100.1 ── 198.51.100.10
+                                                                     (no route back to the LAN)
+```
+
+## Run it
+
+Requirements: root, Docker, Go, Python 3, curl, and the VPP `.deb` files from a `dataplane.yml`
+run.
+
+```sh
+tools/demo/demo-a.sh up ~/vpp-debs   # about 30 s: build, VPP, Central, enrolment, policy push
+tools/demo/demo-a.sh traffic         # scripted connections, each marked pass/block against the policy
+tools/demo/demo-a.sh allow-smtp      # change the policy in Central, push it, show the effect
+tools/demo/demo-a.sh block-smtp      # and back
+tools/demo/demo-a.sh flows           # flow records exported by the appliance
+tools/demo/demo-a.sh status          # Central's view, and the state the agent programmed into VPP
+tools/demo/demo-a.sh down            # remove everything
+```
+
+Central's UI is at <http://127.0.0.1:18080/> and the appliance UI at <http://127.0.0.1:18082/>.
+Both use `admin` / `demo-admin-password-42`. The demo binds everything to 127.0.0.1. Use an SSH
+tunnel to show the UIs from another machine.
+
+## What each step shows
+
+1. **`up`: zero-touch onboarding.**
+   - An enrolment token comes from Central's API, the agent enrols with it, and the device
+     certificate is issued automatically.
+   - The appliance then appears as `active` in Central.
+   - Central pushes the policy (`demo-policy.py`) as a template. The agent commits it with
+     commit-confirmed and programs VPP.
+   - `status` then shows applied v1, no drift, the four zone ACLs, and the port forward.
+2. **`traffic`: the firewall enforces Central's policy.** All results come from real packets
+   through VPP:
+
+   | Connection | Policy | Expected |
+   |---|---|---|
+   | LAN → internet HTTPS, SSH, ping | LAN to Internet, masqueraded | pass |
+   | LAN → internet SMTP | Block outbound SMTP | block |
+   | Internet → WAN:80 | Web port forward to 192.168.10.10:80 | pass |
+   | Internet → WAN:22 | nothing published | block |
+   | Internet → LAN host directly | default deny | block |
+
+   The internet server reports the LAN client's address as 198.51.100.1, the WAN address. That
+   proves NAT.
+3. **`allow-smtp` / `block-smtp`: central change control.** The template changes in Central and is
+   deployed. The appliance applies the new version within two heartbeats (about 20 s, with the
+   demo's 10 s heartbeat), and the SMTP check flips. The rule change replaces only the affected
+   ACLs, in place.
+4. **`flows`: visibility.**
+   - VPP flowprobe records go through the agent's collector to the `flows` table.
+   - Each connection gives one row per direction, with inside addresses, logical interface
+     names and byte counts.
+   - The first rows appear about one template interval (20 s) after start-up.
+
+## What it does not show yet
+
+- **Dashboards over real ClickHouse.** Without `GENCORE_DEMO_CLICKHOUSE=http://host:8123`, flow
+  rows go to `flowsink.py`, which only records the agent's INSERTs and is not a database.
+  Give it a real ClickHouse with the `central/migrations/clickhouse` schema to show the analytics
+  pages.
+- **Denied traffic in flow records.** Blocked packets are dropped before flowprobe sees them.
+  Per-rule deny logging is FW-05.
+- **Performance.** af_packet ports in a container, not DPDK on the reference hardware (LAB-01).
+- **DPI, IPS, app control.** Those are Demo B.
