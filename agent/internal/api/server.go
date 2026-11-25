@@ -74,6 +74,8 @@ type Options struct {
 	Runner support.Runner
 	// Updates is the TUF updater (AGT-08) or why it is off.
 	Updates Updates
+	// Firewall is the live firewall state (FW-05); nil when the data-plane renderer is off.
+	Firewall FirewallSource
 	// Central is the device channel when the appliance is enrolled (nil = not enrolled).
 	Central CentralLink
 }

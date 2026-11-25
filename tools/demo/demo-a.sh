@@ -4,6 +4,8 @@
 #   tools/demo/demo-a.sh up <dir with the dataplane.yml VPP .debs>
 #   tools/demo/demo-a.sh traffic     # run the scripted traffic and show what passed or was blocked
 #   tools/demo/demo-a.sh flows       # show the flow records the appliance exported
+#   tools/demo/demo-a.sh rules       # per-rule hit counters from the data plane
+#   tools/demo/demo-a.sh connections # live connections with NAT translations; closes one to show it
 #   tools/demo/demo-a.sh allow-smtp  # change the policy in Central, push it, show the effect
 #   tools/demo/demo-a.sh block-smtp  # and back
 #   tools/demo/demo-a.sh status      # Central's view of the appliance
@@ -248,6 +250,51 @@ print(f"  {len(rows)} rows in total")
 EOF
 }
 
+agent_api() { # method path [body]: the appliance API as the demo admin
+	local tok
+	tok=$(curl -sf -X POST -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$ADMIN_PASSWORD\"}" "$AGENT_API/api/v1/auth/login" | json 'd["token"]')
+	curl -sf -X "$1" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' ${3:+--data "$3"} "$AGENT_API$2"
+}
+
+rules() {
+	say "Rule hits from the data plane (allow rules: connections opened; deny rules: packets dropped)"
+	agent_api GET /api/v1/firewall/rule-hits | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+print("  %-42s %9s %9s %9s" % ("rule", "hits", "input", "output"))
+for r in d["rules"]:
+    print("  %-42s %9d %9d %9d" % (r["name"][:42], r["packets"], r["in_packets"], r["out_packets"]))'
+}
+
+connections() {
+	say "Opening a long-running LAN → internet connection (port 7000)"
+	docker exec -d gc-vpp ip netns exec h2 sh -c 'nc -l -n -k -p 7000 > /tmp/h2-7000.out'
+	sleep 0.5
+	docker exec -d gc-vpp ip netns exec h1 sh -c 'i=0; while :; do echo tick-$i; i=$((i+1)); sleep 1; done | nc -n 198.51.100.10 7000'
+	sleep 3
+	say "Live connections tracked by the data plane"
+	agent_api GET /api/v1/firewall/connections > "$W/connections.json"
+	python3 -I - "$W/connections.json" <<'EOF'
+import json, sys
+d = json.load(open(sys.argv[1]))
+proto = {1: "icmp", 6: "tcp", 17: "udp"}
+print("  %-5s %-22s %-22s %-22s %7s %8s %5s %s" % ("proto", "inside", "remote", "translated as", "packets", "bytes", "idle", ""))
+for c in d["connections"]:
+    print("  %-5s %-22s %-22s %-22s %7d %8d %4ds %s" % (proto.get(c["proto"], c["proto"]), c["inside"], c["remote"], c["outside"],
+          c["packets"], c["bytes"], c["idle_seconds"], "port forward" if c["static"] else ""))
+print("  (" + d["note"] + ")")
+EOF
+	local key before after
+	key=$(python3 -I -c 'import json,sys; print(json.dumps([{"proto":c["proto"],"inside":c["inside"],"remote":c["remote"]} for c in json.load(open(sys.argv[1]))["connections"] if c["remote"].endswith(":7000")][0]))' "$W/connections.json")
+	before=$(docker exec gc-vpp sh -c 'wc -l < /tmp/h2-7000.out')
+	say "Closing the port-7000 connection from the appliance API"
+	agent_api POST /api/v1/firewall/connections/close "$key" >/dev/null
+	sleep 4
+	after=$(docker exec gc-vpp sh -c 'wc -l < /tmp/h2-7000.out')
+	echo "  the server had received $before lines before the close and $after lines 4 s later"
+	[ "$before" = "$after" ] && echo "  → the connection was ended" || echo "  → still receiving (unexpected)"
+}
+
 applied_version() {
 	api GET "/api/v1/devices/$(cat "$W/device.id")" | json '"%s %s" % (d["config"]["applied_version"], d["config"]["status"])'
 }
@@ -298,6 +345,8 @@ up) up "${2:-}" ;;
 traffic) traffic ;;
 flows) flows ;;
 status) status ;;
+rules) rules ;;
+connections) connections ;;
 allow-smtp) change allow ;;
 block-smtp) change block ;;
 _applied) applied_version ;;

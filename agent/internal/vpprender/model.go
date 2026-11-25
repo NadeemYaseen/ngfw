@@ -118,6 +118,9 @@ type State struct {
 	// Zones maps interfaces to policy zones. It is compiled, never read back from VPP: flow
 	// records use it (ADR-0029 §6).
 	Zones map[string]string
+	// ACLOrigins says, per ACL tag and entry, which policy rule (or built-in part) produced the
+	// entry. Compile-only, for rule hit counters (ADR-0030 §1).
+	ACLOrigins map[string][]string
 }
 
 // Flow export to the agent's IPFIX collector (TEL-03, design 06 §3, ADR-0029): an export TAP whose

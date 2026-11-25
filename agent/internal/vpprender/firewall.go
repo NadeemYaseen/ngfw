@@ -86,6 +86,7 @@ func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
 		}
 	}
 	st.Zones = map[string]string{}
+	st.ACLOrigins = map[string][]string{}
 	for n, z := range c.zoneOf {
 		if z != "" {
 			st.Zones[n] = z
@@ -99,9 +100,10 @@ func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
 	}
 	for _, n := range st.ordered() {
 		i := st.Interfaces[n]
-		in, out := c.interfaceACLs(i)
+		in, out, inOrigin, outOrigin := c.interfaceACLs(i)
 		i.InACL, i.OutACL = inTag(n), outTag(n)
 		st.ACLs[i.InACL], st.ACLs[i.OutACL] = in, out
+		st.ACLOrigins[i.InACL], st.ACLOrigins[i.OutACL] = inOrigin, outOrigin
 		st.Interfaces[n] = i
 	}
 	return c.probs
@@ -410,10 +412,25 @@ func (c *fwCompiler) preamble(table uint32, input bool) []ACLRule {
 	return r
 }
 
-// interfaceACLs compiles the input and output ACL of one interface (ADR-0027 §1, §5).
-func (c *fwCompiler) interfaceACLs(i Interface) (in, out []ACLRule) {
+// Origins of ACL entries that do not come from a policy rule (ADR-0030 §1).
+const (
+	OriginPreamble = "preamble"
+	OriginDefault  = "default"
+	OriginIntra    = "intra:" // + zone
+)
+
+// interfaceACLs compiles the input and output ACL of one interface (ADR-0027 §1, §5). The origin
+// slices say, per entry, which policy rule (by id) or built-in part produced it.
+func (c *fwCompiler) interfaceACLs(i Interface) (in, out []ACLRule, inOrigin, outOrigin []string) {
 	zone := c.zoneOf[i.Name]
+	mark := func(origin []string, rules []ACLRule, what string) []string {
+		for len(origin) < len(rules) {
+			origin = append(origin, what)
+		}
+		return origin
+	}
 	in, out = c.preamble(i.Table, true), c.preamble(i.Table, false)
+	inOrigin, outOrigin = mark(nil, in, OriginPreamble), mark(nil, out, OriginPreamble)
 	any := []netip.Prefix{all4, all6}
 	for _, r := range c.pol.Rules {
 		if !r.Enabled {
@@ -430,6 +447,7 @@ func (c *fwCompiler) interfaceACLs(i Interface) (in, out []ACLRule) {
 					in = emit(in, act, src, intersect(dst, c.zoneSet(i.Table, to)), svcs)
 				}
 			}
+			inOrigin = mark(inOrigin, in, r.ID)
 		}
 		// Output: the interface is the destination zone; the source zone is by address.
 		if inZones(r.To, zone) {
@@ -440,6 +458,7 @@ func (c *fwCompiler) interfaceACLs(i Interface) (in, out []ACLRule) {
 					out = emit(out, act, intersect(src, c.zoneSet(i.Table, from)), dst, svcs)
 				}
 			}
+			outOrigin = mark(outOrigin, out, r.ID)
 		}
 	}
 	if zone != "" {
@@ -450,9 +469,10 @@ func (c *fwCompiler) interfaceACLs(i Interface) (in, out []ACLRule) {
 		own := c.zoneSet(i.Table, zone)
 		in = emit(in, intra, any, own, anyService)
 		out = emit(out, intra, own, any, anyService)
+		inOrigin, outOrigin = mark(inOrigin, in, OriginIntra+zone), mark(outOrigin, out, OriginIntra+zone)
 	}
 	def := actionOf(c.pol.Defaults.InterZoneAction)
 	in = emit(in, def, any, any, anyService)
 	out = emit(out, def, any, any, anyService)
-	return in, out
+	return in, out, mark(inOrigin, in, OriginDefault), mark(outOrigin, out, OriginDefault)
 }

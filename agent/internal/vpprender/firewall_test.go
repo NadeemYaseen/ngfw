@@ -336,3 +336,60 @@ func TestFirewallScale(t *testing.T) {
 		t.Errorf("compile took %s, budget 1 s", took)
 	}
 }
+
+// TestRuleHits folds per-entry counters into policy rules: max of the two enforcement points.
+func TestRuleHits(t *testing.T) {
+	fake := NewFakeDataplane("eth1", "eth2")
+	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }})
+	cfg := fwConfig()
+	if err := r.Apply(t.Context(), cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := Compile(cfg, fwPorts)
+	index := map[string]uint32{}
+	counters := map[uint32][]Counter{}
+	n := uint32(0)
+	for tag, origins := range st.ACLOrigins {
+		index[tag] = n
+		cs := make([]Counter, len(origins))
+		seen := map[string]bool{}
+		for k, o := range origins {
+			if seen[o] { // one rule compiles to several entries; count on the first only
+				continue
+			}
+			seen[o] = true
+			switch {
+			case o == "1" && strings.HasPrefix(tag, "gc:in:"): // "lan out": 3 connections seen at LAN input
+				cs[k] = Counter{3, 180}
+			case o == "1": // ... and at WAN output
+				cs[k] = Counter{3, 180}
+			case o == "2" && strings.HasPrefix(tag, "gc:out:"): // "publish web": a port forward, output only
+				cs[k] = Counter{2, 120}
+			case o == OriginDefault && tag == "gc:in:eth2": // 5 packets dropped by default from the WAN
+				cs[k] = Counter{5, 300}
+			}
+		}
+		counters[n] = cs
+		n++
+	}
+	hits := r.RuleHits(counters, func(tag string) (uint32, bool) { i, ok := index[tag]; return i, ok })
+	got := map[string]RuleHit{}
+	for _, h := range hits {
+		got[h.ID] = h
+	}
+	if h := got["1"]; h.Packets != 3 || h.InPackets != 3 || h.OutPackets != 3 || h.Name != "lan out" {
+		t.Errorf("lan out: %+v", h)
+	}
+	if h := got["2"]; h.Packets != 2 || h.InPackets != 0 || h.OutPackets != 2 {
+		t.Errorf("publish web: %+v", h)
+	}
+	if h := got[OriginDefault]; h.Packets != 5 {
+		t.Errorf("default: %+v", h)
+	}
+	if _, ok := got["6"]; ok {
+		t.Error("disabled rule listed")
+	}
+	if hits[0].ID != "1" || hits[len(hits)-1].ID != OriginDefault {
+		t.Errorf("order: first %s last %s", hits[0].ID, hits[len(hits)-1].ID)
+	}
+}

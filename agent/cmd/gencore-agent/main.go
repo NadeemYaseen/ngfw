@@ -277,7 +277,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -357,7 +357,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -394,6 +394,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Analytics:       analyticsClient(cfg, log),
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
+		Firewall:        firewall,
 		Central:         link,
 		EngineRoot:      cfg.Renderers.Root,
 		Runner:          render.ExecRunner{},
@@ -433,6 +434,88 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		defer auditLog.Close()
 		return srv.Serve(ctx, ln, tlsConf)
 	}, nil
+}
+
+// firewallSource serves the firewall API from the renderer, the current VPP adapter and the stats
+// segment (FW-05, ADR-0030).
+type firewallSource struct {
+	dp    *dataplaneLink
+	stats *vppconn.Stats
+}
+
+func firewallFor(dp *dataplaneLink, stats *vppconn.Stats) api.FirewallSource {
+	if dp == nil {
+		return nil // keep the interface nil: the API then answers dataplane.unavailable
+	}
+	return firewallSource{dp: dp, stats: stats}
+}
+
+func (f firewallSource) vpp() (*vpprender.GoVPP, error) {
+	if g := f.dp.current.Load(); g != nil {
+		return g, nil
+	}
+	return nil, vpprender.ErrUnavailable
+}
+
+func (f firewallSource) RuleHits(ctx context.Context) ([]api.RuleHit, error) {
+	g, err := f.vpp()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := f.stats.ACLMatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	counters := make(map[uint32][]vpprender.Counter, len(raw))
+	for idx, cs := range raw {
+		out := make([]vpprender.Counter, len(cs))
+		for k, c := range cs {
+			out[k] = vpprender.Counter{Packets: c.Packets, Bytes: c.Bytes}
+		}
+		counters[idx] = out
+	}
+	hits := f.dp.r.RuleHits(counters, g.ACLIndex)
+	out := make([]api.RuleHit, 0, len(hits))
+	for _, h := range hits {
+		out = append(out, api.RuleHit{ID: h.ID, Name: h.Name, Packets: h.Packets, Bytes: h.Bytes, InPackets: h.InPackets, OutPackets: h.OutPackets})
+	}
+	return out, nil
+}
+
+func (f firewallSource) Connections(ctx context.Context) ([]api.Connection, error) {
+	g, err := f.vpp()
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := g.NATSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.Connection, 0, len(sessions))
+	for _, s := range sessions {
+		if s.TimedOut {
+			continue
+		}
+		out = append(out, api.Connection{ConnectionKey: api.ConnectionKey{Proto: s.Proto, Inside: s.Inside.String(), Remote: s.Remote.String()},
+			Outside: s.Outside.String(), Packets: s.Packets, Bytes: s.Bytes, IdleSeconds: s.IdleSeconds, Static: s.Static, Source: "nat"})
+	}
+	return out, nil
+}
+
+func (f firewallSource) CloseConnection(ctx context.Context, k api.ConnectionKey) error {
+	g, err := f.vpp()
+	if err != nil {
+		return err
+	}
+	in, err := netip.ParseAddrPort(k.Inside)
+	if err != nil {
+		return err
+	}
+	rem, err := netip.ParseAddrPort(k.Remote)
+	if err != nil {
+		return err
+	}
+	return g.CloseNATSession(ctx, k.Proto, in, rem)
 }
 
 // setupDataplane builds the VPP renderer (AGT-03, ADR-0026). Every (re)connect registers the

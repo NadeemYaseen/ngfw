@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"go.fd.io/govpp/adapter"
 	"go.fd.io/govpp/adapter/statsclient"
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/core"
@@ -76,6 +77,60 @@ type Stats struct {
 	socket string
 	mu     sync.Mutex
 	conn   *core.StatsConnection
+	raw    adapter.StatsAPI // generic counters (/acl/<n>/matches) need the raw adapter
+}
+
+// RuleCounter is a per-ACL-rule match counter (FW-05, ADR-0030).
+type RuleCounter struct {
+	Packets, Bytes uint64
+}
+
+// ACLMatches returns the match counters of every ACL, by acl_index then rule index, summed over
+// workers. The counters only count once acl_stats_intf_counters_enable is on (the renderer does
+// it on every connect). Packets matched by an existing session are not counted: for permit rules
+// the counter is the packets that opened connections, for deny rules the packets dropped.
+func (s *Stats) ACLMatches(ctx context.Context) (map[uint32][]RuleCounter, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.raw == nil {
+		c := statsclient.NewStatsClient(s.socket)
+		if err := c.Connect(); err != nil {
+			return nil, fmt.Errorf("vpp stats %s: %w", s.socket, err)
+		}
+		s.raw = c
+	}
+	entries, err := s.raw.DumpStats(`^/acl/[0-9]+/matches$`)
+	if err != nil {
+		_ = s.raw.Disconnect()
+		s.raw = nil
+		return nil, fmt.Errorf("vpp stats: acl matches: %w", err)
+	}
+	out := map[uint32][]RuleCounter{}
+	for _, e := range entries {
+		var idx uint32
+		if _, err := fmt.Sscanf(string(e.Name), "/acl/%d/matches", &idx); err != nil {
+			continue
+		}
+		data, ok := e.Data.(adapter.CombinedCounterStat)
+		if !ok {
+			continue
+		}
+		var sums []RuleCounter
+		for _, perThread := range data {
+			for rule, c := range perThread {
+				for len(sums) <= rule {
+					sums = append(sums, RuleCounter{})
+				}
+				sums[rule].Packets += c.Packets()
+				sums[rule].Bytes += c.Bytes()
+			}
+		}
+		out[idx] = sums
+	}
+	return out, nil
 }
 
 // NewStats creates a lazy stats reader for the given stats socket path.
@@ -99,6 +154,10 @@ func (s *Stats) ensure() (*core.StatsConnection, error) {
 }
 
 func (s *Stats) drop() {
+	if s.raw != nil {
+		_ = s.raw.Disconnect()
+		s.raw = nil
+	}
 	if s.conn != nil {
 		s.conn.Disconnect()
 		s.conn = nil

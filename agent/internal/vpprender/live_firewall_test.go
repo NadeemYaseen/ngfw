@@ -212,6 +212,31 @@ func TestLiveNAT(t *testing.T) {
 	check("NAT", "wan:8081 → h1:5001 (policy does not allow 5001)", tcp("h2", "10.0.2.1", "8081"), false)
 	check("NAT", "wan → h1 private address", tcp("h2", "10.0.1.2", "5000"), false)
 
+	// Live connection table (FW-05, ADR-0030 §2): the masqueraded connection is listed with its
+	// translation, and closing it removes it.
+	find := func() (NATSession, bool) {
+		ss, err := vpp.NATSessions(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range ss {
+			if s.Proto == 6 && s.Inside.Addr().String() == "10.0.1.2" && s.Remote.String() == "10.0.2.2:5001" && !s.Static {
+				return s, true
+			}
+		}
+		return NATSession{}, false
+	}
+	s, ok := find()
+	if !ok || s.Outside.Addr().String() != "10.0.2.1" || s.Packets == 0 {
+		t.Fatalf("masqueraded session not listed: %+v %t", s, ok)
+	}
+	if err := vpp.CloseNATSession(ctx, 6, s.Inside, s.Remote); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := find(); ok {
+		t.Fatal("session still listed after close")
+	}
+
 	apply(cfg(true, 5001)) // fwd-a now targets a port the policy does not allow
 	check("forward changed", "wan:8080 → h1:5001", tcp("h2", "10.0.2.1", "8080"), false)
 	if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {

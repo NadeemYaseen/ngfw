@@ -31,6 +31,9 @@
       "name": "events"
     },
     {
+      "name": "firewall"
+    },
+    {
       "name": "system"
     }
   ],
@@ -2264,6 +2267,127 @@
         "x-gencore-websocket": true
       }
     },
+    "/api/v1/firewall/connections": {
+      "get": {
+        "operationId": "firewall.connections",
+        "summary": "Live connections tracked by the data plane, with NAT translations",
+        "description": "Stage 1 lists connections through NAT (nat44-ed sessions); see note (ADR-0030 §3).",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
+    "/api/v1/firewall/connections/close": {
+      "post": {
+        "operationId": "firewall.connection_close",
+        "summary": "End one live connection",
+        "description": "Deletes the connection's NAT session; its replies can no longer be translated. 404 when no such connection exists.",
+        "tags": [
+          "firewall"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:commit",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/firewall/rule-hits": {
+      "get": {
+        "operationId": "firewall.rule_hits",
+        "summary": "Per-rule hit counters from the data plane",
+        "description": "For allow rules: connections opened; for deny rules: packets dropped. Built-in parts (preamble, intra-zone, default) are listed after the policy rules. Counters restart with VPP (ADR-0030).",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleHitsInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "meta.openapi",
@@ -4220,6 +4344,93 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "Connection": {
+        "properties": {
+          "proto": {
+            "type": "integer"
+          },
+          "inside": {
+            "type": "string",
+            "description": "Inside address:port"
+          },
+          "remote": {
+            "type": "string",
+            "description": "Remote (external) address:port"
+          },
+          "outside": {
+            "type": "string",
+            "description": "Translated (outside) address:port"
+          },
+          "packets": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "idle_seconds": {
+            "type": "integer"
+          },
+          "static": {
+            "type": "boolean",
+            "description": "Port forward (static mapping)"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "nat"
+            ],
+            "description": "Where the data plane tracks it"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proto",
+          "inside",
+          "remote"
+        ]
+      },
+      "ConnectionKey": {
+        "properties": {
+          "proto": {
+            "type": "integer"
+          },
+          "inside": {
+            "type": "string",
+            "description": "Inside address:port"
+          },
+          "remote": {
+            "type": "string",
+            "description": "Remote (external) address:port"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proto",
+          "inside",
+          "remote"
+        ]
+      },
+      "ConnectionsInfo": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/Connection"
+            },
+            "type": "array"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "CustomApp": {
         "properties": {
           "name": {
@@ -6080,6 +6291,53 @@
           "to",
           "action"
         ]
+      },
+      "RuleHit": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Policy rule id, or preamble, default, intra:\u003czone\u003e"
+          },
+          "name": {
+            "type": "string"
+          },
+          "packets": {
+            "type": "integer",
+            "description": "Packets that matched the rule rather than an existing connection: connection openings for allow rules, dropped packets for deny rules"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "in_packets": {
+            "type": "integer",
+            "description": "Count at the input enforcement point"
+          },
+          "out_packets": {
+            "type": "integer",
+            "description": "Count at the output enforcement point"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RuleHitsInfo": {
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleHit"
+            },
+            "type": "array"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "Schedule": {
         "properties": {

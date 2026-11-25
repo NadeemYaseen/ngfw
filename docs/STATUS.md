@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0029. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0030. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
 - **Next actions (Demo A, agreed 2026-11-25):** VPP renderer (AGT-03) → firewall and NAT
   compilers (FW-02, FW-03) → live flows → scripted KVM demo with Central. Management-page polish
   waits.
@@ -197,8 +197,29 @@ Update at the end of every working session. Newest entry first.
   - **Not covered:** NAT translations are not in sessions yet. flowprobe has no NAT fields; that
     needs the Gencore IEs (DPI-05) or a NAT session dump. Central's analytics need its own
     ClickHouse ingest path (ADR-0020): in this demo the agent writes to ClickHouse directly.
-- **Next:** live connection table (FW-05: current ACL/NAT sessions from VPP, per-rule hit
-  counters, deny logging), then Demo B (DPI-01/02, IDS-01..03).
+- **FW-05 live firewall state (ADR-0030).**
+  - **Measured first:** the ACL plugin exposes no session list (only a raw per-index hex dump).
+    Per-entry `/acl/<n>/matches` counters exist but need `acl_stats_intf_counters_enable`.
+    nat44-ed sessions can be dumped and deleted.
+  - **Built:**
+    - per-rule hits, from compile-time entry origins and the larger of the two enforcement
+      points;
+    - a live NAT connection table with translations;
+    - an audited close;
+    - API `firewall.rule_hits`, `firewall.connections`, `firewall.connection_close`;
+    - demo steps `rules` and `connections`.
+  - **Demo results:** "Block outbound SMTP" shows 3 dropped packets, "LAN to Internet" 3
+    connections, and the port forward 1 connection (output point). A long-running connection is
+    listed, closed, and the server stops receiving.
+  - **Tests:** the live NAT test lists and closes a masqueraded session. A unit test covers the
+    hit aggregation.
+  - **Not covered:** connections without NAT are not listed live, and denies are counted but
+    not logged per connection. Both need FW-08.
+- **Lab VMs from the product owner:** 192.168.2.59 and 192.168.2.170. Both are fresh Ubuntu
+  24.04 with 8 vCPU, 7 GB RAM, 295 GB disk, the host CPU with VMX, root SSH by key, and one NIC.
+  Plan: the nested-KVM `tools/lab` on .59 (virtio/DPDK path), the Demo A host on .170.
+- **Next:** set up the lab VMs, the UI for rule hits and connections (UI-04), then Demo B
+  (DPI-01/02, IDS-01..03).
 
 ### 2026-11-23 — CEN-03 SAML 2.0 sign-in for Central (Claude)
 

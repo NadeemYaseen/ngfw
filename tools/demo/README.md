@@ -21,6 +21,8 @@ run.
 ```sh
 tools/demo/demo-a.sh up ~/vpp-debs   # about 30 s: build, VPP, Central, enrolment, policy push
 tools/demo/demo-a.sh traffic         # scripted connections, each marked pass/block against the policy
+tools/demo/demo-a.sh rules           # per-rule hit counters from the data plane
+tools/demo/demo-a.sh connections     # live NAT'd connections; opens one, closes it, shows it ended
 tools/demo/demo-a.sh allow-smtp      # change the policy in Central, push it, show the effect
 tools/demo/demo-a.sh block-smtp      # and back
 tools/demo/demo-a.sh flows           # flow records exported by the appliance
@@ -64,6 +66,13 @@ tunnel to show the UIs from another machine.
      names and byte counts.
    - The first rows appear about one template interval (20 s) after start-up.
 
+5. **`rules` and `connections`: the firewall's live state (FW-05).**
+   - `rules` shows hits per policy rule: connections opened for allow rules, packets dropped
+     for deny rules.
+   - `connections` lists the live connections through NAT with their translations, port
+     forwards included. It opens a long-running connection, closes it from the appliance API,
+     and shows that the server stopped receiving.
+
 ## What it does not show yet
 
 - **ClickHouse on CPUs that cannot run it.** `up` starts ClickHouse 25.8.33.6 with the
@@ -72,7 +81,8 @@ tunnel to show the UIs from another machine.
   existing server instead. ClickHouse needs SSE4.2 and PCLMULQDQ: in a VM with a generic virtual
   CPU (QEMU's default model), set the CPU type to `host`. Without them, rows go to `flowsink.py`,
   which only records the INSERTs.
-- **Denied traffic in flow records.** Blocked packets are dropped before flowprobe sees them.
-  Per-rule deny logging is FW-05.
+- **Denied traffic per connection.** Blocked packets are counted per rule (`rules`) but not
+  logged per connection. Live connections without NAT are not listed. Both need gfw v2
+  (FW-08, ADR-0030).
 - **Performance.** af_packet ports in a container, not DPDK on the reference hardware (LAB-01).
 - **DPI, IPS, app control.** Those are Demo B.

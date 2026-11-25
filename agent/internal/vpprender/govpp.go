@@ -54,6 +54,17 @@ type GoVPP struct {
 	hasExport bool
 }
 
+// aclIndex returns the VPP acl_index of an owned ACL tag.
+func (g *GoVPP) aclIndex(tag string) (uint32, bool) {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	i, ok := g.acls[tag]
+	return i, ok
+}
+
+// ACLIndex is aclIndex for rule hit counters (ADR-0030 §1).
+func (g *GoVPP) ACLIndex(tag string) (uint32, bool) { return g.aclIndex(tag) }
+
 // Name returns the logical name of a VPP interface index for flow records ("" if not owned).
 func (g *GoVPP) Name(idx uint32) string {
 	g.mu.RLock()
@@ -64,7 +75,12 @@ func (g *GoVPP) Name(idx uint32) string {
 // NewGoVPP binds to a connection and registers the agent's route source. Source ids are not
 // stable across VPP restarts, so call it again after every reconnect.
 func NewGoVPP(ctx context.Context, conn api.Connection) (*GoVPP, error) {
-	g := &GoVPP{conn: conn, Netns: "dataplane", index: map[string]interface_types.InterfaceIndex{}, names: map[interface_types.InterfaceIndex]string{}}
+	g := &GoVPP{conn: conn, Netns: "dataplane", index: map[string]interface_types.InterfaceIndex{}, names: map[interface_types.InterfaceIndex]string{},
+		acls: map[string]uint32{}}
+	// Per-rule match counters for rule hits (ADR-0030 §1); idempotent, and lost on a VPP restart.
+	if _, err := acl.NewServiceClient(conn).ACLStatsIntfCountersEnable(ctx, &acl.ACLStatsIntfCountersEnable{Enable: true}); err != nil {
+		return nil, fmt.Errorf("enable ACL counters: %w", err)
+	}
 	fc := fib.NewServiceClient(conn)
 	stream, err := fc.FibSourceDump(ctx, &fib.FibSourceDump{})
 	if err != nil {
@@ -203,7 +219,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 
 	// ACLs tagged gc: and the per-interface bindings (ADR-0027 §7).
 	ac := acl.NewServiceClient(g.conn)
-	g.acls = map[string]uint32{}
+	acls := map[string]uint32{}
 	tagOf := map[uint32]string{}
 	ads, err := ac.ACLDump(ctx, &acl.ACLDump{ACLIndex: noInterface})
 	if err != nil {
@@ -218,13 +234,16 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		if !strings.HasPrefix(a.Tag, TagPrefix) {
 			continue
 		}
-		g.acls[a.Tag] = a.ACLIndex
+		acls[a.Tag] = a.ACLIndex
 		rules := make([]ACLRule, 0, len(a.R))
 		for _, r := range a.R {
 			rules = append(rules, fromACLRule(r))
 		}
 		st.ACLs[a.Tag] = rules
 	}
+	g.mu.Lock()
+	g.acls = acls
+	g.mu.Unlock()
 	bound := map[interface_types.InterfaceIndex][2]string{}
 	bds, err := ac.ACLInterfaceListDump(ctx, &acl.ACLInterfaceListDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
 	if err != nil {
@@ -408,14 +427,16 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 	case OpSetACL:
 		return g.setACL(ctx, op.ACL, op.Rules)
 	case OpDelACL:
-		idx, ok := g.acls[op.ACL]
+		idx, ok := g.aclIndex(op.ACL)
 		if !ok {
 			return fmt.Errorf("acl %s is not known to VPP", op.ACL)
 		}
 		if _, err := acl.NewServiceClient(g.conn).ACLDel(ctx, &acl.ACLDel{ACLIndex: idx}); err != nil {
 			return err
 		}
+		g.mu.Lock()
 		delete(g.acls, op.ACL)
+		g.mu.Unlock()
 		return nil
 	case OpBindACL:
 		return g.bindACL(ctx, op.Interface)
@@ -625,7 +646,7 @@ func fromACLRule(r acl_types.ACLRule) ACLRule {
 
 // setACL creates the ACL or replaces it in place, which the plugin does atomically.
 func (g *GoVPP) setACL(ctx context.Context, tag string, rules []ACLRule) error {
-	idx, ok := g.acls[tag]
+	idx, ok := g.aclIndex(tag)
 	if !ok {
 		idx = noInterface
 	}
@@ -637,7 +658,9 @@ func (g *GoVPP) setACL(ctx context.Context, tag string, rules []ACLRule) error {
 	if err != nil {
 		return fmt.Errorf("acl %s (%d rules): %w", tag, len(rs), err)
 	}
+	g.mu.Lock()
 	g.acls[tag] = reply.ACLIndex
+	g.mu.Unlock()
 	return nil
 }
 
@@ -652,7 +675,7 @@ func (g *GoVPP) bindACL(ctx context.Context, i Interface) error {
 		if tag == "" {
 			continue
 		}
-		idx, ok := g.acls[tag]
+		idx, ok := g.aclIndex(tag)
 		if !ok {
 			return fmt.Errorf("acl %s is not known to VPP", tag)
 		}
@@ -875,4 +898,57 @@ func (g *GoVPP) flowprobe(ctx context.Context, name string, add bool) error {
 		return fmt.Errorf("flowprobe on %s: %w", name, err)
 	}
 	return nil
+}
+
+// ---- live NAT connections (FW-05, ADR-0030 §2)
+
+// NATSession is one nat44-ed session: a live connection through NAT.
+type NATSession struct {
+	Proto            uint8
+	Inside, Outside  netip.AddrPort
+	Remote           netip.AddrPort // the external host
+	Packets, Bytes   uint64
+	IdleSeconds      uint64
+	Static, TimedOut bool
+}
+
+// NATSessions lists live NAT sessions (users first, then each user's sessions).
+func (g *GoVPP) NATSessions(ctx context.Context) ([]NATSession, error) {
+	nc := nat.NewServiceClient(g.conn)
+	us, err := nc.Nat44UserDump(ctx, &nat.Nat44UserDump{})
+	if err != nil {
+		return nil, err
+	}
+	users, err := collect(us.Recv)
+	if err != nil {
+		return nil, fmt.Errorf("nat44_user_dump: %w", err)
+	}
+	var out []NATSession
+	for _, u := range users {
+		ss, err := nc.Nat44UserSessionV3Dump(ctx, &nat.Nat44UserSessionV3Dump{IPAddress: u.IPAddress, VrfID: u.VrfID})
+		if err != nil {
+			return nil, err
+		}
+		sessions, err := collect(ss.Recv)
+		if err != nil {
+			return nil, fmt.Errorf("nat44_user_session_v3_dump: %w", err)
+		}
+		for _, d := range sessions {
+			out = append(out, NATSession{Proto: uint8(d.Protocol),
+				Inside:  netip.AddrPortFrom(netip.AddrFrom4(d.InsideIPAddress), d.InsidePort),
+				Outside: netip.AddrPortFrom(netip.AddrFrom4(d.OutsideIPAddress), d.OutsidePort),
+				Remote:  netip.AddrPortFrom(netip.AddrFrom4(d.ExtHostAddress), d.ExtHostPort),
+				Packets: uint64(d.TotalPkts), Bytes: d.TotalBytes, IdleSeconds: d.TimeSinceLastHeard,
+				Static: d.Flags&nat_types.NAT_IS_STATIC != 0, TimedOut: d.IsTimedOut})
+		}
+	}
+	return out, nil
+}
+
+// CloseNATSession deletes one NAT session by its inside endpoint and remote host. Replies of a
+// masqueraded connection can then no longer be translated, which ends the connection.
+func (g *GoVPP) CloseNATSession(ctx context.Context, proto uint8, inside, remote netip.AddrPort) error {
+	_, err := nat.NewServiceClient(g.conn).Nat44DelSession(ctx, &nat.Nat44DelSession{Address: inside.Addr().As4(), Protocol: proto, Port: inside.Port(),
+		Flags: nat_types.NAT_IS_INSIDE | nat_types.NAT_IS_EXT_HOST_VALID, ExtHostAddress: remote.Addr().As4(), ExtHostPort: remote.Port()})
+	return err
 }

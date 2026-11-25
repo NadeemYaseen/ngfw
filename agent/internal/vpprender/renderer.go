@@ -57,6 +57,7 @@ type Renderer struct {
 	status   Status
 	observed atomic.Pointer[map[string]bool]
 	zones    atomic.Pointer[map[string]string]
+	origins  atomic.Pointer[appliedRules]
 
 	opsTotal    prometheus.Counter
 	driftTotal  prometheus.Counter
@@ -158,6 +159,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []
 			obs, zones := want.Flows.Observe, want.Zones
 			r.observed.Store(&obs)
 			r.zones.Store(&zones)
+			r.origins.Store(newAppliedRules(cfg, want))
 		}
 	}()
 	dp, err := r.opts.Dataplane()
