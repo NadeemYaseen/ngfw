@@ -18,8 +18,9 @@
 # Central (PostgreSQL in a container) enrols the real gencore-agent, then pushes the policy:
 # LAN → WAN allowed except SMTP, masquerade behind the WAN address, WAN:80 forwarded to the LAN
 # web server, everything else from the WAN blocked. Flow records go from VPP flowprobe through
-# the agent's collector to ClickHouse: GENCORE_DEMO_CLICKHOUSE=http://host:8123 for a real one,
-# otherwise to tools/demo/flowsink.py, which only records the INSERTs.
+# the agent's collector to ClickHouse: GENCORE_DEMO_CLICKHOUSE=http://host:8123 to use an existing
+# one; otherwise the demo starts a pinned ClickHouse with the Gencore schema, or, on a CPU that
+# cannot run it (no PCLMULQDQ), falls back to tools/demo/flowsink.py, which only records INSERTs.
 #
 # Needs: docker, go, python3, curl, root (VPP container, netns). State: $GENCORE_DEMO_DIR
 # (default ~/.cache/gencore-demo-a).
@@ -36,6 +37,9 @@ AGENT_HEALTH=127.0.0.1:19101
 SINK_PORT=18124
 PG=gc-demo-pg
 PG_PORT=55433
+CH=gc-demo-ch
+CH_PORT=18125
+CH_IMAGE=clickhouse/clickhouse-server:25.8.33.6
 ADMIN_PASSWORD='demo-admin-password-42'
 VPP="docker exec gc-vpp vppctl -s /run/vpp/cli.sock"
 
@@ -108,13 +112,23 @@ EOF
 		setsid "$W/bin/gencore-central" serve >> "$W/central.log" 2>&1 & echo $! > "$W/central.pid")
 	wait_for 30 Central curl -sf "$CENTRAL/healthz"
 
-	if [ -z "${GENCORE_DEMO_CLICKHOUSE:-}" ]; then
-		say "No GENCORE_DEMO_CLICKHOUSE: flow rows go to the recording stand-in (not a database)"
+	if [ -n "${GENCORE_DEMO_CLICKHOUSE:-}" ]; then
+		clickhouse="$GENCORE_DEMO_CLICKHOUSE"
+		echo "$clickhouse" > "$W/clickhouse.url"
+	elif grep -qw pclmulqdq /proc/cpuinfo; then
+		say "Starting ClickHouse $CH_IMAGE with the Gencore schema"
+		docker run -d --rm --name "$CH" --ulimit nofile=262144:262144 -e CLICKHOUSE_SKIP_USER_SETUP=1 \
+			-p "127.0.0.1:$CH_PORT:8123" "$CH_IMAGE" >/dev/null
+		wait_for 60 ClickHouse docker exec "$CH" clickhouse-client -q 'SELECT 1'
+		for f in "$repo"/central/migrations/clickhouse/*.sql; do docker exec -i "$CH" clickhouse-client -n < "$f"; done
+		clickhouse="http://127.0.0.1:$CH_PORT"
+		echo "$clickhouse" > "$W/clickhouse.url"
+	else
+		# ClickHouse needs SSE4.2 and PCLMULQDQ; a VM with a generic virtual CPU lacks them.
+		say "This CPU cannot run ClickHouse: flow rows go to the recording stand-in (not a database)"
 		(setsid python3 -I "$here/flowsink.py" "$SINK_PORT" "$W/flows" >> "$W/flowsink.log" 2>&1 & echo $! > "$W/flowsink.pid")
 		wait_for 10 "flow sink" curl -sf "http://127.0.0.1:$SINK_PORT/ping"
 		clickhouse="http://127.0.0.1:$SINK_PORT"
-	else
-		clickhouse="$GENCORE_DEMO_CLICKHOUSE"
 	fi
 
 	say "Enrolling the appliance in Central"
@@ -200,8 +214,21 @@ traffic() {
 
 flows() {
 	say "Flow records exported by the appliance (VPP flowprobe → agent → ClickHouse)"
-	if [ -n "${GENCORE_DEMO_CLICKHOUSE:-}" ]; then
-		curl -sf "$GENCORE_DEMO_CLICKHOUSE" --data-binary "SELECT direction, in_if, out_if, proto, src_addr, src_port, dst_addr, dst_port, packets, bytes FROM gencore.flows ORDER BY ts DESC LIMIT 30 FORMAT PrettyCompactMonoBlock"
+	if [ -s "$W/clickhouse.url" ]; then
+		local url n=0
+		url=$(cat "$W/clickhouse.url")
+		echo "  (from ClickHouse $url; flows appear one template interval, ~20 s, after start-up)"
+		for _ in $(seq 40); do
+			n=$(curl -sf "$url" --data-binary "SELECT count() FROM gencore.flows" || echo 0)
+			[ "$n" -gt 0 ] && break
+			sleep 1
+		done
+		[ "$n" -gt 0 ] || die "no flow rows yet; run 'traffic' first and wait a few seconds"
+		curl -sf "$url" --data-binary "SELECT direction AS dir, in_if, out_if, multiIf(proto = 1, 'icmp', proto = 6, 'tcp', proto = 17, 'udp', toString(proto)) AS proto,
+			concat(replaceOne(src_addr, '::ffff:', ''), ':', toString(src_port)) AS source, concat(replaceOne(dst_addr, '::ffff:', ''), ':', toString(dst_port)) AS destination,
+			packets, bytes FROM gencore.flows ORDER BY flow_start DESC LIMIT 30 FORMAT PrettyCompactMonoBlock" | sed 's/^/  /'
+		say "Top LAN clients by traffic (the client_stats_1m view the dashboards use)"
+		curl -sf "$url" --data-binary "SELECT replaceOne(toString(src_addr), '::ffff:', '') AS client, sum(bytes) AS bytes, sum(packets) AS packets, sum(flows) AS flows FROM gencore.client_stats_1m GROUP BY src_addr ORDER BY bytes DESC LIMIT 5 FORMAT PrettyCompactMonoBlock" | sed 's/^/  /' || true
 		return
 	fi
 	echo "  (from the recording stand-in; flows appear one template interval, ~20 s, after start-up)"
@@ -260,7 +287,7 @@ down() {
 	kill_pidfile "$W/agent.pid"
 	kill_pidfile "$W/central.pid"
 	kill_pidfile "$W/flowsink.pid"
-	docker rm -f "$PG" >/dev/null 2>&1 || true
+	docker rm -f "$PG" "$CH" >/dev/null 2>&1 || true
 	"$repo/tools/vpp-dev/vpp-dev.sh" stop >/dev/null 2>&1 || true
 	rm -rf "$W"
 	[ "${1:-}" = quiet ] || echo "Demo A stopped and removed."

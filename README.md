@@ -173,7 +173,7 @@ cd web && pnpm install --frozen-lockfile && pnpm check && cd ..
 docker run -d --name gencore-pg-it -e POSTGRES_PASSWORD=it -e POSTGRES_DB=central \
   -p 127.0.0.1:15432:5432 postgres:18-alpine
 docker run -d --name gencore-ch-it --ulimit nofile=262144:262144 -e CLICKHOUSE_SKIP_USER_SETUP=1 \
-  -p 127.0.0.1:18123:8123 clickhouse/clickhouse-server:latest
+  -p 127.0.0.1:18123:8123 clickhouse/clickhouse-server:25.8.33.6
 GENCORE_PG_URL=postgres://postgres:it@127.0.0.1:15432/central \
 GENCORE_CH_URL=http://127.0.0.1:18123 go test -race -count=1 -p 1 ./...
 

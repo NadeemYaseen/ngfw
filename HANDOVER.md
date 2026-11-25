@@ -15,7 +15,7 @@ go version                                      # go1.27
 cd web && pnpm install --frozen-lockfile && pnpm check && pnpm build && cd ..
 # Docker for the database-backed tests
 docker pull postgres:18-alpine
-docker pull clickhouse/clickhouse-server:latest
+docker pull clickhouse/clickhouse-server:25.8.33.6
 ```
 
 Run the whole suite as CI does, with throwaway databases:
@@ -24,7 +24,7 @@ Run the whole suite as CI does, with throwaway databases:
 docker run -d --name gencore-pg-it -e POSTGRES_PASSWORD=it -e POSTGRES_DB=central \
   -p 127.0.0.1:15432:5432 postgres:18-alpine
 docker run -d --name gencore-ch-it --ulimit nofile=262144:262144 -e CLICKHOUSE_SKIP_USER_SETUP=1 \
-  -p 127.0.0.1:18123:8123 clickhouse/clickhouse-server:latest
+  -p 127.0.0.1:18123:8123 clickhouse/clickhouse-server:25.8.33.6
 GENCORE_PG_URL=postgres://postgres:it@127.0.0.1:15432/central \
 GENCORE_CH_URL=http://127.0.0.1:18123 go test -race -count=1 -p 1 ./...
 pnpm dlx markdownlint-cli2@0.18.1 "docs/**/*.md"

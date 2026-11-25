@@ -66,10 +66,12 @@ tunnel to show the UIs from another machine.
 
 ## What it does not show yet
 
-- **Dashboards over real ClickHouse.** Without `GENCORE_DEMO_CLICKHOUSE=http://host:8123`, flow
-  rows go to `flowsink.py`, which only records the agent's INSERTs and is not a database.
-  Give it a real ClickHouse with the `central/migrations/clickhouse` schema to show the analytics
-  pages.
+- **ClickHouse on CPUs that cannot run it.** `up` starts ClickHouse 25.8.33.6 with the
+  `central/migrations/clickhouse` schema, and `flows` then reads `gencore.flows` and the
+  `client_stats_1m` view the dashboards use. `GENCORE_DEMO_CLICKHOUSE=http://host:8123` uses an
+  existing server instead. ClickHouse needs SSE4.2 and PCLMULQDQ: in a VM with a generic virtual
+  CPU (QEMU's default model), set the CPU type to `host`. Without them, rows go to `flowsink.py`,
+  which only records the INSERTs.
 - **Denied traffic in flow records.** Blocked packets are dropped before flowprobe sees them.
   Per-rule deny logging is FW-05.
 - **Performance.** af_packet ports in a container, not DPDK on the reference hardware (LAB-01).

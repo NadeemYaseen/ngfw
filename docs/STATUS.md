@@ -165,9 +165,22 @@ Update at the end of every working session. Newest entry first.
     config-push integration test.
   - **Not shown yet:** analytics dashboards need a real ClickHouse (this dev VM cannot run it;
     pass `GENCORE_DEMO_CLICKHOUSE`), and denied traffic is not in flow records (FW-05).
-- **Next:** rehearse Demo A on a lab host with real ClickHouse and the Central/appliance UIs (the
-  analytics pages over live flows), pin the CI ClickHouse image (`latest` today), then Demo B
-  (DPI-01/02 nDPI plugin, IDS-01..03 Suricata steering).
+- **ClickHouse runs on the dev VM.** The product owner switched the VM's CPU type to `host`
+  (i9-10900K, with PCLMULQDQ and AVX2). The earlier "Illegal instruction" came from QEMU's generic
+  CPU model.
+  - **Pinned:** `clickhouse/clickhouse-server:25.8.33.6` (the 25.8 LTS line, built 2026-08-26) is
+    now used in CI (two jobs), `ch-validate.sh`, the README and HANDOVER, instead of `latest`.
+  - **Verified on it:** the schema check, plus the ClickHouse-backed tests. Those are Central
+    migrations, the Central correlator, and the agent integration tests including
+    `TestTelemetryRowsAndDashboardQueries`. They pass one package at a time; run in parallel,
+    they drop each other's database, but CI runs them as separate jobs.
+  - **Demo:** `demo-a.sh up` now starts that ClickHouse with the schema when the CPU allows it.
+    `flows` reads `gencore.flows` and the `client_stats_1m` view the dashboards use.
+  - **Pending:** the Demo A rerun against ClickHouse. The VPP `.deb`s were under `/tmp` and the
+    reboot cleared them.
+- **Next:** with the `.deb`s back, rerun Demo A on ClickHouse and check the appliance and
+  Central analytics pages over live flows, then Demo B (DPI-01/02 nDPI plugin, IDS-01..03
+  Suricata steering).
 
 ### 2026-11-23 — CEN-03 SAML 2.0 sign-in for Central (Claude)
 
