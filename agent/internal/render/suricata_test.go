@@ -62,6 +62,18 @@ func TestSuricataGolden(t *testing.T) {
 		t.Fatalf("memif capture:\n%s\n%s", y, out.Files[2].Content)
 	}
 
+	// The alert spool (ADR-0036): alerts to rotated files, not to the socket.
+	sp := Suricata{EVESocket: "/run/gencore/eve.sock", AlertDir: "/var/lib/gencore/eve-alerts"}
+	out, err = sp.Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	if err != nil || !out.Enabled {
+		t.Fatalf("spool: %+v %v", out, err)
+	}
+	y := string(out.Files[0].Content)
+	if !strings.Contains(y, "filename: /var/lib/gencore/eve-alerts/alerts-%Y-%m-%d-%H%M%S.json") || strings.Count(y, "- alert:") != 1 ||
+		strings.Index(y, "- alert:") > strings.Index(y, "unix_stream") {
+		t.Fatalf("spool outputs:\n%s", y)
+	}
+
 	// A disabled rule or a deny rule selects nothing.
 	for name, mutate := range map[string]func(){
 		"rule disabled": func() { cfg.Policy.Rules[0].Enabled = false },

@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04, IDS-02, IDS-11, DPI-02, DPI-04. ADRs 0001–0035. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04, IDS-02, IDS-03, IDS-11, DPI-02, DPI-04, UI-07. ADRs 0001–0036. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
 - **Demo state (2026-11-26).**
   - **Demo A** (Central manages a VPP firewall) runs end to end on one machine:
     `tools/demo/demo-a.sh`. Verified on a fresh Ubuntu VM.
@@ -25,7 +25,7 @@ Update at the end of every working session. Newest entry first.
   - **KVM lab** (`tools/lab`, nested KVM on .59): the agent programs VPP on DPDK virtio (two
     workers) with gdpi and an agent-managed Suricata. The smoke test passes, including
     application identification and IDS alerts, and it heals after a VPP restart.
-  - ADRs 0001–0035.
+  - ADRs 0001–0036.
 - **Next actions (Demo B, proposed):**
   1. Product owner: review ADR-0035 (inline IPS by park and echo) and Q14, the nDPI licence
      path (ADR-0031).
@@ -34,7 +34,7 @@ Update at the end of every working session. Newest entry first.
      LAB-01. Fail-open is 300 ms against IDS-02's 100 ms target.
   3. `drop_on_severity` through the ruleset manager (IDS-07). The UI's IPS profile page
      (UI-07) can offer mode ips now.
-  4. EVE loss on an agent restart (ADR-0033 addendum).
+  4. Alert deduplication in ClickHouse (ADR-0036 delivers at least once).
 - **Next actions (backlog):**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
@@ -117,6 +117,13 @@ Update at the end of every working session. Newest entry first.
       mempool);
     - one pinned CPU per packet thread;
     - Suricata threads on a VPP worker's CPU (0.14 Gbit/s).
+- **Alert spool (ADR-0036).**
+  - The agent-managed Suricata writes alerts to 10-minute rotated files in
+    `<data_dir>/eve-alerts`, and the agent reads them from a saved cursor, deleting finished
+    files. The spool is bounded at 256 MiB.
+  - DNS, TLS and HTTP events stay on the socket.
+  - Lab: four alerts written while the agent was stopped arrived after it started, and
+    rotation was checked with a 30 s interval.
 - **Smaller fixes.** The smoke test no longer pipes ssh into `grep -q` under `pipefail`. Demo
   test servers restart per run, because a dropped flow holds a one-connection `nc`.
 

@@ -705,6 +705,16 @@ func (c inspectionCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
+// alertSpoolDir is where the agent-managed Suricata writes alerts for the agent to read with a
+// cursor (ADR-0036); empty when the agent does not run Suricata (an operator's Suricata keeps
+// sending alerts over the EVE socket).
+func alertSpoolDir(cfg agentcfg.Config) string {
+	if !cfg.Renderers.Enabled || cfg.Telemetry.EVESocket == "" {
+		return ""
+	}
+	return filepath.Join(cfg.DataDir, "eve-alerts")
+}
+
 // idsHooks tie the Suricata engine to the VPP renderer (ADR-0035): which capture VPP uses, and
 // whether VPP recreated the capture TAPs since Suricata last started.
 type idsHooks struct {
@@ -723,7 +733,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 			render.Kea{HookDir: cfg.Renderers.KeaHookDir, LeaseFile: filepath.Join(cfg.DataDir, "kea", "dhcp4.leases")},
 			render.Unbound{RPZDir: filepath.Join(cfg.DataDir, "rpz")},
 			render.StrongSwan{},
-			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
+			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, AlertDir: alertSpoolDir(cfg), Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
 				Memif: cfg.Dataplane.IPS.Transport == "memif", WorkerCPUs: cfg.Dataplane.IPS.WorkerCPUs, ManagementCPU: cfg.Dataplane.IPS.ManagementCPU},
 		},
 		Root:   cfg.Renderers.Root,
@@ -821,6 +831,7 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 	}))
 	if cfg.Telemetry.EVESocket != "" {
 		sources = append(sources, eve.New(eve.Options{Socket: cfg.Telemetry.EVESocket, Logger: log, Registerer: reg, AlertPolicy: alerts, EventPolicy: alerts,
+			AlertDir: alertSpoolDir(cfg),
 			OnAlert: func(ev *eve.Event) {
 				a := ev.Alert
 				fwd.Send(syslogfwd.Message{

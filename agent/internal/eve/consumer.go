@@ -45,6 +45,15 @@ type Options struct {
 	EventPolicy telemetry.Policy
 	// OnAlert is called for every alert record (SIEM forwarding); it must not block.
 	OnAlert func(*Event)
+	// AlertDir is Suricata's alert spool (ADR-0036): rotated files the consumer reads from a
+	// cursor kept in CursorFile (default AlertDir/.cursor), so alerts written while the agent is
+	// down are not lost. Empty: alerts come over the socket only.
+	AlertDir   string
+	CursorFile string
+	// SpoolMaxBytes bounds the unread spool (default 256 MiB); SpoolPoll is the read interval
+	// (default 250 ms).
+	SpoolMaxBytes int64
+	SpoolPoll     time.Duration
 }
 
 // Consumer is a telemetry.Source reading Suricata EVE over a unix socket.
@@ -77,6 +86,15 @@ func New(opts Options) *Consumer {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.CursorFile == "" && opts.AlertDir != "" {
+		opts.CursorFile = filepath.Join(opts.AlertDir, ".cursor")
+	}
+	if opts.SpoolMaxBytes <= 0 {
+		opts.SpoolMaxBytes = 256 << 20
+	}
+	if opts.SpoolPoll <= 0 {
+		opts.SpoolPoll = 250 * time.Millisecond
+	}
 	if opts.AlertPolicy.MaxRows == 0 {
 		opts.AlertPolicy = telemetry.Policy{MaxRows: 2000, FlushEvery: time.Second, DropNewest: false}
 	}
@@ -85,7 +103,7 @@ func New(opts Options) *Consumer {
 	}
 	c := &Consumer{opts: opts, log: opts.Logger.With("component", "eve", "socket", opts.Socket)}
 	c.mLines = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_eve_events_total", Help: "EVE records by event_type (alert, dns, tls, http, other)."}, []string{"type"})
-	c.mErrors = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_eve_errors_total", Help: "EVE problems by reason (parse, too_long, push, conn_limit)."}, []string{"reason"})
+	c.mErrors = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_eve_errors_total", Help: "EVE problems by reason (parse, too_long, push, conn_limit, spool, spool_dropped, partial, cursor)."}, []string{"reason"})
 	c.mConns = prometheus.NewGauge(prometheus.GaugeOpts{Name: "gencore_eve_connections", Help: "Open Suricata EVE connections."})
 	if opts.Registerer != nil {
 		opts.Registerer.MustRegister(c.mLines, c.mErrors, c.mConns)
@@ -141,6 +159,19 @@ func (c *Consumer) Run(ctx context.Context, p *telemetry.Pipeline) error {
 		return fmt.Errorf("eve: chmod socket: %w", err)
 	}
 	c.log.Info("eve consumer listening")
+	var spool sync.WaitGroup
+	defer spool.Wait()
+	if c.opts.AlertDir != "" {
+		if err := os.MkdirAll(c.opts.AlertDir, 0o750); err != nil {
+			_ = ln.Close()
+			return fmt.Errorf("eve: create alert spool: %w", err)
+		}
+		spool.Add(1)
+		go func() {
+			defer spool.Done()
+			c.runSpool(ctx, tb, p.DeviceID())
+		}()
+	}
 	go func() {
 		<-ctx.Done()
 		_ = ln.Close()

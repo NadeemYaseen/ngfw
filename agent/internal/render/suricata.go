@@ -45,7 +45,13 @@ type Suricata struct {
 	Memif         bool
 	WorkerCPUs    []int
 	ManagementCPU int
+	// AlertDir is the agent's alert spool (eve.Options.AlertDir, ADR-0036): alerts are written
+	// there as rotated files instead of to the socket. Empty: alerts go over the socket.
+	AlertDir string
 }
+
+// AlertRotateInterval is how often Suricata starts a new alert spool file.
+const AlertRotateInterval = "10m"
 
 // GsteerSocket is VPP's memif socket for gsteer (vpprender.GsteerSocket).
 const GsteerSocket = "/run/vpp/gsteer.sock"
@@ -175,7 +181,10 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 	if s.EVESocket == "" {
 		return nil, fmt.Errorf("IDS is on but the agent has no EVE socket (telemetry.eve_socket), so alerts would be lost")
 	}
-	for _, p := range []string{s.EVESocket, s.dir(), s.rules()} {
+	for _, p := range []string{s.EVESocket, s.dir(), s.rules(), s.AlertDir} {
+		if p == "" {
+			continue // AlertDir is optional
+		}
 		if !filepath.IsAbs(p) || strings.ContainsAny(p, " \t\n\"'#:{}[]") {
 			return nil, fmt.Errorf("path %q is not a plain absolute path", p)
 		}
@@ -282,13 +291,27 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 		w("    checksum-checks: no")
 	}
 	w("outputs:")
+	if s.AlertDir != "" {
+		// Alerts go to time-rotated files the agent reads from a cursor, so none is lost while
+		// the agent restarts (ADR-0036); the protocol events stay on the socket, best effort.
+		w("  - eve-log:")
+		w("      enabled: yes")
+		w("      filetype: regular")
+		w("      filename: %s", filepath.Join(s.AlertDir, "alerts-%Y-%m-%d-%H%M%S.json"))
+		w("      rotate-interval: %s", AlertRotateInterval)
+		w("      types:")
+		w("        - alert:")
+		w("            tagged-packets: no")
+	}
 	w("  - eve-log:")
 	w("      enabled: yes")
 	w("      filetype: unix_stream")
 	w("      filename: %s", s.EVESocket)
 	w("      types:")
-	w("        - alert:")
-	w("            tagged-packets: no")
+	if s.AlertDir == "" {
+		w("        - alert:")
+		w("            tagged-packets: no")
+	}
 	w("        - dns")
 	w("        - tls")
 	w("        - http")
