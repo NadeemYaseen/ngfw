@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0033. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04, IDS-02, IDS-11, DPI-02, DPI-04. ADRs 0001–0035. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
 - **Demo state (2026-11-26).**
   - **Demo A** (Central manages a VPP firewall) runs end to end on one machine:
     `tools/demo/demo-a.sh`. Verified on a fresh Ubuntu VM.
@@ -18,17 +18,22 @@ Update at the end of every working session. Newest entry first.
     - `ids`: Suricata 8.0.8 on a VPP mirror detects attacks, and the alerts reach `ids_alerts`
       and the Threats page.
   - **Application control** (ADR-0034): `demo-a.sh apps` blocks NetFlix by application (rule
-    from Central), and the KVM lab smoke test blocks Wikipedia. Blocking on signatures (inline
-    IPS, IDS-02/03) is not done.
+    from Central), and the KVM lab smoke test blocks Wikipedia.
+  - **Inline IPS** (gsteer, ADR-0035): with the gsteer plugin, `demo-a.sh ids` and the lab smoke
+    test block a request that a Suricata drop rule matches, and other traffic passes. The
+    transport is a TAP pair; memif/DPDK is IDS-03.
   - **KVM lab** (`tools/lab`, nested KVM on .59): the agent programs VPP on DPDK virtio (two
     workers) with gdpi and an agent-managed Suricata. The smoke test passes, including
     application identification and IDS alerts, and it heals after a VPP restart.
-  - ADRs 0001–0034.
+  - ADRs 0001–0035.
 - **Next actions (Demo B, proposed):**
-  1. gsteer and memif inline IPS (IDS-02).
-  2. Product owner: Q14, the nDPI licence path (ADR-0031).
-  3. EVE loss on an agent restart (ADR-0033 addendum). Reload applies a changed HOME_NET
-     (measured, addendum 2026-11-26 evening).
+  1. Product owner: review ADR-0035 (inline IPS by park and echo) and Q14, the nDPI licence
+     path (ADR-0031).
+  2. IDS-03: Suricata DPDK build with memif and several queues (the gsteer transport), then
+     PERF-04. Fail-open is 300 ms on the TAP path against IDS-02's 100 ms target.
+  3. `drop_on_severity` through the ruleset manager (IDS-07). The UI's IPS profile page
+     (UI-07) can offer mode ips now.
+  4. EVE loss on an agent restart (ADR-0033 addendum).
 - **Next actions (backlog):**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
@@ -46,6 +51,50 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-26 (night) — Inline IPS stage 1: gsteer (IDS-02, ADR-0035) (Claude)
+
+- **Design (ADR-0035): park and echo.**
+  - gsteer copies each inspected packet to Suricata over a TAP pair (gc-ips0 to Suricata,
+    gc-ips1 back), and parks the original buffer with its whole graph context.
+  - Suricata, with af-packet `copy-mode: ips`, echoes the packets it passes. The echo releases
+    the original into the feature arc. A missing echo within 200 ms is a drop verdict.
+  - Originals sit in a shared bihash. Per-buffer claim tags make the release and the timeout
+    exclusive.
+  - A heartbeat through Suricata gives its health. Fail-open or fail-closed; copy mode for IDS.
+- **Plugin** `dataplane/plugins/gsteer`, packaged as `gencore-vpp-plugin-gsteer`.
+  - Nodes on both arcs, after the ACL and gdpi, plus the return node and per-thread timers.
+  - API `gsteer_interface_set/dump`, `gsteer_transport_set`, `gsteer_state_get`; CLI
+    `show gsteer`.
+- **Measured on the lab (manual setup).**
+  - Drop rule enforced; ping RTT 0.61 ms.
+  - 1.73 Gbit/s fully inspected. A first build showed 3.6 Gbit/s, but most of it bypassed:
+    head-of-line blocking in a 16k ring, now sized for pps × timeout with a global parked cap.
+  - Fail-open and fail-closed behave, and inspection recovers after a Suricata restart.
+  - Suricata refuses to mix IPS and IDS af-packet interfaces, so with gsteer every inspected
+    zone goes through it (ids zones in copy mode).
+- **Agent.**
+  - ids-mode zones steer in copy mode, ips-mode zones inline. Without gsteer, ids mode falls
+    back to the SPAN mirror, and ips mode is refused (`dataplane.ips_needs_gsteer`).
+  - Warnings `dataplane.ips_zones` and `dataplane.ips_severity_ignored`.
+  - render.Suricata writes the TAP pair when VPP has gsteer. Before VPP has been read back, it
+    guesses from whether the plugin file is installed.
+  - When VPP recreates the capture TAPs, the pipeline restarts Suricata instead of reloading it
+    (`Output.Restart`, `CaptureGen`). The hook restarts it only outside commits. An earlier race
+    between the two failed a lab commit.
+- **Suricata unit.**
+  - It waits for the capture interfaces the configuration names and turns IPv6 off on them.
+  - It escapes shell `$` from systemd. The rules-file loop had silently expanded `$f` to
+    nothing.
+  - `TimeoutStopSec=15`: Suricata hung 90 s on shutdown after its TAP was deleted.
+- **Lab and Demo A.**
+  - Smoke test step 8: a web shell request matching a drop rule (demo.rules sid 9000004) is
+    blocked, and a normal request passes.
+  - Full smoke test passes, 1.9–2.1 Gbit/s with inline IPS and gdpi. It heals after a VPP-only
+    restart.
+  - Demo A `ids` shows alerts plus the blocked request. `apps` and allow/block-smtp still pass.
+- **Smaller fixes.** The smoke test no longer pipes ssh into `grep -q` under `pipefail`. Demo
+  test servers restart per run, because a dropped flow holds a one-connection `nc`.
 
 ### 2026-11-26 (evening) — Application block counts per rule (FW-05, DPI-04) (Claude)
 
