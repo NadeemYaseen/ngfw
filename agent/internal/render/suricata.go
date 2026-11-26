@@ -306,27 +306,21 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 		w("    checksum-checks: no")
 	}
 	w("outputs:")
-	if s.AlertDir != "" {
-		// Alerts go to time-rotated files the agent reads from a cursor, so none is lost while
-		// the agent restarts (ADR-0036); the protocol events stay on the socket, best effort.
-		w("  - eve-log:")
-		w("      enabled: yes")
-		w("      filetype: regular")
-		w("      filename: %s", filepath.Join(s.AlertDir, "alerts-%Y-%m-%d-%H%M%S.json"))
-		w("      rotate-interval: %s", AlertRotateInterval)
-		w("      types:")
-		w("        - alert:")
-		w("            tagged-packets: no")
-	}
 	w("  - eve-log:")
 	w("      enabled: yes")
-	w("      filetype: unix_stream")
-	w("      filename: %s", s.EVESocket)
-	w("      types:")
-	if s.AlertDir == "" {
-		w("        - alert:")
-		w("            tagged-packets: no")
+	if s.AlertDir != "" {
+		// Every EVE record goes to time-rotated files the agent reads from a cursor, as log
+		// shippers tail eve.json, so nothing is lost while the agent restarts (ADR-0036).
+		w("      filetype: regular")
+		w("      filename: %s", filepath.Join(s.AlertDir, "eve-%Y-%m-%d-%H%M%S.json"))
+		w("      rotate-interval: %s", AlertRotateInterval)
+	} else {
+		w("      filetype: unix_stream")
+		w("      filename: %s", s.EVESocket)
 	}
+	w("      types:")
+	w("        - alert:")
+	w("            tagged-packets: no")
 	w("        - dns")
 	w("        - tls")
 	w("        - http")

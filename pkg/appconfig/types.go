@@ -345,6 +345,13 @@ type IPSProfile struct {
 	Categories     []string `json:"categories,omitempty" jsonschema:"description=Enabled rule categories; empty = all"`
 	DropOnSeverity int      `json:"drop_on_severity,omitempty" jsonschema:"minimum=0,maximum=4,description=In IPS mode\\, drop alerts with Suricata severity <= this (1 = highest); 0 = alert only"`
 	Suppress       []uint32 `json:"suppress,omitempty" jsonschema:"description=Rule SIDs to suppress"`
+	// Per-rule overrides of the managed rulesets (ADR-0037 addendum), applied like
+	// suricata-update's disable.conf, enable.conf and drop.conf, in that order; AlertSIDs then
+	// keep rules as alerts whatever drop_on_severity says (a per-signature exception).
+	DisableSIDs []uint32 `json:"disable_sids,omitempty" jsonschema:"description=Managed-ruleset SIDs to leave out"`
+	EnableSIDs  []uint32 `json:"enable_sids,omitempty" jsonschema:"description=Managed-ruleset SIDs to load although the feed ships them disabled"`
+	DropSIDs    []uint32 `json:"drop_sids,omitempty" jsonschema:"description=Managed-ruleset SIDs to turn into drop rules (ips mode)"`
+	AlertSIDs   []uint32 `json:"alert_sids,omitempty" jsonschema:"description=Managed-ruleset SIDs that stay alert rules (exceptions to drop_on_severity and drop_sids)"`
 }
 
 // CaptureProfile defines what to capture for forensic storage; referenced from policy rules.

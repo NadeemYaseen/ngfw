@@ -45,12 +45,12 @@ type Options struct {
 	EventPolicy telemetry.Policy
 	// OnAlert is called for every alert record (SIEM forwarding); it must not block.
 	OnAlert func(*Event)
-	// AlertDir is Suricata's alert spool (ADR-0036): rotated files the consumer reads from a
-	// cursor kept in CursorFile (default AlertDir/.cursor), so alerts written while the agent is
-	// down are not lost. Empty: alerts come over the socket only.
+	// AlertDir is Suricata's EVE spool (ADR-0036): rotated files the consumer reads from a cursor
+	// kept in CursorFile (default AlertDir/.cursor), so records written while the agent is down
+	// are not lost. Empty: EVE comes over the socket only.
 	AlertDir   string
 	CursorFile string
-	// SpoolMaxBytes bounds the unread spool (default 256 MiB); SpoolPoll is the read interval
+	// SpoolMaxBytes bounds the unread spool (default 1 GiB); SpoolPoll is the read interval
 	// (default 250 ms).
 	SpoolMaxBytes int64
 	SpoolPoll     time.Duration
@@ -90,7 +90,7 @@ func New(opts Options) *Consumer {
 		opts.CursorFile = filepath.Join(opts.AlertDir, ".cursor")
 	}
 	if opts.SpoolMaxBytes <= 0 {
-		opts.SpoolMaxBytes = 256 << 20
+		opts.SpoolMaxBytes = 1 << 30 // every EVE type: about 30 minutes at 1,000 records/s
 	}
 	if opts.SpoolPoll <= 0 {
 		opts.SpoolPoll = 250 * time.Millisecond

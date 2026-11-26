@@ -1123,5 +1123,13 @@
   "policy.feedDisabled": "disabled",
   "policy.feedSkipped": "({n} rules this Suricata cannot load left out)",
   "policy.ipsFailOpenBusy": "Forward traffic uninspected when inspection is overloaded (busy fail-open)",
-  "policy.ipsFailOpenBusyHint": "Off (default): when the steering path to Suricata is full, inline traffic is dropped, as an overloaded inline IPS does. On: it is forwarded without inspection."
+  "policy.ipsFailOpenBusyHint": "Off (default): when the steering path to Suricata is full, inline traffic is dropped, as an overloaded inline IPS does. On: it is forwarded without inspection.",
+  "policy.ipsDisableSids": "Disabled rules (SIDs)",
+  "policy.ipsDisableSidsHint": "Rules of the rule feeds to leave out, for example false positives.",
+  "policy.ipsEnableSids": "Enabled rules (SIDs)",
+  "policy.ipsEnableSidsHint": "Rules the feed ships disabled that should be loaded.",
+  "policy.ipsDropSids": "Drop rules (SIDs)",
+  "policy.ipsDropSidsHint": "Alert rules of the feeds to turn into drop rules, whatever their severity.",
+  "policy.ipsAlertSids": "Alert-only rules (SIDs)",
+  "policy.ipsAlertSidsHint": "Exceptions: these rules alert and never drop, whatever the severity setting or the feed says."
 }

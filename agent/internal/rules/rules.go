@@ -90,6 +90,9 @@ type FeedStatus struct {
 type selection struct {
 	Categories []string // sorted; nil = all
 	DropSev    int      // alert rules with severity <= DropSev become drop; 0 = none
+	// Per-SID overrides, applied in suricata-update's order: disable, enable, drop; then the
+	// alert exceptions (ADR-0037 addendum). Sorted.
+	Disable, Enable, Drop, Alert []uint32
 }
 
 // Manager implements configstore.Applier and runs the fetch loop.
@@ -197,7 +200,15 @@ func plan(cfg *appconfig.Config) ([]appconfig.Feed, selection) {
 		}
 		if p.Mode == "ips" {
 			sel.DropSev = max(sel.DropSev, p.DropOnSeverity)
+			sel.Drop = append(sel.Drop, p.DropSIDs...)
 		}
+		sel.Disable = append(sel.Disable, p.DisableSIDs...)
+		sel.Enable = append(sel.Enable, p.EnableSIDs...)
+		sel.Alert = append(sel.Alert, p.AlertSIDs...)
+	}
+	for _, v := range []*[]uint32{&sel.Disable, &sel.Enable, &sel.Drop, &sel.Alert} {
+		slices.Sort(*v)
+		*v = slices.Compact(*v)
 	}
 	if !all {
 		for c := range cats {
@@ -410,17 +421,47 @@ func transform(cats []category, sel selection, classes map[string]int) (rules []
 		}
 		for _, l := range c.Lines {
 			l = strings.TrimSpace(l)
-			if !reAction.MatchString(l) {
-				continue // comments, disabled rules, blanks
+			on := reAction.MatchString(l)
+			if !on {
+				// A rule the feed ships commented out loads only if enabled by SID.
+				body := strings.TrimSpace(strings.TrimLeft(l, "#"))
+				if !reAction.MatchString(body) || !has(sel.Enable, sid(body)) {
+					continue // comments, disabled rules, blanks
+				}
+				l = body
 			}
-			if sel.DropSev > 0 && strings.HasPrefix(l, "alert ") && severity(l, classes) <= sel.DropSev {
+			id := sid(l)
+			if has(sel.Disable, id) && !has(sel.Enable, id) {
+				continue
+			}
+			if strings.HasPrefix(l, "alert ") && !has(sel.Alert, id) &&
+				(has(sel.Drop, id) || sel.DropSev > 0 && severity(l, classes) <= sel.DropSev) {
 				l = "drop" + strings.TrimPrefix(l, "alert")
 				drops++
+			}
+			if strings.HasPrefix(l, "drop ") && has(sel.Alert, id) && !strings.Contains(l, "noalert") {
+				l = "alert" + strings.TrimPrefix(l, "drop") // an exception keeps it an alert
 			}
 			rules = append(rules, l)
 		}
 	}
 	return rules, drops
+}
+
+var reSID = regexp.MustCompile(`[;(]\s*sid\s*:\s*(\d+)\s*;`)
+
+func sid(rule string) uint32 {
+	if m := reSID.FindStringSubmatch(rule); m != nil {
+		if n, err := strconv.ParseUint(m[1], 10, 32); err == nil {
+			return uint32(n)
+		}
+	}
+	return 0
+}
+
+func has(sorted []uint32, v uint32) bool {
+	_, ok := slices.BinarySearch(sorted, v)
+	return ok && v != 0
 }
 
 func severity(rule string, classes map[string]int) int {
@@ -463,7 +504,7 @@ func loadClasses(path string) map[string]int {
 // build merges the cached feeds, validates the result and installs it.
 func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selection) error {
 	h := sha256.New()
-	fmt.Fprintf(h, "%v|%d|", sel.Categories, sel.DropSev)
+	fmt.Fprintf(h, "%+v|", sel)
 	type parsed struct {
 		name string
 		cats []category

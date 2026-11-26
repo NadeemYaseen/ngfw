@@ -714,6 +714,34 @@
           },
           "type": "array",
           "description": "Rule SIDs to suppress"
+        },
+        "disable_sids": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array",
+          "description": "Managed-ruleset SIDs to leave out"
+        },
+        "enable_sids": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array",
+          "description": "Managed-ruleset SIDs to load although the feed ships them disabled"
+        },
+        "drop_sids": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array",
+          "description": "Managed-ruleset SIDs to turn into drop rules (ips mode)"
+        },
+        "alert_sids": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array",
+          "description": "Managed-ruleset SIDs that stay alert rules (exceptions to drop_on_severity and drop_sids)"
         }
       },
       "additionalProperties": false,

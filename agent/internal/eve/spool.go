@@ -19,8 +19,21 @@ import (
 // alerts written while the agent is down or restarting are read when it is back. Delivery is
 // at least once: records after the last saved cursor may be read twice after a crash.
 
-// SpoolPattern is the alert file name pattern render.Suricata configures (strftime, sorted).
-const SpoolPattern = "alerts-*.json"
+// SpoolPattern is the file name pattern render.Suricata configures (strftime, sorted); the
+// spool carries every EVE type since the industry-practice review (ADR-0036 addendum). Files of
+// the earlier alerts-only spool (legacyPattern) are still read, in time order.
+const (
+	SpoolPattern  = "eve-*.json"
+	legacyPattern = "alerts-*.json"
+)
+
+// spoolKey sorts spool files by their timestamp, whatever their prefix.
+func spoolKey(name string) string {
+	if i := strings.IndexByte(name, '-'); i >= 0 {
+		return name[i+1:]
+	}
+	return name
+}
 
 type spoolCursor struct {
 	File   string `json:"file"`
@@ -48,12 +61,14 @@ func (c *Consumer) saveCursor(cur spoolCursor) {
 }
 
 func (c *Consumer) spoolFiles() []string {
-	paths, _ := filepath.Glob(filepath.Join(c.opts.AlertDir, SpoolPattern))
-	names := make([]string, 0, len(paths))
-	for _, p := range paths {
-		names = append(names, filepath.Base(p))
+	var names []string
+	for _, pat := range []string{legacyPattern, SpoolPattern} {
+		paths, _ := filepath.Glob(filepath.Join(c.opts.AlertDir, pat))
+		for _, p := range paths {
+			names = append(names, filepath.Base(p))
+		}
 	}
-	slices.Sort(names)
+	slices.SortFunc(names, func(a, b string) int { return strings.Compare(spoolKey(a), spoolKey(b)) })
 	return names
 }
 
@@ -70,7 +85,7 @@ func (c *Consumer) runSpool(ctx context.Context, tb *tables, device string) {
 		files = c.spoolFiles()
 		if len(files) > 0 && !slices.Contains(files, cur.File) {
 			// First run, or the file was dropped: continue with the next file after the cursor.
-			i, _ := slices.BinarySearch(files, cur.File)
+			i, _ := slices.BinarySearchFunc(files, cur.File, func(a, b string) int { return strings.Compare(spoolKey(a), spoolKey(b)) })
 			if i >= len(files) {
 				i = len(files) - 1
 			}
@@ -198,13 +213,13 @@ func (c *Consumer) trimSpool(files []string, current string) {
 	for i, n := range files {
 		if fi, err := os.Stat(filepath.Join(c.opts.AlertDir, n)); err == nil {
 			sizes[i] = fi.Size()
-			if strings.Compare(n, current) >= 0 {
+			if strings.Compare(spoolKey(n), spoolKey(current)) >= 0 {
 				total += fi.Size()
 			}
 		}
 	}
 	for i := 0; i < len(files)-1 && total > c.opts.SpoolMaxBytes; i++ {
-		if files[i] < current {
+		if spoolKey(files[i]) < spoolKey(current) {
 			continue
 		}
 		if err := os.Remove(filepath.Join(c.opts.AlertDir, files[i])); err == nil {

@@ -132,3 +132,14 @@ func TestAlertSpoolIgnoresEmptyNewerFile(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// Files of the alerts-only spool and of the spool for every type are read in time order.
+func TestSpoolLegacyNames(t *testing.T) {
+	dir := t.TempDir()
+	appendFile(t, filepath.Join(dir, "alerts-2026-11-26-190000.json"), alertJSON+"\n")
+	appendFile(t, filepath.Join(dir, "eve-2026-11-26-191000.json"), alertJSON+"\n")
+	c, _ := spoolConsumer(t, dir)
+	if got := c.spoolFiles(); len(got) != 2 || got[0] != "alerts-2026-11-26-190000.json" {
+		t.Fatalf("order: %v", got)
+	}
+}

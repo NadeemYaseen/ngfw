@@ -314,13 +314,18 @@ describe('Policy pages', () => {
     expect(saveBtn).toBeDisabled()
     await user.clear(sids)
     await user.type(sids, '2210044, 2013028, 2210044')
+    await user.type(within(dialog).getByLabelText('Drop rules (SIDs)'), '2010935')
     await user.click(saveBtn)
     await waitFor(() => expect(patches).toHaveLength(1))
     expect(patches[0]).toEqual([
       {
         op: 'add',
         path: '/security',
-        value: { ips_profiles: [{ name: 'protect', mode: 'ips', suppress: [2210044, 2013028] }] },
+        value: {
+          ips_profiles: [
+            { name: 'protect', mode: 'ips', suppress: [2210044, 2013028], drop_sids: [2010935] },
+          ],
+        },
       },
     ])
   })

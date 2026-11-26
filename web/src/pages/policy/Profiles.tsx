@@ -26,6 +26,14 @@ function usedBy(policy: Policy, name: string): number {
 
 const SEVERITIES = [0, 1, 2, 3, 4]
 
+type OverrideKey = 'disable_sids' | 'enable_sids' | 'drop_sids' | 'alert_sids'
+const OVERRIDES = [
+  ['disable_sids', 'policy.ipsDisableSids', 'policy.ipsDisableSidsHint'],
+  ['enable_sids', 'policy.ipsEnableSids', 'policy.ipsEnableSidsHint'],
+  ['drop_sids', 'policy.ipsDropSids', 'policy.ipsDropSidsHint'],
+  ['alert_sids', 'policy.ipsAlertSids', 'policy.ipsAlertSidsHint'],
+] as const
+
 /** Policy › Profiles: the IPS profiles rules select (security.ips_profiles; ADR-0033, ADR-0035). */
 export function Profiles() {
   const data = usePolicy()
@@ -212,11 +220,23 @@ function ProfileDialog({
   const [mode, setMode] = useState<IPSProfile['mode']>(p?.mode ?? 'ids')
   const [cats, setCats] = useState((p?.categories ?? []).join(', '))
   const [suppress, setSuppress] = useState((p?.suppress ?? []).join(', '))
+  // Per-SID overrides of the managed rule feeds (suricata-update order, ADR-0037 addendum).
+  const [overrides, setOverrides] = useState<Record<OverrideKey, string>>({
+    disable_sids: (p?.disable_sids ?? []).join(', '),
+    enable_sids: (p?.enable_sids ?? []).join(', '),
+    drop_sids: (p?.drop_sids ?? []).join(', '),
+    alert_sids: (p?.alert_sids ?? []).join(', '),
+  })
+  const parsed = Object.fromEntries(OVERRIDES.map(([k]) => [k, parseSIDs(overrides[k])])) as Record<
+    OverrideKey,
+    number[] | null
+  >
   const [severity, setSeverity] = useState(p?.drop_on_severity ?? 0)
   const { save, busy, error } = useSave(onClose)
   const dup = !current && names.includes(name)
   const sids = parseSIDs(suppress)
-  const ok = NAME_RE.test(name) && !dup && sids !== null
+  const ok =
+    NAME_RE.test(name) && !dup && sids !== null && OVERRIDES.every(([k]) => parsed[k] !== null)
 
   const submit = () => {
     const catList = splitList(cats)
@@ -226,6 +246,11 @@ function ProfileDialog({
       categories: catList.length ? catList : undefined,
       drop_on_severity: mode === 'ips' && severity > 0 ? severity : undefined,
       suppress: sids && sids.length ? sids : undefined,
+      ...Object.fromEntries(
+        OVERRIDES.filter(([k]) => (k !== 'drop_sids' || mode === 'ips') && parsed[k]?.length).map(
+          ([k]) => [k, parsed[k]],
+        ),
+      ),
     })
     if (current) {
       save([
@@ -296,6 +321,17 @@ function ProfileDialog({
           hint={t('policy.ipsSuppressHint')}
           error={sids === null ? t('policy.ipsSuppressBad') : undefined}
         />
+        {OVERRIDES.filter(([k]) => k !== 'drop_sids' || mode === 'ips').map(([k, label, hint]) => (
+          <Input
+            key={k}
+            label={t(label)}
+            value={overrides[k]}
+            onChange={(e) => setOverrides({ ...overrides, [k]: e.target.value })}
+            placeholder="2010935, 2019401"
+            hint={t(hint)}
+            error={parsed[k] === null ? t('policy.ipsSuppressBad') : undefined}
+          />
+        ))}
         {mode === 'ips' && (
           <Select
             label={t('policy.ipsDropOnSeverity')}

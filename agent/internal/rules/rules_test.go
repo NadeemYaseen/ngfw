@@ -344,3 +344,25 @@ func TestRulesetTooLargeForMemory(t *testing.T) {
 		t.Fatalf("estimate for the lab measurement: %d MiB", got)
 	}
 }
+
+// Per-SID overrides in suricata-update's order (disable, enable, drop), then alert exceptions.
+func TestSIDOverrides(t *testing.T) {
+	cats := []category{{Name: "c", Lines: lines([]byte(malware + policyRules))}}
+	classes := loadClasses(writeTemp(t, classification))
+	sel := selection{DropSev: 1, Disable: []uint32{2000003}, Enable: []uint32{2000002}, Drop: []uint32{2000010}, Alert: []uint32{2000001, 2000011}}
+	rules, _ := transform(cats, sel, classes)
+	got := strings.Join(rules, "\n")
+	for _, want := range []string{
+		`alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"ET MALWARE beacon"`, // severity 1, but an alert exception
+		`alert http any any -> any any (msg:"ET MALWARE disabled"`,             // enabled although commented out
+		`drop http any any -> any any (msg:"ET POLICY curl"`,                   // drop by SID (priority 4)
+		`alert tcp any any -> any 23 (msg:"ET POLICY telnet"`,                  // a drop rule kept as alert
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %s in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "dns lookup") {
+		t.Errorf("disabled SID 2000003 installed:\n%s", got)
+	}
+}

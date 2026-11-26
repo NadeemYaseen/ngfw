@@ -103,6 +103,11 @@ export interface IPSProfile {
   /** In IPS mode, drop alerts with Suricata severity <= this (1 = highest); not applied in stage 1. */
   drop_on_severity?: number
   suppress?: number[]
+  /** Per-SID overrides of the managed rule feeds, applied disable → enable → drop → alert. */
+  disable_sids?: number[]
+  enable_sids?: number[]
+  drop_sids?: number[]
+  alert_sids?: number[]
 }
 
 /** security.feeds[]: threat feeds; type suricata-rules feeds the ruleset manager (ADR-0037). */
