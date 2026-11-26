@@ -18,6 +18,7 @@ Answers go here with date; resolved items move to the bottom.
     service. This is hardware, not software licensing; development uses SoftHSM2 until then.
 13. **Root key officers** (ADR-0019): name three people at Gencore to hold the TUF root keys and
     attend the yearly key ceremony.
+
 ## Resolved
 
 - 2026-11-26: Q14 nDPI licence path, decided by industry practice at the owner's instruction: stay on nDPI 5.0 (a) and write Gencore TLS/QUIC/DNS/DHCP extractors (b, task DPI-08); no ntop licence (ADR-0031 addendum). Also by industry practice: ADR-0035 accepted (per-rule inspection, separate busy/down failure modes, ADR-0038), EVE spool for every event type (ADR-0036 addendum), suricata-update style rule overrides and Vectorscan (ADR-0037 addendum). (Owner, via review)
