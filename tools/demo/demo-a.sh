@@ -383,7 +383,7 @@ ids() {
 		sleep 0.5
 		h h1 curl -s -m5 "http://198.51.100.10:8081/uploads/cmd.php?c=id" -o /dev/null -w "  web shell request       → %{http_code} (000: no answer, blocked)\n" || true
 		h h1 curl -s -m5 "http://198.51.100.10:8080/" -o /dev/null -w "  normal request          → %{http_code}\n" || true
-		docker exec gc-vpp vppctl -s /run/vpp/cli.sock show gsteer | grep -E 'transport|: inline|^ +(sent|released|dropped) ' | sed 's/^/  /'
+		docker exec gc-vpp vppctl -s /run/vpp/cli.sock show gsteer | grep -E 'transport|: (inline|per-flow)|^ +(sent|released|dropped|not_selected) ' | sed 's/^/  /'
 	fi
 	if [ -s "$W/clickhouse.url" ]; then
 		local url n=0
