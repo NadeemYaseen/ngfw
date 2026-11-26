@@ -20,6 +20,7 @@ import { PolicyLayout } from './pages/policy/common'
 import { Connections } from './pages/policy/Connections'
 import { Defaults } from './pages/policy/Defaults'
 import { Nat } from './pages/policy/Nat'
+import { Profiles } from './pages/policy/Profiles'
 import { Objects } from './pages/policy/Objects'
 import { Rules } from './pages/policy/Rules'
 import { Zones } from './pages/policy/Zones'
@@ -62,6 +63,7 @@ export default function App() {
             <Route path="zones" element={<Zones />} />
             <Route path="objects" element={<Objects />} />
             <Route path="nat" element={<Nat />} />
+            <Route path="profiles" element={<Profiles />} />
             <Route path="connections" element={<Connections />} />
             <Route path="defaults" element={<Defaults />} />
           </Route>

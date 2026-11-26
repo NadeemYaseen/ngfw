@@ -94,12 +94,27 @@ export interface Network {
   dns?: { resolver?: Resolver }
 }
 
+/** security.ips_profiles[]: what Suricata inspects for the rules that select it (ADR-0033,
+ *  ADR-0035). ids: a copy, detection only; ips: inline, drop rules block. */
+export interface IPSProfile {
+  name: string
+  mode: 'ids' | 'ips'
+  categories?: string[]
+  /** In IPS mode, drop alerts with Suricata severity <= this (1 = highest); not applied in stage 1. */
+  drop_on_severity?: number
+  suppress?: number[]
+}
+
 export interface ApplianceConfig {
   schema_version: number
   system: { hostname: string; [k: string]: unknown }
   network: Network
   policy?: Policy
-  security?: { ips_profiles?: Array<{ name: string }>; capture_profiles?: Array<{ name: string }> }
+  security?: {
+    ips_profiles?: IPSProfile[]
+    capture_profiles?: Array<{ name: string }>
+    [k: string]: unknown
+  }
   [k: string]: unknown
 }
 

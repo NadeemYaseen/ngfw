@@ -106,7 +106,7 @@ const connections = [
   },
 ]
 
-function setup(withPolicy = true, dataplane = true) {
+function setup(withPolicy = true, dataplane = true, extra: Record<string, unknown> = {}) {
   const patches: unknown[] = []
   const closed: unknown[] = []
   const doc = {
@@ -114,6 +114,7 @@ function setup(withPolicy = true, dataplane = true) {
     system: { hostname: 'fw' },
     network,
     ...(withPolicy ? { policy } : {}),
+    ...extra,
   }
   mockApi({
     'GET /api/v1/auth/setup': () => json({ required: false }),
@@ -295,6 +296,56 @@ describe('Policy pages', () => {
         value: [{ name: 'streaming', apps: ['NetFlix', 'YouTube'], categories: ['Streaming'] }],
       },
     ])
+  })
+
+  it('adds an inline IPS profile, creating the security section', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/profiles')
+    expect(await screen.findByText(/No IPS profiles/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add IPS profile' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'protect')
+    await user.selectOptions(within(dialog).getByLabelText('Mode'), 'ips')
+    expect(within(dialog).getByText(/needs the gsteer data-plane plugin/)).toBeInTheDocument()
+    const sids = within(dialog).getByLabelText('Suppressed SIDs')
+    await user.type(sids, '2210044, nope')
+    const saveBtn = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    expect(saveBtn).toBeDisabled()
+    await user.clear(sids)
+    await user.type(sids, '2210044, 2013028, 2210044')
+    await user.click(saveBtn)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/security',
+        value: { ips_profiles: [{ name: 'protect', mode: 'ips', suppress: [2210044, 2013028] }] },
+      },
+    ])
+  })
+
+  it('lists IPS profiles and keeps a referenced one from deletion', async () => {
+    const used = {
+      ...policy,
+      rules: [{ ...policy.rules[0], ips_profile: 'detect' }, policy.rules[1]],
+    }
+    setup(true, true, {
+      policy: used,
+      security: {
+        ips_profiles: [
+          { name: 'detect', mode: 'ids' },
+          { name: 'spare', mode: 'ips' },
+        ],
+      },
+    })
+    renderAt('/policy/profiles')
+    const row = await screen.findByRole('row', { name: /detect/ })
+    expect(within(row).getByText('Detect')).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'Delete detect' })).toBeDisabled()
+    const spare = screen.getByRole('row', { name: /spare/ })
+    expect(within(spare).getByText('Prevent')).toBeInTheDocument()
+    expect(within(spare).getByRole('button', { name: 'Delete spare' })).toBeEnabled()
   })
 
   it('adds a masquerade source NAT rule', async () => {
