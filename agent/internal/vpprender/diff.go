@@ -69,8 +69,10 @@ type Op struct {
 	AppRule  AppRule
 	AppKey   AppPolicyKey
 	Segments []AppSegment
-	// Steer is the mode of OpSetSteer on Interface (SteerOff disables).
+	// Steer is the mode of OpSetSteer on Interface (SteerOff disables); Memif the transport of
+	// OpAddIPS.
 	Steer SteerMode
+	Memif bool
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -176,7 +178,12 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s %s (%d segments)", o.Kind, o.AppKey.Interface, dir, len(o.Segments))
 	case OpSetSteer:
 		return fmt.Sprintf("%s %s %s", o.Kind, o.Interface.Name, o.Steer)
-	case OpAddIPS, OpDelIPS:
+	case OpAddIPS:
+		if o.Memif {
+			return string(o.Kind) + " memif"
+		}
+		return string(o.Kind) + " tap"
+	case OpDelIPS:
 		return string(o.Kind)
 	case OpBindACL:
 		return fmt.Sprintf("%s %s in %q out %q", o.Kind, o.Interface.Name, o.Interface.InACL, o.Interface.OutACL)
@@ -284,14 +291,16 @@ func Diff(cur, want *State) []Op {
 	if cur.IDS.Enabled && !want.IDS.Enabled {
 		add(Op{Kind: OpDelIDS})
 	}
-	// 1f. gsteer: interfaces no longer inspected, then the transport and its TAPs.
+	// 1f. gsteer: interfaces no longer inspected, then the transport and its interface pair (also
+	// when the transport changes between TAP and memif).
+	newTransport := cur.IPS.Enabled && want.IPS.Enabled && cur.IPS.Memif != want.IPS.Memif
 	if !cur.NoSteer {
 		for _, n := range sortedKeys(cur.IPS.Steer) {
-			if want.IPS.Steer[n] == SteerOff || gone(n) || !want.IPS.Enabled {
+			if want.IPS.Steer[n] == SteerOff || gone(n) || !want.IPS.Enabled || newTransport {
 				add(Op{Kind: OpSetSteer, Interface: cur.Interfaces[n], Steer: SteerOff})
 			}
 		}
-		if cur.IPS.Enabled && !want.IPS.Enabled {
+		if cur.IPS.Enabled && (!want.IPS.Enabled || newTransport) {
 			add(Op{Kind: OpDelIPS})
 		}
 	}
@@ -447,11 +456,11 @@ func Diff(cur, want *State) []Op {
 	}
 	// 9f. gsteer TAP pair and transport, then the inspected interfaces.
 	if want.IPS.Enabled {
-		if !cur.IPS.Enabled {
-			add(Op{Kind: OpAddIPS})
+		if !cur.IPS.Enabled || newTransport {
+			add(Op{Kind: OpAddIPS, Memif: want.IPS.Memif})
 		}
 		for _, n := range sortedKeys(want.IPS.Steer) {
-			if m := want.IPS.Steer[n]; cur.IPS.Steer[n] != m || recreate[n] || !cur.IPS.Enabled {
+			if m := want.IPS.Steer[n]; cur.IPS.Steer[n] != m || recreate[n] || !cur.IPS.Enabled || newTransport {
 				add(Op{Kind: OpSetSteer, Interface: want.Interfaces[n], Steer: m})
 			}
 		}

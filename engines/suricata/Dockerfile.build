@@ -1,6 +1,7 @@
 # Builds the pinned Suricata (GPL-2.0, run as a separate process; licence policy) into a .deb:
 #   engines/suricata/build.sh   →   engines/out/gencore-suricata_<version>-<rev>_amd64.deb
-# Stage 1 captures with af-packet (ADR-0033); the DPDK/memif build for inline IPS is IDS-03.
+# Capture: af-packet (ADR-0033, ADR-0035) and DPDK, whose memif PMD connects to VPP (IDS-03).
+# DPDK is Debian's (BSD-3-Clause, dynamically linked).
 FROM debian:trixie AS build
 ARG SURICATA_TARBALL
 ARG SURICATA_SHA256
@@ -8,13 +9,14 @@ ARG GENCORE_REV=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential autoconf automake libtool pkg-config rustc cargo cbindgen curl ca-certificates \
       libpcre2-dev libyaml-dev libjansson-dev libpcap-dev libcap-ng-dev libmagic-dev liblz4-dev zlib1g-dev \
+      dpdk-dev libnuma-dev \
  && rm -rf /var/lib/apt/lists/*
 RUN curl -sfL -o /tmp/suricata.tar.gz "$SURICATA_TARBALL" \
  && echo "$SURICATA_SHA256  /tmp/suricata.tar.gz" | sha256sum -c - \
  && mkdir -p /src && tar xzf /tmp/suricata.tar.gz -C /src --strip-components=1
 WORKDIR /src
 RUN ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-gccmarch-native \
-      --disable-suricata-update --disable-shared >/dev/null \
+      --disable-suricata-update --disable-shared --enable-dpdk >/dev/null \
  && make -j"$(nproc)" >/dev/null \
  && make install DESTDIR=/stage >/dev/null \
  && make install-conf DESTDIR=/stage >/dev/null
@@ -26,8 +28,13 @@ RUN set -e; out=/out; mkdir -p $out; ver=$(/stage/usr/bin/suricata -V | grep -o 
     mkdir -p /stage/usr/share/doc/gencore-suricata; cp COPYING /stage/usr/share/doc/gencore-suricata/GPL-2.0; \
     printf 'Upstream: Suricata %s (OISF), unmodified\nSource: %s\nSHA-256: %s\nLicense: GPL-2.0-only\n' \
       "$ver" "$SURICATA_TARBALL" "$SURICATA_SHA256" > /stage/usr/share/doc/gencore-suricata/copyright; \
+    # DPDK loads its drivers at runtime: the memif PMD (the gsteer transport, IDS-03) and the ring
+    # mempool driver (packet pools fail with EINVAL without it) are listed explicitly, they are not
+    # link dependencies.
     deps=$(for f in $(readelf -d /stage/usr/bin/suricata | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do \
-             dpkg -S "*/$f" 2>/dev/null | head -1 | cut -d: -f1; done | sort -u | paste -sd, | sed 's/,/, /g'); \
+             dpkg -S "*/$f" 2>/dev/null | head -1 | cut -d: -f1; done; \
+           for d in librte_net_memif librte_mempool_ring; do dpkg -S "$d.so.*" | head -1 | cut -d: -f1; done) ; \
+    deps=$(echo "$deps" | sort -u | paste -sd, | sed 's/,/, /g'); \
     mkdir -p /stage/DEBIAN; \
     printf 'Package: gencore-suricata\nVersion: %s-%s\nArchitecture: amd64\nMaintainer: Gencore <ids@gencore.invalid>\nDepends: %s\nConflicts: suricata\nSection: net\nPriority: optional\nDescription: Suricata IDS/IPS engine (GPL-2.0, unmodified upstream %s), run as a separate process\n' \
       "$ver" "$GENCORE_REV" "$deps" "$ver" > /stage/DEBIAN/control; \

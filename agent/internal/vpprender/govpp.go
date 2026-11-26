@@ -29,6 +29,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/ip_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ipfix_export"
 	"github.com/gencore/ngfw/agent/internal/vppapi/lcp"
+	"github.com/gencore/ngfw/agent/internal/vppapi/memif"
 	nat "github.com/gencore/ngfw/agent/internal/vppapi/nat44_ed"
 	"github.com/gencore/ngfw/agent/internal/vppapi/nat_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/span"
@@ -60,8 +61,9 @@ type GoVPP struct {
 	idsIdx    interface_types.InterfaceIndex
 	hasIDS    bool
 	// gsteer TAP pair (ADR-0035): [0] to Suricata, [1] back.
-	ipsIdx [2]interface_types.InterfaceIndex
-	hasIPS [2]bool
+	ipsIdx   [2]interface_types.InterfaceIndex
+	hasIPS   [2]bool
+	ipsMemif [2]bool // the pair interface is a memif (else a TAP)
 }
 
 // aclIndex returns the VPP acl_index of an owned ACL tag.
@@ -183,7 +185,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			continue
 		}
 		if k := slices.Index([]string{IPSTxTag, IPSRxTag}, d.Tag); k >= 0 {
-			g.ipsIdx[k], g.hasIPS[k] = d.SwIfIndex, true
+			g.ipsIdx[k], g.hasIPS[k], g.ipsMemif[k] = d.SwIfIndex, true, d.InterfaceDevType == "memif"
 			continue
 		}
 		if name, ok := strings.CutPrefix(d.Tag, TagPrefix); ok {
@@ -500,6 +502,9 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		g.hasIDS = false
 		return nil
 	case OpAddIPS:
+		if op.Memif {
+			return g.addIPSMemif(ctx)
+		}
 		return g.addIPS(ctx)
 	case OpDelIPS:
 		return g.delIPS(ctx)
@@ -1213,19 +1218,73 @@ func (g *GoVPP) addIPS(ctx context.Context) error {
 	return nil
 }
 
-// delIPS clears gsteer's transport and deletes the TAP pair.
+// addIPSMemif creates the memif pair on GsteerSocket (VPP is the server; Suricata's DPDK
+// net_memif0/1 connect as clients, IDS-03), tags it like the TAP pair and points gsteer at it.
+func (g *GoVPP) addIPSMemif(ctx context.Context) error {
+	mc := memif.NewServiceClient(g.conn)
+	socks, err := mc.MemifSocketFilenameDump(ctx, &memif.MemifSocketFilenameDump{})
+	if err != nil {
+		return fmt.Errorf("memif_socket_filename_dump: %w", err)
+	}
+	ss, err := collect(socks.Recv)
+	if err != nil {
+		return fmt.Errorf("memif_socket_filename_dump: %w", err)
+	}
+	if !slices.ContainsFunc(ss, func(d *memif.MemifSocketFilenameDetails) bool { return d.SocketID == ipsMemifSock }) {
+		if _, err := mc.MemifSocketFilenameAddDelV2(ctx, &memif.MemifSocketFilenameAddDelV2{IsAdd: true, SocketID: ipsMemifSock, SocketFilename: GsteerSocket}); err != nil {
+			return fmt.Errorf("memif socket %s: %w", GsteerSocket, err)
+		}
+	}
+	for k, tag := range []string{IPSTxTag, IPSRxTag} {
+		if g.hasIPS[k] {
+			continue
+		}
+		r, err := mc.MemifCreateV2(ctx, &memif.MemifCreateV2{Role: memif.MEMIF_ROLE_API_MASTER, Mode: memif.MEMIF_MODE_API_ETHERNET,
+			RxQueues: 1, TxQueues: 1, ID: uint32(k), SocketID: ipsMemifSock, RingSize: 1024, BufferSize: 2048})
+		if err != nil {
+			return fmt.Errorf("ips memif %d: %w", k, err)
+		}
+		g.ipsIdx[k], g.hasIPS[k], g.ipsMemif[k] = r.SwIfIndex, true, true
+		ic := interfaces.NewServiceClient(g.conn)
+		if _, err := ic.SwInterfaceTagAddDel(ctx, &interfaces.SwInterfaceTagAddDel{IsAdd: true, SwIfIndex: r.SwIfIndex, Tag: tag}); err != nil {
+			return err
+		}
+		if _, err := ic.SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: r.SwIfIndex, Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP}); err != nil {
+			return err
+		}
+	}
+	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1]}); err != nil {
+		return fmt.Errorf("gsteer transport: %w", err)
+	}
+	return nil
+}
+
+// delIPS clears gsteer's transport and deletes the interface pair (TAP or memif).
 func (g *GoVPP) delIPS(ctx context.Context) error {
 	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: ^interface_types.InterfaceIndex(0), RxSwIfIndex: ^interface_types.InterfaceIndex(0)}); err != nil {
 		return fmt.Errorf("gsteer transport: %w", err)
 	}
+	memifs := false
 	for k := range g.ipsIdx {
 		if !g.hasIPS[k] {
 			continue
 		}
-		if _, err := tapv2.NewServiceClient(g.conn).TapDeleteV2(ctx, &tapv2.TapDeleteV2{SwIfIndex: g.ipsIdx[k]}); err != nil {
-			return fmt.Errorf("ips tap: %w", err)
+		var err error
+		if g.ipsMemif[k] {
+			memifs = true
+			_, err = memif.NewServiceClient(g.conn).MemifDelete(ctx, &memif.MemifDelete{SwIfIndex: g.ipsIdx[k]})
+		} else {
+			_, err = tapv2.NewServiceClient(g.conn).TapDeleteV2(ctx, &tapv2.TapDeleteV2{SwIfIndex: g.ipsIdx[k]})
+		}
+		if err != nil {
+			return fmt.Errorf("ips interface: %w", err)
 		}
 		g.hasIPS[k] = false
+	}
+	if memifs {
+		if _, err := memif.NewServiceClient(g.conn).MemifSocketFilenameAddDelV2(ctx, &memif.MemifSocketFilenameAddDelV2{SocketID: ipsMemifSock}); err != nil {
+			return fmt.Errorf("memif socket: %w", err)
+		}
 	}
 	return nil
 }
@@ -1290,7 +1349,8 @@ func (g *GoVPP) dumpSteer(ctx context.Context, st *State) error {
 	if err != nil {
 		return fmt.Errorf("gsteer_state_get: %w", err)
 	}
-	st.IPS.Enabled = g.hasIPS[0] && g.hasIPS[1] && s.TxSwIfIndex == g.ipsIdx[0] && s.RxSwIfIndex == g.ipsIdx[1]
+	st.IPS.Enabled = g.hasIPS[0] && g.hasIPS[1] && s.TxSwIfIndex == g.ipsIdx[0] && s.RxSwIfIndex == g.ipsIdx[1] && g.ipsMemif[0] == g.ipsMemif[1]
+	st.IPS.Memif = st.IPS.Enabled && g.ipsMemif[0]
 	is, err := c.GsteerInterfaceDump(ctx, &gsteer.GsteerInterfaceDump{})
 	if err != nil {
 		return fmt.Errorf("gsteer_interface_dump: %w", err)

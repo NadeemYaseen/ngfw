@@ -3,7 +3,8 @@
 #
 #   tools/lab/lab.sh up [--with-trex]   define networks, build disks + cloud-init seeds, start VMs, wait for SSH
 #   tools/lab/lab.sh provision          install + configure VPP on the appliance (tools/lab/provision/appliance.sh)
-#   tools/lab/lab.sh agent              hand VPP to gencore-agent and commit the lab policy via its API (provision/agent.sh)
+#   tools/lab/lab.sh agent              hand VPP to gencore-agent and commit the lab policy via its API (provision/agent.sh);
+#                                       IPS_TRANSPORT=memif inspects over memif with DPDK Suricata (IDS-03)
 #   tools/lab/lab.sh test               run tools/lab/smoke-test.sh
 #   tools/lab/lab.sh status             show domains, networks, addresses
 #   tools/lab/lab.sh ssh <vm> [cmd]     ssh into client|appliance|server|trex over the mgmt network
@@ -280,7 +281,7 @@ cmd_agent() {
     scp $SSH_OPTS -q "$repo/tools/demo/demo.rules" "gencore@$ip:/tmp/gencore-lab.rules"
   fi
   # shellcheck disable=SC2086
-  ssh $SSH_OPTS "gencore@$ip" "chmod +x /tmp/gencore-agent && sudo env IP_LAN=$IP_LAN_appliance IP_WAN=$IP_WAN_appliance bash /tmp/agent.sh"
+  ssh $SSH_OPTS "gencore@$ip" "chmod +x /tmp/gencore-agent && sudo env IP_LAN=$IP_LAN_appliance IP_WAN=$IP_WAN_appliance IPS_TRANSPORT=${IPS_TRANSPORT:-tap} bash /tmp/agent.sh"
 }
 
 cmd_test() { exec "$here/smoke-test.sh"; }

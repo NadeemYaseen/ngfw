@@ -200,6 +200,10 @@ const (
 	IPSRxHostIf = "gc-ips1"
 	ipsTxTapID  = 4092
 	ipsRxTapID  = 4093
+	// With the memif transport (IDS-03) the pair is memif ids 0 and 1 on this socket, and
+	// Suricata's DPDK capture connects to it as the client (net_memif0/1).
+	GsteerSocket = "/run/vpp/gsteer.sock"
+	ipsMemifSock = 4092
 )
 
 // SteerMode is how gsteer inspects an interface (gsteer.api gsteer_mode).
@@ -224,9 +228,11 @@ func (m SteerMode) String() string {
 
 // IPSSteer is the desired (or read back) gsteer state.
 type IPSSteer struct {
-	// Enabled is the TAP pair with gsteer's transport set to it.
+	// Enabled is the interface pair with gsteer's transport set to it.
 	Enabled bool
-	Steer   map[string]SteerMode
+	// Memif: the pair is memif (Suricata DPDK), not TAP (af-packet).
+	Memif bool
+	Steer map[string]SteerMode
 }
 
 // Flow export to the agent's IPFIX collector (TEL-03, design 06 §3, ADR-0029): an export TAP whose
@@ -344,7 +350,7 @@ func (s *State) Clone() *State {
 	for k := range s.IDS.Mirror {
 		c.IDS.Mirror[k] = true
 	}
-	c.IPS.Enabled = s.IPS.Enabled
+	c.IPS.Enabled, c.IPS.Memif = s.IPS.Enabled, s.IPS.Memif
 	for k, v := range s.IPS.Steer {
 		c.IPS.Steer[k] = v
 	}

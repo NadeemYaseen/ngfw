@@ -16,8 +16,12 @@ ExecStartPre=/bin/sh -c 'for f in gencore.rules local.rules; do [ -e /var/lib/ge
 # The TAPs are created by the agent's VPP renderer when an IDS/IPS profile is in use: wait for
 # every capture interface the configuration names, then bring it up without IPv6 (the kernel
 # would otherwise send router solicitations into VPP).
-ExecStartPre=/bin/sh -c 'ifs=$$(sed -n "s/^  - interface: //p" /etc/gencore/suricata/suricata.yaml); [ -n "$$ifs" ] || { echo "no af-packet interface in suricata.yaml" >&2; exit 1; }; for i in $$(seq 30); do ok=1; for f in $$ifs; do ip netns exec dataplane ip link show "$$f" >/dev/null 2>&1 || ok=0; done; [ $$ok = 1 ] && break; sleep 1; done; [ $$ok = 1 ] || { echo "capture interfaces missing in netns dataplane: $$ifs" >&2; exit 1; }; for f in $$ifs; do ip netns exec dataplane sysctl -qw "net.ipv6.conf.$$f.disable_ipv6=1"; ip netns exec dataplane ip link set "$$f" up || exit 1; done'
-ExecStart=/usr/sbin/ip netns exec dataplane /usr/bin/suricata -c /etc/gencore/suricata/suricata.yaml --af-packet
+ExecStartPre=/bin/sh -c 'ifs=$$(sed -n "s/^  - interface: //p" /etc/gencore/suricata/suricata.yaml); if [ -z "$$ifs" ]; then grep -q "^dpdk:" /etc/gencore/suricata/suricata.yaml || { echo "no capture interface in suricata.yaml" >&2; exit 1; }; for i in $$(seq 30); do [ -S /run/vpp/gsteer.sock ] && exit 0; sleep 1; done; echo "no VPP memif socket /run/vpp/gsteer.sock" >&2; exit 1; fi; for i in $$(seq 30); do ok=1; for f in $$ifs; do ip netns exec dataplane ip link show "$$f" >/dev/null 2>&1 || ok=0; done; [ $$ok = 1 ] && break; sleep 1; done; [ $$ok = 1 ] || { echo "capture interfaces missing in netns dataplane: $$ifs" >&2; exit 1; }; for f in $$ifs; do ip netns exec dataplane sysctl -qw "net.ipv6.conf.$$f.disable_ipv6=1"; ip netns exec dataplane ip link set "$$f" up || exit 1; done'
+# The capture method follows gsteer's transport: af-packet (TAP pair, SPAN mirror) or DPDK (memif,
+# IDS-03); the agent writes capture.env with the configuration.
+Environment=GENCORE_SURICATA_CAPTURE=--af-packet
+EnvironmentFile=-/etc/gencore/suricata/capture.env
+ExecStart=/usr/sbin/ip netns exec dataplane /usr/bin/suricata -c /etc/gencore/suricata/suricata.yaml $GENCORE_SURICATA_CAPTURE
 # Rule and configuration reload without restart.
 ExecReload=/bin/kill -USR2 $MAINPID
 # Suricata can hang on shutdown when its capture interface was deleted (VPP recreated the TAP;

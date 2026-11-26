@@ -8,7 +8,9 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/gencore/ngfw/pkg/policy"
@@ -37,6 +39,34 @@ type Suricata struct {
 	// af-packet stays bound to deleted interfaces (ADR-0033 addendum). Both optional.
 	Recreated func() bool
 	Restarted func()
+	// Memif: with gsteer, capture over VPP memif with DPDK (net_memif, IDS-03) instead of the TAP
+	// pair; WorkerCPUs run its two packet threads (default the last two CPUs), ManagementCPU the
+	// rest (agent config dataplane.ips).
+	Memif         bool
+	WorkerCPUs    []int
+	ManagementCPU int
+}
+
+// GsteerSocket is VPP's memif socket for gsteer (vpprender.GsteerSocket).
+const GsteerSocket = "/run/vpp/gsteer.sock"
+
+func (s Suricata) workers() []int {
+	if len(s.WorkerCPUs) > 0 {
+		return s.WorkerCPUs
+	}
+	n := runtime.NumCPU()
+	if n < 3 {
+		return []int{0, n - 1} // one CPU per packet thread, shared on a tiny machine
+	}
+	return []int{n - 2, n - 1}
+}
+
+func joinInts(v []int) string {
+	out := make([]string, len(v))
+	for i, x := range v {
+		out[i] = strconv.Itoa(x)
+	}
+	return strings.Join(out, ", ")
 }
 
 // IDSCaptureIf is the host end of the VPP mirror TAP (vpprender.IDSHostIf); IPSTxIf and IPSRxIf
@@ -178,8 +208,54 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 	w("        enabled: yes")
 	w("        level: info")
 	w("        filename: suricata.log")
-	w("af-packet:")
-	if s.Gsteer != nil && s.Gsteer() {
+	gsteer := s.Gsteer != nil && s.Gsteer()
+	capture := "--af-packet"
+	if gsteer && s.Memif {
+		// memif (IDS-03): VPP is the server; DPDK's net_memif0/1 connect as clients, ids 0 and 1
+		// on VPP's gsteer socket. Copy-mode ips between them as on the TAP pair. No hugepages:
+		// the memif regions are memfd.
+		capture = "--dpdk"
+		w("dpdk:")
+		w("  eal-params:")
+		w("    proc-type: primary")
+		w("    file-prefix: gencore-suricata")
+		w("    no-huge:")
+		w("    m: 512")
+		w("    vdev: [\"net_memif0,role=client,socket=%s,socket-abstract=no,id=0\", \"net_memif1,role=client,socket=%s,socket-abstract=no,id=1\"]", GsteerSocket, GsteerSocket)
+		w("  interfaces:")
+		for _, pair := range [][2]string{{"net_memif0", "net_memif1"}, {"net_memif1", "net_memif0"}} {
+			w("    - interface: %s", pair[0])
+			w("      threads: 1")
+			w("      mempool-size: auto")
+			w("      mempool-cache-size: auto")
+			w("      rx-descriptors: 1024")
+			w("      tx-descriptors: 1024")
+			w("      copy-mode: ips")
+			w("      copy-iface: %s", pair[1])
+			w("      checksum-checks: false")
+		}
+		w("stream:")
+		w("  inline: auto")
+		w("  midstream: true")
+		// The DPDK runmode needs pinned packet threads.
+		mode := "exclusive"
+		if w := s.workers(); len(w) < 2 || w[0] == w[1] {
+			mode = "balanced"
+		}
+		w("threading:")
+		w("  set-cpu-affinity: yes")
+		w("  cpu-affinity:")
+		w("    management-cpu-set:")
+		w("      cpu: [ %d ]", s.ManagementCPU)
+		w("    worker-cpu-set:")
+		w("      cpu: [ %s ]", joinInts(s.workers()))
+		w("      mode: %s", mode)
+	}
+	// With memif there is no af-packet section: the unit waits for the interfaces it names.
+	switch {
+	case gsteer && s.Memif:
+	case gsteer:
+		w("af-packet:")
 		// gsteer (ADR-0035): what VPP sends on gc-ips0 goes back to VPP on gc-ips1 if Suricata
 		// passes it; VPP never sends on gc-ips1. Copy-mode zones are inspected the same way, and
 		// gsteer frees their echoes. Suricata refuses to mix IPS and IDS interfaces.
@@ -195,7 +271,8 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 		w("stream:")
 		w("  inline: auto")
 		w("  midstream: true")
-	} else {
+	default:
+		w("af-packet:")
 		w("  - interface: %s", IDSCaptureIf)
 		w("    threads: %d", threads)
 		w("    cluster-id: 99")
@@ -235,6 +312,8 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 	return &Output{Enabled: true, Restart: s.Recreated != nil && s.Recreated(), Applied: s.Restarted, Files: []File{
 		{Path: filepath.Join(s.dir(), "suricata.yaml"), Content: []byte(b.String()), Mode: 0o644},
 		{Path: filepath.Join(s.dir(), "threshold.config"), Content: []byte(t.String()), Mode: 0o644},
+		// The unit passes this to suricata: the capture method follows the transport.
+		{Path: filepath.Join(s.dir(), "capture.env"), Content: []byte("GENCORE_SURICATA_CAPTURE=" + capture + "\n"), Mode: 0o644},
 	}}, nil
 }
 

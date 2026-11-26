@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -154,6 +155,19 @@ type Dataplane struct {
 	NetnsPath string `json:"netns_path,omitempty"`
 	// Flows exports VPP flowprobe records to the agent's IPFIX collector (ADR-0029).
 	Flows DataplaneFlows `json:"flows"`
+	// IPS is how gsteer reaches Suricata (ADR-0035, IDS-03).
+	IPS DataplaneIPS `json:"ips"`
+}
+
+// DataplaneIPS selects gsteer's transport to Suricata. "tap" (default): a kernel TAP pair and
+// af-packet. "memif": shared-memory interfaces and Suricata's DPDK capture (net_memif), which
+// needs dedicated CPUs for Suricata's two packet threads.
+type DataplaneIPS struct {
+	Transport string `json:"transport"`
+	// WorkerCPUs are the CPUs of Suricata's packet threads (memif; default the last two).
+	WorkerCPUs []int `json:"worker_cpus,omitempty"`
+	// ManagementCPU runs Suricata's management threads (memif; default 0).
+	ManagementCPU int `json:"management_cpu,omitempty"`
 }
 
 // DataplaneFlows sets the flowprobe timers (design 06 §6; defaults are the Virtual tier).
@@ -370,6 +384,20 @@ func (c *Config) Validate() error {
 	}
 	if f := c.Dataplane.Flows; c.Dataplane.Enabled && !f.Disabled && (f.Active < Duration(time.Second) || f.Passive <= f.Active) {
 		errs = append(errs, errors.New("dataplane.flows: active must be at least 1s and passive greater than active"))
+	}
+	switch c.Dataplane.IPS.Transport {
+	case "", "tap", "memif":
+	default:
+		errs = append(errs, fmt.Errorf("dataplane.ips.transport %q must be tap or memif", c.Dataplane.IPS.Transport))
+	}
+	if n := len(c.Dataplane.IPS.WorkerCPUs); n == 1 {
+		// Suricata's DPDK capture runs one packet thread per memif and needs a CPU for each.
+		errs = append(errs, errors.New("dataplane.ips.worker_cpus needs at least two CPUs (one per memif packet thread)"))
+	}
+	for _, cpu := range append(slices.Clone(c.Dataplane.IPS.WorkerCPUs), c.Dataplane.IPS.ManagementCPU) {
+		if cpu < 0 || cpu > 4095 {
+			errs = append(errs, fmt.Errorf("dataplane.ips: CPU %d out of range", cpu))
+		}
 	}
 	if c.Dataplane.Enabled && !reNetns.MatchString(c.Dataplane.Netns) {
 		errs = append(errs, fmt.Errorf("dataplane.netns %q is not a valid namespace name", c.Dataplane.Netns))

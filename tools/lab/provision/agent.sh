@@ -63,7 +63,7 @@ plugins = """plugins {
   plugin ping_plugin.so { enable }
   plugin flowprobe_plugin.so { enable }
 """ + ("  plugin gdpi_plugin.so { enable }\n" if gdpi else "") + \
-    ("  plugin gsteer_plugin.so { enable }\n" if gsteer else "") + "}"
+    ("  plugin gsteer_plugin.so { enable }\n  plugin memif_plugin.so { enable }\n" if gsteer else "") + "}"
 s = re.sub(r"plugins \{.*?\n\}", plugins, s, count=1, flags=re.S)
 if "linux-cp {" not in s:
     s += "\nlinux-cp { default netns dataplane lcp-sync }\n"
@@ -89,7 +89,8 @@ cat > /etc/gencore/agent.json <<EOF
   "api": { "listen_addr": "127.0.0.1:8443", "insecure_http": true },
   "dataplane": { "enabled": true, "drift_interval": "30s", "netns": "dataplane",
                  "ports": { "lan": { "device": "lan" }, "wan": { "device": "wan" } },
-                 "flows": { "active": "10s", "passive": "15s" } },
+                 "flows": { "active": "10s", "passive": "15s" },
+                 "ips": { "transport": "${IPS_TRANSPORT:-tap}", "worker_cpus": [${IPS_CPUS:-0, 3}] } },
   "renderers": { "enabled": $([ "$IDS" = 1 ] && echo true || echo false) },
   "telemetry": { "eve_socket": "$([ "$IDS" = 1 ] && echo "$STATE/eve.sock")" },
   "updates": { "disabled": true } }

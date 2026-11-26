@@ -149,3 +149,22 @@ func TestIDSCreatedHook(t *testing.T) {
 		}
 	}
 }
+
+// The memif transport (IDS-03): switching transport replaces the pair, unsteering first.
+func TestIPSTransport(t *testing.T) {
+	ctx := context.Background()
+	fake := NewFakeDataplane("eth1", "eth2")
+	for _, memif := range []bool{true, false, true} {
+		r := New(Options{Ports: fwPorts, IPSMemif: memif, Dataplane: func() (Dataplane, error) { return fake, nil }})
+		if err := r.Apply(ctx, idsConfig("ips"), nil); err != nil {
+			t.Fatalf("memif %t: %v", memif, err)
+		}
+		st, _ := fake.Dump(ctx)
+		if !st.IPS.Enabled || st.IPS.Memif != memif || len(st.IPS.Steer) == 0 {
+			t.Fatalf("memif %t: %+v", memif, st.IPS)
+		}
+		if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {
+			t.Fatalf("memif %t: not converged: %v %v", memif, ops, err)
+		}
+	}
+}

@@ -25,7 +25,7 @@ func TestSuricataGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !out.Enabled || len(out.Files) != 2 {
+	if !out.Enabled || len(out.Files) != 3 || string(out.Files[2].Content) != "GENCORE_SURICATA_CAPTURE=--af-packet\n" {
 		t.Fatalf("output = %+v", out)
 	}
 	golden(t, "suricata.yaml", out.Files[0].Content)
@@ -48,6 +48,18 @@ func TestSuricataGolden(t *testing.T) {
 	golden(t, "suricata-gsteer.yaml", out.Files[0].Content)
 	if y := string(out.Files[0].Content); strings.Contains(y, IDSCaptureIf) || strings.Count(y, "copy-mode: ips") != 2 {
 		t.Fatalf("gsteer capture:\n%s", y)
+	}
+
+	// The memif transport (IDS-03): DPDK capture on net_memif0/1, pinned workers, --dpdk.
+	ms := Suricata{EVESocket: "/run/gencore/eve.sock", Gsteer: func() bool { return true }, Memif: true, WorkerCPUs: []int{2, 3}, ManagementCPU: 1}
+	out, err = ms.Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	if err != nil || !out.Enabled {
+		t.Fatalf("memif: %+v %v", out, err)
+	}
+	golden(t, "suricata-memif.yaml", out.Files[0].Content)
+	if y := string(out.Files[0].Content); strings.Contains(y, "af-packet:") || !strings.Contains(y, "socket=/run/vpp/gsteer.sock,socket-abstract=no,id=1") ||
+		!strings.Contains(y, "cpu: [ 2, 3 ]") || string(out.Files[2].Content) != "GENCORE_SURICATA_CAPTURE=--dpdk\n" {
+		t.Fatalf("memif capture:\n%s\n%s", y, out.Files[2].Content)
 	}
 
 	// A disabled rule or a deny rule selects nothing.

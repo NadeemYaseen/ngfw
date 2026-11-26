@@ -45,6 +45,9 @@ type Options struct {
 	// itself (CaptureGen). It runs with the renderer's lock held, so it must return quickly and
 	// not call back into the renderer.
 	OnIDSCreated func()
+	// IPSMemif selects the memif transport for gsteer (Suricata DPDK, IDS-03) instead of the TAP
+	// pair (agent config dataplane.ips.transport).
+	IPSMemif bool
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -181,6 +184,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		return nil, probs
 	}
 	compileFlows(want, r.opts.Flows)
+	want.IPS.Memif = want.IPS.Enabled && r.opts.IPSMemif
 	defer func() {
 		if err == nil {
 			obs, zones := want.Flows.Observe, want.Zones

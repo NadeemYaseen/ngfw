@@ -163,3 +163,34 @@ Facts that shape stage 1:
   - IPv6;
   - several TAP queues for several Suricata workers;
   - per-flow bypass after N bytes or for trusted applications (IDS-04).
+
+## Addendum 2026-11-26: memif transport (IDS-03 first step)
+
+- **What changed.** The agent option `dataplane.ips.transport: memif` replaces the TAP pair with
+  two VPP memif interfaces (ids 0 and 1, VPP the server, on `/run/vpp/gsteer.sock`, tagged as
+  the TAPs were). gsteer itself is unchanged: it redirects the receive path of memif1 as it did
+  for the TAP.
+  - Suricata, now built with DPDK (Debian's 24.11 packages, BSD-3-Clause), captures with
+    `--dpdk` on `net_memif0`/`net_memif1` in copy-mode ips. The agent renders a `dpdk:` section
+    and writes the capture flag to `capture.env` for the unit. The transport is TAP by default.
+  - Switching transport replaces the pair: the interfaces are unsteered first, then the pair is
+    deleted and recreated, and Suricata is restarted.
+- **Found on the way.**
+  - DPDK's memif PMD defaults to the abstract socket namespace; VPP listens on a path, so the
+    vdev needs `socket-abstract=no`.
+  - DPDK loads its drivers at runtime: the memif PMD and the ring mempool driver are not link
+    dependencies, and without the latter packet pools fail with EINVAL. The package depends on
+    both explicitly.
+  - The DPDK runmode needs pinned packet threads, one CPU each (two in all), and fails to start
+    otherwise. `dataplane.ips.worker_cpus` must name at least two CPUs. Suricata threads that
+    share a CPU with a VPP worker are disastrous: 0.14 Gbit/s on the lab.
+  - No hugepages are needed (`no-huge`, 512 MB): memif regions are memfd.
+- **Measured (KVM lab, 4 vCPUs: VPP main on 0, workers on 1 and 2; Suricata on 0 and 3).**
+  - Full smoke test passes over memif: the drop rule is enforced, and alerts reach the agent.
+  - iperf3 runs at 2.96 Gbit/s fully inspected with gdpi, against 1.84 Gbit/s on the TAP pair
+    on the same VM.
+  - It heals after a VPP-only restart (2.61 Gbit/s afterwards).
+  - Demo A container (af_packet): 2.83 Gbit/s inline against 3.55 Gbit/s without inspection.
+- **Still open (IDS-03).** Several queues per memif for more Suricata workers, mempool sizing,
+  memif as the default once the hardware profile reserves Suricata's CPUs (IDS-01), and
+  reloads without packet loss.

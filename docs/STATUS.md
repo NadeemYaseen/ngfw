@@ -29,8 +29,9 @@ Update at the end of every working session. Newest entry first.
 - **Next actions (Demo B, proposed):**
   1. Product owner: review ADR-0035 (inline IPS by park and echo) and Q14, the nDPI licence
      path (ADR-0031).
-  2. IDS-03: Suricata DPDK build with memif and several queues (the gsteer transport), then
-     PERF-04. Fail-open is 300 ms on the TAP path against IDS-02's 100 ms target.
+  2. IDS-03: memif transport works (2.96 Gbit/s inline on the lab vs 1.84 on TAP); next are
+     several queues and workers, CPUs from the hardware profile (IDS-01), then PERF-04 on
+     LAB-01. Fail-open is 300 ms against IDS-02's 100 ms target.
   3. `drop_on_severity` through the ruleset manager (IDS-07). The UI's IPS profile page
      (UI-07) can offer mode ips now.
   4. EVE loss on an agent restart (ADR-0033 addendum).
@@ -104,6 +105,18 @@ Update at the end of every working session. Newest entry first.
     fail-open message, then healthy again.
 - **UI.** Policy › Profiles edits IPS profiles: Detect (ids) or Prevent (ips), categories,
   suppressed SIDs; `drop_on_severity` is marked as not applied.
+- **memif transport (IDS-03 first step, ADR-0035 addendum).**
+  - Suricata is now built with DPDK.
+  - `dataplane.ips.transport: memif` puts gsteer on a VPP memif pair with Suricata's
+    `net_memif` capture.
+  - Lab: the smoke test passes, 2.96 Gbit/s inline against 1.84 Gbit/s on TAP, and it heals
+    after a VPP restart. Switching transport back to TAP works on a live VPP.
+  - Pitfalls found:
+    - the abstract socket namespace (`socket-abstract=no`);
+    - runtime-loaded DPDK drivers that must be package dependencies (memif PMD, ring
+      mempool);
+    - one pinned CPU per packet thread;
+    - Suricata threads on a VPP worker's CPU (0.14 Gbit/s).
 - **Smaller fixes.** The smoke test no longer pipes ssh into `grep -q` under `pipefail`. Demo
   test servers restart per run, because a dropped flow holds a one-connection `nc`.
 

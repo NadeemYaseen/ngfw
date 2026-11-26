@@ -583,7 +583,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	current := &atomic.Pointer[vpprender.GoVPP]{}
 	fl := cfg.Dataplane.Flows
 	r := vpprender.New(vpprender.Options{
-		Ports: ports, Logger: log, Registerer: reg,
+		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif",
 		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {
@@ -723,7 +723,8 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 			render.Kea{HookDir: cfg.Renderers.KeaHookDir, LeaseFile: filepath.Join(cfg.DataDir, "kea", "dhcp4.leases")},
 			render.Unbound{RPZDir: filepath.Join(cfg.DataDir, "rpz")},
 			render.StrongSwan{},
-			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted},
+			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
+				Memif: cfg.Dataplane.IPS.Transport == "memif", WorkerCPUs: cfg.Dataplane.IPS.WorkerCPUs, ManagementCPU: cfg.Dataplane.IPS.ManagementCPU},
 		},
 		Root:   cfg.Renderers.Root,
 		Runner: render.ExecRunner{},
