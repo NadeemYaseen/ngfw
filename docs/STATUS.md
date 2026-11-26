@@ -157,6 +157,20 @@ Update at the end of every working session. Newest entry first.
     over 723 MB, and runs on the lab VM. The smoke test passes with all of it: 35,879 drops,
     0.45 Gbit/s inline (ADR-0037 addendum).
   - Q14 decided: nDPI 5.0 now, own extractors later (DPI-08, ADR-0031 addendum).
+- **Lab resized.**
+  - The appliance VM went from 3 to 4 GB; the client and server went from 1 GB to 768 MB (they
+    use about 215 MB).
+  - The host's hugepages are now 2080 (runtime `sysctl`, not persisted, as before), on a 7.8 GB
+    host. A backup of the old domain XML is at `/root/gencore-appliance.xml.bak` on the lab
+    host.
+  - With the full ET Open running, 1.5 GB is free. A hot reload of all 53,084 rules
+    (`drop_on_severity` 1→2) peaked Suricata at 834 MB, with no restart, and drops went from
+    35,879 to 47,788.
+- **Startup fix.**
+  - The agent applied the running configuration to the engines before serving. Suricata's
+    start waited up to 30 s for capture interfaces VPP creates only after the agent connects,
+    so the health endpoint came up late and provisioning failed.
+  - The startup apply now runs in the background, and the pipeline serialises applies.
 - **Smaller fixes.** The smoke test no longer pipes ssh into `grep -q` under `pipefail`. Demo
   test servers restart per run, because a dropped flow holds a one-connection `nc`.
 

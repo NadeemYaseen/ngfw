@@ -143,3 +143,6 @@ Sources:
 - [Suricata: Hyperscan](https://docs.suricata.io/en/latest/performance/hyperscan.html)
 - [Suricata: performance](https://docs.suricata.io/en/latest/performance/index.html)
 - [Palo Alto Networks: Vulnerability Protection profiles and exceptions](https://docs.paloaltonetworks.com/network-security/security-policy/administration/security-profiles/security-profile-vulnerability-protection)
+- **Measured after the lab VM went to 4 GB.** A hot reload of the full ET Open
+  (`drop_on_severity` 1 to 2) peaked Suricata at 834 MB against 448 MB at rest, about twice.
+  It completed without a restart. That confirms the sizing rule above.

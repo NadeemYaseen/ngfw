@@ -251,13 +251,18 @@ func run(args []string, stdout, stderr *os.File) int {
 		// Startup reconciles engines with the running document (design doc 07: startup = last
 		// confirmed running). A failure is logged and reported; the agent keeps serving so the
 		// operator can repair the configuration.
-		actx, acancel := context.WithTimeout(ctx, 2*time.Minute)
-		if err := pipeline.Apply(actx, runningCfg, runningCfg); err != nil {
-			log.Error("applying the running configuration at startup failed", "version", running.N, "err", err)
-		} else {
-			log.Info("running configuration applied to engines", "version", running.N)
-		}
-		acancel()
+		// It runs in the background: an engine can wait for interfaces VPP creates only once the
+		// agent has connected (Suricata's capture TAPs; lab run 2026-11-26), and the health
+		// endpoint and the API must not wait for that.
+		go func() {
+			actx, acancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer acancel()
+			if err := pipeline.Apply(actx, runningCfg, runningCfg); err != nil {
+				log.Error("applying the running configuration at startup failed", "version", running.N, "err", err)
+			} else {
+				log.Info("running configuration applied to engines", "version", running.N)
+			}
+		}()
 	}
 
 	components := 2

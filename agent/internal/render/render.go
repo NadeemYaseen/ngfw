@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -94,8 +95,9 @@ type Options struct {
 
 // Pipeline renders and applies engines in order.
 type Pipeline struct {
-	opts Options
-	log  *slog.Logger
+	applyMu sync.Mutex
+	opts    Options
+	log     *slog.Logger
 }
 
 // New creates a pipeline.
@@ -172,6 +174,10 @@ func (p *Pipeline) DryRun(ctx context.Context, desired *appconfig.Config) (appco
 // Apply implements configstore.Applier. previous is unused: engines are reconciled against the
 // files on disk, which makes Apply idempotent and lets the store use it for rollback.
 func (p *Pipeline) Apply(ctx context.Context, desired, _ *appconfig.Config) error {
+	// The startup apply runs in the background (it can wait for VPP's interfaces) while commits
+	// may arrive: one apply at a time.
+	p.applyMu.Lock()
+	defer p.applyMu.Unlock()
 	c := p.context(desired)
 	for _, e := range p.opts.Engines {
 		if err := p.applyEngine(ctx, c, e); err != nil {
