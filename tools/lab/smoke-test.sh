@@ -5,7 +5,9 @@
 #   3. NAT44 translation present on the appliance for the client's flow
 #   4. (optional) reflexive ACL sessions present
 #   5. data plane node errors (informational)
-#   6. when the gdpi plugin is loaded: an HTTP session classified by nDPI in VPP (ADR-0032)
+#   6. when the gdpi plugin is loaded: an HTTP session classified by nDPI in VPP (ADR-0032), and
+#      application control: HTTP to Wikipedia is blocked by the lab's app rule, GitHub passes
+#      (ADR-0034)
 #   7. when the agent runs gencore-suricata: two demo attacks raise IDS alerts that reach the
 #      agent's EVE consumer (ADR-0033)
 # Exit non-zero on any failure. Run from the host after `lab.sh up` and `lab.sh provision`.
@@ -71,11 +73,17 @@ web() {
 echo "== 6. application identification (gdpi, when installed)"
 if rsh appliance "sudo vppctl show gdpi" 2>/dev/null | grep -q 'enabled on'; then
   web
-  rsh client "curl -s -o /dev/null -m 5 -H 'Host: www.wikipedia.org' http://$IP_WAN_server:8080/" || true
+  code=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Host: www.github.com' http://$IP_WAN_server:8080/" || true)
   sleep 1
   apps=$(rsh appliance "sudo vppctl show gdpi summary" 2>/dev/null || true)
   if grep -q 'HTTP' <<<"$apps"; then ok "nDPI in VPP classified the HTTP session"; echo "$apps" | grep -E 'HTTP|flows:' | sed 's/^/       /'
   else bad "no HTTP application in show gdpi summary: $(echo "$apps" | head -3 | tr '\n' ' ')"; fi
+  if rsh appliance "sudo vppctl show gdpi app-policy" 2>/dev/null | grep -q 'deny'; then
+    blocked=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Host: www.wikipedia.org' http://$IP_WAN_server:8080/" || true)
+    if [ "$code" = 200 ] && [ "$blocked" != 200 ]; then ok "application control: GitHub HTTP $code, Wikipedia blocked (HTTP ${blocked:-none})"
+      rsh appliance "sudo vppctl show gdpi app-policy" 2>/dev/null | grep -E 'blocked' | sed 's/^/       /'
+    else bad "application control: GitHub HTTP $code (want 200), Wikipedia HTTP $blocked (want blocked)"; fi
+  fi
 else
   echo "  SKIP gdpi not loaded or not enabled"
 fi

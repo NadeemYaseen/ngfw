@@ -2,7 +2,7 @@
 # Runs on the appliance VM after appliance.sh: hands VPP to gencore-agent (AGT-03 renderer) instead
 # of the static /etc/vpp/lab.vpp, then commits a lab policy through the agent's own API:
 #   zones lan (lan) and wan (wan), LAN -> WAN allowed, masquerade behind the WAN address,
-#   everything else denied by default.
+#   everything else denied by default; with gdpi, Wikipedia blocked by application (ADR-0034).
 # The DPDK ports keep the names startup.conf gives them (lan, wan); the agent maps its logical
 # interfaces to them as `device` ports. Same packets as the static config, so smoke-test.sh applies.
 #
@@ -120,9 +120,12 @@ tok=$(curl -sf -X POST -H 'Content-Type: application/json' \
   python3 -I -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 call() { curl -sS -f -X "$1" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' ${3:+--data "$3"} "$API$2"; }
 
-doc=$(python3 -I - "$IP_LAN" "$IP_WAN" "$IDS" <<'EOF'
+doc=$(python3 -I - "$IP_LAN" "$IP_WAN" "$IDS" "$GDPI" <<'EOF'
 import json, sys
-lan, wan, ids = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+lan, wan, ids, gdpi = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4] == "1"
+# With gdpi, application control (ADR-0034): Wikipedia is blocked above the LAN-to-WAN allow.
+app_rules = [{"id": "6c1b0f3e-2a4d-4e8f-9b10-1a2b3c4d5e03", "name": "Block Wikipedia", "enabled": True,
+              "from": ["lan"], "to": ["wan"], "apps": ["wikipedia"], "action": "deny"}] if gdpi else []
 print(json.dumps({
   "schema_version": 1,
   "system": {"hostname": "gencore-lab", "timezone": "UTC", "ntp": {"servers": ["pool.ntp.org"]},
@@ -133,7 +136,8 @@ print(json.dumps({
               "static_routes": [], "routing": {}, "dhcp": {}, "dns": {}},
   "policy": {"schema_version": 1,
              "zones": [{"name": "lan", "interfaces": ["lan"]}, {"name": "wan", "interfaces": ["wan"]}],
-             "rules": [{"id": "6c1b0f3e-2a4d-4e8f-9b10-1a2b3c4d5e01", "name": "LAN to WAN", "enabled": True,
+             **({"app_objects": [{"name": "wikipedia", "apps": ["Wikipedia"]}]} if gdpi else {}),
+             "rules": app_rules + [{"id": "6c1b0f3e-2a4d-4e8f-9b10-1a2b3c4d5e01", "name": "LAN to WAN", "enabled": True,
                         "from": ["lan"], "to": ["wan"], "action": "allow",
                         **({"ips_profile": "detect"} if ids else {})}],
              "nat_rules": [{"id": "6c1b0f3e-2a4d-4e8f-9b10-1a2b3c4d5e02", "name": "Masquerade", "enabled": True,

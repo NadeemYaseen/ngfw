@@ -17,13 +17,15 @@ Update at the end of every working session. Newest entry first.
       reach ClickHouse and the dashboard;
     - `ids`: Suricata 8.0.8 on a VPP mirror detects attacks, and the alerts reach `ids_alerts`
       and the Threats page.
-  - **Not yet in the demos:** blocking on apps or signatures (DPI-04, IDS-02/03).
+  - **Application control** (ADR-0034) blocks by application on the KVM lab (smoke test step 6);
+    not yet a Demo A step. Blocking on signatures (inline IPS, IDS-02/03) is not done.
   - **KVM lab** (`tools/lab`, nested KVM on .59): the agent programs VPP on DPDK virtio (two
     workers) with gdpi and an agent-managed Suricata. The smoke test passes, including
     application identification and IDS alerts, and it heals after a VPP restart.
-  - ADRs 0001–0033.
+  - ADRs 0001–0034.
 - **Next actions (Demo B, proposed):**
-  1. App-based allow/deny (DPI-04: gdpi result in buffer metadata, gfw consults it).
+  1. Application control in Demo A (`demo-a.sh apps` with an app rule) and in the UI rule form
+     (UI-04, app objects).
   2. gsteer and memif inline IPS (IDS-02).
   3. Product owner: Q14, the nDPI licence path (ADR-0031).
   4. Suricata reload semantics (does USR2 apply a changed HOME_NET?), and EVE loss on an agent
@@ -45,6 +47,33 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-26 (later still) — Application control stage 1 (DPI-04, ADR-0034) (Claude)
+
+- **Design (ADR-0034).**
+  - The ACL decides the first packets with app rules made pending: an allow keeps its entries,
+    a deny is left out.
+  - gdpi re-verdicts each flow once it is classified. The interface's policy is split into
+    segments (plain runs and one per app rule), each an ACL with its own ACL plugin lookup
+    context.
+  - gdpi walks them in order and skips app rules whose application does not match. That is
+    exact first-match over the policy with the app known.
+- **Plugin.**
+  - `policy.c`: name resolution via nDPI (`YouTube`, `TLS.YouTube`, `cat:Streaming`), the
+    segment walk, and per-rule block counters.
+  - API `gdpi_app_rule_set/dump` and `gdpi_app_policy_set/dump`. Blocked flows are dropped in
+    both directions, and their IPFIX DPI state is 3.
+- **Agent.**
+  - `interfacePieces`/`flatten` refactor of the ACL compiler; `apps.go` compiles rules and
+    segments.
+  - New diff ops `set/del-app-rule` and `set/del-app-policy`, ordered around the segment ACLs.
+  - Readback over the new dumps. Commits fail when VPP has no gdpi plugin or DPI is off, because
+    a deny would otherwise go unenforced.
+  - The collector records blocked flows as `verdict = deny`.
+  - Tests: a Go mirror of the gdpi walk checks deny above and below an allow, allow-only, and
+    the apply and remove order on the strict fake.
+- **Lab.** The policy has "Block Wikipedia" above LAN to WAN. Smoke test: GitHub HTTP 200,
+  Wikipedia blocked, `show gdpi app-policy` counts the flow. The full smoke test passes.
 
 ### 2026-11-26 (later) — Agent-managed IDS and multi-worker DPI on the KVM lab (Claude)
 
