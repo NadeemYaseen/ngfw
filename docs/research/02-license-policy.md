@@ -88,6 +88,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | golang container image (docker.io/library/golang:1.27-bookworm) | 1.27 | BSD-3-Clause (Go); Debian packages | build stage only, never shipped | approved |
 | node container image (docker.io/library/node:22-alpine) | 22 | MIT (Node.js); Alpine packages | build stage only (web UI), never shipped | approved |
 | debian container image (docker.io/library/debian:trixie-slim) | 13 | DFSG packages (various free licences) | development-only VPP container (`tools/vpp-dev/`), never shipped | approved (tooling only) |
+| debian container image (docker.io/library/debian:trixie) + build-essential, cmake, ninja, autotools, pkg-config, libpcap-dev | 13 | DFSG packages (various free licences) | build container of `dataplane/Dockerfile.plugins` (gdpi, libndpi); nothing from it is shipped except our .so and libndpi | approved (tooling only) |
 | distroless static (gcr.io/distroless/static-debian12:nonroot) | debian12 | Apache-2.0; contains ca-certificates (MPL-2.0), tzdata (public domain), base-files (GPL, data only) | runtime base of the Central container image | approved |
 | GitHub Actions in CI (actions/checkout, setup-go, setup-node; pnpm/action-setup; golangci-lint-action; markdownlint-cli2-action; azure/setup-helm) | pinned majors | MIT | CI tooling only, never shipped | approved |
 | Helm | 3.x | Apache-2.0 | Central Kubernetes chart (tooling; nothing linked) | approved |

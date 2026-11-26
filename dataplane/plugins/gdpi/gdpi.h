@@ -1,0 +1,115 @@
+/*
+ * gdpi: Gencore deep packet inspection in the VPP graph (ADR-0005, ADR-0031, DPI-02).
+ *
+ * One nDPI detection module and one flow table per thread. A flow is classified from its first
+ * packets (both directions); once nDPI is done or gives up, the per-packet cost is a hash lookup
+ * and two counters. Flow state lives with the thread that sees the packets: both directions of
+ * a flow must reach the same thread (true with one thread, or symmetric RSS / handoff; DPI-07).
+ *
+ * Copyright (c) 2026 Gencore. All rights reserved.
+ */
+#ifndef included_gdpi_h
+#define included_gdpi_h
+
+#include <vnet/vnet.h>
+#include <vnet/ip/ip.h>
+#include <vppinfra/bihash_16_8.h>
+
+#include <ndpi/ndpi_api.h>
+
+#define GDPI_DEFAULT_MAX_PACKETS     32
+#define GDPI_DEFAULT_IDLE_TIMEOUT    120.0
+#define GDPI_DEFAULT_FLOWS_PER_THREAD (64 << 10)
+#define GDPI_HOST_LEN		     64
+#define GDPI_EXPORT_APP_LEN	     32
+#define GDPI_EXPORT_CAT_LEN	     24
+/* Set by gdpi-ip4-input on the packets it inspected, so gdpi-ip4-output on the egress interface
+ * does not inspect the same packet again (LAN -> DMZ with gdpi on both). The rx drivers reset
+ * buffer flags, so the mark never outlives the packet's pass through the graph. */
+#define GDPI_BUFFER_F_INSPECTED VNET_BUFFER_F_AVAIL9
+#define GDPI_LAB_PEN		     0xFFFF /* agent ipfix.LabPEN until IANA assigns one (Q7) */
+
+typedef struct
+{
+  /* Endpoints as first seen: [0] is the initiator. */
+  ip4_address_t addr[2];
+  u16 port[2]; /* network order; ICMP: 0 */
+  u8 proto;
+  u8 done;    /* classification finished (nDPI done, or gave up) */
+  u8 gave_up; /* finished by the packet limit rather than by nDPI */
+  u8 in_use;
+  u16 master; /* nDPI master protocol, e.g. TLS */
+  u16 app;    /* nDPI application protocol, e.g. YouTube */
+  u16 category;
+  u16 breed;
+  u32 packets[2]; /* by direction: [0] initiator to responder */
+  u64 bytes[2];
+  f64 first_seen, last_seen;
+  u64 risk; /* nDPI risk bitmap */
+  u64 session_id; /* exported with the record: thread index << 56 | per-thread counter */
+  struct ndpi_flow_struct *nf; /* nDPI state while classifying; NULL when done */
+  char host[GDPI_HOST_LEN]; /* SNI / HTTP host / DNS query, NUL-terminated */
+} gdpi_flow_t;
+
+typedef struct
+{
+  gdpi_flow_t *flows; /* pool */
+  clib_bihash_16_8_t table;
+  struct ndpi_detection_module_struct *ndpi;
+  u64 created, classified, gave_up, expired, table_full, exported;
+  u64 next_session;
+} gdpi_per_thread_t;
+
+typedef struct
+{
+  gdpi_per_thread_t *per_thread;
+  u32 max_packets;
+  u32 flows_per_thread;
+  f64 idle_timeout;
+  u8 initialized;
+  u8 export_enabled; /* startup.conf: gdpi { no-export } turns it off */
+  u8 export_disabled_by_config;
+  volatile u8 export_ready; /* report registered with exporter 0 (set on the main thread) */
+  u32 pen;
+  u32 *enabled_sw_if; /* sw_if_index list, for show */
+
+  vlib_main_t *vlib_main;
+  vnet_main_t *vnet_main;
+  u16 msg_id_base;
+} gdpi_main_t;
+
+extern gdpi_main_t gdpi_main;
+extern vlib_node_registration_t gdpi_ip4_input_node;
+extern vlib_node_registration_t gdpi_ip4_output_node;
+extern vlib_node_registration_t gdpi_expire_node;
+
+/* Normalised 5-tuple key: both directions of a flow give the same key. */
+static_always_inline void
+gdpi_make_key (clib_bihash_kv_16_8_t *kv, ip4_address_t src, ip4_address_t dst, u16 sport,
+	       u16 dport, u8 proto)
+{
+  u32 a = clib_net_to_host_u32 (src.as_u32), b = clib_net_to_host_u32 (dst.as_u32);
+  u16 pa = clib_net_to_host_u16 (sport), pb = clib_net_to_host_u16 (dport);
+  if (a > b || (a == b && pa > pb))
+    {
+      u32 t = a;
+      a = b;
+      b = t;
+      u16 tp = pa;
+      pa = pb;
+      pb = tp;
+    }
+  kv->key[0] = ((u64) a << 32) | b;
+  kv->key[1] = ((u64) pa << 48) | ((u64) pb << 32) | proto;
+  kv->value = ~0ULL;
+}
+
+clib_error_t *gdpi_init_tables (gdpi_main_t *gm);
+void gdpi_flow_free (gdpi_per_thread_t *pt, gdpi_flow_t *f);
+int gdpi_enable_disable (gdpi_main_t *gm, u32 sw_if_index, int enable, clib_error_t **err);
+clib_error_t *gdpi_api_hookup (vlib_main_t *vm);
+void gdpi_export_update (gdpi_main_t *gm);
+void gdpi_export_flow (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f);
+void gdpi_export_flush (vlib_main_t *vm);
+
+#endif /* included_gdpi_h */

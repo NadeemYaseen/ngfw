@@ -1,0 +1,351 @@
+/*
+ * gdpi plugin: registration, per-thread state, flow expiry, CLI.
+ *
+ *   gdpi enable|disable <interface>     inspect both directions of traffic through it
+ *   show gdpi [summary]                 per-application flows, packets, bytes; table stats
+ *   show gdpi flows [verbose] [max N]   the flow table
+ *
+ * startup.conf:  gdpi { max-packets 32 idle-timeout 120 flows-per-thread 65536 pen 65535 no-export }
+ *
+ * Classified flows are exported over IPFIX to exporter 0's collector (export.c) once one is set.
+ *
+ * Copyright (c) 2026 Gencore. All rights reserved.
+ */
+#include <vlib/vlib.h>
+#include <vnet/vnet.h>
+#include <vnet/plugin/plugin.h>
+#include <vnet/feature/feature.h>
+#include <vpp/app/version.h>
+#include <vppinfra/bihash_16_8.h>
+#include <vppinfra/bihash_template.c>
+
+#include <gdpi/gdpi.h>
+
+gdpi_main_t gdpi_main;
+
+void
+gdpi_flow_free (gdpi_per_thread_t *pt, gdpi_flow_t *f)
+{
+  if (f->nf)
+    {
+      ndpi_free_flow (f->nf);
+      f->nf = 0;
+    }
+  pool_put (pt->flows, f);
+}
+
+clib_error_t *
+gdpi_init_tables (gdpi_main_t *gm)
+{
+  if (gm->initialized)
+    return 0;
+  u32 n = vlib_get_n_threads ();
+  vec_validate (gm->per_thread, n - 1);
+  u32 buckets = clib_max (1024, gm->flows_per_thread / 4);
+  uword mem = (uword) gm->flows_per_thread * 128;
+  for (u32 i = 0; i < n; i++)
+    {
+      gdpi_per_thread_t *pt = vec_elt_at_index (gm->per_thread, i);
+      pt->ndpi = ndpi_init_detection_module (NULL);
+      if (!pt->ndpi)
+	return clib_error_return (0, "nDPI: cannot create the detection module");
+      if (ndpi_finalize_initialization (pt->ndpi) != 0)
+	return clib_error_return (0, "nDPI: initialisation failed");
+      clib_bihash_init_16_8 (&pt->table, "gdpi flows", buckets, mem);
+    }
+  gm->initialized = 1;
+  return 0;
+}
+
+/* Expiry: every 2 s, under the worker barrier, drop flows idle longer than idle-timeout. */
+static uword
+gdpi_expire_process (vlib_main_t *vm, vlib_node_runtime_t *rt, vlib_frame_t *f)
+{
+  gdpi_main_t *gm = &gdpi_main;
+  u32 *stale = 0;
+  while (1)
+    {
+      vlib_process_wait_for_event_or_clock (vm, 2.0);
+      vlib_process_get_events (vm, 0);
+      if (!gm->initialized)
+	continue;
+      vlib_worker_thread_barrier_sync (vm);
+      gdpi_export_update (gm);
+      f64 now = vlib_time_now (vm);
+      gdpi_per_thread_t *pt;
+      vec_foreach (pt, gm->per_thread)
+	{
+	  gdpi_flow_t *fl;
+	  vec_reset_length (stale);
+	  pool_foreach (fl, pt->flows)
+	    {
+	      if (now - fl->last_seen > gm->idle_timeout)
+		vec_add1 (stale, fl - pt->flows);
+	    }
+	  u32 *i;
+	  vec_foreach (i, stale)
+	    {
+	      fl = pool_elt_at_index (pt->flows, *i);
+	      clib_bihash_kv_16_8_t kv;
+	      gdpi_make_key (&kv, fl->addr[0], fl->addr[1], fl->port[0], fl->port[1], fl->proto);
+	      clib_bihash_add_del_16_8 (&pt->table, &kv, 0 /* delete */);
+	      gdpi_flow_free (pt, fl);
+	      pt->expired++;
+	    }
+	}
+      vlib_worker_thread_barrier_release (vm);
+    }
+  return 0;
+}
+
+VLIB_REGISTER_NODE (gdpi_expire_node) = {
+  .function = gdpi_expire_process,
+  .type = VLIB_NODE_TYPE_PROCESS,
+  .name = "gdpi-expire",
+};
+
+int
+gdpi_enable_disable (gdpi_main_t *gm, u32 sw_if_index, int enable, clib_error_t **err)
+{
+  if (enable && (*err = gdpi_init_tables (gm)))
+    return -1;
+  int rv = vnet_feature_enable_disable ("ip4-unicast", "gdpi-ip4-input", sw_if_index, enable, 0, 0);
+  if (rv == 0)
+    rv = vnet_feature_enable_disable ("ip4-output", "gdpi-ip4-output", sw_if_index, enable, 0, 0);
+  if (rv)
+    {
+      *err = clib_error_return (0, "feature enable/disable failed: %d", rv);
+      return rv;
+    }
+  u32 pos = vec_search (gm->enabled_sw_if, sw_if_index);
+  if (enable && pos == ~0)
+    vec_add1 (gm->enabled_sw_if, sw_if_index);
+  else if (!enable && pos != ~0)
+    vec_del1 (gm->enabled_sw_if, pos);
+  return 0;
+}
+
+static clib_error_t *
+gdpi_enable_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
+{
+  gdpi_main_t *gm = &gdpi_main;
+  u32 sw_if_index = ~0;
+  int enable = -1;
+  clib_error_t *err = 0;
+  while (unformat_check_input (input) != UNFORMAT_END_OF_INPUT)
+    {
+      if (unformat (input, "enable"))
+	enable = 1;
+      else if (unformat (input, "disable"))
+	enable = 0;
+      else if (unformat (input, "%U", unformat_vnet_sw_interface, gm->vnet_main, &sw_if_index))
+	;
+      else
+	return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
+    }
+  if (enable < 0 || sw_if_index == ~0)
+    return clib_error_return (0, "usage: gdpi enable|disable <interface>");
+  gdpi_enable_disable (gm, sw_if_index, enable, &err);
+  return err;
+}
+
+VLIB_CLI_COMMAND (gdpi_enable_command, static) = {
+  .path = "gdpi",
+  .short_help = "gdpi enable|disable <interface>",
+  .function = gdpi_enable_command_fn,
+};
+
+static u8 *
+format_gdpi_app (u8 *s, va_list *args)
+{
+  struct ndpi_detection_module_struct *ndpi = va_arg (*args, struct ndpi_detection_module_struct *);
+  u32 master = va_arg (*args, u32);
+  u32 app = va_arg (*args, u32);
+  char buf[64];
+  ndpi_master_app_protocol p = { .master_protocol = master, .app_protocol = app };
+  return format (s, "%s", ndpi_protocol2name (ndpi, p, buf, sizeof (buf)));
+}
+
+typedef struct
+{
+  u16 master, app, category;
+  u64 flows, packets, bytes;
+} gdpi_app_sum_t;
+
+static int
+gdpi_sum_cmp (void *a, void *b)
+{
+  gdpi_app_sum_t *x = a, *y = b;
+  return x->bytes < y->bytes ? 1 : x->bytes > y->bytes ? -1 : 0;
+}
+
+static clib_error_t *
+gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
+{
+  gdpi_main_t *gm = &gdpi_main;
+  int flows = 0, verbose = 0;
+  u32 max = 100;
+  while (unformat_check_input (input) != UNFORMAT_END_OF_INPUT)
+    {
+      if (unformat (input, "flows"))
+	flows = 1;
+      else if (unformat (input, "summary"))
+	;
+      else if (unformat (input, "verbose"))
+	verbose = 1;
+      else if (unformat (input, "max %u", &max))
+	;
+      else
+	return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
+    }
+  vlib_cli_output (vm, "gdpi: nDPI %s, classify first %u packets, idle timeout %.0f s", ndpi_revision (),
+		   gm->max_packets, gm->idle_timeout);
+  if (!gm->initialized)
+    {
+      vlib_cli_output (vm, "  not enabled on any interface");
+      return 0;
+    }
+  vlib_cli_output (vm, "  IPFIX export: %s (PEN %u, observation domain 2)",
+		   !gm->export_enabled ? "off" : gm->export_ready ? "on" : "waiting for an IPv4 exporter",
+		   gm->pen);
+  u32 *sw;
+  vec_foreach (sw, gm->enabled_sw_if)
+    vlib_cli_output (vm, "  enabled on %U", format_vnet_sw_if_index_name, gm->vnet_main, *sw);
+
+  struct ndpi_detection_module_struct *ndpi = gm->per_thread[0].ndpi;
+  gdpi_per_thread_t *pt;
+  if (flows)
+    {
+      u32 shown = 0;
+      vec_foreach (pt, gm->per_thread)
+	{
+	  gdpi_flow_t *f;
+	  pool_foreach (f, pt->flows)
+	    {
+	      if (shown++ >= max)
+		break;
+	      vlib_cli_output (vm, "  [%u] %U %U:%u -> %U:%u %U%s%s%s pkts %u/%u bytes %llu/%llu",
+			       pt - gm->per_thread, format_ip_protocol, f->proto, format_ip4_address,
+			       &f->addr[0], clib_net_to_host_u16 (f->port[0]), format_ip4_address,
+			       &f->addr[1], clib_net_to_host_u16 (f->port[1]), format_gdpi_app, ndpi,
+			       (u32) f->master, (u32) f->app, f->done ? "" : " (inspecting)",
+			       f->host[0] ? " host " : "", f->host, f->packets[0], f->packets[1],
+			       f->bytes[0], f->bytes[1]);
+	      if (verbose && f->done)
+		vlib_cli_output (vm, "      category %s, risk 0x%llx%s",
+				 ndpi_category_get_name (ndpi, f->category), f->risk,
+				 f->gave_up ? ", gave up" : "");
+	    }
+	}
+      return 0;
+    }
+
+  gdpi_app_sum_t *sums = 0, *s;
+  uword *by_key = hash_create (0, sizeof (uword));
+  u64 created = 0, classified = 0, gave_up = 0, expired = 0, full = 0, active = 0, inspecting = 0,
+      exported = 0;
+  vec_foreach (pt, gm->per_thread)
+    {
+      created += pt->created;
+      classified += pt->classified;
+      gave_up += pt->gave_up;
+      expired += pt->expired;
+      full += pt->table_full;
+      exported += pt->exported;
+      active += pool_elts (pt->flows);
+      gdpi_flow_t *f;
+      pool_foreach (f, pt->flows)
+	{
+	  if (!f->done)
+	    {
+	      inspecting++;
+	      continue;
+	    }
+	  uword key = ((uword) f->master << 16) | f->app;
+	  uword *p = hash_get (by_key, key);
+	  if (!p)
+	    {
+	      vec_add2 (sums, s, 1);
+	      s->master = f->master;
+	      s->app = f->app;
+	      s->category = f->category;
+	      hash_set (by_key, key, s - sums);
+	    }
+	  else
+	    s = vec_elt_at_index (sums, p[0]);
+	  s->flows++;
+	  s->packets += f->packets[0] + f->packets[1];
+	  s->bytes += f->bytes[0] + f->bytes[1];
+	}
+    }
+  hash_free (by_key);
+  vlib_cli_output (vm,
+		   "  flows: %llu active (%llu inspecting), %llu created, %llu classified, "
+		   "%llu gave up, %llu expired, %llu not tracked (table full), %llu exported",
+		   active, inspecting, created, classified, gave_up, expired, full, exported);
+  vec_sort_with_function (sums, gdpi_sum_cmp);
+  vlib_cli_output (vm, "  %-28s %-20s %8s %10s %12s", "application", "category", "flows", "packets",
+		   "bytes");
+  vec_foreach (s, sums)
+    vlib_cli_output (vm, "  %-28U %-20s %8llu %10llu %12llu", format_gdpi_app, ndpi, (u32) s->master,
+		     (u32) s->app, ndpi_category_get_name (ndpi, s->category), s->flows, s->packets,
+		     s->bytes);
+  vec_free (sums);
+  return 0;
+}
+
+/* Not mp-safe: runs under the worker barrier, so reading the per-thread tables is safe. */
+VLIB_CLI_COMMAND (gdpi_show_command, static) = {
+  .path = "show gdpi",
+  .short_help = "show gdpi [summary | flows [verbose] [max <n>]]",
+  .function = gdpi_show_command_fn,
+};
+
+static clib_error_t *
+gdpi_config (vlib_main_t *vm, unformat_input_t *input)
+{
+  gdpi_main_t *gm = &gdpi_main;
+  while (unformat_check_input (input) != UNFORMAT_END_OF_INPUT)
+    {
+      if (unformat (input, "max-packets %u", &gm->max_packets))
+	;
+      else if (unformat (input, "idle-timeout %f", &gm->idle_timeout))
+	;
+      else if (unformat (input, "flows-per-thread %u", &gm->flows_per_thread))
+	;
+      else if (unformat (input, "pen %u", &gm->pen))
+	;
+      else if (unformat (input, "no-export"))
+	gm->export_disabled_by_config = 1;
+      else
+	return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
+    }
+  return 0;
+}
+
+VLIB_CONFIG_FUNCTION (gdpi_config, "gdpi");
+
+static clib_error_t *
+gdpi_init (vlib_main_t *vm)
+{
+  gdpi_main_t *gm = &gdpi_main;
+  gm->vlib_main = vm;
+  gm->vnet_main = vnet_get_main ();
+  if (!gm->max_packets)
+    gm->max_packets = GDPI_DEFAULT_MAX_PACKETS;
+  if (gm->idle_timeout <= 0)
+    gm->idle_timeout = GDPI_DEFAULT_IDLE_TIMEOUT;
+  if (!gm->flows_per_thread)
+    gm->flows_per_thread = GDPI_DEFAULT_FLOWS_PER_THREAD;
+  if (!gm->pen)
+    gm->pen = GDPI_LAB_PEN;
+  gm->export_enabled = !gm->export_disabled_by_config;
+  return gdpi_api_hookup (vm);
+}
+
+VLIB_INIT_FUNCTION (gdpi_init);
+
+VLIB_PLUGIN_REGISTER () = {
+  .version = VPP_BUILD_VER,
+  .description = "Gencore deep packet inspection (nDPI)",
+};

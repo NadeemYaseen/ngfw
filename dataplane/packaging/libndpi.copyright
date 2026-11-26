@@ -1,0 +1,11 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: nDPI
+Source: @REPO@ (tag @TAG@, commit @COMMIT@)
+
+Files: *
+Copyright: ntop.org and the nDPI contributors
+License: LGPL-3.0-or-later
+ This package contains libndpi built without modification from the source named above. Gencore
+ software links to it dynamically only. The full licence text is in LGPL-3.0 in this directory.
+ Gencore provides the corresponding source of this library, and of any change Gencore makes to
+ it, on request and at the source location above (ADR-0005, ADR-0031).

@@ -1,0 +1,57 @@
+# Builds Gencore VPP plugins out of tree against the pinned VPP's vpp-dev package, plus the
+# libndpi they link (ADR-0031: nDPI 5.0, LGPL-3.0, dynamic). Output: .deb files (target export).
+#   dataplane/scripts/build-plugins.sh <dir with the VPP .debs from build-vpp.sh>
+FROM debian:trixie AS build
+ARG NDPI_TAG
+ARG NDPI_REPO
+ARG GENCORE_REV=1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential cmake ninja-build pkg-config autoconf automake libtool git ca-certificates \
+      python3 python3-ply libpcap-dev \
+ && rm -rf /var/lib/apt/lists/*
+# VPP headers, cmake package and libraries (the vpp postinst sets sysctls a build cannot).
+COPY vpp-debs/ /tmp/vpp-debs/
+RUN apt-get update \
+ && dpkg-divert --local --rename --add /usr/sbin/sysctl && ln -s /bin/true /usr/sbin/sysctl \
+ && apt-get install -y --no-install-recommends /tmp/vpp-debs/libvppinfra_*.deb /tmp/vpp-debs/libvppinfra-dev_*.deb \
+      /tmp/vpp-debs/vpp_*.deb /tmp/vpp-debs/vpp-dev_*.deb \
+ && rm /usr/sbin/sysctl && dpkg-divert --local --rename --remove /usr/sbin/sysctl \
+ && rm -rf /var/lib/apt/lists/*
+
+# libndpi: shared library only, installed under /usr and staged for packaging.
+RUN git clone --depth 1 --branch "$NDPI_TAG" "$NDPI_REPO" /src/nDPI \
+ && cd /src/nDPI && git rev-parse HEAD > /tmp/ndpi.commit \
+ && ./autogen.sh --with-only-libndpi >/dev/null \
+ && ./configure --prefix=/usr --libdir=/usr/lib/x86_64-linux-gnu --with-only-libndpi >/dev/null \
+ && make -j"$(nproc)" -C src/lib >/dev/null \
+ && make -C src/lib install \
+ && install -D -m 0644 libndpi.pc /usr/lib/x86_64-linux-gnu/pkgconfig/libndpi.pc \
+ && make -C src/lib install DESTDIR=/stage/ndpi \
+ && ldconfig
+
+COPY dataplane/plugins/ /src/plugins/
+RUN cmake -S /src/plugins -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+ && ninja -C /build \
+ && DESTDIR=/stage/gdpi cmake --install /build --component gencore-vpp-plugin-gdpi
+
+# Packages. libndpi ships the LGPL text and where its exact source is (LGPL-3.0 §4).
+COPY dataplane/packaging/ /src/packaging/
+RUN set -e; out=/out; mkdir -p $out; \
+    vppver=$(dpkg-query -W -f='${Version}' vpp); ndpiver=$(echo "$NDPI_TAG" | tr -d v); \
+    pkg() { name=$1 ver=$2 root=$3 desc=$4 deps=$5; \
+      mkdir -p $root/DEBIAN; \
+      printf 'Package: %s\nVersion: %s\nArchitecture: amd64\nMaintainer: Gencore <dataplane@gencore.invalid>\nDepends: %s\nSection: net\nPriority: optional\nDescription: %s\n' \
+        "$name" "$ver" "$deps" "$desc" > $root/DEBIAN/control; \
+      dpkg-deb --root-owner-group -Zxz --build $root $out/${name}_${ver}_amd64.deb >/dev/null; }; \
+    rm -rf /stage/ndpi/usr/include /stage/ndpi/usr/lib/x86_64-linux-gnu/pkgconfig /stage/ndpi/usr/lib/x86_64-linux-gnu/*.a; \
+    mkdir -p /stage/ndpi/usr/share/doc/gencore-libndpi; \
+    sed -e "s/@TAG@/$NDPI_TAG/" -e "s/@COMMIT@/$(cat /tmp/ndpi.commit)/" -e "s|@REPO@|$NDPI_REPO|" \
+      /src/packaging/libndpi.copyright > /stage/ndpi/usr/share/doc/gencore-libndpi/copyright; \
+    cp /src/nDPI/COPYING /stage/ndpi/usr/share/doc/gencore-libndpi/LGPL-3.0; \
+    pkg gencore-libndpi "$ndpiver-$GENCORE_REV" /stage/ndpi "nDPI deep packet inspection library (LGPL-3.0, unmodified upstream $NDPI_TAG)" "libc6"; \
+    pkg gencore-vpp-plugin-gdpi "$vppver-gencore$GENCORE_REV" /stage/gdpi "Gencore DPI plugin for VPP (nDPI in the graph)" \
+      "vpp (= $vppver), gencore-libndpi (>= $ndpiver)"; \
+    ls -l $out
+
+FROM scratch AS export
+COPY --from=build /out/ /
