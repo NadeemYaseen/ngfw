@@ -176,7 +176,7 @@ EOF
 	wait_for 40 "first heartbeat" sh -c "curl -sf -H 'Authorization: Bearer $(cat "$W/central.token")' $CENTRAL/api/v1/devices/$device_id | grep -q '\"last_seen\":\"'"
 
 	say "Pushing the security policy from Central"
-	python3 -I "$here/demo-policy.py" > "$W/template.json"
+	python3 -I "$here/demo-policy.py" $(appctl_flag) > "$W/template.json"
 	local tpl
 	tpl=$(api POST /api/v1/templates "@$W/template.json" | json 'd["id"]')
 	echo "$tpl" > "$W/template.id"
@@ -294,16 +294,33 @@ apps() {
 		cd /tmp
 		[ -f apps.pem ] || openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=demo -keyout apps.key -out apps.pem -days 1 >/dev/null 2>&1
 		listening() { ip netns exec h2 ss -Hltn "sport = :$1" | grep -q .; } # (pgrep -f would match this shell)
-		listening 4443 || (ip netns exec h2 openssl s_server -quiet -accept 4443 -cert apps.pem -key apps.key -www >/dev/null 2>&1 &)
+		# s_server serves one connection at a time and waits forever on a blocked one (its
+		# ClientHello is dropped): the blocked application gets its own server (4444), and both
+		# start fresh on every run.
+		for port in 4443 4444; do
+			pid=$(ip netns exec h2 ss -Hltnp "sport = :$port" | sed -n "s/.*pid=\([0-9]*\).*/\1/p" | head -1)
+			[ -n "$pid" ] && kill "$pid" 2>/dev/null && sleep 0.2
+			(ip netns exec h2 openssl s_server -quiet -accept $port -cert apps.pem -key apps.key -www >/dev/null 2>&1 &)
+		done
 		listening 8080 || (ip netns exec h2 sh -c "while :; do printf \"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n\" | nc -l -N -n -p 8080 >/dev/null 2>&1; done" >/dev/null 2>&1 &)'
 	sleep 1
 	local host
-	for host in www.youtube.com github.com www.netflix.com zoom.us; do
-		h h1 curl -sk -m5 --resolve "$host:4443:198.51.100.10" "https://$host:4443/" -o /dev/null -w "  TLS  $host → %{http_code}\n" || echo "  TLS  $host failed"
+	local note port code
+	for host in www.youtube.com github.com zoom.us www.netflix.com; do
+		note="" port=4443
+		if [ "$host" = www.netflix.com ]; then
+			port=4444
+			[ "$(appctl_flag)" ] && note=" (rule \"Block streaming video\": blocked by application)"
+		fi
+		code=$(h h1 curl -sk -m5 --resolve "$host:$port:198.51.100.10" "https://$host:$port/" -o /dev/null -w "%{http_code}" || true)
+		[ "$code" = 000 ] || [ -z "$code" ] && code="no answer"
+		echo "  TLS  $host → $code$note"
 	done
 	h h1 curl -s -m5 -H "Host: www.wikipedia.org" http://198.51.100.10:8080/ -o /dev/null -w "  HTTP www.wikipedia.org → %{http_code}\n" || echo "  HTTP failed"
 	say "Classified in the data plane (VPP gdpi)"
 	docker exec gc-vpp vppctl -s /run/vpp/cli.sock show gdpi | sed 's/^/  /'
+	say "Application control in the data plane (ADR-0034)"
+	docker exec gc-vpp vppctl -s /run/vpp/cli.sock show gdpi app-policy | sed 's/^/  /'
 	if [ -s "$W/clickhouse.url" ]; then
 		local url n=0
 		url=$(cat "$W/clickhouse.url")
@@ -313,8 +330,8 @@ apps() {
 			[ "$n" -gt 0 ] && break
 			sleep 1
 		done
-		curl -sf "$url" --data-binary "SELECT app, app_category AS category, sni, count() AS records, sum(bytes) AS bytes
-			FROM gencore.flows WHERE app != '' GROUP BY app, app_category, sni ORDER BY bytes DESC LIMIT 20 FORMAT PrettyCompactMonoBlock" | sed 's/^/  /'
+		curl -sf "$url" --data-binary "SELECT app, app_category AS category, sni, verdict, count() AS records, sum(bytes) AS bytes
+			FROM gencore.flows WHERE app != '' GROUP BY app, app_category, sni, verdict ORDER BY bytes DESC LIMIT 20 FORMAT PrettyCompactMonoBlock" | sed 's/^/  /'
 	fi
 }
 
@@ -388,13 +405,18 @@ applied_version() {
 	api GET "/api/v1/devices/$(cat "$W/device.id")" | json '"%s %s" % (d["config"]["applied_version"], d["config"]["status"])'
 }
 
+# With the gdpi plugin the policy also blocks streaming video by application (ADR-0034).
+appctl_flag() {
+	docker exec gc-vpp vppctl -s /run/vpp/cli.sock show plugins 2>/dev/null | grep -q gdpi && echo --appctl || true
+}
+
 change() { # allow|block
 	local flag="" want=block before
 	[ "$1" = allow ] && flag=--allow-smtp && want=pass
 	[ -s "$W/template.id" ] || api GET /api/v1/templates | json '[t["id"] for t in d if t["name"] == "demo-a-edge"][0]' > "$W/template.id"
 	before=$(applied_version | cut -d' ' -f1)
 	say "Changing the policy in Central: SMTP ${1}ed, pushing to the appliance"
-	python3 -I "$here/demo-policy.py" $flag > "$W/template.json"
+	python3 -I "$here/demo-policy.py" $flag $(appctl_flag) > "$W/template.json"
 	api PUT "/api/v1/templates/$(cat "$W/template.id")" "@$W/template.json" >/dev/null
 	api POST "/api/v1/devices/$(cat "$W/device.id")/config/deploy" "{\"message\":\"Demo A: SMTP $1\"}" >/dev/null
 	local start=$SECONDS

@@ -17,15 +17,16 @@ Update at the end of every working session. Newest entry first.
       reach ClickHouse and the dashboard;
     - `ids`: Suricata 8.0.8 on a VPP mirror detects attacks, and the alerts reach `ids_alerts`
       and the Threats page.
-  - **Application control** (ADR-0034) blocks by application on the KVM lab (smoke test step 6);
-    not yet a Demo A step. Blocking on signatures (inline IPS, IDS-02/03) is not done.
+  - **Application control** (ADR-0034): `demo-a.sh apps` blocks NetFlix by application (rule
+    from Central), and the KVM lab smoke test blocks Wikipedia. Blocking on signatures (inline
+    IPS, IDS-02/03) is not done.
   - **KVM lab** (`tools/lab`, nested KVM on .59): the agent programs VPP on DPDK virtio (two
     workers) with gdpi and an agent-managed Suricata. The smoke test passes, including
     application identification and IDS alerts, and it heals after a VPP restart.
   - ADRs 0001–0034.
 - **Next actions (Demo B, proposed):**
-  1. Application control in Demo A (`demo-a.sh apps` with an app rule) and in the UI rule form
-     (UI-04, app objects).
+  1. Application control in the UI: app objects and the rule form's apps field (UI-04), and
+     per-rule block counters in the rule hits API.
   2. gsteer and memif inline IPS (IDS-02).
   3. Product owner: Q14, the nDPI licence path (ADR-0031).
   4. Suricata reload semantics (does USR2 apply a changed HOME_NET?), and EVE loss on an agent
@@ -74,6 +75,13 @@ Update at the end of every working session. Newest entry first.
     the apply and remove order on the strict fake.
 - **Lab.** The policy has "Block Wikipedia" above LAN to WAN. Smoke test: GitHub HTTP 200,
   Wikipedia blocked, `show gdpi app-policy` counts the flow. The full smoke test passes.
+- **Demo A.**
+  - With gdpi, the Central template adds "Block streaming video" (NetFlix). In `apps`, NetFlix
+    gets no answer, YouTube, GitHub and Zoom return 200, and ClickHouse shows NetFlix with
+    `verdict = deny`.
+  - Fixed on the way: a blocked TLS session hung the demo's one-connection `openssl s_server`,
+    so the blocked app now has its own server and both restart on every run.
+  - A fresh `up` passes `traffic` (7/7), `apps`, `ids` (3 alerts) and the SMTP policy change.
 
 ### 2026-11-26 (later) — Agent-managed IDS and multi-worker DPI on the KVM lab (Claude)
 

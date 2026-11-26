@@ -3,11 +3,16 @@
 Zones lan (eth1) and wan (eth2); LAN out except SMTP; masquerade behind the WAN address; the LAN
 web server published on WAN:80; everything else from the WAN denied (tools/demo/demo-a.sh).
 --allow-smtp disables the SMTP block rule (the live-change step of the demo).
+--appctl adds application control (ADR-0034): streaming video (NetFlix) blocked by application
+above the LAN-to-Internet allow. Only with the gdpi plugin: without it the commit is refused.
 """
 import json
 import sys
 
 allow_smtp = "--allow-smtp" in sys.argv
+appctl = "--appctl" in sys.argv
+app_rules = [{"id": "0b6f6c8e-6a3b-4b8e-9a51-0d3f0f6a1004", "name": "Block streaming video", "enabled": True,
+              "from": ["lan"], "to": ["wan"], "apps": ["streaming"], "action": "deny"}] if appctl else []
 
 doc = {
     "schema_version": 1,
@@ -35,7 +40,8 @@ doc = {
             {"name": "smtp", "protocol": "tcp", "ports": "25"},
             {"name": "http", "protocol": "tcp", "ports": "80"},
         ],
-        "rules": [
+        **({"app_objects": [{"name": "streaming", "description": "Video streaming services", "apps": ["NetFlix"]}]} if appctl else {}),
+        "rules": app_rules + [
             {"id": "0b6f6c8e-6a3b-4b8e-9a51-0d3f0f6a1001", "name": "Block outbound SMTP", "enabled": not allow_smtp,
              "from": ["lan"], "to": ["wan"], "services": ["smtp"], "action": "deny"},
             {"id": "0b6f6c8e-6a3b-4b8e-9a51-0d3f0f6a1002", "name": "LAN to Internet", "enabled": True,

@@ -28,7 +28,7 @@ tools/demo/demo-a.sh up ~/vpp-debs   # about 30 s: build, VPP, Central, enrolmen
 tools/demo/demo-a.sh traffic         # scripted connections, each marked pass/block against the policy
 tools/demo/demo-a.sh rules           # per-rule hit counters from the data plane
 tools/demo/demo-a.sh connections     # live NAT'd connections; opens one, closes it, shows it ended
-tools/demo/demo-a.sh apps            # TLS (SNI) and HTTP sessions classified by gdpi in VPP, in ClickHouse
+tools/demo/demo-a.sh apps            # TLS (SNI) and HTTP sessions classified by gdpi in VPP; NetFlix blocked by app
 tools/demo/demo-a.sh ids             # attacks from the LAN, detected by Suricata on a VPP mirror
 tools/demo/demo-a.sh allow-smtp      # change the policy in Central, push it, show the effect
 tools/demo/demo-a.sh block-smtp      # and back
@@ -87,6 +87,14 @@ tunnel to show the UIs from another machine.
      category Media.
    - gdpi exports the result over IPFIX. The agent joins it to the flow records, and
      ClickHouse shows app, category and SNI per flow.
+   - **Application control (ADR-0034).** With the plugin, the policy Central pushes has
+     "Block streaming video" (app object `streaming`: NetFlix) above "LAN to Internet".
+     - The NetFlix session gets no answer: gdpi classifies its ClientHello and drops the flow.
+     - The other sites answer 200.
+     - `show gdpi app-policy` counts the blocked flows, and ClickHouse shows the NetFlix flow
+       with verdict `deny`.
+     - Without the plugin, the rule is left out of the policy. Otherwise the commit is refused,
+       because a deny-by-application rule cannot be enforced without gdpi.
    - Needs the plugin packages next to the VPP .debs at `up`:
      `dataplane/scripts/build-plugins.sh <vpp debs>` writes `gencore-*.deb` to `dataplane/out/`.
 
