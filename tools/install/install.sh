@@ -1,0 +1,390 @@
+#!/usr/bin/env bash
+# Gencore NGFW installer for a Debian 13 (trixie) server (docs/guide/admin-guide.md).
+#
+#   sudo ./install.sh install.conf
+#
+# Runs from the unpacked bundle (tools/install/bundle.sh): debs/, bin/gencore-agent,
+# clickhouse/schema/*.sql and, for an offline ClickHouse, clickhouse/debs/. It is safe to run
+# again: it reinstalls the packages and rewrites the generated files, and writes the initial
+# configuration only while the appliance still runs its factory configuration.
+#
+# Steps: checks; packages; kernel settings (IOMMU, hugepages); NICs to vfio-pci; VPP's
+# startup.conf; ClickHouse (local, remote or none); the agent (config, admin password, unit);
+# the initial network and policy, committed through the agent's API.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+conf=${1:-$here/install.conf}
+
+log() { printf '\e[1;32m[gencore]\e[0m %s\n' "$*" >&2; }
+warn() { printf '\e[1;33m[gencore] WARNING:\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[1;31m[gencore] ERROR:\e[0m %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || die "run as root (sudo ./install.sh install.conf)"
+[ -f "$conf" ] || die "no configuration file $conf (copy install.conf.example and edit it)"
+# shellcheck disable=SC1090
+. "$conf"
+
+# --- defaults and checks -------------------------------------------------------------------
+HOSTNAME_FW=${HOSTNAME_FW:-gencore-fw}
+TIMEZONE=${TIMEZONE:-UTC}
+DNS_SERVERS=${DNS_SERVERS:-}
+NTP_SERVERS=${NTP_SERVERS:-pool.ntp.org}
+MGMT_LISTEN=${MGMT_LISTEN:-:443}
+CLICKHOUSE=${CLICKHOUSE:-local}
+CLICKHOUSE_MEMORY_RATIO=${CLICKHOUSE_MEMORY_RATIO:-0.25}
+IPS_MODE=${IPS_MODE:-ids}
+ET_OPEN=${ET_OPEN:-yes}
+FLOW_RETENTION_DAYS=${FLOW_RETENTION_DAYS:-30}
+SESSION_RETENTION_DAYS=${SESSION_RETENTION_DAYS:-90}
+FLOW_ACTIVE=${FLOW_ACTIVE:-30s}
+FLOW_IDLE=${FLOW_IDLE:-60s}
+HUGEPAGES=${HUGEPAGES:-}
+VPP_WORKERS=${VPP_WORKERS:-}
+DMZ_PCI=${DMZ_PCI:-}
+DMZ_ADDRESS=${DMZ_ADDRESS:-}
+STATE=/var/lib/gencore-agent
+
+[ -n "${LAN_PCI:-}" ] && [ -n "${WAN_PCI:-}" ] || die "set LAN_PCI and WAN_PCI in $conf"
+[ -n "${LAN_ADDRESS:-}" ] || die "set LAN_ADDRESS (for example 192.168.10.1/24) in $conf"
+[ -n "${WAN_ADDRESS:-}" ] || die "set WAN_ADDRESS (an address/prefix, or dhcp) in $conf"
+case "$CLICKHOUSE" in local | none | http://* | https://*) ;; *) die "CLICKHOUSE must be local, none or a URL" ;; esac
+case "$IPS_MODE" in off | ids | ips) ;; *) die "IPS_MODE must be off, ids or ips" ;; esac
+for d in "$FLOW_RETENTION_DAYS" "$SESSION_RETENTION_DAYS"; do
+  [[ "$d" =~ ^[0-9]+$ ]] && [ "$d" -ge 1 ] || die "retention days must be whole numbers of 1 or more"
+done
+. /etc/os-release
+[ "${ID:-}" = debian ] && [ "${VERSION_ID:-}" = 13 ] || warn "tested on Debian 13 (trixie); this is $PRETTY_NAME"
+[ "$(uname -m)" = x86_64 ] || die "x86_64 only"
+grep -qw sse4_2 /proc/cpuinfo || die "the CPU lacks SSE4.2 (needed by VPP, DPDK and Suricata's pattern matcher)"
+for pci in "$LAN_PCI" "$WAN_PCI" ${DMZ_PCI:+"$DMZ_PCI"}; do
+  [ -e "/sys/bus/pci/devices/$pci" ] || die "no PCI device $pci (list them with: lspci -D | grep -i ethernet)"
+  if [ -d "/sys/bus/pci/devices/$pci/net" ]; then
+    for nic in /sys/bus/pci/devices/"$pci"/net/*; do
+      n=$(basename "$nic")
+      if ip -4 addr show dev "$n" | grep -q inet || ip route | grep -q "dev $n"; then
+        die "$pci is $n, which has an address or a route: is it the management NIC? Data ports must be unused by Linux"
+      fi
+    done
+  fi
+done
+ncpu=$(nproc)
+memmb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+[ "$ncpu" -ge 4 ] || die "at least 4 CPU cores are needed (found $ncpu)"
+[ "$memmb" -ge 7000 ] || warn "8 GB of RAM or more is recommended (found ${memmb} MB)"
+if [ "$CLICKHOUSE" = local ] && [ "$memmb" -lt 15000 ]; then
+  warn "a local ClickHouse with Suricata needs 16 GB or more; found ${memmb} MB"
+fi
+ls "$here"/debs/vpp_*.deb >/dev/null 2>&1 || die "no VPP packages in $here/debs (run from the unpacked bundle)"
+[ -x "$here/bin/gencore-agent" ] || die "no $here/bin/gencore-agent"
+
+if [ -z "${ADMIN_PASSWORD:-}" ]; then
+  read -r -s -p "Password for the web UI account 'admin' (12+ characters): " ADMIN_PASSWORD; echo
+  read -r -s -p "Again: " again; echo
+  [ "$ADMIN_PASSWORD" = "$again" ] || die "the passwords differ"
+fi
+[ "${#ADMIN_PASSWORD}" -ge 12 ] || die "the admin password needs 12 characters or more"
+
+export DEBIAN_FRONTEND=noninteractive
+
+# --- packages ------------------------------------------------------------------------------
+log "installing packages (Debian's dependencies come from the configured apt sources)"
+apt-get update -qq
+apt-get install -y -qq curl ca-certificates gnupg python3 driverctl pciutils iproute2 >/dev/null
+# vpp-dbg, vpp-dev and the dev headers are for building plugins, not for running.
+mapfile -t debs < <(ls "$here"/debs/*.deb | grep -vE '/(vpp-dbg|vpp-dev|libvppinfra-dev|vpp-plugin-devtools)_')
+apt-get install -y -qq --reinstall "${debs[@]}" >/dev/null || die "package installation failed"
+gsteer=0; gdpi=0; ids=0
+dpkg -s gencore-vpp-plugin-gsteer >/dev/null 2>&1 && gsteer=1
+dpkg -s gencore-vpp-plugin-gdpi >/dev/null 2>&1 && gdpi=1
+dpkg -s gencore-suricata >/dev/null 2>&1 && ids=1
+[ "$IPS_MODE" = ips ] && [ "$gsteer" = 0 ] && die "IPS_MODE=ips needs gencore-vpp-plugin-gsteer in debs/"
+
+# --- kernel: IOMMU and hugepages -----------------------------------------------------------
+if [ -z "$HUGEPAGES" ]; then
+  # 2 MiB pages for VPP's buffers and DPDK: 2 GB on 16 GB and more, else 1 GB.
+  if [ "$memmb" -ge 15000 ]; then HUGEPAGES=1024; else HUGEPAGES=512; fi
+fi
+echo "vm.nr_hugepages = $HUGEPAGES" > /etc/sysctl.d/80-vpp.conf
+sysctl -q -w vm.nr_hugepages="$HUGEPAGES" || true
+reboot_needed=0
+if ! grep -qE 'intel_iommu=on|amd_iommu=on|iommu=pt' /proc/cmdline; then
+  if [ -f /etc/default/grub ] && ! grep -q 'iommu=pt' /etc/default/grub; then
+    iommu=intel_iommu=on; grep -qw svm /proc/cpuinfo && iommu=amd_iommu=on
+    sed -i "s/^GRUB_CMDLINE_LINUX_DEFAULT=\"/GRUB_CMDLINE_LINUX_DEFAULT=\"$iommu iommu=pt /" /etc/default/grub
+    update-grub >/dev/null 2>&1 || warn "update-grub failed: add '$iommu iommu=pt' to the kernel command line yourself"
+  fi
+  reboot_needed=1
+fi
+
+# --- NICs to vfio-pci (persistent through driverctl) ---------------------------------------
+modprobe vfio-pci
+echo vfio-pci > /etc/modules-load.d/vfio-pci.conf
+if [ ! -d /sys/kernel/iommu_groups ] || [ -z "$(ls -A /sys/kernel/iommu_groups 2>/dev/null)" ]; then
+  warn "no IOMMU active yet: binding in no-IOMMU mode until the reboot (enable VT-d/AMD-Vi in the BIOS)"
+  echo 1 > /sys/module/vfio/parameters/enable_unsafe_noiommu_mode 2>/dev/null || true
+fi
+# A running VPP holds its ports open, and rebinding them would wait for it: stop it first.
+systemctl stop gencore-agent 2>/dev/null || true
+systemctl stop vpp 2>/dev/null || true
+for pci in "$LAN_PCI" "$WAN_PCI" ${DMZ_PCI:+"$DMZ_PCI"}; do
+  if [ "$(driverctl list-overrides 2>/dev/null | awk -v p="$pci" '$1 == p {print $2}')" = vfio-pci ] &&
+    [ "$(basename "$(readlink -f "/sys/bus/pci/devices/$pci/driver")")" = vfio-pci ]; then
+    log "port $pci already on vfio-pci"
+    continue
+  fi
+  timeout 60 driverctl set-override "$pci" vfio-pci >/dev/null 2>&1 || die "cannot bind $pci to vfio-pci"
+  log "port $pci bound to $(basename "$(readlink -f "/sys/bus/pci/devices/$pci/driver")")"
+done
+
+# --- VPP -----------------------------------------------------------------------------------
+if [ -z "$VPP_WORKERS" ]; then
+  # Core 0 for VPP's main thread; workers next; the rest for Suricata, the agent and Linux.
+  if [ "$ncpu" -ge 12 ]; then VPP_WORKERS=1-4; elif [ "$ncpu" -ge 8 ]; then VPP_WORKERS=1-3; else VPP_WORKERS=1-2; fi
+fi
+nworkers=$(python3 -c "import sys; a,_,b=sys.argv[1].partition('-'); print(int(b or a)-int(a)+1)" "$VPP_WORKERS")
+heap_pages=2M; buffers=65536
+[ "$HUGEPAGES" -lt 768 ] && heap_pages=default && buffers=16384
+dev() { printf '  dev %s { name %s num-rx-queues %s num-tx-queues %s }\n' "$1" "$2" "$nworkers" "$nworkers"; }
+plugins="  plugin default { disable }
+  plugin dpdk_plugin.so { enable }
+  plugin tap_plugin.so { enable }
+  plugin linux_cp_plugin.so { enable }
+  plugin linux_nl_plugin.so { enable }
+  plugin acl_plugin.so { enable }
+  plugin nat_plugin.so { enable }
+  plugin dhcp_plugin.so { enable }
+  plugin ping_plugin.so { enable }
+  plugin flowprobe_plugin.so { enable }"
+[ "$gdpi" = 1 ] && plugins="$plugins
+  plugin gdpi_plugin.so { enable }"
+[ "$gsteer" = 1 ] && plugins="$plugins
+  plugin gsteer_plugin.so { enable }
+  plugin memif_plugin.so { enable }"
+cat > /etc/vpp/startup.conf <<EOF
+# Generated by the Gencore installer ($(date -u +%Y-%m-%d)). VPP owns the data ports; the
+# gencore-agent programs everything else through VPP's API.
+unix {
+  nodaemon
+  log /var/log/vpp/vpp.log
+  full-coredump
+  cli-listen /run/vpp/cli.sock
+  gid vpp
+}
+api-segment { gid vpp }
+socksvr { socket-name /run/vpp/api.sock }
+statseg { socket-name /run/vpp/stats.sock size 128M per-node-counters on }
+cpu {
+  main-core 0
+  corelist-workers $VPP_WORKERS
+}
+buffers { buffers-per-numa $buffers default data-size 2048 }
+memory { main-heap-size 1G main-heap-page-size $heap_pages }
+dpdk {
+$(dev "$LAN_PCI" lan)
+$(dev "$WAN_PCI" wan)
+$( [ -n "$DMZ_PCI" ] && dev "$DMZ_PCI" dmz )
+  uio-driver vfio-pci
+}
+plugins {
+$plugins
+}
+linux-cp { default netns dataplane lcp-sync }
+logging { default-log-level notice default-syslog-log-level notice }
+EOF
+mkdir -p /var/log/vpp /etc/systemd/system/vpp.service.d
+cat > /etc/systemd/system/vpp.service.d/10-gencore-netns.conf <<'EOF'
+[Service]
+ExecStartPre=-/usr/bin/ip netns add dataplane
+EOF
+systemctl daemon-reload
+systemctl stop gencore-agent 2>/dev/null || true
+systemctl enable vpp >/dev/null 2>&1
+systemctl restart vpp
+for _ in $(seq 60); do vppctl show version >/dev/null 2>&1 && break; sleep 1; done
+vppctl show version >/dev/null 2>&1 || die "VPP did not start: journalctl -u vpp, /var/log/vpp/vpp.log"
+for name in lan wan ${DMZ_PCI:+dmz}; do
+  vppctl show interface | grep -q "^$name " || die "VPP has no port '$name': check the PCI address and the IOMMU (dmesg | grep -i vfio)"
+done
+log "VPP $(vppctl show version | awk '{print $2}') owns the data ports (workers $VPP_WORKERS)"
+
+# --- ClickHouse ----------------------------------------------------------------------------
+ch_url=$CLICKHOUSE
+if [ "$CLICKHOUSE" = local ]; then
+  ch_url=http://127.0.0.1:8123
+  if ! command -v clickhouse-server >/dev/null; then
+    if ls "$here"/clickhouse/debs/*.deb >/dev/null 2>&1; then
+      log "installing ClickHouse from the bundle"
+      apt-get install -y -qq "$here"/clickhouse/debs/*.deb >/dev/null
+    else
+      log "installing ClickHouse from packages.clickhouse.com (LTS)"
+      curl -fsSL https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key | gpg --dearmor -o /usr/share/keyrings/clickhouse-keyring.gpg
+      echo "deb [signed-by=/usr/share/keyrings/clickhouse-keyring.gpg] https://packages.clickhouse.com/deb lts main" > /etc/apt/sources.list.d/clickhouse.list
+      # The version the Gencore schema is tested with (dataplane/VERSIONS-style pin).
+      v=25.8.33.6
+      apt-get update -qq && apt-get install -y -qq "clickhouse-common-static=$v" "clickhouse-server=$v" "clickhouse-client=$v" >/dev/null
+      apt-mark hold clickhouse-common-static clickhouse-server clickhouse-client >/dev/null
+    fi
+  fi
+  # Local only, and bounded so the data plane and Suricata keep their memory.
+  mkdir -p /etc/clickhouse-server/config.d
+  cat > /etc/clickhouse-server/config.d/gencore.xml <<EOF
+<clickhouse>
+  <listen_host>127.0.0.1</listen_host>
+  <max_server_memory_usage_to_ram_ratio>$CLICKHOUSE_MEMORY_RATIO</max_server_memory_usage_to_ram_ratio>
+</clickhouse>
+EOF
+  systemctl enable --now clickhouse-server >/dev/null 2>&1
+  systemctl restart clickhouse-server
+fi
+if [ "$CLICKHOUSE" != none ]; then
+  for _ in $(seq 60); do curl -sf "$ch_url/ping" >/dev/null && break; sleep 1; done
+  curl -sf "$ch_url/ping" >/dev/null || die "ClickHouse at $ch_url does not answer"
+  for f in "$here"/clickhouse/schema/*.sql; do
+    # One statement per request: the HTTP interface runs a single query.
+    python3 - "$f" "$ch_url" <<'EOF'
+import re, sys, urllib.request
+sql = open(sys.argv[1]).read()
+sql = "\n".join(l for l in sql.splitlines() if not l.strip().startswith("--"))
+for stmt in [s.strip() for s in sql.split(";") if s.strip()]:
+    req = urllib.request.Request(sys.argv[2] + "/", data=stmt.encode(), method="POST")
+    try:
+        urllib.request.urlopen(req, timeout=60).read()
+    except urllib.error.HTTPError as e:
+        body = e.read().decode(errors="replace")
+        if "already exists" not in body:
+            sys.exit("schema %s: %s" % (sys.argv[1], body[:400]))
+EOF
+  done
+  # How long connection history is kept: flow records and the sessions built from them.
+  for t in "flows ts $FLOW_RETENTION_DAYS" "sessions start_ts $SESSION_RETENTION_DAYS"; do
+    set -- $t
+    curl -sf "$ch_url/" --data-binary "ALTER TABLE gencore.$1 MODIFY TTL toDateTime($2) + INTERVAL $3 DAY" >/dev/null ||
+      die "cannot set the retention of gencore.$1"
+  done
+  log "ClickHouse ready at $ch_url (database gencore; flows kept $FLOW_RETENTION_DAYS days, sessions $SESSION_RETENTION_DAYS days)"
+fi
+
+# --- the agent -----------------------------------------------------------------------------
+install -m 0755 "$here/bin/gencore-agent" /usr/local/bin/gencore-agent
+install -d -m 0750 "$STATE" /etc/gencore
+install -d -m 0755 /var/lib/gencore/suricata/rules
+[ -f /var/lib/gencore/suricata/rules/local.rules ] || : > /var/lib/gencore/suricata/rules/local.rules
+renderers=false; [ "$ids" = 1 ] && renderers=true
+python3 - > /etc/gencore/agent.json <<EOF
+import json
+cfg = {
+  "data_dir": "$STATE", "listen_addr": "127.0.0.1:9090", "log_format": "text",
+  "vpp": {"api_socket": "/run/vpp/api.sock", "stats_socket": "/run/vpp/stats.sock"},
+  "api": {"listen_addr": "$MGMT_LISTEN"},
+  "dataplane": {"enabled": True, "netns": "dataplane",
+                "ports": {n: {"device": n} for n in ["lan", "wan"] + (["dmz"] if "$DMZ_PCI" else [])},
+                # Flow records leave the data plane after FLOW_ACTIVE for long connections and
+                # FLOW_IDLE after the last packet: connection history lags by about that much.
+                "flows": {"active": "$FLOW_ACTIVE", "passive": "$FLOW_IDLE"},
+                "ips": {"transport": "tap"}},
+  "renderers": {"enabled": $( [ "$renderers" = true ] && echo True || echo False )},
+  "telemetry": {"disabled": $( [ "$CLICKHOUSE" = none ] && echo True || echo False ),
+                "clickhouse_url": "$ch_url", "eve_socket": "$STATE/eve.sock"},
+  "updates": {"disabled": True},
+}
+print(json.dumps(cfg, indent=2))
+EOF
+chmod 0640 /etc/gencore/agent.json
+umask 077
+printf '%s\n' "$ADMIN_PASSWORD" > /etc/gencore/admin.password
+gencore-agent set-password -config /etc/gencore/agent.json -password-file /etc/gencore/admin.password admin >/dev/null
+rm -f /etc/gencore/admin.password
+umask 022
+cat > /etc/systemd/system/gencore-agent.service <<'EOF'
+[Unit]
+Description=Gencore appliance agent
+After=vpp.service network-online.target
+Requires=vpp.service
+
+[Service]
+ExecStart=/usr/local/bin/gencore-agent -config /etc/gencore/agent.json
+Restart=on-failure
+# A helper killed by the OOM killer (suricata -T) must not stop the agent.
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable gencore-agent >/dev/null 2>&1
+systemctl restart gencore-agent
+for _ in $(seq 60); do curl -sf http://127.0.0.1:9090/healthz >/dev/null && break; sleep 1; done
+curl -sf http://127.0.0.1:9090/healthz >/dev/null || die "the agent is not healthy: journalctl -u gencore-agent"
+
+# --- initial configuration (only over the factory configuration) ---------------------------
+port=${MGMT_LISTEN##*:}
+API="https://127.0.0.1:$port"
+tok=$(curl -skf -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps({"username":"admin","password":sys.argv[1]}))' "$ADMIN_PASSWORD")" \
+  "$API/api/v1/auth/login" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])') || die "cannot log in to the agent API"
+call() { curl -sk -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' "$@"; }
+kind=$(call "$API/api/v1/config/status" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("running",{}).get("kind",""), d.get("running",{}).get("n",0))')
+if [ "${kind%% *}" != seed ] && [ "${kind%% *}" != reset ]; then
+  log "the appliance already has a configuration (version ${kind##* }): not overwritten"
+else
+  doc=$(python3 - <<EOF
+import json
+lan, wan, gw = "$LAN_ADDRESS", "$WAN_ADDRESS", "${WAN_GATEWAY:-}"
+dmz_pci, dmz = "$DMZ_PCI", "$DMZ_ADDRESS"
+ids, ips_mode, et = "$ids" == "1", "$IPS_MODE", "$ET_OPEN" == "yes"
+ifaces = [{"name": "lan", "description": "LAN", "addresses": [lan]}]
+w = {"name": "wan", "description": "Internet"}
+if wan == "dhcp":
+    w["dhcp_client"] = True
+else:
+    w["addresses"] = [wan]
+ifaces.append(w)
+zones = [{"name": "lan", "interfaces": ["lan"]}, {"name": "wan", "interfaces": ["wan"]}]
+if dmz_pci:
+    ifaces.append({"name": "dmz", "description": "DMZ", "addresses": [dmz]})
+    zones.append({"name": "dmz", "interfaces": ["dmz"]})
+inspect = ids and ips_mode != "off"
+rule = {"id": "0f0e0d0c-0b0a-4908-8706-050403020101", "name": "LAN to Internet", "enabled": True,
+        "from": ["lan"], "to": ["wan"], "action": "allow"}
+if inspect:
+    rule["ips_profile"] = "default"
+security = {"dpi": {}}
+if inspect:
+    security["ips_profiles"] = [{"name": "default", "mode": ips_mode, **({"drop_on_severity": 1} if ips_mode == "ips" else {})}]
+    if et:
+        security["feeds"] = [{"name": "et-open", "type": "suricata-rules",
+                              "url": "https://rules.emergingthreats.net/open/suricata-7.0.3/emerging.rules.tar.gz"}]
+print(json.dumps({
+  "schema_version": 1,
+  "system": {"hostname": "$HOSTNAME_FW", "timezone": "$TIMEZONE", "ntp": {"servers": "$NTP_SERVERS".split()},
+             "dns_client": {"servers": "$DNS_SERVERS".split()} if "$DNS_SERVERS" else {},
+             "api": {"https_port": int("$port")}, "logging": {},
+             "admin_users": [{"name": "admin", "role": "admin", "password_hash": "secret://admin-password"}]},
+  "network": {"interfaces": ifaces,
+              "static_routes": [{"prefix": "0.0.0.0/0", "next_hop": gw, "description": "default route"}] if gw else [],
+              "routing": {}, "dhcp": {}, "dns": {}},
+  "policy": {"schema_version": 1, "zones": zones,
+             "rules": [rule],
+             "nat_rules": [{"id": "0f0e0d0c-0b0a-4908-8706-050403020102", "name": "LAN to Internet (masquerade)", "enabled": True,
+                            "type": "snat", "match": {"from_zone": "lan", "to_zone": "wan"}, "translate": {"interface": "wan"}}],
+             "defaults": {"inter_zone_action": "deny"}},
+  "vpn": {}, "ha": {"mode": "standalone"},
+  "security": security,
+  "telemetry": {"flows": {}, "central": {},
+                "retention": {"flows_days": int("$FLOW_RETENTION_DAYS"), "alerts_days": 90, "captures_days": 7}},
+}))
+EOF
+)
+  out=$(call -X PUT --data "$doc" -w '\n%{http_code}' "$API/api/v1/config/candidate")
+  [ "${out##*$'\n'}" = 200 ] || die "the initial configuration was refused: ${out%$'\n'*}"
+  out=$(call -X POST --data '{"message":"installer: initial network and policy"}' -w '\n%{http_code}' "$API/api/v1/config/commit")
+  [ "${out##*$'\n'}" = 200 ] || die "committing the initial configuration failed: ${out%$'\n'*}"
+  log "initial configuration committed: lan $LAN_ADDRESS, wan $WAN_ADDRESS, LAN to Internet allowed with NAT"
+fi
+
+mgmt_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}' | head -1)
+echo
+log "done. Web UI: https://${mgmt_ip:-<management-address>}:${port}/  (user admin)"
+log "the certificate is self-signed until you install your own (see the guide, section 4.2)"
+[ "$reboot_needed" = 1 ] && warn "reboot now to activate the IOMMU (kernel command line changed): sudo reboot"
+exit 0

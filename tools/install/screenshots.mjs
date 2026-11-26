@@ -1,0 +1,87 @@
+// Captures the screenshots of docs/guide/admin-guide.md from a running appliance UI.
+//   SET=demo: a populated appliance (tools/demo/demo-a.sh up; traffic, apps, ids)
+//   SET=fresh: an appliance right after tools/install/install.sh
+// Run (Playwright's image; documentation tooling only):
+//   docker run --rm --network host -v "$PWD:/w" -e SET=demo -e UI=http://127.0.0.1:18082 \
+//     -e PASS=... -e OUT=/w/docs/guide/img mcr.microsoft.com/playwright:v1.49.1-noble \
+//     sh -c 'cd /tmp && npm i --no-save playwright@1.49.1 >/dev/null && cp /w/tools/install/screenshots.mjs . && node screenshots.mjs'
+import { chromium } from 'playwright'
+
+const UI = process.env.UI ?? 'http://127.0.0.1:18082'
+const PASS = process.env.PASS
+const OUT = process.env.OUT ?? 'docs/guide/img'
+const SET = process.env.SET ?? 'demo'
+
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: true })
+page.setDefaultTimeout(20000)
+
+async function shot(name, path, { wait, action, full = false } = {}) {
+  if (path) await page.goto(UI + path, { waitUntil: 'networkidle' })
+  if (wait) await page.getByText(wait, { exact: false }).first().waitFor()
+  if (action) await action()
+  await page.waitForTimeout(1000)
+  await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full })
+  console.log('captured', name)
+}
+
+async function login() {
+  await page.goto(UI + '/login', { waitUntil: 'networkidle' })
+  await page.getByLabel('User name').fill('admin')
+  await page.getByLabel('Password').fill(PASS)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.waitForURL('**/dashboard')
+}
+
+if (SET === 'fresh') {
+  await shot('01-login', '/login', { wait: 'Sign in' })
+  await login()
+  await shot('03-interfaces', '/network')
+  await shot('04-routes', '/network/routes')
+  await shot('05b-rules-initial', '/policy')
+  await shot('10-nat', '/policy/nat')
+  await shot('11-profiles', '/policy/profiles', { full: true })
+  await shot('15b-threats-inspection', '/threats')
+  await shot('17-system', '/system', { full: true })
+} else {
+  await login()
+  await shot('02-dashboard', '/dashboard', { full: true })
+  await shot('05-rules', '/policy', { wait: 'Hits' })
+  await shot('06-rule-edit', null, {
+    action: async () => {
+      await page.getByRole('button', { name: /^Edit / }).first().click()
+      await page.getByRole('dialog').waitFor()
+    },
+  })
+  await page.keyboard.press('Escape')
+  await shot('07-zones', '/policy/zones')
+  await shot('08-objects', '/policy/objects')
+  await shot('09-applications', null, {
+    action: async () => {
+      await page.getByRole('tab', { name: 'Applications' }).click()
+    },
+  })
+  await shot('12-connections', '/policy/connections', { wait: 'Inside' })
+  await shot('13-clients', '/clients')
+  await shot('14-sessions', '/clients?view=sessions', { full: true })
+  await shot('15-threats', '/threats', { full: true })
+  await shot('16-configuration', '/system/config', { full: true })
+  await shot('18-audit', '/system/audit')
+  await shot('19-backup', '/system/backup')
+  // A pending change: the banner, then Validate on the Configuration page; then discard it.
+  await page.goto(UI + '/policy', { waitUntil: 'networkidle' })
+  await page.getByRole('checkbox').nth(1).click()
+  await shot('20-candidate-banner', null, { wait: 'Uncommitted changes' })
+  await page.goto(UI + '/system/config', { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: 'Validate' }).click()
+  await shot('21-commit', null, { wait: 'The candidate is valid', full: true })
+  await page.getByRole('button', { name: 'Discard' }).click()
+  const confirm = page.getByRole('dialog').getByRole('button', { name: /Discard/ })
+  if (await confirm.count()) await confirm.click()
+  await page.waitForTimeout(1000)
+  await shot('22-client-detail', '/clients/192.168.10.10', { full: true })
+  await shot('23-dhcp', '/network/dhcp')
+  await shot('24-users', '/system/users')
+  await shot('25-account-mfa', '/system/account', { full: true })
+}
+await browser.close()

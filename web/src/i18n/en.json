@@ -1071,7 +1071,7 @@
   "conn.closeBody": "Close the {proto} connection from {inside} to {remote}? The data plane drops its translation; the connection's next packet is rejected by the remote end. This is recorded in the audit log.",
   "policy.profiles": "Profiles",
   "policy.ipsProfiles": "IPS profiles",
-  "policy.ipsProfilesSub": "Rules that allow traffic select a profile: Suricata inspects the traffic of their zones.",
+  "policy.ipsProfilesSub": "An allow rule selects a profile: Suricata inspects the traffic that rule allows, in Detect or Prevent mode.",
   "policy.addIpsProfile": "Add IPS profile",
   "policy.noIpsProfiles": "No IPS profiles. Add one, then select it on an allow rule.",
   "policy.ipsMode": "Mode",
@@ -1103,7 +1103,7 @@
   "threats.uninspected": "Packets forwarded uninspected",
   "policy.ipsFailure": "When inspection fails",
   "policy.ipsFailClosed": "Block inline-inspected traffic (fail-closed)",
-  "policy.ipsFailClosedHint": "Off (default): traffic of Prevent-mode zones is forwarded uninspected until Suricata is back. On: it is dropped. Detect-mode traffic always passes.",
+  "policy.ipsFailClosedHint": "Off (default): traffic of rules with a Prevent profile is forwarded uninspected until Suricata is back. On: it is dropped. Detect-mode traffic always passes.",
   "policy.ruleFeeds": "Rule feeds",
   "policy.ruleFeedsSub": "Suricata rulesets the appliance fetches and installs as gencore.rules. The profiles' categories select from them; Prevent profiles turn alerts into drops by severity.",
   "policy.addFeed": "Add rule feed",
@@ -1131,5 +1131,6 @@
   "policy.ipsDropSids": "Drop rules (SIDs)",
   "policy.ipsDropSidsHint": "Alert rules of the feeds to turn into drop rules, whatever their severity.",
   "policy.ipsAlertSids": "Alert-only rules (SIDs)",
-  "policy.ipsAlertSidsHint": "Exceptions: these rules alert and never drop, whatever the severity setting or the feed says."
+  "policy.ipsAlertSidsHint": "Exceptions: these rules alert and never drop, whatever the severity setting or the feed says.",
+  "threats.perRule": "(rules with an IPS profile)"
 }

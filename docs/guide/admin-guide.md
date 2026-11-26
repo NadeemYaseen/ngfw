@@ -1,0 +1,637 @@
+# Gencore NGFW: installation, configuration and operation guide
+
+For the network administrator who installs and runs the appliance. Version of this guide:
+2026-11-26, matching the installation bundle `gencore-ngfw-<version>.tar.gz` it ships in.
+
+## Contents
+
+1. [What the system does](#1-what-the-system-does)
+2. [Before you start](#2-before-you-start)
+3. [Installation](#3-installation)
+4. [First login and securing access](#4-first-login-and-securing-access)
+5. [How configuration changes work](#5-how-configuration-changes-work)
+6. [Network settings](#6-network-settings)
+7. [Firewall policy](#7-firewall-policy)
+8. [Intrusion detection and prevention](#8-intrusion-detection-and-prevention)
+9. [Tracking connections](#9-tracking-connections)
+10. [Day-to-day operation](#10-day-to-day-operation)
+11. [Troubleshooting](#11-troubleshooting)
+12. [Current limits](#12-current-limits)
+13. [Command reference](#13-command-reference)
+
+---
+
+## 1. What the system does
+
+The appliance is a firewall that sits between your LAN and your Internet connection and
+records every connection that passes through it. It:
+
+- **routes and filters** traffic between zones (LAN, Internet, optionally a DMZ) with an ordered
+  rule list;
+- **translates addresses** (NAT): LAN clients reach the Internet behind the firewall's public
+  address, and you can publish internal servers;
+- **identifies applications** in the traffic (YouTube, Teams, Netflix, SSH and several hundred
+  others) and can block by application;
+- **detects and blocks attacks** with Suricata and the free ET Open ruleset;
+- **keeps a history of connections**: who connected to what, when, how much data, which
+  application, and whether an alert was raised. It is searchable in the web interface.
+
+Inside the server:
+
+| Part | What it does |
+| --- | --- |
+| Data plane (VPP) | Forwards packets on the LAN/WAN ports at high speed; the firewall, NAT, application identification and the steering to Suricata run here |
+| Suricata | Inspects traffic for attacks; can drop it (inline mode) |
+| gencore-agent | Manages everything: the web interface and API, configuration and its history, collecting connection records |
+| ClickHouse | Database of the connection history and alerts |
+
+The data ports are taken over by the data plane: Linux no longer sees them. A separate
+**management port** stays with Linux; the web interface is reached through it.
+
+```text
+            Internet
+               │
+        ┌──────┴──────┐
+        │  ISP router │
+        └──────┬──────┘
+               │ WAN port
+        ┌──────┴──────────────┐     management port
+        │   Gencore appliance ├──────────────────── admin PC (web UI)
+        └──────┬──────────────┘
+               │ LAN port
+         ┌─────┴─────┐
+         │ LAN switch│── clients (gateway = the appliance's LAN address)
+         └───────────┘
+```
+
+## 2. Before you start
+
+### 2.1 Hardware
+
+| | Minimum | Recommended |
+| --- | --- | --- |
+| CPU | x86-64 with SSE4.2, 4 cores | 8 cores or more |
+| Memory | 8 GB (connection history on another server) | 16 GB with the history on the appliance |
+| Disk | 64 GB SSD | 256 GB SSD or more for long history |
+| Network ports | 3: LAN, WAN, management | add a 4th for a DMZ |
+| BIOS | VT-d (Intel) or AMD-Vi enabled | |
+
+**Network cards.** The data ports must be supported by DPDK, the driver framework the data plane
+uses. Intel X710, XL710, E810, 82599/X520 and I350 cards are common choices; virtual machines can
+use virtio NICs. The management port can be any card Linux supports. Note: the software has been
+validated on virtio NICs in virtual machines; the physical cards above are supported by DPDK but
+not yet tested by Gencore (unverified).
+
+**Sizing notes, measured in a 4-core virtual machine** (physical hardware will be faster;
+unverified until measured on your server):
+
+- Firewall and NAT alone: about 9 Gbit/s.
+- With application identification and attack detection on a copy of the traffic: about 5.8 Gbit/s.
+- With inline prevention and the full ET Open ruleset (53,000 rules): 0.5 to 0.8 Gbit/s.
+- Suricata needs about 0.45 GB of memory for the full ET Open ruleset, and as much again during
+  a ruleset update.
+
+### 2.2 Information to collect
+
+| Item | Example | Where it goes |
+| --- | --- | --- |
+| LAN address of the firewall and prefix | 192.168.10.1/24 | `LAN_ADDRESS` |
+| WAN address and prefix, or DHCP | 203.0.113.2/29 | `WAN_ADDRESS` |
+| ISP gateway | 203.0.113.1 | `WAN_GATEWAY` |
+| DNS servers for the firewall | 1.1.1.1 9.9.9.9 | `DNS_SERVERS` |
+| Management address of the server | 10.0.0.5 (set during Debian installation) | Debian installer |
+| Time zone | Asia/Karachi | `TIMEZONE` |
+| How long to keep connection history | 30 days of flows, 90 days of sessions | `FLOW_RETENTION_DAYS`, `SESSION_RETENTION_DAYS` |
+
+The LAN clients will use the firewall's LAN address as their default gateway. If a DHCP server
+on the LAN hands out a different gateway today, change it (or use the firewall's DHCP server,
+section 6.3).
+
+## 3. Installation
+
+The installation takes about 30 minutes. You need console or SSH access to the server.
+
+### 3.1 Install Debian 13
+
+1. Install **Debian 13 (trixie), 64-bit**, "minimal" with the SSH server. No desktop.
+2. Give the **management port** a static address during installation. Leave the LAN, WAN and DMZ
+   ports **unconfigured** (no address, no DHCP).
+3. Make sure the server can reach the Debian package mirrors and, for the attack rules, the
+   Internet over HTTPS (through the management port, or later through the firewall itself).
+
+### 3.2 Copy the bundle and find the port addresses
+
+Copy `gencore-ngfw-<version>.tar.gz` to the server and unpack it:
+
+```sh
+tar xzf gencore-ngfw-<version>.tar.gz
+cd gencore-ngfw-<version>
+sha256sum -c SHA256SUMS        # every line must say OK
+```
+
+List the network cards with their PCI addresses:
+
+```sh
+lspci -D | grep -i ethernet
+ip -br link
+```
+
+Example output:
+
+```text
+0000:03:00.0 Ethernet controller: Intel Corporation Ethernet Controller X710 for 10GbE SFP+
+0000:03:00.1 Ethernet controller: Intel Corporation Ethernet Controller X710 for 10GbE SFP+
+0000:05:00.0 Ethernet controller: Intel Corporation I210 Gigabit Network Connection
+```
+
+To tell which port is which, unplug a cable and watch `ip -br link` change, or use
+`ethtool -p <name> 10` to blink a port's LED. Note the PCI address (`0000:03:00.0`) of the LAN
+port and of the WAN port. The management port (the one with the address you set in 3.1) is not
+used here.
+
+### 3.3 Fill in the settings
+
+```sh
+cp install.conf.example install.conf
+nano install.conf
+```
+
+The file explains each setting. The important ones:
+
+```sh
+HOSTNAME_FW=fw1
+TIMEZONE=Asia/Karachi
+DNS_SERVERS="1.1.1.1 9.9.9.9"
+
+LAN_PCI=0000:03:00.0
+WAN_PCI=0000:03:00.1
+LAN_ADDRESS=192.168.10.1/24
+WAN_ADDRESS=203.0.113.2/29        # or: dhcp
+WAN_GATEWAY=203.0.113.1           # empty with dhcp
+
+CLICKHOUSE=local                  # history on this server
+FLOW_RETENTION_DAYS=30
+SESSION_RETENTION_DAYS=90
+
+IPS_MODE=ids                      # off, ids (detect) or ips (also block)
+ET_OPEN=yes
+```
+
+Start with `IPS_MODE=ids`. Switch to prevention later, once you have seen which alerts your
+traffic raises (section 8).
+
+### 3.4 Run the installer
+
+```sh
+sudo ./install.sh install.conf
+```
+
+It asks for a password for the web account **admin** (12 characters or more), then:
+
+1. installs the packages;
+2. enables the IOMMU and reserves memory for the data plane;
+3. hands the LAN/WAN ports to the data plane;
+4. installs ClickHouse and creates the database;
+5. installs and starts the agent;
+6. writes the initial configuration: interfaces, a default route, zones **lan** and **wan**,
+   the rule "LAN to Internet" with NAT, and attack detection.
+
+A successful run ends like this:
+
+```text
+[gencore] VPP v26.10-release owns the data ports (workers 1-3)
+[gencore] ClickHouse ready at http://127.0.0.1:8123 (database gencore; flows kept 30 days, sessions 90 days)
+[gencore] initial configuration committed: lan 192.168.10.1/24, wan 203.0.113.2/29, LAN to Internet allowed with NAT
+[gencore] done. Web UI: https://10.0.0.5:443/  (user admin)
+[gencore] WARNING: reboot now to activate the IOMMU (kernel command line changed): sudo reboot
+```
+
+If it asks for a reboot, reboot. The appliance starts by itself afterwards.
+
+The installer can be run again at any time (for example to update, section 10.4). It does not
+overwrite the configuration you made in the web interface.
+
+### 3.5 Check that traffic flows
+
+1. Connect the LAN and WAN cables.
+2. On a LAN client with the firewall as its gateway: `ping 1.1.1.1` and open a web site.
+3. In the web interface (next section), **System › Overview** shows every readiness check as
+   **OK**.
+
+![System overview after installation](img/17-system.png)
+
+## 4. First login and securing access
+
+### 4.1 Log in
+
+Open `https://<management address>/` in a browser on the management network. The browser warns
+about the certificate the first time (it is self-signed; see 4.2). Log in as **admin** with the
+password from the installation.
+
+![Login page](img/01-login.png)
+
+The menu on the left:
+
+| Menu | Contents |
+| --- | --- |
+| Dashboard | Traffic, applications, clients and alerts at a glance |
+| Network | Interfaces, routes, DHCP, DNS |
+| Policy | Firewall rules, zones, objects, NAT, IPS profiles, live connections |
+| Applications | Reserved for application statistics (being built) |
+| Threats | Alerts from Suricata and the state of inspection |
+| Clients | Every client and every connection it made |
+| System | Status, configuration history, users, backups, audit log |
+
+### 4.2 Use your own certificate
+
+The appliance creates a self-signed certificate at installation. To use a certificate from your
+own certificate authority:
+
+1. Copy the certificate (PEM, with intermediates) and its key to `/etc/gencore/tls/api.crt` and
+   `/etc/gencore/tls/api.key` (mode 0600 for the key).
+2. In `/etc/gencore/agent.json`, in the `"api"` section, add
+   `"tls_cert_file": "/etc/gencore/tls/api.crt", "tls_key_file": "/etc/gencore/tls/api.key"`.
+3. `sudo systemctl restart gencore-agent`
+
+### 4.3 Accounts and two-factor login
+
+- **System › My account**: change your password and turn on two-factor login (TOTP: Google
+  Authenticator, Microsoft Authenticator, and so on). Do this for every administrator.
+- **System › Users**: create one account per person. Roles: *admin* (everything), *operator*
+  (configuration and connections) and *auditor* (read only, including the audit log).
+- Five failed logins lock an account for 15 minutes. Sessions end after 30 minutes without
+  activity.
+
+![My account: password and two-factor login](img/25-account-mfa.png)
+
+![Users](img/24-users.png)
+
+## 5. How configuration changes work
+
+Changes are not applied one by one. Every edit goes into a **candidate** configuration; you
+review it and **commit** it as a whole. Every commit is kept as a version that you can return
+to.
+
+1. Make a change on any page. A blue banner appears: **Uncommitted changes**.
+
+   ![A pending change](img/20-candidate-banner.png)
+
+2. Click **Review and commit** (or go to **System › Configuration**).
+3. **Validate** checks the candidate. **Diff against running** shows exactly what changes.
+4. Enter a **commit message** ("allow SSH to the backup server") and click **Commit**.
+
+   ![Commit page](img/21-commit.png)
+
+**Commit-confirmed.** For changes that could cut you off (management access, routing), choose a
+time in **Commit-confirmed** (for example 5 minutes). The appliance applies the change and goes
+back to the previous version by itself unless you click **Confirm** within that time.
+
+**Going back.** In **Versions**, **Roll back** on an older version makes it the running
+configuration again (as a new version). **Snapshots** give a version a name ("before migration").
+**Discard** throws the candidate away.
+
+![Configuration versions](img/16-configuration.png)
+
+## 6. Network settings
+
+### 6.1 Interfaces
+
+**Network › Interfaces** lists the LAN and WAN interfaces the installer created. **Edit** changes
+addresses, MTU or the description; **Add VLAN** creates 802.1Q sub-interfaces on a port.
+
+![Interfaces](img/03-interfaces.png)
+
+### 6.2 Routes
+
+**Network › Static routes** holds the default route to your ISP and any routes to internal
+networks behind other routers.
+
+![Static routes](img/04-routes.png)
+
+### 6.3 DHCP and DNS
+
+- **Network › DHCP**: the firewall can hand out addresses on the LAN (subnet, range, gateway, DNS
+  servers, fixed reservations by MAC address). Turn off any other DHCP server on that LAN first.
+- **Network › DNS resolver**: the firewall can answer DNS queries for the LAN and block domains
+  with response-policy (RPZ) lists.
+
+Clients that get their address from the firewall's DHCP server also appear by host name and MAC
+address in the connection history.
+
+![DHCP](img/23-dhcp.png)
+
+## 7. Firewall policy
+
+**Policy** holds the zones, objects and rules. Rules are checked **top to bottom; the first
+matching rule wins**. Traffic that matches no rule gets the **default action**, deny (see
+**Policy › Defaults**).
+
+### 7.1 Zones
+
+A zone is a group of interfaces with the same trust level: **lan**, **wan**, **dmz**. Rules
+are written between zones ("from lan to wan").
+
+![Zones](img/07-zones.png)
+
+### 7.2 Objects
+
+**Policy › Objects** gives names to things rules refer to:
+
+- **Addresses**: a host, a network, a range, or a group of them (`file-servers`,
+  `management-pcs`).
+- **Services**: protocol and ports (`https` = TCP 443, `rdp` = TCP 3389).
+- **Applications**: groups of applications recognised in the traffic, by name (YouTube, NetFlix,
+  TLS.Github) or by category (Streaming, SocialNetwork).
+
+An object that a rule uses cannot be deleted.
+
+![Address and service objects](img/08-objects.png)
+
+![Application groups](img/09-applications.png)
+
+### 7.3 Rules
+
+**Policy › Firewall rules** lists the rules in order, with the **hits** each one had since the
+data plane started. **Add rule** creates one; **Edit**, **Duplicate**, the arrows (order),
+**Delete** and the checkbox (on/off) manage them.
+
+![Firewall rules](img/05-rules.png)
+
+A rule has:
+
+| Field | Meaning |
+| --- | --- |
+| From zone / To zone | where the traffic comes from and goes to |
+| Source / Destination | address objects; empty means any |
+| Services | service objects; empty means any |
+| Applications | application groups; the rule then applies only to those applications |
+| Action | allow, deny or reject |
+| IPS profile | inspect the traffic this rule allows (section 8) |
+
+![Editing a rule](img/06-rule-edit.png)
+
+**Blocking an application.** Create an application group (for example *streaming* with NetFlix
+and YouTube), then a rule *from lan to wan*, *Applications: streaming*, *deny*, and move it
+**above** the general "LAN to Internet" rule. The first packets of a connection pass while the
+application is being recognised; the connection is then cut. The rule's hits column shows
+"*n* flows blocked by app".
+
+### 7.4 NAT
+
+**Policy › NAT** has the translation rules:
+
+- **Source NAT (masquerade)**: LAN clients go out behind the WAN address. The installer creates
+  this rule.
+- **Destination NAT (port forward)**: publish an internal server, for example WAN TCP 443 to
+  192.168.10.20:443. You also need a firewall rule *from wan to lan* allowing that traffic.
+
+![NAT rules](img/10-nat.png)
+
+## 8. Intrusion detection and prevention
+
+Suricata inspects the traffic of every **allow rule that has an IPS profile**, and only that
+traffic.
+
+### 8.1 Profiles and rule feeds
+
+**Policy › Profiles**:
+
+- **IPS profiles.** Mode **Detect** raises alerts and lets the traffic pass. Mode **Prevent** also
+  blocks traffic that a *drop* rule matches. A profile can also:
+  - limit the rule categories;
+  - turn alerts of a severity into drops (*Also drop alerts by severity*: 1 = critical only);
+  - disable or force individual rules by their signature ID (SID);
+  - suppress noisy rules.
+- **Rule feeds.** The rule sets the appliance downloads daily. **Add rule feed** offers ET Open,
+  the free ruleset of about 53,000 rules. The table shows how many rules were installed and how
+  many were turned into drops.
+- **When inspection fails.**
+  - If Suricata stops, traffic of Prevent rules passes uninspected (*fail-open*, the default)
+    or is blocked (*fail-closed*).
+  - If inspection is overloaded, traffic is dropped by default; *busy fail-open* lets it pass
+    instead.
+
+![IPS profiles and rule feeds](img/11-profiles.png)
+
+**Recommended way in:**
+
+1. Run with **Detect** for a week or two and look at **Threats**.
+2. Disable the rules that raise false alerts for your traffic (*Disabled rules (SIDs)*).
+3. Switch the profile to **Prevent** with *Also drop alerts by severity: 1*.
+4. Watch **Threats** and the client complaints. Add *Alert-only rules (SIDs)* for any rule that
+   blocks legitimate traffic.
+
+### 8.2 The Threats page
+
+**Threats** lists the alerts, newest first, with filters for severity, address and text. The
+**Inspection** box shows whether Suricata is passing traffic, which interfaces are inspected,
+and how many packets were inspected and dropped. A red box means Suricata is down; traffic then
+follows the *fail-open* or *fail-closed* setting.
+
+![Threats and the state of inspection](img/15b-threats-inspection.png)
+
+Click an alert for its details: the signature, the connection, the payload that matched, and a
+link to the sessions to that destination.
+
+![Threats with alerts](img/15-threats.png)
+
+## 9. Tracking connections
+
+The connection history is filled from the data plane's flow records. A connection appears in the
+history **about one minute after its last packet**. Long connections are reported every 30
+seconds while they last.
+
+### 9.1 Dashboard
+
+The **Dashboard** summarises a time window (15 minutes to 7 days):
+
+- throughput and data volume;
+- number of connections (flows) and active clients;
+- traffic by zone;
+- the top applications and top clients;
+- the most recent alerts.
+
+![Dashboard](img/02-dashboard.png)
+
+### 9.2 Live connections
+
+**Policy › Connections** lists the connections through NAT **right now**, refreshed every five
+seconds. For each one: the inside client address and port, the **translated** (public) address
+and port, the remote address, packets, bytes and idle time. **Close** ends a connection at once.
+Use the search box to find a client, a port or a destination.
+
+![Live connections with their NAT translation](img/12-connections.png)
+
+### 9.3 Clients
+
+**Clients** lists every address seen in the selected period, with:
+
+- its host name and MAC (from DHCP);
+- data volume and number of connections;
+- applications used, the top application, and the last activity.
+
+![Clients](img/13-clients.png)
+
+**Details** on a client shows:
+
+- its upload and download over time;
+- its applications and destinations (with the TLS server name);
+- the risks nDPI flagged (for example `NUMERIC_IP_HOST` or `POSSIBLE_EXPLOIT`);
+- its alerts.
+
+![Client details](img/22-client-detail.png)
+
+### 9.4 Sessions: the connection log
+
+**Clients › Sessions** is the searchable log of connections. Each row is one connection:
+
+- start time, protocol, client and port, server and port;
+- the server name the client asked for (TLS SNI or HTTP host);
+- the application, the zones;
+- the verdict (allow, or deny when an application rule blocked it);
+- an alert marker, and the bytes in each direction.
+
+Filters:
+
+| Filter | Example |
+| --- | --- |
+| Window | 15 minutes, 1 hour, 6 hours, 24 hours, 7 days |
+| Address | 192.168.10.25 (client or server) |
+| Port | 443 |
+| Application | YouTube |
+| Verdict | deny |
+| Search | a server name: `teams.microsoft.com` |
+
+Typical questions it answers:
+
+- **"What did this PC do today?"** Window = 24 hours, Address = the PC; the list is newest
+  first, with the time of each connection.
+- **"Who used Netflix this week?"** Application = NetFlix, window = 7 days.
+- **"Who connected to this server?"** Address = the server's address.
+- **"Which connections were blocked?"** Verdict = deny.
+
+![Sessions](img/14-sessions.png)
+
+### 9.5 Retention
+
+Connection records are kept for the days set at installation: `FLOW_RETENTION_DAYS` for flow
+records (default 30) and `SESSION_RETENTION_DAYS` for sessions (default 90). Alerts are kept 180
+days, DNS, TLS and HTTP details 30 days. To change the retention, edit `install.conf` and run the
+installer again (section 10.4). Older records are deleted automatically, a day at a time.
+
+Disk use depends on the traffic. As a rough guide, 100 clients produce a few hundred megabytes
+of history per day (unverified; check **System › Overview** and `df -h` after the first week).
+
+## 10. Day-to-day operation
+
+### 10.1 Health
+
+**System › Overview** shows the running configuration version and the readiness checks:
+
+| Check | Meaning when not OK |
+| --- | --- |
+| config | the last commit failed; see System › Configuration |
+| dataplane | the data plane rejected a change; see the message |
+| inspection | Suricata passes no traffic: inline traffic is unprotected or blocked |
+| telemetry | the history database cannot be reached; records are buffered on disk |
+| vpp | the data plane is not running |
+
+### 10.2 Backups
+
+**System › Backup & restore** downloads a backup of the configuration. Options: include every
+stored version, include the accounts and secrets, and encrypt the file with a passphrase (always
+do so when secrets are included). Keep a copy off the appliance, and take one before every major
+change. A restore loads the backup into the candidate (to review before committing) or commits it
+at once.
+
+The connection history (ClickHouse) is not in this backup. If you need to keep it, back up
+`/var/lib/clickhouse` with your usual tools, or use ClickHouse's `BACKUP` command.
+
+![Backup and restore](img/19-backup.png)
+
+### 10.3 Audit log
+
+**System › Audit log** records every login, change and command, with the person and the time.
+The log is tamper-evident (each entry is chained to the previous one).
+
+![Audit log](img/18-audit.png)
+
+### 10.4 Updating
+
+Gencore delivers a new bundle. To install it:
+
+1. Take a backup (10.2).
+2. Unpack the new bundle next to the old one.
+3. Copy your `install.conf` into it.
+4. Run `sudo ./install.sh install.conf`.
+
+Traffic stops for about a minute while the data plane restarts. The configuration and the history
+are kept.
+
+### 10.5 Support bundle
+
+**System › Support bundle** downloads a file with versions, health, logs and the configuration,
+passwords removed, for Gencore support.
+
+## 11. Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| The installer stops at "VPP has no port 'lan'" | Wrong PCI address, or the IOMMU is off: enable VT-d in the BIOS, reboot, run the installer again. `dmesg \| grep -i vfio` |
+| Clients have no Internet | Their gateway must be the firewall's LAN address. **System › Overview** all OK? **Policy › Firewall rules**: does "LAN to Internet" get hits? Ping the ISP gateway from the appliance: `sudo ip netns exec dataplane ping <gateway>` |
+| The web page does not open | Use the management address; `sudo systemctl status gencore-agent`; port 443 open in any firewall between you and the appliance |
+| No connections in Sessions | Wait two minutes after the traffic. **System › Overview**: telemetry OK? `systemctl status clickhouse-server` |
+| Inspection shows "Suricata is not passing traffic" | `sudo systemctl status gencore-suricata`, `journalctl -u gencore-suricata` |
+| The rule feed shows an error | The appliance needs HTTPS access to rules.emergingthreats.net. "not enough memory": select fewer categories in the profile, or add memory |
+| A change broke access | Wait for commit-confirmed to roll back, or log in from the console and run `sudo gencore-agent` commands from section 13 |
+
+Logs:
+
+```sh
+journalctl -u gencore-agent -f        # the agent
+journalctl -u vpp                     # the data plane
+journalctl -u gencore-suricata        # Suricata
+sudo vppctl show interface            # data ports and counters
+```
+
+## 12. Current limits
+
+This is the first release for your site. Known limits, with work planned:
+
+- **The connection history does not yet show the NAT translation.** The live view (9.2) shows the
+  public address and port each connection uses, but the stored sessions do not. To answer "who
+  used public address X, port Y at time T" after the connection has ended, NAT logging is needed
+  (planned).
+- **The rule that allowed a connection is not recorded in the history.** Rule hit counts are
+  available per rule (7.3).
+- **IPv4 only** for application identification, application blocking and attack inspection.
+  IPv6 traffic is routed and filtered by the firewall rules but not inspected.
+- **No high availability (second appliance)** yet.
+- **Updates** are applied by running the installer of the new bundle (10.4); there is no
+  one-click update yet.
+- The **Applications** and **Forensics** (packet capture) pages are placeholders.
+- Throughput figures in 2.1 are from virtual machines; your hardware will differ.
+
+## 13. Command reference
+
+```sh
+sudo systemctl status vpp gencore-agent gencore-suricata clickhouse-server
+sudo systemctl restart gencore-agent        # the agent (traffic keeps flowing)
+sudo systemctl restart vpp                  # the data plane (traffic stops for ~30 s)
+sudo vppctl show interface                  # ports, counters
+sudo vppctl show gsteer                     # inspection steering, counters
+sudo vppctl show gdpi summary               # applications recognised
+clickhouse-client -q "SELECT count() FROM gencore.sessions WHERE start_ts > now() - INTERVAL 1 HOUR"
+sudo gencore-agent backup -config /etc/gencore/agent.json -include-history -out /root/backup.tar.gz
+sudo gencore-agent set-password -config /etc/gencore/agent.json admin   # reset a password
+```
+
+Files:
+
+| Path | Contents |
+| --- | --- |
+| `/etc/gencore/agent.json` | agent settings (ports, database, certificates) |
+| `/var/lib/gencore-agent/` | configuration history, accounts, keys |
+| `/etc/vpp/startup.conf` | data plane settings (written by the installer) |
+| `/var/lib/gencore/suricata/rules/local.rules` | your own Suricata rules |
+| `/var/lib/clickhouse/` | the connection history |

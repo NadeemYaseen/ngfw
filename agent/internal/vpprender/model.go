@@ -222,6 +222,12 @@ const (
 	SteerFlowInline SteerMode = 4
 )
 
+// Base is the inspection mode without the per-rule selection: copy or inline (ADR-0038).
+func (m SteerMode) Base() SteerMode { return zoneLevel(m) }
+
+// PerRule reports whether gdpi's per-flow mark selects the traffic (ADR-0038).
+func (m SteerMode) PerRule() bool { return m == SteerFlowCopy || m == SteerFlowInline }
+
 func (m SteerMode) String() string {
 	switch m {
 	case SteerCopy:

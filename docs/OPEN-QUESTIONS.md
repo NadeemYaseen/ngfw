@@ -1,14 +1,13 @@
 # Open Questions for the Product Owner (Gencore / Nauman)
 
-Answers go here with date; resolved items move to the bottom.
+Answers go here with date; resolved items move to the bottom. Numbers are kept when items are
+resolved, so the list has gaps.
 
-1. **Team & budget**: how many engineers, which skills (VPP/C is the scarce one), and the target GA date? The roadmap assumes ~7 FTE and 18 months.
-2. **Reference hardware**: can we procure two ENT-24-class servers with Intel E810 (or Mellanox ConnectX-6) NICs plus a TRex generator box now? Phase 0 depends on it.
-3. **First target market**: ISP/MSSP, enterprise, or government? Affects Phase 2/3 priorities (e.g. carrier NAT and BGP vs. identity and TLS inspection).
+<!-- markdownlint-disable MD029 -->
+
 4. **Standalone-first or Central-first** for early customers? Plan assumes standalone works at 0.1 and Central arrives at 0.5.
 5. **Source licensing of Gencore's own code**: fully proprietary, or open-core (e.g. publish VPP plugins under Apache-2.0 to attract community/upstream fixes, keep Central proprietary)? Default in plan: proprietary, upstream only bug fixes.
 6. **Branding/naming**: product name "Gencore NGFW", OS "GencoreOS", management "Gencore Central" — confirm or rename.
-7. **IANA Private Enterprise Number**: Gencore must apply (free) for IPFIX enterprise IEs and SNMP OIDs. Who owns the application?
 8. **Data residency / cloud**: will Central be offered as Gencore-hosted SaaS later? Affects multi-tenancy design in Phase 2.
 9. **Certification ambitions**: ICSA / Common Criteria within 2 years? Drives logging/crypto design cost.
 10. **Spamhaus and other feeds with custom terms**: accept exclusion, or will Gencore negotiate? Currently excluded.
@@ -18,8 +17,30 @@ Answers go here with date; resolved items move to the bottom.
     service. This is hardware, not software licensing; development uses SoftHSM2 until then.
 13. **Root key officers** (ADR-0019): name three people at Gencore to hold the TUF root keys and
     attend the yearly key ceremony.
+15. **Connection tracking requirements** (customer): must the history show the public NAT
+    address and port of each connection (to answer "who used public IP X, port Y at time T")?
+    How long must it be kept (legal minimum)? Is "who" an IP/MAC/host name, or a user name
+    (Active Directory, RADIUS, captive portal)?
+16. **Customer hardware**: server model, CPU cores, RAM, disk size, and the network cards
+    (model of the LAN/WAN ports). Internet bandwidth and number of users/devices.
+17. **Customer network**: where the appliance sits (replacing a router/firewall, or behind
+    the ISP router); WAN type (static, DHCP, or PPPoE: PPPoE is not supported yet); VLANs;
+    servers to publish (port forwards); an existing DHCP server to keep or replace.
+18. **Installation and support**: who installs (the customer's network manager with the guide,
+    or Gencore remotely)? May the appliance reach the Internet for rule updates? Remote
+    access for Gencore support?
+19. **Reports**: does the customer need scheduled reports (daily usage per client, top sites,
+    alerts) by e-mail or PDF, beyond the web pages?
+20. **Customer-facing naming and language**: is "Gencore NGFW" the name the customer sees, and
+    is English right for the guide and the interface?
 
 ## Resolved
+
+- 2026-11-26: Q1 team: the owner and Claude, no other engineers. Q2 reference hardware: none
+  will be bought; performance is measured in the KVM lab only and on the customer's hardware at
+  installation. Q3 market: a single customer. Q7 IANA enterprise number: deferred; the lab
+  placeholder (65535) is used inside the appliance only, which is acceptable while no third-party
+  collector reads Gencore's IPFIX records. (Owner)
 
 - 2026-11-26: Q14 nDPI licence path, decided by industry practice at the owner's instruction: stay on nDPI 5.0 (a) and write Gencore TLS/QUIC/DNS/DHCP extractors (b, task DPI-08); no ntop licence (ADR-0031 addendum). Also by industry practice: ADR-0035 accepted (per-rule inspection, separate busy/down failure modes, ADR-0038), EVE spool for every event type (ADR-0036 addendum), suricata-update style rule overrides and Vectorscan (ADR-0037 addendum). (Owner, via review)
 

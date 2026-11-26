@@ -560,7 +560,8 @@ func (f firewallSource) Inspection(ctx context.Context) (api.Inspection, error) 
 	out := api.Inspection{Available: true, Transport: st.Transport, Healthy: st.Healthy, FailClosed: st.FailClosed, TimeoutMs: st.TimeoutMs,
 		Interfaces: []api.InspectedInterface{}, Counters: api.InspectionCounters(st.Counters), At: time.Now().UTC()}
 	for _, n := range slices.Sorted(maps.Keys(st.Interfaces)) {
-		out.Interfaces = append(out.Interfaces, api.InspectedInterface{Name: n, Mode: st.Interfaces[n].String()})
+		m := st.Interfaces[n]
+		out.Interfaces = append(out.Interfaces, api.InspectedInterface{Name: n, Mode: m.Base().String(), PerRule: m.PerRule()})
 	}
 	return out, nil
 }

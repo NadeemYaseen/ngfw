@@ -210,6 +210,7 @@ function InspectionCard() {
               <Badge tone={i.mode === 'inline' ? 'danger' : 'info'}>
                 {i.mode === 'inline' ? t('policy.ipsModeIps') : t('policy.ipsModeIds')}
               </Badge>
+              {i.per_rule && <> {t('threats.perRule')}</>}
             </span>
           ))}
         </dd>

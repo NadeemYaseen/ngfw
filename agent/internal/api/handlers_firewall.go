@@ -35,6 +35,9 @@ type Inspection struct {
 type InspectedInterface struct {
 	Name string `json:"name"`
 	Mode string `json:"mode" jsonschema:"enum=copy,enum=inline,description=copy: IDS (a copy to Suricata); inline: IPS (forwarded once Suricata passes it)"`
+	// PerRule: only the traffic of rules with an IPS profile is inspected (ADR-0038); otherwise
+	// all traffic of the interface (no gdpi).
+	PerRule bool `json:"per_rule"`
 }
 
 // InspectionCounters are gsteer's counters since VPP started.

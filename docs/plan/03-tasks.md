@@ -235,7 +235,7 @@ Owner column is filled when staffing is known.
 
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| DOC-01 | Docs site (static, versioned): admin guide, API reference (generated), release notes, HCL | 1 | M | AGT-06 | todo |
+| DOC-01 | Docs site (static, versioned): admin guide, API reference (generated), release notes, HCL. 2026-11-26: administrator guide `docs/guide/admin-guide.md` (install, configure, track connections, operate; 27 screenshots from the real UI, HTML/PDF renderings) and installer `tools/install/` (install.sh, install.conf.example, bundle.sh), validated by a clean install on the KVM lab appliance | 1 | M | AGT-06 | doing |
 | DOC-02 | Third-party notices/NOTICE file generation from dependency register; About page attribution | 1 | S | INF-04 | todo |
 | DOC-03 | Datasheet, architecture whitepaper, competitive positioning | 3 | M | PERF-02 | todo |
 | DOC-04 | Entitlement/licensing system for Gencore product (offline-capable license files, feature flags) | 4 | M | CEN-05 | todo |

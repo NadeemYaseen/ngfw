@@ -552,7 +552,8 @@ export interface Inspection {
   healthy: boolean
   fail_closed: boolean
   timeout_ms: number
-  interfaces: Array<{ name: string; mode: 'copy' | 'inline' }>
+  /** per_rule: only traffic of rules with an IPS profile is inspected (ADR-0038). */
+  interfaces: Array<{ name: string; mode: 'copy' | 'inline'; per_rule?: boolean }>
   counters: InspectionCounters
   at: string
 }

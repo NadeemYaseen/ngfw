@@ -5169,6 +5169,9 @@
               "inline"
             ],
             "description": "copy: IDS (a copy to Suricata); inline: IPS (forwarded once Suricata passes it)"
+          },
+          "per_rule": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,

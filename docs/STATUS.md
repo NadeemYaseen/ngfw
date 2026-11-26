@@ -56,6 +56,41 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-26 (late night) — Customer installer and administrator guide (Claude)
+
+- **Owner answers.**
+  - Q1: the team is the owner and Claude.
+  - Q2: no reference hardware.
+  - Q3: a single customer.
+  - Q7: deferred.
+  - New customer questions are Q15–Q20.
+- **Installer** (`tools/install/`).
+  - `bundle.sh` packs VPP, the Gencore plugins, Suricata, the agent with its UI, the ClickHouse
+    schema and the guide into one tarball.
+  - `install.sh install.conf` installs on Debian 13:
+    - packages;
+    - IOMMU and hugepages;
+    - ports to vfio-pci;
+    - VPP's startup.conf;
+    - ClickHouse (local, pinned 25.8.33.6, or remote), with the schema and retention TTLs;
+    - the agent and its unit;
+    - the initial network and policy through the API, only over a factory configuration.
+  - Validated by a clean install on the KVM lab appliance, and a re-run. Found and fixed: a
+    rebind waiting on the running VPP; the 5-minute idle flow timer, which delayed history
+    (now 30 s active, 60 s idle); `telemetry.retention` not applied (the installer now sets the
+    table TTLs; the config field still does nothing, follow-up).
+- **Guide** (`docs/guide/admin-guide.md`, published as a page).
+  - Covers installation, first login, the commit model, network, policy, IPS, connection
+    tracking, operation and troubleshooting.
+  - 27 screenshots taken with Playwright from Demo A and the freshly installed lab appliance;
+    HTML and PDF renderings in the bundle.
+- **Fixes found while writing.**
+  - The inspection API reported per-rule modes as text, so the Threats card said "Detect" for
+    Prevent. It now reports `mode` plus `per_rule`.
+  - UI texts still described zone-level inspection.
+- **Gap stated in the guide:** the stored history has no NAT translation and no rule name. The
+  live view has the translation. Q15 asks whether the customer needs it.
+
 ### 2026-11-26 (night) — Inline IPS stage 1: gsteer (IDS-02, ADR-0035) (Claude)
 
 - **Design (ADR-0035): park and echo.**

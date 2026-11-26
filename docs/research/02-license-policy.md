@@ -78,6 +78,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | TanStack Query | 5.x | MIT | web data fetching/cache | approved |
 | zod | 3.x/4.x | MIT | web runtime validation | approved |
 | Vitest, Testing Library, Playwright | latest | MIT / MIT / Apache-2.0 | web tests | approved |
+| marked | 15.x | MIT | renders the administrator guide to HTML/PDF (tools/install/guide-render.mjs; documentation tooling, not shipped in the product) | approved |
 | ESLint, Prettier | latest | MIT | web lint/format | approved |
 | TypeScript | 5.9.x (6/7 blocked by typescript-eslint peer range) | Apache-2.0 | web | approved |
 | testcontainers-go | latest | MIT | Go integration tests (ClickHouse/PostgreSQL) | approved |
