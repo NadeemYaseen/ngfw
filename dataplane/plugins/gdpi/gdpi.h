@@ -3,8 +3,10 @@
  *
  * One nDPI detection module and one flow table per thread. A flow is classified from its first
  * packets (both directions); once nDPI is done or gives up, the per-packet cost is a hash lookup
- * and two counters. Flow state lives with the thread that sees the packets: both directions of
- * a flow must reach the same thread (true with one thread, or symmetric RSS / handoff; DPI-07).
+ * and two counters. Flow state is per thread, so with workers each flow has an owner: the worker
+ * picked by a hash of its direction-independent 5-tuple. A packet that arrives on another thread
+ * is handed off to the owner's instance of the same node before the feature arc advances
+ * (DPI-07), so both directions meet in one flow table whatever RSS does.
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
@@ -72,6 +74,10 @@ typedef struct
   volatile u8 export_ready; /* report registered with exporter 0 (set on the main thread) */
   u32 pen;
   u32 *enabled_sw_if; /* sw_if_index list, for show */
+  /* Flow ownership (DPI-07): workers first_worker .. first_worker + n_workers - 1; none = the
+   * main thread handles everything. One handoff queue per node: [0] input, [1] output. */
+  u16 n_workers, first_worker;
+  u32 hq_index[2];
 
   vlib_main_t *vlib_main;
   vnet_main_t *vnet_main;
@@ -102,6 +108,16 @@ gdpi_make_key (clib_bihash_kv_16_8_t *kv, ip4_address_t src, ip4_address_t dst, 
   kv->key[0] = ((u64) a << 32) | b;
   kv->key[1] = ((u64) pa << 48) | ((u64) pb << 32) | proto;
   kv->value = ~0ULL;
+}
+
+/* The thread that owns the flow with this (normalised) key. */
+static_always_inline u16
+gdpi_owner_thread (gdpi_main_t *gm, clib_bihash_kv_16_8_t *kv)
+{
+  if (gm->n_workers == 0)
+    return 0;
+  u64 h = clib_bihash_hash_16_8 (kv);
+  return gm->first_worker + (u16) ((h ^ (h >> 32)) % gm->n_workers);
 }
 
 clib_error_t *gdpi_init_tables (gdpi_main_t *gm);

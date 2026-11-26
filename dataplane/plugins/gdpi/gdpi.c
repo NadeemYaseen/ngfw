@@ -18,6 +18,7 @@
 #include <vpp/app/version.h>
 #include <vppinfra/bihash_16_8.h>
 #include <vppinfra/bihash_template.c>
+#include <vlib/handoff.h>
 
 #include <gdpi/gdpi.h>
 
@@ -39,6 +40,19 @@ gdpi_init_tables (gdpi_main_t *gm)
 {
   if (gm->initialized)
     return 0;
+  /* Called on the main thread under the barrier (CLI, binary API): handoff queues may be added. */
+  vlib_thread_main_t *tm = vlib_get_thread_main ();
+  uword *w = hash_get_mem (tm->thread_registrations_by_name, "workers");
+  vlib_thread_registration_t *tr = w ? (vlib_thread_registration_t *) w[0] : 0;
+  if (tr && tr->count > 0)
+    {
+      gm->n_workers = tr->count;
+      gm->first_worker = tr->first_index;
+      gm->hq_index[0] = vlib_handoff_alloc_queues (
+	&(vlib_handoff_alloc_queues_args_t){ .node_index = gdpi_ip4_input_node.index });
+      gm->hq_index[1] = vlib_handoff_alloc_queues (
+	&(vlib_handoff_alloc_queues_args_t){ .node_index = gdpi_ip4_output_node.index });
+    }
   u32 n = vlib_get_n_threads ();
   vec_validate (gm->per_thread, n - 1);
   u32 buckets = clib_max (1024, gm->flows_per_thread / 4);
@@ -205,6 +219,9 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
       vlib_cli_output (vm, "  not enabled on any interface");
       return 0;
     }
+  if (gm->n_workers)
+    vlib_cli_output (vm, "  flow owners: %u workers from thread %u (handoff)", gm->n_workers,
+		     gm->first_worker);
   vlib_cli_output (vm, "  IPFIX export: %s (PEN %u, observation domain 2)",
 		   !gm->export_enabled ? "off" : gm->export_ready ? "on" : "waiting for an IPv4 exporter",
 		   gm->pen);

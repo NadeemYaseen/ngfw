@@ -1,6 +1,7 @@
 /*
  * gdpi graph nodes: gdpi-ip4-input (ip4-unicast arc) and gdpi-ip4-output (ip4-output arc).
- * Enabled together on an interface, they see both directions of every flow through it.
+ * Enabled together on an interface, they see both directions of every flow through it. With
+ * workers, packets are handed off to the flow's owner thread (gdpi_owner_thread, DPI-07).
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
@@ -11,6 +12,7 @@
 #include <vnet/tcp/tcp_packet.h>
 #include <vnet/udp/udp_packet.h>
 #include <vppinfra/bihash_16_8.h>
+#include <vlib/buffer_node.h>
 
 #include <gdpi/gdpi.h>
 
@@ -19,6 +21,7 @@ typedef struct
   u32 sw_if_index;
   u32 flow_index;
   u16 master, app;
+  u16 handoff; /* owner thread when handed off, else ~0 */
   u8 done, new_flow;
 } gdpi_trace_t;
 
@@ -28,6 +31,8 @@ format_gdpi_trace (u8 *s, va_list *args)
   CLIB_UNUSED (vlib_main_t * vm) = va_arg (*args, vlib_main_t *);
   CLIB_UNUSED (vlib_node_t * node) = va_arg (*args, vlib_node_t *);
   gdpi_trace_t *t = va_arg (*args, gdpi_trace_t *);
+  if (t->handoff != (u16) ~0)
+    return format (s, "gdpi: sw_if_index %u handoff to thread %u", t->sw_if_index, t->handoff);
   return format (s, "gdpi: sw_if_index %u flow %u%s master %u app %u%s", t->sw_if_index,
 		 t->flow_index, t->new_flow ? " (new)" : "", t->master, t->app,
 		 t->done ? " classified" : "");
@@ -38,7 +43,9 @@ format_gdpi_trace (u8 *s, va_list *args)
   _ (BYPASSED, bypassed, INFO, "packets of classified flows")                                     \
   _ (NEW_FLOW, new_flow, INFO, "new flows")                                                       \
   _ (TABLE_FULL, table_full, WARN, "flow table full, not tracked")                                \
-  _ (NOT_IP4_L4, not_ip4_l4, INFO, "not TCP/UDP/ICMP or a non-first fragment")
+  _ (NOT_IP4_L4, not_ip4_l4, INFO, "not TCP/UDP/ICMP or a non-first fragment")                  \
+  _ (HANDOFF, handoff, INFO, "packets handed off to the flow's owner thread")                   \
+  _ (CONGESTION_DROP, congestion_drop, ERROR, "handoff queue full, packet dropped")
 
 typedef enum
 {
@@ -93,37 +100,57 @@ gdpi_done (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol
   (*exported)++;
 }
 
+static_always_inline void
+gdpi_trace (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_buffer_t *b, int is_output,
+	    u32 flow_index, gdpi_flow_t *f, u8 new_flow, u16 handoff)
+{
+  if (PREDICT_TRUE (!(node->flags & VLIB_NODE_FLAG_TRACE) || !(b->flags & VLIB_BUFFER_IS_TRACED)))
+    return;
+  gdpi_trace_t *t = vlib_add_trace (vm, node, b, sizeof (*t));
+  t->sw_if_index = vnet_buffer (b)->sw_if_index[is_output ? VLIB_TX : VLIB_RX];
+  t->flow_index = flow_index;
+  t->new_flow = new_flow;
+  t->handoff = handoff;
+  t->master = f ? f->master : 0;
+  t->app = f ? f->app : 0;
+  t->done = f ? f->done : 0;
+}
+
+/*
+ * Each packet either stays (inspected here, then the next feature) or is handed off to the
+ * owner thread's instance of this node. A handed-off packet has not advanced on the feature arc
+ * (vnet_feature_next is only called for packets that stay), so on the owner it continues exactly
+ * as if it had arrived there.
+ */
 static_always_inline uword
 gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame, int is_output)
 {
   gdpi_main_t *gm = &gdpi_main;
   gdpi_per_thread_t *pt = vec_elt_at_index (gm->per_thread, vm->thread_index);
-  u32 n_left = frame->n_vectors, *from = vlib_frame_vector_args (frame);
-  vlib_buffer_t *bufs[VLIB_FRAME_SIZE], **b = bufs;
-  u16 nexts[VLIB_FRAME_SIZE], *next = nexts;
+  u32 n_vectors = frame->n_vectors, *from = vlib_frame_vector_args (frame);
+  vlib_buffer_t *bufs[VLIB_FRAME_SIZE];
+  u32 stay[VLIB_FRAME_SIZE], away[VLIB_FRAME_SIZE];
+  u16 nexts[VLIB_FRAME_SIZE], owners[VLIB_FRAME_SIZE];
+  u32 n_stay = 0, n_away = 0;
   f64 now = vlib_time_now (vm);
   u64 now_ms = (u64) (unix_time_now () * 1e3);
   u32 inspected = 0, bypassed = 0, new_flows = 0, full = 0, other = 0, exported = 0;
 
-  vlib_get_buffers (vm, from, bufs, n_left);
+  vlib_get_buffers (vm, from, bufs, n_vectors);
 
-  while (n_left > 0)
+  for (u32 i = 0; i < n_vectors; i++)
     {
-      u32 next0;
-      vnet_feature_next (&next0, b[0]);
-      next[0] = next0;
+      vlib_buffer_t *b0 = bufs[i];
       u32 flow_index = ~0;
       u8 new_flow = 0;
       gdpi_flow_t *f = 0;
 
-      if (is_output && (b[0]->flags & (GDPI_BUFFER_F_INSPECTED | VNET_BUFFER_F_FLOW_REPORT)))
-	goto trace; /* seen at ingress already, or our own (or flowprobe's) IPFIX export */
-      if (!is_output)
-	b[0]->flags |= GDPI_BUFFER_F_INSPECTED;
+      if (is_output && (b0->flags & (GDPI_BUFFER_F_INSPECTED | VNET_BUFFER_F_FLOW_REPORT)))
+	goto next; /* seen at ingress already, or our own (or flowprobe's) IPFIX export */
 
-      u32 l3 = is_output ? vnet_buffer (b[0])->ip.save_rewrite_length : 0;
-      ip4_header_t *ip = (ip4_header_t *) ((u8 *) vlib_buffer_get_current (b[0]) + l3);
-      i32 avail = (i32) b[0]->current_length - (i32) l3;
+      u32 l3 = is_output ? vnet_buffer (b0)->ip.save_rewrite_length : 0;
+      ip4_header_t *ip = (ip4_header_t *) ((u8 *) vlib_buffer_get_current (b0) + l3);
+      i32 avail = (i32) b0->current_length - (i32) l3;
 
       if (PREDICT_FALSE (avail < (i32) sizeof (ip4_header_t) ||
 			 (ip->ip_version_and_header_length & 0xf0) != 0x40 ||
@@ -132,7 +159,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 			  ip->protocol != IP_PROTOCOL_ICMP)))
 	{
 	  other++;
-	  goto trace;
+	  goto next;
 	}
 
       u16 sport = 0, dport = 0;
@@ -142,7 +169,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  if (avail < (i32) (ihl + 4))
 	    {
 	      other++;
-	      goto trace;
+	      goto next;
 	    }
 	  udp_header_t *l4 = (udp_header_t *) ((u8 *) ip + ihl); /* ports at the same offset */
 	  sport = l4->src_port;
@@ -151,6 +178,17 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 
       clib_bihash_kv_16_8_t kv;
       gdpi_make_key (&kv, ip->src_address, ip->dst_address, sport, dport, ip->protocol);
+      u16 owner = gdpi_owner_thread (gm, &kv);
+      if (owner != vm->thread_index)
+	{
+	  away[n_away] = from[i];
+	  owners[n_away++] = owner;
+	  gdpi_trace (vm, node, b0, is_output, ~0, 0, 0, owner);
+	  continue;
+	}
+      if (!is_output)
+	b0->flags |= GDPI_BUFFER_F_INSPECTED;
+
       if (clib_bihash_search_inline_16_8 (&pt->table, &kv) == 0)
 	{
 	  flow_index = kv.value;
@@ -162,7 +200,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	    {
 	      pt->table_full++;
 	      full++;
-	      goto trace;
+	      goto next;
 	    }
 	  pool_get_zero (pt->flows, f);
 	  flow_index = f - pt->flows;
@@ -207,23 +245,24 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
       else
 	bypassed++;
 
-    trace:
-      if (PREDICT_FALSE ((node->flags & VLIB_NODE_FLAG_TRACE) && (b[0]->flags & VLIB_BUFFER_IS_TRACED)))
-	{
-	  gdpi_trace_t *t = vlib_add_trace (vm, node, b[0], sizeof (*t));
-	  t->sw_if_index = vnet_buffer (b[0])->sw_if_index[is_output ? VLIB_TX : VLIB_RX];
-	  t->flow_index = flow_index;
-	  t->new_flow = new_flow;
-	  t->master = f ? f->master : 0;
-	  t->app = f ? f->app : 0;
-	  t->done = f ? f->done : 0;
-	}
-      b++;
-      next++;
-      n_left--;
+    next:;
+      u32 next0;
+      vnet_feature_next (&next0, b0);
+      stay[n_stay] = from[i];
+      nexts[n_stay++] = next0;
+      gdpi_trace (vm, node, b0, is_output, flow_index, f, new_flow, ~0);
     }
 
-  vlib_buffer_enqueue_to_next (vm, node, from, nexts, frame->n_vectors);
+  if (n_stay)
+    vlib_buffer_enqueue_to_next (vm, node, stay, nexts, n_stay);
+  if (n_away)
+    {
+      u32 n_enq = vlib_buffer_enqueue_to_thread (vm, node, gm->hq_index[is_output], away, owners,
+						 n_away);
+      vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_HANDOFF, n_enq);
+      vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_CONGESTION_DROP,
+				   n_away - n_enq);
+    }
   if (exported)
     gdpi_export_flush (vm);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_INSPECTED, inspected);
@@ -231,7 +270,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_NEW_FLOW, new_flows);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_TABLE_FULL, full);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_NOT_IP4_L4, other);
-  return frame->n_vectors;
+  return n_vectors;
 }
 
 VLIB_NODE_FN (gdpi_ip4_input_node)
