@@ -32,7 +32,8 @@ RUN git clone --depth 1 --branch "$NDPI_TAG" "$NDPI_REPO" /src/nDPI \
 COPY dataplane/plugins/ /src/plugins/
 RUN cmake -S /src/plugins -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
  && ninja -C /build \
- && DESTDIR=/stage/gdpi cmake --install /build --component gencore-vpp-plugin-gdpi
+ && DESTDIR=/stage/gdpi cmake --install /build --component gencore-vpp-plugin-gdpi \
+ && DESTDIR=/stage/gsteer cmake --install /build --component gencore-vpp-plugin-gsteer
 
 # Packages. libndpi ships the LGPL text and where its exact source is (LGPL-3.0 §4).
 COPY dataplane/packaging/ /src/packaging/
@@ -51,6 +52,8 @@ RUN set -e; out=/out; mkdir -p $out; \
     pkg gencore-libndpi "$ndpiver-$GENCORE_REV" /stage/ndpi "nDPI deep packet inspection library (LGPL-3.0, unmodified upstream $NDPI_TAG)" "libc6"; \
     pkg gencore-vpp-plugin-gdpi "$vppver-gencore$GENCORE_REV" /stage/gdpi "Gencore DPI plugin for VPP (nDPI in the graph)" \
       "vpp (= $vppver), gencore-libndpi (>= $ndpiver)"; \
+    pkg gencore-vpp-plugin-gsteer "$vppver-gencore$GENCORE_REV" /stage/gsteer "Gencore inline IPS steering plugin for VPP (Suricata)" \
+      "vpp (= $vppver)"; \
     ls -l $out
 
 FROM scratch AS export

@@ -35,8 +35,9 @@ if ls /tmp/gencore-debs/*.deb >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q --reinstall /tmp/gencore-debs/*.deb >/dev/null 2>&1 ||
     die "installing the Gencore packages failed"
 fi
-GDPI=0; IDS=0
+GDPI=0; IDS=0; GSTEER=0
 dpkg -s gencore-vpp-plugin-gdpi >/dev/null 2>&1 && GDPI=1
+dpkg -s gencore-vpp-plugin-gsteer >/dev/null 2>&1 && GSTEER=1
 dpkg -s gencore-suricata >/dev/null 2>&1 && IDS=1
 if [ "$IDS" = 1 ]; then
   install -d -m 0755 /var/lib/gencore/suricata/rules
@@ -46,9 +47,9 @@ fi
 # --- VPP: the renderer's plugins, linux-cp into netns "dataplane", no static startup config ---
 conf=/etc/vpp/startup.conf
 sed -i '/^  startup-config /d' "$conf"
-python3 -I - "$conf" "$GDPI" <<'EOF'
+python3 -I - "$conf" "$GDPI" "$GSTEER" <<'EOF'
 import re, sys
-p, gdpi = sys.argv[1], sys.argv[2] == "1"
+p, gdpi, gsteer = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1"
 s = open(p).read()
 plugins = """plugins {
   plugin default { disable }
@@ -61,7 +62,8 @@ plugins = """plugins {
   plugin dhcp_plugin.so { enable }
   plugin ping_plugin.so { enable }
   plugin flowprobe_plugin.so { enable }
-""" + ("  plugin gdpi_plugin.so { enable }\n" if gdpi else "") + "}"
+""" + ("  plugin gdpi_plugin.so { enable }\n" if gdpi else "") + \
+    ("  plugin gsteer_plugin.so { enable }\n" if gsteer else "") + "}"
 s = re.sub(r"plugins \{.*?\n\}", plugins, s, count=1, flags=re.S)
 if "linux-cp {" not in s:
     s += "\nlinux-cp { default netns dataplane lcp-sync }\n"

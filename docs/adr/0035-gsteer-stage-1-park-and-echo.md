@@ -1,0 +1,145 @@
+# ADR-0035: Inline IPS stage 1: gsteer parks packets and releases them when Suricata echoes them
+
+- Status: proposed (stage 1 of IDS-02; the memif and DPDK transport, IDS-03, is unchanged)
+- Date: 2026-11-26
+- Deciders: Nadeem Yaseen (contractor), pending product-owner review
+
+## Context
+
+ADR-0004 puts Suricata inline behind a Gencore VPP plugin, gsteer. gsteer sends each inspected
+packet to Suricata and forwards it only when Suricata returns it (`copy-mode: ips`). Its target
+transport is memif with Suricata as a DPDK application (IDS-03). Stage 1 IDS (ADR-0033) copies
+interfaces into a TAP with SPAN and runs Suricata with af-packet. Suricata cannot drop
+anything on that path.
+
+Facts that shape stage 1:
+
+- **A packet that leaves VPP loses its graph context.** That context is the receive interface,
+  the feature arc position, NAT and ACL state in the buffer, and the adjacency. Restoring it
+  from a returned copy would need all of it to be recorded and replayed.
+- **Suricata does not change the packets it passes**, except with rules that use `replace`.
+  af-packet `copy-mode: ips` between two interfaces sends what it receives on one out of the
+  other.
+- **VPP 26.10 has the pieces.** `vnet_hw_interface_rx_redirect_to_node` sends an interface's
+  receive path to a node. `vlib_buffer_copy` copies a buffer. bihash adds with `is_add = 2`
+  ("do not overwrite", -2 if present) under a per-bucket writer lock, so several threads can
+  write the table.
+- The Suricata build is af-packet only today. A DPDK build is open (IDS-01).
+
+## Decision
+
+1. **Park and echo.** On an inline (IPS) interface, gsteer:
+   - copies the packet and sends the copy to Suricata;
+   - parks the original buffer, which keeps its whole graph context.
+
+   When the copy comes back, gsteer releases the original into the feature arc where it
+   stopped. If the copy does not come back within the verdict timeout (default 200 ms),
+   Suricata dropped it, and gsteer drops the original.
+2. **Matching a copy to its original.**
+   - The key is 64 bits: a CRC32C of the first 64 bytes of the IP packet (IP header, L4
+     header with ports, sequence numbers and the L4 checksum, which covers the payload),
+     with the IP total length and the IP checksum.
+   - The originals sit in one table shared by all workers (bihash_8_8, key to buffer index),
+     so the copy may come back on any thread.
+   - The thread that releases an original or times it out claims it first: an atomic
+     compare-and-swap on a per-buffer tag that the parking thread set. The tag holds the
+     thread and a sequence number, so the buffer cannot be acted on twice, even after it is
+     reused.
+   - A packet whose key is already parked (an identical retransmission still in flight)
+     passes uninspected and is counted. Suricata already has those bytes.
+3. **Transport: a pair of TAPs** in the `dataplane` netns, tagged `gc:ips:tx` and `gc:ips:rx`
+   (host ends `gc-ips0` and `gc-ips1`).
+   - VPP sends copies, with an Ethernet header, on `gc:ips:tx`.
+   - Suricata runs af-packet with `copy-mode: ips` from `gc-ips0` to `gc-ips1` and back.
+   - The receive path of `gc:ips:rx` is redirected to `gsteer-return`.
+   - Moving to memif changes only this item (IDS-03).
+4. **Modes per interface.**
+   - `inline` parks (IPS).
+   - `copy` only sends the copy (IDS). The returned copy finds no parked original and is
+     freed.
+   - gsteer runs on both arcs, like gdpi (ADR-0032), so Suricata sees both directions with
+     inside addresses:
+     - `gsteer-ip4-input` on ip4-unicast, after the ACL and gdpi;
+     - `gsteer-ip4-output` on ip4-output, after the output ACL and gdpi, before
+       interface-output.
+   - A buffer flag (`VNET_BUFFER_F_AVAIL8`) marks a packet as handled. The egress point skips
+     it, and a released original that re-enters the node passes straight on.
+5. **Health and failure.**
+   - The main thread sends a heartbeat packet through Suricata every 100 ms. Suricata is
+     healthy if any packet came back in the last 300 ms.
+   - **Healthy:** a timeout is a drop verdict.
+   - **Unhealthy, fail-open (default):** packets pass without parking, and timed-out
+     originals are released. Traffic continues within about 300 ms of Suricata dying
+     (IDS-02 acceptance: 100 ms is the target for the memif path; see Consequences).
+   - **Unhealthy, fail-closed:** packets and timed-out originals are dropped.
+   - At most 32k packets are parked in all (and the timeout ring of a thread has 256k
+     entries). Past that, a packet passes uninspected
+     (fail-open) or is dropped (fail-closed), and is counted.
+   - A GSO super-frame cannot be carried by the TAP (ADR-0033). It passes uninspected and is
+     counted.
+6. **The renderer uses gsteer when VPP has the plugin.**
+   - It replaces the SPAN mirror. Zones of ids-mode profiles get `copy`, zones of ips-mode
+     profiles get `inline`, and NAT outside interfaces are skipped, as in ADR-0033.
+   - Without the plugin, ids mode keeps SPAN (ADR-0033), and an ips-mode profile fails the
+     commit.
+   - Suricata gets the two TAPs in `copy-mode: ips`, and the agent restarts it when they are
+     recreated.
+   - An ips-mode profile's `drop_on_severity` is not applied in stage 1: rules drop only if
+     their action is `drop`. The compiler warns.
+
+## Measured (KVM lab, DPDK virtio, 2 workers, Suricata 8.0.8, 2026-11-26)
+
+- **Verdicts.** gsteer was set inline on the LAN interface by hand (TAP pair, a separate
+  Suricata in `copy-mode: ips` with one `drop` and one `alert` rule).
+  - A normal HTTP request passes, and the alert-rule request passes with an alert.
+  - The drop-rule request gets no answer: Suricata logs `[Drop]`, and gsteer counts the
+    originals it dropped.
+  - Ping RTT through the appliance is 0.61 ms.
+- **Throughput.** iperf3 runs at 1.73 Gbit/s with every packet inspected: 1.54 M copies, no
+  overflow, 317 timeouts under saturation.
+  - Without the mirror and gdpi the same path does 9.2 Gbit/s. With the SPAN mirror and gdpi
+    it does 5.8 Gbit/s.
+  - A first build reported 3.6 Gbit/s, but most of those packets had passed uninspected. The
+    ring was 16k entries, and an original waiting out a drop held its head for the whole
+    timeout. The ring is now sized for packets per second × timeout, and a global count of
+    parked originals bounds the parking.
+- **Failure.**
+  - With Suricata killed, Suricata is reported down within 300 ms. Fail-open passes traffic
+    uninspected; fail-closed drops it.
+  - Suricata is healthy again within 2 s of a restart, and drop rules apply again.
+
+## Alternatives considered
+
+- **Send the original and rebuild its context from a record kept per packet.** The context is
+  more than the receive interface: arc position, buffer opaque data, NAT and ACL session hints.
+  Replaying it ties gsteer to the internals of other plugins.
+- **Verdicts instead of echoes, like VPP's snort plugin.** It shares buffer memory and gets
+  verdict descriptors back. Suricata has no capture module for that protocol; ADR-0004 lists
+  writing one as a phase 4 option. Park and echo works with stock Suricata.
+- **Owner-thread handoff, as in gdpi (DPI-07).** A per-thread table would need the returned
+  copy handed off to the parking thread. The shared table with claims avoids a handoff and its
+  congestion drops on the return path.
+- **Linux bridge or NFQUEUE between two VPP TAPs.** It adds a kernel forwarding hop and still
+  loses the graph context.
+
+## Consequences
+
+- Suricata can drop traffic: `drop` rules block the packet and, with Suricata's flow drop, the
+  rest of the flow.
+- **Latency and throughput.**
+  - Each inspected packet waits for one round trip: TAP, af-packet, Suricata and back.
+  - Throughput is bounded by the TAP pair and one af-packet capture. That is a stage-1 and
+    small-site path. PERF-04 measures memif.
+- **Buffers.** Parked originals hold buffers for one round trip. Drops hold them for the
+  timeout. The per-thread cap bounds that.
+- **An overloaded IPS drops.** If the TAP queue overflows, the copy is lost, the original
+  times out, and it is dropped while Suricata is healthy. That is inline-IPS behaviour, and it
+  is counted (`timeouts`).
+- **Fail-open takes up to the health window** (300 ms) plus the timeout, slower than IDS-02's
+  100 ms target. IDS-03 (memif) tightens both.
+- The SPAN path of ADR-0033 remains only for appliances whose VPP has no gsteer.
+- Follow-ups:
+  - `drop_on_severity` through the ruleset manager (IDS-07);
+  - IPv6;
+  - several TAP queues for several Suricata workers;
+  - per-flow bypass after N bytes or for trusted applications (IDS-04).

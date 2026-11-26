@@ -1,0 +1,79 @@
+/*
+ * gsteer binary API (IDS-02 stage 1, ADR-0035): the agent's renderer sets the Suricata transport
+ * and the steered interfaces, and reads them back with the counters.
+ *
+ * Copyright (c) 2026 Gencore. All rights reserved.
+ */
+option version = "0.1.0";
+import "vnet/interface_types.api";
+
+enum gsteer_mode : u8
+{
+  GSTEER_API_MODE_OFF = 0,
+  GSTEER_API_MODE_COPY = 1,   /* IDS: copy to Suricata, forward at once */
+  GSTEER_API_MODE_INLINE = 2, /* IPS: forward when Suricata echoes the copy */
+};
+
+/** \brief Steer an interface (both arcs: ip4-unicast and ip4-output). mode OFF disables. */
+autoreply define gsteer_interface_set
+{
+  u32 client_index;
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  vl_api_gsteer_mode_t mode;
+};
+
+define gsteer_interface_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gsteer_interface_details
+{
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  vl_api_gsteer_mode_t mode;
+};
+
+/** \brief The TAP pair to Suricata (tx) and back (rx), the verdict timeout and the failure
+    mode. tx = rx = ~0 clears the transport. timeout_ms 0 keeps the current timeout. */
+autoreply define gsteer_transport_set
+{
+  u32 client_index;
+  u32 context;
+  vl_api_interface_index_t tx_sw_if_index;
+  vl_api_interface_index_t rx_sw_if_index;
+  u32 timeout_ms;
+  bool fail_closed;
+};
+
+define gsteer_state_get
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gsteer_state_get_reply
+{
+  u32 context;
+  i32 retval;
+  vl_api_interface_index_t tx_sw_if_index;
+  vl_api_interface_index_t rx_sw_if_index;
+  u32 timeout_ms;
+  bool fail_closed;
+  bool healthy;
+  u64 sent;
+  u64 parked;
+  u64 released;
+  u64 dropped;
+  u64 released_unhealthy;
+  u64 dropped_unhealthy;
+  u64 bypass_unhealthy;
+  u64 overflow;
+  u64 duplicate;
+  u64 gso;
+  u64 copy_fail;
+  u64 echo_unmatched;
+  u64 heartbeats;
+};
