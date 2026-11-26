@@ -492,3 +492,46 @@ export interface CentralInfo {
     local_override: LocalOverride | null
   }
 }
+
+/** GET /api/v1/firewall/rule-hits (FW-05, ADR-0030). Counters restart from zero with VPP. */
+export interface RuleHit {
+  /** Policy rule id, or `preamble`, `default`, `intra:<zone>`. */
+  id: string
+  name: string
+  /** Connection openings for allow rules, dropped packets for deny rules. */
+  packets: number
+  bytes: number
+  in_packets: number
+  out_packets: number
+}
+
+export interface RuleHitsInfo {
+  rules: RuleHit[]
+  at: string
+  note?: string
+}
+
+export interface ConnectionKey {
+  proto: number
+  /** Inside address:port */
+  inside: string
+  /** Remote (external) address:port */
+  remote: string
+}
+
+/** One live connection through NAT (GET /api/v1/firewall/connections). */
+export interface Connection extends ConnectionKey {
+  outside: string
+  packets: number
+  bytes: number
+  idle_seconds: number
+  /** Port forward (static mapping). */
+  static: boolean
+  source: 'nat'
+}
+
+export interface ConnectionsInfo {
+  connections: Connection[]
+  at: string
+  note?: string
+}

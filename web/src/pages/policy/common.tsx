@@ -18,6 +18,7 @@ const SECTIONS: Array<{ to: string; key: MessageKey; end?: boolean }> = [
   { to: '/policy/zones', key: 'policy.zones' },
   { to: '/policy/objects', key: 'policy.objects' },
   { to: '/policy/nat', key: 'policy.nat' },
+  { to: '/policy/connections', key: 'policy.connections' },
   { to: '/policy/defaults', key: 'policy.defaults' },
 ]
 

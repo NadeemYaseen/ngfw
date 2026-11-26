@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { analytics, audit, auth, config, system } from './endpoints'
+import { analytics, audit, auth, config, firewall, system } from './endpoints'
 import type { ApplianceConfig, PatchOp } from './appconfig'
 import type { LiveEvent, Problem } from './types'
 
@@ -20,6 +20,8 @@ export const keys = {
   dataplane: ['system', 'dataplane'] as const,
   dashboard: (window: string) => ['analytics', 'dashboard', window] as const,
   audit: (before?: number) => ['audit', before ?? 0] as const,
+  ruleHits: ['firewall', 'rule-hits'] as const,
+  connections: ['firewall', 'connections'] as const,
 }
 
 export const useConfigStatus = () =>
@@ -148,3 +150,31 @@ export const useDashboard = (window: string) =>
     refetchInterval: 30_000,
     retry: false,
   })
+
+/** Per-rule hit counters; refreshed every 10 s. `enabled` is false without analytics:read. */
+export const useRuleHits = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.ruleHits,
+    queryFn: firewall.ruleHits,
+    enabled,
+    retry: false,
+    refetchInterval: 10_000,
+  })
+
+/** Live NAT'd connections; refreshed every 5 s. */
+export const useConnections = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.connections,
+    queryFn: firewall.connections,
+    enabled,
+    retry: false,
+    refetchInterval: 5_000,
+  })
+
+export function useCloseConnection() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: firewall.close,
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.connections }),
+  })
+}

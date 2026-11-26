@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
+import { useRuleHits } from '../../api/hooks'
 import type { PatchOp } from '../../api/appconfig'
 import { newID } from '../../api/policy'
 import type { Action, LogMode, Policy, Rule } from '../../api/policy'
@@ -16,7 +17,8 @@ import {
   Select,
 } from '../../design/components'
 import type { Column } from '../../design/components'
-import { t } from '../../i18n'
+import { formatNumber, t } from '../../i18n'
+import { useAuth } from '../../auth/AuthProvider'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
 import { ACTIONS, ActionBadge, LOG_MODES, Names, usePolicy } from './common'
 
@@ -56,6 +58,12 @@ export function Rules() {
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<{ row: Row | null; insertAt: number } | null>(null)
   const ops = useSave()
+  const canReadHits = useAuth().can('analytics:read')
+  const hits = useRuleHits(canReadHits)
+  const hitsByID = useMemo(
+    () => new Map((hits.data?.rules ?? []).map((h) => [h.id, h.packets])),
+    [hits.data],
+  )
   const policy = data?.policy
   const problems = data?.problems ?? []
   const rows = useMemo<Row[]>(
@@ -167,6 +175,18 @@ export function Rules() {
       accessor: (r) => (r.rule.apps ?? []).join(','),
       cell: (r) => <Names list={r.rule.apps} />,
     },
+    ...(hits.data
+      ? [
+          {
+            id: 'hits',
+            header: t('policy.hits'),
+            numeric: true,
+            width: 80,
+            accessor: (r: Row) => hitsByID.get(r.rule.id) ?? 0,
+            cell: (r: Row) => (r.rule.enabled ? formatNumber(hitsByID.get(r.rule.id) ?? 0) : '—'),
+          } satisfies Column<Row>,
+        ]
+      : []),
     {
       id: 'action',
       header: t('table.action'),
@@ -272,6 +292,14 @@ export function Rules() {
           caption={t('policy.rules')}
           emptyMessage={query ? t('policy.noMatch') : t('policy.noRules')}
         />
+        {hits.data && (
+          <p className="gc-note">
+            {t('policy.hitsNote', {
+              default: formatNumber(hitsByID.get('default') ?? 0),
+              at: new Date(hits.data.at).toLocaleTimeString(),
+            })}
+          </p>
+        )}
       </Card>
       {editing && (
         <RuleDialog

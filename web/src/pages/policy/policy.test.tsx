@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
 import { AuthProvider } from '../../auth/AuthProvider'
 import { ThemeProvider } from '../../design/theme/ThemeProvider'
-import { adminSession, json, mockApi, version2 } from '../../test/mockApi'
+import { adminSession, json, mockApi, problem, version2 } from '../../test/mockApi'
 
 vi.mock('../../design/charts/EChart', () => ({
   EChart: ({ ariaLabel }: { ariaLabel: string }) => <div role="img" aria-label={ariaLabel} />,
@@ -81,8 +81,34 @@ const policy = {
   defaults: { inter_zone_action: 'deny' },
 }
 
-function setup(withPolicy = true) {
+const connections = [
+  {
+    proto: 6,
+    inside: '10.20.0.5:51000',
+    outside: '203.0.113.2:1025',
+    remote: '198.51.100.10:443',
+    packets: 12,
+    bytes: 4096,
+    idle_seconds: 3,
+    static: false,
+    source: 'nat',
+  },
+  {
+    proto: 6,
+    inside: '10.20.0.9:80',
+    outside: '203.0.113.2:80',
+    remote: '198.51.100.20:40000',
+    packets: 4,
+    bytes: 300,
+    idle_seconds: 1,
+    static: true,
+    source: 'nat',
+  },
+]
+
+function setup(withPolicy = true, dataplane = true) {
   const patches: unknown[] = []
+  const closed: unknown[] = []
   const doc = {
     schema_version: 1,
     system: { hostname: 'fw' },
@@ -95,12 +121,42 @@ function setup(withPolicy = true) {
     'GET /api/v1/config/status': () =>
       json({ running: version2, has_candidate: false, schema_version: 1, versions: 2 }),
     'GET /api/v1/config/running': () => json({ version: version2, config: doc }),
+    'GET /api/v1/firewall/rule-hits': () =>
+      dataplane
+        ? json({
+            at: '2026-11-26T10:00:00Z',
+            rules: [
+              {
+                id: RULE_A,
+                name: 'lan to internet',
+                packets: 42,
+                bytes: 0,
+                in_packets: 42,
+                out_packets: 40,
+              },
+              {
+                id: 'default',
+                name: 'default',
+                packets: 7,
+                bytes: 0,
+                in_packets: 7,
+                out_packets: 0,
+              },
+            ],
+          })
+        : problem(503, 'dataplane.unavailable', 'renderer off'),
+    'GET /api/v1/firewall/connections': () =>
+      json({ at: '2026-11-26T10:00:00Z', connections, note: 'Only connections through NAT.' }),
+    'POST /api/v1/firewall/connections/close': ({ body }) => {
+      closed.push(body)
+      return new Response(null, { status: 204 })
+    },
     'PATCH /api/v1/config/candidate': ({ body }) => {
       patches.push(typeof body === 'string' ? JSON.parse(body) : body)
       return json({ config: doc, problems: [], base: 2 })
     },
   })
-  return patches
+  return Object.assign(patches, { closed })
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -240,5 +296,44 @@ describe('Policy pages', () => {
         translate: { interface: 'wan0' },
       },
     ])
+  })
+
+  it('shows data-plane hits per rule and the default action', async () => {
+    setup()
+    renderAt('/policy')
+    expect(await screen.findByRole('columnheader', { name: 'Hits' })).toBeInTheDocument()
+    const row = screen.getByRole('row', { name: /lan to internet/ })
+    expect(within(row).getByText('42')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('row', { name: /block rest/ })).getByText('0'),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Default action: 7/)).toBeInTheDocument()
+  })
+
+  it('hides the hits column when the data plane is off', async () => {
+    setup(true, false)
+    renderAt('/policy')
+    expect(await screen.findByRole('row', { name: /lan to internet/ })).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'Hits' })).not.toBeInTheDocument()
+  })
+
+  it('lists live connections and closes one after confirmation', async () => {
+    const { closed } = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/connections')
+    expect(await screen.findByText('10.20.0.5:51000')).toBeInTheDocument()
+    expect(screen.getByText('port forward')).toBeInTheDocument()
+    expect(screen.getByText('Only connections through NAT.')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Search'), '40000')
+    expect(screen.queryByText('10.20.0.5:51000')).not.toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Search'))
+    await user.click(
+      screen.getByRole('button', { name: 'Close connection 10.20.0.5:51000 → 198.51.100.10:443' }),
+    )
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Close connection' }))
+    await waitFor(() => expect(closed).toHaveLength(1))
+    expect(closed[0]).toEqual({ proto: 6, inside: '10.20.0.5:51000', remote: '198.51.100.10:443' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 })

@@ -17,6 +17,7 @@ import { Interfaces } from './pages/network/Interfaces'
 import { NetworkLayout } from './pages/network/shared'
 import { StaticRoutes } from './pages/network/StaticRoutes'
 import { PolicyLayout } from './pages/policy/common'
+import { Connections } from './pages/policy/Connections'
 import { Defaults } from './pages/policy/Defaults'
 import { Nat } from './pages/policy/Nat'
 import { Objects } from './pages/policy/Objects'
@@ -61,6 +62,7 @@ export default function App() {
             <Route path="zones" element={<Zones />} />
             <Route path="objects" element={<Objects />} />
             <Route path="nat" element={<Nat />} />
+            <Route path="connections" element={<Connections />} />
             <Route path="defaults" element={<Defaults />} />
           </Route>
           <Route

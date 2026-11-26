@@ -30,6 +30,26 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-26 — FW-05 UI, CI fix, lab DPDK start (Claude)
+
+- **CI:** `TestFirewallScale` failed under `-race` with coverage, at 1.03 s against a 1 s
+  budget. The budget is now 10 s under the race detector and stays 1 s otherwise
+  (`race_on_test.go`, `race_off_test.go`).
+- **FW-05 UI (UI-04):**
+  - Policy › Firewall rules has a *Hits* column from `firewall.rule_hits`, refreshed every 10 s,
+    with a note giving the default-action hits. The column is hidden when the data plane is off
+    (503).
+  - New Policy › Connections page: live NAT'd connections with translation, port-forward badge,
+    packets, bytes and idle time, plus search and a 5 s refresh. Close needs `config:commit`,
+    asks for confirmation and is audited by the agent.
+  - The test admin session now includes `analytics:read`, as the real admin role does.
+    83/83 web tests pass.
+- **KVM lab (.59):**
+  - DPDK now initialises: VPP memory is sized from the hugepages, and the vIOMMU has
+    `aw_bits=48`.
+  - Still open: the VPP start times out under nested KVM, and polling workers starve the CLI
+    (see Current snapshot).
+
 ### 2026-11-25 — Demo A plan and the VPP renderer core (Claude)
 
 - **Demo A agreed with the product owner.** The goal is a routing-firewall demo in the KVM lab:

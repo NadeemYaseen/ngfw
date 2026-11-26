@@ -16,6 +16,9 @@ import type {
   ConfigDocument,
   ConfigStatus,
   ConfigVersion,
+  Connection,
+  ConnectionKey,
+  ConnectionsInfo,
   DataplaneSnapshot,
   FactoryResetResponse,
   HardwareInfo,
@@ -26,6 +29,7 @@ import type {
   MFAEnrollResponse,
   MFAStatus,
   RestoreResponse,
+  RuleHitsInfo,
   Role,
   Session,
   SessionInfo,
@@ -195,5 +199,16 @@ export const analytics = {
   client: (ip: string, window: string) =>
     api<AnalyticsClientDetail>(`${base}/analytics/clients/${encodeURIComponent(ip)}`, {
       query: { window },
+    }),
+}
+
+/** Live firewall state from the data plane (FW-05, ADR-0030). */
+export const firewall = {
+  ruleHits: () => api<RuleHitsInfo>(`${base}/firewall/rule-hits`),
+  connections: () => api<ConnectionsInfo>(`${base}/firewall/connections`),
+  close: (c: Connection | ConnectionKey) =>
+    api<void>(`${base}/firewall/connections/close`, {
+      method: 'POST',
+      body: { proto: c.proto, inside: c.inside, remote: c.remote },
     }),
 }

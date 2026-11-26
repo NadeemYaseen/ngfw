@@ -80,6 +80,7 @@ export const adminSession = {
     'config:commit',
     'audit:read',
     'events:read',
+    'analytics:read',
     'apikeys:manage',
     'users:manage',
     'system:backup',
