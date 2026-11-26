@@ -32,9 +32,12 @@ Update at the end of every working session. Newest entry first.
   2. IDS-03: memif transport works (2.96 Gbit/s inline on the lab vs 1.84 on TAP); next are
      several queues and workers, CPUs from the hardware profile (IDS-01), then PERF-04 on
      LAB-01. Fail-open now meets the 100 ms target (ADR-0035 addendum).
-  3. `drop_on_severity` through the ruleset manager (IDS-07). The UI's IPS profile page
-     (UI-07) can offer mode ips now.
-  4. Alert deduplication in ClickHouse (ADR-0036 delivers at least once).
+  3. Product owner: review ADR-0036 (alert spool) and ADR-0037 (ruleset manager), and the
+     appliance memory sizing they imply: Suricata needs about 1.4 GB to load the full ET Open
+     (IDS-01 hardware profiles).
+  4. IDS-06 follow-ups: Central-signed rulesets over TUF, per-SID enable/disable, IDS-07
+     licence audit (GPL SIDs, NOTICE). Alert deduplication in ClickHouse (ADR-0036 delivers
+     at least once).
 - **Next actions (backlog):**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
