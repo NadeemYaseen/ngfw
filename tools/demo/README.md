@@ -29,7 +29,7 @@ tools/demo/demo-a.sh traffic         # scripted connections, each marked pass/bl
 tools/demo/demo-a.sh rules           # per-rule hit counters from the data plane
 tools/demo/demo-a.sh connections     # live NAT'd connections; opens one, closes it, shows it ended
 tools/demo/demo-a.sh apps            # TLS (SNI) and HTTP sessions classified by gdpi in VPP; NetFlix blocked by app
-tools/demo/demo-a.sh ids             # attacks from the LAN, detected by Suricata on a VPP mirror
+tools/demo/demo-a.sh ids             # attacks from the LAN: detected by Suricata, and blocked inline with gsteer
 tools/demo/demo-a.sh allow-smtp      # change the policy in Central, push it, show the effect
 tools/demo/demo-a.sh block-smtp      # and back
 tools/demo/demo-a.sh flows           # flow records exported by the appliance
@@ -54,7 +54,7 @@ tunnel to show the UIs from another machine.
    through VPP:
 
    | Connection | Policy | Expected |
-   |---|---|---|
+   | --- | --- | --- |
    | LAN → internet HTTPS, SSH, ping | LAN to Internet, masqueraded | pass |
    | LAN → internet SMTP | Block outbound SMTP | block |
    | Internet → WAN:80 | Web port forward to 192.168.10.10:80 | pass |
@@ -98,17 +98,21 @@ tunnel to show the UIs from another machine.
    - Needs the plugin packages next to the VPP .debs at `up`:
      `dataplane/scripts/build-plugins.sh <vpp debs>` writes `gencore-*.deb` to `dataplane/out/`.
 
-7. **`ids`: intrusion detection (Demo B part 2, ADR-0033).**
-   - The demo policy puts an `ids`-mode IPS profile on "LAN to Internet". The agent then
-     mirrors the LAN interface into a TAP in the `dataplane` netns, where Suricata 8.0.8
-     captures it.
-   - The LAN client runs three attacks: the sqlmap user agent, a path traversal, and TLS to a
-     blocklisted host by SNI.
-   - Suricata raises an alert for each. The alerts go over EVE to the agent, then to ClickHouse
-     `ids_alerts` and the UI's Threats page.
-   - This is detection: the traffic still passes. Inline blocking is IDS-02/03.
-   - Needs `engines/suricata/build.sh`; put `engines/out/gencore-suricata_*.deb` next to the
-     VPP .debs at `up`.
+7. **`ids`: intrusion detection and prevention (Demo B part 2, ADR-0033, ADR-0035).**
+   - The demo policy puts an IPS profile on "LAN to Internet". Its mode depends on the plugin:
+     - **With the gsteer plugin** the profile is `ips`. VPP sends each LAN packet's copy to
+       Suricata 8.0.8 over a TAP pair, and forwards the original when Suricata passes the copy.
+     - **Without it** the profile is `ids`. The agent mirrors the LAN interface into a TAP, and
+       Suricata only detects.
+   - The LAN client runs three attacks that alert rules match: the sqlmap user agent, a path
+     traversal, and TLS to a blocklisted host by SNI. They are detected and pass.
+   - **With gsteer**, a web shell request (`/cmd.php`) matches a `drop` rule. It gets no
+     answer, and a normal request right after it gets 200. `show gsteer` shows the copies
+     sent, the originals released, and the ones dropped.
+   - The alerts go over EVE to the agent, then to ClickHouse `ids_alerts` and the UI's Threats
+     page.
+   - Needs `engines/suricata/build.sh`; put `engines/out/gencore-suricata_*.deb`, and for
+     inline mode `gencore-vpp-plugin-gsteer`, next to the VPP .debs at `up`.
 
 ## What it does not show yet
 
@@ -122,5 +126,5 @@ tunnel to show the UIs from another machine.
   logged per connection. Live connections without NAT are not listed. Both need gfw v2
   (FW-08, ADR-0030).
 - **Performance.** af_packet ports in a container, not DPDK on the reference hardware (LAB-01).
-- **Blocking on applications or IPS signatures.** Applications are classified and attacks are
-  detected, but neither is enforced yet (DPI-04, IDS-02/03).
+- **IPS at speed.** Inline inspection goes through a kernel TAP pair and one af-packet
+  capture. The memif and DPDK path is IDS-03 (PERF-04).

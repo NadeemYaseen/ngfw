@@ -123,6 +123,11 @@ Facts that shape stage 1:
   - After a VPP-only restart, the agent recreates the TAPs and restarts Suricata, and the
     smoke test passes again.
 
+- **Demo A** (af_packet in a container, agent-managed VPP, Suricata started by the demo):
+  - with gsteer the template's profile is inline;
+  - the three alert-rule attacks pass and alert;
+  - the drop-rule request gets no answer, and a normal request right after it gets 200.
+
 ## Alternatives considered
 
 - **Send the original and rebuild its context from a record kept per packet.** The context is

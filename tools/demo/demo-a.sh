@@ -176,7 +176,7 @@ EOF
 	wait_for 40 "first heartbeat" sh -c "curl -sf -H 'Authorization: Bearer $(cat "$W/central.token")' $CENTRAL/api/v1/devices/$device_id | grep -q '\"last_seen\":\"'"
 
 	say "Pushing the security policy from Central"
-	python3 -I "$here/demo-policy.py" $(appctl_flag) > "$W/template.json"
+	python3 -I "$here/demo-policy.py" $(appctl_flag) $(ips_flag) > "$W/template.json"
 	local tpl
 	tpl=$(api POST /api/v1/templates "@$W/template.json" | json 'd["id"]')
 	echo "$tpl" > "$W/template.id"
@@ -302,7 +302,12 @@ apps() {
 			[ -n "$pid" ] && kill "$pid" 2>/dev/null && sleep 0.2
 			(ip netns exec h2 openssl s_server -quiet -accept $port -cert apps.pem -key apps.key -www >/dev/null 2>&1 &)
 		done
-		listening 8080 || (ip netns exec h2 sh -c "while :; do printf \"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n\" | nc -l -N -n -p 8080 >/dev/null 2>&1; done" >/dev/null 2>&1 &)'
+		# The HTTP server is a loop of one-connection nc: a fresh nc per run, in case a blocked
+		# flow holds the current one.
+		pid=$(ip netns exec h2 ss -Hltnp "sport = :8080" | sed -n "s/.*pid=\([0-9]*\).*/\1/p" | head -1)
+		if [ -n "$pid" ]; then kill "$pid"; else
+			(ip netns exec h2 sh -c "while :; do printf \"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n\" | nc -l -N -n -p 8080 >/dev/null 2>&1; done" >/dev/null 2>&1 &)
+		fi'
 	sleep 1
 	local host
 	local note port code
@@ -335,18 +340,26 @@ apps() {
 	fi
 }
 
-# ids: attacks from the LAN client, detected by Suricata on the VPP mirror (ADR-0033, stage 1);
-# alerts go over EVE to the agent and into ClickHouse ids_alerts.
+# ids: attacks from the LAN client, detected by Suricata (ADR-0033, stage 1); with the gsteer
+# plugin inline, so drop rules block (ADR-0035). Alerts go over EVE to the agent and into
+# ClickHouse ids_alerts.
 start_ids() {
 	docker exec gc-vpp sh -c 'command -v suricata' >/dev/null || return 0
-	docker cp "$here/suricata-demo.yaml" gc-vpp:/etc/gencore-suricata.yaml >/dev/null
+	local conf=suricata-demo.yaml ifs=gc-ids what="IDS on the VPP mirror"
+	if [ -n "$(ips_flag)" ]; then
+		conf=suricata-demo-ips.yaml ifs="gc-ips0 gc-ips1" what="inline IPS through VPP gsteer"
+	fi
+	docker cp "$here/$conf" gc-vpp:/etc/gencore-suricata.yaml >/dev/null
 	docker exec gc-vpp mkdir -p /etc/gencore /var/log/suricata
 	docker cp "$here/demo.rules" gc-vpp:/etc/gencore/demo.rules >/dev/null
-	docker exec gc-vpp sh -c 'pkill -x Suricata-Main 2>/dev/null; pkill -x suricata 2>/dev/null; rm -f /var/run/suricata.pid
-		for _ in $(seq 20); do ip netns exec dataplane ip link show gc-ids >/dev/null 2>&1 && break; sleep 0.5; done
-		ip netns exec dataplane ip link set gc-ids up
+	docker exec gc-vpp sh -c 'pkill -x Suricata-Main 2>/dev/null; pkill -x suricata 2>/dev/null; rm -f /var/run/suricata.pid /var/log/suricata/suricata.log
+		for f in '"$ifs"'; do
+			for _ in $(seq 20); do ip netns exec dataplane ip link show $f >/dev/null 2>&1 && break; sleep 0.5; done
+			ip netns exec dataplane sysctl -qw net.ipv6.conf.$f.disable_ipv6=1
+			ip netns exec dataplane ip link set $f up
+		done
 		ip netns exec dataplane suricata -c /etc/gencore-suricata.yaml --af-packet -D -l /var/log/suricata >/dev/null 2>&1'
-	wait_for 60 "Suricata (IDS on the VPP mirror)" docker exec gc-vpp sh -c 'grep -q "Engine started" /var/log/suricata/suricata.log'
+	wait_for 60 "Suricata ($what)" docker exec gc-vpp sh -c 'grep -q "Engine started" /var/log/suricata/suricata.log'
 }
 
 ids() {
@@ -354,10 +367,24 @@ ids() {
 		die "no Suricata in the VPP container: build engines/suricata/build.sh, put engines/out/gencore-suricata_*.deb next to the VPP .debs, and run 'up' again"
 	docker exec gc-vpp sh -c 'pgrep -x Suricata-Main >/dev/null || pgrep -x suricata >/dev/null' || start_ids
 	apps >/dev/null 2>&1 || true # the h2 test servers (TLS on 4443, HTTP on 8080)
-	say "Attacks from the LAN client (mirrored to Suricata; detection only, the traffic passes)"
+	say "Attacks from the LAN client (alert rules: detected, the traffic passes)"
 	h h1 curl -s -m5 -A "sqlmap/1.8#stable (https://sqlmap.org)" "http://198.51.100.10:8080/item?id=1%27%20OR%201=1--" -o /dev/null -w "  sqlmap user agent       → %{http_code}\n" || true
 	h h1 curl -s -m5 --path-as-is "http://198.51.100.10:8080/../../etc/passwd" -o /dev/null -w "  path traversal          → %{http_code}\n" || true
 	h h1 curl -sk -m5 --resolve "c2.malware.example:4443:198.51.100.10" "https://c2.malware.example:4443/" -o /dev/null -w "  TLS to malware.example  → %{http_code}\n" || true
+	if [ -n "$(ips_flag)" ]; then
+		say "A request a drop rule matches (inline IPS through gsteer: Suricata's verdict blocks it)"
+		# Its own one-connection server (8081), restarted per run: Suricata drops the blocked flow
+		# both ways, which leaves that server waiting on it.
+		docker exec gc-vpp sh -c '[ -s /tmp/h2-8081.pid ] && kill "$(cat /tmp/h2-8081.pid)" 2>/dev/null
+			pid=$(ip netns exec h2 ss -Hltnp "sport = :8081" | sed -n "s/.*pid=\([0-9]*\).*/\1/p" | head -1)
+			[ -n "$pid" ] && kill "$pid" 2>/dev/null; sleep 0.2
+			ip netns exec h2 sh -c "while :; do printf \"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n\" | nc -l -N -n -p 8081 >/dev/null 2>&1; done" >/dev/null 2>&1 &
+			echo $! > /tmp/h2-8081.pid'
+		sleep 0.5
+		h h1 curl -s -m5 "http://198.51.100.10:8081/uploads/cmd.php?c=id" -o /dev/null -w "  web shell request       → %{http_code} (000: no answer, blocked)\n" || true
+		h h1 curl -s -m5 "http://198.51.100.10:8080/" -o /dev/null -w "  normal request          → %{http_code}\n" || true
+		docker exec gc-vpp vppctl -s /run/vpp/cli.sock show gsteer | grep -E 'transport|: inline|^ +(sent|released|dropped) ' | sed 's/^/  /'
+	fi
 	if [ -s "$W/clickhouse.url" ]; then
 		local url n=0
 		url=$(cat "$W/clickhouse.url")
@@ -405,6 +432,11 @@ applied_version() {
 	api GET "/api/v1/devices/$(cat "$W/device.id")" | json '"%s %s" % (d["config"]["applied_version"], d["config"]["status"])'
 }
 
+# With the gsteer plugin the LAN-to-Internet inspection is inline (ADR-0035).
+ips_flag() {
+	docker exec gc-vpp vppctl -s /run/vpp/cli.sock show plugins 2>/dev/null | grep -q gsteer && echo --ips || true
+}
+
 # With the gdpi plugin the policy also blocks streaming video by application (ADR-0034).
 appctl_flag() {
 	docker exec gc-vpp vppctl -s /run/vpp/cli.sock show plugins 2>/dev/null | grep -q gdpi && echo --appctl || true
@@ -416,7 +448,7 @@ change() { # allow|block
 	[ -s "$W/template.id" ] || api GET /api/v1/templates | json '[t["id"] for t in d if t["name"] == "demo-a-edge"][0]' > "$W/template.id"
 	before=$(applied_version | cut -d' ' -f1)
 	say "Changing the policy in Central: SMTP ${1}ed, pushing to the appliance"
-	python3 -I "$here/demo-policy.py" $flag $(appctl_flag) > "$W/template.json"
+	python3 -I "$here/demo-policy.py" $flag $(appctl_flag) $(ips_flag) > "$W/template.json"
 	api PUT "/api/v1/templates/$(cat "$W/template.id")" "@$W/template.json" >/dev/null
 	api POST "/api/v1/devices/$(cat "$W/device.id")/config/deploy" "{\"message\":\"Demo A: SMTP $1\"}" >/dev/null
 	local start=$SECONDS

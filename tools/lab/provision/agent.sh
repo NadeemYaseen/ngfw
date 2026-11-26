@@ -42,10 +42,6 @@ dpkg -s gencore-suricata >/dev/null 2>&1 && IDS=1
 if [ "$IDS" = 1 ]; then
   install -d -m 0755 /var/lib/gencore/suricata/rules
   [ -f /tmp/gencore-lab.rules ] && install -m 0644 /tmp/gencore-lab.rules /var/lib/gencore/suricata/rules/local.rules
-  # With gsteer the profile is inline (ADR-0035): one drop rule for the smoke test.
-  [ "$GSTEER" = 1 ] && cat >> /var/lib/gencore/suricata/rules/local.rules <<'RULES'
-drop http $HOME_NET any -> $EXTERNAL_NET any (msg:"GENCORE LAB IPS drop test"; flow:established,to_server; http.uri; content:"/gencore-ips-test"; classtype:attempted-admin; sid:9000101; rev:1;)
-RULES
 fi
 
 # --- VPP: the renderer's plugins, linux-cp into netns "dataplane", no static startup config ---

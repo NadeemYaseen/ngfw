@@ -5,12 +5,15 @@ web server published on WAN:80; everything else from the WAN denied (tools/demo/
 --allow-smtp disables the SMTP block rule (the live-change step of the demo).
 --appctl adds application control (ADR-0034): streaming video (NetFlix) blocked by application
 above the LAN-to-Internet allow. Only with the gdpi plugin: without it the commit is refused.
+--ips makes the LAN-to-Internet inspection inline (ADR-0035): Suricata's drop rules block. Only
+with the gsteer plugin: without it the commit is refused.
 """
 import json
 import sys
 
 allow_smtp = "--allow-smtp" in sys.argv
 appctl = "--appctl" in sys.argv
+ips = "--ips" in sys.argv
 app_rules = [{"id": "0b6f6c8e-6a3b-4b8e-9a51-0d3f0f6a1004", "name": "Block streaming video", "enabled": True,
               "from": ["lan"], "to": ["wan"], "apps": ["streaming"], "action": "deny"}] if appctl else []
 
@@ -58,8 +61,9 @@ doc = {
         "defaults": {"inter_zone_action": "deny"},
     },
     "vpn": {}, "ha": {"mode": "standalone"},
-    # Stage-1 IDS (ADR-0033): LAN to Internet traffic is mirrored to Suricata, which detects only.
-    "security": {"dpi": {}, "ips_profiles": [{"name": "detect", "mode": "ids"}]},
+    # Stage 1: LAN to Internet traffic goes to Suricata, as a copy that it only inspects (ids,
+    # ADR-0033) or inline through gsteer, where its drop rules block (ips, ADR-0035).
+    "security": {"dpi": {}, "ips_profiles": [{"name": "detect", "mode": "ips" if ips else "ids"}]},
     "telemetry": {"flows": {}, "central": {}, "retention": {"flows_days": 30, "alerts_days": 90, "captures_days": 7}},
 }
 print(json.dumps({"name": "demo-a-edge", "document": doc, "defaults": {}}))

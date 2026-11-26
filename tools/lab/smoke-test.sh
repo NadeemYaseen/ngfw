@@ -117,8 +117,8 @@ gst=$(rsh appliance "sudo vppctl show gsteer" 2>/dev/null || true) # not piped: 
 if grep -q ': inline' <<<"$gst"; then
   web
   pass=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 http://$IP_WAN_server:8080/" || true)
-  # Signature 9000101 (drop), written by tools/lab/provision/agent.sh.
-  dropped=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 http://$IP_WAN_server:8080/gencore-ips-test" || true)
+  # Signature 9000004 (drop: a web shell request), tools/demo/demo.rules.
+  dropped=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 http://$IP_WAN_server:8080/uploads/cmd.php" || true)
   st=$(rsh appliance "sudo vppctl show gsteer" 2>/dev/null || true)
   if [ "$pass" = 200 ] && [ "$dropped" = 000 ] && grep -q 'Suricata healthy' <<<"$st"; then
     ok "inline IPS: normal HTTP $pass, drop-rule request blocked"

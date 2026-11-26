@@ -1,0 +1,66 @@
+%YAML 1.1
+---
+# Demo A inline IPS (ADR-0035, stage 1): VPP gsteer sends copies on gc-ips0 and releases each
+# original when Suricata passes its copy to gc-ips1 (af-packet copy-mode ips, both in netns
+# dataplane). Drop rules block; EVE goes to the agent's socket.
+vars:
+  address-groups:
+    HOME_NET: "[192.168.10.0/24]"
+    EXTERNAL_NET: "!$HOME_NET"
+  port-groups:
+    HTTP_PORTS: "[80,8080]"
+default-log-dir: /var/log/suricata
+logging:
+  default-log-level: notice
+  outputs:
+    - console:
+        enabled: no
+    - file:
+        enabled: yes
+        level: info
+        filename: suricata.log
+af-packet:
+  - interface: gc-ips0
+    cluster-id: 97
+    cluster-type: cluster_flow
+    copy-mode: ips
+    copy-iface: gc-ips1
+    checksum-checks: no
+  - interface: gc-ips1
+    cluster-id: 98
+    cluster-type: cluster_flow
+    copy-mode: ips
+    copy-iface: gc-ips0
+    checksum-checks: no
+stream:
+  inline: auto
+  midstream: true
+outputs:
+  - eve-log:
+      enabled: yes
+      filetype: unix_stream
+      filename: /run/vpp/eve.sock
+      types:
+        - alert:
+            tagged-packets: no
+        - dns
+        - tls
+        - http
+default-rule-path: /etc/gencore
+rule-files:
+  - demo.rules
+classification-file: /etc/suricata/classification.config
+reference-config-file: /etc/suricata/reference.config
+app-layer:
+  protocols:
+    http:
+      enabled: yes
+      libhtp:
+        default-config:
+          personality: IDS
+    tls:
+      enabled: yes
+      detection-ports:
+        dp: 443, 4443
+    dns:
+      enabled: yes
