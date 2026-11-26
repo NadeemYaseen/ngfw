@@ -1,0 +1,160 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from '../../App'
+import { AuthProvider } from '../../auth/AuthProvider'
+import { ThemeProvider } from '../../design/theme/ThemeProvider'
+import { adminSession, json, mockApi, version2 } from '../../test/mockApi'
+
+vi.mock('../../design/charts/EChart', () => ({
+  EChart: ({ ariaLabel }: { ariaLabel: string }) => <div role="img" aria-label={ariaLabel} />,
+}))
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  sessionStorage.clear()
+})
+
+function renderAt(path: string) {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={qc}>
+      <ThemeProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <App />
+          </MemoryRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    </QueryClientProvider>,
+  )
+}
+
+const SERVER = 'GRbD78d3UCRYnTFMoPjbDzdvH/oQrGGkvJ+5nevzSSA='
+
+function setup(withTunnel: boolean) {
+  const cfg = {
+    schema_version: 1,
+    system: { hostname: 'fw' },
+    network: {
+      interfaces: [
+        { name: 'lan', addresses: ['10.1.0.1/24'] },
+        { name: 'wan', addresses: ['203.0.113.2/29'] },
+      ],
+      static_routes: [{ prefix: '0.0.0.0/0', next_hop: '203.0.113.1' }],
+    },
+    policy: { schema_version: 1, zones: [{ name: 'lan', interfaces: ['lan'] }], rules: [] },
+    vpn: withTunnel
+      ? {
+          wireguard: [
+            {
+              name: 'wg0',
+              listen_port: 51820,
+              private_key: 'secret://wg0-key',
+              addresses: ['10.99.9.1/24'],
+              peers: [
+                { name: 'phone', public_key: 'A'.repeat(43) + '=', allowed_ips: ['10.99.9.2/32'] },
+              ],
+            },
+          ],
+        }
+      : {},
+  }
+  return mockApi({
+    'GET /api/v1/auth/setup': () => json({ required: false }),
+    'GET /api/v1/auth/session': () => json(adminSession),
+    'GET /api/v1/config/status': () =>
+      json({ running: version2, has_candidate: false, schema_version: 1, versions: 2 }),
+    'GET /api/v1/config/running': () => json({ version: version2, config: cfg }),
+    'PATCH /api/v1/config/candidate': () => json({ config: cfg, problems: [], base: 2 }),
+    'POST /api/v1/secrets/wg0-key/wireguard-key': () => json({ id: 'wg0-key', public_key: SERVER }),
+    'GET /api/v1/secrets/wg0-key/wireguard-key': () => json({ id: 'wg0-key', public_key: SERVER }),
+    'POST /api/v1/vpn/wireguard/keypair': () =>
+      json({
+        private_key: 'P'.repeat(43) + '=',
+        public_key: 'C'.repeat(43) + '=',
+        preshared_key: 'S'.repeat(43) + '=',
+      }),
+    'PUT /api/v1/secrets/wg0-laptop-psk': () => json({ id: 'wg0-laptop-psk', referenced_by: [] }),
+  })
+}
+
+describe('VPN', () => {
+  it('adds a tunnel with a generated key and puts it in a new zone', async () => {
+    const { calls } = setup(false)
+    const user = userEvent.setup()
+    renderAt('/network/vpn')
+    await user.click(await screen.findByRole('button', { name: 'Add tunnel' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    expect(
+      calls.some((c) => c.method === 'POST' && c.path === '/api/v1/secrets/wg0-key/wireguard-key'),
+    ).toBe(true)
+    const ops = calls.find((c) => c.method === 'PATCH')!.body as Array<{
+      path: string
+      value: unknown
+    }>
+    expect(ops[0]).toMatchObject({
+      path: '/vpn/wireguard',
+      value: [
+        {
+          name: 'wg0',
+          listen_port: 51820,
+          private_key: 'secret://wg0-key',
+          addresses: ['10.99.9.1/24'],
+        },
+      ],
+    })
+    expect(ops[1]).toMatchObject({
+      path: '/policy/zones/-',
+      value: { name: 'vpn', interfaces: ['wg0'] },
+    })
+  })
+
+  it('creates a client and shows its configuration once', async () => {
+    const { calls } = setup(true)
+    const user = userEvent.setup()
+    renderAt('/network/vpn')
+    expect(await screen.findByText(SERVER)).toBeInTheDocument()
+    expect(screen.getByText('phone')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add client' }))
+    const dialog = screen.getByRole('dialog')
+    // The next free tunnel address and the Internet address are proposed.
+    expect(within(dialog).getByLabelText('Tunnel address of the client')).toHaveValue('10.99.9.3')
+    expect(within(dialog).getByLabelText('Public address of the appliance')).toHaveValue(
+      '203.0.113.2',
+    )
+    expect(
+      within(dialog).getByLabelText('Networks the client reaches through the tunnel'),
+    ).toHaveValue('10.1.0.0/24, 10.99.9.0/24')
+    await user.type(within(dialog).getByLabelText('Name'), 'laptop')
+    await user.click(within(dialog).getByRole('button', { name: 'Create client' }))
+    const conf = (await within(dialog).findByLabelText(
+      'Configuration for laptop',
+    )) as HTMLTextAreaElement
+    expect(conf.value).toContain(`PublicKey = ${SERVER}`)
+    expect(conf.value).toContain('Endpoint = 203.0.113.2:51820')
+    expect(conf.value).toContain('Address = 10.99.9.3/32')
+    const patch = calls.find((c) => c.method === 'PATCH')!.body as Array<{
+      path: string
+      value: unknown
+    }>
+    expect(patch[0]).toMatchObject({
+      path: '/vpn/wireguard/0/peers/-',
+      value: {
+        name: 'laptop',
+        public_key: 'C'.repeat(43) + '=',
+        preshared_key: 'secret://wg0-laptop-psk',
+        allowed_ips: ['10.99.9.3/32'],
+      },
+    })
+    expect(
+      calls.some((c) => c.method === 'PUT' && c.path === '/api/v1/secrets/wg0-laptop-psk'),
+    ).toBe(true)
+  })
+})

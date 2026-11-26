@@ -80,6 +80,21 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			}
 		}
 		delete(st.Tables, op.Table)
+	case OpAddWGPeer:
+		if c, ok := st.Interfaces[op.WGPeer.Interface]; !ok || c.Kind != KindWireGuard {
+			return fmt.Errorf("wireguard peer: no WireGuard interface %s", op.WGPeer.Interface)
+		}
+		if _, ok := st.WGPeers[op.WGPeer.Key()]; ok {
+			return fmt.Errorf("wireguard peer %s exists", op.WGPeer.Key())
+		}
+		p := op.WGPeer
+		p.Allowed, p.PSK = slices.Clone(p.Allowed), nil
+		st.WGPeers[p.Key()] = p
+	case OpDelWGPeer:
+		if _, ok := st.WGPeers[op.WGPeer.Key()]; !ok {
+			return fmt.Errorf("wireguard peer %s missing", op.WGPeer.Key())
+		}
+		delete(st.WGPeers, op.WGPeer.Key())
 	case OpEnableNAT:
 		st.NAT.Enabled = true
 	case OpNATLogging:
@@ -260,7 +275,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 				return fmt.Errorf("vlan parent %s missing", i.Parent)
 			}
 		}
-		st.Interfaces[i.Name] = Interface{Name: i.Name, Kind: i.Kind, Port: i.Port, Parent: i.Parent, VLAN: i.VLAN, MTU: defaultMTU}
+		if i.Kind == KindWireGuard && len(i.WGPrivate) != 32 {
+			return fmt.Errorf("wireguard %s: no private key", i.Name)
+		}
+		st.Interfaces[i.Name] = Interface{Name: i.Name, Kind: i.Kind, Port: i.Port, Parent: i.Parent, VLAN: i.VLAN, MTU: defaultMTU,
+			WGPort: i.WGPort, WGSource: i.WGSource, WGPublic: i.WGPublic}
 	case OpDelInterface:
 		if !exists {
 			return fmt.Errorf("interface %s missing", i.Name)
@@ -287,6 +306,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if st.IDS.Mirror[i.Name] {
 			return fmt.Errorf("interface %s is still mirrored to the IDS", i.Name)
+		}
+		for _, p := range st.WGPeers {
+			if p.Interface == i.Name {
+				return fmt.Errorf("interface %s still has WireGuard peer %s", i.Name, p.PublicKey)
+			}
 		}
 		if st.IPS.Steer[i.Name] != SteerOff {
 			return fmt.Errorf("interface %s is still steered by gsteer", i.Name)

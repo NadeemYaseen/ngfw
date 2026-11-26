@@ -48,6 +48,8 @@ type Options struct {
 	// IPSMemif selects the memif transport for gsteer (Suricata DPDK, IDS-03) instead of the TAP
 	// pair (agent config dataplane.ips.transport).
 	IPSMemif bool
+	// Secret resolves secret:// references (WireGuard private keys); nil makes them an error.
+	Secret SecretFunc
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -96,7 +98,7 @@ func New(opts Options) *Renderer {
 
 // DryRun implements configstore.Applier: compile only, VPP is not touched.
 func (r *Renderer) DryRun(_ context.Context, desired *appconfig.Config) (appconfig.Problems, error) {
-	_, probs := Compile(desired, r.opts.Ports)
+	_, probs := CompileWithSecrets(desired, r.opts.Ports, r.opts.Secret)
 	return probs, nil
 }
 
@@ -179,7 +181,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.errorsTotal.Inc()
 		}
 	}()
-	want, probs := Compile(cfg, r.opts.Ports)
+	want, probs := CompileWithSecrets(cfg, r.opts.Ports, r.opts.Secret)
 	if probs.HasErrors() {
 		return nil, probs
 	}

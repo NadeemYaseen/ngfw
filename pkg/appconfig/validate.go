@@ -68,6 +68,7 @@ func Validate(c *Config) Problems {
 	v.system()
 	v.collectVRFs()
 	v.collectInterfaces()
+	v.collectTunnels()
 	v.checkAddresses()
 	v.staticRoutes()
 	v.routing()
@@ -218,6 +219,15 @@ func (v *validator) collectVRFs() {
 			v.err(p+"/table_id", "net.vrf_table_duplicate", "table_id %d already used by VRF at index %d", r.TableID, j)
 		}
 		tables[r.TableID] = i
+	}
+}
+
+// collectTunnels registers WireGuard interfaces as L3 interfaces, so zones, routes and DHCP/DNS
+// listeners can name them (DP-07).
+func (v *validator) collectTunnels() {
+	for i := range v.c.VPN.WireGuard {
+		w := &v.c.VPN.WireGuard[i]
+		v.addIface("WireGuard interface", ptr("vpn", "wireguard", i), w.Name, &IPConfig{Addresses: w.Addresses, MTU: w.MTU, Disabled: w.Disabled})
 	}
 }
 
@@ -841,8 +851,10 @@ func (v *validator) vpn() {
 	ports := map[int]int{}
 	for i, w := range v.c.VPN.WireGuard {
 		p := ptr("vpn", "wireguard", i)
-		if _, exists := v.ifaces[w.Name]; exists {
-			v.err(p+"/name", "vpn.if_collision", "WireGuard interface %q collides with a configured interface", w.Name)
+		if w.Source != "" {
+			if _, err := netip.ParseAddr(w.Source); err != nil {
+				v.err(p+"/source", "vpn.wg_source", "source must be an IP address")
+			}
 		}
 		if w.ListenPort < 1 || w.ListenPort > 65535 {
 			v.err(p+"/listen_port", "vpn.wg_port", "listen_port out of range")

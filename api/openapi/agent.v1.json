@@ -34,7 +34,13 @@
       "name": "firewall"
     },
     {
+      "name": "secrets"
+    },
+    {
       "name": "system"
+    },
+    {
+      "name": "vpn"
     }
   ],
   "paths": {
@@ -2588,6 +2594,269 @@
         "security": []
       }
     },
+    "/api/v1/secrets": {
+      "get": {
+        "operationId": "secrets.list",
+        "summary": "Configuration secrets (ids and where they are referenced; never values)",
+        "tags": [
+          "secrets"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
+    "/api/v1/secrets/{id}": {
+      "delete": {
+        "operationId": "secrets.delete",
+        "summary": "Delete a secret no configuration references (409 secrets.in_use otherwise)",
+        "tags": [
+          "secrets"
+        ],
+        "parameters": [
+          {
+            "description": "Secret id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      },
+      "put": {
+        "operationId": "secrets.set",
+        "summary": "Store a secret value (VPN key, PSK, routing password); referenced from the configuration as secret://\u003cid\u003e",
+        "description": "Write-only. Authentication secrets (password hashes, TOTP seeds) are refused (403 secrets.protected).",
+        "tags": [
+          "secrets"
+        ],
+        "parameters": [
+          {
+            "description": "Secret id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretSetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/secrets/{id}/wireguard-key": {
+      "get": {
+        "operationId": "secrets.wireguard_public",
+        "summary": "The public key of a stored WireGuard private key",
+        "tags": [
+          "secrets"
+        ],
+        "parameters": [
+          {
+            "description": "Secret id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireGuardPublic"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      },
+      "post": {
+        "operationId": "secrets.wireguard_generate",
+        "summary": "Generate a WireGuard private key into the secret and return its public key (ADR-0040)",
+        "tags": [
+          "secrets"
+        ],
+        "parameters": [
+          {
+            "description": "Secret id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WireGuardKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireGuardPublic"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/security/rulesets": {
       "get": {
         "operationId": "security.rulesets",
@@ -3240,6 +3509,50 @@
           }
         },
         "x-gencore-permission": "system:read"
+      }
+    },
+    "/api/v1/vpn/wireguard/keypair": {
+      "post": {
+        "operationId": "vpn.wireguard_keypair",
+        "summary": "A fresh WireGuard key pair and pre-shared key for a client; nothing is stored",
+        "tags": [
+          "vpn"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireGuardKeyPair"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
       }
     }
   },
@@ -6819,6 +7132,47 @@
           "name"
         ]
       },
+      "SecretInfo": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "referenced_by": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SecretList": {
+        "properties": {
+          "secrets": {
+            "items": {
+              "$ref": "#/components/schemas/SecretInfo"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SecretSetRequest": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value"
+        ]
+      },
       "Security": {
         "properties": {
           "ips_profiles": {
@@ -7599,6 +7953,10 @@
             "maximum": 9216,
             "minimum": 1280
           },
+          "source": {
+            "type": "string",
+            "description": "Local address the tunnel packets are sent from; default: the address of the default route's interface"
+          },
           "peers": {
             "items": {
               "$ref": "#/components/schemas/WireGuardPeer"
@@ -7613,6 +7971,30 @@
           "listen_port",
           "private_key"
         ]
+      },
+      "WireGuardKeyPair": {
+        "properties": {
+          "private_key": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string"
+          },
+          "preshared_key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WireGuardKeyRequest": {
+        "properties": {
+          "replace": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "WireGuardPeer": {
         "properties": {
@@ -7649,6 +8031,18 @@
           "public_key",
           "allowed_ips"
         ]
+      },
+      "WireGuardPublic": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "Zone": {
         "properties": {

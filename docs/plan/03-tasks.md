@@ -60,7 +60,7 @@ Owner column is filled when staffing is known.
 | DP-04 | linux-cp + linux-nl integration: netns `dataplane`, interface mirroring, FRR route sync, punt policies for mgmt/ICMP/DHCP/VRRP | 1 | M | DP-01 | todo |
 | DP-05 | L2 features: bridge domains, VLAN sub-interfaces, LACP bonds, MTU, LLDP | 1 | M | DP-04 | todo |
 | DP-06 | L3 features: IPv4/IPv6, VRF, static routes, ECMP, uRPF, ABF policy routing, ICMP handling, path MTU | 1 | M | DP-04 | todo |
-| DP-07 | VPN data path: IPsec ESP tunnels + vpp-sswan hookup; WireGuard plugin wiring; route-based tunnel interfaces; QAT/crypto engine selection | 1 | L | DP-06, ENG-03 | todo |
+| DP-07 | VPN data path: IPsec ESP tunnels + vpp-sswan hookup; WireGuard plugin wiring; route-based tunnel interfaces; QAT/crypto engine selection. 2026-11-27 (ADR-0040): WireGuard done: VPP wireguard interfaces and peers (v2 API, PSKs) rendered from vpn.wireguard, routes to allowed prefixes, NAT identity mapping for the listen port, roaming peers, secrets API with key generation, Network › VPN UI (tunnel, client with show-once config, site); verified on the KVM lab (road warrior to LAN, agent restart without loss). Open: IPsec data path, DNS endpoints, QR codes, peer status | 1 | L | DP-06, ENG-03 | doing |
 | DP-08 | QoS: policers per rule/app, interface shaping, DSCP marking | 2 | M | FW-03 | todo |
 | DP-09 | VRRP for HA + interface tracking | 3 | S | DP-06 | todo |
 | DP-10 | VPP upgrade cadence: move to next release, regression suite, patch rebase (recurring) | all | S | DP-01 | todo |

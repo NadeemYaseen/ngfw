@@ -121,11 +121,38 @@ export interface Feed {
   disabled?: boolean
 }
 
+/** vpn.wireguard[].peers[] (DP-07, ADR-0040). */
+export interface WireGuardPeer {
+  name?: string
+  public_key: string
+  /** secret:// reference */
+  preshared_key?: string
+  /** host:port; empty for a roaming client */
+  endpoint?: string
+  allowed_ips: string[]
+  keepalive?: number
+}
+
+/** vpn.wireguard[]: a WireGuard tunnel interface (wgN). */
+export interface WireGuardInterface {
+  name: string
+  disabled?: boolean
+  listen_port: number
+  /** secret:// reference to the private key */
+  private_key: string
+  addresses?: string[]
+  mtu?: number
+  /** local address tunnel packets are sent from; default: the default route's interface */
+  source?: string
+  peers?: WireGuardPeer[]
+}
+
 export interface ApplianceConfig {
   schema_version: number
   system: { hostname: string; [k: string]: unknown }
   network: Network
   policy?: Policy
+  vpn?: { wireguard?: WireGuardInterface[]; ipsec?: unknown[] }
   security?: {
     ips_profiles?: IPSProfile[]
     feeds?: Feed[]

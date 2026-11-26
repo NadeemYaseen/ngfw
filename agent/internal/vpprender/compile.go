@@ -41,6 +41,12 @@ func compileFlows(st *State, fo FlowOptions) {
 // The appliance validator has already checked names, references and addresses; Compile adds the
 // data-plane checks (ports, supported kinds) and reports them as problems.
 func Compile(cfg *appconfig.Config, ports map[string]Port) (*State, appconfig.Problems) {
+	return CompileWithSecrets(cfg, ports, nil)
+}
+
+// CompileWithSecrets is Compile with a resolver for the secret:// references the data plane
+// needs (WireGuard private keys).
+func CompileWithSecrets(cfg *appconfig.Config, ports map[string]Port, secret SecretFunc) (*State, appconfig.Problems) {
 	st := NewState()
 	var probs appconfig.Problems
 	if cfg == nil {
@@ -128,6 +134,7 @@ func Compile(cfg *appconfig.Config, ports map[string]Port) (*State, appconfig.Pr
 		i.Up = i.Up && parent.Up
 		st.Interfaces[i.Name] = i
 	}
+	probs = append(probs, compileWireGuard(cfg, st, secret)...)
 
 	for k, r := range cfg.Network.StaticRoutes {
 		path := fmt.Sprintf("/network/static_routes/%d", k)

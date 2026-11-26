@@ -16,6 +16,7 @@ import { Dns } from './pages/network/Dns'
 import { Interfaces } from './pages/network/Interfaces'
 import { NetworkLayout } from './pages/network/shared'
 import { StaticRoutes } from './pages/network/StaticRoutes'
+import { Vpn } from './pages/network/Vpn'
 import { PolicyLayout } from './pages/policy/common'
 import { Connections } from './pages/policy/Connections'
 import { Defaults } from './pages/policy/Defaults'
@@ -54,6 +55,7 @@ export default function App() {
           <Route path="network" element={<NetworkLayout />}>
             <Route index element={<Interfaces />} />
             <Route path="routes" element={<StaticRoutes />} />
+            <Route path="vpn" element={<Vpn />} />
             <Route path="dhcp" element={<Dhcp />} />
             <Route path="dns" element={<Dns />} />
             <Route path="advanced" element={<Advanced />} />

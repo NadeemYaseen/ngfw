@@ -108,7 +108,7 @@ func TestNATDataBeforeItsTemplate(t *testing.T) {
 	var b msgBuilder
 	b.template(256, flowTemplate)
 	c.Handle(b.bytes(uint32(t0.Unix()), 1), "169.254.255.1", "dev-1", flows) // an unrelated template
-	feed(vppNATPackets[0])                                                    // the NAT template
+	feed(vppNATPackets[0])                                                   // the NAT template
 	p.Flush(t.Context(), "nat_events")
 	n := 0
 	for _, r := range sink.rows {

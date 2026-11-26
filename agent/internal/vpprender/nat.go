@@ -121,6 +121,17 @@ func compileNAT(c *fwCompiler) {
 			fail("type", "%s rules are not supported by the stage-1 data plane yet", r.Type)
 		}
 	}
+	// Tunnel listeners on a NAT outside address need an identity mapping, or nat44-ed drops
+	// their packets as untranslated (DP-07; lab, 2026-11-27).
+	if len(nat.Outputs) > 0 {
+		for _, n := range st.ordered() {
+			i := st.Interfaces[n]
+			if i.Kind != KindWireGuard || !i.WGSource.Is4() {
+				continue
+			}
+			nat.Statics[fmt.Sprintf("%snat:id:%s", TagPrefix, n)] = StaticMapping{External: i.WGSource, Proto: protoUDP, ExternalPort: i.WGPort, Identity: true}
+		}
+	}
 	if nat.used() {
 		nat.Enabled = true
 	}

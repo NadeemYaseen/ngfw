@@ -2,11 +2,13 @@ package vpprender
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -34,6 +36,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/nat_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/span"
 	"github.com/gencore/ngfw/agent/internal/vppapi/tapv2"
+	wg "github.com/gencore/ngfw/agent/internal/vppapi/wireguard"
 )
 
 // RouteSource is the FIB source the agent's static routes use. Priority 15 is above linux-cp's
@@ -66,6 +69,8 @@ type GoVPP struct {
 	ipsMemif [2]bool // the pair interface is a memif (else a TAP)
 	// natLogging is the NAT event export state this connection set (VPP cannot report it).
 	natLogging bool
+	// wgPeers maps WGPeer keys to VPP peer indexes.
+	wgPeers map[string]uint32
 }
 
 // aclIndex returns the VPP acl_index of an owned ACL tag.
@@ -227,6 +232,10 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	for _, c := range clients {
 		dhcpOn[c.Client.SwIfIndex] = true
 	}
+	wgIfs, err := g.dumpWireGuard(ctx, st)
+	if err != nil {
+		return nil, err
+	}
 	lcpOn := map[interface_types.InterfaceIndex]bool{}
 	ls, err := lcp.NewServiceClient(g.conn).LcpItfPairGet(ctx, &lcp.LcpItfPairGet{Cursor: noInterface})
 	if err != nil {
@@ -312,6 +321,12 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			}
 		case hosts[d.SwIfIndex] != "":
 			i.Kind, i.Port, i.MTU = KindAFPacket, hosts[d.SwIfIndex], uint32(d.LinkMtu)
+		case wgIfs[d.SwIfIndex] != nil:
+			w := wgIfs[d.SwIfIndex]
+			i.Kind, i.WGPort, i.WGSource, i.WGPublic = KindWireGuard, w.Port, fromAddress(w.SrcIP), base64.StdEncoding.EncodeToString(w.PublicKey)
+			if len(d.Mtu) > 0 {
+				i.MTU = d.Mtu[0]
+			}
 		default:
 			i.Kind, i.Port, i.MTU = KindDevice, d.InterfaceName, uint32(d.LinkMtu)
 		}
@@ -480,6 +495,18 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 	case OpEnableNAT:
 		_, err := nat.NewServiceClient(g.conn).Nat44EdPluginEnableDisable(ctx, &nat.Nat44EdPluginEnableDisable{Enable: true, Sessions: natSessions})
 		return err
+	case OpAddWGPeer:
+		return g.addWGPeer(ctx, op.WGPeer)
+	case OpDelWGPeer:
+		idx, ok := g.wgPeers[op.WGPeer.Key()]
+		if !ok {
+			return fmt.Errorf("wireguard peer %s: index unknown", op.WGPeer.Key())
+		}
+		if _, err := wg.NewServiceClient(g.conn).WireguardPeerRemove(ctx, &wg.WireguardPeerRemove{PeerIndex: idx}); err != nil {
+			return err
+		}
+		delete(g.wgPeers, op.WGPeer.Key())
+		return nil
 	case OpNATLogging:
 		// nat_ipfix_enable_disable is marked deprecated in 26.10 but has no replacement yet. A
 		// domain of its own keeps NAT template ids apart from flowprobe's (ADR-0039).
@@ -657,6 +684,20 @@ func (g *GoVPP) addInterface(ctx context.Context, i Interface) error {
 			return err
 		}
 		return g.tag(ctx, r.SwIfIndex, i.Name)
+	case KindWireGuard:
+		inst, err := strconv.ParseUint(strings.TrimPrefix(i.Name, "wg"), 10, 32)
+		if err != nil {
+			return fmt.Errorf("wireguard interface name %q: want wgN", i.Name)
+		}
+		r, err := wg.NewServiceClient(g.conn).WireguardInterfaceCreate(ctx, &wg.WireguardInterfaceCreate{Interface: wg.WireguardInterface{
+			UserInstance: uint32(inst), PrivateKey: i.WGPrivate, Port: i.WGPort, SrcIP: toAddress(i.WGSource)}})
+		if isUnknownMsg(err) {
+			return fmt.Errorf("wireguard %s: VPP has no wireguard plugin (startup.conf plugins)", i.Name)
+		}
+		if err != nil {
+			return fmt.Errorf("wireguard %s: %w", i.Name, err)
+		}
+		return g.tag(ctx, r.SwIfIndex, i.Name)
 	}
 	return fmt.Errorf("unknown interface kind %s", i.Kind)
 }
@@ -678,6 +719,8 @@ func (g *GoVPP) delInterface(ctx context.Context, i Interface) error {
 		_, err = afpacket.NewServiceClient(g.conn).AfPacketDelete(ctx, &afpacket.AfPacketDelete{HostIfName: i.Port})
 	case KindVLAN:
 		_, err = ic.DeleteSubif(ctx, &interfaces.DeleteSubif{SwIfIndex: sw})
+	case KindWireGuard:
+		_, err = wg.NewServiceClient(g.conn).WireguardInterfaceDelete(ctx, &wg.WireguardInterfaceDelete{SwIfIndex: sw})
 	default: // a device stays in VPP; it is only released
 		_, err = ic.SwInterfaceTagAddDel(ctx, &interfaces.SwInterfaceTagAddDel{IsAdd: false, SwIfIndex: sw})
 	}
@@ -717,7 +760,7 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 		return err
 	}
 	ic := interfaces.NewServiceClient(g.conn)
-	if i.Kind == KindVLAN {
+	if i.Kind == KindVLAN || i.Kind == KindWireGuard { // software interfaces: no hardware MTU
 		_, err = ic.SwInterfaceSetMtu(ctx, &interfaces.SwInterfaceSetMtu{SwIfIndex: sw, Mtu: []uint32{i.MTU, 0, 0, 0}})
 	} else {
 		_, err = ic.HwInterfaceSetMtu(ctx, &interfaces.HwInterfaceSetMtu{SwIfIndex: sw, Mtu: uint16(i.MTU)})
@@ -916,6 +959,19 @@ func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
 				Proto: d.Protocol, LocalPort: d.LocalPort, ExternalPort: d.ExternalPort}
 		}
 	}
+	is, err := nc.Nat44IdentityMappingDump(ctx, &nat.Nat44IdentityMappingDump{})
+	if err != nil {
+		return err
+	}
+	ids, err := collect(is.Recv)
+	if err != nil {
+		return fmt.Errorf("nat44_identity_mapping_dump: %w", err)
+	}
+	for _, d := range ids {
+		if strings.HasPrefix(d.Tag, TagPrefix) {
+			st.NAT.Statics[d.Tag] = StaticMapping{External: netip.AddrFrom4(d.IPAddress), Proto: d.Protocol, ExternalPort: d.Port, Identity: true}
+		}
+	}
 	return nil
 }
 
@@ -939,6 +995,11 @@ func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 		_, err = nc.Nat44AddDelAddressRange(ctx, &nat.Nat44AddDelAddressRange{IsAdd: add, FirstIPAddress: a, LastIPAddress: a})
 	case NATStatic:
 		m := o.Static
+		if m.Identity {
+			_, err = nc.Nat44AddDelIdentityMapping(ctx, &nat.Nat44AddDelIdentityMapping{IsAdd: add, IPAddress: m.External.As4(), Protocol: m.Proto,
+				Port: m.ExternalPort, SwIfIndex: interface_types.InterfaceIndex(noInterface), Tag: o.Tag})
+			break
+		}
 		// OUT2IN_ONLY: a port forward only admits incoming connections (the server's own outbound
 		// traffic goes through source NAT), and nat44-ed then allows several public ports to
 		// forward to the same internal address and port (measured, ADR-0028 §3).
@@ -1470,4 +1531,94 @@ func (g *GoVPP) dumpIDS(ctx context.Context, st *State) error {
 func isUnknownMsg(err error) bool {
 	var u *adapter.UnknownMsgError
 	return errors.As(err, &u)
+}
+
+// dumpWireGuard reads WireGuard interfaces (by sw_if_index) and the peers of owned ones into
+// st.WGPeers. A VPP without the wireguard plugin has none.
+func (g *GoVPP) dumpWireGuard(ctx context.Context, st *State) (map[interface_types.InterfaceIndex]*wg.WireguardInterface, error) {
+	out := map[interface_types.InterfaceIndex]*wg.WireguardInterface{}
+	wc := wg.NewServiceClient(g.conn)
+	ifs, err := dumpOptional(func() ([]*wg.WireguardInterfaceDetails, error) {
+		s, err := wc.WireguardInterfaceDump(ctx, &wg.WireguardInterfaceDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("wireguard_interface_dump: %w", err)
+	}
+	for _, d := range ifs {
+		w := d.Interface
+		out[w.SwIfIndex] = &w
+	}
+	if len(out) == 0 {
+		g.wgPeers = map[string]uint32{}
+		return out, nil
+	}
+	peers, err := dumpOptional(func() ([]*wg.WireguardPeersV2Details, error) {
+		s, err := wc.WireguardPeersV2Dump(ctx, &wg.WireguardPeersV2Dump{PeerIndex: noInterface})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("wireguard_peers_dump: %w", err)
+	}
+	idx := map[string]uint32{}
+	for _, d := range peers {
+		p := d.Peer
+		name, owned := g.names[p.SwIfIndex]
+		if !owned {
+			continue
+		}
+		peer := WGPeer{Interface: name, PublicKey: base64.StdEncoding.EncodeToString(p.PublicKey), Keepalive: p.PersistentKeepalive}
+		if ep := fromAddress(p.Endpoint); ep.IsValid() && !ep.IsUnspecified() {
+			peer.Endpoint = netip.AddrPortFrom(ep, p.Port)
+		}
+		for _, a := range p.AllowedIps {
+			peer.Allowed = append(peer.Allowed, fromPrefix(a).Masked())
+		}
+		sortPrefixes(peer.Allowed)
+		if p.PresharedKeySet {
+			peer.PSKID = pskFingerprint(p.PresharedKey)
+		}
+		st.WGPeers[peer.Key()] = peer
+		idx[peer.Key()] = p.PeerIndex
+	}
+	g.wgPeers = idx
+	return out, nil
+}
+
+func (g *GoVPP) addWGPeer(ctx context.Context, p WGPeer) error {
+	sw, err := g.idx(p.Interface)
+	if err != nil {
+		return err
+	}
+	pub, err := base64.StdEncoding.DecodeString(p.PublicKey)
+	if err != nil || len(pub) != 32 {
+		return fmt.Errorf("wireguard peer %s: bad public key", p.PublicKey)
+	}
+	peer := wg.WireguardPeerV2{PublicKey: pub, PersistentKeepalive: p.Keepalive, SwIfIndex: sw, Endpoint: toAddress(netip.IPv4Unspecified())}
+	if p.Endpoint.IsValid() {
+		peer.Endpoint, peer.Port = toAddress(p.Endpoint.Addr()), p.Endpoint.Port()
+	}
+	if len(p.PSK) == 32 {
+		peer.PresharedKey, peer.PresharedKeySet = p.PSK, true
+	} else {
+		peer.PresharedKey = make([]byte, 32)
+	}
+	for _, a := range p.Allowed {
+		peer.AllowedIps = append(peer.AllowedIps, toPrefix(a))
+	}
+	r, err := wg.NewServiceClient(g.conn).WireguardPeerAddV2(ctx, &wg.WireguardPeerAddV2{Peer: peer})
+	if err != nil {
+		return fmt.Errorf("wireguard peer %s on %s: %w", p.PublicKey, p.Interface, err)
+	}
+	if g.wgPeers == nil {
+		g.wgPeers = map[string]uint32{}
+	}
+	g.wgPeers[p.Key()] = r.PeerIndex
+	return nil
 }

@@ -1850,6 +1850,10 @@
           "maximum": 9216,
           "minimum": 1280
         },
+        "source": {
+          "type": "string",
+          "description": "Local address the tunnel packets are sent from; default: the address of the default route's interface"
+        },
         "peers": {
           "items": {
             "$ref": "#/$defs/WireGuardPeer"

@@ -34,6 +34,8 @@ const (
 	OpAddAddress   OpKind = "add-address"
 	OpEnableNAT    OpKind = "enable-nat"
 	OpNATLogging   OpKind = "nat-logging"
+	OpAddWGPeer    OpKind = "add-wg-peer"
+	OpDelWGPeer    OpKind = "del-wg-peer"
 	OpAddNAT       OpKind = "add-nat"
 	OpAddExport    OpKind = "add-export"
 	OpFlowParams   OpKind = "flow-params"
@@ -83,6 +85,8 @@ type Op struct {
 	IPSPolicy IPSPolicy
 	// On is the target state of OpNATLogging.
 	On bool
+	// WGPeer is the peer of OpAddWGPeer/OpDelWGPeer.
+	WGPeer WGPeer
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -178,6 +182,8 @@ func (o Op) String() string {
 		return string(o.Kind)
 	case OpNATLogging:
 		return fmt.Sprintf("%s %v", o.Kind, o.On)
+	case OpAddWGPeer, OpDelWGPeer:
+		return fmt.Sprintf("%s %s %s endpoint %s allowed %v", o.Kind, o.WGPeer.Interface, o.WGPeer.PublicKey, endpointString(o.WGPeer.Endpoint), o.WGPeer.Allowed)
 	case OpFlowParams:
 		return fmt.Sprintf("%s active %d passive %d", o.Kind, o.Flows.Active, o.Flows.Passive)
 	case OpSetAppRule, OpDelAppRule:
@@ -332,6 +338,13 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpDelIPS})
 		}
 	}
+	// 1g. WireGuard peers no longer wanted, changed, or on an interface that goes away.
+	for _, k := range sortedKeys(cur.WGPeers) {
+		c := cur.WGPeers[k]
+		if w, ok := want.WGPeers[k]; !ok || !w.equal(c) || gone(c.Interface) {
+			add(Op{Kind: OpDelWGPeer, WGPeer: c})
+		}
+	}
 	curOrder := cur.ordered()
 	// 2. linux-cp pairs of interfaces that go away or no longer want one.
 	for _, n := range curOrder {
@@ -419,6 +432,13 @@ func Diff(cur, want *State) []Op {
 			if fresh || !slices.Contains(c.Addresses, a) {
 				add(Op{Kind: OpAddAddress, Interface: w, Address: a})
 			}
+		}
+	}
+	// 9a. WireGuard peers, once their interface exists.
+	for _, k := range sortedKeys(want.WGPeers) {
+		w := want.WGPeers[k]
+		if c, ok := cur.WGPeers[k]; !ok || !w.equal(c) || recreate[w.Interface] {
+			add(Op{Kind: OpAddWGPeer, WGPeer: w})
 		}
 	}
 	// 9b. NAT: enable the plugin once, then outputs, interface addresses, pool, static mappings.

@@ -132,6 +132,7 @@ plugins {
   plugin nat_plugin.so { enable }
   plugin ping_plugin.so { enable }
   plugin flowprobe_plugin.so { enable }
+  plugin wireguard_plugin.so { enable }
   plugin linux_cp_plugin.so { enable }
 }
 logging { default-log-level notice default-syslog-log-level notice }

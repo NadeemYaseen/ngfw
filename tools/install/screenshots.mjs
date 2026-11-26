@@ -1,6 +1,7 @@
 // Captures the screenshots of docs/guide/admin-guide.md from a running appliance UI.
 //   SET=demo: a populated appliance (tools/demo/demo-a.sh up; traffic, apps, ids)
 //   SET=fresh: an appliance right after tools/install/install.sh
+//   SET=vpn: the VPN page of an appliance with a WireGuard tunnel
 //   SET=nat: the NAT log of an appliance with NAT traffic (NAT_PUBLIC = its public address)
 // Run (Playwright's image; documentation tooling only):
 //   docker run --rm --network host -v "$PWD:/w" -e SET=demo -e UI=http://127.0.0.1:18082 \
@@ -44,6 +45,21 @@ if (SET === 'fresh') {
   await shot('11-profiles', '/policy/profiles', { full: true })
   await shot('15b-threats-inspection', '/threats')
   await shot('17-system', '/system', { full: true })
+} else if (SET === 'vpn') {
+  // WireGuard (ADR-0040) on an appliance with a tunnel: the page, then a client being created
+  // (the candidate it leaves is discarded at the end).
+  await login()
+  await shot('28-vpn', '/network/vpn', { wait: 'Appliance public key', full: true })
+  await page.getByRole('button', { name: 'Add client' }).first().click()
+  await page.getByRole('dialog').getByLabel('Name').fill('laptop-anna')
+  await shot('29-vpn-client', null, { wait: 'Tunnel address of the client' })
+  await page.getByRole('dialog').getByRole('button', { name: 'Create client' }).click()
+  await shot('30-vpn-client-config', null, { wait: 'Configuration for laptop-anna' })
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click()
+  await page.goto(UI + '/system/config', { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: 'Discard' }).click()
+  const confirm = page.getByRole('dialog').getByRole('button', { name: /Discard/ })
+  if (await confirm.count()) await confirm.click()
 } else if (SET === 'nat') {
   // NAT log (ADR-0039) on an appliance with NAT traffic: one public address, recent time.
   await login()

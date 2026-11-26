@@ -238,7 +238,7 @@ The menu on the left:
 | Menu | Contents |
 | --- | --- |
 | Dashboard | Traffic, applications, clients and alerts at a glance |
-| Network | Interfaces, routes, DHCP, DNS |
+| Network | Interfaces, routes, DHCP, DNS, VPN |
 | Policy | Firewall rules, zones, objects, NAT, IPS profiles, live connections |
 | Applications | Reserved for application statistics (being built) |
 | Threats | Alerts from Suricata and the state of inspection |
@@ -322,6 +322,59 @@ Clients that get their address from the firewall's DHCP server also appear by ho
 address in the connection history.
 
 ![DHCP](img/23-dhcp.png)
+
+### 6.4 VPN: remote access and branch offices (WireGuard)
+
+**Network › VPN** sets up WireGuard tunnels: staff connect from laptops and phones, and branch
+offices connect their networks. Each tunnel is an interface (wg0, wg1, …). Put it in a zone and
+allow its traffic with firewall rules like any other interface.
+
+![VPN tunnels](img/28-vpn.png)
+
+**Create the tunnel once:**
+
+1. **Add tunnel**. Keep the proposed name, port (UDP 51820) and tunnel address (for example
+   10.99.9.1/24; clients get addresses from this subnet). Leave *Source address* empty when the
+   Internet interface has a static address and a default route. With a DHCP Internet connection,
+   enter the public address.
+2. Choose the zone. *New zone "vpn"* is the usual choice.
+3. Commit (section 5). The appliance generates its own key; the page shows its public key.
+4. In **Policy › Firewall rules**, add a rule *from vpn to lan* that allows what remote users may
+   reach, for example all of the LAN or only some servers.
+
+The tunnel port must reach the appliance. If another router sits in front of it, forward UDP
+51820 to the appliance's Internet address.
+
+**Add a user's laptop or phone:**
+
+1. **Add client** on the tunnel and enter a name (for example `laptop-anna`). The page proposes
+   the client's tunnel address, the appliance's public address and the networks it reaches.
+   *Send all the client's traffic through the tunnel* also routes its Internet traffic through
+   the office.
+2. **Create client** shows the client configuration. Download it (**Download .conf**) or copy
+   it now: the client's private key is shown only this once.
+3. Commit the change.
+4. On the user's device, install the WireGuard app (wireguard.com) and import the `.conf` file.
+
+![Adding a client](img/29-vpn-client.png)
+
+![The client configuration, shown once](img/30-vpn-client-config.png)
+
+To remove a user's access, delete their peer and commit. A lost configuration file cannot be
+shown again: delete the peer and create a new client.
+
+**Connect a branch office:** on the branch's WireGuard device, create a tunnel with this
+appliance's public key and address as its peer. Here, use **Add site** with:
+
+- the branch's public key;
+- its address and port, if it has a fixed address;
+- the branch networks (for example 192.168.50.0/24).
+
+Routes to the branch networks through the tunnel are added automatically. Allow the traffic
+with rules between the vpn zone and your zones.
+
+Connections through the VPN appear in Sessions and Clients like any other traffic, under the
+client's tunnel address.
 
 ## 7. Firewall policy
 
@@ -662,6 +715,8 @@ This is the first release for your site. Known limits, with work planned:
   is filled in from the session history, so it appears about two minutes after the connection.
 - **IPv4 only** for application identification, application blocking and attack inspection.
   IPv6 traffic is routed and filtered by the firewall rules but not inspected.
+- **VPN**: WireGuard only; IPsec is planned. Branch endpoints are entered as an IP address, not a
+  DNS name. Mobile clients import the `.conf` file; there is no QR code yet.
 - **No high availability (second appliance)** yet.
 - **Updates** are applied by running the installer of the new bundle (10.4); there is no
   one-click update yet.

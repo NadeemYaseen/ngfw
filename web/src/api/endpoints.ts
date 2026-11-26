@@ -207,6 +207,29 @@ export const analytics = {
 }
 
 /** Live firewall state from the data plane (FW-05, ADR-0030). */
+/** Configuration secrets (write-only values) and WireGuard keys (DP-07, ADR-0040). */
+export const secrets = {
+  list: () => api<{ secrets: Array<{ id: string; referenced_by: string[] }> }>(`${base}/secrets`),
+  set: (id: string, value: string) =>
+    api<void>(`${base}/secrets/${encodeURIComponent(id)}`, { method: 'PUT', body: { value } }),
+  remove: (id: string) =>
+    api<void>(`${base}/secrets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  wireguardGenerate: (id: string) =>
+    api<{ id: string; public_key: string }>(
+      `${base}/secrets/${encodeURIComponent(id)}/wireguard-key`,
+      { method: 'POST', body: {} },
+    ),
+  wireguardPublic: (id: string) =>
+    api<{ id: string; public_key: string }>(
+      `${base}/secrets/${encodeURIComponent(id)}/wireguard-key`,
+    ),
+  wireguardKeyPair: () =>
+    api<{ private_key: string; public_key: string; preshared_key: string }>(
+      `${base}/vpn/wireguard/keypair`,
+      { method: 'POST' },
+    ),
+}
+
 export const firewall = {
   ruleHits: () => api<RuleHitsInfo>(`${base}/firewall/rule-hits`),
   connections: () => api<ConnectionsInfo>(`${base}/firewall/connections`),

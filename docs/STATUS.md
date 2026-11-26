@@ -56,6 +56,30 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-27 (night, cont.) — WireGuard VPN, secrets API (Claude)
+
+- Owner: no answers for Q17 and Q19; do not ask the customer; focus on building the product.
+- **WireGuard** (ADR-0040, DP-07):
+  - `vpn.wireguard` is now programmed into VPP: interfaces, peers with PSKs (v2 API), and routes
+    to the allowed prefixes, with a next hop inside the prefix (VPP's WireGuard is
+    point-to-multipoint);
+  - a NAT identity mapping for the listen port on NAT outside addresses;
+  - roaming peers are not treated as drift;
+  - an L3 MTU for tunnels.
+- **Validation.** The validator registers tunnels as L3 interfaces, so zones and routes can use
+  them.
+- **Secrets API** (`/api/v1/secrets`): write-only values, WireGuard key generation, and client key
+  pairs. Authentication secrets are unreachable.
+- **UI:** Network › VPN, to add a tunnel, add a client (a configuration shown once, with a .conf
+  download) or add a site.
+- **Lab.** A client on the WAN side reaches the LAN through wg0 under a "vpn → lan" rule. An agent
+  restart loses no packet. Three VPP behaviours were found and handled:
+  - nat44-ed drops the handshake without an identity mapping;
+  - the tunnel needs routes with a next hop;
+  - VPP refuses a hardware MTU on a tunnel.
+- The guide has a new section 6.4 (VPN) with screenshots. The installer and the lab load
+  `wireguard_plugin.so`.
+
 ### 2026-11-27 (night) — NAT logging, rule attribution (Claude)
 
 - **Owner answers.** Q15: follow industry standard. Q16: no customer hardware information.

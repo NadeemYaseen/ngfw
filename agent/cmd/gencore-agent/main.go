@@ -600,8 +600,15 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	}
 	current := &atomic.Pointer[vpprender.GoVPP]{}
 	fl := cfg.Dataplane.Flows
+	// WireGuard private and pre-shared keys are secret:// references (DP-07).
+	var secret vpprender.SecretFunc
+	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+		secret = sec.Resolve
+	} else {
+		log.Warn("secret store unavailable; WireGuard keys cannot be resolved", "err", err)
+	}
 	r := vpprender.New(vpprender.Options{
-		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif",
+		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret,
 		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {

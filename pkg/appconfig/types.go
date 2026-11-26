@@ -314,7 +314,10 @@ type WireGuardInterface struct {
 	PrivateKey string          `json:"private_key" jsonschema:"required,description=secret:// reference"`
 	Addresses  []string        `json:"addresses,omitempty"`
 	MTU        int             `json:"mtu,omitempty" jsonschema:"minimum=1280,maximum=9216"`
-	Peers      []WireGuardPeer `json:"peers,omitempty"`
+	// Source is the local address tunnel packets are sent from. Empty: the first IPv4 address of
+	// the interface that the default route leaves by.
+	Source string          `json:"source,omitempty" jsonschema:"description=Local address the tunnel packets are sent from; default: the address of the default route's interface"`
+	Peers  []WireGuardPeer `json:"peers,omitempty"`
 }
 
 // WireGuardPeer is one remote peer.

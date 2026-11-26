@@ -35,6 +35,8 @@ const (
 	KindAFPacket Kind = "af_packet"
 	// KindVLAN is an 802.1Q sub-interface of another owned interface.
 	KindVLAN Kind = "vlan"
+	// KindWireGuard is a WireGuard tunnel interface (DP-07, ADR-0040).
+	KindWireGuard Kind = "wireguard"
 )
 
 // Interface is the desired or observed state of one owned VPP interface.
@@ -57,11 +59,40 @@ type Interface struct {
 	LCP bool
 	// InACL and OutACL are the tags of the ACLs bound in each direction ("" = none, ADR-0027).
 	InACL, OutACL string
+	// WireGuard (KindWireGuard): listen port, tunnel source address and public key identify the
+	// interface; the private key is only in the desired state (VPP is given it, never asked).
+	WGPort    uint16
+	WGSource  netip.Addr
+	WGPublic  string
+	WGPrivate []byte
 }
 
 // identity is what cannot change in place; a difference means delete and re-create.
 func (i Interface) identity() string {
-	return fmt.Sprintf("%s|%s|%s|%d", i.Kind, i.Port, i.Parent, i.VLAN)
+	return fmt.Sprintf("%s|%s|%s|%d|%d|%s|%s", i.Kind, i.Port, i.Parent, i.VLAN, i.WGPort, i.WGSource, i.WGPublic)
+}
+
+// WGPeer is one WireGuard peer of an owned WireGuard interface (DP-07).
+type WGPeer struct {
+	Interface string
+	PublicKey string // base64
+	// Endpoint is the peer's address; invalid for a roaming peer (learned from its handshake).
+	Endpoint  netip.AddrPort
+	Allowed   []netip.Prefix // sorted
+	Keepalive uint16
+	// PSK is the pre-shared key (desired state only); PSKID fingerprints it for comparison
+	// (VPP returns the key in its peer dump).
+	PSK   []byte
+	PSKID string
+}
+
+// Key identifies the peer in State.WGPeers.
+func (p WGPeer) Key() string { return p.Interface + "|" + p.PublicKey }
+
+// equal compares a desired peer p with an observed one. A roaming peer (no configured endpoint)
+// matches whatever endpoint VPP learned from its handshake.
+func (p WGPeer) equal(o WGPeer) bool {
+	return p.Key() == o.Key() && (!p.Endpoint.IsValid() || p.Endpoint == o.Endpoint) && p.Keepalive == o.Keepalive && p.PSKID == o.PSKID && slices.Equal(p.Allowed, o.Allowed)
 }
 
 // RouteKey identifies one route path.
@@ -112,9 +143,11 @@ type State struct {
 	Interfaces map[string]Interface
 	Routes     map[RouteKey]Route
 	// ACLs are keyed by tag (gc:in:<interface>, gc:out:<interface>).
-	ACLs  map[string][]ACLRule
-	NAT   NAT
-	Flows FlowExport
+	ACLs map[string][]ACLRule
+	// WGPeers are the peers of owned WireGuard interfaces, by WGPeer.Key.
+	WGPeers map[string]WGPeer
+	NAT     NAT
+	Flows   FlowExport
 	// Zones maps interfaces to policy zones. It is compiled, never read back from VPP: flow
 	// records use it (ADR-0029 §6).
 	Zones map[string]string
@@ -316,6 +349,9 @@ type StaticMapping struct {
 	Local, External         netip.Addr
 	Proto                   uint8
 	LocalPort, ExternalPort uint16
+	// Identity is an identity mapping: External:ExternalPort stays the appliance's own (a VPN
+	// listener on a NAT outside address), so nat44-ed does not drop it as untranslated.
+	Identity bool
 }
 
 func newNAT() NAT {
@@ -347,7 +383,7 @@ func (n NAT) clone() NAT {
 
 // NewState returns an empty state.
 func NewState() *State {
-	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
+	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
 		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}}
 }
 
@@ -366,6 +402,10 @@ func (s *State) Clone() *State {
 	}
 	for k, v := range s.ACLs {
 		c.ACLs[k] = slices.Clone(v)
+	}
+	for k, v := range s.WGPeers {
+		v.Allowed = slices.Clone(v.Allowed)
+		c.WGPeers[k] = v
 	}
 	c.NAT = s.NAT.clone()
 	c.Flows = s.Flows.clone()
