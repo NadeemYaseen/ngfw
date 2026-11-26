@@ -332,8 +332,12 @@ func TestFirewallScale(t *testing.T) {
 		n += len(rules)
 	}
 	t.Logf("10k rules → %d ACLs, %d ACL entries in %s", len(st.ACLs), n, took)
-	if took > time.Second {
-		t.Errorf("compile took %s, budget 1 s", took)
+	budget := time.Second // FW-02 acceptance, for a normal build
+	if raceEnabled {
+		budget *= 10 // CI runs -race (and coverage); still catches gross regressions
+	}
+	if took > budget {
+		t.Errorf("compile took %s, budget %s", took, budget)
 	}
 }
 
