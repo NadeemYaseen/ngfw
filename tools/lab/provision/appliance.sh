@@ -90,13 +90,15 @@ render_startup_conf() {
   if [ "$ncpu" -ge 4 ]; then workers="1-$((ncpu - 2))"; else workers="1"; fi
   mkdir -p /etc/vpp /var/log/vpp
   # Size VPP from the hugepages this VM has: a 1 GiB main heap on 2 MiB pages needs 512 of them, and
-  # buffers plus DPDK need more. A small appliance (lab.sh reserves a quarter of RAM) gets a 512 MiB
-  # heap on normal pages and fewer buffers, so rte_eal_init does not fail with ENOMEM.
+  # buffers plus DPDK need more. A small appliance (lab.sh reserves a quarter of RAM) keeps the 1 GiB
+  # heap but on normal pages, leaving the hugepages to DPDK and buffers, so rte_eal_init does not
+  # fail with ENOMEM. (A 512 MiB heap is too small: nat44-ed plus flowprobe's per-thread tables
+  # abort with "Out-of-memory" at start, measured 2026-11-26.)
   local hp_mb=$(( $(cat /proc/sys/vm/nr_hugepages) * 2 ))
   if [ "$hp_mb" -ge 1536 ]; then
     VPP_HEAP=1G VPP_HEAP_PAGES=2M VPP_BUFFERS=65536
   else
-    VPP_HEAP=512M VPP_HEAP_PAGES=default VPP_BUFFERS=16384
+    VPP_HEAP=1G VPP_HEAP_PAGES=default VPP_BUFFERS=16384
   fi
   log "VPP memory: ${hp_mb} MiB hugepages -> main heap ${VPP_HEAP} (${VPP_HEAP_PAGES} pages), ${VPP_BUFFERS} buffers"
   cat > /etc/vpp/startup.conf <<EOF

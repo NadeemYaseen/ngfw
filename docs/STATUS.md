@@ -47,8 +47,9 @@ Update at the end of every working session. Newest entry first.
 - **KVM lab (.59):**
   - DPDK now initialises: VPP memory is sized from the hugepages, and the vIOMMU has
     `aw_bits=48`.
-  - Still open: the VPP start times out under nested KVM, and polling workers starve the CLI
-    (see Current snapshot).
+  - The virtio NICs now have `iommu`/`ats` (DPDK control queue hang), and the VPP heap is 1 GB on
+    normal pages. **Smoke test passes:** ICMP, NAT, ACL, iperf3 9.3 Gbit/s (nested virtio, lab
+    only).
 
 ### 2026-11-25 — Demo A plan and the VPP renderer core (Claude)
 
@@ -260,16 +261,16 @@ Update at the end of every working session. Newest entry first.
     DPDK's default IOVA-as-VA mode fail with `rte_eal_init: Cannot allocate memory`. Bisected:
     no devices still failed, `iova-mode pa` worked, `va` failed.
 
-  VPP now starts with DPDK on the virtio NICs, and provisioning completes. **Open:** the smoke
-  test still fails. The client cannot ping the appliance's LAN address, and some minutes after
-  start the VPP CLI stops answering, even for `show version`. The main thread sleeps normally,
-  and both workers poll at 100% in a 4-vCPU VM nested on an 8-vCPU host.
-  - **No workers (main thread only):** the CLI answers. But systemd then reports the start as
-    `result 'timeout'`, and the lab's startup config (addresses, NAT, ACL) is never applied.
-  - **Likely cause:** VPP's start under nested KVM is too slow for the unit's start timeout, and
-    polling workers starve the CPU.
-  - **Next:** give .59 more vCPUs, or use 1 worker, a longer `TimeoutStartSec` and the startup
-    config only after VPP is ready, then the smoke test.
+  VPP now starts with DPDK on the virtio NICs. Two more fixes followed:
+  - **lan/wan virtio NICs get `iommu='on' ats='on'`.** Without them, DPDK's virtio PMD hung in
+    `virtio_send_command` (gdb backtrace).
+  - **VPP keeps a 1 GB main heap on normal pages.** A 512 MB heap aborted with "Out-of-memory" in
+    flowprobe.
+
+  **The smoke test passes on .59** (2026-11-26): ICMP through the appliance, NAT44 sessions, ACL,
+  and iperf3 at 9.3 Gbit/s through VPP with DPDK on nested virtio. That throughput figure is a lab
+  number, not a performance claim. The smoke test now waits up to 30 s for the links after a VPP
+  start. Next: run gencore-agent on the lab appliance with DPDK ports (agent `dataplane.ports`).
 - **Next:** finish the lab (VPP heap sizing, smoke test, then the agent on the appliance with
   DPDK `device` ports), the UI for rule hits and connections (UI-04), then Demo B
   (DPI-01/02, IDS-01..03).

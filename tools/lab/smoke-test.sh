@@ -18,7 +18,13 @@ bad()  { printf '\e[1;31m  FAIL\e[0m %s\n' "$*"; fail=1; }
 # shellcheck disable=SC2086
 rsh()  { local vm=$1; shift; local ipvar="IP_MGMT_$vm"; ssh $SSH_OPTS "gencore@${!ipvar}" "$@"; }
 
+# Right after provisioning, VPP's DPDK links and neighbour entries take a few seconds to come up
+# (first run on nested KVM, 2026-11-26): wait for the appliance to answer before judging.
+reachable() { local i; for i in $(seq 30); do rsh client "ping -c 1 -W 1 $1" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
+
 echo "== 1. connectivity"
+reachable "$IP_LAN_appliance" || true
+reachable "$IP_WAN_server" || true
 if rsh client "ping -c 3 -W 2 $IP_WAN_server" >/dev/null 2>&1; then ok "client -> server ICMP via appliance"; else bad "client cannot ping server ($IP_WAN_server)"; fi
 if rsh client "ping -c 1 -W 2 $IP_LAN_appliance" >/dev/null 2>&1; then ok "client -> appliance lan address"; else bad "client cannot ping appliance lan ($IP_LAN_appliance)"; fi
 
@@ -27,8 +33,8 @@ rsh server "pkill iperf3 >/dev/null 2>&1; nohup iperf3 -s -D >/dev/null 2>&1" ||
 sleep 1
 json=$(rsh client "iperf3 -c $IP_WAN_server -t 10 -P 4 -J" 2>/dev/null || true)
 if [ -n "$json" ] && grep -q '"end"' <<<"$json"; then
-  gbps=$(echo "$json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(round(d["end"]["sum_received"]["bits_per_second"]/1e9,2))' 2>/dev/null || echo "?")
-  ok "iperf3 client -> server: ${gbps} Gbit/s"
+  gbps=$(echo "$json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(round(d["end"]["sum_received"]["bits_per_second"]/1e9,2))' 2>/dev/null || true)
+  if [ -n "$gbps" ] && [ "$gbps" != "0.0" ]; then ok "iperf3 client -> server: ${gbps} Gbit/s"; else bad "iperf3 ran but moved no data"; fi
 else
   bad "iperf3 run failed"
 fi

@@ -45,14 +45,20 @@
       <source network='gencore-lan'/>
       <mac address='__MAC_LAN__'/>
       <model type='virtio'/>
-      <driver name='vhost' queues='__QUEUES__' rx_queue_size='1024'/> <!-- tx_queue_size > 256 needs vhost-user; QEMU refuses it for tap -->
+      <!-- iommu/ats: behind the vIOMMU the device must translate DMA (VIRTIO_F_ACCESS_PLATFORM),
+           or DPDK's virtio PMD hangs in virtio_send_command (measured 2026-11-26).
+           tx_queue_size > 256 needs vhost-user; QEMU refuses it for tap. -->
+      <driver name='vhost' queues='__QUEUES__' rx_queue_size='1024' iommu='on' ats='on'/>
       <address type='pci' domain='0x0000' bus='0x02' slot='0x00' function='0x0'/>
     </interface>
     <interface type='network'>
       <source network='gencore-wan'/>
       <mac address='__MAC_WAN__'/>
       <model type='virtio'/>
-      <driver name='vhost' queues='__QUEUES__' rx_queue_size='1024'/> <!-- tx_queue_size > 256 needs vhost-user; QEMU refuses it for tap -->
+      <!-- iommu/ats: behind the vIOMMU the device must translate DMA (VIRTIO_F_ACCESS_PLATFORM),
+           or DPDK's virtio PMD hangs in virtio_send_command (measured 2026-11-26).
+           tx_queue_size > 256 needs vhost-user; QEMU refuses it for tap. -->
+      <driver name='vhost' queues='__QUEUES__' rx_queue_size='1024' iommu='on' ats='on'/>
       <address type='pci' domain='0x0000' bus='0x03' slot='0x00' function='0x0'/>
     </interface>
     <!-- Debian 13 cloud images reset right after GRUB without a video device (measured under

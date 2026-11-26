@@ -14,7 +14,7 @@ Owner column is filled when staffing is known.
 |---|---|---|---|---|---|
 | INF-01 | Monorepo layout, branching model, conventional commits, CODEOWNERS | 0 | S | – | done |
 | INF-02 | CI pipeline skeleton (lint, unit, build VPP/agent/UI containers, artifact registry) | 0 | M | INF-01 | done |
-| INF-03 | Virtual lab on KVM: 3-node topology (client, appliance, server) + TRex VM, spun up by CI | 0 | M | INF-02 | done |
+| INF-03 | Virtual lab on KVM: 3-node topology (client, appliance, server) + TRex VM, spun up by CI. 2026-11-26: first real run on a nested-KVM host; smoke test passes with VPP 26.10 on DPDK virtio (ICMP, NAT44, ACL, iperf3 9.3 Gbit/s lab-only); fixes for vIOMMU address width, virtio iommu/ats, VPP memory sizing | 0 | M | INF-02 | done |
 | INF-04 | SBOM (syft) + CVE scan (grype) stage; fail on critical | 0 | S | INF-02 | done |
 | INF-05 | Release signing infrastructure plan (HSM/offline key, cosign for containers, RAUC cert). 2026-11-16: ADR-0019 and `docs/plan/08-release-signing.md` (TUF roles and delegations, RAUC X.509 hierarchy, cosign, signing service, key inventory, ceremony outline, revocation, negative test matrix). Open: HSM purchase and root officers (Q12, Q13) | 1 | M | INF-02 | done |
 | INF-06 | Nightly performance CI job on physical lab, results → ClickHouse `perf_runs`, regression gate | 1 | M | LAB-01, PERF-01 | todo |
