@@ -20,7 +20,9 @@
   <devices>
     <emulator>__EMULATOR__</emulator>
     <!-- vIOMMU so the guest can bind the lan/wan virtio NICs to vfio-pci for DPDK -->
-    <iommu model='intel'><driver intremap='on' caching_mode='on'/></iommu>
+    <!-- aw_bits 48: QEMU's default 39-bit IOMMU address width is narrower than guest virtual
+         addresses, so DPDK's default IOVA-as-VA mode fails with ENOMEM (measured 2026-11-26). -->
+    <iommu model='intel'><driver intremap='on' caching_mode='on' aw_bits='48'/></iommu>
     <disk type='file' device='disk'>
       <driver name='qemu' type='qcow2' cache='none' discard='unmap'/>
       <source file='__DISK__'/>

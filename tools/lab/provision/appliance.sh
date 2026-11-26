@@ -89,6 +89,16 @@ render_startup_conf() {
   ncpu=$(nproc)
   if [ "$ncpu" -ge 4 ]; then workers="1-$((ncpu - 2))"; else workers="1"; fi
   mkdir -p /etc/vpp /var/log/vpp
+  # Size VPP from the hugepages this VM has: a 1 GiB main heap on 2 MiB pages needs 512 of them, and
+  # buffers plus DPDK need more. A small appliance (lab.sh reserves a quarter of RAM) gets a 512 MiB
+  # heap on normal pages and fewer buffers, so rte_eal_init does not fail with ENOMEM.
+  local hp_mb=$(( $(cat /proc/sys/vm/nr_hugepages) * 2 ))
+  if [ "$hp_mb" -ge 1536 ]; then
+    VPP_HEAP=1G VPP_HEAP_PAGES=2M VPP_BUFFERS=65536
+  else
+    VPP_HEAP=512M VPP_HEAP_PAGES=default VPP_BUFFERS=16384
+  fi
+  log "VPP memory: ${hp_mb} MiB hugepages -> main heap ${VPP_HEAP} (${VPP_HEAP_PAGES} pages), ${VPP_BUFFERS} buffers"
   cat > /etc/vpp/startup.conf <<EOF
 unix {
   nodaemon
@@ -105,8 +115,8 @@ cpu {
   main-core 0
   corelist-workers ${workers}
 }
-buffers { buffers-per-numa 65536 default data-size 2048 }
-memory { main-heap-size 1G main-heap-page-size 2M }
+buffers { buffers-per-numa ${VPP_BUFFERS} default data-size 2048 }
+memory { main-heap-size ${VPP_HEAP} main-heap-page-size ${VPP_HEAP_PAGES} }
 dpdk {
   dev ${LAN_PCI} { name lan num-rx-queues ${RX_QUEUES} num-tx-queues ${RX_QUEUES} }
   dev ${WAN_PCI} { name wan num-rx-queues ${RX_QUEUES} num-tx-queues ${RX_QUEUES} }

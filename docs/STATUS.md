@@ -232,10 +232,21 @@ Update at the end of every working session. Newest entry first.
   - vpp's postinst overriding hugepages;
   - provisioning racing cloud-init's final reboot.
 
-  Now the VMs boot, VPP 26.10 installs from our packages and the NICs bind to vfio-pci. VPP
-  still fails at start: `rte_eal_init: Cannot allocate memory`, because a 1 GB main heap on 2 MB
-  pages needs 512 pages and the 3 GB appliance has 384. The fix is a smaller heap or default
-  heap pages in `provision/appliance.sh` for small appliances. The smoke test has not run yet.
+  Now the VMs boot, VPP 26.10 installs from our packages and the NICs bind to vfio-pci.
+  2026-11-26, two more fixes:
+  - VPP's heap and buffers are now sized from the guest's hugepages (512 MB heap on normal pages
+    below 1.5 GB of hugepages).
+  - The appliance's vIOMMU now has `aw_bits='48'`. QEMU's default 39-bit address width made
+    DPDK's default IOVA-as-VA mode fail with `rte_eal_init: Cannot allocate memory`. Bisected:
+    no devices still failed, `iova-mode pa` worked, `va` failed.
+
+  VPP now starts with DPDK on the virtio NICs, and provisioning completes. **Open:** the smoke
+  test still fails. The client cannot ping the appliance's LAN address, and some minutes after
+  start the VPP CLI stops answering, even for `show version`. The main thread sleeps normally,
+  and both workers poll at 100% in a 4-vCPU VM nested on an 8-vCPU host. Next checks:
+  - worker barrier or CPU starvation (try 1 worker, or `poll-sleep-usec`);
+  - DPDK virtio link state;
+  - more vCPUs for .59.
 - **Next:** finish the lab (VPP heap sizing, smoke test, then the agent on the appliance with
   DPDK `device` ports), the UI for rule hits and connections (UI-04), then Demo B
   (DPI-01/02, IDS-01..03).
