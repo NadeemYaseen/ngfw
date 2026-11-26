@@ -243,10 +243,13 @@ Update at the end of every working session. Newest entry first.
   VPP now starts with DPDK on the virtio NICs, and provisioning completes. **Open:** the smoke
   test still fails. The client cannot ping the appliance's LAN address, and some minutes after
   start the VPP CLI stops answering, even for `show version`. The main thread sleeps normally,
-  and both workers poll at 100% in a 4-vCPU VM nested on an 8-vCPU host. Next checks:
-  - worker barrier or CPU starvation (try 1 worker, or `poll-sleep-usec`);
-  - DPDK virtio link state;
-  - more vCPUs for .59.
+  and both workers poll at 100% in a 4-vCPU VM nested on an 8-vCPU host.
+  - **No workers (main thread only):** the CLI answers. But systemd then reports the start as
+    `result 'timeout'`, and the lab's startup config (addresses, NAT, ACL) is never applied.
+  - **Likely cause:** VPP's start under nested KVM is too slow for the unit's start timeout, and
+    polling workers starve the CPU.
+  - **Next:** give .59 more vCPUs, or use 1 worker, a longer `TimeoutStartSec` and the startup
+    config only after VPP is ready, then the smoke test.
 - **Next:** finish the lab (VPP heap sizing, smoke test, then the agent on the appliance with
   DPDK `device` ports), the UI for rule hits and connections (UI-04), then Demo B
   (DPI-01/02, IDS-01..03).
