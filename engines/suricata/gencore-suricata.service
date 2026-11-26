@@ -1,0 +1,25 @@
+# Stage-1 IDS (ADR-0033): Suricata on the VPP mirror TAP (gc-ids) in the dataplane netns.
+# gencore-agent renders /etc/gencore/suricata/ (render.Suricata) and reloads this unit on commit.
+[Unit]
+Description=Gencore IDS (Suricata on the VPP mirror)
+After=vpp.service gencore-agent.service
+Wants=vpp.service
+
+[Service]
+Type=simple
+RuntimeDirectory=gencore-suricata
+LogsDirectory=gencore-suricata
+# Managed rulesets may not be downloaded yet (IDS-06); Suricata refuses missing rule files.
+ExecStartPre=/usr/bin/install -d -m 0755 /var/lib/gencore/suricata/rules
+ExecStartPre=/bin/sh -c 'for f in gencore.rules local.rules; do [ -e /var/lib/gencore/suricata/rules/$f ] || : > /var/lib/gencore/suricata/rules/$f; done'
+# The TAP is created by the agent's renderer when an IDS profile is in use.
+ExecStartPre=/bin/sh -c 'for i in $(seq 30); do ip netns exec dataplane ip link show gc-ids >/dev/null 2>&1 && exit 0; sleep 1; done; echo "no gc-ids in netns dataplane" >&2; exit 1'
+ExecStartPre=/usr/sbin/ip netns exec dataplane ip link set gc-ids up
+ExecStart=/usr/sbin/ip netns exec dataplane /usr/bin/suricata -c /etc/gencore/suricata/suricata.yaml --af-packet
+# Rule and configuration reload without restart.
+ExecReload=/bin/kill -USR2 $MAINPID
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

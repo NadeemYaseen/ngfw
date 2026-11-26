@@ -1,0 +1,59 @@
+package render
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/gencore/ngfw/pkg/policy"
+)
+
+func TestSuricataGolden(t *testing.T) {
+	cfg := example(t)
+	cfg.Security.IPSProfiles[0].Mode = "ids"
+	cfg.Security.IPSProfiles[0].Suppress = []uint32{2210044, 2013028, 2210044}
+	cfg.Policy.Rules[0].Enabled = true // lan to internet, profile balanced
+	cfg.Policy.NATRules = append(cfg.Policy.NATRules, policy.NATRule{ID: "4e0c2a7d-3b1f-4c5e-9d8a-6f7e8d9c0b1a", Name: "masquerade",
+		Enabled: true, Type: policy.NATSource, Match: policy.NATMatch{FromZone: "lan", ToZone: "wan"}, Translate: policy.NATTranslate{Interface: "wan0"}})
+	s := Suricata{EVESocket: "/run/gencore/eve.sock"}
+	out, err := s.Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Enabled || len(out.Files) != 2 {
+		t.Fatalf("output = %+v", out)
+	}
+	golden(t, "suricata.yaml", out.Files[0].Content)
+	if got := string(out.Files[1].Content); !strings.Contains(got, "sig_id 2013028\n") || strings.Count(got, "2210044") != 1 {
+		t.Fatalf("threshold.config:\n%s", got)
+	}
+	// HOME_NET: the subnets of the rule's zones (lan), without the source-NAT egress zone (wan)
+	// and without zones no IDS rule selects (dmz).
+	if y := string(out.Files[0].Content); !strings.Contains(y, "HOME_NET: \"[10.20.10.0/24,10.20.20.0/24,2001:db8:10::/64]\"") {
+		t.Fatalf("home net:\n%s", y)
+	}
+
+	// ips mode (inline) is not stage 1; a disabled rule or a deny rule selects nothing.
+	for name, mutate := range map[string]func(){
+		"ips mode":      func() { cfg.Security.IPSProfiles[0].Mode = "ips" },
+		"rule disabled": func() { cfg.Policy.Rules[0].Enabled = false },
+		"deny rule":     func() { cfg.Policy.Rules[0].Action = "deny" },
+	} {
+		cfg = example(t)
+		cfg.Security.IPSProfiles[0].Mode = "ids"
+		cfg.Policy.Rules[0].Enabled = true
+		mutate()
+		if out, err := s.Render(&Context{Config: cfg, Net: NewNetInfo(cfg)}); err != nil || out.Enabled {
+			t.Errorf("%s: enabled=%v err=%v", name, out != nil && out.Enabled, err)
+		}
+	}
+
+	cfg = example(t)
+	cfg.Security.IPSProfiles[0].Mode = "ids"
+	cfg.Policy.Rules[0].Enabled = true
+	if _, err := (Suricata{}).Render(&Context{Config: cfg, Net: NewNetInfo(cfg)}); err == nil {
+		t.Error("IDS without an EVE socket must be refused (alerts would be lost)")
+	}
+	if _, err := (Suricata{EVESocket: "/run/x.sock\nfilename: /etc/passwd"}).Render(&Context{Config: cfg, Net: NewNetInfo(cfg)}); err == nil {
+		t.Error("a path with a newline must be refused")
+	}
+}

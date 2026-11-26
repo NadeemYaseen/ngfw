@@ -22,7 +22,8 @@ Update at the end of every working session. Newest entry first.
     the smoke test passes.
   - ADRs 0001–0033.
 - **Next actions (Demo B, proposed):**
-  1. The agent supervises Suricata and renders its config (IDS-03).
+  1. Run the Suricata engine renderer on the lab appliance (renderers on), so Suricata is
+     agent-managed end to end.
   2. App-based allow/deny (DPI-04: gdpi result in buffer metadata, gfw consults it).
   3. gsteer and memif inline IPS (IDS-02).
   4. Product owner: Q14, the nDPI licence path (ADR-0031).
@@ -81,6 +82,10 @@ Update at the end of every working session. Newest entry first.
     disable segmentation offload. DPDK ports are not affected.
   - The appliance dashboard's top applications and the client pages now show the gdpi
     classifications (checked over the API).
+  - **Agent engine:** `render.Suricata` renders the Suricata config from the policy.
+    `suricata -T` validates it, and `gencore-suricata.service` (in the package) runs it in the
+    `dataplane` netns. The demo still starts Suricata by script, because its agent runs with
+    renderers off.
 - **Open (Demo B):**
   - inline IPS (IDS-02/03: gsteer and memif);
   - the agent supervising Suricata (IDS-03);
