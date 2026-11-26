@@ -217,7 +217,7 @@ func compileDPI(cfg *appconfig.Config, st *State) {
 		return
 	}
 	for n := range st.Interfaces {
-		if !st.NAT.Outputs[n] {
+		if dpiInterface(cfg, st, n) {
 			st.DPI[n] = true
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 )
 
 // OpKind is one kind of data-plane change.
@@ -13,6 +14,8 @@ type OpKind string
 const (
 	OpDelRoute     OpKind = "del-route"
 	OpDelFlowprobe OpKind = "del-flowprobe"
+	OpDelAppPolicy OpKind = "del-app-policy"
+	OpDelAppRule   OpKind = "del-app-rule"
 	OpDelDPI       OpKind = "del-dpi"
 	OpDelMirror    OpKind = "del-mirror"
 	OpDelIDS       OpKind = "del-ids"
@@ -34,6 +37,8 @@ const (
 	OpFlowParams   OpKind = "flow-params"
 	OpAddFlowprobe OpKind = "add-flowprobe"
 	OpAddDPI       OpKind = "add-dpi"
+	OpSetAppRule   OpKind = "set-app-rule"
+	OpSetAppPolicy OpKind = "set-app-policy"
 	OpAddIDS       OpKind = "add-ids"
 	OpAddMirror    OpKind = "add-mirror"
 	OpAddRoute     OpKind = "add-route"
@@ -55,6 +60,12 @@ type Op struct {
 	NAT NATObject
 	// Flows carries the timers of OpFlowParams.
 	Flows FlowExport
+	// AppIndex and AppRule are the rule of OpSetAppRule/OpDelAppRule; AppKey and Segments the
+	// policy of OpSetAppPolicy/OpDelAppPolicy (ADR-0034).
+	AppIndex uint32
+	AppRule  AppRule
+	AppKey   AppPolicyKey
+	Segments []AppSegment
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -150,6 +161,14 @@ func (o Op) String() string {
 		return string(o.Kind)
 	case OpFlowParams:
 		return fmt.Sprintf("%s active %d passive %d", o.Kind, o.Flows.Active, o.Flows.Passive)
+	case OpSetAppRule, OpDelAppRule:
+		return fmt.Sprintf("%s %d %s", o.Kind, o.AppIndex, o.AppRule.Apps)
+	case OpSetAppPolicy, OpDelAppPolicy:
+		dir := "input"
+		if o.AppKey.Output {
+			dir = "output"
+		}
+		return fmt.Sprintf("%s %s %s (%d segments)", o.Kind, o.AppKey.Interface, dir, len(o.Segments))
 	case OpBindACL:
 		return fmt.Sprintf("%s %s in %q out %q", o.Kind, o.Interface.Name, o.Interface.InACL, o.Interface.OutACL)
 	case OpSetInterface:
@@ -224,6 +243,20 @@ func Diff(cur, want *State) []Op {
 	}
 	if cur.Flows.Enabled && !want.Flows.Enabled {
 		add(Op{Kind: OpDelExport})
+	}
+	// 1d. Application control (ADR-0034): policies of interfaces that lose gdpi or go away, and
+	// rules no longer wanted. Changed ones are replaced in place in 9d.
+	if !cur.NoDPI {
+		for _, k := range sortedAppKeys(cur.AppPolicy) {
+			if _, ok := want.AppPolicy[k]; !ok || gone(k.Interface) || !want.DPI[k.Interface] {
+				add(Op{Kind: OpDelAppPolicy, AppKey: k, Interface: cur.Interfaces[k.Interface]})
+			}
+		}
+		for _, i := range sortedAppRules(cur.AppRules) {
+			if _, ok := want.AppRules[i]; !ok {
+				add(Op{Kind: OpDelAppRule, AppIndex: i, AppRule: cur.AppRules[i]})
+			}
+		}
 	}
 	// 1d. gdpi on interfaces that no longer want it or go away (nothing when VPP has no gdpi).
 	if !cur.NoDPI {
@@ -368,6 +401,19 @@ func Diff(cur, want *State) []Op {
 			}
 		}
 	}
+	// 9d. Application rules, then the policies that refer to them and to the 5b ACLs.
+	if !cur.NoDPI {
+		for _, i := range sortedAppRules(want.AppRules) {
+			if c, ok := cur.AppRules[i]; !ok || c != want.AppRules[i] {
+				add(Op{Kind: OpSetAppRule, AppIndex: i, AppRule: want.AppRules[i]})
+			}
+		}
+		for _, k := range sortedAppKeys(want.AppPolicy) {
+			if c, ok := cur.AppPolicy[k]; !ok || recreate[k.Interface] || !slices.Equal(c, want.AppPolicy[k]) {
+				add(Op{Kind: OpSetAppPolicy, AppKey: k, Segments: want.AppPolicy[k], Interface: want.Interfaces[k.Interface]})
+			}
+		}
+	}
 	// 9e. IDS mirror TAP, then SPAN of the inspected interfaces into it.
 	if want.IDS.Enabled {
 		if !cur.IDS.Enabled {
@@ -408,6 +454,35 @@ func sortedACLs(s *State) []string {
 	}
 	slices.Sort(tags)
 	return tags
+}
+
+func sortedAppKeys(m map[AppPolicyKey][]AppSegment) []AppPolicyKey {
+	keys := make([]AppPolicyKey, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b AppPolicyKey) int {
+		if c := strings.Compare(a.Interface, b.Interface); c != 0 {
+			return c
+		}
+		if a.Output == b.Output {
+			return 0
+		}
+		if b.Output {
+			return -1
+		}
+		return 1
+	})
+	return keys
+}
+
+func sortedAppRules(m map[uint32]AppRule) []uint32 {
+	ids := make([]uint32, 0, len(m))
+	for i := range m {
+		ids = append(ids, i)
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func sortedTables(s *State) []uint32 {

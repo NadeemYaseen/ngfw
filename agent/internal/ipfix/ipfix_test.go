@@ -514,12 +514,16 @@ var gdpiTemplate = []tfield{
 func padded(s string, n int) []byte { return append([]byte(s), make([]byte, n-len(s))...) }
 
 func gdpiRec(session uint64, src, dst string, sport, dport uint16, app, cat, sni string) []byte {
+	return gdpiRecState(session, src, dst, sport, dport, app, cat, sni, 1)
+}
+
+func gdpiRecState(session uint64, src, dst string, sport, dport uint16, app, cat, sni string, state uint8) []byte {
 	r := rec(nil).ip(src).ip(dst).u16(sport).u16(dport).u8(6).u64(session).u32(0x00910124)
 	r = append(r, padded(app, 32)...)
 	r = append(r, padded(cat, 24)...)
 	r = r.u8(100)
 	r = append(r, padded(sni, 64)...)
-	return r.u64(0).u8(1)
+	return r.u64(0).u8(state)
 }
 
 func TestGdpiContextRecordCarriesApp(t *testing.T) {
@@ -548,5 +552,21 @@ func TestGdpiContextRecordCarriesApp(t *testing.T) {
 	}
 	if got := testutil.ToFloat64(c.mRecords.WithLabelValues("context")); got != 1 {
 		t.Fatalf("context records = %v", got)
+	}
+}
+
+// A flow application control blocked (DPI state 3, ADR-0034) is recorded as denied.
+func TestGdpiBlockedFlowIsDenied(t *testing.T) {
+	c, p, tbl, sink := setup(t)
+	var b msgBuilder
+	b.template(256, flowTemplate)
+	b.template(256+1, gdpiTemplate)
+	b.data(257, gdpiRecState(1<<56|8, "10.0.1.2", "10.0.2.2", 58257, 443, "TLS.YouTube", "Media", "www.youtube.com", DPIStateBlocked))
+	b.data(256, flowRec("10.0.1.2", "10.0.2.2", 58257, 443, 0, 4, 900))
+	c.Handle(b.bytes(uint32(t0.Unix()), 1), "127.0.0.1", p.DeviceID(), tbl)
+	p.Flush(context.Background(), "flows")
+	rows := sink.flows(t)
+	if len(rows) != 1 || rows[0].Verdict != "deny" || rows[0].App != "TLS.YouTube" {
+		t.Fatalf("rows = %+v", rows)
 	}
 }

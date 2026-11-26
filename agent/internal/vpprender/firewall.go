@@ -100,6 +100,7 @@ func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
 	}
 	c.zoneSets(cfg)
 	c.checkUnsupported()
+	c.checkApps(cfg)
 	compileNAT(c)
 	if c.probs.HasErrors() {
 		return c.probs
@@ -112,6 +113,7 @@ func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
 		st.ACLOrigins[i.InACL], st.ACLOrigins[i.OutACL] = inOrigin, outOrigin
 		st.Interfaces[n] = i
 	}
+	c.compileApps(cfg)
 	return c.probs
 }
 
@@ -199,9 +201,6 @@ func (c *fwCompiler) checkUnsupported() {
 		path := fmt.Sprintf("/policy/rules/%d", k)
 		refuse := func(field, what string) {
 			c.probs = append(c.probs, problem(path+"/"+field, "dataplane.unsupported", "rule %q: %s cannot be enforced by the stage-1 firewall yet", r.Name, what))
-		}
-		if len(r.Apps) > 0 {
-			refuse("apps", "application matching (DPI)")
 		}
 		if len(r.Users) > 0 {
 			refuse("users", "user matching")
@@ -433,46 +432,57 @@ const (
 	OriginIntra    = "intra:" // + zone
 )
 
-// interfaceACLs compiles the input and output ACL of one interface (ADR-0027 §1, §5). The origin
-// slices say, per entry, which policy rule (by id) or built-in part produced it.
-func (c *fwCompiler) interfaceACLs(i Interface) (in, out []ACLRule, inOrigin, outOrigin []string) {
+// aclPiece is the part of an interface ACL that one policy rule (or built-in part) produces.
+type aclPiece struct {
+	origin string
+	rules  []ACLRule
+	// app is the rule when it names applications (ADR-0034): enforced by gdpi after
+	// classification; in the interface ACL an allow stays as a pending permit and a deny is left
+	// out.
+	app *policy.Rule
+}
+
+// interfacePieces compiles the input and output ACL of one interface as pieces, in order
+// (ADR-0027 §1, §5).
+func (c *fwCompiler) interfacePieces(i Interface) (in, out []aclPiece) {
 	zone := c.zoneOf[i.Name]
-	mark := func(origin []string, rules []ACLRule, what string) []string {
-		for len(origin) < len(rules) {
-			origin = append(origin, what)
-		}
-		return origin
-	}
-	in, out = c.preamble(i.Table, true), c.preamble(i.Table, false)
-	inOrigin, outOrigin = mark(nil, in, OriginPreamble), mark(nil, out, OriginPreamble)
+	in = append(in, aclPiece{origin: OriginPreamble, rules: c.preamble(i.Table, true)})
+	out = append(out, aclPiece{origin: OriginPreamble, rules: c.preamble(i.Table, false)})
 	any := []netip.Prefix{all4, all6}
-	for _, r := range c.pol.Rules {
+	for k := range c.pol.Rules {
+		r := &c.pol.Rules[k]
 		if !r.Enabled {
 			continue
+		}
+		var app *policy.Rule
+		if len(r.Apps) > 0 {
+			app = r
 		}
 		act, svcs := actionOf(r.Action), c.services(r.Services)
 		src, dst := c.addresses(r.Src), c.addresses(r.Dst)
 		// Input: the interface is the source zone; the destination zone is by address.
 		if inZones(r.From, zone) {
+			var rules []ACLRule
 			if slices.Contains(r.To, policy.AnyZone) {
-				in = emit(in, act, src, dst, svcs)
+				rules = emit(rules, act, src, dst, svcs)
 			} else {
 				for _, to := range r.To {
-					in = emit(in, act, src, intersect(dst, c.zoneSet(i.Table, to)), svcs)
+					rules = emit(rules, act, src, intersect(dst, c.zoneSet(i.Table, to)), svcs)
 				}
 			}
-			inOrigin = mark(inOrigin, in, r.ID)
+			in = append(in, aclPiece{origin: r.ID, rules: rules, app: app})
 		}
 		// Output: the interface is the destination zone; the source zone is by address.
 		if inZones(r.To, zone) {
+			var rules []ACLRule
 			if slices.Contains(r.From, policy.AnyZone) {
-				out = emit(out, act, src, dst, svcs)
+				rules = emit(rules, act, src, dst, svcs)
 			} else {
 				for _, from := range r.From {
-					out = emit(out, act, intersect(src, c.zoneSet(i.Table, from)), dst, svcs)
+					rules = emit(rules, act, intersect(src, c.zoneSet(i.Table, from)), dst, svcs)
 				}
 			}
-			outOrigin = mark(outOrigin, out, r.ID)
+			out = append(out, aclPiece{origin: r.ID, rules: rules, app: app})
 		}
 	}
 	if zone != "" {
@@ -481,12 +491,36 @@ func (c *fwCompiler) interfaceACLs(i Interface) (in, out []ACLRule, inOrigin, ou
 			intra = ACLReflect
 		}
 		own := c.zoneSet(i.Table, zone)
-		in = emit(in, intra, any, own, anyService)
-		out = emit(out, intra, own, any, anyService)
-		inOrigin, outOrigin = mark(inOrigin, in, OriginIntra+zone), mark(outOrigin, out, OriginIntra+zone)
+		in = append(in, aclPiece{origin: OriginIntra + zone, rules: emit(nil, intra, any, own, anyService)})
+		out = append(out, aclPiece{origin: OriginIntra + zone, rules: emit(nil, intra, own, any, anyService)})
 	}
 	def := actionOf(c.pol.Defaults.InterZoneAction)
-	in = emit(in, def, any, any, anyService)
-	out = emit(out, def, any, any, anyService)
-	return in, out, mark(inOrigin, in, OriginDefault), mark(outOrigin, out, OriginDefault)
+	in = append(in, aclPiece{origin: OriginDefault, rules: emit(nil, def, any, any, anyService)})
+	out = append(out, aclPiece{origin: OriginDefault, rules: emit(nil, def, any, any, anyService)})
+	return in, out
+}
+
+// flatten joins pieces into an interface ACL. A rule with applications is pending: an allow is
+// kept (every application passes until gdpi classifies it), a deny is left out (the later rules
+// decide the first packets; gdpi blocks the application). ADR-0034 §1.
+func flatten(pieces []aclPiece) (rules []ACLRule, origin []string) {
+	for _, p := range pieces {
+		if p.app != nil && p.app.Action != policy.ActionAllow {
+			continue
+		}
+		rules = append(rules, p.rules...)
+		for range p.rules {
+			origin = append(origin, p.origin)
+		}
+	}
+	return rules, origin
+}
+
+// interfaceACLs compiles the input and output ACL of one interface (ADR-0027 §1, §5). The origin
+// slices say, per entry, which policy rule (by id) or built-in part produced it.
+func (c *fwCompiler) interfaceACLs(i Interface) (in, out []ACLRule, inOrigin, outOrigin []string) {
+	pin, pout := c.interfacePieces(i)
+	in, inOrigin = flatten(pin)
+	out, outOrigin = flatten(pout)
+	return in, out, inOrigin, outOrigin
 }

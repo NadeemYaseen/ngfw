@@ -120,6 +120,31 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del dpi %s: not enabled", i.Name)
 		}
 		delete(st.DPI, i.Name)
+	case OpSetAppRule:
+		if st.NoDPI {
+			return fmt.Errorf("unknown message: gdpi_app_rule_set (no gdpi plugin)")
+		}
+		if op.AppRule.Apps == "" {
+			return fmt.Errorf("app rule %d names no application", op.AppIndex)
+		}
+		st.AppRules[op.AppIndex] = op.AppRule
+	case OpDelAppRule:
+		delete(st.AppRules, op.AppIndex) // gdpi ignores a missing rule
+	case OpSetAppPolicy:
+		if !exists || !st.DPI[i.Name] {
+			return fmt.Errorf("app policy %s: missing interface or gdpi not enabled", i.Name)
+		}
+		for _, sg := range op.Segments {
+			if _, ok := st.ACLs[sg.ACL]; !ok {
+				return fmt.Errorf("app policy %s: ACL %s does not exist", i.Name, sg.ACL)
+			}
+		}
+		st.AppPolicy[op.AppKey] = slices.Clone(op.Segments)
+	case OpDelAppPolicy:
+		if _, ok := st.AppPolicy[op.AppKey]; !ok {
+			return fmt.Errorf("del app policy %s: none", op.AppKey.Interface)
+		}
+		delete(st.AppPolicy, op.AppKey)
 	case OpAddIDS:
 		if st.IDS.Enabled {
 			return fmt.Errorf("ids tap exists")
@@ -151,6 +176,13 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		for _, x := range st.Interfaces {
 			if x.InACL == op.ACL || x.OutACL == op.ACL {
 				return fmt.Errorf("acl %s still bound to %s", op.ACL, x.Name)
+			}
+		}
+		for k, segs := range st.AppPolicy { // the ACL plugin refuses an ACL a lookup context uses
+			for _, sg := range segs {
+				if sg.ACL == op.ACL {
+					return fmt.Errorf("acl %s still in the app policy of %s", op.ACL, k.Interface)
+				}
 			}
 		}
 		delete(st.ACLs, op.ACL)

@@ -156,4 +156,8 @@ func itoa(i int) string {
 }
 
 // Verdict names per gencoreVerdict.
+// DPIStateBlocked is gdpi's DPI state for a flow application control blocked (ADR-0034); 1 is
+// classified, 2 gave up.
+const DPIStateBlocked = 3
+
 var verdictNames = map[uint8]string{1: "allow", 2: "deny", 3: "reject", 4: "bypass"}

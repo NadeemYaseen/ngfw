@@ -501,6 +501,34 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 			return fmt.Errorf("span %s to the IDS: %w", op.Interface.Name, err)
 		}
 		return nil
+	case OpSetAppRule, OpDelAppRule:
+		r := op.AppRule
+		if _, err := gdpi.NewServiceClient(g.conn).GdpiAppRuleSet(ctx, &gdpi.GdpiAppRuleSet{RuleIndex: op.AppIndex,
+			IsAdd: op.Kind == OpSetAppRule, Deny: r.Deny, RuleID: r.RuleID, Apps: r.Apps}); err != nil {
+			// gdpi logs the name it could not resolve.
+			return fmt.Errorf("gdpi app rule %d (%s): %w; check the application and category names", op.AppIndex, r.Apps, err)
+		}
+		return nil
+	case OpSetAppPolicy, OpDelAppPolicy:
+		sw, err := g.idx(op.AppKey.Interface)
+		if err != nil {
+			return err
+		}
+		segs := make([]gdpi.GdpiSegment, 0, len(op.Segments))
+		if op.Kind == OpSetAppPolicy {
+			for _, sg := range op.Segments {
+				idx, ok := g.aclIndex(sg.ACL)
+				if !ok {
+					return fmt.Errorf("app policy %s: acl %s is not known to VPP", op.AppKey.Interface, sg.ACL)
+				}
+				segs = append(segs, gdpi.GdpiSegment{ACLIndex: idx, RuleIndex: sg.Rule})
+			}
+		}
+		if _, err := gdpi.NewServiceClient(g.conn).GdpiAppPolicySet(ctx, &gdpi.GdpiAppPolicySet{SwIfIndex: sw,
+			IsOutput: op.AppKey.Output, NSegments: uint32(len(segs)), Segments: segs}); err != nil {
+			return fmt.Errorf("gdpi app policy %s: %w", op.AppKey.Interface, err)
+		}
+		return nil
 	case OpAddDPI, OpDelDPI:
 		sw, err := g.idx(op.Interface.Name)
 		if err != nil {
@@ -1040,6 +1068,57 @@ func (g *GoVPP) dumpDPI(ctx context.Context, st *State) error {
 		if n := g.Name(uint32(d.SwIfIndex)); n != "" {
 			st.DPI[n] = true
 		}
+	}
+	return g.dumpApps(ctx, st)
+}
+
+// dumpApps reads the application rules and policies back (ADR-0034). A gdpi plugin without
+// application control reads as none.
+func (g *GoVPP) dumpApps(ctx context.Context, st *State) error {
+	c := gdpi.NewServiceClient(g.conn)
+	rules, err := dumpOptional(func() ([]*gdpi.GdpiAppRuleDetails, error) {
+		s, err := c.GdpiAppRuleDump(ctx, &gdpi.GdpiAppRuleDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("gdpi_app_rule_dump: %w", err)
+	}
+	for _, r := range rules {
+		st.AppRules[r.RuleIndex] = AppRule{Deny: r.Deny, RuleID: r.RuleID, Apps: r.Apps}
+	}
+	pols, err := dumpOptional(func() ([]*gdpi.GdpiAppPolicyDetails, error) {
+		s, err := c.GdpiAppPolicyDump(ctx, &gdpi.GdpiAppPolicyDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("gdpi_app_policy_dump: %w", err)
+	}
+	g.mu.Lock()
+	tagOf := make(map[uint32]string, len(g.acls))
+	for t, i := range g.acls {
+		tagOf[i] = t
+	}
+	g.mu.Unlock()
+	for _, p := range pols {
+		n := g.Name(uint32(p.SwIfIndex))
+		if n == "" {
+			continue
+		}
+		segs := make([]AppSegment, 0, len(p.Segments))
+		for _, sg := range p.Segments {
+			tag := tagOf[sg.ACLIndex]
+			if tag == "" {
+				tag = fmt.Sprintf("(foreign acl %d)", sg.ACLIndex) // differs from any wanted list
+			}
+			segs = append(segs, AppSegment{ACL: tag, Rule: sg.RuleIndex})
+		}
+		st.AppPolicy[AppPolicyKey{Interface: n, Output: p.IsOutput}] = segs
 	}
 	return nil
 }

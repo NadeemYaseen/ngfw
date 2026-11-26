@@ -376,6 +376,9 @@ func (c *Collector) row(r *Record, exporter, deviceID string) FlowRow {
 			if risks := RiskNamesFromBitmap(a.RiskBitmap); risks != nil {
 				row.DPIRisks = risks
 			}
+			if a.DPIState == DPIStateBlocked { // application control dropped it (ADR-0034)
+				row.Verdict = "deny"
+			}
 		}
 	} else {
 		c.mJoins.WithLabelValues("miss").Inc()

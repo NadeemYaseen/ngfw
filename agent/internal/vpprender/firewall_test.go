@@ -216,10 +216,10 @@ func TestFirewallProblems(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s %s %s", p.Severity, p.Path, p.Code))
 	}
 	want := []string{
-		"error /policy/rules/0/apps dataplane.unsupported",
 		"error /policy/rules/1/dst dataplane.unsupported",
 		"warning /policy/rules/2/action dataplane.reject_as_deny",
 		"warning /policy/rules/4 dataplane.not_enforced",
+		"warning /policy/rules/0/apps dataplane.app_pending", // gdpi re-verdicts (ADR-0034)
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("problems:\n%s", strings.Join(got, "\n"))

@@ -128,6 +128,45 @@ type State struct {
 	NoDPI bool
 	// IDS is the stage-1 intrusion-detection mirror (ADR-0033).
 	IDS IDSMirror
+	// AppRules are the application rules gdpi re-verdicts flows with, by index (ADR-0034).
+	AppRules map[uint32]AppRule
+	// AppPolicy is, per gdpi interface and direction, the segment list gdpi walks (ADR-0034).
+	AppPolicy map[AppPolicyKey][]AppSegment
+}
+
+// Application control (stage 1, ADR-0034).
+
+// AppRule is one policy rule with apps, as gdpi holds it.
+type AppRule struct {
+	Deny   bool
+	RuleID string
+	// Apps is the comma-separated list of nDPI names, categories prefixed "cat:".
+	Apps string
+}
+
+// AppPolicyKey names the policy of one interface and direction.
+type AppPolicyKey struct {
+	Interface string
+	Output    bool
+}
+
+// AppSegment is one ACL of an interface's policy, and the app rule it belongs to (PlainSegment
+// for policy entries without apps).
+type AppSegment struct {
+	ACL  string
+	Rule uint32
+}
+
+// PlainSegment marks a segment of rules without applications.
+const PlainSegment = ^uint32(0)
+
+// appTag is the ACL tag of segment n of an interface's app policy.
+func appTag(name string, output bool, n int) string {
+	dir := "in"
+	if output {
+		dir = "out"
+	}
+	return fmt.Sprintf("%sapp:%s:%s:%d", TagPrefix, name, dir, n)
 }
 
 // IDS mirror (stage 1, ADR-0033): a TAP whose host end sits in the dataplane netns, where
@@ -232,7 +271,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}}
+		IDS: IDSMirror{Mirror: map[string]bool{}}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}}
 }
 
 // Clone returns a deep copy.
@@ -260,6 +299,12 @@ func (s *State) Clone() *State {
 	c.IDS.Enabled = s.IDS.Enabled
 	for k := range s.IDS.Mirror {
 		c.IDS.Mirror[k] = true
+	}
+	for k, v := range s.AppRules {
+		c.AppRules[k] = v
+	}
+	for k, v := range s.AppPolicy {
+		c.AppPolicy[k] = slices.Clone(v)
 	}
 	return c
 }

@@ -184,6 +184,10 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []
 		if err != nil {
 			return ops, fmt.Errorf("vpprender: read back VPP state: %w", err)
 		}
+		if cur.NoDPI && len(want.AppRules) > 0 {
+			// Without gdpi a deny-with-apps rule would silently not be enforced (ADR-0034).
+			return ops, appconfig.Problems{problem("/policy/rules", "dataplane.app_needs_gdpi", "rules match applications, but VPP has no gdpi plugin (gencore-vpp-plugin-gdpi); install it or remove the apps from the rules")}
+		}
 		if cur.NoDPI && len(want.DPI) > 0 && !r.noDPI.Swap(true) {
 			r.log.Warn("DPI is configured but VPP has no gdpi plugin (gencore-vpp-plugin-gdpi); applications are not classified")
 		}
