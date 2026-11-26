@@ -340,7 +340,7 @@ func TestRulesetTooLargeForMemory(t *testing.T) {
 	if e := m.Status()[0].Error; !strings.Contains(e, "not enough memory") || len(run.calls) != 0 {
 		t.Fatalf("error %q, calls %v", e, run.calls)
 	}
-	if got := RulesetMemory(21540) >> 20; got < 550 || got > 650 {
+	if got := RulesetMemory(53084) >> 20; got < 400 || got > 520 {
 		t.Fatalf("estimate for the lab measurement: %d MiB", got)
 	}
 }

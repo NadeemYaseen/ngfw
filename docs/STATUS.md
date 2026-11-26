@@ -27,14 +27,14 @@ Update at the end of every working session. Newest entry first.
     application identification and IDS alerts, and it heals after a VPP restart.
   - ADRs 0001–0038.
 - **Next actions (Demo B, proposed):**
-  1. Product owner: Q14, the nDPI licence path (ADR-0031). ADR-0035 is accepted, after the review
-     against industry practice (addendum).
+  1. Product owner: the remaining open questions (Q1–Q13). Q14 and the ADR-0035/0036/0037
+     review points were decided by industry practice (OPEN-QUESTIONS, Resolved, 2026-11-26).
   2. IDS-03: memif transport works (2.96 Gbit/s inline on the lab vs 1.84 on TAP); next are
      several queues and workers, CPUs from the hardware profile (IDS-01), then PERF-04 on
      LAB-01. Fail-open now meets the 100 ms target (ADR-0035 addendum).
-  3. Product owner: review ADR-0036 (alert spool) and ADR-0037 (ruleset manager), and the
-     appliance memory sizing they imply: Suricata needs about 1.4 GB to load the full ET Open
-     (IDS-01 hardware profiles).
+  3. IDS-01 hardware profiles: reserve Suricata's CPUs (memif) and memory. The full ET Open
+     with Vectorscan takes about 0.45 GB, and a reload without interruption needs about as
+     much again free.
   4. IDS-06 follow-ups: Central-signed rulesets over TUF, per-SID enable/disable, IDS-07
      licence audit (GPL SIDs, NOTICE). Alert deduplication in ClickHouse (ADR-0036 delivers
      at least once).
@@ -150,6 +150,13 @@ Update at the end of every working session. Newest entry first.
     inspected rule and passes under a rule without a profile.
   - "Busy" is a setting of its own (`security.ips_fail_open_busy`, default drop), apart from
     "down" (`security.ips_fail_closed`), as Cisco and Fortinet do.
+- **Rest of the review by industry practice.**
+  - EVE spool for every event type, as shippers tail `eve.json` (ADR-0036 addendum).
+  - suricata-update style per-SID overrides (disable, enable, drop, plus alert exceptions).
+  - Suricata built with Vectorscan: the full ET Open (53,084 rules) loads in 449 MB instead of
+    over 723 MB, and runs on the lab VM. The smoke test passes with all of it: 35,879 drops,
+    0.45 Gbit/s inline (ADR-0037 addendum).
+  - Q14 decided: nDPI 5.0 now, own extractors later (DPI-08, ADR-0031 addendum).
 - **Smaller fixes.** The smoke test no longer pipes ssh into `grep -q` under `pipefail`. Demo
   test servers restart per run, because a dropped flow holds a one-connection `nc`.
 

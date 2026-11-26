@@ -60,6 +60,11 @@ outputs:
         - dns
         - tls
         - http
+mpm-algo: hs
+spm-algo: hs
+detect:
+  sgh-mpm-caching: yes
+  sgh-mpm-caching-path: /var/lib/gencore/suricata/cache
 default-rule-path: /var/lib/gencore/suricata/rules
 rule-files:
   - gencore.rules

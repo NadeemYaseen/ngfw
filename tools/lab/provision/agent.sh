@@ -155,12 +155,7 @@ print(json.dumps({
                             "translate": {"interface": "wan"}}],
              "defaults": {"inter_zone_action": "deny"}},
   "vpn": {}, "ha": {"mode": "standalone"},
-  "security": {"dpi": {}, **({"ips_profiles": [{"name": "detect", "mode": "ips" if gsteer else "ids", **({"drop_on_severity": 1} if gsteer else {}),
-                                                            # ~4.6k ET Open rules: the full set (53k) needs more memory than the lab VM has
-                                                            **({"categories": ["emerging-exploit", "emerging-web_server", "emerging-attack_response",
-                                                                               "emerging-web_client", "emerging-scan", "emerging-user_agents", "emerging-sql",
-                                                                               "emerging-shellcode", "emerging-dos", "emerging-coinminer",
-                                                                               "emerging-current_events"]} if et else {})}],
+  "security": {"dpi": {}, **({"ips_profiles": [{"name": "detect", "mode": "ips" if gsteer else "ids", **({"drop_on_severity": 1} if gsteer else {})}],
                                        # ET Open through the ruleset manager (ADR-0037); LAB_NO_ET=1 leaves it out
                                        **({"feeds": [{"name": "et-open", "type": "suricata-rules",
                                                       "url": "https://rules.emergingthreats.net/open/suricata-7.0.3/emerging.rules.tar.gz"}]} if et else {})}

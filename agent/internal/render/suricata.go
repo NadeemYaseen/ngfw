@@ -53,6 +53,9 @@ type Suricata struct {
 // SuricataCommandSocket is Suricata's unix command socket (the ruleset manager reloads through it).
 const SuricataCommandSocket = "/run/gencore-suricata/command.socket"
 
+// MPMCacheDir keeps Suricata's compiled pattern databases between starts.
+const MPMCacheDir = "/var/lib/gencore/suricata/cache"
+
 // AlertRotateInterval is how often Suricata starts a new alert spool file.
 const AlertRotateInterval = "10m"
 
@@ -324,6 +327,14 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 	w("        - dns")
 	w("        - tls")
 	w("        - http")
+	// Vectorscan (Hyperscan) pattern matching, as Suricata's tuning guide recommends: the full
+	// ET Open loads in 449 MB instead of over 720 MB with the default matcher (lab, ADR-0037
+	// addendum). Its compiled databases are cached so restarts skip most of the compile.
+	w("mpm-algo: hs")
+	w("spm-algo: hs")
+	w("detect:")
+	w("  sgh-mpm-caching: yes")
+	w("  sgh-mpm-caching-path: %s", MPMCacheDir)
 	w("default-rule-path: %s", s.rules())
 	w("rule-files:")
 	for _, f := range ruleFiles {

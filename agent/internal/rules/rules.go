@@ -625,10 +625,10 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 	return nil
 }
 
-// RulesetMemory estimates the memory Suricata 8 needs to load n rules: measured on the lab
-// (21,540 ET Open rules peaked at 618 MB; the full 53,084 did not fit in 845 MB), about
-// 100 MiB plus 24 KiB per rule (ADR-0037 addendum).
-func RulesetMemory(n int) int64 { return 100<<20 + int64(n)*24<<10 }
+// RulesetMemory estimates the memory Suricata 8 with Vectorscan needs to load n rules: measured
+// on the lab, the full ET Open (53,084 rules) peaked at 449 MB, so about 100 MiB plus 7 KiB per
+// rule (ADR-0037 addendum; the default matcher needed over three times as much).
+func RulesetMemory(n int) int64 { return 100<<20 + int64(n)*7<<10 }
 
 // memAvailable reads MemAvailable from /proc/meminfo (0 when unknown).
 func memAvailable() int64 {

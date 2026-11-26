@@ -38,6 +38,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 |---|---|---|---|---|
 | Suricata | 8.0.x | GPL-2.0-only | separate process; memif/DPDK capture; EVE JSON over unix socket | approved (process boundary) |
 | DPDK (Debian trixie packages, librte-*) | 24.11 (Debian's) | BSD-3-Clause | linked dynamically by the gencore-suricata build for its DPDK capture (net_memif PMD, ring mempool driver; IDS-03); runtime packages from Debian, not bundled | approved |
+| Vectorscan (libhs, Hyperscan fork) | 5.4.11 (Debian's) | BSD-3-Clause | dynamic link from Suricata (pattern matcher `mpm-algo: hs`, which Suricata recommends; ADR-0037 addendum); chosen over Intel Hyperscan, whose releases after 5.4 are no longer open source (unverified) | approved |
 | libnuma (numactl) | 2.0.x (Debian's) | LGPL-2.1-only | dynamic link from Suricata's DPDK build (inside the GPL process) | approved (dynamic) |
 | libdaq (for optional Snort path) | 3.x | GPL-2.0 | not shipped in v1 | deferred |
 | Zeek | 7.x | BSD-3-Clause | separate process, optional | approved (Phase 3) |

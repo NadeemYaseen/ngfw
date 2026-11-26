@@ -62,3 +62,27 @@ already published under LGPL-3.0 stays under LGPL-3.0.
 - New open question Q14: stay on 5.0 and maintain those dissectors ourselves, write our own
   extractors (above), or buy the ntop licence (needs an exception to the constraint).
 - ADR-0005 remains in force; this ADR narrows its version choice.
+
+## Addendum 2026-11-26: Q14 decided by industry practice
+
+- **The product owner asked that open review points follow industry practice.**
+  - Leading NGFW vendors own their application-identification engine: Palo Alto Networks
+    App-ID, Fortinet application control.
+  - Others license a commercial DPI engine. Enea, which sells Qosmos ixEngine, claims that 75%
+    of the vendors who embed commercial traffic classification use it. That is a vendor claim,
+    unverified.
+  - Licensing is excluded by the "nothing that must be bought" constraint, so the
+    industry-practice path open to Gencore is to own the engine.
+- **Decision.** Q14 option (a) now, option (b) as the long-term path:
+  - stay on nDPI 5.0 (LGPL-3.0, dynamically linked), maintaining the TLS, QUIC, DNS and DHCP
+    dissectors ourselves under LGPL and publishing fixes;
+  - write Gencore TLS, QUIC, DNS and DHCP metadata extractors, which also serve TLS inspection
+    and FQDN objects. With them, gdpi can move to nDPI 6.x's LGPL core without the
+    dual-licensed dissectors.
+
+  Option (c), the ntop licence, is not taken. Tracked as task DPI-08.
+
+Sources:
+
+- [Enea: DPI for next-generation firewalls](https://www.enea.com/solutions/deep-packet-inspection-traffic-intelligence/cybersecurity/next-generation-firewalls/)
+- [Enea Qosmos: networking vendors](https://www.enea.com/solutions/dpi-traffic-intelligence/networking/)

@@ -94,6 +94,7 @@ Owner column is filled when staffing is known.
 | DPI-05 | DPI records export: Gencore IPFIX enterprise IEs (PEN) or shm ring to agent; one record per flow at classification and at end. 2026-11-26 (ADR-0032 §3): one IPFIX record per classified flow via exporter 0 (domain 2, port 4740, enterprise IEs under the lab PEN); the agent joins it to flowprobe records by 5-tuple; `flows.app/app_category/sni/dpi_risks` filled in ClickHouse (Demo A `apps`). Open: end-of-flow record, real PEN (Q7) | 2 | M | DPI-03, TEL-02 | doing |
 | DPI-06 | Custom app signatures (nDPI custom protocols file) managed from UI/Central; signature update pipeline | 3 | S | DPI-03 | todo |
 | DPI-07 | Performance tuning & fuzzing (packet fuzz into nDPI boundaries), memory caps, bypass for unclassifiable after N packets. 2026-11-26: flow-owner handoff for multi-worker correctness (ADR-0032 addendum); classified in the lab with 2 workers. Open: handoff cost on real hardware (PERF), fuzzing, memory caps | 2 | M | DPI-02 | doing |
+| DPI-08 | Gencore TLS/QUIC/DNS/DHCP metadata extractors (SNI, ALPN, QUIC SNI, DNS query/answers, DHCP options) as the long-term replacement for nDPI's dual-licensed dissectors, so gdpi can track nDPI 6.x's LGPL core (Q14 decided 2026-11-26, ADR-0031 addendum); also feeds TLS inspection and FQDN objects | 3 | L | DPI-02 | todo |
 
 ## IDS — Suricata integration (gsteer)
 

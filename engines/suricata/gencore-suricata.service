@@ -11,7 +11,7 @@ Type=simple
 RuntimeDirectory=gencore-suricata
 LogsDirectory=gencore-suricata
 # Managed rulesets may not be downloaded yet (IDS-06); Suricata refuses missing rule files.
-ExecStartPre=/usr/bin/install -d -m 0755 /var/lib/gencore/suricata/rules
+ExecStartPre=/usr/bin/install -d -m 0755 /var/lib/gencore/suricata/rules /var/lib/gencore/suricata/cache
 ExecStartPre=/bin/sh -c 'for f in gencore.rules local.rules; do [ -e /var/lib/gencore/suricata/rules/$$f ] || : > /var/lib/gencore/suricata/rules/$$f; done'
 # The TAPs are created by the agent's VPP renderer when an IDS/IPS profile is in use: wait for
 # every capture interface the configuration names, then bring it up without IPv6 (the kernel

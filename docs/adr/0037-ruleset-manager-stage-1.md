@@ -107,3 +107,39 @@ their headers; licence policy). It ships as a tarball of `<category>.rules` file
     TAP, 4 vCPUs), against 1.84 Gbit/s with the four demo rules.
 - **Sizing (unverified beyond the lab).** The full ET Open needs about 1.4 GB for Suricata's
   load peak. Hardware profiles should reserve memory for it (IDS-01).
+
+## Addendum 2026-11-26: review against industry practice
+
+- **Rule management follows suricata-update** (OISF's tool). It applies `disable.conf`,
+  `enable.conf`, `drop.conf` and `modify.conf` in that order, then tests and reloads.
+  - IPS profiles get `disable_sids`, `enable_sids` (loads rules the feed ships commented out)
+    and `drop_sids`, applied in that order.
+  - `alert_sids` are per-signature exceptions that never drop, as PAN-OS threat exceptions
+    are.
+  - Several profiles in use are combined, as for categories. `modify` is not offered: rewriting
+    rule text is left to `local.rules`.
+- **Vectorscan pattern matching.**
+  - Suricata's tuning guide: "On supported platforms, Hyperscan is the best option".
+  - The build links Debian's Vectorscan 5.4.11 (BSD-3-Clause, the maintained Hyperscan fork,
+    also on ARM). The configuration sets `mpm-algo: hs` and `spm-algo: hs`, and caches the
+    compiled databases in `/var/lib/gencore/suricata/cache`.
+- **Measured (KVM lab, full ET Open, 53,084 rules).**
+  - Load peak: 449 MB with Vectorscan; the default matcher was OOM-killed beyond 723 MB.
+  - Load time: 29 s, and 18 s with the cache.
+  - Installed live: 35,879 alerts became drops at `drop_on_severity: 1`. The smoke test
+    passes, and inline throughput is 0.45 Gbit/s on the TAP transport.
+  - The memory estimate is now 100 MiB plus 7 KiB per rule.
+- **Sizing for updates without interruption.** A live reload holds the old and the new detect
+  engine at once.
+  - On the lab VM, with the full ET Open running (443 MB) and 201 MB free, the next reload of
+    the same size is refused by the memory guard, and the running ruleset stays.
+  - Appliances need free memory of about one ruleset's footprint beyond the running engine:
+    about 0.5 GB for the full ET Open with Vectorscan. Hardware profiles (IDS-01) should
+    reserve it.
+
+Sources:
+
+- [OISF suricata-update: Update](https://suricata-update.readthedocs.io/en/latest/update.html)
+- [Suricata: Hyperscan](https://docs.suricata.io/en/latest/performance/hyperscan.html)
+- [Suricata: performance](https://docs.suricata.io/en/latest/performance/index.html)
+- [Palo Alto Networks: Vulnerability Protection profiles and exceptions](https://docs.paloaltonetworks.com/network-security/security-policy/administration/security-profiles/security-profile-vulnerability-protection)

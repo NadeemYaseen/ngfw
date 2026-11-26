@@ -1,7 +1,8 @@
 # Builds the pinned Suricata (GPL-2.0, run as a separate process; licence policy) into a .deb:
 #   engines/suricata/build.sh   →   engines/out/gencore-suricata_<version>-<rev>_amd64.deb
 # Capture: af-packet (ADR-0033, ADR-0035) and DPDK, whose memif PMD connects to VPP (IDS-03).
-# DPDK is Debian's (BSD-3-Clause, dynamically linked).
+# DPDK is Debian's (BSD-3-Clause, dynamically linked). The pattern matcher is Vectorscan (Hyperscan
+# fork, BSD-3-Clause), which Suricata's tuning guide recommends over its default (ADR-0037).
 FROM debian:trixie AS build
 ARG SURICATA_TARBALL
 ARG SURICATA_SHA256
@@ -9,7 +10,7 @@ ARG GENCORE_REV=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential autoconf automake libtool pkg-config rustc cargo cbindgen curl ca-certificates \
       libpcre2-dev libyaml-dev libjansson-dev libpcap-dev libcap-ng-dev libmagic-dev liblz4-dev zlib1g-dev \
-      dpdk-dev libnuma-dev \
+      dpdk-dev libnuma-dev libvectorscan-dev \
  && rm -rf /var/lib/apt/lists/*
 RUN curl -sfL -o /tmp/suricata.tar.gz "$SURICATA_TARBALL" \
  && echo "$SURICATA_SHA256  /tmp/suricata.tar.gz" | sha256sum -c - \

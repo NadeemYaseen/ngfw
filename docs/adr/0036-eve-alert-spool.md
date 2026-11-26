@@ -65,3 +65,22 @@ strftime in `filename`), and several `eve-log` outputs can run side by side.
   - validation runs disable the spool output (`--set outputs.0.eve-log.enabled=no`);
   - the consumer finishes a file only once a newer file has data. Empty files in between are
     removed as strays.
+
+## Addendum 2026-11-26: review against industry practice
+
+- **File plus cursor is the standard.** Log shippers tail Suricata's `eve.json` and keep read
+  offsets in a registry: Elastic's Filebeat Suricata module, with at-least-once delivery,
+  where events not yet acknowledged are resent after a restart. Our spool and cursor are the
+  same model, with the same guarantee. Accepted.
+- **Every event type goes through the file,** as with `eve.json` and its shippers. The spool
+  now carries alert, DNS, TLS and HTTP records (`eve-%Y-%m-%d-%H%M%S.json`). The socket output
+  is used only when the agent does not run Suricata.
+  - The unread bound is 1 GiB, about 30 minutes at 1,000 records/s.
+  - Files of the earlier alerts-only spool are still read, in time order.
+- Duplicates after a crash are possible, as with Filebeat. Deduplication on a fingerprint stays
+  a follow-up.
+
+Sources:
+
+- [Elastic: Filebeat Suricata module](https://www.elastic.co/guide/en/beats/filebeat/current/filebeat-module-suricata.html)
+- [Elastic forum: Filebeat's at-least-once semantics and registry](https://discuss.elastic.co/t/filebeat-need-restart-to-send-logs-and-his-logs-they-are-duplicate/106718)
