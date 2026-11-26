@@ -77,8 +77,26 @@ func (s Systemd) ReloadOrRestart(ctx context.Context, unit string) error {
 	return s.do(ctx, "reload-or-restart", unit)
 }
 
+// TryRestart restarts a unit that is running and leaves a stopped one alone.
+func (s Systemd) TryRestart(ctx context.Context, unit string) error {
+	return s.do(ctx, "try-restart", unit)
+}
+
 // Start implements ServiceManager.
 func (s Systemd) Start(ctx context.Context, unit string) error { return s.do(ctx, "start", unit) }
 
-// Stop implements ServiceManager.
-func (s Systemd) Stop(ctx context.Context, unit string) error { return s.do(ctx, "stop", unit) }
+// Stop implements ServiceManager. A unit that is not installed counts as stopped: an appliance
+// without an engine's package (the lab, a model without that feature) can still commit a
+// configuration that leaves the engine off.
+func (s Systemd) Stop(ctx context.Context, unit string) error {
+	err := s.do(ctx, "stop", unit)
+	var ec interface{ ExitCode() int }
+	if errors.As(err, &ec) && ec.ExitCode() == systemctlNotLoaded {
+		return nil
+	}
+	return err
+}
+
+// systemctlNotLoaded is systemctl's exit status for an unknown unit (LSB "program is not
+// installed").
+const systemctlNotLoaded = 5

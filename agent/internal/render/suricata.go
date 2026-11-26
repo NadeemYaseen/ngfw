@@ -221,7 +221,13 @@ func (s Suricata) Validate(ctx context.Context, run Runner, root string, _ *Outp
 			return err
 		}
 	}
-	return runValidator(ctx, run, "suricata", "-T", "-c", filepath.Join(root, s.dir(), "suricata.yaml"),
+	// default-log-dir is created by the unit (LogsDirectory), so it may not exist before the first
+	// start; suricata -T refuses a missing log directory.
+	logs := filepath.Join(root, "log")
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		return err
+	}
+	return runValidator(ctx, run, "suricata", "-T", "-l", logs, "-c", filepath.Join(root, s.dir(), "suricata.yaml"),
 		"--set", "threshold-file="+filepath.Join(root, s.dir(), "threshold.config"),
 		"--set", "default-rule-path="+staged)
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,6 +38,11 @@ type Options struct {
 	OnDrift func(ops []Op)
 	// Flows enables flow export to the agent's collector (ADR-0029).
 	Flows FlowOptions
+	// OnIDSCreated is called after a reconcile that (re)created the IDS mirror TAP: an IDS engine
+	// already capturing on the previous TAP must reopen it (af-packet stays bound to the deleted
+	// interface; lab run 2026-11-26, ADR-0033 addendum). It runs with the renderer's lock held, so
+	// it must return quickly and not call back into the renderer.
+	OnIDSCreated func()
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -161,6 +167,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []
 			r.observed.Store(&obs)
 			r.zones.Store(&zones)
 			r.origins.Store(newAppliedRules(cfg, want))
+			if r.opts.OnIDSCreated != nil && slices.ContainsFunc(ops, func(o Op) bool { return o.Kind == OpAddIDS }) {
+				r.opts.OnIDSCreated()
+			}
 		}
 	}()
 	dp, err := r.opts.Dataplane()

@@ -362,6 +362,30 @@ func TestNewRejectsDuplicates(t *testing.T) {
 	}
 }
 
+type exitErr int
+
+func (e exitErr) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+func (e exitErr) ExitCode() int { return int(e) }
+
+type exitRunner struct{ code int }
+
+func (r exitRunner) Run(context.Context, string, ...string) ([]byte, error) {
+	return []byte("Unit x.service not loaded."), exitErr(r.code)
+}
+
+func TestStopToleratesMissingUnit(t *testing.T) {
+	ctx := context.Background()
+	if err := (Systemd{Runner: exitRunner{5}}).Stop(ctx, "frr.service"); err != nil {
+		t.Fatalf("missing unit not treated as stopped: %v", err)
+	}
+	if err := (Systemd{Runner: exitRunner{1}}).Stop(ctx, "frr.service"); err == nil {
+		t.Fatal("stop failure swallowed")
+	}
+	if err := (Systemd{Runner: exitRunner{5}}).ReloadOrRestart(ctx, "frr.service"); err == nil {
+		t.Fatal("reload of a missing unit accepted")
+	}
+}
+
 func withIPsec(t *testing.T) *appconfig.Config {
 	t.Helper()
 	cfg := example(t)

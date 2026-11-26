@@ -1,6 +1,11 @@
 package render
 
 import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,5 +60,46 @@ func TestSuricataGolden(t *testing.T) {
 	}
 	if _, err := (Suricata{EVESocket: "/run/x.sock\nfilename: /etc/passwd"}).Render(&Context{Config: cfg, Net: NewNetInfo(cfg)}); err == nil {
 		t.Error("a path with a newline must be refused")
+	}
+}
+
+type argRunner struct {
+	args []string
+	ok   func(args []string) error
+}
+
+func (r *argRunner) Run(_ context.Context, _ string, args ...string) ([]byte, error) {
+	r.args = args
+	return nil, r.ok(args)
+}
+
+// suricata -T must find everything it needs before the unit ever ran: an existing log directory
+// (LogsDirectory is created at first start, lab run 2026-11-26) and the rule files.
+func TestSuricataValidateStandsAlone(t *testing.T) {
+	root := t.TempDir()
+	rules := filepath.Join(t.TempDir(), "rules") // not created: no ruleset downloaded yet
+	s := Suricata{EVESocket: "/run/eve.sock", RulesDir: rules}
+	run := &argRunner{ok: func(args []string) error {
+		for i, a := range args {
+			if a == "-l" {
+				if st, err := os.Stat(args[i+1]); err != nil || !st.IsDir() {
+					return fmt.Errorf("log dir %s: %v", args[i+1], err)
+				}
+			}
+			if v, ok := strings.CutPrefix(a, "default-rule-path="); ok {
+				for _, f := range ruleFiles {
+					if _, err := os.Stat(filepath.Join(v, f)); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	}}
+	if err := s.Validate(context.Background(), run, root, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(run.args, "-l") {
+		t.Fatalf("no -l: %v", run.args)
 	}
 }

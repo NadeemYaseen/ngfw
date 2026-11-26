@@ -61,3 +61,25 @@ func TestIDSModes(t *testing.T) {
 		t.Fatalf("want a mirror warning and IDS on: %v %+v", probs, st.IDS)
 	}
 }
+
+// A VPP restart recreates the TAP: the IDS engine must be told, so it captures on the new one.
+func TestIDSCreatedHook(t *testing.T) {
+	ctx := context.Background()
+	fake := NewFakeDataplane("eth1", "eth2")
+	created := 0
+	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil },
+		OnIDSCreated: func() { created++ }})
+	if err := r.Apply(ctx, idsConfig("ids"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if created != 1 {
+		t.Fatalf("first apply: hook called %d times", created)
+	}
+	if _, err := r.Resync(ctx); err != nil || created != 1 {
+		t.Fatalf("no-op resync: hook called %d times (err %v)", created, err)
+	}
+	fake = NewFakeDataplane("eth1", "eth2") // VPP restarted: empty again
+	if _, err := r.Resync(ctx); err != nil || created != 2 {
+		t.Fatalf("resync after restart: hook called %d times (err %v)", created, err)
+	}
+}

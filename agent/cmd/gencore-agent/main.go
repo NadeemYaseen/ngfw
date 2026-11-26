@@ -545,6 +545,23 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			}
 			return nil, vpprender.ErrUnavailable
 		},
+		OnIDSCreated: func() {
+			if !cfg.Renderers.Enabled {
+				return // the operator runs Suricata (Demo A script); it must reopen the TAP itself
+			}
+			// A Suricata already running captures on the previous TAP: restart it. A stopped one
+			// is left to the engine pipeline, which starts it after VPP in the same commit.
+			go func() {
+				unit := render.Suricata{}.Unit()
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				if err := (render.Systemd{Runner: render.ExecRunner{}}).TryRestart(ctx, unit); err != nil {
+					log.Warn("IDS mirror recreated but the IDS engine could not be restarted", "unit", unit, "err", err)
+					return
+				}
+				log.Info("IDS mirror recreated; IDS engine restarted to capture on it", "unit", unit)
+			}()
+		},
 		OnDrift: func(ops []vpprender.Op) {
 			names := make([]string, 0, len(ops))
 			for _, o := range ops {
