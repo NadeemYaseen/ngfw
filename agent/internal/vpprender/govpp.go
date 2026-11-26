@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"go.fd.io/govpp/adapter"
 	"go.fd.io/govpp/api"
 
 	"github.com/gencore/ngfw/agent/internal/vppapi/acl"
@@ -176,11 +177,15 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	g.index, g.names = index, names
 	g.mu.Unlock()
 	hosts := map[interface_types.InterfaceIndex]string{}
-	as, err := afpacket.NewServiceClient(g.conn).AfPacketDump(ctx, &afpacket.AfPacketDump{})
-	if err != nil {
-		return nil, err
-	}
-	afs, err := collect(as.Recv)
+	// A DPDK-only appliance does not load the af_packet plugin (and may omit dhcp): no such
+	// interfaces then, rather than a failed readback (first lab run on DPDK, 2026-11-26).
+	afs, err := dumpOptional(func() ([]*afpacket.AfPacketDetails, error) {
+		as, err := afpacket.NewServiceClient(g.conn).AfPacketDump(ctx, &afpacket.AfPacketDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(as.Recv)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("af_packet_dump: %w", err)
 	}
@@ -188,11 +193,13 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		hosts[a.SwIfIndex] = a.HostIfName
 	}
 	dhcpOn := map[interface_types.InterfaceIndex]bool{}
-	dcs, err := dhcp.NewServiceClient(g.conn).DHCPClientDump(ctx, &dhcp.DHCPClientDump{})
-	if err != nil {
-		return nil, err
-	}
-	clients, err := collect(dcs.Recv)
+	clients, err := dumpOptional(func() ([]*dhcp.DHCPClientDetails, error) {
+		dcs, err := dhcp.NewServiceClient(g.conn).DHCPClientDump(ctx, &dhcp.DHCPClientDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(dcs.Recv)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("dhcp_client_dump: %w", err)
 	}
@@ -494,6 +501,9 @@ func (g *GoVPP) addInterface(ctx context.Context, i Interface) error {
 		r, err := afpacket.NewServiceClient(g.conn).AfPacketCreateV3(ctx, &afpacket.AfPacketCreateV3{Mode: afpacket.AF_PACKET_API_MODE_ETHERNET,
 			HostIfName: i.Port, UseRandomHwAddr: true, NumRxQueues: 1, NumTxQueues: 1,
 			Flags: afpacket.AF_PACKET_API_FLAG_QDISC_BYPASS | afpacket.AF_PACKET_API_FLAG_CKSUM_GSO})
+		if isUnknownMsg(err) {
+			return fmt.Errorf("af_packet on %s: VPP has no af_packet plugin (startup.conf plugins)", i.Port)
+		}
 		if err != nil {
 			return fmt.Errorf("af_packet on %s: %w", i.Port, err)
 		}
@@ -951,4 +961,19 @@ func (g *GoVPP) CloseNATSession(ctx context.Context, proto uint8, inside, remote
 	_, err := nat.NewServiceClient(g.conn).Nat44DelSession(ctx, &nat.Nat44DelSession{Address: inside.Addr().As4(), Protocol: proto, Port: inside.Port(),
 		Flags: nat_types.NAT_IS_INSIDE | nat_types.NAT_IS_EXT_HOST_VALID, ExtHostAddress: remote.Addr().As4(), ExtHostPort: remote.Port()})
 	return err
+}
+
+// dumpOptional runs a dump from a plugin that may not be loaded; an unknown message means none.
+func dumpOptional[T any](dump func() ([]T, error)) ([]T, error) {
+	r, err := dump()
+	if isUnknownMsg(err) {
+		return nil, nil
+	}
+	return r, err
+}
+
+// isUnknownMsg reports whether VPP does not know a message, i.e. its plugin is not loaded.
+func isUnknownMsg(err error) bool {
+	var u *adapter.UnknownMsgError
+	return errors.As(err, &u)
 }

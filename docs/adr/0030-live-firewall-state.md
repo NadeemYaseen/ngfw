@@ -62,3 +62,19 @@ On our VPP 26.10 build we measured what each one exposes:
   need sampling into ClickHouse (a follow-up).
 - The UI policy table can show hits per rule (UI-04), and a connections page can list and close
   NAT'd connections. Both are follow-ups.
+
+## Addendum 2026-11-26: preamble counts include masqueraded return traffic
+
+Measured on the KVM lab, where the agent programs VPP 26.10 on DPDK virtio ports. After an iperf3
+run, *Appliance and infrastructure traffic* (`preamble`) showed 8 M hits, and *LAN to WAN* showed 6.
+
+- **Why.** Return packets of a masqueraded connection arrive addressed to the WAN address. The
+  WAN input ACL runs before nat44-ed translates them back, so they match the preamble's "to own
+  addresses" entry (ADR-0027 §4) instead of an existing session.
+- **Effect.** Security is unchanged: the LAN output ACL still enforces the policy after
+  translation. Allow-rule hits still mean connections opened. Only the preamble count is
+  inflated: it is roughly "packets to or from the appliance's addresses, including NAT return
+  traffic".
+- **UI and API.** The preamble is not shown as a rule in the policy table; it appears in the API
+  with id `preamble`.
+- **Fix.** gfw v2 (FW-08) runs one session table before NAT and removes the effect.

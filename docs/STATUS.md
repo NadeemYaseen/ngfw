@@ -50,6 +50,9 @@ Update at the end of every working session. Newest entry first.
   - The virtio NICs now have `iommu`/`ats` (DPDK control queue hang), and the VPP heap is 1 GB on
     normal pages. **Smoke test passes:** ICMP, NAT, ACL, iperf3 9.3 Gbit/s (nested virtio, lab
     only).
+  - `lab.sh agent`: gencore-agent programs the lab's DPDK VPP through its API, and the smoke test
+    passes with it. Fixed on the way: readback no longer needs the af_packet plugin
+    (`dumpOptional`).
 
 ### 2026-11-25 — Demo A plan and the VPP renderer core (Claude)
 
@@ -270,7 +273,17 @@ Update at the end of every working session. Newest entry first.
   **The smoke test passes on .59** (2026-11-26): ICMP through the appliance, NAT44 sessions, ACL,
   and iperf3 at 9.3 Gbit/s through VPP with DPDK on nested virtio. That throughput figure is a lab
   number, not a performance claim. The smoke test now waits up to 30 s for the links after a VPP
-  start. Next: run gencore-agent on the lab appliance with DPDK ports (agent `dataplane.ports`).
+  start.
+
+  **gencore-agent now drives the lab data plane** (`lab.sh agent`, `provision/agent.sh`). VPP
+  starts without the static `lab.vpp`, the agent runs standalone with `device` ports lan and wan,
+  and the lab policy is committed through the agent API.
+  - The smoke test passes again (iperf3 9.2 Gbit/s).
+  - Server → client is blocked by the default deny.
+  - Rule hits and connections work on DPDK.
+  - **Product bug found:** readback required the af_packet plugin, which a DPDK-only appliance
+    does not load. Absent af_packet and dhcp plugins now mean "none".
+  - **Measured:** preamble hits include masqueraded return traffic (ADR-0030 addendum).
 - **Next:** finish the lab (VPP heap sizing, smoke test, then the agent on the appliance with
   DPDK `device` ports), the UI for rule hits and connections (UI-04), then Demo B
   (DPI-01/02, IDS-01..03).

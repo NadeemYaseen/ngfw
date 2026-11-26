@@ -3,6 +3,7 @@
 #
 #   tools/lab/lab.sh up [--with-trex]   define networks, build disks + cloud-init seeds, start VMs, wait for SSH
 #   tools/lab/lab.sh provision          install + configure VPP on the appliance (tools/lab/provision/appliance.sh)
+#   tools/lab/lab.sh agent              hand VPP to gencore-agent and commit the lab policy via its API (provision/agent.sh)
 #   tools/lab/lab.sh test               run tools/lab/smoke-test.sh
 #   tools/lab/lab.sh status             show domains, networks, addresses
 #   tools/lab/lab.sh ssh <vm> [cmd]     ssh into client|appliance|server|trex over the mgmt network
@@ -248,6 +249,26 @@ cmd_provision() {
       RX_QUEUES=$APPLIANCE_QUEUES bash /tmp/appliance.sh"
 }
 
+# Hand the appliance's VPP to gencore-agent and commit the lab policy through its API (AGT-03).
+# The binary comes from AGENT_BIN, or is built here when Go is installed.
+cmd_agent() {
+  local ip="$IP_MGMT_appliance" bin=${AGENT_BIN:-}
+  if [ -z "$bin" ]; then
+    local go; go=$(command -v go || echo "$HOME/.local/go/bin/go")
+    [ -x "$go" ] || die "no Go toolchain: build agent/cmd/gencore-agent for linux/amd64 and set AGENT_BIN"
+    bin=$(mktemp -d)/gencore-agent
+    log "building gencore-agent"
+    (cd "$repo" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 "$go" build -o "$bin" ./agent/cmd/gencore-agent)
+  fi
+  [ -f "$bin" ] || die "AGENT_BIN $bin not found"
+  # shellcheck disable=SC2086
+  scp $SSH_OPTS -q "$bin" "gencore@$ip:/tmp/gencore-agent"
+  # shellcheck disable=SC2086
+  scp $SSH_OPTS -q "$here/provision/agent.sh" "gencore@$ip:/tmp/agent.sh"
+  # shellcheck disable=SC2086
+  ssh $SSH_OPTS "gencore@$ip" "chmod +x /tmp/gencore-agent && sudo env IP_LAN=$IP_LAN_appliance IP_WAN=$IP_WAN_appliance bash /tmp/agent.sh"
+}
+
 cmd_test() { exec "$here/smoke-test.sh"; }
 
 cmd_status() {
@@ -291,12 +312,13 @@ main() {
   case "$cmd" in
     up)        [ "${1:-}" = "--with-trex" ] && { WITH_TREX=1; VMS+=(trex); }; cmd_up;;
     provision) cmd_provision;;
+    agent)     cmd_agent;;
     test)      cmd_test;;
     status)    cmd_status;;
     ssh)       cmd_ssh "$@";;
     console)   cmd_console "$@";;
     down)      cmd_down "$@";;
-    *)         sed -n '2,13p' "$0"; exit 1;;
+    *)         sed -n '2,14p' "$0"; exit 1;;
   esac
 }
 main "$@"
