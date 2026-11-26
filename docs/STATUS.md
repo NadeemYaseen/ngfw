@@ -93,6 +93,17 @@ Update at the end of every working session. Newest entry first.
   - Full smoke test passes, 1.9–2.1 Gbit/s with inline IPS and gdpi. It heals after a VPP-only
     restart.
   - Demo A `ids` shows alerts plus the blocked request. `apps` and allow/block-smtp still pass.
+- **Visibility.**
+  - API `GET /api/v1/firewall/inspection` reports gsteer's state, inspected interfaces and
+    counters.
+  - The readiness check `inspection` fails while Suricata passes nothing, which reaches Central
+    in the heartbeat.
+  - Metrics `gencore_inspection_healthy` and `gencore_inspection_packets_total{result}`.
+  - The Threats page has an Inspection card.
+  - Verified on the lab with Suricata stopped and started: healthy, then false with the
+    fail-open message, then healthy again.
+- **UI.** Policy › Profiles edits IPS profiles: Detect (ids) or Prevent (ips), categories,
+  suppressed SIDs; `drop_on_severity` is marked as not applied.
 - **Smaller fixes.** The smoke test no longer pipes ssh into `grep -q` under `pipefail`. Demo
   test servers restart per run, because a dropped flow holds a one-connection `nc`.
 

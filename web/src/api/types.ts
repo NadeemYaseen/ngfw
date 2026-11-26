@@ -507,6 +507,38 @@ export interface RuleHit {
   app_blocked?: number
 }
 
+/** GET /api/v1/firewall/inspection: IDS/IPS inspection through VPP gsteer (ADR-0035). */
+export interface InspectionCounters {
+  sent: number
+  parked: number
+  released: number
+  /** Originals Suricata did not pass: its drop verdicts. */
+  dropped: number
+  released_unhealthy: number
+  dropped_unhealthy: number
+  bypass_unhealthy: number
+  overflow: number
+  duplicate: number
+  gso: number
+  copy_fail: number
+  echo_unmatched: number
+  heartbeats: number
+}
+
+export interface Inspection {
+  /** VPP has the gsteer plugin. */
+  available: boolean
+  /** Some zone is inspected through gsteer. */
+  transport: boolean
+  /** Suricata passed a packet or heartbeat in the last 300 ms. */
+  healthy: boolean
+  fail_closed: boolean
+  timeout_ms: number
+  interfaces: Array<{ name: string; mode: 'copy' | 'inline' }>
+  counters: InspectionCounters
+  at: string
+}
+
 export interface RuleHitsInfo {
   rules: RuleHit[]
   at: string

@@ -15,6 +15,43 @@ type FirewallSource interface {
 	Connections(ctx context.Context) ([]Connection, error)
 	// CloseConnection ends one tracked connection.
 	CloseConnection(ctx context.Context, c ConnectionKey) error
+	// Inspection returns the state of inspection through gsteer (ADR-0035).
+	Inspection(ctx context.Context) (Inspection, error)
+}
+
+// Inspection is the live state of IDS/IPS inspection through VPP gsteer (ADR-0035).
+type Inspection struct {
+	Available  bool                 `json:"available" jsonschema:"description=VPP has the gsteer plugin; without it ids-mode profiles use the SPAN mirror (ADR-0033) and ips mode cannot be committed"`
+	Transport  bool                 `json:"transport" jsonschema:"description=The TAP pair to Suricata is set up: some zone is inspected"`
+	Healthy    bool                 `json:"healthy" jsonschema:"description=Suricata passed a packet or heartbeat in the last 300 ms"`
+	FailClosed bool                 `json:"fail_closed" jsonschema:"description=While Suricata is down inline traffic is dropped (true) or forwarded uninspected (false)"`
+	TimeoutMs  uint32               `json:"timeout_ms" jsonschema:"description=Verdict timeout: an original whose copy Suricata did not pass in time is dropped"`
+	Interfaces []InspectedInterface `json:"interfaces"`
+	Counters   InspectionCounters   `json:"counters"`
+	At         time.Time            `json:"at"`
+}
+
+// InspectedInterface is one interface gsteer inspects.
+type InspectedInterface struct {
+	Name string `json:"name"`
+	Mode string `json:"mode" jsonschema:"enum=copy,enum=inline,description=copy: IDS (a copy to Suricata); inline: IPS (forwarded once Suricata passes it)"`
+}
+
+// InspectionCounters are gsteer's counters since VPP started.
+type InspectionCounters struct {
+	Sent              uint64 `json:"sent" jsonschema:"description=Copies sent to Suricata"`
+	Parked            uint64 `json:"parked" jsonschema:"description=Originals held for Suricata's verdict (inline)"`
+	Released          uint64 `json:"released" jsonschema:"description=Originals forwarded when Suricata passed their copy"`
+	Dropped           uint64 `json:"dropped" jsonschema:"description=Originals dropped: Suricata did not pass the copy (its verdict)"`
+	ReleasedUnhealthy uint64 `json:"released_unhealthy" jsonschema:"description=Originals forwarded on timeout while Suricata was down (fail-open)"`
+	DroppedUnhealthy  uint64 `json:"dropped_unhealthy" jsonschema:"description=Packets dropped while Suricata was down (fail-closed)"`
+	BypassUnhealthy   uint64 `json:"bypass_unhealthy" jsonschema:"description=Packets forwarded uninspected while Suricata was down (fail-open)"`
+	Overflow          uint64 `json:"overflow" jsonschema:"description=Packets not parked because parking was full"`
+	Duplicate         uint64 `json:"duplicate" jsonschema:"description=Identical packets already parked, forwarded"`
+	GSO               uint64 `json:"gso" jsonschema:"description=GSO super-frames forwarded uninspected"`
+	CopyFail          uint64 `json:"copy_fail" jsonschema:"description=No buffer for the copy"`
+	EchoUnmatched     uint64 `json:"echo_unmatched" jsonschema:"description=Echoes without a parked original (copy mode)"`
+	Heartbeats        uint64 `json:"heartbeats" jsonschema:"description=Heartbeats returned by Suricata"`
 }
 
 // RuleHit is the use of one policy rule, or of a built-in part (preamble, intra-zone, default).
@@ -80,6 +117,18 @@ func (s *Server) handleRuleHits(_ http.ResponseWriter, r *http.Request, _ *Princ
 		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%v", err)
 	}
 	return RuleHitsInfo{Rules: hits, At: time.Now().UTC(), Note: "Counters start at zero when VPP starts."}, nil
+}
+
+func (s *Server) handleInspection(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	fw, err := s.firewall()
+	if err != nil {
+		return nil, err
+	}
+	in, err := fw.Inspection(r.Context())
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%v", err)
+	}
+	return in, nil
 }
 
 func (s *Server) handleConnections(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {

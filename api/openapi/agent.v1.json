@@ -2353,6 +2353,41 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/firewall/inspection": {
+      "get": {
+        "operationId": "firewall.inspection",
+        "summary": "State of IDS/IPS inspection in the data plane (gsteer)",
+        "description": "Whether Suricata is passing packets, which interfaces are inspected in copy (IDS) or inline (IPS) mode, and gsteer's counters since VPP started (ADR-0035). available=false when VPP has no gsteer plugin.",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inspection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/firewall/rule-hits": {
       "get": {
         "operationId": "firewall.rule_hits",
@@ -5058,6 +5093,120 @@
           "name",
           "remote_addr"
         ]
+      },
+      "InspectedInterface": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "copy",
+              "inline"
+            ],
+            "description": "copy: IDS (a copy to Suricata); inline: IPS (forwarded once Suricata passes it)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Inspection": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "VPP has the gsteer plugin; without it ids-mode profiles use the SPAN mirror (ADR-0033) and ips mode cannot be committed"
+          },
+          "transport": {
+            "type": "boolean",
+            "description": "The TAP pair to Suricata is set up: some zone is inspected"
+          },
+          "healthy": {
+            "type": "boolean",
+            "description": "Suricata passed a packet or heartbeat in the last 300 ms"
+          },
+          "fail_closed": {
+            "type": "boolean",
+            "description": "While Suricata is down inline traffic is dropped (true) or forwarded uninspected (false)"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "description": "Verdict timeout: an original whose copy Suricata did not pass in time is dropped"
+          },
+          "interfaces": {
+            "items": {
+              "$ref": "#/components/schemas/InspectedInterface"
+            },
+            "type": "array"
+          },
+          "counters": {
+            "$ref": "#/components/schemas/InspectionCounters"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "InspectionCounters": {
+        "properties": {
+          "sent": {
+            "type": "integer",
+            "description": "Copies sent to Suricata"
+          },
+          "parked": {
+            "type": "integer",
+            "description": "Originals held for Suricata's verdict (inline)"
+          },
+          "released": {
+            "type": "integer",
+            "description": "Originals forwarded when Suricata passed their copy"
+          },
+          "dropped": {
+            "type": "integer",
+            "description": "Originals dropped: Suricata did not pass the copy (its verdict)"
+          },
+          "released_unhealthy": {
+            "type": "integer",
+            "description": "Originals forwarded on timeout while Suricata was down (fail-open)"
+          },
+          "dropped_unhealthy": {
+            "type": "integer",
+            "description": "Packets dropped while Suricata was down (fail-closed)"
+          },
+          "bypass_unhealthy": {
+            "type": "integer",
+            "description": "Packets forwarded uninspected while Suricata was down (fail-open)"
+          },
+          "overflow": {
+            "type": "integer",
+            "description": "Packets not parked because parking was full"
+          },
+          "duplicate": {
+            "type": "integer",
+            "description": "Identical packets already parked"
+          },
+          "gso": {
+            "type": "integer",
+            "description": "GSO super-frames forwarded uninspected"
+          },
+          "copy_fail": {
+            "type": "integer",
+            "description": "No buffer for the copy"
+          },
+          "echo_unmatched": {
+            "type": "integer",
+            "description": "Echoes without a parked original (copy mode)"
+          },
+          "heartbeats": {
+            "type": "integer",
+            "description": "Heartbeats returned by Suricata"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "InstalledClass": {
         "properties": {

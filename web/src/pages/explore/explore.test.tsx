@@ -106,6 +106,54 @@ describe('Explorers', () => {
     })
   })
 
+  it('shows inline inspection and warns when Suricata stops passing traffic', async () => {
+    const counters = {
+      sent: 1200,
+      parked: 1000,
+      released: 990,
+      dropped: 10,
+      released_unhealthy: 0,
+      dropped_unhealthy: 0,
+      bypass_unhealthy: 0,
+      overflow: 0,
+      duplicate: 0,
+      gso: 0,
+      copy_fail: 0,
+      echo_unmatched: 200,
+      heartbeats: 50,
+    }
+    let healthy = true
+    mockApi({
+      ...base,
+      'GET /api/v1/analytics/alerts': () => json({ alerts: [] }),
+      'GET /api/v1/firewall/inspection': () =>
+        json({
+          available: true,
+          transport: true,
+          healthy,
+          fail_closed: false,
+          timeout_ms: 200,
+          interfaces: [{ name: 'lan', mode: 'inline' }],
+          counters: healthy ? counters : { ...counters, bypass_unhealthy: 42 },
+          at: '2026-11-26T10:00:00Z',
+        }),
+    })
+    const first = renderAt('/threats')
+    expect(await screen.findByText('Suricata is passing traffic')).toBeInTheDocument()
+    expect(screen.getByText('Packets dropped by Suricata').nextElementSibling).toHaveTextContent(
+      '10',
+    )
+    expect(screen.getByText('Prevent')).toBeInTheDocument()
+    first.unmount()
+    healthy = false
+    renderAt('/threats')
+    expect(await screen.findByText('Suricata is not passing traffic')).toBeInTheDocument()
+    expect(screen.getByText(/forwarded without inspection \(fail-open\)/)).toBeInTheDocument()
+    expect(screen.getByText('Packets forwarded uninspected').nextElementSibling).toHaveTextContent(
+      '42',
+    )
+  })
+
   it('drills from a client into its sessions', async () => {
     const { calls } = mockApi({
       ...base,

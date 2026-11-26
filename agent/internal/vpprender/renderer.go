@@ -66,8 +66,8 @@ type Renderer struct {
 	observed atomic.Pointer[map[string]bool]
 	zones    atomic.Pointer[map[string]string]
 	origins  atomic.Pointer[appliedRules]
-	noDPI    atomic.Bool // warned that DPI is configured but VPP has no gdpi plugin
-	gsteer   atomic.Int32 // VPP had gsteer at the last reconcile: 0 not known yet, 1 no, 2 yes
+	noDPI    atomic.Bool   // warned that DPI is configured but VPP has no gdpi plugin
+	gsteer   atomic.Int32  // VPP had gsteer at the last reconcile: 0 not known yet, 1 no, 2 yes
 	capGen   atomic.Uint64 // incremented whenever the IDS capture TAPs are (re)created
 
 	opsTotal    prometheus.Counter

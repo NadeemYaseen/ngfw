@@ -19,12 +19,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -529,6 +531,23 @@ func (f firewallSource) Connections(ctx context.Context) ([]api.Connection, erro
 	return out, nil
 }
 
+func (f firewallSource) Inspection(ctx context.Context) (api.Inspection, error) {
+	g, err := f.vpp()
+	if err != nil {
+		return api.Inspection{}, err
+	}
+	st, err := g.SteerStatus(ctx)
+	if err != nil || st == nil {
+		return api.Inspection{Interfaces: []api.InspectedInterface{}, At: time.Now().UTC()}, err
+	}
+	out := api.Inspection{Available: true, Transport: st.Transport, Healthy: st.Healthy, FailClosed: st.FailClosed, TimeoutMs: st.TimeoutMs,
+		Interfaces: []api.InspectedInterface{}, Counters: api.InspectionCounters(st.Counters), At: time.Now().UTC()}
+	for _, n := range slices.Sorted(maps.Keys(st.Interfaces)) {
+		out.Interfaces = append(out.Interfaces, api.InspectedInterface{Name: n, Mode: st.Interfaces[n].String()})
+	}
+	return out, nil
+}
+
 func (f firewallSource) CloseConnection(ctx context.Context, k api.ConnectionKey) error {
 	g, err := f.vpp()
 	if err != nil {
@@ -620,6 +639,25 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		}
 		return nil
 	})
+	// Inline inspection that cannot reach Suricata either forwards traffic uninspected or drops
+	// it (ADR-0035): both are degraded service, reported to Central with the heartbeat.
+	checks.Register("inspection", func(ctx context.Context) error {
+		g := current.Load()
+		if g == nil {
+			return nil // the dataplane check reports a missing VPP
+		}
+		st, err := g.SteerStatus(ctx)
+		if err != nil || st == nil || !st.Transport || st.Healthy {
+			return nil
+		}
+		if st.FailClosed {
+			return errors.New("the IDS/IPS engine (Suricata) is not passing packets: inspected traffic is dropped (fail-closed)")
+		}
+		return errors.New("the IDS/IPS engine (Suricata) is not passing packets: inspected traffic is forwarded uninspected (fail-open)")
+	})
+	if reg != nil {
+		reg.MustRegister(inspectionCollector{current: current})
+	}
 	path := cfg.Dataplane.NetnsPath
 	if path == "" {
 		path = "/run/netns/" + cfg.Dataplane.Netns
@@ -628,6 +666,45 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 }
 
 // newRenderPipeline builds the engine renderers in application order: routing, services, VPN.
+// inspectionCollector exports gsteer's state at scrape time (ADR-0035).
+type inspectionCollector struct{ current *atomic.Pointer[vpprender.GoVPP] }
+
+var (
+	inspectionHealthyDesc = prometheus.NewDesc("gencore_inspection_healthy",
+		"1 while Suricata passes packets through gsteer; absent without gsteer or without inspected zones.", nil, nil)
+	inspectionPacketsDesc = prometheus.NewDesc("gencore_inspection_packets_total",
+		"gsteer packet outcomes since VPP started (ADR-0035).", []string{"result"}, nil)
+)
+
+func (inspectionCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- inspectionHealthyDesc
+	ch <- inspectionPacketsDesc
+}
+
+func (c inspectionCollector) Collect(ch chan<- prometheus.Metric) {
+	g := c.current.Load()
+	if g == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	st, err := g.SteerStatus(ctx)
+	if err != nil || st == nil || !st.Transport {
+		return
+	}
+	healthy := 0.0
+	if st.Healthy {
+		healthy = 1
+	}
+	ch <- prometheus.MustNewConstMetric(inspectionHealthyDesc, prometheus.GaugeValue, healthy)
+	n := st.Counters
+	for result, v := range map[string]uint64{"sent": n.Sent, "released": n.Released, "dropped": n.Dropped,
+		"released_unhealthy": n.ReleasedUnhealthy, "dropped_unhealthy": n.DroppedUnhealthy, "bypass_unhealthy": n.BypassUnhealthy,
+		"overflow": n.Overflow, "duplicate": n.Duplicate, "gso": n.GSO, "copy_fail": n.CopyFail} {
+		ch <- prometheus.MustNewConstMetric(inspectionPacketsDesc, prometheus.CounterValue, float64(v), result)
+	}
+}
+
 // idsHooks tie the Suricata engine to the VPP renderer (ADR-0035): which capture VPP uses, and
 // whether VPP recreated the capture TAPs since Suricata last started.
 type idsHooks struct {

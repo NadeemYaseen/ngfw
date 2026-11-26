@@ -22,6 +22,7 @@ export const keys = {
   audit: (before?: number) => ['audit', before ?? 0] as const,
   ruleHits: ['firewall', 'rule-hits'] as const,
   connections: ['firewall', 'connections'] as const,
+  inspection: ['firewall', 'inspection'] as const,
 }
 
 export const useConfigStatus = () =>
@@ -156,6 +157,16 @@ export const useRuleHits = (enabled: boolean) =>
   useQuery({
     queryKey: keys.ruleHits,
     queryFn: firewall.ruleHits,
+    enabled,
+    retry: false,
+    refetchInterval: 10_000,
+  })
+
+/** IDS/IPS inspection state in the data plane (gsteer, ADR-0035); refreshed every 10 s. */
+export const useInspection = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.inspection,
+    queryFn: firewall.inspection,
     enabled,
     retry: false,
     refetchInterval: 10_000,

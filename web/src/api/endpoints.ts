@@ -22,6 +22,7 @@ import type {
   DataplaneSnapshot,
   FactoryResetResponse,
   HardwareInfo,
+  Inspection,
   UpdatesInfo,
   CentralInfo,
   HealthResponse,
@@ -206,6 +207,7 @@ export const analytics = {
 export const firewall = {
   ruleHits: () => api<RuleHitsInfo>(`${base}/firewall/rule-hits`),
   connections: () => api<ConnectionsInfo>(`${base}/firewall/connections`),
+  inspection: () => api<Inspection>(`${base}/firewall/inspection`),
   close: (c: Connection | ConnectionKey) =>
     api<void>(`${base}/firewall/connections/close`, {
       method: 'POST',

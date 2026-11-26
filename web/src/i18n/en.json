@@ -1090,5 +1090,15 @@
   "policy.ipsDropOnSeverity": "Also drop alerts by severity",
   "policy.ipsDropRulesOnly": "No: only drop rules block",
   "policy.ipsSeverityUpTo": "Severity 1 to {n}",
-  "policy.ipsDropOnSeverityHint": "Not applied yet: the data plane blocks on drop rules only, and the commit warns."
+  "policy.ipsDropOnSeverityHint": "Not applied yet: the data plane blocks on drop rules only, and the commit warns.",
+  "threats.inspection": "Inspection",
+  "threats.inspectionSub": "Suricata in the data plane (gsteer). Counters start at zero when VPP starts.",
+  "threats.inspectionUp": "Suricata is passing traffic",
+  "threats.inspectionDown": "Suricata is not passing traffic",
+  "threats.inspectionDownOpen": "Inspected traffic is forwarded without inspection (fail-open) until Suricata is back.",
+  "threats.inspectionDownClosed": "Inline-inspected traffic is dropped (fail-closed) until Suricata is back.",
+  "threats.inspected": "Inspected interfaces",
+  "threats.inspectedPackets": "Packets inspected",
+  "threats.droppedByVerdict": "Packets dropped by Suricata",
+  "threats.uninspected": "Packets forwarded uninspected"
 }

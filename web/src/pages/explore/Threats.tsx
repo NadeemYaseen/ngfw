@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { analytics } from '../../api/endpoints'
-import type { AnalyticsAlertDetail } from '../../api/types'
+import { useInspection } from '../../api/hooks'
+import type { AnalyticsAlertDetail, Inspection } from '../../api/types'
 import {
   Alert,
   Badge,
@@ -17,7 +18,7 @@ import {
   severityFromSuricata,
 } from '../../design/components'
 import type { Column } from '../../design/components'
-import { t } from '../../i18n'
+import { formatNumber, t } from '../../i18n'
 import { errorMessage } from '../system/util'
 import { endpoint, formatDateTimeMs, useFilters, WindowSelect } from './common'
 
@@ -114,6 +115,7 @@ export function Threats() {
           />
         </div>
       </Card>
+      <InspectionCard />
       {q.isError && (
         <Alert tone="info" title={t('dashboard.unavailableTitle')}>
           {errorMessage(q.error)}
@@ -176,5 +178,56 @@ export function Threats() {
         </Dialog>
       )}
     </>
+  )
+}
+
+/** Whether Suricata is passing traffic through the data plane, shown when gsteer inspects zones. */
+function InspectionCard() {
+  const q = useInspection(true)
+  const d: Inspection | undefined = q.data
+  if (!d?.available || !d.transport) return null
+  const inline = d.interfaces.some((i) => i.mode === 'inline')
+  const c = d.counters
+  return (
+    <Card title={t('threats.inspection')} subtitle={t('threats.inspectionSub')}>
+      {d.healthy ? (
+        <p>
+          <Badge tone="success">{t('threats.inspectionUp')}</Badge>
+        </p>
+      ) : (
+        <Alert tone="danger" title={t('threats.inspectionDown')}>
+          {inline && d.fail_closed
+            ? t('threats.inspectionDownClosed')
+            : t('threats.inspectionDownOpen')}
+        </Alert>
+      )}
+      <dl className="gc-kv">
+        <dt>{t('threats.inspected')}</dt>
+        <dd>
+          {d.interfaces.map((i) => (
+            <span key={i.name} style={{ marginRight: 'var(--space-3)' }}>
+              <span className="mono">{i.name}</span>{' '}
+              <Badge tone={i.mode === 'inline' ? 'danger' : 'info'}>
+                {i.mode === 'inline' ? t('policy.ipsModeIps') : t('policy.ipsModeIds')}
+              </Badge>
+            </span>
+          ))}
+        </dd>
+        <dt>{t('threats.inspectedPackets')}</dt>
+        <dd>{formatNumber(c.sent)}</dd>
+        {inline && (
+          <>
+            <dt>{t('threats.droppedByVerdict')}</dt>
+            <dd>{formatNumber(c.dropped)}</dd>
+          </>
+        )}
+        {c.bypass_unhealthy + c.released_unhealthy + c.overflow + c.gso > 0 && (
+          <>
+            <dt>{t('threats.uninspected')}</dt>
+            <dd>{formatNumber(c.bypass_unhealthy + c.released_unhealthy + c.overflow + c.gso)}</dd>
+          </>
+        )}
+      </dl>
+    </Card>
   )
 }

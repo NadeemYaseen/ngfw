@@ -22,6 +22,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/fib_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/flowprobe"
 	"github.com/gencore/ngfw/agent/internal/vppapi/gdpi"
+	"github.com/gencore/ngfw/agent/internal/vppapi/gsteer"
 	interfaces "github.com/gencore/ngfw/agent/internal/vppapi/interface"
 	"github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ip"
@@ -30,7 +31,6 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/lcp"
 	nat "github.com/gencore/ngfw/agent/internal/vppapi/nat44_ed"
 	"github.com/gencore/ngfw/agent/internal/vppapi/nat_types"
-	"github.com/gencore/ngfw/agent/internal/vppapi/gsteer"
 	"github.com/gencore/ngfw/agent/internal/vppapi/span"
 	"github.com/gencore/ngfw/agent/internal/vppapi/tapv2"
 )
@@ -1228,6 +1228,55 @@ func (g *GoVPP) delIPS(ctx context.Context) error {
 		g.hasIPS[k] = false
 	}
 	return nil
+}
+
+// SteerStatus is gsteer's live state (ADR-0035).
+type SteerStatus struct {
+	// Transport is the agent's TAP pair, set as gsteer's transport.
+	Transport  bool
+	Healthy    bool
+	FailClosed bool
+	TimeoutMs  uint32
+	// Interfaces maps steered interfaces to their mode.
+	Interfaces map[string]SteerMode
+	Counters   SteerCounters
+}
+
+// SteerCounters are gsteer's counters since VPP started (gsteer.h foreach_gsteer_counter).
+type SteerCounters struct {
+	Sent              uint64 `json:"sent" jsonschema:"description=Copies sent to Suricata"`
+	Parked            uint64 `json:"parked" jsonschema:"description=Originals held for Suricata's verdict (inline)"`
+	Released          uint64 `json:"released" jsonschema:"description=Originals forwarded when Suricata passed their copy"`
+	Dropped           uint64 `json:"dropped" jsonschema:"description=Originals dropped: Suricata did not pass the copy (its verdict)"`
+	ReleasedUnhealthy uint64 `json:"released_unhealthy" jsonschema:"description=Originals forwarded on timeout while Suricata was down (fail-open)"`
+	DroppedUnhealthy  uint64 `json:"dropped_unhealthy" jsonschema:"description=Packets dropped while Suricata was down (fail-closed)"`
+	BypassUnhealthy   uint64 `json:"bypass_unhealthy" jsonschema:"description=Packets forwarded uninspected while Suricata was down (fail-open)"`
+	Overflow          uint64 `json:"overflow" jsonschema:"description=Packets not parked because parking was full"`
+	Duplicate         uint64 `json:"duplicate" jsonschema:"description=Identical packets already parked, forwarded"`
+	GSO               uint64 `json:"gso" jsonschema:"description=GSO super-frames forwarded uninspected"`
+	CopyFail          uint64 `json:"copy_fail" jsonschema:"description=No buffer for the copy"`
+	EchoUnmatched     uint64 `json:"echo_unmatched" jsonschema:"description=Echoes without a parked original (copy mode)"`
+	Heartbeats        uint64 `json:"heartbeats" jsonschema:"description=Heartbeats returned by Suricata"`
+}
+
+// SteerStatus reads gsteer's state; nil without the plugin.
+func (g *GoVPP) SteerStatus(ctx context.Context) (*SteerStatus, error) {
+	c := gsteer.NewServiceClient(g.conn)
+	r, err := c.GsteerStateGet(ctx, &gsteer.GsteerStateGet{})
+	if isUnknownMsg(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("gsteer_state_get: %w", err)
+	}
+	st := NewState()
+	if err := g.dumpSteer(ctx, st); err != nil {
+		return nil, err
+	}
+	return &SteerStatus{Transport: st.IPS.Enabled, Healthy: r.Healthy, FailClosed: r.FailClosed, TimeoutMs: r.TimeoutMs, Interfaces: st.IPS.Steer,
+		Counters: SteerCounters{Sent: r.Sent, Parked: r.Parked, Released: r.Released, Dropped: r.Dropped, ReleasedUnhealthy: r.ReleasedUnhealthy,
+			DroppedUnhealthy: r.DroppedUnhealthy, BypassUnhealthy: r.BypassUnhealthy, Overflow: r.Overflow, Duplicate: r.Duplicate, GSO: r.Gso,
+			CopyFail: r.CopyFail, EchoUnmatched: r.EchoUnmatched, Heartbeats: r.Heartbeats}}, nil
 }
 
 // dumpSteer reads gsteer's transport and steered interfaces; without the plugin it sets NoSteer.
