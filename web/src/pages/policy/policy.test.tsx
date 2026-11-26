@@ -273,6 +273,29 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('adds an application group on the Applications tab', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('tab', { name: 'Applications' }))
+    await user.click(await screen.findByRole('button', { name: 'Add application group' }))
+    const dialog = screen.getByRole('dialog')
+    const saveBtn = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    await user.type(within(dialog).getByLabelText('Name'), 'streaming')
+    expect(saveBtn).toBeDisabled() // at least one application or category
+    await user.type(within(dialog).getByLabelText('Applications (nDPI names)'), 'NetFlix, YouTube')
+    await user.type(within(dialog).getByLabelText('Categories'), 'Streaming')
+    await user.click(saveBtn)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/policy/app_objects',
+        value: [{ name: 'streaming', apps: ['NetFlix', 'YouTube'], categories: ['Streaming'] }],
+      },
+    ])
+  })
+
   it('adds a masquerade source NAT rule', async () => {
     const patches = setup()
     const user = userEvent.setup()

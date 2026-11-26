@@ -1,6 +1,13 @@
 import { useState } from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
-import type { AddressObject, AddressType, Policy, Protocol, ServiceObject } from '../../api/policy'
+import type {
+  AddressObject,
+  AddressType,
+  AppObject,
+  Policy,
+  Protocol,
+  ServiceObject,
+} from '../../api/policy'
 import {
   Alert,
   Button,
@@ -19,10 +26,10 @@ import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shar
 import { NAME_RE, usePolicy } from './common'
 
 /** Rules (and NAT rules) referencing an object; deletion is refused while any exist. */
-function references(policy: Policy, name: string, kind: 'address' | 'service'): number {
+function references(policy: Policy, name: string, kind: 'address' | 'service' | 'app'): number {
   let n = 0
   for (const r of policy.rules) {
-    const lists = kind === 'address' ? [r.src, r.dst] : [r.services]
+    const lists = kind === 'address' ? [r.src, r.dst] : kind === 'service' ? [r.services] : [r.apps]
     if (lists.some((l) => l?.includes(name))) n++
   }
   for (const r of policy.nat_rules ?? []) {
@@ -30,6 +37,7 @@ function references(policy: Policy, name: string, kind: 'address' | 'service'): 
     if (kind === 'address' && (m.src === name || m.dst === name || r.translate.pool === name)) n++
     if (kind === 'service' && m.service === name) n++
   }
+  if (kind === 'app') return n
   const groups = kind === 'address' ? policy.address_objects : policy.service_objects
   for (const g of groups ?? []) if (g.members?.includes(name)) n++
   return n
@@ -50,6 +58,11 @@ export function Objects() {
           id: 'svc',
           label: t('policy.serviceObjects'),
           content: <ServiceObjects policy={data.policy} problems={data.problems} />,
+        },
+        {
+          id: 'app',
+          label: t('policy.appObjects'),
+          content: <AppObjects policy={data.policy} problems={data.problems} />,
         },
       ]}
     />
@@ -537,6 +550,222 @@ function ServiceDialog({
             />
           </div>
         )}
+        <Input
+          label={t('network.description')}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={128}
+        />
+      </div>
+    </Dialog>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------
+
+/** App objects: nDPI application names and categories that rules match (ADR-0034). */
+function AppObjects({ policy, problems }: { policy: Policy; problems: Problems }) {
+  const canEdit = useCanEdit()
+  const [editing, setEditing] = useState<{ index: number; obj: AppObject } | 'new' | null>(null)
+  const del = useSave()
+  const list = policy.app_objects ?? []
+  const rows = list.map((obj, index) => ({ index, obj }))
+  const columns: Column<(typeof rows)[number]>[] = [
+    {
+      id: 'name',
+      header: t('network.name'),
+      accessor: (r) => r.obj.name,
+      sortable: true,
+      cell: (r) => <span className="mono">{r.obj.name}</span>,
+    },
+    {
+      id: 'apps',
+      header: t('policy.appNames'),
+      accessor: (r) => (r.obj.apps ?? []).join(', '),
+      cell: (r) => <span className="mono">{(r.obj.apps ?? []).join(', ')}</span>,
+    },
+    {
+      id: 'cats',
+      header: t('policy.appCategories'),
+      accessor: (r) => (r.obj.categories ?? []).join(', '),
+    },
+    {
+      id: 'refs',
+      header: t('policy.usedBy'),
+      accessor: (r) => references(policy, r.obj.name, 'app'),
+      numeric: true,
+    },
+    {
+      id: 'problems',
+      header: '',
+      accessor: () => '',
+      cell: (r) => (
+        <RowProblems problems={problemsUnder(problems, ptr('policy', 'app_objects', r.index))} />
+      ),
+    },
+    {
+      id: 'ops',
+      header: t('table.action'),
+      accessor: () => '',
+      cell: (r) => {
+        const refs = references(policy, r.obj.name, 'app')
+        return (
+          canEdit && (
+            <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+              <Button
+                size="sm"
+                onClick={() => setEditing(r)}
+                aria-label={t('network.editNamed', { name: r.obj.name })}
+              >
+                {t('network.edit')}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={refs > 0}
+                title={refs > 0 ? t('policy.inUse', { n: refs }) : undefined}
+                aria-label={t('network.deleteNamed', { name: r.obj.name })}
+                onClick={() =>
+                  del.save([
+                    {
+                      op: 'test',
+                      path: ptr('policy', 'app_objects', r.index, 'name'),
+                      value: r.obj.name,
+                    },
+                    { op: 'remove', path: ptr('policy', 'app_objects', r.index) },
+                  ])
+                }
+              >
+                {t('common.delete')}
+              </Button>
+            </span>
+          )
+        )
+      },
+    },
+  ]
+  return (
+    <div className="gc-stack">
+      {del.error && <Alert tone="danger">{del.error}</Alert>}
+      <Card
+        title={t('policy.appObjects')}
+        actions={
+          canEdit && (
+            <Button size="sm" variant="primary" onClick={() => setEditing('new')}>
+              {t('policy.addApp')}
+            </Button>
+          )
+        }
+      >
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(r) => r.obj.name}
+          caption={t('policy.appObjects')}
+          emptyMessage={t('policy.noObjects')}
+        />
+      </Card>
+      {editing && (
+        <AppDialog
+          current={editing === 'new' ? null : editing}
+          names={list.map((o) => o.name)}
+          hasList={!!policy.app_objects}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function AppDialog({
+  current,
+  names,
+  hasList,
+  onClose,
+}: {
+  current: { index: number; obj: AppObject } | null
+  names: string[]
+  hasList: boolean
+  onClose: () => void
+}) {
+  const o = current?.obj
+  const [name, setName] = useState(o?.name ?? '')
+  const [apps, setApps] = useState((o?.apps ?? []).join(', '))
+  const [cats, setCats] = useState((o?.categories ?? []).join(', '))
+  const [description, setDescription] = useState(o?.description ?? '')
+  const { save, busy, error } = useSave(onClose)
+  const dup = !current && names.includes(name)
+  const appList = splitList(apps)
+  const catList = splitList(cats)
+  const empty = appList.length === 0 && catList.length === 0
+  const ok = NAME_RE.test(name) && !dup && !empty
+
+  const submit = () => {
+    const obj: AppObject = compact({
+      name,
+      apps: appList.length ? appList : undefined,
+      categories: catList.length ? catList : undefined,
+      description: description.trim() || undefined,
+    })
+    if (current) {
+      save([
+        {
+          op: 'test',
+          path: ptr('policy', 'app_objects', current.index, 'name'),
+          value: current.obj.name,
+        },
+        { op: 'replace', path: ptr('policy', 'app_objects', current.index), value: obj },
+      ])
+    } else {
+      save([
+        hasList
+          ? { op: 'add', path: '/policy/app_objects/-', value: obj }
+          : { op: 'add', path: '/policy/app_objects', value: [obj] },
+      ])
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={current ? t('network.editNamed', { name: current.obj.name }) : t('policy.addApp')}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" onClick={submit} disabled={busy || !ok}>
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <Input
+          label={t('network.name')}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          disabled={!!current}
+          error={!current && name && (!NAME_RE.test(name) || dup) ? t('policy.nameBad') : undefined}
+        />
+        <Input
+          label={t('policy.appNames')}
+          value={apps}
+          onChange={(e) => setApps(e.target.value)}
+          placeholder="YouTube, NetFlix, TLS.Github"
+          hint={t('policy.appNamesHint')}
+          error={empty && (apps !== '' || cats !== '') ? t('policy.appNeedsOne') : undefined}
+        />
+        <Input
+          label={t('policy.appCategories')}
+          value={cats}
+          onChange={(e) => setCats(e.target.value)}
+          placeholder="Streaming"
+          hint={t('policy.appCategoriesHint')}
+        />
         <Input
           label={t('network.description')}
           value={description}

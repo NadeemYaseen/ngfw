@@ -25,8 +25,8 @@ Update at the end of every working session. Newest entry first.
     application identification and IDS alerts, and it heals after a VPP restart.
   - ADRs 0001–0034.
 - **Next actions (Demo B, proposed):**
-  1. Application control in the UI: app objects and the rule form's apps field (UI-04), and
-     per-rule block counters in the rule hits API.
+  1. Per-rule application block counters in the rule hits API and the Rules page (gdpi
+     `blocked` per app rule, ADR-0034).
   2. gsteer and memif inline IPS (IDS-02).
   3. Product owner: Q14, the nDPI licence path (ADR-0031).
   4. Suricata reload semantics (does USR2 apply a changed HOME_NET?), and EVE loss on an agent
@@ -82,6 +82,8 @@ Update at the end of every working session. Newest entry first.
   - Fixed on the way: a blocked TLS session hung the demo's one-connection `openssl s_server`,
     so the blocked app now has its own server and both restart on every run.
   - A fresh `up` passes `traffic` (7/7), `apps`, `ids` (3 alerts) and the SMTP policy change.
+- **UI.** The Policy › Objects page has an Applications tab for app objects (nDPI names and
+  categories). The rule form's apps field selects them. Web tests 84/84.
 
 ### 2026-11-26 (later) — Agent-managed IDS and multi-worker DPI on the KVM lab (Claude)
 
