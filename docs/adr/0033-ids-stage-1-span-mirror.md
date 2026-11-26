@@ -97,3 +97,16 @@ network namespace. Suricata 8.0.8 captures with af-packet.
   file output with a tailer.
 - **Reload.** USR2 reloads rules and thresholds. Whether it also applies a changed HOME_NET
   or EVE section has not been verified; a restart certainly does. Open item for IDS-03.
+
+## Addendum 2026-11-26 (evening): reload applies HOME_NET
+
+- **Measured on the KVM appliance (Suricata 8.0.8).**
+  - Two local rules were loaded: one `$HOME_NET any -> any any`, one `any any -> any any` as
+    a control. A request from the LAN client (10.1.0.10) alerted on both.
+  - HOME_NET was then changed in `suricata.yaml` from the LAN subnet to `192.0.2.0/24`, and
+    `systemctl reload gencore-suricata` (USR2) was run. After that the `$HOME_NET` rule no
+    longer alerted, and the control rule still did.
+- **Conclusion.** The rule reload re-reads the address variables from the YAML, so a policy
+  change that changes HOME_NET takes effect without a restart. A change to the capture or EVE
+  sections was not tested; the agent restarts Suricata when the mirror TAP is recreated, and
+  stage 1 renders no other change there.

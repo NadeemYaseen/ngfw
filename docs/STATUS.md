@@ -27,8 +27,8 @@ Update at the end of every working session. Newest entry first.
 - **Next actions (Demo B, proposed):**
   1. gsteer and memif inline IPS (IDS-02).
   2. Product owner: Q14, the nDPI licence path (ADR-0031).
-  3. Suricata reload semantics (does USR2 apply a changed HOME_NET?), and EVE loss on an agent
-     restart (ADR-0033 addendum).
+  3. EVE loss on an agent restart (ADR-0033 addendum). Reload applies a changed HOME_NET
+     (measured, addendum 2026-11-26 evening).
 - **Next actions (backlog):**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
@@ -54,6 +54,8 @@ Update at the end of every working session. Newest entry first.
   "N flows blocked by app" under the hit count.
 - Lab smoke test checks the count for "Block Wikipedia" through the agent API: passes (1 flow).
   The full smoke test passes.
+- Suricata reload: USR2 applies a changed HOME_NET (lab, `$HOME_NET` rule versus an `any`
+  control rule). ADR-0033 addendum.
 - Limit: a flow that an allow-only app rule lets fall through to a plain deny (default) is
   counted in gdpi's global `blocked`, not on a rule.
 
