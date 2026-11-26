@@ -6,7 +6,11 @@
 # The DPDK ports keep the names startup.conf gives them (lan, wan); the agent maps its logical
 # interfaces to them as `device` ports. Same packets as the static config, so smoke-test.sh applies.
 #
-# Inputs (copied by lab.sh agent): /tmp/gencore-agent (linux/amd64 binary).
+# Inputs (copied by lab.sh agent): /tmp/gencore-agent (linux/amd64 binary); optionally
+# /tmp/gencore-debs/*.deb (gencore-libndpi, gencore-vpp-plugin-gdpi, gencore-suricata) and
+# /tmp/gencore-lab.rules. With the gdpi plugin VPP classifies applications (ADR-0032); with
+# gencore-suricata the agent's renderers are on and the policy inspects LAN traffic in IDS mode
+# (ADR-0033): the agent renders Suricata's configuration and starts its unit.
 # Environment: IP_LAN, IP_WAN (appliance addresses, with the lab's /24s), ADMIN_PASSWORD.
 set -euo pipefail
 
@@ -24,12 +28,27 @@ die() { printf '\e[1;31m[agent] ERROR:\e[0m %s\n' "$*" >&2; exit 1; }
 install -m 0755 /tmp/gencore-agent /usr/local/bin/gencore-agent
 mkdir -p "$STATE" /etc/gencore
 
+# --- optional Gencore packages: DPI plugin, IDS engine ---
+if ls /tmp/gencore-debs/*.deb >/dev/null 2>&1; then
+  log "installing $(ls /tmp/gencore-debs/*.deb | xargs -n1 basename | tr '\n' ' ')"
+  # --reinstall: a rebuilt package keeps its version, and apt would skip it.
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --reinstall /tmp/gencore-debs/*.deb >/dev/null 2>&1 ||
+    die "installing the Gencore packages failed"
+fi
+GDPI=0; IDS=0
+dpkg -s gencore-vpp-plugin-gdpi >/dev/null 2>&1 && GDPI=1
+dpkg -s gencore-suricata >/dev/null 2>&1 && IDS=1
+if [ "$IDS" = 1 ]; then
+  install -d -m 0755 /var/lib/gencore/suricata/rules
+  [ -f /tmp/gencore-lab.rules ] && install -m 0644 /tmp/gencore-lab.rules /var/lib/gencore/suricata/rules/local.rules
+fi
+
 # --- VPP: the renderer's plugins, linux-cp into netns "dataplane", no static startup config ---
 conf=/etc/vpp/startup.conf
 sed -i '/^  startup-config /d' "$conf"
-python3 -I - "$conf" <<'EOF'
+python3 -I - "$conf" "$GDPI" <<'EOF'
 import re, sys
-p = sys.argv[1]
+p, gdpi = sys.argv[1], sys.argv[2] == "1"
 s = open(p).read()
 plugins = """plugins {
   plugin default { disable }
@@ -42,7 +61,7 @@ plugins = """plugins {
   plugin dhcp_plugin.so { enable }
   plugin ping_plugin.so { enable }
   plugin flowprobe_plugin.so { enable }
-}"""
+""" + ("  plugin gdpi_plugin.so { enable }\n" if gdpi else "") + "}"
 s = re.sub(r"plugins \{.*?\n\}", plugins, s, count=1, flags=re.S)
 if "linux-cp {" not in s:
     s += "\nlinux-cp { default netns dataplane lcp-sync }\n"
@@ -69,6 +88,8 @@ cat > /etc/gencore/agent.json <<EOF
   "dataplane": { "enabled": true, "drift_interval": "30s", "netns": "dataplane",
                  "ports": { "lan": { "device": "lan" }, "wan": { "device": "wan" } },
                  "flows": { "active": "10s", "passive": "15s" } },
+  "renderers": { "enabled": $([ "$IDS" = 1 ] && echo true || echo false) },
+  "telemetry": { "eve_socket": "$([ "$IDS" = 1 ] && echo "$STATE/eve.sock")" },
   "updates": { "disabled": true } }
 EOF
 printf '%s\n' "$ADMIN_PASSWORD" > /etc/gencore/admin.password
@@ -99,9 +120,9 @@ tok=$(curl -sf -X POST -H 'Content-Type: application/json' \
   python3 -I -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 call() { curl -sS -f -X "$1" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' ${3:+--data "$3"} "$API$2"; }
 
-doc=$(python3 -I - "$IP_LAN" "$IP_WAN" <<'EOF'
+doc=$(python3 -I - "$IP_LAN" "$IP_WAN" "$IDS" <<'EOF'
 import json, sys
-lan, wan = sys.argv[1], sys.argv[2]
+lan, wan, ids = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 print(json.dumps({
   "schema_version": 1,
   "system": {"hostname": "gencore-lab", "timezone": "UTC", "ntp": {"servers": ["pool.ntp.org"]},
@@ -113,12 +134,14 @@ print(json.dumps({
   "policy": {"schema_version": 1,
              "zones": [{"name": "lan", "interfaces": ["lan"]}, {"name": "wan", "interfaces": ["wan"]}],
              "rules": [{"id": "6c1b0f3e-2a4d-4e8f-9b10-1a2b3c4d5e01", "name": "LAN to WAN", "enabled": True,
-                        "from": ["lan"], "to": ["wan"], "action": "allow"}],
+                        "from": ["lan"], "to": ["wan"], "action": "allow",
+                        **({"ips_profile": "detect"} if ids else {})}],
              "nat_rules": [{"id": "6c1b0f3e-2a4d-4e8f-9b10-1a2b3c4d5e02", "name": "Masquerade", "enabled": True,
                             "type": "snat", "match": {"from_zone": "lan", "to_zone": "wan"},
                             "translate": {"interface": "wan"}}],
              "defaults": {"inter_zone_action": "deny"}},
-  "vpn": {}, "security": {"dpi": {}}, "ha": {"mode": "standalone"},
+  "vpn": {}, "ha": {"mode": "standalone"},
+  "security": {"dpi": {}, **({"ips_profiles": [{"name": "detect", "mode": "ids"}]} if ids else {})},
   "telemetry": {"flows": {}, "central": {},
                 "retention": {"flows_days": 30, "alerts_days": 90, "captures_days": 7}},
 }))
@@ -132,4 +155,9 @@ code=${resp##*$'\n'}
 log "committed: ${resp%$'\n'*}"
 vppctl show interface address
 vppctl show acl-plugin interface | head -20
+if [ "$IDS" = 1 ]; then
+  for _ in $(seq 30); do systemctl is-active -q gencore-suricata && break; sleep 1; done
+  systemctl is-active -q gencore-suricata || die "the agent did not start gencore-suricata; journalctl -u gencore-suricata"
+  log "IDS: gencore-suricata started by the agent on the VPP mirror ($(vppctl show interface span | tail -n +2 | wc -l) interface(s) mirrored)"
+fi
 log "agent owns the data plane: lan=$IP_LAN wan=$IP_WAN (API $API, admin / \$ADMIN_PASSWORD)"

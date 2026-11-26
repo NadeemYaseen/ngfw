@@ -237,10 +237,12 @@ cmd_provision() {
     sleep 2
   done
   # shellcheck disable=SC2086
-  if ls "$debs"/*.deb >/dev/null 2>&1; then
-    log "copying $(ls "$debs"/*.deb | wc -l) VPP packages from dataplane/out/"
+  # VPP's own packages only: the gencore-* plugin packages are installed by `agent`.
+  local vppdebs; vppdebs=$(ls "$debs"/*.deb 2>/dev/null | grep -v '/gencore-' || true)
+  if [ -n "$vppdebs" ]; then
+    log "copying $(echo "$vppdebs" | wc -l) VPP packages from dataplane/out/"
     ssh $SSH_OPTS "gencore@$ip" 'rm -rf /tmp/vpp-debs && mkdir -p /tmp/vpp-debs'
-    scp $SSH_OPTS -q "$debs"/*.deb "gencore@$ip:/tmp/vpp-debs/"
+    scp $SSH_OPTS -q $vppdebs "gencore@$ip:/tmp/vpp-debs/"
   else
     log "no dataplane/out/*.deb found; provisioning will fall back to the fd.io packagecloud repo"
   fi
@@ -265,6 +267,18 @@ cmd_agent() {
   scp $SSH_OPTS -q "$bin" "gencore@$ip:/tmp/gencore-agent"
   # shellcheck disable=SC2086
   scp $SSH_OPTS -q "$here/provision/agent.sh" "gencore@$ip:/tmp/agent.sh"
+  # Optional: the DPI plugin and the IDS engine, when built (dataplane/scripts/build-plugins.sh,
+  # engines/suricata/build.sh). The lab IDS uses the demo signatures.
+  local pkgs; pkgs=$(ls "$repo"/dataplane/out/gencore-*.deb "$repo"/engines/out/gencore-*.deb 2>/dev/null || true)
+  # shellcheck disable=SC2086
+  ssh $SSH_OPTS "gencore@$ip" 'rm -rf /tmp/gencore-debs && mkdir -p /tmp/gencore-debs'
+  if [ -n "$pkgs" ]; then
+    log "copying $(echo "$pkgs" | wc -l) Gencore packages (DPI plugin, IDS engine)"
+    # shellcheck disable=SC2086
+    scp $SSH_OPTS -q $pkgs "gencore@$ip:/tmp/gencore-debs/"
+    # shellcheck disable=SC2086
+    scp $SSH_OPTS -q "$repo/tools/demo/demo.rules" "gencore@$ip:/tmp/gencore-lab.rules"
+  fi
   # shellcheck disable=SC2086
   ssh $SSH_OPTS "gencore@$ip" "chmod +x /tmp/gencore-agent && sudo env IP_LAN=$IP_LAN_appliance IP_WAN=$IP_WAN_appliance bash /tmp/agent.sh"
 }

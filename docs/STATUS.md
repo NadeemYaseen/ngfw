@@ -18,15 +18,16 @@ Update at the end of every working session. Newest entry first.
     - `ids`: Suricata 8.0.8 on a VPP mirror detects attacks, and the alerts reach `ids_alerts`
       and the Threats page.
   - **Not yet in the demos:** blocking on apps or signatures (DPI-04, IDS-02/03).
-  - **KVM lab** (`tools/lab`, nested KVM on .59): the agent programs VPP on DPDK virtio, and
-    the smoke test passes.
+  - **KVM lab** (`tools/lab`, nested KVM on .59): the agent programs VPP on DPDK virtio (two
+    workers) with gdpi and an agent-managed Suricata. The smoke test passes, including
+    application identification and IDS alerts, and it heals after a VPP restart.
   - ADRs 0001–0033.
 - **Next actions (Demo B, proposed):**
-  1. Run the Suricata engine renderer on the lab appliance (renderers on), so Suricata is
-     agent-managed end to end.
-  2. App-based allow/deny (DPI-04: gdpi result in buffer metadata, gfw consults it).
-  3. gsteer and memif inline IPS (IDS-02).
-  4. Product owner: Q14, the nDPI licence path (ADR-0031).
+  1. App-based allow/deny (DPI-04: gdpi result in buffer metadata, gfw consults it).
+  2. gsteer and memif inline IPS (IDS-02).
+  3. Product owner: Q14, the nDPI licence path (ADR-0031).
+  4. Suricata reload semantics (does USR2 apply a changed HOME_NET?), and EVE loss on an agent
+     restart (ADR-0033 addendum).
 - **Next actions (backlog):**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
@@ -44,6 +45,35 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-26 (later) — Agent-managed IDS and multi-worker DPI on the KVM lab (Claude)
+
+- **Lab run with everything on.**
+  - `lab.sh agent` now also installs the built `gencore-*` packages: libndpi, the gdpi plugin and
+    Suricata. It enables gdpi in VPP, turns the agent's renderers on, and commits the lab policy
+    with an ids-mode profile.
+  - `smoke-test.sh` gains step 6 (an HTTP session classified by gdpi) and step 7 (two attacks
+    must reach the agent as EVE alerts).
+  - The run on the 2-worker DPDK appliance passes. The same checks pass after `systemctl restart
+    vpp` with the agent left running.
+- **Bugs found by the run, fixed:**
+  - `suricata -T` failed without `/var/log/gencore-suricata`. Validation now uses a staged log
+    dir.
+  - Stopping a disabled engine whose unit is not installed failed the commit. systemctl exit
+    status 5 now counts as stopped.
+  - After a VPP restart, Suricata's af-packet stayed on the deleted TAP. The VPP renderer has an
+    `OnIDSCreated` hook, and the agent runs `systemctl try-restart gencore-suricata`.
+  - Same-version rebuilt .debs were skipped by apt. The lab now passes `--reinstall`.
+  - **DPI-07: gdpi never classified with two workers.** The two directions of a flow landed on
+    different threads. Each flow now has an owner worker (5-tuple hash), and packets are handed
+    off to the owner's instance of the node before the feature arc advances (ADR-0032 addendum).
+- **Measured.**
+  - iperf3 through the appliance: 5.7–5.9 Gbit/s with the mirror and gdpi, against 9.2 without
+    them (nested KVM, not a performance claim).
+  - After an agent restart, Suricata's EVE output reconnects by itself. One event is lost: 5
+    alerts were detected and 4 delivered (ADR-0033 addendum).
+- **Task ID fix.** The stage-1 IDS task was filed as IDS-10, which already exists (the Zeek
+  sensor). It is now IDS-11. Commit 52f9b58 says IDS-10, and that means IDS-11.
 
 ### 2026-11-26 — Demo B: DPI in VPP (gdpi), IDS on a VPP mirror, nDPI licence finding (Claude)
 
@@ -69,7 +99,7 @@ Update at the end of every working session. Newest entry first.
     - `pgrep -f` matched its own shell in the demo.
 - **Agent fix:** a context record may carry app fields (`putContext`), with a test for the
   exact gdpi record layout.
-- **IDS stage 1 (ADR-0033, IDS-01, IDS-10).**
+- **IDS stage 1 (ADR-0033, IDS-01, IDS-11).**
   - **Package:** `gencore-suricata` 8.0.8 is built from the OISF tarball. The signature was
     checked and the SHA-256 is pinned.
   - **Renderer:** rules with an `ids`-mode IPS profile turn on a VPP SPAN mirror of their

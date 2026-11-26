@@ -4,6 +4,10 @@
 #   2. iperf3 TCP from client to server (reports Gbit/s; virtio lab is not a performance number)
 #   3. NAT44 translation present on the appliance for the client's flow
 #   4. (optional) reflexive ACL sessions present
+#   5. data plane node errors (informational)
+#   6. when the gdpi plugin is loaded: an HTTP session classified by nDPI in VPP (ADR-0032)
+#   7. when the agent runs gencore-suricata: two demo attacks raise IDS alerts that reach the
+#      agent's EVE consumer (ADR-0033)
 # Exit non-zero on any failure. Run from the host after `lab.sh up` and `lab.sh provision`.
 set -uo pipefail
 
@@ -57,5 +61,38 @@ fi
 echo "== 5. data plane health"
 errs=$(rsh appliance "sudo vppctl show errors" 2>/dev/null | grep -Ei 'drop|error' | grep -vE ' 0 ' | head -5 || true)
 if [ -z "$errs" ]; then ok "no notable node errors"; else echo "  INFO node counters:"; echo "$errs" | sed 's/^/       /'; fi
+
+# An HTTP server on the WAN side for the application and IDS checks.
+web() {
+  rsh server "ss -ltn | grep -q ':8080 ' || setsid -f python3 -m http.server 8080 --directory /tmp </dev/null >/dev/null 2>&1"
+  sleep 1
+}
+
+echo "== 6. application identification (gdpi, when installed)"
+if rsh appliance "sudo vppctl show gdpi" 2>/dev/null | grep -q 'enabled on'; then
+  web
+  rsh client "curl -s -o /dev/null -m 5 -H 'Host: www.wikipedia.org' http://$IP_WAN_server:8080/" || true
+  sleep 1
+  apps=$(rsh appliance "sudo vppctl show gdpi summary" 2>/dev/null || true)
+  if grep -q 'HTTP' <<<"$apps"; then ok "nDPI in VPP classified the HTTP session"; echo "$apps" | grep -E 'HTTP|flows:' | sed 's/^/       /'
+  else bad "no HTTP application in show gdpi summary: $(echo "$apps" | head -3 | tr '\n' ' ')"; fi
+else
+  echo "  SKIP gdpi not loaded or not enabled"
+fi
+
+echo "== 7. intrusion detection (agent-managed Suricata, when installed)"
+alerts() { rsh appliance "curl -s http://127.0.0.1:9090/metrics" 2>/dev/null | awk '/^gencore_eve_events_total\{type="alert"\}/ {print $2+0; f=1} END {if (!f) print 0}'; }
+if rsh appliance "systemctl is-active -q gencore-suricata" 2>/dev/null; then
+  web
+  before=$(alerts)
+  # Signatures 9000001 (sqlmap user agent) and 9000002 (path traversal), tools/demo/demo.rules.
+  rsh client "curl -s -o /dev/null -m 5 -A 'sqlmap/1.8' http://$IP_WAN_server:8080/; curl -s -o /dev/null -m 5 --path-as-is 'http://$IP_WAN_server:8080/../../etc/passwd'" || true
+  after=$before
+  for _ in $(seq 15); do after=$(alerts); [ "$after" -ge $((before + 2)) ] && break; sleep 1; done
+  if [ "$after" -ge $((before + 2)) ]; then ok "IDS alerts reached the agent ($before -> $after)"
+  else bad "IDS alerts $before -> $after (want +2); journalctl -u gencore-suricata, /var/log/gencore-suricata/"; fi
+else
+  echo "  SKIP gencore-suricata not running"
+fi
 
 [ $fail -eq 0 ] && { echo "SMOKE TEST PASSED"; exit 0; } || { echo "SMOKE TEST FAILED"; exit 1; }

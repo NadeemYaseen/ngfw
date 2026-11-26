@@ -99,3 +99,29 @@ Constraints found while building it on VPP 26.10:
     until it expires, and it is not exported.
 - CI builds the plugin packages after VPP (`dataplane.yml`, job `build-plugins`). It also checks
   that the committed Go binding's CRC matches `gdpi.api.json`.
+
+## Addendum 2026-11-26: flow-owner handoff for multiple workers (DPI-07)
+
+- **Measured.** The KVM lab appliance runs VPP with two workers on DPDK. With gdpi as decided
+  above, the two directions of each HTTP flow landed on different workers (`show gdpi flows`:
+  the request half on thread 1, the response half on thread 2). Each half stayed "inspecting",
+  and nothing was classified.
+- **Decision.**
+  - Each flow has an owner worker. The owner is picked by a hash of the direction-independent
+    5-tuple key (`gdpi_owner_thread`), so both directions have the same owner.
+  - A packet that arrives on another thread is handed to the owner's instance of the same node,
+    through a VPP 26.10 handoff queue (`vlib_handoff_alloc_queues`, one per node). This happens
+    before the node calls `vnet_feature_next`, so on the owner the packet continues on the
+    feature arc exactly as if it had arrived there.
+  - Packets the output node skips (already inspected, or IPFIX exports) and non-IPv4 or
+    non-L4 packets are not handed off.
+  - Without workers nothing changes. Counters: `handoff` and `congestion_drop` (queue full).
+- **Rejected: a separate handoff feature node in front of gdpi.** With feature arcs, the next
+  index that the target node reads would be relative to the handoff node. Handing off to the
+  same node avoids that.
+- **Result.** The lab smoke test classifies HTTP.Wikipedia with two workers, and no flows stay
+  "inspecting".
+- **Cost.** Inspected packets on a non-owner worker cross threads once per node. On the lab,
+  iperf3 with the mirror and gdpi on measured 5.7–5.9 Gbit/s, against 9.2 without them.
+  That is a nested-KVM number and splits no costs, so it is not a performance claim. The real
+  measurement is PERF work on hardware.

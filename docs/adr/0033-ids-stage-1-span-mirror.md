@@ -69,3 +69,31 @@ network namespace. Suricata 8.0.8 captures with af-packet.
 - **Duplicates:** a connection between two inspected inside zones is mirrored at both
   interfaces. The fix is a single inspection point per connection: gsteer, or a dedupe mark as
   in gdpi.
+
+## Addendum 2026-11-26: agent-managed Suricata on the lab appliance
+
+- **What changed.** The agent now renders Suricata's configuration and runs its unit
+  (`render.Suricata`, `gencore-suricata.service`). Decision 3's "in stage 1 the demo script
+  starts Suricata" still holds for Demo A.
+- **Verified on the KVM appliance** (DPDK, two workers, `renderers.enabled`):
+  - a commit with an ids-mode profile renders and validates the configuration (`suricata -T`),
+    creates the mirror and starts the unit;
+  - the smoke test's sqlmap and path-traversal requests reach the agent as alerts (EVE).
+- **Found and fixed:**
+  - **Validation needed an existing log directory.** `suricata -T` refuses a missing
+    `default-log-dir`, and the unit creates that directory only at first start. Validation now
+    passes a staged log directory (`-l`).
+  - **A missing unit failed the commit.** With renderers on, every disabled engine is stopped,
+    and `systemctl stop` of a unit that is not installed (FRR on the lab) fails. Exit status 5
+    ("not loaded") now counts as stopped.
+  - **A VPP restart left Suricata blind.** The agent recreates the TAP after the restart.
+    Suricata's af-packet logged "interface is back up", but it stayed bound to the deleted
+    interface: its counters froze while the new TAP sent 5.2 M packets. The VPP renderer now
+    calls a hook whenever it (re)creates the TAP, and the agent then runs
+    `systemctl try-restart gencore-suricata`. After that change, a VPP restart heals itself.
+- **Agent restart: measured, accepted.** Suricata's `unix_stream` EVE output reconnects on its
+  own. The event it was writing when it found the socket gone is lost: 5 alerts were detected
+  and 4 delivered. Not fixed in stage 1. Options are a file spool, or Suricata's redis or
+  file output with a tailer.
+- **Reload.** USR2 reloads rules and thresholds. Whether it also applies a changed HOME_NET
+  or EVE section has not been verified; a restart certainly does. Open item for IDS-03.
