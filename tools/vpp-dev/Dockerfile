@@ -2,7 +2,7 @@
 FROM debian:trixie-slim
 COPY *.deb /tmp/debs/
 # The vpp postinst applies hugepage sysctls, which a container build may not set.
-RUN apt-get update && apt-get install -y --no-install-recommends procps iproute2 iputils-ping netcat-openbsd curl iperf3 tcpdump \
+RUN apt-get update && apt-get install -y --no-install-recommends procps iproute2 iputils-ping netcat-openbsd curl iperf3 tcpdump openssl \
  && dpkg-divert --local --rename --add /usr/sbin/sysctl && ln -s /bin/true /usr/sbin/sysctl \
  && apt-get install -y --no-install-recommends /tmp/debs/*.deb \
  && rm /usr/sbin/sysctl && dpkg-divert --local --rename --remove /usr/sbin/sysctl \

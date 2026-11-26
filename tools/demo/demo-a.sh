@@ -6,6 +6,7 @@
 #   tools/demo/demo-a.sh flows       # show the flow records the appliance exported
 #   tools/demo/demo-a.sh rules       # per-rule hit counters from the data plane
 #   tools/demo/demo-a.sh connections # live connections with NAT translations; closes one to show it
+#   tools/demo/demo-a.sh apps        # TLS/HTTP sessions classified by gdpi (nDPI in VPP), in the flows
 #   tools/demo/demo-a.sh allow-smtp  # change the policy in Central, push it, show the effect
 #   tools/demo/demo-a.sh block-smtp  # and back
 #   tools/demo/demo-a.sh status      # Central's view of the appliance
@@ -276,6 +277,41 @@ for r in d["rules"]:
     print("  %-42s %9d %9d %9d" % (r["name"][:42], r["packets"], r["in_packets"], r["out_packets"]))'
 }
 
+# apps: real TLS (with SNI) and HTTP sessions from the LAN client, classified in VPP by gdpi (nDPI,
+# DPI-02) and joined to the flow records over IPFIX (DPI-05). Needs the gencore-*.deb plugin
+# packages next to the VPP .debs at `up` (dataplane/scripts/build-plugins.sh).
+apps() {
+	docker exec gc-vpp vppctl -s /run/vpp/cli.sock show plugins | grep -q gdpi ||
+		die "this VPP has no gdpi plugin: build it with dataplane/scripts/build-plugins.sh, put the gencore-*.deb next to the VPP .debs, and run 'up' again"
+	say "Application traffic from the LAN client: TLS with SNI, and HTTP"
+	docker exec gc-vpp sh -c '
+		cd /tmp
+		[ -f apps.pem ] || openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=demo -keyout apps.key -out apps.pem -days 1 >/dev/null 2>&1
+		listening() { ip netns exec h2 ss -Hltn "sport = :$1" | grep -q .; } # (pgrep -f would match this shell)
+		listening 4443 || (ip netns exec h2 openssl s_server -quiet -accept 4443 -cert apps.pem -key apps.key -www >/dev/null 2>&1 &)
+		listening 8080 || (ip netns exec h2 sh -c "while :; do printf \"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n\" | nc -l -N -n -p 8080 >/dev/null 2>&1; done" >/dev/null 2>&1 &)'
+	sleep 1
+	local host
+	for host in www.youtube.com github.com www.netflix.com zoom.us; do
+		h h1 curl -sk -m5 --resolve "$host:4443:198.51.100.10" "https://$host:4443/" -o /dev/null -w "  TLS  $host → %{http_code}\n" || echo "  TLS  $host failed"
+	done
+	h h1 curl -s -m5 -H "Host: www.wikipedia.org" http://198.51.100.10:8080/ -o /dev/null -w "  HTTP www.wikipedia.org → %{http_code}\n" || echo "  HTTP failed"
+	say "Classified in the data plane (VPP gdpi)"
+	docker exec gc-vpp vppctl -s /run/vpp/cli.sock show gdpi | sed 's/^/  /'
+	if [ -s "$W/clickhouse.url" ]; then
+		local url n=0
+		url=$(cat "$W/clickhouse.url")
+		say "Applications in the flow records (ClickHouse; after the 5 s active timer)"
+		for _ in $(seq 30); do
+			n=$(curl -sf "$url" --data-binary "SELECT count() FROM gencore.flows WHERE app != '' AND sni != ''" || echo 0)
+			[ "$n" -gt 0 ] && break
+			sleep 1
+		done
+		curl -sf "$url" --data-binary "SELECT app, app_category AS category, sni, count() AS records, sum(bytes) AS bytes
+			FROM gencore.flows WHERE app != '' GROUP BY app, app_category, sni ORDER BY bytes DESC LIMIT 20 FORMAT PrettyCompactMonoBlock" | sed 's/^/  /'
+	fi
+}
+
 connections() {
 	say "Opening a long-running LAN → internet connection (port 7000)"
 	docker exec -d gc-vpp ip netns exec h2 sh -c 'nc -l -n -k -p 7000 > /tmp/h2-7000.out'
@@ -357,9 +393,10 @@ flows) flows ;;
 status) status ;;
 rules) rules ;;
 connections) connections ;;
+apps) apps ;;
 allow-smtp) change allow ;;
 block-smtp) change block ;;
 _applied) applied_version ;;
 down) down ;;
-*) sed -n '2,8p' "$0"; exit 2 ;;
+*) sed -n '2,13p' "$0"; exit 2 ;;
 esac

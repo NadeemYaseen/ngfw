@@ -20,6 +20,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/fib"
 	"github.com/gencore/ngfw/agent/internal/vppapi/fib_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/flowprobe"
+	"github.com/gencore/ngfw/agent/internal/vppapi/gdpi"
 	interfaces "github.com/gencore/ngfw/agent/internal/vppapi/interface"
 	"github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ip"
@@ -325,6 +326,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpFlows(ctx, st); err != nil {
 		return nil, err
 	}
+	if err := g.dumpDPI(ctx, st); err != nil {
+		return nil, err
+	}
 
 	tables := []uint32{0}
 	ts, err := ipc.IPTableDump(ctx, &ip.IPTableDump{})
@@ -462,6 +466,15 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return err
 	case OpAddFlowprobe, OpDelFlowprobe:
 		return g.flowprobe(ctx, op.Interface.Name, op.Kind == OpAddFlowprobe)
+	case OpAddDPI, OpDelDPI:
+		sw, err := g.idx(op.Interface.Name)
+		if err != nil {
+			return err
+		}
+		if _, err := gdpi.NewServiceClient(g.conn).GdpiEnableDisable(ctx, &gdpi.GdpiEnableDisable{SwIfIndex: sw, Enable: op.Kind == OpAddDPI}); err != nil {
+			return fmt.Errorf("gdpi on %s: %w", op.Interface.Name, err)
+		}
+		return nil
 	}
 	return fmt.Errorf("govpp: unknown op %s", op.Kind)
 }
@@ -970,6 +983,30 @@ func dumpOptional[T any](dump func() ([]T, error)) ([]T, error) {
 		return nil, nil
 	}
 	return r, err
+}
+
+// dumpDPI reads where gdpi inspects; without the gdpi plugin it sets NoDPI.
+func (g *GoVPP) dumpDPI(ctx context.Context, st *State) error {
+	ds, err := func() ([]*gdpi.GdpiInterfaceDetails, error) {
+		s, err := gdpi.NewServiceClient(g.conn).GdpiInterfaceDump(ctx, &gdpi.GdpiInterfaceDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	}()
+	if isUnknownMsg(err) {
+		st.NoDPI = true
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("gdpi_interface_dump: %w", err)
+	}
+	for _, d := range ds {
+		if n := g.Name(uint32(d.SwIfIndex)); n != "" {
+			st.DPI[n] = true
+		}
+	}
+	return nil
 }
 
 // isUnknownMsg reports whether VPP does not know a message, i.e. its plugin is not loaded.

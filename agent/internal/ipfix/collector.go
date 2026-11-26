@@ -493,6 +493,14 @@ func (t *contextTable) putContext(r *Record) bool {
 	sc.natSrc, sc.natDst, sc.natSrcPort, sc.natDstPort = r.NATSrc, r.NATDst, r.NATSrcPort, r.NATDstPort
 	sc.seen = t.now()
 	t.byID[r.SessionID] = sc
+	// A context record can carry the application metadata itself: gdpi exports one record per
+	// classified flow with the 5-tuple, a session id and the app fields (DPI-05, stage 1).
+	if r.HasApp {
+		cp := *r
+		sc.app = &cp
+		delete(t.orphan, r.SessionID)
+		return true
+	}
 	if app, ok := t.orphan[r.SessionID]; ok {
 		sc.app = app
 		delete(t.orphan, r.SessionID)

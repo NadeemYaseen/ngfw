@@ -107,6 +107,19 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del flowprobe %s: not enabled", i.Name)
 		}
 		delete(st.Flows.Observe, i.Name)
+	case OpAddDPI:
+		if st.NoDPI {
+			return fmt.Errorf("unknown message: gdpi_enable_disable (no gdpi plugin)")
+		}
+		if !exists || st.DPI[i.Name] {
+			return fmt.Errorf("add dpi %s: missing interface or duplicate", i.Name)
+		}
+		st.DPI[i.Name] = true
+	case OpDelDPI:
+		if !st.DPI[i.Name] {
+			return fmt.Errorf("del dpi %s: not enabled", i.Name)
+		}
+		delete(st.DPI, i.Name)
 	case OpAddNAT, OpDelNAT:
 		return f.natOp(op)
 	case OpSetACL:
@@ -167,6 +180,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if st.Flows.Observe[i.Name] {
 			return fmt.Errorf("interface %s still has flowprobe", i.Name)
+		}
+		if st.DPI[i.Name] {
+			return fmt.Errorf("interface %s still has gdpi", i.Name)
 		}
 		for _, r := range st.Routes {
 			if r.Interface == i.Name {

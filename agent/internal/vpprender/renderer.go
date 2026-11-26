@@ -58,6 +58,7 @@ type Renderer struct {
 	observed atomic.Pointer[map[string]bool]
 	zones    atomic.Pointer[map[string]string]
 	origins  atomic.Pointer[appliedRules]
+	noDPI    atomic.Bool // warned that DPI is configured but VPP has no gdpi plugin
 
 	opsTotal    prometheus.Counter
 	driftTotal  prometheus.Counter
@@ -173,6 +174,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []
 		cur, err := dp.Dump(ctx)
 		if err != nil {
 			return ops, fmt.Errorf("vpprender: read back VPP state: %w", err)
+		}
+		if cur.NoDPI && len(want.DPI) > 0 && !r.noDPI.Swap(true) {
+			r.log.Warn("DPI is configured but VPP has no gdpi plugin (gencore-vpp-plugin-gdpi); applications are not classified")
 		}
 		step := Diff(cur, want)
 		if len(step) == 0 {

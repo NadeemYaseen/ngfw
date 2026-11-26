@@ -30,6 +30,33 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-26 — Demo B part 1: DPI in VPP (gdpi), nDPI licence finding (Claude)
+
+- **nDPI licence (ADR-0031, Q14).** nDPI 6.0 (2026-08) makes its TLS, QUIC, DNS and DHCP
+  dissectors "dual-licensed": for-profit use needs an ntop commercial licence. We pinned 5.0,
+  which is LGPL throughout and matches the register. The product owner decides the long-term
+  path (Q14).
+- **gdpi plugin (ADR-0032; DPI-01/02/03/05 doing).**
+  - **Build:** `dataplane/plugins/gdpi` builds out of tree against our vpp-dev package
+    (`dataplane/scripts/build-plugins.sh` → `gencore-libndpi` and `gencore-vpp-plugin-gdpi`
+    .debs). The CI job `build-plugins` runs after the VPP build.
+  - **Classification:** gdpi classifies flows in the VPP graph and exports one IPFIX record
+    per flow with the Gencore enterprise IEs. The agent joins it to the flowprobe records.
+  - **Renderer:** the renderer programs gdpi over the new `gdpi.api`.
+  - **Measured end to end in Demo A** (`demo-a.sh apps`):
+    - real TLS sessions classified as TLS.YouTube, TLS.NetFlix, TLS.Github and TLS.Zoom, from
+      SNI;
+    - HTTP.Wikipedia, from the Host header;
+    - these rows in ClickHouse `flows` with app, category and SNI, both directions.
+  - **Bugs found and fixed on the way:**
+    - NULL `stream_indexp` in the template callback (SIGSEGV on the first template);
+    - the plugin classified its own IPFIX packets;
+    - `pgrep -f` matched its own shell in the demo.
+- **Agent fix:** a context record may carry app fields (`putContext`), with a test for the
+  exact gdpi record layout.
+- **Open (Demo B):** IPS (IDS-01..03: Suricata over memif), app-based policy (DPI-04),
+  multi-worker DPI (DPI-07), IPv6 DPI, and the UI's application views on the new data.
+
 ### 2026-11-26 — FW-05 UI, CI fix, lab DPDK start (Claude)
 
 - **CI:** `TestFirewallScale` failed under `-race` with coverage, at 1.03 s against a 1 s

@@ -169,5 +169,20 @@ func Compile(cfg *appconfig.Config, ports map[string]Port) (*State, appconfig.Pr
 	if !probs.HasErrors() {
 		probs = append(probs, compileFirewall(cfg, st)...)
 	}
+	compileDPI(cfg, st)
 	return st, probs
+}
+
+// compileDPI enables gdpi where flowprobe observes: every data-plane interface except NAT
+// outside interfaces, so both directions are inspected with inside addresses (ADR-0032). gdpi
+// skips a packet at egress that it already inspected at ingress.
+func compileDPI(cfg *appconfig.Config, st *State) {
+	if cfg.Security.DPI.Disabled {
+		return
+	}
+	for n := range st.Interfaces {
+		if !st.NAT.Outputs[n] {
+			st.DPI[n] = true
+		}
+	}
 }

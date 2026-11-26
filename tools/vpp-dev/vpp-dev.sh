@@ -8,12 +8,16 @@
 #   tools/vpp-dev/vpp-dev.sh <dir with the .deb files>   # build and start
 #   GENCORE_VPP_SOCKET=$(tools/vpp-dev/vpp-dev.sh socket) go test -run TestLiveVPP ./agent/internal/vpprender/
 #   tools/vpp-dev/vpp-dev.sh stop
+# GC_VPP_NAME runs a second instance beside the first (default gc-vpp; volume <name>-run).
+# Gencore plugin packages (gencore-*.deb from dataplane/scripts/build-plugins.sh) in the deb dir
+# are installed too.
 set -euo pipefail
-name=gc-vpp
+name=${GC_VPP_NAME:-gc-vpp}
+vol=$name-run
 here="$(cd "$(dirname "$0")" && pwd)"
 case "${1:-}" in
 stop) docker rm -f "$name" >/dev/null; exit 0 ;;
-socket) echo "$(docker volume inspect gc-vpp-run -f '{{.Mountpoint}}')/api.sock"; exit 0 ;;
+socket) echo "$(docker volume inspect "$vol" -f '{{.Mountpoint}}')/api.sock"; exit 0 ;;
 "") echo "usage: $0 <deb dir> | socket | stop" >&2; exit 2 ;;
 esac
 debs="$1"
@@ -21,9 +25,10 @@ ctx="$(mktemp -d)"
 trap 'rm -rf "$ctx"' EXIT
 cp "$here/Dockerfile" "$here/startup.conf" "$ctx/"
 cp "$debs"/libvppinfra_*.deb "$debs"/vpp_*.deb "$debs"/vpp-plugin-core_*.deb "$debs"/vpp-crypto-engines_*.deb "$ctx/"
+cp "$debs"/gencore-*.deb "$ctx/" 2>/dev/null || true
 docker build -q -t gencore-vpp-dev "$ctx" >/dev/null
 docker rm -f "$name" >/dev/null 2>&1 || true
-docker run -d --rm --privileged --name "$name" -v gc-vpp-run:/run/vpp gencore-vpp-dev >/dev/null
+docker run -d --rm --privileged --name "$name" -v "$vol":/run/vpp gencore-vpp-dev >/dev/null
 # The volume keeps the previous run's socket files, so wait until VPP answers.
 for _ in $(seq 40); do docker exec "$name" vppctl -s /run/vpp/cli.sock show version >/dev/null 2>&1 && break; sleep 0.5; done
 # On the appliance the OS creates the netns before VPP starts (OS-01).

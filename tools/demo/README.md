@@ -28,6 +28,7 @@ tools/demo/demo-a.sh up ~/vpp-debs   # about 30 s: build, VPP, Central, enrolmen
 tools/demo/demo-a.sh traffic         # scripted connections, each marked pass/block against the policy
 tools/demo/demo-a.sh rules           # per-rule hit counters from the data plane
 tools/demo/demo-a.sh connections     # live NAT'd connections; opens one, closes it, shows it ended
+tools/demo/demo-a.sh apps            # TLS (SNI) and HTTP sessions classified by gdpi in VPP, in ClickHouse
 tools/demo/demo-a.sh allow-smtp      # change the policy in Central, push it, show the effect
 tools/demo/demo-a.sh block-smtp      # and back
 tools/demo/demo-a.sh flows           # flow records exported by the appliance
@@ -78,6 +79,16 @@ tunnel to show the UIs from another machine.
      forwards included. It opens a long-running connection, closes it from the appliance API,
      and shows that the server stopped receiving.
 
+6. **`apps`: application visibility (Demo B part 1, ADR-0032).**
+   - The LAN client opens real TLS sessions with SNI (YouTube, GitHub, Netflix, Zoom) and an
+     HTTP request with a Host header.
+   - gdpi (nDPI 5.0 inside the VPP graph) classifies each flow, for example `TLS.YouTube`,
+     category Media.
+   - gdpi exports the result over IPFIX. The agent joins it to the flow records, and
+     ClickHouse shows app, category and SNI per flow.
+   - Needs the plugin packages next to the VPP .debs at `up`:
+     `dataplane/scripts/build-plugins.sh <vpp debs>` writes `gencore-*.deb` to `dataplane/out/`.
+
 ## What it does not show yet
 
 - **ClickHouse on CPUs that cannot run it.** `up` starts ClickHouse 25.8.33.6 with the
@@ -90,4 +101,5 @@ tunnel to show the UIs from another machine.
   logged per connection. Live connections without NAT are not listed. Both need gfw v2
   (FW-08, ADR-0030).
 - **Performance.** af_packet ports in a container, not DPDK on the reference hardware (LAB-01).
-- **DPI, IPS, app control.** Those are Demo B.
+- **IPS and app-based policy.** Applications are classified and reported, but not yet enforced
+  (DPI-04). The IPS (Suricata, IDS-01..03) is the rest of Demo B.

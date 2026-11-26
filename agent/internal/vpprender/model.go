@@ -121,6 +121,11 @@ type State struct {
 	// ACLOrigins says, per ACL tag and entry, which policy rule (or built-in part) produced the
 	// entry. Compile-only, for rule hit counters (ADR-0030 §1).
 	ACLOrigins map[string][]string
+	// DPI are interfaces with gdpi inspection (DPI-02, ADR-0032): the same set flowprobe
+	// observes, so applications are classified on inside addresses.
+	DPI map[string]bool
+	// NoDPI is read back: VPP has no gdpi plugin, so DPI is not programmed.
+	NoDPI bool
 }
 
 // Flow export to the agent's IPFIX collector (TEL-03, design 06 §3, ADR-0029): an export TAP whose
@@ -208,7 +213,7 @@ func (n NAT) clone() NAT {
 
 // NewState returns an empty state.
 func NewState() *State {
-	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}}
+	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{}}
 }
 
 // Clone returns a deep copy.
@@ -229,6 +234,10 @@ func (s *State) Clone() *State {
 	}
 	c.NAT = s.NAT.clone()
 	c.Flows = s.Flows.clone()
+	for k := range s.DPI {
+		c.DPI[k] = true
+	}
+	c.NoDPI = s.NoDPI
 	return c
 }
 

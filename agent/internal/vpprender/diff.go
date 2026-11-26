@@ -13,6 +13,7 @@ type OpKind string
 const (
 	OpDelRoute     OpKind = "del-route"
 	OpDelFlowprobe OpKind = "del-flowprobe"
+	OpDelDPI       OpKind = "del-dpi"
 	OpDelExport    OpKind = "del-export"
 	OpDelNAT       OpKind = "del-nat"
 	OpDelLCP       OpKind = "del-lcp"
@@ -30,6 +31,7 @@ const (
 	OpAddExport    OpKind = "add-export"
 	OpFlowParams   OpKind = "flow-params"
 	OpAddFlowprobe OpKind = "add-flowprobe"
+	OpAddDPI       OpKind = "add-dpi"
 	OpAddRoute     OpKind = "add-route"
 	OpDelACL       OpKind = "del-acl"
 	OpDelTable     OpKind = "del-table"
@@ -219,6 +221,14 @@ func Diff(cur, want *State) []Op {
 	if cur.Flows.Enabled && !want.Flows.Enabled {
 		add(Op{Kind: OpDelExport})
 	}
+	// 1d. gdpi on interfaces that no longer want it or go away (nothing when VPP has no gdpi).
+	if !cur.NoDPI {
+		for _, n := range sortedKeys(cur.DPI) {
+			if !want.DPI[n] || gone(n) {
+				add(Op{Kind: OpDelDPI, Interface: cur.Interfaces[n]})
+			}
+		}
+	}
 	curOrder := cur.ordered()
 	// 2. linux-cp pairs of interfaces that go away or no longer want one.
 	for _, n := range curOrder {
@@ -334,6 +344,14 @@ func Diff(cur, want *State) []Op {
 		for _, n := range sortedKeys(want.Flows.Observe) {
 			if retime || !cur.Flows.Observe[n] || recreate[n] || !cur.Flows.Enabled {
 				add(Op{Kind: OpAddFlowprobe, Interface: want.Interfaces[n]})
+			}
+		}
+	}
+	// 9d. gdpi inspection.
+	if !cur.NoDPI {
+		for _, n := range sortedKeys(want.DPI) {
+			if !cur.DPI[n] || recreate[n] {
+				add(Op{Kind: OpAddDPI, Interface: want.Interfaces[n]})
 			}
 		}
 	}

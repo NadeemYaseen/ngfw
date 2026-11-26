@@ -501,3 +501,52 @@ func TestInitiatorDirection(t *testing.T) {
 		t.Fatalf("directions: %v", got)
 	}
 }
+
+// gdpiTemplate is the record gdpi exports (dataplane/plugins/gdpi/export.c): the initiator's
+// 5-tuple, a session id and the app fields, fixed-size NUL-padded strings.
+var gdpiTemplate = []tfield{
+	{ieSourceIPv4, 4, 0}, {ieDestinationIPv4, 4, 0}, {ieSourcePort, 2, 0}, {ieDestinationPort, 2, 0},
+	{ieProtocolIdentifier, 1, 0}, {geSessionID, 8, pen}, {geAppID, 4, pen}, {geAppName, 32, pen},
+	{geAppCategory, 24, pen}, {geAppConfidence, 1, pen}, {geSNI, 64, pen}, {geDPIRiskBitmap, 8, pen},
+	{geDPIState, 1, pen},
+}
+
+func padded(s string, n int) []byte { return append([]byte(s), make([]byte, n-len(s))...) }
+
+func gdpiRec(session uint64, src, dst string, sport, dport uint16, app, cat, sni string) []byte {
+	r := rec(nil).ip(src).ip(dst).u16(sport).u16(dport).u8(6).u64(session).u32(0x00910124)
+	r = append(r, padded(app, 32)...)
+	r = append(r, padded(cat, 24)...)
+	r = r.u8(100)
+	r = append(r, padded(sni, 64)...)
+	return r.u64(0).u8(1)
+}
+
+func TestGdpiContextRecordCarriesApp(t *testing.T) {
+	c, p, tbl, sink := setup(t)
+	var b msgBuilder
+	b.template(256, flowTemplate)
+	b.template(256+1, gdpiTemplate)
+	b.data(257, gdpiRec(1<<56|7, "10.0.1.2", "10.0.2.2", 58256, 443, "TLS.YouTube", "Media", "www.youtube.com"))
+	b.data(256,
+		flowRec("10.0.1.2", "10.0.2.2", 58256, 443, 0, 10, 2308),
+		flowRec("10.0.2.2", "10.0.1.2", 443, 58256, 1, 8, 8811),
+	)
+	c.Handle(b.bytes(uint32(t0.Unix()), 1), "127.0.0.1", p.DeviceID(), tbl)
+	p.Flush(context.Background(), "flows")
+	rows := sink.flows(t)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+	for _, r := range rows {
+		if r.App != "TLS.YouTube" || r.AppCategory != "Media" || r.SNI != "www.youtube.com" || r.AppConfidence != 100 {
+			t.Fatalf("app fields = %+v", r)
+		}
+		if r.SessionID != 1<<56|7 || r.Verdict != "allow" {
+			t.Fatalf("context = %+v", r)
+		}
+	}
+	if got := testutil.ToFloat64(c.mRecords.WithLabelValues("context")); got != 1 {
+		t.Fatalf("context records = %v", got)
+	}
+}
