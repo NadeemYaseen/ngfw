@@ -13,6 +13,10 @@ import (
 
 // RPCService defines RPC service gdpi.
 type RPCService interface {
+	GdpiAppPolicyDump(ctx context.Context, in *GdpiAppPolicyDump) (RPCService_GdpiAppPolicyDumpClient, error)
+	GdpiAppPolicySet(ctx context.Context, in *GdpiAppPolicySet) (*GdpiAppPolicySetReply, error)
+	GdpiAppRuleDump(ctx context.Context, in *GdpiAppRuleDump) (RPCService_GdpiAppRuleDumpClient, error)
+	GdpiAppRuleSet(ctx context.Context, in *GdpiAppRuleSet) (*GdpiAppRuleSetReply, error)
 	GdpiEnableDisable(ctx context.Context, in *GdpiEnableDisable) (*GdpiEnableDisableReply, error)
 	GdpiInterfaceDump(ctx context.Context, in *GdpiInterfaceDump) (RPCService_GdpiInterfaceDumpClient, error)
 }
@@ -23,6 +27,110 @@ type serviceClient struct {
 
 func NewServiceClient(conn api.Connection) RPCService {
 	return &serviceClient{conn}
+}
+
+func (c *serviceClient) GdpiAppPolicyDump(ctx context.Context, in *GdpiAppPolicyDump) (RPCService_GdpiAppPolicyDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GdpiAppPolicyDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GdpiAppPolicyDumpClient interface {
+	Recv() (*GdpiAppPolicyDetails, error)
+	api.Stream
+}
+
+type serviceClient_GdpiAppPolicyDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GdpiAppPolicyDumpClient) Recv() (*GdpiAppPolicyDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GdpiAppPolicyDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) GdpiAppPolicySet(ctx context.Context, in *GdpiAppPolicySet) (*GdpiAppPolicySetReply, error) {
+	out := new(GdpiAppPolicySetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiAppRuleDump(ctx context.Context, in *GdpiAppRuleDump) (RPCService_GdpiAppRuleDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GdpiAppRuleDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GdpiAppRuleDumpClient interface {
+	Recv() (*GdpiAppRuleDetails, error)
+	api.Stream
+}
+
+type serviceClient_GdpiAppRuleDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GdpiAppRuleDumpClient) Recv() (*GdpiAppRuleDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GdpiAppRuleDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) GdpiAppRuleSet(ctx context.Context, in *GdpiAppRuleSet) (*GdpiAppRuleSetReply, error) {
+	out := new(GdpiAppRuleSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
 }
 
 func (c *serviceClient) GdpiEnableDisable(ctx context.Context, in *GdpiEnableDisable) (*GdpiEnableDisableReply, error) {

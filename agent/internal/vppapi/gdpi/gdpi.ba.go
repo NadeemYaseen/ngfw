@@ -6,7 +6,8 @@
 // Package gdpi contains generated bindings for API file gdpi.api.
 //
 // Contents:
-// -  4 messages
+// -  1 struct
+// - 12 messages
 package gdpi
 
 import (
@@ -23,9 +24,370 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.1.0"
-	VersionCrc = 0xa1763f75
+	APIVersion = "0.2.0"
+	VersionCrc = 0xa4a01f52
 )
+
+// GdpiSegment defines type 'gdpi_segment'.
+type GdpiSegment struct {
+	ACLIndex  uint32 `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	RuleIndex uint32 `binapi:"u32,name=rule_index" json:"rule_index,omitempty"`
+}
+
+// GdpiAppPolicyDetails defines message 'gdpi_app_policy_details'.
+type GdpiAppPolicyDetails struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	IsOutput  bool                           `binapi:"bool,name=is_output" json:"is_output,omitempty"`
+	NSegments uint32                         `binapi:"u32,name=n_segments" json:"-"`
+	Segments  []GdpiSegment                  `binapi:"gdpi_segment[n_segments],name=segments" json:"segments,omitempty"`
+}
+
+func (m *GdpiAppPolicyDetails) Reset()               { *m = GdpiAppPolicyDetails{} }
+func (*GdpiAppPolicyDetails) GetMessageName() string { return "gdpi_app_policy_details" }
+func (*GdpiAppPolicyDetails) GetCrcString() string   { return "2369217d" }
+func (*GdpiAppPolicyDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiAppPolicyDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.SwIfIndex
+	size += 1 // m.IsOutput
+	size += 4 // m.NSegments
+	for j1 := 0; j1 < len(m.Segments); j1++ {
+		var s1 GdpiSegment
+		_ = s1
+		if j1 < len(m.Segments) {
+			s1 = m.Segments[j1]
+		}
+		size += 4 // s1.ACLIndex
+		size += 4 // s1.RuleIndex
+	}
+	return size
+}
+func (m *GdpiAppPolicyDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBool(m.IsOutput)
+	buf.EncodeUint32(uint32(len(m.Segments)))
+	for j0 := 0; j0 < len(m.Segments); j0++ {
+		var v0 GdpiSegment // Segments
+		if j0 < len(m.Segments) {
+			v0 = m.Segments[j0]
+		}
+		buf.EncodeUint32(v0.ACLIndex)
+		buf.EncodeUint32(v0.RuleIndex)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiAppPolicyDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.IsOutput = buf.DecodeBool()
+	m.NSegments = buf.DecodeUint32()
+	m.Segments = make([]GdpiSegment, m.NSegments)
+	for j0 := 0; j0 < len(m.Segments); j0++ {
+		m.Segments[j0].ACLIndex = buf.DecodeUint32()
+		m.Segments[j0].RuleIndex = buf.DecodeUint32()
+	}
+	return nil
+}
+
+// GdpiAppPolicyDump defines message 'gdpi_app_policy_dump'.
+type GdpiAppPolicyDump struct{}
+
+func (m *GdpiAppPolicyDump) Reset()               { *m = GdpiAppPolicyDump{} }
+func (*GdpiAppPolicyDump) GetMessageName() string { return "gdpi_app_policy_dump" }
+func (*GdpiAppPolicyDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiAppPolicyDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiAppPolicyDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiAppPolicyDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiAppPolicyDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// Replace the segment list gdpi walks for flows first seen on this interface and
+//
+//	direction (ADR-0034). n_segments 0 removes it.
+//
+// GdpiAppPolicySet defines message 'gdpi_app_policy_set'.
+type GdpiAppPolicySet struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	IsOutput  bool                           `binapi:"bool,name=is_output" json:"is_output,omitempty"`
+	NSegments uint32                         `binapi:"u32,name=n_segments" json:"-"`
+	Segments  []GdpiSegment                  `binapi:"gdpi_segment[n_segments],name=segments" json:"segments,omitempty"`
+}
+
+func (m *GdpiAppPolicySet) Reset()               { *m = GdpiAppPolicySet{} }
+func (*GdpiAppPolicySet) GetMessageName() string { return "gdpi_app_policy_set" }
+func (*GdpiAppPolicySet) GetCrcString() string   { return "243f3fa4" }
+func (*GdpiAppPolicySet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiAppPolicySet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.SwIfIndex
+	size += 1 // m.IsOutput
+	size += 4 // m.NSegments
+	for j1 := 0; j1 < len(m.Segments); j1++ {
+		var s1 GdpiSegment
+		_ = s1
+		if j1 < len(m.Segments) {
+			s1 = m.Segments[j1]
+		}
+		size += 4 // s1.ACLIndex
+		size += 4 // s1.RuleIndex
+	}
+	return size
+}
+func (m *GdpiAppPolicySet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBool(m.IsOutput)
+	buf.EncodeUint32(uint32(len(m.Segments)))
+	for j0 := 0; j0 < len(m.Segments); j0++ {
+		var v0 GdpiSegment // Segments
+		if j0 < len(m.Segments) {
+			v0 = m.Segments[j0]
+		}
+		buf.EncodeUint32(v0.ACLIndex)
+		buf.EncodeUint32(v0.RuleIndex)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiAppPolicySet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.IsOutput = buf.DecodeBool()
+	m.NSegments = buf.DecodeUint32()
+	m.Segments = make([]GdpiSegment, m.NSegments)
+	for j0 := 0; j0 < len(m.Segments); j0++ {
+		m.Segments[j0].ACLIndex = buf.DecodeUint32()
+		m.Segments[j0].RuleIndex = buf.DecodeUint32()
+	}
+	return nil
+}
+
+// GdpiAppPolicySetReply defines message 'gdpi_app_policy_set_reply'.
+type GdpiAppPolicySetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiAppPolicySetReply) Reset()               { *m = GdpiAppPolicySetReply{} }
+func (*GdpiAppPolicySetReply) GetMessageName() string { return "gdpi_app_policy_set_reply" }
+func (*GdpiAppPolicySetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiAppPolicySetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiAppPolicySetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiAppPolicySetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiAppPolicySetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// GdpiAppRuleDetails defines message 'gdpi_app_rule_details'.
+type GdpiAppRuleDetails struct {
+	RuleIndex uint32 `binapi:"u32,name=rule_index" json:"rule_index,omitempty"`
+	Deny      bool   `binapi:"bool,name=deny" json:"deny,omitempty"`
+	Blocked   uint64 `binapi:"u64,name=blocked" json:"blocked,omitempty"`
+	RuleID    string `binapi:"string[64],name=rule_id" json:"rule_id,omitempty"`
+	Apps      string `binapi:"string[],name=apps" json:"apps,omitempty"`
+}
+
+func (m *GdpiAppRuleDetails) Reset()               { *m = GdpiAppRuleDetails{} }
+func (*GdpiAppRuleDetails) GetMessageName() string { return "gdpi_app_rule_details" }
+func (*GdpiAppRuleDetails) GetCrcString() string   { return "016cd24b" }
+func (*GdpiAppRuleDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiAppRuleDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4               // m.RuleIndex
+	size += 1               // m.Deny
+	size += 8               // m.Blocked
+	size += 64              // m.RuleID
+	size += 4 + len(m.Apps) // m.Apps
+	return size
+}
+func (m *GdpiAppRuleDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.RuleIndex)
+	buf.EncodeBool(m.Deny)
+	buf.EncodeUint64(m.Blocked)
+	buf.EncodeString(m.RuleID, 64)
+	buf.EncodeString(m.Apps, 0)
+	return buf.Bytes(), nil
+}
+func (m *GdpiAppRuleDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.RuleIndex = buf.DecodeUint32()
+	m.Deny = buf.DecodeBool()
+	m.Blocked = buf.DecodeUint64()
+	m.RuleID = buf.DecodeString(64)
+	m.Apps = buf.DecodeString(0)
+	return nil
+}
+
+// GdpiAppRuleDump defines message 'gdpi_app_rule_dump'.
+type GdpiAppRuleDump struct{}
+
+func (m *GdpiAppRuleDump) Reset()               { *m = GdpiAppRuleDump{} }
+func (*GdpiAppRuleDump) GetMessageName() string { return "gdpi_app_rule_dump" }
+func (*GdpiAppRuleDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiAppRuleDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiAppRuleDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiAppRuleDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiAppRuleDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// One application rule (ADR-0034). rule_index is the renderer's index (0..n-1, policy
+//
+//	order); apps is a comma-separated list of nDPI names ("YouTube", "TLS.YouTube") and
+//	categories ("cat:Streaming"). is_add=0 removes the rule.
+//
+// GdpiAppRuleSet defines message 'gdpi_app_rule_set'.
+type GdpiAppRuleSet struct {
+	RuleIndex uint32 `binapi:"u32,name=rule_index" json:"rule_index,omitempty"`
+	IsAdd     bool   `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+	Deny      bool   `binapi:"bool,name=deny" json:"deny,omitempty"`
+	RuleID    string `binapi:"string[64],name=rule_id" json:"rule_id,omitempty"`
+	Apps      string `binapi:"string[],name=apps" json:"apps,omitempty"`
+}
+
+func (m *GdpiAppRuleSet) Reset()               { *m = GdpiAppRuleSet{} }
+func (*GdpiAppRuleSet) GetMessageName() string { return "gdpi_app_rule_set" }
+func (*GdpiAppRuleSet) GetCrcString() string   { return "81653695" }
+func (*GdpiAppRuleSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiAppRuleSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4               // m.RuleIndex
+	size += 1               // m.IsAdd
+	size += 1               // m.Deny
+	size += 64              // m.RuleID
+	size += 4 + len(m.Apps) // m.Apps
+	return size
+}
+func (m *GdpiAppRuleSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.RuleIndex)
+	buf.EncodeBool(m.IsAdd)
+	buf.EncodeBool(m.Deny)
+	buf.EncodeString(m.RuleID, 64)
+	buf.EncodeString(m.Apps, 0)
+	return buf.Bytes(), nil
+}
+func (m *GdpiAppRuleSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.RuleIndex = buf.DecodeUint32()
+	m.IsAdd = buf.DecodeBool()
+	m.Deny = buf.DecodeBool()
+	m.RuleID = buf.DecodeString(64)
+	m.Apps = buf.DecodeString(0)
+	return nil
+}
+
+// GdpiAppRuleSetReply defines message 'gdpi_app_rule_set_reply'.
+type GdpiAppRuleSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiAppRuleSetReply) Reset()               { *m = GdpiAppRuleSetReply{} }
+func (*GdpiAppRuleSetReply) GetMessageName() string { return "gdpi_app_rule_set_reply" }
+func (*GdpiAppRuleSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiAppRuleSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiAppRuleSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiAppRuleSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiAppRuleSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
 
 // Inspect both directions of traffic through an interface (ip4-unicast + ip4-output).
 // GdpiEnableDisable defines message 'gdpi_enable_disable'.
@@ -161,6 +523,14 @@ func (m *GdpiInterfaceDump) Unmarshal(b []byte) error {
 
 func init() { file_gdpi_binapi_init() }
 func file_gdpi_binapi_init() {
+	api.RegisterMessage((*GdpiAppPolicyDetails)(nil), "gdpi_app_policy_details_2369217d")
+	api.RegisterMessage((*GdpiAppPolicyDump)(nil), "gdpi_app_policy_dump_51077d14")
+	api.RegisterMessage((*GdpiAppPolicySet)(nil), "gdpi_app_policy_set_243f3fa4")
+	api.RegisterMessage((*GdpiAppPolicySetReply)(nil), "gdpi_app_policy_set_reply_e8d4e804")
+	api.RegisterMessage((*GdpiAppRuleDetails)(nil), "gdpi_app_rule_details_016cd24b")
+	api.RegisterMessage((*GdpiAppRuleDump)(nil), "gdpi_app_rule_dump_51077d14")
+	api.RegisterMessage((*GdpiAppRuleSet)(nil), "gdpi_app_rule_set_81653695")
+	api.RegisterMessage((*GdpiAppRuleSetReply)(nil), "gdpi_app_rule_set_reply_e8d4e804")
 	api.RegisterMessage((*GdpiEnableDisable)(nil), "gdpi_enable_disable_ae6cfcfb")
 	api.RegisterMessage((*GdpiEnableDisableReply)(nil), "gdpi_enable_disable_reply_e8d4e804")
 	api.RegisterMessage((*GdpiInterfaceDetails)(nil), "gdpi_interface_details_0b45011c")
@@ -170,6 +540,14 @@ func file_gdpi_binapi_init() {
 // Messages returns list of all messages in this module.
 func AllMessages() []api.Message {
 	return []api.Message{
+		(*GdpiAppPolicyDetails)(nil),
+		(*GdpiAppPolicyDump)(nil),
+		(*GdpiAppPolicySet)(nil),
+		(*GdpiAppPolicySetReply)(nil),
+		(*GdpiAppRuleDetails)(nil),
+		(*GdpiAppRuleDump)(nil),
+		(*GdpiAppRuleSet)(nil),
+		(*GdpiAppRuleSetReply)(nil),
 		(*GdpiEnableDisable)(nil),
 		(*GdpiEnableDisableReply)(nil),
 		(*GdpiInterfaceDetails)(nil),

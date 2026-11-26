@@ -45,7 +45,14 @@ format_gdpi_trace (u8 *s, va_list *args)
   _ (TABLE_FULL, table_full, WARN, "flow table full, not tracked")                                \
   _ (NOT_IP4_L4, not_ip4_l4, INFO, "not TCP/UDP/ICMP or a non-first fragment")                  \
   _ (HANDOFF, handoff, INFO, "packets handed off to the flow's owner thread")                   \
+  _ (BLOCKED, blocked, INFO, "packets of flows blocked by application control")                \
   _ (CONGESTION_DROP, congestion_drop, ERROR, "handoff queue full, packet dropped")
+
+typedef enum
+{
+  GDPI_NEXT_DROP,
+  GDPI_N_NEXT,
+} gdpi_next_t;
 
 typedef enum
 {
@@ -95,6 +102,11 @@ gdpi_done (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol
 	   u32 *exported)
 {
   gdpi_finish (pt, f, p, gave_up);
+  if (gdpi_policy_blocks (&gdpi_main, f))
+    {
+      f->blocked = 1;
+      pt->blocked++;
+    }
   gdpi_export_flow (vm, pt, f);
   pt->exported++;
   (*exported)++;
@@ -134,7 +146,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
   u32 n_stay = 0, n_away = 0;
   f64 now = vlib_time_now (vm);
   u64 now_ms = (u64) (unix_time_now () * 1e3);
-  u32 inspected = 0, bypassed = 0, new_flows = 0, full = 0, other = 0, exported = 0;
+  u32 inspected = 0, bypassed = 0, new_flows = 0, full = 0, other = 0, exported = 0, blocked = 0;
 
   vlib_get_buffers (vm, from, bufs, n_vectors);
 
@@ -211,12 +223,14 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  f->proto = ip->protocol;
 	  f->first_seen = now;
 	  f->in_use = 1;
+	  f->first_sw_if = vnet_buffer (b0)->sw_if_index[is_output ? VLIB_TX : VLIB_RX];
+	  f->first_output = is_output;
 	  f->session_id = ((u64) vm->thread_index << 56) | (++pt->next_session & ((1ULL << 56) - 1));
 	  f->nf = ndpi_flow_malloc (SIZEOF_FLOW_STRUCT);
 	  if (f->nf)
 	    clib_memset (f->nf, 0, SIZEOF_FLOW_STRUCT);
 	  else
-	    f->done = f->gave_up = 1; /* out of memory: track, do not classify */
+	    f->done = f->gave_up = 1; /* out of memory: track, do not classify (nor block) */
 	  kv.value = flow_index;
 	  clib_bihash_add_del_16_8 (&pt->table, &kv, 1 /* add */);
 	  pt->created++;
@@ -247,7 +261,14 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 
     next:;
       u32 next0;
-      vnet_feature_next (&next0, b0);
+      if (PREDICT_FALSE (f && f->blocked))
+	{
+	  next0 = GDPI_NEXT_DROP;
+	  b0->error = node->errors[GDPI_ERROR_BLOCKED];
+	  blocked++;
+	}
+      else
+	vnet_feature_next (&next0, b0);
       stay[n_stay] = from[i];
       nexts[n_stay++] = next0;
       gdpi_trace (vm, node, b0, is_output, flow_index, f, new_flow, ~0);
@@ -270,6 +291,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_NEW_FLOW, new_flows);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_TABLE_FULL, full);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_NOT_IP4_L4, other);
+  vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_BLOCKED, blocked);
   return n_vectors;
 }
 
@@ -292,7 +314,8 @@ VLIB_REGISTER_NODE (gdpi_ip4_input_node) = {
   .type = VLIB_NODE_TYPE_INTERNAL,
   .n_errors = ARRAY_LEN (gdpi_error_counters),
   .error_counters = gdpi_error_counters,
-  .n_next_nodes = 0,
+  .n_next_nodes = GDPI_N_NEXT,
+  .next_nodes = { [GDPI_NEXT_DROP] = "error-drop" },
 };
 
 VLIB_REGISTER_NODE (gdpi_ip4_output_node) = {
@@ -302,7 +325,8 @@ VLIB_REGISTER_NODE (gdpi_ip4_output_node) = {
   .type = VLIB_NODE_TYPE_INTERNAL,
   .n_errors = ARRAY_LEN (gdpi_error_counters),
   .error_counters = gdpi_error_counters,
-  .n_next_nodes = 0,
+  .n_next_nodes = GDPI_N_NEXT,
+  .next_nodes = { [GDPI_NEXT_DROP] = "error-drop" },
 };
 
 /* After the firewall on both arcs: only permitted traffic is inspected. */

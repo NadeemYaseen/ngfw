@@ -219,7 +219,7 @@ gdpi_export_flow (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
   u64 risk = clib_host_to_net_u64 (f->risk);
   clib_memcpy_fast (p, &risk, 8);
   p += 8;
-  *p++ = f->gave_up ? 2 : 1; /* dpi state: 1 classified, 2 gave up */
+  *p++ = f->blocked ? 3 : f->gave_up ? 2 : 1; /* 1 classified, 2 gave up, 3 blocked (ADR-0034) */
 
   ptd->next_data_offset += GDPI_RECORD_SIZE;
   b->current_length = ptd->next_data_offset;

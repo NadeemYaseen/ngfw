@@ -4,6 +4,7 @@
  *   gdpi enable|disable <interface>     inspect both directions of traffic through it
  *   show gdpi [summary]                 per-application flows, packets, bytes; table stats
  *   show gdpi flows [verbose] [max N]   the flow table
+ *   show gdpi app-policy                application control rules and segments (ADR-0034)
  *
  * startup.conf:  gdpi { max-packets 32 idle-timeout 120 flows-per-thread 65536 pen 65535 no-export }
  *
@@ -205,6 +206,11 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 	flows = 1;
       else if (unformat (input, "summary"))
 	;
+      else if (unformat (input, "app-policy"))
+	{
+	  gdpi_show_app_policy (vm, gm);
+	  return 0;
+	}
       else if (unformat (input, "verbose"))
 	verbose = 1;
       else if (unformat (input, "max %u", &max))
@@ -260,9 +266,10 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
   gdpi_app_sum_t *sums = 0, *s;
   uword *by_key = hash_create (0, sizeof (uword));
   u64 created = 0, classified = 0, gave_up = 0, expired = 0, full = 0, active = 0, inspecting = 0,
-      exported = 0;
+      exported = 0, blocked = 0;
   vec_foreach (pt, gm->per_thread)
     {
+      blocked += pt->blocked;
       created += pt->created;
       classified += pt->classified;
       gave_up += pt->gave_up;
@@ -298,8 +305,8 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
   hash_free (by_key);
   vlib_cli_output (vm,
 		   "  flows: %llu active (%llu inspecting), %llu created, %llu classified, "
-		   "%llu gave up, %llu expired, %llu not tracked (table full), %llu exported",
-		   active, inspecting, created, classified, gave_up, expired, full, exported);
+		   "%llu gave up, %llu expired, %llu not tracked (table full), %llu exported, %llu blocked",
+		   active, inspecting, created, classified, gave_up, expired, full, exported, blocked);
   vec_sort_with_function (sums, gdpi_sum_cmp);
   vlib_cli_output (vm, "  %-28s %-20s %8s %10s %12s", "application", "category", "flows", "packets",
 		   "bytes");
@@ -314,7 +321,7 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 /* Not mp-safe: runs under the worker barrier, so reading the per-thread tables is safe. */
 VLIB_CLI_COMMAND (gdpi_show_command, static) = {
   .path = "show gdpi",
-  .short_help = "show gdpi [summary | flows [verbose] [max <n>]]",
+  .short_help = "show gdpi [summary | flows [verbose] [max <n>] | app-policy]",
   .function = gdpi_show_command_fn,
 };
 

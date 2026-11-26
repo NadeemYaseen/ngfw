@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.1.0";
+option version = "0.2.0";
 import "vnet/interface_types.api";
 
 /** \\brief Inspect both directions of traffic through an interface (ip4-unicast + ip4-output). */
@@ -27,4 +27,69 @@ define gdpi_interface_details
 {
   u32 context;
   vl_api_interface_index_t sw_if_index;
+};
+
+/** \brief One application rule (ADR-0034). rule_index is the renderer's index (0..n-1, policy
+    order); apps is a comma-separated list of nDPI names ("YouTube", "TLS.YouTube") and
+    categories ("cat:Streaming"). is_add=0 removes the rule. */
+autoreply define gdpi_app_rule_set
+{
+  u32 client_index;
+  u32 context;
+  u32 rule_index;
+  bool is_add;
+  bool deny;
+  string rule_id[64];
+  string apps[];
+};
+
+define gdpi_app_rule_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gdpi_app_rule_details
+{
+  u32 context;
+  u32 rule_index;
+  bool deny;
+  u64 blocked;
+  string rule_id[64];
+  string apps[];
+};
+
+/** \brief One segment of an interface's policy: an ACL, and the app rule it belongs to
+    (rule_index ~0 for plain policy entries). */
+typedef gdpi_segment
+{
+  u32 acl_index;
+  u32 rule_index;
+};
+
+/** \brief Replace the segment list gdpi walks for flows first seen on this interface and
+    direction (ADR-0034). n_segments 0 removes it. */
+autoreply define gdpi_app_policy_set
+{
+  u32 client_index;
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  bool is_output;
+  u32 n_segments;
+  vl_api_gdpi_segment_t segments[n_segments];
+};
+
+define gdpi_app_policy_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gdpi_app_policy_details
+{
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  bool is_output;
+  u32 n_segments;
+  vl_api_gdpi_segment_t segments[n_segments];
 };

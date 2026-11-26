@@ -49,6 +49,9 @@ typedef struct
   f64 first_seen, last_seen;
   u64 risk; /* nDPI risk bitmap */
   u64 session_id; /* exported with the record: thread index << 56 | per-thread counter */
+  u32 first_sw_if; /* where gdpi first saw the flow: the policy that judges it (ADR-0034) */
+  u8 first_output; /* ... on that interface's output (1) or input (0) */
+  u8 blocked;	   /* application control blocked the flow: its packets are dropped */
   struct ndpi_flow_struct *nf; /* nDPI state while classifying; NULL when done */
   char host[GDPI_HOST_LEN]; /* SNI / HTTP host / DNS query, NUL-terminated */
 } gdpi_flow_t;
@@ -58,9 +61,31 @@ typedef struct
   gdpi_flow_t *flows; /* pool */
   clib_bihash_16_8_t table;
   struct ndpi_detection_module_struct *ndpi;
-  u64 created, classified, gave_up, expired, table_full, exported;
+  u64 created, classified, gave_up, expired, table_full, exported, blocked;
   u64 next_session;
 } gdpi_per_thread_t;
+
+/* Application control (ADR-0034). */
+#define GDPI_MAX_APP_RULES 4096
+#define GDPI_PLAIN_SEGMENT (~0u)
+
+typedef struct
+{
+  u8 in_use, deny;
+  u8 *rule_id; /* policy rule UUID, for show and dump */
+  u8 *apps;    /* as configured */
+  u16 *protos; /* match the flow's master or application protocol */
+  u16 *pairs;  /* master, application pairs ("TLS.YouTube") */
+  u16 *cats;   /* nDPI categories */
+  u64 blocked; /* flows blocked by this rule (updated atomically by workers) */
+} gdpi_app_rule_t;
+
+typedef struct
+{
+  u32 acl_index;
+  u32 rule_index; /* app rule, or GDPI_PLAIN_SEGMENT */
+  u32 lc_index;	  /* ACL plugin lookup context holding acl_index */
+} gdpi_seg_t;
 
 typedef struct
 {
@@ -78,6 +103,8 @@ typedef struct
    * main thread handles everything. One handoff queue per node: [0] input, [1] output. */
   u16 n_workers, first_worker;
   u32 hq_index[2];
+  gdpi_app_rule_t *app_rules; /* by rule index */
+  gdpi_seg_t **policy[2];     /* [input, output] by sw_if_index: segment vector */
 
   vlib_main_t *vlib_main;
   vnet_main_t *vnet_main;
@@ -127,5 +154,11 @@ clib_error_t *gdpi_api_hookup (vlib_main_t *vm);
 void gdpi_export_update (gdpi_main_t *gm);
 void gdpi_export_flow (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f);
 void gdpi_export_flush (vlib_main_t *vm);
+int gdpi_app_rule_set (gdpi_main_t *gm, u32 index, int is_add, int deny, const char *rule_id,
+		       const char *apps, clib_error_t **err);
+int gdpi_app_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, gdpi_seg_t *segs,
+			 clib_error_t **err);
+int gdpi_policy_blocks (gdpi_main_t *gm, gdpi_flow_t *f);
+void gdpi_show_app_policy (vlib_main_t *vm, gdpi_main_t *gm);
 
 #endif /* included_gdpi_h */

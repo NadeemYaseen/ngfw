@@ -1,0 +1,269 @@
+/*
+ * gdpi application control (ADR-0034, DPI-04 stage 1).
+ *
+ * The VPP ACL plugin decides each flow on its first packet, with rules that name applications
+ * made "pending" (allow) or left out (deny). Once a flow is classified, gdpi re-runs the policy
+ * of the interface and direction where it first saw the flow, now that the application is
+ * known: the renderer split that policy into segments (one ACL each), plain entries and app
+ * rules. The first matching plain segment decides; an app segment decides only when the flow's
+ * application or category is in the rule's set. That is first-match over the policy without the
+ * app rules that do not match. Matching uses the ACL plugin's exported lookup contexts, one per
+ * segment, so an app rule that does not apply can be skipped.
+ *
+ * Configuration changes run on the main thread under the barrier (binary API, CLI).
+ *
+ * Copyright (c) 2026 Gencore. All rights reserved.
+ */
+#include <vlib/vlib.h>
+#include <vnet/vnet.h>
+#include <acl/exports.h>
+
+#include <gdpi/gdpi.h>
+
+static acl_plugin_methods_t gdpi_acl;
+static u32 gdpi_acl_user_id = ~0;
+
+static clib_error_t *
+gdpi_acl_init (void)
+{
+  if (gdpi_acl_user_id != ~0)
+    return 0;
+  clib_error_t *err = acl_plugin_exports_init (&gdpi_acl);
+  if (err)
+    return err; /* acl_plugin.so not loaded */
+  gdpi_acl_user_id = gdpi_acl.register_user_module ("gdpi", "sw_if_index", "segment");
+  return 0;
+}
+
+static void
+gdpi_app_rule_free (gdpi_app_rule_t *r)
+{
+  vec_free (r->rule_id);
+  vec_free (r->apps);
+  vec_free (r->protos);
+  vec_free (r->pairs);
+  vec_free (r->cats);
+  clib_memset (r, 0, sizeof (*r));
+}
+
+/* nDPI names are resolved once, here: "YouTube" (master or app), "TLS.YouTube" (both),
+ * "cat:Streaming" (category). */
+static clib_error_t *
+gdpi_resolve (struct ndpi_detection_module_struct *nd, gdpi_app_rule_t *r, const char *apps)
+{
+  u8 *list = format (0, "%s%c", apps, 0);
+  char *save = 0;
+  clib_error_t *err = 0;
+  for (char *tok = strtok_r ((char *) list, ",", &save); tok; tok = strtok_r (0, ",", &save))
+    {
+      while (*tok == ' ')
+	tok++;
+      char *end = tok + strlen (tok);
+      while (end > tok && end[-1] == ' ')
+	*--end = 0;
+      if (!*tok)
+	continue;
+      if (strncmp (tok, "cat:", 4) == 0)
+	{
+	  int id = ndpi_get_category_id (nd, tok + 4);
+	  if (id < 0)
+	    {
+	      err = clib_error_return (0, "unknown nDPI category '%s'", tok + 4);
+	      break;
+	    }
+	  vec_add1 (r->cats, (u16) id);
+	  continue;
+	}
+      char *dot = strchr (tok, '.');
+      if (dot)
+	{
+	  *dot = 0;
+	  u16 m = ndpi_get_proto_by_name (nd, tok), a = ndpi_get_proto_by_name (nd, dot + 1);
+	  if (m == NDPI_PROTOCOL_UNKNOWN || a == NDPI_PROTOCOL_UNKNOWN)
+	    {
+	      err = clib_error_return (0, "unknown nDPI application '%s.%s'", tok, dot + 1);
+	      break;
+	    }
+	  vec_add1 (r->pairs, m);
+	  vec_add1 (r->pairs, a);
+	  continue;
+	}
+      u16 id = ndpi_get_proto_by_name (nd, tok);
+      if (id == NDPI_PROTOCOL_UNKNOWN && strcasecmp (tok, "Unknown") != 0)
+	{
+	  err = clib_error_return (0, "unknown nDPI application '%s'", tok);
+	  break;
+	}
+      vec_add1 (r->protos, id);
+    }
+  vec_free (list);
+  return err;
+}
+
+int
+gdpi_app_rule_set (gdpi_main_t *gm, u32 index, int is_add, int deny, const char *rule_id,
+		   const char *apps, clib_error_t **err)
+{
+  if (index >= GDPI_MAX_APP_RULES)
+    {
+      *err = clib_error_return (0, "rule index %u out of range", index);
+      return -1;
+    }
+  if (!is_add)
+    {
+      if (index < vec_len (gm->app_rules))
+	gdpi_app_rule_free (vec_elt_at_index (gm->app_rules, index));
+      return 0;
+    }
+  if ((*err = gdpi_init_tables (gm)))
+    return -1;
+  gdpi_app_rule_t r = { .in_use = 1, .deny = deny != 0 };
+  if ((*err = gdpi_resolve (gm->per_thread[0].ndpi, &r, apps)))
+    {
+      gdpi_app_rule_free (&r);
+      return -1;
+    }
+  if (!vec_len (r.protos) && !vec_len (r.pairs) && !vec_len (r.cats))
+    {
+      gdpi_app_rule_free (&r);
+      *err = clib_error_return (0, "rule %u names no application or category", index);
+      return -1;
+    }
+  r.rule_id = format (0, "%s", rule_id);
+  r.apps = format (0, "%s", apps);
+  vec_validate (gm->app_rules, index);
+  gdpi_app_rule_t *old = vec_elt_at_index (gm->app_rules, index);
+  u64 blocked = old->in_use ? old->blocked : 0; /* a replaced rule keeps its counter */
+  gdpi_app_rule_free (old);
+  *old = r;
+  old->blocked = blocked;
+  return 0;
+}
+
+static void
+gdpi_segs_free (gdpi_seg_t **segs)
+{
+  gdpi_seg_t *s;
+  vec_foreach (s, *segs)
+    gdpi_acl.put_lookup_context_index (s->lc_index);
+  vec_free (*segs);
+}
+
+int
+gdpi_app_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, gdpi_seg_t *segs,
+		     clib_error_t **err)
+{
+  if ((*err = gdpi_acl_init ()))
+    return -1;
+  gdpi_seg_t ***v = &gm->policy[is_output != 0];
+  vec_validate (*v, sw_if_index);
+  gdpi_seg_t *s, *built = 0;
+  vec_foreach (s, segs)
+    {
+      if (!gdpi_acl.acl_exists (s->acl_index))
+	{
+	  *err = clib_error_return (0, "ACL %u does not exist", s->acl_index);
+	  goto fail;
+	}
+      int lc = gdpi_acl.get_lookup_context_index (gdpi_acl_user_id, sw_if_index,
+						  ((u32) (is_output != 0) << 16) | (s - segs));
+      if (lc < 0)
+	{
+	  *err = clib_error_return (0, "no ACL lookup context: %d", lc);
+	  goto fail;
+	}
+      u32 *acls = 0;
+      vec_add1 (acls, s->acl_index);
+      gdpi_acl.set_acl_vec_for_context (lc, acls);
+      vec_free (acls);
+      gdpi_seg_t n = { .acl_index = s->acl_index, .rule_index = s->rule_index, .lc_index = lc };
+      vec_add1 (built, n);
+    }
+  gdpi_segs_free (vec_elt_at_index (*v, sw_if_index));
+  (*v)[sw_if_index] = built;
+  return 0;
+fail:
+  gdpi_segs_free (&built);
+  return -1;
+}
+
+static_always_inline int
+gdpi_app_matches (gdpi_app_rule_t *r, gdpi_flow_t *f)
+{
+  u16 *p;
+  vec_foreach (p, r->protos)
+    if (*p == f->app || *p == f->master)
+      return 1;
+  for (u32 i = 0; i + 1 < vec_len (r->pairs); i += 2)
+    if (r->pairs[i] == f->master && r->pairs[i + 1] == f->app)
+      return 1;
+  vec_foreach (p, r->cats)
+    if (*p == f->category)
+      return 1;
+  return 0;
+}
+
+/* Worker context, once per flow when classification ends: 1 if the policy blocks the flow. */
+int
+gdpi_policy_blocks (gdpi_main_t *gm, gdpi_flow_t *f)
+{
+  if (gdpi_acl_user_id == ~0)
+    return 0;
+  gdpi_seg_t **v = gm->policy[f->first_output];
+  if (f->first_sw_if >= vec_len (v) || !v[f->first_sw_if])
+    return 0;
+  fa_5tuple_t t = {};
+  t.ip4_addr[0] = f->addr[0];
+  t.ip4_addr[1] = f->addr[1];
+  t.l4.port[0] = clib_net_to_host_u16 (f->port[0]);
+  t.l4.port[1] = clib_net_to_host_u16 (f->port[1]);
+  t.l4.proto = f->proto;
+  t.pkt.l4_valid = 1;
+  gdpi_seg_t *s;
+  vec_foreach (s, v[f->first_sw_if])
+    {
+      fa_5tuple_t k = t;
+      u8 action = 0;
+      u32 acl_pos = ~0, acl_match = ~0, rule_match = ~0, trace = 0;
+      if (!gdpi_acl.match_5tuple (s->lc_index, (fa_5tuple_opaque_t *) &k, 0 /* is_ip6 */, &action,
+				  &acl_pos, &acl_match, &rule_match, &trace))
+	continue;
+      if (s->rule_index == GDPI_PLAIN_SEGMENT)
+	return action == 0; /* 0 deny, 1 permit, 2 permit+reflect */
+      if (s->rule_index >= vec_len (gm->app_rules))
+	continue;
+      gdpi_app_rule_t *r = vec_elt_at_index (gm->app_rules, s->rule_index);
+      if (!r->in_use || !gdpi_app_matches (r, f))
+	continue;
+      if (r->deny)
+	__atomic_fetch_add (&r->blocked, 1, __ATOMIC_RELAXED);
+      return r->deny;
+    }
+  return 0;
+}
+
+void
+gdpi_show_app_policy (vlib_main_t *vm, gdpi_main_t *gm)
+{
+  gdpi_app_rule_t *r;
+  vlib_cli_output (vm, "app rules:");
+  vec_foreach (r, gm->app_rules)
+    if (r->in_use)
+      vlib_cli_output (vm, "  [%u] %s %v (%v): %llu flows blocked", r - gm->app_rules,
+		       r->deny ? "deny" : "allow", r->apps, r->rule_id, r->blocked);
+  for (int dir = 0; dir < 2; dir++)
+    for (u32 i = 0; i < vec_len (gm->policy[dir]); i++)
+      {
+	gdpi_seg_t *segs = gm->policy[dir][i], *s;
+	if (!segs)
+	  continue;
+	u8 *line = 0;
+	vec_foreach (s, segs)
+	  line = s->rule_index == GDPI_PLAIN_SEGMENT ? format (line, " acl%u", s->acl_index) :
+						       format (line, " acl%u[rule %u]", s->acl_index,
+							       s->rule_index);
+	vlib_cli_output (vm, "  %U %s:%v", format_vnet_sw_if_index_name, gm->vnet_main, i,
+			 dir ? "output" : "input", line);
+	vec_free (line);
+      }
+}
