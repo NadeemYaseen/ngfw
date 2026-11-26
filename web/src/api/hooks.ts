@@ -23,6 +23,7 @@ export const keys = {
   ruleHits: ['firewall', 'rule-hits'] as const,
   connections: ['firewall', 'connections'] as const,
   inspection: ['firewall', 'inspection'] as const,
+  rulesets: ['security', 'rulesets'] as const,
 }
 
 export const useConfigStatus = () =>
@@ -170,6 +171,16 @@ export const useInspection = (enabled: boolean) =>
     enabled,
     retry: false,
     refetchInterval: 10_000,
+  })
+
+/** Managed rule feeds and their state (ADR-0037); refreshed every 15 s. */
+export const useRulesets = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.rulesets,
+    queryFn: firewall.rulesets,
+    enabled,
+    retry: false,
+    refetchInterval: 15_000,
   })
 
 /** Live NAT'd connections; refreshed every 5 s. */

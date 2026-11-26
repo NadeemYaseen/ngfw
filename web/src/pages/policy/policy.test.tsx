@@ -325,6 +325,32 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('adds the ET Open rule feed', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/profiles')
+    await user.click(await screen.findByRole('button', { name: 'Add rule feed' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('et-open')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/security',
+        value: {
+          feeds: [
+            {
+              name: 'et-open',
+              type: 'suricata-rules',
+              url: 'https://rules.emergingthreats.net/open/suricata-7.0.3/emerging.rules.tar.gz',
+            },
+          ],
+        },
+      },
+    ])
+  })
+
   it('sets fail-closed for inline inspection', async () => {
     const patches = setup(true, true, { security: { ips_profiles: [{ name: 'p', mode: 'ips' }] } })
     const user = userEvent.setup()

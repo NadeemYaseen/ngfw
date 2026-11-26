@@ -105,6 +105,17 @@ export interface IPSProfile {
   suppress?: number[]
 }
 
+/** security.feeds[]: threat feeds; type suricata-rules feeds the ruleset manager (ADR-0037). */
+export interface Feed {
+  name: string
+  type: 'ip' | 'domain' | 'url' | 'suricata-rules'
+  /** https URL; empty = distributed by Gencore Central. */
+  url?: string
+  /** Refresh interval, e.g. "24h" (at least 5m). */
+  interval?: string
+  disabled?: boolean
+}
+
 export interface ApplianceConfig {
   schema_version: number
   system: { hostname: string; [k: string]: unknown }
@@ -112,6 +123,7 @@ export interface ApplianceConfig {
   policy?: Policy
   security?: {
     ips_profiles?: IPSProfile[]
+    feeds?: Feed[]
     /** While the IPS engine is down: drop inline traffic (true) or forward it uninspected. */
     ips_fail_closed?: boolean
     capture_profiles?: Array<{ name: string }>

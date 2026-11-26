@@ -507,6 +507,24 @@ export interface RuleHit {
   app_blocked?: number
 }
 
+/** GET /api/v1/security/rulesets: managed rule feeds (ADR-0037). */
+export interface Ruleset {
+  name: string
+  url: string
+  last_attempt?: string
+  last_success?: string
+  categories: number
+  rules: number
+  drops: number
+  skipped: number
+  error?: string
+}
+
+export interface RulesetsInfo {
+  feeds: Ruleset[]
+  note?: string
+}
+
 /** GET /api/v1/firewall/inspection: IDS/IPS inspection through VPP gsteer (ADR-0035). */
 export interface InspectionCounters {
   sent: number

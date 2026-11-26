@@ -17,6 +17,7 @@ import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
 import { NAME_RE, usePolicy } from './common'
+import { RuleFeeds } from './RuleFeeds'
 
 /** Rules that inspect with a profile: enabled or not, they keep the name referenced. */
 function usedBy(policy: Policy, name: string): number {
@@ -142,6 +143,7 @@ export function Profiles() {
           emptyMessage={t('policy.noIpsProfiles')}
         />
       </Card>
+      <RuleFeeds config={config} problems={problems} />
       <Card title={t('policy.ipsFailure')}>
         <Checkbox
           label={t('policy.ipsFailClosed')}
