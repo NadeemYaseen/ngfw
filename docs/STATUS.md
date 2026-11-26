@@ -25,11 +25,9 @@ Update at the end of every working session. Newest entry first.
     application identification and IDS alerts, and it heals after a VPP restart.
   - ADRs 0001–0034.
 - **Next actions (Demo B, proposed):**
-  1. Per-rule application block counters in the rule hits API and the Rules page (gdpi
-     `blocked` per app rule, ADR-0034).
-  2. gsteer and memif inline IPS (IDS-02).
-  3. Product owner: Q14, the nDPI licence path (ADR-0031).
-  4. Suricata reload semantics (does USR2 apply a changed HOME_NET?), and EVE loss on an agent
+  1. gsteer and memif inline IPS (IDS-02).
+  2. Product owner: Q14, the nDPI licence path (ADR-0031).
+  3. Suricata reload semantics (does USR2 apply a changed HOME_NET?), and EVE loss on an agent
      restart (ADR-0033 addendum).
 - **Next actions (backlog):**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
@@ -48,6 +46,16 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware procurement (LAB-01); staffing confirmation.
 
 ## Log
+
+### 2026-11-26 (evening) — Application block counts per rule (FW-05, DPI-04) (Claude)
+
+- `firewall.rule_hits` carries `app_blocked`: the flows each application rule blocked after
+  classification, read from `gdpi_app_rule_dump` (empty without gdpi). The Rules page shows
+  "N flows blocked by app" under the hit count.
+- Lab smoke test checks the count for "Block Wikipedia" through the agent API: passes (1 flow).
+  The full smoke test passes.
+- Limit: a flow that an allow-only app rule lets fall through to a plain deny (default) is
+  counted in gdpi's global `blocked`, not on a rule.
 
 ### 2026-11-26 (later still) — Application control stage 1 (DPI-04, ADR-0034) (Claude)
 

@@ -376,18 +376,18 @@ func TestRuleHits(t *testing.T) {
 		counters[n] = cs
 		n++
 	}
-	hits := r.RuleHits(counters, func(tag string) (uint32, bool) { i, ok := index[tag]; return i, ok })
+	hits := r.RuleHits(counters, func(tag string) (uint32, bool) { i, ok := index[tag]; return i, ok }, map[string]uint64{"1": 4})
 	got := map[string]RuleHit{}
 	for _, h := range hits {
 		got[h.ID] = h
 	}
-	if h := got["1"]; h.Packets != 3 || h.InPackets != 3 || h.OutPackets != 3 || h.Name != "lan out" {
+	if h := got["1"]; h.Packets != 3 || h.InPackets != 3 || h.OutPackets != 3 || h.Name != "lan out" || h.AppBlocked != 4 {
 		t.Errorf("lan out: %+v", h)
 	}
 	if h := got["2"]; h.Packets != 2 || h.InPackets != 0 || h.OutPackets != 2 {
 		t.Errorf("publish web: %+v", h)
 	}
-	if h := got[OriginDefault]; h.Packets != 5 {
+	if h := got[OriginDefault]; h.Packets != 5 || h.AppBlocked != 0 {
 		t.Errorf("default: %+v", h)
 	}
 	if _, ok := got["6"]; ok {

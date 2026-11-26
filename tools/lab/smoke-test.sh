@@ -82,6 +82,11 @@ if rsh appliance "sudo vppctl show gdpi" 2>/dev/null | grep -q 'enabled on'; the
     blocked=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Host: www.wikipedia.org' http://$IP_WAN_server:8080/" || true)
     if [ "$code" = 200 ] && [ "$blocked" != 200 ]; then ok "application control: GitHub HTTP $code, Wikipedia blocked (HTTP ${blocked:-none})"
       rsh appliance "sudo vppctl show gdpi app-policy" 2>/dev/null | grep -E 'blocked' | sed 's/^/       /'
+      # The agent's rule hits carry the block count of the app rule (ADR-0034).
+      n=$(rsh appliance 'tok=$(curl -s -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"$(sudo cat /etc/gencore/admin.password)\"}" http://127.0.0.1:8443/api/v1/auth/login | python3 -I -c "import json,sys; print(json.load(sys.stdin)[\"token\"])"); curl -s -H "Authorization: Bearer $tok" http://127.0.0.1:8443/api/v1/firewall/rule-hits' 2>/dev/null |
+        python3 -I -c 'import json,sys; print(sum(r.get("app_blocked", 0) for r in json.load(sys.stdin)["rules"] if r["name"] == "Block Wikipedia"))' 2>/dev/null || echo 0)
+      if [ "${n:-0}" -ge 1 ]; then ok "rule hits: \"Block Wikipedia\" blocked $n flows"
+      else bad "rule hits: no app_blocked count on \"Block Wikipedia\""; fi
     else bad "application control: GitHub HTTP $code (want 200), Wikipedia HTTP $blocked (want blocked)"; fi
   fi
 else

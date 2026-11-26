@@ -25,6 +25,7 @@ type RuleHit struct {
 	Bytes      uint64 `json:"bytes"`
 	InPackets  uint64 `json:"in_packets" jsonschema:"description=Count at the input enforcement point"`
 	OutPackets uint64 `json:"out_packets" jsonschema:"description=Count at the output enforcement point"`
+	AppBlocked uint64 `json:"app_blocked,omitempty" jsonschema:"description=Flows this application rule blocked once DPI classified them (ADR-0034); flows\\, not packets"`
 }
 
 // RuleHitsInfo is the rule hit table.

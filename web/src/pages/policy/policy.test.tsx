@@ -133,6 +133,7 @@ function setup(withPolicy = true, dataplane = true) {
                 bytes: 0,
                 in_packets: 42,
                 out_packets: 40,
+                app_blocked: 3,
               },
               {
                 id: 'default',
@@ -327,6 +328,7 @@ describe('Policy pages', () => {
     expect(await screen.findByRole('columnheader', { name: 'Hits' })).toBeInTheDocument()
     const row = screen.getByRole('row', { name: /lan to internet/ })
     expect(within(row).getByText('42')).toBeInTheDocument()
+    expect(within(row).getByText('3 flows blocked by app')).toBeInTheDocument()
     expect(
       within(screen.getByRole('row', { name: /block rest/ })).getByText('0'),
     ).toBeInTheDocument()

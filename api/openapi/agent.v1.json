@@ -6315,6 +6315,10 @@
           "out_packets": {
             "type": "integer",
             "description": "Count at the output enforcement point"
+          },
+          "app_blocked": {
+            "type": "integer",
+            "description": "Flows this application rule blocked once DPI classified them (ADR-0034); flows, not packets"
           }
         },
         "additionalProperties": false,

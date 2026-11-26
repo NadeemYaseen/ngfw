@@ -503,6 +503,8 @@ export interface RuleHit {
   bytes: number
   in_packets: number
   out_packets: number
+  /** Flows an application rule blocked once DPI classified them (ADR-0034). */
+  app_blocked?: number
 }
 
 export interface RuleHitsInfo {

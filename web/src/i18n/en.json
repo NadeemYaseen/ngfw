@@ -390,6 +390,8 @@
   "policy.noMatch": "No rule matches the search.",
   "policy.noRules": "No rules yet.",
   "policy.hits": "Hits",
+  "policy.appBlocked": "{n} flows blocked by app",
+  "policy.appBlockedHint": "Flows this rule blocked once DPI identified the application. Their first packets passed while the application was unknown.",
   "policy.hitsNote": "Hits: connections opened (allow rules) or packets dropped (deny rules), counted by the data plane since it last started. Default action: {default}. Updated {at}.",
   "policy.connections": "Connections",
   "policy.enabled": "Enabled",

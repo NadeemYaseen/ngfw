@@ -474,10 +474,15 @@ func (f firewallSource) RuleHits(ctx context.Context) ([]api.RuleHit, error) {
 		}
 		counters[idx] = out
 	}
-	hits := f.dp.r.RuleHits(counters, g.ACLIndex)
+	blocked, err := g.AppBlocked(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hits := f.dp.r.RuleHits(counters, g.ACLIndex, blocked)
 	out := make([]api.RuleHit, 0, len(hits))
 	for _, h := range hits {
-		out = append(out, api.RuleHit{ID: h.ID, Name: h.Name, Packets: h.Packets, Bytes: h.Bytes, InPackets: h.InPackets, OutPackets: h.OutPackets})
+		out = append(out, api.RuleHit{ID: h.ID, Name: h.Name, Packets: h.Packets, Bytes: h.Bytes, InPackets: h.InPackets, OutPackets: h.OutPackets,
+			AppBlocked: h.AppBlocked})
 	}
 	return out, nil
 }

@@ -61,7 +61,7 @@ export function Rules() {
   const canReadHits = useAuth().can('analytics:read')
   const hits = useRuleHits(canReadHits)
   const hitsByID = useMemo(
-    () => new Map((hits.data?.rules ?? []).map((h) => [h.id, h.packets])),
+    () => new Map((hits.data?.rules ?? []).map((h) => [h.id, h])),
     [hits.data],
   )
   const policy = data?.policy
@@ -182,8 +182,25 @@ export function Rules() {
             header: t('policy.hits'),
             numeric: true,
             width: 80,
-            accessor: (r: Row) => hitsByID.get(r.rule.id) ?? 0,
-            cell: (r: Row) => (r.rule.enabled ? formatNumber(hitsByID.get(r.rule.id) ?? 0) : '—'),
+            accessor: (r: Row) => hitsByID.get(r.rule.id)?.packets ?? 0,
+            cell: (r: Row) => {
+              if (!r.rule.enabled) return '—'
+              const h = hitsByID.get(r.rule.id)
+              const blocked = h?.app_blocked ?? 0
+              return (
+                <>
+                  {formatNumber(h?.packets ?? 0)}
+                  {blocked > 0 && (
+                    <div
+                      title={t('policy.appBlockedHint')}
+                      style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}
+                    >
+                      {t('policy.appBlocked', { n: formatNumber(blocked) })}
+                    </div>
+                  )}
+                </>
+              )
+            },
           } satisfies Column<Row>,
         ]
       : []),
@@ -295,7 +312,7 @@ export function Rules() {
         {hits.data && (
           <p className="gc-note">
             {t('policy.hitsNote', {
-              default: formatNumber(hitsByID.get('default') ?? 0),
+              default: formatNumber(hitsByID.get('default')?.packets ?? 0),
               at: new Date(hits.data.at).toLocaleTimeString(),
             })}
           </p>

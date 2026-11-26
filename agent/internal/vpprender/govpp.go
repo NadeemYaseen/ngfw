@@ -1074,6 +1074,26 @@ func (g *GoVPP) dumpDPI(ctx context.Context, st *State) error {
 
 // dumpApps reads the application rules and policies back (ADR-0034). A gdpi plugin without
 // application control reads as none.
+// AppBlocked returns the flows each application rule blocked since VPP started, by policy rule
+// id (ADR-0034). Without the gdpi plugin it is empty.
+func (g *GoVPP) AppBlocked(ctx context.Context) (map[string]uint64, error) {
+	rules, err := dumpOptional(func() ([]*gdpi.GdpiAppRuleDetails, error) {
+		s, err := gdpi.NewServiceClient(g.conn).GdpiAppRuleDump(ctx, &gdpi.GdpiAppRuleDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("gdpi_app_rule_dump: %w", err)
+	}
+	out := make(map[string]uint64, len(rules))
+	for _, r := range rules {
+		out[r.RuleID] += r.Blocked
+	}
+	return out, nil
+}
+
 func (g *GoVPP) dumpApps(ctx context.Context, st *State) error {
 	c := gdpi.NewServiceClient(g.conn)
 	rules, err := dumpOptional(func() ([]*gdpi.GdpiAppRuleDetails, error) {

@@ -25,6 +25,9 @@ type RuleHit struct {
 	// only matches at the output point (ADR-0028 §1).
 	InPackets  uint64 `json:"in_packets"`
 	OutPackets uint64 `json:"out_packets"`
+	// AppBlocked is the number of flows an application rule blocked once gdpi classified them
+	// (ADR-0034). It counts flows, not packets: their first packets passed as pending.
+	AppBlocked uint64 `json:"app_blocked,omitempty"`
 }
 
 // appliedRules is what hit counting needs from the last applied configuration.
@@ -48,8 +51,9 @@ func newAppliedRules(cfg *appconfig.Config, st *State) *appliedRules {
 }
 
 // RuleHits folds ACL entry counters into per-rule hits. index maps an ACL tag to its VPP
-// acl_index; counters are by acl_index then entry.
-func (r *Renderer) RuleHits(counters map[uint32][]Counter, index func(tag string) (uint32, bool)) []RuleHit {
+// acl_index; counters are by acl_index then entry. appBlocked is gdpi's block count per policy
+// rule id (nil without gdpi).
+func (r *Renderer) RuleHits(counters map[uint32][]Counter, index func(tag string) (uint32, bool), appBlocked map[string]uint64) []RuleHit {
 	a := r.origins.Load()
 	if a == nil {
 		return []RuleHit{}
@@ -80,7 +84,7 @@ func (r *Renderer) RuleHits(counters map[uint32][]Counter, index func(tag string
 		}
 	}
 	hit := func(id, name string) RuleHit {
-		h := RuleHit{ID: id, Name: name}
+		h := RuleHit{ID: id, Name: name, AppBlocked: appBlocked[id]}
 		if s := by[id]; s != nil {
 			h.InPackets, h.OutPackets = s.in.Packets, s.out.Packets
 			best := s.in
