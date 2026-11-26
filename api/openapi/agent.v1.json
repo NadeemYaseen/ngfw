@@ -6615,6 +6615,10 @@
             "type": "boolean",
             "description": "While the IPS engine is down: drop inline-inspected traffic (true) or forward it uninspected (false, default)"
           },
+          "ips_fail_open_busy": {
+            "type": "boolean",
+            "description": "When inline inspection is overloaded: forward traffic uninspected (true) or drop it (false, default)"
+          },
           "capture_profiles": {
             "items": {
               "$ref": "#/components/schemas/CaptureProfile"

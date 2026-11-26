@@ -502,12 +502,30 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		g.hasIDS = false
 		return nil
 	case OpAddIPS:
+		fail := ipsFail{closed: op.FailClosed, busyOpen: op.BusyFailOpen}
 		if op.Memif {
-			return g.addIPSMemif(ctx, op.FailClosed)
+			return g.addIPSMemif(ctx, fail)
 		}
-		return g.addIPS(ctx, op.FailClosed)
+		return g.addIPS(ctx, fail)
+	case OpSetIPSPolicy, OpDelIPSPolicy:
+		sw, err := g.idx(op.AppKey.Interface)
+		if err != nil {
+			return err
+		}
+		req := &gdpi.GdpiIpsPolicySet{SwIfIndex: sw, IsOutput: op.AppKey.Output, IsAdd: op.Kind == OpSetIPSPolicy}
+		if op.Kind == OpSetIPSPolicy {
+			idx, ok := g.aclIndex(op.IPSPolicy.ACL)
+			if !ok {
+				return fmt.Errorf("ips policy: acl %s not in VPP", op.IPSPolicy.ACL)
+			}
+			req.ACLIndex, req.Modes = idx, op.IPSPolicy.Modes
+		}
+		if _, err := gdpi.NewServiceClient(g.conn).GdpiIpsPolicySet(ctx, req); err != nil {
+			return fmt.Errorf("gdpi ips policy %s: %w", op.AppKey.Interface, err)
+		}
+		return nil
 	case OpSetIPSFail:
-		if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1], FailClosed: op.FailClosed}); err != nil {
+		if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1], FailClosed: op.FailClosed, BusyFailOpen: op.BusyFailOpen}); err != nil {
 			return fmt.Errorf("gsteer failure mode: %w", err)
 		}
 		return nil
@@ -1104,7 +1122,10 @@ func (g *GoVPP) dumpDPI(ctx context.Context, st *State) error {
 			st.DPI[n] = true
 		}
 	}
-	return g.dumpApps(ctx, st)
+	if err := g.dumpApps(ctx, st); err != nil {
+		return err
+	}
+	return g.dumpIPSPolicy(ctx, st)
 }
 
 // dumpApps reads the application rules and policies back (ADR-0034). A gdpi plugin without
@@ -1197,7 +1218,7 @@ func (g *GoVPP) addIDS(ctx context.Context) error {
 // addIPS creates the gsteer TAP pair (no address, no table, admin up; host ends gc-ips0 and
 // gc-ips1 in the dataplane netns, where Suricata runs af-packet in copy-mode ips) and points
 // gsteer's transport at it (ADR-0035). Either TAP left from an earlier attempt is reused.
-func (g *GoVPP) addIPS(ctx context.Context, failClosed bool) error {
+func (g *GoVPP) addIPS(ctx context.Context, fail ipsFail) error {
 	tc := tapv2.NewServiceClient(g.conn)
 	for k, spec := range []struct {
 		id   uint32
@@ -1217,7 +1238,7 @@ func (g *GoVPP) addIPS(ctx context.Context, failClosed bool) error {
 			return err
 		}
 	}
-	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1], FailClosed: failClosed}); err != nil {
+	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1], FailClosed: fail.closed, BusyFailOpen: fail.busyOpen}); err != nil {
 		return fmt.Errorf("gsteer transport: %w", err)
 	}
 	return nil
@@ -1225,7 +1246,7 @@ func (g *GoVPP) addIPS(ctx context.Context, failClosed bool) error {
 
 // addIPSMemif creates the memif pair on GsteerSocket (VPP is the server; Suricata's DPDK
 // net_memif0/1 connect as clients, IDS-03), tags it like the TAP pair and points gsteer at it.
-func (g *GoVPP) addIPSMemif(ctx context.Context, failClosed bool) error {
+func (g *GoVPP) addIPSMemif(ctx context.Context, fail ipsFail) error {
 	mc := memif.NewServiceClient(g.conn)
 	socks, err := mc.MemifSocketFilenameDump(ctx, &memif.MemifSocketFilenameDump{})
 	if err != nil {
@@ -1258,7 +1279,7 @@ func (g *GoVPP) addIPSMemif(ctx context.Context, failClosed bool) error {
 			return err
 		}
 	}
-	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1], FailClosed: failClosed}); err != nil {
+	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1], FailClosed: fail.closed, BusyFailOpen: fail.busyOpen}); err != nil {
 		return fmt.Errorf("gsteer transport: %w", err)
 	}
 	return nil
@@ -1343,6 +1364,41 @@ func (g *GoVPP) SteerStatus(ctx context.Context) (*SteerStatus, error) {
 			CopyFail: r.CopyFail, EchoUnmatched: r.EchoUnmatched, Heartbeats: r.Heartbeats}}, nil
 }
 
+// ipsFail is gsteer's failure behaviour: Suricata down, and gsteer overloaded.
+type ipsFail struct{ closed, busyOpen bool }
+
+// dumpIPSPolicy reads gdpi's per-rule inspection policies (ADR-0038).
+func (g *GoVPP) dumpIPSPolicy(ctx context.Context, st *State) error {
+	ps, err := dumpOptional(func() ([]*gdpi.GdpiIpsPolicyDetails, error) {
+		s, err := gdpi.NewServiceClient(g.conn).GdpiIpsPolicyDump(ctx, &gdpi.GdpiIpsPolicyDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("gdpi_ips_policy_dump: %w", err)
+	}
+	g.mu.Lock()
+	tagOf := make(map[uint32]string, len(g.acls))
+	for t, i := range g.acls {
+		tagOf[i] = t
+	}
+	g.mu.Unlock()
+	for _, p := range ps {
+		n := g.Name(uint32(p.SwIfIndex))
+		if n == "" {
+			continue
+		}
+		tag := tagOf[p.ACLIndex]
+		if tag == "" {
+			tag = fmt.Sprintf("(foreign acl %d)", p.ACLIndex)
+		}
+		st.IPSPolicy[AppPolicyKey{Interface: n, Output: p.IsOutput}] = IPSPolicy{ACL: tag, Modes: slices.Clone(p.Modes)}
+	}
+	return nil
+}
+
 // dumpSteer reads gsteer's transport and steered interfaces; without the plugin it sets NoSteer.
 func (g *GoVPP) dumpSteer(ctx context.Context, st *State) error {
 	c := gsteer.NewServiceClient(g.conn)
@@ -1357,6 +1413,7 @@ func (g *GoVPP) dumpSteer(ctx context.Context, st *State) error {
 	st.IPS.Enabled = g.hasIPS[0] && g.hasIPS[1] && s.TxSwIfIndex == g.ipsIdx[0] && s.RxSwIfIndex == g.ipsIdx[1] && g.ipsMemif[0] == g.ipsMemif[1]
 	st.IPS.Memif = st.IPS.Enabled && g.ipsMemif[0]
 	st.IPS.FailClosed = st.IPS.Enabled && s.FailClosed
+	st.IPS.BusyFailOpen = st.IPS.Enabled && s.BusyFailOpen
 	is, err := c.GsteerInterfaceDump(ctx, &gsteer.GsteerInterfaceDump{})
 	if err != nil {
 		return fmt.Errorf("gsteer_interface_dump: %w", err)

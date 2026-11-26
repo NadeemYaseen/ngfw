@@ -30,6 +30,12 @@
  * buffer flags, so the mark never outlives the packet's pass through the graph. */
 #define GDPI_BUFFER_F_INSPECTED VNET_BUFFER_F_AVAIL9
 #define GDPI_LAB_PEN		     0xFFFF /* agent ipfix.LabPEN until IANA assigns one (Q7) */
+/* Per-rule inspection (ADR-0038): the IPS mode of the policy rule a flow matched, put on every
+ * packet of the flow for gsteer, which runs next. Same bits as gsteer.h. */
+#define GDPI_BUFFER_F_IPS_DECIDED VNET_BUFFER_F_AVAIL7
+#define GDPI_BUFFER_F_IPS_COPY	  VNET_BUFFER_F_AVAIL6
+#define GDPI_BUFFER_F_IPS_INLINE  VNET_BUFFER_F_AVAIL5
+#define GDPI_IPS_UNDECIDED	  0xff /* no IPS policy where the flow was first seen */
 
 typedef struct
 {
@@ -52,6 +58,7 @@ typedef struct
   u32 first_sw_if; /* where gdpi first saw the flow: the policy that judges it (ADR-0034) */
   u8 first_output; /* ... on that interface's output (1) or input (0) */
   u8 blocked;	   /* application control blocked the flow: its packets are dropped */
+  u8 ips_mode;	   /* 0 not inspected, 1 copy, 2 inline, GDPI_IPS_UNDECIDED (ADR-0038) */
   struct ndpi_flow_struct *nf; /* nDPI state while classifying; NULL when done */
   char host[GDPI_HOST_LEN]; /* SNI / HTTP host / DNS query, NUL-terminated */
 } gdpi_flow_t;
@@ -87,6 +94,15 @@ typedef struct
   u32 lc_index;	  /* ACL plugin lookup context holding acl_index */
 } gdpi_seg_t;
 
+/* The IPS policy of one interface and direction (ADR-0038): the interface's firewall ACL in its
+ * own lookup context, and the IPS mode of each ACL entry (from the entry's policy rule). */
+typedef struct
+{
+  u32 acl_index;
+  u32 lc_index;
+  u8 *modes; /* by ACL entry: 0 none, 1 copy, 2 inline */
+} gdpi_ips_t;
+
 typedef struct
 {
   gdpi_per_thread_t *per_thread;
@@ -105,6 +121,7 @@ typedef struct
   u32 hq_index[2];
   gdpi_app_rule_t *app_rules; /* by rule index */
   gdpi_seg_t **policy[2];     /* [input, output] by sw_if_index: segment vector */
+  gdpi_ips_t *ips[2];	      /* [input, output] by sw_if_index; acl_index ~0 = none */
 
   vlib_main_t *vlib_main;
   vnet_main_t *vnet_main;
@@ -159,6 +176,10 @@ int gdpi_app_rule_set (gdpi_main_t *gm, u32 index, int is_add, int deny, const c
 int gdpi_app_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, gdpi_seg_t *segs,
 			 clib_error_t **err);
 int gdpi_policy_blocks (gdpi_main_t *gm, gdpi_flow_t *f);
+int gdpi_ips_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
+			 u8 *modes, clib_error_t **err);
+u8 gdpi_ips_mode (gdpi_main_t *gm, gdpi_flow_t *f);
+void gdpi_show_ips_policy (vlib_main_t *vm, gdpi_main_t *gm);
 void gdpi_show_app_policy (vlib_main_t *vm, gdpi_main_t *gm);
 
 #endif /* included_gdpi_h */

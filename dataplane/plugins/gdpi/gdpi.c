@@ -5,6 +5,7 @@
  *   show gdpi [summary]                 per-application flows, packets, bytes; table stats
  *   show gdpi flows [verbose] [max N]   the flow table
  *   show gdpi app-policy                application control rules and segments (ADR-0034)
+ *   show gdpi ips-policy                per-rule inspection modes (ADR-0038)
  *
  * startup.conf:  gdpi { max-packets 32 idle-timeout 120 flows-per-thread 65536 pen 65535 no-export }
  *
@@ -209,6 +210,11 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
       else if (unformat (input, "app-policy"))
 	{
 	  gdpi_show_app_policy (vm, gm);
+	  return 0;
+	}
+      else if (unformat (input, "ips-policy"))
+	{
+	  gdpi_show_ips_policy (vm, gm);
 	  return 0;
 	}
       else if (unformat (input, "verbose"))

@@ -152,6 +152,23 @@ gsteer_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fr
 
       u32 sw_if = vnet_buffer (b0)->sw_if_index[is_output ? VLIB_TX : VLIB_RX];
       u8 mode = sw_if < vec_len (gm->mode_by_sw_if) ? gm->mode_by_sw_if[sw_if] : 0;
+      if (mode >= GSTEER_MODE_FLOW_COPY)
+	{
+	  /* Per rule (ADR-0038): gdpi's mark of the flow, else the interface's fallback. */
+	  if (b0->flags & GSTEER_BUFFER_F_DECIDED)
+	    {
+	      mode = (b0->flags & GSTEER_BUFFER_F_INLINE) ? GSTEER_MODE_INLINE :
+		     (b0->flags & GSTEER_BUFFER_F_COPY)	  ? GSTEER_MODE_COPY :
+							    GSTEER_MODE_OFF;
+	      if (mode == GSTEER_MODE_OFF)
+		pt->c.not_selected++;
+	    }
+	  else
+	    {
+	      mode = mode == GSTEER_MODE_FLOW_INLINE ? GSTEER_MODE_INLINE : GSTEER_MODE_COPY;
+	      pt->c.undecided++;
+	    }
+	}
       if (!mode || !have_tx)
 	goto pass;
 
@@ -186,7 +203,7 @@ gsteer_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fr
 		   __atomic_load_n (&gm->n_parked, __ATOMIC_RELAXED) >= GSTEER_MAX_PARKED))
 	{
 	  pt->c.overflow++;
-	  if (gm->fail_closed)
+	  if (!gm->busy_fail_open)
 	    goto drop;
 	  goto pass;
 	}
@@ -196,7 +213,7 @@ gsteer_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fr
       if (PREDICT_FALSE (!c0))
 	{
 	  pt->c.copy_fail++;
-	  if (park && gm->fail_closed)
+	  if (park && !gm->busy_fail_open)
 	    goto drop;
 	  goto pass;
 	}

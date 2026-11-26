@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04, IDS-02, IDS-03, IDS-06, IDS-11, DPI-02, DPI-04, UI-07. ADRs 0001–0037. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04, IDS-02, IDS-03, IDS-06, IDS-11, DPI-02, DPI-04, UI-07. ADRs 0001–0038. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
 - **Demo state (2026-11-26).**
   - **Demo A** (Central manages a VPP firewall) runs end to end on one machine:
     `tools/demo/demo-a.sh`. Verified on a fresh Ubuntu VM.
@@ -25,10 +25,10 @@ Update at the end of every working session. Newest entry first.
   - **KVM lab** (`tools/lab`, nested KVM on .59): the agent programs VPP on DPDK virtio (two
     workers) with gdpi and an agent-managed Suricata. The smoke test passes, including
     application identification and IDS alerts, and it heals after a VPP restart.
-  - ADRs 0001–0037.
+  - ADRs 0001–0038.
 - **Next actions (Demo B, proposed):**
-  1. Product owner: review ADR-0035 (inline IPS by park and echo) and Q14, the nDPI licence
-     path (ADR-0031).
+  1. Product owner: Q14, the nDPI licence path (ADR-0031). ADR-0035 is accepted, after the review
+     against industry practice (addendum).
   2. IDS-03: memif transport works (2.96 Gbit/s inline on the lab vs 1.84 on TAP); next are
      several queues and workers, CPUs from the hardware profile (IDS-01), then PERF-04 on
      LAB-01. Fail-open now meets the 100 ms target (ADR-0035 addendum).
@@ -144,6 +144,12 @@ Update at the end of every working session. Newest entry first.
     - a second Suricata for `-T` OOM-killed the agent's cgroup and caused 24 agent restarts;
     - the full ET Open (53k rules) needs about 1.4 GB, more than the lab VM has;
     - `-T` runs created spool files that broke the alert spool (fixed, ADR-0036 addendum).
+- **Review against industry practice (ADR-0035 addendum, ADR-0038).**
+  - Per-rule inspection: gdpi looks new flows up in the interface ACL and marks them with the
+    rule's IPS mode, and gsteer follows the mark. Lab: the same request is dropped under the
+    inspected rule and passes under a rule without a profile.
+  - "Busy" is a setting of its own (`security.ips_fail_open_busy`, default drop), apart from
+    "down" (`security.ips_fail_closed`), as Cisco and Fortinet do.
 - **Smaller fixes.** The smoke test no longer pipes ssh into `grep -q` under `pipefail`. Demo
   test servers restart per run, because a dropped flow holds a one-connection `nc`.
 

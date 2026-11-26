@@ -329,7 +329,10 @@ type Security struct {
 	IPSProfiles []IPSProfile `json:"ips_profiles,omitempty"`
 	// IPSFailClosed drops inline-inspected traffic while Suricata passes nothing; the default
 	// forwards it uninspected (fail-open, ADR-0035).
-	IPSFailClosed   bool             `json:"ips_fail_closed,omitempty" jsonschema:"description=While the IPS engine is down: drop inline-inspected traffic (true) or forward it uninspected (false\\, default)"`
+	IPSFailClosed bool `json:"ips_fail_closed,omitempty" jsonschema:"description=While the IPS engine is down: drop inline-inspected traffic (true) or forward it uninspected (false\\, default)"`
+	// IPSFailOpenBusy forwards inline traffic uninspected when the steering path is overloaded
+	// (parking full, no buffers); the default drops it, as an overloaded inline IPS does.
+	IPSFailOpenBusy bool             `json:"ips_fail_open_busy,omitempty" jsonschema:"description=When inline inspection is overloaded: forward traffic uninspected (true) or drop it (false\\, default)"`
 	CaptureProfiles []CaptureProfile `json:"capture_profiles,omitempty"`
 	Feeds           []Feed           `json:"feeds,omitempty"`
 	DPI             DPI              `json:"dpi"`

@@ -1,6 +1,6 @@
 # ADR-0035: Inline IPS stage 1: gsteer parks packets and releases them when Suricata echoes them
 
-- Status: proposed (stage 1 of IDS-02; the memif and DPDK transport, IDS-03, is unchanged)
+- Status: accepted (stage 1 of IDS-02; see the addendum of 2026-11-26 on industry practice)
 - Date: 2026-11-26
 - Deciders: Nadeem Yaseen (contractor), pending product-owner review
 
@@ -206,3 +206,48 @@ Facts that shape stage 1:
     meets IDS-02's 100 ms target for new traffic.
 - Under iperf3 load nothing was falsely judged down: `bypass_unhealthy` and
   `released_unhealthy` stayed 0, because real echoes keep the health fresh.
+
+## Addendum 2026-11-26: review against industry practice (accepted)
+
+The product owner asked that the open review points follow industry practice. Findings and
+changes:
+
+- **Park and echo.** Accepted. Inline means the traffic waits for the engine's verdict, as in
+  Cisco's and Fortinet's inline IPS. The verdict protocol of ADR-0004 (phase 4) stays an
+  option.
+- **Inspection scope: per rule.**
+  - Vendors attach IPS profiles to rules; Palo Alto: a profile "is active only when you attach
+    it to a security policy rule".
+  - Implemented in ADR-0038. Zone-level inspection remains only as the fallback without gdpi.
+- **Engine down versus busy: two settings.**
+  - Cisco's FTD has separate "Snort Fail Open: Busy" and "Down" settings. A Cisco example
+    configuration has down on and busy off. That is unverified as the factory default.
+  - Fortinet's IPS `fail-open` is disabled by default: traffic is blocked when the IPS fails,
+    or its buffer is full in newer documentation.
+  - Gencore follows the split:
+    - `security.ips_fail_closed`: engine down; default fail-open, as in Cisco's example;
+    - `security.ips_fail_open_busy`: overloaded, meaning parking full or no buffer; default
+      drop, as in both vendors.
+  - Before this change, overload followed the down setting.
+  - A copy lost in the TAP queue cannot be told from a Suricata drop and is dropped. That is
+    consistent with busy = drop.
+- **Bypasses are counted and exposed**, as vendors do:
+  - GSO frames;
+  - parking full;
+  - identical retransmissions;
+  - traffic while Suricata is down;
+  - unselected flows (ADR-0038).
+
+  The counters are in `show gsteer`, the API and `gencore_inspection_packets_total`.
+- **Transport.** The performance path is shared memory (memif, IDS-03). It becomes the default
+  once the hardware profiles reserve Suricata's CPUs (IDS-01). Until then TAP stays the default
+  on virtual and small appliances.
+
+Sources:
+
+- [Cisco: Snort Fail Open vs. Hardware Bypass](https://docs.manage.security.cisco.com/cdfmc/c_failsafe_and_snort_fail_open_vs_hardware_bypass.html)
+- [Cisco: Snort restart traffic behavior](https://docs.manage.security.cisco.com/cdfmc/c_snort_restart_traffic_behavior.html)
+- [Cisco: configuring FTD interfaces](https://www.cisco.com/c/en/us/support/docs/security/firepower-ngfw/200924-configuring-firepower-threat-defense-int.html)
+- [Fortinet: config ips global (FortiOS 6.2.7)](https://docs.fortinet.com/document/fortigate/6.2.7/cli-reference/384620)
+- [Fortinet: config ips global (FortiOS 7.0.1)](https://docs.fortinet.com/document/fortigate/7.0.1/cli-reference/411620)
+- [Palo Alto Networks: Security Profile: Vulnerability Protection](https://docs.paloaltonetworks.com/network-security/security-policy/administration/security-profiles/security-profile-vulnerability-protection)

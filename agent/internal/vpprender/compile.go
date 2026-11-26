@@ -172,6 +172,7 @@ func Compile(cfg *appconfig.Config, ports map[string]Port) (*State, appconfig.Pr
 	}
 	compileDPI(cfg, st)
 	compileIDS(cfg, st)
+	compileIPSPolicy(cfg, st)
 	return st, probs
 }
 
@@ -217,6 +218,7 @@ func compileIDS(cfg *appconfig.Config, st *State) {
 	}
 	st.IPS.Enabled = len(st.IPS.Steer) > 0
 	st.IPS.FailClosed = st.IPS.Enabled && cfg.Security.IPSFailClosed
+	st.IPS.BusyFailOpen = st.IPS.Enabled && cfg.Security.IPSFailOpenBusy
 }
 
 // lowerInspection fits the inspection to the data plane: gsteer if VPP has it, else the SPAN
@@ -225,8 +227,9 @@ func lowerInspection(want *State, noSteer bool) appconfig.Problems {
 	if !noSteer {
 		return nil
 	}
+	want.IPSPolicy = map[AppPolicyKey]IPSPolicy{}
 	for _, n := range sortedKeys(want.IPS.Steer) {
-		if want.IPS.Steer[n] == SteerInline {
+		if zoneLevel(want.IPS.Steer[n]) == SteerInline {
 			return appconfig.Problems{problem("/security/ips_profiles", "dataplane.ips_needs_gsteer",
 				"inline IPS on %s needs VPP's gsteer plugin (gencore-vpp-plugin-gsteer), which is not loaded; use an ids-mode profile or install the plugin", n)}
 		}

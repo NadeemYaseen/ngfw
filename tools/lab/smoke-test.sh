@@ -11,7 +11,7 @@
 #   7. when the agent runs gencore-suricata: two demo attacks raise IDS alerts that reach the
 #      agent's EVE consumer (ADR-0033)
 #   8. with gsteer and an inline profile: Suricata drops a request its drop rule matches, and
-#      other requests pass (ADR-0035)
+#      other requests pass (ADR-0035); a rule without a profile is not inspected (ADR-0038)
 # Exit non-zero on any failure. Run from the host after `lab.sh up` and `lab.sh provision`.
 set -uo pipefail
 
@@ -122,7 +122,7 @@ fi
 
 echo "== 8. inline IPS (gsteer, when the profile is inline)"
 gst=$(rsh appliance "sudo vppctl show gsteer" 2>/dev/null || true) # not piped: grep -q + pipefail
-if grep -q ': inline' <<<"$gst"; then
+if grep -qE ': (inline|per-flow \(fallback inline\))' <<<"$gst"; then
   web
   pass=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 http://$IP_WAN_server:8080/" || true)
   # Signature 9000004 (drop: a web shell request), tools/demo/demo.rules.
@@ -132,6 +132,13 @@ if grep -q ': inline' <<<"$gst"; then
     ok "inline IPS: normal HTTP $pass, drop-rule request blocked"
     grep -E '^ +(sent|released|dropped) ' <<<"$st" | sed 's/^/       /'
   else bad "inline IPS: normal HTTP $pass (want 200), drop-rule request HTTP $dropped (want none); $(head -1 <<<"$st")"; fi
+  # Per rule (ADR-0038): the same request to 8081 matches a rule without an IPS profile.
+  rsh server "ss -ltn | grep -q ':8081 ' || setsid -f python3 -m http.server 8081 --directory /tmp </dev/null >/dev/null 2>&1"; sleep 1
+  other=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 http://$IP_WAN_server:8081/uploads/cmd.php" || true)
+  if grep -q 'per-flow' <<<"$st"; then
+    if [ "$other" = 404 ]; then ok "per-rule inspection: the same request under a rule without a profile passes (HTTP $other)"
+    else bad "per-rule inspection: request under the uninspected rule HTTP $other (want 404 from the server)"; fi
+  fi
 else
   echo "  SKIP gsteer not loaded or no inline interface"
 fi

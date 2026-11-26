@@ -126,6 +126,8 @@ export interface ApplianceConfig {
     feeds?: Feed[]
     /** While the IPS engine is down: drop inline traffic (true) or forward it uninspected. */
     ips_fail_closed?: boolean
+    /** When inline inspection is overloaded: forward uninspected (true) or drop (default). */
+    ips_fail_open_busy?: boolean
     capture_profiles?: Array<{ name: string }>
     [k: string]: unknown
   }

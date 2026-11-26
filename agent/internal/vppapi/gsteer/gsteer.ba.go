@@ -26,17 +26,19 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gsteer"
-	APIVersion = "0.1.0"
-	VersionCrc = 0x9cec98e2
+	APIVersion = "0.2.0"
+	VersionCrc = 0x45210590
 )
 
 // GsteerMode defines enum 'gsteer_mode'.
 type GsteerMode uint8
 
 const (
-	GSTEER_API_MODE_OFF    GsteerMode = 0
-	GSTEER_API_MODE_COPY   GsteerMode = 1
-	GSTEER_API_MODE_INLINE GsteerMode = 2
+	GSTEER_API_MODE_OFF         GsteerMode = 0
+	GSTEER_API_MODE_COPY        GsteerMode = 1
+	GSTEER_API_MODE_INLINE      GsteerMode = 2
+	GSTEER_API_MODE_FLOW_COPY   GsteerMode = 3
+	GSTEER_API_MODE_FLOW_INLINE GsteerMode = 4
 )
 
 var (
@@ -44,11 +46,15 @@ var (
 		0: "GSTEER_API_MODE_OFF",
 		1: "GSTEER_API_MODE_COPY",
 		2: "GSTEER_API_MODE_INLINE",
+		3: "GSTEER_API_MODE_FLOW_COPY",
+		4: "GSTEER_API_MODE_FLOW_INLINE",
 	}
 	GsteerMode_value = map[string]uint8{
-		"GSTEER_API_MODE_OFF":    0,
-		"GSTEER_API_MODE_COPY":   1,
-		"GSTEER_API_MODE_INLINE": 2,
+		"GSTEER_API_MODE_OFF":         0,
+		"GSTEER_API_MODE_COPY":        1,
+		"GSTEER_API_MODE_INLINE":      2,
+		"GSTEER_API_MODE_FLOW_COPY":   3,
+		"GSTEER_API_MODE_FLOW_INLINE": 4,
 	}
 )
 
@@ -68,7 +74,7 @@ type GsteerInterfaceDetails struct {
 
 func (m *GsteerInterfaceDetails) Reset()               { *m = GsteerInterfaceDetails{} }
 func (*GsteerInterfaceDetails) GetMessageName() string { return "gsteer_interface_details" }
-func (*GsteerInterfaceDetails) GetCrcString() string   { return "813dc845" }
+func (*GsteerInterfaceDetails) GetCrcString() string   { return "efed4c09" }
 func (*GsteerInterfaceDetails) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -133,7 +139,7 @@ type GsteerInterfaceSet struct {
 
 func (m *GsteerInterfaceSet) Reset()               { *m = GsteerInterfaceSet{} }
 func (*GsteerInterfaceSet) GetMessageName() string { return "gsteer_interface_set" }
-func (*GsteerInterfaceSet) GetCrcString() string   { return "84db831a" }
+func (*GsteerInterfaceSet) GetCrcString() string   { return "d51fe525" }
 func (*GsteerInterfaceSet) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -229,6 +235,7 @@ type GsteerStateGetReply struct {
 	RxSwIfIndex       interface_types.InterfaceIndex `binapi:"interface_index,name=rx_sw_if_index" json:"rx_sw_if_index,omitempty"`
 	TimeoutMs         uint32                         `binapi:"u32,name=timeout_ms" json:"timeout_ms,omitempty"`
 	FailClosed        bool                           `binapi:"bool,name=fail_closed" json:"fail_closed,omitempty"`
+	BusyFailOpen      bool                           `binapi:"bool,name=busy_fail_open" json:"busy_fail_open,omitempty"`
 	Healthy           bool                           `binapi:"bool,name=healthy" json:"healthy,omitempty"`
 	Sent              uint64                         `binapi:"u64,name=sent" json:"sent,omitempty"`
 	Parked            uint64                         `binapi:"u64,name=parked" json:"parked,omitempty"`
@@ -240,6 +247,8 @@ type GsteerStateGetReply struct {
 	Overflow          uint64                         `binapi:"u64,name=overflow" json:"overflow,omitempty"`
 	Duplicate         uint64                         `binapi:"u64,name=duplicate" json:"duplicate,omitempty"`
 	Gso               uint64                         `binapi:"u64,name=gso" json:"gso,omitempty"`
+	NotSelected       uint64                         `binapi:"u64,name=not_selected" json:"not_selected,omitempty"`
+	Undecided         uint64                         `binapi:"u64,name=undecided" json:"undecided,omitempty"`
 	CopyFail          uint64                         `binapi:"u64,name=copy_fail" json:"copy_fail,omitempty"`
 	EchoUnmatched     uint64                         `binapi:"u64,name=echo_unmatched" json:"echo_unmatched,omitempty"`
 	Heartbeats        uint64                         `binapi:"u64,name=heartbeats" json:"heartbeats,omitempty"`
@@ -247,7 +256,7 @@ type GsteerStateGetReply struct {
 
 func (m *GsteerStateGetReply) Reset()               { *m = GsteerStateGetReply{} }
 func (*GsteerStateGetReply) GetMessageName() string { return "gsteer_state_get_reply" }
-func (*GsteerStateGetReply) GetCrcString() string   { return "3896f52e" }
+func (*GsteerStateGetReply) GetCrcString() string   { return "a36b9330" }
 func (*GsteerStateGetReply) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -261,6 +270,7 @@ func (m *GsteerStateGetReply) Size() (size int) {
 	size += 4 // m.RxSwIfIndex
 	size += 4 // m.TimeoutMs
 	size += 1 // m.FailClosed
+	size += 1 // m.BusyFailOpen
 	size += 1 // m.Healthy
 	size += 8 // m.Sent
 	size += 8 // m.Parked
@@ -272,6 +282,8 @@ func (m *GsteerStateGetReply) Size() (size int) {
 	size += 8 // m.Overflow
 	size += 8 // m.Duplicate
 	size += 8 // m.Gso
+	size += 8 // m.NotSelected
+	size += 8 // m.Undecided
 	size += 8 // m.CopyFail
 	size += 8 // m.EchoUnmatched
 	size += 8 // m.Heartbeats
@@ -287,6 +299,7 @@ func (m *GsteerStateGetReply) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint32(uint32(m.RxSwIfIndex))
 	buf.EncodeUint32(m.TimeoutMs)
 	buf.EncodeBool(m.FailClosed)
+	buf.EncodeBool(m.BusyFailOpen)
 	buf.EncodeBool(m.Healthy)
 	buf.EncodeUint64(m.Sent)
 	buf.EncodeUint64(m.Parked)
@@ -298,6 +311,8 @@ func (m *GsteerStateGetReply) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint64(m.Overflow)
 	buf.EncodeUint64(m.Duplicate)
 	buf.EncodeUint64(m.Gso)
+	buf.EncodeUint64(m.NotSelected)
+	buf.EncodeUint64(m.Undecided)
 	buf.EncodeUint64(m.CopyFail)
 	buf.EncodeUint64(m.EchoUnmatched)
 	buf.EncodeUint64(m.Heartbeats)
@@ -310,6 +325,7 @@ func (m *GsteerStateGetReply) Unmarshal(b []byte) error {
 	m.RxSwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
 	m.TimeoutMs = buf.DecodeUint32()
 	m.FailClosed = buf.DecodeBool()
+	m.BusyFailOpen = buf.DecodeBool()
 	m.Healthy = buf.DecodeBool()
 	m.Sent = buf.DecodeUint64()
 	m.Parked = buf.DecodeUint64()
@@ -321,6 +337,8 @@ func (m *GsteerStateGetReply) Unmarshal(b []byte) error {
 	m.Overflow = buf.DecodeUint64()
 	m.Duplicate = buf.DecodeUint64()
 	m.Gso = buf.DecodeUint64()
+	m.NotSelected = buf.DecodeUint64()
+	m.Undecided = buf.DecodeUint64()
 	m.CopyFail = buf.DecodeUint64()
 	m.EchoUnmatched = buf.DecodeUint64()
 	m.Heartbeats = buf.DecodeUint64()
@@ -333,15 +351,16 @@ func (m *GsteerStateGetReply) Unmarshal(b []byte) error {
 //
 // GsteerTransportSet defines message 'gsteer_transport_set'.
 type GsteerTransportSet struct {
-	TxSwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=tx_sw_if_index" json:"tx_sw_if_index,omitempty"`
-	RxSwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=rx_sw_if_index" json:"rx_sw_if_index,omitempty"`
-	TimeoutMs   uint32                         `binapi:"u32,name=timeout_ms" json:"timeout_ms,omitempty"`
-	FailClosed  bool                           `binapi:"bool,name=fail_closed" json:"fail_closed,omitempty"`
+	TxSwIfIndex  interface_types.InterfaceIndex `binapi:"interface_index,name=tx_sw_if_index" json:"tx_sw_if_index,omitempty"`
+	RxSwIfIndex  interface_types.InterfaceIndex `binapi:"interface_index,name=rx_sw_if_index" json:"rx_sw_if_index,omitempty"`
+	TimeoutMs    uint32                         `binapi:"u32,name=timeout_ms" json:"timeout_ms,omitempty"`
+	FailClosed   bool                           `binapi:"bool,name=fail_closed" json:"fail_closed,omitempty"`
+	BusyFailOpen bool                           `binapi:"bool,name=busy_fail_open" json:"busy_fail_open,omitempty"`
 }
 
 func (m *GsteerTransportSet) Reset()               { *m = GsteerTransportSet{} }
 func (*GsteerTransportSet) GetMessageName() string { return "gsteer_transport_set" }
-func (*GsteerTransportSet) GetCrcString() string   { return "d77b5cfa" }
+func (*GsteerTransportSet) GetCrcString() string   { return "b1437556" }
 func (*GsteerTransportSet) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -354,6 +373,7 @@ func (m *GsteerTransportSet) Size() (size int) {
 	size += 4 // m.RxSwIfIndex
 	size += 4 // m.TimeoutMs
 	size += 1 // m.FailClosed
+	size += 1 // m.BusyFailOpen
 	return size
 }
 func (m *GsteerTransportSet) Marshal(b []byte) ([]byte, error) {
@@ -365,6 +385,7 @@ func (m *GsteerTransportSet) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint32(uint32(m.RxSwIfIndex))
 	buf.EncodeUint32(m.TimeoutMs)
 	buf.EncodeBool(m.FailClosed)
+	buf.EncodeBool(m.BusyFailOpen)
 	return buf.Bytes(), nil
 }
 func (m *GsteerTransportSet) Unmarshal(b []byte) error {
@@ -373,6 +394,7 @@ func (m *GsteerTransportSet) Unmarshal(b []byte) error {
 	m.RxSwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
 	m.TimeoutMs = buf.DecodeUint32()
 	m.FailClosed = buf.DecodeBool()
+	m.BusyFailOpen = buf.DecodeBool()
 	return nil
 }
 
@@ -411,13 +433,13 @@ func (m *GsteerTransportSetReply) Unmarshal(b []byte) error {
 
 func init() { file_gsteer_binapi_init() }
 func file_gsteer_binapi_init() {
-	api.RegisterMessage((*GsteerInterfaceDetails)(nil), "gsteer_interface_details_813dc845")
+	api.RegisterMessage((*GsteerInterfaceDetails)(nil), "gsteer_interface_details_efed4c09")
 	api.RegisterMessage((*GsteerInterfaceDump)(nil), "gsteer_interface_dump_51077d14")
-	api.RegisterMessage((*GsteerInterfaceSet)(nil), "gsteer_interface_set_84db831a")
+	api.RegisterMessage((*GsteerInterfaceSet)(nil), "gsteer_interface_set_d51fe525")
 	api.RegisterMessage((*GsteerInterfaceSetReply)(nil), "gsteer_interface_set_reply_e8d4e804")
 	api.RegisterMessage((*GsteerStateGet)(nil), "gsteer_state_get_51077d14")
-	api.RegisterMessage((*GsteerStateGetReply)(nil), "gsteer_state_get_reply_3896f52e")
-	api.RegisterMessage((*GsteerTransportSet)(nil), "gsteer_transport_set_d77b5cfa")
+	api.RegisterMessage((*GsteerStateGetReply)(nil), "gsteer_state_get_reply_a36b9330")
+	api.RegisterMessage((*GsteerTransportSet)(nil), "gsteer_transport_set_b1437556")
 	api.RegisterMessage((*GsteerTransportSetReply)(nil), "gsteer_transport_set_reply_e8d4e804")
 }
 

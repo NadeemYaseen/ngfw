@@ -24,7 +24,7 @@ vl_api_gsteer_interface_set_t_handler (vl_api_gsteer_interface_set_t *mp)
   int rv = 0;
 
   VALIDATE_SW_IF_INDEX (mp);
-  if (mp->mode > GSTEER_API_MODE_INLINE)
+  if (mp->mode > GSTEER_API_MODE_FLOW_INLINE)
     rv = VNET_API_ERROR_INVALID_VALUE;
   else if (gsteer_enable_disable (&gsteer_main, ntohl (mp->sw_if_index), mp->mode, &err))
     {
@@ -66,6 +66,7 @@ vl_api_gsteer_transport_set_t_handler (vl_api_gsteer_transport_set_t *mp)
   if (ms)
     gm->timeout_ms = ms;
   gm->fail_closed = mp->fail_closed;
+  gm->busy_fail_open = mp->busy_fail_open;
   if ((tx != gm->tx_sw_if_index || rx != gm->rx_sw_if_index) &&
       gsteer_set_transport (gm, tx, rx, &err))
     {
@@ -84,6 +85,7 @@ gsteer_fill_state (vl_api_gsteer_state_get_reply_t *rmp, gsteer_main_t *gm)
   rmp->rx_sw_if_index = htonl (gm->rx_sw_if_index);
   rmp->timeout_ms = htonl (gm->timeout_ms);
   rmp->fail_closed = gm->fail_closed;
+  rmp->busy_fail_open = gm->busy_fail_open;
   rmp->healthy = gsteer_healthy (gm, unix_time_now ());
 #define _(n, s) rmp->n = clib_host_to_net_u64 (c.n);
   foreach_gsteer_counter

@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.1.0";
+option version = "0.2.0";
 import "vnet/interface_types.api";
 
 enum gsteer_mode : u8
@@ -12,6 +12,9 @@ enum gsteer_mode : u8
   GSTEER_API_MODE_OFF = 0,
   GSTEER_API_MODE_COPY = 1,   /* IDS: copy to Suricata, forward at once */
   GSTEER_API_MODE_INLINE = 2, /* IPS: forward when Suricata echoes the copy */
+  /* Per rule (ADR-0038): gdpi's per-flow mark decides; unmarked packets use copy or inline. */
+  GSTEER_API_MODE_FLOW_COPY = 3,
+  GSTEER_API_MODE_FLOW_INLINE = 4,
 };
 
 /** \brief Steer an interface (both arcs: ip4-unicast and ip4-output). mode OFF disables. */
@@ -46,6 +49,7 @@ autoreply define gsteer_transport_set
   vl_api_interface_index_t rx_sw_if_index;
   u32 timeout_ms;
   bool fail_closed;
+  bool busy_fail_open;
 };
 
 define gsteer_state_get
@@ -62,6 +66,7 @@ define gsteer_state_get_reply
   vl_api_interface_index_t rx_sw_if_index;
   u32 timeout_ms;
   bool fail_closed;
+  bool busy_fail_open;
   bool healthy;
   u64 sent;
   u64 parked;
@@ -73,6 +78,8 @@ define gsteer_state_get_reply
   u64 overflow;
   u64 duplicate;
   u64 gso;
+  u64 not_selected;
+  u64 undecided;
   u64 copy_fail;
   u64 echo_unmatched;
   u64 heartbeats;

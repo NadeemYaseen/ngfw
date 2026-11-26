@@ -55,6 +55,8 @@ type fwCompiler struct {
 	sets map[uint32]map[string][]netip.Prefix
 	// own[table] are the appliance's addresses (host prefixes) in that table.
 	own map[uint32][]netip.Prefix
+	// dpiOff: no gdpi to select flows per rule, so inspection falls back to zones (ADR-0038).
+	dpiOff bool
 	// ipsMode maps IPS profile names to their mode (ids, ips).
 	ipsMode map[string]string
 }
@@ -68,7 +70,7 @@ func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
 	}
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
-		ipsMode: map[string]string{}}
+		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled}
 	for i, p := range cfg.Security.IPSProfiles {
 		c.ipsMode[p.Name] = p.Mode
 		if p.Mode == "ips" && p.DropOnSeverity > 0 {
@@ -219,9 +221,13 @@ func (c *fwCompiler) checkUnsupported() {
 			case r.Action != policy.ActionAllow:
 				c.probs = append(c.probs, warning(path+"/ips_profile", "dataplane.ids_unused", "rule %q: an IPS profile on a %s rule inspects nothing", r.Name, r.Action))
 			case c.ipsMode[r.IPSProfile] == "ips":
-				c.probs = append(c.probs, warning(path+"/ips_profile", "dataplane.ips_zones", "rule %q: stage-1 IPS inspects all traffic of the rule's zones inline, not only this rule's; Suricata drops what drop rules match", r.Name))
+				if c.dpiOff {
+					c.probs = append(c.probs, warning(path+"/ips_profile", "dataplane.ips_zones", "rule %q: with DPI off, inspection is per zone: all traffic of the rule's zones is inspected inline, not only this rule's (ADR-0038)", r.Name))
+				}
 			default:
-				c.probs = append(c.probs, warning(path+"/ips_profile", "dataplane.ids_mirror", "rule %q: stage-1 IDS inspects all traffic of the rule's zones (a copy), not only this rule's; it detects, it does not drop", r.Name))
+				if c.dpiOff {
+					c.probs = append(c.probs, warning(path+"/ips_profile", "dataplane.ids_mirror", "rule %q: with DPI off, inspection is per zone: all traffic of the rule's zones is copied to Suricata, not only this rule's (ADR-0038)", r.Name))
+				}
 			}
 		}
 		for _, field := range []struct {

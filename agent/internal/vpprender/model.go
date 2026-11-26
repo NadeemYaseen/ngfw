@@ -130,6 +130,9 @@ type State struct {
 	IDS IDSMirror
 	// IPS is inspection through gsteer (ADR-0035): copy (IDS) or inline (IPS) per interface.
 	IPS IPSSteer
+	// IPSPolicy is, per DPI interface and direction, the IPS mode of each entry of the interface
+	// ACL; gdpi marks flows with it for gsteer (per-rule inspection, ADR-0038).
+	IPSPolicy map[AppPolicyKey]IPSPolicy
 	// NoSteer is read back: VPP has no gsteer plugin. Copy-mode interfaces then use the SPAN
 	// mirror, and inline mode cannot be programmed.
 	NoSteer bool
@@ -214,6 +217,9 @@ const (
 	SteerOff    SteerMode = 0
 	SteerCopy   SteerMode = 1 // IDS: a copy to Suricata, the packet goes on at once
 	SteerInline SteerMode = 2 // IPS: the packet goes on when Suricata passes its copy
+	// Per rule (ADR-0038): gdpi's per-flow mark decides; unmarked packets use copy or inline.
+	SteerFlowCopy   SteerMode = 3
+	SteerFlowInline SteerMode = 4
 )
 
 func (m SteerMode) String() string {
@@ -222,6 +228,10 @@ func (m SteerMode) String() string {
 		return "copy"
 	case SteerInline:
 		return "inline"
+	case SteerFlowCopy:
+		return "per-flow (fallback copy)"
+	case SteerFlowInline:
+		return "per-flow (fallback inline)"
 	}
 	return "off"
 }
@@ -232,9 +242,11 @@ type IPSSteer struct {
 	Enabled bool
 	// Memif: the pair is memif (Suricata DPDK), not TAP (af-packet).
 	Memif bool
-	// FailClosed drops inline traffic while Suricata is down (security.ips_fail_closed).
-	FailClosed bool
-	Steer      map[string]SteerMode
+	// FailClosed drops inline traffic while Suricata is down (security.ips_fail_closed);
+	// BusyFailOpen forwards it uninspected when gsteer is overloaded (security.ips_fail_open_busy).
+	FailClosed   bool
+	BusyFailOpen bool
+	Steer        map[string]SteerMode
 }
 
 // Flow export to the agent's IPFIX collector (TEL-03, design 06 §3, ADR-0029): an export TAP whose
@@ -323,7 +335,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}}
+		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}}
 }
 
 // Clone returns a deep copy.
@@ -352,7 +364,10 @@ func (s *State) Clone() *State {
 	for k := range s.IDS.Mirror {
 		c.IDS.Mirror[k] = true
 	}
-	c.IPS.Enabled, c.IPS.Memif, c.IPS.FailClosed = s.IPS.Enabled, s.IPS.Memif, s.IPS.FailClosed
+	c.IPS.Enabled, c.IPS.Memif, c.IPS.FailClosed, c.IPS.BusyFailOpen = s.IPS.Enabled, s.IPS.Memif, s.IPS.FailClosed, s.IPS.BusyFailOpen
+	for k, v := range s.IPSPolicy {
+		c.IPSPolicy[k] = IPSPolicy{ACL: v.ACL, Modes: slices.Clone(v.Modes)}
+	}
 	for k, v := range s.IPS.Steer {
 		c.IPS.Steer[k] = v
 	}

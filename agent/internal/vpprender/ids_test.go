@@ -68,7 +68,7 @@ func TestIPSSteer(t *testing.T) {
 	for _, c := range []struct {
 		mode string
 		want SteerMode
-	}{{"ids", SteerCopy}, {"ips", SteerInline}, {"ids", SteerCopy}} {
+	}{{"ids", SteerFlowCopy}, {"ips", SteerFlowInline}, {"ids", SteerFlowCopy}} {
 		if err := r.Apply(ctx, idsConfig(c.mode), nil); err != nil {
 			t.Fatal(c.mode, err)
 		}
@@ -95,7 +95,9 @@ func TestIPSSteer(t *testing.T) {
 
 func TestIDSModes(t *testing.T) {
 	for mode, code := range map[string]string{"ids": "dataplane.ids_mirror", "ips": "dataplane.ips_zones"} {
-		st, probs := Compile(idsConfig(mode), fwPorts)
+		cfg := idsConfig(mode)
+		cfg.Security.DPI.Disabled = true // zone-level inspection is warned about
+		st, probs := Compile(cfg, fwPorts)
 		if probs.HasErrors() {
 			t.Fatalf("%s refused: %v", mode, probs)
 		}
@@ -183,5 +185,76 @@ func TestIPSFailClosed(t *testing.T) {
 		if st, _ := fake.Dump(ctx); st.IPS.FailClosed != closed || !st.IPS.Enabled {
 			t.Fatalf("fail closed %t: %+v", closed, st.IPS)
 		}
+	}
+}
+
+// Per-rule inspection (ADR-0038): the entries of the rule with the profile carry its mode in the
+// IPS policy gdpi applies; entries of other rules are not inspected. Without gdpi the steering
+// falls back to the zone level.
+func TestIPSPerRule(t *testing.T) {
+	cfg := idsConfig("ips")
+	var inspected string
+	for _, r := range cfg.Policy.Rules {
+		if r.IPSProfile != "" {
+			inspected = r.ID
+		}
+	}
+	st, probs := Compile(cfg, fwPorts)
+	if probs.HasErrors() || len(st.IPSPolicy) == 0 {
+		t.Fatalf("no ips policy: %v", probs)
+	}
+	seen := map[uint8]bool{}
+	for k, p := range st.IPSPolicy {
+		origins := st.ACLOrigins[p.ACL]
+		if len(origins) != len(p.Modes) || !st.DPI[k.Interface] {
+			t.Fatalf("%+v: %d origins, %d modes", k, len(origins), len(p.Modes))
+		}
+		for i, o := range origins {
+			want := uint8(0)
+			if o == inspected {
+				want = uint8(SteerInline)
+			}
+			if p.Modes[i] != want {
+				t.Fatalf("%s entry %d (rule %s): mode %d, want %d", p.ACL, i, o, p.Modes[i], want)
+			}
+			seen[p.Modes[i]] = true
+		}
+	}
+	if !seen[0] || !seen[uint8(SteerInline)] {
+		t.Fatalf("modes seen: %v", seen)
+	}
+
+	ctx := context.Background()
+	fake := NewFakeDataplane("eth1", "eth2")
+	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }})
+	if err := r.Apply(ctx, cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := fake.Dump(ctx); len(got.IPSPolicy) != len(st.IPSPolicy) {
+		t.Fatalf("applied %d policies, want %d", len(got.IPSPolicy), len(st.IPSPolicy))
+	}
+	// Removing the profile removes the policies before the ACLs and gdpi (strict fake).
+	if err := r.Apply(ctx, natConfig(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := fake.Dump(ctx); len(got.IPSPolicy) != 0 {
+		t.Fatalf("ips policy left: %v", got.IPSPolicy)
+	}
+
+	// VPP without gdpi: zone-level inline steering, no per-rule policy.
+	nodpi := NewFakeDataplane("eth1", "eth2")
+	nodpi.Mutate(func(s *State) { s.NoDPI = true })
+	r = New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return nodpi, nil }})
+	if err := r.Apply(ctx, cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := nodpi.Dump(ctx)
+	for n, m := range got.IPS.Steer {
+		if m != SteerInline {
+			t.Fatalf("no gdpi: %s steered %s", n, m)
+		}
+	}
+	if len(got.IPSPolicy) != 0 {
+		t.Fatal("per-rule policy without gdpi")
 	}
 }

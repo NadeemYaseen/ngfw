@@ -26,6 +26,14 @@
  * released original that re-enters the node goes straight on. gdpi uses AVAIL9. */
 #define GSTEER_BUFFER_F_DONE VNET_BUFFER_F_AVAIL8
 
+/* Per-rule inspection (ADR-0038): gdpi, which runs before gsteer and tracks flows, marks every
+ * packet of a flow with the IPS mode of the policy rule the flow matched. DECIDED says the mark
+ * is there; neither COPY nor INLINE means "not inspected". The same bits are defined in gdpi.h:
+ * they are the contract between the two plugins. */
+#define GSTEER_BUFFER_F_DECIDED VNET_BUFFER_F_AVAIL7
+#define GSTEER_BUFFER_F_COPY	VNET_BUFFER_F_AVAIL6
+#define GSTEER_BUFFER_F_INLINE	VNET_BUFFER_F_AVAIL5
+
 #define GSTEER_DEFAULT_TIMEOUT_MS 200
 #define GSTEER_HEARTBEAT_INTERVAL 0.025
 #define GSTEER_HEALTH_WINDOW	  0.1
@@ -44,6 +52,10 @@ typedef enum
   GSTEER_MODE_OFF = 0,
   GSTEER_MODE_COPY,
   GSTEER_MODE_INLINE,
+  /* Per flow (ADR-0038): gdpi's mark decides; a packet without a mark (flow not tracked) is
+   * inspected in copy or inline mode as the fallback. */
+  GSTEER_MODE_FLOW_COPY,
+  GSTEER_MODE_FLOW_INLINE,
 } gsteer_mode_t;
 
 #define foreach_gsteer_counter                                                                    \
@@ -54,9 +66,11 @@ typedef enum
   _ (released_unhealthy, "originals released on timeout while Suricata was down (fail-open)")  \
   _ (dropped_unhealthy, "packets dropped while Suricata was down (fail-closed)")                \
   _ (bypass_unhealthy, "packets passed uninspected while Suricata was down (fail-open)")        \
-  _ (overflow, "parking full: passed (fail-open) or dropped (fail-closed)")                     \
+  _ (overflow, "parking full: dropped, or passed when busy-fail-open")                            \
   _ (duplicate, "identical packet already parked: passed")                                        \
   _ (gso, "GSO super-frames passed uninspected")                                                  \
+  _ (not_selected, "packets of flows no inspecting rule selected (per-rule)")                     \
+  _ (undecided, "packets without gdpi's decision, inspected by the interface fallback")          \
   _ (copy_fail, "no buffer for the copy")                                                         \
   _ (echo_unmatched, "echoes without a parked original (copy mode, or after a timeout)")       \
   _ (heartbeats, "heartbeats returned")
@@ -93,7 +107,8 @@ typedef struct
   u32 *enabled_sw_if;
   u32 tx_sw_if_index, rx_sw_if_index; /* TAP to Suricata, TAP from Suricata; ~0 unset */
   u32 timeout_ms;
-  u8 fail_closed;
+  u8 fail_closed;      /* Suricata down: drop inline traffic (else forward uninspected) */
+  u8 busy_fail_open; /* parking full or no buffer: forward uninspected (else drop) */
   clib_bihash_8_8_t parked; /* key -> buffer index | is_output << 32 */
   u32 *claims;		    /* by buffer index: tag of the parking, 0 = not parked */
   u32 n_parked;		    /* live parked originals (atomic) */

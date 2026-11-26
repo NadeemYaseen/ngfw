@@ -187,6 +187,105 @@ fail:
   return -1;
 }
 
+static_always_inline void
+gdpi_flow_tuple (gdpi_flow_t *f, fa_5tuple_t *t)
+{
+  clib_memset (t, 0, sizeof (*t));
+  t->ip4_addr[0] = f->addr[0];
+  t->ip4_addr[1] = f->addr[1];
+  t->l4.port[0] = clib_net_to_host_u16 (f->port[0]);
+  t->l4.port[1] = clib_net_to_host_u16 (f->port[1]);
+  t->l4.proto = f->proto;
+  t->pkt.l4_valid = 1;
+}
+
+/* Per-rule inspection (ADR-0038). Called on the main thread under the barrier. */
+int
+gdpi_ips_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
+		     u8 *modes, clib_error_t **err)
+{
+  if ((*err = gdpi_acl_init ()))
+    return -1;
+  gdpi_ips_t **v = &gm->ips[is_output != 0];
+  gdpi_ips_t none = { .acl_index = ~0, .lc_index = ~0 };
+  vec_validate_init_empty (*v, sw_if_index, none);
+  gdpi_ips_t *p = vec_elt_at_index (*v, sw_if_index);
+  if (!is_add)
+    {
+      if (p->lc_index != ~0)
+	gdpi_acl.put_lookup_context_index (p->lc_index);
+      vec_free (p->modes);
+      *p = none;
+      return 0;
+    }
+  if (!gdpi_acl.acl_exists (acl_index))
+    {
+      *err = clib_error_return (0, "ACL %u does not exist", acl_index);
+      return -1;
+    }
+  if (p->lc_index == ~0)
+    {
+      int lc = gdpi_acl.get_lookup_context_index (gdpi_acl_user_id, sw_if_index,
+						  (1u << 20) | ((u32) (is_output != 0) << 16));
+      if (lc < 0)
+	{
+	  *err = clib_error_return (0, "no ACL lookup context: %d", lc);
+	  return -1;
+	}
+      p->lc_index = lc;
+    }
+  u32 *acls = 0;
+  vec_add1 (acls, acl_index);
+  gdpi_acl.set_acl_vec_for_context (p->lc_index, acls);
+  vec_free (acls);
+  p->acl_index = acl_index;
+  vec_free (p->modes);
+  p->modes = vec_dup (modes);
+  return 0;
+}
+
+/* The IPS mode of a new flow: the mode of the entry of the firewall ACL it matches, where gdpi
+ * first saw it, with the initiator's 5-tuple. Worker context. */
+u8
+gdpi_ips_mode (gdpi_main_t *gm, gdpi_flow_t *f)
+{
+  gdpi_ips_t *v = gm->ips[f->first_output];
+  if (gdpi_acl_user_id == ~0 || f->first_sw_if >= vec_len (v) || v[f->first_sw_if].lc_index == ~0)
+    return GDPI_IPS_UNDECIDED;
+  gdpi_ips_t *p = &v[f->first_sw_if];
+  fa_5tuple_t t;
+  gdpi_flow_tuple (f, &t);
+  u8 action = 0;
+  u32 acl_pos = ~0, acl_match = ~0, rule_match = ~0, trace = 0;
+  if (!gdpi_acl.match_5tuple (p->lc_index, (fa_5tuple_opaque_t *) &t, 0 /* is_ip6 */, &action,
+			      &acl_pos, &acl_match, &rule_match, &trace))
+    return 0;
+  return rule_match < vec_len (p->modes) ? p->modes[rule_match] : 0;
+}
+
+void
+gdpi_show_ips_policy (vlib_main_t *vm, gdpi_main_t *gm)
+{
+  vlib_cli_output (vm, "ips policy (per rule, ADR-0038):");
+  for (int dir = 0; dir < 2; dir++)
+    for (u32 i = 0; i < vec_len (gm->ips[dir]); i++)
+      {
+	gdpi_ips_t *p = &gm->ips[dir][i];
+	if (p->acl_index == ~0)
+	  continue;
+	u32 copy = 0, inl = 0;
+	u8 *m;
+	vec_foreach (m, p->modes)
+	  {
+	    copy += *m == 1;
+	    inl += *m == 2;
+	  }
+	vlib_cli_output (vm, "  %U %s: acl %u, %u entries: %u copy, %u inline",
+			 format_vnet_sw_if_index_name, gm->vnet_main, i, dir ? "output" : "input",
+			 p->acl_index, vec_len (p->modes), copy, inl);
+      }
+}
+
 static_always_inline int
 gdpi_app_matches (gdpi_app_rule_t *r, gdpi_flow_t *f)
 {
@@ -212,13 +311,8 @@ gdpi_policy_blocks (gdpi_main_t *gm, gdpi_flow_t *f)
   gdpi_seg_t **v = gm->policy[f->first_output];
   if (f->first_sw_if >= vec_len (v) || !v[f->first_sw_if])
     return 0;
-  fa_5tuple_t t = {};
-  t.ip4_addr[0] = f->addr[0];
-  t.ip4_addr[1] = f->addr[1];
-  t.l4.port[0] = clib_net_to_host_u16 (f->port[0]);
-  t.l4.port[1] = clib_net_to_host_u16 (f->port[1]);
-  t.l4.proto = f->proto;
-  t.pkt.l4_valid = 1;
+  fa_5tuple_t t;
+  gdpi_flow_tuple (f, &t);
   gdpi_seg_t *s;
   vec_foreach (s, v[f->first_sw_if])
     {

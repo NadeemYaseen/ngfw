@@ -220,6 +220,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		} else {
 			r.gsteer.Store(2)
 		}
+		lowerIPSPolicy(want, cur.NoDPI)
 		if probs := lowerInspection(want, cur.NoSteer); probs != nil {
 			return ops, probs
 		}

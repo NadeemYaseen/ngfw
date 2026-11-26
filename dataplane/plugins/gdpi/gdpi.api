@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.2.0";
+option version = "0.3.0";
 import "vnet/interface_types.api";
 
 /** \\brief Inspect both directions of traffic through an interface (ip4-unicast + ip4-output). */
@@ -77,6 +77,38 @@ autoreply define gdpi_app_policy_set
   bool is_output;
   u32 n_segments;
   vl_api_gdpi_segment_t segments[n_segments];
+};
+
+/** \brief Per-rule inspection (ADR-0038): the interface's firewall ACL and the IPS mode of each of
+    its entries (0 not inspected, 1 copy, 2 inline). New flows first seen on this interface and
+    direction get the mode of the entry they match, and gdpi marks their packets for gsteer.
+    is_add=0 removes it. */
+autoreply define gdpi_ips_policy_set
+{
+  u32 client_index;
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  bool is_output;
+  bool is_add;
+  u32 acl_index;
+  u32 n_modes;
+  u8 modes[n_modes];
+};
+
+define gdpi_ips_policy_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gdpi_ips_policy_details
+{
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  bool is_output;
+  u32 acl_index;
+  u32 n_modes;
+  u8 modes[n_modes];
 };
 
 define gdpi_app_policy_dump

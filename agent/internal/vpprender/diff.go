@@ -45,6 +45,8 @@ const (
 	OpAddIPS       OpKind = "add-ips"
 	OpSetSteer     OpKind = "set-steer"
 	OpSetIPSFail   OpKind = "set-ips-fail"
+	OpSetIPSPolicy OpKind = "set-ips-policy"
+	OpDelIPSPolicy OpKind = "del-ips-policy"
 	OpAddRoute     OpKind = "add-route"
 	OpDelACL       OpKind = "del-acl"
 	OpDelTable     OpKind = "del-table"
@@ -72,9 +74,12 @@ type Op struct {
 	Segments []AppSegment
 	// Steer is the mode of OpSetSteer on Interface (SteerOff disables); Memif the transport of
 	// OpAddIPS; FailClosed the failure mode of OpAddIPS and OpSetIPSFail.
-	Steer      SteerMode
-	Memif      bool
-	FailClosed bool
+	Steer        SteerMode
+	Memif        bool
+	FailClosed   bool
+	BusyFailOpen bool
+	// IPSPolicy is the content of OpSetIPSPolicy on AppKey (ADR-0038).
+	IPSPolicy IPSPolicy
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -187,6 +192,12 @@ func (o Op) String() string {
 		return string(o.Kind) + " tap"
 	case OpDelIPS:
 		return string(o.Kind)
+	case OpSetIPSPolicy, OpDelIPSPolicy:
+		dir := "input"
+		if o.AppKey.Output {
+			dir = "output"
+		}
+		return fmt.Sprintf("%s %s %s (%d entries)", o.Kind, o.AppKey.Interface, dir, len(o.IPSPolicy.Modes))
 	case OpSetIPSFail:
 		if o.FailClosed {
 			return string(o.Kind) + " closed"
@@ -283,6 +294,11 @@ func Diff(cur, want *State) []Op {
 	}
 	// 1d. gdpi on interfaces that no longer want it or go away (nothing when VPP has no gdpi).
 	if !cur.NoDPI {
+		for _, k := range sortedAppKeys(cur.IPSPolicy) {
+			if _, ok := want.IPSPolicy[k]; !ok || gone(k.Interface) {
+				add(Op{Kind: OpDelIPSPolicy, AppKey: k, Interface: cur.Interfaces[k.Interface]})
+			}
+		}
 		for _, n := range sortedKeys(cur.DPI) {
 			if !want.DPI[n] || gone(n) {
 				add(Op{Kind: OpDelDPI, Interface: cur.Interfaces[n]})
@@ -450,6 +466,12 @@ func Diff(cur, want *State) []Op {
 			}
 		}
 	}
+	// 9d'. Per-rule inspection policies, once their ACLs and gdpi are there (ADR-0038).
+	for _, k := range sortedAppKeys(want.IPSPolicy) {
+		if c, ok := cur.IPSPolicy[k]; !ok || recreate[k.Interface] || !ipsPolicyEqual(c, want.IPSPolicy[k]) {
+			add(Op{Kind: OpSetIPSPolicy, AppKey: k, IPSPolicy: want.IPSPolicy[k], Interface: want.Interfaces[k.Interface]})
+		}
+	}
 	// 9e. IDS mirror TAP, then SPAN of the inspected interfaces into it.
 	if want.IDS.Enabled {
 		if !cur.IDS.Enabled {
@@ -464,9 +486,9 @@ func Diff(cur, want *State) []Op {
 	// 9f. gsteer TAP pair and transport, then the inspected interfaces.
 	if want.IPS.Enabled {
 		if !cur.IPS.Enabled || newTransport {
-			add(Op{Kind: OpAddIPS, Memif: want.IPS.Memif, FailClosed: want.IPS.FailClosed})
-		} else if cur.IPS.FailClosed != want.IPS.FailClosed {
-			add(Op{Kind: OpSetIPSFail, FailClosed: want.IPS.FailClosed})
+			add(Op{Kind: OpAddIPS, Memif: want.IPS.Memif, FailClosed: want.IPS.FailClosed, BusyFailOpen: want.IPS.BusyFailOpen})
+		} else if cur.IPS.FailClosed != want.IPS.FailClosed || cur.IPS.BusyFailOpen != want.IPS.BusyFailOpen {
+			add(Op{Kind: OpSetIPSFail, FailClosed: want.IPS.FailClosed, BusyFailOpen: want.IPS.BusyFailOpen})
 		}
 		for _, n := range sortedKeys(want.IPS.Steer) {
 			if m := want.IPS.Steer[n]; cur.IPS.Steer[n] != m || recreate[n] || !cur.IPS.Enabled || newTransport {
@@ -505,7 +527,7 @@ func sortedACLs(s *State) []string {
 	return tags
 }
 
-func sortedAppKeys(m map[AppPolicyKey][]AppSegment) []AppPolicyKey {
+func sortedAppKeys[V any](m map[AppPolicyKey]V) []AppPolicyKey {
 	keys := make([]AppPolicyKey, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)

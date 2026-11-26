@@ -58,6 +58,11 @@ gsteer_enable_disable (gsteer_main_t *gm, u32 sw_if_index, gsteer_mode_t mode, c
     return -1;
   vec_validate (gm->mode_by_sw_if, sw_if_index);
   int was = gm->mode_by_sw_if[sw_if_index] != GSTEER_MODE_OFF, on = mode != GSTEER_MODE_OFF;
+  if (mode > GSTEER_MODE_FLOW_INLINE)
+    {
+      *err = clib_error_return (0, "unknown mode %u", mode);
+      return -1;
+    }
   if (was != on)
     {
       int rv = vnet_feature_enable_disable ("ip4-unicast", "gsteer-ip4-input", sw_if_index, on,
@@ -213,6 +218,10 @@ gsteer_enable_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_com
 	mode = GSTEER_MODE_COPY;
       else if (unformat (input, "inline"))
 	mode = GSTEER_MODE_INLINE;
+      else if (unformat (input, "per-flow-copy"))
+	mode = GSTEER_MODE_FLOW_COPY;
+      else if (unformat (input, "per-flow-inline"))
+	mode = GSTEER_MODE_FLOW_INLINE;
       else
 	return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
     }
@@ -225,7 +234,7 @@ gsteer_enable_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_com
 
 VLIB_CLI_COMMAND (gsteer_enable_command, static) = {
   .path = "gsteer interface",
-  .short_help = "gsteer interface <interface> [inline | copy | disable]",
+  .short_help = "gsteer interface <interface> [inline | copy | per-flow-inline | per-flow-copy | disable]",
   .function = gsteer_enable_command_fn,
 };
 
@@ -247,6 +256,10 @@ gsteer_transport_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_
 	gm->fail_closed = 1;
       else if (unformat (input, "fail-open"))
 	gm->fail_closed = 0;
+      else if (unformat (input, "busy-fail-open"))
+	gm->busy_fail_open = 1;
+      else if (unformat (input, "busy-fail-closed"))
+	gm->busy_fail_open = 0;
       else if (unformat (input, "clear"))
 	tx = rx = ~0;
       else
@@ -279,12 +292,18 @@ gsteer_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_comma
 		     format_vnet_sw_if_index_name, vnm, gm->rx_sw_if_index,
 		     gsteer_healthy (gm, now) ? "healthy" : "DOWN",
 		     gm->last_echo ? now - gm->last_echo : -1.0);
-  vlib_cli_output (vm, "timeout %u ms, %s", gm->timeout_ms,
-		   gm->fail_closed ? "fail-closed" : "fail-open");
+  vlib_cli_output (vm, "timeout %u ms, %s, busy: %s", gm->timeout_ms,
+		   gm->fail_closed ? "fail-closed" : "fail-open",
+		   gm->busy_fail_open ? "fail-open" : "fail-closed");
   u32 *sw;
   vec_foreach (sw, gm->enabled_sw_if)
-    vlib_cli_output (vm, "  %U: %s", format_vnet_sw_if_index_name, vnm, *sw,
-		     gm->mode_by_sw_if[*sw] == GSTEER_MODE_INLINE ? "inline" : "copy");
+    {
+      static const char *names[] = { "off", "copy", "inline", "per-flow (fallback copy)",
+				     "per-flow (fallback inline)" };
+      u8 m = gm->mode_by_sw_if[*sw];
+      vlib_cli_output (vm, "  %U: %s", format_vnet_sw_if_index_name, vnm, *sw,
+		       m < ARRAY_LEN (names) ? names[m] : "?");
+    }
   gsteer_counters_t c;
   gsteer_sum_counters (gm, &c);
   u32 parked_now = 0;

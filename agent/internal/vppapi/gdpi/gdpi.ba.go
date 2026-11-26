@@ -7,7 +7,7 @@
 //
 // Contents:
 // -  1 struct
-// - 12 messages
+// - 16 messages
 package gdpi
 
 import (
@@ -24,8 +24,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.2.0"
-	VersionCrc = 0xa4a01f52
+	APIVersion = "0.3.0"
+	VersionCrc = 0xcac5defd
 )
 
 // GdpiSegment defines type 'gdpi_segment'.
@@ -521,6 +521,176 @@ func (m *GdpiInterfaceDump) Unmarshal(b []byte) error {
 	return nil
 }
 
+// GdpiIpsPolicyDetails defines message 'gdpi_ips_policy_details'.
+type GdpiIpsPolicyDetails struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	IsOutput  bool                           `binapi:"bool,name=is_output" json:"is_output,omitempty"`
+	ACLIndex  uint32                         `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	NModes    uint32                         `binapi:"u32,name=n_modes" json:"-"`
+	Modes     []byte                         `binapi:"u8[n_modes],name=modes" json:"modes,omitempty"`
+}
+
+func (m *GdpiIpsPolicyDetails) Reset()               { *m = GdpiIpsPolicyDetails{} }
+func (*GdpiIpsPolicyDetails) GetMessageName() string { return "gdpi_ips_policy_details" }
+func (*GdpiIpsPolicyDetails) GetCrcString() string   { return "4713a331" }
+func (*GdpiIpsPolicyDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiIpsPolicyDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4                // m.SwIfIndex
+	size += 1                // m.IsOutput
+	size += 4                // m.ACLIndex
+	size += 4                // m.NModes
+	size += 1 * len(m.Modes) // m.Modes
+	return size
+}
+func (m *GdpiIpsPolicyDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBool(m.IsOutput)
+	buf.EncodeUint32(m.ACLIndex)
+	buf.EncodeUint32(uint32(len(m.Modes)))
+	buf.EncodeBytes(m.Modes, 0)
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsPolicyDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.IsOutput = buf.DecodeBool()
+	m.ACLIndex = buf.DecodeUint32()
+	m.NModes = buf.DecodeUint32()
+	m.Modes = make([]byte, m.NModes)
+	copy(m.Modes, buf.DecodeBytes(len(m.Modes)))
+	return nil
+}
+
+// GdpiIpsPolicyDump defines message 'gdpi_ips_policy_dump'.
+type GdpiIpsPolicyDump struct{}
+
+func (m *GdpiIpsPolicyDump) Reset()               { *m = GdpiIpsPolicyDump{} }
+func (*GdpiIpsPolicyDump) GetMessageName() string { return "gdpi_ips_policy_dump" }
+func (*GdpiIpsPolicyDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiIpsPolicyDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiIpsPolicyDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiIpsPolicyDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsPolicyDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// Per-rule inspection (ADR-0038): the interface's firewall ACL and the IPS mode of each of
+//
+//	its entries (0 not inspected, 1 copy, 2 inline). New flows first seen on this interface and
+//	direction get the mode of the entry they match, and gdpi marks their packets for gsteer.
+//	is_add=0 removes it.
+//
+// GdpiIpsPolicySet defines message 'gdpi_ips_policy_set'.
+type GdpiIpsPolicySet struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	IsOutput  bool                           `binapi:"bool,name=is_output" json:"is_output,omitempty"`
+	IsAdd     bool                           `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+	ACLIndex  uint32                         `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	NModes    uint32                         `binapi:"u32,name=n_modes" json:"-"`
+	Modes     []byte                         `binapi:"u8[n_modes],name=modes" json:"modes,omitempty"`
+}
+
+func (m *GdpiIpsPolicySet) Reset()               { *m = GdpiIpsPolicySet{} }
+func (*GdpiIpsPolicySet) GetMessageName() string { return "gdpi_ips_policy_set" }
+func (*GdpiIpsPolicySet) GetCrcString() string   { return "8a05b30f" }
+func (*GdpiIpsPolicySet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiIpsPolicySet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4                // m.SwIfIndex
+	size += 1                // m.IsOutput
+	size += 1                // m.IsAdd
+	size += 4                // m.ACLIndex
+	size += 4                // m.NModes
+	size += 1 * len(m.Modes) // m.Modes
+	return size
+}
+func (m *GdpiIpsPolicySet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBool(m.IsOutput)
+	buf.EncodeBool(m.IsAdd)
+	buf.EncodeUint32(m.ACLIndex)
+	buf.EncodeUint32(uint32(len(m.Modes)))
+	buf.EncodeBytes(m.Modes, 0)
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsPolicySet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.IsOutput = buf.DecodeBool()
+	m.IsAdd = buf.DecodeBool()
+	m.ACLIndex = buf.DecodeUint32()
+	m.NModes = buf.DecodeUint32()
+	m.Modes = make([]byte, m.NModes)
+	copy(m.Modes, buf.DecodeBytes(len(m.Modes)))
+	return nil
+}
+
+// GdpiIpsPolicySetReply defines message 'gdpi_ips_policy_set_reply'.
+type GdpiIpsPolicySetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiIpsPolicySetReply) Reset()               { *m = GdpiIpsPolicySetReply{} }
+func (*GdpiIpsPolicySetReply) GetMessageName() string { return "gdpi_ips_policy_set_reply" }
+func (*GdpiIpsPolicySetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiIpsPolicySetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiIpsPolicySetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiIpsPolicySetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsPolicySetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
 func init() { file_gdpi_binapi_init() }
 func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiAppPolicyDetails)(nil), "gdpi_app_policy_details_2369217d")
@@ -535,6 +705,10 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiEnableDisableReply)(nil), "gdpi_enable_disable_reply_e8d4e804")
 	api.RegisterMessage((*GdpiInterfaceDetails)(nil), "gdpi_interface_details_0b45011c")
 	api.RegisterMessage((*GdpiInterfaceDump)(nil), "gdpi_interface_dump_51077d14")
+	api.RegisterMessage((*GdpiIpsPolicyDetails)(nil), "gdpi_ips_policy_details_4713a331")
+	api.RegisterMessage((*GdpiIpsPolicyDump)(nil), "gdpi_ips_policy_dump_51077d14")
+	api.RegisterMessage((*GdpiIpsPolicySet)(nil), "gdpi_ips_policy_set_8a05b30f")
+	api.RegisterMessage((*GdpiIpsPolicySetReply)(nil), "gdpi_ips_policy_set_reply_e8d4e804")
 }
 
 // Messages returns list of all messages in this module.
@@ -552,5 +726,9 @@ func AllMessages() []api.Message {
 		(*GdpiEnableDisableReply)(nil),
 		(*GdpiInterfaceDetails)(nil),
 		(*GdpiInterfaceDump)(nil),
+		(*GdpiIpsPolicyDetails)(nil),
+		(*GdpiIpsPolicyDump)(nil),
+		(*GdpiIpsPolicySet)(nil),
+		(*GdpiIpsPolicySetReply)(nil),
 	}
 }

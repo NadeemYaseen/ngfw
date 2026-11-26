@@ -1101,7 +1101,7 @@
   "threats.inspectedPackets": "Packets inspected",
   "threats.droppedByVerdict": "Packets dropped by Suricata",
   "threats.uninspected": "Packets forwarded uninspected",
-  "policy.ipsFailure": "When Suricata is down",
+  "policy.ipsFailure": "When inspection fails",
   "policy.ipsFailClosed": "Block inline-inspected traffic (fail-closed)",
   "policy.ipsFailClosedHint": "Off (default): traffic of Prevent-mode zones is forwarded uninspected until Suricata is back. On: it is dropped. Detect-mode traffic always passes.",
   "policy.ruleFeeds": "Rule feeds",
@@ -1121,5 +1121,7 @@
   "policy.feedPending": "not fetched yet",
   "policy.feedError": "error",
   "policy.feedDisabled": "disabled",
-  "policy.feedSkipped": "({n} rules this Suricata cannot load left out)"
+  "policy.feedSkipped": "({n} rules this Suricata cannot load left out)",
+  "policy.ipsFailOpenBusy": "Forward traffic uninspected when inspection is overloaded (busy fail-open)",
+  "policy.ipsFailOpenBusyHint": "Off (default): when the steering path to Suricata is full, inline traffic is dropped, as an overloaded inline IPS does. On: it is forwarded without inspection."
 }

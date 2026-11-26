@@ -151,6 +151,54 @@ vl_api_gdpi_app_policy_dump_t_handler (vl_api_gdpi_app_policy_dump_t *mp)
       }
 }
 
+static void
+vl_api_gdpi_ips_policy_set_t_handler (vl_api_gdpi_ips_policy_set_t *mp)
+{
+  vl_api_gdpi_ips_policy_set_reply_t *rmp;
+  clib_error_t *err = 0;
+  int rv = 0;
+  VALIDATE_SW_IF_INDEX (mp);
+  u32 n = ntohl (mp->n_modes);
+  u8 *modes = 0;
+  vec_add (modes, mp->modes, n);
+  if (gdpi_ips_policy_set (&gdpi_main, ntohl (mp->sw_if_index), mp->is_output, mp->is_add,
+			   ntohl (mp->acl_index), modes, &err))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  vec_free (modes);
+  BAD_SW_IF_INDEX_LABEL;
+  REPLY_MACRO (VL_API_GDPI_IPS_POLICY_SET_REPLY);
+}
+
+static void
+vl_api_gdpi_ips_policy_dump_t_handler (vl_api_gdpi_ips_policy_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  for (int dir = 0; dir < 2; dir++)
+    for (u32 i = 0; i < vec_len (gdpi_main.ips[dir]); i++)
+      {
+	gdpi_ips_t *p = &gdpi_main.ips[dir][i];
+	if (p->acl_index == ~0)
+	  continue;
+	u32 n = vec_len (p->modes), size = sizeof (vl_api_gdpi_ips_policy_details_t) + n;
+	vl_api_gdpi_ips_policy_details_t *rmp = vl_msg_api_alloc (size);
+	clib_memset (rmp, 0, size);
+	rmp->_vl_msg_id = htons (VL_API_GDPI_IPS_POLICY_DETAILS + gdpi_main.msg_id_base);
+	rmp->context = mp->context;
+	rmp->sw_if_index = htonl (i);
+	rmp->is_output = dir;
+	rmp->acl_index = htonl (p->acl_index);
+	rmp->n_modes = htonl (n);
+	if (n)
+	  clib_memcpy (rmp->modes, p->modes, n);
+	vl_api_send_msg (reg, (u8 *) rmp);
+      }
+}
+
 #include <gdpi/gdpi.api.c>
 
 clib_error_t *

@@ -169,12 +169,26 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if st.NoSteer || st.IPS.Enabled {
 			return fmt.Errorf("add ips: no gsteer, or the tap pair exists")
 		}
-		st.IPS.Enabled, st.IPS.Memif, st.IPS.FailClosed = true, op.Memif, op.FailClosed
+		st.IPS.Enabled, st.IPS.Memif, st.IPS.FailClosed, st.IPS.BusyFailOpen = true, op.Memif, op.FailClosed, op.BusyFailOpen
 	case OpSetIPSFail:
 		if !st.IPS.Enabled {
 			return fmt.Errorf("set ips fail: no transport")
 		}
-		st.IPS.FailClosed = op.FailClosed
+		st.IPS.FailClosed, st.IPS.BusyFailOpen = op.FailClosed, op.BusyFailOpen
+	case OpSetIPSPolicy:
+		if st.NoDPI || !st.DPI[op.AppKey.Interface] {
+			return fmt.Errorf("set ips policy %s: no gdpi there", op.AppKey.Interface)
+		}
+		acl, ok := st.ACLs[op.IPSPolicy.ACL]
+		if !ok || len(acl) != len(op.IPSPolicy.Modes) {
+			return fmt.Errorf("set ips policy %s: acl %s missing or %d entries for %d modes", op.AppKey.Interface, op.IPSPolicy.ACL, len(acl), len(op.IPSPolicy.Modes))
+		}
+		st.IPSPolicy[op.AppKey] = IPSPolicy{ACL: op.IPSPolicy.ACL, Modes: slices.Clone(op.IPSPolicy.Modes)}
+	case OpDelIPSPolicy:
+		if _, ok := st.IPSPolicy[op.AppKey]; !ok {
+			return fmt.Errorf("del ips policy %s: none", op.AppKey.Interface)
+		}
+		delete(st.IPSPolicy, op.AppKey)
 	case OpDelIPS:
 		if len(st.IPS.Steer) > 0 {
 			return fmt.Errorf("del ips: interfaces still steered")

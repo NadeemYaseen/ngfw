@@ -226,6 +226,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  f->first_sw_if = vnet_buffer (b0)->sw_if_index[is_output ? VLIB_TX : VLIB_RX];
 	  f->first_output = is_output;
 	  f->session_id = ((u64) vm->thread_index << 56) | (++pt->next_session & ((1ULL << 56) - 1));
+	  f->ips_mode = gdpi_ips_mode (gm, f);
 	  f->nf = ndpi_flow_malloc (SIZEOF_FLOW_STRUCT);
 	  if (f->nf)
 	    clib_memset (f->nf, 0, SIZEOF_FLOW_STRUCT);
@@ -238,6 +239,11 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  new_flow = 1;
 	}
 
+      if (f->ips_mode != GDPI_IPS_UNDECIDED)
+	b0->flags |= GDPI_BUFFER_F_IPS_DECIDED |
+		     (f->ips_mode == 2 ? GDPI_BUFFER_F_IPS_INLINE :
+		      f->ips_mode == 1 ? GDPI_BUFFER_F_IPS_COPY :
+					 0);
       u8 dir = !(ip->src_address.as_u32 == f->addr[0].as_u32 && sport == f->port[0]);
       u16 len = clib_net_to_host_u16 (ip->length);
       f->packets[dir]++;

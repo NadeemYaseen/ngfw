@@ -145,23 +145,31 @@ export function Profiles() {
       </Card>
       <RuleFeeds config={config} problems={problems} />
       <Card title={t('policy.ipsFailure')}>
-        <Checkbox
-          label={t('policy.ipsFailClosed')}
-          hint={t('policy.ipsFailClosedHint')}
-          checked={!!config.security?.ips_fail_closed}
-          disabled={!canEdit || del.busy}
-          onChange={(e) =>
-            del.save([
-              config.security
-                ? {
-                    op: config.security.ips_fail_closed === undefined ? 'add' : 'replace',
-                    path: '/security/ips_fail_closed',
-                    value: e.target.checked,
-                  }
-                : { op: 'add', path: '/security', value: { ips_fail_closed: e.target.checked } },
-            ])
-          }
-        />
+        {(
+          [
+            ['ips_fail_closed', 'policy.ipsFailClosed', 'policy.ipsFailClosedHint'],
+            ['ips_fail_open_busy', 'policy.ipsFailOpenBusy', 'policy.ipsFailOpenBusyHint'],
+          ] as const
+        ).map(([key, label, hint]) => (
+          <Checkbox
+            key={key}
+            label={t(label)}
+            hint={t(hint)}
+            checked={!!config.security?.[key]}
+            disabled={!canEdit || del.busy}
+            onChange={(e) =>
+              del.save([
+                config.security
+                  ? {
+                      op: config.security[key] === undefined ? 'add' : 'replace',
+                      path: `/security/${key}`,
+                      value: e.target.checked,
+                    }
+                  : { op: 'add', path: '/security', value: { [key]: e.target.checked } },
+              ])
+            }
+          />
+        ))}
       </Card>
       {editing && (
         <ProfileDialog

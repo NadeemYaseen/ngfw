@@ -143,7 +143,11 @@ print(json.dumps({
   "policy": {"schema_version": 1,
              "zones": [{"name": "lan", "interfaces": ["lan"]}, {"name": "wan", "interfaces": ["wan"]}],
              **({"app_objects": [{"name": "wikipedia", "apps": ["Wikipedia"]}]} if gdpi else {}),
-             "rules": app_rules + [{"id": "6c1b0f3e-2a4d-4e8f-9b10-1a2b3c4d5e01", "name": "LAN to WAN", "enabled": True,
+             # Per-rule inspection (ADR-0038): TCP 8081 is allowed by a rule without an IPS profile.
+             "service_objects": [{"name": "http-8081", "protocol": "tcp", "ports": "8081"}],
+             "rules": app_rules + [{"id": "6c1b0f3e-2a4d-4e8f-9b10-1a2b3c4d5e04", "name": "LAN to WAN 8081 (not inspected)", "enabled": True,
+                        "from": ["lan"], "to": ["wan"], "services": ["http-8081"], "action": "allow"},
+                       {"id": "6c1b0f3e-2a4d-4e8f-9b10-1a2b3c4d5e01", "name": "LAN to WAN", "enabled": True,
                         "from": ["lan"], "to": ["wan"], "action": "allow",
                         **({"ips_profile": "detect"} if ids else {})}],
              "nat_rules": [{"id": "6c1b0f3e-2a4d-4e8f-9b10-1a2b3c4d5e02", "name": "Masquerade", "enabled": True,
