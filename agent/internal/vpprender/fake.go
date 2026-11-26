@@ -120,6 +120,26 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del dpi %s: not enabled", i.Name)
 		}
 		delete(st.DPI, i.Name)
+	case OpAddIDS:
+		if st.IDS.Enabled {
+			return fmt.Errorf("ids tap exists")
+		}
+		st.IDS.Enabled = true
+	case OpDelIDS:
+		if len(st.IDS.Mirror) > 0 {
+			return fmt.Errorf("ids tap still mirrored into")
+		}
+		st.IDS = IDSMirror{Mirror: map[string]bool{}}
+	case OpAddMirror:
+		if !exists || st.IDS.Mirror[i.Name] || !st.IDS.Enabled {
+			return fmt.Errorf("add mirror %s: missing interface, ids tap or duplicate", i.Name)
+		}
+		st.IDS.Mirror[i.Name] = true
+	case OpDelMirror:
+		if !st.IDS.Mirror[i.Name] {
+			return fmt.Errorf("del mirror %s: not mirrored", i.Name)
+		}
+		delete(st.IDS.Mirror, i.Name)
 	case OpAddNAT, OpDelNAT:
 		return f.natOp(op)
 	case OpSetACL:
@@ -183,6 +203,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if st.DPI[i.Name] {
 			return fmt.Errorf("interface %s still has gdpi", i.Name)
+		}
+		if st.IDS.Mirror[i.Name] {
+			return fmt.Errorf("interface %s is still mirrored to the IDS", i.Name)
 		}
 		for _, r := range st.Routes {
 			if r.Interface == i.Name {

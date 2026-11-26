@@ -7,6 +7,7 @@
 #   tools/demo/demo-a.sh rules       # per-rule hit counters from the data plane
 #   tools/demo/demo-a.sh connections # live connections with NAT translations; closes one to show it
 #   tools/demo/demo-a.sh apps        # TLS/HTTP sessions classified by gdpi (nDPI in VPP), in the flows
+#   tools/demo/demo-a.sh ids         # attacks from the LAN detected by Suricata on the VPP mirror
 #   tools/demo/demo-a.sh allow-smtp  # change the policy in Central, push it, show the effect
 #   tools/demo/demo-a.sh block-smtp  # and back
 #   tools/demo/demo-a.sh status      # Central's view of the appliance
@@ -97,6 +98,9 @@ up() {
 	docker exec gc-vpp sh -c '
 		ip -n h1 addr add 192.168.10.10/24 dev veth-ap; ip -n h1 route add default via 192.168.10.1
 		ip -n h2 addr add 198.51.100.10/24 dev veth-bp
+		# Wire-like hosts: no segmentation offload, so no frame exceeds the 1500-byte MTU. A veth
+		# otherwise hands VPP GSO super-frames, which the IDS mirror TAP cannot carry (ADR-0033).
+		for n in h1:veth-ap h2:veth-bp; do ip netns exec ${n%%:*} ethtool -K ${n#*:} tso off gso off gro off >/dev/null 2>&1 || true; done
 		serve() { ip netns exec $1 sh -c "(while :; do echo \"$3\" | nc -l -N -n -v -p $2 2>>/tmp/$1-$2.log >/dev/null; done) &"; }
 		serve h1 80 "hello from the LAN web server"
 		serve h2 443 "hello from the internet (https)"
@@ -155,7 +159,8 @@ EOF
   "dataplane": { "enabled": true, "drift_interval": "15s", "netns_path": "/proc/$pid/root/run/netns/dataplane",
                  "ports": { "eth1": { "host": "veth-a" }, "eth2": { "host": "veth-b" } },
                  "flows": { "active": "5s", "passive": "10s" } },
-  "telemetry": { "clickhouse_url": "$clickhouse", "flush_interval": "1s" },
+  "telemetry": { "clickhouse_url": "$clickhouse", "flush_interval": "1s",
+                 "eve_socket": "$(docker volume inspect gc-vpp-run -f '{{.Mountpoint}}')/eve.sock" },
   "updates": { "disabled": true } }
 EOF
 	printf '%s\n' "$ADMIN_PASSWORD" > "$W/agent.password"
@@ -179,6 +184,7 @@ EOF
 	api POST "/api/v1/devices/$device_id/config/deploy" '{"message":"Demo A: zone policy, NAT, port forward"}' >/dev/null
 	wait_for 90 "the appliance to apply the policy" sh -c \
 		"curl -sf -H 'Authorization: Bearer $(cat "$W/central.token")' $CENTRAL/api/v1/devices/$device_id | grep -q '\"status\":\"applied\"'"
+	start_ids
 	status
 
 	cat <<EOF
@@ -312,6 +318,43 @@ apps() {
 	fi
 }
 
+# ids: attacks from the LAN client, detected by Suricata on the VPP mirror (ADR-0033, stage 1);
+# alerts go over EVE to the agent and into ClickHouse ids_alerts.
+start_ids() {
+	docker exec gc-vpp sh -c 'command -v suricata' >/dev/null || return 0
+	docker cp "$here/suricata-demo.yaml" gc-vpp:/etc/gencore-suricata.yaml >/dev/null
+	docker exec gc-vpp mkdir -p /etc/gencore /var/log/suricata
+	docker cp "$here/demo.rules" gc-vpp:/etc/gencore/demo.rules >/dev/null
+	docker exec gc-vpp sh -c 'pkill -x Suricata-Main 2>/dev/null; pkill -x suricata 2>/dev/null; rm -f /var/run/suricata.pid
+		for _ in $(seq 20); do ip netns exec dataplane ip link show gc-ids >/dev/null 2>&1 && break; sleep 0.5; done
+		ip netns exec dataplane ip link set gc-ids up
+		ip netns exec dataplane suricata -c /etc/gencore-suricata.yaml --af-packet -D -l /var/log/suricata >/dev/null 2>&1'
+	wait_for 60 "Suricata (IDS on the VPP mirror)" docker exec gc-vpp sh -c 'grep -q "Engine started" /var/log/suricata/suricata.log'
+}
+
+ids() {
+	docker exec gc-vpp sh -c 'command -v suricata' >/dev/null ||
+		die "no Suricata in the VPP container: build engines/suricata/build.sh, put engines/out/gencore-suricata_*.deb next to the VPP .debs, and run 'up' again"
+	docker exec gc-vpp sh -c 'pgrep -x Suricata-Main >/dev/null || pgrep -x suricata >/dev/null' || start_ids
+	apps >/dev/null 2>&1 || true # the h2 test servers (TLS on 4443, HTTP on 8080)
+	say "Attacks from the LAN client (mirrored to Suricata; detection only, the traffic passes)"
+	h h1 curl -s -m5 -A "sqlmap/1.8#stable (https://sqlmap.org)" "http://198.51.100.10:8080/item?id=1%27%20OR%201=1--" -o /dev/null -w "  sqlmap user agent       → %{http_code}\n" || true
+	h h1 curl -s -m5 --path-as-is "http://198.51.100.10:8080/../../etc/passwd" -o /dev/null -w "  path traversal          → %{http_code}\n" || true
+	h h1 curl -sk -m5 --resolve "c2.malware.example:4443:198.51.100.10" "https://c2.malware.example:4443/" -o /dev/null -w "  TLS to malware.example  → %{http_code}\n" || true
+	if [ -s "$W/clickhouse.url" ]; then
+		local url n=0
+		url=$(cat "$W/clickhouse.url")
+		say "IDS alerts (Suricata → agent EVE consumer → ClickHouse ids_alerts)"
+		for _ in $(seq 20); do
+			n=$(curl -sf "$url" --data-binary "SELECT count() FROM gencore.ids_alerts WHERE sid >= 9000000" || echo 0)
+			[ "$n" -ge 3 ] && break
+			sleep 1
+		done
+		curl -sf "$url" --data-binary "SELECT sid, severity, signature, replaceOne(toString(src_addr), '::ffff:', '') AS client, concat(replaceOne(toString(dst_addr), '::ffff:', ''), ':', toString(dst_port)) AS server, app_proto
+			FROM gencore.ids_alerts ORDER BY ts DESC LIMIT 10 FORMAT PrettyCompactMonoBlock" | sed 's/^/  /'
+	fi
+}
+
 connections() {
 	say "Opening a long-running LAN → internet connection (port 7000)"
 	docker exec -d gc-vpp ip netns exec h2 sh -c 'nc -l -n -k -p 7000 > /tmp/h2-7000.out'
@@ -394,9 +437,10 @@ status) status ;;
 rules) rules ;;
 connections) connections ;;
 apps) apps ;;
+ids) ids ;;
 allow-smtp) change allow ;;
 block-smtp) change block ;;
 _applied) applied_version ;;
 down) down ;;
-*) sed -n '2,13p' "$0"; exit 2 ;;
+*) sed -n '2,14p' "$0"; exit 2 ;;
 esac

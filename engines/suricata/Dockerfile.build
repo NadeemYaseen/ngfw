@@ -1,0 +1,37 @@
+# Builds the pinned Suricata (GPL-2.0, run as a separate process; licence policy) into a .deb:
+#   engines/suricata/build.sh   →   engines/out/gencore-suricata_<version>-<rev>_amd64.deb
+# Stage 1 captures with af-packet (ADR-0033); the DPDK/memif build for inline IPS is IDS-03.
+FROM debian:trixie AS build
+ARG SURICATA_TARBALL
+ARG SURICATA_SHA256
+ARG GENCORE_REV=1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential autoconf automake libtool pkg-config rustc cargo cbindgen curl ca-certificates \
+      libpcre2-dev libyaml-dev libjansson-dev libpcap-dev libcap-ng-dev libmagic-dev liblz4-dev zlib1g-dev \
+ && rm -rf /var/lib/apt/lists/*
+RUN curl -sfL -o /tmp/suricata.tar.gz "$SURICATA_TARBALL" \
+ && echo "$SURICATA_SHA256  /tmp/suricata.tar.gz" | sha256sum -c - \
+ && mkdir -p /src && tar xzf /tmp/suricata.tar.gz -C /src --strip-components=1
+WORKDIR /src
+RUN ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-gccmarch-native \
+      --disable-suricata-update --disable-shared >/dev/null \
+ && make -j"$(nproc)" >/dev/null \
+ && make install DESTDIR=/stage >/dev/null \
+ && make install-conf DESTDIR=/stage >/dev/null
+# Package: the binary, default classification/reference/threshold files, the GPL text, and the
+# exact source (GPL-2.0 §3: we ship the binary, the corresponding source is the pinned tarball).
+RUN set -e; out=/out; mkdir -p $out; ver=$(/stage/usr/bin/suricata -V | grep -o '[0-9][0-9.]*' | head -1); \
+    rm -rf /stage/usr/include /stage/usr/lib/*.a /stage/usr/lib/*.la /stage/usr/lib/pkgconfig /stage/usr/share/doc/suricata/*.html; \
+    mkdir -p /stage/usr/share/doc/gencore-suricata; cp COPYING /stage/usr/share/doc/gencore-suricata/GPL-2.0; \
+    printf 'Upstream: Suricata %s (OISF), unmodified\nSource: %s\nSHA-256: %s\nLicense: GPL-2.0-only\n' \
+      "$ver" "$SURICATA_TARBALL" "$SURICATA_SHA256" > /stage/usr/share/doc/gencore-suricata/copyright; \
+    deps=$(for f in $(readelf -d /stage/usr/bin/suricata | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do \
+             dpkg -S "*/$f" 2>/dev/null | head -1 | cut -d: -f1; done | sort -u | paste -sd, | sed 's/,/, /g'); \
+    mkdir -p /stage/DEBIAN; \
+    printf 'Package: gencore-suricata\nVersion: %s-%s\nArchitecture: amd64\nMaintainer: Gencore <ids@gencore.invalid>\nDepends: %s\nConflicts: suricata\nSection: net\nPriority: optional\nDescription: Suricata IDS/IPS engine (GPL-2.0, unmodified upstream %s), run as a separate process\n' \
+      "$ver" "$GENCORE_REV" "$deps" "$ver" > /stage/DEBIAN/control; \
+    cat /stage/DEBIAN/control; \
+    dpkg-deb --root-owner-group -Zxz --build /stage $out/gencore-suricata_${ver}-${GENCORE_REV}_amd64.deb >/dev/null; ls -l $out
+
+FROM scratch AS export
+COPY --from=build /out/ /

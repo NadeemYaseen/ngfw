@@ -30,7 +30,7 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
-### 2026-11-26 — Demo B part 1: DPI in VPP (gdpi), nDPI licence finding (Claude)
+### 2026-11-26 — Demo B: DPI in VPP (gdpi), IDS on a VPP mirror, nDPI licence finding (Claude)
 
 - **nDPI licence (ADR-0031, Q14).** nDPI 6.0 (2026-08) makes its TLS, QUIC, DNS and DHCP
   dissectors "dual-licensed": for-profit use needs an ntop commercial licence. We pinned 5.0,
@@ -54,8 +54,25 @@ Update at the end of every working session. Newest entry first.
     - `pgrep -f` matched its own shell in the demo.
 - **Agent fix:** a context record may carry app fields (`putContext`), with a test for the
   exact gdpi record layout.
-- **Open (Demo B):** IPS (IDS-01..03: Suricata over memif), app-based policy (DPI-04),
-  multi-worker DPI (DPI-07), IPv6 DPI, and the UI's application views on the new data.
+- **IDS stage 1 (ADR-0033, IDS-01, IDS-10).**
+  - **Package:** `gencore-suricata` 8.0.8 is built from the OISF tarball. The signature was
+    checked and the SHA-256 is pinned.
+  - **Renderer:** rules with an `ids`-mode IPS profile turn on a VPP SPAN mirror of their
+    zones' interfaces into a `gc:ids` TAP in the `dataplane` netns.
+  - **Suricata** reads that TAP with af-packet and streams EVE to the agent.
+  - **Demo A `ids`:** three attacks from the LAN client (sqlmap user agent, path traversal,
+    TLS to a blocklisted SNI) are detected. They are written to ClickHouse `ids_alerts` and
+    shown in the UI's Threats page.
+  - **Measured:** veth GSO super-frames do not fit the 1500-byte mirror TAP, so the demo hosts
+    disable segmentation offload. DPDK ports are not affected.
+  - The appliance dashboard's top applications and the client pages now show the gdpi
+    classifications (checked over the API).
+- **Open (Demo B):**
+  - inline IPS (IDS-02/03: gsteer and memif);
+  - the agent supervising Suricata (IDS-03);
+  - app-based policy (DPI-04);
+  - multi-worker DPI (DPI-07);
+  - IPv6 DPI.
 
 ### 2026-11-26 — FW-05 UI, CI fix, lab DPDK start (Claude)
 

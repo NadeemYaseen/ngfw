@@ -1,0 +1,55 @@
+%YAML 1.1
+---
+# Demo A IDS (ADR-0033, stage 1): Suricata captures the VPP mirror TAP (gc-ids, in netns
+# dataplane) with af-packet and streams EVE to the agent's socket. Detection only.
+vars:
+  address-groups:
+    HOME_NET: "[192.168.10.0/24]"
+    EXTERNAL_NET: "!$HOME_NET"
+  port-groups:
+    HTTP_PORTS: "[80,8080]"
+default-log-dir: /var/log/suricata
+logging:
+  default-log-level: notice
+  outputs:
+    - console:
+        enabled: no
+    - file:
+        enabled: yes
+        level: info
+        filename: suricata.log
+af-packet:
+  - interface: gc-ids
+    cluster-id: 99
+    cluster-type: cluster_flow
+    defrag: yes
+    checksum-checks: no
+outputs:
+  - eve-log:
+      enabled: yes
+      filetype: unix_stream
+      filename: /run/vpp/eve.sock
+      types:
+        - alert:
+            tagged-packets: no
+        - dns
+        - tls
+        - http
+default-rule-path: /etc/gencore
+rule-files:
+  - demo.rules
+classification-file: /etc/suricata/classification.config
+reference-config-file: /etc/suricata/reference.config
+app-layer:
+  protocols:
+    http:
+      enabled: yes
+      libhtp:
+        default-config:
+          personality: IDS
+    tls:
+      enabled: yes
+      detection-ports:
+        dp: 443, 4443
+    dns:
+      enabled: yes

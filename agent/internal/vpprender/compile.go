@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/policy"
 )
 
 const defaultMTU = 1500
@@ -170,7 +171,42 @@ func Compile(cfg *appconfig.Config, ports map[string]Port) (*State, appconfig.Pr
 		probs = append(probs, compileFirewall(cfg, st)...)
 	}
 	compileDPI(cfg, st)
+	compileIDS(cfg, st)
 	return st, probs
+}
+
+// compileIDS mirrors the interfaces of the zones that enabled rules with an ids-mode IPS
+// profile connect (ADR-0033): stage 1 copies whole interfaces, not single rules, and skips NAT
+// outside interfaces so Suricata sees each connection once, with inside addresses.
+func compileIDS(cfg *appconfig.Config, st *State) {
+	if cfg.Policy == nil {
+		return
+	}
+	mode := map[string]string{}
+	for _, p := range cfg.Security.IPSProfiles {
+		mode[p.Name] = p.Mode
+	}
+	zones := map[string]bool{}
+	for _, r := range cfg.Policy.Rules {
+		if !r.Enabled || r.IPSProfile == "" || mode[r.IPSProfile] != "ids" || r.Action != policy.ActionAllow {
+			continue
+		}
+		for _, z := range append(slices.Clone(r.From), r.To...) {
+			zones[z] = true
+		}
+	}
+	if len(zones) == 0 {
+		return
+	}
+	for n := range st.Interfaces {
+		if st.NAT.Outputs[n] {
+			continue
+		}
+		if zones[policy.AnyZone] || zones[st.Zones[n]] {
+			st.IDS.Mirror[n] = true
+		}
+	}
+	st.IDS.Enabled = len(st.IDS.Mirror) > 0
 }
 
 // compileDPI enables gdpi where flowprobe observes: every data-plane interface except NAT

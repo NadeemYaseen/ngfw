@@ -39,7 +39,7 @@ doc = {
             {"id": "0b6f6c8e-6a3b-4b8e-9a51-0d3f0f6a1001", "name": "Block outbound SMTP", "enabled": not allow_smtp,
              "from": ["lan"], "to": ["wan"], "services": ["smtp"], "action": "deny"},
             {"id": "0b6f6c8e-6a3b-4b8e-9a51-0d3f0f6a1002", "name": "LAN to Internet", "enabled": True,
-             "from": ["lan"], "to": ["wan"], "action": "allow"},
+             "from": ["lan"], "to": ["wan"], "action": "allow", "ips_profile": "detect"},
             {"id": "0b6f6c8e-6a3b-4b8e-9a51-0d3f0f6a1003", "name": "Published web server", "enabled": True,
              "from": ["wan"], "to": ["lan"], "dst": ["lan-web"], "services": ["http"], "action": "allow"},
         ],
@@ -51,7 +51,9 @@ doc = {
         ],
         "defaults": {"inter_zone_action": "deny"},
     },
-    "vpn": {}, "security": {"dpi": {}}, "ha": {"mode": "standalone"},
+    "vpn": {}, "ha": {"mode": "standalone"},
+    # Stage-1 IDS (ADR-0033): LAN to Internet traffic is mirrored to Suricata, which detects only.
+    "security": {"dpi": {}, "ips_profiles": [{"name": "detect", "mode": "ids"}]},
     "telemetry": {"flows": {}, "central": {}, "retention": {"flows_days": 30, "alerts_days": 90, "captures_days": 7}},
 }
 print(json.dumps({"name": "demo-a-edge", "document": doc, "defaults": {}}))

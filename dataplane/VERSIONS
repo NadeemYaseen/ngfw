@@ -7,5 +7,9 @@ NDPI_TAG=5.0
 NDPI_REPO=https://github.com/ntop/nDPI
 SURICATA_TAG=suricata-8.0.8
 SURICATA_REPO=https://github.com/OISF/suricata
+# Release tarball (bundles the vendored Rust crates); signature checked against the OISF release
+# key B36FDAF2607E10E8FFA89E5E2BA9C98CCDF1E93A on 2026-11-26, then pinned by checksum.
+SURICATA_TARBALL=https://www.openinfosecfoundation.org/download/suricata-8.0.8.tar.gz
+SURICATA_SHA256=bb56bbaeb4da81b4c90e61148f93b789ea924412207388bc9cba0a7ac6a24a8f
 GOVPP_VERSION=v0.13.0
 GOFLOW2_VERSION=v2.2.7

@@ -55,6 +55,8 @@ type fwCompiler struct {
 	sets map[uint32]map[string][]netip.Prefix
 	// own[table] are the appliance's addresses (host prefixes) in that table.
 	own map[uint32][]netip.Prefix
+	// ipsMode maps IPS profile names to their mode (ids, ips).
+	ipsMode map[string]string
 }
 
 // compileFirewall adds the ACLs for cfg.Policy to st (ADR-0027). No policy means no ACLs:
@@ -65,7 +67,11 @@ func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
 		return nil
 	}
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
-		zoneOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{}}
+		zoneOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
+		ipsMode: map[string]string{}}
+	for _, p := range cfg.Security.IPSProfiles {
+		c.ipsMode[p.Name] = p.Mode
+	}
 	for _, a := range pol.AddressObjects {
 		c.addrs[a.Name] = a
 	}
@@ -203,8 +209,16 @@ func (c *fwCompiler) checkUnsupported() {
 		if r.Schedule != "" {
 			refuse("schedule", "schedules")
 		}
+		// Stage-1 IDS mirrors the rule's zones to Suricata (ADR-0033); inline IPS needs gsteer.
 		if r.IPSProfile != "" {
-			refuse("ips_profile", "IPS inspection")
+			switch {
+			case c.ipsMode[r.IPSProfile] != "ids":
+				refuse("ips_profile", "inline IPS (mode ips; use mode ids for detection)")
+			case r.Action != policy.ActionAllow:
+				c.probs = append(c.probs, warning(path+"/ips_profile", "dataplane.ids_unused", "rule %q: an IPS profile on a %s rule inspects nothing", r.Name, r.Action))
+			default:
+				c.probs = append(c.probs, warning(path+"/ips_profile", "dataplane.ids_mirror", "rule %q: stage-1 IDS inspects all traffic of the rule's zones (a mirror), not only this rule's; it detects, it does not drop", r.Name))
+			}
 		}
 		for _, field := range []struct {
 			name  string

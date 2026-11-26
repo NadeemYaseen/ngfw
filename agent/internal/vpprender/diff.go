@@ -14,6 +14,8 @@ const (
 	OpDelRoute     OpKind = "del-route"
 	OpDelFlowprobe OpKind = "del-flowprobe"
 	OpDelDPI       OpKind = "del-dpi"
+	OpDelMirror    OpKind = "del-mirror"
+	OpDelIDS       OpKind = "del-ids"
 	OpDelExport    OpKind = "del-export"
 	OpDelNAT       OpKind = "del-nat"
 	OpDelLCP       OpKind = "del-lcp"
@@ -32,6 +34,8 @@ const (
 	OpFlowParams   OpKind = "flow-params"
 	OpAddFlowprobe OpKind = "add-flowprobe"
 	OpAddDPI       OpKind = "add-dpi"
+	OpAddIDS       OpKind = "add-ids"
+	OpAddMirror    OpKind = "add-mirror"
 	OpAddRoute     OpKind = "add-route"
 	OpDelACL       OpKind = "del-acl"
 	OpDelTable     OpKind = "del-table"
@@ -229,6 +233,15 @@ func Diff(cur, want *State) []Op {
 			}
 		}
 	}
+	// 1e. IDS mirror: SPAN off interfaces no longer inspected, then the TAP when IDS goes.
+	for _, n := range sortedKeys(cur.IDS.Mirror) {
+		if !want.IDS.Mirror[n] || gone(n) || !want.IDS.Enabled {
+			add(Op{Kind: OpDelMirror, Interface: cur.Interfaces[n]})
+		}
+	}
+	if cur.IDS.Enabled && !want.IDS.Enabled {
+		add(Op{Kind: OpDelIDS})
+	}
 	curOrder := cur.ordered()
 	// 2. linux-cp pairs of interfaces that go away or no longer want one.
 	for _, n := range curOrder {
@@ -352,6 +365,17 @@ func Diff(cur, want *State) []Op {
 		for _, n := range sortedKeys(want.DPI) {
 			if !cur.DPI[n] || recreate[n] {
 				add(Op{Kind: OpAddDPI, Interface: want.Interfaces[n]})
+			}
+		}
+	}
+	// 9e. IDS mirror TAP, then SPAN of the inspected interfaces into it.
+	if want.IDS.Enabled {
+		if !cur.IDS.Enabled {
+			add(Op{Kind: OpAddIDS})
+		}
+		for _, n := range sortedKeys(want.IDS.Mirror) {
+			if !cur.IDS.Mirror[n] || recreate[n] || !cur.IDS.Enabled {
+				add(Op{Kind: OpAddMirror, Interface: want.Interfaces[n]})
 			}
 		}
 	}

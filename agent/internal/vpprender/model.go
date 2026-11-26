@@ -126,6 +126,24 @@ type State struct {
 	DPI map[string]bool
 	// NoDPI is read back: VPP has no gdpi plugin, so DPI is not programmed.
 	NoDPI bool
+	// IDS is the stage-1 intrusion-detection mirror (ADR-0033).
+	IDS IDSMirror
+}
+
+// IDS mirror (stage 1, ADR-0033): a TAP whose host end sits in the dataplane netns, where
+// Suricata captures it with af-packet, and SPAN (receive and transmit) of the inspected
+// interfaces into it. A copy: detection only, nothing is dropped.
+const (
+	IDSTag    = TagPrefix + "ids"
+	IDSHostIf = "gc-ids"
+	idsTapID  = 4091
+)
+
+// IDSMirror is the desired (or read back) IDS mirror.
+type IDSMirror struct {
+	Enabled bool
+	// Mirror are the interfaces copied into the IDS TAP.
+	Mirror map[string]bool
 }
 
 // Flow export to the agent's IPFIX collector (TEL-03, design 06 §3, ADR-0029): an export TAP whose
@@ -213,7 +231,8 @@ func (n NAT) clone() NAT {
 
 // NewState returns an empty state.
 func NewState() *State {
-	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{}}
+	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
+		IDS: IDSMirror{Mirror: map[string]bool{}}}
 }
 
 // Clone returns a deep copy.
@@ -238,6 +257,10 @@ func (s *State) Clone() *State {
 		c.DPI[k] = true
 	}
 	c.NoDPI = s.NoDPI
+	c.IDS.Enabled = s.IDS.Enabled
+	for k := range s.IDS.Mirror {
+		c.IDS.Mirror[k] = true
+	}
 	return c
 }
 

@@ -29,6 +29,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/lcp"
 	nat "github.com/gencore/ngfw/agent/internal/vppapi/nat44_ed"
 	"github.com/gencore/ngfw/agent/internal/vppapi/nat_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/span"
 	"github.com/gencore/ngfw/agent/internal/vppapi/tapv2"
 )
 
@@ -54,6 +55,8 @@ type GoVPP struct {
 	acls      map[string]uint32 // owned ACL tag → acl_index, refreshed by Dump
 	exportIdx interface_types.InterfaceIndex
 	hasExport bool
+	idsIdx    interface_types.InterfaceIndex
+	hasIDS    bool
 }
 
 // aclIndex returns the VPP acl_index of an owned ACL tag.
@@ -164,10 +167,14 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		return nil, fmt.Errorf("sw_interface_dump: %w", err)
 	}
 	index, names := map[string]interface_types.InterfaceIndex{}, map[interface_types.InterfaceIndex]string{}
-	g.hasExport = false
+	g.hasExport, g.hasIDS = false, false
 	for _, d := range all {
 		if d.Tag == ExportTag {
 			g.exportIdx, g.hasExport = d.SwIfIndex, true
+			continue
+		}
+		if d.Tag == IDSTag {
+			g.idsIdx, g.hasIDS = d.SwIfIndex, true
 			continue
 		}
 		if name, ok := strings.CutPrefix(d.Tag, TagPrefix); ok {
@@ -329,6 +336,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpDPI(ctx, st); err != nil {
 		return nil, err
 	}
+	if err := g.dumpIDS(ctx, st); err != nil {
+		return nil, err
+	}
 
 	tables := []uint32{0}
 	ts, err := ipc.IPTableDump(ctx, &ip.IPTableDump{})
@@ -466,6 +476,31 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return err
 	case OpAddFlowprobe, OpDelFlowprobe:
 		return g.flowprobe(ctx, op.Interface.Name, op.Kind == OpAddFlowprobe)
+	case OpAddIDS:
+		return g.addIDS(ctx)
+	case OpDelIDS:
+		if !g.hasIDS {
+			return nil
+		}
+		if _, err := tapv2.NewServiceClient(g.conn).TapDeleteV2(ctx, &tapv2.TapDeleteV2{SwIfIndex: g.idsIdx}); err != nil {
+			return fmt.Errorf("ids tap: %w", err)
+		}
+		g.hasIDS = false
+		return nil
+	case OpAddMirror, OpDelMirror:
+		sw, err := g.idx(op.Interface.Name)
+		if err != nil {
+			return err
+		}
+		state := span.SPAN_STATE_API_DISABLED
+		if op.Kind == OpAddMirror {
+			state = span.SPAN_STATE_API_RX_TX
+		}
+		if _, err := span.NewServiceClient(g.conn).SwInterfaceSpanEnableDisable(ctx, &span.SwInterfaceSpanEnableDisable{
+			SwIfIndexFrom: sw, SwIfIndexTo: g.idsIdx, State: state}); err != nil {
+			return fmt.Errorf("span %s to the IDS: %w", op.Interface.Name, err)
+		}
+		return nil
 	case OpAddDPI, OpDelDPI:
 		sw, err := g.idx(op.Interface.Name)
 		if err != nil {
@@ -1004,6 +1039,44 @@ func (g *GoVPP) dumpDPI(ctx context.Context, st *State) error {
 	for _, d := range ds {
 		if n := g.Name(uint32(d.SwIfIndex)); n != "" {
 			st.DPI[n] = true
+		}
+	}
+	return nil
+}
+
+// addIDS creates the IDS mirror TAP: no address, no table, admin up; its host end (gc-ids) in
+// the dataplane netns is what Suricata captures (ADR-0033).
+func (g *GoVPP) addIDS(ctx context.Context) error {
+	if g.hasIDS {
+		return nil
+	}
+	r, err := tapv2.NewServiceClient(g.conn).TapCreateV3(ctx, &tapv2.TapCreateV3{ID: idsTapID, UseRandomMac: true, NumRxQueues: 1, NumTxQueues: 1,
+		TxRingSz: 1024, RxRingSz: 256, HostNamespaceSet: true, HostNamespace: g.Netns, HostIfNameSet: true, HostIfName: IDSHostIf, Tag: IDSTag})
+	if err != nil {
+		return fmt.Errorf("ids tap: %w", err)
+	}
+	g.idsIdx, g.hasIDS = r.SwIfIndex, true
+	_, err = interfaces.NewServiceClient(g.conn).SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: r.SwIfIndex, Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP})
+	return err
+}
+
+// dumpIDS reads the IDS TAP and the interfaces mirrored into it.
+func (g *GoVPP) dumpIDS(ctx context.Context, st *State) error {
+	st.IDS.Enabled = g.hasIDS
+	if !g.hasIDS {
+		return nil
+	}
+	s, err := span.NewServiceClient(g.conn).SwInterfaceSpanDump(ctx, &span.SwInterfaceSpanDump{})
+	if err != nil {
+		return err
+	}
+	ds, err := collect(s.Recv)
+	if err != nil {
+		return fmt.Errorf("sw_interface_span_dump: %w", err)
+	}
+	for _, d := range ds {
+		if n := g.Name(uint32(d.SwIfIndexFrom)); n != "" && d.SwIfIndexTo == g.idsIdx && d.State != span.SPAN_STATE_API_DISABLED {
+			st.IDS.Mirror[n] = true
 		}
 	}
 	return nil
