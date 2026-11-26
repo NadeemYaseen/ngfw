@@ -2,6 +2,7 @@ package vpprender
 
 import (
 	"cmp"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -35,19 +36,76 @@ type appliedRules struct {
 	origins map[string][]string // ACL tag → origin per entry
 	order   []string            // policy rule ids in policy order
 	names   map[string]string
+	// For rule attribution of flows (MatchRule): the ACLs, each interface's input ACL tag, and
+	// the rules with applications (decided by gdpi, not by the ACL).
+	acls  map[string][]ACLRule
+	inACL map[string]string
+	apps  map[string]bool
 }
 
 func newAppliedRules(cfg *appconfig.Config, st *State) *appliedRules {
-	a := &appliedRules{origins: st.ACLOrigins, names: map[string]string{}}
+	a := &appliedRules{origins: st.ACLOrigins, names: map[string]string{}, acls: st.ACLs, inACL: map[string]string{}, apps: map[string]bool{}}
 	if cfg != nil && cfg.Policy != nil {
 		for _, r := range cfg.Policy.Rules {
 			if r.Enabled {
 				a.order = append(a.order, r.ID)
 				a.names[r.ID] = r.Name
+				if len(r.Apps) > 0 {
+					a.apps[r.ID] = true
+				}
 			}
 		}
 	}
+	for n, i := range st.Interfaces {
+		if i.InACL != "" {
+			a.inACL[n] = i.InACL
+		}
+	}
 	return a
+}
+
+// MatchRule returns the policy rule whose ACL entry a new connection matches first at the input
+// of interface inIf, as last applied: the rule that allowed (or denied) it. "" when a built-in
+// part matched (preamble, intra-zone, default) or nothing is known. Entries of rules with
+// applications are skipped: gdpi decides those per application, which the ACL cannot tell, so
+// such a connection is attributed to the rule that applies without them.
+func (r *Renderer) MatchRule(inIf string, proto uint8, src, dst netip.Addr, sport, dport uint16) string {
+	a := r.origins.Load()
+	if a == nil {
+		return ""
+	}
+	tag := a.inACL[inIf]
+	entries, origins := a.acls[tag], a.origins[tag]
+	src, dst = src.Unmap(), dst.Unmap()
+	for k, e := range entries {
+		if k >= len(origins) {
+			break
+		}
+		if a.apps[origins[k]] || !e.matches(proto, src, dst, sport, dport) {
+			continue
+		}
+		if _, ok := a.names[origins[k]]; ok {
+			return origins[k]
+		}
+		return ""
+	}
+	return ""
+}
+
+// matches reports whether a packet's 5-tuple matches the entry. ICMP type/code are not in flow
+// records, so ports are compared for TCP, UDP and SCTP only.
+func (e ACLRule) matches(proto uint8, src, dst netip.Addr, sport, dport uint16) bool {
+	if e.Proto != 0 && e.Proto != proto {
+		return false
+	}
+	if !e.Src.Contains(src) || !e.Dst.Contains(dst) {
+		return false
+	}
+	switch proto {
+	case protoTCP, protoUDP, protoSCTP:
+		return sport >= e.SrcPort.First && sport <= e.SrcPort.Last && dport >= e.DstPort.First && dport <= e.DstPort.Last
+	}
+	return true
 }
 
 // RuleHits folds ACL entry counters into per-rule hits. index maps an ACL tag to its VPP

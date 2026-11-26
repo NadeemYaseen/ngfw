@@ -42,7 +42,7 @@ const (
 type Message struct {
 	Time     time.Time
 	Severity Severity
-	// Kind is the event class: "audit" or "ids".
+	// Kind is the event class: "audit", "ids" or "nat" (only to targets with nat_events).
 	Kind string
 	// ID is a stable event identifier (audit action, Suricata SID).
 	ID string
@@ -240,7 +240,11 @@ func key(t appconfig.SyslogTarget) string {
 	if fm == "" {
 		fm = string(FormatRFC5424)
 	}
-	return p + "://" + t.Address + "#" + fm
+	k := p + "://" + t.Address + "#" + fm
+	if t.NATEvents {
+		k += "+nat"
+	}
+	return k
 }
 
 // Configure starts forwarders for new targets and stops removed ones. hostname is the appliance
@@ -283,6 +287,9 @@ func (f *Forwarder) Send(m Message) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for k, t := range f.targets {
+		if m.Kind == "nat" && !t.cfg.NATEvents {
+			continue
+		}
 		format := Format(t.cfg.Format)
 		if format == "" {
 			format = FormatRFC5424
@@ -406,6 +413,14 @@ func AuditMessage(ts time.Time, seq uint64, action, result, actor, role, method,
 		f["status"] = strconv.Itoa(status)
 	}
 	return Message{Time: ts, Severity: sev, Kind: "audit", ID: action, Text: text, Fields: f}
+}
+
+// NATMessage maps a NAT event (ADR-0039) to a message: informational, one per create/delete.
+func NATMessage(ts time.Time, event string, proto uint8, src string, sport uint16, natSrc string, natSport uint16) Message {
+	return Message{Time: ts, Severity: SevInfo, Kind: "nat", ID: event,
+		Text: fmt.Sprintf("NAT %s %s:%d -> %s:%d proto %d", event, src, sport, natSrc, natSport, proto),
+		Fields: map[string]string{"event": event, "proto": strconv.Itoa(int(proto)), "src": src, "sport": strconv.Itoa(int(sport)),
+			"nat_src": natSrc, "nat_sport": strconv.Itoa(int(natSport))}}
 }
 
 // IDSSeverity maps Suricata severity (1 most severe) to syslog severity.

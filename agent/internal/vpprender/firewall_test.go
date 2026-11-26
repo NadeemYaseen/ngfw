@@ -397,3 +397,39 @@ func TestRuleHits(t *testing.T) {
 		t.Errorf("order: first %s last %s", hits[0].ID, hits[len(hits)-1].ID)
 	}
 }
+
+// TestMatchRule: flows are attributed to the first policy rule their tuple matches at the input
+// of the ingress interface (session history rule_name).
+func TestMatchRule(t *testing.T) {
+	fake := NewFakeDataplane("eth1", "eth2")
+	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }})
+	if got := r.MatchRule("eth1", 6, netip.MustParseAddr("10.0.1.5"), netip.MustParseAddr("8.8.8.8"), 50000, 443); got != "" {
+		t.Fatalf("before any apply: %q", got)
+	}
+	if err := r.Apply(t.Context(), fwConfig(), nil); err != nil {
+		t.Fatal(err)
+	}
+	a := netip.MustParseAddr
+	for _, c := range []struct {
+		inIf     string
+		proto    uint8
+		src, dst string
+		sport    uint16
+		dport    uint16
+		want     string
+	}{
+		{"eth1", 6, "10.0.1.5", "8.8.8.8", 50000, 443, "1"},           // lan out
+		{"eth1", 6, "10.0.1.15", "10.20.0.10", 50000, 22, "3"},        // admin ssh
+		{"eth1", 6, "10.0.1.50", "10.20.0.10", 50000, 22, ""},         // not an admin: default deny
+		{"eth2", 6, "198.51.100.1", "10.20.0.10", 40000, 443, "2"},    // publish web
+		{"eth2", 6, "198.51.100.1", "10.20.0.10", 40000, 80, ""},      // not https: default
+		{"eth1.20", 17, "10.20.0.10", "1.1.1.1", 40000, 53, "4"},      // no dns from dmz
+		{"eth1.20", 6, "10.20.0.10", "203.0.113.9", 40000, 443, "5"},  // dmz updates
+		{"eth1", 6, "::ffff:10.0.1.5", "::ffff:8.8.8.8", 1, 443, "1"}, // IPv4-mapped forms
+		{"nope", 6, "10.0.1.5", "8.8.8.8", 50000, 443, ""},            // unknown interface
+	} {
+		if got := r.MatchRule(c.inIf, c.proto, a(c.src), a(c.dst), c.sport, c.dport); got != c.want {
+			t.Errorf("%s %s:%d -> %s:%d = %q, want %q", c.inIf, c.src, c.sport, c.dst, c.dport, got, c.want)
+		}
+	}
+}

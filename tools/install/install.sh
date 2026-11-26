@@ -37,6 +37,7 @@ IPS_MODE=${IPS_MODE:-ids}
 ET_OPEN=${ET_OPEN:-yes}
 FLOW_RETENTION_DAYS=${FLOW_RETENTION_DAYS:-30}
 SESSION_RETENTION_DAYS=${SESSION_RETENTION_DAYS:-90}
+NAT_RETENTION_DAYS=${NAT_RETENTION_DAYS:-180}
 FLOW_ACTIVE=${FLOW_ACTIVE:-30s}
 FLOW_IDLE=${FLOW_IDLE:-60s}
 HUGEPAGES=${HUGEPAGES:-}
@@ -50,7 +51,7 @@ STATE=/var/lib/gencore-agent
 [ -n "${WAN_ADDRESS:-}" ] || die "set WAN_ADDRESS (an address/prefix, or dhcp) in $conf"
 case "$CLICKHOUSE" in local | none | http://* | https://*) ;; *) die "CLICKHOUSE must be local, none or a URL" ;; esac
 case "$IPS_MODE" in off | ids | ips) ;; *) die "IPS_MODE must be off, ids or ips" ;; esac
-for d in "$FLOW_RETENTION_DAYS" "$SESSION_RETENTION_DAYS"; do
+for d in "$FLOW_RETENTION_DAYS" "$SESSION_RETENTION_DAYS" "$NAT_RETENTION_DAYS"; do
   [[ "$d" =~ ^[0-9]+$ ]] && [ "$d" -ge 1 ] || die "retention days must be whole numbers of 1 or more"
 done
 . /etc/os-release
@@ -256,13 +257,14 @@ for stmt in [s.strip() for s in sql.split(";") if s.strip()]:
             sys.exit("schema %s: %s" % (sys.argv[1], body[:400]))
 EOF
   done
-  # How long connection history is kept: flow records and the sessions built from them.
-  for t in "flows ts $FLOW_RETENTION_DAYS" "sessions start_ts $SESSION_RETENTION_DAYS"; do
+  # How long connection history is kept: flow records, the sessions built from them, and the
+  # NAT log.
+  for t in "flows ts $FLOW_RETENTION_DAYS" "sessions start_ts $SESSION_RETENTION_DAYS" "nat_events ts $NAT_RETENTION_DAYS"; do
     set -- $t
     curl -sf "$ch_url/" --data-binary "ALTER TABLE gencore.$1 MODIFY TTL toDateTime($2) + INTERVAL $3 DAY" >/dev/null ||
       die "cannot set the retention of gencore.$1"
   done
-  log "ClickHouse ready at $ch_url (database gencore; flows kept $FLOW_RETENTION_DAYS days, sessions $SESSION_RETENTION_DAYS days)"
+  log "ClickHouse ready at $ch_url (database gencore; flows kept $FLOW_RETENTION_DAYS days, sessions $SESSION_RETENTION_DAYS, NAT log $NAT_RETENTION_DAYS)"
 fi
 
 # --- the agent -----------------------------------------------------------------------------

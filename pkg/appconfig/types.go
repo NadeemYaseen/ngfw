@@ -97,6 +97,9 @@ type SyslogTarget struct {
 	Address  string `json:"address" jsonschema:"required,description=host:port"`
 	Protocol string `json:"protocol,omitempty" jsonschema:"enum=udp,enum=tcp,enum=tls,default=udp"`
 	Format   string `json:"format,omitempty" jsonschema:"enum=rfc5424,enum=cef,enum=json,default=rfc5424"`
+	// NATEvents also forwards every NAT session create/delete (ADR-0039): high volume, so only
+	// to targets that keep the NAT log (a SIEM or log archive).
+	NATEvents bool `json:"nat_events,omitempty" jsonschema:"description=Also forward NAT session create/delete events (high volume; ADR-0039)"`
 }
 
 // ---------------------------------------------------------------------------------------------

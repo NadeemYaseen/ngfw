@@ -157,3 +157,39 @@ func ioReadFull(r *bufio.Reader, buf []byte) (int, error) {
 	}
 	return n, nil
 }
+
+// TestNATEventsOnlyToOptedInTargets: NAT events (ADR-0039) go only to targets with nat_events.
+func TestNATEventsOnlyToOptedInTargets(t *testing.T) {
+	listen := func() net.PacketConn {
+		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { pc.Close() })
+		return pc
+	}
+	plain, nat := listen(), listen()
+	f := New(Options{Hostname: "fw", Logger: slog.New(slog.DiscardHandler)})
+	defer f.Close()
+	f.Configure("fw", []appconfig.SyslogTarget{
+		{Address: plain.LocalAddr().String(), Format: "json"},
+		{Address: nat.LocalAddr().String(), Format: "json", NATEvents: true},
+	})
+	f.Send(NATMessage(time.Now(), "create", 6, "192.168.1.10", 50000, "203.0.113.5", 1024))
+	f.Send(Message{Kind: "ids", ID: "1", Text: "alert", Severity: SevWarning})
+	read := func(pc net.PacketConn) string {
+		buf := make([]byte, 4096)
+		_ = pc.SetReadDeadline(time.Now().Add(5 * time.Second))
+		n, _, err := pc.ReadFrom(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(buf[:n])
+	}
+	if got := read(nat); !strings.Contains(got, `"kind":"nat"`) || !strings.Contains(got, `"nat_src":"203.0.113.5"`) {
+		t.Fatalf("nat target first message: %s", got)
+	}
+	if got := read(plain); !strings.Contains(got, `"kind":"ids"`) {
+		t.Fatalf("plain target received %s, want only the ids alert", got)
+	}
+}

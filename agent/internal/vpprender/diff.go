@@ -33,6 +33,7 @@ const (
 	OpAddLCP       OpKind = "add-lcp"
 	OpAddAddress   OpKind = "add-address"
 	OpEnableNAT    OpKind = "enable-nat"
+	OpNATLogging   OpKind = "nat-logging"
 	OpAddNAT       OpKind = "add-nat"
 	OpAddExport    OpKind = "add-export"
 	OpFlowParams   OpKind = "flow-params"
@@ -80,6 +81,8 @@ type Op struct {
 	BusyFailOpen bool
 	// IPSPolicy is the content of OpSetIPSPolicy on AppKey (ADR-0038).
 	IPSPolicy IPSPolicy
+	// On is the target state of OpNATLogging.
+	On bool
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -173,6 +176,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s", o.Kind, o.NAT)
 	case OpEnableNAT, OpAddExport, OpDelExport:
 		return string(o.Kind)
+	case OpNATLogging:
+		return fmt.Sprintf("%s %v", o.Kind, o.On)
 	case OpFlowParams:
 		return fmt.Sprintf("%s active %d passive %d", o.Kind, o.Flows.Active, o.Flows.Passive)
 	case OpSetAppRule, OpDelAppRule:
@@ -444,6 +449,10 @@ func Diff(cur, want *State) []Op {
 				add(Op{Kind: OpAddFlowprobe, Interface: want.Interfaces[n]})
 			}
 		}
+	}
+	// 9c'. NAT event logging rides on the flow exporter (ADR-0039).
+	if want.NAT.Logging != cur.NAT.Logging {
+		add(Op{Kind: OpNATLogging, On: want.NAT.Logging})
 	}
 	// 9d. gdpi inspection.
 	if !cur.NoDPI {

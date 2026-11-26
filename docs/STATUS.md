@@ -56,6 +56,35 @@ Update at the end of every working session. Newest entry first.
 
 ## Log
 
+### 2026-11-27 (night) — NAT logging, rule attribution (Claude)
+
+- **Owner answers.** Q15: follow industry standard. Q16: no customer hardware information.
+  Q18: the customer installs with the guide, Gencore helps if needed. Q20: naming and English
+  are correct. Q17 and Q19 stay open.
+- **NAT event logging** (ADR-0039, TEL-12), the standard answer to "who used public address X,
+  port Y at time T":
+  - VPP nat44-ed exports RFC 8158 events in its own observation domain;
+  - the collector decodes them into `gencore.nat_events`, with its own retention
+    (`NAT_RETENTION_DAYS`, default 180);
+  - correlation fills the public address in sessions;
+  - `GET /api/v1/analytics/nat-log` and the Clients › NAT log UI pair create/delete events and
+    add destination and client identity, with a CSV export; searches are audited;
+  - opt-in syslog/SIEM forwarding (`nat_events` per syslog target).
+- **Rule attribution.** Flows now get the policy rule from the first matching ACL entry at the
+  ingress interface, so Sessions shows the rule. Rules with applications are skipped (decided by
+  gdpi).
+- **Found on the lab.**
+  - VPP 26.10 reports `ipfix_logging_enabled` inverted. The renderer sets the state per
+    connection instead of reading it back. To upstream.
+  - Held IPFIX packets were dropped when a template of another stream arrived. They are now kept
+    until their own template arrives or one minute passes.
+- Verified on the KVM lab:
+  - create and delete events in ClickHouse;
+  - sessions with the public address;
+  - the API answers with the destination;
+  - ClickHouse integration tests for the NAT log query and the correlation join.
+- The guide has a new section 9.5 "NAT log" with screenshots; the limits section is updated.
+
 ### 2026-11-26 (late night) — Customer installer and administrator guide (Claude)
 
 - **Owner answers.**

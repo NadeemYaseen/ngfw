@@ -860,6 +860,11 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 			}
 			opts.Observed = dp.r.Observed
 			opts.Zone = dp.r.Zone
+			opts.Rule = dp.r.MatchRule
+		}
+		opts.OnNAT = func(n ipfix.NATRow) {
+			ts, _ := time.Parse("2006-01-02T15:04:05.000Z07:00", n.TS)
+			fwd.Send(syslogfwd.NATMessage(ts, n.Event, n.Proto, unmapAddr(n.SrcAddr), n.SrcPort, unmapAddr(n.NATSrcAddr), n.NATSrcPort))
 		}
 		sources = append(sources, ipfix.New(opts))
 	}
@@ -1475,4 +1480,12 @@ func newLogger(w *os.File, level, format string) *slog.Logger {
 		return slog.New(slog.NewTextHandler(w, opts))
 	}
 	return slog.New(slog.NewJSONHandler(w, opts))
+}
+
+// unmapAddr renders an IPv4-mapped column address (::ffff:a.b.c.d) as a.b.c.d.
+func unmapAddr(s string) string {
+	if a, err := netip.ParseAddr(s); err == nil {
+		return a.Unmap().String()
+	}
+	return s
 }

@@ -64,6 +64,8 @@ type GoVPP struct {
 	ipsIdx   [2]interface_types.InterfaceIndex
 	hasIPS   [2]bool
 	ipsMemif [2]bool // the pair interface is a memif (else a TAP)
+	// natLogging is the NAT event export state this connection set (VPP cannot report it).
+	natLogging bool
 }
 
 // aclIndex returns the VPP acl_index of an owned ACL tag.
@@ -478,6 +480,14 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 	case OpEnableNAT:
 		_, err := nat.NewServiceClient(g.conn).Nat44EdPluginEnableDisable(ctx, &nat.Nat44EdPluginEnableDisable{Enable: true, Sessions: natSessions})
 		return err
+	case OpNATLogging:
+		// nat_ipfix_enable_disable is marked deprecated in 26.10 but has no replacement yet. A
+		// domain of its own keeps NAT template ids apart from flowprobe's (ADR-0039).
+		if _, err := nat.NewServiceClient(g.conn).NatIpfixEnableDisable(ctx, &nat.NatIpfixEnableDisable{Enable: op.On, DomainID: NATLogDomain, SrcPort: NATLogSrcPort}); err != nil {
+			return err
+		}
+		g.natLogging = op.On
+		return nil
 	case OpAddNAT, OpDelNAT:
 		return g.natOp(ctx, op.NAT, op.Kind == OpAddNAT)
 	case OpAddExport:
@@ -839,6 +849,10 @@ func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
 		return nil // the plugin is not enabled: nothing to read back
 	}
 	st.NAT.Enabled = true
+	// VPP 26.10 reports ipfix_logging_enabled inverted (nat_ipfix_logging_enabled returns
+	// !enabled), so the state is what this connection last set: unknown (false) after a
+	// connect, which re-asserts it once. Enable and disable are idempotent in VPP (ADR-0039).
+	st.NAT.Logging = g.natLogging
 	outs, err := nc.Nat44EdOutputInterfaceGet(ctx, &nat.Nat44EdOutputInterfaceGet{Cursor: noInterface})
 	if err != nil {
 		return err

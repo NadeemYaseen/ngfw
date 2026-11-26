@@ -4,6 +4,7 @@ import type {
   AnalyticsAlertDetail,
   AnalyticsClient,
   AnalyticsClientDetail,
+  NATLogPage,
   AnalyticsDashboard,
   AnalyticsSession,
   APIKey,
@@ -196,6 +197,7 @@ export const analytics = {
     api<{ alerts: AnalyticsAlertDetail[]; next_before?: number }>(`${base}/analytics/alerts`, {
       query: q,
     }),
+  natLog: (q: ExplorerQuery) => api<NATLogPage>(`${base}/analytics/nat-log`, { query: q }),
   clients: (q: ExplorerQuery) =>
     api<{ clients: AnalyticsClient[] }>(`${base}/analytics/clients`, { query: q }),
   client: (ip: string, window: string) =>

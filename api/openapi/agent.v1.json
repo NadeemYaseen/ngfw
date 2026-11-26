@@ -359,6 +359,122 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/analytics/nat-log": {
+      "get": {
+        "operationId": "analytics.nat_log",
+        "summary": "NAT translations active in a time range: which inside client used a public address and port (ADR-0039)",
+        "description": "Pairs NAT session create and delete events and adds the destination and client identity of the matching session. Give at (one moment, searched two minutes either side) or from/to (at most 31 days; default the last 24 hours). Every search is audited.",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "A moment: unix ms or RFC 3339",
+            "in": "query",
+            "name": "at",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Range start: unix ms or RFC 3339",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Range end: unix ms or RFC 3339",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Translated (public) address",
+            "in": "query",
+            "name": "public",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Translated (public) port",
+            "in": "query",
+            "name": "public_port",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Inside (client) address",
+            "in": "query",
+            "name": "inside",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inside (client) port",
+            "in": "query",
+            "name": "port",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum rows (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NATLogPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/analytics/sessions": {
       "get": {
         "operationId": "analytics.sessions",
@@ -5709,6 +5825,24 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "NATLogPage": {
+        "properties": {
+          "translations": {
+            "items": {
+              "$ref": "#/components/schemas/NATTranslation"
+            },
+            "type": "array"
+          },
+          "from": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "NATMatch": {
         "properties": {
           "from_zone": {
@@ -5797,6 +5931,57 @@
           "port_range": {
             "$ref": "#/components/schemas/PortRange",
             "description": "Port range for snat pool allocation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "NATTranslation": {
+        "properties": {
+          "start": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          },
+          "proto": {
+            "type": "integer"
+          },
+          "inside": {
+            "type": "string"
+          },
+          "inside_port": {
+            "type": "integer"
+          },
+          "public": {
+            "type": "string"
+          },
+          "public_port": {
+            "type": "integer"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "dst_port": {
+            "type": "integer"
+          },
+          "last_packet": {
+            "type": "integer"
+          },
+          "sni": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "client_host": {
+            "type": "string"
+          },
+          "client_mac": {
+            "type": "string"
+          },
+          "client_user": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -7027,6 +7212,10 @@
               "json"
             ],
             "default": "rfc5424"
+          },
+          "nat_events": {
+            "type": "boolean",
+            "description": "Also forward NAT session create/delete events (high volume; ADR-0039)"
           }
         },
         "additionalProperties": false,

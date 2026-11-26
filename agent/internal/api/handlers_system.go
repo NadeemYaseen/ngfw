@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -91,6 +92,13 @@ type SessionPage struct {
 	NextBefore int64               `json:"next_before,omitempty"`
 }
 
+// NATLogPage is the NAT translations active in the requested range, newest first (ADR-0039).
+type NATLogPage struct {
+	Translations []analytics.NATTranslation `json:"translations"`
+	From         int64                      `json:"from"`
+	To           int64                      `json:"to"`
+}
+
 // AlertPage is a page of IDS alerts, newest first.
 type AlertPage struct {
 	Alerts     []analytics.AlertDetail `json:"alerts"`
@@ -145,9 +153,12 @@ func (s *Server) explore(r *http.Request, run func(analytics.Filter) (any, error
 		return nil, err
 	}
 	out, err := run(f)
+	var apiErr *Error
 	switch {
 	case err == nil:
 		return out, nil
+	case errors.As(err, &apiErr):
+		return nil, err
 	case errors.Is(err, analytics.ErrBadFilter), errors.Is(err, analytics.ErrBadWindow):
 		return nil, errf(http.StatusBadRequest, "request.bad_query", "%s", strings.TrimPrefix(err.Error(), "analytics: "))
 	default:
@@ -167,6 +178,60 @@ func (s *Server) handleSessionsExplorer(_ http.ResponseWriter, r *http.Request, 
 			page.NextBefore = rows[n-1].Start
 		}
 		return page, nil
+	})
+}
+
+// natTime reads a time parameter given as unix milliseconds or RFC 3339.
+func natTime(q url.Values, name string) (int64, error) {
+	v := strings.TrimSpace(q.Get(name))
+	if v == "" {
+		return 0, nil
+	}
+	if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
+		return n, nil
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return 0, errf(http.StatusBadRequest, "request.bad_query", "%s must be unix milliseconds or an RFC 3339 time", name)
+	}
+	return t.UnixMilli(), nil
+}
+
+func (s *Server) handleNATLog(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		q := r.URL.Query()
+		nf := analytics.NATFilter{Public: q.Get("public"), Inside: q.Get("inside"), Port: f.Port, Limit: f.Limit}
+		var err error
+		if nf.From, err = natTime(q, "from"); err != nil {
+			return nil, err
+		}
+		if nf.To, err = natTime(q, "to"); err != nil {
+			return nil, err
+		}
+		if v := q.Get("public_port"); v != "" {
+			p, err := strconv.ParseUint(v, 10, 16)
+			if err != nil {
+				return nil, errf(http.StatusBadRequest, "request.bad_query", "public_port must be a number")
+			}
+			nf.PublicPort = uint16(p)
+		}
+		// "at" is the usual request: one moment, searched with two minutes either side.
+		if at, err := natTime(q, "at"); err != nil {
+			return nil, err
+		} else if at > 0 {
+			nf.From, nf.To = at-2*60_000, at+2*60_000
+		}
+		if nf.To == 0 {
+			nf.To = time.Now().UnixMilli()
+		}
+		if nf.From == 0 {
+			nf.From = nf.To - 24*3600_000
+		}
+		rows, err := s.opts.Analytics.NATLog(r.Context(), nf)
+		if err != nil {
+			return nil, err
+		}
+		return NATLogPage{Translations: rows, From: nf.From, To: nf.To}, nil
 	})
 }
 

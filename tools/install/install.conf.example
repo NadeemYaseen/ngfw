@@ -29,6 +29,8 @@ MGMT_LISTEN=:443
 CLICKHOUSE=local
 FLOW_RETENTION_DAYS=30       # days of flow records (every connection, per direction)
 SESSION_RETENTION_DAYS=90    # days of sessions (one row per connection; what "Sessions" shows)
+NAT_RETENTION_DAYS=180       # days of the NAT log (which client used which public address and
+                             # port, when); set it to what local law requires of you
 # FLOW_ACTIVE=30s            # long connections are reported every 30 s
 # FLOW_IDLE=60s              # a connection appears in the history 60 s after its last packet
 

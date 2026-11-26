@@ -13,6 +13,15 @@ type fakeAnalytics struct {
 	err    error
 	window string
 	filter analytics.Filter
+	nat    analytics.NATFilter
+}
+
+func (f *fakeAnalytics) NATLog(_ context.Context, nf analytics.NATFilter) ([]analytics.NATTranslation, error) {
+	f.nat = nf
+	if f.err != nil {
+		return nil, f.err
+	}
+	return []analytics.NATTranslation{{Inside: "192.168.1.20", Public: nf.Public, PublicPort: nf.PublicPort}}, nil
 }
 
 func (f *fakeAnalytics) Sessions(_ context.Context, fl analytics.Filter) ([]analytics.Session, error) {
@@ -120,5 +129,28 @@ func TestClientDetailEndpoint(t *testing.T) {
 	}
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/clients/bad", nil, 400); errCode(t, body) != "request.bad_query" {
 		t.Fatalf("bad ip: %s", body)
+	}
+}
+
+func TestNATLogEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	fa := &fakeAnalytics{}
+	env.srv.opts.Analytics = fa
+	p := decode[NATLogPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/nat-log?public=203.0.113.5&public_port=1024&at=2026-11-26T10:00:00Z", nil, 200))
+	at := int64(1795687200000)
+	if len(p.Translations) != 1 || p.Translations[0].Inside != "192.168.1.20" || fa.nat.Public != "203.0.113.5" || fa.nat.PublicPort != 1024 ||
+		fa.nat.From != at-120_000 || fa.nat.To != at+120_000 || p.From != fa.nat.From {
+		t.Fatalf("page %+v filter %+v", p, fa.nat)
+	}
+	aud.expect(http.MethodGet, "/api/v1/analytics/nat-log?from=1000&to=2000&inside=10.0.0.5&port=5", nil, 200)
+	if fa.nat.From != 1000 || fa.nat.To != 2000 || fa.nat.Inside != "10.0.0.5" || fa.nat.Port != 5 {
+		t.Fatalf("range filter %+v", fa.nat)
+	}
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/nat-log?at=yesterday", nil, 400); errCode(t, body) != "request.bad_query" {
+		t.Fatalf("bad time: %s", body)
+	}
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/nat-log?public_port=x", nil, 400); errCode(t, body) != "request.bad_query" {
+		t.Fatalf("bad port: %s", body)
 	}
 }

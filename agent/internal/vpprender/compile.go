@@ -29,6 +29,7 @@ func compileFlows(st *State, fo FlowOptions) {
 		return
 	}
 	st.Flows = FlowExport{Enabled: true, Active: fo.Active, Passive: fo.Passive, Observe: map[string]bool{}}
+	st.NAT.Logging = st.NAT.Enabled
 	for n := range st.Interfaces {
 		if !st.NAT.Outputs[n] {
 			st.Flows.Observe[n] = true

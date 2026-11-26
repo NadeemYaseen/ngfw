@@ -130,6 +130,7 @@ Owner column is filled when staffing is known.
 | TEL-09 | Third-party flow ingestion in Central (routers/switches), sampling normalization, interface naming via SNMP (optional) | 3 | M | CEN-06 | todo |
 | TEL-10 | Anomaly baselines (per client/app/zone EWMA + seasonal), alert rules, tunable | 3 | M | TEL-07 | todo |
 | TEL-11 | Syslog/CEF/JSON export of alerts/logs; SIEM connectors. 2026-11-16: `agent/internal/syslogfwd` forwards audit entries and IDS alerts to `system.logging.remote` (RFC 5424 with structured data, CEF, JSON; UDP, TCP and TLS with octet counting; bounded drop-oldest queues; reconfigured on commit). Open: session export, vendor-specific connectors, the PEN in the SD-ID (Q7) | 3 | S | TEL-06 | done |
+| TEL-12 | NAT event logging (ADR-0039): VPP nat44-ed RFC 8158 export (own observation domain), `gencore.nat_events` with its own retention (`NAT_RETENTION_DAYS`), public address/port in sessions, rule attribution of flows (first ACL match), NAT log search API + UI with CSV export and audited searches, opt-in syslog/SIEM forwarding. 2026-11-26: done, verified on the KVM lab (create/delete events, sessions with public address, API answer with destination). Open: upstream the inverted `nat_ipfix_logging_enabled()` fix to VPP; directory user names | 2 | M | TEL-03, TEL-06 | done |
 
 ## CAP — Forensics and capture
 

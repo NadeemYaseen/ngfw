@@ -58,6 +58,46 @@ type FlowRow struct {
 	Exporter      string   `json:"exporter"`
 }
 
+// NATRow mirrors gencore.nat_events (central/migrations/clickhouse/004_nat_events.sql): one NAT
+// event as logged per RFC 8158 (session create/delete, address or port exhaustion, quota).
+type NATRow struct {
+	TS         string `json:"ts"`
+	DeviceID   string `json:"device_id"`
+	Event      string `json:"event"`
+	IPVersion  uint8  `json:"ip_version"`
+	Proto      uint8  `json:"proto"`
+	VRF        uint32 `json:"vrf"`
+	SrcAddr    string `json:"src_addr"`
+	SrcPort    uint16 `json:"src_port"`
+	NATSrcAddr string `json:"nat_src_addr"`
+	NATSrcPort uint16 `json:"nat_src_port"`
+	DstAddr    string `json:"dst_addr"`
+	DstPort    uint16 `json:"dst_port"`
+	NATDstAddr string `json:"nat_dst_addr"`
+	NATDstPort uint16 `json:"nat_dst_port"`
+	PoolID     uint32 `json:"pool_id"`
+	Limit      uint32 `json:"limit"`
+	Exporter   string `json:"exporter"`
+}
+
+// natEventNames maps IANA natEvent values (RFC 8158 §4.1) to the nat_events.event enum.
+func natEventName(v uint8) string {
+	switch v {
+	case 1, 4, 6, 8, 10, 14:
+		return "create"
+	case 2, 5, 7, 9, 11, 15:
+		return "delete"
+	case 3:
+		return "addresses_exhausted"
+	case 12:
+		return "ports_exhausted"
+	case 13:
+		return "quota_exceeded"
+	default:
+		return "other"
+	}
+}
+
 // InterfaceResolver maps VPP sw_if_index values to names; nil renders "if<n>".
 type InterfaceResolver func(index uint32) string
 
@@ -93,6 +133,12 @@ type Options struct {
 	// Zone maps a resolved interface name to its policy zone for in_zone/out_zone; nil leaves
 	// them to the session context (Gencore IEs) or the correlation engine.
 	Zone func(ifName string) string
+	// Rule attributes a new connection to the policy rule it matched at the input of its
+	// ingress interface (vpprender.Renderer.MatchRule); nil leaves rule_id to the session
+	// context.
+	Rule func(inIf string, proto uint8, src, dst netip.Addr, sport, dport uint16) string
+	// OnNAT is called for every NAT event (syslog/SIEM forwarding, ADR-0039); nil disables it.
+	OnNAT func(NATRow)
 }
 
 // Collector is a telemetry.Source that turns IPFIX export into gencore.flows rows.
@@ -109,6 +155,9 @@ type Collector struct {
 	pending []pendingPacket
 	// orient remembers which side of each recent connection was seen first (its initiator).
 	orient *orientTable
+
+	// natTable receives NAT events (nil until Run, or when the caller feeds Handle directly).
+	natTable *telemetry.Table
 
 	mPackets  prometheus.Counter
 	mRecords  *prometheus.CounterVec
@@ -178,6 +227,11 @@ func (c *Collector) Name() string { return "ipfix" }
 func (c *Collector) Run(ctx context.Context, p *telemetry.Pipeline) error {
 	table, err := p.Table("flows", c.opts.Policy)
 	if err != nil {
+		return err
+	}
+	// NAT events are evidence (who used a public address and port, when), so they are never
+	// the first to be dropped under pressure: oldest-first like the other tables, separate cap.
+	if c.natTable, err = p.Table("nat_events", telemetry.Policy{MaxRows: 10000, MaxBytes: 4 << 20, FlushEvery: 2 * time.Second}); err != nil {
 		return err
 	}
 	var conn *net.UDPConn
@@ -280,6 +334,16 @@ func (c *Collector) emit(msg *Message, exporter, deviceID string, table *telemet
 			}
 		case KindApp:
 			c.ctxs.putApp(r)
+		case KindNAT:
+			row := c.natRow(r, exporter, deviceID)
+			if c.natTable != nil {
+				if err := c.natTable.Push(row); err != nil {
+					c.mErrors.WithLabelValues("push").Inc()
+				}
+			}
+			if c.opts.OnNAT != nil {
+				c.opts.OnNAT(row)
+			}
 		case KindFlow:
 			if r.Direction == 1 && c.opts.Observed != nil && c.opts.Observed(c.ifName(r.InIf)) {
 				c.mRecords.WithLabelValues("flow_duplicate").Inc()
@@ -293,6 +357,9 @@ func (c *Collector) emit(msg *Message, exporter, deviceID string, table *telemet
 	for _, r := range flows {
 		row := c.row(r, exporter, deviceID)
 		row.Direction = c.orient.direction(r)
+		if row.RuleID == "" && row.Direction == "fwd" && c.opts.Rule != nil {
+			row.RuleID = c.opts.Rule(row.InIf, r.Proto, r.Src, r.Dst, r.SrcPort, r.DstPort)
+		}
 		if c.opts.Zone != nil {
 			if row.InZone == "" {
 				row.InZone = c.opts.Zone(row.InIf)
@@ -330,8 +397,21 @@ func (c *Collector) replay(deviceID string, table *telemetry.Table) {
 			continue
 		}
 		msg, err := c.dec.Decode(p.data)
-		if err != nil || len(msg.Records) == 0 {
+		if err != nil {
 			c.mErrors.WithLabelValues("undecodable_set").Inc()
+			continue
+		}
+		if len(msg.Records) == 0 {
+			// Its template has still not arrived: the template that triggered the replay belongs
+			// to another stream (flowprobe and NAT events have separate templates). Keep it until
+			// its own template comes or it expires.
+			c.pendMu.Lock()
+			if len(c.pending) < maxPending {
+				c.pending = append(c.pending, p)
+			} else {
+				c.mErrors.WithLabelValues("undecodable_set").Inc()
+			}
+			c.pendMu.Unlock()
 			continue
 		}
 		c.emit(msg, p.exporter, deviceID, table)
@@ -406,6 +486,19 @@ func (c *Collector) row(r *Record, exporter, deviceID string) FlowRow {
 		}
 	}
 	return row
+}
+
+func (c *Collector) natRow(r *Record, exporter, deviceID string) NATRow {
+	at := r.ObsTime
+	if at.IsZero() {
+		at = r.ExportTime
+	}
+	return NATRow{
+		TS: stamp(at), DeviceID: deviceID, Event: natEventName(r.NATEvent), IPVersion: r.IPVersion, Proto: r.Proto, VRF: r.VRF,
+		SrcAddr: ip6(r.Src), SrcPort: r.SrcPort, NATSrcAddr: ip6(r.NATSrc), NATSrcPort: r.NATSrcPort,
+		DstAddr: ip6(r.Dst), DstPort: r.DstPort, NATDstAddr: ip6(r.NATDst), NATDstPort: r.NATDstPort,
+		PoolID: r.NATPoolID, Limit: r.NATQuota, Exporter: exporter,
+	}
 }
 
 func stamp(t time.Time) string {

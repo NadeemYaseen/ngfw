@@ -226,6 +226,21 @@ func (s *Server) routeTable() []Route {
 				Param{Name: "zone", In: "query", Description: "In or out zone", Schema: map[string]any{"type": "string"}},
 				Param{Name: "verdict", In: "query", Description: "allow, deny, reject or bypass", Schema: map[string]any{"type": "string"}}),
 			Response: SessionPage{}, Handler: s.handleSessionsExplorer},
+		{Method: http.MethodGet, Path: "/api/v1/analytics/nat-log", OperationID: "analytics.nat_log", Tag: "analytics", Permission: PermAnalyticsRead, Audit: true,
+			Summary: "NAT translations active in a time range: which inside client used a public address and port (ADR-0039)",
+			Description: "Pairs NAT session create and delete events and adds the destination and client identity of the matching session. " +
+				"Give at (one moment, searched two minutes either side) or from/to (at most 31 days; default the last 24 hours). Every search is audited.",
+			Params: []Param{
+				{Name: "at", In: "query", Description: "A moment: unix ms or RFC 3339", Schema: map[string]any{"type": "string"}},
+				{Name: "from", In: "query", Description: "Range start: unix ms or RFC 3339", Schema: map[string]any{"type": "string"}},
+				{Name: "to", In: "query", Description: "Range end: unix ms or RFC 3339", Schema: map[string]any{"type": "string"}},
+				{Name: "public", In: "query", Description: "Translated (public) address", Schema: map[string]any{"type": "string"}},
+				{Name: "public_port", In: "query", Description: "Translated (public) port", Schema: map[string]any{"type": "integer"}},
+				{Name: "inside", In: "query", Description: "Inside (client) address", Schema: map[string]any{"type": "string"}},
+				{Name: "port", In: "query", Description: "Inside (client) port", Schema: map[string]any{"type": "integer"}},
+				{Name: "limit", In: "query", Description: "Maximum rows (default 100, max 1000)", Schema: map[string]any{"type": "integer"}},
+			},
+			Response: NATLogPage{}, Handler: s.handleNATLog},
 		{Method: http.MethodGet, Path: "/api/v1/analytics/alerts", OperationID: "analytics.alerts", Tag: "analytics", Permission: PermAnalyticsRead,
 			Summary: "IDS alerts, newest first (filters: window, ip, port, severity, q on signature/category)",
 			Params: append([]Param{

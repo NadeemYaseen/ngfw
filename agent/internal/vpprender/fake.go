@@ -82,6 +82,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		delete(st.Tables, op.Table)
 	case OpEnableNAT:
 		st.NAT.Enabled = true
+	case OpNATLogging:
+		if op.On && !st.NAT.Enabled {
+			return fmt.Errorf("nat44-ed is not enabled")
+		}
+		st.NAT.Logging = op.On
 	case OpAddExport:
 		if st.Flows.Enabled {
 			return fmt.Errorf("flow export exists")

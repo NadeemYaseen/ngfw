@@ -17,6 +17,7 @@ import type { Column } from '../../design/components'
 import { formatBytes, formatNumber, t } from '../../i18n'
 import { errorMessage } from '../system/util'
 import { endpoint, formatDateTimeMs, protoName, useFilters, WindowSelect } from './common'
+import { NATLog } from './NATLog'
 
 const VERDICTS = [
   { value: '', label: t('clients.anyVerdict') },
@@ -52,8 +53,24 @@ export function Clients() {
         >
           {t('clients.sessions')}
         </a>
+        <a
+          href="?view=nat"
+          className={view === 'nat' ? 'is-active' : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            f.set({ view: 'nat' })
+          }}
+        >
+          {t('clients.natLog')}
+        </a>
       </nav>
-      {view === 'sessions' ? <Sessions filters={f} /> : <ClientList filters={f} />}
+      {view === 'sessions' ? (
+        <Sessions filters={f} />
+      ) : view === 'nat' ? (
+        <NATLog filters={f} />
+      ) : (
+        <ClientList filters={f} />
+      )}
     </>
   )
 }
@@ -192,6 +209,12 @@ function Sessions({ filters: f }: { filters: Filters }) {
           {protoName(s.proto)} {endpoint(s.src, s.src_port)} → {endpoint(s.dst, s.dst_port)}
         </span>
       ),
+    },
+    {
+      id: 'public',
+      header: t('clients.public'),
+      accessor: (s) => s.nat_src,
+      cell: (s) => (s.nat_src ? <span className="mono">{s.nat_src}</span> : '—'),
     },
     {
       id: 'client',

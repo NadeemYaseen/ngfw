@@ -1,6 +1,7 @@
 // Captures the screenshots of docs/guide/admin-guide.md from a running appliance UI.
 //   SET=demo: a populated appliance (tools/demo/demo-a.sh up; traffic, apps, ids)
 //   SET=fresh: an appliance right after tools/install/install.sh
+//   SET=nat: the NAT log of an appliance with NAT traffic (NAT_PUBLIC = its public address)
 // Run (Playwright's image; documentation tooling only):
 //   docker run --rm --network host -v "$PWD:/w" -e SET=demo -e UI=http://127.0.0.1:18082 \
 //     -e PASS=... -e OUT=/w/docs/guide/img mcr.microsoft.com/playwright:v1.49.1-noble \
@@ -43,6 +44,13 @@ if (SET === 'fresh') {
   await shot('11-profiles', '/policy/profiles', { full: true })
   await shot('15b-threats-inspection', '/threats')
   await shot('17-system', '/system', { full: true })
+} else if (SET === 'nat') {
+  // NAT log (ADR-0039) on an appliance with NAT traffic: one public address, recent time.
+  await login()
+  const at = new Date(Date.now() - 60_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 19)
+  await shot('26-nat-log', `/clients?view=nat&public=${process.env.NAT_PUBLIC ?? ''}`, { wait: 'NAT translations', full: true })
+  await shot('27-nat-log-at', `/clients?view=nat&public=${process.env.NAT_PUBLIC ?? ''}&at=${at}`, { wait: 'NAT translations' })
+  await shot('14b-sessions-public', '/clients?view=sessions&window=1h', { wait: 'Public' })
 } else {
   await login()
   await shot('02-dashboard', '/dashboard', { full: true })

@@ -31,6 +31,13 @@ const (
 	iePostNAPTDestPort   uint16 = 228
 	iePostNATSourceIPv6  uint16 = 281
 	iePostNATDestIPv6    uint16 = 282
+
+	// NAT event logging (RFC 8158; VPP nat44-ed "nat ipfix logging").
+	ieNATEvent          uint16 = 230
+	ieIngressVRFID      uint16 = 234
+	ieNATPoolID         uint16 = 283
+	ieObservationTimeMs uint16 = 323
+	ieNATQuotaExceeded  uint16 = 466
 )
 
 // Gencore enterprise IEs (06-ipfix-design.md §4). Ids are stable; the PEN is configurable until

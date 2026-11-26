@@ -265,6 +265,10 @@ const (
 	ExportPort    = 4739
 	exportTapID   = 4090
 	exportPathMTU = 1450
+	// NATLogDomain and NATLogSrcPort identify the NAT event stream (ADR-0039): its own
+	// observation domain, so its template ids never collide with flowprobe's (domain 1).
+	NATLogDomain  = 2
+	NATLogSrcPort = 4741
 )
 
 var (
@@ -295,6 +299,9 @@ func (f FlowExport) clone() FlowExport {
 // which are owned by tag.
 type NAT struct {
 	Enabled bool
+	// Logging exports NAT session create/delete events over IPFIX (RFC 8158, ADR-0039). It is
+	// on whenever NAT and flow export both are.
+	Logging bool
 	// Outputs are interfaces with the nat44-ed output feature; IfAddrs are interfaces whose
 	// address is in the pool (masquerade).
 	Outputs map[string]bool
@@ -322,7 +329,7 @@ func (n NAT) used() bool {
 
 func (n NAT) clone() NAT {
 	c := newNAT()
-	c.Enabled = n.Enabled
+	c.Enabled, c.Logging = n.Enabled, n.Logging
 	for k := range n.Outputs {
 		c.Outputs[k] = true
 	}

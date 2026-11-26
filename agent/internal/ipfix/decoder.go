@@ -23,6 +23,8 @@ const (
 	KindContext
 	// KindApp is a Gencore application-metadata record (session id + app fields, no 5-tuple).
 	KindApp
+	// KindNAT is a NAT event (RFC 8158: session create/delete, pool exhausted, quota).
+	KindNAT
 )
 
 func (k Kind) String() string {
@@ -33,6 +35,8 @@ func (k Kind) String() string {
 		return "context"
 	case KindApp:
 		return "app"
+	case KindNAT:
+		return "nat"
 	}
 	return "unknown"
 }
@@ -64,6 +68,13 @@ type Record struct {
 	// NAT (IANA)
 	NATSrc, NATDst         netip.Addr
 	NATSrcPort, NATDstPort uint16
+
+	// NAT event logging (RFC 8158)
+	NATEvent    uint8
+	HasNATEvent bool
+	ObsTime     time.Time
+	NATPoolID   uint32
+	NATQuota    uint32
 
 	// Gencore context
 	SessionID  uint64
@@ -217,6 +228,18 @@ func (d *Decoder) mapRecord(rec netflow.DataRecord, templateID uint16) Record {
 			r.NATSrcPort = uint16(u64(v))
 		case iePostNAPTDestPort:
 			r.NATDstPort = uint16(u64(v))
+		case ieNATEvent:
+			r.NATEvent = uint8(u64(v))
+			r.HasNATEvent = true
+		case ieObservationTimeMs:
+			r.ObsTime = time.UnixMilli(int64(u64(v))).UTC()
+		case ieIngressVRFID:
+			r.VRF = uint32(u64(v))
+			r.HasVRF = true
+		case ieNATPoolID:
+			r.NATPoolID = uint32(u64(v))
+		case ieNATQuotaExceeded:
+			r.NATQuota = uint32(u64(v))
 		}
 	}
 	if r.Src.IsValid() {
@@ -227,6 +250,8 @@ func (d *Decoder) mapRecord(rec netflow.DataRecord, templateID uint16) Record {
 		}
 	}
 	switch {
+	case r.HasNATEvent:
+		r.Kind = KindNAT
 	case hasPackets:
 		r.Kind = KindFlow
 	case r.HasSession && r.HasTuple:

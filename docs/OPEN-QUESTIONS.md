@@ -17,24 +17,22 @@ resolved, so the list has gaps.
     service. This is hardware, not software licensing; development uses SoftHSM2 until then.
 13. **Root key officers** (ADR-0019): name three people at Gencore to hold the TUF root keys and
     attend the yearly key ceremony.
-15. **Connection tracking requirements** (customer): must the history show the public NAT
-    address and port of each connection (to answer "who used public IP X, port Y at time T")?
-    How long must it be kept (legal minimum)? Is "who" an IP/MAC/host name, or a user name
-    (Active Directory, RADIUS, captive portal)?
-16. **Customer hardware**: server model, CPU cores, RAM, disk size, and the network cards
-    (model of the LAN/WAN ports). Internet bandwidth and number of users/devices.
 17. **Customer network**: where the appliance sits (replacing a router/firewall, or behind
     the ISP router); WAN type (static, DHCP, or PPPoE: PPPoE is not supported yet); VLANs;
     servers to publish (port forwards); an existing DHCP server to keep or replace.
-18. **Installation and support**: who installs (the customer's network manager with the guide,
-    or Gencore remotely)? May the appliance reach the Internet for rule updates? Remote
-    access for Gencore support?
 19. **Reports**: does the customer need scheduled reports (daily usage per client, top sites,
     alerts) by e-mail or PDF, beyond the web pages?
-20. **Customer-facing naming and language**: is "Gencore NGFW" the name the customer sees, and
-    is English right for the guide and the interface?
 
 ## Resolved
+
+- 2026-11-26: Q15 connection tracking: "follow industry standard". Done as NAT event logging
+  (ADR-0039, RFC 8158). The NAT log is searchable by public address, port and time, with CSV
+  export and audited searches. Its retention is its own setting, `NAT_RETENTION_DAYS` (default
+  180 days; the customer sets the legal minimum). Sessions now show the public address and the
+  matching rule. "Who" is the IP, MAC and DHCP host name; directory user names stay future work.
+  Q16 customer hardware: unknown, so the guide and installer stay generic: minimums, installer
+  checks, NICs supported by DPDK. Q18: the customer's network manager installs with the guide;
+  Gencore steps in if needed. Q20: the name "Gencore NGFW" and English are correct. (Owner)
 
 - 2026-11-26: Q1 team: the owner and Claude, no other engineers. Q2 reference hardware: none
   will be bought; performance is measured in the KVM lab only and on the customer's hardware at

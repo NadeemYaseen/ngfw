@@ -1609,6 +1609,10 @@
             "json"
           ],
           "default": "rfc5424"
+        },
+        "nat_events": {
+          "type": "boolean",
+          "description": "Also forward NAT session create/delete events (high volume; ADR-0039)"
         }
       },
       "additionalProperties": false,

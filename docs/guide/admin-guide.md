@@ -35,6 +35,8 @@ records every connection that passes through it. It:
 - **detects and blocks attacks** with Suricata and the free ET Open ruleset;
 - **keeps a history of connections**: who connected to what, when, how much data, which
   application, and whether an alert was raised. It is searchable in the web interface.
+- **logs every address translation** (NAT log), so that "who used our public address X, port Y
+  at time T" can be answered later.
 
 Inside the server:
 
@@ -172,6 +174,7 @@ WAN_GATEWAY=203.0.113.1           # empty with dhcp
 CLICKHOUSE=local                  # history on this server
 FLOW_RETENTION_DAYS=30
 SESSION_RETENTION_DAYS=90
+NAT_RETENTION_DAYS=180            # NAT log: which client used which public address and port
 
 IPS_MODE=ids                      # off, ids (detect) or ips (also block)
 ET_OPEN=yes
@@ -486,10 +489,12 @@ Use the search box to find a client, a port or a destination.
 **Clients › Sessions** is the searchable log of connections. Each row is one connection:
 
 - start time, protocol, client and port, server and port;
+- the **public** address the connection used on the Internet (after NAT);
 - the server name the client asked for (TLS SNI or HTTP host);
 - the application, the zones;
 - the verdict (allow, or deny when an application rule blocked it);
-- an alert marker, and the bytes in each direction.
+- an alert marker, and the bytes in each direction;
+- the firewall **rule** that allowed it.
 
 Filters:
 
@@ -512,11 +517,61 @@ Typical questions it answers:
 
 ![Sessions](img/14-sessions.png)
 
-### 9.5 Retention
+![Sessions with the public address and the rule](img/14b-sessions-public.png)
 
-Connection records are kept for the days set at installation: `FLOW_RETENTION_DAYS` for flow
-records (default 30) and `SESSION_RETENTION_DAYS` for sessions (default 90). Alerts are kept 180
-days, DNS, TLS and HTTP details 30 days. To change the retention, edit `install.conf` and run the
+### 9.5 NAT log: who used a public address
+
+All LAN clients reach the Internet behind the firewall's public address. When someone outside
+reports an incident, they can only name that public address, a port and a time. For example: an
+abuse report, a CERT notice, or a request from the authorities. The **NAT log** answers which
+inside client it was.
+
+The firewall records every address translation: when it was created and removed, the inside
+address and port, and the public address and port. This is the standard NAT logging of
+enterprise firewalls and carrier NAT (RFC 8158).
+
+**Clients › NAT log**:
+
+1. Enter the **public address** and **public port** from the request.
+2. Enter the **time** from the request, in your browser's time zone. Convert it from the
+   request's time zone if needed; reports often give UTC.
+3. The list shows the translations active within two minutes of that time. Each row has:
+   - the inside client address and port, with its name and MAC when the firewall's DHCP server
+     gave it its address;
+   - the destination and the server name, when known;
+   - the time of the connection's last packet.
+4. **Download CSV** saves the result, with UTC times, for a written answer.
+
+Without a time, the last 24 hours are searched. **Inside address** lists the public ports one
+client used.
+
+![NAT log for one public address](img/26-nat-log.png)
+
+![NAT log at a given time](img/27-nat-log-at.png)
+
+Notes:
+
+- *Removed* is when the firewall freed the translation. It frees closed connections lazily, so
+  this can be minutes after the last packet. The public port is not given to another client
+  before then, so the answer stays unambiguous. *not removed yet* means the translation still
+  exists.
+- Every NAT log search is recorded in the **audit log** with the person and the time. The NAT log
+  is personal data: give the *operator* or *auditor* role only to people who handle such
+  requests.
+- To send the NAT log to your SIEM or log archive as well, set `"nat_events": true` on that
+  target under `system.logging.remote` in **Network › Advanced** (one message per translation
+  created or removed; high volume).
+
+### 9.6 Retention
+
+Connection records are kept for the days set at installation:
+
+- `FLOW_RETENTION_DAYS` for flow records (default 30);
+- `SESSION_RETENTION_DAYS` for sessions (default 90);
+- `NAT_RETENTION_DAYS` for the NAT log (default 180). Set it to what local law requires of you;
+  ask your legal advisor.
+
+Alerts are kept 180 days, DNS, TLS and HTTP details 30 days. To change the retention, edit `install.conf` and run the
 installer again (section 10.4). Older records are deleted automatically, a day at a time.
 
 Disk use depends on the traffic. As a rough guide, 100 clients produce a few hundred megabytes
@@ -598,12 +653,13 @@ sudo vppctl show interface            # data ports and counters
 
 This is the first release for your site. Known limits, with work planned:
 
-- **The connection history does not yet show the NAT translation.** The live view (9.2) shows the
-  public address and port each connection uses, but the stored sessions do not. To answer "who
-  used public address X, port Y at time T" after the connection has ended, NAT logging is needed
-  (planned).
-- **The rule that allowed a connection is not recorded in the history.** Rule hit counts are
-  available per rule (7.3).
+- **The rule shown for a connection is found by matching it against the firewall rules in force
+  when its record arrived.** A connection that started just before a rule change can show the new
+  rule. For rules with applications, the connection is shown under the rule that applies without
+  the application condition.
+- **NAT log**: connections in the first 20 seconds after the data plane starts may lack their
+  translation, until the data plane has sent its record formats. The destination of a translation
+  is filled in from the session history, so it appears about two minutes after the connection.
 - **IPv4 only** for application identification, application blocking and attack inspection.
   IPv6 traffic is routed and filtered by the firewall rules but not inspected.
 - **No high availability (second appliance)** yet.
@@ -622,6 +678,8 @@ sudo vppctl show interface                  # ports, counters
 sudo vppctl show gsteer                     # inspection steering, counters
 sudo vppctl show gdpi summary               # applications recognised
 clickhouse-client -q "SELECT count() FROM gencore.sessions WHERE start_ts > now() - INTERVAL 1 HOUR"
+clickhouse-client -q "SELECT ts, event, IPv6NumToString(src_addr), src_port FROM gencore.nat_events
+  WHERE nat_src_addr = toIPv6('203.0.113.2') AND nat_src_port = 40000 ORDER BY ts"   # NAT log by hand
 sudo gencore-agent backup -config /etc/gencore/agent.json -include-history -out /root/backup.tar.gz
 sudo gencore-agent set-password -config /etc/gencore/agent.json admin   # reset a password
 ```

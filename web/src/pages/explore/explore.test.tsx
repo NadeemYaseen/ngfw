@@ -189,6 +189,51 @@ describe('Explorers', () => {
   })
 })
 
+describe('NAT log', () => {
+  it('finds the inside client of a public address and port at a time', async () => {
+    const { calls } = mockApi({
+      ...base,
+      'GET /api/v1/analytics/nat-log': () =>
+        json({
+          from: 1763290680000,
+          to: 1763290920000,
+          translations: [
+            {
+              start: 1763290790000,
+              end: 0,
+              proto: 6,
+              inside: '10.20.10.5',
+              inside_port: 51000,
+              public: '203.0.113.2',
+              public_port: 40000,
+              dst: '142.250.1.1',
+              dst_port: 443,
+              last_packet: 1763290800000,
+              sni: 'www.youtube.com',
+              app: 'TLS.YouTube',
+              client_host: 'laptop-1',
+              client_mac: '52:54:00:12:34:56',
+              client_user: '',
+            },
+          ],
+        }),
+    })
+    const user = userEvent.setup()
+    renderAt('/clients?view=nat')
+    expect(await screen.findByText('laptop-1')).toBeInTheDocument()
+    expect(screen.getByText('not removed yet')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Public address'), '203.0.113.2')
+    await user.type(screen.getByLabelText('Public port'), '40000')
+    await waitFor(() => {
+      const last = calls.filter((c) => c.path === '/api/v1/analytics/nat-log').at(-1)
+      expect(last?.query.get('public')).toBe('203.0.113.2')
+      expect(last?.query.get('public_port')).toBe('40000')
+      expect(last?.query.get('at')).toBeNull()
+    })
+  })
+})
+
 describe('Client detail', () => {
   it('shows traffic, identity, destinations with country, risks and alerts for one client', async () => {
     const { calls } = mockApi({

@@ -15,6 +15,9 @@ docker exec $name clickhouse-client -n -q "
 INSERT INTO gencore.flows (ts, flow_start, flow_end, device_id, session_id, vrf, in_if, out_if, in_zone, out_zone, direction, ip_version, proto, src_addr, dst_addr, src_port, dst_port, nat_src_addr, nat_dst_addr, nat_src_port, nat_dst_port, tcp_flags, packets, bytes, tos, rule_id, verdict, app, app_category, app_confidence, sni, ja4, dpi_risks, src_country, dst_country, src_asn, dst_asn, exporter)
 VALUES (now64(3), now64(3), now64(3), 'dev-1', 42, 0, 'eth0', 'eth1', 'lan', 'wan', 'fwd', 4, 6, toIPv6('192.168.1.10'), toIPv6('1.1.1.1'), 51000, 443, toIPv6('203.0.113.5'), toIPv6('1.1.1.1'), 40000, 443, 24, 10, 5000, 0, 'r1', 'allow', 'TLS.Cloudflare', 'Network', 90, 'one.one.one.one', 't13d', ['NONE'], 'PK', 'US', 0, 13335, 'vpp');
 SELECT count() FROM gencore.flows;
+INSERT INTO gencore.nat_events (ts, device_id, event, ip_version, proto, vrf, src_addr, src_port, nat_src_addr, nat_src_port, dst_addr, dst_port, nat_dst_addr, nat_dst_port, pool_id, limit, exporter)
+VALUES (now64(3), 'dev-1', 'create', 4, 6, 0, toIPv6('192.168.1.10'), 51000, toIPv6('203.0.113.5'), 40000, toIPv6('::'), 0, toIPv6('::'), 0, 0, 0, 'vpp');
+SELECT src_addr, src_port FROM gencore.nat_events WHERE nat_src_addr = toIPv6('203.0.113.5') AND nat_src_port = 40000;
 SELECT app, sum(bytes) FROM gencore.app_stats_1m GROUP BY app;
 "
 echo "ClickHouse schema OK"

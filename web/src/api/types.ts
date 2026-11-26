@@ -341,6 +341,33 @@ export interface HardwareInfo {
   plan_error?: string
 }
 
+/** One NAT translation from the NAT event log (ADR-0039). */
+export interface NATTranslation {
+  start: number
+  /** 0 while the translation is open (or its removal is not logged yet). */
+  end: number
+  proto: number
+  inside: string
+  inside_port: number
+  public: string
+  public_port: number
+  dst: string
+  dst_port: number
+  /** Last packet of the matching session; 0 when unknown. */
+  last_packet: number
+  sni: string
+  app: string
+  client_host: string
+  client_mac: string
+  client_user: string
+}
+
+export interface NATLogPage {
+  translations: NATTranslation[]
+  from: number
+  to: number
+}
+
 export interface AnalyticsSession {
   session_id: string
   start: number

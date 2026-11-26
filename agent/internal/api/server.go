@@ -101,6 +101,7 @@ type AnalyticsSource interface {
 	Alerts(ctx context.Context, f analytics.Filter) ([]analytics.AlertDetail, error)
 	Clients(ctx context.Context, f analytics.Filter) ([]analytics.ClientStat, error)
 	ClientDetail(ctx context.Context, ip, window string) (*analytics.ClientDetail, error)
+	NATLog(ctx context.Context, f analytics.NATFilter) ([]analytics.NATTranslation, error)
 }
 
 // DataplaneSource returns a (cached) VPP stats snapshot; *vppmetrics.Exporter implements it.

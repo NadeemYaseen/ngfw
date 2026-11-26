@@ -358,6 +358,17 @@ WITH
            argMax(user, updated_at) AS usr, argMax(device_type, updated_at) AS dtype
     FROM client_identity WHERE device_id = {device:String} GROUP BY ip
   ),
+  -- NAT translations from the NAT event log (ADR-0039): flowprobe observes the inside interface,
+  -- so a flow carries no post-NAT tuple; the session create event of the same inside endpoint
+  -- supplies it. The latest create wins when an inside port is reused within the window.
+  natlog AS (
+    SELECT src_addr AS n_addr, src_port AS n_port, proto AS n_proto,
+           argMax(nat_src_addr, ts) AS n_saddr, argMax(nat_src_port, ts) AS n_sport
+    FROM nat_events
+    WHERE device_id = {device:String} AND event = 'create'
+      AND ts >= fromUnixTimestamp64Milli({now_ms:Int64}) - toIntervalSecond({lookback:UInt32}) - toIntervalMinute(15)
+    GROUP BY n_addr, n_port, n_proto
+  ),
   alerts AS (
     SELECT
       if((src_addr, src_port) <= (dst_addr, dst_port), src_addr, dst_addr) AS e1a,
@@ -377,7 +388,8 @@ SELECT
   if(p.in_zone != '', p.in_zone, f.in_zone), if(p.out_zone != '', p.out_zone, f.out_zone),
   f.vrf, f.ip_version, f.proto,
   f.c_addr, f.s_addr, f.c_port, f.s_port,
-  if(p.nat_src_addr != toIPv6('::'), p.nat_src_addr, f.nat_src_addr), if(p.nat_src_port != 0, p.nat_src_port, f.nat_src_port),
+  multiIf(p.nat_src_addr != toIPv6('::'), p.nat_src_addr, f.nat_src_addr != toIPv6('::'), f.nat_src_addr, n.n_saddr),
+  multiIf(p.nat_src_port != 0, p.nat_src_port, f.nat_src_port != 0, f.nat_src_port, n.n_sport),
   if(p.nat_dst_addr != toIPv6('::'), p.nat_dst_addr, f.nat_dst_addr), if(p.nat_dst_port != 0, p.nat_dst_port, f.nat_dst_port),
   if(p.rule_id != '', p.rule_id, f.rule_id) AS rid,
   transform(rid, {rule_ids:Array(String)}, {rule_name:Array(String)}, ''),
@@ -393,6 +405,7 @@ SELECT
 FROM fresh AS f
 LEFT JOIN prev AS p ON p.session_id = f.key
 LEFT JOIN ident AS i ON i.ip = f.c_addr
+LEFT JOIN natlog AS n ON n.n_addr = f.c_addr AND n.n_port = f.c_port AND n.n_proto = f.proto
 LEFT JOIN alerts AS a ON a.e1a = if((f.c_addr, f.c_port) <= (f.s_addr, f.s_port), f.c_addr, f.s_addr)
   AND a.e1p = if((f.c_addr, f.c_port) <= (f.s_addr, f.s_port), f.c_port, f.s_port)
   AND a.e2a = if((f.c_addr, f.c_port) <= (f.s_addr, f.s_port), f.s_addr, f.c_addr)
