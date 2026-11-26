@@ -8,10 +8,24 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0030. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
-- **Next actions (Demo A, agreed 2026-11-25):** VPP renderer (AGT-03) → firewall and NAT
-  compilers (FW-02, FW-03) → live flows → scripted KVM demo with Central. Management-page polish
-  waits.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04. ADRs 0001–0033. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
+- **Demo state (2026-11-26).**
+  - **Demo A** (Central manages a VPP firewall) runs end to end on one machine:
+    `tools/demo/demo-a.sh`. Verified on a fresh Ubuntu VM.
+  - **Demo B on the same script:**
+    - `apps`: gdpi (nDPI 5.0 in VPP) classifies TLS by SNI and HTTP by Host, and the results
+      reach ClickHouse and the dashboard;
+    - `ids`: Suricata 8.0.8 on a VPP mirror detects attacks, and the alerts reach `ids_alerts`
+      and the Threats page.
+  - **Not yet in the demos:** blocking on apps or signatures (DPI-04, IDS-02/03).
+  - **KVM lab** (`tools/lab`, nested KVM on .59): the agent programs VPP on DPDK virtio, and
+    the smoke test passes.
+  - ADRs 0001–0033.
+- **Next actions (Demo B, proposed):**
+  1. The agent supervises Suricata and renders its config (IDS-03).
+  2. App-based allow/deny (DPI-04: gdpi result in buffer metadata, gfw consults it).
+  3. gsteer and memif inline IPS (IDS-02).
+  4. Product owner: Q14, the nDPI licence path (ADR-0031).
 - **Next actions (backlog):**
   1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
   2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
