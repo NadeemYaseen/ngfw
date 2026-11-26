@@ -31,7 +31,7 @@ Update at the end of every working session. Newest entry first.
      path (ADR-0031).
   2. IDS-03: memif transport works (2.96 Gbit/s inline on the lab vs 1.84 on TAP); next are
      several queues and workers, CPUs from the hardware profile (IDS-01), then PERF-04 on
-     LAB-01. Fail-open is 300 ms against IDS-02's 100 ms target.
+     LAB-01. Fail-open now meets the 100 ms target (ADR-0035 addendum).
   3. `drop_on_severity` through the ruleset manager (IDS-07). The UI's IPS profile page
      (UI-07) can offer mode ips now.
   4. Alert deduplication in ClickHouse (ADR-0036 delivers at least once).

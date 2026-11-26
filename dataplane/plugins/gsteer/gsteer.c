@@ -141,7 +141,7 @@ gsteer_sum_counters (gsteer_main_t *gm, gsteer_counters_t *sum)
     }
 }
 
-/* Heartbeat: a small UDP packet through Suricata every 100 ms while gsteer has a transport. Its
+/* Heartbeat: a small UDP packet through Suricata every 25 ms while gsteer has a transport. Its
  * echo keeps gsteer "healthy" when there is no traffic, so a timeout means a verdict. */
 static uword
 gsteer_heartbeat_process (vlib_main_t *vm, vlib_node_runtime_t *rt, vlib_frame_t *f)

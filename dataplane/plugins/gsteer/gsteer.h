@@ -27,8 +27,8 @@
 #define GSTEER_BUFFER_F_DONE VNET_BUFFER_F_AVAIL8
 
 #define GSTEER_DEFAULT_TIMEOUT_MS 200
-#define GSTEER_HEARTBEAT_INTERVAL 0.1
-#define GSTEER_HEALTH_WINDOW	  0.3
+#define GSTEER_HEARTBEAT_INTERVAL 0.025
+#define GSTEER_HEALTH_WINDOW	  0.1
 /* The timeout ring per thread is ordered by deadline, and an original waiting out a drop verdict
  * holds its head for the timeout, so the ring covers packets per second x timeout (256k: 1.3 M
  * packets/s per thread at 200 ms). What is really parked is bounded by GSTEER_MAX_PARKED. */

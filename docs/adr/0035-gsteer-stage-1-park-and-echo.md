@@ -194,3 +194,15 @@ Facts that shape stage 1:
 - **Still open (IDS-03).** Several queues per memif for more Suricata workers, mempool sizing,
   memif as the default once the hardware profile reserves Suricata's CPUs (IDS-01), and
   reloads without packet loss.
+
+## Addendum 2026-11-26: faster fail-open
+
+- The heartbeat is now every 25 ms and the health window 100 ms (were 100 ms and 300 ms).
+- Measured on the lab (TAP transport, 10 ms ping stream, Suricata killed with SIGKILL):
+  - 300 of 300 pings were answered;
+  - six packets in flight were held until their 200 ms verdict timeout and then released
+    (`released_unhealthy`), so the worst added latency was 200 ms;
+  - later packets bypassed inspection (`bypass_unhealthy`) within the 100 ms window. That
+    meets IDS-02's 100 ms target for new traffic.
+- Under iperf3 load nothing was falsely judged down: `bypass_unhealthy` and
+  `released_unhealthy` stayed 0, because real echoes keep the health fresh.

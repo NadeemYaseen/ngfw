@@ -23,7 +23,7 @@ type FirewallSource interface {
 type Inspection struct {
 	Available  bool                 `json:"available" jsonschema:"description=VPP has the gsteer plugin; without it ids-mode profiles use the SPAN mirror (ADR-0033) and ips mode cannot be committed"`
 	Transport  bool                 `json:"transport" jsonschema:"description=The TAP pair to Suricata is set up: some zone is inspected"`
-	Healthy    bool                 `json:"healthy" jsonschema:"description=Suricata passed a packet or heartbeat in the last 300 ms"`
+	Healthy    bool                 `json:"healthy" jsonschema:"description=Suricata passed a packet or heartbeat in the last 100 ms"`
 	FailClosed bool                 `json:"fail_closed" jsonschema:"description=While Suricata is down inline traffic is dropped (true) or forwarded uninspected (false)"`
 	TimeoutMs  uint32               `json:"timeout_ms" jsonschema:"description=Verdict timeout: an original whose copy Suricata did not pass in time is dropped"`
 	Interfaces []InspectedInterface `json:"interfaces"`

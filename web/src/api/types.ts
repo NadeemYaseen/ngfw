@@ -530,7 +530,7 @@ export interface Inspection {
   available: boolean
   /** Some zone is inspected through gsteer. */
   transport: boolean
-  /** Suricata passed a packet or heartbeat in the last 300 ms. */
+  /** Suricata passed a packet or heartbeat in the last 100 ms. */
   healthy: boolean
   fail_closed: boolean
   timeout_ms: number

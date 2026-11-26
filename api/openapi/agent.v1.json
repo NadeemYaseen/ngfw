@@ -5123,7 +5123,7 @@
           },
           "healthy": {
             "type": "boolean",
-            "description": "Suricata passed a packet or heartbeat in the last 300 ms"
+            "description": "Suricata passed a packet or heartbeat in the last 100 ms"
           },
           "fail_closed": {
             "type": "boolean",
