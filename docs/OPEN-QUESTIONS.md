@@ -18,6 +18,13 @@ Answers go here with date; resolved items move to the bottom.
     service. This is hardware, not software licensing; development uses SoftHSM2 until then.
 13. **Root key officers** (ADR-0019): name three people at Gencore to hold the TUF root keys and
     attend the yearly key ceremony.
+14. **nDPI licence change (ADR-0031)**: nDPI 6.0 (2026-08) made its TLS, QUIC, DNS and DHCP
+    dissectors "dual-licensed": for-profit products must buy an ntop licence to use them. We
+    pinned nDPI 5.0, the last release that is LGPL-3.0 throughout. Longer term, choose one:
+    (a) stay on 5.0 and maintain those four dissectors ourselves (LGPL, published);
+    (b) write Gencore TLS/QUIC/DNS/DHCP metadata extractors and use 6.x's LGPL core;
+    (c) license from ntop, which needs an exception to "nothing that must be bought".
+    Recommendation: (a) now, (b) as TLS inspection work starts.
 
 ## Resolved
 

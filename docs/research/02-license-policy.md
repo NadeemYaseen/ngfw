@@ -27,7 +27,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | FD.io VPP | 26.06 (track 26.10) | Apache-2.0 | core of gencore-dp; our plugins link against it | approved |
 | DPDK | 25.11 (as bundled by VPP 26.02+) | BSD-3-Clause | VPP driver backend | approved |
 | rdma-core | 60.x | (BSD-2 OR GPL-2.0) dual | VPP rdma plugin (Mellanox) | approved (BSD option) |
-| nDPI (libndpi) | 4.14+ / 5.x | LGPL-3.0-or-later | **dynamic link** from gdpi plugin | approved with constraint |
+| nDPI (libndpi) | **5.0 only** (ADR-0031) | LGPL-3.0-or-later | **dynamic link** from gdpi plugin; 6.x excluded: its TLS/QUIC/DNS/DHCP dissectors are ntop dual-licensed (for-profit use needs a commercial licence) | approved with constraint |
 | vpp-ndpi (reference code) | git (2026) | Apache-2.0 | code may be borrowed with NOTICE attribution | approved as reference |
 | sfw (justindthomas) | git | LGPL-3.0 OR GPL-3.0 | **reference only**, no code copy | reference only |
 | TRex | latest | Apache-2.0 | lab traffic generator (not shipped) | approved |

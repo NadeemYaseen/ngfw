@@ -2,7 +2,8 @@
 VPP_TAG=v26.10
 VPP_REPO=https://github.com/FDio/vpp
 # DPDK is vendored by the VPP build (external/ in the VPP tree) — version comes from VPP_TAG (26.x → DPDK 25.11).
-NDPI_TAG=6.0
+# nDPI: 5.0 only (ADR-0031): 6.x makes the TLS/QUIC/DNS/DHCP dissectors dual-licensed (commercial for for-profit use)
+NDPI_TAG=5.0
 NDPI_REPO=https://github.com/ntop/nDPI
 SURICATA_TAG=suricata-8.0.8
 SURICATA_REPO=https://github.com/OISF/suricata
