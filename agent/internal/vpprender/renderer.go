@@ -38,10 +38,12 @@ type Options struct {
 	OnDrift func(ops []Op)
 	// Flows enables flow export to the agent's collector (ADR-0029).
 	Flows FlowOptions
-	// OnIDSCreated is called after a reconcile that (re)created the IDS mirror TAP: an IDS engine
-	// already capturing on the previous TAP must reopen it (af-packet stays bound to the deleted
-	// interface; lab run 2026-11-26, ADR-0033 addendum). It runs with the renderer's lock held, so
-	// it must return quickly and not call back into the renderer.
+	// OnIDSCreated is called after a reconcile outside a commit (VPP reconnect, drift repair) that
+	// (re)created the IDS capture TAPs (the SPAN mirror or the gsteer pair): an IDS engine already
+	// capturing on the previous TAP must reopen it (af-packet stays bound to the deleted interface;
+	// lab run 2026-11-26, ADR-0033 addendum). In a commit the engine pipeline restarts the engine
+	// itself (CaptureGen). It runs with the renderer's lock held, so it must return quickly and
+	// not call back into the renderer.
 	OnIDSCreated func()
 }
 
@@ -65,6 +67,8 @@ type Renderer struct {
 	zones    atomic.Pointer[map[string]string]
 	origins  atomic.Pointer[appliedRules]
 	noDPI    atomic.Bool // warned that DPI is configured but VPP has no gdpi plugin
+	gsteer   atomic.Int32 // VPP had gsteer at the last reconcile: 0 not known yet, 1 no, 2 yes
+	capGen   atomic.Uint64 // incremented whenever the IDS capture TAPs are (re)created
 
 	opsTotal    prometheus.Counter
 	driftTotal  prometheus.Counter
@@ -97,7 +101,7 @@ func (r *Renderer) DryRun(_ context.Context, desired *appconfig.Config) (appconf
 func (r *Renderer) Apply(ctx context.Context, desired, _ *appconfig.Config) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, err := r.reconcile(ctx, desired); err != nil {
+	if _, err := r.reconcile(ctx, desired, true); err != nil {
 		return err
 	}
 	r.running = desired
@@ -112,7 +116,7 @@ func (r *Renderer) Resync(ctx context.Context) ([]Op, error) {
 	if r.running == nil {
 		return nil, nil
 	}
-	return r.reconcile(ctx, r.running)
+	return r.reconcile(ctx, r.running, false)
 }
 
 // SetRunning records the running document without applying it (agent start-up, before VPP is
@@ -139,6 +143,22 @@ func (r *Renderer) Zone(name string) string {
 	return (*m)[name]
 }
 
+// Gsteer reports whether VPP had the gsteer plugin at the last reconcile, so Suricata captures
+// the gsteer TAP pair rather than the SPAN mirror (ADR-0035). The VPP renderer applies before the
+// engines in a commit. known is false until a reconcile has read VPP back.
+func (r *Renderer) Gsteer() (on, known bool) {
+	v := r.gsteer.Load()
+	return v == 2, v != 0
+}
+
+// CaptureGen counts the (re)creations of the IDS capture TAPs. An IDS engine that last started
+// at an older count captures on deleted interfaces and must restart, not reload.
+func (r *Renderer) CaptureGen() uint64 { return r.capGen.Load() }
+
+// GsteerPlugin is where the gencore-vpp-plugin-gsteer package installs the plugin: before VPP was
+// read back, its presence is the best guess of what VPP loads.
+const GsteerPlugin = "/usr/lib/x86_64-linux-gnu/vpp_plugins/gsteer_plugin.so"
+
 // Status returns the last reconcile result.
 func (r *Renderer) Status() Status {
 	r.mu.Lock()
@@ -146,7 +166,7 @@ func (r *Renderer) Status() Status {
 	return r.status
 }
 
-func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []Op, err error) {
+func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit bool) (ops []Op, err error) {
 	defer func() {
 		r.status.LastReconcile = time.Now()
 		r.status.Operations = len(ops)
@@ -167,8 +187,11 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []
 			r.observed.Store(&obs)
 			r.zones.Store(&zones)
 			r.origins.Store(newAppliedRules(cfg, want))
-			if r.opts.OnIDSCreated != nil && slices.ContainsFunc(ops, func(o Op) bool { return o.Kind == OpAddIDS }) {
-				r.opts.OnIDSCreated()
+			if slices.ContainsFunc(ops, func(o Op) bool { return o.Kind == OpAddIDS || o.Kind == OpAddIPS }) {
+				r.capGen.Add(1)
+				if !commit && r.opts.OnIDSCreated != nil {
+					r.opts.OnIDSCreated()
+				}
 			}
 		}
 	}()
@@ -187,6 +210,14 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config) (ops []
 		if cur.NoDPI && len(want.AppRules) > 0 {
 			// Without gdpi a deny-with-apps rule would silently not be enforced (ADR-0034).
 			return ops, appconfig.Problems{problem("/policy/rules", "dataplane.app_needs_gdpi", "rules match applications, but VPP has no gdpi plugin (gencore-vpp-plugin-gdpi); install it or remove the apps from the rules")}
+		}
+		if cur.NoSteer {
+			r.gsteer.Store(1)
+		} else {
+			r.gsteer.Store(2)
+		}
+		if probs := lowerInspection(want, cur.NoSteer); probs != nil {
+			return ops, probs
 		}
 		if cur.NoDPI && len(want.DPI) > 0 && !r.noDPI.Swap(true) {
 			r.log.Warn("DPI is configured but VPP has no gdpi plugin (gencore-vpp-plugin-gdpi); applications are not classified")

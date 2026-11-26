@@ -175,24 +175,33 @@ func Compile(cfg *appconfig.Config, ports map[string]Port) (*State, appconfig.Pr
 	return st, probs
 }
 
-// compileIDS mirrors the interfaces of the zones that enabled rules with an ids-mode IPS
-// profile connect (ADR-0033): stage 1 copies whole interfaces, not single rules, and skips NAT
-// outside interfaces so Suricata sees each connection once, with inside addresses.
+// compileIDS selects the interfaces Suricata inspects: those of the zones that enabled allow
+// rules with an IPS profile connect, in copy mode for ids-mode profiles and inline for ips mode
+// (inline wins). Stage 1 inspects whole interfaces, not single rules, and skips NAT outside
+// interfaces so Suricata sees each connection once, with inside addresses (ADR-0033, ADR-0035).
+// The result is gsteer's (IPS.Steer); lowerInspection turns copy mode into the SPAN mirror when
+// VPP has no gsteer.
 func compileIDS(cfg *appconfig.Config, st *State) {
 	if cfg.Policy == nil {
 		return
 	}
-	mode := map[string]string{}
+	mode := map[string]SteerMode{}
 	for _, p := range cfg.Security.IPSProfiles {
-		mode[p.Name] = p.Mode
+		switch p.Mode {
+		case "ids":
+			mode[p.Name] = SteerCopy
+		case "ips":
+			mode[p.Name] = SteerInline
+		}
 	}
-	zones := map[string]bool{}
+	zones := map[string]SteerMode{}
 	for _, r := range cfg.Policy.Rules {
-		if !r.Enabled || r.IPSProfile == "" || mode[r.IPSProfile] != "ids" || r.Action != policy.ActionAllow {
+		m := mode[r.IPSProfile]
+		if !r.Enabled || m == SteerOff || r.Action != policy.ActionAllow {
 			continue
 		}
 		for _, z := range append(slices.Clone(r.From), r.To...) {
-			zones[z] = true
+			zones[z] = max(zones[z], m)
 		}
 	}
 	if len(zones) == 0 {
@@ -202,11 +211,29 @@ func compileIDS(cfg *appconfig.Config, st *State) {
 		if st.NAT.Outputs[n] {
 			continue
 		}
-		if zones[policy.AnyZone] || zones[st.Zones[n]] {
-			st.IDS.Mirror[n] = true
+		if m := max(zones[policy.AnyZone], zones[st.Zones[n]]); m != SteerOff {
+			st.IPS.Steer[n] = m
 		}
 	}
-	st.IDS.Enabled = len(st.IDS.Mirror) > 0
+	st.IPS.Enabled = len(st.IPS.Steer) > 0
+}
+
+// lowerInspection fits the inspection to the data plane: gsteer if VPP has it, else the SPAN
+// mirror of ADR-0033 for copy mode. Inline mode needs gsteer: an error then.
+func lowerInspection(want *State, noSteer bool) appconfig.Problems {
+	if !noSteer {
+		return nil
+	}
+	for _, n := range sortedKeys(want.IPS.Steer) {
+		if want.IPS.Steer[n] == SteerInline {
+			return appconfig.Problems{problem("/security/ips_profiles", "dataplane.ips_needs_gsteer",
+				"inline IPS on %s needs VPP's gsteer plugin (gencore-vpp-plugin-gsteer), which is not loaded; use an ids-mode profile or install the plugin", n)}
+		}
+		want.IDS.Mirror[n] = true
+	}
+	want.IDS.Enabled = len(want.IDS.Mirror) > 0
+	want.IPS = IPSSteer{Steer: map[string]SteerMode{}}
+	return nil
 }
 
 // compileDPI enables gdpi where flowprobe observes: every data-plane interface except NAT

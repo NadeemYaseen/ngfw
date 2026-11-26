@@ -41,6 +41,11 @@ type Output struct {
 	// left untouched.
 	Enabled bool
 	Files   []File
+	// Restart asks for a restart rather than a reload, even when the files did not change (an
+	// engine bound to interfaces that were recreated). Applied, if set, is called once the
+	// engine runs the output.
+	Restart bool
+	Applied func()
 }
 
 // Context is passed to engines while rendering.
@@ -214,11 +219,21 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 		}
 		changed = append(changed, f)
 	}
+	done := func() {
+		if out.Applied != nil {
+			out.Applied()
+		}
+	}
 	if len(changed) == 0 {
 		// Files match; make sure the engine runs (idempotent start).
-		if err := p.opts.Services.Start(cctx, e.Unit()); err != nil {
-			return fmt.Errorf("start %s: %w", e.Unit(), err)
+		act, verb := p.opts.Services.Start, "start"
+		if out.Restart {
+			act, verb = p.opts.Services.Restart, "restart"
 		}
+		if err := act(cctx, e.Unit()); err != nil {
+			return fmt.Errorf("%s %s: %w", verb, e.Unit(), err)
+		}
+		done()
 		return nil
 	}
 	restore := func() {
@@ -234,14 +249,19 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 		restore()
 		return err
 	}
-	if err := p.opts.Services.ReloadOrRestart(cctx, e.Unit()); err != nil {
+	act, verb := p.opts.Services.ReloadOrRestart, "reload"
+	if out.Restart {
+		act, verb = p.opts.Services.Restart, "restart"
+	}
+	if err := act(cctx, e.Unit()); err != nil {
 		restore()
 		rctx, rcancel := context.WithTimeout(context.Background(), p.opts.Timeout)
 		defer rcancel()
-		_ = p.opts.Services.ReloadOrRestart(rctx, e.Unit())
-		return fmt.Errorf("reload %s: %w", e.Unit(), err)
+		_ = act(rctx, e.Unit())
+		return fmt.Errorf("%s %s: %w", verb, e.Unit(), err)
 	}
-	p.log.Info("engine configuration applied", "engine", e.Name(), "files", len(changed))
+	done()
+	p.log.Info("engine configuration applied", "engine", e.Name(), "files", len(changed), "restart", out.Restart)
 	return nil
 }
 

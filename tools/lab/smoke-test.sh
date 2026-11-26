@@ -10,6 +10,8 @@
 #      (ADR-0034)
 #   7. when the agent runs gencore-suricata: two demo attacks raise IDS alerts that reach the
 #      agent's EVE consumer (ADR-0033)
+#   8. with gsteer and an inline profile: Suricata drops a request its drop rule matches, and
+#      other requests pass (ADR-0035)
 # Exit non-zero on any failure. Run from the host after `lab.sh up` and `lab.sh provision`.
 set -uo pipefail
 
@@ -71,14 +73,16 @@ web() {
 }
 
 echo "== 6. application identification (gdpi, when installed)"
-if rsh appliance "sudo vppctl show gdpi" 2>/dev/null | grep -q 'enabled on'; then
+gd=$(rsh appliance "sudo vppctl show gdpi" 2>/dev/null || true)
+if grep -q 'enabled on' <<<"$gd"; then
   web
   code=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Host: www.github.com' http://$IP_WAN_server:8080/" || true)
   sleep 1
   apps=$(rsh appliance "sudo vppctl show gdpi summary" 2>/dev/null || true)
   if grep -q 'HTTP' <<<"$apps"; then ok "nDPI in VPP classified the HTTP session"; echo "$apps" | grep -E 'HTTP|flows:' | sed 's/^/       /'
   else bad "no HTTP application in show gdpi summary: $(echo "$apps" | head -3 | tr '\n' ' ')"; fi
-  if rsh appliance "sudo vppctl show gdpi app-policy" 2>/dev/null | grep -q 'deny'; then
+  ap=$(rsh appliance "sudo vppctl show gdpi app-policy" 2>/dev/null || true)
+  if grep -q 'deny' <<<"$ap"; then
     blocked=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Host: www.wikipedia.org' http://$IP_WAN_server:8080/" || true)
     if [ "$code" = 200 ] && [ "$blocked" != 200 ]; then ok "application control: GitHub HTTP $code, Wikipedia blocked (HTTP ${blocked:-none})"
       rsh appliance "sudo vppctl show gdpi app-policy" 2>/dev/null | grep -E 'blocked' | sed 's/^/       /'
@@ -106,6 +110,22 @@ if rsh appliance "systemctl is-active -q gencore-suricata" 2>/dev/null; then
   else bad "IDS alerts $before -> $after (want +2); journalctl -u gencore-suricata, /var/log/gencore-suricata/"; fi
 else
   echo "  SKIP gencore-suricata not running"
+fi
+
+echo "== 8. inline IPS (gsteer, when the profile is inline)"
+gst=$(rsh appliance "sudo vppctl show gsteer" 2>/dev/null || true) # not piped: grep -q + pipefail
+if grep -q ': inline' <<<"$gst"; then
+  web
+  pass=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 http://$IP_WAN_server:8080/" || true)
+  # Signature 9000101 (drop), written by tools/lab/provision/agent.sh.
+  dropped=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 http://$IP_WAN_server:8080/gencore-ips-test" || true)
+  st=$(rsh appliance "sudo vppctl show gsteer" 2>/dev/null || true)
+  if [ "$pass" = 200 ] && [ "$dropped" = 000 ] && grep -q 'Suricata healthy' <<<"$st"; then
+    ok "inline IPS: normal HTTP $pass, drop-rule request blocked"
+    grep -E '^ +(sent|released|dropped) ' <<<"$st" | sed 's/^/       /'
+  else bad "inline IPS: normal HTTP $pass (want 200), drop-rule request HTTP $dropped (want none); $(head -1 <<<"$st")"; fi
+else
+  echo "  SKIP gsteer not loaded or no inline interface"
 fi
 
 [ $fail -eq 0 ] && { echo "SMOKE TEST PASSED"; exit 0; } || { echo "SMOKE TEST FAILED"; exit 1; }

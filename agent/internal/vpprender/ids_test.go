@@ -2,6 +2,7 @@ package vpprender
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -19,21 +20,31 @@ func idsConfig(mode string) *appconfig.Config {
 	return cfg
 }
 
+func noSteer() *FakeDataplane {
+	fake := NewFakeDataplane("eth1", "eth2")
+	fake.Mutate(func(s *State) { s.NoSteer = true })
+	return fake
+}
+
+// Without gsteer, ids mode mirrors the zones' interfaces with SPAN (ADR-0033).
 func TestIDSMirror(t *testing.T) {
 	ctx := context.Background()
-	fake := NewFakeDataplane("eth1", "eth2")
+	fake := noSteer()
 	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }})
 	if err := r.Apply(ctx, idsConfig("ids"), nil); err != nil {
 		t.Fatal(err)
 	}
 	st, _ := fake.Dump(ctx)
-	if !st.IDS.Enabled || st.IDS.Mirror["eth2"] || len(st.IDS.Mirror) == 0 {
-		t.Fatalf("ids: %+v", st.IDS)
+	if !st.IDS.Enabled || st.IDS.Mirror["eth2"] || len(st.IDS.Mirror) == 0 || st.IPS.Enabled {
+		t.Fatalf("ids: %+v ips %+v", st.IDS, st.IPS)
 	}
 	for n := range st.IDS.Mirror {
 		if st.NAT.Outputs[n] {
 			t.Fatalf("NAT outside %s mirrored", n)
 		}
+	}
+	if on, known := r.Gsteer(); on || !known {
+		t.Errorf("Gsteer() = %t, %t without the plugin", on, known)
 	}
 	// Without the profile the mirror and the TAP go, in that order (the strict fake checks).
 	if err := r.Apply(ctx, natConfig(), nil); err != nil {
@@ -42,44 +53,99 @@ func TestIDSMirror(t *testing.T) {
 	if st, _ = fake.Dump(ctx); st.IDS.Enabled || len(st.IDS.Mirror) != 0 {
 		t.Fatalf("ids left: %+v", st.IDS)
 	}
+	// Inline IPS cannot fall back: the commit fails.
+	if err := r.Apply(ctx, idsConfig("ips"), nil); err == nil || !strings.Contains(err.Error(), "gsteer") {
+		t.Fatalf("ips without gsteer: %v", err)
+	}
+}
+
+// With gsteer, ids mode steers in copy mode and ips mode inline, NAT outside interfaces excepted
+// (ADR-0035); switching modes and removing the profile undo it in order.
+func TestIPSSteer(t *testing.T) {
+	ctx := context.Background()
+	fake := NewFakeDataplane("eth1", "eth2")
+	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }})
+	for _, c := range []struct {
+		mode string
+		want SteerMode
+	}{{"ids", SteerCopy}, {"ips", SteerInline}, {"ids", SteerCopy}} {
+		if err := r.Apply(ctx, idsConfig(c.mode), nil); err != nil {
+			t.Fatal(c.mode, err)
+		}
+		st, _ := fake.Dump(ctx)
+		if !st.IPS.Enabled || st.IDS.Enabled || len(st.IPS.Steer) == 0 {
+			t.Fatalf("%s: ips %+v ids %+v", c.mode, st.IPS, st.IDS)
+		}
+		for n, m := range st.IPS.Steer {
+			if st.NAT.Outputs[n] || m != c.want {
+				t.Fatalf("%s: %s steered %s (NAT outside %t)", c.mode, n, m, st.NAT.Outputs[n])
+			}
+		}
+	}
+	if on, known := r.Gsteer(); !on || !known {
+		t.Errorf("Gsteer() = %t, %t with the plugin", on, known)
+	}
+	if err := r.Apply(ctx, natConfig(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := fake.Dump(ctx); st.IPS.Enabled || len(st.IPS.Steer) != 0 {
+		t.Fatalf("ips left: %+v", st.IPS)
+	}
 }
 
 func TestIDSModes(t *testing.T) {
-	_, probs := Compile(idsConfig("ips"), fwPorts)
-	if !probs.HasErrors() {
-		t.Fatal("inline IPS must be refused until gsteer (IDS-02)")
+	for mode, code := range map[string]string{"ids": "dataplane.ids_mirror", "ips": "dataplane.ips_zones"} {
+		st, probs := Compile(idsConfig(mode), fwPorts)
+		if probs.HasErrors() {
+			t.Fatalf("%s refused: %v", mode, probs)
+		}
+		found := false
+		for _, p := range probs {
+			found = found || p.Code == code
+		}
+		if !found || !st.IPS.Enabled {
+			t.Fatalf("%s: want warning %s and inspection on: %v %+v", mode, code, probs, st.IPS)
+		}
 	}
-	st, probs := Compile(idsConfig("ids"), fwPorts)
-	if probs.HasErrors() {
-		t.Fatalf("ids mode refused: %v", probs)
-	}
+	cfg := idsConfig("ips")
+	cfg.Security.IPSProfiles[0].DropOnSeverity = 2
+	_, probs := Compile(cfg, fwPorts)
 	found := false
 	for _, p := range probs {
-		found = found || p.Code == "dataplane.ids_mirror"
+		found = found || p.Code == "dataplane.ips_severity_ignored"
 	}
-	if !found || !st.IDS.Enabled {
-		t.Fatalf("want a mirror warning and IDS on: %v %+v", probs, st.IDS)
+	if !found {
+		t.Errorf("drop_on_severity: no warning in %v", probs)
 	}
 }
 
-// A VPP restart recreates the TAP: the IDS engine must be told, so it captures on the new one.
+// A VPP restart recreates the TAPs: the IDS engine must be told, so it captures on the new ones.
+// In a commit the engine pipeline restarts it (CaptureGen); outside one the hook does.
 func TestIDSCreatedHook(t *testing.T) {
-	ctx := context.Background()
-	fake := NewFakeDataplane("eth1", "eth2")
-	created := 0
-	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil },
-		OnIDSCreated: func() { created++ }})
-	if err := r.Apply(ctx, idsConfig("ids"), nil); err != nil {
-		t.Fatal(err)
-	}
-	if created != 1 {
-		t.Fatalf("first apply: hook called %d times", created)
-	}
-	if _, err := r.Resync(ctx); err != nil || created != 1 {
-		t.Fatalf("no-op resync: hook called %d times (err %v)", created, err)
-	}
-	fake = NewFakeDataplane("eth1", "eth2") // VPP restarted: empty again
-	if _, err := r.Resync(ctx); err != nil || created != 2 {
-		t.Fatalf("resync after restart: hook called %d times (err %v)", created, err)
+	for _, steer := range []bool{false, true} {
+		ctx := context.Background()
+		mk := func() *FakeDataplane {
+			if steer {
+				return NewFakeDataplane("eth1", "eth2")
+			}
+			return noSteer()
+		}
+		fake := mk()
+		created := 0
+		r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil },
+			OnIDSCreated: func() { created++ }})
+		if err := r.Apply(ctx, idsConfig("ids"), nil); err != nil {
+			t.Fatal(err)
+		}
+		if created != 0 || r.CaptureGen() != 1 {
+			t.Fatalf("gsteer %t, commit: hook %d (want 0), generation %d (want 1)", steer, created, r.CaptureGen())
+		}
+		if _, err := r.Resync(ctx); err != nil || created != 0 || r.CaptureGen() != 1 {
+			t.Fatalf("gsteer %t, no-op resync: hook %d, generation %d (err %v)", steer, created, r.CaptureGen(), err)
+		}
+		fake = mk() // VPP restarted: empty again
+		if _, err := r.Resync(ctx); err != nil || created != 1 || r.CaptureGen() != 2 {
+			t.Fatalf("gsteer %t, resync after restart: hook %d, generation %d (err %v)", steer, created, r.CaptureGen(), err)
+		}
 	}
 }

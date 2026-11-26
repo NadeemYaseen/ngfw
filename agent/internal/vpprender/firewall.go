@@ -69,8 +69,12 @@ func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
 		ipsMode: map[string]string{}}
-	for _, p := range cfg.Security.IPSProfiles {
+	for i, p := range cfg.Security.IPSProfiles {
 		c.ipsMode[p.Name] = p.Mode
+		if p.Mode == "ips" && p.DropOnSeverity > 0 {
+			c.probs = append(c.probs, warning(fmt.Sprintf("/security/ips_profiles/%d/drop_on_severity", i), "dataplane.ips_severity_ignored",
+				"IPS profile %q: drop_on_severity is not applied in stage 1; only rules whose action is drop drop traffic (ADR-0035)", p.Name))
+		}
 	}
 	for _, a := range pol.AddressObjects {
 		c.addrs[a.Name] = a
@@ -208,15 +212,16 @@ func (c *fwCompiler) checkUnsupported() {
 		if r.Schedule != "" {
 			refuse("schedule", "schedules")
 		}
-		// Stage-1 IDS mirrors the rule's zones to Suricata (ADR-0033); inline IPS needs gsteer.
+		// Stage 1 inspects the rule's zones through gsteer: copy for ids mode, inline for ips mode
+		// (ADR-0035); without gsteer ids mode falls back to the SPAN mirror (ADR-0033).
 		if r.IPSProfile != "" {
 			switch {
-			case c.ipsMode[r.IPSProfile] != "ids":
-				refuse("ips_profile", "inline IPS (mode ips; use mode ids for detection)")
 			case r.Action != policy.ActionAllow:
 				c.probs = append(c.probs, warning(path+"/ips_profile", "dataplane.ids_unused", "rule %q: an IPS profile on a %s rule inspects nothing", r.Name, r.Action))
+			case c.ipsMode[r.IPSProfile] == "ips":
+				c.probs = append(c.probs, warning(path+"/ips_profile", "dataplane.ips_zones", "rule %q: stage-1 IPS inspects all traffic of the rule's zones inline, not only this rule's; Suricata drops what drop rules match", r.Name))
 			default:
-				c.probs = append(c.probs, warning(path+"/ips_profile", "dataplane.ids_mirror", "rule %q: stage-1 IDS inspects all traffic of the rule's zones (a mirror), not only this rule's; it detects, it does not drop", r.Name))
+				c.probs = append(c.probs, warning(path+"/ips_profile", "dataplane.ids_mirror", "rule %q: stage-1 IDS inspects all traffic of the rule's zones (a copy), not only this rule's; it detects, it does not drop", r.Name))
 			}
 		}
 		for _, field := range []struct {

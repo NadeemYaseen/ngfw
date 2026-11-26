@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 
@@ -29,6 +30,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/lcp"
 	nat "github.com/gencore/ngfw/agent/internal/vppapi/nat44_ed"
 	"github.com/gencore/ngfw/agent/internal/vppapi/nat_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/gsteer"
 	"github.com/gencore/ngfw/agent/internal/vppapi/span"
 	"github.com/gencore/ngfw/agent/internal/vppapi/tapv2"
 )
@@ -57,6 +59,9 @@ type GoVPP struct {
 	hasExport bool
 	idsIdx    interface_types.InterfaceIndex
 	hasIDS    bool
+	// gsteer TAP pair (ADR-0035): [0] to Suricata, [1] back.
+	ipsIdx [2]interface_types.InterfaceIndex
+	hasIPS [2]bool
 }
 
 // aclIndex returns the VPP acl_index of an owned ACL tag.
@@ -167,7 +172,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		return nil, fmt.Errorf("sw_interface_dump: %w", err)
 	}
 	index, names := map[string]interface_types.InterfaceIndex{}, map[interface_types.InterfaceIndex]string{}
-	g.hasExport, g.hasIDS = false, false
+	g.hasExport, g.hasIDS, g.hasIPS = false, false, [2]bool{}
 	for _, d := range all {
 		if d.Tag == ExportTag {
 			g.exportIdx, g.hasExport = d.SwIfIndex, true
@@ -175,6 +180,10 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		}
 		if d.Tag == IDSTag {
 			g.idsIdx, g.hasIDS = d.SwIfIndex, true
+			continue
+		}
+		if k := slices.Index([]string{IPSTxTag, IPSRxTag}, d.Tag); k >= 0 {
+			g.ipsIdx[k], g.hasIPS[k] = d.SwIfIndex, true
 			continue
 		}
 		if name, ok := strings.CutPrefix(d.Tag, TagPrefix); ok {
@@ -339,6 +348,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpIDS(ctx, st); err != nil {
 		return nil, err
 	}
+	if err := g.dumpSteer(ctx, st); err != nil {
+		return nil, err
+	}
 
 	tables := []uint32{0}
 	ts, err := ipc.IPTableDump(ctx, &ip.IPTableDump{})
@@ -486,6 +498,19 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 			return fmt.Errorf("ids tap: %w", err)
 		}
 		g.hasIDS = false
+		return nil
+	case OpAddIPS:
+		return g.addIPS(ctx)
+	case OpDelIPS:
+		return g.delIPS(ctx)
+	case OpSetSteer:
+		sw, err := g.idx(op.Interface.Name)
+		if err != nil {
+			return err
+		}
+		if _, err := gsteer.NewServiceClient(g.conn).GsteerInterfaceSet(ctx, &gsteer.GsteerInterfaceSet{SwIfIndex: sw, Mode: gsteer.GsteerMode(op.Steer)}); err != nil {
+			return fmt.Errorf("gsteer %s %s: %w", op.Interface.Name, op.Steer, err)
+		}
 		return nil
 	case OpAddMirror, OpDelMirror:
 		sw, err := g.idx(op.Interface.Name)
@@ -1157,6 +1182,80 @@ func (g *GoVPP) addIDS(ctx context.Context) error {
 	g.idsIdx, g.hasIDS = r.SwIfIndex, true
 	_, err = interfaces.NewServiceClient(g.conn).SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: r.SwIfIndex, Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP})
 	return err
+}
+
+// addIPS creates the gsteer TAP pair (no address, no table, admin up; host ends gc-ips0 and
+// gc-ips1 in the dataplane netns, where Suricata runs af-packet in copy-mode ips) and points
+// gsteer's transport at it (ADR-0035). Either TAP left from an earlier attempt is reused.
+func (g *GoVPP) addIPS(ctx context.Context) error {
+	tc := tapv2.NewServiceClient(g.conn)
+	for k, spec := range []struct {
+		id   uint32
+		host string
+		tag  string
+	}{{ipsTxTapID, IPSTxHostIf, IPSTxTag}, {ipsRxTapID, IPSRxHostIf, IPSRxTag}} {
+		if g.hasIPS[k] {
+			continue
+		}
+		r, err := tc.TapCreateV3(ctx, &tapv2.TapCreateV3{ID: spec.id, UseRandomMac: true, NumRxQueues: 1, NumTxQueues: 1,
+			TxRingSz: 1024, RxRingSz: 1024, HostNamespaceSet: true, HostNamespace: g.Netns, HostIfNameSet: true, HostIfName: spec.host, Tag: spec.tag})
+		if err != nil {
+			return fmt.Errorf("ips tap %s: %w", spec.host, err)
+		}
+		g.ipsIdx[k], g.hasIPS[k] = r.SwIfIndex, true
+		if _, err := interfaces.NewServiceClient(g.conn).SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: r.SwIfIndex, Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP}); err != nil {
+			return err
+		}
+	}
+	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1]}); err != nil {
+		return fmt.Errorf("gsteer transport: %w", err)
+	}
+	return nil
+}
+
+// delIPS clears gsteer's transport and deletes the TAP pair.
+func (g *GoVPP) delIPS(ctx context.Context) error {
+	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: ^interface_types.InterfaceIndex(0), RxSwIfIndex: ^interface_types.InterfaceIndex(0)}); err != nil {
+		return fmt.Errorf("gsteer transport: %w", err)
+	}
+	for k := range g.ipsIdx {
+		if !g.hasIPS[k] {
+			continue
+		}
+		if _, err := tapv2.NewServiceClient(g.conn).TapDeleteV2(ctx, &tapv2.TapDeleteV2{SwIfIndex: g.ipsIdx[k]}); err != nil {
+			return fmt.Errorf("ips tap: %w", err)
+		}
+		g.hasIPS[k] = false
+	}
+	return nil
+}
+
+// dumpSteer reads gsteer's transport and steered interfaces; without the plugin it sets NoSteer.
+func (g *GoVPP) dumpSteer(ctx context.Context, st *State) error {
+	c := gsteer.NewServiceClient(g.conn)
+	s, err := c.GsteerStateGet(ctx, &gsteer.GsteerStateGet{})
+	if isUnknownMsg(err) {
+		st.NoSteer = true
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("gsteer_state_get: %w", err)
+	}
+	st.IPS.Enabled = g.hasIPS[0] && g.hasIPS[1] && s.TxSwIfIndex == g.ipsIdx[0] && s.RxSwIfIndex == g.ipsIdx[1]
+	is, err := c.GsteerInterfaceDump(ctx, &gsteer.GsteerInterfaceDump{})
+	if err != nil {
+		return fmt.Errorf("gsteer_interface_dump: %w", err)
+	}
+	ds, err := collect(is.Recv)
+	if err != nil {
+		return fmt.Errorf("gsteer_interface_dump: %w", err)
+	}
+	for _, d := range ds {
+		if n := g.Name(uint32(d.SwIfIndex)); n != "" && d.Mode != gsteer.GSTEER_API_MODE_OFF {
+			st.IPS.Steer[n] = SteerMode(d.Mode)
+		}
+	}
+	return nil
 }
 
 // dumpIDS reads the IDS TAP and the interfaces mirrored into it.

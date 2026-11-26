@@ -126,8 +126,13 @@ type State struct {
 	DPI map[string]bool
 	// NoDPI is read back: VPP has no gdpi plugin, so DPI is not programmed.
 	NoDPI bool
-	// IDS is the stage-1 intrusion-detection mirror (ADR-0033).
+	// IDS is the stage-1 intrusion-detection mirror (ADR-0033), used when VPP has no gsteer.
 	IDS IDSMirror
+	// IPS is inspection through gsteer (ADR-0035): copy (IDS) or inline (IPS) per interface.
+	IPS IPSSteer
+	// NoSteer is read back: VPP has no gsteer plugin. Copy-mode interfaces then use the SPAN
+	// mirror, and inline mode cannot be programmed.
+	NoSteer bool
 	// AppRules are the application rules gdpi re-verdicts flows with, by index (ADR-0034).
 	AppRules map[uint32]AppRule
 	// AppPolicy is, per gdpi interface and direction, the segment list gdpi walks (ADR-0034).
@@ -183,6 +188,45 @@ type IDSMirror struct {
 	Enabled bool
 	// Mirror are the interfaces copied into the IDS TAP.
 	Mirror map[string]bool
+}
+
+// Inspection through gsteer (IDS-02 stage 1, ADR-0035): a TAP pair whose host ends sit in the
+// dataplane netns. gsteer sends copies out of gc:ips:tx; Suricata (af-packet, copy-mode ips)
+// passes them to gc-ips1, whose receive path gsteer takes to release parked originals.
+const (
+	IPSTxTag    = TagPrefix + "ips:tx"
+	IPSRxTag    = TagPrefix + "ips:rx"
+	IPSTxHostIf = "gc-ips0"
+	IPSRxHostIf = "gc-ips1"
+	ipsTxTapID  = 4092
+	ipsRxTapID  = 4093
+)
+
+// SteerMode is how gsteer inspects an interface (gsteer.api gsteer_mode).
+type SteerMode uint8
+
+// Steering modes.
+const (
+	SteerOff    SteerMode = 0
+	SteerCopy   SteerMode = 1 // IDS: a copy to Suricata, the packet goes on at once
+	SteerInline SteerMode = 2 // IPS: the packet goes on when Suricata passes its copy
+)
+
+func (m SteerMode) String() string {
+	switch m {
+	case SteerCopy:
+		return "copy"
+	case SteerInline:
+		return "inline"
+	}
+	return "off"
+}
+
+// IPSSteer is the desired (or read back) gsteer state.
+type IPSSteer struct {
+	// Enabled is the TAP pair with gsteer's transport set to it.
+	Enabled bool
+	Steer   map[string]SteerMode
 }
 
 // Flow export to the agent's IPFIX collector (TEL-03, design 06 §3, ADR-0029): an export TAP whose
@@ -271,7 +315,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}}
+		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}}
 }
 
 // Clone returns a deep copy.
@@ -300,6 +344,11 @@ func (s *State) Clone() *State {
 	for k := range s.IDS.Mirror {
 		c.IDS.Mirror[k] = true
 	}
+	c.IPS.Enabled = s.IPS.Enabled
+	for k, v := range s.IPS.Steer {
+		c.IPS.Steer[k] = v
+	}
+	c.NoSteer = s.NoSteer
 	for k, v := range s.AppRules {
 		c.AppRules[k] = v
 	}

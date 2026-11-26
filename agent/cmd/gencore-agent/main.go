@@ -158,8 +158,31 @@ func run(args []string, stdout, stderr *os.File) int {
 	defer fwd.Close()
 	var applier configstore.Applier = configstore.NoopApplier{}
 	var pipeline *render.Pipeline
+	var vppRender *vpprender.Renderer
+	// Suricata's capture follows the VPP renderer, which applies first in a commit (ADR-0035).
+	// Suricata restarts (rather than reloads) when VPP recreated its capture TAPs since it last
+	// started: suricataGen is the capture generation it runs on.
+	var suricataGen atomic.Uint64
+	ids := idsHooks{
+		recreated: func() bool { return vppRender != nil && vppRender.CaptureGen() != suricataGen.Load() },
+		restarted: func() {
+			if vppRender != nil {
+				suricataGen.Store(vppRender.CaptureGen())
+			}
+		},
+	}
+	gsteerOn := func() bool {
+		if vppRender != nil {
+			if on, known := vppRender.Gsteer(); known {
+				return on
+			}
+		}
+		_, err := os.Stat(vpprender.GsteerPlugin)
+		return err == nil
+	}
 	if cfg.Renderers.Enabled {
-		pipeline, err = newRenderPipeline(cfg, log)
+		ids.gsteer = gsteerOn
+		pipeline, err = newRenderPipeline(cfg, log, ids)
 		if err != nil {
 			log.Error("cannot build renderer pipeline", "err", err)
 			return exitStartup
@@ -168,10 +191,9 @@ func run(args []string, stdout, stderr *os.File) int {
 	} else {
 		log.Warn("engine renderers disabled (renderers.enabled=false): commits are stored but not applied to engines")
 	}
-	var vppRender *vpprender.Renderer
 	var dpLink *dataplaneLink
 	if cfg.Dataplane.Enabled {
-		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus)
+		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted)
 		vppRender = dpLink.r
 		// VPP first: FRR, Kea and Unbound bind to the linux-cp interfaces it creates (ADR-0026 §4).
 		applier = configstore.Chain{vppRender, applier}
@@ -534,7 +556,7 @@ type dataplaneLink struct {
 	flows   bool
 }
 
-func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus) *dataplaneLink {
+func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted func()) *dataplaneLink {
 	ports := map[string]vpprender.Port{}
 	for name, p := range cfg.Dataplane.Ports {
 		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host}
@@ -554,8 +576,9 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			if !cfg.Renderers.Enabled {
 				return // the operator runs Suricata (Demo A script); it must reopen the TAP itself
 			}
-			// A Suricata already running captures on the previous TAP: restart it. A stopped one
-			// is left to the engine pipeline, which starts it after VPP in the same commit.
+			// Outside a commit (VPP restarted): a Suricata already running captures on the previous
+			// TAPs, restart it; a stopped one is left to the next commit. In a commit the engine
+			// pipeline restarts it (CaptureGen).
 			go func() {
 				unit := render.Suricata{}.Unit()
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -564,7 +587,8 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 					log.Warn("IDS mirror recreated but the IDS engine could not be restarted", "unit", unit, "err", err)
 					return
 				}
-				log.Info("IDS mirror recreated; IDS engine restarted to capture on it", "unit", unit)
+				idsRestarted()
+				log.Info("IDS capture TAPs recreated; IDS engine restarted to capture on them", "unit", unit)
 			}()
 		},
 		OnDrift: func(ops []vpprender.Op) {
@@ -604,7 +628,14 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 }
 
 // newRenderPipeline builds the engine renderers in application order: routing, services, VPN.
-func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger) (*render.Pipeline, error) {
+// idsHooks tie the Suricata engine to the VPP renderer (ADR-0035): which capture VPP uses, and
+// whether VPP recreated the capture TAPs since Suricata last started.
+type idsHooks struct {
+	gsteer, recreated func() bool
+	restarted         func()
+}
+
+func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*render.Pipeline, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -615,7 +646,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger) (*render.Pipeline,
 			render.Kea{HookDir: cfg.Renderers.KeaHookDir, LeaseFile: filepath.Join(cfg.DataDir, "kea", "dhcp4.leases")},
 			render.Unbound{RPZDir: filepath.Join(cfg.DataDir, "rpz")},
 			render.StrongSwan{},
-			render.Suricata{EVESocket: cfg.Telemetry.EVESocket},
+			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted},
 		},
 		Root:   cfg.Renderers.Root,
 		Runner: render.ExecRunner{},

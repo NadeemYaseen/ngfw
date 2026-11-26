@@ -165,6 +165,31 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del mirror %s: not mirrored", i.Name)
 		}
 		delete(st.IDS.Mirror, i.Name)
+	case OpAddIPS:
+		if st.NoSteer || st.IPS.Enabled {
+			return fmt.Errorf("add ips: no gsteer, or the tap pair exists")
+		}
+		st.IPS.Enabled = true
+	case OpDelIPS:
+		if len(st.IPS.Steer) > 0 {
+			return fmt.Errorf("del ips: interfaces still steered")
+		}
+		st.IPS = IPSSteer{Steer: map[string]SteerMode{}}
+	case OpSetSteer:
+		if st.NoSteer || !exists {
+			return fmt.Errorf("set steer %s: no gsteer, or missing interface", i.Name)
+		}
+		if op.Steer == SteerOff {
+			if st.IPS.Steer[i.Name] == SteerOff {
+				return fmt.Errorf("set steer %s off: not steered", i.Name)
+			}
+			delete(st.IPS.Steer, i.Name)
+			break
+		}
+		if !st.IPS.Enabled {
+			return fmt.Errorf("set steer %s: no transport", i.Name)
+		}
+		st.IPS.Steer[i.Name] = op.Steer
 	case OpAddNAT, OpDelNAT:
 		return f.natOp(op)
 	case OpSetACL:
@@ -238,6 +263,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if st.IDS.Mirror[i.Name] {
 			return fmt.Errorf("interface %s is still mirrored to the IDS", i.Name)
+		}
+		if st.IPS.Steer[i.Name] != SteerOff {
+			return fmt.Errorf("interface %s is still steered by gsteer", i.Name)
 		}
 		for _, r := range st.Routes {
 			if r.Interface == i.Name {

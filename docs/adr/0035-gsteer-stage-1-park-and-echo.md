@@ -82,8 +82,14 @@ Facts that shape stage 1:
      profiles get `inline`, and NAT outside interfaces are skipped, as in ADR-0033.
    - Without the plugin, ids mode keeps SPAN (ADR-0033), and an ips-mode profile fails the
      commit.
-   - Suricata gets the two TAPs in `copy-mode: ips`, and the agent restarts it when they are
-     recreated.
+   - Suricata gets the two TAPs in `copy-mode: ips`. Suricata refuses to mix IPS and IDS
+     af-packet interfaces (measured: "using both IPS and TAP/IDS mode is not allowed"), so with
+     gsteer every inspected zone goes through it.
+   - When VPP recreates the capture TAPs, Suricata must restart: a reload leaves af-packet on
+     the deleted interfaces.
+     - In a commit the engine pipeline does it, restarting instead of reloading, so that one
+       owner acts on the unit.
+     - Outside a commit (VPP restart) the renderer's hook does it.
    - An ips-mode profile's `drop_on_severity` is not applied in stage 1: rules drop only if
      their action is `drop`. The compiler warns.
 
@@ -107,6 +113,15 @@ Facts that shape stage 1:
   - With Suricata killed, Suricata is reported down within 300 ms. Fail-open passes traffic
     uninspected; fail-closed drops it.
   - Suricata is healthy again within 2 s of a restart, and drop rules apply again.
+
+- **Agent-managed, KVM lab smoke test.**
+  - The lab policy uses an ips-mode profile with a `drop` rule, and the agent programs gsteer
+    inline on the LAN interface.
+  - A normal request passes, the drop-rule request is blocked, and the demo alerts still reach
+    the agent.
+  - iperf3 runs at 2.1 Gbit/s with gdpi on.
+  - After a VPP-only restart, the agent recreates the TAPs and restarts Suricata, and the
+    smoke test passes again.
 
 ## Alternatives considered
 

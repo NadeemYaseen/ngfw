@@ -19,6 +19,7 @@ const (
 	OpDelDPI       OpKind = "del-dpi"
 	OpDelMirror    OpKind = "del-mirror"
 	OpDelIDS       OpKind = "del-ids"
+	OpDelIPS       OpKind = "del-ips"
 	OpDelExport    OpKind = "del-export"
 	OpDelNAT       OpKind = "del-nat"
 	OpDelLCP       OpKind = "del-lcp"
@@ -41,6 +42,8 @@ const (
 	OpSetAppPolicy OpKind = "set-app-policy"
 	OpAddIDS       OpKind = "add-ids"
 	OpAddMirror    OpKind = "add-mirror"
+	OpAddIPS       OpKind = "add-ips"
+	OpSetSteer     OpKind = "set-steer"
 	OpAddRoute     OpKind = "add-route"
 	OpDelACL       OpKind = "del-acl"
 	OpDelTable     OpKind = "del-table"
@@ -66,6 +69,8 @@ type Op struct {
 	AppRule  AppRule
 	AppKey   AppPolicyKey
 	Segments []AppSegment
+	// Steer is the mode of OpSetSteer on Interface (SteerOff disables).
+	Steer SteerMode
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -127,7 +132,7 @@ func natObjects(n NAT) []NATObject {
 	return out
 }
 
-func sortedKeys(m map[string]bool) []string {
+func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
@@ -169,6 +174,10 @@ func (o Op) String() string {
 			dir = "output"
 		}
 		return fmt.Sprintf("%s %s %s (%d segments)", o.Kind, o.AppKey.Interface, dir, len(o.Segments))
+	case OpSetSteer:
+		return fmt.Sprintf("%s %s %s", o.Kind, o.Interface.Name, o.Steer)
+	case OpAddIPS, OpDelIPS:
+		return string(o.Kind)
 	case OpBindACL:
 		return fmt.Sprintf("%s %s in %q out %q", o.Kind, o.Interface.Name, o.Interface.InACL, o.Interface.OutACL)
 	case OpSetInterface:
@@ -274,6 +283,17 @@ func Diff(cur, want *State) []Op {
 	}
 	if cur.IDS.Enabled && !want.IDS.Enabled {
 		add(Op{Kind: OpDelIDS})
+	}
+	// 1f. gsteer: interfaces no longer inspected, then the transport and its TAPs.
+	if !cur.NoSteer {
+		for _, n := range sortedKeys(cur.IPS.Steer) {
+			if want.IPS.Steer[n] == SteerOff || gone(n) || !want.IPS.Enabled {
+				add(Op{Kind: OpSetSteer, Interface: cur.Interfaces[n], Steer: SteerOff})
+			}
+		}
+		if cur.IPS.Enabled && !want.IPS.Enabled {
+			add(Op{Kind: OpDelIPS})
+		}
 	}
 	curOrder := cur.ordered()
 	// 2. linux-cp pairs of interfaces that go away or no longer want one.
@@ -422,6 +442,17 @@ func Diff(cur, want *State) []Op {
 		for _, n := range sortedKeys(want.IDS.Mirror) {
 			if !cur.IDS.Mirror[n] || recreate[n] || !cur.IDS.Enabled {
 				add(Op{Kind: OpAddMirror, Interface: want.Interfaces[n]})
+			}
+		}
+	}
+	// 9f. gsteer TAP pair and transport, then the inspected interfaces.
+	if want.IPS.Enabled {
+		if !cur.IPS.Enabled {
+			add(Op{Kind: OpAddIPS})
+		}
+		for _, n := range sortedKeys(want.IPS.Steer) {
+			if m := want.IPS.Steer[n]; cur.IPS.Steer[n] != m || recreate[n] || !cur.IPS.Enabled {
+				add(Op{Kind: OpSetSteer, Interface: want.Interfaces[n], Steer: m})
 			}
 		}
 	}

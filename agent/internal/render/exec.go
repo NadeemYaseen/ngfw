@@ -52,6 +52,8 @@ func runValidator(ctx context.Context, run Runner, name string, args ...string) 
 // ServiceManager controls engine units.
 type ServiceManager interface {
 	ReloadOrRestart(ctx context.Context, unit string) error
+	// Restart stops and starts a unit (starting it if stopped).
+	Restart(ctx context.Context, unit string) error
 	Start(ctx context.Context, unit string) error
 	Stop(ctx context.Context, unit string) error
 }
@@ -76,6 +78,9 @@ func (s Systemd) do(ctx context.Context, verb, unit string) error {
 func (s Systemd) ReloadOrRestart(ctx context.Context, unit string) error {
 	return s.do(ctx, "reload-or-restart", unit)
 }
+
+// Restart implements ServiceManager.
+func (s Systemd) Restart(ctx context.Context, unit string) error { return s.do(ctx, "restart", unit) }
 
 // TryRestart restarts a unit that is running and leaves a stopped one alone.
 func (s Systemd) TryRestart(ctx context.Context, unit string) error {

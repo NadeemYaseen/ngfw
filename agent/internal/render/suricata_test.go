@@ -3,6 +3,7 @@ package render
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,9 +38,20 @@ func TestSuricataGolden(t *testing.T) {
 		t.Fatalf("home net:\n%s", y)
 	}
 
-	// ips mode (inline) is not stage 1; a disabled rule or a deny rule selects nothing.
+	// With gsteer (ADR-0035): the TAP pair in copy-mode ips; ips-mode profiles select zones too.
+	cfg.Security.IPSProfiles[0].Mode = "ips"
+	gs := Suricata{EVESocket: "/run/gencore/eve.sock", Gsteer: func() bool { return true }}
+	out, err = gs.Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	if err != nil || !out.Enabled {
+		t.Fatalf("gsteer: %+v %v", out, err)
+	}
+	golden(t, "suricata-gsteer.yaml", out.Files[0].Content)
+	if y := string(out.Files[0].Content); strings.Contains(y, IDSCaptureIf) || strings.Count(y, "copy-mode: ips") != 2 {
+		t.Fatalf("gsteer capture:\n%s", y)
+	}
+
+	// A disabled rule or a deny rule selects nothing.
 	for name, mutate := range map[string]func(){
-		"ips mode":      func() { cfg.Security.IPSProfiles[0].Mode = "ips" },
 		"rule disabled": func() { cfg.Policy.Rules[0].Enabled = false },
 		"deny rule":     func() { cfg.Policy.Rules[0].Action = "deny" },
 	} {
@@ -101,5 +113,34 @@ func TestSuricataValidateStandsAlone(t *testing.T) {
 	}
 	if !slices.Contains(run.args, "-l") {
 		t.Fatalf("no -l: %v", run.args)
+	}
+}
+
+// VPP recreated the capture TAPs: the pipeline restarts Suricata (a reload keeps af-packet on
+// the deleted interfaces), also when the files did not change, and only once (ADR-0035).
+func TestSuricataRestartsOnRecreatedCapture(t *testing.T) {
+	cfg := example(t)
+	cfg.Security.IPSProfiles[0].Mode = "ips"
+	cfg.Policy.Rules[0].Enabled = true
+	gen, ran := uint64(1), uint64(0)
+	s := Suricata{EVESocket: "/run/gencore/eve.sock", RulesDir: t.TempDir(), Gsteer: func() bool { return true },
+		Recreated: func() bool { return gen != ran }, Restarted: func() { ran = gen }}
+	run := &fakeRunner{}
+	p, err := New(Options{Engines: []Engine{s}, Root: t.TempDir(), Runner: run, StageDir: t.TempDir(), Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for i, want := range []string{"restart", "start", "restart"} {
+		if i == 2 {
+			gen++ // VPP recreated the TAPs again, configuration unchanged
+		}
+		run.reset()
+		if err := p.Apply(ctx, cfg, nil); err != nil {
+			t.Fatal(err)
+		}
+		if run.has("systemctl "+want+" gencore-suricata.service") != 1 || run.has("systemctl reload-or-restart") != 0 {
+			t.Fatalf("apply %d: want systemctl %s, calls %v", i, want, run.calls)
+		}
 	}
 }
