@@ -168,3 +168,20 @@ func TestIPSTransport(t *testing.T) {
 		}
 	}
 }
+
+// security.ips_fail_closed reaches gsteer, at creation and when it changes later.
+func TestIPSFailClosed(t *testing.T) {
+	ctx := context.Background()
+	fake := NewFakeDataplane("eth1", "eth2")
+	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }})
+	for _, closed := range []bool{true, false, true} {
+		cfg := idsConfig("ips")
+		cfg.Security.IPSFailClosed = closed
+		if err := r.Apply(ctx, cfg, nil); err != nil {
+			t.Fatal(err)
+		}
+		if st, _ := fake.Dump(ctx); st.IPS.FailClosed != closed || !st.IPS.Enabled {
+			t.Fatalf("fail closed %t: %+v", closed, st.IPS)
+		}
+	}
+}

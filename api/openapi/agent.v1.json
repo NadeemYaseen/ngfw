@@ -6522,6 +6522,10 @@
             },
             "type": "array"
           },
+          "ips_fail_closed": {
+            "type": "boolean",
+            "description": "While the IPS engine is down: drop inline-inspected traffic (true) or forward it uninspected (false, default)"
+          },
           "capture_profiles": {
             "items": {
               "$ref": "#/components/schemas/CaptureProfile"

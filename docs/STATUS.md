@@ -124,6 +124,10 @@ Update at the end of every working session. Newest entry first.
   - DNS, TLS and HTTP events stay on the socket.
   - Lab: four alerts written while the agent was stopped arrived after it started, and
     rotation was checked with a 30 s interval.
+- **Failure mode.** `security.ips_fail_closed` (Policy › Profiles) sets gsteer fail-closed, and
+  it changes in place on a later commit (lab: toggled through the API).
+- **Faster fail-open.** 25 ms heartbeat and 100 ms health window: no packet lost when Suricata
+  is killed (ADR-0035 addendum).
 - **Smaller fixes.** The smoke test no longer pipes ssh into `grep -q` under `pipefail`. Demo
   test servers restart per run, because a dropped flow holds a one-connection `nc`.
 

@@ -503,9 +503,14 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return nil
 	case OpAddIPS:
 		if op.Memif {
-			return g.addIPSMemif(ctx)
+			return g.addIPSMemif(ctx, op.FailClosed)
 		}
-		return g.addIPS(ctx)
+		return g.addIPS(ctx, op.FailClosed)
+	case OpSetIPSFail:
+		if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1], FailClosed: op.FailClosed}); err != nil {
+			return fmt.Errorf("gsteer failure mode: %w", err)
+		}
+		return nil
 	case OpDelIPS:
 		return g.delIPS(ctx)
 	case OpSetSteer:
@@ -1192,7 +1197,7 @@ func (g *GoVPP) addIDS(ctx context.Context) error {
 // addIPS creates the gsteer TAP pair (no address, no table, admin up; host ends gc-ips0 and
 // gc-ips1 in the dataplane netns, where Suricata runs af-packet in copy-mode ips) and points
 // gsteer's transport at it (ADR-0035). Either TAP left from an earlier attempt is reused.
-func (g *GoVPP) addIPS(ctx context.Context) error {
+func (g *GoVPP) addIPS(ctx context.Context, failClosed bool) error {
 	tc := tapv2.NewServiceClient(g.conn)
 	for k, spec := range []struct {
 		id   uint32
@@ -1212,7 +1217,7 @@ func (g *GoVPP) addIPS(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1]}); err != nil {
+	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1], FailClosed: failClosed}); err != nil {
 		return fmt.Errorf("gsteer transport: %w", err)
 	}
 	return nil
@@ -1220,7 +1225,7 @@ func (g *GoVPP) addIPS(ctx context.Context) error {
 
 // addIPSMemif creates the memif pair on GsteerSocket (VPP is the server; Suricata's DPDK
 // net_memif0/1 connect as clients, IDS-03), tags it like the TAP pair and points gsteer at it.
-func (g *GoVPP) addIPSMemif(ctx context.Context) error {
+func (g *GoVPP) addIPSMemif(ctx context.Context, failClosed bool) error {
 	mc := memif.NewServiceClient(g.conn)
 	socks, err := mc.MemifSocketFilenameDump(ctx, &memif.MemifSocketFilenameDump{})
 	if err != nil {
@@ -1253,7 +1258,7 @@ func (g *GoVPP) addIPSMemif(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1]}); err != nil {
+	if _, err := gsteer.NewServiceClient(g.conn).GsteerTransportSet(ctx, &gsteer.GsteerTransportSet{TxSwIfIndex: g.ipsIdx[0], RxSwIfIndex: g.ipsIdx[1], FailClosed: failClosed}); err != nil {
 		return fmt.Errorf("gsteer transport: %w", err)
 	}
 	return nil
@@ -1351,6 +1356,7 @@ func (g *GoVPP) dumpSteer(ctx context.Context, st *State) error {
 	}
 	st.IPS.Enabled = g.hasIPS[0] && g.hasIPS[1] && s.TxSwIfIndex == g.ipsIdx[0] && s.RxSwIfIndex == g.ipsIdx[1] && g.ipsMemif[0] == g.ipsMemif[1]
 	st.IPS.Memif = st.IPS.Enabled && g.ipsMemif[0]
+	st.IPS.FailClosed = st.IPS.Enabled && s.FailClosed
 	is, err := c.GsteerInterfaceDump(ctx, &gsteer.GsteerInterfaceDump{})
 	if err != nil {
 		return fmt.Errorf("gsteer_interface_dump: %w", err)

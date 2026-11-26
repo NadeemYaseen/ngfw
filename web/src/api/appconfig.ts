@@ -112,6 +112,8 @@ export interface ApplianceConfig {
   policy?: Policy
   security?: {
     ips_profiles?: IPSProfile[]
+    /** While the IPS engine is down: drop inline traffic (true) or forward it uninspected. */
+    ips_fail_closed?: boolean
     capture_profiles?: Array<{ name: string }>
     [k: string]: unknown
   }

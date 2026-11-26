@@ -216,6 +216,7 @@ func compileIDS(cfg *appconfig.Config, st *State) {
 		}
 	}
 	st.IPS.Enabled = len(st.IPS.Steer) > 0
+	st.IPS.FailClosed = st.IPS.Enabled && cfg.Security.IPSFailClosed
 }
 
 // lowerInspection fits the inspection to the data plane: gsteer if VPP has it, else the SPAN

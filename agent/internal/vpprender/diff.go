@@ -44,6 +44,7 @@ const (
 	OpAddMirror    OpKind = "add-mirror"
 	OpAddIPS       OpKind = "add-ips"
 	OpSetSteer     OpKind = "set-steer"
+	OpSetIPSFail   OpKind = "set-ips-fail"
 	OpAddRoute     OpKind = "add-route"
 	OpDelACL       OpKind = "del-acl"
 	OpDelTable     OpKind = "del-table"
@@ -70,9 +71,10 @@ type Op struct {
 	AppKey   AppPolicyKey
 	Segments []AppSegment
 	// Steer is the mode of OpSetSteer on Interface (SteerOff disables); Memif the transport of
-	// OpAddIPS.
-	Steer SteerMode
-	Memif bool
+	// OpAddIPS; FailClosed the failure mode of OpAddIPS and OpSetIPSFail.
+	Steer      SteerMode
+	Memif      bool
+	FailClosed bool
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -185,6 +187,11 @@ func (o Op) String() string {
 		return string(o.Kind) + " tap"
 	case OpDelIPS:
 		return string(o.Kind)
+	case OpSetIPSFail:
+		if o.FailClosed {
+			return string(o.Kind) + " closed"
+		}
+		return string(o.Kind) + " open"
 	case OpBindACL:
 		return fmt.Sprintf("%s %s in %q out %q", o.Kind, o.Interface.Name, o.Interface.InACL, o.Interface.OutACL)
 	case OpSetInterface:
@@ -457,7 +464,9 @@ func Diff(cur, want *State) []Op {
 	// 9f. gsteer TAP pair and transport, then the inspected interfaces.
 	if want.IPS.Enabled {
 		if !cur.IPS.Enabled || newTransport {
-			add(Op{Kind: OpAddIPS, Memif: want.IPS.Memif})
+			add(Op{Kind: OpAddIPS, Memif: want.IPS.Memif, FailClosed: want.IPS.FailClosed})
+		} else if cur.IPS.FailClosed != want.IPS.FailClosed {
+			add(Op{Kind: OpSetIPSFail, FailClosed: want.IPS.FailClosed})
 		}
 		for _, n := range sortedKeys(want.IPS.Steer) {
 			if m := want.IPS.Steer[n]; cur.IPS.Steer[n] != m || recreate[n] || !cur.IPS.Enabled || newTransport {

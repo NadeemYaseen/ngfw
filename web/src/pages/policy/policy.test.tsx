@@ -325,6 +325,15 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('sets fail-closed for inline inspection', async () => {
+    const patches = setup(true, true, { security: { ips_profiles: [{ name: 'p', mode: 'ips' }] } })
+    const user = userEvent.setup()
+    renderAt('/policy/profiles')
+    await user.click(await screen.findByLabelText(/Block inline-inspected traffic/))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([{ op: 'add', path: '/security/ips_fail_closed', value: true }])
+  })
+
   it('lists IPS profiles and keeps a referenced one from deletion', async () => {
     const used = {
       ...policy,

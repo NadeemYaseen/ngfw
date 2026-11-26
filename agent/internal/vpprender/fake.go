@@ -169,7 +169,12 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if st.NoSteer || st.IPS.Enabled {
 			return fmt.Errorf("add ips: no gsteer, or the tap pair exists")
 		}
-		st.IPS.Enabled, st.IPS.Memif = true, op.Memif
+		st.IPS.Enabled, st.IPS.Memif, st.IPS.FailClosed = true, op.Memif, op.FailClosed
+	case OpSetIPSFail:
+		if !st.IPS.Enabled {
+			return fmt.Errorf("set ips fail: no transport")
+		}
+		st.IPS.FailClosed = op.FailClosed
 	case OpDelIPS:
 		if len(st.IPS.Steer) > 0 {
 			return fmt.Errorf("del ips: interfaces still steered")

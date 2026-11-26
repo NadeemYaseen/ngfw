@@ -7,6 +7,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   DataTable,
   Dialog,
   Input,
@@ -139,6 +140,25 @@ export function Profiles() {
           rowKey={(r) => r.p.name}
           caption={t('policy.ipsProfiles')}
           emptyMessage={t('policy.noIpsProfiles')}
+        />
+      </Card>
+      <Card title={t('policy.ipsFailure')}>
+        <Checkbox
+          label={t('policy.ipsFailClosed')}
+          hint={t('policy.ipsFailClosedHint')}
+          checked={!!config.security?.ips_fail_closed}
+          disabled={!canEdit || del.busy}
+          onChange={(e) =>
+            del.save([
+              config.security
+                ? {
+                    op: config.security.ips_fail_closed === undefined ? 'add' : 'replace',
+                    path: '/security/ips_fail_closed',
+                    value: e.target.checked,
+                  }
+                : { op: 'add', path: '/security', value: { ips_fail_closed: e.target.checked } },
+            ])
+          }
         />
       </Card>
       {editing && (

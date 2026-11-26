@@ -232,7 +232,9 @@ type IPSSteer struct {
 	Enabled bool
 	// Memif: the pair is memif (Suricata DPDK), not TAP (af-packet).
 	Memif bool
-	Steer map[string]SteerMode
+	// FailClosed drops inline traffic while Suricata is down (security.ips_fail_closed).
+	FailClosed bool
+	Steer      map[string]SteerMode
 }
 
 // Flow export to the agent's IPFIX collector (TEL-03, design 06 §3, ADR-0029): an export TAP whose
@@ -350,7 +352,7 @@ func (s *State) Clone() *State {
 	for k := range s.IDS.Mirror {
 		c.IDS.Mirror[k] = true
 	}
-	c.IPS.Enabled, c.IPS.Memif = s.IPS.Enabled, s.IPS.Memif
+	c.IPS.Enabled, c.IPS.Memif, c.IPS.FailClosed = s.IPS.Enabled, s.IPS.Memif, s.IPS.FailClosed
 	for k, v := range s.IPS.Steer {
 		c.IPS.Steer[k] = v
 	}

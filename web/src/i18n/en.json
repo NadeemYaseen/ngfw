@@ -1080,7 +1080,7 @@
   "policy.ipsModeIdsLong": "Detect (IDS): alerts only",
   "policy.ipsModeIpsLong": "Prevent (inline IPS): drop rules block",
   "policy.ipsModeIdsHint": "Suricata inspects a copy of the traffic; nothing is blocked.",
-  "policy.ipsModeIpsHint": "Traffic is forwarded once Suricata has passed it; needs the gsteer data-plane plugin, otherwise the commit is refused. If Suricata stops, traffic passes uninspected (fail-open).",
+  "policy.ipsModeIpsHint": "Traffic is forwarded once Suricata has passed it; needs the gsteer data-plane plugin, otherwise the commit is refused. If Suricata stops, traffic passes uninspected unless fail-closed is set below.",
   "policy.ipsCategories": "Rule categories",
   "policy.ipsAllCategories": "all",
   "policy.ipsCategoriesHint": "Comma-separated ruleset categories; empty enables all.",
@@ -1100,5 +1100,8 @@
   "threats.inspected": "Inspected interfaces",
   "threats.inspectedPackets": "Packets inspected",
   "threats.droppedByVerdict": "Packets dropped by Suricata",
-  "threats.uninspected": "Packets forwarded uninspected"
+  "threats.uninspected": "Packets forwarded uninspected",
+  "policy.ipsFailure": "When Suricata is down",
+  "policy.ipsFailClosed": "Block inline-inspected traffic (fail-closed)",
+  "policy.ipsFailClosedHint": "Off (default): traffic of Prevent-mode zones is forwarded uninspected until Suricata is back. On: it is dropped. Detect-mode traffic always passes."
 }
