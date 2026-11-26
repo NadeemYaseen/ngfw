@@ -1090,7 +1090,7 @@
   "policy.ipsDropOnSeverity": "Also drop alerts by severity",
   "policy.ipsDropRulesOnly": "No: only drop rules block",
   "policy.ipsSeverityUpTo": "Severity 1 to {n}",
-  "policy.ipsDropOnSeverityHint": "Not applied yet: the data plane blocks on drop rules only, and the commit warns.",
+  "policy.ipsDropOnSeverityHint": "Applies to the managed rule feeds (security.feeds): their alert rules of this severity or higher become drop rules. local.rules keep their own actions.",
   "threats.inspection": "Inspection",
   "threats.inspectionSub": "Suricata in the data plane (gsteer). Counters start at zero when VPP starts.",
   "threats.inspectionUp": "Suricata is passing traffic",

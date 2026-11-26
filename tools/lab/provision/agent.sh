@@ -108,6 +108,8 @@ Requires=vpp.service
 [Service]
 ExecStart=/usr/local/bin/gencore-agent -config /etc/gencore/agent.json
 Restart=on-failure
+# A helper killed by the OOM killer (suricata -T, ADR-0037 lab finding) must not stop the agent.
+OOMPolicy=continue
 
 [Install]
 WantedBy=multi-user.target
@@ -123,9 +125,10 @@ tok=$(curl -sf -X POST -H 'Content-Type: application/json' \
   python3 -I -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 call() { curl -sS -f -X "$1" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' ${3:+--data "$3"} "$API$2"; }
 
-doc=$(python3 -I - "$IP_LAN" "$IP_WAN" "$IDS" "$GDPI" "$GSTEER" <<'EOF'
+doc=$(python3 -I - "$IP_LAN" "$IP_WAN" "$IDS" "$GDPI" "$GSTEER" "$([ "${LAB_NO_ET:-0}" = 1 ] && echo 0 || echo 1)" <<'EOF'
 import json, sys
 lan, wan, ids, gdpi, gsteer = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4] == "1", sys.argv[5] == "1"
+et = sys.argv[6] == "1"
 # With gdpi, application control (ADR-0034): Wikipedia is blocked above the LAN-to-WAN allow.
 app_rules = [{"id": "6c1b0f3e-2a4d-4e8f-9b10-1a2b3c4d5e03", "name": "Block Wikipedia", "enabled": True,
               "from": ["lan"], "to": ["wan"], "apps": ["wikipedia"], "action": "deny"}] if gdpi else []
@@ -148,7 +151,16 @@ print(json.dumps({
                             "translate": {"interface": "wan"}}],
              "defaults": {"inter_zone_action": "deny"}},
   "vpn": {}, "ha": {"mode": "standalone"},
-  "security": {"dpi": {}, **({"ips_profiles": [{"name": "detect", "mode": "ips" if gsteer else "ids"}]} if ids else {})},
+  "security": {"dpi": {}, **({"ips_profiles": [{"name": "detect", "mode": "ips" if gsteer else "ids", **({"drop_on_severity": 1} if gsteer else {}),
+                                                            # ~4.6k ET Open rules: the full set (53k) needs more memory than the lab VM has
+                                                            **({"categories": ["emerging-exploit", "emerging-web_server", "emerging-attack_response",
+                                                                               "emerging-web_client", "emerging-scan", "emerging-user_agents", "emerging-sql",
+                                                                               "emerging-shellcode", "emerging-dos", "emerging-coinminer",
+                                                                               "emerging-current_events"]} if et else {})}],
+                                       # ET Open through the ruleset manager (ADR-0037); LAB_NO_ET=1 leaves it out
+                                       **({"feeds": [{"name": "et-open", "type": "suricata-rules",
+                                                      "url": "https://rules.emergingthreats.net/open/suricata-7.0.3/emerging.rules.tar.gz"}]} if et else {})}
+                                    if ids else {})},
   "telemetry": {"flows": {}, "central": {},
                 "retention": {"flows_days": 30, "alerts_days": 90, "captures_days": 7}},
 }))

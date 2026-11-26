@@ -8,7 +8,7 @@ Update at the end of every working session. Newest entry first.
   underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
 - **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
   ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04, IDS-02, IDS-03, IDS-11, DPI-02, DPI-04, UI-07. ADRs 0001–0036. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
+  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04, IDS-02, IDS-03, IDS-06, IDS-11, DPI-02, DPI-04, UI-07. ADRs 0001–0037. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
 - **Demo state (2026-11-26).**
   - **Demo A** (Central manages a VPP firewall) runs end to end on one machine:
     `tools/demo/demo-a.sh`. Verified on a fresh Ubuntu VM.
@@ -25,7 +25,7 @@ Update at the end of every working session. Newest entry first.
   - **KVM lab** (`tools/lab`, nested KVM on .59): the agent programs VPP on DPDK virtio (two
     workers) with gdpi and an agent-managed Suricata. The smoke test passes, including
     application identification and IDS alerts, and it heals after a VPP restart.
-  - ADRs 0001–0036.
+  - ADRs 0001–0037.
 - **Next actions (Demo B, proposed):**
   1. Product owner: review ADR-0035 (inline IPS by park and echo) and Q14, the nDPI licence
      path (ADR-0031).
@@ -128,6 +128,19 @@ Update at the end of every working session. Newest entry first.
   it changes in place on a later commit (lab: toggled through the API).
 - **Faster fail-open.** 25 ms heartbeat and 100 ms health window: no packet lost when Suricata
   is killed (ADR-0035 addendum).
+- **Ruleset manager (IDS-06 stage 1, ADR-0037).**
+  - The agent fetches `security.feeds` and keeps the categories the profiles use. It turns
+    alerts into drops by `drop_on_severity`.
+  - It installs through the running Suricata's command socket: reload, prune the rules it
+    failed, restore on failure. `-T` is used only when Suricata is stopped.
+  - A memory guard refuses rulesets that do not fit; API `security.rulesets`.
+  - Lab with ET Open: 4,562 rules, 3,603 drops; smoke test passes; 0.37 Gbit/s inline with
+    these rules.
+  - Findings:
+    - ET Open needs Suricata's default variables, now rendered;
+    - a second Suricata for `-T` OOM-killed the agent's cgroup and caused 24 agent restarts;
+    - the full ET Open (53k rules) needs about 1.4 GB, more than the lab VM has;
+    - `-T` runs created spool files that broke the alert spool (fixed, ADR-0036 addendum).
 - **Smaller fixes.** The smoke test no longer pipes ssh into `grep -q` under `pipefail`. Demo
   test servers restart per run, because a dropped flow holds a one-connection `nc`.
 

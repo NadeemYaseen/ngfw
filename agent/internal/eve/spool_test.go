@@ -101,3 +101,34 @@ func TestAlertSpoolLimit(t *testing.T) {
 		t.Fatal("drop not counted")
 	}
 }
+
+// An empty newer file (a suricata -T run, ADR-0036 lab finding) is not a rotation: the file
+// Suricata writes stays, and its later alerts are read.
+func TestAlertSpoolIgnoresEmptyNewerFile(t *testing.T) {
+	dir := t.TempDir()
+	active := filepath.Join(dir, "alerts-2026-11-26-190139.json")
+	stray := filepath.Join(dir, "alerts-2026-11-26-190144.json")
+	appendFile(t, active, alertJSON+"\n")
+	appendFile(t, stray, "")
+	c, tb := spoolConsumer(t, dir)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.runSpool(ctx, tb, "dev-1"); close(done) }()
+	waitFor(t, "first alert", func() bool { return alerts(c) == 1 })
+	time.Sleep(30 * time.Millisecond) // several polls
+	if _, err := os.Stat(active); err != nil {
+		t.Fatal("active file deleted because of an empty newer file")
+	}
+	appendFile(t, active, alertJSON+"\n")
+	waitFor(t, "second alert", func() bool { return alerts(c) == 2 })
+	// A real rotation later: data in a newer file. The stray empty file is skipped and removed.
+	f3 := filepath.Join(dir, "alerts-2026-11-26-191139.json")
+	appendFile(t, f3, alertJSON+"\n")
+	waitFor(t, "rotation past the stray", func() bool {
+		_, e1 := os.Stat(active)
+		_, e2 := os.Stat(stray)
+		return alerts(c) == 3 && os.IsNotExist(e1) && os.IsNotExist(e2)
+	})
+	cancel()
+	<-done
+}

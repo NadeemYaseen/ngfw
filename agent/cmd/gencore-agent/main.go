@@ -51,6 +51,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/render"
+	"github.com/gencore/ngfw/agent/internal/rules"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/agent/internal/updater"
@@ -160,6 +161,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	defer fwd.Close()
 	var applier configstore.Applier = configstore.NoopApplier{}
 	var pipeline *render.Pipeline
+	var ruleMgr *rules.Manager
 	var vppRender *vpprender.Renderer
 	// Suricata's capture follows the VPP renderer, which applies first in a commit (ADR-0035).
 	// Suricata restarts (rather than reloads) when VPP recreated its capture TAPs since it last
@@ -189,7 +191,12 @@ func run(args []string, stdout, stderr *os.File) int {
 			log.Error("cannot build renderer pipeline", "err", err)
 			return exitStartup
 		}
-		applier = pipeline
+		// The ruleset manager follows the engines: it validates against the rendered suricata.yaml
+		// (ADR-0037).
+		ruleMgr = rules.New(rules.Options{RulesDir: filepath.Join(cfg.Renderers.Root, "/var/lib/gencore/suricata/rules"), CacheDir: filepath.Join(cfg.DataDir, "rulesets"),
+			SuricataConfig: filepath.Join(cfg.Renderers.Root, "/etc/gencore/suricata/suricata.yaml"), Runner: render.ExecRunner{}, Logger: log,
+			ValidateArgs: render.Suricata{AlertDir: alertSpoolDir(cfg)}.ValidateSet(), CommandSocket: render.SuricataCommandSocket})
+		applier = configstore.Chain{pipeline, ruleMgr}
 	} else {
 		log.Warn("engine renderers disabled (renderers.enabled=false): commits are stored but not applied to engines")
 	}
@@ -221,6 +228,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		go vppRender.RunDriftCheck(ctx, cfg.Dataplane.DriftInterval.Std())
 	}
 	fwd.Configure(runningCfg.System.Hostname, runningCfg.System.Logging.Remote)
+	if ruleMgr != nil {
+		_ = ruleMgr.Apply(ctx, runningCfg, nil)
+		go ruleMgr.Run(ctx)
+	}
 	go func() {
 		sub := bus.Subscribe(16)
 		defer sub.Close()
@@ -301,7 +312,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -381,7 +392,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -419,6 +430,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
 		Firewall:        firewall,
+		Rulesets:        rulesets,
 		Central:         link,
 		EngineRoot:      cfg.Renderers.Root,
 		Runner:          render.ExecRunner{},
@@ -667,7 +679,9 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 
 // newRenderPipeline builds the engine renderers in application order: routing, services, VPN.
 // inspectionCollector exports gsteer's state at scrape time (ADR-0035).
-type inspectionCollector struct{ current *atomic.Pointer[vpprender.GoVPP] }
+type inspectionCollector struct {
+	current *atomic.Pointer[vpprender.GoVPP]
+}
 
 var (
 	inspectionHealthyDesc = prometheus.NewDesc("gencore_inspection_healthy",
@@ -703,6 +717,25 @@ func (c inspectionCollector) Collect(ch chan<- prometheus.Metric) {
 		"overflow": n.Overflow, "duplicate": n.Duplicate, "gso": n.GSO, "copy_fail": n.CopyFail} {
 		ch <- prometheus.MustNewConstMetric(inspectionPacketsDesc, prometheus.CounterValue, float64(v), result)
 	}
+}
+
+// rulesetsFor adapts the ruleset manager to the API (nil keeps the interface nil).
+func rulesetsFor(m *rules.Manager) api.RulesetSource {
+	if m == nil {
+		return nil
+	}
+	return rulesetSource{m}
+}
+
+type rulesetSource struct{ m *rules.Manager }
+
+func (r rulesetSource) Rulesets() []api.Ruleset {
+	st := r.m.Status()
+	out := make([]api.Ruleset, len(st))
+	for i, s := range st {
+		out[i] = api.Ruleset(s)
+	}
+	return out
 }
 
 // alertSpoolDir is where the agent-managed Suricata writes alerts for the agent to read with a

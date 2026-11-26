@@ -84,8 +84,10 @@ func (c *Consumer) runSpool(ctx context.Context, tb *tables, device string) {
 			cur.Offset += n
 			i := slices.Index(files, cur.File)
 			switch {
-			case i < 0 || i+1 >= len(files):
-				stableSize = -1 // Suricata still writes this file
+			case i < 0 || !c.newerWithData(files[i+1:]):
+				// Suricata still writes this file. An empty newer file is not a rotation: a
+				// validation run (suricata -T) or a start that never wrote may have made it.
+				stableSize = -1
 			case stableSize != size:
 				// Suricata has opened the next file; wait one poll for this one to stop growing.
 				stableSize = size
@@ -94,7 +96,13 @@ func (c *Consumer) runSpool(ctx context.Context, tb *tables, device string) {
 					c.mErrors.WithLabelValues("partial").Inc()
 				}
 				_ = os.Remove(filepath.Join(c.opts.AlertDir, cur.File))
-				cur, stableSize = spoolCursor{File: files[i+1]}, -1
+				// Empty files between this one and the next with data are strays: skip them too.
+				next := i + 1
+				for next+1 < len(files) && c.size(files[next]) == 0 {
+					_ = os.Remove(filepath.Join(c.opts.AlertDir, files[next]))
+					next++
+				}
+				cur, stableSize = spoolCursor{File: files[next]}, -1
 				continue
 			}
 		}
@@ -108,6 +116,25 @@ func (c *Consumer) runSpool(ctx context.Context, tb *tables, device string) {
 		case <-t.C:
 		}
 	}
+}
+
+func (c *Consumer) size(name string) int64 {
+	fi, err := os.Stat(filepath.Join(c.opts.AlertDir, name))
+	if err != nil {
+		return 0
+	}
+	return fi.Size()
+}
+
+// newerWithData reports whether any of the files has data: Suricata only writes to the file it
+// opened last, so the current file is complete.
+func (c *Consumer) newerWithData(files []string) bool {
+	for _, n := range files {
+		if fi, err := os.Stat(filepath.Join(c.opts.AlertDir, n)); err == nil && fi.Size() > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // readSpool handles the complete lines of one file after the cursor. It returns the bytes it

@@ -2472,6 +2472,41 @@
         "security": []
       }
     },
+    "/api/v1/security/rulesets": {
+      "get": {
+        "operationId": "security.rulesets",
+        "summary": "Managed Suricata rule feeds and their state",
+        "description": "Per suricata-rules feed (security.feeds): last fetch attempt and success, categories, rules installed after the profiles' category filter, alerts turned into drops by drop_on_severity, and the last error (ADR-0037).",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesetsInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/system/backup": {
       "post": {
         "operationId": "system.backup",
@@ -6484,6 +6519,60 @@
           "at": {
             "type": "string",
             "format": "date-time"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Ruleset": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "last_attempt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_success": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "categories": {
+            "type": "integer",
+            "description": "Rule files (categories) in the last good download"
+          },
+          "rules": {
+            "type": "integer",
+            "description": "Rules of this feed in the installed ruleset (after the category filter)"
+          },
+          "drops": {
+            "type": "integer",
+            "description": "Rules of this feed turned from alert into drop by drop_on_severity"
+          },
+          "skipped": {
+            "type": "integer",
+            "description": "Rules this Suricata cannot load (newer keywords, unknown variables), left out"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RulesetsInfo": {
+        "properties": {
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/Ruleset"
+            },
+            "type": "array"
           },
           "note": {
             "type": "string"

@@ -1,0 +1,109 @@
+# ADR-0037: Ruleset manager stage 1: the agent fetches rule feeds and builds gencore.rules
+
+- Status: accepted (stage 1 of IDS-06; Central-signed rulesets over TUF remain open)
+- Date: 2026-11-26
+- Deciders: Nadeem Yaseen (contractor), pending product-owner review
+
+## Context
+
+Suricata on the appliance loads `gencore.rules` (managed) and `local.rules` (operator) from
+`/var/lib/gencore/suricata/rules` (render.Suricata). Nothing writes `gencore.rules` yet.
+
+The configuration already has the fields:
+
+- `security.feeds[]` with `type: suricata-rules` and an https `url`, refresh `interval`;
+- IPS profiles with `categories` (empty means all) and `drop_on_severity` (ips mode).
+
+Stage 1 of inline IPS drops only on rules whose action is `drop` (ADR-0035), so
+`drop_on_severity` had no effect. ET Open is approved as data (BSD, some GPL-2.0 SIDs kept with
+their headers; licence policy). It ships as a tarball of `<category>.rules` files.
+
+## Decision
+
+1. **The agent fetches feeds.**
+   - The agent fetches each enabled `suricata-rules` feed that has a URL, at its interval
+     (default 24 h) and after every commit that changes the feeds.
+   - It sends `If-None-Match` and `If-Modified-Since`, caps a download at 64 MiB, and keeps
+     the last good copy in its data directory.
+   - A feed is a `.tar.gz` of `*.rules` files, the category being the file name without
+     `.rules`, or a plain rules file, whose category is the feed name.
+   - Feeds without a URL (Central-distributed, ADR-0022 class `rulesets`) are not stage 1.
+2. **One ruleset for all profiles.** One Suricata serves every zone, so the profiles that
+   enabled allow rules use are combined:
+   - **Categories:** a rule is kept if its category is in the union of those profiles'
+     categories. If any profile in use lists none, all rules are kept.
+   - **Drop conversion:** among the ips-mode profiles in use, take the largest
+     `drop_on_severity`, N. An `alert` rule whose severity is N or higher (1 is highest)
+     becomes `drop`. The severity is the rule's `priority:`, else its classtype's priority
+     from `classification.config`, else 3.
+   - Commented-out rules stay out. Every rule keeps its text, so its licence header and
+     metadata are kept.
+3. **Validate, then reload.**
+   - The merged file is checked with `suricata -T` against the rendered `suricata.yaml`,
+     loading only that file (`-S`). An invalid result keeps the previous `gencore.rules`, and
+     the feed error is reported.
+   - A valid one replaces the file atomically, followed by `systemctl reload` (USR2; rules
+     and HOME_NET apply without a restart, ADR-0033 addendum).
+   - A commit that only changes categories or `drop_on_severity` rebuilds from the cached
+     feeds, without fetching.
+4. **Status.** `GET /api/v1/security/rulesets` lists, per feed:
+   - the last attempt and the last success;
+   - the categories and the rule count;
+   - the drop conversions and the error.
+
+## Alternatives considered
+
+- **suricata-update** (GPL-2.0, Python). It is a separate tool we could run as a process, but
+  it brings Python into the product path (CLAUDE.md rule 7) and its own state directory. The
+  subset we need is small.
+- **Per-profile rulesets.** Suricata supports multi-tenancy by VLAN or device, not by our zones.
+  Stage 1 merges, as the single inspection point already does (ADR-0035).
+- **Drop conversion by Suricata configuration.** Suricata has no setting that turns alerts into
+  drops by severity; the action is part of each rule.
+
+## Consequences
+
+- Operators get real rulesets: adding the ET Open feed URL is enough.
+- `drop_on_severity` now applies to managed rules. `local.rules` are left as the operator wrote
+  them. The compiler warning changes accordingly.
+- The appliance makes outbound https requests to the feed URLs. Without Internet access the
+  last good copy stays in use.
+- Follow-ups:
+  - signed rulesets from Central over TUF (ADR-0022);
+  - per-SID enable and disable;
+  - IDS-07 licence audit (GPL SIDs, NOTICE);
+  - a UI page for feeds and their status.
+
+## Addendum 2026-11-26: lab findings with ET Open
+
+- **ET Open needs Suricata's standard variables.** The rendered configuration now defines the
+  server groups (`HTTP_SERVERS` and the rest, all `$HOME_NET`) and the port groups
+  (`HTTP_PORTS` and the rest) of Suricata's default configuration. Without them, about 6,800
+  rules failed on undefined variables.
+- **A second Suricata for `-T` does not fit.** On the 3 GB lab VM, checking ET Open with
+  `suricata -T` beside the running engine got the check OOM-killed. Because the child was in
+  the agent's cgroup, systemd stopped the agent, and it restarted 24 times.
+  - When Suricata runs, the manager now installs the file and has that Suricata reload it over
+    its command socket (`ruleset-reload-rules`).
+  - It then reads `ruleset-failed-rules`, prunes those rules and reloads again. A failed reload
+    restores the previous file.
+  - `-T` remains for a stopped Suricata only, and the lab's agent unit gets
+    `OOMPolicy=continue`.
+- **Rules Suricata cannot parse are pruned,** from its log (`-T`) or from its failed-rules list
+  (reload), and counted per feed (`skipped`).
+- **Memory guard.**
+  - Loading ET Open peaks far above its file size: 21,540 rules peaked at 618 MB, and the full
+    53,084 did not fit in 845 MB. Suricata's low-memory detect profiles changed nothing: the
+    peak is in rule parsing.
+  - The manager estimates 100 MiB plus 24 KiB per rule and refuses a ruleset that exceeds
+    `MemAvailable`, with an error that names the numbers and the remedy. The previous ruleset
+    stays, and Suricata is not killed. A dead Suricata would mean uninspected traffic under
+    fail-open.
+- **Lab result.**
+  - The lab profile selects 11 categories, about 4,600 rules, with `drop_on_severity: 1`: 3,603
+    alerts became drops.
+  - The smoke test passes: alerts arrive, the drop rule blocks, the ruleset is reported.
+  - Inline throughput with these rules is 0.37 Gbit/s (TAP transport, one Suricata thread per
+    TAP, 4 vCPUs), against 1.84 Gbit/s with the four demo rules.
+- **Sizing (unverified beyond the lab).** The full ET Open needs about 1.4 GB for Suricata's
+  load peak. Hardware profiles should reserve memory for it (IDS-01).

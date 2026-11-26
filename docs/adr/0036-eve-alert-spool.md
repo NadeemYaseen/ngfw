@@ -55,3 +55,13 @@ strftime in `filename`), and several `eve-log` outputs can run side by side.
 - The protocol events are still lost while the agent restarts.
 - Follow-ups: deduplicate alerts on a stable key in ClickHouse, and run the same reader for an
   operator's Suricata.
+
+## Addendum 2026-11-26: validation runs and the spool
+
+- Every `suricata -T` (the commit's configuration check, the ruleset check) opened the spool
+  output and created an empty `alerts-*.json`. The consumer took that newer file for a
+  rotation and deleted the file the running Suricata was writing.
+- Two fixes:
+  - validation runs disable the spool output (`--set outputs.0.eve-log.enabled=no`);
+  - the consumer finishes a file only once a newer file has data. Empty files in between are
+    removed as strays.

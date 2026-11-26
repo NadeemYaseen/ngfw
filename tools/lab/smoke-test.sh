@@ -108,6 +108,14 @@ if rsh appliance "systemctl is-active -q gencore-suricata" 2>/dev/null; then
   for _ in $(seq 15); do after=$(alerts); [ "$after" -ge $((before + 2)) ] && break; sleep 1; done
   if [ "$after" -ge $((before + 2)) ]; then ok "IDS alerts reached the agent ($before -> $after)"
   else bad "IDS alerts $before -> $after (want +2); journalctl -u gencore-suricata, /var/log/gencore-suricata/"; fi
+  # Managed rulesets (ADR-0037): the feed was fetched and installed.
+  rs=$(rsh appliance 'tok=$(curl -s -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"$(sudo cat /etc/gencore/admin.password)\"}" http://127.0.0.1:8443/api/v1/auth/login | python3 -I -c "import json,sys; print(json.load(sys.stdin)[\"token\"])"); curl -s -H "Authorization: Bearer $tok" http://127.0.0.1:8443/api/v1/security/rulesets' 2>/dev/null || true)
+  if grep -q '"name"' <<<"$rs"; then
+    line=$(python3 -I -c 'import json,sys; f=json.load(sys.stdin)["feeds"][0]; print(f["name"], f["rules"], f["drops"], f.get("error",""))' <<<"$rs" 2>/dev/null || true)
+    read -r rname rcount rdrops rerr <<<"$line"
+    if [ "${rcount:-0}" -gt 0 ] && [ -z "${rerr:-}" ]; then ok "ruleset $rname installed: $rcount rules, $rdrops turned into drop"
+    else bad "ruleset: $line"; fi
+  fi
 else
   echo "  SKIP gencore-suricata not running"
 fi

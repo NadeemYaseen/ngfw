@@ -76,6 +76,8 @@ type Options struct {
 	Updates Updates
 	// Firewall is the live firewall state (FW-05); nil when the data-plane renderer is off.
 	Firewall FirewallSource
+	// Rulesets is the ruleset manager's state (IDS-06); nil when the engine renderers are off.
+	Rulesets RulesetSource
 	// Central is the device channel when the appliance is enrolled (nil = not enrolled).
 	Central CentralLink
 }

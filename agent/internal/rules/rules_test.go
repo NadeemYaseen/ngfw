@@ -1,0 +1,346 @@
+package rules
+
+import (
+	"archive/tar"
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/policy"
+)
+
+const (
+	malware = `# Copyright notice kept
+alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"ET MALWARE beacon"; classtype:trojan-activity; sid:2000001; rev:1;)
+#alert http any any -> any any (msg:"ET MALWARE disabled"; sid:2000002; rev:1;)
+alert dns any any -> any any (msg:"ET MALWARE dns lookup"; classtype:bad-unknown; sid:2000003; rev:1;)
+`
+	policyRules = `alert http any any -> any any (msg:"ET POLICY curl"; classtype:policy-violation; priority:4; sid:2000010; rev:1;)
+drop tcp any any -> any 23 (msg:"ET POLICY telnet"; sid:2000011; rev:1;)
+`
+	classification = `config classification: trojan-activity,A Network Trojan was detected,1
+config classification: bad-unknown,Potentially Bad Traffic, 2
+config classification: policy-violation,Potential Corporate Privacy Violation,1
+`
+)
+
+func tarball(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for name, body := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: "rules/" + name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tw.Write([]byte(body))
+	}
+	_ = tw.Close()
+	_ = zw.Close()
+	return buf.Bytes()
+}
+
+type recRunner struct {
+	mu    sync.Mutex
+	calls []string
+	fail  bool
+}
+
+func (r *recRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, name+" "+strings.Join(args, " "))
+	if r.fail && name == "suricata" {
+		return []byte("Error: detect: bad rule"), errors.New("exit status 1")
+	}
+	return nil, nil
+}
+
+func cfgWith(url string, profile appconfig.IPSProfile) *appconfig.Config {
+	return &appconfig.Config{
+		Security: appconfig.Security{
+			Feeds:       []appconfig.Feed{{Name: "et-open", Type: "suricata-rules", URL: url}},
+			IPSProfiles: []appconfig.IPSProfile{profile},
+		},
+		Policy: &policy.Policy{Rules: []policy.Rule{{ID: "r1", Name: "out", Enabled: true, From: []string{"lan"}, To: []string{"wan"},
+			Action: policy.ActionAllow, IPSProfile: profile.Name}}},
+	}
+}
+
+func setup(t *testing.T) (*Manager, *recRunner, string, *int) {
+	t.Helper()
+	body := tarball(t, map[string]string{"emerging-malware.rules": malware, "emerging-policy.rules": policyRules, "README": "x"})
+	gets := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		gets++
+		w.Header().Set("ETag", `"v1"`)
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	dir := t.TempDir()
+	cls := filepath.Join(dir, "classification.config")
+	_ = os.WriteFile(cls, []byte(classification), 0o644)
+	yaml := filepath.Join(dir, "suricata.yaml")
+	_ = os.WriteFile(yaml, []byte("%YAML 1.1\n"), 0o644)
+	run := &recRunner{}
+	m := New(Options{RulesDir: filepath.Join(dir, "rules"), CacheDir: filepath.Join(dir, "cache"), SuricataConfig: yaml,
+		Classification: cls, Runner: run, Logger: slog.New(slog.DiscardHandler)})
+	return m, run, srv.URL, &gets
+}
+
+func installed(t *testing.T, m *Manager) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(m.opts.RulesDir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestFetchFilterAndDrop(t *testing.T) {
+	m, run, url, gets := setup(t)
+	ctx := context.Background()
+	// An ips profile limited to malware, dropping severity 1.
+	_ = m.Apply(ctx, cfgWith(url, appconfig.IPSProfile{Name: "p", Mode: "ips", Categories: []string{"emerging-malware"}, DropOnSeverity: 1}), nil)
+	m.Refresh(ctx)
+	got := installed(t, m)
+	if !strings.Contains(got, `drop http $HOME_NET any -> $EXTERNAL_NET any (msg:"ET MALWARE beacon"`) {
+		t.Errorf("severity-1 alert not dropped:\n%s", got)
+	}
+	if !strings.Contains(got, `alert dns any any -> any any (msg:"ET MALWARE dns lookup"`) {
+		t.Errorf("severity-2 alert changed:\n%s", got)
+	}
+	if strings.Contains(got, "disabled") || strings.Contains(got, "ET POLICY") {
+		t.Errorf("disabled rule or unselected category installed:\n%s", got)
+	}
+	st := m.Status()
+	if len(st) != 1 || st[0].Rules != 2 || st[0].Drops != 1 || st[0].Categories != 2 || st[0].Error != "" || st[0].LastSuccess.IsZero() {
+		t.Fatalf("status: %+v", st)
+	}
+	if len(run.calls) != 1 || !strings.HasPrefix(run.calls[0], "suricata -T -c ") {
+		t.Fatalf("calls: %v", run.calls)
+	}
+
+	// A commit that only changes the profile rebuilds from the cache, without fetching.
+	_ = m.Apply(ctx, cfgWith(url, appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	m.Refresh(ctx)
+	got = installed(t, m)
+	if *gets != 1 || strings.Contains(got, "\ndrop http $HOME_NET") || !strings.Contains(got, "ET POLICY curl") ||
+		!strings.Contains(got, `drop tcp any any -> any 23`) {
+		t.Fatalf("gets %d, ruleset:\n%s", *gets, got)
+	}
+	// Nothing changed: no rebuild, no reload.
+	n := len(run.calls)
+	m.Refresh(ctx)
+	if len(run.calls) != n {
+		t.Fatalf("rebuilt without a change: %v", run.calls[n:])
+	}
+}
+
+func TestConditionalFetchAndInvalidRuleset(t *testing.T) {
+	m, run, url, gets := setup(t)
+	ctx := context.Background()
+	_ = m.Apply(ctx, cfgWith(url, appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	m.Refresh(ctx)
+	before := installed(t, m)
+	// Due again: the server answers 304 to the stored ETag; the copy stays.
+	m.mu.Lock()
+	m.status["et-open"].LastAttempt = m.status["et-open"].LastAttempt.Add(-25 * 60 * 60 * 1e9)
+	m.mu.Unlock()
+	m.Refresh(ctx)
+	if *gets != 1 || m.Status()[0].Error != "" {
+		t.Fatalf("conditional fetch: gets %d, %+v", *gets, m.Status())
+	}
+	// Suricata rejects a new build: the installed ruleset stays, the error is reported.
+	run.fail = true
+	_ = m.Apply(ctx, cfgWith(url, appconfig.IPSProfile{Name: "p", Mode: "ips", DropOnSeverity: 2}), nil)
+	m.Refresh(ctx)
+	if installed(t, m) != before || !strings.Contains(m.Status()[0].Error, "suricata -T") {
+		t.Fatalf("invalid ruleset installed, or no error: %+v", m.Status())
+	}
+}
+
+func TestPlainRulesFeedAndSeverity(t *testing.T) {
+	cats, err := parseFeed("local-feed", []byte(policyRules))
+	if err != nil || len(cats) != 1 || cats[0].Name != "local-feed" {
+		t.Fatalf("plain feed: %+v %v", cats, err)
+	}
+	if _, err := parseFeed("x", []byte("<html>not rules</html>\x00")); err == nil {
+		t.Fatal("garbage accepted")
+	}
+	classes := loadClasses(writeTemp(t, classification))
+	for rule, want := range map[string]int{
+		`alert ip any any -> any any (msg:"a"; priority:4; classtype:trojan-activity; sid:1;)`: 4,
+		`alert ip any any -> any any (msg:"a"; classtype:bad-unknown; sid:1;)`:                 2,
+		`alert ip any any -> any any (msg:"a"; sid:1;)`:                                        3,
+	} {
+		if got := severity(rule, classes); got != want {
+			t.Errorf("%s: severity %d, want %d", rule, got, want)
+		}
+	}
+}
+
+func writeTemp(t *testing.T, s string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "f")
+	_ = os.WriteFile(p, []byte(s), 0o644)
+	return p
+}
+
+// pickyRunner rejects rules containing "newkeyword", reporting them as Suricata does.
+type pickyRunner struct{ recRunner }
+
+func (r *pickyRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	_, _ = r.recRunner.Run(ctx, name, args...)
+	if name != "suricata" {
+		return nil, nil
+	}
+	staged := args[4] // -T -c <cfg> -S <file>
+	b, _ := os.ReadFile(staged)
+	var out []string
+	for i, l := range strings.Split(string(b), "\n") {
+		if strings.Contains(l, "newkeyword") {
+			out = append(out, "Error: detect: error parsing signature \""+l+"\" from file "+staged+" at line "+strconv.Itoa(i+1))
+		}
+	}
+	if len(out) > 0 {
+		return []byte(strings.Join(out, "\n")), errors.New("exit status 1")
+	}
+	return nil, nil
+}
+
+// Rules this Suricata cannot parse are left out; the rest is installed.
+func TestUnparsableRulesSkipped(t *testing.T) {
+	m, _, url, _ := setup(t)
+	run := &pickyRunner{}
+	m.opts.Runner = run
+	extra := `alert http any any -> any any (msg:"ET MALWARE new"; newkeyword; sid:2000099; rev:1;)` + "\n"
+	body := tarball(t, map[string]string{"emerging-malware.rules": malware + extra})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	defer srv.Close()
+	_ = url
+	ctx := context.Background()
+	_ = m.Apply(ctx, cfgWith(srv.URL, appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	m.Refresh(ctx)
+	got := installed(t, m)
+	st := m.Status()[0]
+	if strings.Contains(got, "newkeyword") || !strings.Contains(got, "sid:2000001") || st.Skipped != 1 || st.Rules != 2 || st.Error != "" {
+		t.Fatalf("status %+v, ruleset:\n%s", st, got)
+	}
+}
+
+// fakeSuricata serves the command socket: it "loads" gencore.rules on ruleset-reload-rules and
+// reports rules containing "newkeyword" as failed, with their line.
+func fakeSuricata(t *testing.T, rulesFile string) (string, *int) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "sc") // short: unix socket path limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "c.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	reloads := 0
+	var failed []failedRule
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				rd := bufio.NewReader(c)
+				for {
+					line, err := rd.ReadBytes('\n')
+					if err != nil {
+						return
+					}
+					var msg map[string]any
+					_ = json.Unmarshal(line, &msg)
+					reply := map[string]any{"return": "OK", "message": "done"}
+					switch msg["command"] {
+					case "ruleset-reload-rules":
+						reloads++
+						failed = nil
+						b, _ := os.ReadFile(rulesFile)
+						for i, l := range strings.Split(string(b), "\n") {
+							if strings.Contains(l, "newkeyword") {
+								failed = append(failed, failedRule{Rule: l, Filename: rulesFile, Line: i + 1})
+							}
+						}
+					case "ruleset-failed-rules":
+						reply["message"] = failed
+					}
+					out, _ := json.Marshal(reply)
+					_, _ = c.Write(append(out, '\n'))
+				}
+			}()
+		}
+	}()
+	return sock, &reloads
+}
+
+// With Suricata running, the ruleset is checked by Suricata's own reload, no suricata -T.
+func TestLiveReloadPrunesFailedRules(t *testing.T) {
+	m, run, _, _ := setup(t)
+	extra := `alert http any any -> any any (msg:"ET MALWARE new"; newkeyword; sid:2000099; rev:1;)` + "\n"
+	body := tarball(t, map[string]string{"emerging-malware.rules": malware + extra})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	defer srv.Close()
+	sock, reloads := fakeSuricata(t, filepath.Join(m.opts.RulesDir, FileName))
+	m.opts.CommandSocket = sock
+	ctx := context.Background()
+	_ = m.Apply(ctx, cfgWith(srv.URL, appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	m.Refresh(ctx)
+	got := installed(t, m)
+	st := m.Status()[0]
+	if strings.Contains(got, "newkeyword") || st.Skipped != 1 || st.Rules != 2 || st.Error != "" || *reloads != 2 {
+		t.Fatalf("reloads %d, status %+v, ruleset:\n%s", *reloads, st, got)
+	}
+	for _, c := range run.calls {
+		if strings.HasPrefix(c, "suricata ") {
+			t.Fatalf("second Suricata started: %v", run.calls)
+		}
+	}
+}
+
+// A ruleset that cannot fit in memory is refused before Suricata loads it.
+func TestRulesetTooLargeForMemory(t *testing.T) {
+	m, run, url, _ := setup(t)
+	m.opts.MemAvailable = func() int64 { return 50 << 20 } // less than the 100 MiB base
+	ctx := context.Background()
+	_ = m.Apply(ctx, cfgWith(url, appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	m.Refresh(ctx)
+	if _, err := os.Stat(filepath.Join(m.opts.RulesDir, FileName)); err == nil {
+		t.Fatal("ruleset installed without memory")
+	}
+	if e := m.Status()[0].Error; !strings.Contains(e, "not enough memory") || len(run.calls) != 0 {
+		t.Fatalf("error %q, calls %v", e, run.calls)
+	}
+	if got := RulesetMemory(21540) >> 20; got < 550 || got > 650 {
+		t.Fatalf("estimate for the lab measurement: %d MiB", got)
+	}
+}

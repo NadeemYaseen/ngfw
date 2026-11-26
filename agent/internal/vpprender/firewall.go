@@ -73,7 +73,7 @@ func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
 		c.ipsMode[p.Name] = p.Mode
 		if p.Mode == "ips" && p.DropOnSeverity > 0 {
 			c.probs = append(c.probs, warning(fmt.Sprintf("/security/ips_profiles/%d/drop_on_severity", i), "dataplane.ips_severity_ignored",
-				"IPS profile %q: drop_on_severity is not applied in stage 1; only rules whose action is drop drop traffic (ADR-0035)", p.Name))
+				"IPS profile %q: drop_on_severity applies to the managed rulesets (security.feeds, ADR-0037); local.rules keep their own actions", p.Name))
 		}
 	}
 	for _, a := range pol.AddressObjects {
