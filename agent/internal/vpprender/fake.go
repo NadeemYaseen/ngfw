@@ -80,8 +80,40 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			}
 		}
 		delete(st.Tables, op.Table)
+	case OpAddIKE:
+		// The fake's IKE "establishes" at once and brings the tunnel up, as VPP does.
+		if t, ok := st.Interfaces[op.IKE.Interface]; ok {
+			t.Up = true
+			st.Interfaces[op.IKE.Interface] = t
+		}
+		if c, ok := st.Interfaces[op.IKE.Interface]; !ok || c.Kind != KindIPsec {
+			return fmt.Errorf("ike profile %s: no tunnel interface %s", op.IKE.Name, op.IKE.Interface)
+		}
+		if c, ok := st.IKE[op.IKE.Conn]; ok && c.Name == op.IKE.Name {
+			return fmt.Errorf("ike profile %s exists", op.IKE.Name)
+		}
+		st.IKE[op.IKE.Conn] = IKEProfile{Conn: op.IKE.Conn, Name: op.IKE.Name, Interface: op.IKE.Interface, Remote: op.IKE.Remote, Up: true}
+	case OpDelIKE:
+		if _, ok := st.IKE[op.IKE.Conn]; !ok {
+			return fmt.Errorf("ike profile %s missing", op.IKE.Name)
+		}
+		delete(st.IKE, op.IKE.Conn)
+	case OpInitiateIKE:
+		p, ok := st.IKE[op.IKE.Conn]
+		if !ok {
+			return fmt.Errorf("ike profile %s missing", op.IKE.Name)
+		}
+		p.Up = true
+		st.IKE[op.IKE.Conn] = p
 	case OpSetCoPP:
 		st.CoPP = op.Rate
+	case OpUnnumbered:
+		c, ok := st.Interfaces[op.Interface.Name]
+		if _, src := st.Interfaces[op.Interface.Unnumbered]; !ok || !src {
+			return fmt.Errorf("unnumbered %s from %s: interface missing", op.Interface.Name, op.Interface.Unnumbered)
+		}
+		c.Unnumbered = op.Interface.Unnumbered
+		st.Interfaces[op.Interface.Name] = c
 	case OpSetURPF:
 		if _, ok := st.Interfaces[op.Interface.Name]; !ok {
 			return fmt.Errorf("urpf: interface %s missing", op.Interface.Name)
@@ -295,7 +327,7 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("wireguard %s: no private key", i.Name)
 		}
 		st.Interfaces[i.Name] = Interface{Name: i.Name, Kind: i.Kind, Port: i.Port, Parent: i.Parent, VLAN: i.VLAN, MTU: defaultMTU,
-			WGPort: i.WGPort, WGSource: i.WGSource, WGPublic: i.WGPublic}
+			WGPort: i.WGPort, WGSource: i.WGSource, WGPublic: i.WGPublic, TunSrc: i.TunSrc, TunDst: i.TunDst}
 	case OpDelInterface:
 		if !exists {
 			return fmt.Errorf("interface %s missing", i.Name)
@@ -325,6 +357,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if st.URPF[i.Name] != "" {
 			return fmt.Errorf("interface %s still has uRPF", i.Name)
+		}
+		for _, p := range st.IKE {
+			if p.Interface == i.Name {
+				return fmt.Errorf("interface %s still has IKE profile %s", i.Name, p.Name)
+			}
 		}
 		for _, p := range st.WGPeers {
 			if p.Interface == i.Name {
@@ -356,7 +393,10 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if i.Up && !cur.Up && (i.InACL != "" || i.OutACL != "") && (cur.InACL != i.InACL || cur.OutACL != i.OutACL) {
 			return fmt.Errorf("interface %s would come up before its ACLs are bound", i.Name)
 		}
-		cur.MTU, cur.Up, cur.Table, cur.DHCP = i.MTU, i.Up, i.Table, i.DHCP
+		cur.MTU, cur.Table, cur.DHCP = i.MTU, i.Table, i.DHCP
+		if i.Kind != KindIPsec { // IKEv2 owns a tunnel's admin state
+			cur.Up = i.Up
+		}
 		if i.MAC != "" {
 			cur.MAC = i.MAC
 		}

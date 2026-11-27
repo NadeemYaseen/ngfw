@@ -88,6 +88,20 @@ Update at the end of every working session. Newest entry first.
   - UI on Zones and Defaults. The installer loads the urpf and policer plugins.
   - Verified on the lab: spoofed LAN and documentation sources are dropped on the WAN, WAN ping
     is answered, the VPN and masquerade still work, and a host service is policed.
+- **IPsec site-to-site** (ADR-0042, DP-07): VPP's IKEv2 plugin replaces the planned strongSwan +
+  vpp-sswan, which is only tested with strongSwan 5.9.
+  - Route-based: an ipip tunnel `ipsecN`, unnumbered, with an IKEv2 profile whose name carries
+    a fingerprint of its parameters.
+  - Re-initiation; IKE owns the tunnel's admin state, so traffic never leaves as plain IP-in-IP;
+    identity mappings for UDP 500 and 4500 go in before IKE.
+  - `GET /api/v1/vpn/status`, and in the UI "Add IPsec connection" with state badges.
+  - Interop on the lab with strongSwan 6.0.1: ICMP and TCP from the LAN to the branch network,
+    recovery after a peer restart.
+  - Found:
+    - VPP's ECP groups fail IKE_AUTH against strongSwan, so ECP is refused and the default is
+      MODP-3072;
+    - unnumbered is needed (ip4-not-enabled);
+    - NAT ordering matters.
 
 ### 2026-11-27 (night) — NAT logging, rule attribution (Claude)
 

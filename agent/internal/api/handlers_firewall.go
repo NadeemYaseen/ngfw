@@ -17,6 +17,41 @@ type FirewallSource interface {
 	CloseConnection(ctx context.Context, c ConnectionKey) error
 	// Inspection returns the state of inspection through gsteer (ADR-0035).
 	Inspection(ctx context.Context) (Inspection, error)
+	// VPN returns the live state of IPsec connections and WireGuard peers.
+	VPN(ctx context.Context) (VPNStatus, error)
+}
+
+// VPNStatus is the live state of the tunnels (ADR-0040, ADR-0042).
+type VPNStatus struct {
+	IPsec     []IPsecConnStatus `json:"ipsec"`
+	WireGuard []WGPeerStatus    `json:"wireguard"`
+	At        time.Time         `json:"at"`
+}
+
+// IPsecConnStatus is one IPsec connection.
+type IPsecConnStatus struct {
+	Name      string `json:"name"`
+	Interface string `json:"interface"`
+	Up        bool   `json:"up" jsonschema:"description=An IKE SA is established"`
+}
+
+// WGPeerStatus is one WireGuard peer.
+type WGPeerStatus struct {
+	Interface   string `json:"interface"`
+	PublicKey   string `json:"public_key"`
+	Established bool   `json:"established" jsonschema:"description=A handshake completed"`
+	Endpoint    string `json:"endpoint,omitempty"`
+}
+
+func (s *Server) handleVPNStatus(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.Firewall == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not managed by this agent")
+	}
+	st, err := s.opts.Firewall.VPN(r.Context())
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%s", err.Error())
+	}
+	return st, nil
 }
 
 // Inspection is the live state of IDS/IPS inspection through VPP gsteer (ADR-0035).

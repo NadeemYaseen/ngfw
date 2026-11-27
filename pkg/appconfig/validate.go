@@ -229,6 +229,13 @@ func (v *validator) collectTunnels() {
 		w := &v.c.VPN.WireGuard[i]
 		v.addIface("WireGuard interface", ptr("vpn", "wireguard", i), w.Name, &IPConfig{Addresses: w.Addresses, MTU: w.MTU, Disabled: w.Disabled})
 	}
+	for i := range v.c.VPN.IPsec {
+		c := &v.c.VPN.IPsec[i]
+		if strings.HasPrefix(c.Interface, "ipsec") {
+			// Unnumbered: routes and zones name the tunnel.
+			v.addIface("IPsec tunnel interface", ptr("vpn", "ipsec", i), c.Interface, &IPConfig{Disabled: c.Disabled})
+		}
+	}
 }
 
 func (v *validator) addIface(kind, path, name string, ip *IPConfig) {
@@ -840,7 +847,8 @@ func (v *validator) vpn() {
 			}
 		}
 		if c.Interface != "" {
-			if _, exists := v.ifaces[c.Interface]; exists {
+			// ipsecN names are registered as interfaces (collectTunnels), which reports duplicates.
+			if _, exists := v.ifaces[c.Interface]; exists && !strings.HasPrefix(c.Interface, "ipsec") {
 				v.err(p+"/interface", "vpn.if_collision", "tunnel interface %q collides with a configured interface", c.Interface)
 			}
 			if !strings.HasPrefix(c.Interface, "ipsec") {

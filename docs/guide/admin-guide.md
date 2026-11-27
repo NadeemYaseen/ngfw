@@ -323,7 +323,7 @@ address in the connection history.
 
 ![DHCP](img/23-dhcp.png)
 
-### 6.4 VPN: remote access and branch offices (WireGuard)
+### 6.4 VPN: remote access and branch offices (WireGuard, IPsec)
 
 **Network › VPN** sets up WireGuard tunnels: staff connect from laptops and phones, and branch
 offices connect their networks. Each tunnel is an interface (wg0, wg1, …). Put it in a zone and
@@ -375,6 +375,37 @@ with rules between the vpn zone and your zones.
 
 Connections through the VPN appear in Sessions and Clients like any other traffic, under the
 client's tunnel address.
+
+**IPsec to another firewall.** To link to a branch or partner whose firewall speaks IPsec
+(Fortinet, Cisco, Palo Alto, pfSense, strongSwan, …):
+
+1. **Add IPsec connection** and fill in:
+   - a name;
+   - the other firewall's public address;
+   - your local network and their network (for example 10.1.0.0/24 and 192.168.60.0/24).
+
+   Keep the generated pre-shared key, or enter one agreed with the other side.
+2. Commit. The connection is a tunnel interface (ipsec0, …) in the vpn zone, and a route to
+   their network goes through it. Add rules between vpn and your zones, as for WireGuard.
+3. Configure the other firewall to match:
+   - **IKEv2**, with the same pre-shared key;
+   - **IKE**: AES-GCM-256, PRF SHA-384, DH group 15 (MODP-3072);
+   - **ESP**: AES-GCM-256, **without PFS**;
+   - **identities**: the two public IP addresses;
+   - the two networks swapped.
+4. The *State* column shows **connected** once the tunnel is up. The appliance starts the
+   connection itself and retries while the other side is unreachable.
+
+Current IPsec limits:
+
+- pre-shared keys only;
+- one network per side (for more, use "all" on both sides and add static routes through the
+  tunnel);
+- the peer must have a fixed IP address;
+- elliptic-curve DH groups and PFS are not available. Choose MODP-3072, or MODP-2048 or
+  MODP-4096, on the other side.
+
+![VPN tunnels and IPsec connections](img/28-vpn.png)
 
 ## 7. Firewall policy
 
@@ -733,8 +764,9 @@ This is the first release for your site. Known limits, with work planned:
   is filled in from the session history, so it appears about two minutes after the connection.
 - **IPv4 only** for application identification, application blocking and attack inspection.
   IPv6 traffic is routed and filtered by the firewall rules but not inspected.
-- **VPN**: WireGuard only; IPsec is planned. Branch endpoints are entered as an IP address, not a
-  DNS name. Mobile clients import the `.conf` file; there is no QR code yet.
+- **VPN**: IPsec site-to-site with pre-shared keys (see 6.4 for its limits); no IPsec remote
+  access (use WireGuard). VPN peers are entered as IP addresses, not DNS names. Mobile clients
+  import the `.conf` file; there is no QR code yet.
 - **No high availability (second appliance)** yet.
 - **Updates** are applied by running the installer of the new bundle (10.4); there is no
   one-click update yet.

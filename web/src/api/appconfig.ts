@@ -147,12 +147,30 @@ export interface WireGuardInterface {
   peers?: WireGuardPeer[]
 }
 
+/** vpn.ipsec[]: a route-based IKEv2 site-to-site connection (ADR-0042). */
+export interface IPsecConnection {
+  name: string
+  disabled?: boolean
+  local_addr?: string
+  remote_addr: string
+  local_id?: string
+  remote_id?: string
+  /** secret:// reference */
+  psk?: string
+  local_ts?: string[]
+  remote_ts?: string[]
+  ike_proposal?: string
+  esp_proposal?: string
+  /** ipsecN */
+  interface?: string
+}
+
 export interface ApplianceConfig {
   schema_version: number
   system: { hostname: string; [k: string]: unknown }
   network: Network
   policy?: Policy
-  vpn?: { wireguard?: WireGuardInterface[]; ipsec?: unknown[] }
+  vpn?: { wireguard?: WireGuardInterface[]; ipsec?: IPsecConnection[] }
   security?: {
     ips_profiles?: IPSProfile[]
     feeds?: Feed[]

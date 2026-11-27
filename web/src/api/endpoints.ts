@@ -223,6 +223,17 @@ export const secrets = {
     api<{ id: string; public_key: string }>(
       `${base}/secrets/${encodeURIComponent(id)}/wireguard-key`,
     ),
+  vpnStatus: () =>
+    api<{
+      ipsec: Array<{ name: string; interface: string; up: boolean }>
+      wireguard: Array<{
+        interface: string
+        public_key: string
+        established: boolean
+        endpoint?: string
+      }>
+      at: string
+    }>(`${base}/vpn/status`),
   wireguardKeyPair: () =>
     api<{ private_key: string; public_key: string; preshared_key: string }>(
       `${base}/vpn/wireguard/keypair`,

@@ -131,6 +131,15 @@ func compileNAT(c *fwCompiler) {
 			}
 			nat.Statics[fmt.Sprintf("%snat:id:%s", TagPrefix, n)] = StaticMapping{External: i.WGSource, Proto: protoUDP, ExternalPort: i.WGPort, Identity: true}
 		}
+		// IKE (UDP 500) and NAT-T (UDP 4500) on each IPsec tunnel source.
+		for _, p := range st.IKE {
+			if !p.Local.Is4() {
+				continue
+			}
+			for _, port := range []uint16{500, 4500} {
+				nat.Statics[fmt.Sprintf("%snat:id:ike:%s:%d", TagPrefix, p.Local, port)] = StaticMapping{External: p.Local, Proto: protoUDP, ExternalPort: port, Identity: true}
+			}
+		}
 	}
 	if nat.used() {
 		nat.Enabled, nat.Forwarding = true, true

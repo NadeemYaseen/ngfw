@@ -442,8 +442,8 @@ const (
 	// OriginProtection is the zone protection's source filter (FW-06, ADR-0041).
 	OriginProtection = "protection"
 	OriginPreamble   = "preamble"
-	OriginDefault  = "default"
-	OriginIntra    = "intra:" // + zone
+	OriginDefault    = "default"
+	OriginIntra      = "intra:" // + zone
 )
 
 // aclPiece is the part of an interface ACL that one policy rule (or built-in part) produces.

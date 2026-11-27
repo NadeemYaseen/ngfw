@@ -80,6 +80,14 @@ function setup(withTunnel: boolean) {
         preshared_key: 'S'.repeat(43) + '=',
       }),
     'PUT /api/v1/secrets/wg0-laptop-psk': () => json({ id: 'wg0-laptop-psk', referenced_by: [] }),
+    'PUT /api/v1/secrets/ipsec-branch-psk': () =>
+      json({ id: 'ipsec-branch-psk', referenced_by: [] }),
+    'GET /api/v1/vpn/status': () =>
+      json({
+        ipsec: [],
+        wireguard: [{ interface: 'wg0', public_key: 'A'.repeat(43) + '=', established: true }],
+        at: '2026-11-27T00:00:00Z',
+      }),
   })
 }
 
@@ -156,5 +164,48 @@ describe('VPN', () => {
     expect(
       calls.some((c) => c.method === 'PUT' && c.path === '/api/v1/secrets/wg0-laptop-psk'),
     ).toBe(true)
+  })
+
+  it('shows a connected peer and adds an IPsec connection with its key in the secret store', async () => {
+    const { calls } = setup(true)
+    const user = userEvent.setup()
+    renderAt('/network/vpn')
+    expect(await screen.findByText('connected')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add IPsec connection' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'branch')
+    await user.type(within(dialog).getByLabelText('Peer address'), '198.51.100.7')
+    await user.type(within(dialog).getByLabelText('Local network (empty = all)'), '10.1.0.0/24')
+    await user.type(
+      within(dialog).getByLabelText('Remote network (empty = all)'),
+      '192.168.60.0/24',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    const put = calls.find(
+      (c) => c.method === 'PUT' && c.path === '/api/v1/secrets/ipsec-branch-psk',
+    )!
+    expect((put.body as { value: string }).value.length).toBeGreaterThanOrEqual(16)
+    const ops = calls.find((c) => c.method === 'PATCH')!.body as Array<{
+      path: string
+      value: unknown
+    }>
+    expect(ops[0]).toMatchObject({
+      path: '/vpn/ipsec',
+      value: [
+        {
+          name: 'branch',
+          remote_addr: '198.51.100.7',
+          psk: 'secret://ipsec-branch-psk',
+          local_ts: ['10.1.0.0/24'],
+          remote_ts: ['192.168.60.0/24'],
+          interface: 'ipsec0',
+        },
+      ],
+    })
+    expect(ops[1]).toMatchObject({
+      path: '/policy/zones/-',
+      value: { name: 'vpn', interfaces: ['ipsec0'] },
+    })
   })
 })

@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { compact, ptr } from '../../api/appconfig'
 import type {
   ApplianceConfig,
+  IPsecConnection,
   PatchOp,
   WireGuardInterface,
   WireGuardPeer,
@@ -36,6 +37,12 @@ export function Vpn() {
   const cfg = working.data?.config
   const tunnels = cfg?.vpn?.wireguard ?? []
   const problems = working.data?.problems ?? []
+  const status = useQuery({
+    queryKey: ['vpn', 'status'],
+    queryFn: () => secrets.vpnStatus(),
+    refetchInterval: 10_000,
+    retry: false,
+  })
   return (
     <div className="gc-stack">
       <Card
@@ -63,9 +70,24 @@ export function Vpn() {
             index={index}
             canEdit={canEdit}
             problems={problemsUnder(problems, ptr('vpn', 'wireguard', index))}
+            established={
+              new Set(
+                (status.data?.wireguard ?? [])
+                  .filter((p) => p.interface === tun.name && p.established)
+                  .map((p) => p.public_key),
+              )
+            }
           />
         ))}
       {adding && cfg && <TunnelDialog cfg={cfg} onClose={() => setAdding(false)} />}
+      {cfg && (
+        <IPsecCard
+          cfg={cfg}
+          canEdit={canEdit}
+          up={new Set((status.data?.ipsec ?? []).filter((c) => c.up).map((c) => c.name))}
+          problems={problems}
+        />
+      )}
     </div>
   )
 }
@@ -76,12 +98,14 @@ function TunnelCard({
   index,
   canEdit,
   problems,
+  established,
 }: {
   cfg: ApplianceConfig
   tunnel: WireGuardInterface
   index: number
   canEdit: boolean
   problems: ReturnType<typeof problemsUnder>
+  established: Set<string>
 }) {
   const keyId = secretId(tunnel.private_key)
   const pub = useQuery({
@@ -119,6 +143,17 @@ function TunnelCard({
           <span className="mono">{r.peer.endpoint}</span>
         ) : (
           <Badge tone="info">{t('vpn.roaming')}</Badge>
+        ),
+    },
+    {
+      id: 'state',
+      header: t('vpn.state'),
+      accessor: (r) => (established.has(r.peer.public_key) ? 1 : 0),
+      cell: (r) =>
+        established.has(r.peer.public_key) ? (
+          <Badge tone="success">{t('vpn.connected')}</Badge>
+        ) : (
+          <Badge tone="neutral">{t('vpn.notConnected')}</Badge>
         ),
     },
     {
@@ -683,6 +718,275 @@ function SiteDialog({
           value={keepalive}
           onChange={(e) => setKeepalive(e.target.value.replace(/\D/g, ''))}
         />
+      </div>
+    </Dialog>
+  )
+}
+
+/** IPsec site-to-site connections (IKEv2, route-based; ADR-0042). */
+function IPsecCard({
+  cfg,
+  canEdit,
+  up,
+  problems,
+}: {
+  cfg: ApplianceConfig
+  canEdit: boolean
+  up: Set<string>
+  problems: ReturnType<typeof problemsUnder>
+}) {
+  const [adding, setAdding] = useState(false)
+  const del = useSave()
+  const conns = (cfg.vpn?.ipsec ?? []).map((c, index) => ({ c, index }))
+  const columns: Column<{ c: IPsecConnection; index: number }>[] = [
+    { id: 'name', header: t('vpn.peerName'), accessor: (r) => r.c.name },
+    {
+      id: 'peer',
+      header: t('vpn.peerAddress'),
+      accessor: (r) => r.c.remote_addr,
+      cell: (r) => <span className="mono">{r.c.remote_addr}</span>,
+    },
+    {
+      id: 'nets',
+      header: t('vpn.networks'),
+      accessor: (r) => (r.c.remote_ts ?? []).join(','),
+      cell: (r) => (
+        <span className="mono">
+          {(r.c.local_ts ?? ['0.0.0.0/0']).join(', ')} ⇄{' '}
+          {(r.c.remote_ts ?? ['0.0.0.0/0']).join(', ')}
+        </span>
+      ),
+    },
+    { id: 'if', header: t('routes.interface'), accessor: (r) => r.c.interface ?? '' },
+    {
+      id: 'state',
+      header: t('vpn.state'),
+      accessor: (r) => (up.has(r.c.name) ? 1 : 0),
+      cell: (r) =>
+        up.has(r.c.name) ? (
+          <Badge tone="success">{t('vpn.connected')}</Badge>
+        ) : (
+          <Badge tone="neutral">{t('vpn.notConnected')}</Badge>
+        ),
+    },
+    {
+      id: 'problems',
+      header: '',
+      accessor: () => '',
+      cell: (r) => <RowProblems problems={problemsUnder(problems, ptr('vpn', 'ipsec', r.index))} />,
+    },
+    {
+      id: 'actions',
+      header: t('table.action'),
+      accessor: () => '',
+      cell: (r) =>
+        canEdit && (
+          <Button
+            size="sm"
+            variant="danger"
+            aria-label={t('network.deleteNamed', { name: r.c.name })}
+            onClick={() => {
+              const ops: PatchOp[] = [
+                { op: 'test', path: ptr('vpn', 'ipsec', r.index, 'name'), value: r.c.name },
+                { op: 'remove', path: ptr('vpn', 'ipsec', r.index) },
+              ]
+              ;(cfg.policy?.zones ?? []).forEach((z, zi) => {
+                const k = (z.interfaces ?? []).indexOf(r.c.interface ?? '')
+                if (k >= 0)
+                  ops.push({ op: 'remove', path: ptr('policy', 'zones', zi, 'interfaces', k) })
+              })
+              del.save(ops)
+            }}
+          >
+            {t('common.delete')}
+          </Button>
+        ),
+    },
+  ]
+  return (
+    <Card
+      title={t('vpn.ipsec')}
+      subtitle={t('vpn.ipsecSubtitle')}
+      actions={
+        canEdit && (
+          <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
+            {t('vpn.addIPsec')}
+          </Button>
+        )
+      }
+    >
+      {del.error && <Alert tone="danger">{del.error}</Alert>}
+      <DataTable
+        columns={columns}
+        rows={conns}
+        rowKey={(r) => r.c.name}
+        caption={t('vpn.ipsec')}
+        emptyMessage={t('vpn.noIPsec')}
+      />
+      {adding && <IPsecDialog cfg={cfg} onClose={() => setAdding(false)} />}
+    </Card>
+  )
+}
+
+function randomPSK(): string {
+  const b = new Uint8Array(24)
+  crypto.getRandomValues(b)
+  return btoa(String.fromCharCode(...b)).replace(/[+/=]/g, '')
+}
+
+function IPsecDialog({ cfg, onClose }: { cfg: ApplianceConfig; onClose: () => void }) {
+  const used = new Set([
+    ...(cfg.vpn?.ipsec ?? []).map((c) => c.interface),
+    ...(cfg.vpn?.wireguard ?? []).map((w) => w.name),
+  ])
+  let n = 0
+  while (used.has(`ipsec${n}`)) n++
+  const iface = `ipsec${n}`
+  const [name, setName] = useState('')
+  const [peer, setPeer] = useState('')
+  const [local, setLocal] = useState('')
+  const [remote, setRemote] = useState('')
+  const [psk, setPsk] = useState(randomPSK())
+  const [ike, setIke] = useState('')
+  const [esp, setEsp] = useState('')
+  const zones = cfg.policy?.zones ?? []
+  const [zone, setZone] = useState(zones.some((z) => z.name === 'vpn') ? 'vpn' : 'new:vpn')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const { save, error } = useSave(onClose)
+  const nameOk = /^[a-zA-Z0-9_-]{1,32}$/.test(name)
+  const pskOk = psk.length >= 16
+
+  const submit = async () => {
+    setBusy(true)
+    setErr(null)
+    try {
+      const pskId = `ipsec-${name}-psk`
+      await secrets.set(pskId, psk)
+      const conn: IPsecConnection = compact({
+        name,
+        remote_addr: peer.trim(),
+        psk: `secret://${pskId}`,
+        local_ts: local.trim() ? [local.trim()] : undefined,
+        remote_ts: remote.trim() ? [remote.trim()] : undefined,
+        ike_proposal: ike.trim() || undefined,
+        esp_proposal: esp.trim() || undefined,
+        interface: iface,
+      })
+      const ops: PatchOp[] = []
+      if (!cfg.vpn) ops.push({ op: 'add', path: '/vpn', value: { ipsec: [conn] } })
+      else if (!cfg.vpn.ipsec) ops.push({ op: 'add', path: '/vpn/ipsec', value: [conn] })
+      else ops.push({ op: 'add', path: '/vpn/ipsec/-', value: conn })
+      if (cfg.policy && zone.startsWith('new:')) {
+        ops.push({
+          op: 'add',
+          path: '/policy/zones/-',
+          value: { name: zone.slice(4), interfaces: [iface] },
+        })
+      } else if (cfg.policy && zone) {
+        const zi = zones.findIndex((z) => z.name === zone)
+        if (zi >= 0)
+          ops.push(
+            zones[zi].interfaces
+              ? { op: 'add', path: ptr('policy', 'zones', zi, 'interfaces', '-'), value: iface }
+              : { op: 'add', path: ptr('policy', 'zones', zi, 'interfaces'), value: [iface] },
+          )
+      }
+      save(ops)
+    } catch (e) {
+      setErr(errorMessage(e))
+    }
+    setBusy(false)
+  }
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('vpn.addIPsec')}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            onClick={submit}
+            disabled={busy || !nameOk || !peer.trim() || !pskOk}
+          >
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {(err || error) && <Alert tone="danger">{err || error}</Alert>}
+        <div className="gc-form__row">
+          <Input
+            label={t('vpn.peerName')}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="branch-office"
+          />
+          <Input
+            label={t('vpn.peerAddress')}
+            value={peer}
+            onChange={(e) => setPeer(e.target.value)}
+            placeholder="198.51.100.7"
+            hint={t('vpn.peerAddressHint')}
+          />
+        </div>
+        <div className="gc-form__row">
+          <Input
+            label={t('vpn.localNetwork')}
+            value={local}
+            onChange={(e) => setLocal(e.target.value)}
+            placeholder="10.1.0.0/24"
+          />
+          <Input
+            label={t('vpn.remoteNetwork')}
+            value={remote}
+            onChange={(e) => setRemote(e.target.value)}
+            placeholder="192.168.60.0/24"
+          />
+        </div>
+        <Input
+          label={t('vpn.psk')}
+          value={psk}
+          onChange={(e) => setPsk(e.target.value)}
+          hint={t('vpn.pskHint')}
+          error={!pskOk ? t('vpn.pskShort') : undefined}
+          className="mono"
+        />
+        {cfg.policy && (
+          <Select
+            label={t('vpn.zone')}
+            value={zone}
+            onChange={(e) => setZone(e.target.value)}
+            options={[
+              ...(zones.some((z) => z.name === 'vpn')
+                ? []
+                : [{ value: 'new:vpn', label: t('vpn.newZone') }]),
+              ...zones.map((z) => ({ value: z.name, label: z.name })),
+              { value: '', label: t('vpn.noZone') },
+            ]}
+          />
+        )}
+        <div className="gc-form__row">
+          <Input
+            label={t('vpn.ikeProposal')}
+            value={ike}
+            onChange={(e) => setIke(e.target.value)}
+            placeholder="aes256gcm16-prfsha384-modp3072"
+          />
+          <Input
+            label={t('vpn.espProposal')}
+            value={esp}
+            onChange={(e) => setEsp(e.target.value)}
+            placeholder="aes256gcm16"
+          />
+        </div>
+        <p className="gc-note">{t('vpn.ipsecPeerNote', { iface })}</p>
       </div>
     </Dialog>
   )

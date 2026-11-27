@@ -808,11 +808,11 @@
         },
         "ike_proposal": {
           "type": "string",
-          "default": "aes256gcm16-prfsha384-ecp384"
+          "default": "aes256gcm16-prfsha384-modp3072"
         },
         "esp_proposal": {
           "type": "string",
-          "default": "aes256gcm16-ecp384"
+          "default": "aes256gcm16"
         },
         "interface": {
           "type": "string",

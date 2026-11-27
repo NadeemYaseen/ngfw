@@ -37,6 +37,10 @@ const (
 	OpNATForward   OpKind = "nat-forwarding"
 	OpSetURPF      OpKind = "set-urpf"
 	OpSetCoPP      OpKind = "set-copp"
+	OpUnnumbered   OpKind = "set-unnumbered"
+	OpAddIKE       OpKind = "add-ike-profile"
+	OpDelIKE       OpKind = "del-ike-profile"
+	OpInitiateIKE  OpKind = "initiate-ike"
 	OpAddWGPeer    OpKind = "add-wg-peer"
 	OpDelWGPeer    OpKind = "del-wg-peer"
 	OpAddNAT       OpKind = "add-nat"
@@ -94,6 +98,8 @@ type Op struct {
 	URPF string
 	// Rate is OpSetCoPP's packets per second (0 = off).
 	Rate uint32
+	// IKE is the profile of OpAddIKE, OpDelIKE and OpInitiateIKE.
+	IKE IKEProfile
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -189,8 +195,12 @@ func (o Op) String() string {
 		return string(o.Kind)
 	case OpNATLogging, OpNATForward:
 		return fmt.Sprintf("%s %v", o.Kind, o.On)
+	case OpAddIKE, OpDelIKE, OpInitiateIKE:
+		return fmt.Sprintf("%s %s (%s, peer %s)", o.Kind, o.IKE.Conn, o.IKE.Name, o.IKE.Remote)
 	case OpSetCoPP:
 		return fmt.Sprintf("%s %d pps", o.Kind, o.Rate)
+	case OpUnnumbered:
+		return fmt.Sprintf("%s %s from %q", o.Kind, o.Interface.Name, o.Interface.Unnumbered)
 	case OpSetURPF:
 		mode := o.URPF
 		if mode == "" {
@@ -239,7 +249,12 @@ func (o Op) String() string {
 }
 
 // attrsDiffer reports whether SetInterface is needed.
+// An IPsec tunnel's admin state belongs to IKEv2: it is up only while a child SA protects it, so
+// traffic never leaves as plain IP-in-IP (ADR-0042).
 func attrsDiffer(cur, want Interface) bool {
+	if want.Kind == KindIPsec {
+		want.Up = cur.Up
+	}
 	return cur.MTU != want.MTU || cur.Up != want.Up || cur.Table != want.Table || cur.DHCP != want.DHCP || (want.MAC != "" && cur.MAC != want.MAC)
 }
 
@@ -359,6 +374,13 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpSetURPF, Interface: cur.Interfaces[n]})
 		}
 	}
+	// 1g-ike. IKEv2 profiles no longer wanted, changed, or on a tunnel that goes away.
+	for _, k := range sortedKeys(cur.IKE) {
+		c := cur.IKE[k]
+		if w, ok := want.IKE[k]; !ok || w.Name != c.Name || gone(c.Interface) {
+			add(Op{Kind: OpDelIKE, IKE: c})
+		}
+	}
 	// 1g. WireGuard peers no longer wanted, changed, or on an interface that goes away.
 	for _, k := range sortedKeys(cur.WGPeers) {
 		c := cur.WGPeers[k]
@@ -455,6 +477,14 @@ func Diff(cur, want *State) []Op {
 			}
 		}
 	}
+	// 9-unnumbered. Unnumbered tunnels borrow an address once it exists.
+	for _, n := range wantOrder {
+		w := want.Interfaces[n]
+		c, exists := cur.Interfaces[n]
+		if w.Unnumbered != "" && (!exists || recreate[n] || c.Unnumbered != w.Unnumbered || recreate[w.Unnumbered]) {
+			add(Op{Kind: OpUnnumbered, Interface: w})
+		}
+	}
 	// 9a''. Control-plane policing.
 	if want.CoPP != cur.CoPP {
 		add(Op{Kind: OpSetCoPP, Rate: want.CoPP})
@@ -463,13 +493,6 @@ func Diff(cur, want *State) []Op {
 	for _, n := range sortedKeys(want.URPF) {
 		if cur.URPF[n] != want.URPF[n] || recreate[n] {
 			add(Op{Kind: OpSetURPF, Interface: want.Interfaces[n], URPF: want.URPF[n]})
-		}
-	}
-	// 9a. WireGuard peers, once their interface exists.
-	for _, k := range sortedKeys(want.WGPeers) {
-		w := want.WGPeers[k]
-		if c, ok := cur.WGPeers[k]; !ok || !w.equal(c) || recreate[w.Interface] {
-			add(Op{Kind: OpAddWGPeer, WGPeer: w})
 		}
 	}
 	// 9b. NAT: enable the plugin once, then outputs, interface addresses, pool, static mappings.
@@ -507,6 +530,26 @@ func Diff(cur, want *State) []Op {
 	// 9c'. NAT event logging rides on the flow exporter (ADR-0039).
 	if want.NAT.Logging != cur.NAT.Logging {
 		add(Op{Kind: OpNATLogging, On: want.NAT.Logging})
+	}
+	// 9c-ike. IKEv2 profiles, after NAT: the identity mappings for UDP 500 and 4500 must exist
+	// before the first IKE packet, or nat44-ed translates its source port (lab, 2026-11-27). An
+	// existing initiator profile without an IKE SA initiates again (the peer was down).
+	for _, k := range sortedKeys(want.IKE) {
+		w := want.IKE[k]
+		c, ok := cur.IKE[k]
+		switch {
+		case !ok || c.Name != w.Name || recreate[w.Interface]:
+			add(Op{Kind: OpAddIKE, IKE: w})
+		case !c.Up:
+			add(Op{Kind: OpInitiateIKE, IKE: w})
+		}
+	}
+	// 9c-wg. WireGuard peers, once their interface exists and after NAT (handshakes start at once).
+	for _, k := range sortedKeys(want.WGPeers) {
+		w := want.WGPeers[k]
+		if c, ok := cur.WGPeers[k]; !ok || !w.equal(c) || recreate[w.Interface] {
+			add(Op{Kind: OpAddWGPeer, WGPeer: w})
+		}
 	}
 	// 9d. gdpi inspection.
 	if !cur.NoDPI {

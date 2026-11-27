@@ -548,6 +548,29 @@ func (f firewallSource) Connections(ctx context.Context) ([]api.Connection, erro
 	return out, nil
 }
 
+func (f firewallSource) VPN(ctx context.Context) (api.VPNStatus, error) {
+	out := api.VPNStatus{IPsec: []api.IPsecConnStatus{}, WireGuard: []api.WGPeerStatus{}, At: time.Now().UTC()}
+	g, err := f.vpp()
+	if err != nil {
+		return out, err
+	}
+	st, err := g.VPNStatus(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, c := range st.IPsec {
+		out.IPsec = append(out.IPsec, api.IPsecConnStatus{Name: c.Conn, Interface: c.Interface, Up: c.Up})
+	}
+	for _, p := range st.WireGuard {
+		w := api.WGPeerStatus{Interface: p.Interface, PublicKey: p.PublicKey, Established: p.Established}
+		if p.Endpoint.IsValid() {
+			w.Endpoint = p.Endpoint.String()
+		}
+		out.WireGuard = append(out.WireGuard, w)
+	}
+	return out, nil
+}
+
 func (f firewallSource) Inspection(ctx context.Context) (api.Inspection, error) {
 	g, err := f.vpp()
 	if err != nil {
@@ -778,7 +801,8 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 			render.FRR{},
 			render.Kea{HookDir: cfg.Renderers.KeaHookDir, LeaseFile: filepath.Join(cfg.DataDir, "kea", "dhcp4.leases")},
 			render.Unbound{RPZDir: filepath.Join(cfg.DataDir, "rpz")},
-			render.StrongSwan{},
+			// IPsec is negotiated by VPP's IKEv2 plugin (ADR-0042); the strongSwan renderer is kept
+			// for reference but not run.
 			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, AlertDir: alertSpoolDir(cfg), Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
 				Memif: cfg.Dataplane.IPS.Transport == "memif", WorkerCPUs: cfg.Dataplane.IPS.WorkerCPUs, ManagementCPU: cfg.Dataplane.IPS.ManagementCPU},
 		},

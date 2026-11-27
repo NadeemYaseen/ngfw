@@ -301,8 +301,8 @@ type IPsecConnection struct {
 	PSK         string   `json:"psk,omitempty" jsonschema:"description=secret:// reference"`
 	LocalTS     []string `json:"local_ts,omitempty" jsonschema:"description=Local traffic selectors (CIDR)"`
 	RemoteTS    []string `json:"remote_ts,omitempty"`
-	IKEProposal string   `json:"ike_proposal,omitempty" jsonschema:"default=aes256gcm16-prfsha384-ecp384"`
-	ESPProposal string   `json:"esp_proposal,omitempty" jsonschema:"default=aes256gcm16-ecp384"`
+	IKEProposal string   `json:"ike_proposal,omitempty" jsonschema:"default=aes256gcm16-prfsha384-modp3072"`
+	ESPProposal string   `json:"esp_proposal,omitempty" jsonschema:"default=aes256gcm16"`
 	Interface   string   `json:"interface,omitempty" jsonschema:"description=Route-based tunnel interface name (ipsec0); empty = policy-based"`
 }
 

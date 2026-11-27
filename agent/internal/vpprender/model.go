@@ -37,6 +37,8 @@ const (
 	KindVLAN Kind = "vlan"
 	// KindWireGuard is a WireGuard tunnel interface (DP-07, ADR-0040).
 	KindWireGuard Kind = "wireguard"
+	// KindIPsec is an ipip tunnel interface protected by IKEv2-negotiated SAs (ADR-0042).
+	KindIPsec Kind = "ipsec"
 )
 
 // Interface is the desired or observed state of one owned VPP interface.
@@ -65,11 +67,16 @@ type Interface struct {
 	WGSource  netip.Addr
 	WGPublic  string
 	WGPrivate []byte
+	// IPsec (KindIPsec): the tunnel's outer addresses identify it.
+	TunSrc, TunDst netip.Addr
+	// Unnumbered names the interface whose address this one borrows (route-based tunnels: VPP
+	// drops what arrives on an interface without IPv4 otherwise).
+	Unnumbered string
 }
 
 // identity is what cannot change in place; a difference means delete and re-create.
 func (i Interface) identity() string {
-	return fmt.Sprintf("%s|%s|%s|%d|%d|%s|%s", i.Kind, i.Port, i.Parent, i.VLAN, i.WGPort, i.WGSource, i.WGPublic)
+	return fmt.Sprintf("%s|%s|%s|%d|%d|%s|%s|%s|%s", i.Kind, i.Port, i.Parent, i.VLAN, i.WGPort, i.WGSource, i.WGPublic, i.TunSrc, i.TunDst)
 }
 
 // WGPeer is one WireGuard peer of an owned WireGuard interface (DP-07).
@@ -148,6 +155,8 @@ type State struct {
 	URPF map[string]string
 	// CoPP is the control-plane policing rate in packets per second (0 = off; FW-06).
 	CoPP uint32
+	// IKE are the IKEv2 profiles of IPsec connections, by connection name (ADR-0042).
+	IKE map[string]IKEProfile
 	// WGPeers are the peers of owned WireGuard interfaces, by WGPeer.Key.
 	WGPeers map[string]WGPeer
 	NAT     NAT
@@ -391,7 +400,7 @@ func (n NAT) clone() NAT {
 
 // NewState returns an empty state.
 func NewState() *State {
-	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
+	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
 		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}}
 }
 
@@ -415,6 +424,9 @@ func (s *State) Clone() *State {
 		c.URPF[k] = v
 	}
 	c.CoPP = s.CoPP
+	for k, v := range s.IKE {
+		c.IKE[k] = v
+	}
 	for k, v := range s.WGPeers {
 		v.Allowed = slices.Clone(v.Allowed)
 		c.WGPeers[k] = v

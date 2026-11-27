@@ -3511,6 +3511,40 @@
         "x-gencore-permission": "system:read"
       }
     },
+    "/api/v1/vpn/status": {
+      "get": {
+        "operationId": "vpn.status",
+        "summary": "Live state of IPsec connections (IKE SA up) and WireGuard peers (handshake done, endpoint)",
+        "tags": [
+          "vpn"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VPNStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
     "/api/v1/vpn/wireguard/keypair": {
       "post": {
         "operationId": "vpn.wireguard_keypair",
@@ -5543,6 +5577,22 @@
           "mode"
         ]
       },
+      "IPsecConnStatus": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "up": {
+            "type": "boolean",
+            "description": "An IKE SA is established"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "IPsecConnection": {
         "properties": {
           "name": {
@@ -5584,11 +5634,11 @@
           },
           "ike_proposal": {
             "type": "string",
-            "default": "aes256gcm16-prfsha384-ecp384"
+            "default": "aes256gcm16-prfsha384-modp3072"
           },
           "esp_proposal": {
             "type": "string",
-            "default": "aes256gcm16-ecp384"
+            "default": "aes256gcm16"
           },
           "interface": {
             "type": "string",
@@ -7858,6 +7908,28 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "VPNStatus": {
+        "properties": {
+          "ipsec": {
+            "items": {
+              "$ref": "#/components/schemas/IPsecConnStatus"
+            },
+            "type": "array"
+          },
+          "wireguard": {
+            "items": {
+              "$ref": "#/components/schemas/WGPeerStatus"
+            },
+            "type": "array"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "VRF": {
         "properties": {
           "name": {
@@ -7938,6 +8010,25 @@
           },
           "total": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WGPeerStatus": {
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string"
+          },
+          "established": {
+            "type": "boolean",
+            "description": "A handshake completed"
+          },
+          "endpoint": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

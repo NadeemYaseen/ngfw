@@ -159,7 +159,9 @@ plugins="  plugin default { disable }
   plugin flowprobe_plugin.so { enable }
   plugin wireguard_plugin.so { enable }
   plugin urpf_plugin.so { enable }
-  plugin policer_plugin.so { enable }"
+  plugin policer_plugin.so { enable }
+  plugin ikev2_plugin.so { enable }
+  plugin ipip_plugin.so { enable }"
 [ "$gdpi" = 1 ] && plugins="$plugins
   plugin gdpi_plugin.so { enable }"
 [ "$gsteer" = 1 ] && plugins="$plugins

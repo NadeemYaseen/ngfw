@@ -14,6 +14,8 @@ nat_plugin.so
 nat64_plugin.so
 abf_plugin.so
 ikev2_plugin.so
+# ipip carries route-based IPsec tunnels (ADR-0042)
+ipip_plugin.so
 wireguard_plugin.so
 # 26.10 moved crypto_{native,openssl,ipsecmb} out of the plugins into crypto engines
 # (vpp-crypto-engines package, vpp_crypto_engines/); they are not listed here.

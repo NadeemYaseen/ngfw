@@ -135,6 +135,8 @@ plugins {
   plugin wireguard_plugin.so { enable }
   plugin urpf_plugin.so { enable }
   plugin policer_plugin.so { enable }
+  plugin ikev2_plugin.so { enable }
+  plugin ipip_plugin.so { enable }
   plugin linux_cp_plugin.so { enable }
 }
 logging { default-log-level notice default-syslog-log-level notice }
