@@ -37,6 +37,9 @@
       "name": "firewall"
     },
     {
+      "name": "network"
+    },
+    {
       "name": "secrets"
     },
     {
@@ -2790,6 +2793,40 @@
         "security": []
       }
     },
+    "/api/v1/routing/status": {
+      "get": {
+        "operationId": "routing.status",
+        "summary": "Live state of BGP sessions and OSPF adjacencies",
+        "tags": [
+          "network"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutestateStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
     "/api/v1/schemas/config": {
       "get": {
         "operationId": "meta.config_schema",
@@ -4667,6 +4704,53 @@
           "address",
           "remote_asn"
         ]
+      },
+      "BGPPeer": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "family": {
+            "type": "string",
+            "enum": [
+              "ipv4",
+              "ipv6"
+            ]
+          },
+          "remote_as": {
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "uptime_seconds": {
+            "type": "integer",
+            "description": "Time in the current state when Established"
+          },
+          "prefixes_received": {
+            "type": "integer"
+          },
+          "prefixes_sent": {
+            "type": "integer"
+          },
+          "messages_received": {
+            "type": "integer"
+          },
+          "messages_sent": {
+            "type": "integer"
+          },
+          "connections_established": {
+            "type": "integer"
+          },
+          "connections_dropped": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "BackupRequest": {
         "properties": {
@@ -7005,6 +7089,24 @@
           "interfaces"
         ]
       },
+      "OSPFNeighbor": {
+        "properties": {
+          "router_id": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "OfferResult": {
         "properties": {
           "rollout_id": {
@@ -7470,6 +7572,37 @@
             "maximum": 3650,
             "minimum": 1,
             "default": 7
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RoutestateStatus": {
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "router_id": {
+            "type": "string"
+          },
+          "local_as": {
+            "type": "integer"
+          },
+          "bgp": {
+            "items": {
+              "$ref": "#/components/schemas/BGPPeer"
+            },
+            "type": "array"
+          },
+          "ospf": {
+            "items": {
+              "$ref": "#/components/schemas/OSPFNeighbor"
+            },
+            "type": "array"
+          },
+          "taken_at": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": false,

@@ -156,3 +156,14 @@ func (s *Server) handleResources(_ http.ResponseWriter, _ *http.Request, _ *Prin
 	}
 	return s.opts.Resources()
 }
+
+func (s *Server) handleRoutingStatus(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.Routing == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not managed by this agent")
+	}
+	st, err := s.opts.Routing(r.Context())
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "routing.unavailable", "%s", err.Error())
+	}
+	return st, nil
+}

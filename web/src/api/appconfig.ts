@@ -82,6 +82,33 @@ export interface Resolver {
   cache_size_mb?: number
 }
 
+export interface BGPNeighbor {
+  address: string
+  remote_asn: number
+  description?: string
+  /** secret:// reference (TCP-MD5) */
+  password?: string
+}
+
+export interface BGP {
+  asn: number
+  router_id?: string
+  neighbors?: BGPNeighbor[]
+  /** Prefixes to originate */
+  networks?: string[]
+}
+
+export interface OSPFArea {
+  id: string
+  interfaces: string[]
+  passive?: string[]
+}
+
+export interface Routing {
+  bgp?: BGP
+  ospf?: { router_id?: string; areas?: OSPFArea[] }
+}
+
 export interface Network {
   interfaces?: PhysInterface[]
   vlans?: VLAN[]
@@ -89,7 +116,7 @@ export interface Network {
   bridges?: Bridge[]
   vrfs?: VRF[]
   static_routes?: StaticRoute[]
-  routing?: Record<string, unknown>
+  routing?: Routing
   dhcp?: { server?: { subnets: DHCPSubnet[] }; relay?: { interfaces: string[]; servers: string[] } }
   dns?: { resolver?: Resolver }
 }

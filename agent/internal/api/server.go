@@ -31,6 +31,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/secrets"
+	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/support"
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/updater"
@@ -77,6 +78,8 @@ type Options struct {
 	Updates Updates
 	// Firewall is the live firewall state (FW-05); nil when the data-plane renderer is off.
 	Firewall FirewallSource
+	// Routing reports BGP sessions and OSPF adjacencies (ADR-0048); nil: unavailable.
+	Routing func(ctx context.Context) (*routestate.Status, error)
 	// Resources reports host resources (uptime, load, memory, disks); nil: unavailable.
 	Resources func() (*sysinfo.Resources, error)
 	// Diagnostics runs ping, traceroute and packet capture in the data plane (nil: unavailable).

@@ -52,6 +52,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/notify"
+	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
@@ -451,6 +452,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Notifier:        notifier,
 		Diagnostics:     diag,
 		Resources:       sysinfo.New(sysinfo.Options{Paths: []string{"/", cfg.DataDir, "/var/lib/clickhouse", "/var/log"}}).Read,
+		Routing:         routingFor(cfg),
 		Rulesets:        rulesets,
 		Central:         link,
 		EngineRoot:      cfg.Renderers.Root,
@@ -1740,4 +1742,17 @@ func restartNetnsServices(log *slog.Logger) {
 		}
 	}
 	log.Info("data-plane services restarted on the new linux-cp interfaces", "units", netnsServices)
+}
+
+// routingFor reads FRR's state in the data-plane namespace; nil without a managed data plane.
+func routingFor(cfg agentcfg.Config) func(context.Context) (*routestate.Status, error) {
+	if !cfg.Dataplane.Enabled {
+		return nil
+	}
+	rd := routestate.New(cfg.Dataplane.Netns)
+	return func(ctx context.Context) (*routestate.Status, error) {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		return rd.Read(ctx)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
+	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
@@ -262,6 +263,9 @@ func (s *Server) routeTable() []Route {
 			Summary:  "The public key of a stored WireGuard private key",
 			Params:   []Param{{Name: "id", In: "path", Description: "Secret id", Schema: map[string]any{"type": "string"}}},
 			Response: WireGuardPublic{}, Handler: s.handleWireGuardPublic},
+		{Method: http.MethodGet, Path: "/api/v1/routing/status", OperationID: "routing.status", Tag: "network", Permission: PermConfigRead,
+			Summary:  "Live state of BGP sessions and OSPF adjacencies",
+			Response: routestate.Status{}, Handler: s.handleRoutingStatus},
 		{Method: http.MethodGet, Path: "/api/v1/vpn/status", OperationID: "vpn.status", Tag: "vpn", Permission: PermConfigRead,
 			Summary:  "Live state of IPsec connections (IKE SA up) and WireGuard peers (handshake done, endpoint)",
 			Response: VPNStatus{}, Handler: s.handleVPNStatus},

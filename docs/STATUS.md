@@ -105,6 +105,9 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Network › Dynamic routing** (UI-03): BGP form, neighbors (MD5 password into the secret
+  store), OSPF areas with passive interfaces, and a status card with BGP sessions and OSPF
+  neighbors read from FRR (GET /api/v1/routing/status). Guide 6.2, screenshot 34.
 - **Dynamic routing works on the appliance** (ADR-0048). BGP and OSPF were modelled and rendered
   but could not run:
   - FRR is now installed by the installer and runs in the data-plane namespace;

@@ -4,6 +4,7 @@
 //   SET=vpn: the VPN page of an appliance with a WireGuard tunnel
 //   SET=pages: the Applications, Diagnostics and Notifications pages
 //   SET=nat: the NAT log of an appliance with NAT traffic (NAT_PUBLIC = its public address)
+//   SET=routing: Network › Dynamic routing of an appliance with a BGP session up
 // Run (Playwright's image; documentation tooling only):
 //   docker run --rm --network host -v "$PWD:/w" -e SET=demo -e UI=http://127.0.0.1:18082 \
 //     -e PASS=... -e OUT=/w/docs/guide/img mcr.microsoft.com/playwright:v1.49.1-noble \
@@ -70,6 +71,10 @@ if (SET === 'fresh') {
   await page.getByRole('button', { name: 'Ping' }).click()
   await shot('32-diagnostics', null, { wait: 'packet loss', full: true })
   await shot('33-notifications', '/system/notifications', { wait: 'E-mail notifications' })
+} else if (SET === 'routing') {
+  // Network › Dynamic routing (ADR-0048) on an appliance with a BGP session up.
+  await login()
+  await shot('34-routing', '/network/routing', { wait: 'Established', full: true })
 } else if (SET === 'nat') {
   // NAT log (ADR-0039) on an appliance with NAT traffic: one public address, recent time.
   await login()

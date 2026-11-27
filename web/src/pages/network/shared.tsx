@@ -14,6 +14,7 @@ import { errorMessage } from '../system/util'
 const SECTIONS: Array<{ to: string; key: MessageKey; end?: boolean }> = [
   { to: '/network', key: 'network.interfaces', end: true },
   { to: '/network/routes', key: 'network.routes' },
+  { to: '/network/routing', key: 'network.routingTab' },
   { to: '/network/dhcp', key: 'network.dhcp' },
   { to: '/network/dns', key: 'network.dns' },
   { to: '/network/vpn', key: 'network.vpn' },

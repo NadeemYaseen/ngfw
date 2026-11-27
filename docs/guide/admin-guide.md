@@ -332,6 +332,28 @@ networks behind other routers.
 
 ![Static routes](img/04-routes.png)
 
+**Network › Dynamic routing** exchanges routes with other routers instead:
+
+- **BGP**, typically with an ISP or a core router. Enter your AS number, then **Add neighbor**
+  with the neighbor's address and AS. List the networks to announce: each must also be reachable
+  through a connected or static route. An optional password (TCP-MD5) must match the
+  neighbor's; it is kept in the secret store.
+- **OSPF**, typically with routers on the inside. **Add area** with the interfaces that take
+  part. Mark user subnets *passive*: they are announced, but no neighbor is formed there.
+
+The **Status** card shows each BGP session (Established when it is up, with the prefixes
+received and sent) and each OSPF neighbor. A learned network joins the zone of the interface it
+is reached through, so the policy applies to it at once. When a zone learns more than 1000
+networks (a full BGP table), it is treated as owning every address no other zone has, as with a
+default route.
+
+When the neighbor is reached through an interface with source NAT, the appliance accepts its
+BGP connection without translation. With the current data plane, ask the neighbor to set
+`ebgp-multihop 2` (or GTSM) on its side: a fix for single-hop eBGP through NAT is in the next
+data plane build.
+
+![Dynamic routing](img/34-routing.png)
+
 ### 6.3 DHCP and DNS
 
 - **Network › DHCP**: the firewall can hand out addresses on the LAN (subnet, range, gateway, DNS
