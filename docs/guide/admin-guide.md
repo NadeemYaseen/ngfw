@@ -450,8 +450,9 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
   including those seen in the last 15 minutes. Services behind large CDNs rotate many
   addresses, so for them a host-name rule is approximate.
 - **Countries**: one or more country codes (for example `CN`, `KP`), to block or allow traffic
-  by country. They need the free DB-IP country data: run `sudo gencore-agent geoip-update` once
-  (and monthly from cron); without it, rules with countries are refused. Connections already open
+  by country. They use the free DB-IP country data, which the installer downloads and a timer refreshes
+  monthly (`sudo gencore-agent geoip-update` does it by hand); without it, rules with countries
+  are refused. Connections already open
   when the rule is committed continue until they go idle. Rules apply to traffic through the
   firewall, not to the appliance's own services (VPN).
 - **Services**: protocol and ports (`https` = TCP 443, `rdp` = TCP 3389).

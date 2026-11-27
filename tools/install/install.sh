@@ -319,7 +319,38 @@ OOMPolicy=continue
 [Install]
 WantedBy=multi-user.target
 EOF
+# Country data (DB-IP Lite, CC BY 4.0) for country address objects and flow enrichment;
+# refreshed monthly. Without Internet access the installation continues without it.
+cat > /etc/systemd/system/gencore-geoip-update.service <<'UNIT'
+[Unit]
+Description=Gencore GeoIP data update (DB-IP Lite)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gencore-agent geoip-update
+UNIT
+cat > /etc/systemd/system/gencore-geoip-update.timer <<'UNIT'
+[Unit]
+Description=Monthly GeoIP data update
+
+[Timer]
+OnCalendar=*-*-03 04:00
+RandomizedDelaySec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
 systemctl daemon-reload
+systemctl enable --now gencore-geoip-update.timer >/dev/null 2>&1
+if [ ! -s /var/lib/gencore/geoip/dbip-country-lite.csv.gz ]; then
+  if timeout 120 gencore-agent geoip-update >/dev/null 2>&1; then
+    log "GeoIP data installed (country objects available)"
+  else
+    warn "could not download the GeoIP data now (no Internet?); the monthly timer retries"
+  fi
+fi
 systemctl enable gencore-agent >/dev/null 2>&1
 systemctl restart gencore-agent
 for _ in $(seq 60); do curl -sf http://127.0.0.1:9090/healthz >/dev/null && break; sleep 1; done
