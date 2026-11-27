@@ -36,6 +36,9 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/nat_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/span"
 	"github.com/gencore/ngfw/agent/internal/vppapi/tapv2"
+	"github.com/gencore/ngfw/agent/internal/vppapi/policer"
+	"github.com/gencore/ngfw/agent/internal/vppapi/policer_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/urpf"
 	wg "github.com/gencore/ngfw/agent/internal/vppapi/wireguard"
 )
 
@@ -234,6 +237,12 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	}
 	wgIfs, err := g.dumpWireGuard(ctx, st)
 	if err != nil {
+		return nil, err
+	}
+	if err := g.dumpURPF(ctx, st); err != nil {
+		return nil, err
+	}
+	if err := g.dumpCoPP(ctx, st); err != nil {
 		return nil, err
 	}
 	lcpOn := map[interface_types.InterfaceIndex]bool{}
@@ -495,6 +504,10 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 	case OpEnableNAT:
 		_, err := nat.NewServiceClient(g.conn).Nat44EdPluginEnableDisable(ctx, &nat.Nat44EdPluginEnableDisable{Enable: true, Sessions: natSessions})
 		return err
+	case OpSetURPF:
+		return g.setURPF(ctx, op.Interface.Name, op.URPF)
+	case OpSetCoPP:
+		return g.setCoPP(ctx, op.Rate)
 	case OpAddWGPeer:
 		return g.addWGPeer(ctx, op.WGPeer)
 	case OpDelWGPeer:
@@ -507,6 +520,9 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		}
 		delete(g.wgPeers, op.WGPeer.Key())
 		return nil
+	case OpNATForward:
+		_, err := nat.NewServiceClient(g.conn).Nat44ForwardingEnableDisable(ctx, &nat.Nat44ForwardingEnableDisable{Enable: op.On})
+		return err
 	case OpNATLogging:
 		// nat_ipfix_enable_disable is marked deprecated in 26.10 but has no replacement yet. A
 		// domain of its own keeps NAT template ids apart from flowprobe's (ADR-0039).
@@ -896,6 +912,7 @@ func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
 	// !enabled), so the state is what this connection last set: unknown (false) after a
 	// connect, which re-asserts it once. Enable and disable are idempotent in VPP (ADR-0039).
 	st.NAT.Logging = g.natLogging
+	st.NAT.Forwarding = cfg.ForwardingEnabled
 	outs, err := nc.Nat44EdOutputInterfaceGet(ctx, &nat.Nat44EdOutputInterfaceGet{Cursor: noInterface})
 	if err != nil {
 		return err
@@ -1620,5 +1637,108 @@ func (g *GoVPP) addWGPeer(ctx context.Context, p WGPeer) error {
 		g.wgPeers = map[string]uint32{}
 	}
 	g.wgPeers[p.Key()] = r.PeerIndex
+	return nil
+}
+
+var urpfModes = map[string]urpf.UrpfMode{"": urpf.URPF_API_MODE_OFF, "loose": urpf.URPF_API_MODE_LOOSE, "strict": urpf.URPF_API_MODE_STRICT}
+
+// setURPF sets reverse-path filtering on an interface's input for IPv4 and IPv6 (FW-06).
+func (g *GoVPP) setURPF(ctx context.Context, name, mode string) error {
+	sw, err := g.idx(name)
+	if err != nil {
+		return err
+	}
+	m, ok := urpfModes[mode]
+	if !ok {
+		return fmt.Errorf("urpf: unknown mode %q", mode)
+	}
+	for _, af := range []ip_types.AddressFamily{ip_types.ADDRESS_IP4, ip_types.ADDRESS_IP6} {
+		_, err := urpf.NewServiceClient(g.conn).UrpfUpdateV2(ctx, &urpf.UrpfUpdateV2{IsInput: true, Mode: m, Af: af, SwIfIndex: sw, TableID: noInterface})
+		if isUnknownMsg(err) {
+			return fmt.Errorf("urpf on %s: VPP has no urpf plugin (startup.conf plugins)", name)
+		}
+		if err != nil {
+			return fmt.Errorf("urpf %s on %s: %w", mode, name, err)
+		}
+	}
+	return nil
+}
+
+// dumpURPF reads the IPv4 input mode of owned interfaces (both families are set together).
+func (g *GoVPP) dumpURPF(ctx context.Context, st *State) error {
+	ds, err := dumpOptional(func() ([]*urpf.UrpfInterfaceDetails, error) {
+		s, err := urpf.NewServiceClient(g.conn).UrpfInterfaceDump(ctx, &urpf.UrpfInterfaceDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("urpf_interface_dump: %w", err)
+	}
+	for _, d := range ds {
+		name, owned := g.names[d.SwIfIndex]
+		if !owned || !d.IsInput || d.Af != ip_types.ADDRESS_IP4 {
+			continue
+		}
+		for mode, m := range urpfModes {
+			if m == d.Mode && mode != "" {
+				st.URPF[name] = mode
+			}
+		}
+	}
+	return nil
+}
+
+// coppPolicer names the control-plane policer (FW-06, ADR-0041).
+const coppPolicer = TagPrefix + "copp"
+
+// setCoPP replaces the punt policer: traffic the data plane hands to the host stack (linux-cp)
+// is limited to rate packets per second, burst of one second; 0 removes the limit.
+func (g *GoVPP) setCoPP(ctx context.Context, rate uint32) error {
+	pc := policer.NewServiceClient(g.conn)
+	// Unbinding resets the punt policer whatever index is given.
+	for _, v6 := range []bool{false, true} {
+		if _, err := pc.IPPuntPolice(ctx, &policer.IPPuntPolice{IsAdd: false, IsIP6: v6}); isUnknownMsg(err) {
+			return fmt.Errorf("control-plane policing: VPP has no policer plugin (startup.conf plugins)")
+		}
+	}
+	_, _ = pc.PolicerAddDel(ctx, &policer.PolicerAddDel{IsAdd: false, Name: coppPolicer})
+	if rate == 0 {
+		return nil
+	}
+	r, err := pc.PolicerAddDel(ctx, &policer.PolicerAddDel{IsAdd: true, Name: coppPolicer, Cir: rate, Cb: uint64(rate),
+		RateType: policer_types.SSE2_QOS_RATE_API_PPS, Type: policer_types.SSE2_QOS_POLICER_TYPE_API_1R2C,
+		ConformAction: policer_types.Sse2QosAction{Type: policer_types.SSE2_QOS_ACTION_API_TRANSMIT},
+		ExceedAction:  policer_types.Sse2QosAction{Type: policer_types.SSE2_QOS_ACTION_API_DROP},
+		ViolateAction: policer_types.Sse2QosAction{Type: policer_types.SSE2_QOS_ACTION_API_DROP}})
+	if err != nil {
+		return fmt.Errorf("control-plane policer: %w", err)
+	}
+	for _, v6 := range []bool{false, true} {
+		if _, err := pc.IPPuntPolice(ctx, &policer.IPPuntPolice{PolicerIndex: r.PolicerIndex, IsAdd: true, IsIP6: v6}); err != nil {
+			return fmt.Errorf("control-plane policer binding: %w", err)
+		}
+	}
+	return nil
+}
+
+// dumpCoPP reads the control-plane policer's rate (it is bound whenever it exists).
+func (g *GoVPP) dumpCoPP(ctx context.Context, st *State) error {
+	ds, err := dumpOptional(func() ([]*policer.PolicerDetails, error) {
+		s, err := policer.NewServiceClient(g.conn).PolicerDump(ctx, &policer.PolicerDump{MatchNameValid: true, MatchName: coppPolicer})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("policer_dump: %w", err)
+	}
+	for _, d := range ds {
+		if d.Name == coppPolicer {
+			st.CoPP = d.Cir
+		}
+	}
 	return nil
 }

@@ -107,6 +107,9 @@ func (v *validator) collectZones() {
 			v.errf("%s: duplicate zone name %q", where, z.Name)
 		}
 		v.zones[z.Name] = true
+		if p := z.Protection; p != nil && p.AntiSpoofing != "" && p.AntiSpoofing != "strict" && p.AntiSpoofing != "loose" {
+			v.errf("zone %q: anti_spoofing must be strict or loose", z.Name)
+		}
 		if z.IntraZoneAction != "" && !validAction(z.IntraZoneAction) {
 			v.errf("zone %q: invalid intra_zone_action %q", z.Name, z.IntraZoneAction)
 		}

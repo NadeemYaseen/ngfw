@@ -8,6 +8,14 @@ export interface Zone {
   description?: string
   interfaces?: string[]
   intra_zone_action?: Action
+  /** Protection against spoofed sources (FW-06, ADR-0041). */
+  protection?: ZoneProtection
+}
+
+export interface ZoneProtection {
+  anti_spoofing?: 'strict' | 'loose'
+  block_bogons?: boolean
+  block_private?: boolean
 }
 
 export type AddressType = 'prefix' | 'range' | 'fqdn' | 'geo' | 'group'

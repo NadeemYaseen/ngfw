@@ -167,6 +167,9 @@ func (r *Renderer) RuleHits(counters map[uint32][]Counter, index func(tag string
 	for _, id := range intra {
 		out = append(out, hit(id, "Intra-zone action ("+strings.TrimPrefix(id, OriginIntra)+")"))
 	}
+	if _, ok := by[OriginProtection]; ok {
+		out = append(out, hit(OriginProtection, "Zone protection (spoofed sources dropped)"))
+	}
 	out = append(out, hit(OriginPreamble, "Appliance and infrastructure traffic"), hit(OriginDefault, "Default inter-zone action"))
 	return out
 }

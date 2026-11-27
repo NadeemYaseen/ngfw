@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Action, LogMode } from '../../api/policy'
-import { Alert, Button, Card, Select } from '../../design/components'
+import type { ApplianceConfig } from '../../api/appconfig'
+import { Alert, Button, Card, Checkbox, Input, Select } from '../../design/components'
 import { t } from '../../i18n'
 import { useCanEdit, useSave } from '../network/shared'
 import { ACTIONS, LOG_MODES, usePolicy } from './common'
@@ -9,7 +10,69 @@ export function Defaults() {
   const data = usePolicy()
   if (!data) return null
   const d = data.policy.defaults
-  return <DefaultsForm key={JSON.stringify(d)} action={d.inter_zone_action} log={d.log ?? 'none'} />
+  const cp = data.config.security?.control_plane
+  return (
+    <div className="gc-stack">
+      <DefaultsForm key={JSON.stringify(d)} action={d.inter_zone_action} log={d.log ?? 'none'} />
+      <ControlPlaneForm key={JSON.stringify(cp ?? {})} config={data.config} />
+    </div>
+  )
+}
+
+/** Control-plane policing (FW-06, ADR-0041): security.control_plane. */
+function ControlPlaneForm({ config }: { config: ApplianceConfig }) {
+  const canEdit = useCanEdit()
+  const cp = config.security?.control_plane ?? {}
+  const [off, setOff] = useState(!!cp.disabled)
+  const [rate, setRate] = useState(cp.rate_pps ? String(cp.rate_pps) : '')
+  const [saved, setSaved] = useState(false)
+  const { save, busy, error } = useSave(() => setSaved(true))
+  const rateNum = rate === '' ? 0 : Number(rate)
+  const bad = rate !== '' && (!Number.isInteger(rateNum) || rateNum < 100 || rateNum > 10_000_000)
+  const value = { ...(off ? { disabled: true } : {}), ...(rateNum ? { rate_pps: rateNum } : {}) }
+  return (
+    <Card title={t('policy.controlPlane')} subtitle={t('policy.controlPlaneSub')}>
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        {saved && !error && <Alert tone="success">{t('network.savedToCandidate')}</Alert>}
+        <Checkbox
+          label={t('policy.controlPlaneOff')}
+          checked={off}
+          onChange={(e) => setOff(e.target.checked)}
+          disabled={!canEdit}
+        />
+        {!off && (
+          <Input
+            label={t('policy.controlPlaneRate')}
+            inputMode="numeric"
+            value={rate}
+            placeholder="10000"
+            onChange={(e) => setRate(e.target.value.replace(/\D/g, ''))}
+            error={bad ? t('policy.controlPlaneRange') : undefined}
+            disabled={!canEdit}
+          />
+        )}
+        {canEdit && (
+          <div className="gc-form__actions">
+            <Button
+              variant="primary"
+              disabled={busy || bad}
+              onClick={() => {
+                setSaved(false)
+                save([
+                  config.security
+                    ? { op: 'add', path: '/security/control_plane', value }
+                    : { op: 'add', path: '/security', value: { control_plane: value } },
+                ])
+              }}
+            >
+              {t('network.saveToCandidate')}
+            </Button>
+          </div>
+        )}
+      </div>
+    </Card>
+  )
 }
 
 function DefaultsForm({

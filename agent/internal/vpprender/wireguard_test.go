@@ -148,6 +148,10 @@ func TestWireGuardBehindNAT(t *testing.T) {
 	if !ok || !m.Identity || m.Proto != protoUDP || m.ExternalPort != 51820 || m.External != st.Interfaces["wg0"].WGSource {
 		t.Fatalf("identity mapping = %+v (%v)", m, ok)
 	}
+	// Untranslated outside packets pass to the ACLs (the appliance answers on its NAT address).
+	if !st.NAT.Forwarding {
+		t.Fatal("nat44 forwarding is off")
+	}
 	fake := NewFakeDataplane("eth1", "eth2")
 	r := New(Options{Ports: fwPorts, Secret: wgSecrets, Dataplane: func() (Dataplane, error) { return fake, nil }})
 	if err := r.Apply(context.Background(), cfg, nil); err != nil {

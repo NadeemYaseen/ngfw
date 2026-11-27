@@ -4930,6 +4930,22 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "ControlPlane": {
+        "properties": {
+          "disabled": {
+            "type": "boolean",
+            "description": "Turn control-plane policing off"
+          },
+          "rate_pps": {
+            "type": "integer",
+            "maximum": 10000000,
+            "minimum": 0,
+            "description": "Packets per second to the appliance's own services through the data ports; 0 = default 10000"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "CustomApp": {
         "properties": {
           "name": {
@@ -7203,6 +7219,9 @@
           },
           "dpi": {
             "$ref": "#/components/schemas/DPI"
+          },
+          "control_plane": {
+            "$ref": "#/components/schemas/ControlPlane"
           }
         },
         "additionalProperties": false,
@@ -8069,6 +8088,9 @@
             ],
             "description": "Verdict for traffic between interfaces of the same zone when no rule matches",
             "default": "allow"
+          },
+          "protection": {
+            "$ref": "#/components/schemas/ZoneProtection"
           }
         },
         "additionalProperties": false,
@@ -8076,6 +8098,21 @@
         "required": [
           "name"
         ]
+      },
+      "ZoneProtection": {
+        "properties": {
+          "anti_spoofing": {
+            "type": "string"
+          },
+          "block_bogons": {
+            "type": "boolean"
+          },
+          "block_private": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       }
     },
     "securitySchemes": {

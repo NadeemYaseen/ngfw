@@ -157,7 +157,9 @@ plugins="  plugin default { disable }
   plugin dhcp_plugin.so { enable }
   plugin ping_plugin.so { enable }
   plugin flowprobe_plugin.so { enable }
-  plugin wireguard_plugin.so { enable }"
+  plugin wireguard_plugin.so { enable }
+  plugin urpf_plugin.so { enable }
+  plugin policer_plugin.so { enable }"
 [ "$gdpi" = 1 ] && plugins="$plugins
   plugin gdpi_plugin.so { enable }"
 [ "$gsteer" = 1 ] && plugins="$plugins

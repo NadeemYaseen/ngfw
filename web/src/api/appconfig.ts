@@ -161,6 +161,8 @@ export interface ApplianceConfig {
     /** When inline inspection is overloaded: forward uninspected (true) or drop (default). */
     ips_fail_open_busy?: boolean
     capture_profiles?: Array<{ name: string }>
+    /** Control-plane policing (ADR-0041); on by default at 10000 pps. */
+    control_plane?: { disabled?: boolean; rate_pps?: number }
     [k: string]: unknown
   }
   [k: string]: unknown

@@ -144,6 +144,10 @@ type State struct {
 	Routes     map[RouteKey]Route
 	// ACLs are keyed by tag (gc:in:<interface>, gc:out:<interface>).
 	ACLs map[string][]ACLRule
+	// URPF is the reverse-path filtering mode per interface (strict, loose; FW-06).
+	URPF map[string]string
+	// CoPP is the control-plane policing rate in packets per second (0 = off; FW-06).
+	CoPP uint32
 	// WGPeers are the peers of owned WireGuard interfaces, by WGPeer.Key.
 	WGPeers map[string]WGPeer
 	NAT     NAT
@@ -335,6 +339,10 @@ type NAT struct {
 	// Logging exports NAT session create/delete events over IPFIX (RFC 8158, ADR-0039). It is
 	// on whenever NAT and flow export both are.
 	Logging bool
+	// Forwarding passes outside packets that match no translation instead of dropping them, so
+	// the appliance answers on its NAT addresses (ping, VPN): the ACLs filter, not NAT
+	// (ADR-0027, ADR-0041). On whenever NAT is.
+	Forwarding bool
 	// Outputs are interfaces with the nat44-ed output feature; IfAddrs are interfaces whose
 	// address is in the pool (masquerade).
 	Outputs map[string]bool
@@ -365,7 +373,7 @@ func (n NAT) used() bool {
 
 func (n NAT) clone() NAT {
 	c := newNAT()
-	c.Enabled, c.Logging = n.Enabled, n.Logging
+	c.Enabled, c.Logging, c.Forwarding = n.Enabled, n.Logging, n.Forwarding
 	for k := range n.Outputs {
 		c.Outputs[k] = true
 	}
@@ -383,7 +391,7 @@ func (n NAT) clone() NAT {
 
 // NewState returns an empty state.
 func NewState() *State {
-	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
+	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
 		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}}
 }
 
@@ -403,6 +411,10 @@ func (s *State) Clone() *State {
 	for k, v := range s.ACLs {
 		c.ACLs[k] = slices.Clone(v)
 	}
+	for k, v := range s.URPF {
+		c.URPF[k] = v
+	}
+	c.CoPP = s.CoPP
 	for k, v := range s.WGPeers {
 		v.Allowed = slices.Clone(v.Allowed)
 		c.WGPeers[k] = v

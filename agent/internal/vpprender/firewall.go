@@ -120,6 +120,7 @@ func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
 		st.Interfaces[n] = i
 	}
 	c.compileApps(cfg)
+	c.compileProtection()
 	return c.probs
 }
 
@@ -438,7 +439,9 @@ func (c *fwCompiler) preamble(table uint32, input bool) []ACLRule {
 
 // Origins of ACL entries that do not come from a policy rule (ADR-0030 §1).
 const (
-	OriginPreamble = "preamble"
+	// OriginProtection is the zone protection's source filter (FW-06, ADR-0041).
+	OriginProtection = "protection"
+	OriginPreamble   = "preamble"
 	OriginDefault  = "default"
 	OriginIntra    = "intra:" // + zone
 )
@@ -457,6 +460,12 @@ type aclPiece struct {
 // (ADR-0027 §1, §5).
 func (c *fwCompiler) interfacePieces(i Interface) (in, out []aclPiece) {
 	zone := c.zoneOf[i.Name]
+	// Spoofed and impossible sources are dropped before anything else, even toward the appliance.
+	if p := c.zones[zone].Protection; zone != "" && p != nil {
+		if src := protectedSources(p.BlockBogons, p.BlockPrivate); len(src) > 0 {
+			in = append(in, aclPiece{origin: OriginProtection, rules: emit(nil, ACLDeny, src, []netip.Prefix{all4, all6}, anyService)})
+		}
+	}
 	in = append(in, aclPiece{origin: OriginPreamble, rules: c.preamble(i.Table, true)})
 	out = append(out, aclPiece{origin: OriginPreamble, rules: c.preamble(i.Table, false)})
 	any := []netip.Prefix{all4, all6}
@@ -534,4 +543,50 @@ func (c *fwCompiler) interfaceACLs(i Interface) (in, out []ACLRule, inOrigin, ou
 	in, inOrigin = flatten(pin)
 	out, outOrigin = flatten(pout)
 	return in, out, inOrigin, outOrigin
+}
+
+// Source ranges a zone protection drops (FW-06, ADR-0041). Bogons are the RFC 6890 special-purpose
+// ranges no packet from a network may carry as its source; IPv6 link-local stays allowed (NDP).
+var (
+	bogonSources = mustPrefixes("0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "192.0.0.0/24", "192.0.2.0/24",
+		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+		"::1/128", "::ffff:0:0/96", "100::/64", "2001:db8::/32", "ff00::/8")
+	privateSources = mustPrefixes("10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
+
+func mustPrefixes(s ...string) []netip.Prefix {
+	out := make([]netip.Prefix, len(s))
+	for i, p := range s {
+		out[i] = netip.MustParsePrefix(p)
+	}
+	return out
+}
+
+func protectedSources(bogons, private bool) []netip.Prefix {
+	var out []netip.Prefix
+	if bogons {
+		out = append(out, bogonSources...)
+	}
+	if private {
+		out = append(out, privateSources...)
+	}
+	return out
+}
+
+// compileProtection enables reverse-path filtering on the interfaces of zones that ask for it.
+// A DHCP-client interface is skipped: before it has a route, the DHCP server's replies would fail
+// the check.
+func (c *fwCompiler) compileProtection() {
+	for n, zone := range c.zoneOf {
+		p := c.zones[zone].Protection
+		if zone == "" || p == nil || p.AntiSpoofing == "" {
+			continue
+		}
+		if c.st.Interfaces[n].DHCP {
+			c.probs = append(c.probs, warning("/policy/zones", "dataplane.urpf_dhcp",
+				"zone %q: anti-spoofing is not applied to %s, which gets its address by DHCP", zone, n))
+			continue
+		}
+		c.st.URPF[n] = p.AntiSpoofing
+	}
 }

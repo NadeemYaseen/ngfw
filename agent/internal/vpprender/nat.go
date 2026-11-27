@@ -133,7 +133,7 @@ func compileNAT(c *fwCompiler) {
 		}
 	}
 	if nat.used() {
-		nat.Enabled = true
+		nat.Enabled, nat.Forwarding = true, true
 	}
 	st.NAT = nat
 }

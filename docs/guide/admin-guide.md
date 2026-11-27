@@ -389,6 +389,24 @@ are written between zones ("from lan to wan").
 
 ![Zones](img/07-zones.png)
 
+**Protect the Internet zone.** Edit the zone facing the Internet (usually **wan**) and set
+*Protection*:
+
+- *Anti-spoofing: strict*. Drops packets whose source address belongs to one of your inside
+  networks, or is not routed back through the WAN. Use *loose* only with several Internet
+  links. It is not applied to an interface that gets its address by DHCP.
+- *Drop reserved sources*: loopback, documentation, multicast and other addresses no real
+  sender uses.
+- *Drop private sources*: only if your provider does not itself use private addresses
+  (10.x, 172.16–31.x, 192.168.x, 100.64.x) between you and the Internet.
+
+These drops happen before any rule; the Rules page counts them under *Zone protection*.
+
+**Control-plane protection** (Policy › Defaults) limits the traffic the data ports hand to the
+appliance's own services (DNS resolver, DHCP server, VPN key exchange) to 10,000 packets per
+second, so a flood cannot overload them. Traffic passing through the firewall is not affected.
+Raise the limit only if a very large LAN uses the appliance's DNS resolver.
+
 ### 7.2 Objects
 
 **Policy › Objects** gives names to things rules refer to:

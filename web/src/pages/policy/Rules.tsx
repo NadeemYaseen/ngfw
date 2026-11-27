@@ -315,6 +315,11 @@ export function Rules() {
               default: formatNumber(hitsByID.get('default')?.packets ?? 0),
               at: new Date(hits.data.at).toLocaleTimeString(),
             })}
+            {hitsByID.has('protection') &&
+              ' ' +
+                t('policy.protectionHits', {
+                  n: formatNumber(hitsByID.get('protection')?.packets ?? 0),
+                })}
           </p>
         )}
       </Card>

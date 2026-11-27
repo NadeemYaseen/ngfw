@@ -178,6 +178,12 @@ func CompileWithSecrets(cfg *appconfig.Config, ports map[string]Port, secret Sec
 	if !probs.HasErrors() {
 		probs = append(probs, compileFirewall(cfg, st)...)
 	}
+	if cp := cfg.Security.ControlPlane; !cp.Disabled {
+		st.CoPP = appconfig.DefaultControlPlanePPS
+		if cp.RatePPS > 0 {
+			st.CoPP = uint32(cp.RatePPS)
+		}
+	}
 	compileDPI(cfg, st)
 	compileIDS(cfg, st)
 	compileIPSPolicy(cfg, st)

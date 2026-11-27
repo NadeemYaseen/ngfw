@@ -79,6 +79,15 @@ Update at the end of every working session. Newest entry first.
   - VPP refuses a hardware MTU on a tunnel.
 - The guide has a new section 6.4 (VPN) with screenshots. The installer and the lab load
   `wireguard_plugin.so`.
+- **DoS protection v1** (ADR-0041, FW-06):
+  - zone protection: uRPF strict or loose, and RFC 6890 bogon and private-source drops first in
+    the input ACL;
+  - control-plane policing: a punt policer, default 10 000 pps;
+  - nat44 forwarding, so the appliance answers ping on its NAT address. The lab showed nat44-ed
+    rewrote the ICMP id of its own echo reply.
+  - UI on Zones and Defaults. The installer loads the urpf and policer plugins.
+  - Verified on the lab: spoofed LAN and documentation sources are dropped on the WAN, WAN ping
+    is answered, the VPN and masquerade still work, and a host service is policed.
 
 ### 2026-11-27 (night) — NAT logging, rule attribution (Claude)
 

@@ -262,6 +262,32 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('adds a protected Internet zone', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/zones')
+    await user.click(await screen.findByRole('button', { name: 'Add zone' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'internet')
+    await user.selectOptions(
+      within(dialog).getByLabelText('Anti-spoofing (reverse-path check)'),
+      'strict',
+    )
+    await user.click(within(dialog).getByLabelText(/Drop reserved sources/))
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/policy/zones/-',
+        value: {
+          name: 'internet',
+          protection: { anti_spoofing: 'strict', block_bogons: true },
+        },
+      },
+    ])
+  })
+
   it('refuses to delete referenced objects', async () => {
     const patches = setup()
     const user = userEvent.setup()

@@ -34,6 +34,9 @@ const (
 	OpAddAddress   OpKind = "add-address"
 	OpEnableNAT    OpKind = "enable-nat"
 	OpNATLogging   OpKind = "nat-logging"
+	OpNATForward   OpKind = "nat-forwarding"
+	OpSetURPF      OpKind = "set-urpf"
+	OpSetCoPP      OpKind = "set-copp"
 	OpAddWGPeer    OpKind = "add-wg-peer"
 	OpDelWGPeer    OpKind = "del-wg-peer"
 	OpAddNAT       OpKind = "add-nat"
@@ -87,6 +90,10 @@ type Op struct {
 	On bool
 	// WGPeer is the peer of OpAddWGPeer/OpDelWGPeer.
 	WGPeer WGPeer
+	// URPF is the mode of OpSetURPF on Interface ("" = off).
+	URPF string
+	// Rate is OpSetCoPP's packets per second (0 = off).
+	Rate uint32
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -180,8 +187,16 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s", o.Kind, o.NAT)
 	case OpEnableNAT, OpAddExport, OpDelExport:
 		return string(o.Kind)
-	case OpNATLogging:
+	case OpNATLogging, OpNATForward:
 		return fmt.Sprintf("%s %v", o.Kind, o.On)
+	case OpSetCoPP:
+		return fmt.Sprintf("%s %d pps", o.Kind, o.Rate)
+	case OpSetURPF:
+		mode := o.URPF
+		if mode == "" {
+			mode = "off"
+		}
+		return fmt.Sprintf("%s %s %s", o.Kind, o.Interface.Name, mode)
 	case OpAddWGPeer, OpDelWGPeer:
 		return fmt.Sprintf("%s %s %s endpoint %s allowed %v", o.Kind, o.WGPeer.Interface, o.WGPeer.PublicKey, endpointString(o.WGPeer.Endpoint), o.WGPeer.Allowed)
 	case OpFlowParams:
@@ -338,6 +353,12 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpDelIPS})
 		}
 	}
+	// 1f'. Reverse-path filtering off where no longer wanted (before an interface goes away).
+	for _, n := range sortedKeys(cur.URPF) {
+		if want.URPF[n] == "" || gone(n) {
+			add(Op{Kind: OpSetURPF, Interface: cur.Interfaces[n]})
+		}
+	}
 	// 1g. WireGuard peers no longer wanted, changed, or on an interface that goes away.
 	for _, k := range sortedKeys(cur.WGPeers) {
 		c := cur.WGPeers[k]
@@ -434,6 +455,16 @@ func Diff(cur, want *State) []Op {
 			}
 		}
 	}
+	// 9a''. Control-plane policing.
+	if want.CoPP != cur.CoPP {
+		add(Op{Kind: OpSetCoPP, Rate: want.CoPP})
+	}
+	// 9a'. Reverse-path filtering, once addresses and routes exist.
+	for _, n := range sortedKeys(want.URPF) {
+		if cur.URPF[n] != want.URPF[n] || recreate[n] {
+			add(Op{Kind: OpSetURPF, Interface: want.Interfaces[n], URPF: want.URPF[n]})
+		}
+	}
 	// 9a. WireGuard peers, once their interface exists.
 	for _, k := range sortedKeys(want.WGPeers) {
 		w := want.WGPeers[k]
@@ -444,6 +475,9 @@ func Diff(cur, want *State) []Op {
 	// 9b. NAT: enable the plugin once, then outputs, interface addresses, pool, static mappings.
 	if want.NAT.Enabled && !cur.NAT.Enabled {
 		add(Op{Kind: OpEnableNAT})
+	}
+	if want.NAT.Enabled && want.NAT.Forwarding != cur.NAT.Forwarding {
+		add(Op{Kind: OpNATForward, On: want.NAT.Forwarding})
 	}
 	have := map[NATObject]bool{}
 	for _, o := range curNAT {

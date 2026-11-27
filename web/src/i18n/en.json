@@ -1195,5 +1195,22 @@
   "vpn.keyFormat": "a WireGuard key is 44 characters of base64 ending with =",
   "vpn.endpointHint": "IP address and port of the remote site; leave empty if it connects to us.",
   "vpn.allowedHint": "The remote networks, separated by commas. Routes to them are added through the tunnel.",
-  "vpn.keepalive": "Keepalive (seconds)"
+  "vpn.keepalive": "Keepalive (seconds)",
+  "policy.protectionHits": "Zone protection dropped {n} packets with spoofed or impossible sources.",
+  "policy.protection": "Protection",
+  "policy.protectionHint": "Drop spoofed and impossible source addresses arriving on this zone's interfaces, before any rule. Use it on the zone facing the Internet.",
+  "policy.antiSpoofing": "Anti-spoofing (reverse-path check)",
+  "policy.antiSpoofingOff": "Off",
+  "policy.antiSpoofingStrict": "Strict: the source must be routed back through the same interface",
+  "policy.antiSpoofingLoose": "Loose: the source must be routable at all (several Internet links)",
+  "policy.blockBogons": "Drop reserved sources (loopback, documentation, multicast, …)",
+  "policy.blockPrivate": "Drop private sources (10/8, 172.16/12, 192.168/16, 100.64/10) — only if your provider does not use them",
+  "policy.antiSpoofingShort": "uRPF {mode}",
+  "policy.bogonsShort": "bogons",
+  "policy.privateShort": "private",
+  "policy.controlPlane": "Control-plane protection",
+  "policy.controlPlaneSub": "Limits the traffic the data ports hand to the appliance's own services (DNS, DHCP, routing, VPN key exchange), so a flood cannot overload them. Forwarded traffic is not affected.",
+  "policy.controlPlaneOff": "Turn the limit off",
+  "policy.controlPlaneRate": "Limit (packets per second; empty = 10000)",
+  "policy.controlPlaneRange": "100 to 10000000"
 }

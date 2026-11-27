@@ -80,6 +80,17 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			}
 		}
 		delete(st.Tables, op.Table)
+	case OpSetCoPP:
+		st.CoPP = op.Rate
+	case OpSetURPF:
+		if _, ok := st.Interfaces[op.Interface.Name]; !ok {
+			return fmt.Errorf("urpf: interface %s missing", op.Interface.Name)
+		}
+		if op.URPF == "" {
+			delete(st.URPF, op.Interface.Name)
+		} else {
+			st.URPF[op.Interface.Name] = op.URPF
+		}
 	case OpAddWGPeer:
 		if c, ok := st.Interfaces[op.WGPeer.Interface]; !ok || c.Kind != KindWireGuard {
 			return fmt.Errorf("wireguard peer: no WireGuard interface %s", op.WGPeer.Interface)
@@ -97,6 +108,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		delete(st.WGPeers, op.WGPeer.Key())
 	case OpEnableNAT:
 		st.NAT.Enabled = true
+	case OpNATForward:
+		if !st.NAT.Enabled {
+			return fmt.Errorf("nat44-ed is not enabled")
+		}
+		st.NAT.Forwarding = op.On
 	case OpNATLogging:
 		if op.On && !st.NAT.Enabled {
 			return fmt.Errorf("nat44-ed is not enabled")
@@ -306,6 +322,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if st.IDS.Mirror[i.Name] {
 			return fmt.Errorf("interface %s is still mirrored to the IDS", i.Name)
+		}
+		if st.URPF[i.Name] != "" {
+			return fmt.Errorf("interface %s still has uRPF", i.Name)
 		}
 		for _, p := range st.WGPeers {
 			if p.Interface == i.Name {

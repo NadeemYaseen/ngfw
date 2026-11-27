@@ -342,7 +342,21 @@ type Security struct {
 	CaptureProfiles []CaptureProfile `json:"capture_profiles,omitempty"`
 	Feeds           []Feed           `json:"feeds,omitempty"`
 	DPI             DPI              `json:"dpi"`
+	// ControlPlane limits the traffic the data plane hands to the appliance's own services (DNS,
+	// DHCP, routing protocols, VPN key exchange): control-plane policing (FW-06, ADR-0041).
+	ControlPlane ControlPlane `json:"control_plane,omitzero"`
 }
+
+// ControlPlane is control-plane policing: one rate limit on all traffic to the appliance's own
+// services through the data ports. On by default.
+type ControlPlane struct {
+	Disabled bool `json:"disabled,omitempty" jsonschema:"description=Turn control-plane policing off"`
+	// RatePPS is the limit in packets per second; 0 means the default (10000).
+	RatePPS int `json:"rate_pps,omitempty" jsonschema:"minimum=0,maximum=10000000,description=Packets per second to the appliance's own services through the data ports; 0 = default 10000"`
+}
+
+// DefaultControlPlanePPS is the control-plane policing rate when none is configured.
+const DefaultControlPlanePPS = 10000
 
 // IPSProfile selects rule categories and their actions; referenced from policy rules.
 type IPSProfile struct {

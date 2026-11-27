@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { compact, ptr } from '../../api/appconfig'
 import type { PatchOp } from '../../api/appconfig'
-import type { Action, Zone } from '../../api/policy'
+import type { Action, Zone, ZoneProtection } from '../../api/policy'
 import {
   Alert,
+  Badge,
   Button,
   Card,
+  Checkbox,
   CheckList,
   DataTable,
   Dialog,
@@ -53,6 +55,17 @@ export function Zones() {
       header: t('policy.intraZone'),
       accessor: (r) => r.zone.intra_zone_action ?? 'allow',
       cell: (r) => <ActionBadge action={r.zone.intra_zone_action ?? 'allow'} />,
+    },
+    {
+      id: 'protection',
+      header: t('policy.protection'),
+      accessor: (r) => protectionSummary(r.zone.protection),
+      cell: (r) =>
+        r.zone.protection ? (
+          <Badge tone="success">{protectionSummary(r.zone.protection)}</Badge>
+        ) : (
+          '—'
+        ),
     },
     { id: 'desc', header: t('network.description'), accessor: (r) => r.zone.description ?? '' },
     {
@@ -152,6 +165,9 @@ function ZoneDialog({
   const [members, setMembers] = useState<string[]>(z?.interfaces ?? [])
   const [intra, setIntra] = useState<Action>(z?.intra_zone_action ?? 'allow')
   const [description, setDescription] = useState(z?.description ?? '')
+  const [spoof, setSpoof] = useState<string>(z?.protection?.anti_spoofing ?? '')
+  const [bogons, setBogons] = useState(!!z?.protection?.block_bogons)
+  const [priv, setPriv] = useState(!!z?.protection?.block_private)
   const { save, busy, error } = useSave(onClose)
   const nameBad = !/^[a-zA-Z0-9_-]{1,32}$/.test(name)
   const dup = !row && names.includes(name)
@@ -170,6 +186,14 @@ function ZoneDialog({
       interfaces: members,
       intra_zone_action: intra === 'allow' ? undefined : intra,
       description: description.trim() || undefined,
+      protection:
+        spoof || bogons || priv
+          ? compact<ZoneProtection>({
+              anti_spoofing: (spoof || undefined) as ZoneProtection['anti_spoofing'],
+              block_bogons: bogons || undefined,
+              block_private: priv || undefined,
+            })
+          : undefined,
     })
     // An interface belongs to exactly one zone: take moved interfaces out of their old zones in
     // the same patch so the candidate never holds them twice.
@@ -237,6 +261,30 @@ function ZoneDialog({
           onChange={(e) => setIntra(e.target.value as Action)}
           options={ACTIONS}
         />
+        <fieldset className="gc-fieldset">
+          <legend>{t('policy.protection')}</legend>
+          <p className="gc-note">{t('policy.protectionHint')}</p>
+          <Select
+            label={t('policy.antiSpoofing')}
+            value={spoof}
+            onChange={(e) => setSpoof(e.target.value)}
+            options={[
+              { value: '', label: t('policy.antiSpoofingOff') },
+              { value: 'strict', label: t('policy.antiSpoofingStrict') },
+              { value: 'loose', label: t('policy.antiSpoofingLoose') },
+            ]}
+          />
+          <Checkbox
+            label={t('policy.blockBogons')}
+            checked={bogons}
+            onChange={(e) => setBogons(e.target.checked)}
+          />
+          <Checkbox
+            label={t('policy.blockPrivate')}
+            checked={priv}
+            onChange={(e) => setPriv(e.target.checked)}
+          />
+        </fieldset>
         <Input
           label={t('network.description')}
           value={description}
@@ -246,4 +294,15 @@ function ZoneDialog({
       </div>
     </Dialog>
   )
+}
+
+function protectionSummary(p?: ZoneProtection): string {
+  if (!p) return ''
+  return [
+    p.anti_spoofing && t('policy.antiSpoofingShort', { mode: p.anti_spoofing }),
+    p.block_bogons && t('policy.bogonsShort'),
+    p.block_private && t('policy.privateShort'),
+  ]
+    .filter(Boolean)
+    .join(', ')
 }

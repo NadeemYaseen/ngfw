@@ -916,6 +916,9 @@ func (v *validator) hasAddress(a netip.Addr) bool {
 }
 
 func (v *validator) security() {
+	if r := v.c.Security.ControlPlane.RatePPS; r != 0 && (r < 100 || r > 10_000_000) {
+		v.err(ptr("security", "control_plane", "rate_pps"), "sec.copp_rate", "rate_pps must be between 100 and 10000000 (0 = default %d)", DefaultControlPlanePPS)
+	}
 	seen := map[string]int{}
 	for i, p := range v.c.Security.IPSProfiles {
 		pp := ptr("security", "ips_profiles", i)
