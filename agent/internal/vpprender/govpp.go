@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"os"
+	"path/filepath"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -46,6 +48,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/span"
 	"github.com/gencore/ngfw/agent/internal/vppapi/tapv2"
 	"github.com/gencore/ngfw/agent/internal/vppapi/urpf"
+	"github.com/gencore/ngfw/agent/internal/vppapi/vlib"
 	wg "github.com/gencore/ngfw/agent/internal/vppapi/wireguard"
 )
 
@@ -2104,4 +2107,74 @@ func (g *GoVPP) dumpMSS(ctx context.Context) (map[interface_types.InterfaceIndex
 		}
 	}
 	return out, nil
+}
+
+// captureMu serialises packet captures: VPP has one pcap trace.
+var captureMu sync.Mutex
+
+// ErrCaptureBusy is returned while another capture runs.
+var ErrCaptureBusy = errors.New("another capture is running")
+
+// cli runs a VPP debug CLI command and returns its output; output that reports an error fails.
+func (g *GoVPP) cli(ctx context.Context, cmd string) (string, error) {
+	r, err := vlib.NewServiceClient(g.conn).CliInband(ctx, &vlib.CliInband{Cmd: cmd})
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", cmd, err)
+	}
+	if out := strings.ToLower(r.Reply); strings.Contains(out, "unknown input") || strings.Contains(out, "parse error") {
+		return r.Reply, fmt.Errorf("%s: %s", cmd, strings.TrimSpace(r.Reply))
+	}
+	return r.Reply, nil
+}
+
+// Capture records packets received and sent on an owned interface into a pcap file under /tmp,
+// optionally only those from or to host, for up to dur or max packets (DIAG-01). It returns the
+// file's contents and removes it.
+func (g *GoVPP) Capture(ctx context.Context, iface string, host netip.Addr, maxPackets int, dur time.Duration) ([]byte, error) {
+	if !captureMu.TryLock() {
+		return nil, ErrCaptureBusy
+	}
+	defer captureMu.Unlock()
+	sw, err := g.idx(iface)
+	if err != nil {
+		return nil, fmt.Errorf("unknown data-plane interface %q", iface)
+	}
+	ds, err := interfaces.NewServiceClient(g.conn).SwInterfaceDump(ctx, &interfaces.SwInterfaceDump{SwIfIndex: sw})
+	if err != nil {
+		return nil, err
+	}
+	all, err := collect(ds.Recv)
+	if err != nil || len(all) == 0 {
+		return nil, fmt.Errorf("interface %s: %v", iface, err)
+	}
+	vppName := all[0].InterfaceName
+	file := fmt.Sprintf("gencore-capture-%d.pcap", time.Now().UnixNano())
+	path := filepath.Join("/tmp", file)
+	defer os.Remove(path)
+	filter := ""
+	if host.IsValid() {
+		fam := "ip4"
+		if host.Is6() {
+			fam = "ip6"
+		}
+		for _, side := range []string{"src", "dst"} {
+			if _, err := g.cli(ctx, fmt.Sprintf("classify filter pcap mask l3 %s %s match l3 %s %s %s", fam, side, fam, side, host)); err != nil {
+				_, _ = g.cli(context.Background(), "classify filter pcap del")
+				return nil, err
+			}
+		}
+		defer func() { _, _ = g.cli(context.Background(), "classify filter pcap del") }()
+		filter = " filter"
+	}
+	if _, err := g.cli(ctx, fmt.Sprintf("pcap trace rx tx max %d intfc %s file %s%s", maxPackets, vppName, file, filter)); err != nil {
+		return nil, err
+	}
+	select {
+	case <-time.After(dur):
+	case <-ctx.Done():
+	}
+	if _, err := g.cli(context.Background(), "pcap trace off"); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
 }

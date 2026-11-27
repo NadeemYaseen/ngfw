@@ -324,7 +324,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -404,7 +404,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -443,6 +443,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Updates:         updates,
 		Firewall:        firewall,
 		Notifier:        notifier,
+		Diagnostics:     diag,
 		Rulesets:        rulesets,
 		Central:         link,
 		EngineRoot:      cfg.Renderers.Root,
@@ -1633,4 +1634,57 @@ func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Sto
 		}
 	}
 	return notify.New(o)
+}
+
+// diagnosticsSource runs troubleshooting tools in the data plane (DIAG-01, ADR-0045).
+type diagnosticsSource struct {
+	f     firewallSource
+	netns string // name of the data-plane network namespace (ip netns)
+}
+
+func diagnosticsFor(dp *dataplaneLink, stats *vppconn.Stats, netns string) api.Diagnostics {
+	if dp == nil {
+		return nil
+	}
+	return diagnosticsSource{f: firewallSource{dp: dp, stats: stats}, netns: netns}
+}
+
+// inNetns runs a tool in the data-plane namespace with a deadline; the output is returned even
+// when the tool exits non-zero (an unreachable host is a result, not an error).
+func (d diagnosticsSource) inNetns(ctx context.Context, timeout time.Duration, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ip", append([]string{"netns", "exec", d.netns, name}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if len(out) > 64<<10 {
+		out = out[:64<<10]
+	}
+	if errors.Is(err, exec.ErrNotFound) || (err != nil && len(out) == 0) {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	return string(out), nil
+}
+
+func (d diagnosticsSource) Ping(ctx context.Context, host string, count int) (string, error) {
+	return d.inNetns(ctx, time.Duration(count)*time.Second+5*time.Second, "ping", "-n", "-c", strconv.Itoa(count), "-W", "2", "--", host)
+}
+
+func (d diagnosticsSource) Traceroute(ctx context.Context, host string) (string, error) {
+	return d.inNetns(ctx, 70*time.Second, "traceroute", "-n", "-q", "1", "-w", "2", "-m", "20", "--", host)
+}
+
+func (d diagnosticsSource) Capture(ctx context.Context, c api.CaptureRequest) ([]byte, error) {
+	g, err := d.f.vpp()
+	if err != nil {
+		return nil, err
+	}
+	var host netip.Addr
+	if c.Host != "" {
+		host = netip.MustParseAddr(c.Host)
+	}
+	data, err := g.Capture(ctx, c.Interface, host, c.MaxPackets, time.Duration(c.Seconds)*time.Second)
+	if errors.Is(err, vpprender.ErrCaptureBusy) {
+		return nil, api.ErrCaptureBusy
+	}
+	return data, err
 }

@@ -243,6 +243,7 @@ The menu on the left:
 | Applications | Reserved for application statistics (being built) |
 | Threats | Alerts from Suricata and the state of inspection |
 | Clients | Every client and every connection it made |
+| Diagnostics | Ping, traceroute and packet capture from the data plane |
 | System | Status, configuration history, users, backups, audit log |
 
 ### 4.2 Use your own certificate
@@ -756,6 +757,17 @@ are kept.
 **System › Support bundle** downloads a file with versions, health, logs and the configuration,
 passwords removed, for Gencore support.
 
+### 10.7 Diagnostics: ping, traceroute, packet capture
+
+**Diagnostics** (left menu) has the tools for "it does not work":
+
+- **Ping** and **Traceroute** from the appliance to a host. They test the networks behind the
+  LAN, WAN and DMZ interfaces, not the management port. Networks behind VPN tunnels are not
+  reachable from these tools; use a client on the LAN instead.
+- **Packet capture** records the packets passing an interface for 1–60 seconds, optionally only
+  those from or to one address, and downloads them as a `.pcap` file for Wireshark. It needs the
+  operator or admin role. Captures contain traffic, so each one is recorded in the audit log.
+
 ## 11. Troubleshooting
 
 | Symptom | Check |
@@ -795,7 +807,8 @@ This is the first release for your site. Known limits, with work planned:
 - **No high availability (second appliance)** yet.
 - **Updates** are applied by running the installer of the new bundle (10.5); there is no
   one-click update yet.
-- The **Applications** and **Forensics** (packet capture) pages are placeholders.
+- The **Applications** page is a placeholder; continuous, policy-driven packet recording is
+  planned (Diagnostics offers on-demand capture).
 - Throughput figures in 2.1 are from virtual machines; your hardware will differ.
 
 ## 13. Command reference

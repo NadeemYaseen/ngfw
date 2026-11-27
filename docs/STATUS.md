@@ -105,6 +105,9 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Diagnostics** (ADR-0045, DIAG-01): ping and traceroute from the data plane, and packet
+  capture via VPP pcap trace (host filter, downloaded as pcap, audited), on a Diagnostics page
+  that replaces the Forensics placeholder. Lab verified.
 - **E-mail notifications** (ADR-0044, AGT-12) for a standalone appliance. It mails on health and
   IPsec state changes (debounced) and on critical IDS alerts, batched with an hourly cap. A
   test-mail API and System › Notifications. Central's SMTP code moved to `pkg/mailer`. Lab:

@@ -29,6 +29,7 @@ import { Account } from './pages/system/Account'
 import { ApiKeys } from './pages/system/ApiKeys'
 import { Audit } from './pages/system/Audit'
 import { Notifications } from './pages/system/Notifications'
+import { Diagnostics } from './pages/diagnostics/Diagnostics'
 import { Backup } from './pages/system/Backup'
 import { CentralLink } from './pages/system/CentralLink'
 import { Configuration } from './pages/system/Configuration'
@@ -77,10 +78,7 @@ export default function App() {
           <Route path="threats" element={<Threats />} />
           <Route path="clients" element={<Clients />} />
           <Route path="clients/:ip" element={<ClientDetail />} />
-          <Route
-            path="forensics"
-            element={<Placeholder title={t('nav.forensics')} task="CAP-04" />}
-          />
+          <Route path="forensics" element={<Diagnostics />} />
           <Route path="system" element={<SystemLayout />}>
             <Route index element={<Overview />} />
             <Route path="config" element={<Configuration />} />

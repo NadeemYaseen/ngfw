@@ -169,6 +169,7 @@ Owner column is filled when staffing is known.
 | AGT-10 | HA pair: peer discovery, config sync, VRRP orchestration, failover tests | 3 | L | DP-09, AGT-02 | todo |
 | AGT-11 | Session sync for gfw v2 (SFDP export/import over dedicated link) | 4 | L | FW-09, AGT-10 | todo |
 | AGT-12 | Appliance e-mail notifications (ADR-0044): system.notifications, notifier (health and IPsec transitions with debounce, critical IDS alerts, batching, hourly cap, retry), test-mail API, System › Notifications UI; shared pkg/mailer with Central. 2026-11-27: done, verified on the lab with an SMTP sink. Open: webhook channel, daily summary | 1 | M | AGT-05 | done |
+| DIAG-01 | Diagnostics (ADR-0045): ping and traceroute in the data-plane namespace, on-demand packet capture via VPP pcap trace with host filter, download, audited; Diagnostics page. 2026-11-27: done, verified on the lab. Open: probes through VPN tunnels (VPP ping) | 1 | S | AGT-03 | done |
 
 ## UI — Web UI (React/TypeScript)
 

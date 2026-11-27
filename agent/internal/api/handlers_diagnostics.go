@@ -1,0 +1,151 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/netip"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Diagnostics runs troubleshooting tools in the data plane (DIAG-01, ADR-0045): ping and
+// traceroute from the data-plane network namespace, and packet capture on a data-plane
+// interface.
+type Diagnostics interface {
+	Ping(ctx context.Context, host string, count int) (string, error)
+	Traceroute(ctx context.Context, host string) (string, error)
+	Capture(ctx context.Context, c CaptureRequest) ([]byte, error)
+}
+
+// ErrCaptureBusy is returned while another capture runs (VPP has one pcap trace).
+var ErrCaptureBusy = errors.New("another capture is running")
+
+// PingRequest pings a host from the data plane.
+type PingRequest struct {
+	Host  string `json:"host" jsonschema:"required,description=IP address or host name"`
+	Count int    `json:"count,omitempty" jsonschema:"minimum=1,maximum=20,default=4"`
+}
+
+// TracerouteRequest traces the route to a host from the data plane.
+type TracerouteRequest struct {
+	Host string `json:"host" jsonschema:"required"`
+}
+
+// ToolOutput is the text a tool printed.
+type ToolOutput struct {
+	Output string `json:"output"`
+}
+
+// CaptureRequest captures packets on a data-plane interface (both directions).
+type CaptureRequest struct {
+	Interface  string `json:"interface" jsonschema:"required"`
+	Host       string `json:"host,omitempty" jsonschema:"description=Only packets from or to this address"`
+	Seconds    int    `json:"seconds,omitempty" jsonschema:"minimum=1,maximum=60,default=10"`
+	MaxPackets int    `json:"max_packets,omitempty" jsonschema:"minimum=1,maximum=100000,default=10000"`
+}
+
+var reHost = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.:-]{0,252}$`)
+
+func validHost(h string) bool {
+	if _, err := netip.ParseAddr(h); err == nil {
+		return true
+	}
+	return reHost.MatchString(h) && !strings.Contains(h, "..")
+}
+
+func (s *Server) diagnostics() (Diagnostics, error) {
+	if s.opts.Diagnostics == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not managed by this agent")
+	}
+	return s.opts.Diagnostics, nil
+}
+
+func (s *Server) handlePing(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	d, err := s.diagnostics()
+	if err != nil {
+		return nil, err
+	}
+	var req PingRequest
+	if err := decodeJSON(r, &req, false); err != nil {
+		return nil, err
+	}
+	if !validHost(req.Host) {
+		return nil, errf(http.StatusBadRequest, "request.bad_host", "host must be an IP address or a host name")
+	}
+	if req.Count == 0 {
+		req.Count = 4
+	}
+	if req.Count < 1 || req.Count > 20 {
+		return nil, errf(http.StatusBadRequest, "request.bad_count", "count must be 1-20")
+	}
+	out, err := d.Ping(r.Context(), req.Host, req.Count)
+	if err != nil && out == "" {
+		return nil, errf(http.StatusServiceUnavailable, "diagnostics.failed", "%s", err.Error())
+	}
+	return ToolOutput{Output: out}, nil
+}
+
+func (s *Server) handleTraceroute(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	d, err := s.diagnostics()
+	if err != nil {
+		return nil, err
+	}
+	var req TracerouteRequest
+	if err := decodeJSON(r, &req, false); err != nil {
+		return nil, err
+	}
+	if !validHost(req.Host) {
+		return nil, errf(http.StatusBadRequest, "request.bad_host", "host must be an IP address or a host name")
+	}
+	out, err := d.Traceroute(r.Context(), req.Host)
+	if err != nil && out == "" {
+		return nil, errf(http.StatusServiceUnavailable, "diagnostics.failed", "%s", err.Error())
+	}
+	return ToolOutput{Output: out}, nil
+}
+
+func (s *Server) handleCapture(w http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	d, err := s.diagnostics()
+	if err != nil {
+		return nil, err
+	}
+	var req CaptureRequest
+	if err := decodeJSON(r, &req, false); err != nil {
+		return nil, err
+	}
+	if req.Seconds == 0 {
+		req.Seconds = 10
+	}
+	if req.MaxPackets == 0 {
+		req.MaxPackets = 10000
+	}
+	switch {
+	case req.Interface == "":
+		return nil, errf(http.StatusBadRequest, "request.bad_interface", "interface is required")
+	case req.Seconds < 1 || req.Seconds > 60:
+		return nil, errf(http.StatusBadRequest, "request.bad_seconds", "seconds must be 1-60")
+	case req.MaxPackets < 1 || req.MaxPackets > 100000:
+		return nil, errf(http.StatusBadRequest, "request.bad_count", "max_packets must be 1-100000")
+	}
+	if req.Host != "" {
+		if _, err := netip.ParseAddr(req.Host); err != nil {
+			return nil, errf(http.StatusBadRequest, "request.bad_host", "host must be an IP address")
+		}
+	}
+	data, err := d.Capture(r.Context(), req)
+	switch {
+	case errors.Is(err, ErrCaptureBusy):
+		return nil, errf(http.StatusConflict, "diagnostics.busy", "another capture is running; try again when it ends")
+	case err != nil:
+		return nil, errf(http.StatusBadRequest, "diagnostics.failed", "%s", err.Error())
+	}
+	name := fmt.Sprintf("capture-%s-%s.pcap", req.Interface, time.Now().UTC().Format("20060102-150405"))
+	w.Header().Set("Content-Type", "application/vnd.tcpdump.pcap")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+	return responded, nil
+}

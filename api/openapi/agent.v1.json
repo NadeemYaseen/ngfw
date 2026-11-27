@@ -28,6 +28,9 @@
       "name": "config"
     },
     {
+      "name": "diagnostics"
+    },
+    {
       "name": "events"
     },
     {
@@ -2357,6 +2360,169 @@
         "x-gencore-permission": "config:read"
       }
     },
+    "/api/v1/diagnostics/capture": {
+      "post": {
+        "operationId": "diagnostics.capture",
+        "summary": "Capture packets on a data-plane interface (both directions) and download them as a pcap file",
+        "description": "Runs for the given seconds or until max_packets; one capture at a time (409 diagnostics.busy). The capture holds traffic contents: it is audited.",
+        "tags": [
+          "diagnostics"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/diagnostics/ping": {
+      "post": {
+        "operationId": "diagnostics.ping",
+        "summary": "Ping a host from the data plane (the networks behind the data ports, not the management port)",
+        "tags": [
+          "diagnostics"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
+    "/api/v1/diagnostics/traceroute": {
+      "post": {
+        "operationId": "diagnostics.traceroute",
+        "summary": "Trace the route to a host from the data plane",
+        "tags": [
+          "diagnostics"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TracerouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
     "/api/v1/events": {
       "get": {
         "operationId": "events.stream",
@@ -4629,6 +4795,34 @@
           "name"
         ]
       },
+      "CaptureRequest": {
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string",
+            "description": "Only packets from or to this address"
+          },
+          "seconds": {
+            "type": "integer",
+            "maximum": 60,
+            "minimum": 1,
+            "default": 10
+          },
+          "max_packets": {
+            "type": "integer",
+            "maximum": 100000,
+            "minimum": 1,
+            "default": 10000
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "interface"
+        ]
+      },
       "Central": {
         "properties": {
           "url": {
@@ -6726,6 +6920,25 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "PingRequest": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "IP address or host name"
+          },
+          "count": {
+            "type": "integer",
+            "maximum": 20,
+            "minimum": 1,
+            "default": 4
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "host"
+        ]
+      },
       "Plan": {
         "properties": {
           "tier": {
@@ -7877,6 +8090,15 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "ToolOutput": {
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "TopItem": {
         "properties": {
           "label": {
@@ -7912,6 +8134,18 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "TracerouteRequest": {
+        "properties": {
+          "host": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "host"
+        ]
       },
       "UpdatesInfo": {
         "properties": {
