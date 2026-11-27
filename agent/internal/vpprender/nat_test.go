@@ -141,3 +141,27 @@ func TestNATReconcile(t *testing.T) {
 		t.Fatalf("after removal: %+v", st.NAT)
 	}
 }
+
+// TestBGPThroughNAT: with BGP neighbors, TCP 179 on each NAT outside address gets an identity
+// mapping, so a peer can connect to FRR; without BGP there is none.
+func TestBGPThroughNAT(t *testing.T) {
+	cfg := natConfig()
+	st, probs := Compile(cfg, fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	for k := range st.NAT.Statics {
+		if strings.Contains(k, "nat:id:bgp") {
+			t.Fatalf("identity mapping without BGP: %s", k)
+		}
+	}
+	cfg.Network.Routing.BGP = &appconfig.BGP{ASN: 65001, Neighbors: []appconfig.BGPNeighbor{{Address: "192.0.2.254", RemoteASN: 65002}}}
+	st, probs = Compile(cfg, fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	m, ok := st.NAT.Statics[TagPrefix+"nat:id:bgp:192.0.2.1"]
+	if !ok || !m.Identity || m.Proto != protoTCP || m.ExternalPort != 179 {
+		t.Fatalf("bgp identity mapping: %+v %v", m, ok)
+	}
+}

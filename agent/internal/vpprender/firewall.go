@@ -2,6 +2,7 @@ package vpprender
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -43,6 +44,10 @@ var anyService = []service{{0, AnyPort, AnyPort}}
 
 // fwCompiler holds what one compile needs.
 type fwCompiler struct {
+	// bgp is set when the appliance has BGP neighbors (TCP 179 must reach FRR through NAT).
+	bgp bool
+	// learned are the dynamically learned routes of the default table (ADR-0048).
+	learned []LearnedRoute
 	pol   *policy.Policy
 	st    *State
 	addrs map[string]policy.AddressObject
@@ -67,14 +72,15 @@ type fwCompiler struct {
 
 // compileFirewall adds the ACLs for cfg.Policy to st (ADR-0027). No policy means no ACLs:
 // the appliance routes without filtering, which the appliance validator warns about.
-func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip.Addr, geo func(string) []netip.Prefix) appconfig.Problems {
+func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip.Addr, geo func(string) []netip.Prefix, learned []LearnedRoute) appconfig.Problems {
 	pol := cfg.Policy
 	if pol == nil {
 		return nil
 	}
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
-		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: fqdn, geo: geo}
+		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: fqdn, geo: geo,
+		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, learned: learned}
 	for i, p := range cfg.Security.IPSProfiles {
 		c.ipsMode[p.Name] = p.Mode
 		if p.Mode == "ips" && p.DropOnSeverity > 0 {
@@ -177,6 +183,39 @@ func (c *fwCompiler) zoneSets(cfg *appconfig.Config) {
 			byTable[r.Table] = append(byTable[r.Table], entry{r.Prefix, zone})
 		}
 	}
+	// Learned routes (BGP, OSPF; default table only, where FRR runs) join the zone of their
+	// egress interface. A zone that learns more than maxLearnedPerZone prefixes (a large BGP
+	// table) is given the whole address space instead: as with a default route, it then owns
+	// what no other zone does, and the ACLs stay small (ADR-0048). Static and connected routes
+	// keep precedence for a prefix both name.
+	static := map[netip.Prefix]bool{}
+	for _, e := range byTable[0] {
+		static[e.p] = true
+	}
+	perZone := map[string][]netip.Prefix{}
+	for _, l := range c.learned {
+		zone, ok := c.zoneOf[l.Interface]
+		if !ok || static[l.Prefix] {
+			continue
+		}
+		perZone[zone] = append(perZone[zone], l.Prefix)
+	}
+	for _, zone := range slices.Sorted(maps.Keys(perZone)) {
+		ps := perZone[zone]
+		if len(ps) > maxLearnedPerZone {
+			c.probs = append(c.probs, warning("/network/routing", "dataplane.learned_summarised",
+				"zone %s learned %d routes (more than %d): it is treated as owning every address no other zone has", zoneName(zone), len(ps), maxLearnedPerZone))
+			ps = nil
+			for _, all := range []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")} {
+				if !static[all] {
+					ps = append(ps, all)
+				}
+			}
+		}
+		for _, p := range ps {
+			byTable[0] = append(byTable[0], entry{p, zone})
+		}
+	}
 	for table, es := range byTable {
 		owner := map[netip.Prefix]string{}
 		for _, e := range es {
@@ -203,6 +242,9 @@ func (c *fwCompiler) zoneSets(cfg *appconfig.Config) {
 		c.sets[table] = sets
 	}
 }
+
+// maxLearnedPerZone bounds the learned prefixes one zone's address set takes (ADR-0048).
+const maxLearnedPerZone = 1000
 
 func zoneName(z string) string {
 	if z == "" {

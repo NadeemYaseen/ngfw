@@ -92,7 +92,7 @@ export DEBIAN_FRONTEND=noninteractive
 log "installing packages (Debian's dependencies come from the configured apt sources)"
 apt-get update -qq
 apt-get install -y -qq curl ca-certificates gnupg python3 driverctl pciutils iproute2 iputils-ping traceroute \
-  kea-dhcp4-server unbound >/dev/null
+  kea-dhcp4-server unbound frr >/dev/null
 # vpp-dbg, vpp-dev and the dev headers are for building plugins, not for running.
 mapfile -t debs < <(ls "$here"/debs/*.deb | grep -vE '/(vpp-dbg|vpp-dev|libvppinfra-dev|vpp-plugin-devtools)_')
 apt-get install -y -qq --reinstall "${debs[@]}" >/dev/null || die "package installation failed"
@@ -208,10 +208,11 @@ ExecStartPre=-/usr/bin/ip netns add dataplane
 # Services in the namespace (DNS resolver, DHCP server) bind loopback addresses too.
 ExecStartPre=/usr/bin/ip netns exec dataplane ip link set lo up
 EOF
-# The DHCP server (Kea) and the DNS resolver (Unbound) serve the LAN, so they run in the
-# data-plane namespace where the LAN addresses are. The agent writes their configuration and
-# starts them only when Network > DHCP or DNS resolver is configured.
-for u in kea-dhcp4-server unbound; do
+# The DHCP server (Kea), the DNS resolver (Unbound) and the routing daemons (FRR) serve the
+# data-plane networks, so they run in the data-plane namespace where those addresses are; routes
+# FRR installs there reach VPP through linux-cp. The agent writes their configuration and starts
+# them only when Network > DHCP, DNS resolver or Routing is configured.
+for u in kea-dhcp4-server unbound frr; do
   mkdir -p /etc/systemd/system/$u.service.d
   cat > /etc/systemd/system/$u.service.d/10-gencore-netns.conf <<'UNIT'
 [Unit]
@@ -223,6 +224,8 @@ UNIT
   systemctl disable --now $u >/dev/null 2>&1 || true
 done
 install -d -o unbound -g unbound -m 0750 /var/lib/unbound/rpz
+# FRR starts only the daemons /etc/frr/daemons enables: BGP and OSPF.
+sed -i -e 's/^bgpd=no/bgpd=yes/' -e 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons
 # Debian's AppArmor profile confines kea-dhcp4; the agent checks a rendered configuration
 # (kea-dhcp4 -t) in its staging directory before applying it.
 if [ -d /etc/apparmor.d/local ]; then

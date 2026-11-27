@@ -1,8 +1,11 @@
 # VPP patches
 
 Patches applied to the pinned VPP tree (`dataplane/VERSIONS`) before the build
-(`dataplane/Dockerfile.build`). The directory is empty apart from this file while we build
-upstream VPP unchanged.
+(`dataplane/Dockerfile.build`).
+
+| Patch | Fix | Upstream |
+| --- | --- | --- |
+| 0001-nat-deliver-ttl1-to-local-address | nat44-ed out2in answered TTL-1 packets for the router's own address with ICMP time-exceeded, so eBGP could not reach a NAT outside address (ADR-0048) | to be submitted |
 
 Rules:
 

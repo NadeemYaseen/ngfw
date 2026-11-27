@@ -1,0 +1,74 @@
+From 2afc79f0726cea544b0eaa5729e58180c49b6af5 Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Fri, 27 Nov 2026 09:43:04 +0000
+Subject: [PATCH] nat: deliver TTL 1 packets for the router's own address
+
+Type: fix
+
+nat44-ed out2in answered every packet with TTL 1 with an ICMP time
+exceeded before looking at its destination. A packet for one of the
+router's own addresses is delivered, not forwarded, and its TTL does not
+expire. eBGP sends with TTL 1 unless multihop is configured, so a BGP
+peer could not reach a router whose outside interface has NAT (with an
+identity mapping for TCP 179). Skip the check when the destination
+resolves to a receive DPO; the extra FIB lookup runs only for TTL 1.
+
+Change-Id: I0d7b1c2e4f5a6b7c8d9e0f1a2b3c4d5e6f708192
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/plugins/nat/nat44-ed/nat44_ed_out2in.c | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/src/plugins/nat/nat44-ed/nat44_ed_out2in.c b/src/plugins/nat/nat44-ed/nat44_ed_out2in.c
+index 8a86181..7ab7624 100644
+--- a/src/plugins/nat/nat44-ed/nat44_ed_out2in.c
++++ b/src/plugins/nat/nat44-ed/nat44_ed_out2in.c
+@@ -13,6 +13,7 @@
+ #include <vnet/ip/ip.h>
+ #include <vnet/ethernet/ethernet.h>
+ #include <vnet/fib/ip4_fib.h>
++#include <vnet/dpo/load_balance.h>
+ #include <vnet/udp/udp_local.h>
+ #include <vppinfra/error.h>
+ 
+@@ -21,6 +22,17 @@
+ #include <nat/nat44-ed/nat44_ed.h>
+ #include <nat/nat44-ed/nat44_ed_inlines.h>
+ 
++/* A packet for one of the router's own addresses is delivered, not forwarded, so its TTL does
++ * not expire here. eBGP (TTL 1 unless multihop) and other single-hop protocols reach the
++ * router's NAT outside address this way. */
++static_always_inline int
++nat44_ed_is_local_dst (u32 fib_index, const ip4_address_t *dst)
++{
++  const load_balance_t *lb =
++    load_balance_get (ip4_fib_forwarding_lookup (fib_index, dst));
++  return load_balance_get_bucket_i (lb, 0)->dpoi_type == DPO_RECEIVE;
++}
++
+ static char *nat_out2in_ed_error_strings[] = {
+ #define _(sym,string) string,
+   foreach_nat_out2in_ed_error
+@@ -787,7 +799,8 @@ nat44_ed_out2in_fast_path_node_fn_inline (vlib_main_t * vm,
+ 
+       lookup.fib_index = rx_fib_index0;
+ 
+-      if (PREDICT_FALSE (ip0->ttl == 1))
++      if (PREDICT_FALSE (ip0->ttl == 1) &&
++	  !nat44_ed_is_local_dst (rx_fib_index0, &ip0->dst_address))
+ 	{
+ 	  vnet_buffer (b0)->sw_if_index[VLIB_TX] = (u32) ~ 0;
+ 	  icmp4_error_set_vnet_buffer (b0, ICMP4_time_exceeded,
+@@ -1074,7 +1087,8 @@ nat44_ed_out2in_slow_path_node_fn_inline (vlib_main_t * vm,
+       rx_fib_index0 =
+ 	fib_table_get_index_for_sw_if_index (FIB_PROTOCOL_IP4, sw_if_index0);
+ 
+-      if (PREDICT_FALSE (ip0->ttl == 1))
++      if (PREDICT_FALSE (ip0->ttl == 1) &&
++	  !nat44_ed_is_local_dst (rx_fib_index0, &ip0->dst_address))
+ 	{
+ 	  vnet_buffer (b0)->sw_if_index[VLIB_TX] = (u32) ~ 0;
+ 	  icmp4_error_set_vnet_buffer (b0, ICMP4_time_exceeded,
+-- 
+2.43.0
+

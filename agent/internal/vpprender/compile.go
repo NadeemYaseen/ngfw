@@ -53,6 +53,9 @@ func CompileWithSecrets(cfg *appconfig.Config, ports map[string]Port, secret Sec
 // CompileOptions are the outside inputs of a compile.
 type CompileOptions struct {
 	Secret SecretFunc
+	// Learned are the routes FRR learned (BGP, OSPF) in the default table: their prefixes join
+	// the zone of their egress interface (ADR-0048).
+	Learned []LearnedRoute
 	// FQDN returns the current addresses of a host name (FQDN address objects, FW-04); nil
 	// leaves such objects empty.
 	FQDN func(name string) []netip.Addr
@@ -200,7 +203,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		st.Routes[key] = Route{RouteKey: key, Preference: pref}
 	}
 	if !probs.HasErrors() {
-		probs = append(probs, compileFirewall(cfg, st, o.FQDN, o.Geo)...)
+		probs = append(probs, compileFirewall(cfg, st, o.FQDN, o.Geo, o.Learned)...)
 	}
 	if cp := cfg.Security.ControlPlane; !cp.Disabled {
 		st.CoPP = appconfig.DefaultControlPlanePPS

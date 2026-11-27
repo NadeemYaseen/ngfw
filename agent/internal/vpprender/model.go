@@ -100,6 +100,14 @@ func (i Interface) identity() string {
 	return id
 }
 
+// LearnedRoute is a route a routing daemon learned (BGP, OSPF) and installed in the data-plane
+// namespace, from which linux-cp copies it into VPP. The renderer does not program it; the
+// firewall uses it to place the prefix in the zone of Interface (ADR-0048).
+type LearnedRoute struct {
+	Prefix    netip.Prefix
+	Interface string
+}
+
 // WGPeer is one WireGuard peer of an owned WireGuard interface (DP-07).
 type WGPeer struct {
 	Interface string

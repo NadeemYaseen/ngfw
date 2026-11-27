@@ -91,7 +91,8 @@ func (f FRR) Render(c *Context) (*Output, error) {
 		w("!")
 	}
 	w("end")
-	return &Output{Enabled: true, Files: []File{{Path: f.path(), Content: []byte(b.String()), Mode: 0o640}}}, nil
+	// The daemons run as frr and read the file at start (Debian ships it frr:frr 0640).
+	return &Output{Enabled: true, Files: []File{{Path: f.path(), Content: []byte(b.String()), Mode: 0o640, Group: "frr"}}}, nil
 }
 
 func ospfArea(id string) (string, error) {

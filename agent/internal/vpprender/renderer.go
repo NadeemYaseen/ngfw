@@ -57,6 +57,8 @@ type Options struct {
 	FQDN func(name string) []netip.Addr
 	// Geo returns the prefixes of a country (country address objects, FW-04); nil: no GeoIP data.
 	Geo func(cc string) []netip.Prefix
+	// Learned returns the routes FRR learned (ADR-0048); nil: none.
+	Learned func() []LearnedRoute
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -105,7 +107,7 @@ func New(opts Options) *Renderer {
 
 // DryRun implements configstore.Applier: compile only, VPP is not touched.
 func (r *Renderer) DryRun(_ context.Context, desired *appconfig.Config) (appconfig.Problems, error) {
-	_, probs := CompileWith(desired, r.opts.Ports, CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo})
+	_, probs := CompileWith(desired, r.opts.Ports, r.compileOptions())
 	return probs, nil
 }
 
@@ -188,7 +190,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.errorsTotal.Inc()
 		}
 	}()
-	want, probs := CompileWith(cfg, r.opts.Ports, CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo})
+	want, probs := CompileWith(cfg, r.opts.Ports, r.compileOptions())
 	if probs.HasErrors() {
 		return nil, probs
 	}
@@ -330,4 +332,12 @@ func (r *Renderer) FQDNNames() []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+func (r *Renderer) compileOptions() CompileOptions {
+	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo}
+	if r.opts.Learned != nil {
+		o.Learned = r.opts.Learned()
+	}
+	return o
 }

@@ -77,6 +77,12 @@ type Engine interface {
 	Validate(ctx context.Context, run Runner, root string, out *Output) error
 }
 
+// SlowValidator is an Engine whose validator needs longer than Options.Timeout (Suricata loads
+// its whole ruleset to check a configuration).
+type SlowValidator interface {
+	ValidateTimeout() time.Duration
+}
+
 // ErrValidatorMissing marks a validator binary that is not installed.
 var ErrValidatorMissing = errors.New("render: validator not installed")
 
@@ -154,11 +160,21 @@ func (p *Pipeline) DryRun(ctx context.Context, desired *appconfig.Config) (appco
 		if !out.Enabled {
 			continue
 		}
+		// Files identical to those on disk were validated when they were applied: checking them
+		// again only costs time (Suricata needs tens of seconds and much memory on a small
+		// appliance, and a commit that changes the routing must not fail on it).
+		if p.onDisk(out.Files) {
+			continue
+		}
 		dir := filepath.Join(stage, e.Name())
 		if err := writeFiles(dir, out.Files); err != nil {
 			return nil, err
 		}
-		vctx, cancel := context.WithTimeout(ctx, p.opts.Timeout)
+		timeout := p.opts.Timeout
+		if s, ok := e.(SlowValidator); ok {
+			timeout = max(timeout, s.ValidateTimeout())
+		}
+		vctx, cancel := context.WithTimeout(ctx, timeout)
 		err = e.Validate(vctx, p.opts.Runner, dir, out)
 		cancel()
 		switch {
@@ -354,4 +370,15 @@ func trimOutput(s string) string {
 		s = s[:2000] + "…"
 	}
 	return s
+}
+
+// onDisk reports whether every file exists on disk with exactly this content.
+func (p *Pipeline) onDisk(files []File) bool {
+	for _, f := range files {
+		old, err := os.ReadFile(filepath.Join(p.opts.Root, f.Path))
+		if err != nil || !bytes.Equal(old, f.Content) {
+			return false
+		}
+	}
+	return len(files) > 0
 }

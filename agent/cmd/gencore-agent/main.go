@@ -49,6 +49,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/fqdn"
+	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/notify"
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
@@ -652,8 +653,11 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	if h := geoHolder(cfg, log); h != nil {
 		countries = h.CountryPrefixes
 	}
+	// Routes FRR learned (BGP, OSPF) place their prefixes in zones (ADR-0048).
+	routes := learned.New(cfg.Dataplane.Netns)
 	r := vpprender.New(vpprender.Options{
 		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, Geo: countries,
+		Learned: routes.Routes,
 		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {
@@ -695,6 +699,27 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			log.Warn("applying new GeoIP data to country objects failed", "err", err)
 		}
 	})
+	go func() {
+		// Learned routes change with the peers: re-read every 30 s and update the zones' address
+		// sets when they change. Before the first read the sets have no learned prefixes.
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for ; ; <-t.C {
+			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+			changed, err := routes.Refresh(ctx)
+			switch {
+			case err != nil:
+				log.Debug("reading learned routes failed", "err", err)
+			case changed:
+				if ops, err := r.Resync(ctx); err != nil {
+					log.Warn("applying learned routes to the zones failed", "err", err)
+				} else {
+					log.Info("learned routes changed; zone address sets updated", "routes", len(routes.Routes()), "operations", len(ops))
+				}
+			}
+			cancel()
+		}
+	}()
 	go func() {
 		t := time.NewTicker(time.Minute)
 		defer t.Stop()
@@ -1704,7 +1729,7 @@ func (d diagnosticsSource) Capture(ctx context.Context, c api.CaptureRequest) ([
 }
 
 // netnsServices run in the data-plane namespace and bind its interfaces.
-var netnsServices = []string{"kea-dhcp4-server.service", "unbound.service"}
+var netnsServices = []string{"kea-dhcp4-server.service", "unbound.service", "frr.service"}
 
 func restartNetnsServices(log *slog.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

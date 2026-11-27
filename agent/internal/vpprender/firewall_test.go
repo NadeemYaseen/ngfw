@@ -518,3 +518,35 @@ func TestGeoObjects(t *testing.T) {
 		t.Error("publish web from elsewhere refused")
 	}
 }
+
+// TestLearnedRoutesJoinZones: a BGP-learned prefix via the WAN interface joins the wan zone, so
+// a lan→wan rule reaches it; a zone that learns more than maxLearnedPerZone prefixes owns the
+// remainder of the address space instead (ADR-0048).
+func TestLearnedRoutesJoinZones(t *testing.T) {
+	hasDst := func(st *State, p string) bool {
+		for _, r := range st.ACLs[inTag("eth1")] {
+			if r.Action != ACLDeny && r.Dst.String() == p {
+				return true
+			}
+		}
+		return false
+	}
+	cfg := fwConfig()
+	cfg.Network.StaticRoutes = nil // no default route: the wan zone has only its subnet
+	st, probs := CompileWith(cfg, fwPorts, CompileOptions{})
+	if probs.HasErrors() || hasDst(st, "172.31.99.0/24") {
+		t.Fatalf("without learned routes: %v", probs)
+	}
+	st, probs = CompileWith(cfg, fwPorts, CompileOptions{Learned: []LearnedRoute{{Prefix: netip.MustParsePrefix("172.31.99.0/24"), Interface: "eth2"}}})
+	if probs.HasErrors() || !hasDst(st, "172.31.99.0/24") {
+		t.Fatalf("learned prefix not in the wan zone: %v", probs)
+	}
+	var many []LearnedRoute
+	for i := range maxLearnedPerZone + 1 {
+		many = append(many, LearnedRoute{Prefix: netip.PrefixFrom(netip.AddrFrom4([4]byte{100, byte(i >> 8), byte(i), 0}), 24), Interface: "eth2"})
+	}
+	st, probs = CompileWith(cfg, fwPorts, CompileOptions{Learned: many})
+	if !strings.Contains(fmt.Sprint(probs), "dataplane.learned_summarised") || !hasDst(st, "0.0.0.0/1") && !hasDst(st, "128.0.0.0/1") && !hasDst(st, "0.0.0.0/0") {
+		t.Fatalf("summarised: %v", probs)
+	}
+}

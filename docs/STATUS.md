@@ -105,6 +105,17 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Dynamic routing works on the appliance** (ADR-0048). BGP and OSPF were modelled and rendered
+  but could not run:
+  - FRR is now installed by the installer and runs in the data-plane namespace;
+  - BGP through a NAT outside interface gets an identity mapping;
+  - a VPP patch (dataplane/patches/0001) stops nat44-ed from dropping TTL-1 packets for the
+    router's own address, which broke eBGP; it is not yet verified on a CI build;
+  - learned routes now join the zone of their egress interface, so policy reaches them;
+  - commits no longer re-validate unchanged engines (Suricata's check took over 30 s and failed
+    unrelated commits).
+  - Lab: the BGP session establishes (peer at TTL 2 until the patched build), the learned
+    prefix reaches VPP's FIB and the wan zone, and a LAN client reaches it.
 - **Bridges** (DP-05, ADR-0047): ports, VLANs and bonds can form one segment under a bridge
   that has the addresses, zone and linux-cp pair (VPP bridge domain with a loopback BVI).
   Members switch to L2 and the L3 stages skip them. Network › Interfaces › Add bridge. Tested on

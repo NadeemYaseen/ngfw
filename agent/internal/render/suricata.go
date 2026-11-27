@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gencore/ngfw/pkg/policy"
 )
@@ -391,6 +392,10 @@ func (s Suricata) Validate(ctx context.Context, run Runner, root string, _ *Outp
 		"--set", "default-rule-path=" + staged}
 	return runValidator(ctx, run, "suricata", append(args, s.ValidateSet()...)...)
 }
+
+// ValidateTimeout implements SlowValidator: suricata -T loads and compiles the whole ruleset,
+// which takes tens of seconds for ET Open on a small appliance.
+func (Suricata) ValidateTimeout() time.Duration { return 3 * time.Minute }
 
 // ValidateSet are the --set options a validation run (suricata -T) adds: it must not create a
 // file in the agent's alert spool, which the spool would take for a rotation (ADR-0036; lab run

@@ -140,6 +140,17 @@ func compileNAT(c *fwCompiler) {
 				nat.Statics[fmt.Sprintf("%snat:id:ike:%s:%d", TagPrefix, p.Local, port)] = StaticMapping{External: p.Local, Proto: protoUDP, ExternalPort: port, Identity: true}
 			}
 		}
+		// BGP (TCP 179) on the outside addresses: a peer's connection to the appliance otherwise
+		// meets an ICMP error from nat44-ed (lab, 2026-11-27).
+		if c.bgp {
+			for n := range nat.Outputs {
+				for _, a := range st.Interfaces[n].Addresses {
+					if a.Addr().Is4() {
+						nat.Statics[fmt.Sprintf("%snat:id:bgp:%s", TagPrefix, a.Addr())] = StaticMapping{External: a.Addr(), Proto: protoTCP, ExternalPort: 179, Identity: true}
+					}
+				}
+			}
+		}
 	}
 	if nat.used() {
 		nat.Enabled, nat.Forwarding = true, true

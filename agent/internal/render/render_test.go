@@ -296,6 +296,28 @@ func TestDryRun(t *testing.T) {
 	}
 }
 
+// TestDryRunSkipsUnchanged: an engine whose rendered files equal those on disk (validated when
+// they were applied) is not validated again; a changed one is.
+func TestDryRunSkipsUnchanged(t *testing.T) {
+	cfg := example(t)
+	run := &fakeRunner{}
+	p, _ := pipeline(t, run, true)
+	ctx := context.Background()
+	if err := p.Apply(ctx, cfg, cfg); err != nil {
+		t.Fatal(err)
+	}
+	run.reset()
+	if ps, err := p.DryRun(ctx, cfg); err != nil || len(ps) != 0 || run.has("kea-dhcp4 -t ")+run.has("unbound-checkconf ")+run.has("vtysh ") != 0 {
+		t.Fatalf("unchanged dry-run: %v %v calls %v", ps, err, run.calls)
+	}
+	changed := example(t)
+	changed.Network.Routing.BGP.ASN++
+	run.reset()
+	if _, err := p.DryRun(ctx, changed); err != nil || run.has("vtysh --dryrun ") != 1 || run.has("kea-dhcp4 -t ") != 0 {
+		t.Fatalf("only the changed engine is validated: %v calls %v", err, run.calls)
+	}
+}
+
 func TestApplyIdempotentAndRestore(t *testing.T) {
 	cfg := example(t)
 	run := &fakeRunner{}
