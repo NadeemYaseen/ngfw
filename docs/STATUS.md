@@ -105,6 +105,9 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Country address objects** (ADR-0043 addendum): from the DB-IP Lite data, shared with flow
+  enrichment, refused without data; prefix normalising is now O(n log n). Lab: blocking China
+  (8 173 ACL entries) drops new connections and leaves others alone.
 - **FQDN address objects** (ADR-0043, FW-04): resolved by the agent every minute, addresses kept
   15 min, recompiled on change. Lab: blocking by name works, and the ACLs follow an address
   change.

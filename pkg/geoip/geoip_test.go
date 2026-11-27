@@ -147,3 +147,21 @@ func TestUpdate(t *testing.T) {
 		t.Fatal("good files were replaced")
 	}
 }
+
+func TestCountryPrefixes(t *testing.T) {
+	db, err := Load(strings.NewReader("1.0.0.0,1.0.0.255,AU\n1.0.1.0,1.0.3.255,CN\n10.0.0.1,10.0.0.6,CN\n2001:db8::,2001:db8::ffff,CN\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range db.CountryPrefixes("cn") {
+		got = append(got, p.String())
+	}
+	want := "1.0.1.0/24 1.0.2.0/23 10.0.0.1/32 10.0.0.2/31 10.0.0.4/31 10.0.0.6/32 2001:db8::/112"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("CN = %v", got)
+	}
+	if db.CountryPrefixes("XX") != nil || db.CountryPrefixes("C") != nil {
+		t.Fatal("unknown country")
+	}
+}

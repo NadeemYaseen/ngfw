@@ -68,16 +68,18 @@ func intersect(a, b []netip.Prefix) []netip.Prefix {
 // normalise sorts, removes duplicates and prefixes covered by others.
 func normalise(ps []netip.Prefix) []netip.Prefix {
 	ps = slices.Clone(ps)
+	for i, p := range ps {
+		ps[i] = p.Masked()
+	}
 	sortPrefixes(ps)
+	// Sorted by address, shorter first: the prefixes kept are disjoint and in order, so only the
+	// last one kept can contain the next (O(n log n); country objects have tens of thousands).
 	out := ps[:0]
 	for _, p := range ps {
-		covered := false
-		for _, q := range out {
-			covered = covered || contains(q, p)
+		if len(out) > 0 && contains(out[len(out)-1], p) {
+			continue
 		}
-		if !covered {
-			out = append(out, p)
-		}
+		out = append(out, p)
 	}
 	return out
 }

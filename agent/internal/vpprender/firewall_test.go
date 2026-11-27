@@ -462,3 +462,59 @@ func TestFQDNObjects(t *testing.T) {
 		t.Error("connection to another address allowed by the host-name rule")
 	}
 }
+
+// TestGeoObjects: a country object compiles to the country's prefixes (FW-04); without GeoIP
+// data it is refused; tens of thousands of prefixes compile quickly.
+func TestGeoObjects(t *testing.T) {
+	cfg := fwConfig()
+	cfg.Policy.AddressObjects = append(cfg.Policy.AddressObjects, policy.AddressObject{Name: "blocked", Type: policy.AddressGeo, Values: []string{"cn", "KP"}})
+	cfg.Policy.Rules = append([]policy.Rule{{ID: "geo", Name: "block countries", Enabled: true, From: []string{"wan"}, To: []string{"any"},
+		Src: []string{"blocked"}, Action: policy.ActionDeny}}, cfg.Policy.Rules...)
+	if _, probs := Compile(cfg, fwPorts); !strings.Contains(probs.Error(), "GeoIP") {
+		t.Fatalf("without GeoIP data: %v", probs)
+	}
+	// 40000 disjoint /24s for CN, one /22 for KP.
+	big := make([]netip.Prefix, 0, 40000)
+	for i := range 40000 {
+		big = append(big, netip.PrefixFrom(netip.AddrFrom4([4]byte{byte(1 + i/65536), byte(i / 256), byte(i), 0}), 24))
+	}
+	geo := func(cc string) []netip.Prefix {
+		switch cc {
+		case "CN":
+			return big
+		case "KP":
+			return []netip.Prefix{netip.MustParsePrefix("175.45.176.0/22")}
+		}
+		return nil
+	}
+	start := time.Now()
+	st, probs := CompileWith(cfg, fwPorts, CompileOptions{Geo: geo})
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("compile took %v", d)
+	}
+	n := 0
+	for k, o := range st.ACLOrigins[inTag("eth2")] {
+		if o == "geo" {
+			n++
+			if e := st.ACLs[inTag("eth2")][k]; e.Action != ACLDeny {
+				t.Fatalf("geo entry %+v", e)
+			}
+		}
+	}
+	if n < 40001 {
+		t.Fatalf("eth2 input has %d geo entries, want >= 40001", n)
+	}
+	sim := &aclSim{st: st, sessions: map[string]bool{}}
+	in := func(src string) bool {
+		return sim.send("eth2", pkt{netip.MustParseAddr(src), netip.MustParseAddr("10.20.0.10"), protoTCP, 40000, 443})
+	}
+	if in("175.45.177.9") || in("1.0.5.9") {
+		t.Error("traffic from a blocked country passed")
+	}
+	if !in("198.51.100.20") {
+		t.Error("publish web from elsewhere refused")
+	}
+}

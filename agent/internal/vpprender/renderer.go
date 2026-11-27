@@ -55,6 +55,8 @@ type Options struct {
 	Secret SecretFunc
 	// FQDN returns the current addresses of a host name (FQDN address objects, FW-04).
 	FQDN func(name string) []netip.Addr
+	// Geo returns the prefixes of a country (country address objects, FW-04); nil: no GeoIP data.
+	Geo func(cc string) []netip.Prefix
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -103,7 +105,7 @@ func New(opts Options) *Renderer {
 
 // DryRun implements configstore.Applier: compile only, VPP is not touched.
 func (r *Renderer) DryRun(_ context.Context, desired *appconfig.Config) (appconfig.Problems, error) {
-	_, probs := CompileWith(desired, r.opts.Ports, CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN})
+	_, probs := CompileWith(desired, r.opts.Ports, CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo})
 	return probs, nil
 }
 
@@ -186,7 +188,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.errorsTotal.Inc()
 		}
 	}()
-	want, probs := CompileWith(cfg, r.opts.Ports, CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN})
+	want, probs := CompileWith(cfg, r.opts.Ports, CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo})
 	if probs.HasErrors() {
 		return nil, probs
 	}

@@ -29,6 +29,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -633,8 +634,13 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	}
 	// FQDN address objects (FW-04, ADR-0043): resolved by the agent, refreshed every minute.
 	names := fqdn.New(fqdn.Options{Logger: log})
+	// Country address objects use the DB-IP Lite data (FW-04, ADR-0043 addendum).
+	var countries func(string) []netip.Prefix
+	if h := geoHolder(cfg, log); h != nil {
+		countries = h.CountryPrefixes
+	}
 	r := vpprender.New(vpprender.Options{
-		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup,
+		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, Geo: countries,
 		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {
@@ -668,6 +674,13 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			}
 			bus.Publish("dataplane.drift_repaired", map[string]any{"operations": names})
 		},
+	})
+	onGeoReload(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if _, err := r.Resync(ctx); err != nil {
+			log.Warn("applying new GeoIP data to country objects failed", "err", err)
+		}
 	})
 	go func() {
 		t := time.NewTicker(time.Minute)
@@ -1172,41 +1185,74 @@ func runGeoIPUpdate(args []string, stdout, stderr *os.File) int {
 	return exitOK
 }
 
-// geoEnricher loads the DB-IP Lite files (TEL-08) and reloads them hourly when they change; it
-// returns nil (no enrichment) when neither file exists.
-func geoEnricher(cfg agentcfg.Config, log *slog.Logger) func(netip.Addr) (string, uint32) {
-	exists := func(p string) bool {
-		if p == "" {
-			return false
-		}
-		_, err := os.Stat(p)
-		return err == nil
-	}
-	country, asn := cfg.Telemetry.GeoIPCountryFile, cfg.Telemetry.GeoIPASNFile
-	if !exists(country) {
-		country = ""
-	}
-	if !exists(asn) {
-		asn = ""
-	}
-	if country == "" && asn == "" {
-		log.Info("no GeoIP files; flows are not enriched with country/ASN")
-		return nil
-	}
-	h := geoip.NewHolder(country, asn)
-	if _, err := h.Reload(); err != nil {
-		log.Warn("GeoIP load failed; flows are not enriched", "err", err)
-		return nil
-	}
-	go func() {
-		for range time.Tick(time.Hour) {
-			if ok, err := h.Reload(); err != nil {
-				log.Warn("GeoIP reload failed; keeping the previous data", "err", err)
-			} else if ok {
-				log.Info("GeoIP data reloaded")
+// The DB-IP Lite data (TEL-08) is loaded once and shared by flow enrichment and country address
+// objects (FW-04); it reloads hourly when the files change and then runs the reload hooks.
+var (
+	geoOnce  sync.Once
+	geoH     *geoip.Holder
+	geoMu    sync.Mutex
+	geoHooks []func()
+)
+
+// geoHolder returns the shared GeoIP data, or nil when the country file does not exist.
+func geoHolder(cfg agentcfg.Config, log *slog.Logger) *geoip.Holder {
+	geoOnce.Do(func() {
+		exists := func(p string) bool {
+			if p == "" {
+				return false
 			}
+			_, err := os.Stat(p)
+			return err == nil
 		}
-	}()
+		country, asn := cfg.Telemetry.GeoIPCountryFile, cfg.Telemetry.GeoIPASNFile
+		if !exists(country) {
+			country = ""
+		}
+		if !exists(asn) {
+			asn = ""
+		}
+		if country == "" && asn == "" {
+			log.Info("no GeoIP files: flows are not enriched and country objects are unavailable (gencore-agent geoip-update)")
+			return
+		}
+		h := geoip.NewHolder(country, asn)
+		if _, err := h.Reload(); err != nil {
+			log.Warn("GeoIP load failed", "err", err)
+			return
+		}
+		geoH = h
+		go func() {
+			for range time.Tick(time.Hour) {
+				if ok, err := h.Reload(); err != nil {
+					log.Warn("GeoIP reload failed; keeping the previous data", "err", err)
+				} else if ok {
+					log.Info("GeoIP data reloaded")
+					geoMu.Lock()
+					hooks := slices.Clone(geoHooks)
+					geoMu.Unlock()
+					for _, f := range hooks {
+						f()
+					}
+				}
+			}
+		}()
+	})
+	return geoH
+}
+
+// onGeoReload registers a function run after new GeoIP data is installed.
+func onGeoReload(f func()) {
+	geoMu.Lock()
+	geoHooks = append(geoHooks, f)
+	geoMu.Unlock()
+}
+
+// geoEnricher enriches flows with country and ASN (TEL-08); nil without GeoIP data.
+func geoEnricher(cfg agentcfg.Config, log *slog.Logger) func(netip.Addr) (string, uint32) {
+	h := geoHolder(cfg, log)
+	if h == nil {
+		return nil
+	}
 	log.Info("flows are enriched with GeoIP data", "attribution", geoip.Attribution)
 	return func(a netip.Addr) (string, uint32) {
 		if !geoip.Public(a) {

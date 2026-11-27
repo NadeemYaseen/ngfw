@@ -253,6 +253,83 @@ func (h *Holder) Reload() (bool, error) {
 // Lookup uses the current DB (zero result before the first successful load).
 func (h *Holder) Lookup(a netip.Addr) Result { return h.db.Load().Lookup(a) }
 
+// CountryPrefixes returns the prefixes of a country from the current DB (nil before the first
+// successful load).
+func (h *Holder) CountryPrefixes(cc string) []netip.Prefix {
+	db := h.db.Load()
+	if db == nil {
+		return nil
+	}
+	return db.CountryPrefixes(cc)
+}
+
+// CountryPrefixes returns the CIDR prefixes covering a country's ranges (ISO 3166-1 alpha-2,
+// case-insensitive), sorted; IPv4 ranges come out as IPv4 prefixes.
+func (db *DB) CountryPrefixes(cc string) []netip.Prefix {
+	if db == nil || len(cc) != 2 {
+		return nil
+	}
+	want := [2]byte{upper(cc[0]), upper(cc[1])}
+	var out []netip.Prefix
+	for _, r := range db.countries {
+		if r.cc != want {
+			continue
+		}
+		out = append(out, rangeToPrefixes(netip.AddrFrom16(r.start).Unmap(), netip.AddrFrom16(r.end).Unmap())...)
+	}
+	return out
+}
+
+func upper(b byte) byte {
+	if b >= 'a' && b <= 'z' {
+		return b - 32
+	}
+	return b
+}
+
+// rangeToPrefixes splits [lo, hi] into the fewest CIDR prefixes.
+func rangeToPrefixes(lo, hi netip.Addr) []netip.Prefix {
+	var out []netip.Prefix
+	if !lo.IsValid() || !hi.IsValid() || lo.Is4() != hi.Is4() || hi.Less(lo) {
+		return nil
+	}
+	bits := lo.BitLen()
+	for {
+		// The largest prefix starting at lo that stays within [lo, hi].
+		n := bits
+		for n > 0 {
+			p := netip.PrefixFrom(lo, n-1).Masked()
+			if p.Addr() != lo || lastAddr(p).Compare(hi) > 0 {
+				break
+			}
+			n--
+		}
+		p := netip.PrefixFrom(lo, n)
+		out = append(out, p)
+		last := lastAddr(p)
+		if last.Compare(hi) >= 0 {
+			return out
+		}
+		lo = last.Next()
+		if !lo.IsValid() {
+			return out
+		}
+	}
+}
+
+func lastAddr(p netip.Prefix) netip.Addr {
+	b := p.Masked().Addr().AsSlice()
+	for i := range b {
+		for j := 0; j < 8; j++ {
+			if i*8+j >= p.Bits() {
+				b[i] |= 0x80 >> j
+			}
+		}
+	}
+	a, _ := netip.AddrFromSlice(b)
+	return a
+}
+
 // DefaultBaseURL is where DB-IP publishes the free monthly files.
 const DefaultBaseURL = "https://download.db-ip.com/free"
 

@@ -61,18 +61,20 @@ type fwCompiler struct {
 	ipsMode map[string]string
 	// fqdn resolves FQDN address objects (FW-04); nil leaves them empty.
 	fqdn func(string) []netip.Addr
+	// geo returns a country's prefixes (FW-04); nil: no GeoIP data, country objects refused.
+	geo func(string) []netip.Prefix
 }
 
 // compileFirewall adds the ACLs for cfg.Policy to st (ADR-0027). No policy means no ACLs:
 // the appliance routes without filtering, which the appliance validator warns about.
-func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip.Addr) appconfig.Problems {
+func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip.Addr, geo func(string) []netip.Prefix) appconfig.Problems {
 	pol := cfg.Policy
 	if pol == nil {
 		return nil
 	}
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
-		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: fqdn}
+		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: fqdn, geo: geo}
 	for i, p := range cfg.Security.IPSProfiles {
 		c.ipsMode[p.Name] = p.Mode
 		if p.Mode == "ips" && p.DropOnSeverity > 0 {
@@ -276,7 +278,9 @@ func (c *fwCompiler) addrKind(name string, depth int) string {
 	}
 	switch a.Type {
 	case policy.AddressGeo:
-		return string(a.Type)
+		if c.geo == nil {
+			return "country, without GeoIP data: run gencore-agent geoip-update"
+		}
 	case policy.AddressGroup:
 		for _, m := range a.Members {
 			if t := c.addrKind(m, depth+1); t != "" {
@@ -316,6 +320,13 @@ func (c *fwCompiler) addresses(names []string) []netip.Prefix {
 				if ok && e1 == nil && e2 == nil {
 					out = append(out, rangePrefixes(l, h)...)
 				}
+			}
+		case policy.AddressGeo:
+			if c.geo == nil {
+				return
+			}
+			for _, v := range a.Values {
+				out = append(out, c.geo(strings.ToUpper(strings.TrimSpace(v)))...)
 			}
 		case policy.AddressFQDN:
 			if c.fqdn == nil {

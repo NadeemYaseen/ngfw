@@ -56,6 +56,9 @@ type CompileOptions struct {
 	// FQDN returns the current addresses of a host name (FQDN address objects, FW-04); nil
 	// leaves such objects empty.
 	FQDN func(name string) []netip.Addr
+	// Geo returns the prefixes of a country (ISO 3166-1 alpha-2) from the GeoIP data; nil means
+	// no data, and country objects are refused.
+	Geo func(cc string) []netip.Prefix
 }
 
 // CompileWith compiles with the given outside inputs.
@@ -197,7 +200,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		st.Routes[key] = Route{RouteKey: key, Preference: pref}
 	}
 	if !probs.HasErrors() {
-		probs = append(probs, compileFirewall(cfg, st, o.FQDN)...)
+		probs = append(probs, compileFirewall(cfg, st, o.FQDN, o.Geo)...)
 	}
 	if cp := cfg.Security.ControlPlane; !cp.Disabled {
 		st.CoPP = appconfig.DefaultControlPlanePPS

@@ -308,12 +308,12 @@ type IPsecConnection struct {
 
 // WireGuardInterface is a WireGuard tunnel endpoint.
 type WireGuardInterface struct {
-	Name       string          `json:"name" jsonschema:"required,pattern=^wg[0-9]{1\\,3}$"`
-	Disabled   bool            `json:"disabled,omitempty"`
-	ListenPort int             `json:"listen_port" jsonschema:"required,minimum=1,maximum=65535"`
-	PrivateKey string          `json:"private_key" jsonschema:"required,description=secret:// reference"`
-	Addresses  []string        `json:"addresses,omitempty"`
-	MTU        int             `json:"mtu,omitempty" jsonschema:"minimum=1280,maximum=9216"`
+	Name       string   `json:"name" jsonschema:"required,pattern=^wg[0-9]{1\\,3}$"`
+	Disabled   bool     `json:"disabled,omitempty"`
+	ListenPort int      `json:"listen_port" jsonschema:"required,minimum=1,maximum=65535"`
+	PrivateKey string   `json:"private_key" jsonschema:"required,description=secret:// reference"`
+	Addresses  []string `json:"addresses,omitempty"`
+	MTU        int      `json:"mtu,omitempty" jsonschema:"minimum=1280,maximum=9216"`
 	// Source is the local address tunnel packets are sent from. Empty: the first IPv4 address of
 	// the interface that the default route leaves by.
 	Source string          `json:"source,omitempty" jsonschema:"description=Local address the tunnel packets are sent from; default: the address of the default route's interface"`

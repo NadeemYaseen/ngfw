@@ -55,3 +55,38 @@ this limitation and document it.
   - changing the name's address updates the ACLs within a minute and keeps the old address.
 - A name with many rotating answers (large CDNs) is only approximately enforced. Documented in
   the guide.
+
+## Addendum 2026-11-27: country objects
+
+Country (`geo`) address objects are now supported, superseding decision 4. Measured first, on
+DB-IP Lite 2026-11:
+
+| Country | Prefixes | of which IPv4 |
+| --- | --- | --- |
+| China | 15,189 | 8,161 |
+| Russia | 23,054 | 12,902 |
+| North Korea | 457 | 14 |
+| Iran | 3,076 | 2,036 |
+| USA | 271,881 | 151,405 |
+
+The usual blocking sets come to tens of thousands of entries. The ACL plugin's tuple-merge
+matching groups them by mask, so they are workable. Large countries are not.
+
+- **Data.** A country object compiles to the country's CIDR prefixes from the DB-IP Lite data
+  (TEL-08, `gencore-agent geoip-update`). The data is shared with flow enrichment and reloaded
+  hourly when the files change; a reload recompiles the firewall.
+- **Compile.** Normalising prefix sets is now O(n log n): 40 001 prefixes compile in about
+  80 ms in the unit test.
+- **No data.** Without GeoIP data, a rule naming a country is refused. A deny rule must never
+  silently do nothing.
+- **Lab** (VPP 26.10, nested VM):
+  - a "lan → wan, destination China, deny" rule installs 8 173 entries in the WAN output ACL,
+    and the commit took 20 s, the same as other commits;
+  - new TCP connections to a Chinese address are dropped, while others pass;
+  - connections established before the rule continue until idle (ACL sessions), as on most
+    firewalls.
+- **Not measured:** forwarding throughput with large ACLs; to do on hardware.
+- **Limits:**
+  - rules govern forwarded traffic, not traffic to the appliance itself (VPN listeners), which
+    the ACL preamble admits;
+  - blocking very large countries (US, DE) is impractical at this size.
