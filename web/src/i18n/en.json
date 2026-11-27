@@ -1304,5 +1304,9 @@
   "network.bondNoCandidates": "No free port: every data port is already in a bond or bridge.",
   "network.bondNameBad": "1–15 letters, digits, - or _, starting with a letter",
   "network.lacpFast": "Fast LACP rate",
-  "network.lacpFastHint": "LACP messages every second instead of every 30 seconds: a failed link is noticed in 3 seconds. The switch must use the same rate."
+  "network.lacpFastHint": "LACP messages every second instead of every 30 seconds: a failed link is noticed in 3 seconds. The switch must use the same rate.",
+  "network.addBridge": "Add bridge",
+  "network.bridgeMembers": "Members",
+  "network.bridgeMembersHint": "The members become one network segment, like ports of a switch: traffic between them is switched and not filtered. Give the bridge the addresses and the zone; members carry none of their own.",
+  "network.bridgeNoCandidates": "No free port, VLAN or bond: each is already in a bond or bridge."
 }

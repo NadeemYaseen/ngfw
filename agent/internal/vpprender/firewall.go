@@ -88,16 +88,21 @@ func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip
 	for _, s := range pol.ServiceObjects {
 		c.svcs[s.Name] = s
 	}
-	for _, z := range pol.Zones {
+	for k, z := range pol.Zones {
 		c.zones[z.Name] = z
-		for _, i := range z.Interfaces {
-			if _, ok := st.Interfaces[i]; ok {
+		for j, i := range z.Interfaces {
+			if x, ok := st.Interfaces[i]; ok {
+				if x.l2() {
+					c.probs = append(c.probs, problem(fmt.Sprintf("/policy/zones/%d/interfaces/%d", k, j), "dataplane.bridge_member",
+						"zone %s: %s is a member of bridge %s; put the bridge in the zone", z.Name, i, x.Bridge))
+					continue
+				}
 				c.zoneOf[i] = z.Name
 			}
 		}
 	}
-	for n := range st.Interfaces {
-		if _, ok := c.zoneOf[n]; !ok {
+	for n, i := range st.Interfaces {
+		if _, ok := c.zoneOf[n]; !ok && !i.l2() {
 			c.zoneOf[n] = ""
 		}
 	}
@@ -117,6 +122,9 @@ func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip
 	}
 	for _, n := range st.ordered() {
 		i := st.Interfaces[n]
+		if i.l2() {
+			continue // switched within its bridge; the bridge's BVI carries the ACLs
+		}
 		in, out, inOrigin, outOrigin := c.interfaceACLs(i)
 		i.InACL, i.OutACL = inTag(n), outTag(n)
 		st.ACLs[i.InACL], st.ACLs[i.OutACL] = in, out

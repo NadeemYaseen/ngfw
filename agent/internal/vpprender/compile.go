@@ -30,8 +30,8 @@ func compileFlows(st *State, fo FlowOptions) {
 	}
 	st.Flows = FlowExport{Enabled: true, Active: fo.Active, Passive: fo.Passive, Observe: map[string]bool{}}
 	st.NAT.Logging = st.NAT.Enabled
-	for n := range st.Interfaces {
-		if !st.NAT.Outputs[n] {
+	for n, i := range st.Interfaces {
+		if !st.NAT.Outputs[n] && !i.l2() {
 			st.Flows.Observe[n] = true
 		}
 	}
@@ -134,9 +134,6 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		st.Interfaces[i.Name] = i
 	}
 	probs = append(probs, compileBonds(cfg, ports, management, st, base)...)
-	for k, b := range cfg.Network.Bridges {
-		probs = append(probs, problem(fmt.Sprintf("/network/bridges/%d", k), "dataplane.unsupported", "bridge %s: bridges are not yet programmed into the data plane", b.Name))
-	}
 	for k, v := range cfg.Network.VLANs {
 		path := fmt.Sprintf("/network/vlans/%d", k)
 		if management[v.Parent] || v.Management {
@@ -153,6 +150,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		i.Up = i.Up && parent.Up
 		st.Interfaces[i.Name] = i
 	}
+	probs = append(probs, compileBridges(cfg, st, base)...)
 	probs = append(probs, compileWireGuard(cfg, st, secret)...)
 	probs = append(probs, compileIPsec(cfg, st, secret)...)
 	for n, i := range st.Interfaces {
@@ -248,8 +246,8 @@ func compileIDS(cfg *appconfig.Config, st *State) {
 	if len(zones) == 0 {
 		return
 	}
-	for n := range st.Interfaces {
-		if st.NAT.Outputs[n] {
+	for n, i := range st.Interfaces {
+		if st.NAT.Outputs[n] || i.l2() {
 			continue
 		}
 		if m := max(zones[policy.AnyZone], zones[st.Zones[n]]); m != SteerOff {
@@ -287,8 +285,8 @@ func compileDPI(cfg *appconfig.Config, st *State) {
 	if cfg.Security.DPI.Disabled {
 		return
 	}
-	for n := range st.Interfaces {
-		if dpiInterface(cfg, st, n) {
+	for n, i := range st.Interfaces {
+		if dpiInterface(cfg, st, n) && !i.l2() {
 			st.DPI[n] = true
 		}
 	}

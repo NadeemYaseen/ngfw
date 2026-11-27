@@ -246,7 +246,11 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s in %q out %q", o.Kind, o.Interface.Name, o.Interface.InACL, o.Interface.OutACL)
 	case OpSetInterface:
 		i := o.Interface
-		return fmt.Sprintf("%s %s mtu %d up %t table %d mac %q dhcp %t", o.Kind, i.Name, i.MTU, i.Up, i.Table, i.MAC, i.DHCP)
+		s := fmt.Sprintf("%s %s mtu %d up %t table %d mac %q dhcp %t", o.Kind, i.Name, i.MTU, i.Up, i.Table, i.MAC, i.DHCP)
+		if i.Bridge != "" {
+			s += " bridge " + i.Bridge
+		}
+		return s
 	}
 	return fmt.Sprintf("%s %s", o.Kind, o.Interface.Name)
 }
@@ -258,7 +262,8 @@ func attrsDiffer(cur, want Interface) bool {
 	if want.Kind == KindIPsec {
 		want.Up = cur.Up
 	}
-	return cur.MTU != want.MTU || cur.Up != want.Up || cur.Table != want.Table || cur.DHCP != want.DHCP || (want.MAC != "" && cur.MAC != want.MAC)
+	return cur.MTU != want.MTU || cur.Up != want.Up || cur.Table != want.Table || cur.DHCP != want.DHCP || (want.MAC != "" && cur.MAC != want.MAC) ||
+		cur.Bridge != want.Bridge
 }
 
 // Diff returns the operations that turn cur into want. Only owned objects appear in either
@@ -450,10 +455,16 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpSetInterface, Interface: w})
 			continue
 		}
+		// An interface leaving a bridge returns to L3 before its ACLs are bound (the ACL plugin
+		// hooks the path of the interface's mode); one joining has them unbound first.
+		leaving := c.Bridge != "" && w.Bridge == ""
+		if leaving {
+			add(Op{Kind: OpSetInterface, Interface: w})
+		}
 		if c.InACL != w.InACL || c.OutACL != w.OutACL {
 			add(Op{Kind: OpBindACL, Interface: w})
 		}
-		if attrsDiffer(c, w) {
+		if !leaving && attrsDiffer(c, w) {
 			add(Op{Kind: OpSetInterface, Interface: w})
 		}
 	}

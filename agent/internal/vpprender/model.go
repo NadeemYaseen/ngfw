@@ -42,6 +42,8 @@ const (
 	KindIPsec Kind = "ipsec"
 	// KindBond is a link aggregation over physical devices (DP-05, ADR-0046).
 	KindBond Kind = "bond"
+	// KindBridge is a bridge domain's routed interface (BVI loopback, DP-05, ADR-0047).
+	KindBridge Kind = "bridge"
 )
 
 // Interface is the desired or observed state of one owned VPP interface.
@@ -77,6 +79,9 @@ type Interface struct {
 	BondMode string
 	BondFast bool
 	Members  []string
+	// Bridge names the bridge this interface is a member of (L2 mode: no address, zone, ACL or
+	// linux-cp pair; ADR-0047). Joining and leaving are attribute changes.
+	Bridge string
 	// MSS clamps TCP SYNs in both directions to this IPv4 MSS (IPv6: 20 less); tunnels only, so
 	// TCP fits their smaller MTU without relying on path-MTU discovery. 0 = off.
 	MSS uint16
@@ -485,11 +490,23 @@ func sortPrefixes(ps []netip.Prefix) {
 	})
 }
 
-// depth orders interfaces so that parents come before children.
+// depth orders interfaces so that parents come before children: a VLAN after its parent, a
+// bridge member after its bridge.
 func (s *State) depth(name string) int {
+	return s.depthN(name, 0)
+}
+
+func (s *State) depthN(name string, guard int) int {
+	i, ok := s.Interfaces[name]
+	if !ok || guard > 8 {
+		return 0
+	}
 	d := 0
-	for i := s.Interfaces[name]; i.Kind == KindVLAN && d < 8; i = s.Interfaces[i.Parent] {
-		d++
+	if i.Kind == KindVLAN {
+		d = s.depthN(i.Parent, guard+1) + 1
+	}
+	if i.Bridge != "" {
+		d = max(d, s.depthN(i.Bridge, guard+1)+1)
 	}
 	return d
 }

@@ -367,6 +367,14 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if cur.InACL != "" || cur.OutACL != "" {
 			return fmt.Errorf("interface %s still has ACLs bound", i.Name)
 		}
+		if cur.Kind == KindBridge { // deleting a bridge releases its members (as GoVPP does)
+			for n, x := range st.Interfaces {
+				if x.Bridge == i.Name {
+					x.Bridge = ""
+					st.Interfaces[n] = x
+				}
+			}
+		}
 		if st.NAT.Outputs[i.Name] || st.NAT.IfAddrs[i.Name] {
 			return fmt.Errorf("interface %s is still used by NAT", i.Name)
 		}
@@ -417,7 +425,15 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if i.Up && !cur.Up && (i.InACL != "" || i.OutACL != "") && (cur.InACL != i.InACL || cur.OutACL != i.OutACL) {
 			return fmt.Errorf("interface %s would come up before its ACLs are bound", i.Name)
 		}
-		cur.MTU, cur.Table, cur.DHCP = i.MTU, i.Table, i.DHCP
+		if i.Bridge != "" {
+			if b, ok := st.Interfaces[i.Bridge]; !ok || b.Kind != KindBridge {
+				return fmt.Errorf("interface %s: bridge %s missing", i.Name, i.Bridge)
+			}
+			if len(cur.Addresses) > 0 || cur.LCP || cur.InACL != "" || cur.OutACL != "" {
+				return fmt.Errorf("interface %s still has L3 state; cannot join bridge %s", i.Name, i.Bridge)
+			}
+		}
+		cur.MTU, cur.Table, cur.DHCP, cur.Bridge = i.MTU, i.Table, i.DHCP, i.Bridge
 		if i.Kind != KindIPsec { // IKEv2 owns a tunnel's admin state
 			cur.Up = i.Up
 		}

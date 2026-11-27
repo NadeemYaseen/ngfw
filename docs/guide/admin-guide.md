@@ -316,6 +316,13 @@ ports carry none of their own. Traffic is spread over the links by addresses and
 connection uses one link. Changing a bond's members or MTU later re-creates it, which interrupts
 traffic on it for a moment.
 
+**Add bridge** joins ports, VLANs or bonds into one network segment, like the ports of a switch:
+devices on any member are in the same subnet. Give the bridge the addresses and put the bridge,
+not its members, in a zone. The DHCP server and DNS resolver serve it like any interface.
+Traffic between two members is switched and not filtered; traffic to other zones passes the
+policy as usual. A bridge does not run the spanning tree protocol: do not connect two members to
+the same switch, or frames will loop.
+
 ![Interfaces](img/03-interfaces.png)
 
 ### 6.2 Routes

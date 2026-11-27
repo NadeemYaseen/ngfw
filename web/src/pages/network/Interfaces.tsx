@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
-import type { Bond, IPConfig, Network, VLAN } from '../../api/appconfig'
+import type { Bond, Bridge, IPConfig, Network, VLAN } from '../../api/appconfig'
 import { useWorkingConfig } from '../../api/hooks'
 import {
   Alert,
@@ -60,6 +60,19 @@ function bondCandidates(net: Network): string[] {
     .map((i) => i.name)
 }
 
+/** Interfaces, VLANs and bonds that may join a new bridge: in no bond or bridge yet. */
+function bridgeCandidates(net: Network): string[] {
+  const taken = new Set([
+    ...(net.bonds ?? []).flatMap((b) => b.members),
+    ...(net.bridges ?? []).flatMap((b) => b.members),
+  ])
+  return [
+    ...(net.interfaces ?? []).filter((i) => !i.management).map((i) => i.name),
+    ...(net.vlans ?? []).map((v) => v.name),
+    ...(net.bonds ?? []).map((b) => b.name),
+  ].filter((n) => !taken.has(n))
+}
+
 /** Names that may carry VLANs: physical interfaces and bonds. */
 function vlanParents(net: Network): string[] {
   return [...(net.interfaces ?? []).map((i) => i.name), ...(net.bonds ?? []).map((b) => b.name)]
@@ -71,6 +84,7 @@ export function Interfaces() {
   const [editing, setEditing] = useState<Row | null>(null)
   const [adding, setAdding] = useState(false)
   const [addingBond, setAddingBond] = useState(false)
+  const [addingBridge, setAddingBridge] = useState(false)
   const net = working.data?.config.network ?? {}
   const problems = working.data?.problems ?? []
   const rows = useMemo(() => rowsOf(net), [net])
@@ -145,7 +159,7 @@ export function Interfaces() {
             >
               {t('network.edit')}
             </Button>
-            {(r.kind === 'vlans' || r.kind === 'bonds') && (
+            {r.kind !== 'interfaces' && (
               <Button
                 size="sm"
                 variant="danger"
@@ -172,6 +186,9 @@ export function Interfaces() {
               <Button size="sm" onClick={() => setAddingBond(true)}>
                 {t('network.addBond')}
               </Button>
+              <Button size="sm" onClick={() => setAddingBridge(true)}>
+                {t('network.addBridge')}
+              </Button>
               <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
                 {t('network.addVlan')}
               </Button>
@@ -193,6 +210,13 @@ export function Interfaces() {
           row={editing}
           vrfs={(net.vrfs ?? []).map((v) => v.name)}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {addingBridge && (
+        <AddBridge
+          candidates={bridgeCandidates(net)}
+          existing={rows.map((r) => r.name)}
+          onClose={() => setAddingBridge(false)}
         />
       )}
       {addingBond && (
@@ -509,6 +533,84 @@ function AddBond({
           placeholder="1500"
           onChange={(e) => setMtu(e.target.value)}
           error={mtuBad ? t('network.mtuRange') : undefined}
+        />
+      </div>
+    </Dialog>
+  )
+}
+
+function AddBridge({
+  candidates,
+  existing,
+  onClose,
+}: {
+  candidates: string[]
+  existing: string[]
+  onClose: () => void
+}) {
+  const firstFree = (() => {
+    for (let n = 0; ; n++) if (!existing.includes(`br${n}`)) return `br${n}`
+  })()
+  const [name, setName] = useState(firstFree)
+  const [members, setMembers] = useState<string[]>([])
+  const [addresses, setAddresses] = useState('')
+  const { save, busy, error } = useSave(onClose)
+  const nameBad = !/^[a-zA-Z][a-zA-Z0-9_-]{0,14}$/.test(name)
+  const dup = existing.includes(name)
+
+  const submit = () => {
+    const bridge: Bridge = compact({ name, members, addresses: splitList(addresses) })
+    save([{ op: 'add', path: '/network/bridges/-', value: bridge }])
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('network.addBridge')}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            onClick={submit}
+            disabled={busy || nameBad || dup || members.length === 0}
+          >
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <Input
+          label={t('network.name')}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          error={
+            nameBad ? t('network.bondNameBad') : dup ? t('network.duplicate', { name }) : undefined
+          }
+        />
+        {candidates.length === 0 ? (
+          <Alert tone="info">{t('network.bridgeNoCandidates')}</Alert>
+        ) : (
+          <CheckList
+            label={t('network.bridgeMembers')}
+            options={candidates.map((m) => ({ value: m }))}
+            value={members}
+            onChange={setMembers}
+            hint={t('network.bridgeMembersHint')}
+          />
+        )}
+        <Textarea
+          label={t('network.addresses')}
+          hint={t('network.addressesHint')}
+          value={addresses}
+          onChange={(e) => setAddresses(e.target.value)}
+          rows={2}
         />
       </div>
     </Dialog>

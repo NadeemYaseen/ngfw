@@ -163,6 +163,30 @@ describe('Network pages', () => {
     ])
   })
 
+  it('adds a bridge over free ports, VLANs and bonds', async () => {
+    const { patches } = routes()
+    const user = userEvent.setup()
+    renderAt('/network')
+    await user.click(await screen.findByRole('button', { name: 'Add bridge' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('br0')
+    // eth1 is in bond0 and mgmt0 is management; the VLAN and the bond itself may join.
+    expect(within(dialog).queryByLabelText('eth1')).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('mgmt0')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByLabelText('wan0'))
+    await user.click(within(dialog).getByLabelText('bond0.10'))
+    await user.type(within(dialog).getByLabelText('Addresses'), '10.30.0.1/24')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0].ops).toEqual([
+      {
+        op: 'add',
+        path: '/network/bridges/-',
+        value: { name: 'br0', members: ['wan0', 'bond0.10'], addresses: ['10.30.0.1/24'] },
+      },
+    ])
+  })
+
   it('adds a static route once it has a target', async () => {
     const { patches } = routes()
     const user = userEvent.setup()

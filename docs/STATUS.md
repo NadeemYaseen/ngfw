@@ -105,6 +105,11 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Bridges** (DP-05, ADR-0047): ports, VLANs and bonds can form one segment under a bridge
+  that has the addresses, zone and linux-cp pair (VPP bridge domain with a loopback BVI).
+  Members switch to L2 and the L3 stages skip them. Network › Interfaces › Add bridge. Tested on
+  a real VPP (TestLiveBridge): hosts switch across the bridge and reach its address; dissolving
+  and re-bridging converge.
 - **Link aggregation** (DP-05, ADR-0046): bonds (LACP with an optional fast rate,
   active-backup, static XOR) are now programmed into VPP, with VLANs on top, read back for drift,
   and configurable under Network › Interfaces › Add bond. They were modelled before but refused.

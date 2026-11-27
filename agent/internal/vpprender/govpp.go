@@ -71,6 +71,8 @@ type GoVPP struct {
 
 	mu        sync.RWMutex                              // guards index and names for Name()
 	index     map[string]interface_types.InterfaceIndex // logical name → sw_if_index, refreshed by Dump
+	bridges   map[string]uint32                         // owned bridge name → bd_id, refreshed by Dump
+	memberOf  map[interface_types.InterfaceIndex]string // bridge member → bridge name, refreshed by Dump
 	names     map[interface_types.InterfaceIndex]string
 	acls      map[string]uint32 // owned ACL tag → acl_index, refreshed by Dump
 	exportIdx interface_types.InterfaceIndex
@@ -111,7 +113,7 @@ func (g *GoVPP) Name(idx uint32) string {
 // stable across VPP restarts, so call it again after every reconnect.
 func NewGoVPP(ctx context.Context, conn api.Connection) (*GoVPP, error) {
 	g := &GoVPP{conn: conn, Netns: "dataplane", index: map[string]interface_types.InterfaceIndex{}, names: map[interface_types.InterfaceIndex]string{},
-		acls: map[string]uint32{}}
+		acls: map[string]uint32{}, bridges: map[string]uint32{}, memberOf: map[interface_types.InterfaceIndex]string{}}
 	// Per-rule match counters for rule hits (ADR-0030 §1); idempotent, and lost on a VPP restart.
 	if _, err := acl.NewServiceClient(conn).ACLStatsIntfCountersEnable(ctx, &acl.ACLStatsIntfCountersEnable{Enable: true}); err != nil {
 		return nil, fmt.Errorf("enable ACL counters: %w", err)
@@ -248,6 +250,20 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	for _, c := range clients {
 		dhcpOn[c.Client.SwIfIndex] = true
 	}
+	bridges, err := g.dumpBridges(ctx)
+	if err != nil {
+		return nil, err
+	}
+	bviOf, memberOf, bdIDs := map[interface_types.InterfaceIndex]string{}, map[interface_types.InterfaceIndex]string{}, map[string]uint32{}
+	for name, b := range bridges {
+		bviOf[b.bvi], bdIDs[name] = name, b.id
+		for _, m := range b.members {
+			memberOf[m] = name
+		}
+	}
+	g.mu.Lock()
+	g.bridges, g.memberOf = bdIDs, memberOf
+	g.mu.Unlock()
 	bondIfs, err := g.dumpBonds(ctx)
 	if err != nil {
 		return nil, err
@@ -373,6 +389,11 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			if len(d.Mtu) > 0 {
 				i.MTU = d.Mtu[0]
 			}
+		case bviOf[d.SwIfIndex] != "" && bviOf[d.SwIfIndex] == name:
+			i.Kind = KindBridge
+			if len(d.Mtu) > 0 {
+				i.MTU = d.Mtu[0]
+			}
 		case bondIfs[d.SwIfIndex] != nil:
 			b := bondIfs[d.SwIfIndex]
 			i.Kind, i.BondMode, i.BondFast, i.Members = KindBond, b.mode, b.fast, b.members
@@ -389,6 +410,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			i.Kind, i.Port, i.MTU = KindDevice, d.InterfaceName, uint32(d.LinkMtu)
 		}
 		i.Unnumbered = g.names[unnumbered[d.SwIfIndex]]
+		i.Bridge = memberOf[d.SwIfIndex]
 		i.MSS = mss[d.SwIfIndex]
 		t, err := ic.SwInterfaceGetTable(ctx, &interfaces.SwInterfaceGetTable{SwIfIndex: d.SwIfIndex})
 		if err != nil {
@@ -801,6 +823,8 @@ func (g *GoVPP) addInterface(ctx context.Context, i Interface) error {
 		return g.tag(ctx, r.SwIfIndex, i.Name)
 	case KindBond:
 		return g.addBond(ctx, i)
+	case KindBridge:
+		return g.addBridge(ctx, i)
 	case KindWireGuard:
 		inst, err := strconv.ParseUint(strings.TrimPrefix(i.Name, "wg"), 10, 32)
 		if err != nil {
@@ -831,7 +855,14 @@ func (g *GoVPP) delInterface(ctx context.Context, i Interface) error {
 	if err := g.setDHCP(ctx, sw, false); err != nil {
 		return err
 	}
+	if i.Kind != KindBridge {
+		if err := g.setBridgeMember(ctx, sw, ""); err != nil {
+			return err
+		}
+	}
 	switch i.Kind {
+	case KindBridge:
+		err = g.delBridge(ctx, i, sw)
 	case KindAFPacket:
 		_, err = afpacket.NewServiceClient(g.conn).AfPacketDelete(ctx, &afpacket.AfPacketDelete{HostIfName: i.Port})
 	case KindVLAN:
@@ -881,7 +912,7 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 		return err
 	}
 	ic := interfaces.NewServiceClient(g.conn)
-	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec || i.Kind == KindBond { // software interfaces: no hardware MTU
+	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec || i.Kind == KindBond || i.Kind == KindBridge { // software interfaces: no hardware MTU
 		_, err = ic.SwInterfaceSetMtu(ctx, &interfaces.SwInterfaceSetMtu{SwIfIndex: sw, Mtu: []uint32{i.MTU, 0, 0, 0}})
 	} else {
 		_, err = ic.HwInterfaceSetMtu(ctx, &interfaces.HwInterfaceSetMtu{SwIfIndex: sw, Mtu: uint16(i.MTU)})
@@ -911,6 +942,11 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 	}
 	if err := g.setDHCP(ctx, sw, i.DHCP); err != nil {
 		return fmt.Errorf("dhcp client on %s: %w", i.Name, err)
+	}
+	if i.Kind != KindBridge && i.Kind != KindWireGuard && i.Kind != KindIPsec {
+		if err := g.setBridgeMember(ctx, sw, i.Bridge); err != nil {
+			return fmt.Errorf("%s: %w", i.Name, err)
+		}
 	}
 	if i.Kind == KindIPsec {
 		return nil // IKEv2 owns the admin state of its tunnel (ADR-0042)
