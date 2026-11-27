@@ -54,13 +54,13 @@ type ZoneProtection struct {
 	// AntiSpoofing enables reverse-path filtering on the zone's interfaces: strict drops a packet
 	// whose source is not routed back through the interface it arrived on; loose drops one whose
 	// source has no route at all.
-	AntiSpoofing string `json:"anti_spoofing,omitempty" jsonschema:"enum=strict,enum=loose,description=Reverse-path filtering (uRPF): strict for single-homed zones\, loose for multi-homed ones"`
+	AntiSpoofing string `json:"anti_spoofing,omitempty" jsonschema:"enum=strict,enum=loose,description=Reverse-path filtering (uRPF): strict for single-homed zones\\, loose for multi-homed ones"`
 	// BlockBogons drops sources that never appear on a network (RFC 6890 special-purpose ranges:
 	// this-network, loopback, link-local IPv4, documentation, benchmarking, multicast, reserved).
-	BlockBogons bool `json:"block_bogons,omitempty" jsonschema:"description=Drop special-purpose source addresses (RFC 6890): loopback\, documentation\, multicast\, reserved"`
+	BlockBogons bool `json:"block_bogons,omitempty" jsonschema:"description=Drop special-purpose source addresses (RFC 6890): loopback\\, documentation\\, multicast\\, reserved"`
 	// BlockPrivate drops private sources (RFC 1918, shared address space RFC 6598, ULA): for an
 	// Internet zone whose upstream does not itself use private addresses.
-	BlockPrivate bool `json:"block_private,omitempty" jsonschema:"description=Drop private source addresses (RFC 1918\, RFC 6598\, IPv6 ULA); only for zones facing the public Internet"`
+	BlockPrivate bool `json:"block_private,omitempty" jsonschema:"description=Drop private source addresses (RFC 1918\\, RFC 6598\\, IPv6 ULA); only for zones facing the public Internet"`
 }
 
 // AddressType enumerates address object kinds.
