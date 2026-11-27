@@ -82,3 +82,14 @@ Industry practice:
   - DNS endpoints;
   - IPv6 tunnel source;
   - IPsec data path (DP-07 remainder).
+
+## Addendum 2026-11-27: TCP MSS clamping on tunnels
+
+WireGuard and IPsec tunnels (ADR-0042) clamp the MSS of TCP SYNs in both directions to the
+tunnel MTU minus 40 (IPv4) and minus 60 (IPv6), using VPP's mss_clamp plugin (Apache-2.0, part of
+VPP). Large transfers then fit the tunnel without relying on path-MTU discovery, which ICMP
+filtering often breaks. This is the usual default on VPN tunnels.
+
+- Defaults: wg 1380, ipsec 1360.
+- Lab: a 20 MB HTTP download through the IPsec tunnel at about 45 MB/s (nested VMs; unverified
+  on hardware).

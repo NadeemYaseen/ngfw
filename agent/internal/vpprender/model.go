@@ -69,6 +69,9 @@ type Interface struct {
 	WGPrivate []byte
 	// IPsec (KindIPsec): the tunnel's outer addresses identify it.
 	TunSrc, TunDst netip.Addr
+	// MSS clamps TCP SYNs in both directions to this IPv4 MSS (IPv6: 20 less); tunnels only, so
+	// TCP fits their smaller MTU without relying on path-MTU discovery. 0 = off.
+	MSS uint16
 	// Unnumbered names the interface whose address this one borrows (route-based tunnels: VPP
 	// drops what arrives on an interface without IPv4 otherwise).
 	Unnumbered string

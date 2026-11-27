@@ -38,6 +38,7 @@ const (
 	OpSetURPF      OpKind = "set-urpf"
 	OpSetCoPP      OpKind = "set-copp"
 	OpUnnumbered   OpKind = "set-unnumbered"
+	OpSetMSS       OpKind = "set-mss-clamp"
 	OpAddIKE       OpKind = "add-ike-profile"
 	OpDelIKE       OpKind = "del-ike-profile"
 	OpInitiateIKE  OpKind = "initiate-ike"
@@ -199,6 +200,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s (%s, peer %s)", o.Kind, o.IKE.Conn, o.IKE.Name, o.IKE.Remote)
 	case OpSetCoPP:
 		return fmt.Sprintf("%s %d pps", o.Kind, o.Rate)
+	case OpSetMSS:
+		return fmt.Sprintf("%s %s %d", o.Kind, o.Interface.Name, o.Interface.MSS)
 	case OpUnnumbered:
 		return fmt.Sprintf("%s %s from %q", o.Kind, o.Interface.Name, o.Interface.Unnumbered)
 	case OpSetURPF:
@@ -484,6 +487,15 @@ func Diff(cur, want *State) []Op {
 		if w.Unnumbered != "" && (!exists || recreate[n] || c.Unnumbered != w.Unnumbered || recreate[w.Unnumbered]) {
 			add(Op{Kind: OpUnnumbered, Interface: w})
 		}
+	}
+	// 9-mss. TCP MSS clamping on tunnels.
+	for _, n := range wantOrder {
+		w := want.Interfaces[n]
+		c, exists := cur.Interfaces[n]
+		if (exists && !recreate[n] && c.MSS == w.MSS) || (w.MSS == 0 && (!exists || recreate[n])) {
+			continue
+		}
+		add(Op{Kind: OpSetMSS, Interface: w})
 	}
 	// 9a''. Control-plane policing.
 	if want.CoPP != cur.CoPP {

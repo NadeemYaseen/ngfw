@@ -107,6 +107,13 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		st.IKE[op.IKE.Conn] = p
 	case OpSetCoPP:
 		st.CoPP = op.Rate
+	case OpSetMSS:
+		c, ok := st.Interfaces[op.Interface.Name]
+		if !ok {
+			return fmt.Errorf("mss clamp: interface %s missing", op.Interface.Name)
+		}
+		c.MSS = op.Interface.MSS
+		st.Interfaces[op.Interface.Name] = c
 	case OpUnnumbered:
 		c, ok := st.Interfaces[op.Interface.Name]
 		if _, src := st.Interfaces[op.Interface.Unnumbered]; !ok || !src {

@@ -105,6 +105,9 @@ func TestIPsecTunnel(t *testing.T) {
 	if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {
 		t.Fatalf("resync: %v %v", ops, err)
 	}
+	if cur, _ := fake.Dump(ctx); cur.Interfaces["ipsec0"].MSS != defaultIPsecMTU-40 {
+		t.Fatalf("ipsec0 MSS clamp = %d", cur.Interfaces["ipsec0"].MSS)
+	}
 	if cur, _ := fake.Dump(ctx); cur.Interfaces["ipsec0"].Unnumbered != "eth2" {
 		t.Fatalf("ipsec0 unnumbered from %q, want eth2", cur.Interfaces["ipsec0"].Unnumbered)
 	}

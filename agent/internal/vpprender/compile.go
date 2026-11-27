@@ -136,6 +136,12 @@ func CompileWithSecrets(cfg *appconfig.Config, ports map[string]Port, secret Sec
 	}
 	probs = append(probs, compileWireGuard(cfg, st, secret)...)
 	probs = append(probs, compileIPsec(cfg, st, secret)...)
+	for n, i := range st.Interfaces {
+		if i.Kind == KindWireGuard || i.Kind == KindIPsec {
+			i.MSS = uint16(i.MTU) - 40 // IPv4 and TCP headers
+			st.Interfaces[n] = i
+		}
+	}
 
 	for k, r := range cfg.Network.StaticRoutes {
 		path := fmt.Sprintf("/network/static_routes/%d", k)

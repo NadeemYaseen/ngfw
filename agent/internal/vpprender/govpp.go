@@ -40,6 +40,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/memif"
 	nat "github.com/gencore/ngfw/agent/internal/vppapi/nat44_ed"
 	"github.com/gencore/ngfw/agent/internal/vppapi/nat_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/mss_clamp"
 	"github.com/gencore/ngfw/agent/internal/vppapi/policer"
 	"github.com/gencore/ngfw/agent/internal/vppapi/policer_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/span"
@@ -339,6 +340,10 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	for _, u := range unums {
 		unnumbered[u.SwIfIndex] = u.IPSwIfIndex
 	}
+	mss, err := g.dumpMSS(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, d := range all {
 		name, owned := g.names[d.SwIfIndex]
 		if !owned {
@@ -370,6 +375,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			i.Kind, i.Port, i.MTU = KindDevice, d.InterfaceName, uint32(d.LinkMtu)
 		}
 		i.Unnumbered = g.names[unnumbered[d.SwIfIndex]]
+		i.MSS = mss[d.SwIfIndex]
 		t, err := ic.SwInterfaceGetTable(ctx, &interfaces.SwInterfaceGetTable{SwIfIndex: d.SwIfIndex})
 		if err != nil {
 			return nil, fmt.Errorf("sw_interface_get_table %s: %w", name, err)
@@ -539,6 +545,22 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return g.setURPF(ctx, op.Interface.Name, op.URPF)
 	case OpSetCoPP:
 		return g.setCoPP(ctx, op.Rate)
+	case OpSetMSS:
+		sw, err := g.idx(op.Interface.Name)
+		if err != nil {
+			return err
+		}
+		dir := mss_clamp.MSS_CLAMP_DIR_RX | mss_clamp.MSS_CLAMP_DIR_TX
+		m := op.Interface.MSS
+		if m == 0 {
+			dir = mss_clamp.MSS_CLAMP_DIR_NONE
+		}
+		_, err = mss_clamp.NewServiceClient(g.conn).MssClampEnableDisable(ctx, &mss_clamp.MssClampEnableDisable{SwIfIndex: sw,
+			IPv4Mss: m, IPv6Mss: max(m, 20) - 20, IPv4Direction: dir, IPv6Direction: dir})
+		if isUnknownMsg(err) {
+			return fmt.Errorf("mss clamp on %s: VPP has no mss_clamp plugin (startup.conf plugins)", op.Interface.Name)
+		}
+		return err
 	case OpUnnumbered:
 		sw, err := g.idx(op.Interface.Name)
 		if err != nil {
@@ -2052,6 +2074,34 @@ func (g *GoVPP) VPNStatus(ctx context.Context) (*VPNStatus, error) {
 			s.Endpoint = netip.AddrPortFrom(ep, p.Port)
 		}
 		out.WireGuard = append(out.WireGuard, s)
+	}
+	return out, nil
+}
+
+// dumpMSS reads TCP MSS clamping per interface (IPv4 MSS where both directions are clamped).
+func (g *GoVPP) dumpMSS(ctx context.Context) (map[interface_types.InterfaceIndex]uint16, error) {
+	out := map[interface_types.InterfaceIndex]uint16{}
+	s, err := mss_clamp.NewServiceClient(g.conn).MssClampGet(ctx, &mss_clamp.MssClampGet{Cursor: noInterface, SwIfIndex: interface_types.InterfaceIndex(noInterface)})
+	if isUnknownMsg(err) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for {
+		d, _, err := s.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if isUnknownMsg(err) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("mss_clamp_get: %w", err)
+		}
+		if d != nil && d.IPv4Direction == mss_clamp.MSS_CLAMP_DIR_RX|mss_clamp.MSS_CLAMP_DIR_TX {
+			out[d.SwIfIndex] = d.IPv4Mss
+		}
 	}
 	return out, nil
 }
