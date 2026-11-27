@@ -203,8 +203,8 @@ func TestFirewallSemantics(t *testing.T) {
 func TestFirewallProblems(t *testing.T) {
 	cfg := fwConfig()
 	pol := cfg.Policy
-	pol.AddressObjects = append(pol.AddressObjects, policy.AddressObject{Name: "cdn", Type: policy.AddressFQDN, Values: []string{"cdn.example.com"}},
-		policy.AddressObject{Name: "grp", Type: policy.AddressGroup, Members: []string{"cdn"}})
+	pol.AddressObjects = append(pol.AddressObjects, policy.AddressObject{Name: "cn", Type: policy.AddressGeo, Values: []string{"CN"}},
+		policy.AddressObject{Name: "grp", Type: policy.AddressGroup, Members: []string{"cn"}})
 	pol.Rules[0].Apps = []string{"youtube"}
 	pol.Rules[1].Dst = []string{"grp"}
 	pol.Rules[2].Action = policy.ActionReject
@@ -431,5 +431,34 @@ func TestMatchRule(t *testing.T) {
 		if got := r.MatchRule(c.inIf, c.proto, a(c.src), a(c.dst), c.sport, c.dport); got != c.want {
 			t.Errorf("%s %s:%d -> %s:%d = %q, want %q", c.inIf, c.src, c.sport, c.dst, c.dport, got, c.want)
 		}
+	}
+}
+
+// TestFQDNObjects: host-name objects match the addresses they resolve to (FW-04); unresolved
+// ones match nothing and warn.
+func TestFQDNObjects(t *testing.T) {
+	cfg := fwConfig()
+	cfg.Policy.AddressObjects = append(cfg.Policy.AddressObjects,
+		policy.AddressObject{Name: "backup", Type: policy.AddressFQDN, Values: []string{"backup.example.com", "gone.example.com"}})
+	cfg.Policy.Rules[0].Dst = []string{"backup"}
+	resolve := func(name string) []netip.Addr {
+		if name == "backup.example.com" {
+			return []netip.Addr{netip.MustParseAddr("203.0.113.40"), netip.MustParseAddr("2001:db8::40")}
+		}
+		return nil
+	}
+	st, probs := CompileWith(cfg, fwPorts, CompileOptions{FQDN: resolve})
+	if probs.HasErrors() || !strings.Contains(probs.Error(), "fqdn_unresolved") {
+		t.Fatalf("problems: %v", probs)
+	}
+	sim := &aclSim{st: st, sessions: map[string]bool{}}
+	tcp := func(src, dst string, dport uint16) pkt {
+		return pkt{netip.MustParseAddr(src), netip.MustParseAddr(dst), protoTCP, 40000, dport}
+	}
+	if ok, _ := sim.connect("eth1", tcp("10.0.1.5", "203.0.113.40", 443)); !ok {
+		t.Error("connection to the resolved address refused")
+	}
+	if ok, _ := sim.connect("eth1", tcp("10.0.1.5", "203.0.113.41", 443)); ok {
+		t.Error("connection to another address allowed by the host-name rule")
 	}
 }

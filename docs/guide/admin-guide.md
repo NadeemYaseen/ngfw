@@ -444,8 +444,12 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
 
 **Policy › Objects** gives names to things rules refer to:
 
-- **Addresses**: a host, a network, a range, or a group of them (`file-servers`,
-  `management-pcs`).
+- **Addresses**: a host, a network, a range, a **host name** (for example
+  `backup.vendor.com`), or a group of them (`file-servers`, `management-pcs`). Host names are
+  resolved by the appliance every minute; a rule follows the addresses the name returns,
+  including those seen in the last 15 minutes. Services behind large CDNs rotate many
+  addresses, so for them a host-name rule is approximate. Country objects are not available
+  yet.
 - **Services**: protocol and ports (`https` = TCP 443, `rdp` = TCP 3389).
 - **Applications**: groups of applications recognised in the traffic, by name (YouTube, NetFlix,
   TLS.Github) or by category (Streaming, SocialNetwork).

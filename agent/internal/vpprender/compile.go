@@ -41,12 +41,26 @@ func compileFlows(st *State, fo FlowOptions) {
 // The appliance validator has already checked names, references and addresses; Compile adds the
 // data-plane checks (ports, supported kinds) and reports them as problems.
 func Compile(cfg *appconfig.Config, ports map[string]Port) (*State, appconfig.Problems) {
-	return CompileWithSecrets(cfg, ports, nil)
+	return CompileWith(cfg, ports, CompileOptions{})
 }
 
 // CompileWithSecrets is Compile with a resolver for the secret:// references the data plane
-// needs (WireGuard private keys).
+// needs (WireGuard private keys, IPsec PSKs).
 func CompileWithSecrets(cfg *appconfig.Config, ports map[string]Port, secret SecretFunc) (*State, appconfig.Problems) {
+	return CompileWith(cfg, ports, CompileOptions{Secret: secret})
+}
+
+// CompileOptions are the outside inputs of a compile.
+type CompileOptions struct {
+	Secret SecretFunc
+	// FQDN returns the current addresses of a host name (FQDN address objects, FW-04); nil
+	// leaves such objects empty.
+	FQDN func(name string) []netip.Addr
+}
+
+// CompileWith compiles with the given outside inputs.
+func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions) (*State, appconfig.Problems) {
+	secret := o.Secret
 	st := NewState()
 	var probs appconfig.Problems
 	if cfg == nil {
@@ -183,7 +197,7 @@ func CompileWithSecrets(cfg *appconfig.Config, ports map[string]Port, secret Sec
 		st.Routes[key] = Route{RouteKey: key, Preference: pref}
 	}
 	if !probs.HasErrors() {
-		probs = append(probs, compileFirewall(cfg, st)...)
+		probs = append(probs, compileFirewall(cfg, st, o.FQDN)...)
 	}
 	if cp := cfg.Security.ControlPlane; !cp.Disabled {
 		st.CoPP = appconfig.DefaultControlPlanePPS

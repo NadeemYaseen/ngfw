@@ -47,6 +47,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/deviceid"
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/events"
+	"github.com/gencore/ngfw/agent/internal/fqdn"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
@@ -630,8 +631,10 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	} else {
 		log.Warn("secret store unavailable; WireGuard keys cannot be resolved", "err", err)
 	}
+	// FQDN address objects (FW-04, ADR-0043): resolved by the agent, refreshed every minute.
+	names := fqdn.New(fqdn.Options{Logger: log})
 	r := vpprender.New(vpprender.Options{
-		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret,
+		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup,
 		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {
@@ -666,6 +669,21 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			bus.Publish("dataplane.drift_repaired", map[string]any{"operations": names})
 		},
 	})
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for range t.C {
+			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+			if names.Refresh(ctx, r.FQDNNames()) {
+				if ops, err := r.Resync(ctx); err != nil {
+					log.Warn("applying new host-name addresses failed", "err", err)
+				} else {
+					log.Info("host-name objects resolved to new addresses; firewall updated", "operations", len(ops))
+				}
+			}
+			cancel()
+		}
+	}()
 	vpp.OnConnect(func(ctx context.Context, conn *core.Connection) {
 		g, err := vpprender.NewGoVPP(ctx, conn)
 		if err != nil {

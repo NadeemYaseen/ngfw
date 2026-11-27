@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/policy"
 )
 
 // Dataplane reads and changes owned VPP state. The govpp adapter implements it for real VPP.
@@ -50,6 +53,8 @@ type Options struct {
 	IPSMemif bool
 	// Secret resolves secret:// references (WireGuard private keys); nil makes them an error.
 	Secret SecretFunc
+	// FQDN returns the current addresses of a host name (FQDN address objects, FW-04).
+	FQDN func(name string) []netip.Addr
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -98,7 +103,7 @@ func New(opts Options) *Renderer {
 
 // DryRun implements configstore.Applier: compile only, VPP is not touched.
 func (r *Renderer) DryRun(_ context.Context, desired *appconfig.Config) (appconfig.Problems, error) {
-	_, probs := CompileWithSecrets(desired, r.opts.Ports, r.opts.Secret)
+	_, probs := CompileWith(desired, r.opts.Ports, CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN})
 	return probs, nil
 }
 
@@ -181,7 +186,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.errorsTotal.Inc()
 		}
 	}()
-	want, probs := CompileWithSecrets(cfg, r.opts.Ports, r.opts.Secret)
+	want, probs := CompileWith(cfg, r.opts.Ports, CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN})
 	if probs.HasErrors() {
 		return nil, probs
 	}
@@ -301,4 +306,26 @@ func (r *Renderer) checkDrift(ctx context.Context) {
 	if r.opts.OnDrift != nil {
 		r.opts.OnDrift(ops)
 	}
+}
+
+// FQDNNames returns the host names of the running configuration's FQDN address objects, for the
+// resolver to refresh (FW-04).
+func (r *Renderer) FQDNNames() []string {
+	r.mu.Lock()
+	cfg := r.running
+	r.mu.Unlock()
+	if cfg == nil || cfg.Policy == nil {
+		return nil
+	}
+	var out []string
+	for _, a := range cfg.Policy.AddressObjects {
+		if a.Type != policy.AddressFQDN {
+			continue
+		}
+		for _, v := range a.Values {
+			out = append(out, strings.TrimSuffix(strings.TrimSpace(v), "."))
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

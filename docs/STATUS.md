@@ -102,6 +102,12 @@ Update at the end of every working session. Newest entry first.
       MODP-3072;
     - unnumbered is needed (ip4-not-enabled);
     - NAT ordering matters.
+- **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
+  through IPsec ran at about 45 MB/s on the lab.
+- **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **FQDN address objects** (ADR-0043, FW-04): resolved by the agent every minute, addresses kept
+  15 min, recompiled on change. Lab: blocking by name works, and the ACLs follow an address
+  change.
 
 ### 2026-11-27 (night) — NAT logging, rule attribution (Claude)
 

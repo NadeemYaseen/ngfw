@@ -245,7 +245,7 @@ func (s *Server) routeTable() []Route {
 			Params:   []Param{{Name: "id", In: "path", Description: "Secret id", Schema: map[string]any{"type": "string"}}},
 			Response: WireGuardPublic{}, Handler: s.handleWireGuardPublic},
 		{Method: http.MethodGet, Path: "/api/v1/vpn/status", OperationID: "vpn.status", Tag: "vpn", Permission: PermConfigRead,
-			Summary: "Live state of IPsec connections (IKE SA up) and WireGuard peers (handshake done, endpoint)",
+			Summary:  "Live state of IPsec connections (IKE SA up) and WireGuard peers (handshake done, endpoint)",
 			Response: VPNStatus{}, Handler: s.handleVPNStatus},
 		{Method: http.MethodPost, Path: "/api/v1/vpn/wireguard/keypair", OperationID: "vpn.wireguard_keypair", Tag: "vpn", Permission: PermConfigWrite, Audit: true,
 			Summary:  "A fresh WireGuard key pair and pre-shared key for a client; nothing is stored",

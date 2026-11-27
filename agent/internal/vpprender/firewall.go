@@ -59,18 +59,20 @@ type fwCompiler struct {
 	dpiOff bool
 	// ipsMode maps IPS profile names to their mode (ids, ips).
 	ipsMode map[string]string
+	// fqdn resolves FQDN address objects (FW-04); nil leaves them empty.
+	fqdn func(string) []netip.Addr
 }
 
 // compileFirewall adds the ACLs for cfg.Policy to st (ADR-0027). No policy means no ACLs:
 // the appliance routes without filtering, which the appliance validator warns about.
-func compileFirewall(cfg *appconfig.Config, st *State) appconfig.Problems {
+func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip.Addr) appconfig.Problems {
 	pol := cfg.Policy
 	if pol == nil {
 		return nil
 	}
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
-		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled}
+		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: fqdn}
 	for i, p := range cfg.Security.IPSProfiles {
 		c.ipsMode[p.Name] = p.Mode
 		if p.Mode == "ips" && p.DropOnSeverity > 0 {
@@ -238,6 +240,9 @@ func (c *fwCompiler) checkUnsupported() {
 			for _, n := range field.names {
 				if t := c.addrKind(n, 0); t != "" {
 					refuse(field.name, fmt.Sprintf("address object %q (%s)", n, t))
+				} else if c.unresolved(n, 0) {
+					c.probs = append(c.probs, warning(path+"/"+field.name, "dataplane.fqdn_unresolved",
+						"rule %q: host name object %q resolves to no address yet; the rule matches nothing for it until it does", r.Name, n))
 				}
 			}
 		}
@@ -270,7 +275,7 @@ func (c *fwCompiler) addrKind(name string, depth int) string {
 		return ""
 	}
 	switch a.Type {
-	case policy.AddressFQDN, policy.AddressGeo:
+	case policy.AddressGeo:
 		return string(a.Type)
 	case policy.AddressGroup:
 		for _, m := range a.Members {
@@ -310,6 +315,15 @@ func (c *fwCompiler) addresses(names []string) []netip.Prefix {
 				h, e2 := netip.ParseAddr(strings.TrimSpace(hi))
 				if ok && e1 == nil && e2 == nil {
 					out = append(out, rangePrefixes(l, h)...)
+				}
+			}
+		case policy.AddressFQDN:
+			if c.fqdn == nil {
+				return
+			}
+			for _, v := range a.Values {
+				for _, ip := range c.fqdn(strings.TrimSuffix(strings.TrimSpace(v), ".")) {
+					out = append(out, netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen()))
 				}
 			}
 		case policy.AddressGroup:
@@ -589,4 +603,27 @@ func (c *fwCompiler) compileProtection() {
 		}
 		c.st.URPF[n] = p.AntiSpoofing
 	}
+}
+
+// unresolved reports whether an FQDN object (or a group member) currently has no address.
+func (c *fwCompiler) unresolved(name string, depth int) bool {
+	a, ok := c.addrs[name]
+	if !ok || depth > 16 {
+		return false
+	}
+	switch a.Type {
+	case policy.AddressFQDN:
+		for _, v := range a.Values {
+			if c.fqdn == nil || len(c.fqdn(strings.TrimSuffix(strings.TrimSpace(v), "."))) == 0 {
+				return true
+			}
+		}
+	case policy.AddressGroup:
+		for _, m := range a.Members {
+			if c.unresolved(m, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
 }
