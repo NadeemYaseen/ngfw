@@ -168,6 +168,7 @@ Owner column is filled when staffing is known.
 | AGT-09 | Backup/restore (config + secrets, encrypted bundles, API + CLI), factory reset, named config snapshots | 1 | S | AGT-02 | done |
 | AGT-10 | HA pair: peer discovery, config sync, VRRP orchestration, failover tests | 3 | L | DP-09, AGT-02 | todo |
 | AGT-11 | Session sync for gfw v2 (SFDP export/import over dedicated link) | 4 | L | FW-09, AGT-10 | todo |
+| AGT-12 | Appliance e-mail notifications (ADR-0044): system.notifications, notifier (health and IPsec transitions with debounce, critical IDS alerts, batching, hourly cap, retry), test-mail API, System › Notifications UI; shared pkg/mailer with Central. 2026-11-27: done, verified on the lab with an SMTP sink. Open: webhook channel, daily summary | 1 | M | AGT-05 | done |
 
 ## UI — Web UI (React/TypeScript)
 

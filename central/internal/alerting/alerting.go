@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,7 +14,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/smtp"
 	"net/url"
 	"strconv"
 	"strings"
@@ -25,6 +23,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/mailer"
 	"github.com/gencore/ngfw/pkg/syslogfwd"
 )
 
@@ -361,14 +360,7 @@ type WebhookConfig struct {
 }
 
 // EmailConfig configures SMTP delivery.
-type EmailConfig struct {
-	Host     string   `json:"host"`
-	Port     int      `json:"port"`
-	From     string   `json:"from"`
-	To       []string `json:"to"`
-	Username string   `json:"username,omitempty"`
-	TLS      string   `json:"tls,omitempty"` // starttls (default) | implicit | none (localhost only)
-}
+type EmailConfig = mailer.Config
 
 // ValidateChannel checks a channel's configuration.
 func ValidateChannel(kind string, raw json.RawMessage) error {
@@ -555,69 +547,15 @@ func Sign(secret, timestamp string, body []byte) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-func headerSafe(s string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(s) }
-
 func sendMail(ctx context.Context, cfg EmailConfig, password string, n Notification) error {
-	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-	d := net.Dialer{Timeout: 15 * time.Second}
-	tc := &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}
-	var conn net.Conn
-	var err error
-	if cfg.TLS == "implicit" {
-		conn, err = (&tls.Dialer{NetDialer: &d, Config: tc}).DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = d.DialContext(ctx, "tcp", addr)
-	}
-	if err != nil {
-		return err
-	}
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-	c, err := smtp.NewClient(conn, cfg.Host)
-	if err != nil {
-		conn.Close()
-		return err
-	}
-	defer c.Close()
-	if cfg.TLS == "" || cfg.TLS == "starttls" {
-		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return errors.New("smtp server does not offer STARTTLS")
-		}
-		if err := c.StartTLS(tc); err != nil {
-			return err
-		}
-	}
-	if cfg.Username != "" {
-		if err := c.Auth(smtp.PlainAuth("", cfg.Username, password, cfg.Host)); err != nil {
-			return err
-		}
-	}
-	if err := c.Mail(cfg.From); err != nil {
-		return err
-	}
-	for _, to := range cfg.To {
-		if err := c.Rcpt(to); err != nil {
-			return err
-		}
-	}
-	w, err := c.Data()
-	if err != nil {
-		return err
-	}
-	subject := fmt.Sprintf("[Gencore %s] %s: %s", strings.ToUpper(n.Rule.Severity), n.Transition, n.Message)
-	var msg strings.Builder
-	fmt.Fprintf(&msg, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n",
-		cfg.From, strings.Join(cfg.To, ", "), headerSafe(subject), n.Time.Format(time.RFC1123Z))
-	fmt.Fprintf(&msg, "%s\r\n\r\nRule: %s (%s)\r\nSubject: %s\r\nTime: %s\r\n", n.Message, n.Rule.Name, n.Rule.Kind, n.Subject.Name, n.Time.Format(time.RFC3339))
+	var body strings.Builder
+	fmt.Fprintf(&body, "%s\n\nRule: %s (%s)\nSubject: %s\nTime: %s\n", n.Message, n.Rule.Name, n.Rule.Kind, n.Subject.Name, n.Time.Format(time.RFC3339))
 	if n.Link != "" {
-		fmt.Fprintf(&msg, "Open: %s\r\n", n.Link)
+		fmt.Fprintf(&body, "Open: %s\n", n.Link)
 	}
-	if _, err := w.Write([]byte(msg.String())); err != nil {
-		return err
-	}
-	if err := w.Close(); err != nil {
-		return err
-	}
-	return c.Quit()
+	return mailer.Send(ctx, cfg, password, mailer.Message{
+		Subject: fmt.Sprintf("[Gencore %s] %s: %s", strings.ToUpper(n.Rule.Severity), n.Transition, n.Message),
+		Body:    body.String(), Time: n.Time})
 }
 
 // Close stops syslog forwarders.

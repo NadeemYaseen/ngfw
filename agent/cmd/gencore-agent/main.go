@@ -50,6 +50,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/fqdn"
 	"github.com/gencore/ngfw/agent/internal/health"
+	"github.com/gencore/ngfw/agent/internal/notify"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/render"
@@ -273,8 +274,12 @@ func run(args []string, stdout, stderr *os.File) int {
 	go func() { errCh <- wrap("vpp connection manager", vpp.Run(ctx)) }()
 	go publishVPPState(ctx, vpp, bus)
 
+	// E-mail notifications of a standalone appliance (AGT-12, ADR-0044).
+	notifier := setupNotifier(cfg, log, store, checks, firewallFor(dpLink, stats))
+	go notifier.Run(ctx)
+
 	if !cfg.Telemetry.Disabled {
-		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink)
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert)
 		if err != nil {
 			log.Error("cannot start telemetry pipeline", "err", err)
 			return exitStartup
@@ -319,7 +324,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -399,7 +404,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -437,6 +442,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
 		Firewall:        firewall,
+		Notifier:        notifier,
 		Rulesets:        rulesets,
 		Central:         link,
 		EngineRoot:      cfg.Renderers.Root,
@@ -846,7 +852,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
-func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink) (func(context.Context) error, error) {
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string)) (func(context.Context) error, error) {
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -940,6 +946,7 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 			AlertDir: alertSpoolDir(cfg),
 			OnAlert: func(ev *eve.Event) {
 				a := ev.Alert
+				idsAlert(int(a.Severity), a.Signature, ev.SrcIP, ev.DestIP)
 				fwd.Send(syslogfwd.Message{
 					Severity: syslogfwd.IDSSeverity(a.Severity), Kind: "ids", ID: strconv.FormatUint(uint64(a.SignatureID), 10), Text: a.Signature,
 					Fields: map[string]string{
@@ -1583,4 +1590,47 @@ func unmapAddr(s string) string {
 		return a.Unmap().String()
 	}
 	return s
+}
+
+// setupNotifier builds the e-mail notifier from the running configuration (AGT-12).
+func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, checks *health.Registry, fw api.FirewallSource) *notify.Notifier {
+	var secret func(string) (string, error)
+	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+		secret = sec.Resolve
+	} else {
+		secret = func(string) (string, error) { return "", err }
+	}
+	o := notify.Options{
+		Config: func() (appconfig.Notifications, string) {
+			c, _ := store.Running()
+			if c == nil {
+				return appconfig.Notifications{}, ""
+			}
+			return c.System.Notifications, c.System.Hostname
+		},
+		Secret: secret,
+		Health: func(ctx context.Context) []notify.Check {
+			results, _ := checks.Run(ctx, 3*time.Second)
+			out := make([]notify.Check, 0, len(results))
+			for _, r := range results {
+				out = append(out, notify.Check{Name: r.Name, OK: r.OK, Error: r.Error})
+			}
+			return out
+		},
+		Logger: log,
+	}
+	if fw != nil {
+		o.Tunnels = func(ctx context.Context) ([]notify.Tunnel, error) {
+			st, err := fw.VPN(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]notify.Tunnel, 0, len(st.IPsec))
+			for _, c := range st.IPsec {
+				out = append(out, notify.Tunnel{Name: c.Name, Up: c.Up})
+			}
+			return out, nil
+		}
+	}
+	return notify.New(o)
 }

@@ -620,6 +620,52 @@
       "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
       "description": "Go duration string, e.g. 30s, 12h"
     },
+    "EmailNotifications": {
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "tls": {
+          "type": "string",
+          "enum": [
+            "starttls",
+            "implicit",
+            "none"
+          ],
+          "default": "starttls"
+        },
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string",
+          "description": "secret:// reference"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "host",
+        "port",
+        "from",
+        "to"
+      ]
+    },
     "Feed": {
       "properties": {
         "name": {
@@ -1071,6 +1117,28 @@
         },
         "dns": {
           "$ref": "#/$defs/DNSService"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Notifications": {
+      "properties": {
+        "email": {
+          "$ref": "#/$defs/EmailNotifications"
+        },
+        "events": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts); empty = all"
+        },
+        "ids_severity": {
+          "type": "integer",
+          "maximum": 3,
+          "minimum": 1,
+          "default": 1
         }
       },
       "additionalProperties": false,
@@ -1673,6 +1741,9 @@
         },
         "logging": {
           "$ref": "#/$defs/Logging"
+        },
+        "notifications": {
+          "$ref": "#/$defs/Notifications"
         },
         "hw_profile_override": {
           "type": "string",

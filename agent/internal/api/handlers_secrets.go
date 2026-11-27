@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -279,4 +280,32 @@ func orEmpty(v []string) []string {
 		return []string{}
 	}
 	return v
+}
+
+// NotificationTester sends a test notification with the given settings (AGT-12).
+type NotificationTester interface {
+	Test(ctx context.Context, cfg appconfig.Notifications, host string) error
+}
+
+// NotificationTestResult reports a test mail.
+type NotificationTestResult struct {
+	Sent bool `json:"sent"`
+}
+
+func (s *Server) handleNotificationTest(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.Notifier == nil {
+		return nil, errf(http.StatusServiceUnavailable, "notify.unavailable", "notifications are not available on this agent")
+	}
+	var cfg appconfig.Notifications
+	if err := decodeJSON(r, &cfg, false); err != nil {
+		return nil, err
+	}
+	host := "gencore"
+	if c, _ := s.opts.Store.Running(); c != nil {
+		host = c.System.Hostname
+	}
+	if err := s.opts.Notifier.Test(r.Context(), cfg, host); err != nil {
+		return nil, errf(http.StatusBadGateway, "notify.failed", "the test mail was not accepted: %s", err.Error())
+	}
+	return NotificationTestResult{Sent: true}, nil
 }

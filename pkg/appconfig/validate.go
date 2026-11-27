@@ -5,11 +5,13 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // embed tz database so Timezone validation works on minimal images
 
+	"github.com/gencore/ngfw/pkg/mailer"
 	"github.com/gencore/ngfw/pkg/policy"
 )
 
@@ -99,6 +101,7 @@ func (v *validator) header() {
 }
 
 func (v *validator) system() {
+	v.notifications()
 	s := &v.c.System
 	p := ptr("system")
 	if !reHostname.MatchString(s.Hostname) {
@@ -1150,4 +1153,30 @@ func parseRange(s string) (lo, hi netip.Addr, err error) {
 		return lo, hi, fmt.Errorf("end precedes start")
 	}
 	return lo, hi, nil
+}
+
+func (v *validator) notifications() {
+	n := v.c.System.Notifications
+	p := ptr("system", "notifications")
+	for k, e := range n.Events {
+		if !slices.Contains(NotificationEvents, e) {
+			v.err(p+ptr("events", k), "sys.notify_event", "unknown event %q (health, vpn, ids)", e)
+		}
+	}
+	if n.IDSSeverity != 0 && (n.IDSSeverity < 1 || n.IDSSeverity > 3) {
+		v.err(p+"/ids_severity", "sys.notify_severity", "ids_severity must be 1, 2 or 3")
+	}
+	e := n.Email
+	if e == nil {
+		return
+	}
+	if err := mailer.Validate(mailer.Config{Host: e.Host, Port: e.Port, From: e.From, To: e.To, Username: e.Username, TLS: e.TLS}); err != nil {
+		v.err(p+"/email", "sys.notify_email", "%v", err)
+	}
+	if e.Password != "" && !reSecretRef.MatchString(e.Password) {
+		v.err(p+"/email/password", "sys.secret_ref", "password must be a secret:// reference")
+	}
+	if e.Username != "" && e.Password == "" {
+		v.warn(p+"/email/password", "sys.notify_password", "username without password: the server must accept the login without one")
+	}
 }

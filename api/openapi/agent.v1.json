@@ -3266,6 +3266,64 @@
         "x-gencore-permission": "system:read"
       }
     },
+    "/api/v1/system/notifications/test": {
+      "post": {
+        "operationId": "notifications.test",
+        "summary": "Send a test notification mail with the given settings (system.notifications; need not be committed)",
+        "description": "502 notify.failed with the server's answer when the mail is not accepted.",
+        "tags": [
+          "system"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Notifications"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationTestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/system/restore": {
       "post": {
         "operationId": "system.restore",
@@ -5266,6 +5324,52 @@
         "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
         "description": "Go duration string, e.g. 30s, 12h"
       },
+      "EmailNotifications": {
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 1
+          },
+          "tls": {
+            "type": "string",
+            "enum": [
+              "starttls",
+              "implicit",
+              "none"
+            ],
+            "default": "starttls"
+          },
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "description": "secret:// reference"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "host",
+          "port",
+          "from",
+          "to"
+        ]
+      },
       "Error": {
         "properties": {
           "type": {
@@ -6479,6 +6583,37 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "NotificationTestResult": {
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Notifications": {
+        "properties": {
+          "email": {
+            "$ref": "#/components/schemas/EmailNotifications"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts); empty = all"
+          },
+          "ids_severity": {
+            "type": "integer",
+            "maximum": 3,
+            "minimum": 1,
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "OSPF": {
         "properties": {
           "router_id": {
@@ -7680,6 +7815,9 @@
           },
           "logging": {
             "$ref": "#/components/schemas/Logging"
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/Notifications"
           },
           "hw_profile_override": {
             "type": "string",

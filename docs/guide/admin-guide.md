@@ -211,7 +211,7 @@ A successful run ends like this:
 
 If it asks for a reboot, reboot. The appliance starts by itself afterwards.
 
-The installer can be run again at any time (for example to update, section 10.4). It does not
+The installer can be run again at any time (for example to update, section 10.5). It does not
 overwrite the configuration you made in the web interface.
 
 ### 3.5 Check that traffic flows
@@ -685,7 +685,7 @@ Connection records are kept for the days set at installation:
   ask your legal advisor.
 
 Alerts are kept 180 days, DNS, TLS and HTTP details 30 days. To change the retention, edit `install.conf` and run the
-installer again (section 10.4). Older records are deleted automatically, a day at a time.
+installer again (section 10.5). Older records are deleted automatically, a day at a time.
 
 Disk use depends on the traffic. As a rough guide, 100 clients produce a few hundred megabytes
 of history per day (unverified; check **System › Overview** and `df -h` after the first week).
@@ -704,7 +704,22 @@ of history per day (unverified; check **System › Overview** and `df -h` after 
 | telemetry | the history database cannot be reached; records are buffered on disk |
 | vpp | the data plane is not running |
 
-### 10.2 Backups
+### 10.2 E-mail notifications
+
+**System › Notifications** makes the appliance mail you when something needs attention:
+
+- a readiness check fails or recovers (data plane, inspection, history database, …);
+- an IPsec connection goes down or comes back;
+- critical intrusion alerts (severity 1 by default).
+
+Enter your mail server (for example `smtp.office365.com`, port 587, STARTTLS), a user and
+password if the server needs them, the sender address and the recipients. Click **Send test
+mail**, check that it arrives, then save and commit.
+
+A change must last 30 seconds before it is mailed, events are collected into one mail per minute,
+and at most 12 mails are sent an hour, so a flapping link does not flood your mailbox.
+
+### 10.3 Backups
 
 **System › Backup & restore** downloads a backup of the configuration. Options: include every
 stored version, include the accounts and secrets, and encrypt the file with a passphrase (always
@@ -717,18 +732,18 @@ The connection history (ClickHouse) is not in this backup. If you need to keep i
 
 ![Backup and restore](img/19-backup.png)
 
-### 10.3 Audit log
+### 10.4 Audit log
 
 **System › Audit log** records every login, change and command, with the person and the time.
 The log is tamper-evident (each entry is chained to the previous one).
 
 ![Audit log](img/18-audit.png)
 
-### 10.4 Updating
+### 10.5 Updating
 
 Gencore delivers a new bundle. To install it:
 
-1. Take a backup (10.2).
+1. Take a backup (10.3).
 2. Unpack the new bundle next to the old one.
 3. Copy your `install.conf` into it.
 4. Run `sudo ./install.sh install.conf`.
@@ -736,7 +751,7 @@ Gencore delivers a new bundle. To install it:
 Traffic stops for about a minute while the data plane restarts. The configuration and the history
 are kept.
 
-### 10.5 Support bundle
+### 10.6 Support bundle
 
 **System › Support bundle** downloads a file with versions, health, logs and the configuration,
 passwords removed, for Gencore support.
@@ -778,7 +793,7 @@ This is the first release for your site. Known limits, with work planned:
 - **VPN**: IPsec site-to-site with pre-shared keys (see 6.4 for its limits); no IPsec remote
   access (use WireGuard). VPN peers are entered as IP addresses, not DNS names.
 - **No high availability (second appliance)** yet.
-- **Updates** are applied by running the installer of the new bundle (10.4); there is no
+- **Updates** are applied by running the installer of the new bundle (10.5); there is no
   one-click update yet.
 - The **Applications** and **Forensics** (packet capture) pages are placeholders.
 - Throughput figures in 2.1 are from virtual machines; your hardware will differ.

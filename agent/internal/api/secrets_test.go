@@ -1,8 +1,12 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"testing"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
 func TestSecretsAPI(t *testing.T) {
@@ -57,4 +61,32 @@ func TestSecretsAPI(t *testing.T) {
 
 	op.expect(http.MethodDelete, "/api/v1/secrets/ipsec-branch", nil, 204)
 	op.expect(http.MethodDelete, "/api/v1/secrets/ipsec-branch", nil, 404)
+}
+
+type fakeTester struct {
+	err  error
+	got  appconfig.Notifications
+	host string
+}
+
+func (f *fakeTester) Test(_ context.Context, cfg appconfig.Notifications, host string) error {
+	f.got, f.host = cfg, host
+	return f.err
+}
+
+func TestNotificationTestEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	op := env.login("op", opPW)
+	body := map[string]any{"email": map[string]any{"host": "smtp.example.com", "port": 587, "from": "fw@example.com", "to": []string{"noc@example.com"}}}
+	op.expect(http.MethodPost, "/api/v1/system/notifications/test", body, 503)
+	ft := &fakeTester{}
+	env.srv.opts.Notifier = ft
+	op.expect(http.MethodPost, "/api/v1/system/notifications/test", body, 200)
+	if ft.got.Email == nil || ft.got.Email.Host != "smtp.example.com" || ft.host == "" {
+		t.Fatalf("tested %+v on %q", ft.got, ft.host)
+	}
+	ft.err = errors.New("535 authentication failed")
+	if b := op.expect(http.MethodPost, "/api/v1/system/notifications/test", body, 502); errCode(t, b) != "notify.failed" {
+		t.Fatalf("failure: %s", b)
+	}
 }

@@ -36,16 +36,41 @@ type Metadata struct {
 
 // System holds appliance-wide settings.
 type System struct {
-	Hostname          string      `json:"hostname" jsonschema:"required,pattern=^[a-zA-Z0-9]([a-zA-Z0-9-]{0\\,61}[a-zA-Z0-9])?$"`
-	Domain            string      `json:"domain,omitempty" jsonschema:"description=DNS domain of the appliance"`
-	Timezone          string      `json:"timezone,omitempty" jsonschema:"default=UTC,description=IANA time zone name"`
-	NTP               NTP         `json:"ntp"`
-	DNSClient         DNSClient   `json:"dns_client"`
-	AdminUsers        []AdminUser `json:"admin_users" jsonschema:"required,description=Local management users; at least one admin"`
-	API               API         `json:"api"`
-	Logging           Logging     `json:"logging"`
-	HWProfileOverride string      `json:"hw_profile_override,omitempty" jsonschema:"enum=,enum=EDGE-8,enum=ENT-24,enum=DC-64,enum=VIRT,description=Force a hardware profile instead of auto-detection"`
+	Hostname   string      `json:"hostname" jsonschema:"required,pattern=^[a-zA-Z0-9]([a-zA-Z0-9-]{0\\,61}[a-zA-Z0-9])?$"`
+	Domain     string      `json:"domain,omitempty" jsonschema:"description=DNS domain of the appliance"`
+	Timezone   string      `json:"timezone,omitempty" jsonschema:"default=UTC,description=IANA time zone name"`
+	NTP        NTP         `json:"ntp"`
+	DNSClient  DNSClient   `json:"dns_client"`
+	AdminUsers []AdminUser `json:"admin_users" jsonschema:"required,description=Local management users; at least one admin"`
+	API        API         `json:"api"`
+	Logging    Logging     `json:"logging"`
+	// Notifications mail the administrators about health, VPN and critical IDS events (AGT-12).
+	Notifications     Notifications `json:"notifications,omitzero"`
+	HWProfileOverride string        `json:"hw_profile_override,omitempty" jsonschema:"enum=,enum=EDGE-8,enum=ENT-24,enum=DC-64,enum=VIRT,description=Force a hardware profile instead of auto-detection"`
 }
+
+// Notifications configures e-mail notifications of the appliance (AGT-12, ADR-0044).
+type Notifications struct {
+	Email *EmailNotifications `json:"email,omitempty"`
+	// Events selects what is mailed; empty means all of them.
+	Events []string `json:"events,omitempty" jsonschema:"description=health (readiness checks fail or recover)\\, vpn (IPsec connections go down or up)\\, ids (critical IDS alerts); empty = all"`
+	// IDSSeverity mails IDS alerts of this Suricata severity or more severe (1 = critical only).
+	IDSSeverity int `json:"ids_severity,omitempty" jsonschema:"minimum=1,maximum=3,default=1"`
+}
+
+// EmailNotifications is the SMTP server and the recipients.
+type EmailNotifications struct {
+	Host     string   `json:"host" jsonschema:"required"`
+	Port     int      `json:"port" jsonschema:"required,minimum=1,maximum=65535"`
+	TLS      string   `json:"tls,omitempty" jsonschema:"enum=starttls,enum=implicit,enum=none,default=starttls"`
+	Username string   `json:"username,omitempty"`
+	Password string   `json:"password,omitempty" jsonschema:"description=secret:// reference"`
+	From     string   `json:"from" jsonschema:"required"`
+	To       []string `json:"to" jsonschema:"required,minItems=1"`
+}
+
+// NotificationEvents are the kinds of notification.
+var NotificationEvents = []string{"health", "vpn", "ids"}
 
 // NTP configures time synchronisation (chrony).
 type NTP struct {

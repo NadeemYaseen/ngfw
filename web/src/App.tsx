@@ -28,6 +28,7 @@ import { Zones } from './pages/policy/Zones'
 import { Account } from './pages/system/Account'
 import { ApiKeys } from './pages/system/ApiKeys'
 import { Audit } from './pages/system/Audit'
+import { Notifications } from './pages/system/Notifications'
 import { Backup } from './pages/system/Backup'
 import { CentralLink } from './pages/system/CentralLink'
 import { Configuration } from './pages/system/Configuration'
@@ -87,6 +88,7 @@ export default function App() {
             <Route path="api-keys" element={<ApiKeys />} />
             <Route path="backup" element={<Backup />} />
             <Route path="audit" element={<Audit />} />
+            <Route path="notifications" element={<Notifications />} />
             <Route path="account" element={<Account />} />
             <Route path="hardware" element={<Hardware />} />
             <Route path="central" element={<CentralLink />} />
