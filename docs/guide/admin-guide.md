@@ -351,10 +351,12 @@ The tunnel port must reach the appliance. If another router sits in front of it,
    the client's tunnel address, the appliance's public address and the networks it reaches.
    *Send all the client's traffic through the tunnel* also routes its Internet traffic through
    the office.
-2. **Create client** shows the client configuration. Download it (**Download .conf**) or copy
-   it now: the client's private key is shown only this once.
+2. **Create client** shows the client configuration as a QR code and as text. The client's
+   private key is shown only this once.
 3. Commit the change.
-4. On the user's device, install the WireGuard app (wireguard.com) and import the `.conf` file.
+4. On the user's device, install the WireGuard app (wireguard.com):
+   - on a phone, choose *Add tunnel › Scan from QR code* and scan the code;
+   - on a computer, import the file from **Download .conf**.
 
 ![Adding a client](img/29-vpn-client.png)
 
@@ -765,8 +767,7 @@ This is the first release for your site. Known limits, with work planned:
 - **IPv4 only** for application identification, application blocking and attack inspection.
   IPv6 traffic is routed and filtered by the firewall rules but not inspected.
 - **VPN**: IPsec site-to-site with pre-shared keys (see 6.4 for its limits); no IPsec remote
-  access (use WireGuard). VPN peers are entered as IP addresses, not DNS names. Mobile clients
-  import the `.conf` file; there is no QR code yet.
+  access (use WireGuard). VPN peers are entered as IP addresses, not DNS names.
 - **No high availability (second appliance)** yet.
 - **Updates** are applied by running the installer of the new bundle (10.4); there is no
   one-click update yet.

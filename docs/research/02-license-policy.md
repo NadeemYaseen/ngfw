@@ -75,6 +75,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | pb33f/ordered-map/v2, go.yaml.in/yaml/v4, bahlo/generic-list-go, buger/jsonparser | indirect via jsonschema | Apache-2.0 / MIT+Apache-2.0 / BSD-3 / MIT | indirect Go deps | approved |
 | google/uuid | 1.6+ | BSD-3-Clause | rule ids | approved |
 | React Router | 8.x | MIT | web routing | approved |
+| qrcode-generator | 2.0.x | MIT | QR codes of WireGuard client configurations in the UI (ADR-0040); no dependencies | approved |
 | TanStack Query | 5.x | MIT | web data fetching/cache | approved |
 | zod | 3.x/4.x | MIT | web runtime validation | approved |
 | Vitest, Testing Library, Playwright | latest | MIT / MIT / Apache-2.0 | web tests | approved |

@@ -146,6 +146,9 @@ describe('VPN', () => {
       'Configuration for laptop',
     )) as HTMLTextAreaElement
     expect(conf.value).toContain(`PublicKey = ${SERVER}`)
+    expect(
+      within(dialog).getByAltText('Scan with the WireGuard app on the phone of laptop'),
+    ).toHaveAttribute('src', expect.stringMatching(/^data:image\/gif;base64,/))
     expect(conf.value).toContain('Endpoint = 203.0.113.2:51820')
     expect(conf.value).toContain('Address = 10.99.9.3/32')
     const patch = calls.find((c) => c.method === 'PATCH')!.body as Array<{

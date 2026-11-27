@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import qrcode from 'qrcode-generator'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { compact, ptr } from '../../api/appconfig'
 import type {
@@ -578,6 +579,7 @@ function ClientDialog({
         <div className="gc-form">
           {error && <Alert tone="danger">{error}</Alert>}
           <Alert tone="warning">{t('vpn.onceWarning')}</Alert>
+          <QRCode text={result} label={t('vpn.qrLabel', { name })} />
           <Textarea
             label={t('vpn.clientConfig', { name })}
             value={result}
@@ -989,5 +991,25 @@ function IPsecDialog({ cfg, onClose }: { cfg: ApplianceConfig; onClose: () => vo
         <p className="gc-note">{t('vpn.ipsecPeerNote', { iface })}</p>
       </div>
     </Dialog>
+  )
+}
+
+/** The client configuration as a QR code, for the WireGuard mobile apps ("scan from QR code"). */
+function QRCode({ text, label }: { text: string; label: string }) {
+  const src = useMemo(() => {
+    const q = qrcode(0, 'M')
+    q.addData(text)
+    q.make()
+    return q.createDataURL(4, 4)
+  }, [text])
+  return (
+    <figure style={{ margin: 0, textAlign: 'center' }}>
+      <img
+        src={src}
+        alt={label}
+        style={{ imageRendering: 'pixelated', width: 260, maxWidth: '100%' }}
+      />
+      <figcaption className="gc-note">{label}</figcaption>
+    </figure>
   )
 }
