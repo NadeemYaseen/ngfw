@@ -42,7 +42,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | libnuma (numactl) | 2.0.x (Debian's) | LGPL-2.1-only | dynamic link from Suricata's DPDK build (inside the GPL process) | approved (dynamic) |
 | libdaq (for optional Snort path) | 3.x | GPL-2.0 | not shipped in v1 | deferred |
 | Zeek | 7.x | BSD-3-Clause | separate process, optional | approved (Phase 3) |
-| strongSwan | 6.x | GPL-2.0-or-later | separate process; vpp-sswan plugin (Apache, in VPP tree) | approved (process boundary) |
+| strongSwan | 6.x | GPL-2.0-or-later | separate process; vpp-sswan plugin (Apache, in VPP tree) | approved (process boundary); not shipped since ADR-0042 (VPP IKEv2 negotiates IPsec) |
 | FRR | 10.x | GPL-2.0-or-later | separate process via linux-cp; configured via vtysh/northbound | approved (process boundary) |
 | Kea DHCP | 2.6+ | MPL-2.0 | separate process, hook/REST API | approved |
 | Unbound | 1.2x | BSD-3-Clause | separate process; RPZ for DNS filtering | approved |
