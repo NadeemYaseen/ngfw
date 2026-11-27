@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
-import type { IPConfig, Network, VLAN } from '../../api/appconfig'
+import type { Bond, IPConfig, Network, VLAN } from '../../api/appconfig'
 import { useWorkingConfig } from '../../api/hooks'
 import {
   Alert,
@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   Checkbox,
+  CheckList,
   DataTable,
   Dialog,
   Input,
@@ -45,6 +46,20 @@ function rowsOf(net: Network): Row[] {
   return out
 }
 
+/**
+ * Interfaces that may join a new bond: data-plane interfaces that are in no bond or bridge yet.
+ * A member carries no address of its own (the bond has them); validation says so if it does.
+ */
+function bondCandidates(net: Network): string[] {
+  const taken = new Set([
+    ...(net.bonds ?? []).flatMap((b) => b.members),
+    ...(net.bridges ?? []).flatMap((b) => b.members),
+  ])
+  return (net.interfaces ?? [])
+    .filter((i) => !i.management && !taken.has(i.name))
+    .map((i) => i.name)
+}
+
 /** Names that may carry VLANs: physical interfaces and bonds. */
 function vlanParents(net: Network): string[] {
   return [...(net.interfaces ?? []).map((i) => i.name), ...(net.bonds ?? []).map((b) => b.name)]
@@ -55,6 +70,7 @@ export function Interfaces() {
   const canEdit = useCanEdit()
   const [editing, setEditing] = useState<Row | null>(null)
   const [adding, setAdding] = useState(false)
+  const [addingBond, setAddingBond] = useState(false)
   const net = working.data?.config.network ?? {}
   const problems = working.data?.problems ?? []
   const rows = useMemo(() => rowsOf(net), [net])
@@ -129,7 +145,7 @@ export function Interfaces() {
             >
               {t('network.edit')}
             </Button>
-            {r.kind === 'vlans' && (
+            {(r.kind === 'vlans' || r.kind === 'bonds') && (
               <Button
                 size="sm"
                 variant="danger"
@@ -152,9 +168,14 @@ export function Interfaces() {
         subtitle={t('network.interfacesSub')}
         actions={
           canEdit && (
-            <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
-              {t('network.addVlan')}
-            </Button>
+            <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+              <Button size="sm" onClick={() => setAddingBond(true)}>
+                {t('network.addBond')}
+              </Button>
+              <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
+                {t('network.addVlan')}
+              </Button>
+            </span>
           )
         }
       >
@@ -172,6 +193,13 @@ export function Interfaces() {
           row={editing}
           vrfs={(net.vrfs ?? []).map((v) => v.name)}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {addingBond && (
+        <AddBond
+          candidates={bondCandidates(net)}
+          existing={rows.map((r) => r.name)}
+          onClose={() => setAddingBond(false)}
         />
       )}
       {adding && (
@@ -362,6 +390,126 @@ function AddVlan({
           maxLength={128}
         />
         {name && <p className="gc-note">{t('network.vlanName', { name })}</p>}
+      </div>
+    </Dialog>
+  )
+}
+
+const BOND_MODES: Array<Bond['mode']> = ['lacp', 'active-backup', 'xor']
+
+function AddBond({
+  candidates,
+  existing,
+  onClose,
+}: {
+  candidates: string[]
+  existing: string[]
+  onClose: () => void
+}) {
+  const firstFree = (() => {
+    for (let n = 0; ; n++) if (!existing.includes(`bond${n}`)) return `bond${n}`
+  })()
+  const [name, setName] = useState(firstFree)
+  const [mode, setMode] = useState<Bond['mode']>('lacp')
+  const [fast, setFast] = useState(false)
+  const [members, setMembers] = useState<string[]>([])
+  const [addresses, setAddresses] = useState('')
+  const [mtu, setMtu] = useState('')
+  const { save, busy, error } = useSave(onClose)
+  const nameBad = !/^[a-zA-Z][a-zA-Z0-9_-]{0,14}$/.test(name)
+  const dup = existing.includes(name)
+  const mtuNum = mtu === '' ? undefined : Number(mtu)
+  const mtuBad = mtuNum !== undefined && (!Number.isInteger(mtuNum) || mtuNum < 68 || mtuNum > 9216)
+
+  const submit = () => {
+    const bond: Bond = compact({
+      name,
+      mode,
+      members,
+      lacp_fast: mode === 'lacp' && fast ? true : undefined,
+      addresses: splitList(addresses),
+      mtu: mtuNum,
+    })
+    save([{ op: 'add', path: '/network/bonds/-', value: bond }])
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('network.addBond')}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            onClick={submit}
+            disabled={busy || nameBad || dup || mtuBad || members.length === 0}
+          >
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <div className="gc-form__row">
+          <Input
+            label={t('network.name')}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            error={
+              nameBad
+                ? t('network.bondNameBad')
+                : dup
+                  ? t('network.duplicate', { name })
+                  : undefined
+            }
+          />
+          <Select
+            label={t('network.bondMode')}
+            value={mode}
+            onChange={(e) => setMode(e.target.value as Bond['mode'])}
+            options={BOND_MODES.map((m) => ({ value: m, label: t(`network.bondMode.${m}`) }))}
+          />
+        </div>
+        {candidates.length === 0 ? (
+          <Alert tone="info">{t('network.bondNoCandidates')}</Alert>
+        ) : (
+          <CheckList
+            label={t('network.bondMembers')}
+            options={candidates.map((m) => ({ value: m }))}
+            value={members}
+            onChange={setMembers}
+            hint={t('network.bondMembersHint')}
+          />
+        )}
+        {mode === 'lacp' && (
+          <Checkbox
+            label={t('network.lacpFast')}
+            hint={t('network.lacpFastHint')}
+            checked={fast}
+            onChange={(e) => setFast(e.target.checked)}
+          />
+        )}
+        <Textarea
+          label={t('network.addresses')}
+          hint={t('network.addressesHint')}
+          value={addresses}
+          onChange={(e) => setAddresses(e.target.value)}
+          rows={2}
+        />
+        <Input
+          label="MTU"
+          inputMode="numeric"
+          value={mtu}
+          placeholder="1500"
+          onChange={(e) => setMtu(e.target.value)}
+          error={mtuBad ? t('network.mtuRange') : undefined}
+        />
       </div>
     </Dialog>
   )

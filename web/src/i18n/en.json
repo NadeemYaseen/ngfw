@@ -1293,5 +1293,16 @@
   "overview.memory": "Memory",
   "overview.disk": "Disk",
   "overview.diskFree": "{free} free of {total}",
-  "overview.used": "used"
+  "overview.used": "used",
+  "network.addBond": "Add bond",
+  "network.bondMode": "Mode",
+  "network.bondMode.lacp": "LACP (802.3ad)",
+  "network.bondMode.active-backup": "Active-backup",
+  "network.bondMode.xor": "Static (XOR)",
+  "network.bondMembers": "Member ports",
+  "network.bondMembersHint": "Members carry no addresses, zone or VLANs of their own: put those on the bond. Changing the members later briefly interrupts traffic on the bond.",
+  "network.bondNoCandidates": "No free port: every data port is already in a bond or bridge.",
+  "network.bondNameBad": "1–15 letters, digits, - or _, starting with a letter",
+  "network.lacpFast": "Fast LACP rate",
+  "network.lacpFastHint": "LACP messages every second instead of every 30 seconds: a failed link is noticed in 3 seconds. The switch must use the same rate."
 }

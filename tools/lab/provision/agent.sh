@@ -68,6 +68,7 @@ plugins = """plugins {
   plugin ikev2_plugin.so { enable }
   plugin ipip_plugin.so { enable }
   plugin mss_clamp_plugin.so { enable }
+  plugin lacp_plugin.so { enable }
 """ + ("  plugin gdpi_plugin.so { enable }\n" if gdpi else "") + \
     ("  plugin gsteer_plugin.so { enable }\n  plugin memif_plugin.so { enable }\n" if gsteer else "") + "}"
 s = re.sub(r"plugins \{.*?\n\}", plugins, s, count=1, flags=re.S)

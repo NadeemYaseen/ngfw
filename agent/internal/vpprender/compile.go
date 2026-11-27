@@ -102,11 +102,15 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		return i
 	}
 
+	members := bondMembers(cfg)
 	for k, ifc := range cfg.Network.Interfaces {
 		path := fmt.Sprintf("/network/interfaces/%d", k)
 		if ifc.Management {
 			management[ifc.Name] = true
 			continue
+		}
+		if members[ifc.Name] != "" {
+			continue // a bond member is part of its bond (compileBonds)
 		}
 		port, ok := ports[ifc.Name]
 		if !ok {
@@ -129,9 +133,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		}
 		st.Interfaces[i.Name] = i
 	}
-	for k, b := range cfg.Network.Bonds {
-		probs = append(probs, problem(fmt.Sprintf("/network/bonds/%d", k), "dataplane.unsupported", "bond %s: bonds are not yet programmed into the data plane", b.Name))
-	}
+	probs = append(probs, compileBonds(cfg, ports, management, st, base)...)
 	for k, b := range cfg.Network.Bridges {
 		probs = append(probs, problem(fmt.Sprintf("/network/bridges/%d", k), "dataplane.unsupported", "bridge %s: bridges are not yet programmed into the data plane", b.Name))
 	}

@@ -132,6 +132,37 @@ describe('Network pages', () => {
     ])
   })
 
+  it('adds a bond over free ports only', async () => {
+    const { patches } = routes()
+    const user = userEvent.setup()
+    renderAt('/network')
+    await user.click(await screen.findByRole('button', { name: 'Add bond' }))
+    const dialog = screen.getByRole('dialog')
+    // bond0 exists, so the next free name is proposed; eth1 is in bond0, mgmt0 is management.
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('bond1')
+    expect(within(dialog).queryByLabelText('eth1')).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('mgmt0')).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Save to candidate' })).toBeDisabled()
+    await user.click(within(dialog).getByLabelText('wan0'))
+    await user.click(within(dialog).getByLabelText(/^Fast LACP rate/))
+    await user.type(within(dialog).getByLabelText('Addresses'), '10.9.0.1/24')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0].ops).toEqual([
+      {
+        op: 'add',
+        path: '/network/bonds/-',
+        value: {
+          name: 'bond1',
+          mode: 'lacp',
+          members: ['wan0'],
+          lacp_fast: true,
+          addresses: ['10.9.0.1/24'],
+        },
+      },
+    ])
+  })
+
   it('adds a static route once it has a target', async () => {
     const { patches } = routes()
     const user = userEvent.setup()

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 )
 
 // TagPrefix marks VPP interfaces owned by the agent (ADR-0026 §3).
@@ -39,6 +40,8 @@ const (
 	KindWireGuard Kind = "wireguard"
 	// KindIPsec is an ipip tunnel interface protected by IKEv2-negotiated SAs (ADR-0042).
 	KindIPsec Kind = "ipsec"
+	// KindBond is a link aggregation over physical devices (DP-05, ADR-0046).
+	KindBond Kind = "bond"
 )
 
 // Interface is the desired or observed state of one owned VPP interface.
@@ -69,6 +72,11 @@ type Interface struct {
 	WGPrivate []byte
 	// IPsec (KindIPsec): the tunnel's outer addresses identify it.
 	TunSrc, TunDst netip.Addr
+	// Bond (KindBond): mode (appconfig.BondMode), LACP fast rate and the members' VPP device
+	// names (sorted) identify it.
+	BondMode string
+	BondFast bool
+	Members  []string
 	// MSS clamps TCP SYNs in both directions to this IPv4 MSS (IPv6: 20 less); tunnels only, so
 	// TCP fits their smaller MTU without relying on path-MTU discovery. 0 = off.
 	MSS uint16
@@ -79,7 +87,12 @@ type Interface struct {
 
 // identity is what cannot change in place; a difference means delete and re-create.
 func (i Interface) identity() string {
-	return fmt.Sprintf("%s|%s|%s|%d|%d|%s|%s|%s|%s", i.Kind, i.Port, i.Parent, i.VLAN, i.WGPort, i.WGSource, i.WGPublic, i.TunSrc, i.TunDst)
+	id := fmt.Sprintf("%s|%s|%s|%d|%d|%s|%s|%s|%s", i.Kind, i.Port, i.Parent, i.VLAN, i.WGPort, i.WGSource, i.WGPublic, i.TunSrc, i.TunDst)
+	if i.Kind == KindBond {
+		// The members' hardware MTU is set when they join, so the MTU is part of the identity.
+		id += fmt.Sprintf("|%s|%t|%s|%d", i.BondMode, i.BondFast, strings.Join(i.Members, ","), i.MTU)
+	}
+	return id
 }
 
 // WGPeer is one WireGuard peer of an owned WireGuard interface (DP-07).

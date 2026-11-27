@@ -163,7 +163,8 @@ plugins="  plugin default { disable }
   plugin policer_plugin.so { enable }
   plugin ikev2_plugin.so { enable }
   plugin ipip_plugin.so { enable }
-  plugin mss_clamp_plugin.so { enable }"
+  plugin mss_clamp_plugin.so { enable }
+  plugin lacp_plugin.so { enable }"
 [ "$gdpi" = 1 ] && plugins="$plugins
   plugin gdpi_plugin.so { enable }"
 [ "$gsteer" = 1 ] && plugins="$plugins

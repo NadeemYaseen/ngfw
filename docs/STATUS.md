@@ -105,6 +105,12 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Link aggregation** (DP-05, ADR-0046): bonds (LACP with an optional fast rate,
+  active-backup, static XOR) are now programmed into VPP, with VLANs on top, read back for drift,
+  and configurable under Network › Interfaces › Add bond. They were modelled before but refused.
+  Tested on a real VPP 26.10 (TestLiveBond): create, member change, MTU change, delete, re-use
+  of the ports, and LACP. The `lacp` plugin is enabled everywhere. A physical LACP partner is
+  still to be tested.
 - **Host resources** (SYS-02): System › Overview shows uptime, load, memory and disk usage, and a
   new "disk" readiness check fails (and notifies) when a filesystem the appliance writes to is
   90 % full. Verified on the lab.

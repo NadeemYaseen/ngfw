@@ -329,12 +329,29 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			if _, ok := st.Interfaces[i.Parent]; !ok {
 				return fmt.Errorf("vlan parent %s missing", i.Parent)
 			}
+		case KindBond:
+			for _, m := range i.Members {
+				if !slices.Contains(f.Devices, m) {
+					return fmt.Errorf("bond %s: no VPP device %s", i.Name, m)
+				}
+				for _, x := range st.Interfaces {
+					if x.Port == m || slices.Contains(x.Members, m) {
+						return fmt.Errorf("bond %s: device %s is in use by %s", i.Name, m, x.Name)
+					}
+				}
+			}
 		}
 		if i.Kind == KindWireGuard && len(i.WGPrivate) != 32 {
 			return fmt.Errorf("wireguard %s: no private key", i.Name)
 		}
 		st.Interfaces[i.Name] = Interface{Name: i.Name, Kind: i.Kind, Port: i.Port, Parent: i.Parent, VLAN: i.VLAN, MTU: defaultMTU,
-			WGPort: i.WGPort, WGSource: i.WGSource, WGPublic: i.WGPublic, TunSrc: i.TunSrc, TunDst: i.TunDst}
+			WGPort: i.WGPort, WGSource: i.WGSource, WGPublic: i.WGPublic, TunSrc: i.TunSrc, TunDst: i.TunDst,
+			BondMode: i.BondMode, BondFast: i.BondFast, Members: slices.Clone(i.Members)}
+		if i.Kind == KindBond { // created with its members' MTU (ADR-0046)
+			b := st.Interfaces[i.Name]
+			b.MTU = i.MTU
+			st.Interfaces[i.Name] = b
+		}
 	case OpDelInterface:
 		if !exists {
 			return fmt.Errorf("interface %s missing", i.Name)

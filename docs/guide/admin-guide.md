@@ -303,6 +303,19 @@ configuration again (as a new version). **Snapshots** give a version a name ("be
 **Network › Interfaces** lists the LAN and WAN interfaces the installer created. **Edit** changes
 addresses, MTU or the description; **Add VLAN** creates 802.1Q sub-interfaces on a port.
 
+**Add bond** aggregates ports into one link, for example two ports to a switch stack:
+
+- **LACP (802.3ad)**: the switch side is an LACP port channel. **Fast LACP rate** notices a
+  failed link in 3 seconds instead of 90. The switch must use the same rate.
+- **Active-backup**: one port carries traffic and the other takes over when it fails. The switch
+  needs no configuration.
+- **Static (XOR)**: a static port channel on the switch, without LACP.
+
+The dialog offers only free data ports. Give the bond the addresses, zone and VLANs; its member
+ports carry none of their own. Traffic is spread over the links by addresses and ports, so one
+connection uses one link. Changing a bond's members or MTU later re-creates it, which interrupts
+traffic on it for a moment.
+
 ![Interfaces](img/03-interfaces.png)
 
 ### 6.2 Routes

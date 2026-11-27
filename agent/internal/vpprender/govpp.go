@@ -8,9 +8,9 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +23,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/acl"
 	"github.com/gencore/ngfw/agent/internal/vppapi/acl_types"
 	afpacket "github.com/gencore/ngfw/agent/internal/vppapi/af_packet"
+	"github.com/gencore/ngfw/agent/internal/vppapi/bond"
 	"github.com/gencore/ngfw/agent/internal/vppapi/dhcp"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ethernet_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/fib"
@@ -247,6 +248,10 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	for _, c := range clients {
 		dhcpOn[c.Client.SwIfIndex] = true
 	}
+	bondIfs, err := g.dumpBonds(ctx)
+	if err != nil {
+		return nil, err
+	}
 	wgIfs, err := g.dumpWireGuard(ctx, st)
 	if err != nil {
 		return nil, err
@@ -365,6 +370,12 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		case ipipIfs[d.SwIfIndex] != nil:
 			t := ipipIfs[d.SwIfIndex]
 			i.Kind, i.TunSrc, i.TunDst = KindIPsec, fromAddress(t.Src), fromAddress(t.Dst)
+			if len(d.Mtu) > 0 {
+				i.MTU = d.Mtu[0]
+			}
+		case bondIfs[d.SwIfIndex] != nil:
+			b := bondIfs[d.SwIfIndex]
+			i.Kind, i.BondMode, i.BondFast, i.Members = KindBond, b.mode, b.fast, b.members
 			if len(d.Mtu) > 0 {
 				i.MTU = d.Mtu[0]
 			}
@@ -788,6 +799,8 @@ func (g *GoVPP) addInterface(ctx context.Context, i Interface) error {
 			return fmt.Errorf("ipsec %s: %w", i.Name, err)
 		}
 		return g.tag(ctx, r.SwIfIndex, i.Name)
+	case KindBond:
+		return g.addBond(ctx, i)
 	case KindWireGuard:
 		inst, err := strconv.ParseUint(strings.TrimPrefix(i.Name, "wg"), 10, 32)
 		if err != nil {
@@ -827,6 +840,8 @@ func (g *GoVPP) delInterface(ctx context.Context, i Interface) error {
 		_, err = wg.NewServiceClient(g.conn).WireguardInterfaceDelete(ctx, &wg.WireguardInterfaceDelete{SwIfIndex: sw})
 	case KindIPsec:
 		_, err = ipip.NewServiceClient(g.conn).IpipDelTunnel(ctx, &ipip.IpipDelTunnel{SwIfIndex: sw})
+	case KindBond: // releases the members
+		_, err = bond.NewServiceClient(g.conn).BondDelete(ctx, &bond.BondDelete{SwIfIndex: sw})
 	default: // a device stays in VPP; it is only released
 		_, err = ic.SwInterfaceTagAddDel(ctx, &interfaces.SwInterfaceTagAddDel{IsAdd: false, SwIfIndex: sw})
 	}
@@ -866,7 +881,7 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 		return err
 	}
 	ic := interfaces.NewServiceClient(g.conn)
-	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec { // software interfaces: no hardware MTU
+	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec || i.Kind == KindBond { // software interfaces: no hardware MTU
 		_, err = ic.SwInterfaceSetMtu(ctx, &interfaces.SwInterfaceSetMtu{SwIfIndex: sw, Mtu: []uint32{i.MTU, 0, 0, 0}})
 	} else {
 		_, err = ic.HwInterfaceSetMtu(ctx, &interfaces.HwInterfaceSetMtu{SwIfIndex: sw, Mtu: uint16(i.MTU)})

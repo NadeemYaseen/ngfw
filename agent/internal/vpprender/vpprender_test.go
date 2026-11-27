@@ -62,7 +62,7 @@ func TestCompile(t *testing.T) {
 	for _, p := range probs {
 		codes = append(codes, p.Path+" "+p.Code)
 	}
-	if strings.Join(codes, ",") != "/network/interfaces/3 dataplane.no_port,/network/bonds/0 dataplane.unsupported" {
+	if strings.Join(codes, ",") != "/network/interfaces/3 dataplane.no_port,/network/bonds/0/members/0 dataplane.bad_member" {
 		t.Fatalf("problems: %v", codes)
 	}
 }
@@ -73,6 +73,12 @@ func apply(t *testing.T, fake *FakeDataplane, cfg *appconfig.Config) []Op {
 	if probs.HasErrors() {
 		t.Fatalf("compile: %v", probs)
 	}
+	return applyState(t, fake, want)
+}
+
+// applyState applies a compiled state to the fake and checks that it converged.
+func applyState(t *testing.T, fake *FakeDataplane, want *State) []Op {
+	t.Helper()
 	cur, _ := fake.Dump(context.Background())
 	ops := Diff(cur, want)
 	for _, op := range ops {
