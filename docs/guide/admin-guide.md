@@ -710,9 +710,14 @@ of history per day (unverified; check **System › Overview** and `df -h` after 
 | --- | --- |
 | config | the last commit failed; see System › Configuration |
 | dataplane | the data plane rejected a change; see the message |
+| disk | a filesystem the appliance writes to is at least 90 % full: shorten the history retention (section 9.7) or add disk space |
 | inspection | Suricata passes no traffic: inline traffic is unprotected or blocked |
 | telemetry | the history database cannot be reached; records are buffered on disk |
 | vpp | the data plane is not running |
+
+The **Resources** card shows uptime, load, memory and free disk space. The data plane polls its
+CPU cores continuously, so the load always includes them (a 4-core appliance with 2 data-plane
+workers shows a load of about 2 when idle), and VPP's reserved memory (hugepages) counts as used.
 
 ### 10.2 E-mail notifications
 

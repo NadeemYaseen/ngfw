@@ -105,6 +105,9 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Host resources** (SYS-02): System › Overview shows uptime, load, memory and disk usage, and a
+  new "disk" readiness check fails (and notifies) when a filesystem the appliance writes to is
+  90 % full. Verified on the lab.
 - **DHCP server and DNS resolver actually deployed** (found while testing): the installer did
   not install Kea or Unbound, though the guide documented them. Fixed, with five supporting
   changes:

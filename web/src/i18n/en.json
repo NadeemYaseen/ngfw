@@ -1282,5 +1282,16 @@
   "apps.share": "Share",
   "apps.search": "Filter",
   "apps.topOverTime": "Five largest applications over time",
-  "apps.none": "No traffic in this window."
+  "apps.none": "No traffic in this window.",
+  "overview.resources": "Resources",
+  "overview.resourcesSub": "The appliance host. The data plane polls its CPU cores continuously, so those cores always look busy in the load: that is normal.",
+  "overview.uptime": "Up for",
+  "overview.uptimeDays": "{d} days {h} h",
+  "overview.uptimeHours": "{h} h {m} min",
+  "overview.load": "Load (1 / 5 / 15 min)",
+  "overview.loadOf": "on {n} CPUs",
+  "overview.memory": "Memory",
+  "overview.disk": "Disk",
+  "overview.diskFree": "{free} free of {total}",
+  "overview.used": "used"
 }

@@ -3541,6 +3541,40 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/system/resources": {
+      "get": {
+        "operationId": "system.resources",
+        "summary": "Host resources: uptime, load, memory, hugepages and the filesystems the appliance writes to",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resources"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    },
     "/api/v1/system/restore": {
       "post": {
         "operationId": "system.restore",
@@ -5612,6 +5646,27 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "Disk": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "total_bytes": {
+            "type": "integer"
+          },
+          "used_bytes": {
+            "type": "integer"
+          },
+          "free_bytes": {
+            "type": "integer"
+          },
+          "used_pct": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Duration": {
         "type": "string",
         "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
@@ -7343,6 +7398,46 @@
         "required": [
           "listen_interfaces"
         ]
+      },
+      "Resources": {
+        "properties": {
+          "uptime_seconds": {
+            "type": "number"
+          },
+          "cpus": {
+            "type": "integer"
+          },
+          "load": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 3,
+            "description": "1"
+          },
+          "mem_total_bytes": {
+            "type": "integer"
+          },
+          "mem_available_bytes": {
+            "type": "integer"
+          },
+          "mem_used_pct": {
+            "type": "number"
+          },
+          "hugepages_total": {
+            "type": "integer",
+            "description": "Reserved for the data plane"
+          },
+          "disks": {
+            "items": {
+              "$ref": "#/components/schemas/Disk"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "RestoreResponse": {
         "properties": {

@@ -6,6 +6,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
+	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -226,6 +227,9 @@ func (s *Server) routeTable() []Route {
 				Param{Name: "zone", In: "query", Description: "In or out zone", Schema: map[string]any{"type": "string"}},
 				Param{Name: "verdict", In: "query", Description: "allow, deny, reject or bypass", Schema: map[string]any{"type": "string"}}),
 			Response: SessionPage{}, Handler: s.handleSessionsExplorer},
+		{Method: http.MethodGet, Path: "/api/v1/system/resources", OperationID: "system.resources", Tag: tagSystem, Permission: PermSystemRead,
+			Summary:  "Host resources: uptime, load, memory, hugepages and the filesystems the appliance writes to",
+			Response: sysinfo.Resources{}, Handler: s.handleResources},
 		{Method: http.MethodPost, Path: "/api/v1/diagnostics/ping", OperationID: "diagnostics.ping", Tag: "diagnostics", Permission: PermConfigRead,
 			Summary: "Ping a host from the data plane (the networks behind the data ports, not the management port)",
 			Request: PingRequest{}, Response: ToolOutput{}, Handler: s.handlePing},

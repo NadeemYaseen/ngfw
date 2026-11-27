@@ -149,3 +149,10 @@ func (s *Server) handleCapture(w http.ResponseWriter, r *http.Request, _ *Princi
 	_, _ = w.Write(data)
 	return responded, nil
 }
+
+func (s *Server) handleResources(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
+	if s.opts.Resources == nil {
+		return nil, errf(http.StatusServiceUnavailable, "system.unavailable", "resource information is not available")
+	}
+	return s.opts.Resources()
+}

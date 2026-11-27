@@ -51,6 +51,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/fqdn"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/notify"
+	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/render"
@@ -137,6 +138,10 @@ func run(args []string, stdout, stderr *os.File) int {
 	defer stop()
 
 	checks := health.NewRegistry()
+	// Host resources and the "disk" readiness check (SYS-02): the history database is what
+	// usually fills a disk.
+	resources := sysinfo.New(sysinfo.Options{Paths: []string{"/", cfg.DataDir, "/var/lib/clickhouse", "/var/log"}})
+	checks.Register("disk", resources.Check)
 	hs := health.New(cfg.ListenAddr, log, checks, nil)
 	if err := hs.Listen(); err != nil {
 		log.Error("cannot bind health server", "addr", cfg.ListenAddr, "err", err)
@@ -444,6 +449,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Firewall:        firewall,
 		Notifier:        notifier,
 		Diagnostics:     diag,
+		Resources:       sysinfo.New(sysinfo.Options{Paths: []string{"/", cfg.DataDir, "/var/lib/clickhouse", "/var/log"}}).Read,
 		Rulesets:        rulesets,
 		Central:         link,
 		EngineRoot:      cfg.Renderers.Root,

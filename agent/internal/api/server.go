@@ -32,6 +32,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/support"
+	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/updater"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 )
@@ -76,6 +77,8 @@ type Options struct {
 	Updates Updates
 	// Firewall is the live firewall state (FW-05); nil when the data-plane renderer is off.
 	Firewall FirewallSource
+	// Resources reports host resources (uptime, load, memory, disks); nil: unavailable.
+	Resources func() (*sysinfo.Resources, error)
 	// Diagnostics runs ping, traceroute and packet capture in the data plane (nil: unavailable).
 	Diagnostics Diagnostics
 	// Notifier sends test notification mail (nil: the test endpoint answers unavailable).

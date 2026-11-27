@@ -1,5 +1,6 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Fragment, useState } from 'react'
+import { api } from '../../api/client'
 import { config } from '../../api/endpoints'
 import { useBuildInfo, useConfigStatus, useDataplane, useHealth } from '../../api/hooks'
 import type { DataplaneInterface } from '../../api/types'
@@ -201,8 +202,107 @@ export function Overview() {
           </ul>
         </Card>
       </div>
+      <ResourcesCard />
       <DataplaneCard />
       <p className="gc-note">{t('overview.attribution')}</p>
     </div>
+  )
+}
+
+interface Resources {
+  uptime_seconds: number
+  cpus: number
+  load: [number, number, number]
+  mem_total_bytes: number
+  mem_available_bytes: number
+  mem_used_pct: number
+  hugepages_total: number
+  disks: Array<{
+    path: string
+    total_bytes: number
+    used_bytes: number
+    free_bytes: number
+    used_pct: number
+  }>
+}
+
+function Meter({ pct }: { pct: number }) {
+  const tone =
+    pct >= 90
+      ? 'var(--color-danger, #c62828)'
+      : pct >= 75
+        ? 'var(--color-warning, #b26a00)'
+        : 'var(--color-accent, #0b5bd3)'
+  return (
+    <div
+      role="meter"
+      aria-valuenow={Math.round(pct)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      style={{
+        height: 8,
+        borderRadius: 4,
+        background: 'var(--color-border, #d9dee6)',
+        overflow: 'hidden',
+        marginTop: 4,
+      }}
+    >
+      <div style={{ width: `${Math.min(100, pct)}%`, height: '100%', background: tone }} />
+    </div>
+  )
+}
+
+function uptime(s: number): string {
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  return d > 0 ? t('overview.uptimeDays', { d, h }) : t('overview.uptimeHours', { h, m })
+}
+
+/** Host resources (SYS-02): load, memory and the filesystems the appliance writes to. */
+function ResourcesCard() {
+  const q = useQuery({
+    queryKey: ['system', 'resources'],
+    queryFn: () => api<Resources>('/api/v1/system/resources'),
+    refetchInterval: 30_000,
+    retry: false,
+  })
+  const r = q.data
+  return (
+    <Card title={t('overview.resources')} subtitle={t('overview.resourcesSub')}>
+      {q.isError && <Alert tone="warning">{errorMessage(q.error)}</Alert>}
+      {r && (
+        <dl className="gc-kv">
+          <dt>{t('overview.uptime')}</dt>
+          <dd>{uptime(r.uptime_seconds)}</dd>
+          <dt>{t('overview.load')}</dt>
+          <dd>
+            {r.load.map((l) => l.toFixed(2)).join(' / ')}{' '}
+            <span className="gc-note">{t('overview.loadOf', { n: r.cpus })}</span>
+          </dd>
+          <dt>{t('overview.memory')}</dt>
+          <dd>
+            {formatBytes(r.mem_total_bytes - r.mem_available_bytes)} /{' '}
+            {formatBytes(r.mem_total_bytes)} ({r.mem_used_pct.toFixed(0)} %)
+            <Meter pct={r.mem_used_pct} />
+          </dd>
+          {r.disks.map((d) => (
+            <Fragment key={d.path}>
+              <dt>
+                {t('overview.disk')} <code>{d.path}</code>
+              </dt>
+              <dd>
+                {t('overview.diskFree', {
+                  free: formatBytes(d.free_bytes),
+                  total: formatBytes(d.total_bytes),
+                })}{' '}
+                ({d.used_pct.toFixed(0)} % {t('overview.used')})
+                <Meter pct={d.used_pct} />
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+    </Card>
   )
 }
