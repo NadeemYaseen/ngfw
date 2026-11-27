@@ -105,6 +105,7 @@ type AnalyticsSource interface {
 	Alerts(ctx context.Context, f analytics.Filter) ([]analytics.AlertDetail, error)
 	Clients(ctx context.Context, f analytics.Filter) ([]analytics.ClientStat, error)
 	ClientDetail(ctx context.Context, ip, window string) (*analytics.ClientDetail, error)
+	Applications(ctx context.Context, window string) (*analytics.Applications, error)
 	NATLog(ctx context.Context, f analytics.NATFilter) ([]analytics.NATTranslation, error)
 }
 

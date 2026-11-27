@@ -16,6 +16,11 @@ type fakeAnalytics struct {
 	nat    analytics.NATFilter
 }
 
+func (f *fakeAnalytics) Applications(_ context.Context, window string) (*analytics.Applications, error) {
+	f.window = window
+	return &analytics.Applications{Window: window, Applications: []analytics.AppStat{{App: "TLS.YouTube", Bytes: 9000, Clients: 3}}}, f.err
+}
+
 func (f *fakeAnalytics) NATLog(_ context.Context, nf analytics.NATFilter) ([]analytics.NATTranslation, error) {
 	f.nat = nf
 	if f.err != nil {

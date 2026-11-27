@@ -277,6 +277,22 @@ export interface AnalyticsAlert {
   sid: number
 }
 
+/** One application in a window (UI-07). */
+export interface AnalyticsApplication {
+  app: string
+  category: string
+  bytes: number
+  flows: number
+  clients: number
+}
+
+export interface AnalyticsApplications {
+  window: string
+  generated_at: string
+  applications: AnalyticsApplication[]
+  top: Array<{ name: string; points: Array<[number, number]> }>
+}
+
 export interface AnalyticsDashboard {
   window: string
   generated_at: string

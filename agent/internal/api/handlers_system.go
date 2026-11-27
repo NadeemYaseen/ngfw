@@ -259,6 +259,12 @@ func (s *Server) handleClientsExplorer(_ http.ResponseWriter, r *http.Request, _
 	})
 }
 
+func (s *Server) handleApplications(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		return s.opts.Analytics.Applications(r.Context(), f.Window)
+	})
+}
+
 func (s *Server) handleClientDetail(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	return s.explore(r, func(f analytics.Filter) (any, error) {
 		return s.opts.Analytics.ClientDetail(r.Context(), r.PathValue("ip"), f.Window)

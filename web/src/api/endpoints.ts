@@ -2,6 +2,7 @@ import type { PatchOp } from './appconfig'
 import { api, attachmentName, request } from './client'
 import type {
   AnalyticsAlertDetail,
+  AnalyticsApplications,
   AnalyticsClient,
   AnalyticsClientDetail,
   NATLogPage,
@@ -197,6 +198,8 @@ export const analytics = {
     api<{ alerts: AnalyticsAlertDetail[]; next_before?: number }>(`${base}/analytics/alerts`, {
       query: q,
     }),
+  applications: (window: string) =>
+    api<AnalyticsApplications>(`${base}/analytics/applications`, { query: { window } }),
   natLog: (q: ExplorerQuery) => api<NATLogPage>(`${base}/analytics/nat-log`, { query: q }),
   clients: (q: ExplorerQuery) =>
     api<{ clients: AnalyticsClient[] }>(`${base}/analytics/clients`, { query: q }),

@@ -1274,5 +1274,13 @@
   "diag.captured": "Capture downloaded ({kb} KB).",
   "diag.busy": "Another capture is running; try again when it ends.",
   "diag.captureRole": "Packet capture needs the operator or admin role: captures hold the contents of traffic.",
-  "diag.captureNote": "At most 10,000 packets. Captures contain the contents of the traffic and are recorded in the audit log."
+  "diag.captureNote": "At most 10,000 packets. Captures contain the contents of the traffic and are recorded in the audit log.",
+  "apps.subtitle": "What the network is used for: every application recognised in the traffic, with its volume, connections and clients. Click an application for its sessions.",
+  "apps.unknown": "Not recognised",
+  "apps.sessionsOf": "Sessions of {app}",
+  "apps.category": "Category",
+  "apps.share": "Share",
+  "apps.search": "Filter",
+  "apps.topOverTime": "Five largest applications over time",
+  "apps.none": "No traffic in this window."
 }

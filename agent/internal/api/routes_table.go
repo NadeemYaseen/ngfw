@@ -264,6 +264,10 @@ func (s *Server) routeTable() []Route {
 		{Method: http.MethodPost, Path: "/api/v1/vpn/wireguard/keypair", OperationID: "vpn.wireguard_keypair", Tag: "vpn", Permission: PermConfigWrite, Audit: true,
 			Summary:  "A fresh WireGuard key pair and pre-shared key for a client; nothing is stored",
 			Response: WireGuardKeyPair{}, Handler: s.handleWireGuardKeyPair},
+		{Method: http.MethodGet, Path: "/api/v1/analytics/applications", OperationID: "analytics.applications", Tag: "analytics", Permission: PermAnalyticsRead,
+			Summary:  "Applications in a window: traffic, connections and distinct clients, with the throughput of the five largest over time",
+			Params:   []Param{{Name: "window", In: "query", Description: "15m, 1h, 6h, 24h (default) or 7d", Schema: map[string]any{"type": "string"}}},
+			Response: analytics.Applications{}, Handler: s.handleApplications},
 		{Method: http.MethodGet, Path: "/api/v1/analytics/nat-log", OperationID: "analytics.nat_log", Tag: "analytics", Permission: PermAnalyticsRead, Audit: true,
 			Summary: "NAT translations active in a time range: which inside client used a public address and port (ADR-0039)",
 			Description: "Pairs NAT session create and delete events and adds the destination and client identity of the matching session. " +

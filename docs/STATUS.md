@@ -105,6 +105,8 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Applications page** (UI-07): traffic, share, connections and clients per application, the top
+  five over time, and a drill-down to sessions. With it, no placeholder pages remain.
 - **Diagnostics** (ADR-0045, DIAG-01): ping and traceroute from the data plane, and packet
   capture via VPP pcap trace (host filter, downloaded as pcap, audited), on a Diagnostics page
   that replaces the Forensics placeholder. Lab verified.

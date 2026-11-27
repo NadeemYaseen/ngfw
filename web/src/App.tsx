@@ -30,6 +30,7 @@ import { ApiKeys } from './pages/system/ApiKeys'
 import { Audit } from './pages/system/Audit'
 import { Notifications } from './pages/system/Notifications'
 import { Diagnostics } from './pages/diagnostics/Diagnostics'
+import { Applications } from './pages/explore/Applications'
 import { Backup } from './pages/system/Backup'
 import { CentralLink } from './pages/system/CentralLink'
 import { Configuration } from './pages/system/Configuration'
@@ -71,10 +72,7 @@ export default function App() {
             <Route path="connections" element={<Connections />} />
             <Route path="defaults" element={<Defaults />} />
           </Route>
-          <Route
-            path="applications"
-            element={<Placeholder title={t('nav.applications')} task="UI-07" />}
-          />
+          <Route path="applications" element={<Applications />} />
           <Route path="threats" element={<Threats />} />
           <Route path="clients" element={<Clients />} />
           <Route path="clients/:ip" element={<ClientDetail />} />

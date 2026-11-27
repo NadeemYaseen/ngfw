@@ -240,7 +240,7 @@ The menu on the left:
 | Dashboard | Traffic, applications, clients and alerts at a glance |
 | Network | Interfaces, routes, DHCP, DNS, VPN |
 | Policy | Firewall rules, zones, objects, NAT, IPS profiles, live connections |
-| Applications | Reserved for application statistics (being built) |
+| Applications | The applications used on the network, with volume, connections and clients |
 | Threats | Alerts from Suricata and the state of inspection |
 | Clients | Every client and every connection it made |
 | Diagnostics | Ping, traceroute and packet capture from the data plane |
@@ -570,7 +570,16 @@ The **Dashboard** summarises a time window (15 minutes to 7 days):
 
 ![Dashboard](img/02-dashboard.png)
 
-### 9.2 Live connections
+### 9.2 Applications
+
+**Applications** lists every application recognised in the traffic of the chosen window: data
+volume, share, number of connections and number of clients, with the five largest over time.
+Click an application to see its sessions (who used it, when, to which servers). Encrypted
+tunnels passing through (VPN to elsewhere) and unclassified traffic count as *Not recognised*.
+
+![Applications](img/31-applications.png)
+
+### 9.3 Live connections
 
 **Policy › Connections** lists the connections through NAT **right now**, refreshed every five
 seconds. For each one: the inside client address and port, the **translated** (public) address
@@ -579,7 +588,7 @@ Use the search box to find a client, a port or a destination.
 
 ![Live connections with their NAT translation](img/12-connections.png)
 
-### 9.3 Clients
+### 9.4 Clients
 
 **Clients** lists every address seen in the selected period, with:
 
@@ -598,7 +607,7 @@ Use the search box to find a client, a port or a destination.
 
 ![Client details](img/22-client-detail.png)
 
-### 9.4 Sessions: the connection log
+### 9.5 Sessions: the connection log
 
 **Clients › Sessions** is the searchable log of connections. Each row is one connection:
 
@@ -633,7 +642,7 @@ Typical questions it answers:
 
 ![Sessions with the public address and the rule](img/14b-sessions-public.png)
 
-### 9.5 NAT log: who used a public address
+### 9.6 NAT log: who used a public address
 
 All LAN clients reach the Internet behind the firewall's public address. When someone outside
 reports an incident, they can only name that public address, a port and a time. For example: an
@@ -676,7 +685,7 @@ Notes:
   target under `system.logging.remote` in **Network › Advanced** (one message per translation
   created or removed; high volume).
 
-### 9.6 Retention
+### 9.7 Retention
 
 Connection records are kept for the days set at installation:
 
@@ -719,6 +728,8 @@ mail**, check that it arrives, then save and commit.
 
 A change must last 30 seconds before it is mailed, events are collected into one mail per minute,
 and at most 12 mails are sent an hour, so a flapping link does not flood your mailbox.
+
+![E-mail notifications](img/33-notifications.png)
 
 ### 10.3 Backups
 
@@ -768,6 +779,8 @@ passwords removed, for Gencore support.
   those from or to one address, and downloads them as a `.pcap` file for Wireshark. It needs the
   operator or admin role. Captures contain traffic, so each one is recorded in the audit log.
 
+![Diagnostics: ping and packet capture](img/32-diagnostics.png)
+
 ## 11. Troubleshooting
 
 | Symptom | Check |
@@ -807,8 +820,7 @@ This is the first release for your site. Known limits, with work planned:
 - **No high availability (second appliance)** yet.
 - **Updates** are applied by running the installer of the new bundle (10.5); there is no
   one-click update yet.
-- The **Applications** page is a placeholder; continuous, policy-driven packet recording is
-  planned (Diagnostics offers on-demand capture).
+- Continuous, policy-driven packet recording is planned; Diagnostics offers on-demand capture.
 - Throughput figures in 2.1 are from virtual machines; your hardware will differ.
 
 ## 13. Command reference

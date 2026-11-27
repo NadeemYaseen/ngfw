@@ -2,6 +2,7 @@
 //   SET=demo: a populated appliance (tools/demo/demo-a.sh up; traffic, apps, ids)
 //   SET=fresh: an appliance right after tools/install/install.sh
 //   SET=vpn: the VPN page of an appliance with a WireGuard tunnel
+//   SET=pages: the Applications, Diagnostics and Notifications pages
 //   SET=nat: the NAT log of an appliance with NAT traffic (NAT_PUBLIC = its public address)
 // Run (Playwright's image; documentation tooling only):
 //   docker run --rm --network host -v "$PWD:/w" -e SET=demo -e UI=http://127.0.0.1:18082 \
@@ -60,6 +61,15 @@ if (SET === 'fresh') {
   await page.getByRole('button', { name: 'Discard' }).click()
   const confirm = page.getByRole('dialog').getByRole('button', { name: /Discard/ })
   if (await confirm.count()) await confirm.click()
+} else if (SET === 'pages') {
+  // Applications (UI-07), Diagnostics (ADR-0045) and Notifications (ADR-0044).
+  await login()
+  await shot('31-applications', '/applications?window=24h', { wait: 'Five largest', full: true })
+  await page.goto(UI + '/forensics', { waitUntil: 'networkidle' })
+  await page.getByLabel('Host or address').fill('10.2.0.10')
+  await page.getByRole('button', { name: 'Ping' }).click()
+  await shot('32-diagnostics', null, { wait: 'packet loss', full: true })
+  await shot('33-notifications', '/system/notifications', { wait: 'E-mail notifications' })
 } else if (SET === 'nat') {
   // NAT log (ADR-0039) on an appliance with NAT traffic: one public address, recent time.
   await login()
