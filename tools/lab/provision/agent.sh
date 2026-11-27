@@ -80,6 +80,7 @@ mkdir -p /etc/systemd/system/vpp.service.d
 cat > /etc/systemd/system/vpp.service.d/10-gencore-netns.conf <<'EOF'
 [Service]
 ExecStartPre=-/usr/bin/ip netns add dataplane
+ExecStartPre=/usr/bin/ip netns exec dataplane ip link set lo up
 EOF
 systemctl daemon-reload
 log "restarting VPP without the static lab config"

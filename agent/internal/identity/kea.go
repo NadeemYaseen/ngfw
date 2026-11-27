@@ -47,7 +47,7 @@ type Subnet struct {
 
 // KeaOptions configures the lease source.
 type KeaOptions struct {
-	// Socket is Kea's control socket (default /run/gencore/kea4-ctrl.sock, as rendered).
+	// Socket is Kea's control socket (default /run/kea/kea4-ctrl-socket, as rendered).
 	Socket string
 	// Interval between polls (default 30 s).
 	Interval time.Duration
@@ -75,7 +75,7 @@ type KeaLeases struct {
 // NewKeaLeases creates the source.
 func NewKeaLeases(opts KeaOptions) *KeaLeases {
 	if opts.Socket == "" {
-		opts.Socket = "/run/gencore/kea4-ctrl.sock"
+		opts.Socket = "/run/kea/kea4-ctrl-socket"
 	}
 	if opts.Interval <= 0 {
 		opts.Interval = 30 * time.Second

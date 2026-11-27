@@ -105,6 +105,21 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **DHCP server and DNS resolver actually deployed** (found while testing): the installer did
+  not install Kea or Unbound, though the guide documented them. Fixed, with five supporting
+  changes:
+  - the installer installs both, running them in the data-plane namespace through systemd
+    drop-ins and bringing the namespace loopback up;
+  - state moved to the packages' AppArmor-permitted paths (/var/lib/kea, /run/kea,
+    /run/unbound.ctl, /var/lib/unbound/rpz), with the Kea config group-readable by `_kea`;
+  - the AppArmor override and the namespace let `kea-dhcp4 -t` validate the rendered
+    configuration;
+  - the ACL preamble admits DHCP-server traffic (68→67 in, 67→68 out);
+  - after a VPP restart the agent restarts Kea and Unbound on the recreated linux-cp interfaces.
+  - Lab: a LAN client gets a lease, before and after a VPP restart, and the resolver answers.
+- **Regression fixed:** NAT event logging used IPFIX observation domain 2, which gdpi already uses
+  with another source port, so VPP refused gdpi's stream and application records stopped. NAT
+  events now use domain 3, and a test pins the assignments (ADR-0039 addendum).
 - **Applications page** (UI-07): traffic, share, connections and clients per application, the top
   five over time, and a drill-down to sessions. With it, no placeholder pages remain.
 - **Diagnostics** (ADR-0045, DIAG-01): ping and traceroute from the data plane, and packet

@@ -92,3 +92,21 @@ postNAPTSourceTransportPort, ingressVRFID. Destination fields are not included f
 - Follow-up:
   - upstream the inverted `nat_ipfix_logging_enabled()` to VPP (needs a Gerrit account);
   - syslog/SIEM forwarding of NAT events (TEL-11).
+
+## Addendum 2026-11-27: observation domain 3
+
+NAT events first used observation domain 2 with source port 4741. gdpi already exports its
+application records on domain 2, port 4740 (ADR-0032). VPP's IPFIX exporter allows one source
+port per observation domain, so whichever stream registered second was refused. On the lab, gdpi's
+application export failed ("IPFIX report not added: -7") from the NAT-logging change until this
+fix, and flows were recorded without applications.
+
+NAT events now use observation domain 3 (port 4741). The domains in use are:
+
+| Domain | Stream | Source port |
+| --- | --- | --- |
+| 1 | flowprobe | VPP default |
+| 2 | gdpi | 4740 |
+| 3 | NAT events | 4741 |
+
+A test pins these values.

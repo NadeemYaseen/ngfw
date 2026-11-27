@@ -91,7 +91,8 @@ export DEBIAN_FRONTEND=noninteractive
 # --- packages ------------------------------------------------------------------------------
 log "installing packages (Debian's dependencies come from the configured apt sources)"
 apt-get update -qq
-apt-get install -y -qq curl ca-certificates gnupg python3 driverctl pciutils iproute2 iputils-ping traceroute >/dev/null
+apt-get install -y -qq curl ca-certificates gnupg python3 driverctl pciutils iproute2 iputils-ping traceroute \
+  kea-dhcp4-server unbound >/dev/null
 # vpp-dbg, vpp-dev and the dev headers are for building plugins, not for running.
 mapfile -t debs < <(ls "$here"/debs/*.deb | grep -vE '/(vpp-dbg|vpp-dev|libvppinfra-dev|vpp-plugin-devtools)_')
 apt-get install -y -qq --reinstall "${debs[@]}" >/dev/null || die "package installation failed"
@@ -203,7 +204,31 @@ mkdir -p /var/log/vpp /etc/systemd/system/vpp.service.d
 cat > /etc/systemd/system/vpp.service.d/10-gencore-netns.conf <<'EOF'
 [Service]
 ExecStartPre=-/usr/bin/ip netns add dataplane
+# Services in the namespace (DNS resolver, DHCP server) bind loopback addresses too.
+ExecStartPre=/usr/bin/ip netns exec dataplane ip link set lo up
 EOF
+# The DHCP server (Kea) and the DNS resolver (Unbound) serve the LAN, so they run in the
+# data-plane namespace where the LAN addresses are. The agent writes their configuration and
+# starts them only when Network > DHCP or DNS resolver is configured.
+for u in kea-dhcp4-server unbound; do
+  mkdir -p /etc/systemd/system/$u.service.d
+  cat > /etc/systemd/system/$u.service.d/10-gencore-netns.conf <<'UNIT'
+[Unit]
+After=vpp.service
+
+[Service]
+NetworkNamespacePath=/run/netns/dataplane
+UNIT
+  systemctl disable --now $u >/dev/null 2>&1 || true
+done
+install -d -o unbound -g unbound -m 0750 /var/lib/unbound/rpz
+# Debian's AppArmor profile confines kea-dhcp4; the agent checks a rendered configuration
+# (kea-dhcp4 -t) in its staging directory before applying it.
+if [ -d /etc/apparmor.d/local ]; then
+  printf '# Gencore: let the agent validate rendered configurations (kea-dhcp4 -t)\n/tmp/gencore-render-*/** r,\n' \
+    > /etc/apparmor.d/local/usr.sbin.kea-dhcp4
+  apparmor_parser -r /etc/apparmor.d/usr.sbin.kea-dhcp4 2>/dev/null || true
+fi
 systemctl daemon-reload
 systemctl stop gencore-agent 2>/dev/null || true
 systemctl enable vpp >/dev/null 2>&1

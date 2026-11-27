@@ -449,14 +449,18 @@ func (c *fwCompiler) preamble(table uint32, input bool) []ACLRule {
 	any := []netip.Prefix{all4, all6}
 	own := normalise(c.own[table])
 	var r []ACLRule
+	// DHCP in both directions: the appliance is a DHCP client on some interfaces (replies 67→68
+	// in, requests 68→67 out) and a DHCP server on others (broadcast requests 68→67 in, offers
+	// 67→68 out; lab, 2026-11-27).
+	dhcp := []service{{protoUDP, PortRange{67, 67}, PortRange{68, 68}}, {protoUDP, PortRange{68, 68}, PortRange{67, 67}}}
 	if input {
 		r = emit(r, ACLPermit, any, own, anyService)
 		r = emit(r, ACLPermit, any, []netip.Prefix{linkLocalMcast4, linkLocalMcast6}, anyService)
-		r = emit(r, ACLPermit, []netip.Prefix{all4}, []netip.Prefix{all4}, []service{{protoUDP, PortRange{67, 67}, PortRange{68, 68}}})
+		r = emit(r, ACLPermit, []netip.Prefix{all4}, []netip.Prefix{all4}, dhcp)
 	} else {
 		r = emit(r, ACLPermit, own, any, anyService)
 		r = emit(r, ACLPermit, any, []netip.Prefix{linkLocalMcast4, linkLocalMcast6}, anyService)
-		r = emit(r, ACLPermit, []netip.Prefix{all4}, []netip.Prefix{all4}, []service{{protoUDP, PortRange{68, 68}, PortRange{67, 67}}})
+		r = emit(r, ACLPermit, []netip.Prefix{all4}, []netip.Prefix{all4}, dhcp)
 	}
 	r = emit(r, ACLPermit, []netip.Prefix{all6}, []netip.Prefix{all6}, []service{{protoICMP6, PortRange{133, 137}, PortRange{0, 255}}})
 	return r

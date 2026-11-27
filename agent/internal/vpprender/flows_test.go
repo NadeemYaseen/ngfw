@@ -50,3 +50,13 @@ func TestFlowExport(t *testing.T) {
 		t.Fatalf("disabled: %+v", st.Flows)
 	}
 }
+
+// TestIPFIXStreamsDistinct: every IPFIX stream VPP exports to the collector has its own
+// observation domain and source port; VPP refuses a second port for one domain (ADR-0039
+// addendum). gdpi's stream is fixed in its C source (domain 2, port 4740).
+func TestIPFIXStreamsDistinct(t *testing.T) {
+	const gdpiDomain, gdpiPort = 2, 4740
+	if NATLogDomain == 1 || NATLogDomain == gdpiDomain || NATLogSrcPort == gdpiPort || NATLogSrcPort == ExportPort {
+		t.Fatalf("NAT event stream domain %d port %d collides with flowprobe (1) or gdpi (%d/%d)", NATLogDomain, NATLogSrcPort, gdpiDomain, gdpiPort)
+	}
+}

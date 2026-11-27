@@ -18,9 +18,12 @@ type Kea struct {
 	ConfigPath string
 	// HookDir holds Kea hook libraries (default /usr/lib/x86_64-linux-gnu/kea/hooks).
 	HookDir string
-	// LeaseFile defaults to /data/gencore/kea/dhcp4.leases.
+	// LeaseFile defaults to /var/lib/kea/kea-leases4.csv. Kea runs as _kea under Debian's
+	// AppArmor profile, which allows only its own lease, socket and log paths (lab, 2026-11-27).
 	LeaseFile string
-	// ControlSocket defaults to /run/gencore/kea4-ctrl.sock (lease events for TEL-05).
+	// Netns is the network namespace the server runs in (the data plane's); "" = the agent's.
+	Netns string
+	// ControlSocket defaults to /run/kea/kea4-ctrl-socket (lease events for TEL-05).
 	ControlSocket string
 }
 
@@ -79,11 +82,11 @@ func (k Kea) Render(c *Context) (*Output, error) {
 	}
 	leaseFile := k.LeaseFile
 	if leaseFile == "" {
-		leaseFile = "/data/gencore/kea/dhcp4.leases"
+		leaseFile = "/var/lib/kea/kea-leases4.csv"
 	}
 	ctrl := k.ControlSocket
 	if ctrl == "" {
-		ctrl = "/run/gencore/kea4-ctrl.sock"
+		ctrl = "/run/kea/kea4-ctrl-socket"
 	}
 	resolverOn := map[string]bool{}
 	if r := c.Config.Network.DNS.Resolver; r != nil {
@@ -195,10 +198,14 @@ func (k Kea) Render(c *Context) (*Output, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Output{Enabled: true, Files: []File{{Path: k.path(), Content: append(b, '\n'), Mode: 0o640}}}, nil
+	return &Output{Enabled: true, Files: []File{{Path: k.path(), Content: append(b, '\n'), Mode: 0o640, Group: "_kea"}}}, nil
 }
 
-// Validate implements Engine (kea-dhcp4 -t).
+// Validate implements Engine (kea-dhcp4 -t). Kea checks that the subnets' interfaces exist, so
+// the check runs in the namespace the server runs in (Netns).
 func (k Kea) Validate(ctx context.Context, run Runner, root string, _ *Output) error {
+	if k.Netns != "" {
+		return runValidator(ctx, run, "ip", "netns", "exec", k.Netns, "kea-dhcp4", "-t", filepath.Join(root, k.path()))
+	}
 	return runValidator(ctx, run, "kea-dhcp4", "-t", filepath.Join(root, k.path()))
 }

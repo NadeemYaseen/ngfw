@@ -717,6 +717,12 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			log.Error("reconciling VPP after connect failed", "err", err)
 		} else {
 			log.Info("VPP reconciled after connect", "operations", len(ops))
+			// A VPP restart recreates the linux-cp interfaces; services in the data-plane
+			// namespace bound to the old ones (Kea's raw sockets, Unbound's listeners) must
+			// restart to bind the new ones (lab, 2026-11-27). try-restart leaves stopped units.
+			if slices.ContainsFunc(ops, func(o vpprender.Op) bool { return o.Kind == vpprender.OpAddLCP }) {
+				go restartNetnsServices(log)
+			}
 		}
 	})
 	checks.Register("dataplane", func(context.Context) error {
@@ -837,8 +843,10 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 	return render.New(render.Options{
 		Engines: []render.Engine{
 			render.FRR{},
-			render.Kea{HookDir: cfg.Renderers.KeaHookDir, LeaseFile: filepath.Join(cfg.DataDir, "kea", "dhcp4.leases")},
-			render.Unbound{RPZDir: filepath.Join(cfg.DataDir, "rpz")},
+			// Kea (_kea) and Unbound (unbound) keep their state in their packages' directories, which
+			// Debian's AppArmor profiles allow.
+			render.Kea{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns},
+			render.Unbound{RPZDir: "/var/lib/unbound/rpz"},
 			// IPsec is negotiated by VPP's IKEv2 plugin (ADR-0042); the strongSwan renderer is kept
 			// for reference but not run.
 			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, AlertDir: alertSpoolDir(cfg), Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
@@ -1687,4 +1695,18 @@ func (d diagnosticsSource) Capture(ctx context.Context, c api.CaptureRequest) ([
 		return nil, api.ErrCaptureBusy
 	}
 	return data, err
+}
+
+// netnsServices run in the data-plane namespace and bind its interfaces.
+var netnsServices = []string{"kea-dhcp4-server.service", "unbound.service"}
+
+func restartNetnsServices(log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for _, u := range netnsServices {
+		if out, err := exec.CommandContext(ctx, "systemctl", "try-restart", u).CombinedOutput(); err != nil {
+			log.Warn("restarting a data-plane service after VPP restart failed", "unit", u, "err", err, "output", strings.TrimSpace(string(out)))
+		}
+	}
+	log.Info("data-plane services restarted on the new linux-cp interfaces", "units", netnsServices)
 }

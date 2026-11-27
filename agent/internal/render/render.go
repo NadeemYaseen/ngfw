@@ -21,7 +21,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +36,9 @@ type File struct {
 	Path    string
 	Content []byte
 	Mode    os.FileMode
+	// Group owns the file when set, so a service running as its own user can read a file that is
+	// not world-readable (Kea runs as _kea). Ignored when the group does not exist.
+	Group string
 }
 
 // Output is what an engine renders for one configuration.
@@ -230,6 +235,13 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 			out.Applied()
 		}
 	}
+	// Ownership is enforced even when the content is unchanged (a file written by an earlier
+	// version may lack the group).
+	defer func() {
+		for _, f := range out.Files {
+			setGroup(filepath.Join(p.opts.Root, f.Path), f.Group)
+		}
+	}()
 	if len(changed) == 0 {
 		// Files match; make sure the engine runs (idempotent start).
 		act, verb := p.opts.Services.Start, "start"
@@ -285,8 +297,23 @@ func writeFiles(root string, files []File) error {
 		if err := writeAtomic(full, f.Content, mode); err != nil {
 			return err
 		}
+		setGroup(full, f.Group)
 	}
 	return nil
+}
+
+// setGroup gives a file to a group (best effort: the group may not exist, e.g. in tests).
+func setGroup(path, group string) {
+	if group == "" {
+		return
+	}
+	g, err := user.LookupGroup(group)
+	if err != nil {
+		return
+	}
+	if gid, err := strconv.Atoi(g.Gid); err == nil {
+		_ = os.Chown(path, -1, gid)
+	}
 }
 
 func writeAtomic(path string, data []byte, mode os.FileMode) error {

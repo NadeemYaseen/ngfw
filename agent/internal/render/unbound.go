@@ -114,7 +114,8 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 	}
 	w("remote-control:")
 	w("  control-enable: yes")
-	w("  control-interface: /run/gencore/unbound-ctrl.sock")
+	// Debian's AppArmor profile for unbound allows this control socket path.
+	w("  control-interface: /run/unbound.ctl")
 	seenRPZ := map[string]bool{}
 	for _, z := range r.RPZ {
 		name, err := tokDNSName(z.Name)

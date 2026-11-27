@@ -315,8 +315,10 @@ const (
 	exportTapID   = 4090
 	exportPathMTU = 1450
 	// NATLogDomain and NATLogSrcPort identify the NAT event stream (ADR-0039): its own
-	// observation domain, so its template ids never collide with flowprobe's (domain 1).
-	NATLogDomain  = 2
+	// observation domain, so its template ids never collide with flowprobe's (domain 1) or
+	// gdpi's (domain 2, port 4740: VPP refuses a second source port for one domain, which broke
+	// gdpi's export while NAT logging used domain 2; lab, 2026-11-27).
+	NATLogDomain  = 3
 	NATLogSrcPort = 4741
 )
 
