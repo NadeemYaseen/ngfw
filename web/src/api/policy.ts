@@ -48,9 +48,14 @@ export interface AppObject {
   categories?: string[]
 }
 
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
+
+/** A weekly window (local time; end before start wraps midnight) or a one-off window. */
 export interface Schedule {
   name: string
   description?: string
+  recurring?: { days: Weekday[]; start: string; end: string }
+  absolute?: { start: string; end: string }
 }
 
 export interface Rule {

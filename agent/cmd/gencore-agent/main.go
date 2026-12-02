@@ -706,6 +706,27 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		}
 	})
 	go func() {
+		// Time-based rules (ADR-0049): re-apply when a schedule starts or ends. Checked every 30 s,
+		// so a rule takes effect within half a minute of its window.
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		last := r.ActiveSchedules(time.Now())
+		for range t.C {
+			now := r.ActiveSchedules(time.Now())
+			if now == last {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+			if ops, err := r.Resync(ctx); err != nil {
+				log.Warn("applying a schedule change failed", "err", err)
+			} else {
+				log.Info("schedule changed; time-based rules updated", "active", now, "operations", len(ops))
+				last = now
+			}
+			cancel()
+		}
+	}()
+	go func() {
 		// Learned routes change with the peers: re-read every 30 s and update the zones' address
 		// sets when they change. Before the first read the sets have no learned prefixes.
 		t := time.NewTicker(30 * time.Second)

@@ -6,7 +6,9 @@ import type {
   AppObject,
   Policy,
   Protocol,
+  Schedule,
   ServiceObject,
+  Weekday,
 } from '../../api/policy'
 import {
   Alert,
@@ -63,6 +65,11 @@ export function Objects() {
           id: 'app',
           label: t('policy.appObjects'),
           content: <AppObjects policy={data.policy} problems={data.problems} />,
+        },
+        {
+          id: 'sched',
+          label: t('policy.schedules'),
+          content: <ScheduleObjects policy={data.policy} problems={data.problems} />,
         },
       ]}
     />
@@ -766,6 +773,284 @@ function AppDialog({
           placeholder="Streaming"
           hint={t('policy.appCategoriesHint')}
         />
+        <Input
+          label={t('network.description')}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={128}
+        />
+      </div>
+    </Dialog>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------
+
+const WEEKDAYS: Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+const HHMM = /^([01][0-9]|2[0-3]):[0-5][0-9]$/
+
+/** "Mon–Fri 09:00–17:00", or the one-off window. */
+function describeSchedule(s: Schedule): string {
+  if (s.recurring) {
+    const days = s.recurring.days.map((d) => t(`policy.day.${d}`)).join(', ')
+    return `${days} ${s.recurring.start}–${s.recurring.end}`
+  }
+  if (s.absolute) return `${s.absolute.start} – ${s.absolute.end}`
+  return ''
+}
+
+function scheduleRefs(policy: Policy, name: string): number {
+  return policy.rules.filter((r) => r.schedule === name).length
+}
+
+function ScheduleObjects({ policy, problems }: { policy: Policy; problems: Problems }) {
+  const canEdit = useCanEdit()
+  const [editing, setEditing] = useState<{ index: number; obj: Schedule } | 'new' | null>(null)
+  const del = useSave()
+  const list = policy.schedules ?? []
+  const rows = list.map((obj, index) => ({ index, obj }))
+  const columns: Column<(typeof rows)[number]>[] = [
+    {
+      id: 'name',
+      header: t('network.name'),
+      accessor: (r) => r.obj.name,
+      sortable: true,
+      cell: (r) => <span className="mono">{r.obj.name}</span>,
+    },
+    { id: 'when', header: t('policy.when'), accessor: (r) => describeSchedule(r.obj) },
+    {
+      id: 'refs',
+      header: t('policy.usedBy'),
+      accessor: (r) => scheduleRefs(policy, r.obj.name),
+      numeric: true,
+    },
+    {
+      id: 'problems',
+      header: '',
+      accessor: () => '',
+      cell: (r) => (
+        <RowProblems problems={problemsUnder(problems, ptr('policy', 'schedules', r.index))} />
+      ),
+    },
+    {
+      id: 'ops',
+      header: t('table.action'),
+      accessor: () => '',
+      cell: (r) => {
+        const refs = scheduleRefs(policy, r.obj.name)
+        return (
+          canEdit && (
+            <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+              <Button
+                size="sm"
+                onClick={() => setEditing(r)}
+                aria-label={t('network.editNamed', { name: r.obj.name })}
+              >
+                {t('network.edit')}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={refs > 0}
+                title={refs > 0 ? t('policy.inUse', { n: refs }) : undefined}
+                aria-label={t('network.deleteNamed', { name: r.obj.name })}
+                onClick={() =>
+                  del.save([
+                    {
+                      op: 'test',
+                      path: ptr('policy', 'schedules', r.index, 'name'),
+                      value: r.obj.name,
+                    },
+                    { op: 'remove', path: ptr('policy', 'schedules', r.index) },
+                  ])
+                }
+              >
+                {t('common.delete')}
+              </Button>
+            </span>
+          )
+        )
+      },
+    },
+  ]
+  return (
+    <div className="gc-stack">
+      {del.error && <Alert tone="danger">{del.error}</Alert>}
+      <Card
+        title={t('policy.schedules')}
+        subtitle={t('policy.schedulesSub')}
+        actions={
+          canEdit && (
+            <Button size="sm" variant="primary" onClick={() => setEditing('new')}>
+              {t('policy.addSchedule')}
+            </Button>
+          )
+        }
+      >
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(r) => r.obj.name}
+          caption={t('policy.schedules')}
+          emptyMessage={t('policy.noObjects')}
+        />
+      </Card>
+      {editing && (
+        <ScheduleDialog
+          current={editing === 'new' ? null : editing}
+          names={list.map((o) => o.name)}
+          hasList={!!policy.schedules}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function ScheduleDialog({
+  current,
+  names,
+  hasList,
+  onClose,
+}: {
+  current: { index: number; obj: Schedule } | null
+  names: string[]
+  hasList: boolean
+  onClose: () => void
+}) {
+  const o = current?.obj
+  const [name, setName] = useState(o?.name ?? '')
+  const [kind, setKind] = useState<'weekly' | 'once'>(o?.absolute ? 'once' : 'weekly')
+  const [days, setDays] = useState<string[]>(
+    o?.recurring?.days ?? ['mon', 'tue', 'wed', 'thu', 'fri'],
+  )
+  const [start, setStart] = useState(o?.recurring?.start ?? '09:00')
+  const [end, setEnd] = useState(o?.recurring?.end ?? '17:00')
+  const [from, setFrom] = useState(o?.absolute?.start ?? '')
+  const [to, setTo] = useState(o?.absolute?.end ?? '')
+  const [description, setDescription] = useState(o?.description ?? '')
+  const { save, busy, error } = useSave(onClose)
+  const dup = !current && names.includes(name)
+  const fromDate = Date.parse(from)
+  const toDate = Date.parse(to)
+  const weeklyOk = days.length > 0 && HHMM.test(start) && HHMM.test(end)
+  const onceOk = !Number.isNaN(fromDate) && !Number.isNaN(toDate) && toDate > fromDate
+  const ok = NAME_RE.test(name) && !dup && (kind === 'weekly' ? weeklyOk : onceOk)
+
+  const submit = () => {
+    const obj: Schedule = compact({
+      name,
+      description: description.trim() || undefined,
+      recurring:
+        kind === 'weekly'
+          ? { days: WEEKDAYS.filter((d) => days.includes(d)), start, end }
+          : undefined,
+      absolute:
+        kind === 'once'
+          ? { start: new Date(fromDate).toISOString(), end: new Date(toDate).toISOString() }
+          : undefined,
+    })
+    if (current) {
+      save([
+        {
+          op: 'test',
+          path: ptr('policy', 'schedules', current.index, 'name'),
+          value: current.obj.name,
+        },
+        { op: 'replace', path: ptr('policy', 'schedules', current.index), value: obj },
+      ])
+    } else {
+      save([
+        hasList
+          ? { op: 'add', path: '/policy/schedules/-', value: obj }
+          : { op: 'add', path: '/policy/schedules', value: [obj] },
+      ])
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={current ? t('network.editNamed', { name: current.obj.name }) : t('policy.addSchedule')}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" onClick={submit} disabled={busy || !ok}>
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <div className="gc-form__row">
+          <Input
+            label={t('network.name')}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            disabled={!!current}
+            error={
+              !current && name && (!NAME_RE.test(name) || dup) ? t('policy.nameBad') : undefined
+            }
+          />
+          <Select
+            label={t('policy.scheduleKind')}
+            value={kind}
+            onChange={(e) => setKind(e.target.value as 'weekly' | 'once')}
+            options={[
+              { value: 'weekly', label: t('policy.scheduleWeekly') },
+              { value: 'once', label: t('policy.scheduleOnce') },
+            ]}
+          />
+        </div>
+        {kind === 'weekly' ? (
+          <>
+            <CheckList
+              label={t('policy.days')}
+              options={WEEKDAYS.map((d) => ({ value: d, label: t(`policy.day.${d}`) }))}
+              value={days}
+              onChange={setDays}
+            />
+            <div className="gc-form__row">
+              <Input
+                label={t('policy.from')}
+                value={start}
+                onChange={(e) => setStart(e.target.value)}
+                placeholder="09:00"
+                error={start && !HHMM.test(start) ? t('policy.hhmm') : undefined}
+              />
+              <Input
+                label={t('policy.until')}
+                value={end}
+                onChange={(e) => setEnd(e.target.value)}
+                placeholder="17:00"
+                hint={t('policy.untilHint')}
+                error={end && !HHMM.test(end) ? t('policy.hhmm') : undefined}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="gc-form__row">
+            <Input
+              label={t('policy.from')}
+              type="datetime-local"
+              value={from.slice(0, 16)}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+            <Input
+              label={t('policy.until')}
+              type="datetime-local"
+              value={to.slice(0, 16)}
+              onChange={(e) => setTo(e.target.value)}
+              error={from && to && !onceOk ? t('policy.untilAfter') : undefined}
+            />
+          </div>
+        )}
+        <p className="gc-note">{t('policy.scheduleNote')}</p>
         <Input
           label={t('network.description')}
           value={description}

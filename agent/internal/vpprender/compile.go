@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
@@ -53,6 +54,8 @@ func CompileWithSecrets(cfg *appconfig.Config, ports map[string]Port, secret Sec
 // CompileOptions are the outside inputs of a compile.
 type CompileOptions struct {
 	Secret SecretFunc
+	// Now is the time schedules are evaluated at (time-based rules); zero means time.Now.
+	Now time.Time
 	// Learned are the routes FRR learned (BGP, OSPF) in the default table: their prefixes join
 	// the zone of their egress interface (ADR-0048).
 	Learned []LearnedRoute
@@ -67,6 +70,10 @@ type CompileOptions struct {
 // CompileWith compiles with the given outside inputs.
 func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions) (*State, appconfig.Problems) {
 	secret := o.Secret
+	if o.Now.IsZero() {
+		o.Now = time.Now()
+	}
+	cfg = withSchedules(cfg, o.Now)
 	st := NewState()
 	var probs appconfig.Problems
 	if cfg == nil {

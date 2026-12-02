@@ -268,9 +268,6 @@ func (c *fwCompiler) checkUnsupported() {
 		if len(r.Users) > 0 {
 			refuse("users", "user matching")
 		}
-		if r.Schedule != "" {
-			refuse("schedule", "schedules")
-		}
 		// Stage 1 inspects the rule's zones through gsteer: copy for ids mode, inline for ips mode
 		// (ADR-0035); without gsteer ids mode falls back to the SPAN mirror (ADR-0033).
 		if r.IPSProfile != "" {

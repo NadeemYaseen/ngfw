@@ -105,6 +105,11 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Time-based rules** (FW-01 schedules, ADR-0049): rules with a schedule were refused; now the
+  agent evaluates schedules (weekly, wrapping midnight, or one-off; appliance time zone),
+  compiles a rule outside its window as disabled and re-applies within 30 s when a window opens
+  or closes. Policy › Objects › Schedules. Lab: a rule's window opening unblocked the client
+  24 s later without a commit.
 - **Fresh-install test of the 0.0.1 bundle** (`tools/lab/fresh-install.sh`): the appliance VM
   is rebuilt as plain Debian 13 (`LAB_PLAIN_APPLIANCE=1`: none of the lab's kernel arguments),
   the bundle is verified, installed with the installer, rebooted when it asks, and the smoke

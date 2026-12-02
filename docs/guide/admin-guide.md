@@ -539,8 +539,16 @@ A rule has:
 | Applications | application groups; the rule then applies only to those applications |
 | Action | allow, deny or reject |
 | IPS profile | inspect the traffic this rule allows (section 8) |
+| Schedule | when the rule applies; empty means always |
 
 ![Editing a rule](img/06-rule-edit.png)
+
+**Rules that apply at certain times.** Create a schedule under **Policy › Objects ›
+Schedules**: weekly (days, and from–until in the appliance's time zone; an *until* earlier than
+*from* runs past midnight) or once (a date range). Then select it as the rule's **Schedule**.
+Outside its window the rule does not apply. The change takes effect within 30 seconds of the
+window opening or closing; connections already open when a window closes continue until they
+end.
 
 **Blocking an application.** Create an application group (for example *streaming* with NetFlix
 and YouTube), then a rule *from lan to wan*, *Applications: streaming*, *deny*, and move it

@@ -324,6 +324,33 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('adds a weekly schedule on the Schedules tab', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('tab', { name: 'Schedules' }))
+    await user.click(await screen.findByRole('button', { name: 'Add schedule' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'night')
+    // Weekdays are preselected; keep only Friday, and wrap midnight.
+    for (const d of ['Mon', 'Tue', 'Wed', 'Thu']) await user.click(within(dialog).getByLabelText(d))
+    await user.clear(within(dialog).getByLabelText('From'))
+    await user.type(within(dialog).getByLabelText('From'), '22:00')
+    await user.clear(within(dialog).getByLabelText(/^Until/))
+    await user.type(within(dialog).getByLabelText(/^Until/), '06')
+    expect(within(dialog).getByRole('button', { name: 'Save to candidate' })).toBeDisabled()
+    await user.type(within(dialog).getByLabelText(/^Until/), ':00')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/policy/schedules',
+        value: [{ name: 'night', recurring: { days: ['fri'], start: '22:00', end: '06:00' } }],
+      },
+    ])
+  })
+
   it('adds an inline IPS profile, creating the security section', async () => {
     const patches = setup()
     const user = userEvent.setup()

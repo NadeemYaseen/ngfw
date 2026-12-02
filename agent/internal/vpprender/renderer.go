@@ -341,3 +341,12 @@ func (r *Renderer) compileOptions() CompileOptions {
 	}
 	return o
 }
+
+// ActiveSchedules returns the active schedules of the running configuration at now (see the
+// package function): the agent re-applies when it changes, to enforce time-based rules.
+func (r *Renderer) ActiveSchedules(now time.Time) string {
+	r.mu.Lock()
+	cfg := r.running
+	r.mu.Unlock()
+	return ActiveSchedules(cfg, now)
+}

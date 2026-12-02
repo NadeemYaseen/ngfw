@@ -3,6 +3,7 @@ package vpprender
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -548,5 +549,40 @@ func TestLearnedRoutesJoinZones(t *testing.T) {
 	st, probs = CompileWith(cfg, fwPorts, CompileOptions{Learned: many})
 	if !strings.Contains(fmt.Sprint(probs), "dataplane.learned_summarised") || !hasDst(st, "0.0.0.0/1") && !hasDst(st, "128.0.0.0/1") && !hasDst(st, "0.0.0.0/0") {
 		t.Fatalf("summarised: %v", probs)
+	}
+}
+
+// TestScheduledRule: a rule with a schedule is in the ACLs only while the schedule is active,
+// in the appliance's time zone; ActiveSchedules changes at the boundary (ADR-0049).
+func TestScheduledRule(t *testing.T) {
+	cfg := fwConfig()
+	cfg.System.Timezone = "Asia/Karachi"
+	cfg.Policy.Schedules = []policy.Schedule{{Name: "work", Recurring: &policy.Recurring{Days: []policy.Weekday{"mon", "tue", "wed", "thu", "fri"}, Start: "09:00", End: "17:00"}}}
+	cfg.Policy.Rules[0].Schedule = "work" // "lan out"
+	hasRule := func(st *State, id string) bool {
+		for _, origins := range st.ACLOrigins {
+			if slices.Contains(origins, id) {
+				return true
+			}
+		}
+		return false
+	}
+	pkt, _ := time.LoadLocation("Asia/Karachi")
+	wed10 := time.Date(2026, 12, 2, 10, 0, 0, 0, pkt)
+	sat10 := time.Date(2026, 12, 5, 10, 0, 0, 0, pkt)
+	st, probs := CompileWith(cfg, fwPorts, CompileOptions{Now: wed10})
+	if probs.HasErrors() || !hasRule(st, "1") {
+		t.Fatalf("Wednesday 10:00: rule missing (%v)", probs)
+	}
+	st, _ = CompileWith(cfg, fwPorts, CompileOptions{Now: sat10})
+	if hasRule(st, "1") || !hasRule(st, "3") {
+		t.Fatal("Saturday: the scheduled rule is enforced, or other rules are lost")
+	}
+	// 04:30 UTC is 09:30 in Karachi: the zone is applied.
+	if ActiveSchedules(cfg, time.Date(2026, 12, 2, 4, 30, 0, 0, time.UTC)) != "work" || ActiveSchedules(cfg, sat10) != "" {
+		t.Fatal("active schedules")
+	}
+	if cfg.Policy.Rules[0].Schedule != "work" || !cfg.Policy.Rules[0].Enabled {
+		t.Fatal("compiling changed the caller's configuration")
 	}
 }
