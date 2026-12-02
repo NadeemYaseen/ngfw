@@ -37,7 +37,10 @@ echo "rendering the administrator guide"
 docker run --rm -v "$repo:/w" mcr.microsoft.com/playwright:v1.49.1-noble sh -c \
   'cd /tmp && npm i --no-save playwright@1.49.1 marked@15.0.4 >/dev/null 2>&1 && cp /w/tools/install/guide-render.mjs . && node guide-render.mjs' >/dev/null
 cp -r "$repo"/docs/guide/. "$b"/docs/
-(cd "$b" && sha256sum debs/*.deb bin/gencore-agent > SHA256SUMS)
+sed "s/@VERSION@/$ver/" "$repo"/tools/install/README.bundle.md > "$b"/README.md
+# Every file is covered, the installer and the guide included: a changed install.sh must fail
+# the check as much as a changed package.
+(cd "$b" && find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS)
 
 mkdir -p "$outdir"
 tar -C "$work" -czf "$outdir/$name.tar.gz" "$name"
