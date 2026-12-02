@@ -1,0 +1,54 @@
+# Release process
+
+How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-02).
+
+## Versions
+
+- Semantic versions, `v0.0.1`, `v0.0.2`, …; before 1.0, configuration may change between
+  releases, and the release notes say what to do (product owner, 2026-12-02).
+- The tag goes on the commit the bundle is built from. The bundle's name and README version
+  come from `git describe --tags`, so tag first, then build.
+
+## Steps
+
+1. **Data plane packages from CI.** The `dataplane` workflow builds VPP with
+   `dataplane/patches/` applied, and the Gencore plugins (`vpp-debs`, `gencore-plugin-debs`
+   artifacts, kept 14 days). It runs when `dataplane/**` changes, weekly, and on demand
+   (`gh workflow run dataplane`). On master a running build is not cancelled by a newer push.
+   Download the artifacts:
+
+   ```sh
+   gh run download <run id> -n vpp-debs -D /root/work/.vpp-debs-ci/vpp
+   gh run download <run id> -n gencore-plugin-debs -D /root/work/.vpp-debs-ci/plugins
+   cp /root/work/.vpp-debs-ci/plugins/gencore-*.deb dataplane/out/
+   ```
+
+   Check that the build log shows each patch applied (`applying /src/patches/...`).
+2. **Release notes** in `docs/guide/release-notes.md`: what the release contains and what is
+   not verified. Update the guide's "Current limits" (section 12).
+3. **Tag** the commit locally: `git tag -a vX.Y.Z -m "..."`. It is pushed only after the tests
+   pass; if they fail, fix, commit and move the tag (`git tag -f -a`).
+4. **Bundle**: `tools/install/bundle.sh /root/work/.vpp-debs-ci/vpp /root/work/release`.
+   The bundle holds the README, the guide (Markdown, HTML, PDF), the release notes and
+   SHA256SUMS over every file.
+5. **Fresh-install test** on the lab host, from `tools/lab`:
+
+   ```sh
+   ./fresh-install.sh /root/gencore-ngfw-vX.Y.Z.tar.gz /root/lab-install.conf
+   ```
+
+   The appliance VM is rebuilt as plain Debian 13. The test verifies the bundle, runs the
+   installer, reboots when asked, waits for readiness and the first IDS ruleset, then runs the
+   smoke test. Every check must pass.
+6. **Feature checks** not in the smoke test, as the release needs them; for 0.0.1, single-hop
+   eBGP through NAT on the CI-built data plane.
+7. **Push** the commits and the tag (`git push && git push origin vX.Y.Z`). Deliver the bundle
+   and its sha256.
+
+## Lab prerequisites
+
+- On the lab host: 2 MiB hugepages for the appliance
+  (`/etc/sysctl.d/90-gencore-lab-hugepages.conf`), and `lab.env.local` with
+  `APPLIANCE_MEM_MB=4096`.
+- On the dev box: the history database container `gencore-lab-ch` (192.168.2.241:18123).
+- The lab `install.conf` is `/root/lab-install.conf` on the lab host.

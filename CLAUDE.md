@@ -58,6 +58,7 @@ docs/plan/02-roadmap.md       ← phases, milestones, exit criteria, team shape
 docs/plan/03-tasks.md         ← work breakdown: task IDs, deliverables, acceptance criteria, dependencies
 docs/plan/04-performance-targets.md ← numbers we commit to and how we measure them
 docs/plan/05-security-and-compliance.md ← secure development, hardening, certification path
+docs/plan/09-release-process.md ← how a customer bundle is built, fresh-install tested and tagged
 ```
 
 Source code layout (single Go module `github.com/gencore/ngfw` at repo root; `make` targets in Makefile):
