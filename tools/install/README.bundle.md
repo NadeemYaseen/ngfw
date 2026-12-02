@@ -4,7 +4,8 @@ Version: @VERSION@
 
 This bundle installs Gencore NGFW on a server running Debian 13. The administrator guide is in
 `docs/`: `admin-guide.pdf` to print, `admin-guide.html` to open in a browser, and
-`admin-guide.md` with its screenshots in `docs/img/`.
+`admin-guide.md` with its screenshots in `docs/img/`. `docs/release-notes.md` lists what
+this release contains and what is not yet verified.
 
 ## Contents
 

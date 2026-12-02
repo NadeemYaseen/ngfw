@@ -1,0 +1,43 @@
+# Gencore NGFW release notes
+
+## First release (December 2026)
+
+The first release for a customer site. The administrator guide (`admin-guide.pdf`) describes
+installation and every feature; this page summarises what the release contains and what is not
+yet verified.
+
+### What the release contains
+
+- **Data plane**: VPP 26.10 with DPDK, with Gencore's application identification and inspection
+  steering plugins. It carries one fix of our own to VPP's NAT, so routing protocols reach the
+  appliance through a NAT interface.
+- **Network**:
+  - interfaces, VLANs, link aggregation (LACP, active-backup, static) and bridges;
+  - static routes; dynamic routing with BGP (with BFD, route-leak protection and inbound
+    filters) and OSPF;
+  - DHCP server and DNS resolver;
+  - VPN: WireGuard remote access and IPsec site-to-site.
+- **Firewall**:
+  - zones, address objects (including host names and countries), service objects and rules;
+  - source and destination NAT, with a NAT log;
+  - protection against spoofed and bogon sources;
+  - application control.
+- **Intrusion detection and prevention**: Suricata, in monitoring or inline mode per rule, with
+  managed rule feeds.
+- **Visibility**:
+  - dashboard, applications, live connections, clients, session history and NAT log;
+  - host resources;
+  - e-mail notifications;
+  - diagnostics (ping, traceroute, packet capture).
+- **Operation**: web interface and API, configuration versions with commit-confirmed and
+  rollback, users with two-factor login, API keys, backups, audit log and support bundle.
+
+### Not yet verified
+
+- Physical network cards: validated on virtio NICs in virtual machines; the Intel cards listed
+  in section 2.1 of the guide are supported by the data plane but not yet tested by Gencore.
+- Link aggregation against a physical switch.
+- Throughput on your hardware: the figures in the guide (section 2.1) come from virtual
+  machines.
+
+See section 12 of the guide for the current limits.

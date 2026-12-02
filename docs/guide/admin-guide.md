@@ -872,6 +872,11 @@ This is the first release for your site. Known limits, with work planned:
   IPv6 traffic is routed and filtered by the firewall rules but not inspected.
 - **VPN**: IPsec site-to-site with pre-shared keys (see 6.4 for its limits); no IPsec remote
   access (use WireGuard). VPN peers are entered as IP addresses, not DNS names.
+- **Bonds** (LACP, active-backup, static) are tested with the data plane but not yet against a
+  physical switch. **Bridges** do not run the spanning tree protocol, and traffic between two
+  ports of one bridge is not filtered.
+- **Dynamic routing** (BGP, OSPF) runs in the default routing table only. A zone that learns
+  more than 1000 networks is treated as owning every address no other zone has.
 - **No high availability (second appliance)** yet.
 - **Updates** are applied by running the installer of the new bundle (10.5); there is no
   one-click update yet.
