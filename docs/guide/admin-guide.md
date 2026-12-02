@@ -357,9 +357,8 @@ networks (a full BGP table), it is treated as owning every address no other zone
 default route.
 
 When the neighbor is reached through an interface with source NAT, the appliance accepts its
-BGP connection without translation. With the current data plane, ask the neighbor to set
-`ebgp-multihop 2` (or GTSM) on its side: a fix for single-hop eBGP through NAT is in the next
-data plane build.
+BGP (and BFD) connection without translation, so peering with an ISP on the NAT interface needs
+nothing special on either side.
 
 ![Dynamic routing](img/34-routing.png)
 
