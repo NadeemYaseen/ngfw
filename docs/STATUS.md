@@ -105,6 +105,10 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Lab smoke test** extended (pre-delivery check): 9. a DHCP lease through VPP from Kea,
+  10. every BGP session Established, OSPF neighbor Full and BFD session up. The per-rule
+  inspection check now runs only when the running policy has the lab's uninspected 8081 rule
+  (an installer-built appliance has none). Full suite passes on the lab (2026-12-02).
 - **BGP route-leak protection and inbound filters** (ENG-01): every neighbor now gets an
   outbound prefix list with only the configured networks. Before, FRR re-advertised learned
   routes, so two ISPs could transit through the appliance. Per neighbor: accept all or default

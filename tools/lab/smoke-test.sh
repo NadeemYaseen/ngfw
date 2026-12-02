@@ -12,6 +12,9 @@
 #      agent's EVE consumer (ADR-0033)
 #   8. with gsteer and an inline profile: Suricata drops a request its drop rule matches, and
 #      other requests pass (ADR-0035); a rule without a profile is not inspected (ADR-0038)
+#   9. when the appliance serves DHCP: the client obtains a lease through VPP (Kea in the netns)
+#  10. when routing is configured: every BGP session Established, every OSPF neighbor Full
+#      (ADR-0048), and BFD up where enabled
 # Exit non-zero on any failure. Run from the host after `lab.sh up` and `lab.sh provision`.
 set -uo pipefail
 
@@ -132,15 +135,60 @@ if grep -qE ': (inline|per-flow \(fallback inline\))' <<<"$gst"; then
     ok "inline IPS: normal HTTP $pass, drop-rule request blocked"
     grep -E '^ +(sent|released|dropped) ' <<<"$st" | sed 's/^/       /'
   else bad "inline IPS: normal HTTP $pass (want 200), drop-rule request HTTP $dropped (want none); $(head -1 <<<"$st")"; fi
-  # Per rule (ADR-0038): the same request to 8081 matches a rule without an IPS profile.
+  # Per rule (ADR-0038): the same request to 8081 matches a rule without an IPS profile. The lab
+  # provisioning (provision/agent.sh) adds that rule; an appliance set up by the customer
+  # installer has none, and there 8081 is inspected like the rest.
+  perrule=$(rsh appliance "sudo python3 -c \"import json; d=json.load(open('/etc/gencore/agent.json')).get('data_dir','/var/lib/gencore'); n=json.load(open(d+'/config/index.json'))['running']; print('yes' if 'http-8081' in open(d+'/config/versions/%09d.json' % n).read() else 'no')\"" 2>/dev/null || echo no)
   rsh server "ss -ltn | grep -q ':8081 ' || setsid -f python3 -m http.server 8081 --directory /tmp </dev/null >/dev/null 2>&1"; sleep 1
   other=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 http://$IP_WAN_server:8081/uploads/cmd.php" || true)
-  if grep -q 'per-flow' <<<"$st"; then
+  if [ "$perrule" != yes ]; then
+    echo "  SKIP per-rule inspection: the running policy has no uninspected rule for TCP 8081"
+  elif grep -q 'per-flow' <<<"$st"; then
     if [ "$other" = 404 ]; then ok "per-rule inspection: the same request under a rule without a profile passes (HTTP $other)"
     else bad "per-rule inspection: request under the uninspected rule HTTP $other (want 404 from the server)"; fi
   fi
 else
   echo "  SKIP gsteer not loaded or no inline interface"
+fi
+
+echo "== 9. DHCP server (Kea in the data-plane namespace, when enabled)"
+if rsh appliance "systemctl is-active --quiet kea-dhcp4-server"; then
+  # A one-shot DISCOVER/REQUEST on the LAN port; the lease is discarded (no script, own file).
+  lease=$(rsh client "sudo timeout 20 /sbin/dhclient -d -v -1 -sf /usr/bin/true -lf /var/tmp/smoke.lease lan 2>&1" | grep -m1 DHCPACK || true)
+  if [ -n "$lease" ]; then ok "DHCP: ${lease#*DHCPACK }"; else bad "DHCP: no lease from the appliance on the LAN"; fi
+else
+  echo "  SKIP the DHCP server is not enabled"
+fi
+
+echo "== 10. dynamic routing (FRR in the data-plane namespace, when configured)"
+if rsh appliance "systemctl is-active --quiet frr"; then
+  bgp=$(rsh appliance "sudo ip netns exec dataplane vtysh -c 'show bgp summary json'" 2>/dev/null || true)
+  ospf=$(rsh appliance "sudo ip netns exec dataplane vtysh -c 'show ip ospf neighbor json'" 2>/dev/null || true)
+  bfd=$(rsh appliance "sudo ip netns exec dataplane vtysh -c 'show bfd peers json'" 2>/dev/null || true)
+  res=$(python3 - "$bgp" "$ospf" "$bfd" <<'PY'
+import json, sys
+def load(s, d):
+    try: return json.loads(s) if s.strip() else d
+    except ValueError: return d
+bgp, ospf, bfd = load(sys.argv[1], {}), load(sys.argv[2], {}), load(sys.argv[3], [])
+for fam in bgp.values():
+    for a, p in (fam.get("peers") or {}).items():
+        print(("ok" if p.get("state") == "Established" else "bad"), "BGP %s AS %s: %s, %s prefixes received" % (a, p.get("remoteAs"), p.get("state"), p.get("pfxRcd", 0)))
+for rid, ns in (ospf.get("neighbors") or {}).items():
+    for n in ns:
+        st = n.get("nbrState") or n.get("state", "")
+        print(("ok" if st.startswith("Full") else "bad"), "OSPF %s on %s: %s" % (rid, n.get("ifaceName", ""), st))
+for p in bfd:
+    print(("ok" if p.get("status") == "up" else "bad"), "BFD %s: %s" % (p.get("peer"), p.get("status")))
+PY
+)
+  if [ -z "$res" ]; then echo "  SKIP FRR runs but has no neighbors"; fi
+  while read -r verdict msg; do
+    [ -z "$verdict" ] && continue
+    if [ "$verdict" = ok ]; then ok "$msg"; else bad "$msg"; fi
+  done <<<"$res"
+else
+  echo "  SKIP no dynamic routing configured"
 fi
 
 [ $fail -eq 0 ] && { echo "SMOKE TEST PASSED"; exit 0; } || { echo "SMOKE TEST FAILED"; exit 1; }
