@@ -3,6 +3,7 @@ package vpprender
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/ethernet_types"
 	interfaces "github.com/gencore/ngfw/agent/internal/vppapi/interface"
 	"github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/lacp"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
@@ -198,4 +200,108 @@ func (g *GoVPP) addBond(ctx context.Context, i Interface) error {
 		}
 	}
 	return nil
+}
+
+// BondMemberStatus is the live state of one bond member.
+type BondMemberStatus struct {
+	Port   string // VPP device name
+	LinkUp bool
+	// LACP only: InUse is set while the member collects and distributes (it carries traffic);
+	// Partner is the switch's LACP system id; Defaulted means no LACP partner is heard.
+	InUse     bool
+	Partner   string
+	Defaulted bool
+}
+
+// BondStatus is the live state of one owned bond.
+type BondStatus struct {
+	Name          string
+	Mode          string
+	ActiveMembers int
+	Members       []BondMemberStatus
+}
+
+// LACP actor/partner state bits (IEEE 802.1AX).
+const (
+	lacpCollecting   = 0x10
+	lacpDistributing = 0x20
+	lacpDefaulted    = 0x40
+)
+
+// BondStatus reads the owned bonds: link state of each member, and LACP negotiation.
+func (g *GoVPP) BondStatus(ctx context.Context) ([]BondStatus, error) {
+	ic := interfaces.NewServiceClient(g.conn)
+	ds, err := ic.SwInterfaceDump(ctx, &interfaces.SwInterfaceDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
+	if err != nil {
+		return nil, err
+	}
+	all, err := collect(ds.Recv)
+	if err != nil {
+		return nil, err
+	}
+	linkUp := map[interface_types.InterfaceIndex]bool{}
+	for _, d := range all {
+		linkUp[d.SwIfIndex] = d.Flags&interface_types.IF_STATUS_API_FLAG_LINK_UP != 0
+	}
+	type lacpInfo struct {
+		actor, partner uint8
+		system         string
+	}
+	lacps := map[interface_types.InterfaceIndex]lacpInfo{}
+	ls, err := dumpOptional(func() ([]*lacp.SwInterfaceLacpDetails, error) {
+		s, err := lacp.NewServiceClient(g.conn).SwInterfaceLacpDump(ctx, &lacp.SwInterfaceLacpDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range ls {
+		lacps[l.SwIfIndex] = lacpInfo{actor: l.ActorState, partner: l.PartnerState, system: l.PartnerSystem.String()}
+	}
+	bc := bond.NewServiceClient(g.conn)
+	bs, err := bc.SwBondInterfaceDump(ctx, &bond.SwBondInterfaceDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
+	if err != nil {
+		return nil, err
+	}
+	bonds, err := collect(bs.Recv)
+	if err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	names := maps.Clone(g.names)
+	g.mu.Unlock()
+	out := []BondStatus{}
+	for _, b := range bonds {
+		name, owned := names[b.SwIfIndex]
+		if !owned {
+			continue
+		}
+		st := BondStatus{Name: name, Mode: fromBondMode(b.Mode), ActiveMembers: int(b.ActiveMembers), Members: []BondMemberStatus{}}
+		ms, err := bc.SwMemberInterfaceDump(ctx, &bond.SwMemberInterfaceDump{SwIfIndex: b.SwIfIndex})
+		if err != nil {
+			return nil, err
+		}
+		members, err := collect(ms.Recv)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range members {
+			s := BondMemberStatus{Port: m.InterfaceName, LinkUp: linkUp[m.SwIfIndex]}
+			if l, ok := lacps[m.SwIfIndex]; ok {
+				s.InUse = l.actor&(lacpCollecting|lacpDistributing) == lacpCollecting|lacpDistributing
+				s.Defaulted = l.actor&lacpDefaulted != 0
+				if !s.Defaulted {
+					s.Partner = l.system
+				}
+			}
+			st.Members = append(st.Members, s)
+		}
+		slices.SortFunc(st.Members, func(a, b BondMemberStatus) int { return strings.Compare(a.Port, b.Port) })
+		out = append(out, st)
+	}
+	slices.SortFunc(out, func(a, b BondStatus) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
 }

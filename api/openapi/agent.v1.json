@@ -2765,6 +2765,40 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/network/bonds": {
+      "get": {
+        "operationId": "network.bonds",
+        "summary": "Live state of the bonds: link of each port, LACP partner and whether the port carries traffic",
+        "tags": [
+          "network"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BondsStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "meta.openapi",
@@ -4871,6 +4905,61 @@
           "mode",
           "members"
         ]
+      },
+      "BondMember": {
+        "properties": {
+          "port": {
+            "type": "string"
+          },
+          "link_up": {
+            "type": "boolean"
+          },
+          "in_use": {
+            "type": "boolean"
+          },
+          "partner": {
+            "type": "string"
+          },
+          "no_lacp_partner": {
+            "type": "boolean",
+            "description": "LACP mode but the switch does not answer LACP"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "BondState": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "active_members": {
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/BondMember"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "BondsStatus": {
+        "properties": {
+          "bonds": {
+            "items": {
+              "$ref": "#/components/schemas/BondState"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "Bridge": {
         "properties": {

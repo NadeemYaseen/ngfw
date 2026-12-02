@@ -167,3 +167,38 @@ func (s *Server) handleRoutingStatus(_ http.ResponseWriter, r *http.Request, _ *
 	}
 	return st, nil
 }
+
+// BondMember is the live state of one port of a bond (DP-05).
+type BondMember struct {
+	Port   string `json:"port"`
+	LinkUp bool   `json:"link_up"`
+	// InUse: LACP has the port collecting and distributing (it carries traffic).
+	InUse bool `json:"in_use"`
+	// Partner is the switch's LACP system id; empty when no LACP partner is heard.
+	Partner   string `json:"partner,omitempty"`
+	Defaulted bool   `json:"no_lacp_partner,omitempty" jsonschema:"description=LACP mode but the switch does not answer LACP"`
+}
+
+// BondState is the live state of one bond.
+type BondState struct {
+	Name          string       `json:"name"`
+	Mode          string       `json:"mode"`
+	ActiveMembers int          `json:"active_members"`
+	Members       []BondMember `json:"members"`
+}
+
+// BondsStatus answers GET /api/v1/network/bonds.
+type BondsStatus struct {
+	Bonds []BondState `json:"bonds"`
+}
+
+func (s *Server) handleBonds(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.Bonds == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not managed by this agent")
+	}
+	bs, err := s.opts.Bonds(r.Context())
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%s", err.Error())
+	}
+	return BondsStatus{Bonds: bs}, nil
+}

@@ -453,6 +453,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Diagnostics:     diag,
 		Resources:       sysinfo.New(sysinfo.Options{Paths: []string{"/", cfg.DataDir, "/var/lib/clickhouse", "/var/log"}}).Read,
 		Routing:         routingFor(cfg),
+		Bonds:           bondsFor(firewall),
 		Rulesets:        rulesets,
 		Central:         link,
 		EngineRoot:      cfg.Renderers.Root,
@@ -1754,5 +1755,34 @@ func routingFor(cfg agentcfg.Config) func(context.Context) (*routestate.Status, 
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		return rd.Read(ctx)
+	}
+}
+
+// bondsFor reads the bonds' state from VPP; nil without a managed data plane (the firewall
+// source carries the data-plane link).
+func bondsFor(fw api.FirewallSource) func(context.Context) ([]api.BondState, error) {
+	src, ok := fw.(firewallSource)
+	if !ok {
+		return nil
+	}
+	dp := src.dp
+	return func(ctx context.Context) ([]api.BondState, error) {
+		g := dp.current.Load()
+		if g == nil {
+			return nil, vpprender.ErrUnavailable
+		}
+		bs, err := g.BondStatus(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]api.BondState, 0, len(bs))
+		for _, b := range bs {
+			s := api.BondState{Name: b.Name, Mode: b.Mode, ActiveMembers: b.ActiveMembers, Members: []api.BondMember{}}
+			for _, m := range b.Members {
+				s.Members = append(s.Members, api.BondMember{Port: m.Port, LinkUp: m.LinkUp, InUse: m.InUse, Partner: m.Partner, Defaulted: m.Defaulted})
+			}
+			out = append(out, s)
+		}
+		return out, nil
 	}
 }

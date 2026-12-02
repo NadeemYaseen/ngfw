@@ -316,6 +316,10 @@ ports carry none of their own. Traffic is spread over the links by addresses and
 connection uses one link. Changing a bond's members or MTU later re-creates it, which interrupts
 traffic on it for a moment.
 
+Once committed, the bond's row shows each port's state: *in use* (green) when it carries
+traffic, *link down* (red), and, for LACP, *standby* or *no LACP partner* (amber). *No LACP
+partner* means the switch port is not configured as an LACP port channel.
+
 **Add bridge** joins ports, VLANs or bonds into one network segment, like the ports of a switch:
 devices on any member are in the same subnet. Give the bridge the addresses and put the bridge,
 not its members, in a zone. The DHCP server and DNS resolver serve it like any interface.

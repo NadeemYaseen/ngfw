@@ -50,11 +50,11 @@ type fwCompiler struct {
 	bfd bool
 	// learned are the dynamically learned routes of the default table (ADR-0048).
 	learned []LearnedRoute
-	pol   *policy.Policy
-	st    *State
-	addrs map[string]policy.AddressObject
-	svcs  map[string]policy.ServiceObject
-	probs appconfig.Problems
+	pol     *policy.Policy
+	st      *State
+	addrs   map[string]policy.AddressObject
+	svcs    map[string]policy.ServiceObject
+	probs   appconfig.Problems
 	// zoneOf maps owned interfaces to their zone ("" = unzoned).
 	zoneOf map[string]string
 	zones  map[string]policy.Zone

@@ -66,6 +66,17 @@ function routes(opts: { candidate?: boolean; problems?: unknown[]; session?: obj
     'GET /api/v1/config/running': () => json({ version: version2, config: running }),
     'GET /api/v1/config/candidate': () =>
       json({ config: running, problems: opts.problems ?? [], base: 2 }),
+    'GET /api/v1/network/bonds': () =>
+      json({
+        bonds: [
+          {
+            name: 'bond0',
+            mode: 'lacp',
+            active_members: 0,
+            members: [{ port: 'eth1', link_up: true, in_use: false, no_lacp_partner: true }],
+          },
+        ],
+      }),
     'PATCH /api/v1/config/candidate': ({ body, headers }) => {
       patches.push({
         ops: typeof body === 'string' ? JSON.parse(body) : body,
@@ -130,6 +141,12 @@ describe('Network pages', () => {
         value: { name: 'bond0.30', parent: 'bond0', id: 30, addresses: ['10.20.30.1/24'] },
       },
     ])
+  })
+
+  it('shows the live state of a bond port', async () => {
+    routes()
+    renderAt('/network')
+    expect(await screen.findByText('eth1: no LACP partner')).toBeInTheDocument()
   })
 
   it('adds a bond over free ports only', async () => {

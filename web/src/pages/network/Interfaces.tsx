@@ -1,4 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
+import { api } from '../../api/client'
 import { compact, ptr, splitList } from '../../api/appconfig'
 import type { Bond, Bridge, IPConfig, Network, VLAN } from '../../api/appconfig'
 import { useWorkingConfig } from '../../api/hooks'
@@ -73,6 +75,46 @@ function bridgeCandidates(net: Network): string[] {
   ].filter((n) => !taken.has(n))
 }
 
+/** GET /api/v1/network/bonds: live state of the bonds' ports (DP-05). */
+interface BondState {
+  name: string
+  mode: string
+  active_members: number
+  members: Array<{
+    port: string
+    link_up: boolean
+    in_use: boolean
+    partner?: string
+    no_lacp_partner?: boolean
+  }>
+}
+
+/** One badge per port of a bond: carrying traffic, link down, or no LACP partner. */
+function BondPorts({ state }: { state?: BondState }) {
+  if (!state) return null
+  const lacp = state.mode === 'lacp'
+  return (
+    <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+      {state.members.map((m) => {
+        const [tone, label] = !m.link_up
+          ? (['danger', t('bond.linkDown')] as const)
+          : lacp && m.no_lacp_partner
+            ? (['warning', t('bond.noPartner')] as const)
+            : lacp && !m.in_use
+              ? (['warning', t('bond.standby')] as const)
+              : (['success', lacp ? t('bond.inUse') : t('bond.linkUp')] as const)
+        return (
+          <Badge key={m.port} tone={tone}>
+            <span title={m.partner ? t('bond.partner', { id: m.partner }) : undefined}>
+              {m.port}: {label}
+            </span>
+          </Badge>
+        )
+      })}
+    </span>
+  )
+}
+
 /** Names that may carry VLANs: physical interfaces and bonds. */
 function vlanParents(net: Network): string[] {
   return [...(net.interfaces ?? []).map((i) => i.name), ...(net.bonds ?? []).map((b) => b.name)]
@@ -88,6 +130,13 @@ export function Interfaces() {
   const net = working.data?.config.network ?? {}
   const problems = working.data?.problems ?? []
   const rows = useMemo(() => rowsOf(net), [net])
+  const bondsLive = useQuery({
+    queryKey: ['network', 'bonds'],
+    queryFn: () => api<{ bonds: BondState[] }>('/api/v1/network/bonds'),
+    enabled: (net.bonds ?? []).length > 0,
+    refetchInterval: 10_000,
+    retry: false,
+  })
   const del = useSave()
 
   const remove = (r: Row) =>
@@ -123,11 +172,17 @@ export function Interfaces() {
       header: t('network.detail'),
       accessor: () => '',
       cell: (r) =>
-        r.kind === 'vlans'
-          ? `${r.item.parent}.${r.item.id}`
-          : r.item.members
-            ? `${r.item.mode ?? ''} ${r.item.members.join(', ')}`.trim()
-            : '',
+        r.kind === 'vlans' ? (
+          `${r.item.parent}.${r.item.id}`
+        ) : r.kind === 'bonds' && bondsLive.data ? (
+          <>
+            {r.item.mode} <BondPorts state={bondsLive.data.bonds.find((b) => b.name === r.name)} />
+          </>
+        ) : r.item.members ? (
+          `${r.item.mode ?? ''} ${r.item.members.join(', ')}`.trim()
+        ) : (
+          ''
+        ),
     },
     {
       id: 'state',

@@ -85,6 +85,10 @@ func TestLiveBond(t *testing.T) {
 	if b := st.Interfaces["bond0"]; b.Kind != KindBond || b.BondMode != "active-backup" || len(b.Members) != 2 || len(b.Addresses) != 1 {
 		t.Fatalf("bond0 read back: %+v", b)
 	}
+	bs, err := vpp.BondStatus(ctx)
+	if err != nil || len(bs) != 1 || bs[0].Name != "bond0" || len(bs[0].Members) != 2 || bs[0].ActiveMembers < 1 || !bs[0].Members[0].LinkUp {
+		t.Fatalf("bond status: %+v %v", bs, err)
+	}
 	converge(cfg(1500, "eth1"))         // member leaves: the bond is re-created
 	converge(cfg(1400, "eth1"))         // MTU change: re-created with the members' MTU
 	converge(&appconfig.Config{})       // removed: the devices are free again
@@ -93,4 +97,8 @@ func TestLiveBond(t *testing.T) {
 	lacp := cfg(1500, "eth1", "eth2")
 	lacp.Network.Bonds[0].Mode, lacp.Network.Bonds[0].LACPFast = appconfig.BondLACP, true
 	converge(lacp)
+	bs, err = vpp.BondStatus(ctx)
+	if err != nil || len(bs) != 1 || bs[0].Mode != "lacp" || !bs[0].Members[0].Defaulted || bs[0].Members[0].InUse {
+		t.Fatalf("lacp without a partner: %+v %v", bs, err)
+	}
 }

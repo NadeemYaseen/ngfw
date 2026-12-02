@@ -105,6 +105,9 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Bond port status** (DP-05): GET /api/v1/network/bonds (link per port, LACP partner, in use
+  / standby / no partner); the Interfaces page shows a badge per port. Live-tested on VPP 26.10
+  (active-backup ports up, LACP without a partner reported as such).
 - **BFD for BGP neighbors** (ENG-01): per-neighbor option; the installer enables bfdd; NAT
   outside addresses get an identity mapping for UDP 3784; the routing status and page show the
   BFD state. Lab: taking the peer's link down reset the session within about a second
