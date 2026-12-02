@@ -343,6 +343,10 @@ networks behind other routers.
   through a connected or static route. An optional password (TCP-MD5) must match the
   neighbor's; it is kept in the secret store. **Fast failure detection (BFD)** notices a broken
   path in about a second instead of up to 3 minutes; the neighbor must enable BFD too.
+  **Accept from neighbor** limits what is learned: *Default route only* is the usual choice
+  towards an ISP. **Maximum prefixes** closes the session if the neighbor sends more.
+  Only the networks you list are announced: the appliance never passes one neighbor's routes to
+  another, so with two ISPs it never carries traffic between them.
 - **OSPF**, typically with routers on the inside. **Add area** with the interfaces that take
   part. Mark user subnets *passive*: they are announced, but no neighbor is formed there.
 

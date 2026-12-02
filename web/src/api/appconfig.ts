@@ -90,6 +90,9 @@ export interface BGPNeighbor {
   password?: string
   /** Bidirectional Forwarding Detection */
   bfd?: boolean
+  /** What is learned from the neighbor (default: all) */
+  accept?: 'all' | 'default'
+  max_prefixes?: number
 }
 
 export interface BGP {

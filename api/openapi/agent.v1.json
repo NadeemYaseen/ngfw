@@ -4734,6 +4734,19 @@
           "bfd": {
             "type": "boolean",
             "description": "Bidirectional Forwarding Detection; the neighbor must enable it too"
+          },
+          "accept": {
+            "type": "string",
+            "enum": [
+              "all",
+              "default"
+            ],
+            "default": "all"
+          },
+          "max_prefixes": {
+            "type": "integer",
+            "maximum": 4294967295,
+            "minimum": 0
           }
         },
         "additionalProperties": false,

@@ -235,6 +235,11 @@ type BGPNeighbor struct {
 	Password    string `json:"password,omitempty" jsonschema:"description=secret:// reference (TCP-MD5)"`
 	// BFD detects a failed path in about a second (300 ms x 3) instead of the BGP hold time.
 	BFD bool `json:"bfd,omitempty" jsonschema:"description=Bidirectional Forwarding Detection; the neighbor must enable it too"`
+	// Accept filters what is learned from the neighbor: all routes (default) or only a default
+	// route (the usual choice towards an ISP).
+	Accept string `json:"accept,omitempty" jsonschema:"enum=all,enum=default,default=all"`
+	// MaxPrefixes tears the session down when the neighbor sends more prefixes (0: no limit).
+	MaxPrefixes int `json:"max_prefixes,omitempty" jsonschema:"minimum=0,maximum=4294967295"`
 }
 
 // OSPF configures OSPFv2 in the default VRF.

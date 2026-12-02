@@ -15,6 +15,7 @@ import {
   DataTable,
   Dialog,
   Input,
+  Select,
   Textarea,
 } from '../../design/components'
 import type { Column } from '../../design/components'
@@ -212,6 +213,14 @@ function BGPCard({
       cell: (r) => (r.n.password ? <Badge>MD5</Badge> : '—'),
     },
     {
+      id: 'accept',
+      header: t('routing.accept'),
+      accessor: (r) => r.n.accept ?? 'all',
+      cell: (r) =>
+        (r.n.accept === 'default' ? t('routing.acceptDefault') : t('routing.acceptAll')) +
+        (r.n.max_prefixes ? ` · ≤ ${r.n.max_prefixes}` : ''),
+    },
+    {
       id: 'bfd',
       header: 'BFD',
       accessor: (r) => (r.n.bfd ? 'on' : ''),
@@ -390,6 +399,10 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
   const [description, setDescription] = useState('')
   const [password, setPassword] = useState('')
   const [bfd, setBfd] = useState(false)
+  const [accept, setAccept] = useState<'all' | 'default'>('all')
+  const [maxPfx, setMaxPfx] = useState('')
+  const maxNum = maxPfx === '' ? 0 : Number(maxPfx)
+  const maxBad = maxPfx !== '' && (!Number.isInteger(maxNum) || maxNum < 1)
   const [busy, setBusy] = useState(false)
   const { save, busy: saving, error } = useSave(onClose)
   const [secretError, setSecretError] = useState<string | null>(null)
@@ -422,6 +435,8 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
       description: description.trim() || undefined,
       password: ref,
       bfd: bfd || undefined,
+      accept: accept === 'default' ? 'default' : undefined,
+      max_prefixes: maxNum > 0 ? maxNum : undefined,
     })
     const path = ptr('network', 'routing', 'bgp', 'neighbors')
     save([
@@ -443,7 +458,9 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
           <Button
             variant="primary"
             onClick={() => void submit()}
-            disabled={busy || saving || !address || !remote || addrBad || remoteBad || dup}
+            disabled={
+              busy || saving || !address || !remote || addrBad || remoteBad || dup || maxBad
+            }
           >
             {t('network.saveToCandidate')}
           </Button>
@@ -487,6 +504,25 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
+        <div className="gc-form__row">
+          <Select
+            label={t('routing.accept')}
+            value={accept}
+            onChange={(e) => setAccept(e.target.value as 'all' | 'default')}
+            options={[
+              { value: 'all', label: t('routing.acceptAll') },
+              { value: 'default', label: t('routing.acceptDefault') },
+            ]}
+          />
+          <Input
+            label={t('routing.maxPrefixes')}
+            hint={t('routing.maxPrefixesHint')}
+            inputMode="numeric"
+            value={maxPfx}
+            onChange={(e) => setMaxPfx(e.target.value)}
+            error={maxBad ? t('routing.maxPrefixesBad') : undefined}
+          />
+        </div>
         <Checkbox
           label={t('routing.bfd')}
           hint={t('routing.bfdHint')}

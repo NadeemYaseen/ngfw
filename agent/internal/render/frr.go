@@ -145,6 +145,49 @@ func (f FRR) ospfInterfaces(c *Context, areas []appconfig.OSPFArea, w func(strin
 
 func (f FRR) bgp(c *Context, w func(string, ...any)) error {
 	g := c.Config.Network.Routing.BGP
+	// Outbound, every neighbor gets only the networks this appliance originates: routes learned
+	// from one neighbor are never passed to another, so two ISPs never transit through the
+	// appliance (a route leak). Inbound, a neighbor may be limited to a default route.
+	var nets4, nets6 []netip.Prefix
+	for _, s := range g.Networks {
+		p, err := tokPrefix(s)
+		if err != nil {
+			return fmt.Errorf("bgp network: %w", err)
+		}
+		if p.Addr().Is4() {
+			nets4 = append(nets4, p)
+		} else {
+			nets6 = append(nets6, p)
+		}
+	}
+	plist := func(cmd, name string, ps []netip.Prefix) {
+		if len(ps) == 0 {
+			w("%s %s seq 5 deny any", cmd, name)
+		}
+		for i, p := range ps {
+			w("%s %s seq %d permit %s", cmd, name, (i+1)*5, p)
+		}
+	}
+	plist("ip prefix-list", "gc-announce4", nets4)
+	plist("ipv6 prefix-list", "gc-announce6", nets6)
+	defaultOnly := false
+	for i, n := range g.Neighbors {
+		switch n.Accept {
+		case "", "all":
+		case "default":
+			defaultOnly = true
+		default:
+			return fmt.Errorf("bgp neighbor %d: accept %q must be all or default", i, n.Accept)
+		}
+		if n.MaxPrefixes < 0 {
+			return fmt.Errorf("bgp neighbor %d: max_prefixes must not be negative", i)
+		}
+	}
+	if defaultOnly {
+		w("ip prefix-list gc-default4 seq 5 permit 0.0.0.0/0")
+		w("ipv6 prefix-list gc-default6 seq 5 permit ::/0")
+	}
+	w("!")
 	w("router bgp %d", g.ASN)
 	if g.RouterID != "" {
 		id, err := tokAddr(g.RouterID)
@@ -156,6 +199,7 @@ func (f FRR) bgp(c *Context, w func(string, ...any)) error {
 	w(" bgp log-neighbor-changes")
 	w(" no bgp ebgp-requires-policy")
 	var v4, v6 []netip.Addr
+	byAddr := map[netip.Addr]appconfig.BGPNeighbor{}
 	for i, n := range g.Neighbors {
 		a, err := tokAddr(n.Address)
 		if err != nil {
@@ -186,25 +230,15 @@ func (f FRR) bgp(c *Context, w func(string, ...any)) error {
 		if n.BFD {
 			w(" neighbor %s bfd", a)
 		}
+		byAddr[a] = n
 		if a.Is4() {
 			v4 = append(v4, a)
 		} else {
 			v6 = append(v6, a)
 		}
 	}
-	var n4, n6 []netip.Prefix
-	for _, s := range g.Networks {
-		p, err := tokPrefix(s)
-		if err != nil {
-			return fmt.Errorf("bgp network: %w", err)
-		}
-		if p.Addr().Is4() {
-			n4 = append(n4, p)
-		} else {
-			n6 = append(n6, p)
-		}
-	}
-	family := func(name string, nets []netip.Prefix, peers []netip.Addr) {
+	n4, n6 := nets4, nets6
+	family := func(name, suffix string, nets []netip.Prefix, peers []netip.Addr) {
 		if len(nets) == 0 && len(peers) == 0 {
 			return
 		}
@@ -214,12 +248,20 @@ func (f FRR) bgp(c *Context, w func(string, ...any)) error {
 			w("  network %s", p)
 		}
 		for _, a := range peers {
+			n := byAddr[a]
 			w("  neighbor %s activate", a)
+			w("  neighbor %s prefix-list gc-announce%s out", a, suffix)
+			if n.Accept == "default" {
+				w("  neighbor %s prefix-list gc-default%s in", a, suffix)
+			}
+			if n.MaxPrefixes > 0 {
+				w("  neighbor %s maximum-prefix %d", a, n.MaxPrefixes)
+			}
 		}
 		w(" exit-address-family")
 	}
-	family("ipv4", n4, v4)
-	family("ipv6", n6, v6)
+	family("ipv4", "4", n4, v4)
+	family("ipv6", "6", n6, v6)
 	w("exit")
 	w("!")
 	return nil

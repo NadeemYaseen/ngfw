@@ -105,6 +105,11 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **BGP route-leak protection and inbound filters** (ENG-01): every neighbor now gets an
+  outbound prefix list with only the configured networks. Before, FRR re-advertised learned
+  routes, so two ISPs could transit through the appliance. Per neighbor: accept all or default
+  only, and a maximum-prefix limit. Lab: with default only, 0 prefixes accepted; the peer
+  receives only the appliance's LAN.
 - **Bond port status** (DP-05): GET /api/v1/network/bonds (link per port, LACP partner, in use
   / standby / no partner); the Interfaces page shows a badge per port. Live-tested on VPP 26.10
   (active-backup ports up, LACP without a partner reported as such).
