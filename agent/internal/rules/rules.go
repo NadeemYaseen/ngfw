@@ -71,6 +71,9 @@ const FileName = "gencore.rules"
 
 const defaultInterval = 24 * time.Hour
 
+// retryInterval is how soon a feed whose last fetch failed is fetched again.
+const retryInterval = 15 * time.Minute
+
 // FeedStatus is the state of one feed.
 type FeedStatus struct {
 	Name        string    `json:"name"`
@@ -255,7 +258,11 @@ func (m *Manager) Refresh(ctx context.Context) {
 	for _, f := range feeds {
 		m.mu.Lock()
 		st := m.status[f.Name]
-		due := st != nil && (st.LastAttempt.IsZero() || now.Sub(st.LastAttempt) >= interval(f))
+		// A failed fetch is retried after retryInterval, not after the feed's interval: a first
+		// download cut short (the reboot after installation, a network blip) must not leave the
+		// IDS without rules for a day.
+		due := st != nil && (st.LastAttempt.IsZero() || now.Sub(st.LastAttempt) >= interval(f) ||
+			(st.Error != "" && now.Sub(st.LastAttempt) >= min(retryInterval, interval(f))))
 		m.mu.Unlock()
 		if !due {
 			continue

@@ -133,6 +133,9 @@ hugepages_for() {
   echo "$n"
 }
 runcmd() {
+  # LAB_PLAIN_APPLIANCE=1: the appliance is left as plain Debian (no IOMMU or hugepage kernel
+  # arguments, no reboot), as a customer's machine is before the installer (fresh-install.sh).
+  if [ "$1" = appliance ] && [ -n "${LAB_PLAIN_APPLIANCE:-}" ]; then return 0; fi
   case "$1" in
     appliance|trex) local hp; hp=$(hugepages_for "$1"); sed "s/__HUGEPAGES__/$hp/g" <<'EOF'
   - [ sh, -c, "echo 'vm.nr_hugepages = __HUGEPAGES__' > /etc/sysctl.d/80-hugepages.conf && sysctl --system" ]

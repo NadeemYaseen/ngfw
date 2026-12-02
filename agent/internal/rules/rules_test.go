@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
@@ -364,5 +365,47 @@ func TestSIDOverrides(t *testing.T) {
 	}
 	if strings.Contains(got, "dns lookup") {
 		t.Errorf("disabled SID 2000003 installed:\n%s", got)
+	}
+}
+
+// TestFailedFetchRetriedSoon: a feed whose download failed (the reboot right after
+// installation cuts it short) is fetched again after retryInterval, not after its 24 h interval;
+// after a success the normal interval applies.
+func TestFailedFetchRetriedSoon(t *testing.T) {
+	body := tarball(t, map[string]string{"emerging-malware.rules": malware})
+	down, gets := true, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		gets++
+		if down {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	m, _, _, _ := setup(t)
+	now := time.Date(2026, 12, 2, 21, 0, 0, 0, time.UTC)
+	m.opts.Now = func() time.Time { return now }
+	ctx := context.Background()
+	_ = m.Apply(ctx, cfgWith(srv.URL, appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	m.Refresh(ctx)
+	if gets != 1 || m.Status()[0].Error == "" {
+		t.Fatalf("first fetch: gets %d %+v", gets, m.Status())
+	}
+	now = now.Add(retryInterval - time.Minute)
+	m.Refresh(ctx)
+	if gets != 1 {
+		t.Fatal("retried before retryInterval")
+	}
+	down = false
+	now = now.Add(time.Minute)
+	m.Refresh(ctx)
+	if gets != 2 || m.Status()[0].Error != "" || m.Status()[0].Rules == 0 {
+		t.Fatalf("retry after retryInterval: gets %d %+v", gets, m.Status())
+	}
+	now = now.Add(retryInterval)
+	m.Refresh(ctx)
+	if gets != 2 {
+		t.Fatal("after a success the feed's own interval applies")
 	}
 }

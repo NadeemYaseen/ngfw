@@ -105,6 +105,15 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Fresh-install test of the 0.0.1 bundle** (`tools/lab/fresh-install.sh`): the appliance VM
+  is rebuilt as plain Debian 13 (`LAB_PLAIN_APPLIANCE=1`: none of the lab's kernel arguments),
+  the bundle is verified, installed with the installer, rebooted when it asks, and the smoke
+  test runs. Passed with the CI-built VPP (patch 0001 applied): readiness all OK, web UI,
+  traffic 5.4 Gbit/s, NAT, DPI and IDS. It found and fixed:
+  - the installer's required reboot cut short the first ET Open download, and a failed fetch
+    was only retried after 24 h; failed feeds are now retried after 15 minutes;
+  - the smoke test's IDS check needed the lab's demo rules; on an installer-built appliance it
+    now uses the classic `uid=0(root)` self-test (testmynids.org) against ET Open.
 - **Network notifications** (AGT-12): a new event kind `network` mails when an enabled data port
   or bond loses its link, or a BGP session leaves Established (with its state), and on recovery;
   same two-poll debounce as the other events; objects removed from the configuration are
@@ -1597,6 +1606,11 @@ Update at the end of every working session. Newest entry first.
 - The lab host had rebooted and left the VMs off. The appliance VM needs 2 MiB hugepages on
   the host; `vm.nr_hugepages = 2100` is now persisted in
   `/etc/sysctl.d/90-gencore-lab-hugepages.conf` on the lab host.
+- The lab's history database is the `gencore-lab-ch` container on the dev box
+  (192.168.2.241:18123, restart unless-stopped, volume `gencore-lab-ch`); the earlier one was
+  lost with a dev-box restart. The lab host's `lab.env.local` sets `APPLIANCE_MEM_MB=4096`.
+- The configured lab appliance (BGP, OSPF, VPN, DHCP setup) is kept on the lab host as
+  `gencore-appliance.qcow2.configured-lab`; the appliance now runs the fresh 0.0.1 install.
 - The lab server VM runs FRR as BGP AS 65002 and OSPF area 0 peer of the appliance, with demo
   networks 172.31.99.0/24 (BGP) and 172.31.77.0/24 (OSPF) on dummy interfaces. The dummy
   interfaces do not survive a reboot.

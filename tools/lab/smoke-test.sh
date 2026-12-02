@@ -105,12 +105,24 @@ alerts() { rsh appliance "curl -s http://127.0.0.1:9090/metrics" 2>/dev/null | a
 if rsh appliance "systemctl is-active -q gencore-suricata" 2>/dev/null; then
   web
   before=$(alerts)
-  # Signatures 9000001 (sqlmap user agent) and 9000002 (path traversal), tools/demo/demo.rules.
-  rsh client "curl -s -o /dev/null -m 5 -A 'sqlmap/1.8' http://$IP_WAN_server:8080/; curl -s -o /dev/null -m 5 --path-as-is 'http://$IP_WAN_server:8080/../../etc/passwd'" || true
+  if rsh appliance "grep -qs 9000001 /var/lib/gencore/suricata/rules/local.rules"; then
+    # The lab provisioning's demo rules: 9000001 (sqlmap user agent) and 9000002 (path
+    # traversal), tools/demo/demo.rules.
+    want=2
+    rsh client "curl -s -o /dev/null -m 5 -A 'sqlmap/1.8' http://$IP_WAN_server:8080/; curl -s -o /dev/null -m 5 --path-as-is 'http://$IP_WAN_server:8080/../../etc/passwd'" || true
+  else
+    # An appliance set up by the installer has only the managed feeds (ET Open): the classic
+    # IDS self-test (testmynids.org) — a response containing "uid=0(root)" — matches the stock
+    # rule "GPL ATTACK_RESPONSE id check returned root".
+    want=1
+    rsh server "mkdir -p /tmp/smoke-www && echo 'uid=0(root) gid=0(root) groups=0(root)' > /tmp/smoke-www/id.txt"
+    rsh server "ss -ltn | grep -q ':8082 ' || setsid -f python3 -m http.server 8082 --directory /tmp/smoke-www </dev/null >/dev/null 2>&1"; sleep 1
+    rsh client "curl -s -o /dev/null -m 5 http://$IP_WAN_server:8082/id.txt" || true
+  fi
   after=$before
-  for _ in $(seq 15); do after=$(alerts); [ "$after" -ge $((before + 2)) ] && break; sleep 1; done
-  if [ "$after" -ge $((before + 2)) ]; then ok "IDS alerts reached the agent ($before -> $after)"
-  else bad "IDS alerts $before -> $after (want +2); journalctl -u gencore-suricata, /var/log/gencore-suricata/"; fi
+  for _ in $(seq 20); do after=$(alerts); [ "$after" -ge $((before + want)) ] && break; sleep 1; done
+  if [ "$after" -ge $((before + want)) ]; then ok "IDS alerts reached the agent ($before -> $after)"
+  else bad "IDS alerts $before -> $after (want +$want); journalctl -u gencore-suricata, /var/log/gencore-suricata/"; fi
   # Managed rulesets (ADR-0037): the feed was fetched and installed.
   rs=$(rsh appliance 'tok=$(curl -s -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"$(sudo cat /etc/gencore/admin.password)\"}" http://127.0.0.1:8443/api/v1/auth/login | python3 -I -c "import json,sys; print(json.load(sys.stdin)[\"token\"])"); curl -s -H "Authorization: Bearer $tok" http://127.0.0.1:8443/api/v1/security/rulesets' 2>/dev/null || true)
   if grep -q '"name"' <<<"$rs"; then
