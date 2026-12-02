@@ -80,5 +80,12 @@ done
 on "curl -s http://127.0.0.1:9090/readyz" | sed 's/^/    /'; echo
 on "curl -sk -o /dev/null -w '    web UI: HTTP %{http_code}\n' https://127.0.0.1/"
 
+# The first ET Open download runs after the reboot (about a minute); the IDS check needs it.
+log "waiting for the IDS ruleset (first ET Open download)"
+for i in $(seq 1 60); do
+  on "sudo journalctl -u gencore-agent -b --no-pager | grep -q 'ruleset installed.*feeds=[1-9]'" 2>/dev/null && break
+  sleep 5
+done
+
 log "smoke test"
 "$here/smoke-test.sh"

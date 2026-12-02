@@ -114,6 +114,10 @@ Update at the end of every working session. Newest entry first.
     was only retried after 24 h; failed feeds are now retried after 15 minutes;
   - the smoke test's IDS check needed the lab's demo rules; on an installer-built appliance it
     now uses the classic `uid=0(root)` self-test (testmynids.org) against ET Open.
+  - Final run on the delivered file `gencore-ngfw-v0.0.1.tar.gz` (sha256 `ef53aeb4…`, tag
+    `v0.0.1`): fresh install, reboot, readiness OK, smoke test passed (traffic, NAT, DPI, IDS
+    once the first ET Open download completed). On the same install, single-hop eBGP through
+    NAT came up with the CI-built VPP: patch 0001 confirmed in the official packages.
 - **Network notifications** (AGT-12): a new event kind `network` mails when an enabled data port
   or bond loses its link, or a BGP session leaves Established (with its state), and on recovery;
   same two-poll debounce as the other events; objects removed from the configuration are
