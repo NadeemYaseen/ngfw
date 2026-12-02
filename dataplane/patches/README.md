@@ -11,6 +11,9 @@ Rules:
 
 - One fix per file, named `NNNN-short-description.patch` (applied in name order), created with
   `git format-patch` against the pinned `VPP_TAG`.
-- Each patch header carries the upstream Gerrit change ID. We upstream every fix under
-  Apache-2.0 (CLAUDE.md) and drop the patch when the release containing it is pinned.
+- Each patch header carries the upstream Gerrit change ID once one is submitted. We aim to
+  upstream fixes under Apache-2.0 (CLAUDE.md) and drop a patch when the release containing it
+  is pinned.
+- Until then we carry the patch and rebase it on every VPP upgrade (product owner, 2026-12-02:
+  no upstream submission for now). The Change-Id in 0001 is a placeholder.
 - A patch that no longer applies fails the build. Rebase it when `VPP_TAG` changes.

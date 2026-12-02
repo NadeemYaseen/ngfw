@@ -1572,3 +1572,11 @@ Update at the end of every working session. Newest entry first.
 - The lab server VM runs FRR as BGP AS 65002 and OSPF area 0 peer of the appliance, with demo
   networks 172.31.99.0/24 (BGP) and 172.31.77.0/24 (OSPF) on dummy interfaces. The dummy
   interfaces do not survive a reboot.
+
+### Delivery plan (product owner, 2026-12-02)
+
+- Commits up to 3e3bddc are pushed. When the CI VPP build (`dataplane.yml`, with patch 0001)
+  is done, build the customer bundle from those packages (`tools/install/bundle.sh`); the
+  admin guide (Markdown, HTML, PDF) is inside the bundle.
+- The VPP patch is carried and rebased on VPP upgrades; no upstream submission for now.
+- LACP verification against a physical switch is on hold (no budget).
