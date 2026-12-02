@@ -368,6 +368,9 @@ nothing special on either side.
 
 - **Network › DHCP**: the firewall can hand out addresses on the LAN (subnet, range, gateway, DNS
   servers, fixed reservations by MAC address). Turn off any other DHCP server on that LAN first.
+  The **Active leases** table lists every device that has an address from the appliance, with
+  its MAC, host name and expiry; **Reserve** turns a lease into a reservation, so that device
+  always gets the same address (commit to apply).
 - **Network › DNS resolver**: the firewall can answer DNS queries for the LAN and block domains
   with response-policy (RPZ) lists.
 
