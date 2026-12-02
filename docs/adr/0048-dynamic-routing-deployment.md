@@ -80,3 +80,18 @@ OSPF on the lab's NAT outside interface stayed in ExStart. Hellos are multicast 
 through nat44-ed. The database exchange that follows is unicast to the neighbor's address with
 TTL 1, and nat44-ed answered it with ICMP time-exceeded (traced). The VPP patch of decision 3
 covers this too. OSPF on interfaces without source NAT is not affected.
+
+## Addendum 2026-12-02: the VPP patch verified on the lab
+
+The NAT plugin was built from the v26.10 sources with patch 0001, out of tree against the
+v26.10 vpp-dev package (a throwaway build, since the full VPP build does not fit on the dev
+box), and installed on the lab appliance in place of the packaged `nat_plugin.so`. With the
+patch:
+
+- BGP is Established with the peer using single-hop eBGP (TTL 1, no multihop);
+- OSPF on the NAT outside interface reaches Full (it stayed in ExStart without the patch);
+- the learned routes (one BGP, one OSPF) are in VPP's FIB and the wan zone, and a LAN client
+  reaches both networks.
+
+The guide's advice to set `ebgp-multihop 2` on the peer applies only until an appliance runs a
+data plane built with the patch (the CI build).

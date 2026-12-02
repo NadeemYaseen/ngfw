@@ -113,7 +113,10 @@ Update at the end of every working session. Newest entry first.
   - FRR is now installed by the installer and runs in the data-plane namespace;
   - BGP through a NAT outside interface gets an identity mapping;
   - a VPP patch (dataplane/patches/0001) stops nat44-ed from dropping TTL-1 packets for the
-    router's own address, which broke eBGP; it is not yet verified on a CI build;
+    router's own address, which broke eBGP and OSPF; verified on the lab (2026-12-02) with a
+    nat_plugin.so built out of tree from v26.10 plus the patch: single-hop eBGP Established,
+    OSPF Full, learned routes reachable from the LAN. The lab appliance runs that plugin until
+    the CI-built packages are installed (original kept as nat_plugin.so.orig);
   - learned routes now join the zone of their egress interface, so policy reaches them;
   - commits no longer re-validate unchanged engines (Suricata's check took over 30 s and failed
     unrelated commits).
@@ -1560,3 +1563,12 @@ Update at the end of every working session. Newest entry first.
 - Conclusion: no existing foundation covers the scope; assemble permissive components + own integration (ADR-0001).
 - Wrote CLAUDE.md, research docs, license policy, ADR-0001..0008, vision/scope, architecture, roadmap, performance targets, security plan, task breakdown, glossary, open questions.
 - Git repository initialised in this directory.
+
+### Lab notes (2026-12-02)
+
+- The lab host had rebooted and left the VMs off. The appliance VM needs 2 MiB hugepages on
+  the host; `vm.nr_hugepages = 2100` is now persisted in
+  `/etc/sysctl.d/90-gencore-lab-hugepages.conf` on the lab host.
+- The lab server VM runs FRR as BGP AS 65002 and OSPF area 0 peer of the appliance, with demo
+  networks 172.31.99.0/24 (BGP) and 172.31.77.0/24 (OSPF) on dummy interfaces. The dummy
+  interfaces do not survive a reboot.

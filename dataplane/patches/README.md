@@ -5,7 +5,7 @@ Patches applied to the pinned VPP tree (`dataplane/VERSIONS`) before the build
 
 | Patch | Fix | Upstream |
 | --- | --- | --- |
-| 0001-nat-deliver-ttl1-to-local-address | nat44-ed out2in answered TTL-1 packets for the router's own address with ICMP time-exceeded, so eBGP could not reach a NAT outside address (ADR-0048) | to be submitted |
+| 0001-nat-deliver-ttl1-to-local-address | nat44-ed out2in answered TTL-1 packets for the router's own address with ICMP time-exceeded, so eBGP could not reach a NAT outside address (ADR-0048); verified on the lab 2026-12-02 | to be submitted |
 
 Rules:
 
