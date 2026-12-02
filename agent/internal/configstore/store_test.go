@@ -532,3 +532,46 @@ func TestCommitDocumentKeepsCandidate(t *testing.T) {
 		t.Fatalf("running: %+v", r.Metadata)
 	}
 }
+
+// TestVersionFromOlderRelease: a version written by an earlier release (without a field the
+// current struct always emits) still opens: integrity is checked over the stored bytes, not over
+// the document re-encoded from today's struct. Changed bytes are still refused.
+func TestVersionFromOlderRelease(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir, &fakeApplier{})
+	_, v := s.Running()
+	s.Close()
+	path := s.versionPath(v.N)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As an older release wrote it: no "telemetry" member at all.
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	delete(doc, "telemetry")
+	old, _ := json.MarshalIndent(doc, "", "  ")
+	if err := os.WriteFile(path, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := hashBytes(old)
+	idx, _ := os.ReadFile(s.indexPath())
+	idx = []byte(strings.ReplaceAll(string(idx), v.Hash, h))
+	if err := os.WriteFile(s.indexPath(), idx, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(Options{Dir: dir, Applier: &fakeApplier{}, Logger: quiet})
+	if err != nil {
+		t.Fatalf("a version from an older release does not open: %v", err)
+	}
+	s2.Close()
+	// Tampering is still detected.
+	doc["metadata"] = map[string]any{"author": "mallory"}
+	bad, _ := json.MarshalIndent(doc, "", "  ")
+	_ = os.WriteFile(path, bad, 0o600)
+	if _, err := Open(Options{Dir: dir, Applier: &fakeApplier{}, Logger: quiet}); err == nil || !strings.Contains(err.Error(), "integrity") {
+		t.Fatalf("tampered version opened: %v", err)
+	}
+}

@@ -1016,7 +1016,7 @@ func (s *Store) rebuildIndex() error {
 			s.log.Warn("skipping unreadable version file during index rebuild", "file", name, "err", err)
 			continue
 		}
-		h, _ := hashDoc(doc)
+		h, _ := hashBytes(b)
 		s.idx.Versions = append(s.idx.Versions, Version{
 			N: n, Hash: h, Kind: KindCommit, Author: doc.Metadata.Author, Source: doc.Metadata.Source,
 			Message: doc.Metadata.Message, CreatedAt: doc.Metadata.CreatedAt, Result: ResultApplied,
@@ -1056,7 +1056,13 @@ func (s *Store) loadVersion(n uint64, wantHash string) (*appconfig.Config, error
 		return nil, fmt.Errorf("configstore: version %d: %w", n, err)
 	}
 	if wantHash != "" {
-		h, _ := hashDoc(doc)
+		// The stored bytes are checked, not the document re-encoded from today's struct: a field
+		// added in a later release must not make every earlier version look tampered with (an
+		// upgrade then could not start; found on the lab, 2026-12-02).
+		h, err := hashBytes(b)
+		if err != nil {
+			return nil, fmt.Errorf("configstore: version %d: %w", n, err)
+		}
 		if h != wantHash {
 			return nil, fmt.Errorf("configstore: version %d: integrity check failed (hash %s, index %s)", n, h, wantHash)
 		}
@@ -1131,6 +1137,21 @@ func canonical(c *appconfig.Config) ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(v)
+}
+
+// hashBytes hashes a stored document file the way hashDoc hashed the document when it was
+// committed: the JSON re-encoded with sorted keys and no spaces. It depends only on the bytes.
+func hashBytes(b []byte) (string, error) {
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return "", err
+	}
+	c, err := json.Marshal(v)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(c)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 func hashDoc(c *appconfig.Config) (string, error) {
