@@ -1598,3 +1598,5 @@ Update at the end of every working session. Newest entry first.
   admin guide (Markdown, HTML, PDF) is inside the bundle.
 - The VPP patch is carried and rebased on VPP upgrades; no upstream submission for now.
 - LACP verification against a physical switch is on hold (no budget).
+- The first customer release is **0.0.1** (product owner, 2026-12-02): tag `v0.0.1` on the
+  commit the bundle is built from, once the CI packages pass on the lab.

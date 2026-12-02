@@ -1,8 +1,9 @@
 # Gencore NGFW release notes
 
-## First release (December 2026)
+## 0.0.1 — first release (December 2026)
 
-The first release for a customer site. The administrator guide (`admin-guide.pdf`) describes
+The first, early release for a customer site: version 0.0.1. Versions before 1.0 may change
+how features are configured between releases; the release notes of each version say what to do. The administrator guide (`admin-guide.pdf`) describes
 installation and every feature; this page summarises what the release contains and what is not
 yet verified.
 
