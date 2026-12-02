@@ -117,6 +117,8 @@ Update at the end of every working session. Newest entry first.
   - learned routes now join the zone of their egress interface, so policy reaches them;
   - commits no longer re-validate unchanged engines (Suricata's check took over 30 s and failed
     unrelated commits).
+  - OSPF on a NAT outside interface stalls in ExStart for the same TTL-1 reason (traced);
+    the patch covers it, and OSPF on interfaces without NAT is unaffected.
   - Lab: the BGP session establishes (peer at TTL 2 until the patched build), the learned
     prefix reaches VPP's FIB and the wan zone, and a LAN client reaches it.
 - **Bridges** (DP-05, ADR-0047): ports, VLANs and bonds can form one segment under a bridge

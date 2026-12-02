@@ -73,3 +73,10 @@ BGP and OSPF have been in the appliance document (`network.routing`) and in the 
 - Routes learned in VRFs other than the default are not read (FRR runs BGP and OSPF in the
   default VRF).
 - Follow-up: Network › Routing page with neighbor status (UI-03).
+
+## Addendum 2026-12-02: OSPF hits the same NAT defect
+
+OSPF on the lab's NAT outside interface stayed in ExStart. Hellos are multicast and do not pass
+through nat44-ed. The database exchange that follows is unicast to the neighbor's address with
+TTL 1, and nat44-ed answered it with ICMP time-exceeded (traced). The VPP patch of decision 3
+covers this too. OSPF on interfaces without source NAT is not affected.
