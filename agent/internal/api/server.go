@@ -30,8 +30,9 @@ import (
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
-	"github.com/gencore/ngfw/agent/internal/secrets"
+	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/routestate"
+	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/support"
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/updater"
@@ -78,6 +79,8 @@ type Options struct {
 	Updates Updates
 	// Firewall is the live firewall state (FW-05); nil when the data-plane renderer is off.
 	Firewall FirewallSource
+	// DHCPLeases returns the DHCP server's active leases; nil: no DHCP server on this agent.
+	DHCPLeases func(ctx context.Context) ([]identity.Lease, error)
 	// Links reports admin and link state of the data-plane interfaces; nil: unavailable.
 	Links func(ctx context.Context) ([]Link, error)
 	// Bonds reports the live state of the bonds' ports (DP-05); nil: unavailable.

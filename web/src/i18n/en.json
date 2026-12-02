@@ -1367,5 +1367,15 @@
   "routing.maxPrefixes": "Maximum prefixes",
   "routing.maxPrefixesHint": "The session is closed if the neighbor sends more; empty for no limit.",
   "routing.maxPrefixesBad": "A whole number of 1 or more.",
-  "network.noLink": "No link"
+  "network.noLink": "No link",
+  "dhcp.leases": "Active leases",
+  "dhcp.leasesSub": "Devices that have an address from this appliance, refreshed every 30 seconds. Reserve one to give the device the same address every time.",
+  "dhcp.address": "Address",
+  "dhcp.hostname": "Host name",
+  "dhcp.expires": "Expires",
+  "dhcp.reserve": "Reserve",
+  "dhcp.reserveNamed": "Reserve {ip}",
+  "dhcp.reserved": "Reserved",
+  "dhcp.notRunning": "The DHCP server is not running yet: commit the configuration to start it.",
+  "dhcp.noLeases": "No device has a lease yet."
 }

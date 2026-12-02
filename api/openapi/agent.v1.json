@@ -2414,6 +2414,40 @@
         "x-gencore-permission": "config:read"
       }
     },
+    "/api/v1/dhcp/leases": {
+      "get": {
+        "operationId": "network.dhcp_leases",
+        "summary": "Active leases of the DHCP server: address, MAC, host name, interface, expiry",
+        "tags": [
+          "network"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DHCPLeases"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
     "/api/v1/diagnostics/capture": {
       "post": {
         "operationId": "diagnostics.capture",
@@ -5638,6 +5672,22 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "DHCPLeases": {
+        "properties": {
+          "running": {
+            "type": "boolean",
+            "description": "False when the DHCP server is not running (none configured)"
+          },
+          "leases": {
+            "items": {
+              "$ref": "#/components/schemas/Lease"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "DHCPRelay": {
         "properties": {
           "interfaces": {
@@ -6625,6 +6675,31 @@
           "op",
           "path"
         ]
+      },
+      "Lease": {
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "Link": {
         "properties": {

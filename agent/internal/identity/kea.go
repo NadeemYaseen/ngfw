@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"sort"
 	"strings"
 	"time"
 
@@ -276,4 +277,50 @@ func SubnetsFromConfig(cfg *appconfig.Config) map[int]Subnet {
 		out[i+1] = Subnet{Interface: s.Interface, Zone: zoneOf[s.Interface], VLAN: vlanOf[s.Interface]}
 	}
 	return out
+}
+
+// Lease is one active DHCPv4 lease, for Network › DHCP.
+type Lease struct {
+	IP        string    `json:"ip"`
+	MAC       string    `json:"mac"`
+	Hostname  string    `json:"hostname,omitempty"`
+	Interface string    `json:"interface,omitempty"`
+	Zone      string    `json:"zone,omitempty"`
+	Expires   time.Time `json:"expires"`
+}
+
+// Leases returns the active leases, sorted by address. Kea not running is an error the caller
+// shows as "the DHCP server is not running".
+func (k *KeaLeases) Leases(ctx context.Context) ([]Lease, error) {
+	leases, err := k.fetch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var subnets map[int]Subnet
+	if k.opts.Subnets != nil {
+		subnets = k.opts.Subnets()
+	}
+	out := []Lease{}
+	for _, l := range leases {
+		if l.State != 0 {
+			continue
+		}
+		a, err := netip.ParseAddr(l.IP)
+		if err != nil {
+			continue
+		}
+		mac, err := net.ParseMAC(l.HW)
+		if err != nil {
+			continue
+		}
+		sn := subnets[l.SubnetID]
+		out = append(out, Lease{IP: a.String(), MAC: mac.String(), Hostname: strings.TrimSuffix(clip(l.Hostname, 253), "."),
+			Interface: sn.Interface, Zone: sn.Zone, Expires: time.Unix(l.CLTT+l.ValidLft, 0).UTC()})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, _ := netip.ParseAddr(out[i].IP)
+		b, _ := netip.ParseAddr(out[j].IP)
+		return a.Less(b)
+	})
+	return out, nil
 }

@@ -1,9 +1,12 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { api } from '../../api/client'
 import { compact, ptr, splitList } from '../../api/appconfig'
 import type { DHCPReservation, DHCPSubnet } from '../../api/appconfig'
 import { useWorkingConfig } from '../../api/hooks'
 import {
   Alert,
+  Badge,
   Button,
   Card,
   DataTable,
@@ -13,6 +16,7 @@ import {
   Textarea,
 } from '../../design/components'
 import type { Column } from '../../design/components'
+import { formatDateTime } from '../system/util'
 import { t } from '../../i18n'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
 
@@ -170,6 +174,7 @@ export function Dhcp() {
           emptyMessage={t('dhcp.none')}
         />
       </Card>
+      {rows.length > 0 && <LeasesCard subnets={rows} />}
       {net.dhcp?.relay && (
         <Card title={t('dhcp.relay')}>
           <p className="mono">
@@ -326,5 +331,123 @@ function SubnetDialog({
         />
       </div>
     </Dialog>
+  )
+}
+
+interface Lease {
+  ip: string
+  mac: string
+  hostname?: string
+  interface?: string
+  zone?: string
+  expires: string
+}
+
+/** IPv4 address to a number, for "is it in this subnet". */
+function ip4(a: string): number | null {
+  const p = a.split('.').map(Number)
+  if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null
+  return ((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0
+}
+
+function inSubnet(ip: string, cidr: string): boolean {
+  const [net, bits] = cidr.split('/')
+  const a = ip4(ip)
+  const n = ip4(net)
+  const b = Number(bits)
+  if (a === null || n === null || !Number.isInteger(b)) return false
+  const mask = b === 0 ? 0 : (0xffffffff << (32 - b)) >>> 0
+  return (a & mask) >>> 0 === (n & mask) >>> 0
+}
+
+/** Active leases of the DHCP server, each of which can be made a fixed reservation. */
+function LeasesCard({ subnets }: { subnets: Row[] }) {
+  const canEdit = useCanEdit()
+  const save = useSave()
+  const q = useQuery({
+    queryKey: ['dhcp', 'leases'],
+    queryFn: () => api<{ running: boolean; leases: Lease[] }>('/api/v1/dhcp/leases'),
+    refetchInterval: 30_000,
+    retry: false,
+  })
+  const reservedMACs = new Set(
+    subnets.flatMap((r) => (r.subnet.reservations ?? []).map((x) => x.mac.toLowerCase())),
+  )
+  const reserve = (l: Lease) => {
+    const row = subnets.find((r) => inSubnet(l.ip, r.subnet.subnet))
+    if (!row) return
+    const res: DHCPReservation = compact({
+      mac: l.mac,
+      address: l.ip,
+      hostname: l.hostname || undefined,
+    })
+    const path = ptr('network', 'dhcp', 'server', 'subnets', row.index, 'reservations')
+    save.save([
+      row.subnet.reservations
+        ? { op: 'add', path: `${path}/-`, value: res }
+        : { op: 'add', path, value: [res] },
+    ])
+  }
+  const columns: Column<Lease>[] = [
+    {
+      id: 'ip',
+      header: t('dhcp.address'),
+      accessor: (l) => ip4(l.ip) ?? 0,
+      sortable: true,
+      cell: (l) => <span className="mono">{l.ip}</span>,
+    },
+    {
+      id: 'mac',
+      header: 'MAC',
+      accessor: (l) => l.mac,
+      cell: (l) => <span className="mono">{l.mac}</span>,
+    },
+    { id: 'host', header: t('dhcp.hostname'), accessor: (l) => l.hostname ?? '', sortable: true },
+    { id: 'if', header: t('dataplane.interface'), accessor: (l) => l.interface ?? '' },
+    {
+      id: 'expires',
+      header: t('dhcp.expires'),
+      accessor: (l) => l.expires,
+      sortable: true,
+      cell: (l) => formatDateTime(l.expires),
+    },
+    {
+      id: 'actions',
+      header: t('table.action'),
+      accessor: () => '',
+      cell: (l) =>
+        reservedMACs.has(l.mac.toLowerCase()) ? (
+          <Badge tone="info">{t('dhcp.reserved')}</Badge>
+        ) : (
+          canEdit &&
+          subnets.some((r) => inSubnet(l.ip, r.subnet.subnet)) && (
+            <Button
+              size="sm"
+              onClick={() => reserve(l)}
+              disabled={save.busy}
+              aria-label={t('dhcp.reserveNamed', { ip: l.ip })}
+            >
+              {t('dhcp.reserve')}
+            </Button>
+          )
+        ),
+    },
+  ]
+  return (
+    <Card title={t('dhcp.leases')} subtitle={t('dhcp.leasesSub')}>
+      {save.error && <Alert tone="danger">{save.error}</Alert>}
+      {q.data && !q.data.running ? (
+        <p className="gc-note">{t('dhcp.notRunning')}</p>
+      ) : (
+        <DataTable
+          columns={columns}
+          rows={q.data?.leases ?? []}
+          rowKey={(l) => l.ip}
+          caption={t('dhcp.leases')}
+          loading={q.isLoading}
+          emptyMessage={t('dhcp.noLeases')}
+        />
+      )}
+    </Card>
   )
 }

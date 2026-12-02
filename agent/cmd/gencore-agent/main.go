@@ -49,16 +49,16 @@ import (
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/fqdn"
-	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/health"
-	"github.com/gencore/ngfw/agent/internal/notify"
-	"github.com/gencore/ngfw/agent/internal/routestate"
-	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
+	"github.com/gencore/ngfw/agent/internal/learned"
+	"github.com/gencore/ngfw/agent/internal/notify"
 	"github.com/gencore/ngfw/agent/internal/render"
+	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/rules"
 	"github.com/gencore/ngfw/agent/internal/secrets"
+	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/agent/internal/updater"
 	"github.com/gencore/ngfw/agent/internal/version"
@@ -455,10 +455,12 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Routing:         routingFor(cfg),
 		Bonds:           bondsFor(firewall),
 		Links:           linksFor(firewall),
-		Rulesets:        rulesets,
-		Central:         link,
-		EngineRoot:      cfg.Renderers.Root,
-		Runner:          render.ExecRunner{},
+		DHCPLeases: identity.NewKeaLeases(identity.KeaOptions{Logger: log,
+			Subnets: func() map[int]identity.Subnet { c, _ := store.Running(); return identity.SubnetsFromConfig(c) }}).Leases,
+		Rulesets:   rulesets,
+		Central:    link,
+		EngineRoot: cfg.Renderers.Root,
+		Runner:     render.ExecRunner{},
 	})
 	if err != nil {
 		return nil, err
@@ -662,7 +664,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	r := vpprender.New(vpprender.Options{
 		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, Geo: countries,
 		Learned: routes.Routes,
-		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
+		Flows:   vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {
 				return g, nil

@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/gencore/ngfw/agent/internal/identity"
 )
 
 // Diagnostics runs troubleshooting tools in the data plane (DIAG-01, ADR-0045): ping and
@@ -226,4 +228,21 @@ func (s *Server) handleLinks(_ http.ResponseWriter, r *http.Request, _ *Principa
 		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%s", err.Error())
 	}
 	return LinksStatus{Links: ls}, nil
+}
+
+// DHCPLeases answers GET /api/v1/dhcp/leases.
+type DHCPLeases struct {
+	Running bool             `json:"running" jsonschema:"description=False when the DHCP server is not running (none configured)"`
+	Leases  []identity.Lease `json:"leases"`
+}
+
+func (s *Server) handleDHCPLeases(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.DHCPLeases == nil {
+		return DHCPLeases{Leases: []identity.Lease{}}, nil
+	}
+	ls, err := s.opts.DHCPLeases(r.Context())
+	if err != nil { // Kea not running: no control socket
+		return DHCPLeases{Leases: []identity.Lease{}}, nil
+	}
+	return DHCPLeases{Running: true, Leases: ls}, nil
 }

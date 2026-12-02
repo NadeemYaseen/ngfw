@@ -144,3 +144,24 @@ func TestSubnetsFromConfig(t *testing.T) {
 		t.Fatal("factory config has no DHCP subnets")
 	}
 }
+
+// TestLeases: active leases only (not reclaimed or malformed), sorted by address numerically,
+// with the subnet's interface and zone and the expiry time.
+func TestLeases(t *testing.T) {
+	k := NewKeaLeases(KeaOptions{
+		Logger:  slog.New(slog.DiscardHandler),
+		Subnets: func() map[int]Subnet { return map[int]Subnet{1: {Interface: "bond0.10", Zone: "lan", VLAN: 10}} },
+		Dial:    fakeKea(t, func(string) string { return leases }),
+	})
+	ls, err := k.Leases(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ls) != 2 || ls[0].IP != "10.20.10.50" || ls[1].IP != "10.20.10.101" {
+		t.Fatalf("leases (want .50 before .101, reclaimed and bogus dropped): %+v", ls)
+	}
+	if l := ls[0]; l.Hostname != "printer" || l.Interface != "bond0.10" || l.Zone != "lan" || l.MAC != "52:54:00:12:34:56" ||
+		!l.Expires.Equal(time.Unix(1763290000+43200, 0)) {
+		t.Fatalf("lease: %+v", l)
+	}
+}

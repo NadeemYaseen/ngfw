@@ -43,6 +43,11 @@ function setup(withBGP: boolean) {
         { name: 'lan', addresses: ['10.1.0.1/24'] },
         { name: 'wan', addresses: ['10.2.0.1/24'] },
       ],
+      dhcp: {
+        server: {
+          subnets: [{ interface: 'lan', subnet: '10.1.0.0/24', pools: ['10.1.0.100-10.1.0.150'] }],
+        },
+      },
       ...(withBGP
         ? {
             routing: {
@@ -64,6 +69,26 @@ function setup(withBGP: boolean) {
     'PATCH /api/v1/config/candidate': () => json({ config: cfg, problems: [], base: 2 }),
     'PUT /api/v1/secrets/bgp-10-2-0-20-password': () =>
       json({ id: 'bgp-10-2-0-20-password', referenced_by: [] }),
+    'GET /api/v1/dhcp/leases': () =>
+      json({
+        running: true,
+        leases: [
+          {
+            ip: '10.1.0.101',
+            mac: 'aa:bb:cc:dd:ee:01',
+            hostname: 'laptop',
+            interface: 'lan',
+            expires: '2026-12-03T06:00:00Z',
+          },
+          {
+            ip: '10.1.0.100',
+            mac: '52:54:00:9c:01:02',
+            hostname: 'printer',
+            interface: 'lan',
+            expires: '2026-12-03T06:00:00Z',
+          },
+        ],
+      }),
     'GET /api/v1/routing/status': () =>
       json(
         withBGP
@@ -90,6 +115,25 @@ function setup(withBGP: boolean) {
       ),
   })
 }
+
+describe('DHCP leases', () => {
+  it('lists leases and reserves one in its subnet', async () => {
+    const { calls } = setup(false)
+    const user = userEvent.setup()
+    renderAt('/network/dhcp')
+    const table = await screen.findByRole('table', { name: 'Active leases' })
+    expect(await within(table).findByText('printer')).toBeInTheDocument()
+    await user.click(within(table).getByRole('button', { name: 'Reserve 10.1.0.100' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual([
+      {
+        op: 'add',
+        path: '/network/dhcp/server/subnets/0/reservations',
+        value: [{ mac: '52:54:00:9c:01:02', address: '10.1.0.100', hostname: 'printer' }],
+      },
+    ])
+  })
+})
 
 describe('Dynamic routing', () => {
   it('enables BGP by adding the routing section', async () => {
