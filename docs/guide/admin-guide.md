@@ -301,7 +301,9 @@ configuration again (as a new version). **Snapshots** give a version a name ("be
 ### 6.1 Interfaces
 
 **Network › Interfaces** lists the LAN and WAN interfaces the installer created. **Edit** changes
-addresses, MTU or the description; **Add VLAN** creates 802.1Q sub-interfaces on a port.
+addresses, MTU or the description; **Add VLAN** creates 802.1Q sub-interfaces on a port. The
+status column shows **No link** in red when an enabled port has no carrier (a cable unplugged,
+or the switch port down), and the link speed when the card reports it.
 
 **Add bond** aggregates ports into one link, for example two ports to a switch stack:
 

@@ -105,6 +105,9 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Link state** in Network › Interfaces: GET /api/v1/network/links (admin up, carrier, speed,
+  MAC); "No link" when an enabled port has no carrier. Live-tested on VPP; on the lab appliance
+  the virtio ports report no speed, which is shown as none rather than VPP's "unknown" value.
 - **Lab smoke test** extended (pre-delivery check): 9. a DHCP lease through VPP from Kea,
   10. every BGP session Established, OSPF neighbor Full and BFD session up. The per-rule
   inspection check now runs only when the running policy has the lab's uninspected 8081 rule

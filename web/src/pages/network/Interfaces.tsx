@@ -115,6 +115,11 @@ function BondPorts({ state }: { state?: BondState }) {
   )
 }
 
+/** Link speed for a badge: 1000 → "1 Gbit/s". */
+function speed(mbps: number): string {
+  return mbps >= 1000 ? `${mbps / 1000} Gbit/s` : `${mbps} Mbit/s`
+}
+
 /** Names that may carry VLANs: physical interfaces and bonds. */
 function vlanParents(net: Network): string[] {
   return [...(net.interfaces ?? []).map((i) => i.name), ...(net.bonds ?? []).map((b) => b.name)]
@@ -130,6 +135,16 @@ export function Interfaces() {
   const net = working.data?.config.network ?? {}
   const problems = working.data?.problems ?? []
   const rows = useMemo(() => rowsOf(net), [net])
+  const linksLive = useQuery({
+    queryKey: ['network', 'links'],
+    queryFn: () =>
+      api<{
+        links: Array<{ name: string; admin_up: boolean; link_up: boolean; speed_mbps?: number }>
+      }>('/api/v1/network/links'),
+    refetchInterval: 10_000,
+    retry: false,
+  })
+  const linkOf = (name: string) => linksLive.data?.links.find((l) => l.name === name)
   const bondsLive = useQuery({
     queryKey: ['network', 'bonds'],
     queryFn: () => api<{ bonds: BondState[] }>('/api/v1/network/bonds'),
@@ -192,8 +207,13 @@ export function Interfaces() {
         <span className="gc-toolbar" style={{ marginBottom: 0 }}>
           {r.item.disabled ? (
             <Badge>{t('network.down')}</Badge>
+          ) : linkOf(r.name) && !linkOf(r.name)!.link_up ? (
+            <Badge tone="danger">{t('network.noLink')}</Badge>
           ) : (
-            <Badge tone="success">{t('network.up')}</Badge>
+            <Badge tone="success">
+              {t('network.up')}
+              {linkOf(r.name)?.speed_mbps ? ` · ${speed(linkOf(r.name)!.speed_mbps!)}` : ''}
+            </Badge>
           )}
           {r.item.management && <Badge tone="info">{t('network.mgmt')}</Badge>}
           <RowProblems problems={problemsUnder(problems, ptr('network', r.kind, r.index))} />

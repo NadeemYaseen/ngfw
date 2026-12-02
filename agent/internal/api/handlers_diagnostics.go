@@ -202,3 +202,28 @@ func (s *Server) handleBonds(_ http.ResponseWriter, r *http.Request, _ *Principa
 	}
 	return BondsStatus{Bonds: bs}, nil
 }
+
+// Link is the live state of one data-plane interface.
+type Link struct {
+	Name      string `json:"name"`
+	AdminUp   bool   `json:"admin_up"`
+	LinkUp    bool   `json:"link_up" jsonschema:"description=Carrier: a cable is connected and the other side is up"`
+	SpeedMbps uint32 `json:"speed_mbps,omitempty"`
+	MAC       string `json:"mac,omitempty"`
+}
+
+// LinksStatus answers GET /api/v1/network/links.
+type LinksStatus struct {
+	Links []Link `json:"links"`
+}
+
+func (s *Server) handleLinks(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.Links == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not managed by this agent")
+	}
+	ls, err := s.opts.Links(r.Context())
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%s", err.Error())
+	}
+	return LinksStatus{Links: ls}, nil
+}

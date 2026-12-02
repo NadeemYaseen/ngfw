@@ -305,3 +305,47 @@ func (g *GoVPP) BondStatus(ctx context.Context) ([]BondStatus, error) {
 	slices.SortFunc(out, func(a, b BondStatus) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
 }
+
+// LinkStatus is the live state of one owned interface.
+type LinkStatus struct {
+	Name      string
+	AdminUp   bool
+	LinkUp    bool
+	SpeedMbps uint32 // 0 when the driver does not report it
+	MAC       string
+}
+
+// LinkStatus reads admin and link state of the owned interfaces (bonds' members are not owned:
+// see BondStatus).
+func (g *GoVPP) LinkStatus(ctx context.Context) ([]LinkStatus, error) {
+	ds, err := interfaces.NewServiceClient(g.conn).SwInterfaceDump(ctx, &interfaces.SwInterfaceDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
+	if err != nil {
+		return nil, err
+	}
+	all, err := collect(ds.Recv)
+	if err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	names := maps.Clone(g.names)
+	g.mu.Unlock()
+	out := []LinkStatus{}
+	for _, d := range all {
+		name, owned := names[d.SwIfIndex]
+		if !owned {
+			continue
+		}
+		l := LinkStatus{Name: name, AdminUp: d.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0,
+			LinkUp: d.Flags&interface_types.IF_STATUS_API_FLAG_LINK_UP != 0}
+		// ~0 is "unknown" (virtio and tunnels report it): no speed rather than 4294967 Mbit/s.
+		if d.LinkSpeed != ^uint32(0) {
+			l.SpeedMbps = d.LinkSpeed / 1000
+		}
+		if d.L2Address != (ethernet_types.MacAddress{}) { // tunnels have no MAC
+			l.MAC = d.L2Address.String()
+		}
+		out = append(out, l)
+	}
+	slices.SortFunc(out, func(a, b LinkStatus) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}

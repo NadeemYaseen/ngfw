@@ -85,6 +85,9 @@ func TestLiveBond(t *testing.T) {
 	if b := st.Interfaces["bond0"]; b.Kind != KindBond || b.BondMode != "active-backup" || len(b.Members) != 2 || len(b.Addresses) != 1 {
 		t.Fatalf("bond0 read back: %+v", b)
 	}
+	if ls, err := vpp.LinkStatus(ctx); err != nil || len(ls) != 2 || ls[0].Name != "bond0" || !ls[0].AdminUp || !ls[0].LinkUp || ls[1].Name != "bond0.30" {
+		t.Fatalf("link status: %+v %v", ls, err)
+	}
 	bs, err := vpp.BondStatus(ctx)
 	if err != nil || len(bs) != 1 || bs[0].Name != "bond0" || len(bs[0].Members) != 2 || bs[0].ActiveMembers < 1 || !bs[0].Members[0].LinkUp {
 		t.Fatalf("bond status: %+v %v", bs, err)

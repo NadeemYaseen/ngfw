@@ -1366,5 +1366,6 @@
   "routing.acceptDefault": "Default route only",
   "routing.maxPrefixes": "Maximum prefixes",
   "routing.maxPrefixesHint": "The session is closed if the neighbor sends more; empty for no limit.",
-  "routing.maxPrefixesBad": "A whole number of 1 or more."
+  "routing.maxPrefixesBad": "A whole number of 1 or more.",
+  "network.noLink": "No link"
 }

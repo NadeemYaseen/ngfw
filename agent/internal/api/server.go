@@ -78,6 +78,8 @@ type Options struct {
 	Updates Updates
 	// Firewall is the live firewall state (FW-05); nil when the data-plane renderer is off.
 	Firewall FirewallSource
+	// Links reports admin and link state of the data-plane interfaces; nil: unavailable.
+	Links func(ctx context.Context) ([]Link, error)
 	// Bonds reports the live state of the bonds' ports (DP-05); nil: unavailable.
 	Bonds func(ctx context.Context) ([]BondState, error)
 	// Routing reports BGP sessions and OSPF adjacencies (ADR-0048); nil: unavailable.

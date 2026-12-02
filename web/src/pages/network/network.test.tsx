@@ -66,6 +66,13 @@ function routes(opts: { candidate?: boolean; problems?: unknown[]; session?: obj
     'GET /api/v1/config/running': () => json({ version: version2, config: running }),
     'GET /api/v1/config/candidate': () =>
       json({ config: running, problems: opts.problems ?? [], base: 2 }),
+    'GET /api/v1/network/links': () =>
+      json({
+        links: [
+          { name: 'wan0', admin_up: true, link_up: false },
+          { name: 'eth1', admin_up: true, link_up: true, speed_mbps: 10000 },
+        ],
+      }),
     'GET /api/v1/network/bonds': () =>
       json({
         bonds: [
@@ -141,6 +148,15 @@ describe('Network pages', () => {
         value: { name: 'bond0.30', parent: 'bond0', id: 30, addresses: ['10.20.30.1/24'] },
       },
     ])
+  })
+
+  it('shows an interface without link', async () => {
+    routes()
+    renderAt('/network')
+    const row = (await screen.findByText('wan0')).closest('tr')!
+    expect(within(row).getByText('No link')).toBeInTheDocument()
+    const eth1 = screen.getByText('eth1').closest('tr')!
+    expect(within(eth1).getByText(/10 Gbit\/s/)).toBeInTheDocument()
   })
 
   it('shows the live state of a bond port', async () => {

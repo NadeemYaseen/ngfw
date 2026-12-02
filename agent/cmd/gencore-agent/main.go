@@ -454,6 +454,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Resources:       sysinfo.New(sysinfo.Options{Paths: []string{"/", cfg.DataDir, "/var/lib/clickhouse", "/var/log"}}).Read,
 		Routing:         routingFor(cfg),
 		Bonds:           bondsFor(firewall),
+		Links:           linksFor(firewall),
 		Rulesets:        rulesets,
 		Central:         link,
 		EngineRoot:      cfg.Renderers.Root,
@@ -1782,6 +1783,30 @@ func bondsFor(fw api.FirewallSource) func(context.Context) ([]api.BondState, err
 				s.Members = append(s.Members, api.BondMember{Port: m.Port, LinkUp: m.LinkUp, InUse: m.InUse, Partner: m.Partner, Defaulted: m.Defaulted})
 			}
 			out = append(out, s)
+		}
+		return out, nil
+	}
+}
+
+// linksFor reads the interfaces' link state from VPP; nil without a managed data plane.
+func linksFor(fw api.FirewallSource) func(context.Context) ([]api.Link, error) {
+	src, ok := fw.(firewallSource)
+	if !ok {
+		return nil
+	}
+	dp := src.dp
+	return func(ctx context.Context) ([]api.Link, error) {
+		g := dp.current.Load()
+		if g == nil {
+			return nil, vpprender.ErrUnavailable
+		}
+		ls, err := g.LinkStatus(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]api.Link, 0, len(ls))
+		for _, l := range ls {
+			out = append(out, api.Link{Name: l.Name, AdminUp: l.AdminUp, LinkUp: l.LinkUp, SpeedMbps: l.SpeedMbps, MAC: l.MAC})
 		}
 		return out, nil
 	}

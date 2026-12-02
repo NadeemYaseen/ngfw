@@ -2799,6 +2799,40 @@
         "x-gencore-permission": "config:read"
       }
     },
+    "/api/v1/network/links": {
+      "get": {
+        "operationId": "network.links",
+        "summary": "Live state of the data-plane interfaces: administratively up, link (carrier) up, speed",
+        "tags": [
+          "network"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinksStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "meta.openapi",
@@ -6592,6 +6626,28 @@
           "path"
         ]
       },
+      "Link": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "admin_up": {
+            "type": "boolean"
+          },
+          "link_up": {
+            "type": "boolean",
+            "description": "Carrier: a cable is connected and the other side is up"
+          },
+          "speed_mbps": {
+            "type": "integer"
+          },
+          "mac": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "LinkStatus": {
         "properties": {
           "central_url": {
@@ -6623,6 +6679,18 @@
           },
           "local_override": {
             "$ref": "#/components/schemas/LocalOverride"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LinksStatus": {
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,
