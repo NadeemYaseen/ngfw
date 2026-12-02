@@ -17,6 +17,7 @@ type harness struct {
 	cfg    appconfig.Notifications
 	checks []Check
 	tuns   []Tunnel
+	nets   []NetState
 	mails  []mailer.Message
 	pw     []string
 	fail   bool
@@ -28,10 +29,11 @@ func newHarness() *harness {
 	h.cfg = appconfig.Notifications{Email: &appconfig.EmailNotifications{Host: "smtp.example.com", Port: 587, From: "fw@example.com",
 		To: []string{"noc@example.com"}, Username: "fw", Password: "secret://smtp"}}
 	h.n = New(Options{
-		Config: func() (appconfig.Notifications, string) { return h.cfg, "fw1" },
-		Secret: func(ref string) (string, error) { return "pw-" + ref, nil },
-		Health: func(context.Context) []Check { return h.checks },
+		Config:  func() (appconfig.Notifications, string) { return h.cfg, "fw1" },
+		Secret:  func(ref string) (string, error) { return "pw-" + ref, nil },
+		Health:  func(context.Context) []Check { return h.checks },
 		Tunnels: func(context.Context) ([]Tunnel, error) { return h.tuns, nil },
+		Network: func(context.Context) ([]NetState, error) { return h.nets, nil },
 		Send: func(_ context.Context, c mailer.Config, pw string, m mailer.Message) error {
 			if h.fail {
 				return errors.New("smtp down")
@@ -128,5 +130,41 @@ func TestEventSelectionAndTest(t *testing.T) {
 	}
 	if err := h.n.Test(context.Background(), appconfig.Notifications{}, "fw1"); err == nil {
 		t.Fatal("test without settings succeeded")
+	}
+}
+
+// TestNetworkEvents: a data port losing its link and a BGP session going down are mailed (seen
+// twice, like the other states), with the BGP state; recovery is mailed; an object removed from
+// the configuration is forgotten, not reported; the "network" kind can be turned off.
+func TestNetworkEvents(t *testing.T) {
+	h := newHarness()
+	wan := NetState{Key: "link/wan", Name: `link of interface "wan"`, Up: true}
+	isp := NetState{Key: "bgp/10.2.0.10", Name: "BGP session with 10.2.0.10 (ISP)", Up: true}
+	h.nets = []NetState{wan, isp}
+	h.poll(1)
+	wan.Up, isp.Up, isp.Detail = false, false, "Active"
+	h.nets = []NetState{wan, isp}
+	h.poll(2)
+	h.n.Flush(context.Background())
+	if len(h.mails) != 1 || !strings.Contains(h.mails[0].Body, `PROBLEM    link of interface "wan" is down`) ||
+		!strings.Contains(h.mails[0].Body, "PROBLEM    BGP session with 10.2.0.10 (ISP) is down (Active)") {
+		t.Fatalf("down: %+v", h.mails)
+	}
+	wan.Up = true
+	h.nets = []NetState{wan} // the BGP neighbor was removed from the configuration
+	h.poll(2)
+	h.now = h.now.Add(2 * time.Hour)
+	h.n.Flush(context.Background())
+	if len(h.mails) != 2 || !strings.Contains(h.mails[1].Body, `RECOVERED  link of interface "wan" is up again`) || strings.Contains(h.mails[1].Body, "BGP") {
+		t.Fatalf("recovery: %+v", h.mails[1:])
+	}
+	h.cfg.Events = []string{"health"}
+	wan.Up = false
+	h.nets = []NetState{wan}
+	h.poll(3)
+	h.now = h.now.Add(2 * time.Hour)
+	h.n.Flush(context.Background())
+	if len(h.mails) != 2 {
+		t.Fatalf("network events mailed although not selected: %+v", h.mails[2:])
 	}
 }

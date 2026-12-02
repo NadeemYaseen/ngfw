@@ -105,6 +105,10 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **Network notifications** (AGT-12): a new event kind `network` mails when an enabled data port
+  or bond loses its link, or a BGP session leaves Established (with its state), and on recovery;
+  same two-poll debounce as the other events; objects removed from the configuration are
+  forgotten. Checkbox on System › Notifications.
 - **DHCP leases** in Network › DHCP: GET /api/v1/dhcp/leases (from Kea's control socket: address,
   MAC, host name, interface, zone, expiry) and an Active leases table with **Reserve**, which
   adds a reservation to the lease's subnet. Lab: the client's lease is listed.

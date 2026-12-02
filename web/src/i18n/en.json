@@ -1377,5 +1377,6 @@
   "dhcp.reserveNamed": "Reserve {ip}",
   "dhcp.reserved": "Reserved",
   "dhcp.notRunning": "The DHCP server is not running yet: commit the configuration to start it.",
-  "dhcp.noLeases": "No device has a lease yet."
+  "dhcp.noLeases": "No device has a lease yet.",
+  "notify.event.network": "A data port loses its link, or a BGP session goes down (and when they recover)"
 }

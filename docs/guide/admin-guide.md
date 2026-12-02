@@ -780,6 +780,8 @@ workers shows a load of about 2 when idle), and VPP's reserved memory (hugepages
 
 - a readiness check fails or recovers (data plane, inspection, history database, …);
 - an IPsec connection goes down or comes back;
+- a data port loses its link (a cable or the switch port) or a BGP session goes down, and when
+  they recover;
 - critical intrusion alerts (severity 1 by default).
 
 Enter your mail server (for example `smtp.office365.com`, port 587, STARTTLS), a user and

@@ -1677,6 +1677,48 @@ func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Sto
 			}
 			return out, nil
 		}
+		// Network events: the link of each enabled port and bond, and each BGP session.
+		links, bgp := linksFor(fw), routingFor(cfg)
+		o.Network = func(ctx context.Context) ([]notify.NetState, error) {
+			c, _ := store.Running()
+			if c == nil || links == nil {
+				return nil, errors.New("no configuration or data plane")
+			}
+			ports := map[string]bool{}
+			for _, i := range c.Network.Interfaces {
+				if !i.Management && !i.Disabled {
+					ports[i.Name] = true
+				}
+			}
+			for _, b := range c.Network.Bonds {
+				if !b.Disabled {
+					ports[b.Name] = true
+				}
+			}
+			ls, err := links(ctx)
+			if err != nil {
+				return nil, err
+			}
+			var out []notify.NetState
+			for _, l := range ls {
+				if ports[l.Name] && l.AdminUp { // a bond member is not owned; its bond is
+					out = append(out, notify.NetState{Key: "link/" + l.Name, Name: fmt.Sprintf("link of interface %q", l.Name), Up: l.LinkUp})
+				}
+			}
+			if bgp != nil {
+				if st, err := bgp(ctx); err == nil && st.Running {
+					for _, p := range st.BGP {
+						name := "BGP session with " + p.Address
+						if p.Description != "" {
+							name += " (" + p.Description + ")"
+						}
+						out = append(out, notify.NetState{Key: "bgp/" + p.Family + "/" + p.Address, Name: name,
+							Up: p.State == "Established", Detail: p.State})
+					}
+				}
+			}
+			return out, nil
+		}
 	}
 	return notify.New(o)
 }

@@ -31,6 +31,16 @@ type Tunnel struct {
 	Up   bool
 }
 
+// NetState is the state of one network object watched for the "network" event: a data-plane
+// interface's link, or a BGP session. Name is what the mail calls it, e.g. `link of interface
+// "wan"` or `BGP session with 10.2.0.10 (ISP)`; Detail is added when it is down.
+type NetState struct {
+	Key    string
+	Name   string
+	Up     bool
+	Detail string
+}
+
 // Options wire the notifier.
 type Options struct {
 	// Config returns the running notification settings and the appliance host name.
@@ -40,6 +50,8 @@ type Options struct {
 	// Health and Tunnels return the current state; either may be nil.
 	Health  func(ctx context.Context) []Check
 	Tunnels func(ctx context.Context) ([]Tunnel, error)
+	// Network returns links and BGP sessions (the "network" event); may be nil.
+	Network func(ctx context.Context) ([]NetState, error)
 	// Send delivers mail (mailer.Send in production).
 	Send func(ctx context.Context, cfg mailer.Config, password string, m mailer.Message) error
 	// Poll is the state polling interval (default 30 s); Flush the batching interval (default 1 min).
@@ -63,6 +75,7 @@ type Notifier struct {
 	// last confirmed state and a candidate seen once (a change must be seen twice).
 	health, healthSeen map[string]Check
 	tunnel, tunnelSeen map[string]bool
+	net, netSeen       map[string]bool
 	idsCount           int
 	idsLast            string
 }
@@ -88,7 +101,7 @@ func New(o Options) *Notifier {
 		o.Logger = slog.Default()
 	}
 	return &Notifier{o: o, log: o.Logger.With("component", "notify"), health: map[string]Check{}, healthSeen: map[string]Check{},
-		tunnel: map[string]bool{}, tunnelSeen: map[string]bool{}}
+		tunnel: map[string]bool{}, tunnelSeen: map[string]bool{}, net: map[string]bool{}, netSeen: map[string]bool{}}
 }
 
 func (n *Notifier) wants(cfg appconfig.Notifications, event string) bool {
@@ -163,6 +176,45 @@ func (n *Notifier) PollOnce(ctx context.Context) {
 				}
 				n.mu.Unlock()
 			}
+		}
+	}
+	if n.o.Network != nil && n.wants(cfg, "network") {
+		if states, err := n.o.Network(ctx); err == nil {
+			present := map[string]bool{}
+			for _, s := range states {
+				present[s.Key] = true
+				n.mu.Lock()
+				prev, known := n.net[s.Key]
+				seen, wasSeen := n.netSeen[s.Key]
+				switch {
+				case !known:
+					n.net[s.Key] = s.Up
+				case prev == s.Up:
+					delete(n.netSeen, s.Key)
+				case wasSeen && seen == s.Up:
+					n.net[s.Key] = s.Up
+					delete(n.netSeen, s.Key)
+					if s.Up {
+						events = append(events, fmt.Sprintf("RECOVERED  %s is up again", s.Name))
+					} else if s.Detail != "" {
+						events = append(events, fmt.Sprintf("PROBLEM    %s is down (%s)", s.Name, s.Detail))
+					} else {
+						events = append(events, fmt.Sprintf("PROBLEM    %s is down", s.Name))
+					}
+				default:
+					n.netSeen[s.Key] = s.Up
+				}
+				n.mu.Unlock()
+			}
+			// Objects removed from the configuration are forgotten, not reported.
+			n.mu.Lock()
+			for k := range n.net {
+				if !present[k] {
+					delete(n.net, k)
+					delete(n.netSeen, k)
+				}
+			}
+			n.mu.Unlock()
 		}
 	}
 	n.mu.Lock()
