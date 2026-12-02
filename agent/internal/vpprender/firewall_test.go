@@ -586,3 +586,43 @@ func TestScheduledRule(t *testing.T) {
 		t.Fatal("compiling changed the caller's configuration")
 	}
 }
+
+// TestUserRule: a rule with users matches only the addresses where they are logged in; with
+// nobody logged in it matches nothing; without an identity source the commit warns (ADR-0050).
+func TestUserRule(t *testing.T) {
+	cfg := fwConfig()
+	cfg.Identity = &appconfig.Identity{}
+	cfg.Identity.RADIUSAccounting = &appconfig.RADIUSAccounting{Clients: []appconfig.RADIUSClient{{Address: "10.0.1.5", Secret: "secret://wlc"}}}
+	cfg.Policy.Rules[0].Users = []string{"staff"} // "lan out"
+	srcOf := func(st *State) []string {
+		var out []string
+		for tag, origins := range st.ACLOrigins {
+			for k, o := range origins {
+				if o == "1" {
+					out = append(out, st.ACLs[tag][k].Src.String())
+				}
+			}
+		}
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
+	logged := func(names []string) []netip.Addr {
+		if slices.Contains(names, "staff") {
+			return []netip.Addr{netip.MustParseAddr("10.0.1.50")}
+		}
+		return nil
+	}
+	st, probs := CompileWith(cfg, fwPorts, CompileOptions{Users: logged})
+	if probs.HasErrors() || fmt.Sprint(srcOf(st)) != "[10.0.1.50/32]" {
+		t.Fatalf("logged in: sources %v (%v)", srcOf(st), probs)
+	}
+	st, _ = CompileWith(cfg, fwPorts, CompileOptions{})
+	if len(srcOf(st)) != 0 {
+		t.Fatalf("nobody logged in: %v", srcOf(st))
+	}
+	cfg.Identity.RADIUSAccounting = nil
+	_, probs = CompileWith(cfg, fwPorts, CompileOptions{Users: logged})
+	if !strings.Contains(fmt.Sprint(probs), "dataplane.no_identity") {
+		t.Fatalf("no identity source: %v", probs)
+	}
+}

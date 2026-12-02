@@ -31,6 +31,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/identity"
+	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/support"
@@ -79,6 +80,8 @@ type Options struct {
 	Updates Updates
 	// Firewall is the live firewall state (FW-05); nil when the data-plane renderer is off.
 	Firewall FirewallSource
+	// Logins returns who is logged in at which address (RADIUS accounting, ADR-0050).
+	Logins func() []radius.Login
 	// DHCPLeases returns the DHCP server's active leases; nil: no DHCP server on this agent.
 	DHCPLeases func(ctx context.Context) ([]identity.Lease, error)
 	// Links reports admin and link state of the data-plane interfaces; nil: unavailable.

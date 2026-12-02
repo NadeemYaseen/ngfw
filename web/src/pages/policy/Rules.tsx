@@ -368,6 +368,7 @@ function RuleDialog({
   const [services, setServices] = useState<string[]>(r?.services ?? [])
   const [apps, setApps] = useState<string[]>(r?.apps ?? [])
   const [schedule, setSchedule] = useState(r?.schedule ?? '')
+  const [users, setUsers] = useState((r?.users ?? []).join(', '))
   const [action, setAction] = useState<Action>(r?.action ?? 'allow')
   const [log, setLog] = useState<LogMode>(r?.log ?? 'none')
   const [ips, setIps] = useState(r?.ips_profile ?? '')
@@ -397,7 +398,7 @@ function RuleDialog({
       dst,
       services,
       apps,
-      users: r?.users,
+      users: splitList(users),
       schedule: schedule || undefined,
       action,
       log: log === 'none' ? undefined : log,
@@ -501,6 +502,13 @@ function RuleDialog({
             emptyLabel={t('policy.any')}
           />
         </div>
+        <Input
+          label={t('policy.users')}
+          hint={t('policy.usersHint')}
+          value={users}
+          onChange={(e) => setUsers(e.target.value)}
+          placeholder="staff, alice"
+        />
         <div className="gc-form__row">
           <Select
             label={t('policy.schedule')}

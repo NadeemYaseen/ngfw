@@ -21,6 +21,32 @@ type Config struct {
 	Security      Security       `json:"security"`
 	HA            HA             `json:"ha"`
 	Telemetry     Telemetry      `json:"telemetry"`
+	Identity      *Identity      `json:"identity,omitempty" jsonschema:"description=Where the appliance learns which user is at which address (rules with users)"`
+}
+
+// Identity configures where the appliance learns which user is at which address, for rules
+// with users (ADR-0050).
+type Identity struct {
+	RADIUSAccounting *RADIUSAccounting `json:"radius_accounting,omitempty"`
+}
+
+// RADIUSAccounting receives RADIUS accounting (RFC 2866) from Wi-Fi controllers, VPN gateways
+// and 802.1X switches: Start and Interim-Update say a user is at an address, Stop ends it.
+type RADIUSAccounting struct {
+	// Port is the UDP port on the appliance's data-plane addresses (default 1813).
+	Port int `json:"port,omitempty" jsonschema:"minimum=1,maximum=65535,default=1813"`
+	// Clients may send accounting; anything else is dropped.
+	Clients []RADIUSClient `json:"clients" jsonschema:"required,minItems=1"`
+	// SessionTimeout ends a login that no Start or Interim-Update renewed (default 12h), so a
+	// lost Stop does not keep a user on an address.
+	SessionTimeout Duration `json:"session_timeout,omitempty" jsonschema:"description=e.g. 12h"`
+}
+
+// RADIUSClient is one sender of accounting and its shared secret.
+type RADIUSClient struct {
+	Address     string `json:"address" jsonschema:"required,description=IP address or CIDR of the controller or gateway"`
+	Secret      string `json:"secret" jsonschema:"required,description=secret:// reference to the shared secret"`
+	Description string `json:"description,omitempty"`
 }
 
 // Metadata records who produced this document and why. The store fills CreatedAt on commit.

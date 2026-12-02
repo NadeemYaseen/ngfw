@@ -81,7 +81,35 @@ func Validate(c *Config) Problems {
 	v.security()
 	v.ha()
 	v.telemetry()
+	v.identity()
 	return v.problems
+}
+
+// identity checks the RADIUS accounting receiver (ADR-0050).
+func (v *validator) identity() {
+	if v.c.Identity == nil || v.c.Identity.RADIUSAccounting == nil {
+		return
+	}
+	r := v.c.Identity.RADIUSAccounting
+	p := ptr("identity", "radius_accounting")
+	if r.Port < 0 || r.Port > 65535 {
+		v.err(p+"/port", "identity.port", "port %d is out of range", r.Port)
+	}
+	if len(r.Clients) == 0 {
+		v.err(p+"/clients", "identity.clients", "RADIUS accounting needs at least one client")
+	}
+	for i, c := range r.Clients {
+		cp := ptr("identity", "radius_accounting", "clients", i)
+		if _, err := ParseAddrOrPrefix(c.Address); err != nil {
+			v.err(cp+"/address", "identity.client_address", "%q is not an IP address or CIDR", c.Address)
+		}
+		if !strings.HasPrefix(c.Secret, "secret://") {
+			v.err(cp+"/secret", "identity.client_secret", "the shared secret must be a secret:// reference (stored in the secret store)")
+		}
+	}
+	if r.SessionTimeout != 0 && r.SessionTimeout.Std() < time.Minute {
+		v.err(p+"/session_timeout", "identity.session_timeout", "session_timeout must be at least 1m")
+	}
 }
 
 func (v *validator) header() {
@@ -1179,4 +1207,16 @@ func (v *validator) notifications() {
 	if e.Username != "" && e.Password == "" {
 		v.warn(p+"/email/password", "sys.notify_password", "username without password: the server must accept the login without one")
 	}
+}
+
+// ParseAddrOrPrefix accepts an IP address (as a host prefix) or a CIDR prefix.
+func ParseAddrOrPrefix(s string) (netip.Prefix, error) {
+	if p, err := netip.ParsePrefix(s); err == nil {
+		return p.Masked(), nil
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return netip.PrefixFrom(a, a.BitLen()), nil
 }

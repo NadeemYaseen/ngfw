@@ -13,6 +13,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/gencore/ngfw/agent/internal/netns"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 )
 
@@ -236,7 +237,7 @@ func (c *Collector) Run(ctx context.Context, p *telemetry.Pipeline) error {
 	}
 	var conn *net.UDPConn
 	if c.opts.Netns != "" {
-		conn, err = listenInNetns(c.opts.Netns, c.opts.Listen)
+		conn, err = netns.ListenUDP(c.opts.Netns, c.opts.Listen)
 	} else {
 		var addr *net.UDPAddr
 		if addr, err = net.ResolveUDPAddr("udp", c.opts.Listen); err == nil {

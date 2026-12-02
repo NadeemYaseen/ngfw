@@ -21,6 +21,7 @@ import { Vpn } from './pages/network/Vpn'
 import { PolicyLayout } from './pages/policy/common'
 import { Connections } from './pages/policy/Connections'
 import { Defaults } from './pages/policy/Defaults'
+import { Users as PolicyUsers } from './pages/policy/Users'
 import { Nat } from './pages/policy/Nat'
 import { Profiles } from './pages/policy/Profiles'
 import { Objects } from './pages/policy/Objects'
@@ -73,6 +74,7 @@ export default function App() {
             <Route path="profiles" element={<Profiles />} />
             <Route path="connections" element={<Connections />} />
             <Route path="defaults" element={<Defaults />} />
+            <Route path="users" element={<PolicyUsers />} />
           </Route>
           <Route path="applications" element={<Applications />} />
           <Route path="threats" element={<Threats />} />

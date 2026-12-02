@@ -50,6 +50,10 @@ type fwCompiler struct {
 	bfd bool
 	// learned are the dynamically learned routes of the default table (ADR-0048).
 	learned []LearnedRoute
+	// users resolves rule users to the addresses they are logged in at (ADR-0050); identity
+	// says whether an identity source is configured.
+	users    func([]string) []netip.Addr
+	identity bool
 	pol     *policy.Policy
 	st      *State
 	addrs   map[string]policy.AddressObject
@@ -74,7 +78,7 @@ type fwCompiler struct {
 
 // compileFirewall adds the ACLs for cfg.Policy to st (ADR-0027). No policy means no ACLs:
 // the appliance routes without filtering, which the appliance validator warns about.
-func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip.Addr, geo func(string) []netip.Prefix, learned []LearnedRoute) appconfig.Problems {
+func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip.Addr, geo func(string) []netip.Prefix, learned []LearnedRoute, users func([]string) []netip.Addr) appconfig.Problems {
 	pol := cfg.Policy
 	if pol == nil {
 		return nil
@@ -82,7 +86,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
 		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: fqdn, geo: geo,
-		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: learned}
+		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: learned, users: users, identity: cfg.Identity != nil && cfg.Identity.RADIUSAccounting != nil}
 	for i, p := range cfg.Security.IPSProfiles {
 		c.ipsMode[p.Name] = p.Mode
 		if p.Mode == "ips" && p.DropOnSeverity > 0 {
@@ -265,8 +269,9 @@ func (c *fwCompiler) checkUnsupported() {
 		refuse := func(field, what string) {
 			c.probs = append(c.probs, problem(path+"/"+field, "dataplane.unsupported", "rule %q: %s cannot be enforced by the stage-1 firewall yet", r.Name, what))
 		}
-		if len(r.Users) > 0 {
-			refuse("users", "user matching")
+		if len(r.Users) > 0 && !c.identity {
+			c.probs = append(c.probs, warning(path+"/users", "dataplane.no_identity",
+				"rule %q names users, but no identity source is configured (identity.radius_accounting): it matches nobody", r.Name))
 		}
 		// Stage 1 inspects the rule's zones through gsteer: copy for ids mode, inline for ips mode
 		// (ADR-0035); without gsteer ids mode falls back to the SPAN mirror (ADR-0033).
@@ -558,6 +563,13 @@ func (c *fwCompiler) interfacePieces(i Interface) (in, out []aclPiece) {
 		}
 		act, svcs := actionOf(r.Action), c.services(r.Services)
 		src, dst := c.addresses(r.Src), c.addresses(r.Dst)
+		if len(r.Users) > 0 {
+			// The rule's sources narrowed to where its users are logged in now (ADR-0050).
+			src = intersect(src, c.userPrefixes(r.Users))
+			if len(src) == 0 {
+				continue // nobody of the rule's users is logged in: the rule matches nothing
+			}
+		}
 		// Input: the interface is the source zone; the destination zone is by address.
 		if inZones(r.From, zone) {
 			var rules []ACLRule
@@ -702,4 +714,16 @@ func bgpBFD(cfg *appconfig.Config) bool {
 		}
 	}
 	return false
+}
+
+// userPrefixes returns host prefixes for the addresses where any of names is logged in.
+func (c *fwCompiler) userPrefixes(names []string) []netip.Prefix {
+	if c.users == nil {
+		return nil
+	}
+	var out []netip.Prefix
+	for _, a := range c.users(names) {
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out
 }

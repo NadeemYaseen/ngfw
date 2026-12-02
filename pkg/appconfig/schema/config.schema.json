@@ -889,6 +889,15 @@
         "remote_addr"
       ]
     },
+    "Identity": {
+      "properties": {
+        "radius_accounting": {
+          "$ref": "#/$defs/RADIUSAccounting"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
     "Interface": {
       "properties": {
         "name": {
@@ -1278,6 +1287,53 @@
       },
       "additionalProperties": false,
       "type": "object"
+    },
+    "RADIUSAccounting": {
+      "properties": {
+        "port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1,
+          "default": 1813
+        },
+        "clients": {
+          "items": {
+            "$ref": "#/$defs/RADIUSClient"
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "session_timeout": {
+          "$ref": "#/$defs/Duration",
+          "description": "e.g. 12h"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "clients"
+      ]
+    },
+    "RADIUSClient": {
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "IP address or CIDR of the controller or gateway"
+        },
+        "secret": {
+          "type": "string",
+          "description": "secret:// reference to the shared secret"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "address",
+        "secret"
+      ]
     },
     "RPZFeed": {
       "properties": {
@@ -2101,6 +2157,10 @@
     },
     "telemetry": {
       "$ref": "#/$defs/Telemetry"
+    },
+    "identity": {
+      "$ref": "#/$defs/Identity",
+      "description": "Where the appliance learns which user is at which address (rules with users)"
     }
   },
   "additionalProperties": false,

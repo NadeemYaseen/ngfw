@@ -78,6 +78,17 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **User-based rules from RADIUS accounting** (ADR-0050): the agent receives RFC 2866
+  accounting in the data-plane namespace (clients and secrets in `identity.radius_accounting`),
+  keeps who is at which address with groups from Class/Filter-Id, narrows rules with users to
+  those addresses and re-applies on login changes. Policy › Users; "Users or groups" in the rule
+  editor. Lab: new connections blocked without a login, allowed for a `staff` login, blocked
+  after Stop and for a `guests` login; a wrong secret gets no answer.
+- **Upgrade safety fix:** the configuration store's integrity check re-encoded stored versions
+  with the current struct, so adding a configuration section made every 0.0.1 version fail
+  the check and the agent would not start after an upgrade (seen on the lab). It now hashes
+  the stored bytes; a regression test writes a version as an older release would. This must
+  be in 0.0.2.
 - **Time-based rules** (FW-01 schedules, ADR-0049): rules with a schedule were refused; now the
   agent evaluates schedules (weekly, wrapping midnight, or one-off; appliance time zone),
   compiles a rule outside its window as disabled and re-applies within 30 s when a window opens

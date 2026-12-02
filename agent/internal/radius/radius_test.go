@@ -1,0 +1,113 @@
+package radius
+
+import (
+	"bytes"
+	"crypto/md5" //nolint:gosec // RFC 2866
+	"encoding/binary"
+	"errors"
+	"net/netip"
+	"testing"
+	"time"
+)
+
+// request builds an Accounting-Request as a RADIUS client does (RFC 2866 §3).
+func request(t *testing.T, id byte, secret string, attrs ...[]byte) []byte {
+	t.Helper()
+	body := bytes.Join(attrs, nil)
+	pkt := make([]byte, 20, 20+len(body))
+	pkt[0], pkt[1] = codeAccountingRequest, id
+	binary.BigEndian.PutUint16(pkt[2:4], uint16(20+len(body)))
+	pkt = append(pkt, body...)
+	h := md5.New() //nolint:gosec
+	h.Write(pkt[:4])
+	h.Write(make([]byte, 16))
+	h.Write(body)
+	h.Write([]byte(secret))
+	copy(pkt[4:20], h.Sum(nil))
+	return pkt
+}
+
+func attr(typ byte, v []byte) []byte { return append([]byte{typ, byte(2 + len(v))}, v...) }
+func str(typ byte, s string) []byte  { return attr(typ, []byte(s)) }
+func u32(typ byte, n uint32) []byte {
+	b := make([]byte, 4)
+	binary.BigEndian.PutUint32(b, n)
+	return attr(typ, b)
+}
+func ip4(typ byte, a string) []byte { x := netip.MustParseAddr(a).As4(); return attr(typ, x[:]) }
+
+func TestAccounting(t *testing.T) {
+	now := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	tab := NewTable(time.Hour, func() time.Time { return now })
+	clients := []Client{{Prefix: netip.MustParsePrefix("10.1.0.0/24"), Secret: []byte("s3cret")}}
+	wlc := netip.MustParseAddr("10.1.0.5")
+
+	start := request(t, 7, "s3cret", u32(attrAcctStatusType, statusStart), str(attrUserName, "alice"),
+		ip4(attrFramedIPAddress, "10.1.0.101"), str(attrClass, "staff"), str(attrFilterID, "finance"), str(attrAcctSessionID, "a1"))
+	resp, err := tab.Handle(start, wlc, clients)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The response authenticator is what the client checks (RFC 2866 §3).
+	h := md5.New() //nolint:gosec
+	h.Write([]byte{codeAccountingResponse, 7, 0, 20})
+	h.Write(start[4:20])
+	h.Write([]byte("s3cret"))
+	if resp[0] != codeAccountingResponse || resp[1] != 7 || !bytes.Equal(resp[4:20], h.Sum(nil)) {
+		t.Fatalf("response %x", resp)
+	}
+	v1 := tab.Version()
+	ls := tab.Logins()
+	if len(ls) != 1 || ls[0].User != "alice" || ls[0].Source != "10.1.0.5" || len(ls[0].Groups) != 2 || ls[0].Groups[0] != "finance" {
+		t.Fatalf("logins %+v", ls)
+	}
+	for _, names := range [][]string{{"alice"}, {"ALICE"}, {"staff"}, {"Finance", "nobody"}} {
+		if got := tab.Addresses(names); len(got) != 1 || got[0].String() != "10.1.0.101" {
+			t.Errorf("Addresses(%v) = %v", names, got)
+		}
+	}
+	if len(tab.Addresses([]string{"bob", "guests"})) != 0 {
+		t.Error("unrelated names matched")
+	}
+	// An interim update renews without a change of version.
+	now = now.Add(50 * time.Minute)
+	interim := request(t, 8, "s3cret", u32(attrAcctStatusType, statusInterim), str(attrUserName, "alice"),
+		ip4(attrFramedIPAddress, "10.1.0.101"), str(attrClass, "staff"), str(attrFilterID, "finance"))
+	if _, err := tab.Handle(interim, wlc, clients); err != nil || tab.Version() != v1 {
+		t.Fatalf("interim: %v, version %d -> %d", err, v1, tab.Version())
+	}
+	now = now.Add(50 * time.Minute) // 100 min after start, 50 after the interim: still logged in
+	if len(tab.Logins()) != 1 {
+		t.Fatal("expired although renewed")
+	}
+	// Wrong secret, unknown client, malformed: dropped, table unchanged.
+	if _, err := tab.Handle(request(t, 9, "wrong", u32(attrAcctStatusType, statusStop), ip4(attrFramedIPAddress, "10.1.0.101")), wlc, clients); !errors.Is(err, ErrAuthenticator) {
+		t.Fatalf("wrong secret: %v", err)
+	}
+	if _, err := tab.Handle(start, netip.MustParseAddr("192.0.2.9"), clients); !errors.Is(err, ErrUnknownClient) {
+		t.Fatalf("unknown client: %v", err)
+	}
+	bad := append([]byte(nil), start...)
+	bad[21] = 200 // attribute length beyond the packet
+	if _, err := tab.Handle(bad, wlc, clients); err == nil {
+		t.Fatal("malformed accepted")
+	}
+	if len(tab.Logins()) != 1 {
+		t.Fatal("a rejected request changed the table")
+	}
+	// Stop removes the login.
+	stop := request(t, 10, "s3cret", u32(attrAcctStatusType, statusStop), str(attrUserName, "alice"), ip4(attrFramedIPAddress, "10.1.0.101"))
+	if _, err := tab.Handle(stop, wlc, clients); err != nil || len(tab.Logins()) != 0 || tab.Version() == v1 {
+		t.Fatalf("stop: %v %+v", err, tab.Logins())
+	}
+	// Accounting-On from a restarted controller clears its logins; expiry clears the rest.
+	_, _ = tab.Handle(start, wlc, clients)
+	if _, err := tab.Handle(request(t, 11, "s3cret", u32(attrAcctStatusType, statusOn)), wlc, clients); err != nil || len(tab.Logins()) != 0 {
+		t.Fatalf("accounting-on: %v %+v", err, tab.Logins())
+	}
+	_, _ = tab.Handle(start, wlc, clients)
+	now = now.Add(61 * time.Minute)
+	if len(tab.Logins()) != 0 {
+		t.Fatal("login without renewal did not expire")
+	}
+}

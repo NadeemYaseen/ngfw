@@ -1,0 +1,264 @@
+// Package radius receives RADIUS accounting (RFC 2866) from Wi-Fi controllers, VPN gateways and
+// 802.1X switches, and keeps the table of who is logged in at which address: the identity
+// source of user-based firewall rules (ADR-0050). Only accounting is implemented; the appliance
+// never authenticates users itself.
+package radius
+
+import (
+	"bytes"
+	"crypto/md5" //nolint:gosec // RFC 2866 defines the authenticators with MD5
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"net/netip"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// RADIUS codes and attributes used here.
+const (
+	codeAccountingRequest  = 4
+	codeAccountingResponse = 5
+
+	attrUserName        = 1
+	attrFramedIPAddress = 8
+	attrFilterID        = 11
+	attrClass           = 25
+	attrAcctStatusType  = 40
+	attrAcctSessionID   = 44
+
+	statusStart   = 1
+	statusStop    = 2
+	statusInterim = 3
+	statusOn      = 7 // Accounting-On: the client restarted; its sessions are gone
+	statusOff     = 8
+)
+
+// Login is one user logged in at an address.
+type Login struct {
+	IP      netip.Addr `json:"ip"`
+	User    string     `json:"user"`
+	Groups  []string   `json:"groups,omitempty"`
+	Source  string     `json:"source" jsonschema:"description=The RADIUS client that reported it"`
+	Since   time.Time  `json:"since"`
+	Expires time.Time  `json:"expires"`
+}
+
+// Table is the current logins, by address. A login expires when no Start or Interim-Update
+// renews it within the session timeout (a missed Stop must not keep a user's rules on an
+// address forever).
+type Table struct {
+	mu      sync.Mutex
+	logins  map[netip.Addr]Login
+	timeout time.Duration
+	now     func() time.Time
+	version uint64
+}
+
+// NewTable creates an empty table; timeout 0 means 12 hours.
+func NewTable(timeout time.Duration, now func() time.Time) *Table {
+	if timeout <= 0 {
+		timeout = 12 * time.Hour
+	}
+	if now == nil {
+		now = time.Now
+	}
+	return &Table{logins: map[netip.Addr]Login{}, timeout: timeout, now: now}
+}
+
+// Version changes whenever the set of (address, user, groups) changes; expiry is applied first.
+func (t *Table) Version() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.expire()
+	return t.version
+}
+
+func (t *Table) expire() {
+	now := t.now()
+	for ip, l := range t.logins {
+		if !now.Before(l.Expires) {
+			delete(t.logins, ip)
+			t.version++
+		}
+	}
+}
+
+// Logins returns the current logins sorted by address.
+func (t *Table) Logins() []Login {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.expire()
+	out := make([]Login, 0, len(t.logins))
+	for _, l := range t.logins {
+		out = append(out, l)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].IP.Less(out[j].IP) })
+	return out
+}
+
+// Addresses returns the addresses of the logins whose user name or one of whose groups is in
+// names (case-insensitive), sorted.
+func (t *Table) Addresses(names []string) []netip.Addr {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.expire()
+	var out []netip.Addr
+	for ip, l := range t.logins {
+		if matches(l, names) {
+			out = append(out, ip)
+		}
+	}
+	slices.SortFunc(out, func(a, b netip.Addr) int { return a.Compare(b) })
+	return out
+}
+
+func matches(l Login, names []string) bool {
+	for _, n := range names {
+		if strings.EqualFold(n, l.User) || slices.ContainsFunc(l.Groups, func(g string) bool { return strings.EqualFold(g, n) }) {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *Table) set(l Login) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	prev, ok := t.logins[l.IP]
+	if ok && prev.User == l.User {
+		l.Since = prev.Since
+	}
+	if !ok || prev.User != l.User || !slices.Equal(prev.Groups, l.Groups) {
+		t.version++
+	}
+	t.logins[l.IP] = l
+}
+
+func (t *Table) remove(ip netip.Addr, user string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if l, ok := t.logins[ip]; ok && (user == "" || strings.EqualFold(l.User, user)) {
+		delete(t.logins, ip)
+		t.version++
+	}
+}
+
+func (t *Table) removeSource(src string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for ip, l := range t.logins {
+		if l.Source == src {
+			delete(t.logins, ip)
+			t.version++
+		}
+	}
+}
+
+// Client is a RADIUS client allowed to send accounting, with its shared secret.
+type Client struct {
+	Prefix netip.Prefix
+	Secret []byte
+}
+
+// Errors of Handle; a request that fails is dropped without an answer (RFC 2866 §2).
+var (
+	ErrUnknownClient = errors.New("radius: request from an unknown client")
+	ErrMalformed     = errors.New("radius: malformed packet")
+	ErrAuthenticator = errors.New("radius: wrong request authenticator (shared secret mismatch)")
+)
+
+// Handle processes one Accounting-Request from src and returns the Accounting-Response to send.
+func (t *Table) Handle(pkt []byte, src netip.Addr, clients []Client) ([]byte, error) {
+	var secret []byte
+	for _, c := range clients {
+		if c.Prefix.Contains(src.Unmap()) {
+			secret = c.Secret
+			break
+		}
+	}
+	if secret == nil {
+		return nil, ErrUnknownClient
+	}
+	if len(pkt) < 20 || pkt[0] != codeAccountingRequest {
+		return nil, ErrMalformed
+	}
+	n := int(binary.BigEndian.Uint16(pkt[2:4]))
+	if n < 20 || n > len(pkt) || n > 4096 {
+		return nil, ErrMalformed
+	}
+	pkt = pkt[:n]
+	// Request Authenticator = MD5(Code+Identifier+Length+16 zero octets+Attributes+Secret).
+	h := md5.New() //nolint:gosec // RFC 2866
+	h.Write(pkt[:4])
+	h.Write(make([]byte, 16))
+	h.Write(pkt[20:])
+	h.Write(secret)
+	if !bytes.Equal(h.Sum(nil), pkt[4:20]) {
+		return nil, ErrAuthenticator
+	}
+	attrs, err := parseAttrs(pkt[20:])
+	if err != nil {
+		return nil, err
+	}
+	status := uint32(0)
+	if v := attrs[attrAcctStatusType]; len(v) > 0 && len(v[0]) == 4 {
+		status = binary.BigEndian.Uint32(v[0])
+	}
+	source := src.Unmap().String()
+	var ip netip.Addr
+	if v := attrs[attrFramedIPAddress]; len(v) > 0 && len(v[0]) == 4 {
+		ip = netip.AddrFrom4([4]byte(v[0]))
+	}
+	user := ""
+	if v := attrs[attrUserName]; len(v) > 0 {
+		user = strings.TrimSpace(string(v[0]))
+	}
+	switch status {
+	case statusStart, statusInterim:
+		if ip.IsValid() && user != "" {
+			var groups []string
+			for _, a := range []byte{attrClass, attrFilterID} {
+				for _, v := range attrs[a] {
+					if g := strings.TrimSpace(string(v)); g != "" && !slices.Contains(groups, g) {
+						groups = append(groups, g)
+					}
+				}
+			}
+			slices.Sort(groups)
+			now := t.now()
+			t.set(Login{IP: ip, User: user, Groups: groups, Source: source, Since: now, Expires: now.Add(t.timeout)})
+		}
+	case statusStop:
+		if ip.IsValid() {
+			t.remove(ip, user)
+		}
+	case statusOn, statusOff:
+		t.removeSource(source)
+	}
+	// Response Authenticator = MD5(Code+Identifier+Length+RequestAuth+Attributes+Secret).
+	resp := make([]byte, 20)
+	resp[0], resp[1] = codeAccountingResponse, pkt[1]
+	binary.BigEndian.PutUint16(resp[2:4], 20)
+	h = md5.New() //nolint:gosec // RFC 2866
+	h.Write(resp[:4])
+	h.Write(pkt[4:20])
+	h.Write(secret)
+	copy(resp[4:20], h.Sum(nil))
+	return resp, nil
+}
+
+func parseAttrs(b []byte) (map[byte][][]byte, error) {
+	out := map[byte][][]byte{}
+	for len(b) > 0 {
+		if len(b) < 2 || int(b[1]) < 2 || int(b[1]) > len(b) {
+			return nil, fmt.Errorf("%w: attribute overruns the packet", ErrMalformed)
+		}
+		out[b[0]] = append(out[b[0]], b[2:b[1]])
+		b = b[b[1]:]
+	}
+	return out, nil
+}

@@ -54,6 +54,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/notify"
+	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/rules"
@@ -211,8 +212,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		log.Warn("engine renderers disabled (renderers.enabled=false): commits are stored but not applied to engines")
 	}
 	var dpLink *dataplaneLink
+	// Who is logged in at which address, from RADIUS accounting (rules with users, ADR-0050).
+	logins := radius.NewTable(0, nil)
 	if cfg.Dataplane.Enabled {
-		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted)
+		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted, logins)
 		vppRender = dpLink.r
 		// VPP first: FRR, Kea and Unbound bind to the linux-cp interfaces it creates (ADR-0026 §4).
 		applier = configstore.Chain{vppRender, applier}
@@ -228,6 +231,10 @@ func run(args []string, stdout, stderr *os.File) int {
 	if err != nil {
 		log.Error("cannot open configuration store", "err", err)
 		return exitStartup
+	}
+	if dpLink != nil {
+		sec, _ := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+		go logins.Serve(ctx, dpLink.netns, func() radius.Settings { return radiusSettings(store, sec, log) }, log)
 	}
 	defer store.Close()
 	runningCfg, running := store.Running()
@@ -331,7 +338,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -411,7 +418,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -455,6 +462,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Routing:         routingFor(cfg),
 		Bonds:           bondsFor(firewall),
 		Links:           linksFor(firewall),
+		Logins:          logins.Logins,
 		DHCPLeases: identity.NewKeaLeases(identity.KeaOptions{Logger: log,
 			Subnets: func() map[int]identity.Subnet { c, _ := store.Running(); return identity.SubnetsFromConfig(c) }}).Leases,
 		Rulesets:   rulesets,
@@ -638,7 +646,7 @@ type dataplaneLink struct {
 	flows   bool
 }
 
-func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted func()) *dataplaneLink {
+func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted func(), logins *radius.Table) *dataplaneLink {
 	ports := map[string]vpprender.Port{}
 	for name, p := range cfg.Dataplane.Ports {
 		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host}
@@ -663,8 +671,8 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	routes := learned.New(cfg.Dataplane.Netns)
 	r := vpprender.New(vpprender.Options{
 		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, Geo: countries,
-		Learned: routes.Routes,
-		Flows:   vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
+		Learned: routes.Routes, Users: logins.Addresses,
+		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {
 				return g, nil
@@ -705,6 +713,26 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			log.Warn("applying new GeoIP data to country objects failed", "err", err)
 		}
 	})
+	go func() {
+		// Rules with users (ADR-0050): re-apply when a login starts or ends.
+		t := time.NewTicker(5 * time.Second)
+		defer t.Stop()
+		last := logins.Version()
+		for range t.C {
+			v := logins.Version()
+			if v == last {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+			if ops, err := r.Resync(ctx); err != nil {
+				log.Warn("applying a login change failed", "err", err)
+			} else {
+				log.Info("logins changed; user rules updated", "logins", len(logins.Logins()), "operations", len(ops))
+				last = v
+			}
+			cancel()
+		}
+	}()
 	go func() {
 		// Time-based rules (ADR-0049): re-apply when a schedule starts or ends. Checked every 30 s,
 		// so a rule takes effect within half a minute of its window.
@@ -1875,4 +1903,31 @@ func linksFor(fw api.FirewallSource) func(context.Context) ([]api.Link, error) {
 		}
 		return out, nil
 	}
+}
+
+// radiusSettings reads the RADIUS accounting receiver from the running configuration, with the
+// clients' shared secrets resolved; Port 0 when it is not configured.
+func radiusSettings(store *configstore.Store, sec *secrets.Store, log *slog.Logger) radius.Settings {
+	c, _ := store.Running()
+	if c == nil || c.Identity == nil || c.Identity.RADIUSAccounting == nil {
+		return radius.Settings{}
+	}
+	r := c.Identity.RADIUSAccounting
+	out := radius.Settings{Port: r.Port, Timeout: r.SessionTimeout.Std()}
+	if out.Port == 0 {
+		out.Port = 1813
+	}
+	for _, cl := range r.Clients {
+		p, err := appconfig.ParseAddrOrPrefix(cl.Address)
+		if err != nil || sec == nil {
+			continue
+		}
+		v, err := sec.Resolve(cl.Secret)
+		if err != nil {
+			log.Warn("RADIUS client secret not found; its accounting is dropped", "client", cl.Address, "secret", cl.Secret)
+			continue
+		}
+		out.Clients = append(out.Clients, radius.Client{Prefix: p, Secret: []byte(v)})
+	}
+	return out
 }

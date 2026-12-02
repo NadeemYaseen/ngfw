@@ -56,6 +56,9 @@ type CompileOptions struct {
 	Secret SecretFunc
 	// Now is the time schedules are evaluated at (time-based rules); zero means time.Now.
 	Now time.Time
+	// Users returns the addresses where any of the named users or groups is logged in (rules
+	// with users, ADR-0050); nil: nobody is.
+	Users func(names []string) []netip.Addr
 	// Learned are the routes FRR learned (BGP, OSPF) in the default table: their prefixes join
 	// the zone of their egress interface (ADR-0048).
 	Learned []LearnedRoute
@@ -210,7 +213,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		st.Routes[key] = Route{RouteKey: key, Preference: pref}
 	}
 	if !probs.HasErrors() {
-		probs = append(probs, compileFirewall(cfg, st, o.FQDN, o.Geo, o.Learned)...)
+		probs = append(probs, compileFirewall(cfg, st, o.FQDN, o.Geo, o.Learned, o.Users)...)
 	}
 	if cp := cfg.Security.ControlPlane; !cp.Disabled {
 		st.CoPP = appconfig.DefaultControlPlanePPS

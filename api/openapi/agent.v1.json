@@ -2799,6 +2799,40 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/identity/logins": {
+      "get": {
+        "operationId": "identity.logins",
+        "summary": "Who is logged in at which address, from RADIUS accounting (user-based rules)",
+        "tags": [
+          "network"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityLogins"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
     "/api/v1/network/bonds": {
       "get": {
         "operationId": "network.bonds",
@@ -4179,6 +4213,11 @@
           "end"
         ]
       },
+      "Addr": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      },
       "AddressObject": {
         "properties": {
           "name": {
@@ -5418,6 +5457,10 @@
           },
           "telemetry": {
             "$ref": "#/components/schemas/Telemetry"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity",
+            "description": "Where the appliance learns which user is at which address (rules with users)"
           }
         },
         "additionalProperties": false,
@@ -6381,6 +6424,27 @@
           "remote_addr"
         ]
       },
+      "Identity": {
+        "properties": {
+          "radius_accounting": {
+            "$ref": "#/components/schemas/RADIUSAccounting"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IdentityLogins": {
+        "properties": {
+          "logins": {
+            "items": {
+              "$ref": "#/components/schemas/Login"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "InspectedInterface": {
         "properties": {
           "name": {
@@ -6796,6 +6860,36 @@
               "$ref": "#/components/schemas/SyslogTarget"
             },
             "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Login": {
+        "properties": {
+          "ip": {
+            "$ref": "#/components/schemas/Addr"
+          },
+          "user": {
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "type": "string",
+            "description": "The RADIUS client that reported it"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": false,
@@ -7637,6 +7731,53 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "RADIUSAccounting": {
+        "properties": {
+          "port": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 1,
+            "default": 1813
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/RADIUSClient"
+            },
+            "type": "array",
+            "minItems": 1
+          },
+          "session_timeout": {
+            "$ref": "#/components/schemas/Duration",
+            "description": "e.g. 12h"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "clients"
+        ]
+      },
+      "RADIUSClient": {
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "IP address or CIDR of the controller or gateway"
+          },
+          "secret": {
+            "type": "string",
+            "description": "secret:// reference to the shared secret"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "address",
+          "secret"
+        ]
       },
       "RPZFeed": {
         "properties": {

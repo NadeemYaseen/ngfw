@@ -540,6 +540,7 @@ A rule has:
 | Action | allow, deny or reject |
 | IPS profile | inspect the traffic this rule allows (section 8) |
 | Schedule | when the rule applies; empty means always |
+| Users or groups | the rule applies only to traffic from where these users are logged in (below); empty means everyone |
 
 ![Editing a rule](img/06-rule-edit.png)
 
@@ -549,6 +550,14 @@ Schedules**: weekly (days, and from–until in the appliance's time zone; an *un
 Outside its window the rule does not apply. The change takes effect within 30 seconds of the
 window opening or closing; connections already open when a window closes continue until they
 end.
+
+**Rules for users and groups.** The appliance learns who is at which address from RADIUS
+accounting, which Wi-Fi controllers, VPN gateways and 802.1X switches can send. Under **Policy ›
+Users**, **Add RADIUS client** with the controller's address and the shared secret, commit, then
+point the controller's RADIUS accounting at the appliance's LAN address, UDP port 1813, with
+the same secret. Logged-in users appear on that page with their groups (the Class or Filter-Id
+attribute your controller sends). Then give a rule **Users or groups**, for example *staff*. A
+login ends at the controller's Stop message, or 12 hours after its last update.
 
 **Blocking an application.** Create an application group (for example *streaming* with NetFlix
 and YouTube), then a rule *from lan to wan*, *Applications: streaming*, *deny*, and move it

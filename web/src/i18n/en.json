@@ -1399,5 +1399,22 @@
   "policy.day.thu": "Thu",
   "policy.day.fri": "Fri",
   "policy.day.sat": "Sat",
-  "policy.day.sun": "Sun"
+  "policy.day.sun": "Sun",
+  "policy.usersTab": "Users",
+  "policy.users": "Users or groups",
+  "policy.usersHint": "The rule then applies only to traffic from addresses where these users (or members of these groups) are logged in, as reported under Policy › Users. Empty means everyone.",
+  "users.sources": "Identity sources (RADIUS accounting)",
+  "users.sourcesSub": "Wi-Fi controllers, VPN gateways and 802.1X switches that send RADIUS accounting to this appliance on UDP {port}. A user's groups come from the Class and Filter-Id attributes.",
+  "users.addClient": "Add RADIUS client",
+  "users.noClients": "No identity source: rules with users match nobody.",
+  "users.clientAddress": "Client address",
+  "users.clientAddressHint": "The controller's or gateway's address on a data-plane network, or a CIDR for several.",
+  "users.secret": "Shared secret",
+  "users.secretHint": "The same secret as on the controller, at least 8 characters. It is kept in the secret store.",
+  "users.loggedInSub": "From accounting Start and Interim-Update messages; a login ends at Stop or after 12 hours without an update. Refreshed every 10 seconds.",
+  "users.user": "User",
+  "users.groups": "Groups",
+  "users.reportedBy": "Reported by",
+  "users.since": "Since",
+  "users.nobody": "Nobody is logged in."
 }

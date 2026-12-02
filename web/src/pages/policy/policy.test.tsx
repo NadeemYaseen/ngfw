@@ -147,6 +147,20 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
             ],
           })
         : problem(503, 'dataplane.unavailable', 'renderer off'),
+    'PUT /api/v1/secrets/radius-10-1-0-5': () => json({ id: 'radius-10-1-0-5', referenced_by: [] }),
+    'GET /api/v1/identity/logins': () =>
+      json({
+        logins: [
+          {
+            ip: '10.1.0.20',
+            user: 'alice',
+            groups: ['staff'],
+            source: '10.1.0.5',
+            since: '2026-12-02T09:00:00Z',
+            expires: '2026-12-02T21:00:00Z',
+          },
+        ],
+      }),
     'GET /api/v1/firewall/connections': () =>
       json({ at: '2026-11-26T10:00:00Z', connections, note: 'Only connections through NAT.' }),
     'POST /api/v1/firewall/connections/close': ({ body }) => {
@@ -320,6 +334,30 @@ describe('Policy pages', () => {
         op: 'add',
         path: '/policy/app_objects',
         value: [{ name: 'streaming', apps: ['NetFlix', 'YouTube'], categories: ['Streaming'] }],
+      },
+    ])
+  })
+
+  it('adds a RADIUS identity source with its secret in the secret store', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/users')
+    expect(await screen.findByText('alice')).toBeInTheDocument() // logged in now
+    await user.click(await screen.findByRole('button', { name: 'Add RADIUS client' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText(/^Client address/), '10.1.0.5')
+    await user.type(within(dialog).getByLabelText(/^Shared secret/), 'wlc-shared-secret')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/identity',
+        value: {
+          radius_accounting: {
+            clients: [{ address: '10.1.0.5', secret: 'secret://radius-10-1-0-5' }],
+          },
+        },
       },
     ])
   })

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/identity"
+	"github.com/gencore/ngfw/agent/internal/radius"
 )
 
 // Diagnostics runs troubleshooting tools in the data plane (DIAG-01, ADR-0045): ping and
@@ -245,4 +246,16 @@ func (s *Server) handleDHCPLeases(_ http.ResponseWriter, r *http.Request, _ *Pri
 		return DHCPLeases{Leases: []identity.Lease{}}, nil
 	}
 	return DHCPLeases{Running: true, Leases: ls}, nil
+}
+
+// IdentityLogins answers GET /api/v1/identity/logins.
+type IdentityLogins struct {
+	Logins []radius.Login `json:"logins"`
+}
+
+func (s *Server) handleLogins(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
+	if s.opts.Logins == nil {
+		return IdentityLogins{Logins: []radius.Login{}}, nil
+	}
+	return IdentityLogins{Logins: s.opts.Logins()}, nil
 }

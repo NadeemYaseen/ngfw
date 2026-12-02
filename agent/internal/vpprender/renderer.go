@@ -59,6 +59,8 @@ type Options struct {
 	Geo func(cc string) []netip.Prefix
 	// Learned returns the routes FRR learned (ADR-0048); nil: none.
 	Learned func() []LearnedRoute
+	// Users resolves rule users to addresses (ADR-0050); nil: nobody is logged in.
+	Users func(names []string) []netip.Addr
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -335,7 +337,7 @@ func (r *Renderer) FQDNNames() []string {
 }
 
 func (r *Renderer) compileOptions() CompileOptions {
-	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo}
+	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo, Users: r.opts.Users}
 	if r.opts.Learned != nil {
 		o.Learned = r.opts.Learned()
 	}
