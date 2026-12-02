@@ -10,6 +10,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   CheckList,
   DataTable,
   Dialog,
@@ -35,6 +36,7 @@ interface RoutingStatus {
     uptime_seconds: number
     prefixes_received: number
     prefixes_sent: number
+    bfd?: string
   }>
   ospf: Array<{ router_id: string; address: string; interface: string; state: string }>
 }
@@ -103,6 +105,13 @@ function StatusCard({ configured }: { configured: boolean }) {
       cell: (p) => (
         <Badge tone={p.state === 'Established' ? 'success' : 'warning'}>{p.state}</Badge>
       ),
+    },
+    {
+      id: 'bfd',
+      header: 'BFD',
+      accessor: (p) => p.bfd ?? '',
+      cell: (p) =>
+        p.bfd ? <Badge tone={p.bfd === 'up' ? 'success' : 'danger'}>{p.bfd}</Badge> : '—',
     },
     {
       id: 'up',
@@ -201,6 +210,12 @@ function BGPCard({
       header: t('routing.password'),
       accessor: (r) => (r.n.password ? 'yes' : ''),
       cell: (r) => (r.n.password ? <Badge>MD5</Badge> : '—'),
+    },
+    {
+      id: 'bfd',
+      header: 'BFD',
+      accessor: (r) => (r.n.bfd ? 'on' : ''),
+      cell: (r) => (r.n.bfd ? <Badge tone="info">BFD</Badge> : '—'),
     },
     {
       id: 'problems',
@@ -374,6 +389,7 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
   const [remote, setRemote] = useState('')
   const [description, setDescription] = useState('')
   const [password, setPassword] = useState('')
+  const [bfd, setBfd] = useState(false)
   const [busy, setBusy] = useState(false)
   const { save, busy: saving, error } = useSave(onClose)
   const [secretError, setSecretError] = useState<string | null>(null)
@@ -405,6 +421,7 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
       remote_asn: remoteNum,
       description: description.trim() || undefined,
       password: ref,
+      bfd: bfd || undefined,
     })
     const path = ptr('network', 'routing', 'bgp', 'neighbors')
     save([
@@ -469,6 +486,12 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
           autoComplete="new-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
+        />
+        <Checkbox
+          label={t('routing.bfd')}
+          hint={t('routing.bfdHint')}
+          checked={bfd}
+          onChange={(e) => setBfd(e.target.checked)}
         />
         <p className="gc-note">{t('routing.natNote')}</p>
       </div>

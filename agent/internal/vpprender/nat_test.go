@@ -164,4 +164,12 @@ func TestBGPThroughNAT(t *testing.T) {
 	if !ok || !m.Identity || m.Proto != protoTCP || m.ExternalPort != 179 {
 		t.Fatalf("bgp identity mapping: %+v %v", m, ok)
 	}
+	if _, ok := st.NAT.Statics[TagPrefix+"nat:id:bfd:192.0.2.1"]; ok {
+		t.Fatal("bfd identity mapping without BFD")
+	}
+	cfg.Network.Routing.BGP.Neighbors[0].BFD = true
+	st, _ = Compile(cfg, fwPorts)
+	if m := st.NAT.Statics[TagPrefix+"nat:id:bfd:192.0.2.1"]; !m.Identity || m.Proto != protoUDP || m.ExternalPort != 3784 {
+		t.Fatalf("bfd identity mapping: %+v", m)
+	}
 }

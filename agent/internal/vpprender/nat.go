@@ -147,6 +147,9 @@ func compileNAT(c *fwCompiler) {
 				for _, a := range st.Interfaces[n].Addresses {
 					if a.Addr().Is4() {
 						nat.Statics[fmt.Sprintf("%snat:id:bgp:%s", TagPrefix, a.Addr())] = StaticMapping{External: a.Addr(), Proto: protoTCP, ExternalPort: 179, Identity: true}
+						if c.bfd { // single-hop BFD control packets (RFC 5881)
+							nat.Statics[fmt.Sprintf("%snat:id:bfd:%s", TagPrefix, a.Addr())] = StaticMapping{External: a.Addr(), Proto: protoUDP, ExternalPort: 3784, Identity: true}
+						}
 					}
 				}
 			}

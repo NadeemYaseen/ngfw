@@ -20,12 +20,14 @@ type BGPPeer struct {
 	RemoteAS    uint32 `json:"remote_as"`
 	Description string `json:"description,omitempty"`
 	// State is FRR's: Idle, Connect, Active, OpenSent, OpenConfirm, Established.
-	State           string `json:"state"`
-	UptimeSeconds   int64  `json:"uptime_seconds" jsonschema:"description=Time in the current state when Established"`
-	PrefixesIn      int    `json:"prefixes_received"`
-	PrefixesOut     int    `json:"prefixes_sent"`
-	MessagesIn      int    `json:"messages_received"`
-	MessagesOut     int    `json:"messages_sent"`
+	State         string `json:"state"`
+	UptimeSeconds int64  `json:"uptime_seconds" jsonschema:"description=Time in the current state when Established"`
+	PrefixesIn    int    `json:"prefixes_received"`
+	PrefixesOut   int    `json:"prefixes_sent"`
+	MessagesIn    int    `json:"messages_received"`
+	MessagesOut   int    `json:"messages_sent"`
+	// BFD is the BFD session state (up, down, init, ...) when the neighbor uses BFD.
+	BFD             string `json:"bfd,omitempty"`
 	ConnectionsUp   int    `json:"connections_established"`
 	ConnectionsLost int    `json:"connections_dropped"`
 }
@@ -95,6 +97,13 @@ func (r *Reader) Read(ctx context.Context) (*Status, error) {
 		st.Running = true
 		if err := parseBGP(out, fam, st); err != nil {
 			return nil, fmt.Errorf("bgp %s summary: %w", fam, err)
+		}
+	}
+	// BFD sessions (bfdd may not run: then no state).
+	if out, err := r.vtysh(ctx, "show bfd peers json"); err == nil {
+		bfd := parseBFD(out)
+		for i := range st.BGP {
+			st.BGP[i].BFD = bfd[st.BGP[i].Address]
 		}
 	}
 	out, err := r.vtysh(ctx, "show ip ospf neighbor json")
@@ -191,4 +200,19 @@ func parseOSPF(out []byte, st *Status) error {
 		}
 	}
 	return nil
+}
+
+// parseBFD reads `show bfd peers json`: a list of sessions with "peer" and "status".
+func parseBFD(out []byte) map[string]string {
+	var ps []struct {
+		Peer   string `json:"peer"`
+		Status string `json:"status"`
+	}
+	m := map[string]string{}
+	if json.Unmarshal(out, &ps) == nil {
+		for _, p := range ps {
+			m[p.Peer] = p.Status
+		}
+	}
+	return m
 }

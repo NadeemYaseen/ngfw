@@ -88,6 +88,8 @@ export interface BGPNeighbor {
   description?: string
   /** secret:// reference (TCP-MD5) */
   password?: string
+  /** Bidirectional Forwarding Detection */
+  bfd?: boolean
 }
 
 export interface BGP {

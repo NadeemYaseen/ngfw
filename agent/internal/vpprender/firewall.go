@@ -46,6 +46,8 @@ var anyService = []service{{0, AnyPort, AnyPort}}
 type fwCompiler struct {
 	// bgp is set when the appliance has BGP neighbors (TCP 179 must reach FRR through NAT).
 	bgp bool
+	// bfd is set when a BGP neighbor uses BFD (UDP 3784 must reach bfdd through NAT).
+	bfd bool
 	// learned are the dynamically learned routes of the default table (ADR-0048).
 	learned []LearnedRoute
 	pol   *policy.Policy
@@ -80,7 +82,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
 		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: fqdn, geo: geo,
-		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, learned: learned}
+		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: learned}
 	for i, p := range cfg.Security.IPSProfiles {
 		c.ipsMode[p.Name] = p.Mode
 		if p.Mode == "ips" && p.DropOnSeverity > 0 {
@@ -686,6 +688,18 @@ func (c *fwCompiler) unresolved(name string, depth int) bool {
 	case policy.AddressGroup:
 		for _, m := range a.Members {
 			if c.unresolved(m, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// bgpBFD reports whether any BGP neighbor uses BFD.
+func bgpBFD(cfg *appconfig.Config) bool {
+	if b := cfg.Network.Routing.BGP; b != nil {
+		for _, n := range b.Neighbors {
+			if n.BFD {
 				return true
 			}
 		}

@@ -105,6 +105,12 @@ Update at the end of every working session. Newest entry first.
 - **TCP MSS clamping** on tunnels (mss_clamp plugin): 1380 on wg, 1360 on ipsec. A 20 MB download
   through IPsec ran at about 45 MB/s on the lab.
 - **QR code** for WireGuard clients; verified by decoding the screenshot.
+- **BFD for BGP neighbors** (ENG-01): per-neighbor option; the installer enables bfdd; NAT
+  outside addresses get an identity mapping for UDP 3784; the routing status and page show the
+  BFD state. Lab: taking the peer's link down reset the session within about a second
+  ("Cease/BFD Down"), and it recovered when the link returned.
+- **Fixed a flaky test**: TestCommitConfirmed used a 60 ms confirm window, which the revert
+  could beat on a slow `-race` CI runner (CI failed on 3e3bddc); now 500 ms.
 - **Network › Dynamic routing** (UI-03): BGP form, neighbors (MD5 password into the secret
   store), OSPF areas with passive interfaces, and a status card with BGP sessions and OSPF
   neighbors read from FRR (GET /api/v1/routing/status). Guide 6.2, screenshot 34.

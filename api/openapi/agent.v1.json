@@ -4696,6 +4696,10 @@
           "password": {
             "type": "string",
             "description": "secret:// reference (TCP-MD5)"
+          },
+          "bfd": {
+            "type": "boolean",
+            "description": "Bidirectional Forwarding Detection; the neighbor must enable it too"
           }
         },
         "additionalProperties": false,
@@ -4741,6 +4745,9 @@
           },
           "messages_sent": {
             "type": "integer"
+          },
+          "bfd": {
+            "type": "string"
           },
           "connections_established": {
             "type": "integer"

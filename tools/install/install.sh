@@ -224,8 +224,8 @@ UNIT
   systemctl disable --now $u >/dev/null 2>&1 || true
 done
 install -d -o unbound -g unbound -m 0750 /var/lib/unbound/rpz
-# FRR starts only the daemons /etc/frr/daemons enables: BGP and OSPF.
-sed -i -e 's/^bgpd=no/bgpd=yes/' -e 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons
+# FRR starts only the daemons /etc/frr/daemons enables: BGP, OSPF and BFD.
+sed -i -e 's/^bgpd=no/bgpd=yes/' -e 's/^ospfd=no/ospfd=yes/' -e 's/^bfdd=no/bfdd=yes/' /etc/frr/daemons
 # Debian's AppArmor profile confines kea-dhcp4; the agent checks a rendered configuration
 # (kea-dhcp4 -t) in its staging directory before applying it.
 if [ -d /etc/apparmor.d/local ]; then

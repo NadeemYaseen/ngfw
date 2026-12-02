@@ -337,7 +337,8 @@ networks behind other routers.
 - **BGP**, typically with an ISP or a core router. Enter your AS number, then **Add neighbor**
   with the neighbor's address and AS. List the networks to announce: each must also be reachable
   through a connected or static route. An optional password (TCP-MD5) must match the
-  neighbor's; it is kept in the secret store.
+  neighbor's; it is kept in the secret store. **Fast failure detection (BFD)** notices a broken
+  path in about a second instead of up to 3 minutes; the neighbor must enable BFD too.
 - **OSPF**, typically with routers on the inside. **Add area** with the interfaces that take
   part. Mark user subnets *passive*: they are announced, but no neighbor is formed there.
 

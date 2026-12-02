@@ -226,7 +226,8 @@ func TestCommitConfirmed(t *testing.T) {
 
 	// Not confirmed → auto revert.
 	_ = s.SetCandidate(withHostname(run, "risky"))
-	v, err := s.Commit(context.Background(), CommitOptions{ConfirmTimeout: 60 * time.Millisecond})
+	// 500 ms: long enough for the next commit below on a slow -race runner, before the revert.
+	v, err := s.Commit(context.Background(), CommitOptions{ConfirmTimeout: 500 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

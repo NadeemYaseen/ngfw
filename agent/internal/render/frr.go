@@ -183,6 +183,9 @@ func (f FRR) bgp(c *Context, w func(string, ...any)) error {
 			}
 			w(" neighbor %s password %s", a, pw)
 		}
+		if n.BFD {
+			w(" neighbor %s bfd", a)
+		}
 		if a.Is4() {
 			v4 = append(v4, a)
 		} else {

@@ -36,7 +36,7 @@
       { "prefix": "0.0.0.0/0", "next_hop": "198.51.100.254", "vrf": "dmz" }
     ],
     "routing": {
-      "bgp": { "asn": 65010, "router_id": "203.0.113.2", "neighbors": [{ "address": "203.0.113.1", "remote_asn": 64500, "password": "secret://bgp-isp" }], "networks": ["10.20.0.0/16"] }
+      "bgp": { "asn": 65010, "router_id": "203.0.113.2", "neighbors": [{ "address": "203.0.113.1", "remote_asn": 64500, "password": "secret://bgp-isp", "bfd": true }], "networks": ["10.20.0.0/16"] }
     },
     "dhcp": {
       "server": { "subnets": [

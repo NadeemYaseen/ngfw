@@ -127,6 +127,7 @@ describe('Dynamic routing', () => {
     await user.type(within(dialog).getByLabelText('Neighbor address'), '10.2.0.20')
     await user.type(within(dialog).getByLabelText('Remote AS'), '65003')
     await user.type(within(dialog).getByLabelText(/^Password/), 'md5-secret')
+    await user.click(within(dialog).getByLabelText(/^Fast failure detection/))
     await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
     const put = calls.find((c) => c.method === 'PUT')
@@ -140,6 +141,7 @@ describe('Dynamic routing', () => {
           address: '10.2.0.20',
           remote_asn: 65003,
           password: 'secret://bgp-10-2-0-20-password',
+          bfd: true,
         },
       },
     ])

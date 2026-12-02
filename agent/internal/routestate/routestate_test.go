@@ -31,6 +31,8 @@ func TestRead(t *testing.T) {
 			return []byte(bgpSummary), nil
 		case strings.Contains(cmd, "ipv6 unicast summary"):
 			return []byte("{}"), nil
+		case strings.Contains(cmd, "bfd peers"):
+			return []byte(`[{"multihop":false,"peer":"10.2.0.10","local":"10.2.0.1","vrf":"default","interface":"wan","id":1,"status":"up","uptime":12}]`), nil
 		case strings.Contains(cmd, "ospf neighbor"):
 			return []byte(ospfNeighbors), nil
 		}
@@ -45,7 +47,7 @@ func TestRead(t *testing.T) {
 	}
 	p := st.BGP[0]
 	if p.Address != "10.2.0.10" || p.RemoteAS != 65002 || p.State != "Established" || p.UptimeSeconds != 273 ||
-		p.PrefixesIn != 1 || p.PrefixesOut != 2 || p.Description != "lab server" || p.Family != "ipv4" {
+		p.PrefixesIn != 1 || p.PrefixesOut != 2 || p.Description != "lab server" || p.Family != "ipv4" || p.BFD != "up" {
 		t.Fatalf("peer: %+v", p)
 	}
 	o := st.OSPF[0]

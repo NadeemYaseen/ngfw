@@ -233,6 +233,8 @@ type BGPNeighbor struct {
 	RemoteASN   uint32 `json:"remote_asn" jsonschema:"required,minimum=1"`
 	Description string `json:"description,omitempty"`
 	Password    string `json:"password,omitempty" jsonschema:"description=secret:// reference (TCP-MD5)"`
+	// BFD detects a failed path in about a second (300 ms x 3) instead of the BGP hold time.
+	BFD bool `json:"bfd,omitempty" jsonschema:"description=Bidirectional Forwarding Detection; the neighbor must enable it too"`
 }
 
 // OSPF configures OSPFv2 in the default VRF.
