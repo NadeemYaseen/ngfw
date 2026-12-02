@@ -4,55 +4,28 @@ Update at the end of every working session. Newest entry first.
 
 ## Current snapshot
 
-- **Phase:** 0 (Foundations) in progress. Everything that can be built without hardware is done or
-  underway; physical-lab tasks are blocked on OPEN-QUESTIONS Q2.
-- **Done:** INF-01..04, OS-08, DP-01, DP-02, FW-01, TEL-01, TEL-02, TEL-04, TEL-06, TEL-11,
-  ENG-01..04, AGT-01, AGT-02, AGT-04, AGT-05, AGT-06, AGT-09, UI-01, UI-02, UI-05, UI-06, PERF-01,
-  QA-01, SEC-01, SEC-04, CEN-01, CEN-02, CEN-08, INF-05, TEL-08. **Doing:** SEC-03, CEN-05, AGT-08, CEN-07, CEN-10, AGT-07, CEN-03, CEN-04, CEN-06, UI-08, IDS-05, TEL-03, TEL-05, UI-03, UI-04, IDS-02, IDS-03, IDS-06, IDS-11, DPI-02, DPI-04, UI-07. ADRs 0001–0038. INF-05 done (release signing plan). CEN-03: local IAM, OIDC, WebAuthn and SAML done; SAML logout, passkeys and IdP admin pages open. CEN-04 core done.
-- **Demo state (2026-11-26).**
-  - **Demo A** (Central manages a VPP firewall) runs end to end on one machine:
-    `tools/demo/demo-a.sh`. Verified on a fresh Ubuntu VM.
-  - **Demo B on the same script:**
-    - `apps`: gdpi (nDPI 5.0 in VPP) classifies TLS by SNI and HTTP by Host, and the results
-      reach ClickHouse and the dashboard;
-    - `ids`: Suricata 8.0.8 on a VPP mirror detects attacks, and the alerts reach `ids_alerts`
-      and the Threats page.
-  - **Application control** (ADR-0034): `demo-a.sh apps` blocks NetFlix by application (rule
-    from Central), and the KVM lab smoke test blocks Wikipedia.
-  - **Inline IPS** (gsteer, ADR-0035): with the gsteer plugin, `demo-a.sh ids` and the lab smoke
-    test block a request that a Suricata drop rule matches, and other traffic passes. The
-    transport is a TAP pair; memif/DPDK is IDS-03.
-  - **KVM lab** (`tools/lab`, nested KVM on .59): the agent programs VPP on DPDK virtio (two
-    workers) with gdpi and an agent-managed Suricata. The smoke test passes, including
-    application identification and IDS alerts, and it heals after a VPP restart.
-  - ADRs 0001–0038.
-- **Next actions (Demo B, proposed):**
-  1. Product owner: the remaining open questions (Q1–Q13). Q14 and the ADR-0035/0036/0037
-     review points were decided by industry practice (OPEN-QUESTIONS, Resolved, 2026-11-26).
-  2. IDS-03: memif transport works (2.96 Gbit/s inline on the lab vs 1.84 on TAP); next are
-     several queues and workers, CPUs from the hardware profile (IDS-01), then PERF-04 on
-     LAB-01. Fail-open now meets the 100 ms target (ADR-0035 addendum).
-  3. IDS-01 hardware profiles: reserve Suricata's CPUs (memif) and memory. The full ET Open
-     with Vectorscan takes about 0.45 GB, and a reload without interruption needs about as
-     much again free.
-  4. IDS-06 follow-ups: Central-signed rulesets over TUF, per-SID enable/disable, IDS-07
-     licence audit (GPL SIDs, NOTICE). Alert deduplication in ClickHouse (ADR-0036 delivers
-     at least once).
-- **Next actions (backlog):**
-  1. Product owner reviews ADR-0001..0019, roadmap and OPEN-QUESTIONS.md; answers Q1–Q3 (team, hardware, market), Q7 (IANA PEN application), Q12–Q13 (signing HSMs, root officers).
-  2. AGT-03 VPP renderer (govpp shadow model, reconciliation) as the first stage of the render
-     pipeline (needs the first VPP build); Suricata renderer (IDS-03), TEL-05 identity sources and the
-     remaining UI-03/UI-04 forms (BGP/OSPF, VPN, app objects, schedules) can proceed now.
-     Central: CEN-06 telemetry ingest (gRPC streams on the device
-     listener), UI-08 Central UI (IdP admin pages); the CEN-04 follow-up (secret distribution)
-     after that. OS-01 must ship an agent.json with
-     `renderers.enabled: true`. TEL-03 and IDS-05 need lab runs against real
-     flowprobe/Suricata output (INF-03, IDS-01) and the production PEN (Q7) to close.
-  3. OS-01 mkosi image + OS-03 RAUC A/B (no code exists yet; `os/` is an empty skeleton).
-  4. DP-03 baseline benchmarks once LAB-01 hardware exists.
-  5. UI-03/UI-04 remaining forms (BGP/OSPF, VPN, app objects, schedules); then IdP admin pages in
-     the Central UI.
-- **Blockers:** hardware procurement (LAB-01); staffing confirmation.
+- **Release (2026-12-02): 0.0.1 delivered to the first customer site** (tag `v0.0.1`, bundle
+  `gencore-ngfw-v0.0.1.tar.gz`, sha256 `ef53aeb4…`). It was built from the CI data plane (VPP
+  26.10 with patch 0001), passed the fresh-install test on plain Debian 13 and the full smoke
+  test. How to make the next one: `docs/plan/09-release-process.md`.
+- **Phase:** 0 (Foundations) for the platform roadmap. Product features for a standalone
+  appliance are in place: network (interfaces, VLANs, bonds, bridges, static and dynamic
+  routing with BFD, DHCP, DNS, WireGuard and IPsec), firewall (zones, objects, schedules, NAT,
+  application control, protection), IDS/IPS, visibility, notifications, diagnostics.
+  ADRs 0001–0049.
+- **Next actions:**
+  1. Support the customer's installation; any field issue becomes 0.0.2
+     (`docs/plan/09-release-process.md`).
+  2. Firewall gaps still refused by the renderer: user-based rules (needs an identity source:
+     RADIUS accounting or a captive portal, TEL-05), filtering bridges.
+  3. Routing: route maps beyond the built-in filters, BFD for OSPF, routing in VRFs.
+  4. OS-01/OS-03: the immutable image with A/B updates (updates are now "run the newer
+     installer"); DP-03 benchmarks and physical NIC validation once hardware exists.
+  5. IDS-03/IDS-01: several Suricata queues and workers on memif, CPUs and memory from the
+     hardware profile.
+- **On hold (product owner):** LACP verification against a physical switch (no budget);
+  upstream submission of VPP patch 0001 (carried and rebased instead).
+- **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
 
