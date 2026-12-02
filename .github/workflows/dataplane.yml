@@ -12,9 +12,11 @@ on:
   schedule: [{ cron: "0 1 * * 0" }] # Sundays 01:00 UTC
   workflow_dispatch:
 permissions: { contents: read }
+# A newer push to a pull request supersedes its running build; on master a running build is
+# finished and the next one queues behind it (a cancelled build loses about an hour of work).
 concurrency:
   group: dataplane-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build-vpp:
     runs-on: ubuntu-latest
