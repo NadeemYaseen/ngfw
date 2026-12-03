@@ -30,6 +30,8 @@ arping_plugin.so
 lacp_plugin.so
 lldp_plugin.so
 urpf_plugin.so
+# pppoe_plugin.so carries the PPPoE WAN session in the data plane (DP-13, ADR-0051; patch 0002).
+pppoe_plugin.so
 # snort_plugin.so is not built: it links libdaq.a (GPL-2.0) statically. IDS is Suricata (ADR-0004).
 # 26.10 ships the SFDP services as sfdp_services_plugin.so.
 sfdp_services_plugin.so

@@ -44,6 +44,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | Zeek | 7.x | BSD-3-Clause | separate process, optional | approved (Phase 3) |
 | strongSwan | 6.x | GPL-2.0-or-later | separate process; vpp-sswan plugin (Apache, in VPP tree) | approved (process boundary); not shipped since ADR-0042 (VPP IKEv2 negotiates IPsec) |
 | FRR | 10.x | GPL-2.0-or-later | separate process via linux-cp; configured via vtysh/northbound | approved (process boundary) |
+| pppd (Debian `ppp`) | 2.5.x | BSD-style and GPL-2.0-or-later (per file; the PPPoE plugin is GPL) | separate process in the data-plane namespace for the PPPoE WAN client (DP-13, ADR-0051); configured by the agent through its options file and ip-up/ip-down hooks; never linked | approved (process boundary) |
+| rp-pppoe `pppoe-server` (Debian `pppoe`) | 4.x | GPL-2.0-or-later | test tooling only: the PPPoE access concentrator in the lab and the dev VPP container | approved (not shipped) |
 | Kea DHCP | 2.6+ | MPL-2.0 | separate process, hook/REST API | approved |
 | Unbound | 1.2x | BSD-3-Clause | separate process; RPZ for DNS filtering | approved |
 | chrony | 4.x | GPL-2.0 | separate process | approved |

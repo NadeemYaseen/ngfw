@@ -11,6 +11,8 @@
 # GC_VPP_NAME runs a second instance beside the first (default gc-vpp; volume <name>-run).
 # Gencore plugin packages (gencore-*.deb from dataplane/scripts/build-plugins.sh) in the deb dir
 # are installed too.
+# GC_VPP_PLUGIN_OVERRIDES=<dir> mounts each *_plugin.so in dir over the packaged plugin of the same
+# name: a patch built out of tree is tried before the CI build carries it.
 set -euo pipefail
 name=${GC_VPP_NAME:-gc-vpp}
 vol=$name-run
@@ -28,7 +30,15 @@ cp "$debs"/libvppinfra_*.deb "$debs"/vpp_*.deb "$debs"/vpp-plugin-core_*.deb "$d
 cp "$debs"/gencore-*.deb "$ctx/" 2>/dev/null || true
 docker build -q -t gencore-vpp-dev "$ctx" >/dev/null
 docker rm -f "$name" >/dev/null 2>&1 || true
-docker run -d --rm --privileged --name "$name" -v "$vol":/run/vpp gencore-vpp-dev >/dev/null
+overrides=()
+if [ -n "${GC_VPP_PLUGIN_OVERRIDES:-}" ]; then
+  for so in "$GC_VPP_PLUGIN_OVERRIDES"/*_plugin.so; do
+    [ -e "$so" ] || continue
+    overrides+=(-v "$(realpath "$so")":/usr/lib/x86_64-linux-gnu/vpp_plugins/"$(basename "$so")":ro)
+    echo "plugin override: $(basename "$so")"
+  done
+fi
+docker run -d --rm --privileged --name "$name" -v "$vol":/run/vpp "${overrides[@]}" gencore-vpp-dev >/dev/null
 # The volume keeps the previous run's socket files, so wait until VPP answers.
 for _ in $(seq 40); do docker exec "$name" vppctl -s /run/vpp/cli.sock show version >/dev/null 2>&1 && break; sleep 0.5; done
 # On the appliance the OS creates the netns before VPP starts (OS-01).
