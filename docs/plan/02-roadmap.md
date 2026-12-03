@@ -6,38 +6,29 @@ writer (ramping to this by Phase 2). Durations are calendar estimates for that t
 adjust in docs/OPEN-QUESTIONS.md once staffing is confirmed. Each phase ends with a
 demo build, a tagged release, updated docs, and a performance report.
 
-## Where we are (2026-11-23)
+## Where we are (2026-12-03)
 
-The control and management software is far ahead of the plan. Everything that hardware does
-not block was built in Phases 0–3. The packet data plane and the OS image have not started:
-they need the lab hardware (LAB-01, OPEN-QUESTIONS Q2) and the first VPP build in CI.
+**0.0.1 shipped to the first customer** as a software edition: an installer bundle for Debian
+13 with the VPP data plane, tested by a fresh install in the virtual lab. The data plane ran
+in the virtual lab before the lab hardware arrived, so the order of the original plan changed:
+most of Phases 1 and 2 are built and verified in the virtual lab, while the hardware-bound
+work (benchmarks, NIC validation, performance targets) and the GencoreOS image wait.
 
-Task counts from [03-tasks.md](03-tasks.md). *Doing* means partly built: the software works,
-but lab validation or follow-ups remain.
+- **Built and verified in the virtual lab:**
+  - the agent's VPP renderer, with drift repair;
+  - the stage-1 firewall and NAT, with zones, objects, users (RADIUS) and schedules;
+  - application control (gdpi) and IDS/IPS (gsteer and Suricata);
+  - routing (BGP, OSPF, BFD), VLANs, bonds and bridges, DHCP, DNS, WireGuard and IPsec;
+  - flow, NAT and session analytics;
+  - Central v1.
+- **Waiting for hardware (LAB-01):** benchmarks and performance targets, the NIC matrix.
+- **Not started:** the GencoreOS image and A/B updates, capture (gcap), HA, the session engine
+  (stage 2).
 
-| Phase | Done | Doing | To do | Blocked | Headline |
-|---|---|---|---|---|---|
-| 0 Foundations | 9 | 0 | 6 | 1 | CI, SBOM, KVM lab, VPP build recipe and benchmark framework ready; hardware, baseline numbers and the OS image missing |
-| 1 MVP routing firewall | 12 | 12 | 22 | 0 | agent, config store, local API/UI, engine renderers, telemetry and updater done; VPP renderer and firewall compiler missing |
-| 2 NGFW core | 3 | 12 | 23 | 0 | Central v1 largely done; correlation and analytics done; DPI, IPS steering and Suricata missing |
-| 3 Intelligence, forensics, HA | 2 | 2 | 16 | 0 | GeoIP, SIEM export, alerting and scale tests done; capture, HA, third-party flows and anomalies missing |
-| 4 Session engine, GA | 0 | 0 | 11 | 0 | not started (depends on the data plane) |
-| 5+ Differentiators | 0 | 0 | 1 | 0 | not started |
-
-What this means in practice:
-
-- **Usable today:**
-  - Gencore Central: enrolment, fleet, IAM and SSO, configuration templates and push, audit,
-    alerting, releases and staged rollouts.
-  - The appliance agent with its UI and API: configuration management, users and MFA,
-    backup/restore, telemetry and analytics pipelines, the Central link and signed updates.
-- **Missing before an appliance can forward a packet:**
-  - DP-03: the VPP build running and baseline benchmarks;
-  - AGT-03: the govpp renderer;
-  - FW-02 and FW-03: the firewall and NAT compilers;
-  - OS-01 and OS-03: the GencoreOS image and A/B updates.
-- **Critical path:** LAB-01 hardware → DP-03 benchmarks → AGT-03 and FW-02/03 → the Phase 1
-  exit test. After that, DPI-01/02 and IDS-01/02 for Phase 2.
+The customer's architecture and packet-flow expectations are mapped to tasks in
+[10-requirements-trace.md](10-requirements-trace.md). The order of the remaining work is the
+delivery sequence in [03-tasks.md](03-tasks.md#delivery-sequence-2026-12-03). The per-phase
+"Status" sections below are as of 2026-11-23; the task list is the current record.
 
 ## Phase 0 — Foundations (weeks 1–6)
 

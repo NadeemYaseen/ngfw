@@ -13,16 +13,18 @@ Update at the end of every working session. Newest entry first.
   routing with BFD, DHCP, DNS, WireGuard and IPsec), firewall (zones, objects, schedules, NAT,
   application control, protection), IDS/IPS, visibility, notifications, diagnostics.
   ADRs 0001–0049.
-- **Next actions:**
+- **Plan re-sequenced (2026-12-03)** against the customer's architecture and packet-flow
+  documents: `docs/plan/10-requirements-trace.md` maps every expectation (done, planned, new,
+  or by design with the reason); new tasks OS-11, DP-12, DP-13, FW-11, FW-12, IDS-12, TEL-13;
+  DP-08 extended to per-user and per-application limits; DP-04 marked done; the delivery
+  sequence in `docs/plan/03-tasks.md` replaces the original critical path.
+- **Next actions:** wave A of the delivery sequence:
   1. Support the customer's installation; any field issue becomes 0.0.2
      (`docs/plan/09-release-process.md`).
-  2. Firewall gaps still refused by the renderer: user-based rules (needs an identity source:
-     RADIUS accounting or a captive portal, TEL-05), filtering bridges.
-  3. Routing: route maps beyond the built-in filters, BFD for OSPF, routing in VRFs.
-  4. OS-01/OS-03: the immutable image with A/B updates (updates are now "run the newer
-     installer"); DP-03 benchmarks and physical NIC validation once hardware exists.
-  5. IDS-03/IDS-01: several Suricata queues and workers on memif, CPUs and memory from the
-     hardware profile.
+  2. FW-07 conformance suite, OS-11 software-edition upgrade path, PERF-05 soak in the
+     virtual lab.
+  3. IDS-12 alert-driven blocking, TEL-13 user identity in flows, DP-08 policing (ADR first),
+     FW-12 denied-connection logging (ADR first); DP-13 PPPoE if the customer's WAN needs it.
 - **On hold (product owner):** LACP verification against a physical switch (no budget);
   upstream submission of VPP patch 0001 (carried and rebased instead).
 - **Blockers:** hardware for performance work (LAB-01).

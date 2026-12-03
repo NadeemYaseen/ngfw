@@ -46,6 +46,7 @@ Owner column is filled when staffing is known.
 | OS-08 | Support bundle generator (configs, logs, VPP show outputs, perf counters), redaction. 2026-11-16: `agent/internal/support` + `POST /api/v1/system/support-bundle` (admin, audited) + System › Support bundle page; best-effort items with errors in manifest.json, config redaction (secret:// refs kept), FRR password redaction, strongSwan secrets excluded. Open: console CLI variant for when the API is down | 1 | S | AGT-01 | done |
 | OS-09 | Cloud images (AWS ENA, Azure, GCP) with cloud-init bootstrap | 3 | M | OS-04 | todo |
 | OS-10 | UEFI Secure Boot (shim/signed kernel) + TPM2-sealed `/data` encryption option | 4 | L | OS-03, SEC-02 | todo |
+| OS-11 | Software edition: the installer bundle on a customer's Debian 13 as a supported distribution beside the GencoreOS image. Applies the OS-02 boot tuning (isolated cores, NUMA-local hugepages) and the OS-05 profiles, upgrades in place from the previous release with rollback of the agent and configuration, and is gated by the fresh-install and upgrade tests of the release process (09-release-process.md). 2026-12-02: 0.0.1 shipped as a software edition; fresh-install test in place. Acceptance: fresh install and N-1→N upgrade pass the smoke test; worker cores isolated and measured | 1 | M | OS-02, OS-05, DP-02 | doing |
 
 - OS-03 Acceptance: install bundle B while running A, reboot into B; kill health check → automatic rollback to A within 2 reboots.
 
@@ -57,14 +58,16 @@ Owner column is filled when staffing is known.
 | DP-01 | Reproducible VPP 26.06 + DPDK build (Debian packages), plugin allow-list, `startup.conf` generator, `dataplane/VERSIONS` | 0 | M | INF-02 | done |
 | DP-02 | CPU/NIC layout and RSS configuration per hardware profile; worker/queue mapping; symmetric RSS hash | 0 | S | DP-01, OS-05 | done |
 | DP-03 | Baseline benchmarks: L3 fwd, 1k-rule ACL, NAT44-ED, IPsec, WireGuard on ENT-24 (report in docs/perf/) | 0 | M | DP-01, LAB-02 | todo |
-| DP-04 | linux-cp + linux-nl integration: netns `dataplane`, interface mirroring, FRR route sync, punt policies for mgmt/ICMP/DHCP/VRRP | 1 | M | DP-01 | todo |
+| DP-04 | linux-cp + linux-nl integration: netns `dataplane`, interface mirroring, FRR route sync, punt policies for mgmt/ICMP/DHCP/VRRP. 2026-12-03: done — data-plane netns with linux-cp pairs for every owned interface, linux-nl route sync (BGP/OSPF routes in the VPP FIB), DHCP, DNS, routing daemons and IPsec/WireGuard control traffic punted; verified on the lab and by the 0.0.1 fresh-install test. VRRP waits for DP-09 | 1 | M | DP-01 | done |
 | DP-05 | L2 features: bridge domains, VLAN sub-interfaces, LACP bonds, MTU, LLDP. 2026-11-27: VLANs and MTU done earlier; bonds (LACP, active-backup, XOR) done (ADR-0046): renderer, read-back, UI Add bond, live-tested on VPP 26.10; bridges done (ADR-0047): BVI with address and zone, L2 members, UI Add bridge, live-tested with hosts switching across. 2026-12-02: member status (link, LACP partner, in use) in API and Interfaces page. On hold (product owner, 2026-12-02, no budget): verification against a physical LACP switch. Open: LLDP, filtering bridge, verification against a physical LACP partner | 1 | M | DP-04 | doing |
 | DP-06 | L3 features: IPv4/IPv6, VRF, static routes, ECMP, uRPF, ABF policy routing, ICMP handling, path MTU | 1 | M | DP-04 | todo |
 | DP-07 | VPN data path: IPsec ESP tunnels + vpp-sswan hookup; WireGuard plugin wiring; route-based tunnel interfaces; QAT/crypto engine selection. 2026-11-27 (ADR-0040): WireGuard done: VPP wireguard interfaces and peers (v2 API, PSKs) rendered from vpn.wireguard, routes to allowed prefixes, NAT identity mapping for the listen port, roaming peers, secrets API with key generation, Network › VPN UI (tunnel, client with show-once config, site); verified on the KVM lab (road warrior to LAN, agent restart without loss). 2026-11-27 (ADR-0042): IPsec site-to-site with VPP IKEv2 (route-based ipip tunnels, PSK, MODP groups), VPN status API and UI; interop verified with strongSwan 6.0.1 on the lab. Open: certificates, ECP groups and PFS (VPP limits), several selectors, DNS endpoints, QR codes | 1 | L | DP-06, ENG-03 | doing |
-| DP-08 | QoS: policers per rule/app, interface shaping, DSCP marking | 2 | M | FW-03 | todo |
+| DP-08 | QoS policing: bandwidth limits per rule, application and user (VPP policers selected by classifier/gdpi/identity), DSCP marking and re-marking; ADR first (where policing sits in the stage-1 graph and how it maps into the FW-08 service chain). Egress shaping and priority queues are DP-12. 2026-12-03: scope extended to per-user and per-application limits (customer requirement, 10-requirements-trace.md). Acceptance: a per-user and a per-app limit hold within 5% under load; marking visible on the wire | 2 | M | FW-03, TEL-05, DPI-04 | todo |
 | DP-09 | VRRP for HA + interface tracking | 3 | S | DP-06 | todo |
 | DP-10 | VPP upgrade cadence: move to next release, regression suite, patch rebase (recurring) | all | S | DP-01 | todo |
 | DP-11 | Upstream contributions process (patches in `dataplane/patches/`, Gerrit submissions) | 1 | S | DP-01 | todo |
+| DP-12 | Egress shaping and priority queueing: ADR on the scheduler (VPP's DPDK HQoS integration is gone upstream; candidates: a Gencore shaper node per interface/worker, DPDK `rte_sched` in a plugin, or policing-only with priority marking), its interplay with workers and RSS, then classes by DSCP/application/user with guaranteed and maximum rates. Acceptance: under congestion, priority traffic keeps its share and latency target; class rates within 5% (lab traffic generator) | 2 | L | DP-08 | todo |
+| DP-13 | PPPoE WAN client: ADR (session control by `pppd` as a separate process or a Gencore client in the agent; PPPoE encapsulation in VPP's data path, not the kernel), PAP/CHAP with the password in the secret store, MTU 1492 and MSS clamping, reconnect and dial-on-demand, status in the UI; IPv6CP and DHCPv6-PD after. Acceptance: session against a lab PPPoE server (accel-ppp), forwarding at data-plane speed, reconnect after the server restarts | 2 | M | DP-04, DP-06 | todo |
 
 ## FW — Firewall policy engine (gfw)
 
@@ -80,6 +83,8 @@ Owner column is filled when staffing is known.
 | FW-08 | **gfw v2 on SFDP**: Gencore session plugin (tenants per zone, service chain: policy→dpi→steer→nat→log), session table sizing, timers, handoff | 4 | XL | DP-10, ADR-0003 | todo |
 | FW-09 | gfw v2 ALGs (FTP, SIP, TFTP, PPTP), per-session logging, session limits, HA session export/import | 4 | L | FW-08 | todo |
 | FW-10 | Cut-over: FW-07 parity, perf parity, migration of running configs to gfw v2 | 4 | M | FW-08, FW-09 | todo |
+| FW-11 | CGNAT: port-block allocation per subscriber (VPP det44 or nat44-ed port blocks; ADR), per-subscriber session and port limits, block allocation logging (RFC 8158 in the NAT log, TEL-12), RFC 6598 shared space, sizing guide. Acceptance: 10,000 simulated subscribers; one log record per block; limits enforced | 3 | L | FW-03, TEL-12 | todo |
+| FW-12 | Denied-connection logging: ADR for stage 1 (the ACL plugin cannot log; candidate: deny entries compiled to a Gencore drop node that exports a rate-limited IPFIX deny record), a log flag per rule and for the default deny, records in the connection log with rule and reason; superseded by per-session logging in FW-09. Acceptance: denied attempts visible in Sessions; a flood of denied packets cannot exhaust logging (rate limit verified) | 2 | M | FW-05, DPI-05 | todo |
 
 - FW-02 Acceptance: 10k-rule policy compiles in < 1 s; change of one rule touches only affected ACL; FW-07 suite green.
 
@@ -103,6 +108,7 @@ Owner column is filled when staffing is known.
 | IDS-01 | Suricata 8 packaging with DPDK support, pinned, systemd unit, EAL isolation (file-prefix), core pinning from hardware profile. 2026-11-26: `engines/suricata/build.sh` builds `gencore-suricata` 8.0.8 from the OISF tarball (signature checked against key B36F…E93A, SHA-256 pinned in `dataplane/VERSIONS`), af-packet capture, GPL text and source reference in the package. 2026-11-26: DPDK build (memif) done, systemd unit shipped (capture.env selects af-packet or DPDK). Open: core pinning from the hardware profile, CI job, binary size (34 MB, unstripped) | 2 | S | DP-01, OS-05 | doing |
 | IDS-02 | gsteer plugin: per-zone-pair inspection mode (none/IDS/IPS), symmetric flow hash → N memif queue pairs, copy vs divert, return-path reinjection, fail-open/closed, health watchdog. 2026-11-26 stage 1 (ADR-0035): `dataplane/plugins/gsteer`, park and echo over a TAP pair (gc-ips0/gc-ips1, Suricata af-packet copy-mode ips): copies to Suricata, originals parked in a shared bihash with per-buffer claim tags and released by their echo, timeout = drop verdict, heartbeat health (300 ms), fail-open/closed (`security.ips_fail_closed`, Policy › Profiles), copy mode for IDS, per-interface modes on both arcs after ACL and gdpi; API `gsteer_interface_set/dump`, `gsteer_transport_set`, `gsteer_state_get`; agent: ids-mode zones steer copy, ips-mode inline, SPAN fallback without the plugin (inline refused), Suricata renders the TAP pair and restarts when VPP recreates it. Visibility: API `firewall.inspection`, readiness check `inspection` (fails while Suricata passes nothing, so Central sees the appliance degraded), metrics `gencore_inspection_healthy` and `gencore_inspection_packets_total{result}`, Threats page card. Lab: drop rule enforced, 1.73 Gbit/s fully inspected (manual) and 2.1 Gbit/s agent-managed with gdpi, fail-open/closed measured, heals after a VPP restart. Per-rule inspection (ADR-0038) and separate busy/down failure settings done. Open: several queues (IDS-03), IPv6 | 2 | L | DP-06, FW-02 | doing |
 | IDS-11 | Stage-1 IDS without gsteer (ADR-0033): SPAN of the inspected zones' interfaces into a `gc:ids` TAP in netns dataplane, Suricata af-packet, EVE to the agent; ids-mode IPS profiles on allow rules select zones (ips mode refused). 2026-11-26: renderer ops add/del-ids, add/del-mirror with readback (span dump), tests; Demo A `ids`: sqlmap UA, path traversal and TLS-to-blocklisted-SNI alerts in ClickHouse `ids_alerts`. 2026-11-26 later: `render.Suricata` engine renders `/etc/gencore/suricata/{suricata.yaml,threshold.config}` (HOME_NET = inspected zones minus source-NAT egress zones, profile suppressions, EVE to `telemetry.eve_socket`), validated with `suricata -T` (rule files staged; checked against 8.0.8), unit `gencore-suricata.service` shipped in the package (netns dataplane, USR2 reload). 2026-11-26 lab: agent-managed end to end on the KVM appliance (DPDK, 2 workers, renderers on): the commit renders and validates the config and starts the unit, and the smoke test's sqlmap and path-traversal requests reach the agent as alerts. Fixed on the way: `suricata -T` needs an existing log dir; a disabled engine whose unit is not installed failed the commit; a VPP restart recreates the TAP and af-packet stayed on the deleted one, so the agent now try-restarts Suricata when the TAP is recreated. Open: GSO-capable mirror TAP for virtual appliances, dedupe between two inspected zones | 2 | M | IDS-01, IDS-05 | doing |
+| IDS-12 | Alert-driven blocking for copy mode: an IDS alert matching a profile's policy (severity, category) blocks that flow in the data plane, and optionally its source for a period (gsteer/gdpi per-flow drop), with expiry, exception list, audit log and UI. Acceptance: in copy mode the connection is cut within 1 s of the alert; unrelated traffic is unaffected; blocks expire and are listed | 2 | M | IDS-02, IDS-05, IDS-08 | todo |
 | IDS-03 | Suricata DPDK memif capture config generator (N workers ↔ N memif), IPS copy-mode, mempool sizing; reload without packet loss. 2026-11-26 first step (ADR-0035 addendum): Suricata built with DPDK (Debian 24.11; memif PMD and ring mempool as explicit package deps), agent option `dataplane.ips.transport: memif` (memif pair on /run/vpp/gsteer.sock, `dpdk:` section, `capture.env` → `--dpdk`, pinned `worker_cpus` ≥ 2), transport switch replaces the pair. Lab: smoke test passes over memif, 2.96 Gbit/s inline vs 1.84 on TAP, heals after a VPP restart. Open: several queues/workers, mempool sizing, default once IDS-01 reserves CPUs, lossless reload | 2 | M | IDS-01, IDS-02 | doing |
 | IDS-04 | Elephant-flow/app bypass: gdpi-driven and byte-count-driven bypass marking in gsteer; Suricata bypass events | 2 | M | IDS-02, DPI-03 | todo |
 | IDS-05 | EVE consumer in agent: unix socket, schema mapping → ClickHouse `ids_alerts`, `dns/tls/http_events`, `fileinfo`; backpressure. 2026-11-16: `agent/internal/eve` (unix_stream listener, alert/DNS v2+v3/TLS/HTTP mapping with size limits, non-blocking pushes under AGT-05 policies, fuzzed). Open: `fileinfo` needs a schema v2 table; end-to-end check with Suricata 8 in the lab (IDS-01). 2026-11-26 (ADR-0036): alerts from the agent-managed Suricata go through a rotated file spool read from a cursor (no loss on agent restart, at least once); protocol events stay on the socket | 2 | M | AGT-05 | doing |
@@ -131,6 +137,7 @@ Owner column is filled when staffing is known.
 | TEL-10 | Anomaly baselines (per client/app/zone EWMA + seasonal), alert rules, tunable | 3 | M | TEL-07 | todo |
 | TEL-11 | Syslog/CEF/JSON export of alerts/logs; SIEM connectors. 2026-11-16: `agent/internal/syslogfwd` forwards audit entries and IDS alerts to `system.logging.remote` (RFC 5424 with structured data, CEF, JSON; UDP, TCP and TLS with octet counting; bounded drop-oldest queues; reconfigured on commit). Open: session export, vendor-specific connectors, the PEN in the SD-ID (Q7) | 3 | S | TEL-06 | done |
 | TEL-12 | NAT event logging (ADR-0039): VPP nat44-ed RFC 8158 export (own observation domain), `gencore.nat_events` with its own retention (`NAT_RETENTION_DAYS`), public address/port in sessions, rule attribution of flows (first ACL match), NAT log search API + UI with CSV export and audited searches, opt-in syslog/SIEM forwarding. 2026-11-26: done, verified on the KVM lab (create/delete events, sessions with public address, API answer with destination). Open: upstream the inverted `nat_ipfix_logging_enabled()` fix to VPP; directory user names | 2 | M | TEL-03, TEL-06 | done |
+| TEL-13 | User identity in flows and sessions: user and groups from identity sources (RADIUS accounting, ADR-0050; later captive portal and directory) joined at collection, ClickHouse columns, user filters in Sessions and Clients, per-user analytics. Acceptance: flows of a RADIUS-logged-in user carry the user; per-user reports | 2 | M | TEL-05, TEL-06 | todo |
 
 ## CAP — Forensics and capture
 
@@ -210,7 +217,7 @@ Owner column is filled when staffing is known.
 | PERF-02 | Phase-1 targets validation (FW, NAT, IPsec, WG) and tuning guide | 1 | M | PERF-01, FW-03 | todo |
 | PERF-03 | gdpi overhead measurement & optimization (prefetch, batching, flow table sizing) | 2 | M | DPI-02 | todo |
 | PERF-04 | **Suricata over memif IPS benchmark** (decides IDS-09): throughput, latency, loss vs. workers | 2 | M | IDS-03 | todo |
-| PERF-05 | 72 h soak with session churn; leak/crash detection | 2 | S | PERF-02 | todo |
+| PERF-05 | 72 h soak with session churn; leak/crash detection 2026-12-03: a first run in the virtual lab comes first (delivery sequence, wave A); the hardware run follows PERF-02 | 2 | S | PERF-02 | todo |
 | PERF-06 | GA targets validation incl. gfw v2, 100G, QAT; publish datasheet numbers | 4 | L | FW-10 | todo |
 
 ## QA — Quality
@@ -247,11 +254,59 @@ Owner column is filled when staffing is known.
 
 ---
 
-## Critical path (first 9 months)
+## Delivery sequence (2026-12-03)
 
-LAB-01 → DP-01/DP-03 → DP-04/06 → AGT-02/03 → FW-01/02/03 → UI-04 → **M1** → DPI-02 →
-IDS-02/03 → PERF-04 → TEL-06 → CEN-04 → **M2**.
+Replaces the original critical path, which assumed the lab hardware would come first. Since
+then the data plane runs in the virtual lab and 0.0.1 shipped to the first customer as a
+software edition. The customer's requirements are traced in
+[10-requirements-trace.md](10-requirements-trace.md).
 
-## Immediate next tasks (can start without hardware)
+Rules for ordering:
 
-INF-01, INF-02, INF-03, QA-01, OS-01, DP-01, AGT-01, TEL-02, TEL-04, FW-01 (model only), UI-01, SEC-01.
+1. **A task starts only when its prerequisites are met.** Where a requirement's proper home is
+   a later component (for example the session engine, FW-08), it waits for it rather than
+   getting a stand-in that would be thrown away.
+2. **Stability before breadth.** Each wave includes the tests and upgrade safety for what it
+   adds; a release ships only through the release process (09-release-process.md).
+3. **Design decisions first.** Tasks marked "ADR" start with the decision record, reviewed
+   before code.
+4. **Customer-visible gaps are pulled forward only within these rules.**
+
+### Wave A: now (prerequisites met)
+
+| Task | Why now |
+| --- | --- |
+| FW-07 conformance suite (stateful, NAT, users, schedules) | The firewall now carries a customer; regressions must be caught by tests, not by the field |
+| OS-11 software edition (upgrade path, boot tuning) | The customer runs it; the 0.0.1 → 0.0.2 upgrade must be safe (the configuration store issue found on 2026-12-02 shows why) |
+| PERF-05 soak in the virtual lab (72 h, session churn) | Leaks and crashes before load; the hardware run repeats it later |
+| IDS-12 alert-driven blocking | Packet-flow step 8; builds on the EVE consumer and gsteer that exist |
+| TEL-13 user identity in flows | Packet-flow step 9; RADIUS identity exists (ADR-0050) |
+| DP-08 policing per rule, application and user (ADR first) | Packet-flow step 7, first half; policers, gdpi and identity exist |
+| FW-12 denied-connection logging (ADR first) | Packet-flow step 4 |
+| DP-13 PPPoE client (ADR first) | Only if the customer's WAN needs it; otherwise wave B |
+
+### Wave B: next (needs wave A or a design decision)
+
+| Task | Depends on |
+| --- | --- |
+| DP-12 egress shaping and priority queues | DP-08 and its ADR |
+| CAP-01..04 alert-triggered capture (pre/post-alert PCAP) | gsteer and the alert path (IDS-12) |
+| FW-03 NAT64 | FW-03 stage-1 NAT |
+| OS-01..03 GencoreOS image and A/B updates; OS-04 installer ISO | The software edition's tuning and profiles (OS-11) are reused |
+| UI-10 end-to-end tests, QA-02 plugin tests | Wave A features in place |
+
+### Wave C: needs the lab hardware (LAB-01)
+
+DP-03 baseline benchmarks, OS-07 NIC matrix (Intel X710/E810, Mellanox ConnectX-6), PERF-02..04
+(including the Suricata-over-memif decision for IDS-09), INF-06 nightly performance, FW-11
+CGNAT sizing at scale.
+
+### Wave D: the session engine (stage 2)
+
+FW-08..10 on SFDP: one session table shared by firewall and NAT (packet-flow step 5), per-session
+logging (supersedes FW-12's stage-1 path), QoS in the service chain, ALGs, HA session sync
+(AGT-11). Then the GA work of Phase 4.
+
+### Later
+
+CEN-09 multi-tenancy (post-GA, with MSSP), Phase 5 differentiators.
