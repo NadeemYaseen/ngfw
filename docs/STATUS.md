@@ -13,6 +13,11 @@ Update at the end of every working session. Newest entry first.
   routing with BFD, DHCP, DNS, WireGuard and IPsec), firewall (zones, objects, schedules, NAT,
   application control, protection), IDS/IPS, visibility, notifications, diagnostics.
   ADRs 0001–0049.
+- **FW-07 conformance suite** (`make conformance`): real traffic through VPP with a probe tool
+  in the test hosts. It found and fixed a defect: ICMP errors about allowed flows were dropped,
+  breaking path-MTU discovery (critical for the customer's PPPoE WAN), traceroute and
+  port-unreachable answers (ADR-0027 addendum). It records hairpinning as a known gap (FW-03).
+  Release notes now collect 0.0.2 changes as they land.
 - **Plan re-sequenced (2026-12-03)** against the customer's architecture and packet-flow
   documents: `docs/plan/10-requirements-trace.md` maps every expectation (done, planned, new,
   or by design with the reason); new tasks OS-11, DP-12, DP-13, FW-11, FW-12, IDS-12, TEL-13;

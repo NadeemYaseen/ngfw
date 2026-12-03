@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \
            -X github.com/gencore/ngfw/agent/internal/version.Commit=$(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
-.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check clean
+.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check clean live conformance
 
 all: fmt lint test build
 
@@ -40,6 +40,12 @@ pg-test: ## Central tests against a throwaway PostgreSQL 18 container
 	docker run -d --name gencore-pg-it -e POSTGRES_PASSWORD=it -e POSTGRES_DB=central -p 127.0.0.1:15432:5432 postgres:18-alpine >/dev/null
 	until docker exec gencore-pg-it pg_isready -U postgres -d central >/dev/null 2>&1; do sleep 1; done; sleep 1
 	GENCORE_PG_URL=postgres://postgres:it@127.0.0.1:15432/central $(GO) test -race -count=1 ./central/...; rc=$$?; docker rm -f gencore-pg-it >/dev/null; exit $$rc
+
+live: ## data-plane tests against a disposable VPP (start it with tools/vpp-dev/vpp-dev.sh <debs>)
+	GENCORE_VPP_CONTAINER=gc-vpp GENCORE_VPP_SOCKET=$$(tools/vpp-dev/vpp-dev.sh socket) $(GO) test -count=1 -run 'TestLive' ./agent/internal/vpprender/
+
+conformance: ## firewall and NAT conformance suite (FW-07) against the disposable VPP
+	GENCORE_VPP_CONTAINER=gc-vpp GENCORE_VPP_SOCKET=$$(tools/vpp-dev/vpp-dev.sh socket) $(GO) test -count=1 -v -run 'TestLiveConformance' ./agent/internal/vpprender/
 
 appliance: web-build agent ## agent binary with the web UI embedded (web/dist)
 

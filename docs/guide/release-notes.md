@@ -1,5 +1,17 @@
 # Gencore NGFW release notes
 
+## 0.0.2 — in preparation
+
+Fixes and additions since 0.0.1, collected as they are made:
+
+- **Fixed: upgrades.** A configuration saved by 0.0.1 could not be opened by a later version
+  that adds settings; the appliance would not start after the upgrade. Found before any
+  release that would have triggered it.
+- **Fixed: ICMP errors were dropped by the firewall.** Path-MTU discovery, traceroute from
+  inside networks and "port unreachable" answers now work through the firewall. Without it,
+  TCP connections could stall over links with a smaller MTU, such as PPPoE.
+- **New:** time-based rules (schedules) and user-based rules from RADIUS accounting.
+
 ## 0.0.1 — first release (December 2026)
 
 The first, early release for a customer site: version 0.0.1. Versions before 1.0 may change

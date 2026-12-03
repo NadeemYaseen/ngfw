@@ -94,3 +94,24 @@ VPP:
 - Policy semantics depend on the routing-derived zone sets. Commit problems point out
   ambiguous prefixes, such as the same subnet on interfaces of two zones.
 - The conformance suite (FW-07) runs against this compiler first and later against gfw v2.
+
+## Addendum 2026-12-03: ICMP errors pass the preamble
+
+The FW-07 conformance suite showed that ICMP errors about allowed flows were dropped. The ACL
+plugin's sessions match a flow's own packets; the error about a flow is a separate packet that
+matches no session and fell to the default deny. That broke:
+
+- path-MTU discovery, since "fragmentation needed" and IPv6 "packet too big" never arrived, so
+  TCP stalled over links with a smaller MTU (PPPoE, tunnels);
+- traceroute from inside networks (time exceeded);
+- port-unreachable answers to allowed UDP flows.
+
+The preamble of every interface ACL, in both directions, now permits the ICMP error types:
+
+- IPv4: destination unreachable (3), time exceeded (11), parameter problem (12);
+- IPv6: destination unreachable (1), packet too big (2), time exceeded (3), parameter problem (4).
+
+An error cannot open a session, and permitting error messages where a firewall cannot tie
+them to their flow is the established practice. The ACL plugin cannot read the embedded
+header, so the session engine (FW-08) will add that check (an error is accepted only for a
+flow it has). The conformance suite has a case for it.

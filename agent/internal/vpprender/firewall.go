@@ -517,8 +517,26 @@ func (c *fwCompiler) preamble(table uint32, input bool) []ACLRule {
 		r = emit(r, ACLPermit, []netip.Prefix{all4}, []netip.Prefix{all4}, dhcp)
 	}
 	r = emit(r, ACLPermit, []netip.Prefix{all6}, []netip.Prefix{all6}, []service{{protoICMP6, PortRange{133, 137}, PortRange{0, 255}}})
+	// ICMP errors, both directions (ADR-0027 addendum 2026-12-03). The ACL plugin's sessions do
+	// not cover the error about a flow (a separate packet), so without these path-MTU discovery
+	// ("fragmentation needed", "packet too big"), traceroute and port-unreachable answers to
+	// allowed flows are dropped (found by the FW-07 conformance suite). Errors cannot open a
+	// session; the session engine (FW-08) will also check the embedded header.
+	r = emit(r, ACLPermit, []netip.Prefix{all4}, []netip.Prefix{all4}, icmpErrors4)
+	r = emit(r, ACLPermit, []netip.Prefix{all6}, []netip.Prefix{all6}, icmpErrors6)
 	return r
 }
+
+// ICMP error messages: IPv4 destination unreachable (3, includes "fragmentation needed"), time
+// exceeded (11), parameter problem (12); IPv6 destination unreachable (1), packet too big (2),
+// time exceeded (3), parameter problem (4). For ICMP the ACL's ports are type and code.
+var (
+	icmpErrors4 = []service{
+		{protoICMP, PortRange{3, 3}, PortRange{0, 255}},
+		{protoICMP, PortRange{11, 12}, PortRange{0, 255}},
+	}
+	icmpErrors6 = []service{{protoICMP6, PortRange{1, 4}, PortRange{0, 255}}}
+)
 
 // Origins of ACL entries that do not come from a policy rule (ADR-0030 §1).
 const (

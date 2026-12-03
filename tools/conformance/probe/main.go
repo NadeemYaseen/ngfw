@@ -1,0 +1,164 @@
+// Command probe is the traffic tool of the firewall conformance suite (FW-07). It runs inside
+// the test hosts' network namespaces and prints one line a test can assert on.
+//
+//	probe tcp-serve PORT            accept; send "from ADDR:PORT\n", then echo lines back
+//	probe udp-serve PORT            answer each datagram with "from ADDR:PORT"
+//	probe tcp HOST:PORT [MS]        → "ok from …" | "refused" | "timeout"
+//	probe udp HOST:PORT [SRC] [MS]  → "ok from …" | "unreachable" | "timeout" (SRC: local port)
+//	probe hold HOST:PORT SECONDS    keep a TCP connection busy → "alive N" | "broken after N: ERR"
+//
+// It is a test tool: it never ships in the product.
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func main() {
+	if len(os.Args) < 3 {
+		fmt.Fprintln(os.Stderr, "usage: probe tcp-serve|udp-serve|tcp|udp|hold ...")
+		os.Exit(2)
+	}
+	arg := func(i int, def string) string {
+		if len(os.Args) > i {
+			return os.Args[i]
+		}
+		return def
+	}
+	ms := func(s string) time.Duration { n, _ := strconv.Atoi(s); return time.Duration(n) * time.Millisecond }
+	switch os.Args[1] {
+	case "tcp-serve":
+		tcpServe(os.Args[2])
+	case "udp-serve":
+		udpServe(os.Args[2])
+	case "tcp":
+		fmt.Println(tcpProbe(os.Args[2], ms(arg(3, "1500"))))
+	case "udp":
+		fmt.Println(udpProbe(os.Args[2], arg(3, "0"), ms(arg(4, "1500"))))
+	case "hold":
+		secs, _ := strconv.Atoi(arg(3, "5"))
+		fmt.Println(hold(os.Args[2], time.Duration(secs)*time.Second))
+	default:
+		fmt.Fprintln(os.Stderr, "unknown command", os.Args[1])
+		os.Exit(2)
+	}
+}
+
+func tcpServe(port string) {
+	l, err := net.Listen("tcp", ":"+port)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			continue
+		}
+		go func(c net.Conn) {
+			defer c.Close()
+			fmt.Fprintf(c, "from %s\n", c.RemoteAddr())
+			sc := bufio.NewScanner(c)
+			for sc.Scan() {
+				fmt.Fprintf(c, "%s\n", sc.Text())
+			}
+		}(c)
+	}
+}
+
+func udpServe(port string) {
+	c, err := net.ListenPacket("udp", ":"+port)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	buf := make([]byte, 2048)
+	for {
+		_, from, err := c.ReadFrom(buf)
+		if err != nil {
+			continue
+		}
+		_, _ = c.WriteTo([]byte("from "+from.String()), from)
+	}
+}
+
+func tcpProbe(addr string, timeout time.Duration) string {
+	c, err := net.DialTimeout("tcp", addr, timeout)
+	if err != nil {
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			return "refused"
+		}
+		return "timeout"
+	}
+	defer c.Close()
+	_ = c.SetReadDeadline(time.Now().Add(timeout))
+	line, err := bufio.NewReader(c).ReadString('\n')
+	if err != nil {
+		return "timeout"
+	}
+	return "ok " + strings.TrimSpace(line)
+}
+
+func udpProbe(addr, src string, timeout time.Duration) string {
+	raddr, err := net.ResolveUDPAddr("udp", addr)
+	if err != nil {
+		return "error " + err.Error()
+	}
+	var laddr *net.UDPAddr
+	if src != "0" {
+		laddr, _ = net.ResolveUDPAddr("udp", ":"+src)
+	}
+	c, err := net.DialUDP("udp", laddr, raddr)
+	if err != nil {
+		return "error " + err.Error()
+	}
+	defer c.Close()
+	// A connected UDP socket reports an ICMP port unreachable as ECONNREFUSED on read: that is
+	// how the suite sees ICMP errors (RFC 5508 through NAT, related traffic through the firewall).
+	buf := make([]byte, 2048)
+	for range 3 {
+		_, _ = c.Write([]byte("x"))
+		_ = c.SetReadDeadline(time.Now().Add(timeout / 3))
+		n, err := c.Read(buf)
+		if err == nil {
+			return "ok " + string(buf[:n])
+		}
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			return "unreachable"
+		}
+	}
+	return "timeout"
+}
+
+func hold(addr string, d time.Duration) string {
+	c, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		return "broken after 0: " + err.Error()
+	}
+	defer c.Close()
+	r := bufio.NewReader(c)
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := r.ReadString('\n'); err != nil { // the greeting
+		return "broken after 0: " + err.Error()
+	}
+	n := 0
+	for end := time.Now().Add(d); time.Now().Before(end); n++ {
+		_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+		if _, err := fmt.Fprintf(c, "%d\n", n); err != nil {
+			return fmt.Sprintf("broken after %d: %v", n, err)
+		}
+		if _, err := r.ReadString('\n'); err != nil {
+			return fmt.Sprintf("broken after %d: %v", n, err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return fmt.Sprintf("alive %d", n)
+}
