@@ -77,7 +77,11 @@ func detectCPUs(root string) ([]CPU, error) {
 		sock := atoiDefault(readTrim(filepath.Join(base, "physical_package_id")), 0)
 		sib := parseList(readTrim(filepath.Join(base, "thread_siblings_list")))
 		isSibling := len(sib) > 1 && sib[0] != id
-		cpus = append(cpus, CPU{ID: id, Core: core, Socket: sock, Sibling: isSibling})
+		node := sock
+		if m, _ := filepath.Glob(filepath.Join(root, "sys/devices/system/cpu", "cpu"+strconv.Itoa(id), "node[0-9]*")); len(m) > 0 {
+			node = atoiDefault(strings.TrimPrefix(filepath.Base(m[0]), "node"), sock)
+		}
+		cpus = append(cpus, CPU{ID: id, Core: core, Socket: sock, Node: node, Sibling: isSibling})
 	}
 	return cpus, nil
 }

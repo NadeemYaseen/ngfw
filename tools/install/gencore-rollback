@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Returns a Gencore appliance to the release before an upgrade (ADR-0052):
+#
+#   sudo gencore-rollback [snapshot]      (default: the newest in /var/lib/gencore/upgrade)
+#
+# The upgrade runs it by itself when the new release does not become ready. It restores the
+# agent, its configuration store, secrets and accounts, and the files the installer generated,
+# from the snapshot taken before the upgrade; it reinstalls the previous release's packages when
+# the snapshot has them. The state the failed release left is kept beside, for diagnosis.
+# Changes made to the configuration after the snapshot are lost.
+set -euo pipefail
+
+log() { printf '\e[1;32m[gencore-rollback]\e[0m %s\n' "$*" >&2; }
+warn() { printf '\e[1;33m[gencore-rollback] WARNING:\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[1;31m[gencore-rollback] ERROR:\e[0m %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || die "run as root"
+root=/var/lib/gencore/upgrade
+snap=${1:-$(ls -1d "$root"/*/ 2>/dev/null | sort | tail -1)}
+snap=${snap%/}
+[ -n "$snap" ] && [ -f "$snap/files.tar.gz" ] || die "no upgrade snapshot (looked in ${1:-$root})"
+version=$(cat "$snap/version" 2>/dev/null || echo unknown)
+state=/var/lib/gencore-agent
+log "restoring $version from $snap"
+
+for u in gencore-agent gencore-pppoe kea-dhcp4-server unbound frr vpp; do
+  systemctl stop "$u" 2>/dev/null || true
+done
+# The failed release's state is kept for diagnosis; the snapshot's replaces it. Caches the
+# snapshot leaves out (telemetry spool, rulesets) move back.
+failed=$state.failed-$(date -u +%Y%m%dT%H%M%SZ)
+[ -d "$state" ] && mv "$state" "$failed"
+grub_before=$(cat /etc/default/grub.d/90-gencore-isolation.cfg 2>/dev/null || true)
+tar -C / -xzpf "$snap/files.tar.gz"
+# What the failed release added and the previous one did not have.
+# Entries are paths relative to /, written by the installer.
+if [ -f "$snap/absent" ]; then
+  while read -r f; do
+    case "$f" in "" | /* | *..*) continue ;; esac
+    case "$f" in etc/systemd/system/*.service) systemctl disable "${f##*/}" >/dev/null 2>&1 || true ;; esac
+    rm -rf "/${f:?}"
+  done < "$snap/absent"
+fi
+if [ "$(cat /etc/default/grub.d/90-gencore-isolation.cfg 2>/dev/null || true)" != "$grub_before" ]; then
+  update-grub >/dev/null 2>&1 || warn "update-grub failed: the kernel arguments of the failed release may stay until it runs"
+  echo "*** System restart required (Gencore: kernel command line) ***" > /run/reboot-required
+  warn "the kernel arguments changed back: reboot when convenient"
+fi
+for d in telemetry rulesets; do
+  [ -d "$failed/$d" ] && [ ! -e "$state/$d" ] && mv "$failed/$d" "$state/$d"
+done
+
+if ls "$snap"/debs/*.deb >/dev/null 2>&1; then
+  mapfile -t debs < <(ls "$snap"/debs/*.deb | grep -vE '/(vpp-dbg|vpp-dev|libvppinfra-dev|vpp-plugin-devtools)_')
+  log "reinstalling the packages of $version"
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -qq --allow-downgrades --reinstall "${debs[@]}" >/dev/null ||
+    die "reinstalling the packages of $version failed (they are in $snap/debs)"
+else
+  warn "the snapshot has no packages of $version: the installed VPP and Suricata packages stay"
+fi
+
+systemctl daemon-reload
+systemctl restart vpp
+for _ in $(seq 60); do vppctl show version >/dev/null 2>&1 && break; sleep 1; done
+vppctl show version >/dev/null 2>&1 || die "VPP did not start: journalctl -u vpp"
+systemctl restart gencore-agent
+# Ready five checks in a row (10 s), as the upgrade's gate.
+streak=0
+for _ in $(seq 150); do
+  if curl -sf http://127.0.0.1:9090/readyz >/dev/null; then streak=$((streak + 1)); else streak=0; fi
+  if [ "$streak" -ge 5 ]; then
+    log "$version is running and ready (the failed state is in $failed)"
+    exit 0
+  fi
+  sleep 2
+done
+die "$version did not become ready after the rollback: curl http://127.0.0.1:9090/readyz; journalctl -u gencore-agent"

@@ -19,6 +19,14 @@ Fixes and additions since 0.0.1, collected as they are made:
 - **New: PPPoE WAN.** The appliance dials the ISP over PPPoE (PAP or CHAP), on a port or a VLAN;
   the data plane carries the session's traffic. Its installation adds Debian's `ppp` package,
   and the bundle's VPP carries a second fix of our own, to VPP's PPPoE plugin.
+- **New: safe updates.** `sudo ./install.sh --upgrade` updates in place without the admin
+  password: it saves the installed release first, waits for the new one to become ready, and
+  puts the previous release back by itself if it does not; `sudo gencore-rollback` undoes an
+  update later (guide 10.5). **Updating from 0.0.1:** name 0.0.1's `install.conf` and bundle
+  once, as the guide shows; traffic stops for about a minute.
+- **New: CPU isolation and NUMA placement.** The data plane's worker threads run on the CPUs
+  next to the ports and, after a reboot, the kernel keeps other work off them. The update to
+  0.0.2 asks for that reboot.
 
 ## 0.0.1 — first release (December 2026)
 

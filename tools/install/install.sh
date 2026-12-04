@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # Gencore NGFW installer for a Debian 13 (trixie) server (docs/guide/admin-guide.md).
 #
-#   sudo ./install.sh install.conf
+#   sudo ./install.sh install.conf                 install (or repair) this release
+#   sudo ./install.sh --upgrade [install.conf]      upgrade an installed appliance to this release
+#        [--previous <unpacked bundle of the installed release>]
+#   sudo ./install.sh --rollback [snapshot]         go back to the release before the last upgrade
+#
+# An upgrade (ADR-0052) reuses the settings the installation kept in /etc/gencore/install.conf
+# (an appliance installed by 0.0.1 needs its install.conf once), never touches the admin password
+# or the running configuration, snapshots the installation first, and rolls back by itself when
+# the new release does not become ready.
 #
 # Runs from the unpacked bundle (tools/install/bundle.sh): debs/, bin/gencore-agent,
 # clickhouse/schema/*.sql and, for an offline ClickHouse, clickhouse/debs/. It is safe to run
@@ -14,13 +22,39 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-conf=${1:-$here/install.conf}
 
 log() { printf '\e[1;32m[gencore]\e[0m %s\n' "$*" >&2; }
 warn() { printf '\e[1;33m[gencore] WARNING:\e[0m %s\n' "$*" >&2; }
 die() { printf '\e[1;31m[gencore] ERROR:\e[0m %s\n' "$*" >&2; exit 1; }
 
+mode=install
+previous=
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --upgrade) mode=upgrade; shift ;;
+  --previous)
+    previous=$(cd "${2:-/nonexistent}" 2>/dev/null && pwd) && [ -d "$previous/debs" ] ||
+      die "--previous needs the unpacked bundle of the installed release (with debs/)"
+    shift 2 ;;
+  --rollback) shift; [ "$(id -u)" = 0 ] || die "run as root"; exec "$here/gencore-rollback" "$@" ;;
+  -*) die "unknown option $1 (see the top of install.sh)" ;;
+  *) args+=("$1"); shift ;;
+  esac
+done
+[ "${#args[@]}" -le 1 ] || die "one settings file at most (got ${args[*]})"
+set -- "${args[@]}"
 [ "$(id -u)" = 0 ] || die "run as root (sudo ./install.sh install.conf)"
+STATE=/var/lib/gencore-agent
+SETTINGS=/etc/gencore/install.conf
+if [ "$mode" = upgrade ]; then
+  [ -x /usr/local/bin/gencore-agent ] && [ -f /etc/gencore/agent.json ] ||
+    die "no Gencore installation to upgrade here: install with ./install.sh install.conf"
+  conf=${1:-$SETTINGS}
+  [ -f "$conf" ] || die "the installed release did not keep its settings (0.0.1): run ./install.sh --upgrade <the install.conf it was installed with> once"
+else
+  conf=${1:-$here/install.conf}
+fi
 [ -f "$conf" ] || die "no configuration file $conf (copy install.conf.example and edit it)"
 # shellcheck disable=SC1090
 . "$conf"
@@ -42,9 +76,10 @@ FLOW_ACTIVE=${FLOW_ACTIVE:-30s}
 FLOW_IDLE=${FLOW_IDLE:-60s}
 HUGEPAGES=${HUGEPAGES:-}
 VPP_WORKERS=${VPP_WORKERS:-}
+CPU_ISOLATION=${CPU_ISOLATION:-auto}
 DMZ_PCI=${DMZ_PCI:-}
 DMZ_ADDRESS=${DMZ_ADDRESS:-}
-STATE=/var/lib/gencore-agent
+WAN_GATEWAY=${WAN_GATEWAY:-}
 
 [ -n "${LAN_PCI:-}" ] && [ -n "${WAN_PCI:-}" ] || die "set LAN_PCI and WAN_PCI in $conf"
 [ -n "${LAN_ADDRESS:-}" ] || die "set LAN_ADDRESS (for example 192.168.10.1/24) in $conf"
@@ -79,16 +114,91 @@ fi
 ls "$here"/debs/vpp_*.deb >/dev/null 2>&1 || die "no VPP packages in $here/debs (run from the unpacked bundle)"
 [ -x "$here/bin/gencore-agent" ] || die "no $here/bin/gencore-agent"
 
-if [ -z "${ADMIN_PASSWORD:-}" ]; then
-  read -r -s -p "Password for the web UI account 'admin' (12+ characters): " ADMIN_PASSWORD; echo
-  read -r -s -p "Again: " again; echo
-  [ "$ADMIN_PASSWORD" = "$again" ] || die "the passwords differ"
+if [ "$mode" = install ]; then
+  if [ -z "${ADMIN_PASSWORD:-}" ]; then
+    read -r -s -p "Password for the web UI account 'admin' (12+ characters): " ADMIN_PASSWORD; echo
+    read -r -s -p "Again: " again; echo
+    [ "$ADMIN_PASSWORD" = "$again" ] || die "the passwords differ"
+  fi
+  [ "${#ADMIN_PASSWORD}" -ge 12 ] || die "the admin password needs 12 characters or more"
 fi
-[ "${#ADMIN_PASSWORD}" -ge 12 ] || die "the admin password needs 12 characters or more"
+[ -x "$here/gencore-rollback" ] || die "no $here/gencore-rollback (run from the unpacked bundle)"
+new_version=$("$here/bin/gencore-agent" -version | awk '{print $2}')
+
+# --- upgrade: snapshot first, roll back on any failure (ADR-0052) ---------------------------
+snap=
+old_version=
+if [ "$mode" = upgrade ]; then
+  old_version=$(/usr/local/bin/gencore-agent -version 2>/dev/null | awk '{print $2}')
+  old_version=${old_version:-unknown}
+  log "upgrading $old_version to $new_version; traffic stops while VPP restarts (about a minute)"
+  snap=/var/lib/gencore/upgrade/$(date -u +%Y%m%dT%H%M%SZ)-$old_version
+  install -d -m 0700 "$snap"
+  # A stopped agent leaves a consistent configuration store.
+  systemctl stop gencore-agent 2>/dev/null || true
+  # Everything the installer writes. What does not exist yet is listed as absent, so a rollback
+  # removes it (a new release's GRUB drop-in or units must not outlive it).
+  keep=() absent=()
+  for f in usr/local/bin/gencore-agent etc/gencore var/lib/gencore-agent etc/vpp/startup.conf \
+    etc/iproute2/rt_protos.d/gencore.conf etc/systemd/system/vpp.service.d \
+    etc/systemd/system/kea-dhcp4-server.service.d etc/systemd/system/unbound.service.d \
+    etc/systemd/system/frr.service.d etc/clickhouse-server/config.d/gencore.xml usr/lib/gencore \
+    etc/default/grub.d/90-gencore-isolation.cfg etc/sysctl.d/80-vpp.conf \
+    etc/systemd/system/gencore-hugepages.service; do
+    if [ -e "/$f" ]; then keep+=("$f"); else absent+=("$f"); fi
+  done
+  for f in /etc/systemd/system/gencore-*.service /etc/systemd/system/gencore-*.timer; do
+    [ -e "$f" ] && [ "$f" != /etc/systemd/system/gencore-hugepages.service ] && keep+=("${f#/}")
+  done
+  printf '%s\n' "${absent[@]}" > "$snap/absent"
+  # The telemetry spool and downloaded rulesets are caches; sockets cannot be archived.
+  tar -C / --exclude=var/lib/gencore-agent/telemetry --exclude=var/lib/gencore-agent/rulesets \
+    --exclude='*.sock' -czpf "$snap/files.tar.gz" "${keep[@]}" || die "cannot snapshot the installation into $snap"
+  dpkg-query -W -f '${Package}=${Version}\n' | grep -E '^(vpp|libvppinfra|gencore-)' > "$snap/packages" || true
+  echo "$old_version" > "$snap/version"
+  if [ -n "$previous" ]; then
+    install -d "$snap/debs" && cp "$previous"/debs/*.deb "$snap/debs/"
+  elif [ -d "/var/lib/gencore/releases/$old_version/debs" ]; then
+    cp -al "/var/lib/gencore/releases/$old_version/debs" "$snap/debs"
+  else
+    warn "the packages of $old_version are not on this appliance: a rollback restores the agent and its configuration but keeps the new VPP packages (pass --previous <unpacked $old_version bundle> to include them)"
+  fi
+  # Keep the two newest snapshots.
+  ls -1d /var/lib/gencore/upgrade/*/ 2>/dev/null | sort | head -n -2 | xargs -r rm -rf
+  log "snapshot of $old_version: $snap"
+  on_exit() {
+    local rc=$?
+    trap - EXIT
+    if [ "$rc" != 0 ]; then
+      warn "the upgrade to $new_version failed; rolling back to $old_version"
+      if "$here/gencore-rollback" "$snap"; then
+        printf '\e[1;31m[gencore] ERROR:\e[0m upgrade failed; %s restored from %s\n' "$old_version" "$snap" >&2
+      else
+        printf '\e[1;31m[gencore] ERROR:\e[0m upgrade failed and the rollback did not complete: run gencore-rollback %s, then contact support\n' "$snap" >&2
+      fi
+    fi
+    exit "$rc"
+  }
+  trap on_exit EXIT
+fi
 
 export DEBIAN_FRONTEND=noninteractive
 
 # --- packages ------------------------------------------------------------------------------
+# A freshly installed Debian runs its daily apt jobs (and cloud-init its own) shortly after
+# boot: wait for them rather than fail on the dpkg lock, and let every apt-get wait too.
+wait_apt() {
+  local i
+  for i in $(seq 120); do
+    # unattended-upgrade-shutdown waits for ever and holds no lock: only real runs count.
+    { pgrep -x 'apt|apt-get|dpkg' || pgrep -f '^/usr/bin/python3 /usr/bin/unattended-upgrade( |$)'; } >/dev/null || return 0
+    [ "$i" = 1 ] && log "waiting for another package manager run to finish (Debian's automatic updates)"
+    sleep 5
+  done
+  die "another package manager run has not finished after 10 minutes: $({ pgrep -ax 'apt|apt-get|dpkg'; pgrep -af '^/usr/bin/python3 /usr/bin/unattended-upgrade( |$)'; } | head -3 | tr '\n' ' ')"
+}
+echo 'DPkg::Lock::Timeout "600";' > /etc/apt/apt.conf.d/90gencore-lock-timeout
+wait_apt
 log "installing packages (Debian's dependencies come from the configured apt sources)"
 apt-get update -qq
 apt-get install -y -qq curl ca-certificates gnupg python3 driverctl pciutils iproute2 iputils-ping traceroute \
@@ -102,14 +212,76 @@ dpkg -s gencore-vpp-plugin-gdpi >/dev/null 2>&1 && gdpi=1
 dpkg -s gencore-suricata >/dev/null 2>&1 && ids=1
 [ "$IPS_MODE" = ips ] && [ "$gsteer" = 0 ] && die "IPS_MODE=ips needs gencore-vpp-plugin-gsteer in debs/"
 
-# --- kernel: IOMMU and hugepages -----------------------------------------------------------
+# --- CPU and memory layout (OS-11, OS-02; pkg/hwprofile.EditionLayout) --------------------
+# VPP's main thread and workers on the data ports' NUMA node, workers on physical cores first;
+# the worker CPUs isolated from the kernel's scheduler, timer tick, RCU and IRQs.
+case "$CPU_ISOLATION" in auto | off) ;; *) die "CPU_ISOLATION is auto or off, not $CPU_ISOLATION" ;; esac
+layout=$("$here/bin/gencore-agent" hwlayout -ports "$LAN_PCI,$WAN_PCI${DMZ_PCI:+,$DMZ_PCI}" ${VPP_WORKERS:+-workers "$VPP_WORKERS"}) ||
+  die "cannot place the data plane on this server's CPUs (VPP_WORKERS=$VPP_WORKERS)"
+VPP_MAIN=0 ISOLATE=0 NUMA_NODE=0 NUMA_NODES=1 KERNEL_ARGS=
+while IFS='=' read -r k v; do
+  v=${v#\'}; v=${v%\'}
+  case "$k" in VPP_MAIN | VPP_WORKERS | HOUSEKEEPING | ISOLATE | NUMA_NODE | NUMA_NODES | KERNEL_ARGS) printf -v "$k" '%s' "$v" ;; esac
+done <<<"$layout"
+[ "$CPU_ISOLATION" = off ] && ISOLATE=0 KERNEL_ARGS=
+log "data plane: main thread CPU $VPP_MAIN, workers CPUs $VPP_WORKERS (NUMA node $NUMA_NODE of $NUMA_NODES), isolated: $([ "$ISOLATE" = 1 ] && echo yes || echo no)"
+
+# --- kernel: IOMMU, hugepages, isolation ---------------------------------------------------
 if [ -z "$HUGEPAGES" ]; then
   # 2 MiB pages for VPP's buffers and DPDK: 2 GB on 16 GB and more, else 1 GB.
   if [ "$memmb" -ge 15000 ]; then HUGEPAGES=1024; else HUGEPAGES=512; fi
 fi
-echo "vm.nr_hugepages = $HUGEPAGES" > /etc/sysctl.d/80-vpp.conf
-sysctl -q -w vm.nr_hugepages="$HUGEPAGES" || true
+if [ "$NUMA_NODES" -gt 1 ]; then
+  # NUMA-local: the pages on the data ports' node; every other node keeps enough for the buffer
+  # pool VPP creates on each node (about 2.4 KiB a buffer). The kernel spreads vm.nr_hugepages
+  # over all nodes, so a unit sets them per node at boot instead.
+  remote=$(((HUGEPAGES >= 768 ? 65536 : 16384) * 2432 / 2097152 + 16))
+  echo "vm.nr_hugepages = 0" > /etc/sysctl.d/80-vpp.conf
+  cat > /etc/systemd/system/gencore-hugepages.service <<UNIT
+[Unit]
+Description=Gencore: NUMA-local 2 MiB hugepages for VPP (node $NUMA_NODE)
+DefaultDependencies=no
+After=systemd-sysctl.service
+Before=vpp.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for n in /sys/devices/system/node/node[0-9]*; do p=$remote; [ "\$\${n##*node}" = $NUMA_NODE ] && p=$HUGEPAGES; echo \$\$p > \$\$n/hugepages/hugepages-2048kB/nr_hugepages; done'
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable gencore-hugepages.service >/dev/null 2>&1
+  systemctl restart gencore-hugepages.service || warn "cannot reserve the hugepages per NUMA node now; the reboot will"
+  log "hugepages: $HUGEPAGES on NUMA node $NUMA_NODE, $remote on each other node"
+else
+  echo "vm.nr_hugepages = $HUGEPAGES" > /etc/sysctl.d/80-vpp.conf
+  sysctl -q -w vm.nr_hugepages="$HUGEPAGES" || true
+  if [ -e /etc/systemd/system/gencore-hugepages.service ]; then
+    systemctl disable --now gencore-hugepages.service >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/gencore-hugepages.service
+  fi
+fi
 reboot_needed=0
+# The isolation lives in its own GRUB drop-in, rewritten when the layout changes.
+grubcfg=/etc/default/grub.d/90-gencore-isolation.cfg
+if [ -n "$KERNEL_ARGS" ]; then
+  want="# Written by the Gencore installer: VPP's worker CPUs isolated (OS-11). CPU_ISOLATION=off in install.conf removes it.
+GRUB_CMDLINE_LINUX_DEFAULT=\"\$GRUB_CMDLINE_LINUX_DEFAULT $KERNEL_ARGS\""
+  if [ "$(cat "$grubcfg" 2>/dev/null)" != "$want" ]; then
+    install -d /etc/default/grub.d
+    printf '%s\n' "$want" > "$grubcfg"
+    update-grub >/dev/null 2>&1 || warn "update-grub failed: add '$KERNEL_ARGS' to the kernel command line yourself"
+  fi
+elif [ -e "$grubcfg" ]; then
+  rm -f "$grubcfg"
+  update-grub >/dev/null 2>&1 || true
+fi
+# The isolation applies from the next boot.
+for a in $KERNEL_ARGS; do grep -qw -- "$a" /proc/cmdline || reboot_needed=1; done
+[ -z "$KERNEL_ARGS" ] && grep -qw isolcpus /proc/cmdline && reboot_needed=1
 if ! grep -qE 'intel_iommu=on|amd_iommu=on|iommu=pt' /proc/cmdline; then
   if [ -f /etc/default/grub ] && ! grep -q 'iommu=pt' /etc/default/grub; then
     iommu=intel_iommu=on; grep -qw svm /proc/cpuinfo && iommu=amd_iommu=on
@@ -140,11 +312,7 @@ for pci in "$LAN_PCI" "$WAN_PCI" ${DMZ_PCI:+"$DMZ_PCI"}; do
 done
 
 # --- VPP -----------------------------------------------------------------------------------
-if [ -z "$VPP_WORKERS" ]; then
-  # Core 0 for VPP's main thread; workers next; the rest for Suricata, the agent and Linux.
-  if [ "$ncpu" -ge 12 ]; then VPP_WORKERS=1-4; elif [ "$ncpu" -ge 8 ]; then VPP_WORKERS=1-3; else VPP_WORKERS=1-2; fi
-fi
-nworkers=$(python3 -c "import sys; a,_,b=sys.argv[1].partition('-'); print(int(b or a)-int(a)+1)" "$VPP_WORKERS")
+nworkers=$(python3 -c "import sys; print(sum(int(b or a)-int(a)+1 for a,_,b in (p.partition('-') for p in sys.argv[1].split(','))))" "$VPP_WORKERS")
 heap_pages=2M; buffers=65536
 [ "$HUGEPAGES" -lt 768 ] && heap_pages=default && buffers=16384
 dev() { printf '  dev %s { name %s num-rx-queues %s num-tx-queues %s }\n' "$1" "$2" "$nworkers" "$nworkers"; }
@@ -185,7 +353,7 @@ api-segment { gid vpp }
 socksvr { socket-name /run/vpp/api.sock }
 statseg { socket-name /run/vpp/stats.sock size 128M per-node-counters on }
 cpu {
-  main-core 0
+  main-core $VPP_MAIN
   corelist-workers $VPP_WORKERS
 }
 buffers { buffers-per-numa $buffers default data-size 2048 }
@@ -265,7 +433,10 @@ systemctl enable vpp >/dev/null 2>&1
 systemctl restart vpp
 for _ in $(seq 60); do vppctl show version >/dev/null 2>&1 && break; sleep 1; done
 vppctl show version >/dev/null 2>&1 || die "VPP did not start: journalctl -u vpp, /var/log/vpp/vpp.log"
+# VPP's CLI answers before DPDK has created the ports (on a VM with a vIOMMU, about a second
+# later): wait for them.
 for name in lan wan ${DMZ_PCI:+dmz}; do
+  for _ in $(seq 60); do vppctl show interface | grep -q "^$name " && break; sleep 1; done
   vppctl show interface | grep -q "^$name " || die "VPP has no port '$name': check the PCI address and the IOMMU (dmesg | grep -i vfio)"
 done
 log "VPP $(vppctl show version | awk '{print $2}') owns the data ports (workers $VPP_WORKERS)"
@@ -354,11 +525,13 @@ cfg = {
 print(json.dumps(cfg, indent=2))
 EOF
 chmod 0640 /etc/gencore/agent.json
-umask 077
-printf '%s\n' "$ADMIN_PASSWORD" > /etc/gencore/admin.password
-gencore-agent set-password -config /etc/gencore/agent.json -password-file /etc/gencore/admin.password admin >/dev/null
-rm -f /etc/gencore/admin.password
-umask 022
+if [ "$mode" = install ]; then
+  umask 077
+  printf '%s\n' "$ADMIN_PASSWORD" > /etc/gencore/admin.password
+  gencore-agent set-password -config /etc/gencore/agent.json -password-file /etc/gencore/admin.password admin >/dev/null
+  rm -f /etc/gencore/admin.password
+  umask 022
+fi
 cat > /etc/systemd/system/gencore-agent.service <<'EOF'
 [Unit]
 Description=Gencore appliance agent
@@ -410,10 +583,28 @@ systemctl enable gencore-agent >/dev/null 2>&1
 systemctl restart gencore-agent
 for _ in $(seq 60); do curl -sf http://127.0.0.1:9090/healthz >/dev/null && break; sleep 1; done
 curl -sf http://127.0.0.1:9090/healthz >/dev/null || die "the agent is not healthy: journalctl -u gencore-agent"
+port=${MGMT_LISTEN##*:}
+
+# --- upgrade gate: the new release must become ready (ADR-0052) ----------------------------
+if [ "$mode" = upgrade ]; then
+  log "waiting for the appliance to become ready (VPP, configuration, data plane, inspection, telemetry)"
+  # Ready means ready five checks in a row (10 s): the agent is still starting services when
+  # it first answers.
+  ready=0 streak=0
+  for _ in $(seq 150); do
+    if curl -sf http://127.0.0.1:9090/readyz >/dev/null; then streak=$((streak + 1)); else streak=0; fi
+    [ "$streak" -ge 5 ] && { ready=1; break; }
+    sleep 2
+  done
+  [ "${GENCORE_UPGRADE_FAIL_GATE:-}" = 1 ] && { warn "GENCORE_UPGRADE_FAIL_GATE=1: failing the gate on purpose (rollback test)"; ready=0; }
+  [ "$ready" = 1 ] || die "$new_version did not become ready: $(curl -s http://127.0.0.1:9090/readyz | tr -d '\n' | cut -c1-400)"
+  trap - EXIT
+  log "upgraded to $new_version; the configuration of $old_version is running unchanged (snapshot: $snap)"
+fi
 
 # --- initial configuration (only over the factory configuration) ---------------------------
-port=${MGMT_LISTEN##*:}
 API="https://127.0.0.1:$port"
+if [ "$mode" = install ]; then
 tok=$(curl -skf -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps({"username":"admin","password":sys.argv[1]}))' "$ADMIN_PASSWORD")" \
   "$API/api/v1/auth/login" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])') || die "cannot log in to the agent API"
 call() { curl -sk -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' "$@"; }
@@ -475,10 +666,41 @@ EOF
   [ "${out##*$'\n'}" = 200 ] || die "committing the initial configuration failed: ${out%$'\n'*}"
   log "initial configuration committed: lan $LAN_ADDRESS, wan $WAN_ADDRESS, LAN to Internet allowed with NAT"
 fi
+fi
+
+# --- what an upgrade or a rollback needs later (ADR-0052) ----------------------------------
+# The settings, without the admin password, for the next upgrade.
+umask 077
+{
+  echo "# Settings of the Gencore installation ($new_version, $(date -u +%Y-%m-%d)); used by install.sh --upgrade."
+  for v in HOSTNAME_FW TIMEZONE DNS_SERVERS NTP_SERVERS MGMT_LISTEN CLICKHOUSE CLICKHOUSE_MEMORY_RATIO IPS_MODE ET_OPEN \
+    FLOW_RETENTION_DAYS SESSION_RETENTION_DAYS NAT_RETENTION_DAYS FLOW_ACTIVE FLOW_IDLE HUGEPAGES VPP_WORKERS CPU_ISOLATION \
+    LAN_PCI WAN_PCI DMZ_PCI LAN_ADDRESS WAN_ADDRESS WAN_GATEWAY DMZ_ADDRESS; do
+    printf '%s=%q\n' "$v" "${!v}"
+  done
+} > "$SETTINGS.tmp" && mv -f "$SETTINGS.tmp" "$SETTINGS"
+umask 022
+# The installed release's packages and agent, so the next upgrade's snapshot holds them and its
+# rollback can reinstall them (hard links: the snapshot keeps them after this directory goes).
+rel=/var/lib/gencore/releases/$new_version
+if [ ! -d "$rel/debs" ]; then
+  install -d "$rel/debs.tmp"
+  cp "${debs[@]}" "$rel/debs.tmp/"
+  cp "$here/bin/gencore-agent" "$rel/"
+  mv "$rel/debs.tmp" "$rel/debs"
+fi
+for r in /var/lib/gencore/releases/*/; do
+  [ "${r%/}" = "$rel" ] || rm -rf "${r:?}"
+done
+install -m 0755 "$here/gencore-rollback" /usr/local/sbin/gencore-rollback
 
 mgmt_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}' | head -1)
 echo
 log "done. Web UI: https://${mgmt_ip:-<management-address>}:${port}/  (user admin)"
 log "the certificate is self-signed until you install your own (see the guide, section 4.2)"
-[ "$reboot_needed" = 1 ] && warn "reboot now to activate the IOMMU (kernel command line changed): sudo reboot"
+if [ "$reboot_needed" = 1 ]; then
+  # Debian's marker for "a reboot is required" (needrestart, unattended-upgrades, the lab tests).
+  echo "*** System restart required (Gencore: kernel command line) ***" > /run/reboot-required
+  warn "reboot now to activate the kernel settings (IOMMU, CPU isolation): sudo reboot"
+fi
 exit 0

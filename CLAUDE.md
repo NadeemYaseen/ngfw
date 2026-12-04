@@ -79,7 +79,7 @@ tools/      ch-validate.sh, check-deps-registered.sh, lab/ (KVM virtual lab)
 ```
 
 Local toolchain notes: Go is installed at `~/.local/go/bin/go` (not on PATH by default); Node 22 + pnpm 11; Docker available.
-This dev box has ~16 GB free disk: do not run the full VPP Docker build here (needs ~12 GB); CI builds it (`.github/workflows/dataplane.yml`).
+The full VPP build runs in CI (`.github/workflows/dataplane.yml`, about an hour); use its packages (`/root/work/.vpp-debs-ci/vpp`) rather than building VPP here.
 
 ## Working rules for Claude in this repo
 

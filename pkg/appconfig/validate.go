@@ -16,13 +16,13 @@ import (
 )
 
 var (
-	reHostname   = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
-	reIfName     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$`)
-	reUser       = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
-	reSecretRef  = regexp.MustCompile(`^secret://[a-zA-Z0-9_.-]{1,64}$`)
-	rePPPoEName  = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,11}$`)
+	reHostname  = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+	reIfName    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$`)
+	reUser      = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	reSecretRef = regexp.MustCompile(`^secret://[a-zA-Z0-9_.-]{1,64}$`)
+	rePPPoEName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,11}$`)
 	// rePPPoEText is what pppd's option files can carry in a quoted word.
-	rePPPoEText = regexp.MustCompile(`^[^"\\\x00-\x1f\x7f]{0,128}$`)
+	rePPPoEText  = regexp.MustCompile(`^[^"\\\x00-\x1f\x7f]{0,128}$`)
 	reName       = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
 	reDottedQuad = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
 )

@@ -41,6 +41,8 @@ ET_OPEN=yes                  # fetch the free ET Open ruleset (needs outbound HT
 
 # --- Advanced (leave empty for automatic) ---
 # HUGEPAGES=1024             # 2 MiB pages for the data plane
-# VPP_WORKERS=1-3            # CPU cores of the data plane's worker threads
+# VPP_WORKERS=1-3            # CPUs of the data plane's worker threads (automatic: on the data
+#                            # ports' NUMA node, one physical core each)
+# CPU_ISOLATION=auto         # auto: keep the kernel off the worker CPUs (needs a reboot); off
 
 # ADMIN_PASSWORD=...         # else the installer asks (12+ characters)

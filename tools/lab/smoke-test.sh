@@ -15,6 +15,8 @@
 #   9. when the appliance serves DHCP: the client obtains a lease through VPP (Kea in the netns)
 #  10. when routing is configured: every BGP session Established, every OSPF neighbor Full
 #      (ADR-0048), and BFD up where enabled
+#  11. CPU isolation (OS-11): VPP's worker CPUs isolated and quiet, measured over 10 s: local
+#      timer interrupts, forced context switches of the worker threads, other threads there
 # Exit non-zero on any failure. Run from the host after `lab.sh up` and `lab.sh provision`.
 set -uo pipefail
 
@@ -202,5 +204,88 @@ PY
 else
   echo "  SKIP no dynamic routing configured"
 fi
+
+echo "== 11. CPU isolation of VPP's workers (measured over 10 s)"
+iso=$(rsh appliance "sudo python3 -" <<'PY' 2>/dev/null || true
+import glob, os, re, time
+
+def cpus(path):
+    out = set()
+    try:
+        text = open(path).read().strip()
+    except OSError:
+        return out
+    for part in filter(None, text.split(",")):
+        a, _, b = part.partition("-")
+        if not (a.isdigit() and (b == "" or b.isdigit())):
+            continue  # "(null)": not configured
+        out.update(range(int(a), int(b or a) + 1))
+    return out
+
+def workers():
+    # VPP's worker threads are named vpp_wk_N; their CPU is the one they run on.
+    pid = os.popen("pidof vpp").read().split()
+    res = {}
+    for task in glob.glob("/proc/%s/task/*" % pid[0]) if pid else []:
+        if open(task + "/comm").read().strip().startswith("vpp_wk"):
+            res[int(open(task + "/stat").read().rsplit(")", 1)[1].split()[36])] = task
+    return res
+
+def loc():
+    for line in open("/proc/interrupts"):
+        if line.strip().startswith("LOC:"):
+            return [int(x) for x in line.split()[1:] if x.isdigit()]
+    return []
+
+def nvcsw(task):
+    m = re.search(r"nonvoluntary_ctxt_switches:\s+(\d+)", open(task + "/status").read())
+    return int(m.group(1)) if m else 0
+
+def others(ws):
+    # User threads that ran on a worker CPU (kernel per-CPU threads have no command line).
+    seen = set()
+    for task in glob.glob("/proc/[0-9]*/task/[0-9]*"):
+        try:
+            cpu = int(open(task + "/stat").read().rsplit(")", 1)[1].split()[36])
+            comm = open(task + "/comm").read().strip()
+            if cpu in ws and not comm.startswith("vpp_wk") and open(task.split("/task/")[0] + "/cmdline").read():
+                seen.add("%s@%d" % (comm, cpu))
+        except (OSError, IndexError, ValueError):
+            pass
+    return seen
+
+isolated, nohz = cpus("/sys/devices/system/cpu/isolated"), cpus("/sys/devices/system/cpu/nohz_full")
+ws = workers()
+l0, c0 = loc(), {c: nvcsw(t) for c, t in ws.items()}
+seen = set()
+for _ in range(10):
+    seen |= others(ws)
+    time.sleep(1)
+l1, c1 = loc(), {c: nvcsw(t) for c, t in ws.items()}
+print("info isolated CPUs: %s; nohz_full: %s; VPP workers on CPUs %s" % (sorted(isolated) or "none", sorted(nohz) or "none", sorted(ws)))
+if not ws:
+    print("bad no VPP worker threads found")
+elif not isolated:
+    # The same numbers without isolation, as the baseline the isolation is measured against.
+    for c in sorted(ws):
+        ticks = (l1[c] - l0[c]) / 10.0 if c < len(l1) else -1
+        print("info CPU %d (not isolated): timer interrupts %.0f/s, forced context switches %d in 10 s" % (c, ticks, c1[c] - c0[c]))
+    print("info other threads on the worker CPUs: %s" % (", ".join(sorted(seen)) or "none"))
+    print("skip worker CPUs not isolated (CPU_ISOLATION=off, before the reboot, or a 0.0.1 install)")
+else:
+    for c in sorted(ws):
+        ticks = (l1[c] - l0[c]) / 10.0 if c < len(l1) else -1
+        sw = c1[c] - c0[c]
+        ok = c in isolated and sw <= 20 and ticks <= 50
+        print("%s CPU %d: isolated %s, timer interrupts %.0f/s, forced context switches %d in 10 s" % ("ok" if ok else "bad", c, "yes" if c in isolated else "NO", ticks, sw))
+    print(("bad" if seen else "ok") + " other threads on the worker CPUs: %s" % (", ".join(sorted(seen)) or "none"))
+PY
+)
+while read -r verdict msg; do
+  case "$verdict" in
+  ok) ok "$msg" ;; bad) bad "$msg" ;; skip) echo "  SKIP $msg" ;; info) echo "  INFO $msg" ;;
+  esac
+done <<<"$iso"
+[ -n "$iso" ] || bad "cannot measure the CPU isolation on the appliance"
 
 [ $fail -eq 0 ] && { echo "SMOKE TEST PASSED"; exit 0; } || { echo "SMOKE TEST FAILED"; exit 1; }

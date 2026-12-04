@@ -57,6 +57,12 @@ log "re-creating the appliance as plain Debian 13 (no lab kernel arguments, as o
 LAB_PLAIN_APPLIANCE=1 "$here/lab.sh" up >/dev/null
 wait_ssh
 for i in $(seq 1 150); do on 'cloud-init status 2>/dev/null | grep -q done' 2>/dev/null && break; sleep 2; done
+# Debian's daily apt jobs start soon after the first boot; an installer older than 0.0.2 does not
+# wait for them, so the test does.
+for i in $(seq 1 120); do
+  on "! pgrep -x 'apt|apt-get|dpkg' >/dev/null && ! pgrep -f '^/usr/bin/python3 /usr/bin/unattended-upgrade( |\$)' >/dev/null" && break
+  sleep 5
+done
 on "! grep -q iommu /proc/cmdline" || { echo "the appliance has IOMMU kernel arguments before the installer" >&2; exit 1; }
 
 log "copying the bundle and checking it (guide 3.2)"
@@ -66,8 +72,22 @@ scp -q $SSH_OPTS "$bundle" "$conf" "gencore@$ip:/tmp/"
 on "cd /tmp && tar xzf $name.tar.gz && cd $name && sha256sum -c SHA256SUMS --quiet && cp /tmp/$(basename "$conf") install.conf"
 
 log "running the installer (guide 3.4)"
-on "cd /tmp/$name && sudo ./install.sh install.conf" 2>&1 | grep -E '\[gencore\]' | sed 's/^/    /'
-if on "grep -qE 'intel_iommu=on|amd_iommu=on' /etc/default/grub && ! grep -q iommu /proc/cmdline"; then
+# The full output is kept: a failing installer's last lines say why.
+ilog=$(mktemp /tmp/fresh-installer.XXXXXX.log)
+if ! on "cd /tmp/$name && sudo ./install.sh install.conf" >"$ilog" 2>&1; then
+  # Installers up to 0.0.1 checked VPP's ports before DPDK had created them; they can be run
+  # again. Only that known race is retried, so a new failure still fails the test.
+  if grep -q "VPP has no port" "$ilog" && on "sudo vppctl show interface" | grep -q '^lan '; then
+    log "known race of installers up to 0.0.1 (VPP's ports checked too early): running the installer again"
+    on "cd /tmp/$name && sudo ./install.sh install.conf" >>"$ilog" 2>&1 || { tail -30 "$ilog" | sed 's/^/    /'; exit 1; }
+  else
+    tail -30 "$ilog" | sed 's/^/    /'
+    echo "the installer failed (full output: $ilog)" >&2
+    exit 1
+  fi
+fi
+grep -E '\[gencore\]' "$ilog" | sed 's/^/    /'
+if on "test -e /run/reboot-required || { grep -qE 'intel_iommu=on|amd_iommu=on' /etc/default/grub && ! grep -q iommu /proc/cmdline; }"; then
   log "the installer asked for a reboot; rebooting"
   reboot_and_wait
 fi

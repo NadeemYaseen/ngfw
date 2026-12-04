@@ -14,7 +14,8 @@ const (
 type CPU struct {
 	ID      int  `json:"id"`
 	Core    int  `json:"core"`   // physical core id
-	Socket  int  `json:"socket"` // NUMA node / package
+	Socket  int  `json:"socket"` // physical package
+	Node    int  `json:"node"`   // NUMA node (cpuN/nodeK in sysfs; the package when absent)
 	Sibling bool `json:"sibling"`
 }
 

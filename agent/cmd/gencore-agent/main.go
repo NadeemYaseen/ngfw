@@ -103,6 +103,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runEnroll(args[1:], stdout, stderr)
 		case "geoip-update":
 			return runGeoIPUpdate(args[1:], stdout, stderr)
+		case "hwlayout":
+			return runHWLayout(args[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("gencore-agent", flag.ContinueOnError)

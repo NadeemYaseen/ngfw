@@ -12,7 +12,7 @@ Update at the end of every working session. Newest entry first.
   appliance are in place: network (interfaces, VLANs, bonds, bridges, static and dynamic
   routing with BFD, DHCP, DNS, WireGuard and IPsec), firewall (zones, objects, schedules, NAT,
   application control, protection), IDS/IPS, visibility, notifications, diagnostics.
-  ADRs 0001–0049.
+  ADRs 0001–0053.
 - **FW-07 conformance suite** (`make conformance`): real traffic through VPP with a probe tool
   in the test hosts. It found and fixed a defect: ICMP errors about allowed flows were dropped,
   breaking path-MTU discovery (critical for the customer's PPPoE WAN), traceroute and
@@ -26,13 +26,15 @@ Update at the end of every working session. Newest entry first.
 - **DP-13 PPPoE WAN (2026-12-04, the customer's WAN needs it):** implemented (ADR-0051):
   pppd dials on a control tap, VPP's pppoe plugin carries the session (patches 0002 uplink,
   0003 session dump fix), agent watcher and renderer, API, UI card, guide. Live test passes
-  on the dev VPP; the CI build with the new patches and a lab run are next.
+  on the dev VPP; the CI data-plane build with both patches succeeded; a lab run is next.
+- **OS-11 (2026-12-04):** safe in-place upgrades with automatic rollback (ADR-0052) and
+  NUMA-local, isolated worker CPUs (ADR-0053); lab upgrade test from 0.0.1 passes.
 - **Next actions:** wave A of the delivery sequence:
   1. Support the customer's installation; any field issue becomes 0.0.2
      (`docs/plan/09-release-process.md`).
   2. DP-13: CI data-plane build with patches 0002/0003, then the lab run.
-  3. FW-07: first CI run of the live workflow; OS-11 software-edition upgrade path, PERF-05
-     soak in the virtual lab.
+  3. PERF-05 soak in the virtual lab. (FW-07's live workflow passes in CI.) OS-11 done except multi-node NUMA on hardware (LAB-01); every release from 0.0.2 on runs
+     `tools/lab/upgrade-test.sh`.
   4. IDS-12 alert-driven blocking, TEL-13 user identity in flows, DP-08 policing (ADR first),
      FW-12 denied-connection logging (ADR first).
 - **On hold (product owner):** LACP verification against a physical switch (no budget);
@@ -40,6 +42,33 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-04 — OS-11 software edition: safe upgrades, CPU isolation (Claude)
+
+- **Upgrade in place with rollback (ADR-0052):** `install.sh --upgrade` reuses the settings the
+  installation now keeps (`/etc/gencore/install.conf`, no password), never touches the admin
+  password or the configuration, snapshots the installation first (agent, its state, generated
+  files, the previous release's packages), waits for readiness held 10 s, and rolls back by
+  itself on any failure. `gencore-rollback` undoes an update later; files the new release added
+  (GRUB drop-in, units) are removed on rollback. From 0.0.1: `--upgrade <its install.conf>
+  --previous <its bundle>` once. Guide 10.5, release notes.
+- **NUMA-local layout and isolated worker CPUs (ADR-0053):** `hwprofile.EditionLayout` via
+  `gencore-agent hwlayout`: main thread and workers on the ports' NUMA node, physical cores
+  first; `isolcpus/nohz_full/rcu_nocbs/irqaffinity` in a GRUB drop-in of its own; per-node
+  hugepages on multi-node servers (unit-tested; unverified on hardware, LAB-01). CPU NUMA
+  nodes now come from sysfs, not the package id.
+- **Lab upgrade test** (`tools/lab/upgrade-test.sh`, release-process step 6): fresh 0.0.1,
+  forced gate failure → rollback, upgrade, second upgrade from kept settings, reboot, smoke
+  test. **Passed.** Measured on the worker CPUs (smoke-test section 11), before → after:
+  timer interrupts 253/s → 1–2/s, forced context switches 62 and 22 → 0 in 10 s, other
+  threads (agent, resolver, Suricata, agetty) → none. iperf3 5.21 → 5.64 Gbit/s (single run).
+- **Installer defects found on the way, all fixed:** it failed when Debian's daily apt job held
+  the dpkg lock right after boot (now waits; `DPkg::Lock::Timeout`); it checked VPP's ports
+  before DPDK had created them (a race 0.0.1 also has; fresh-install retries that one known
+  case for old installers); `fresh-install.sh` discarded the installer's output (now kept).
+- Also: `pkg/appconfig/validate.go` gofmt (from the PPPoE commit). CI: dataplane run
+  47420511832 with patches 0002/0003 succeeded; the first `live.yml` run (500370a) passed all
+  11 live tests, PPPoE included, on the CI-built VPP: patches 0002/0003 confirmed with traffic.
 
 ### 2026-12-04 — FW-07 conformance: TCP, RFC 5382, IPv6, users and schedules; live CI (Claude)
 

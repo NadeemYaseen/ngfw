@@ -5213,6 +5213,9 @@
           "socket": {
             "type": "integer"
           },
+          "node": {
+            "type": "integer"
+          },
           "sibling": {
             "type": "boolean"
           }

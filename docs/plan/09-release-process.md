@@ -40,9 +40,20 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
    The appliance VM is rebuilt as plain Debian 13. The test verifies the bundle, runs the
    installer, reboots when asked, waits for readiness and the first IDS ruleset, then runs the
    smoke test. Every check must pass.
-6. **Feature checks** not in the smoke test, as the release needs them; for 0.0.1, single-hop
+6. **Upgrade test** (from 0.0.2 on; OS-11, ADR-0052), from `tools/lab`:
+
+   ```sh
+   ./upgrade-test.sh /root/gencore-ngfw-vPREVIOUS.tar.gz /root/gencore-ngfw-vX.Y.Z.tar.gz /root/lab-install.conf
+   ```
+
+   It installs the previous release fresh, makes an upgrade fail on purpose and checks the
+   automatic rollback, upgrades, upgrades again from the settings the installation kept, reboots
+   if the upgrade asked for it, and runs the smoke test, including the CPU isolation
+   measurement (section 11). Every check must pass. The delivered bundles of earlier releases
+   stay on the lab host (`/root/gencore-ngfw-v*.tar.gz`) for this.
+7. **Feature checks** not in the smoke test, as the release needs them; for 0.0.1, single-hop
    eBGP through NAT on the CI-built data plane.
-7. **Push** the commits and the tag (`git push && git push origin vX.Y.Z`). Deliver the bundle
+8. **Push** the commits and the tag (`git push && git push origin vX.Y.Z`). Deliver the bundle
    and its sha256.
 
 ## Lab prerequisites
@@ -52,3 +63,7 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
   `APPLIANCE_MEM_MB=4096`.
 - On the dev box: the history database container `gencore-lab-ch` (192.168.2.241:18123).
 - The lab `install.conf` is `/root/lab-install.conf` on the lab host.
+- The lab scripts run from `/root/lab-smoke` on the lab host: a copy of `tools/lab` plus the
+  host's `lab.env.local`. Refresh it before a release test without deleting that file:
+  `tar -C tools/lab -cf - . | ssh root@<lab host> 'tar -C /root/lab-smoke -xf -'`. Never copy
+  over a script while a test runs: bash reads a script as it executes it.

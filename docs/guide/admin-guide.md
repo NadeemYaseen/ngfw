@@ -192,27 +192,35 @@ sudo ./install.sh install.conf
 It asks for a password for the web account **admin** (12 characters or more), then:
 
 1. installs the packages;
-2. enables the IOMMU and reserves memory for the data plane;
-3. hands the LAN/WAN ports to the data plane;
-4. installs ClickHouse and creates the database;
-5. installs and starts the agent;
-6. writes the initial configuration: interfaces, a default route, zones **lan** and **wan**,
+2. places the data plane on the CPUs: its worker threads go on the CPUs next to the ports
+   (the same NUMA node) and are kept free of other work after the next reboot (CPU isolation);
+3. enables the IOMMU and reserves memory for the data plane, on the ports' NUMA node;
+4. hands the LAN/WAN ports to the data plane;
+5. installs ClickHouse and creates the database;
+6. installs and starts the agent;
+7. writes the initial configuration: interfaces, a default route, zones **lan** and **wan**,
    the rule "LAN to Internet" with NAT, and attack detection.
 
 A successful run ends like this:
 
 ```text
+[gencore] data plane: main thread CPU 0, workers CPUs 1-3 (NUMA node 0 of 1), isolated: yes
 [gencore] VPP v26.10-release owns the data ports (workers 1-3)
 [gencore] ClickHouse ready at http://127.0.0.1:8123 (database gencore; flows kept 30 days, sessions 90 days)
 [gencore] initial configuration committed: lan 192.168.10.1/24, wan 203.0.113.2/29, LAN to Internet allowed with NAT
 [gencore] done. Web UI: https://10.0.0.5:443/  (user admin)
-[gencore] WARNING: reboot now to activate the IOMMU (kernel command line changed): sudo reboot
+[gencore] WARNING: reboot now to activate the kernel settings (IOMMU, CPU isolation): sudo reboot
 ```
 
 If it asks for a reboot, reboot. The appliance starts by itself afterwards.
 
-The installer can be run again at any time (for example to update, section 10.5). It does not
-overwrite the configuration you made in the web interface.
+The installer keeps its settings, without the admin password, in `/etc/gencore/install.conf` for
+later updates (section 10.5). It can be run again at any time to repair an installation; it does
+not overwrite the configuration you made in the web interface.
+
+The worker threads poll the ports, so their CPUs are fully busy even without traffic: `top`
+shows them at 100 %. That is expected. `CPU_ISOLATION=off` in `install.conf` turns the isolation
+off (run the installer again and reboot); `VPP_WORKERS` chooses the CPUs yourself.
 
 ### 3.5 Check that traffic flows
 
@@ -851,15 +859,41 @@ The log is tamper-evident (each entry is chained to the previous one).
 
 ### 10.5 Updating
 
-Gencore delivers a new bundle. To install it:
+Gencore delivers a new bundle. Plan a maintenance window: traffic stops for about a minute while
+the data plane restarts, and for two to three minutes if the update has to be undone.
 
-1. Take a backup (10.3).
-2. Unpack the new bundle next to the old one.
-3. Copy your `install.conf` into it.
-4. Run `sudo ./install.sh install.conf`.
+1. Take a backup (10.3) and keep it off the appliance.
+2. Unpack the new bundle and check it (section 3.2: `sha256sum -c SHA256SUMS`).
+3. In the new bundle's directory, run:
 
-Traffic stops for about a minute while the data plane restarts. The configuration and the history
-are kept.
+   ```sh
+   sudo ./install.sh --upgrade
+   ```
+
+   **From 0.0.1 only:** 0.0.1 did not keep its settings, so name its `install.conf` once, and
+   the unpacked 0.0.1 bundle, so an undo can restore its packages too:
+
+   ```sh
+   sudo ./install.sh --upgrade ../gencore-ngfw-v0.0.1/install.conf --previous ../gencore-ngfw-v0.0.1
+   ```
+
+The update does not ask for the admin password and does not change the configuration, the
+accounts or the history. It first saves the installed release in `/var/lib/gencore/upgrade/`,
+then installs the new one and waits up to five minutes for it to become ready (data plane,
+configuration, inspection, history). If anything fails, it **puts the previous release back by
+itself** and ends with an error that names the saved copy:
+
+```text
+[gencore] upgraded to v0.0.2; the configuration of v0.0.1 is running unchanged (snapshot: /var/lib/gencore/upgrade/…)
+```
+
+If it asks for a reboot (a new release can change the CPU or memory layout), reboot.
+
+To undo an update later, for a problem found after it, run `sudo gencore-rollback`. It restores
+the release, the configuration and the accounts as they were just before the update: changes
+made since are lost. The two most recent updates can be undone; `gencore-rollback <directory>`
+picks an older one from `/var/lib/gencore/upgrade/`. The state of the release that was undone is
+kept in `/var/lib/gencore-agent.failed-<time>` for support.
 
 ### 10.6 Support bundle
 
@@ -940,6 +974,9 @@ clickhouse-client -q "SELECT ts, event, IPv6NumToString(src_addr), src_port FROM
   WHERE nat_src_addr = toIPv6('203.0.113.2') AND nat_src_port = 40000 ORDER BY ts"   # NAT log by hand
 sudo gencore-agent backup -config /etc/gencore/agent.json -include-history -out /root/backup.tar.gz
 sudo gencore-agent set-password -config /etc/gencore/agent.json admin   # reset a password
+sudo ./install.sh --upgrade                 # update, from the new bundle's directory (10.5)
+sudo gencore-rollback                       # undo the last update (10.5)
+cat /sys/devices/system/cpu/isolated        # the data plane's isolated worker CPUs
 ```
 
 Files:
@@ -949,5 +986,8 @@ Files:
 | `/etc/gencore/agent.json` | agent settings (ports, database, certificates) |
 | `/var/lib/gencore-agent/` | configuration history, accounts, keys |
 | `/etc/vpp/startup.conf` | data plane settings (written by the installer) |
+| `/etc/gencore/install.conf` | the installer's settings, kept for updates (no password) |
+| `/var/lib/gencore/upgrade/` | the releases saved before the last two updates |
+| `/etc/default/grub.d/90-gencore-isolation.cfg` | the CPU isolation's kernel arguments |
 | `/var/lib/gencore/suricata/rules/local.rules` | your own Suricata rules |
 | `/var/lib/clickhouse/` | the connection history |
