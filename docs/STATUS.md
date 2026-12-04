@@ -30,8 +30,7 @@ Update at the end of every working session. Newest entry first.
 - **Next actions:** wave A of the delivery sequence:
   1. Support the customer's installation; any field issue becomes 0.0.2
      (`docs/plan/09-release-process.md`).
-  2. DP-13: CI data-plane build with patches 0002/0003, then the lab run. DP-14 routes for
-     the appliance's own traffic (ADR-0026 addendum first): found with DP-13, affects any WAN.
+  2. DP-13: CI data-plane build with patches 0002/0003, then the lab run.
   3. FW-07 remaining cases, OS-11 software-edition upgrade path, PERF-05 soak in the
      virtual lab.
   4. IDS-12 alert-driven blocking, TEL-13 user identity in flows, DP-08 policing (ADR first),
@@ -41,6 +40,16 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-04 — DP-14 routes for the appliance's own traffic; telemetry fix (Claude)
+
+- DP-14 done: ADR-0026 addendum; `agent/internal/hostroute` (new dependency
+  vishvananda/netlink, Apache-2.0, registered) mirrors the agent's routes into the data-plane
+  namespace (protocol 247 `gencore`). Live tests on the dev VPP: static WAN and PPPoE (also
+  after a redial). linux-cp copies the routes back into VPP under lcp-rt; they lose to the
+  agent's own and are not drift.
+- Fixed a telemetry duplicate: a shutdown during a ClickHouse write re-sent the batch (was a
+  flaky test under load; now a deterministic regression test).
 
 ### 2026-12-03/04 — DP-13 PPPoE WAN client (Claude)
 

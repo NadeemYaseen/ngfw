@@ -14,6 +14,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/gencore/ngfw/agent/internal/hostroute"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
 )
@@ -63,6 +64,10 @@ type Options struct {
 	Users func(names []string) []netip.Addr
 	// PPPoE returns the session of a PPPoE interface (ADR-0051); nil: no sessions.
 	PPPoE func(name string) (PPPoESession, bool)
+	// HostRoutes mirrors routes into the data-plane namespace's kernel table for the appliance's
+	// own traffic (DP-14; hostroute.SyncNetns); nil: not mirrored. Its failure does not fail the
+	// reconcile: it is reported in Status and retried on the next resync.
+	HostRoutes func(want []hostroute.Route) error
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -71,6 +76,8 @@ type Status struct {
 	LastError     string    `json:"last_error,omitempty"`
 	Operations    int       `json:"operations" jsonschema:"description=Operations executed by the last reconcile"`
 	DriftRepairs  int       `json:"drift_repairs"`
+	// HostRoutesError is why routes could not be mirrored for the appliance's own traffic.
+	HostRoutesError string `json:"host_routes_error,omitempty"`
 }
 
 // Renderer is the VPP stage of the configuration pipeline; it implements configstore.Applier.
@@ -247,7 +254,11 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			if len(ops) > 0 {
 				r.log.Info("data plane reconciled", "operations", len(ops), "passes", pass)
 			}
+			r.syncHostRoutes(HostRoutes(cur))
 			return ops, nil
+		}
+		if pass == 0 {
+			r.syncHostRoutes(keptHostRoutes(cur, want))
 		}
 		if pass == len(settleDelays) {
 			detail := ""
@@ -274,6 +285,21 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		}
 	}
 	return ops, nil
+}
+
+// syncHostRoutes mirrors routes into the namespace's kernel (ADR-0026 addendum 2026-12-04).
+func (r *Renderer) syncHostRoutes(want []hostroute.Route) {
+	if r.opts.HostRoutes == nil {
+		return
+	}
+	msg := ""
+	if err := r.opts.HostRoutes(want); err != nil {
+		msg = err.Error()
+	}
+	if msg != r.status.HostRoutesError && msg != "" {
+		r.log.Warn("routes for the appliance's own traffic are incomplete; retrying on the next resync", "error", msg)
+	}
+	r.status.HostRoutesError = msg
 }
 
 // settleDelays are the pauses before each verification pass.

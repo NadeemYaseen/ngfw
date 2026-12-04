@@ -231,6 +231,9 @@ install -d -m 0755 /usr/lib/gencore
 install -m 0755 "$here/pppoe-hook" /usr/lib/gencore/pppoe-hook
 ln -sf pppoe-hook /usr/lib/gencore/pppoe-up
 ln -sf pppoe-hook /usr/lib/gencore/pppoe-down
+# The agent's kernel routes in the data-plane namespace (DP-14, ADR-0026 addendum 2026-12-04).
+install -d /etc/iproute2/rt_protos.d
+echo '247 gencore' > /etc/iproute2/rt_protos.d/gencore.conf
 cat > /etc/systemd/system/gencore-pppoe.service <<'UNIT'
 [Unit]
 Description=Gencore PPPoE WAN client (pppd, ADR-0051)

@@ -9,6 +9,7 @@ package vpprender
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -232,6 +233,9 @@ type State struct {
 	// a session. Compile-only: what refers to them is skipped rather than refused, since the
 	// session can come at any time.
 	Down map[string]bool
+	// DHCPRouters is, per interface with a bound DHCP client lease, the lease's router: VPP's
+	// DHCP client installs the default route through it. Readback only.
+	DHCPRouters map[string]netip.Addr
 }
 
 // Application control (stage 1, ADR-0034).
@@ -449,7 +453,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}}
+		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}}
 }
 
 // Clone returns a deep copy.
@@ -510,6 +514,7 @@ func (s *State) Clone() *State {
 	for k := range s.Down {
 		c.Down[k] = true
 	}
+	maps.Copy(c.DHCPRouters, s.DHCPRouters)
 	return c
 }
 

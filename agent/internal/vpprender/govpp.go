@@ -256,6 +256,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	}
 	for _, c := range clients {
 		dhcpOn[c.Client.SwIfIndex] = true
+		if r := fromAddress(c.Lease.RouterAddress); c.Lease.State == dhcp.DHCP_CLIENT_STATE_API_BOUND && r.IsValid() && !r.IsUnspecified() && names[c.Client.SwIfIndex] != "" {
+			st.DHCPRouters[names[c.Client.SwIfIndex]] = r
+		}
 	}
 	bridges, err := g.dumpBridges(ctx)
 	if err != nil {

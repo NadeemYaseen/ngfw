@@ -116,3 +116,43 @@ amends a decision (Decision 1).
   - create the `dataplane` network namespace before VPP starts;
   - load `tap_plugin.so`, which linux-cp needs in 26.10;
   - tolerate the vpp package's sysctl postinst in unprivileged image builds.
+
+## Addendum (2026-12-04, routes for the appliance's own traffic, DP-14)
+
+**Problem.** The renderer programs static routes, and the PPPoE default route (ADR-0051), into
+VPP only. Services that run in the `dataplane` namespace (the DNS resolver's upstream queries,
+NTP, RADIUS and syslog to servers behind a router) use that namespace's kernel routing table,
+which linux-cp fills with connected prefixes only. They therefore reach nothing beyond a
+connected subnet, on any WAN. VPP's DHCP client route has the same gap. Found on the dev VPP
+while building DP-13.
+
+**Decision.** The agent mirrors the routes it owns into the namespace's main kernel table:
+
+1. **What:** every route of VPP table 0 that the renderer owns (static routes, the PPPoE
+   default route), and the default route of a DHCP client lease, after each reconcile and
+   resync. Routes of other tables are not mirrored: no local service runs in a VRF. Each path
+   becomes one kernel route: `via <next hop> dev <interface> onlink` when both are given (the
+   interface name is the linux-cp host name, the logical name), `dev <interface>` for an
+   interface route, `via <next hop>` for a next hop alone, and a blackhole for a blackhole.
+   The kernel metric is the route's preference, so a lower one wins as in VPP and the routes
+   win over FRR's (metric 20).
+2. **Ownership:** the routes carry their own routing protocol number, **247**, registered as
+   `gencore` in `/etc/iproute2/rt_protos.d/gencore.conf`. The agent adds and deletes only routes
+   with that protocol in the main table. Kernel and FRR routes are left alone.
+3. **linux-cp copies them back into VPP** (it skips only `proto kernel` routes), under its
+   `lcp-rt` source. Those copies lose to the agent's own routes (FIB source priority 15 against
+   16.2) and carry the same paths, so forwarding is unchanged. Tagging the routes `proto kernel`
+   would avoid the copy but make them indistinguishable from the kernel's connected routes, so
+   ownership could not be kept. Deletes remove the kernel route first, adds come after VPP's.
+4. **Failure is not a commit failure.** A kernel route can fail while its interface's host side
+   is still being created, or when a next hop alone is not reachable yet. The mirror logs it,
+   keeps it in the renderer's status, and retries on every resync; VPP's forwarding does not
+   depend on it.
+5. **Implementation:** `vishvananda/netlink` (Apache-2.0, registered) in the namespace through a
+   handle, without switching the agent's threads.
+
+**Alternatives considered.** Running the appliance's services on VPP's host stack (a different
+socket API for third-party engines; not viable). A single default route only (local services
+also need the routes to internal networks behind other routers). Programming routes in the
+kernel and letting linux-cp put them in VPP (loses route ownership and the FIB source priority
+of the agent's routes, see the 2026-11-25 addendum).

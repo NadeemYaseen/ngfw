@@ -91,6 +91,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | sirupsen/logrus | 1.10.x | MIT | required by govpp for its internal logging; agent itself uses log/slog | approved (transitive) |
 | beorn7/perks, cespare/xxhash, prometheus/{client_model,common,procfs}, munnerz/goautoneg, golang.org/x/sys, google.golang.org/protobuf | indirect via client_golang | MIT / MIT / Apache-2.0 / BSD-3 / BSD-3 / BSD-3 | indirect Go deps | approved |
 | fsnotify/fsnotify, ftrvxmtrx/fd, kylelemons/godebug, lunixbochs/struc | indirect via govpp | BSD-3 / MIT / Apache-2.0 / MIT | indirect Go deps | approved |
+| vishvananda/netlink | 1.3.1 | Apache-2.0 | route netlink in the data-plane namespace: the agent mirrors its routes there for the appliance's own traffic (DP-14, ADR-0026 addendum 2026-12-04); used by Docker, Kubernetes and CNI | approved |
+| vishvananda/netns | 0.0.5 | Apache-2.0 | namespace handles for vishvananda/netlink (indirect) | approved |
 | golang.org/x/crypto | 0.59.0 | BSD-3-Clause | Argon2id password hashing and bcrypt verification for local API accounts (AGT-06) | approved |
 | golang container image (docker.io/library/golang:1.27-bookworm) | 1.27 | BSD-3-Clause (Go); Debian packages | build stage only, never shipped | approved |
 | node container image (docker.io/library/node:22-alpine) | 22 | MIT (Node.js); Alpine packages | build stage only (web UI), never shipped | approved |

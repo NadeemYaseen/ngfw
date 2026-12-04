@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/hostroute"
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -78,7 +79,8 @@ func TestLivePPPoE(t *testing.T) {
 		return PPPoESession{ID: s.ID, PeerMAC: s.PeerMAC, Local: s.Local, Peer: s.Peer}, ok
 	}
 	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}},
-		Dataplane: func() (Dataplane, error) { return vpp, nil }, PPPoE: session})
+		Dataplane: func() (Dataplane, error) { return vpp, nil }, PPPoE: session,
+		HostRoutes: func(want []hostroute.Route) error { return hostroute.SyncNetns(root+"/run/netns/dataplane", want) }})
 	t.Cleanup(func() { _ = r.Apply(ctx, &appconfig.Config{}, nil) })
 	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
 		t.Fatal(err)
@@ -157,6 +159,18 @@ func TestLivePPPoE(t *testing.T) {
 	// it unfinished. LAN hosts on a wire send complete checksums, as h1 does without offload.
 	must("ip netns exec h1 ethtool -K veth-ap tx off >/dev/null")
 	t.Cleanup(func() { _ = exec.Command("docker", "exec", ctr, "ip", "netns", "exec", "h1", "ethtool", "-K", "veth-ap", "tx", "on").Run() })
+	// The appliance's own traffic (resolver, NTP) leaves through the session too (DP-14): the
+	// ISP host's address is behind the default route, which the agent mirrors into the kernel.
+	appliance := func(stage string) {
+		t.Helper()
+		if k := must("ip -n dataplane route show proto 247"); !strings.Contains(k, "default via 100.64.0.1 dev pppoe0") {
+			t.Errorf("%s: kernel default route missing: %q (%s)", stage, k, r.Status().HostRoutesError)
+		}
+		if _, err := sh("ip netns exec dataplane ping -c2 -W1 10.0.2.2"); err != nil {
+			t.Errorf("%s: the appliance does not reach the ISP's network", stage)
+		}
+	}
+	appliance("dialled")
 	before := kernelRx()
 	if !ping("h1", "100.64.0.1") {
 		t.Error("h1 → ISP ping through pppoe0 failed")
@@ -195,6 +209,7 @@ func TestLivePPPoE(t *testing.T) {
 	if !ping("h1", "100.64.0.1") {
 		t.Error("h1 → ISP ping after the redial failed")
 	}
+	appliance("after the redial")
 
 	// Disabling the connection stops nothing here (the unit does), but the control plane goes.
 	cfg.Network.PPPoE[0].Disabled = true

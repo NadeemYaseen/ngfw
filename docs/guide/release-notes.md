@@ -11,6 +11,11 @@ Fixes and additions since 0.0.1, collected as they are made:
   inside networks and "port unreachable" answers now work through the firewall. Without it,
   TCP connections could stall over links with a smaller MTU, such as PPPoE.
 - **New:** time-based rules (schedules) and user-based rules from RADIUS accounting.
+- **Fixed: the appliance's own connections only reached directly connected networks.** The DNS
+  resolver's upstream servers, NTP and other connections the appliance makes itself did not
+  follow the static routes or the default route, so they failed unless the server was on a
+  directly connected network. They now use the same routes as forwarded traffic.
+- **Fixed: telemetry rows could be stored twice** when the agent stopped while sending them.
 - **New: PPPoE WAN.** The appliance dials the ISP over PPPoE (PAP or CHAP), on a port or a VLAN;
   the data plane carries the session's traffic. Its installation adds Debian's `ppp` package,
   and the bundle's VPP carries a second fix of our own, to VPP's PPPoE plugin.
