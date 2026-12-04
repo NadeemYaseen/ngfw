@@ -80,6 +80,8 @@ type Options struct {
 	Updates Updates
 	// Firewall is the live firewall state (FW-05); nil when the data-plane renderer is off.
 	Firewall FirewallSource
+	// Blocks is alert-driven blocking (IDS-12, ADR-0054); nil when the data-plane renderer is off.
+	Blocks BlockSource
 	// Logins returns who is logged in at which address (RADIUS accounting, ADR-0050).
 	Logins func() []radius.Login
 	// DHCPLeases returns the DHCP server's active leases; nil: no DHCP server on this agent.

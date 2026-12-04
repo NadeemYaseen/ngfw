@@ -217,6 +217,14 @@ func TestIPSPerRule(t *testing.T) {
 			if p.Modes[i] != want {
 				t.Fatalf("%s entry %d (rule %s): mode %d, want %d", p.ACL, i, o, p.Modes[i], want)
 			}
+			// The profile is its position in security.ips_profiles (ADR-0054).
+			wantProfile := NoProfile
+			if o == inspected {
+				wantProfile = 0
+			}
+			if len(p.Profiles) != len(p.Modes) || p.Profiles[i] != wantProfile {
+				t.Fatalf("%s entry %d (rule %s): profiles %v, want %d", p.ACL, i, o, p.Profiles, wantProfile)
+			}
 			seen[p.Modes[i]] = true
 		}
 	}

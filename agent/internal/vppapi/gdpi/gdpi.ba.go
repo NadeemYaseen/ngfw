@@ -6,12 +6,13 @@
 // Package gdpi contains generated bindings for API file gdpi.api.
 //
 // Contents:
-// -  1 struct
-// - 16 messages
+// -  2 structs
+// - 26 messages
 package gdpi
 
 import (
 	interface_types "github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
+	ip_types "github.com/gencore/ngfw/agent/internal/vppapi/ip_types"
 	api "go.fd.io/govpp/api"
 	codec "go.fd.io/govpp/codec"
 )
@@ -24,14 +25,154 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.3.0"
-	VersionCrc = 0xcac5defd
+	APIVersion = "0.4.0"
+	VersionCrc = 0x87f05103
 )
+
+// GdpiIpsEntry defines type 'gdpi_ips_entry'.
+type GdpiIpsEntry struct {
+	Mode    uint8 `binapi:"u8,name=mode" json:"mode,omitempty"`
+	Profile uint8 `binapi:"u8,name=profile" json:"profile,omitempty"`
+}
 
 // GdpiSegment defines type 'gdpi_segment'.
 type GdpiSegment struct {
 	ACLIndex  uint32 `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
 	RuleIndex uint32 `binapi:"u32,name=rule_index" json:"rule_index,omitempty"`
+}
+
+// Add or remove a blocked address: flows with it as an endpoint are dropped (ADR-0054).
+//
+//	The agent owns expiry.
+//
+// GdpiAddrBlock defines message 'gdpi_addr_block'.
+type GdpiAddrBlock struct {
+	Addr  ip_types.IP4Address `binapi:"ip4_address,name=addr" json:"addr,omitempty"`
+	IsAdd bool                `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+}
+
+func (m *GdpiAddrBlock) Reset()               { *m = GdpiAddrBlock{} }
+func (*GdpiAddrBlock) GetMessageName() string { return "gdpi_addr_block" }
+func (*GdpiAddrBlock) GetCrcString() string   { return "69c1005a" }
+func (*GdpiAddrBlock) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiAddrBlock) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 * 4 // m.Addr
+	size += 1     // m.IsAdd
+	return size
+}
+func (m *GdpiAddrBlock) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBytes(m.Addr[:], 4)
+	buf.EncodeBool(m.IsAdd)
+	return buf.Bytes(), nil
+}
+func (m *GdpiAddrBlock) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	copy(m.Addr[:], buf.DecodeBytes(4))
+	m.IsAdd = buf.DecodeBool()
+	return nil
+}
+
+// GdpiAddrBlockDetails defines message 'gdpi_addr_block_details'.
+type GdpiAddrBlockDetails struct {
+	Addr ip_types.IP4Address `binapi:"ip4_address,name=addr" json:"addr,omitempty"`
+}
+
+func (m *GdpiAddrBlockDetails) Reset()               { *m = GdpiAddrBlockDetails{} }
+func (*GdpiAddrBlockDetails) GetMessageName() string { return "gdpi_addr_block_details" }
+func (*GdpiAddrBlockDetails) GetCrcString() string   { return "b3878b7b" }
+func (*GdpiAddrBlockDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiAddrBlockDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 * 4 // m.Addr
+	return size
+}
+func (m *GdpiAddrBlockDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBytes(m.Addr[:], 4)
+	return buf.Bytes(), nil
+}
+func (m *GdpiAddrBlockDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	copy(m.Addr[:], buf.DecodeBytes(4))
+	return nil
+}
+
+// GdpiAddrBlockDump defines message 'gdpi_addr_block_dump'.
+type GdpiAddrBlockDump struct{}
+
+func (m *GdpiAddrBlockDump) Reset()               { *m = GdpiAddrBlockDump{} }
+func (*GdpiAddrBlockDump) GetMessageName() string { return "gdpi_addr_block_dump" }
+func (*GdpiAddrBlockDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiAddrBlockDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiAddrBlockDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiAddrBlockDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiAddrBlockDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// GdpiAddrBlockReply defines message 'gdpi_addr_block_reply'.
+type GdpiAddrBlockReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiAddrBlockReply) Reset()               { *m = GdpiAddrBlockReply{} }
+func (*GdpiAddrBlockReply) GetMessageName() string { return "gdpi_addr_block_reply" }
+func (*GdpiAddrBlockReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiAddrBlockReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiAddrBlockReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiAddrBlockReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiAddrBlockReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
 }
 
 // GdpiAppPolicyDetails defines message 'gdpi_app_policy_details'.
@@ -460,6 +601,113 @@ func (m *GdpiEnableDisableReply) Unmarshal(b []byte) error {
 	return nil
 }
 
+// Block the flow with this 5-tuple (either direction) if its IPS profile is in
+//
+//	profile_mask (bit n = profile n): its packets are dropped from now on (ADR-0054).
+//	- src_port, dst_port - host order; 0 for ICMP
+//
+// GdpiFlowBlock defines message 'gdpi_flow_block'.
+type GdpiFlowBlock struct {
+	Src         ip_types.IP4Address `binapi:"ip4_address,name=src" json:"src,omitempty"`
+	Dst         ip_types.IP4Address `binapi:"ip4_address,name=dst" json:"dst,omitempty"`
+	SrcPort     uint16              `binapi:"u16,name=src_port" json:"src_port,omitempty"`
+	DstPort     uint16              `binapi:"u16,name=dst_port" json:"dst_port,omitempty"`
+	Proto       uint8               `binapi:"u8,name=proto" json:"proto,omitempty"`
+	ProfileMask uint64              `binapi:"u64,name=profile_mask" json:"profile_mask,omitempty"`
+}
+
+func (m *GdpiFlowBlock) Reset()               { *m = GdpiFlowBlock{} }
+func (*GdpiFlowBlock) GetMessageName() string { return "gdpi_flow_block" }
+func (*GdpiFlowBlock) GetCrcString() string   { return "5b6c86cc" }
+func (*GdpiFlowBlock) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiFlowBlock) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 * 4 // m.Src
+	size += 1 * 4 // m.Dst
+	size += 2     // m.SrcPort
+	size += 2     // m.DstPort
+	size += 1     // m.Proto
+	size += 8     // m.ProfileMask
+	return size
+}
+func (m *GdpiFlowBlock) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBytes(m.Src[:], 4)
+	buf.EncodeBytes(m.Dst[:], 4)
+	buf.EncodeUint16(m.SrcPort)
+	buf.EncodeUint16(m.DstPort)
+	buf.EncodeUint8(m.Proto)
+	buf.EncodeUint64(m.ProfileMask)
+	return buf.Bytes(), nil
+}
+func (m *GdpiFlowBlock) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	copy(m.Src[:], buf.DecodeBytes(4))
+	copy(m.Dst[:], buf.DecodeBytes(4))
+	m.SrcPort = buf.DecodeUint16()
+	m.DstPort = buf.DecodeUint16()
+	m.Proto = buf.DecodeUint8()
+	m.ProfileMask = buf.DecodeUint64()
+	return nil
+}
+
+// found - gdpi tracks the flow; blocked - it is blocked (now or before);
+//
+//	profile - its IPS profile (255 none)
+//
+// GdpiFlowBlockReply defines message 'gdpi_flow_block_reply'.
+type GdpiFlowBlockReply struct {
+	Retval  int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+	Found   bool  `binapi:"bool,name=found" json:"found,omitempty"`
+	Blocked bool  `binapi:"bool,name=blocked" json:"blocked,omitempty"`
+	Profile uint8 `binapi:"u8,name=profile" json:"profile,omitempty"`
+}
+
+func (m *GdpiFlowBlockReply) Reset()               { *m = GdpiFlowBlockReply{} }
+func (*GdpiFlowBlockReply) GetMessageName() string { return "gdpi_flow_block_reply" }
+func (*GdpiFlowBlockReply) GetCrcString() string   { return "939ad302" }
+func (*GdpiFlowBlockReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiFlowBlockReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	size += 1 // m.Found
+	size += 1 // m.Blocked
+	size += 1 // m.Profile
+	return size
+}
+func (m *GdpiFlowBlockReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	buf.EncodeBool(m.Found)
+	buf.EncodeBool(m.Blocked)
+	buf.EncodeUint8(m.Profile)
+	return buf.Bytes(), nil
+}
+func (m *GdpiFlowBlockReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	m.Found = buf.DecodeBool()
+	m.Blocked = buf.DecodeBool()
+	m.Profile = buf.DecodeUint8()
+	return nil
+}
+
 // GdpiInterfaceDetails defines message 'gdpi_interface_details'.
 type GdpiInterfaceDetails struct {
 	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
@@ -691,8 +939,216 @@ func (m *GdpiIpsPolicySetReply) Unmarshal(b []byte) error {
 	return nil
 }
 
+// gdpi_ips_policy_set with the IPS profile of each entry, so alerts can block flows of
+//
+//	the profiles that ask for it (gdpi_flow_block). Replaces gdpi_ips_policy_set.
+//
+// GdpiIpsPolicySetV2 defines message 'gdpi_ips_policy_set_v2'.
+type GdpiIpsPolicySetV2 struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	IsOutput  bool                           `binapi:"bool,name=is_output" json:"is_output,omitempty"`
+	IsAdd     bool                           `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+	ACLIndex  uint32                         `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	NEntries  uint32                         `binapi:"u32,name=n_entries" json:"-"`
+	Entries   []GdpiIpsEntry                 `binapi:"gdpi_ips_entry[n_entries],name=entries" json:"entries,omitempty"`
+}
+
+func (m *GdpiIpsPolicySetV2) Reset()               { *m = GdpiIpsPolicySetV2{} }
+func (*GdpiIpsPolicySetV2) GetMessageName() string { return "gdpi_ips_policy_set_v2" }
+func (*GdpiIpsPolicySetV2) GetCrcString() string   { return "835600e3" }
+func (*GdpiIpsPolicySetV2) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiIpsPolicySetV2) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.SwIfIndex
+	size += 1 // m.IsOutput
+	size += 1 // m.IsAdd
+	size += 4 // m.ACLIndex
+	size += 4 // m.NEntries
+	for j1 := 0; j1 < len(m.Entries); j1++ {
+		var s1 GdpiIpsEntry
+		_ = s1
+		if j1 < len(m.Entries) {
+			s1 = m.Entries[j1]
+		}
+		size += 1 // s1.Mode
+		size += 1 // s1.Profile
+	}
+	return size
+}
+func (m *GdpiIpsPolicySetV2) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBool(m.IsOutput)
+	buf.EncodeBool(m.IsAdd)
+	buf.EncodeUint32(m.ACLIndex)
+	buf.EncodeUint32(uint32(len(m.Entries)))
+	for j0 := 0; j0 < len(m.Entries); j0++ {
+		var v0 GdpiIpsEntry // Entries
+		if j0 < len(m.Entries) {
+			v0 = m.Entries[j0]
+		}
+		buf.EncodeUint8(v0.Mode)
+		buf.EncodeUint8(v0.Profile)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsPolicySetV2) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.IsOutput = buf.DecodeBool()
+	m.IsAdd = buf.DecodeBool()
+	m.ACLIndex = buf.DecodeUint32()
+	m.NEntries = buf.DecodeUint32()
+	m.Entries = make([]GdpiIpsEntry, m.NEntries)
+	for j0 := 0; j0 < len(m.Entries); j0++ {
+		m.Entries[j0].Mode = buf.DecodeUint8()
+		m.Entries[j0].Profile = buf.DecodeUint8()
+	}
+	return nil
+}
+
+// GdpiIpsPolicySetV2Reply defines message 'gdpi_ips_policy_set_v2_reply'.
+type GdpiIpsPolicySetV2Reply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiIpsPolicySetV2Reply) Reset()               { *m = GdpiIpsPolicySetV2Reply{} }
+func (*GdpiIpsPolicySetV2Reply) GetMessageName() string { return "gdpi_ips_policy_set_v2_reply" }
+func (*GdpiIpsPolicySetV2Reply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiIpsPolicySetV2Reply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiIpsPolicySetV2Reply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiIpsPolicySetV2Reply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsPolicySetV2Reply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// GdpiIpsPolicyV2Details defines message 'gdpi_ips_policy_v2_details'.
+type GdpiIpsPolicyV2Details struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	IsOutput  bool                           `binapi:"bool,name=is_output" json:"is_output,omitempty"`
+	ACLIndex  uint32                         `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	NEntries  uint32                         `binapi:"u32,name=n_entries" json:"-"`
+	Entries   []GdpiIpsEntry                 `binapi:"gdpi_ips_entry[n_entries],name=entries" json:"entries,omitempty"`
+}
+
+func (m *GdpiIpsPolicyV2Details) Reset()               { *m = GdpiIpsPolicyV2Details{} }
+func (*GdpiIpsPolicyV2Details) GetMessageName() string { return "gdpi_ips_policy_v2_details" }
+func (*GdpiIpsPolicyV2Details) GetCrcString() string   { return "f77e35fb" }
+func (*GdpiIpsPolicyV2Details) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiIpsPolicyV2Details) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.SwIfIndex
+	size += 1 // m.IsOutput
+	size += 4 // m.ACLIndex
+	size += 4 // m.NEntries
+	for j1 := 0; j1 < len(m.Entries); j1++ {
+		var s1 GdpiIpsEntry
+		_ = s1
+		if j1 < len(m.Entries) {
+			s1 = m.Entries[j1]
+		}
+		size += 1 // s1.Mode
+		size += 1 // s1.Profile
+	}
+	return size
+}
+func (m *GdpiIpsPolicyV2Details) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBool(m.IsOutput)
+	buf.EncodeUint32(m.ACLIndex)
+	buf.EncodeUint32(uint32(len(m.Entries)))
+	for j0 := 0; j0 < len(m.Entries); j0++ {
+		var v0 GdpiIpsEntry // Entries
+		if j0 < len(m.Entries) {
+			v0 = m.Entries[j0]
+		}
+		buf.EncodeUint8(v0.Mode)
+		buf.EncodeUint8(v0.Profile)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsPolicyV2Details) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.IsOutput = buf.DecodeBool()
+	m.ACLIndex = buf.DecodeUint32()
+	m.NEntries = buf.DecodeUint32()
+	m.Entries = make([]GdpiIpsEntry, m.NEntries)
+	for j0 := 0; j0 < len(m.Entries); j0++ {
+		m.Entries[j0].Mode = buf.DecodeUint8()
+		m.Entries[j0].Profile = buf.DecodeUint8()
+	}
+	return nil
+}
+
+// GdpiIpsPolicyV2Dump defines message 'gdpi_ips_policy_v2_dump'.
+type GdpiIpsPolicyV2Dump struct{}
+
+func (m *GdpiIpsPolicyV2Dump) Reset()               { *m = GdpiIpsPolicyV2Dump{} }
+func (*GdpiIpsPolicyV2Dump) GetMessageName() string { return "gdpi_ips_policy_v2_dump" }
+func (*GdpiIpsPolicyV2Dump) GetCrcString() string   { return "51077d14" }
+func (*GdpiIpsPolicyV2Dump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiIpsPolicyV2Dump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiIpsPolicyV2Dump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsPolicyV2Dump) Unmarshal(b []byte) error {
+	return nil
+}
+
 func init() { file_gdpi_binapi_init() }
 func file_gdpi_binapi_init() {
+	api.RegisterMessage((*GdpiAddrBlock)(nil), "gdpi_addr_block_69c1005a")
+	api.RegisterMessage((*GdpiAddrBlockDetails)(nil), "gdpi_addr_block_details_b3878b7b")
+	api.RegisterMessage((*GdpiAddrBlockDump)(nil), "gdpi_addr_block_dump_51077d14")
+	api.RegisterMessage((*GdpiAddrBlockReply)(nil), "gdpi_addr_block_reply_e8d4e804")
 	api.RegisterMessage((*GdpiAppPolicyDetails)(nil), "gdpi_app_policy_details_2369217d")
 	api.RegisterMessage((*GdpiAppPolicyDump)(nil), "gdpi_app_policy_dump_51077d14")
 	api.RegisterMessage((*GdpiAppPolicySet)(nil), "gdpi_app_policy_set_243f3fa4")
@@ -703,17 +1159,27 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiAppRuleSetReply)(nil), "gdpi_app_rule_set_reply_e8d4e804")
 	api.RegisterMessage((*GdpiEnableDisable)(nil), "gdpi_enable_disable_ae6cfcfb")
 	api.RegisterMessage((*GdpiEnableDisableReply)(nil), "gdpi_enable_disable_reply_e8d4e804")
+	api.RegisterMessage((*GdpiFlowBlock)(nil), "gdpi_flow_block_5b6c86cc")
+	api.RegisterMessage((*GdpiFlowBlockReply)(nil), "gdpi_flow_block_reply_939ad302")
 	api.RegisterMessage((*GdpiInterfaceDetails)(nil), "gdpi_interface_details_0b45011c")
 	api.RegisterMessage((*GdpiInterfaceDump)(nil), "gdpi_interface_dump_51077d14")
 	api.RegisterMessage((*GdpiIpsPolicyDetails)(nil), "gdpi_ips_policy_details_4713a331")
 	api.RegisterMessage((*GdpiIpsPolicyDump)(nil), "gdpi_ips_policy_dump_51077d14")
 	api.RegisterMessage((*GdpiIpsPolicySet)(nil), "gdpi_ips_policy_set_8a05b30f")
 	api.RegisterMessage((*GdpiIpsPolicySetReply)(nil), "gdpi_ips_policy_set_reply_e8d4e804")
+	api.RegisterMessage((*GdpiIpsPolicySetV2)(nil), "gdpi_ips_policy_set_v2_835600e3")
+	api.RegisterMessage((*GdpiIpsPolicySetV2Reply)(nil), "gdpi_ips_policy_set_v2_reply_e8d4e804")
+	api.RegisterMessage((*GdpiIpsPolicyV2Details)(nil), "gdpi_ips_policy_v2_details_f77e35fb")
+	api.RegisterMessage((*GdpiIpsPolicyV2Dump)(nil), "gdpi_ips_policy_v2_dump_51077d14")
 }
 
 // Messages returns list of all messages in this module.
 func AllMessages() []api.Message {
 	return []api.Message{
+		(*GdpiAddrBlock)(nil),
+		(*GdpiAddrBlockDetails)(nil),
+		(*GdpiAddrBlockDump)(nil),
+		(*GdpiAddrBlockReply)(nil),
 		(*GdpiAppPolicyDetails)(nil),
 		(*GdpiAppPolicyDump)(nil),
 		(*GdpiAppPolicySet)(nil),
@@ -724,11 +1190,17 @@ func AllMessages() []api.Message {
 		(*GdpiAppRuleSetReply)(nil),
 		(*GdpiEnableDisable)(nil),
 		(*GdpiEnableDisableReply)(nil),
+		(*GdpiFlowBlock)(nil),
+		(*GdpiFlowBlockReply)(nil),
 		(*GdpiInterfaceDetails)(nil),
 		(*GdpiInterfaceDump)(nil),
 		(*GdpiIpsPolicyDetails)(nil),
 		(*GdpiIpsPolicyDump)(nil),
 		(*GdpiIpsPolicySet)(nil),
 		(*GdpiIpsPolicySetReply)(nil),
+		(*GdpiIpsPolicySetV2)(nil),
+		(*GdpiIpsPolicySetV2Reply)(nil),
+		(*GdpiIpsPolicyV2Details)(nil),
+		(*GdpiIpsPolicyV2Dump)(nil),
 	}
 }

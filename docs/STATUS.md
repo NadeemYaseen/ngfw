@@ -12,7 +12,7 @@ Update at the end of every working session. Newest entry first.
   appliance are in place: network (interfaces, VLANs, bonds, bridges, static and dynamic
   routing with BFD, DHCP, DNS, WireGuard and IPsec), firewall (zones, objects, schedules, NAT,
   application control, protection), IDS/IPS, visibility, notifications, diagnostics.
-  ADRs 0001–0053.
+  ADRs 0001–0054.
 - **FW-07 conformance suite** (`make conformance`): real traffic through VPP with a probe tool
   in the test hosts. It found and fixed a defect: ICMP errors about allowed flows were dropped,
   breaking path-MTU discovery (critical for the customer's PPPoE WAN), traceroute and
@@ -36,13 +36,38 @@ Update at the end of every working session. Newest entry first.
   3. PERF-05: the 72 h virtual-lab soak runs until 2026-12-07 23:19 UTC; read its report
      (`soak.sh report` on the lab host). (FW-07's live workflow passes in CI.) OS-11 done except multi-node NUMA on hardware (LAB-01); every release from 0.0.2 on runs
      `tools/lab/upgrade-test.sh`.
-  4. IDS-12 alert-driven blocking, TEL-13 user identity in flows, DP-08 policing (ADR first),
-     FW-12 denied-connection logging (ADR first).
+  4. IDS-12 built (ADR-0054); its lab check with Suricata follows the soak. Next: TEL-13 user
+     identity in flows, DP-08 policing (ADR first), FW-12 denied-connection logging (ADR first).
 - **On hold (product owner):** LACP verification against a physical switch (no budget);
   upstream submission of VPP patch 0001 (carried and rebased instead).
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-04 (night) — IDS-12 alert-driven blocking (Claude)
+
+- **ADR-0054.** In copy (Detect) mode an alert can now block: gdpi remembers each flow's IPS
+  profile (the rule's profile, sent with `gdpi_ips_policy_set_v2`), `gdpi_flow_block` drops
+  the rest of a flow whose profile is in a mask, and `gdpi_addr_block` drops all flows with a
+  blocked endpoint (generation counter: one comparison per packet while the list is stable).
+  Removing an address releases the flows it blocked; flows an alert blocked stay blocked.
+  `show gdpi` counts blocks by reason. gdpi API 0.4.0; Go bindings regenerated.
+- **Agent `alertblock`:** profile policy `ips_profiles[].block` (severity, categories, address
+  source/destination/both, minutes) and `security.block_exceptions`; the appliance's own
+  addresses are never blocked. Dedupe per flow, 20 calls/s with bursts of 100, bounded queue,
+  state file, expiry and 30 s reconcile with VPP, audit records (`ids.block_flow`,
+  `ids.block_address`, `ids.unblock_address`), metrics. API `GET /security/blocks`,
+  `POST /security/blocks/unblock`. UI: block settings and *Never block* on Policy › Profiles,
+  *Blocked by alerts* with Unblock on Threats. Guide 8.3, release notes.
+- **Tests:** blocker unit tests (policy mask, exceptions, own address after SNAT, dedupe,
+  expiry, reconcile after a VPP restart, persistence, queue), config validation, UI tests,
+  and `TestLiveAlertBlock` on the dev VPP with the rebuilt plugin: a non-matching profile mask
+  leaves an established TCP connection alone, the matching mask cuts it, an address block
+  drops new connections and pings and its removal restores them. All 12 live tests pass with
+  the new plugin. The live test skips on a VPP whose gdpi predates the messages (the push-run
+  of the live workflow, before the dataplane workflow rebuilds the plugin).
+- **Open:** the lab check with Suricata (alert → cut within 1 s, acceptance of IDS-12), after
+  the soak frees the lab on 2026-12-07.
 
 ### 2026-12-04 (late) — PERF-05 soak tooling; 72 h run started (Claude)
 

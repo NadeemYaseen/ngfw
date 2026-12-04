@@ -202,7 +202,7 @@ gdpi_flow_tuple (gdpi_flow_t *f, fa_5tuple_t *t)
 /* Per-rule inspection (ADR-0038). Called on the main thread under the barrier. */
 int
 gdpi_ips_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
-		     u8 *modes, clib_error_t **err)
+		     u8 *modes, u8 *profiles, clib_error_t **err)
 {
   if ((*err = gdpi_acl_init ()))
     return -1;
@@ -215,6 +215,7 @@ gdpi_ips_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, int is_add
       if (p->lc_index != ~0)
 	gdpi_acl.put_lookup_context_index (p->lc_index);
       vec_free (p->modes);
+      vec_free (p->profiles);
       *p = none;
       return 0;
     }
@@ -241,26 +242,87 @@ gdpi_ips_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, int is_add
   p->acl_index = acl_index;
   vec_free (p->modes);
   p->modes = vec_dup (modes);
+  /* Without profiles (the v1 message), no flow can be blocked by an alert. */
+  vec_free (p->profiles);
+  if (profiles)
+    p->profiles = vec_dup (profiles);
+  else
+    vec_validate_init_empty (p->profiles, vec_len (modes) ? vec_len (modes) - 1 : 0,
+			     GDPI_PROFILE_NONE);
   return 0;
 }
 
-/* The IPS mode of a new flow: the mode of the entry of the firewall ACL it matches, where gdpi
- * first saw it, with the initiator's 5-tuple. Worker context. */
-u8
-gdpi_ips_mode (gdpi_main_t *gm, gdpi_flow_t *f)
+/* The IPS mode and profile of a new flow: those of the entry of the firewall ACL it matches,
+ * where gdpi first saw it, with the initiator's 5-tuple. Worker context. */
+void
+gdpi_ips_decide (gdpi_main_t *gm, gdpi_flow_t *f)
 {
   gdpi_ips_t *v = gm->ips[f->first_output];
+  f->ips_profile = GDPI_PROFILE_NONE;
   if (gdpi_acl_user_id == ~0 || f->first_sw_if >= vec_len (v) || v[f->first_sw_if].lc_index == ~0)
-    return GDPI_IPS_UNDECIDED;
+    {
+      f->ips_mode = GDPI_IPS_UNDECIDED;
+      return;
+    }
   gdpi_ips_t *p = &v[f->first_sw_if];
   fa_5tuple_t t;
   gdpi_flow_tuple (f, &t);
   u8 action = 0;
   u32 acl_pos = ~0, acl_match = ~0, rule_match = ~0, trace = 0;
+  f->ips_mode = 0;
   if (!gdpi_acl.match_5tuple (p->lc_index, (fa_5tuple_opaque_t *) &t, 0 /* is_ip6 */, &action,
 			      &acl_pos, &acl_match, &rule_match, &trace))
+    return;
+  if (rule_match < vec_len (p->modes))
+    f->ips_mode = p->modes[rule_match];
+  if (rule_match < vec_len (p->profiles))
+    f->ips_profile = p->profiles[rule_match];
+}
+
+/* Alert-driven blocking (ADR-0054). Both run on the main thread under the worker barrier (the
+ * API handlers are not mp-safe), so they may change the workers' flow tables and the address
+ * table the workers read. */
+
+/* Blocks the flow with this 5-tuple (either direction; ports in network order) when its IPS
+ * profile is in profile_mask. Returns whether the flow is blocked (now or before). */
+int
+gdpi_flow_block (gdpi_main_t *gm, ip4_address_t src, ip4_address_t dst, u16 sport, u16 dport,
+		 u8 proto, u64 profile_mask, u8 *found, u8 *profile)
+{
+  *found = 0;
+  *profile = GDPI_PROFILE_NONE;
+  if (!gm->initialized)
     return 0;
-  return rule_match < vec_len (p->modes) ? p->modes[rule_match] : 0;
+  clib_bihash_kv_16_8_t kv;
+  gdpi_make_key (&kv, src, dst, sport, dport, proto);
+  u16 owner = gdpi_owner_thread (gm, &kv);
+  if (owner >= vec_len (gm->per_thread))
+    return 0;
+  gdpi_per_thread_t *pt = vec_elt_at_index (gm->per_thread, owner);
+  if (clib_bihash_search_16_8 (&pt->table, &kv, &kv))
+    return 0;
+  gdpi_flow_t *f = pool_elt_at_index (pt->flows, kv.value);
+  *found = 1;
+  *profile = f->ips_profile;
+  if (f->blocked)
+    return 1;
+  if (f->ips_profile >= GDPI_MAX_PROFILES || !(profile_mask & (1ULL << f->ips_profile)))
+    return 0;
+  f->blocked = GDPI_BLOCK_ALERT;
+  pt->alert_blocked++;
+  return 1;
+}
+
+/* Adds or removes a blocked address: flows with it as an endpoint, new or existing, are blocked
+ * at their next packet (gdpi_addr_check); after a removal, the flows it blocked pass again. */
+void
+gdpi_addr_block (gdpi_main_t *gm, ip4_address_t addr, int is_add)
+{
+  if (is_add)
+    hash_set (gm->blocked_addrs, addr.as_u32, 1);
+  else
+    hash_unset (gm->blocked_addrs, addr.as_u32);
+  gm->addr_gen++;
 }
 
 void

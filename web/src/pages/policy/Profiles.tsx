@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
-import type { IPSProfile } from '../../api/appconfig'
+import type { AlertBlock, IPSProfile } from '../../api/appconfig'
 import type { Policy } from '../../api/policy'
 import {
   Alert,
@@ -25,6 +25,29 @@ function usedBy(policy: Policy, name: string): number {
 }
 
 const SEVERITIES = [0, 1, 2, 3, 4]
+const BLOCK_ADDRESSES = ['none', 'source', 'destination', 'both'] as const
+const ADDR_LABEL = {
+  none: 'policy.ipsBlockAddrNone',
+  source: 'policy.ipsBlockAddrSource',
+  destination: 'policy.ipsBlockAddrDestination',
+  both: 'policy.ipsBlockAddrBoth',
+} as const
+
+/** "severity ≤ 2, source for 60 min", or empty when the profile does not block. */
+function blockSummary(b?: AlertBlock): string {
+  if (!b?.on_severity) return ''
+  const addr = b.address && b.address !== 'none' ? b.address : ''
+  return addr
+    ? t('policy.ipsBlockSummaryAddr', {
+        n: b.on_severity,
+        addr: t(ADDR_LABEL[addr]),
+        m: b.address_minutes || 60,
+      })
+    : t('policy.ipsBlockSummary', { n: b.on_severity })
+}
+
+/** An IPv4/IPv6 address or CIDR network, loosely: the agent validates it exactly. */
+const NET_RE = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*)(\/\d{1,3})?$/
 
 type OverrideKey = 'disable_sids' | 'enable_sids' | 'drop_sids' | 'alert_sids'
 const OVERRIDES = [
@@ -73,6 +96,11 @@ export function Profiles() {
       header: t('policy.ipsSuppress'),
       accessor: (r) => (r.p.suppress ?? []).length,
       numeric: true,
+    },
+    {
+      id: 'block',
+      header: t('policy.ipsBlockColumn'),
+      accessor: (r) => blockSummary(r.p.block) || '—',
     },
     {
       id: 'refs',
@@ -178,6 +206,11 @@ export function Profiles() {
             }
           />
         ))}
+        <BlockExceptions
+          value={config.security?.block_exceptions ?? []}
+          hasSecurity={!!config.security}
+          canEdit={canEdit}
+        />
       </Card>
       {editing && (
         <ProfileDialog
@@ -232,11 +265,32 @@ function ProfileDialog({
     number[] | null
   >
   const [severity, setSeverity] = useState(p?.drop_on_severity ?? 0)
+  const [blockSev, setBlockSev] = useState(p?.block?.on_severity ?? 0)
+  const [blockCats, setBlockCats] = useState((p?.block?.categories ?? []).join(', '))
+  const [blockAddr, setBlockAddr] = useState<(typeof BLOCK_ADDRESSES)[number]>(
+    p?.block?.address || 'none',
+  )
+  const [blockMin, setBlockMin] = useState(String(p?.block?.address_minutes || 60))
+  const minutesOk = /^\d{1,5}$/.test(blockMin) && +blockMin >= 1 && +blockMin <= 10080
   const { save, busy, error } = useSave(onClose)
   const dup = !current && names.includes(name)
   const sids = parseSIDs(suppress)
   const ok =
-    NAME_RE.test(name) && !dup && sids !== null && OVERRIDES.every(([k]) => parsed[k] !== null)
+    NAME_RE.test(name) &&
+    !dup &&
+    sids !== null &&
+    OVERRIDES.every(([k]) => parsed[k] !== null) &&
+    (blockSev === 0 || blockAddr === 'none' || minutesOk)
+
+  const blockPolicy = (): AlertBlock => {
+    const catList = splitList(blockCats)
+    return compact({
+      on_severity: blockSev,
+      categories: catList.length ? catList : undefined,
+      address: blockAddr === 'none' ? undefined : blockAddr,
+      address_minutes: blockAddr !== 'none' && +blockMin !== 60 ? +blockMin : undefined,
+    })
+  }
 
   const submit = () => {
     const catList = splitList(cats)
@@ -246,6 +300,7 @@ function ProfileDialog({
       categories: catList.length ? catList : undefined,
       drop_on_severity: mode === 'ips' && severity > 0 ? severity : undefined,
       suppress: sids && sids.length ? sids : undefined,
+      block: blockSev > 0 ? blockPolicy() : undefined,
       ...Object.fromEntries(
         OVERRIDES.filter(([k]) => (k !== 'drop_sids' || mode === 'ips') && parsed[k]?.length).map(
           ([k]) => [k, parsed[k]],
@@ -344,7 +399,94 @@ function ProfileDialog({
             hint={t('policy.ipsDropOnSeverityHint')}
           />
         )}
+        <Select
+          label={t('policy.ipsBlock')}
+          value={String(blockSev)}
+          onChange={(e) => setBlockSev(Number(e.target.value))}
+          options={SEVERITIES.map((s) => ({
+            value: String(s),
+            label: s === 0 ? t('policy.ipsBlockOff') : t('policy.ipsBlockUpTo', { n: s }),
+          }))}
+          hint={t('policy.ipsBlockHint')}
+        />
+        {blockSev > 0 && (
+          <>
+            <Input
+              label={t('policy.ipsBlockCategories')}
+              value={blockCats}
+              onChange={(e) => setBlockCats(e.target.value)}
+              placeholder="A Network Trojan was detected"
+              hint={t('policy.ipsBlockCategoriesHint')}
+            />
+            <Select
+              label={t('policy.ipsBlockAddress')}
+              value={blockAddr}
+              onChange={(e) => setBlockAddr(e.target.value as (typeof BLOCK_ADDRESSES)[number])}
+              options={BLOCK_ADDRESSES.map((a) => ({ value: a, label: t(ADDR_LABEL[a]) }))}
+              hint={t('policy.ipsBlockAddressHint')}
+            />
+            {blockAddr !== 'none' && (
+              <Input
+                label={t('policy.ipsBlockMinutes')}
+                value={blockMin}
+                inputMode="numeric"
+                onChange={(e) => setBlockMin(e.target.value.trim())}
+                error={minutesOk ? undefined : t('policy.ipsBlockMinutesBad')}
+              />
+            )}
+          </>
+        )}
       </div>
     </Dialog>
+  )
+}
+
+/** security.block_exceptions: networks alert-driven blocking never blocks (ADR-0054). */
+function BlockExceptions({
+  value,
+  hasSecurity,
+  canEdit,
+}: {
+  value: string[]
+  hasSecurity: boolean
+  canEdit: boolean
+}) {
+  const [text, setText] = useState(value.join(', '))
+  const { save, busy, error } = useSave()
+  const list = splitList(text)
+  const bad = list.some((e) => !NET_RE.test(e))
+  const changed = list.join(',') !== value.join(',')
+  const submit = () =>
+    save([
+      hasSecurity
+        ? list.length
+          ? {
+              op: value.length ? 'replace' : 'add',
+              path: '/security/block_exceptions',
+              value: list,
+            }
+          : { op: 'remove', path: '/security/block_exceptions' }
+        : { op: 'add', path: '/security', value: { block_exceptions: list } },
+    ])
+  return (
+    <div className="gc-form" style={{ marginTop: 'var(--space-4)' }}>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <Input
+        label={t('policy.blockExceptions')}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="10.0.0.0/8, 192.0.2.10"
+        hint={t('policy.blockExceptionsHint')}
+        error={bad ? t('policy.blockExceptionsBad') : undefined}
+        disabled={!canEdit || busy}
+      />
+      {canEdit && (
+        <div className="gc-form__actions">
+          <Button size="sm" variant="primary" onClick={submit} disabled={busy || bad || !changed}>
+            {t('network.saveToCandidate')}
+          </Button>
+        </div>
+      )}
+    </div>
   )
 }

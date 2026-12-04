@@ -43,7 +43,7 @@ The sequence in which the open items are built is in
 | Expectation | State | Plan / reason |
 | --- | --- | --- |
 | Suricata IPS through a "DPDK tap", verdict via VPP API | By design | gsteer steers chosen traffic to Suricata over TAP or memif. Inline mode: the packet waits for Suricata's verdict (IDS-02/03, ADR-0035). It is stronger than mirroring, since the attack packet itself is dropped. |
-| Copy mode: alert → block the rest of the session | New | IDS-12: an alert on a copied flow blocks that flow in the data plane, with expiry, exceptions and audit. |
+| Copy mode: alert → block the rest of the session | Built (lab check pending) | IDS-12, ADR-0054: an alert on a copied flow blocks that flow in gdpi, optionally its address, with expiry, exceptions and audit. |
 | nDPI 400+ protocols, TLS SNI, QUIC, DNS | Done | gdpi with nDPI 5.0 (DPI-02/03). The protocol count is nDPI's claim (unverified). |
 | Block YouTube, TikTok | Done | Application rules (DPI-04, ADR-0034). |
 | Block WhatsApp file transfer | Planned | Sub-application control depends on nDPI classifying it separately; to be verified with DPI-04, custom signatures DPI-06. |
@@ -81,7 +81,7 @@ The sequence in which the open items are built is in
 | 6 L7 classification, app control drops the session | Done | DPI-04. |
 | 7 Per-user and per-app bandwidth limits, priority queueing | Planned → New | DP-08 (policers), DP-12 (shaping and priority queues). |
 | 8 Copy to Suricata; the packet continues | Done | Copy mode (IDS-02). |
-| 8 Verdict blocks the rest of the session | New | IDS-12. |
+| 8 Verdict blocks the rest of the session | Built (lab check pending) | IDS-12, ADR-0054. |
 | 9 IPFIX with addresses, ports, protocol, bytes, packets, times, App ID | Done | |
 | 9 User ID in IPFIX | New | TEL-13. |
 | 10 Egress through DPDK TX | Done | |

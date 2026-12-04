@@ -651,6 +651,43 @@ link to the sessions to that destination.
 
 ![Threats with alerts](img/15-threats.png)
 
+### 8.3 Blocking on alerts
+
+In **Detect** mode Suricata sees a copy of the traffic, so an alert alone cannot stop an attack.
+A profile can still block it: **Block on alerts** drops the rest of the connection in the data
+plane when an alert of that severity or higher is raised on it.
+
+In the profile's dialog (**Policy › Profiles › Edit**):
+
+- **Block on alerts**: *Severity 1 to n* blocks the connection on alerts of that severity or
+  higher; *No* turns blocking off.
+- **Only these alert categories block**: optional, the categories as the alerts show them, for
+  example `A Network Trojan was detected`. Empty: every category.
+- **Also block an address**: the alert's *source*, *destination* or *both*. All traffic to and
+  from that address through inspected interfaces is then dropped, new connections included.
+- **Address blocked for (minutes)**: 60 by default, at most 7 days. The block then ends by itself.
+
+**Never block** (under *When inspection fails*) lists addresses and networks that alerts never
+block, neither their connections nor the addresses themselves: put your servers' and partners'
+networks there. The appliance's own addresses are never blocked.
+
+**Threats › Blocked by alerts** lists the blocked addresses, until when, and the connections
+blocked recently. **Unblock** ends an address block at once and lets its traffic pass again.
+Every block, expiry and unblock is recorded in the audit log (**System › Audit**).
+
+Good to know:
+
+- The packets up to the alert have passed; that is the nature of copy mode. Prevent mode drops
+  the matching packet itself.
+- A blocked connection's packets are dropped, not reset: the two ends notice when they time out.
+  A connection blocked by an alert stays blocked until it has been idle for two minutes, even if
+  it is retried from the same port.
+- Only IPv4 traffic through interfaces the appliance inspects can be blocked.
+- At most 20 blocks a second are applied, so a flood of alerts cannot slow the data plane down.
+  Alerts beyond that wait their turn; the counters on the Threats page show any that were not
+  considered.
+- Address blocks survive a restart of the appliance's services and of the data plane.
+
 ## 9. Tracking connections
 
 The connection history is filled from the data plane's flow records. A connection appears in the

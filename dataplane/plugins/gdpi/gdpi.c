@@ -272,10 +272,12 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
   gdpi_app_sum_t *sums = 0, *s;
   uword *by_key = hash_create (0, sizeof (uword));
   u64 created = 0, classified = 0, gave_up = 0, expired = 0, full = 0, active = 0, inspecting = 0,
-      exported = 0, blocked = 0;
+      exported = 0, blocked = 0, alert_blocked = 0, addr_blocked = 0;
   vec_foreach (pt, gm->per_thread)
     {
       blocked += pt->blocked;
+      alert_blocked += pt->alert_blocked;
+      addr_blocked += pt->addr_blocked;
       created += pt->created;
       classified += pt->classified;
       gave_up += pt->gave_up;
@@ -313,6 +315,18 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 		   "  flows: %llu active (%llu inspecting), %llu created, %llu classified, "
 		   "%llu gave up, %llu expired, %llu not tracked (table full), %llu exported, %llu blocked",
 		   active, inspecting, created, classified, gave_up, expired, full, exported, blocked);
+  vlib_cli_output (vm,
+		   "  blocked by alerts (ADR-0054): %llu flows by alert, %llu by address; "
+		   "%u blocked addresses",
+		   alert_blocked, addr_blocked, hash_elts (gm->blocked_addrs));
+  if (hash_elts (gm->blocked_addrs))
+    {
+      hash_pair_t *hp;
+      hash_foreach_pair (hp, gm->blocked_addrs, ({
+			   ip4_address_t a = { .as_u32 = (u32) hp->key };
+			   vlib_cli_output (vm, "    %U", format_ip4_address, &a);
+			 }));
+    }
   vec_sort_with_function (sums, gdpi_sum_cmp);
   vlib_cli_output (vm, "  %-28s %-20s %8s %10s %12s", "application", "category", "flows", "packets",
 		   "bytes");
@@ -370,6 +384,8 @@ gdpi_init (vlib_main_t *vm)
   if (!gm->pen)
     gm->pen = GDPI_LAB_PEN;
   gm->export_enabled = !gm->export_disabled_by_config;
+  gm->blocked_addrs = hash_create (0, sizeof (uword));
+  gm->addr_gen = 1; /* new flows start at 0: their endpoints are checked at the first packet */
   return gdpi_api_hookup (vm);
 }
 

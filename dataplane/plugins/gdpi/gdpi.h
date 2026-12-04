@@ -36,6 +36,13 @@
 #define GDPI_BUFFER_F_IPS_COPY	  VNET_BUFFER_F_AVAIL6
 #define GDPI_BUFFER_F_IPS_INLINE  VNET_BUFFER_F_AVAIL5
 #define GDPI_IPS_UNDECIDED	  0xff /* no IPS policy where the flow was first seen */
+/* The IPS profile of a flow (ADR-0054): its position in the agent's profile list, at most 64. */
+#define GDPI_PROFILE_NONE 0xff
+#define GDPI_MAX_PROFILES 64
+/* Why a flow's packets are dropped (gdpi_flow_t.blocked). */
+#define GDPI_BLOCK_APP	 1 /* application control (ADR-0034) */
+#define GDPI_BLOCK_ALERT 2 /* an IDS alert on the flow (ADR-0054) */
+#define GDPI_BLOCK_ADDR	 3 /* an endpoint is a blocked address (ADR-0054) */
 
 typedef struct
 {
@@ -57,8 +64,10 @@ typedef struct
   u64 session_id; /* exported with the record: thread index << 56 | per-thread counter */
   u32 first_sw_if; /* where gdpi first saw the flow: the policy that judges it (ADR-0034) */
   u8 first_output; /* ... on that interface's output (1) or input (0) */
-  u8 blocked;	   /* application control blocked the flow: its packets are dropped */
+  u8 blocked;	   /* GDPI_BLOCK_*: the flow's packets are dropped; 0 not blocked */
   u8 ips_mode;	   /* 0 not inspected, 1 copy, 2 inline, GDPI_IPS_UNDECIDED (ADR-0038) */
+  u8 ips_profile;  /* the IPS profile of the rule, GDPI_PROFILE_NONE (ADR-0054) */
+  u32 addr_gen;	   /* blocked-address generation the endpoints were last checked against */
   struct ndpi_flow_struct *nf; /* nDPI state while classifying; NULL when done */
   char host[GDPI_HOST_LEN]; /* SNI / HTTP host / DNS query, NUL-terminated */
 } gdpi_flow_t;
@@ -69,6 +78,7 @@ typedef struct
   clib_bihash_16_8_t table;
   struct ndpi_detection_module_struct *ndpi;
   u64 created, classified, gave_up, expired, table_full, exported, blocked;
+  u64 alert_blocked, addr_blocked; /* flows blocked by an alert, by a blocked address */
   u64 next_session;
 } gdpi_per_thread_t;
 
@@ -100,7 +110,8 @@ typedef struct
 {
   u32 acl_index;
   u32 lc_index;
-  u8 *modes; /* by ACL entry: 0 none, 1 copy, 2 inline */
+  u8 *modes;	 /* by ACL entry: 0 none, 1 copy, 2 inline */
+  u8 *profiles; /* by ACL entry: the IPS profile, GDPI_PROFILE_NONE (ADR-0054) */
 } gdpi_ips_t;
 
 typedef struct
@@ -122,6 +133,11 @@ typedef struct
   gdpi_app_rule_t *app_rules; /* by rule index */
   gdpi_seg_t **policy[2];     /* [input, output] by sw_if_index: segment vector */
   gdpi_ips_t *ips[2];	      /* [input, output] by sw_if_index; acl_index ~0 = none */
+  /* Blocked addresses (ADR-0054): IPv4 address (network order) -> 1. Changed only on the main
+   * thread under the barrier; addr_gen counts the changes, so a flow re-checks its endpoints
+   * once per change. */
+  uword *blocked_addrs;
+  u32 addr_gen;
 
   vlib_main_t *vlib_main;
   vnet_main_t *vnet_main;
@@ -177,9 +193,36 @@ int gdpi_app_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, gdpi_s
 			 clib_error_t **err);
 int gdpi_policy_blocks (gdpi_main_t *gm, gdpi_flow_t *f);
 int gdpi_ips_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
-			 u8 *modes, clib_error_t **err);
-u8 gdpi_ips_mode (gdpi_main_t *gm, gdpi_flow_t *f);
+			 u8 *modes, u8 *profiles, clib_error_t **err);
+void gdpi_ips_decide (gdpi_main_t *gm, gdpi_flow_t *f);
+int gdpi_flow_block (gdpi_main_t *gm, ip4_address_t src, ip4_address_t dst, u16 sport, u16 dport,
+		     u8 proto, u64 profile_mask, u8 *found, u8 *profile);
+void gdpi_addr_block (gdpi_main_t *gm, ip4_address_t addr, int is_add);
 void gdpi_show_ips_policy (vlib_main_t *vm, gdpi_main_t *gm);
 void gdpi_show_app_policy (vlib_main_t *vm, gdpi_main_t *gm);
+
+/* Re-checks a flow's endpoints when the blocked addresses changed since it last looked
+ * (ADR-0054): one comparison per packet while the list does not change. A flow with a blocked
+ * endpoint is blocked; a flow blocked only for an address that was removed passes again, so an
+ * unblock restores traffic that never goes idle (pings). Worker context. */
+static_always_inline void
+gdpi_addr_check (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
+{
+  if (PREDICT_TRUE (f->addr_gen == gm->addr_gen))
+    return;
+  f->addr_gen = gm->addr_gen;
+  if (f->blocked && f->blocked != GDPI_BLOCK_ADDR)
+    return;
+  int hit = hash_elts (gm->blocked_addrs) &&
+	    (hash_get (gm->blocked_addrs, f->addr[0].as_u32) ||
+	     hash_get (gm->blocked_addrs, f->addr[1].as_u32));
+  if (hit && !f->blocked)
+    {
+      f->blocked = GDPI_BLOCK_ADDR;
+      pt->addr_blocked++;
+    }
+  else if (!hit && f->blocked == GDPI_BLOCK_ADDR)
+    f->blocked = 0;
+}
 
 #endif /* included_gdpi_h */

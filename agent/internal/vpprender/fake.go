@@ -274,7 +274,10 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if !ok || len(acl) != len(op.IPSPolicy.Modes) {
 			return fmt.Errorf("set ips policy %s: acl %s missing or %d entries for %d modes", op.AppKey.Interface, op.IPSPolicy.ACL, len(acl), len(op.IPSPolicy.Modes))
 		}
-		st.IPSPolicy[op.AppKey] = IPSPolicy{ACL: op.IPSPolicy.ACL, Modes: slices.Clone(op.IPSPolicy.Modes)}
+		if len(op.IPSPolicy.Profiles) != len(op.IPSPolicy.Modes) {
+			return fmt.Errorf("set ips policy %s: %d profiles for %d modes", op.AppKey.Interface, len(op.IPSPolicy.Profiles), len(op.IPSPolicy.Modes))
+		}
+		st.IPSPolicy[op.AppKey] = IPSPolicy{ACL: op.IPSPolicy.ACL, Modes: slices.Clone(op.IPSPolicy.Modes), Profiles: slices.Clone(op.IPSPolicy.Profiles)}
 	case OpDelIPSPolicy:
 		if _, ok := st.IPSPolicy[op.AppKey]; !ok {
 			return fmt.Errorf("del ips policy %s: none", op.AppKey.Interface)

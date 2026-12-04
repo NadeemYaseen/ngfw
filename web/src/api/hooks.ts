@@ -23,6 +23,7 @@ export const keys = {
   ruleHits: ['firewall', 'rule-hits'] as const,
   connections: ['firewall', 'connections'] as const,
   inspection: ['firewall', 'inspection'] as const,
+  blocks: ['security', 'blocks'] as const,
   rulesets: ['security', 'rulesets'] as const,
 }
 
@@ -172,6 +173,24 @@ export const useInspection = (enabled: boolean) =>
     retry: false,
     refetchInterval: 10_000,
   })
+
+/** Addresses and flows IDS alerts blocked (ADR-0054); refreshed every 10 s. */
+export const useBlocks = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.blocks,
+    queryFn: firewall.blocks,
+    enabled,
+    retry: false,
+    refetchInterval: 10_000,
+  })
+
+export function useUnblock() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: firewall.unblock,
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.blocks }),
+  })
+}
 
 /** Managed rule feeds and their state (ADR-0037); refreshed every 15 s. */
 export const useRulesets = (enabled: boolean) =>

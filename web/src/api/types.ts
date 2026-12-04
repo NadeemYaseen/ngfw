@@ -607,6 +607,47 @@ export interface RuleHitsInfo {
   note?: string
 }
 
+/** GET /security/blocks: alert-driven blocking (ADR-0054). */
+export interface BlocksInfo {
+  addresses: BlockedAddress[]
+  /** The latest flows alerts blocked, newest first (at most 200). */
+  flows: BlockedFlow[]
+  stats: BlockStats
+  at: string
+}
+
+export interface BlockedAddress {
+  addr: string
+  since: string
+  until: string
+  profile: string
+  signature: string
+  sid: number
+  peer?: string
+}
+
+export interface BlockedFlow {
+  at: string
+  proto: string
+  src: string
+  dst: string
+  profile: string
+  signature: string
+  sid: number
+  severity: number
+}
+
+export interface BlockStats {
+  considered: number
+  flows_blocked: number
+  not_found: number
+  other_profile: number
+  duplicates: number
+  exceptions: number
+  dropped: number
+  errors: number
+}
+
 export interface ConnectionKey {
   proto: number
   /** Inside address:port */

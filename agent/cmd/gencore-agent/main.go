@@ -38,6 +38,7 @@ import (
 	"go.fd.io/govpp/core"
 
 	"github.com/gencore/ngfw/agent/internal/agentcfg"
+	"github.com/gencore/ngfw/agent/internal/alertblock"
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/api"
 	"github.com/gencore/ngfw/agent/internal/audit"
@@ -239,9 +240,22 @@ func run(args []string, stdout, stderr *os.File) int {
 		log.Error("cannot open configuration store", "err", err)
 		return exitStartup
 	}
+	// Alert-driven blocking in the data plane (IDS-12, ADR-0054).
+	var blocker *alertblock.Blocker
 	if dpLink != nil {
 		sec, _ := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 		go logins.Serve(ctx, dpLink.netns, func() radius.Settings { return radiusSettings(store, sec, log) }, log)
+		blocker = alertblock.New(alertblock.Options{
+			VPP: func() alertblock.VPP {
+				if g := dpLink.current.Load(); g != nil {
+					return g
+				}
+				return nil
+			},
+			Config:    func() *appconfig.Config { c, _ := store.Running(); return c },
+			StateFile: filepath.Join(cfg.DataDir, "alertblock.json"), Logger: log, Registerer: hs.Prometheus(),
+		})
+		go func() { _ = blocker.Run(ctx) }()
 	}
 	defer store.Close()
 	runningCfg, running := store.Running()
@@ -300,7 +314,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	go notifier.Run(ctx)
 
 	if !cfg.Telemetry.Disabled {
-		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert)
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert, blocker)
 		if err != nil {
 			log.Error("cannot start telemetry pipeline", "err", err)
 			return exitStartup
@@ -345,7 +359,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -425,7 +439,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -445,6 +459,13 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 	} else {
 		log.Info("audit log verified", "entries", n)
 	}
+	if blocker != nil {
+		blocker.SetAudit(func(action, target string, detail any) {
+			if _, err := auditLog.Append(audit.Entry{Actor: audit.Actor{Name: "ids", Method: "system"}, Action: action, Target: target, Result: audit.ResultSuccess, Detail: audit.JSON(detail)}); err != nil {
+				log.Warn("audit append failed", "action", action, "err", err)
+			}
+		})
+	}
 	srv, err := api.New(api.Options{
 		Store:           store,
 		Secrets:         sec,
@@ -463,6 +484,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
 		Firewall:        firewall,
+		Blocks:          blocksFor(blocker),
 		Notifier:        notifier,
 		Diagnostics:     diag,
 		Resources:       sysinfo.New(sysinfo.Options{Paths: []string{"/", cfg.DataDir, "/var/lib/clickhouse", "/var/log"}}).Read,
@@ -513,6 +535,36 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		defer auditLog.Close()
 		return srv.Serve(ctx, ln, tlsConf)
 	}, nil
+}
+
+// blockSource serves alert-driven blocking to the API (ADR-0054).
+type blockSource struct{ b *alertblock.Blocker }
+
+func blocksFor(b *alertblock.Blocker) api.BlockSource {
+	if b == nil {
+		return nil
+	}
+	return blockSource{b}
+}
+
+func (s blockSource) Blocks() api.BlocksInfo {
+	snap := s.b.Snapshot()
+	out := api.BlocksInfo{Addresses: make([]api.BlockedAddress, 0, len(snap.Addresses)), Flows: make([]api.BlockedFlow, 0, len(snap.Flows)), Stats: api.BlockStats(snap.Stats)}
+	for _, a := range snap.Addresses {
+		out.Addresses = append(out.Addresses, api.BlockedAddress{Addr: a.Addr.String(), Since: a.Since, Until: a.Until, Profile: a.Profile, Signature: a.Signature, SID: a.SID, Peer: a.Peer})
+	}
+	for _, f := range snap.Flows {
+		out.Flows = append(out.Flows, api.BlockedFlow(f))
+	}
+	return out
+}
+
+func (s blockSource) Unblock(ctx context.Context, a netip.Addr) error {
+	err := s.b.Unblock(ctx, a)
+	if errors.Is(err, alertblock.ErrNotBlocked) {
+		return api.ErrNotBlocked
+	}
+	return err
 }
 
 // firewallSource serves the firewall API from the renderer, the current VPP adapter and the stats
@@ -1026,7 +1078,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
-func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string)) (func(context.Context) error, error) {
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string), blocker *alertblock.Blocker) (func(context.Context) error, error) {
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -1121,6 +1173,9 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 			OnAlert: func(ev *eve.Event) {
 				a := ev.Alert
 				idsAlert(int(a.Severity), a.Signature, ev.SrcIP, ev.DestIP)
+				if blocker != nil {
+					blocker.OnAlert(ev)
+				}
 				fwd.Send(syslogfwd.Message{
 					Severity: syslogfwd.IDSSeverity(a.Severity), Kind: "ids", ID: strconv.FormatUint(uint64(a.SignatureID), 10), Text: a.Signature,
 					Fields: map[string]string{

@@ -5,6 +5,7 @@ import type {
   AnalyticsApplications,
   AnalyticsClient,
   AnalyticsClientDetail,
+  BlocksInfo,
   NATLogPage,
   AnalyticsDashboard,
   AnalyticsSession,
@@ -249,6 +250,9 @@ export const firewall = {
   connections: () => api<ConnectionsInfo>(`${base}/firewall/connections`),
   inspection: () => api<Inspection>(`${base}/firewall/inspection`),
   rulesets: () => api<RulesetsInfo>(`${base}/security/rulesets`),
+  blocks: () => api<BlocksInfo>(`${base}/security/blocks`),
+  unblock: (addr: string) =>
+    api<void>(`${base}/security/blocks/unblock`, { method: 'POST', body: { addr } }),
   close: (c: Connection | ConnectionKey) =>
     api<void>(`${base}/firewall/connections/close`, {
       method: 'POST',

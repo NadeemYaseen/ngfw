@@ -3281,6 +3281,92 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/security/blocks": {
+      "get": {
+        "operationId": "security.blocks",
+        "summary": "Addresses and flows blocked because of IDS alerts",
+        "description": "Alert-driven blocking (ADR-0054): an alert that an IPS profile's block policy matches drops the rest of its flow in the data plane and, per the profile, blocks the source or destination address until a time. Flows: the latest 200, newest first. Counters restart with the agent.",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlocksInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
+    "/api/v1/security/blocks/unblock": {
+      "post": {
+        "operationId": "security.unblock",
+        "summary": "Remove an address block before it expires",
+        "description": "Traffic to and from the address passes again, including flows its block cut; flows an alert blocked stay blocked until they end. 404 when the address is not blocked.",
+        "tags": [
+          "firewall"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnblockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:commit",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/security/rulesets": {
       "get": {
         "operationId": "security.rulesets",
@@ -4329,6 +4415,42 @@
           "role"
         ]
       },
+      "AlertBlock": {
+        "properties": {
+          "on_severity": {
+            "type": "integer",
+            "maximum": 4,
+            "minimum": 0,
+            "description": "Block the flow on alerts with severity \u003c= this (1 = highest); 0 = no blocking"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Only alerts in these categories block; empty = all"
+          },
+          "address": {
+            "type": "string",
+            "enum": [
+              "",
+              "none",
+              "source",
+              "destination",
+              "both"
+            ],
+            "description": "Also block this address of the alert: none (default), source, destination or both"
+          },
+          "address_minutes": {
+            "type": "integer",
+            "maximum": 10080,
+            "minimum": 0,
+            "description": "How long an address stays blocked in minutes; 0 = 60"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "AlertPage": {
         "properties": {
           "alerts": {
@@ -4988,6 +5110,130 @@
           },
           "snapshots_restored": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "BlockStats": {
+        "properties": {
+          "considered": {
+            "type": "integer",
+            "description": "Alerts a profile's block policy matched"
+          },
+          "flows_blocked": {
+            "type": "integer"
+          },
+          "not_found": {
+            "type": "integer",
+            "description": "Alerts for flows the data plane does not track (not through a DPI interface, IPv6, already ended)"
+          },
+          "other_profile": {
+            "type": "integer",
+            "description": "Alerts for flows whose IPS profile does not block on them"
+          },
+          "duplicates": {
+            "type": "integer",
+            "description": "Alerts for flows already handled"
+          },
+          "exceptions": {
+            "type": "integer",
+            "description": "Alerts with an endpoint in security.block_exceptions"
+          },
+          "dropped": {
+            "type": "integer",
+            "description": "Alerts not considered: too many at once"
+          },
+          "errors": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "BlockedAddress": {
+        "properties": {
+          "addr": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "profile": {
+            "type": "string",
+            "description": "The IPS profile whose block policy matched"
+          },
+          "signature": {
+            "type": "string"
+          },
+          "sid": {
+            "type": "integer"
+          },
+          "peer": {
+            "type": "string",
+            "description": "The other address of the alert"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "BlockedFlow": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "proto": {
+            "type": "string"
+          },
+          "src": {
+            "type": "string"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
+          },
+          "sid": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "BlocksInfo": {
+        "properties": {
+          "addresses": {
+            "items": {
+              "$ref": "#/components/schemas/BlockedAddress"
+            },
+            "type": "array"
+          },
+          "flows": {
+            "items": {
+              "$ref": "#/components/schemas/BlockedFlow"
+            },
+            "type": "array",
+            "description": "The latest flows alerts blocked, newest first (at most 200)"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/BlockStats"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": false,
@@ -6377,6 +6623,9 @@
             },
             "type": "array",
             "description": "Managed-ruleset SIDs that stay alert rules (exceptions to drop_on_severity and drop_sids)"
+          },
+          "block": {
+            "$ref": "#/components/schemas/AlertBlock"
           }
         },
         "additionalProperties": false,
@@ -8479,6 +8728,13 @@
           },
           "control_plane": {
             "$ref": "#/components/schemas/ControlPlane"
+          },
+          "block_exceptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Networks (CIDR) that alert-driven blocking never blocks"
           }
         },
         "additionalProperties": false,
@@ -9040,6 +9296,19 @@
         "type": "object",
         "required": [
           "host"
+        ]
+      },
+      "UnblockRequest": {
+        "properties": {
+          "addr": {
+            "type": "string",
+            "description": "IPv4 address"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "addr"
         ]
       },
       "UpdatesInfo": {

@@ -1022,6 +1022,31 @@ func (v *validator) security() {
 		if p.Mode == "ids" && p.DropOnSeverity != 0 {
 			v.warn(pp+"/drop_on_severity", "sec.ips_drop_in_ids", "drop_on_severity has no effect in ids mode")
 		}
+		b := p.Block
+		if b.OnSeverity < 0 || b.OnSeverity > 4 {
+			v.err(pp+"/block/on_severity", "sec.block_severity", "block.on_severity out of range 0..4")
+		}
+		switch b.Address {
+		case "", "none", "source", "destination", "both":
+		default:
+			v.err(pp+"/block/address", "sec.block_address", "block.address must be none, source, destination or both")
+		}
+		if b.AddressMinutes < 0 || b.AddressMinutes > 10080 {
+			v.err(pp+"/block/address_minutes", "sec.block_minutes", "block.address_minutes out of range 0..10080 (7 days)")
+		}
+		if b.OnSeverity == 0 && (len(b.Categories) > 0 || (b.Address != "" && b.Address != "none") || b.AddressMinutes != 0) {
+			v.warn(pp+"/block", "sec.block_off", "blocking settings have no effect while block.on_severity is 0")
+		}
+	}
+	if n := len(v.c.Security.IPSProfiles); n > MaxIPSProfiles {
+		v.err(ptr("security", "ips_profiles"), "sec.ips_profiles_max", "at most %d IPS profiles (%d defined)", MaxIPSProfiles, n)
+	}
+	for i, c := range v.c.Security.BlockExceptions {
+		if _, err := netip.ParsePrefix(c); err != nil {
+			if _, err2 := netip.ParseAddr(c); err2 != nil {
+				v.err(ptr("security", "block_exceptions", i), "sec.block_exception", "%q is not an address or network (CIDR)", c)
+			}
+		}
 	}
 	seen = map[string]int{}
 	for i, p := range v.c.Security.CaptureProfiles {

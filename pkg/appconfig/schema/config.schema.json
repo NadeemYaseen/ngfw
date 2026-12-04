@@ -128,6 +128,42 @@
         "role"
       ]
     },
+    "AlertBlock": {
+      "properties": {
+        "on_severity": {
+          "type": "integer",
+          "maximum": 4,
+          "minimum": 0,
+          "description": "Block the flow on alerts with severity \u003c= this (1 = highest); 0 = no blocking"
+        },
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Only alerts in these categories block; empty = all"
+        },
+        "address": {
+          "type": "string",
+          "enum": [
+            "",
+            "none",
+            "source",
+            "destination",
+            "both"
+          ],
+          "description": "Also block this address of the alert: none (default), source, destination or both"
+        },
+        "address_minutes": {
+          "type": "integer",
+          "maximum": 10080,
+          "minimum": 0,
+          "description": "How long an address stays blocked in minutes; 0 = 60"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
     "AppObject": {
       "properties": {
         "name": {
@@ -821,6 +857,9 @@
           },
           "type": "array",
           "description": "Managed-ruleset SIDs that stay alert rules (exceptions to drop_on_severity and drop_sids)"
+        },
+        "block": {
+          "$ref": "#/$defs/AlertBlock"
         }
       },
       "additionalProperties": false,
@@ -1719,6 +1758,13 @@
         },
         "control_plane": {
           "$ref": "#/$defs/ControlPlane"
+        },
+        "block_exceptions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Networks (CIDR) that alert-driven blocking never blocks"
         }
       },
       "additionalProperties": false,

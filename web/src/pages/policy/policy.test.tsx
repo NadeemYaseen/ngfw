@@ -456,6 +456,49 @@ describe('Policy pages', () => {
     expect(patches[0]).toEqual([{ op: 'add', path: '/security/ips_fail_closed', value: true }])
   })
 
+  it('sets alert-driven blocking on a profile and block exceptions', async () => {
+    const patches = setup(true, true, {
+      security: { ips_profiles: [{ name: 'watch', mode: 'ids' }] },
+    })
+    const user = userEvent.setup()
+    renderAt('/policy/profiles')
+    await user.click(await screen.findByRole('button', { name: 'Edit watch' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByLabelText('Also block an address')).not.toBeInTheDocument()
+    await user.selectOptions(within(dialog).getByLabelText('Block on alerts'), '2')
+    await user.selectOptions(within(dialog).getByLabelText('Also block an address'), 'source')
+    const minutes = within(dialog).getByLabelText('Address blocked for (minutes)')
+    await user.clear(minutes)
+    await user.type(minutes, '0')
+    const saveBtn = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    expect(saveBtn).toBeDisabled()
+    await user.clear(minutes)
+    await user.type(minutes, '120')
+    await user.click(saveBtn)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0][1]).toEqual({
+      op: 'replace',
+      path: '/security/ips_profiles/0',
+      value: {
+        name: 'watch',
+        mode: 'ids',
+        block: { on_severity: 2, address: 'source', address_minutes: 120 },
+      },
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const never = screen.getByLabelText('Never block')
+    await user.type(never, '10.0.0.0/8, bad')
+    const saveExc = screen.getAllByRole('button', { name: 'Save to candidate' }).at(-1)!
+    expect(saveExc).toBeDisabled()
+    await user.clear(never)
+    await user.type(never, '10.0.0.0/8, 192.0.2.10')
+    await user.click(saveExc)
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual([
+      { op: 'add', path: '/security/block_exceptions', value: ['10.0.0.0/8', '192.0.2.10'] },
+    ])
+  })
+
   it('lists IPS profiles and keeps a referenced one from deletion', async () => {
     const used = {
       ...policy,

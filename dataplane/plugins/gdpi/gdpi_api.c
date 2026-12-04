@@ -8,6 +8,8 @@
 #include <vlibapi/api.h>
 #include <vlibmemory/api.h>
 #include <vnet/interface.h>
+#include <vnet/ip/ip_types_api.h>
+#include <vnet/ip/ip_format_fns.h>
 
 #include <gdpi/gdpi.h>
 #include <gdpi/gdpi.api_enum.h>
@@ -162,7 +164,7 @@ vl_api_gdpi_ips_policy_set_t_handler (vl_api_gdpi_ips_policy_set_t *mp)
   u8 *modes = 0;
   vec_add (modes, mp->modes, n);
   if (gdpi_ips_policy_set (&gdpi_main, ntohl (mp->sw_if_index), mp->is_output, mp->is_add,
-			   ntohl (mp->acl_index), modes, &err))
+			   ntohl (mp->acl_index), modes, 0 /* no profiles */, &err))
     {
       rv = VNET_API_ERROR_INVALID_VALUE;
       clib_error_report (err);
@@ -197,6 +199,116 @@ vl_api_gdpi_ips_policy_dump_t_handler (vl_api_gdpi_ips_policy_dump_t *mp)
 	  clib_memcpy (rmp->modes, p->modes, n);
 	vl_api_send_msg (reg, (u8 *) rmp);
       }
+}
+
+static void
+vl_api_gdpi_ips_policy_set_v2_t_handler (vl_api_gdpi_ips_policy_set_v2_t *mp)
+{
+  vl_api_gdpi_ips_policy_set_v2_reply_t *rmp;
+  clib_error_t *err = 0;
+  int rv = 0;
+  VALIDATE_SW_IF_INDEX (mp);
+  u32 n = ntohl (mp->n_entries);
+  u8 *modes = 0, *profiles = 0;
+  for (u32 i = 0; i < n; i++)
+    {
+      vec_add1 (modes, mp->entries[i].mode);
+      vec_add1 (profiles, mp->entries[i].profile);
+    }
+  if (gdpi_ips_policy_set (&gdpi_main, ntohl (mp->sw_if_index), mp->is_output, mp->is_add,
+			   ntohl (mp->acl_index), modes, profiles, &err))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  vec_free (modes);
+  vec_free (profiles);
+  BAD_SW_IF_INDEX_LABEL;
+  REPLY_MACRO (VL_API_GDPI_IPS_POLICY_SET_V2_REPLY);
+}
+
+static void
+vl_api_gdpi_ips_policy_v2_dump_t_handler (vl_api_gdpi_ips_policy_v2_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  for (int dir = 0; dir < 2; dir++)
+    for (u32 i = 0; i < vec_len (gdpi_main.ips[dir]); i++)
+      {
+	gdpi_ips_t *p = &gdpi_main.ips[dir][i];
+	if (p->acl_index == ~0)
+	  continue;
+	u32 n = vec_len (p->modes);
+	u32 size = sizeof (vl_api_gdpi_ips_policy_v2_details_t) + n * sizeof (vl_api_gdpi_ips_entry_t);
+	vl_api_gdpi_ips_policy_v2_details_t *rmp = vl_msg_api_alloc (size);
+	clib_memset (rmp, 0, size);
+	rmp->_vl_msg_id = htons (VL_API_GDPI_IPS_POLICY_V2_DETAILS + gdpi_main.msg_id_base);
+	rmp->context = mp->context;
+	rmp->sw_if_index = htonl (i);
+	rmp->is_output = dir;
+	rmp->acl_index = htonl (p->acl_index);
+	rmp->n_entries = htonl (n);
+	for (u32 k = 0; k < n; k++)
+	  {
+	    rmp->entries[k].mode = p->modes[k];
+	    rmp->entries[k].profile = k < vec_len (p->profiles) ? p->profiles[k] : GDPI_PROFILE_NONE;
+	  }
+	vl_api_send_msg (reg, (u8 *) rmp);
+      }
+}
+
+/* Not mp-safe on purpose: the barrier lets the handler change the workers' flow tables. */
+static void
+vl_api_gdpi_flow_block_t_handler (vl_api_gdpi_flow_block_t *mp)
+{
+  vl_api_gdpi_flow_block_reply_t *rmp;
+  int rv = 0;
+  ip4_address_t src, dst;
+  u8 found = 0, profile = GDPI_PROFILE_NONE, blocked;
+  ip4_address_decode (mp->src, &src);
+  ip4_address_decode (mp->dst, &dst);
+  blocked = gdpi_flow_block (&gdpi_main, src, dst, mp->src_port /* network order */,
+			     mp->dst_port, mp->proto, clib_net_to_host_u64 (mp->profile_mask),
+			     &found, &profile);
+  REPLY_MACRO2 (VL_API_GDPI_FLOW_BLOCK_REPLY, ({
+		  rmp->found = found;
+		  rmp->blocked = blocked;
+		  rmp->profile = profile;
+		}));
+}
+
+static void
+vl_api_gdpi_addr_block_t_handler (vl_api_gdpi_addr_block_t *mp)
+{
+  vl_api_gdpi_addr_block_reply_t *rmp;
+  int rv = 0;
+  ip4_address_t a;
+  ip4_address_decode (mp->addr, &a);
+  if (a.as_u32 == 0)
+    rv = VNET_API_ERROR_INVALID_VALUE;
+  else
+    gdpi_addr_block (&gdpi_main, a, mp->is_add);
+  REPLY_MACRO (VL_API_GDPI_ADDR_BLOCK_REPLY);
+}
+
+static void
+vl_api_gdpi_addr_block_dump_t_handler (vl_api_gdpi_addr_block_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  hash_pair_t *hp;
+  hash_foreach_pair (hp, gdpi_main.blocked_addrs, ({
+		       vl_api_gdpi_addr_block_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp));
+		       clib_memset (rmp, 0, sizeof (*rmp));
+		       rmp->_vl_msg_id =
+			 htons (VL_API_GDPI_ADDR_BLOCK_DETAILS + gdpi_main.msg_id_base);
+		       rmp->context = mp->context;
+		       ip4_address_t a = { .as_u32 = (u32) hp->key };
+		       ip4_address_encode (&a, rmp->addr);
+		       vl_api_send_msg (reg, (u8 *) rmp);
+		     }));
 }
 
 #include <gdpi/gdpi.api.c>

@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { analytics } from '../../api/endpoints'
-import { useInspection } from '../../api/hooks'
-import type { AnalyticsAlertDetail, Inspection } from '../../api/types'
+import { useBlocks, useInspection, useUnblock } from '../../api/hooks'
+import type { AnalyticsAlertDetail, BlockedAddress, BlockedFlow, Inspection } from '../../api/types'
 import {
   Alert,
   Badge,
@@ -19,6 +19,7 @@ import {
 } from '../../design/components'
 import type { Column } from '../../design/components'
 import { formatNumber, t } from '../../i18n'
+import { useCanEdit } from '../network/shared'
 import { errorMessage } from '../system/util'
 import { endpoint, formatDateTimeMs, useFilters, WindowSelect } from './common'
 
@@ -116,6 +117,7 @@ export function Threats() {
         </div>
       </Card>
       <InspectionCard />
+      <BlockedCard />
       {q.isError && (
         <Alert tone="info" title={t('dashboard.unavailableTitle')}>
           {errorMessage(q.error)}
@@ -229,6 +231,104 @@ function InspectionCard() {
           </>
         )}
       </dl>
+    </Card>
+  )
+}
+
+/** Alert-driven blocking (ADR-0054): blocked addresses with an unblock button, and the latest
+ *  connections alerts blocked. Shown once something was blocked. */
+function BlockedCard() {
+  const q = useBlocks(true)
+  const unblock = useUnblock()
+  const canEdit = useCanEdit()
+  const d = q.data
+  if (!d || (d.addresses.length === 0 && d.flows.length === 0 && d.stats.considered === 0))
+    return null
+  const addrCols: Column<BlockedAddress>[] = [
+    {
+      id: 'addr',
+      header: t('clients.address'),
+      accessor: (a) => a.addr,
+      cell: (a) => <span className="mono">{a.addr}</span>,
+    },
+    {
+      id: 'until',
+      header: t('threats.until'),
+      accessor: (a) => a.until,
+      cell: (a) => formatDateTimeMs(Date.parse(a.until)),
+      width: 170,
+    },
+    { id: 'profile', header: t('threats.profile'), accessor: (a) => a.profile },
+    { id: 'sig', header: t('table.signature'), accessor: (a) => a.signature },
+    {
+      id: 'ops',
+      header: t('table.action'),
+      accessor: () => '',
+      cell: (a) =>
+        canEdit && (
+          <Button
+            size="sm"
+            onClick={() => unblock.mutate(a.addr)}
+            disabled={unblock.isPending}
+            aria-label={t('threats.unblockNamed', { addr: a.addr })}
+          >
+            {t('threats.unblock')}
+          </Button>
+        ),
+    },
+  ]
+  const flowCols: Column<BlockedFlow>[] = [
+    {
+      id: 'at',
+      header: t('table.time'),
+      accessor: (f) => f.at,
+      cell: (f) => <span className="mono">{formatDateTimeMs(Date.parse(f.at))}</span>,
+      width: 170,
+    },
+    {
+      id: 'sev',
+      header: t('table.severity'),
+      accessor: (f) => f.severity,
+      cell: (f) => <SeverityBadge severity={severityFromSuricata(f.severity)} />,
+      width: 100,
+    },
+    {
+      id: 'flow',
+      header: t('threats.flow'),
+      accessor: (f) => f.src,
+      cell: (f) => (
+        <span className="mono">
+          {f.proto} {f.src} → {f.dst}
+        </span>
+      ),
+    },
+    { id: 'profile', header: t('threats.profile'), accessor: (f) => f.profile },
+    { id: 'sig', header: t('table.signature'), accessor: (f) => f.signature },
+  ]
+  return (
+    <Card title={t('threats.blocked')} subtitle={t('threats.blockedSub')}>
+      <p>
+        {t('threats.blockStats', {
+          blocked: formatNumber(d.stats.flows_blocked),
+          notFound: formatNumber(d.stats.not_found),
+          exceptions: formatNumber(d.stats.exceptions),
+        })}
+      </p>
+      {unblock.isError && <Alert tone="danger">{errorMessage(unblock.error)}</Alert>}
+      <DataTable
+        columns={addrCols}
+        rows={d.addresses}
+        rowKey={(a) => a.addr}
+        caption={t('threats.blockedAddresses')}
+        emptyMessage={t('threats.noBlockedAddresses')}
+      />
+      <DataTable
+        columns={flowCols}
+        rows={d.flows}
+        rowKey={(f) => `${f.at}-${f.src}-${f.dst}`}
+        caption={t('threats.blockedFlows')}
+        emptyMessage={t('threats.noBlockedFlows')}
+      />
     </Card>
   )
 }

@@ -13,14 +13,19 @@ import (
 
 // RPCService defines RPC service gdpi.
 type RPCService interface {
+	GdpiAddrBlock(ctx context.Context, in *GdpiAddrBlock) (*GdpiAddrBlockReply, error)
+	GdpiAddrBlockDump(ctx context.Context, in *GdpiAddrBlockDump) (RPCService_GdpiAddrBlockDumpClient, error)
 	GdpiAppPolicyDump(ctx context.Context, in *GdpiAppPolicyDump) (RPCService_GdpiAppPolicyDumpClient, error)
 	GdpiAppPolicySet(ctx context.Context, in *GdpiAppPolicySet) (*GdpiAppPolicySetReply, error)
 	GdpiAppRuleDump(ctx context.Context, in *GdpiAppRuleDump) (RPCService_GdpiAppRuleDumpClient, error)
 	GdpiAppRuleSet(ctx context.Context, in *GdpiAppRuleSet) (*GdpiAppRuleSetReply, error)
 	GdpiEnableDisable(ctx context.Context, in *GdpiEnableDisable) (*GdpiEnableDisableReply, error)
+	GdpiFlowBlock(ctx context.Context, in *GdpiFlowBlock) (*GdpiFlowBlockReply, error)
 	GdpiInterfaceDump(ctx context.Context, in *GdpiInterfaceDump) (RPCService_GdpiInterfaceDumpClient, error)
 	GdpiIpsPolicyDump(ctx context.Context, in *GdpiIpsPolicyDump) (RPCService_GdpiIpsPolicyDumpClient, error)
 	GdpiIpsPolicySet(ctx context.Context, in *GdpiIpsPolicySet) (*GdpiIpsPolicySetReply, error)
+	GdpiIpsPolicySetV2(ctx context.Context, in *GdpiIpsPolicySetV2) (*GdpiIpsPolicySetV2Reply, error)
+	GdpiIpsPolicyV2Dump(ctx context.Context, in *GdpiIpsPolicyV2Dump) (RPCService_GdpiIpsPolicyV2DumpClient, error)
 }
 
 type serviceClient struct {
@@ -29,6 +34,58 @@ type serviceClient struct {
 
 func NewServiceClient(conn api.Connection) RPCService {
 	return &serviceClient{conn}
+}
+
+func (c *serviceClient) GdpiAddrBlock(ctx context.Context, in *GdpiAddrBlock) (*GdpiAddrBlockReply, error) {
+	out := new(GdpiAddrBlockReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiAddrBlockDump(ctx context.Context, in *GdpiAddrBlockDump) (RPCService_GdpiAddrBlockDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GdpiAddrBlockDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GdpiAddrBlockDumpClient interface {
+	Recv() (*GdpiAddrBlockDetails, error)
+	api.Stream
+}
+
+type serviceClient_GdpiAddrBlockDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GdpiAddrBlockDumpClient) Recv() (*GdpiAddrBlockDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GdpiAddrBlockDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
 }
 
 func (c *serviceClient) GdpiAppPolicyDump(ctx context.Context, in *GdpiAppPolicyDump) (RPCService_GdpiAppPolicyDumpClient, error) {
@@ -144,6 +201,15 @@ func (c *serviceClient) GdpiEnableDisable(ctx context.Context, in *GdpiEnableDis
 	return out, api.RetvalToVPPApiError(out.Retval)
 }
 
+func (c *serviceClient) GdpiFlowBlock(ctx context.Context, in *GdpiFlowBlock) (*GdpiFlowBlockReply, error) {
+	out := new(GdpiFlowBlockReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
 func (c *serviceClient) GdpiInterfaceDump(ctx context.Context, in *GdpiInterfaceDump) (RPCService_GdpiInterfaceDumpClient, error) {
 	stream, err := c.conn.NewStream(ctx)
 	if err != nil {
@@ -237,4 +303,56 @@ func (c *serviceClient) GdpiIpsPolicySet(ctx context.Context, in *GdpiIpsPolicyS
 		return nil, err
 	}
 	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiIpsPolicySetV2(ctx context.Context, in *GdpiIpsPolicySetV2) (*GdpiIpsPolicySetV2Reply, error) {
+	out := new(GdpiIpsPolicySetV2Reply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiIpsPolicyV2Dump(ctx context.Context, in *GdpiIpsPolicyV2Dump) (RPCService_GdpiIpsPolicyV2DumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GdpiIpsPolicyV2DumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GdpiIpsPolicyV2DumpClient interface {
+	Recv() (*GdpiIpsPolicyV2Details, error)
+	api.Stream
+}
+
+type serviceClient_GdpiIpsPolicyV2DumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GdpiIpsPolicyV2DumpClient) Recv() (*GdpiIpsPolicyV2Details, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GdpiIpsPolicyV2Details:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
 }

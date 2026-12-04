@@ -158,6 +158,19 @@ export interface IPSProfile {
   enable_sids?: number[]
   drop_sids?: number[]
   alert_sids?: number[]
+  /** Alert-driven blocking (ADR-0054): an alert blocks the rest of its flow in the data plane. */
+  block?: AlertBlock
+}
+
+/** ips_profiles[].block: which alerts block their flow, and which address they also block. */
+export interface AlertBlock {
+  /** Block on alerts with severity <= this (1 = highest); 0 or absent = off. */
+  on_severity?: number
+  /** Only alerts in these Suricata categories (classtype descriptions) block; empty = all. */
+  categories?: string[]
+  address?: '' | 'none' | 'source' | 'destination' | 'both'
+  /** How long an address stays blocked; absent = 60 minutes. */
+  address_minutes?: number
 }
 
 /** security.feeds[]: threat feeds; type suricata-rules feeds the ruleset manager (ADR-0037). */
@@ -228,6 +241,8 @@ export interface ApplianceConfig {
     ips_fail_closed?: boolean
     /** When inline inspection is overloaded: forward uninspected (true) or drop (default). */
     ips_fail_open_busy?: boolean
+    /** Networks (CIDR) alert-driven blocking never blocks (ADR-0054). */
+    block_exceptions?: string[]
     capture_profiles?: Array<{ name: string }>
     /** Control-plane policing (ADR-0041); on by default at 10000 pps. */
     control_plane?: { disabled?: boolean; rate_pps?: number }

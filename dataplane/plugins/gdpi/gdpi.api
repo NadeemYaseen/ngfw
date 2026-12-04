@@ -4,8 +4,9 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.3.0";
+option version = "0.4.0";
 import "vnet/interface_types.api";
+import "vnet/ip/ip_types.api";
 
 /** \\brief Inspect both directions of traffic through an interface (ip4-unicast + ip4-output). */
 autoreply define gdpi_enable_disable
@@ -124,4 +125,91 @@ define gdpi_app_policy_details
   bool is_output;
   u32 n_segments;
   vl_api_gdpi_segment_t segments[n_segments];
+};
+
+/** \\brief One ACL entry's inspection (ADR-0038) and IPS profile (ADR-0054).
+    @param mode - 0 not inspected, 1 copy, 2 inline
+    @param profile - the profile's position in the agent's list (0..63), 255 none */
+typedef gdpi_ips_entry
+{
+  u8 mode;
+  u8 profile;
+};
+
+/** \\brief gdpi_ips_policy_set with the IPS profile of each entry, so alerts can block flows of
+    the profiles that ask for it (gdpi_flow_block). Replaces gdpi_ips_policy_set. */
+autoreply define gdpi_ips_policy_set_v2
+{
+  u32 client_index;
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  bool is_output;
+  bool is_add;
+  u32 acl_index;
+  u32 n_entries;
+  vl_api_gdpi_ips_entry_t entries[n_entries];
+};
+
+define gdpi_ips_policy_v2_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gdpi_ips_policy_v2_details
+{
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  bool is_output;
+  u32 acl_index;
+  u32 n_entries;
+  vl_api_gdpi_ips_entry_t entries[n_entries];
+};
+
+/** \\brief Block the flow with this 5-tuple (either direction) if its IPS profile is in
+    profile_mask (bit n = profile n): its packets are dropped from now on (ADR-0054).
+    @param src_port, dst_port - host order; 0 for ICMP */
+define gdpi_flow_block
+{
+  u32 client_index;
+  u32 context;
+  vl_api_ip4_address_t src;
+  vl_api_ip4_address_t dst;
+  u16 src_port;
+  u16 dst_port;
+  u8 proto;
+  u64 profile_mask;
+};
+
+/** \\brief found - gdpi tracks the flow; blocked - it is blocked (now or before);
+    profile - its IPS profile (255 none) */
+define gdpi_flow_block_reply
+{
+  u32 context;
+  i32 retval;
+  bool found;
+  bool blocked;
+  u8 profile;
+};
+
+/** \\brief Add or remove a blocked address: flows with it as an endpoint are dropped (ADR-0054);
+    removing it lets the flows it blocked pass again. The agent owns expiry. */
+autoreply define gdpi_addr_block
+{
+  u32 client_index;
+  u32 context;
+  vl_api_ip4_address_t addr;
+  bool is_add;
+};
+
+define gdpi_addr_block_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gdpi_addr_block_details
+{
+  u32 context;
+  vl_api_ip4_address_t addr;
 };

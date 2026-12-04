@@ -154,6 +154,66 @@ describe('Explorers', () => {
     )
   })
 
+  it('lists addresses alerts blocked and unblocks one', async () => {
+    let addresses = [
+      {
+        addr: '203.0.113.66',
+        since: '2026-12-04T10:00:00Z',
+        until: '2026-12-04T11:00:00Z',
+        profile: 'guard',
+        signature: 'ET MALWARE beacon',
+        sid: 2030001,
+      },
+    ]
+    const { calls } = mockApi({
+      ...base,
+      'GET /api/v1/analytics/alerts': () => json({ alerts: [] }),
+      'GET /api/v1/security/blocks': () =>
+        json({
+          addresses,
+          flows: [
+            {
+              at: '2026-12-04T10:00:00Z',
+              proto: 'TCP',
+              src: '10.20.0.5:51000',
+              dst: '203.0.113.66:443',
+              profile: 'guard',
+              signature: 'ET MALWARE beacon',
+              sid: 2030001,
+              severity: 1,
+            },
+          ],
+          stats: {
+            considered: 3,
+            flows_blocked: 1,
+            not_found: 2,
+            other_profile: 0,
+            duplicates: 0,
+            exceptions: 0,
+            dropped: 0,
+            errors: 0,
+          },
+          at: '2026-12-04T10:01:00Z',
+        }),
+      'POST /api/v1/security/blocks/unblock': () => {
+        addresses = []
+        return new Response(null, { status: 204 })
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/threats')
+    expect(await screen.findByText('Blocked by alerts')).toBeInTheDocument()
+    expect(screen.getByText('TCP 10.20.0.5:51000 → 203.0.113.66:443')).toBeInTheDocument()
+    expect(screen.getByText(/1 connections blocked; 2 alerts for traffic/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Unblock 203.0.113.66' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === '/api/v1/security/blocks/unblock')?.body).toEqual({
+        addr: '203.0.113.66',
+      }),
+    )
+    expect(await screen.findByText('No address is blocked.')).toBeInTheDocument()
+  })
+
   it('drills from a client into its sessions', async () => {
     const { calls } = mockApi({
       ...base,

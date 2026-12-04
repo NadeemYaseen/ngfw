@@ -27,6 +27,11 @@ Fixes and additions since 0.0.1, collected as they are made:
 - **New: CPU isolation and NUMA placement.** The data plane's worker threads run on the CPUs
   next to the ports and, after a reboot, the kernel keeps other work off them. The update to
   0.0.2 asks for that reboot.
+- **New: blocking on alerts.** In Detect mode an IPS profile can now block: an alert of the
+  chosen severity drops the rest of its connection in the data plane and can block the
+  attacker's address for a while, with an exception list, an unblock button on the Threats page
+  and an audit record for every block (guide 8.3). Applies to IPv4 traffic through inspected
+  interfaces.
 
 ## 0.0.1 — first release (December 2026)
 

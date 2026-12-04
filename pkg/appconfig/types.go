@@ -433,6 +433,9 @@ type Security struct {
 	// ControlPlane limits the traffic the data plane hands to the appliance's own services (DNS,
 	// DHCP, routing protocols, VPN key exchange): control-plane policing (FW-06, ADR-0041).
 	ControlPlane ControlPlane `json:"control_plane,omitzero"`
+	// BlockExceptions are never blocked by alerts (ADR-0054): no flow with an endpoint in them,
+	// no such address. The appliance's own addresses are always exceptions.
+	BlockExceptions []string `json:"block_exceptions,omitempty" jsonschema:"description=Networks (CIDR) that alert-driven blocking never blocks"`
 }
 
 // ControlPlane is control-plane policing: one rate limit on all traffic to the appliance's own
@@ -460,7 +463,30 @@ type IPSProfile struct {
 	EnableSIDs  []uint32 `json:"enable_sids,omitempty" jsonschema:"description=Managed-ruleset SIDs to load although the feed ships them disabled"`
 	DropSIDs    []uint32 `json:"drop_sids,omitempty" jsonschema:"description=Managed-ruleset SIDs to turn into drop rules (ips mode)"`
 	AlertSIDs   []uint32 `json:"alert_sids,omitempty" jsonschema:"description=Managed-ruleset SIDs that stay alert rules (exceptions to drop_on_severity and drop_sids)"`
+	// Block is alert-driven blocking (ADR-0054): in ids mode, an alert on a flow of this profile
+	// blocks the rest of the flow, and optionally an address, in the data plane.
+	Block AlertBlock `json:"block,omitzero"`
 }
+
+// AlertBlock is a profile's alert-driven blocking (ADR-0054).
+type AlertBlock struct {
+	// OnSeverity blocks on alerts of this Suricata severity or higher (1 = highest); 0 = off.
+	OnSeverity int `json:"on_severity,omitempty" jsonschema:"minimum=0,maximum=4,description=Block the flow on alerts with severity <= this (1 = highest); 0 = no blocking"`
+	// Categories, when set, limit blocking to alerts of these Suricata classtype descriptions.
+	Categories []string `json:"categories,omitempty" jsonschema:"description=Only alerts in these categories block; empty = all"`
+	// Address also blocks an address of the alerting packet: none (the flow only), source,
+	// destination or both.
+	Address string `json:"address,omitempty" jsonschema:"enum=,enum=none,enum=source,enum=destination,enum=both,description=Also block this address of the alert: none (default)\\, source\\, destination or both"`
+	// AddressMinutes is how long an address stays blocked; 0 = the default (60).
+	AddressMinutes int `json:"address_minutes,omitempty" jsonschema:"minimum=0,maximum=10080,description=How long an address stays blocked in minutes; 0 = 60"`
+}
+
+// DefaultBlockMinutes is how long an alert blocks an address when the profile does not say.
+const DefaultBlockMinutes = 60
+
+// MaxIPSProfiles is the most IPS profiles: the data plane identifies a flow's profile by its
+// position in a 64-bit mask (ADR-0054).
+const MaxIPSProfiles = 64
 
 // CaptureProfile defines what to capture for forensic storage; referenced from policy rules.
 type CaptureProfile struct {

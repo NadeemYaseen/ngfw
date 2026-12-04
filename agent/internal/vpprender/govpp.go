@@ -702,15 +702,23 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		if err != nil {
 			return err
 		}
-		req := &gdpi.GdpiIpsPolicySet{SwIfIndex: sw, IsOutput: op.AppKey.Output, IsAdd: op.Kind == OpSetIPSPolicy}
+		// v2 carries each entry's IPS profile (ADR-0054).
+		req := &gdpi.GdpiIpsPolicySetV2{SwIfIndex: sw, IsOutput: op.AppKey.Output, IsAdd: op.Kind == OpSetIPSPolicy}
 		if op.Kind == OpSetIPSPolicy {
 			idx, ok := g.aclIndex(op.IPSPolicy.ACL)
 			if !ok {
 				return fmt.Errorf("ips policy: acl %s not in VPP", op.IPSPolicy.ACL)
 			}
-			req.ACLIndex, req.Modes = idx, op.IPSPolicy.Modes
+			req.ACLIndex = idx
+			for k, m := range op.IPSPolicy.Modes {
+				p := NoProfile
+				if k < len(op.IPSPolicy.Profiles) {
+					p = op.IPSPolicy.Profiles[k]
+				}
+				req.Entries = append(req.Entries, gdpi.GdpiIpsEntry{Mode: m, Profile: p})
+			}
 		}
-		if _, err := gdpi.NewServiceClient(g.conn).GdpiIpsPolicySet(ctx, req); err != nil {
+		if _, err := gdpi.NewServiceClient(g.conn).GdpiIpsPolicySetV2(ctx, req); err != nil {
 			return fmt.Errorf("gdpi ips policy %s: %w", op.AppKey.Interface, err)
 		}
 		return nil
@@ -1639,15 +1647,15 @@ type ipsFail struct{ closed, busyOpen bool }
 
 // dumpIPSPolicy reads gdpi's per-rule inspection policies (ADR-0038).
 func (g *GoVPP) dumpIPSPolicy(ctx context.Context, st *State) error {
-	ps, err := dumpOptional(func() ([]*gdpi.GdpiIpsPolicyDetails, error) {
-		s, err := gdpi.NewServiceClient(g.conn).GdpiIpsPolicyDump(ctx, &gdpi.GdpiIpsPolicyDump{})
+	ps, err := dumpOptional(func() ([]*gdpi.GdpiIpsPolicyV2Details, error) {
+		s, err := gdpi.NewServiceClient(g.conn).GdpiIpsPolicyV2Dump(ctx, &gdpi.GdpiIpsPolicyV2Dump{})
 		if err != nil {
 			return nil, err
 		}
 		return collect(s.Recv)
 	})
 	if err != nil {
-		return fmt.Errorf("gdpi_ips_policy_dump: %w", err)
+		return fmt.Errorf("gdpi_ips_policy_v2_dump: %w", err)
 	}
 	g.mu.Lock()
 	tagOf := make(map[uint32]string, len(g.acls))
@@ -1664,7 +1672,12 @@ func (g *GoVPP) dumpIPSPolicy(ctx context.Context, st *State) error {
 		if tag == "" {
 			tag = fmt.Sprintf("(foreign acl %d)", p.ACLIndex)
 		}
-		st.IPSPolicy[AppPolicyKey{Interface: n, Output: p.IsOutput}] = IPSPolicy{ACL: tag, Modes: slices.Clone(p.Modes)}
+		pol := IPSPolicy{ACL: tag}
+		for _, e := range p.Entries {
+			pol.Modes = append(pol.Modes, e.Mode)
+			pol.Profiles = append(pol.Profiles, e.Profile)
+		}
+		st.IPSPolicy[AppPolicyKey{Interface: n, Output: p.IsOutput}] = pol
 	}
 	return nil
 }
@@ -2262,4 +2275,73 @@ func (g *GoVPP) Capture(ctx context.Context, iface string, host netip.Addr, maxP
 		return nil, err
 	}
 	return os.ReadFile(path)
+}
+
+// Alert-driven blocking (ADR-0054). Each call stops VPP's workers briefly (the gdpi handlers
+// are not mp-safe): the caller rate-limits.
+
+// FlowBlock blocks the flow with this 5-tuple (either direction) in gdpi if its IPS profile is
+// in mask. It returns whether gdpi tracks the flow, whether it is now blocked and its profile
+// (NoProfile for none).
+func (g *GoVPP) FlowBlock(ctx context.Context, proto uint8, src, dst netip.Addr, sport, dport uint16, mask uint64) (found, blocked bool, profile uint8, err error) {
+	if !src.Is4() || !dst.Is4() {
+		return false, false, NoProfile, fmt.Errorf("flow block: IPv4 only")
+	}
+	r, err := gdpi.NewServiceClient(g.conn).GdpiFlowBlock(ctx, &gdpi.GdpiFlowBlock{Src: src.As4(), Dst: dst.As4(), SrcPort: sport, DstPort: dport, Proto: proto, ProfileMask: mask})
+	if err != nil {
+		return false, false, NoProfile, fmt.Errorf("gdpi_flow_block: %w", err)
+	}
+	return r.Found, r.Blocked, r.Profile, nil
+}
+
+// AddrBlock adds or removes a blocked IPv4 address in gdpi.
+func (g *GoVPP) AddrBlock(ctx context.Context, a netip.Addr, add bool) error {
+	if !a.Is4() {
+		return fmt.Errorf("address block: IPv4 only")
+	}
+	if _, err := gdpi.NewServiceClient(g.conn).GdpiAddrBlock(ctx, &gdpi.GdpiAddrBlock{Addr: a.As4(), IsAdd: add}); err != nil {
+		return fmt.Errorf("gdpi_addr_block %s: %w", a, err)
+	}
+	return nil
+}
+
+// AddrBlocks lists the addresses gdpi blocks.
+func (g *GoVPP) AddrBlocks(ctx context.Context) ([]netip.Addr, error) {
+	s, err := gdpi.NewServiceClient(g.conn).GdpiAddrBlockDump(ctx, &gdpi.GdpiAddrBlockDump{})
+	if err != nil {
+		return nil, fmt.Errorf("gdpi_addr_block_dump: %w", err)
+	}
+	ds, err := collect(s.Recv)
+	if err != nil {
+		return nil, fmt.Errorf("gdpi_addr_block_dump: %w", err)
+	}
+	out := make([]netip.Addr, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, netip.AddrFrom4(d.Addr))
+	}
+	return out, nil
+}
+
+// OwnAddresses are the IPv4 addresses of VPP's interfaces, configured or learned by DHCP or
+// PPPoE: alert-driven blocking never blocks them.
+func (g *GoVPP) OwnAddresses(ctx context.Context) ([]netip.Addr, error) {
+	g.mu.RLock()
+	idx := slices.Collect(maps.Keys(g.names))
+	g.mu.RUnlock()
+	ipc := ip.NewServiceClient(g.conn)
+	var out []netip.Addr
+	for _, sw := range idx {
+		as, err := ipc.IPAddressDump(ctx, &ip.IPAddressDump{SwIfIndex: sw})
+		if err != nil {
+			return nil, err
+		}
+		addrs, err := collect(as.Recv)
+		if err != nil {
+			return nil, fmt.Errorf("ip_address_dump: %w", err)
+		}
+		for _, a := range addrs {
+			out = append(out, fromPrefix(ip_types.Prefix(a.Prefix)).Addr())
+		}
+	}
+	return out, nil
 }

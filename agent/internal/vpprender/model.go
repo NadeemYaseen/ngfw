@@ -495,7 +495,7 @@ func (s *State) Clone() *State {
 	}
 	c.IPS.Enabled, c.IPS.Memif, c.IPS.FailClosed, c.IPS.BusyFailOpen = s.IPS.Enabled, s.IPS.Memif, s.IPS.FailClosed, s.IPS.BusyFailOpen
 	for k, v := range s.IPSPolicy {
-		c.IPSPolicy[k] = IPSPolicy{ACL: v.ACL, Modes: slices.Clone(v.Modes)}
+		c.IPSPolicy[k] = IPSPolicy{ACL: v.ACL, Modes: slices.Clone(v.Modes), Profiles: slices.Clone(v.Profiles)}
 	}
 	for k, v := range s.IPS.Steer {
 		c.IPS.Steer[k] = v

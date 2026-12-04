@@ -45,7 +45,7 @@ format_gdpi_trace (u8 *s, va_list *args)
   _ (TABLE_FULL, table_full, WARN, "flow table full, not tracked")                                \
   _ (NOT_IP4_L4, not_ip4_l4, INFO, "not TCP/UDP/ICMP or a non-first fragment")                  \
   _ (HANDOFF, handoff, INFO, "packets handed off to the flow's owner thread")                   \
-  _ (BLOCKED, blocked, INFO, "packets of flows blocked by application control")                \
+  _ (BLOCKED, blocked, INFO, "packets of blocked flows (application, alert or address)")       \
   _ (CONGESTION_DROP, congestion_drop, ERROR, "handoff queue full, packet dropped")
 
 typedef enum
@@ -102,9 +102,9 @@ gdpi_done (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol
 	   u32 *exported)
 {
   gdpi_finish (pt, f, p, gave_up);
-  if (gdpi_policy_blocks (&gdpi_main, f))
+  if (!f->blocked && gdpi_policy_blocks (&gdpi_main, f))
     {
-      f->blocked = 1;
+      f->blocked = GDPI_BLOCK_APP;
       pt->blocked++;
     }
   gdpi_export_flow (vm, pt, f);
@@ -226,7 +226,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  f->first_sw_if = vnet_buffer (b0)->sw_if_index[is_output ? VLIB_TX : VLIB_RX];
 	  f->first_output = is_output;
 	  f->session_id = ((u64) vm->thread_index << 56) | (++pt->next_session & ((1ULL << 56) - 1));
-	  f->ips_mode = gdpi_ips_mode (gm, f);
+	  gdpi_ips_decide (gm, f);
 	  f->nf = ndpi_flow_malloc (SIZEOF_FLOW_STRUCT);
 	  if (f->nf)
 	    clib_memset (f->nf, 0, SIZEOF_FLOW_STRUCT);
@@ -239,6 +239,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  new_flow = 1;
 	}
 
+      gdpi_addr_check (gm, pt, f);
       if (f->ips_mode != GDPI_IPS_UNDECIDED)
 	b0->flags |= GDPI_BUFFER_F_IPS_DECIDED |
 		     (f->ips_mode == 2 ? GDPI_BUFFER_F_IPS_INLINE :

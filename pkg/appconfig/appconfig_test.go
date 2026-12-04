@@ -3,6 +3,7 @@ package appconfig
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -293,6 +294,29 @@ func TestVPNSecurityHA(t *testing.T) {
 	mustHave(t, ps, "sec.feed_url", "/security/feeds/0/url")
 	mustHave(t, ps, "ha.peer", "/ha/peer_addr")
 	mustHave(t, ps, "ha.vip_subnet", "/ha/vrrp/0/vips/0")
+}
+
+func TestAlertBlock(t *testing.T) {
+	c := load(t)
+	c.Security.IPSProfiles[0].Block = AlertBlock{OnSeverity: 5, Address: "everyone", AddressMinutes: 20000}
+	c.Security.IPSProfiles[1].Block = AlertBlock{Address: "source"}
+	c.Security.BlockExceptions = []string{"10.0.0.0/8", "192.0.2.1", "not-a-net"}
+	ps := Validate(c)
+	mustHave(t, ps, "sec.block_severity", "/security/ips_profiles/0/block/on_severity")
+	mustHave(t, ps, "sec.block_address", "/security/ips_profiles/0/block/address")
+	mustHave(t, ps, "sec.block_minutes", "/security/ips_profiles/0/block/address_minutes")
+	mustHave(t, ps, "sec.block_off", "/security/ips_profiles/1/block")
+	mustHave(t, ps, "sec.block_exception", "/security/block_exceptions/2")
+	for _, p := range ps {
+		if p.Code == "sec.block_exception" && p.Path != "/security/block_exceptions/2" {
+			t.Errorf("valid exception refused: %+v", p)
+		}
+	}
+	c = load(t)
+	for i := range MaxIPSProfiles + 1 {
+		c.Security.IPSProfiles = append(c.Security.IPSProfiles, IPSProfile{Name: fmt.Sprintf("p%d", i), Mode: "ids"})
+	}
+	mustHave(t, Validate(c), "sec.ips_profiles_max", "/security/ips_profiles")
 }
 
 func TestSchemaUpToDateAndValidatesExample(t *testing.T) {
