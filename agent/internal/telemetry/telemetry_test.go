@@ -31,6 +31,8 @@ type fakeCH struct {
 	status  int
 	queries []string
 	auth    []string
+	// beforeReply runs after an insert is stored and before the reply (with mu held).
+	beforeReply func()
 }
 
 type insert struct {
@@ -65,6 +67,9 @@ func (f *fakeCH) handler() http.Handler {
 		b, _ := io.ReadAll(body)
 		table := strings.TrimPrefix(strings.Fields(q)[2], "gencore.")
 		f.inserts = append(f.inserts, insert{table: table, lines: strings.Split(strings.TrimRight(string(b), "\n"), "\n")})
+		if f.beforeReply != nil {
+			f.beforeReply()
+		}
 		_, _ = w.Write([]byte("\n"))
 	})
 }
@@ -416,5 +421,41 @@ func TestDiskBufferRecoversAndIgnoresJunk(t *testing.T) {
 	}
 	if _, err := b.append("flows", bytes.Repeat([]byte("x"), 2<<20), 1, false); !errors.Is(err, ErrQuota) {
 		t.Fatalf("oversized batch: %v", err)
+	}
+}
+
+// TestShutdownDuringWrite: stopping the pipeline while a write is in flight neither loses nor
+// repeats the batch (the drain re-sent a batch whose write the shutdown had cancelled).
+func TestShutdownDuringWrite(t *testing.T) {
+	e := newEnv(t)
+	p := e.pipeline(t, "", 0)
+	tbl, err := p.Table("flows", Policy{MaxRows: 2, FlushEvery: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	e.ch.beforeReply = func() { // set before Run: no write is in flight yet
+		once.Do(func() {
+			close(stored)
+			<-release
+		})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = p.Run(ctx); close(done) }()
+	for i := 1; i <= 2; i++ {
+		if err := tbl.Push(row{TS: "2026-11-15T10:00:00Z", Dev: "dev-1", Value: i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-stored // the sink has the batch; its reply is held back
+	cancel()
+	time.Sleep(50 * time.Millisecond) // the shutdown has reached the pipeline
+	close(release)
+	<-done
+	if rows := e.ch.rows("flows"); len(rows) != 2 {
+		t.Fatalf("rows = %v", rows)
 	}
 }

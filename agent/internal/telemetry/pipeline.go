@@ -389,9 +389,11 @@ func (p *Pipeline) spill(t *Table, data []byte, n int) {
 	p.mDisk.Set(float64(b))
 }
 
-// write performs one sink write with timeout and updates sink state/backoff.
+// write performs one sink write with timeout and updates sink state/backoff. A write in flight
+// is bounded by WriteTimeout only, not cut off by shutdown: the sink may already have stored
+// the batch, and a write cancelled then would be re-sent by the drain (a duplicate batch).
 func (p *Pipeline) write(ctx context.Context, table string, data []byte, n int) error {
-	wctx, cancel := context.WithTimeout(ctx, p.opts.WriteTimeout)
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.opts.WriteTimeout)
 	defer cancel()
 	start := time.Now()
 	err := p.opts.Sink.Write(wctx, table, data, n)
