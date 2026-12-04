@@ -11,6 +11,9 @@ Fixes and additions since 0.0.1, collected as they are made:
   inside networks and "port unreachable" answers now work through the firewall. Without it,
   TCP connections could stall over links with a smaller MTU, such as PPPoE.
 - **New:** time-based rules (schedules) and user-based rules from RADIUS accounting.
+- **New: PPPoE WAN.** The appliance dials the ISP over PPPoE (PAP or CHAP), on a port or a VLAN;
+  the data plane carries the session's traffic. Its installation adds Debian's `ppp` package,
+  and the bundle's VPP carries a second fix of our own, to VPP's PPPoE plugin.
 
 ## 0.0.1 — first release (December 2026)
 

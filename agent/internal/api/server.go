@@ -90,6 +90,8 @@ type Options struct {
 	Bonds func(ctx context.Context) ([]BondState, error)
 	// Routing reports BGP sessions and OSPF adjacencies (ADR-0048); nil: unavailable.
 	Routing func(ctx context.Context) (*routestate.Status, error)
+	// PPPoE reports the PPPoE WAN client (ADR-0051); nil: unavailable.
+	PPPoE func() PPPoEStatus
 	// Resources reports host resources (uptime, load, memory, disks); nil: unavailable.
 	Resources func() (*sysinfo.Resources, error)
 	// Diagnostics runs ping, traceroute and packet capture in the data plane (nil: unavailable).

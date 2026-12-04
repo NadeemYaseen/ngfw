@@ -95,4 +95,4 @@ QoS, NAT, logging.
 
 | Expectation | State | Plan / reason |
 | --- | --- | --- |
-| PPPoE WAN (the appliance dials the ISP) | New | DP-13. |
+| PPPoE WAN (the appliance dials the ISP) | New → in progress | DP-13, ADR-0051: pppd dials, VPP's PPPoE plugin carries the session's traffic (with our patch 0002). Implemented on master; to be verified on the lab. |

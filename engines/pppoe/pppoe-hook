@@ -1,0 +1,30 @@
+#!/bin/sh
+# pppd ip-up/ip-down hook of the Gencore PPPoE WAN (ADR-0051), installed as pppoe-up and
+# pppoe-down. Arguments: interface tty speed local-address remote-address ipparam.
+set -eu
+dir=/run/gencore/pppoe
+name=${6:-}
+case "$name" in ''|*[!A-Za-z0-9_-]*) exit 0 ;; esac
+# Values from the access concentrator must not add lines to the session file.
+clean() { printf '%s' "${1:-}" | tr -d '\000-\037\177'; }
+mkdir -p "$dir"
+case "${0##*/}" in
+pppoe-up)
+  # VPP carries the session; the kernel's ppp interface keeps only the PPP control protocols.
+  ip -4 addr flush dev "$1" 2>/dev/null || true
+  ifindex=$(ip -o link show dev "${DEVICE:-}" | cut -d: -f1)
+  tmp=$(mktemp "$dir/.$name.XXXXXX")
+  {
+    echo "LOCAL=$(clean "$4")"; echo "REMOTE=$(clean "$5")"
+    echo "DNS1=$(clean "${DNS1:-}")"; echo "DNS2=$(clean "${DNS2:-}")"
+    echo "MACREMOTE=$(clean "${MACREMOTE:-}")"; echo "ACNAME=$(clean "${ACNAME:-}")"
+    echo "DEVICE=$(clean "${DEVICE:-}")"; echo "IFINDEX=$ifindex"
+    echo "PID=$(clean "${PPPD_PID:-}")"; echo "SINCE=$(date +%s)"
+  } > "$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$dir/$name.session"
+  ;;
+pppoe-down)
+  rm -f "$dir/$name.session"
+  ;;
+esac

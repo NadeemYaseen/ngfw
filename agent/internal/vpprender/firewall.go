@@ -54,13 +54,15 @@ type fwCompiler struct {
 	// says whether an identity source is configured.
 	users    func([]string) []netip.Addr
 	identity bool
-	pol     *policy.Policy
-	st      *State
-	addrs   map[string]policy.AddressObject
-	svcs    map[string]policy.ServiceObject
-	probs   appconfig.Problems
+	pol      *policy.Policy
+	st       *State
+	addrs    map[string]policy.AddressObject
+	svcs     map[string]policy.ServiceObject
+	probs    appconfig.Problems
 	// zoneOf maps owned interfaces to their zone ("" = unzoned).
 	zoneOf map[string]string
+	// downOf maps zoned interfaces that are down (State.Down) to their zone.
+	downOf map[string]string
 	zones  map[string]policy.Zone
 	// sets[table][zone] is the zone's address set in that table (ADR-0027 §2).
 	sets map[uint32]map[string][]netip.Prefix
@@ -84,7 +86,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip
 		return nil
 	}
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
-		zoneOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
+		zoneOf: map[string]string{}, downOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
 		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: fqdn, geo: geo,
 		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: learned, users: users, identity: cfg.Identity != nil && cfg.Identity.RADIUSAccounting != nil}
 	for i, p := range cfg.Security.IPSProfiles {
@@ -110,6 +112,8 @@ func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip
 					continue
 				}
 				c.zoneOf[i] = z.Name
+			} else if st.Down[i] {
+				c.downOf[i] = z.Name
 			}
 		}
 	}

@@ -20,6 +20,9 @@ var (
 	reIfName     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$`)
 	reUser       = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 	reSecretRef  = regexp.MustCompile(`^secret://[a-zA-Z0-9_.-]{1,64}$`)
+	rePPPoEName  = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,11}$`)
+	// rePPPoEText is what pppd's option files can carry in a quoted word.
+	rePPPoEText = regexp.MustCompile(`^[^"\\\x00-\x1f\x7f]{0,128}$`)
 	reName       = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
 	reDottedQuad = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
 )
@@ -364,6 +367,7 @@ func (v *validator) collectInterfaces() {
 			v.claimMember(ptr("network", "bridges", i, "members", k), m, "bridge:"+br.Name, "interface", "vlan", "bond")
 		}
 	}
+	v.pppoe()
 	// Per-interface L3 checks, in document order so overlap reports are deterministic.
 	for _, name := range v.order {
 		it := v.ifaces[name]
@@ -401,6 +405,45 @@ func (v *validator) claimMember(path, m, owner string, kinds ...string) {
 	}
 	if it.ip.VRF != "" {
 		v.err(it.path+"/vrf", "net.member_vrf", "member %q must not set a VRF; set it on %s", m, owner)
+	}
+}
+
+// pppoe registers PPPoE interfaces and claims their sources (ADR-0051).
+func (v *validator) pppoe() {
+	n := &v.c.Network
+	if len(n.PPPoE) > 1 {
+		v.err(ptr("network", "pppoe", 1), "net.pppoe_count", "only one PPPoE interface is supported (the data plane has one PPPoE control plane)")
+	}
+	for i := range n.PPPoE {
+		pp := &n.PPPoE[i]
+		p := ptr("network", "pppoe", i)
+		if !rePPPoEName.MatchString(pp.Name) {
+			v.err(p+"/name", "net.pppoe_name", "PPPoE name %q is invalid (a letter, then up to 11 letters, digits, _ or -)", pp.Name)
+		}
+		// The session is an L3 interface without configured addresses: the ISP assigns them.
+		v.addIface("pppoe", p, pp.Name, &IPConfig{Description: pp.Description, Disabled: pp.Disabled, MTU: pp.SessionMTU()})
+		if pp.MTU != 0 && (pp.MTU < 576 || pp.MTU > PPPoEMTU) {
+			v.err(p+"/mtu", "net.pppoe_mtu", "PPPoE MTU %d out of range 576..%d", pp.MTU, PPPoEMTU)
+		}
+		if src, ok := v.ifaces[pp.Source]; ok && src.ip.MTU != 0 && src.ip.MTU < pp.SessionMTU()+8 {
+			v.err(p+"/mtu", "net.pppoe_mtu", "PPPoE MTU %d needs an MTU of at least %d on %s (8 bytes of PPPoE and PPP headers)", pp.SessionMTU(), pp.SessionMTU()+8, pp.Source)
+		}
+		v.claimMember(p+"/source", pp.Source, "pppoe:"+pp.Name, "interface", "vlan", "bond")
+		if strings.TrimSpace(pp.Username) == "" {
+			v.err(p+"/username", "net.pppoe_username", "the PPPoE user name is required")
+		}
+		if !reSecretRef.MatchString(pp.Password) {
+			v.err(p+"/password", "net.pppoe_password", "the PPPoE password must be a secret:// reference (stored in the secret store)")
+		}
+		for _, f := range []struct {
+			field, val string
+			max        int
+		}{{"username", pp.Username, 128}, {"service_name", pp.ServiceName, 64}, {"ac_name", pp.ACName, 64}} {
+			// The values go into pppd's options file as quoted words.
+			if !rePPPoEText.MatchString(f.val) || len(f.val) > f.max {
+				v.err(p+"/"+f.field, "net.pppoe_text", "%s must be at most %d printable characters, without quotes or backslashes", f.field, f.max)
+			}
+		}
 	}
 }
 
@@ -603,7 +646,7 @@ func (v *validator) requireDataIface(path, name, code string) (l3iface, bool) {
 		return it, false
 	}
 	if owner, member := v.members[name]; member {
-		v.err(path, code+"_member", "interface %q is a member of %s; reference %s instead", name, owner, strings.TrimPrefix(strings.TrimPrefix(owner, "bond:"), "bridge:"))
+		v.err(path, code+"_member", "interface %q is a member of %s; reference %s instead", name, owner, owner[strings.IndexByte(owner, ':')+1:])
 		return it, false
 	}
 	return it, true
@@ -814,7 +857,7 @@ func (v *validator) policy() {
 		if _, member := v.members[name]; member {
 			continue
 		}
-		if len(it.ip.Addresses) == 0 && !it.ip.DHCPClient {
+		if len(it.ip.Addresses) == 0 && !it.ip.DHCPClient && it.kind != "pppoe" {
 			continue // L2-only parent (e.g. a bond carrying VLANs) forwards nothing itself
 		}
 		if _, ok := zoned[name]; !ok {

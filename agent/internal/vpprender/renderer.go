@@ -61,6 +61,8 @@ type Options struct {
 	Learned func() []LearnedRoute
 	// Users resolves rule users to addresses (ADR-0050); nil: nobody is logged in.
 	Users func(names []string) []netip.Addr
+	// PPPoE returns the session of a PPPoE interface (ADR-0051); nil: no sessions.
+	PPPoE func(name string) (PPPoESession, bool)
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -337,7 +339,7 @@ func (r *Renderer) FQDNNames() []string {
 }
 
 func (r *Renderer) compileOptions() CompileOptions {
-	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo, Users: r.opts.Users}
+	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo, Users: r.opts.Users, PPPoE: r.opts.PPPoE}
 	if r.opts.Learned != nil {
 		o.Learned = r.opts.Learned()
 	}

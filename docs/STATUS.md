@@ -23,18 +23,42 @@ Update at the end of every working session. Newest entry first.
   or by design with the reason); new tasks OS-11, DP-12, DP-13, FW-11, FW-12, IDS-12, TEL-13;
   DP-08 extended to per-user and per-application limits; DP-04 marked done; the delivery
   sequence in `docs/plan/03-tasks.md` replaces the original critical path.
+- **DP-13 PPPoE WAN (2026-12-04, the customer's WAN needs it):** implemented (ADR-0051):
+  pppd dials on a control tap, VPP's pppoe plugin carries the session (patches 0002 uplink,
+  0003 session dump fix), agent watcher and renderer, API, UI card, guide. Live test passes
+  on the dev VPP; the CI build with the new patches and a lab run are next.
 - **Next actions:** wave A of the delivery sequence:
   1. Support the customer's installation; any field issue becomes 0.0.2
      (`docs/plan/09-release-process.md`).
-  2. FW-07 conformance suite, OS-11 software-edition upgrade path, PERF-05 soak in the
+  2. DP-13: CI data-plane build with patches 0002/0003, then the lab run. DP-14 routes for
+     the appliance's own traffic (ADR-0026 addendum first): found with DP-13, affects any WAN.
+  3. FW-07 remaining cases, OS-11 software-edition upgrade path, PERF-05 soak in the
      virtual lab.
-  3. IDS-12 alert-driven blocking, TEL-13 user identity in flows, DP-08 policing (ADR first),
-     FW-12 denied-connection logging (ADR first); DP-13 PPPoE if the customer's WAN needs it.
+  4. IDS-12 alert-driven blocking, TEL-13 user identity in flows, DP-08 policing (ADR first),
+     FW-12 denied-connection logging (ADR first).
 - **On hold (product owner):** LACP verification against a physical switch (no budget);
   upstream submission of VPP patch 0001 (carried and rebased instead).
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-03/04 — DP-13 PPPoE WAN client (Claude)
+
+- ADR-0051 and VPP patch 0002 committed earlier (cc84e24). Patch 0002 hardened: control frames
+  only from the uplink, 802.1Q tag on VLAN uplinks, drop without a control plane.
+- Implemented: `network.pppoe` (validation, schema), renderer (control tap, session interface,
+  /32 address, default route, MSS, TUN pair, masquerade; references to a PPPoE interface
+  without a session are kept), session watcher (`agent/internal/pppoe`, liveness checks),
+  pppd engine and hook (`engines/pppoe`), installer unit `gencore-pppoe`, API
+  `GET /api/v1/network/pppoe`, UI card on Interfaces, guide and release notes.
+- `TestLivePPPoE` found an upstream VPP bug: the session dump's details carry no message ID
+  base, so API clients see no sessions. Fixed in patch 0003. Lab note: test hosts on veths
+  send partial TCP checksums, which a user-space PPPoE server reads unfinished; the test
+  turns checksum offload off on the LAN host (a wire does not have this).
+- The plugin was built on the host (Docker package downloads stalled); CI must still build
+  the data plane with both patches.
+- Found: routes the agent installs in VPP are not in the data-plane namespace's kernel, so
+  the appliance's own traffic has no default route (new task DP-14).
 
 ### 2026-11-27 (night, cont.) — WireGuard VPN, secrets API (Claude)
 

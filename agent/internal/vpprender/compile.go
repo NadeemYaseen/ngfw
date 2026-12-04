@@ -68,6 +68,8 @@ type CompileOptions struct {
 	// Geo returns the prefixes of a country (ISO 3166-1 alpha-2) from the GeoIP data; nil means
 	// no data, and country objects are refused.
 	Geo func(cc string) []netip.Prefix
+	// PPPoE returns the session pppd holds for a PPPoE interface (ADR-0051); nil: none.
+	PPPoE func(name string) (PPPoESession, bool)
 }
 
 // CompileWith compiles with the given outside inputs.
@@ -164,6 +166,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		st.Interfaces[i.Name] = i
 	}
 	probs = append(probs, compileBridges(cfg, st, base)...)
+	probs = append(probs, compilePPPoE(cfg, st, o.PPPoE)...)
 	probs = append(probs, compileWireGuard(cfg, st, secret)...)
 	probs = append(probs, compileIPsec(cfg, st, secret)...)
 	for n, i := range st.Interfaces {
@@ -201,6 +204,9 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 			key.NextHop = nh
 		}
 		if r.Interface != "" {
+			if st.Down[r.Interface] {
+				continue // withdrawn while the interface has no session, like a route on a down link
+			}
 			if _, ok := st.Interfaces[r.Interface]; !ok {
 				probs = append(probs, problem(path+"/interface", "dataplane.bad_route", "route egress %s is not a data-plane interface", r.Interface))
 				continue

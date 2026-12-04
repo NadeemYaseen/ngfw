@@ -1,6 +1,6 @@
-From 5b8fa1f11c2efa28d7ac5715c450312ca7bb70ff Mon Sep 17 00:00:00 2001
+From 8e419ebc1c92941e6639f07c8d39527481e5f3e7 Mon Sep 17 00:00:00 2001
 From: Gencore <dev@invalid>
-Date: Thu, 3 Dec 2026 15:31:16 +0000
+Date: Thu, 3 Dec 2026 15:51:02 +0000
 Subject: [PATCH] pppoe: control-plane uplink for client discovery
 
 Type: improvement
@@ -14,17 +14,29 @@ interface such frames leave through. It lets a router run a PPPoE
 client (for example pppd) on the control plane while the plugin carries
 the session's IP traffic in the data plane.
 
+With an uplink set, control frames are accepted only from the uplink:
+a client talks to its access concentrator, and hosts on other
+interfaces must not reach its control plane. An uplink that is an
+802.1Q sub-interface gets its tag added on the way out and removed on
+the way in, as the session rewrite does for data.
+
+Control frames are dropped (new counter 'no control plane for this
+interface') when no control-plane interface is set. Before, the index
+was 0 (local0) until a control plane was deleted, and then ~0, which
+the frame was sent to.
+
 Change-Id: I3c0d5e7f9a1b2c4d6e8f0a2b4c6d8e0f1a3b5c7d
 Signed-off-by: Gencore <dev@invalid>
 ---
  src/plugins/pppoe/pppoe.api       | 18 ++++++++++++-
- src/plugins/pppoe/pppoe.c         |  1 +
+ src/plugins/pppoe/pppoe.c         |  2 ++
  src/plugins/pppoe/pppoe.h         |  5 ++++
  src/plugins/pppoe/pppoe_api.c     | 12 +++++++++
  src/plugins/pppoe/pppoe_cp.c      | 44 +++++++++++++++++++++++++++++++
- src/plugins/pppoe/pppoe_cp_node.c |  5 ++++
+ src/plugins/pppoe/pppoe_cp_node.c | 40 ++++++++++++++++++++++++++++
+ src/plugins/pppoe/pppoe_error.def |  1 +
  src/plugins/pppoe/pppoe_test.c    | 27 +++++++++++++++++++
- 7 files changed, 111 insertions(+), 1 deletion(-)
+ 8 files changed, 148 insertions(+), 1 deletion(-)
 
 diff --git a/src/plugins/pppoe/pppoe.api b/src/plugins/pppoe/pppoe.api
 index 01f4ba4..01d6848 100644
@@ -63,13 +75,14 @@ index 01f4ba4..01d6848 100644
   * Local Variables:
   * eval: (c-set-style "gnu")
 diff --git a/src/plugins/pppoe/pppoe.c b/src/plugins/pppoe/pppoe.c
-index 0f5c395..fe177c3 100644
+index 0f5c395..16711be 100644
 --- a/src/plugins/pppoe/pppoe.c
 +++ b/src/plugins/pppoe/pppoe.c
-@@ -727,6 +727,7 @@ pppoe_init (vlib_main_t * vm)
+@@ -727,6 +727,8 @@ pppoe_init (vlib_main_t * vm)
    pppoe_main_t *pem = &pppoe_main;
  
    pem->vnet_main = vnet_get_main ();
++  pem->cp_if_index = ~0;
 +  pem->cp_uplink_if_index = ~0;
    pem->vlib_main = vm;
  
@@ -173,7 +186,7 @@ index 7580501..94c449c 100644
 +  .function = pppoe_set_cp_uplink_command_fn,
 +};
 diff --git a/src/plugins/pppoe/pppoe_cp_node.c b/src/plugins/pppoe/pppoe_cp_node.c
-index 4544d57..952853a 100644
+index 4544d57..a09e9c6 100644
 --- a/src/plugins/pppoe/pppoe_cp_node.c
 +++ b/src/plugins/pppoe/pppoe_cp_node.c
 @@ -128,6 +128,11 @@ VLIB_NODE_FN (pppoe_cp_dispatch_node) (vlib_main_t * vm,
@@ -188,6 +201,64 @@ index 4544d57..952853a 100644
                if (PREDICT_FALSE (tx_sw_if_index0 == ~0))
      	        {
      	          error0 = PPPOE_ERROR_NO_SUCH_SESSION;
+@@ -141,13 +146,48 @@ VLIB_NODE_FN (pppoe_cp_dispatch_node) (vlib_main_t * vm,
+               /* set src mac address */
+               si = vnet_get_sw_interface(vnm, tx_sw_if_index0);
+               if( si->type == VNET_SW_INTERFACE_TYPE_SUB ) {
++                /* The control plane sends untagged frames: add the
++                   sub-interface's 802.1Q tag, as the session rewrite does. */
++                if (si->sub.eth.flags.one_tag == 1)
++                  {
++                    ethernet_vlan_header_t *vlan0;
++                    u16 type0 = h0->type;
++                    vlib_buffer_advance (b0, -(word) sizeof (*vlan0));
++                    h0 = vlib_buffer_get_current (b0);
++                    clib_memmove (h0, (u8 *) h0 + sizeof (*vlan0), 12);
++                    h0->type = clib_host_to_net_u16 (ETHERNET_TYPE_VLAN);
++                    vlan0 = (ethernet_vlan_header_t *) (h0 + 1);
++                    vlan0->priority_cfi_and_id =
++                      clib_host_to_net_u16 (si->sub.eth.outer_vlan_id);
++                    vlan0->type = type0;
++                  }
+                 si = vnet_get_sw_interface(vnm, si->sup_sw_if_index);
+               }
+               hi = vnet_get_hw_interface (vnm, si->hw_if_index);
+               clib_memcpy_fast (vlib_buffer_get_current (b0)+6, hi->hw_address, 6);
+             }
++          else if (PREDICT_FALSE (pem->cp_if_index == ~0 ||
++                                  (pem->cp_uplink_if_index != ~0 &&
++                                   rx_sw_if_index0 != pem->cp_uplink_if_index)))
++            {
++              /* No control plane, or a client's control plane, which
++                 talks only to the access concentrator on its uplink. */
++              error0 = PPPOE_ERROR_NO_CONTROL_PLANE;
++              next0 = PPPOE_INPUT_NEXT_DROP;
++              goto trace00;
++            }
+           else
+             {
++              /* The control plane takes untagged frames: remove the
++                 802.1Q tag of a frame received on a sub-interface. */
++              if (h0->type == clib_host_to_net_u16 (ETHERNET_TYPE_VLAN))
++                {
++                  clib_memmove ((u8 *) h0 + sizeof (ethernet_vlan_header_t),
++                                h0, 12);
++                  vlib_buffer_advance (b0, sizeof (ethernet_vlan_header_t));
++                  /* the inner type is now in the type field */
++                  h0 = vlib_buffer_get_current (b0);
++                }
+     	      pppoe_lookup_1 (&pem->link_table, &cached_key, &cached_result,
+     			      h0->src_address, 0,
+     			      &key0, &bucket0, &result0);
+diff --git a/src/plugins/pppoe/pppoe_error.def b/src/plugins/pppoe/pppoe_error.def
+index a875afd..6a082bb 100644
+--- a/src/plugins/pppoe/pppoe_error.def
++++ b/src/plugins/pppoe/pppoe_error.def
+@@ -16,3 +16,4 @@ pppoe_error (DECAPSULATED, "good packets decapsulated")
+ pppoe_error (CONTROL_PLANE, "control plane packet")
+ pppoe_error (NO_SUCH_SESSION, "no such sessions")
+ pppoe_error (BAD_VER_TYPE, "bad version and type in pppoe header")
++pppoe_error (NO_CONTROL_PLANE, "no control plane for this interface")
 diff --git a/src/plugins/pppoe/pppoe_test.c b/src/plugins/pppoe/pppoe_test.c
 index 1140286..1daed04 100644
 --- a/src/plugins/pppoe/pppoe_test.c

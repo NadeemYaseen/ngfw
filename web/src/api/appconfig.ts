@@ -114,11 +114,29 @@ export interface Routing {
   ospf?: { router_id?: string; areas?: OSPFArea[] }
 }
 
+/** network.pppoe[]: the appliance dials the ISP over PPPoE (DP-13, ADR-0051). The session is a WAN
+ *  interface named `name`; `source` carries it and has no addresses of its own. At most one. */
+export interface PPPoE {
+  name: string
+  source: string
+  username: string
+  /** secret:// reference to the password in the secret store */
+  password: string
+  service_name?: string
+  ac_name?: string
+  /** default 1492 */
+  mtu?: number
+  no_default_route?: boolean
+  description?: string
+  disabled?: boolean
+}
+
 export interface Network {
   interfaces?: PhysInterface[]
   vlans?: VLAN[]
   bonds?: Bond[]
   bridges?: Bridge[]
+  pppoe?: PPPoE[]
   vrfs?: VRF[]
   static_routes?: StaticRoute[]
   routing?: Routing

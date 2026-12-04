@@ -99,10 +99,12 @@ export function dataInterfaces(cfg: ApplianceConfig): string[] {
     ...(n.vlans ?? []),
     ...(n.bridges ?? []),
   ]
-    // Bond members and bridge members are not zone interfaces themselves.
+    // Bond members, bridge members and PPPoE sources are not zone interfaces themselves.
     .filter((i) => !(n.bonds ?? []).some((b) => b.members.includes(i.name)))
     .filter((i) => !(n.bridges ?? []).some((b) => b.members.includes(i.name)))
+    .filter((i) => !(n.pppoe ?? []).some((p) => p.source === i.name))
     .map((i) => i.name)
+  for (const p of n.pppoe ?? []) names.push(p.name)
   for (const w of vpn.wireguard ?? []) names.push(w.name)
   for (const c of vpn.ipsec ?? []) if (c.interface) names.push(c.interface)
   return [...new Set(names)]

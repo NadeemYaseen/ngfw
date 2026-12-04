@@ -54,6 +54,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/notify"
+	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/agent/internal/routestate"
@@ -214,8 +215,11 @@ func run(args []string, stdout, stderr *os.File) int {
 	var dpLink *dataplaneLink
 	// Who is logged in at which address, from RADIUS accounting (rules with users, ADR-0050).
 	logins := radius.NewTable(0, nil)
+	// The PPPoE WAN client's sessions, as pppd's hooks report them (ADR-0051).
+	var sessions *pppoe.Watcher
 	if cfg.Dataplane.Enabled {
-		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted, logins)
+		sessions = pppoe.NewWatcher("", pppoe.NetnsProbe{Path: netnsPath(cfg)})
+		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted, logins, sessions)
 		vppRender = dpLink.r
 		// VPP first: FRR, Kea and Unbound bind to the linux-cp interfaces it creates (ADR-0026 §4).
 		applier = configstore.Chain{vppRender, applier}
@@ -338,7 +342,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -418,7 +422,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -460,6 +464,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Diagnostics:     diag,
 		Resources:       sysinfo.New(sysinfo.Options{Paths: []string{"/", cfg.DataDir, "/var/lib/clickhouse", "/var/log"}}).Read,
 		Routing:         routingFor(cfg),
+		PPPoE:           pppoeStatusFor(store, sessions),
 		Bonds:           bondsFor(firewall),
 		Links:           linksFor(firewall),
 		Logins:          logins.Logins,
@@ -646,7 +651,7 @@ type dataplaneLink struct {
 	flows   bool
 }
 
-func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted func(), logins *radius.Table) *dataplaneLink {
+func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted func(), logins *radius.Table, sessions *pppoe.Watcher) *dataplaneLink {
 	ports := map[string]vpprender.Port{}
 	for name, p := range cfg.Dataplane.Ports {
 		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host}
@@ -672,6 +677,10 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	r := vpprender.New(vpprender.Options{
 		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, Geo: countries,
 		Learned: routes.Routes, Users: logins.Addresses,
+		PPPoE: func(name string) (vpprender.PPPoESession, bool) {
+			s, ok := sessions.Session(name)
+			return vpprender.PPPoESession{ID: s.ID, PeerMAC: s.PeerMAC, Local: s.Local, Peer: s.Peer}, ok
+		},
 		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {
@@ -731,6 +740,39 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 				last = v
 			}
 			cancel()
+		}
+	}()
+	go func() {
+		// PPPoE (ADR-0051): register a session in VPP as soon as pppd has it, and remove it when
+		// it ends. A failed apply is retried at the next tick.
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		var applied, warned uint64
+		for range t.C {
+			sessions.Refresh()
+			v := sessions.Version()
+			if v == applied {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+			ops, err := r.Resync(ctx)
+			cancel()
+			if err != nil {
+				if warned != v { // once per change, not every tick while VPP is away
+					log.Warn("applying a PPPoE session change failed; retrying", "err", err)
+					warned = v
+				}
+				continue
+			}
+			applied = v
+			live := sessions.Sessions()
+			for name, s := range live {
+				log.Info("PPPoE session up", "interface", name, "address", s.Local, "peer", s.Peer, "session", s.ID, "operations", len(ops))
+			}
+			if len(live) == 0 {
+				log.Info("PPPoE session down; redialling", "operations", len(ops))
+			}
+			bus.Publish("network", map[string]any{"pppoe": live})
 		}
 	}()
 	go func() {
@@ -836,11 +878,41 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	if reg != nil {
 		reg.MustRegister(inspectionCollector{current: current})
 	}
-	path := cfg.Dataplane.NetnsPath
-	if path == "" {
-		path = "/run/netns/" + cfg.Dataplane.Netns
+	return &dataplaneLink{r: r, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+}
+
+// netnsPath is the data-plane namespace the agent opens.
+func netnsPath(cfg agentcfg.Config) string {
+	if cfg.Dataplane.NetnsPath != "" {
+		return cfg.Dataplane.NetnsPath
 	}
-	return &dataplaneLink{r: r, current: current, netns: path, flows: !fl.Disabled}
+	return "/run/netns/" + cfg.Dataplane.Netns
+}
+
+// pppoeStatusFor reports the configured PPPoE interfaces with their live sessions.
+func pppoeStatusFor(store *configstore.Store, sessions *pppoe.Watcher) func() api.PPPoEStatus {
+	if sessions == nil {
+		return nil
+	}
+	return func() api.PPPoEStatus {
+		st := api.PPPoEStatus{Interfaces: []api.PPPoEInterface{}}
+		c, _ := store.Running()
+		if c == nil {
+			return st
+		}
+		errs := sessions.Errors()
+		for _, pp := range c.Network.PPPoE {
+			i := api.PPPoEInterface{Name: pp.Name, Source: pp.Source, State: "connecting", Error: errs[pp.Name]}
+			switch s, ok := sessions.Session(pp.Name); {
+			case pp.Disabled:
+				i.State = "disabled"
+			case ok:
+				i.State, i.Session = "connected", &s
+			}
+			st.Interfaces = append(st.Interfaces, i)
+		}
+		return st
+	}
 }
 
 // newRenderPipeline builds the engine renderers in application order: routing, services, VPN.
@@ -933,6 +1005,8 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 			// Debian's AppArmor profiles allow.
 			render.Kea{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns},
 			render.Unbound{RPZDir: "/var/lib/unbound/rpz"},
+			// pppd dials on the control tap the VPP renderer creates (ADR-0051).
+			render.PPPoE{Device: vpprender.PPPoEHostIf},
 			// IPsec is negotiated by VPP's IKEv2 plugin (ADR-0042); the strongSwan renderer is kept
 			// for reference but not run.
 			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, AlertDir: alertSpoolDir(cfg), Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,

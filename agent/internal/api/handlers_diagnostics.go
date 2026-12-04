@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/identity"
+	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/radius"
 )
 
@@ -158,6 +159,30 @@ func (s *Server) handleResources(_ http.ResponseWriter, _ *http.Request, _ *Prin
 		return nil, errf(http.StatusServiceUnavailable, "system.unavailable", "resource information is not available")
 	}
 	return s.opts.Resources()
+}
+
+// PPPoEStatus is the state of the PPPoE WAN client (DP-13, ADR-0051).
+type PPPoEStatus struct {
+	Interfaces []PPPoEInterface `json:"interfaces"`
+}
+
+// PPPoEInterface is one configured PPPoE interface.
+type PPPoEInterface struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+	// State: connected (pppd holds a session the data plane carries), connecting (dialling or
+	// redialling) or disabled.
+	State   string              `json:"state" jsonschema:"enum=connected,enum=connecting,enum=disabled"`
+	Session *pppoe.SessionState `json:"session,omitempty"`
+	// Error is a session report the agent could not read.
+	Error string `json:"error,omitempty"`
+}
+
+func (s *Server) handlePPPoE(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
+	if s.opts.PPPoE == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not managed by this agent")
+	}
+	return s.opts.PPPoE(), nil
 }
 
 func (s *Server) handleRoutingStatus(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {

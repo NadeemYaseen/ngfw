@@ -83,6 +83,9 @@ type GoVPP struct {
 	ipsIdx   [2]interface_types.InterfaceIndex
 	hasIPS   [2]bool
 	ipsMemif [2]bool // the pair interface is a memif (else a TAP)
+	// pppoeIdx is the PPPoE control tap (ADR-0051).
+	pppoeIdx interface_types.InterfaceIndex
+	hasPPPoE bool
 	// natLogging is the NAT event export state this connection set (VPP cannot report it).
 	natLogging bool
 	// wgPeers maps WGPeer keys to VPP peer indexes.
@@ -199,8 +202,12 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		return nil, fmt.Errorf("sw_interface_dump: %w", err)
 	}
 	index, names := map[string]interface_types.InterfaceIndex{}, map[interface_types.InterfaceIndex]string{}
-	g.hasExport, g.hasIDS, g.hasIPS = false, false, [2]bool{}
+	g.hasExport, g.hasIDS, g.hasIPS, g.hasPPPoE = false, false, [2]bool{}, false
 	for _, d := range all {
+		if c, ok := parsePPPoETag(d.Tag); ok {
+			g.pppoeIdx, g.hasPPPoE, st.PPPoE = d.SwIfIndex, true, &c
+			continue
+		}
 		if d.Tag == ExportTag {
 			g.exportIdx, g.hasExport = d.SwIfIndex, true
 			continue
@@ -269,6 +276,10 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		return nil, err
 	}
 	wgIfs, err := g.dumpWireGuard(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	pppoeIfs, err := g.dumpPPPoE(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -376,6 +387,13 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		i := Interface{Name: name, Up: d.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0, MAC: d.L2Address.String(),
 			DHCP: dhcpOn[d.SwIfIndex], LCP: lcpOn[d.SwIfIndex], InACL: bound[d.SwIfIndex][0], OutACL: bound[d.SwIfIndex][1]}
 		switch {
+		case pppoeIfs[d.SwIfIndex] != nil:
+			s := pppoeIfs[d.SwIfIndex]
+			i.Kind, i.Parent, i.PPPoEID, i.PeerMAC, i.Peer = KindPPPoE, g.names[s.EncapIfIndex], s.SessionID, s.ClientMac.String(), fromAddress(s.ClientIP)
+			i.MAC = "" // the session has no address of its own
+			if len(d.Mtu) > 0 {
+				i.MTU = d.Mtu[0]
+			}
 		case uint32(d.SwIfIndex) != d.SupSwIfIndex:
 			i.Kind, i.Parent, i.VLAN = KindVLAN, g.names[interface_types.InterfaceIndex(d.SupSwIfIndex)], d.SubOuterVlanID
 			if len(d.Mtu) > 0 {
@@ -553,9 +571,18 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		if err != nil {
 			return err
 		}
+		// A PPPoE session is point-to-point without an Ethernet header: its host side is a TUN.
+		typ := lcp.LCP_API_ITF_HOST_TAP
+		if op.Interface.Kind == KindPPPoE {
+			typ = lcp.LCP_API_ITF_HOST_TUN
+		}
 		_, err = lcp.NewServiceClient(g.conn).LcpItfPairAddDelV2(ctx, &lcp.LcpItfPairAddDelV2{IsAdd: op.Kind == OpAddLCP, SwIfIndex: sw,
-			HostIfName: op.Interface.Name, HostIfType: lcp.LCP_API_ITF_HOST_TAP})
+			HostIfName: op.Interface.Name, HostIfType: typ})
 		return err
+	case OpAddPPPoECP:
+		return g.addPPPoECP(ctx, op.PPPoE)
+	case OpDelPPPoECP:
+		return g.delPPPoECP(ctx)
 	case OpAddRoute, OpDelRoute:
 		return g.route(ctx, op.Route, op.Kind == OpAddRoute)
 	case OpSetACL:
@@ -825,6 +852,8 @@ func (g *GoVPP) addInterface(ctx context.Context, i Interface) error {
 		return g.addBond(ctx, i)
 	case KindBridge:
 		return g.addBridge(ctx, i)
+	case KindPPPoE:
+		return g.addPPPoESession(ctx, i)
 	case KindWireGuard:
 		inst, err := strconv.ParseUint(strings.TrimPrefix(i.Name, "wg"), 10, 32)
 		if err != nil {
@@ -871,6 +900,8 @@ func (g *GoVPP) delInterface(ctx context.Context, i Interface) error {
 		_, err = wg.NewServiceClient(g.conn).WireguardInterfaceDelete(ctx, &wg.WireguardInterfaceDelete{SwIfIndex: sw})
 	case KindIPsec:
 		_, err = ipip.NewServiceClient(g.conn).IpipDelTunnel(ctx, &ipip.IpipDelTunnel{SwIfIndex: sw})
+	case KindPPPoE:
+		err = g.delPPPoESession(ctx, i)
 	case KindBond: // releases the members
 		_, err = bond.NewServiceClient(g.conn).BondDelete(ctx, &bond.BondDelete{SwIfIndex: sw})
 	default: // a device stays in VPP; it is only released
@@ -912,7 +943,7 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 		return err
 	}
 	ic := interfaces.NewServiceClient(g.conn)
-	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec || i.Kind == KindBond || i.Kind == KindBridge { // software interfaces: no hardware MTU
+	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec || i.Kind == KindBond || i.Kind == KindBridge || i.Kind == KindPPPoE { // software interfaces: no hardware MTU
 		_, err = ic.SwInterfaceSetMtu(ctx, &interfaces.SwInterfaceSetMtu{SwIfIndex: sw, Mtu: []uint32{i.MTU, 0, 0, 0}})
 	} else {
 		_, err = ic.HwInterfaceSetMtu(ctx, &interfaces.HwInterfaceSetMtu{SwIfIndex: sw, Mtu: uint16(i.MTU)})
@@ -943,7 +974,7 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 	if err := g.setDHCP(ctx, sw, i.DHCP); err != nil {
 		return fmt.Errorf("dhcp client on %s: %w", i.Name, err)
 	}
-	if i.Kind != KindBridge && i.Kind != KindWireGuard && i.Kind != KindIPsec {
+	if i.Kind != KindBridge && i.Kind != KindWireGuard && i.Kind != KindIPsec && i.Kind != KindPPPoE {
 		if err := g.setBridgeMember(ctx, sw, i.Bridge); err != nil {
 			return fmt.Errorf("%s: %w", i.Name, err)
 		}

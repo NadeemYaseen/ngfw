@@ -331,6 +331,25 @@ the same switch, or frames will loop.
 
 ![Interfaces](img/03-interfaces.png)
 
+**PPPoE.** If your ISP's line needs a PPPoE login (DSL and many fibre services), use **Add
+PPPoE** under the interfaces:
+
+- **Over interface**: the port, VLAN or bond connected to the ISP's modem or ONT. Remove its
+  addresses: it only carries the PPPoE session. If the ISP uses a VLAN (for example VLAN 7 or
+  35), add that VLAN on the port first and choose the VLAN here.
+- **User name** and **Password** from the ISP. The password is kept in the secret store.
+- **Service name** and **Access concentrator** only if the ISP asks for them.
+- **MTU** 1492 unless the ISP says otherwise; TCP connections are adjusted to it.
+
+The connection is a WAN interface, `pppoe0` by default: put it in your WAN zone and use it as
+the masquerade interface of your source NAT rule. The appliance dials as soon as the change is
+committed and redials when the line drops. The table shows the state (**Connected** or
+**Connecting**), the address the ISP assigned and the ISP's DNS servers. A default route through
+the connection is installed while it is up, unless you turn it off.
+
+One PPPoE connection is supported per appliance. Port forwards need a static public address, so
+they cannot use a PPPoE connection.
+
 ### 6.2 Routes
 
 **Network › Static routes** holds the default route to your ISP and any routes to internal

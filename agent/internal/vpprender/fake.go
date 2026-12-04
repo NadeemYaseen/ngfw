@@ -63,6 +63,22 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 	i := op.Interface
 	cur, exists := st.Interfaces[i.Name]
 	switch op.Kind {
+	case OpAddPPPoECP:
+		if st.PPPoE != nil {
+			return fmt.Errorf("pppoe control plane exists")
+		}
+		if _, ok := st.Interfaces[op.PPPoE.Source]; !ok {
+			return fmt.Errorf("pppoe uplink %s missing", op.PPPoE.Source)
+		}
+		p := op.PPPoE
+		st.PPPoE = &p
+		return nil
+	case OpDelPPPoECP:
+		if st.PPPoE == nil {
+			return fmt.Errorf("no pppoe control plane")
+		}
+		st.PPPoE = nil
+		return nil
 	case OpAddTable:
 		if _, ok := st.Tables[op.Table]; ok {
 			return fmt.Errorf("table %d exists", op.Table)
@@ -325,9 +341,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			if !slices.Contains(f.Devices, i.Port) {
 				return fmt.Errorf("no VPP device %s", i.Port)
 			}
-		case KindVLAN:
+		case KindVLAN, KindPPPoE:
 			if _, ok := st.Interfaces[i.Parent]; !ok {
-				return fmt.Errorf("vlan parent %s missing", i.Parent)
+				return fmt.Errorf("%s parent %s missing", i.Kind, i.Parent)
 			}
 		case KindBond:
 			for _, m := range i.Members {
@@ -346,6 +362,7 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		st.Interfaces[i.Name] = Interface{Name: i.Name, Kind: i.Kind, Port: i.Port, Parent: i.Parent, VLAN: i.VLAN, MTU: defaultMTU,
 			WGPort: i.WGPort, WGSource: i.WGSource, WGPublic: i.WGPublic, TunSrc: i.TunSrc, TunDst: i.TunDst,
+			PPPoEID: i.PPPoEID, PeerMAC: i.PeerMAC, Peer: i.Peer,
 			BondMode: i.BondMode, BondFast: i.BondFast, Members: slices.Clone(i.Members)}
 		if i.Kind == KindBond { // created with its members' MTU (ADR-0046)
 			b := st.Interfaces[i.Name]
@@ -357,9 +374,12 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("interface %s missing", i.Name)
 		}
 		for _, x := range st.Interfaces {
-			if x.Kind == KindVLAN && x.Parent == i.Name {
+			if (x.Kind == KindVLAN || x.Kind == KindPPPoE) && x.Parent == i.Name {
 				return fmt.Errorf("interface %s has sub-interface %s", i.Name, x.Name)
 			}
+		}
+		if st.PPPoE != nil && st.PPPoE.Source == i.Name {
+			return fmt.Errorf("interface %s is the pppoe uplink", i.Name)
 		}
 		if cur.LCP {
 			return fmt.Errorf("interface %s still has a linux-cp pair", i.Name)

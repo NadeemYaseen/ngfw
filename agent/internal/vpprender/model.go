@@ -44,6 +44,9 @@ const (
 	KindBond Kind = "bond"
 	// KindBridge is a bridge domain's routed interface (BVI loopback, DP-05, ADR-0047).
 	KindBridge Kind = "bridge"
+	// KindPPPoE is the session interface of a PPPoE client (DP-13, ADR-0051); Parent is the
+	// interface the session runs over. It exists while pppd holds a session.
+	KindPPPoE Kind = "pppoe"
 )
 
 // Interface is the desired or observed state of one owned VPP interface.
@@ -88,11 +91,19 @@ type Interface struct {
 	// Unnumbered names the interface whose address this one borrows (route-based tunnels: VPP
 	// drops what arrives on an interface without IPv4 otherwise).
 	Unnumbered string
+	// PPPoE (KindPPPoE): the session ID, the access concentrator's MAC address (lower case) and
+	// its IP address identify the session.
+	PPPoEID uint16
+	PeerMAC string
+	Peer    netip.Addr
 }
 
 // identity is what cannot change in place; a difference means delete and re-create.
 func (i Interface) identity() string {
 	id := fmt.Sprintf("%s|%s|%s|%d|%d|%s|%s|%s|%s", i.Kind, i.Port, i.Parent, i.VLAN, i.WGPort, i.WGSource, i.WGPublic, i.TunSrc, i.TunDst)
+	if i.Kind == KindPPPoE {
+		id += fmt.Sprintf("|%d|%s|%s", i.PPPoEID, i.PeerMAC, i.Peer)
+	}
 	if i.Kind == KindBond {
 		// The members' hardware MTU is set when they join, so the MTU is part of the identity.
 		id += fmt.Sprintf("|%s|%t|%s|%d", i.BondMode, i.BondFast, strings.Join(i.Members, ","), i.MTU)
@@ -215,6 +226,12 @@ type State struct {
 	AppRules map[uint32]AppRule
 	// AppPolicy is, per gdpi interface and direction, the segment list gdpi walks (ADR-0034).
 	AppPolicy map[AppPolicyKey][]AppSegment
+	// PPPoE is the PPPoE control plane (ADR-0051); nil: none.
+	PPPoE *PPPoEControl
+	// Down are configured interfaces that have no VPP interface now: a PPPoE interface without
+	// a session. Compile-only: what refers to them is skipped rather than refused, since the
+	// session can come at any time.
+	Down map[string]bool
 }
 
 // Application control (stage 1, ADR-0034).
@@ -432,7 +449,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}}
+		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}}
 }
 
 // Clone returns a deep copy.
@@ -486,6 +503,13 @@ func (s *State) Clone() *State {
 	for k, v := range s.AppPolicy {
 		c.AppPolicy[k] = slices.Clone(v)
 	}
+	if s.PPPoE != nil {
+		p := *s.PPPoE
+		c.PPPoE = &p
+	}
+	for k := range s.Down {
+		c.Down[k] = true
+	}
 	return c
 }
 
@@ -510,7 +534,7 @@ func (s *State) depthN(name string, guard int) int {
 		return 0
 	}
 	d := 0
-	if i.Kind == KindVLAN {
+	if i.Kind == KindVLAN || i.Kind == KindPPPoE {
 		d = s.depthN(i.Parent, guard+1) + 1
 	}
 	if i.Bridge != "" {

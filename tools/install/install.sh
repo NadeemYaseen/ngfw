@@ -92,7 +92,7 @@ export DEBIAN_FRONTEND=noninteractive
 log "installing packages (Debian's dependencies come from the configured apt sources)"
 apt-get update -qq
 apt-get install -y -qq curl ca-certificates gnupg python3 driverctl pciutils iproute2 iputils-ping traceroute \
-  kea-dhcp4-server unbound frr >/dev/null
+  kea-dhcp4-server unbound frr ppp >/dev/null
 # vpp-dbg, vpp-dev and the dev headers are for building plugins, not for running.
 mapfile -t debs < <(ls "$here"/debs/*.deb | grep -vE '/(vpp-dbg|vpp-dev|libvppinfra-dev|vpp-plugin-devtools)_')
 apt-get install -y -qq --reinstall "${debs[@]}" >/dev/null || die "package installation failed"
@@ -164,7 +164,8 @@ plugins="  plugin default { disable }
   plugin ikev2_plugin.so { enable }
   plugin ipip_plugin.so { enable }
   plugin mss_clamp_plugin.so { enable }
-  plugin lacp_plugin.so { enable }"
+  plugin lacp_plugin.so { enable }
+  plugin pppoe_plugin.so { enable }"
 [ "$gdpi" = 1 ] && plugins="$plugins
   plugin gdpi_plugin.so { enable }"
 [ "$gsteer" = 1 ] && plugins="$plugins
@@ -223,6 +224,28 @@ NetworkNamespacePath=/run/netns/dataplane
 UNIT
   systemctl disable --now $u >/dev/null 2>&1 || true
 done
+# PPPoE WAN client (ADR-0051): pppd dials in the data-plane namespace on the control tap the agent
+# creates in VPP (gc-pppoe); its hooks report the session, which the agent registers in VPP. The
+# agent writes /etc/ppp/peers/gencore and starts the unit only when Network > PPPoE is configured.
+install -d -m 0755 /usr/lib/gencore
+install -m 0755 "$here/pppoe-hook" /usr/lib/gencore/pppoe-hook
+ln -sf pppoe-hook /usr/lib/gencore/pppoe-up
+ln -sf pppoe-hook /usr/lib/gencore/pppoe-down
+cat > /etc/systemd/system/gencore-pppoe.service <<'UNIT'
+[Unit]
+Description=Gencore PPPoE WAN client (pppd, ADR-0051)
+After=vpp.service
+# pppd waits for its control tap after a VPP restart: never give up.
+StartLimitIntervalSec=0
+
+[Service]
+NetworkNamespacePath=/run/netns/dataplane
+ExecStart=/usr/sbin/pppd call gencore nodetach
+ExecStopPost=/bin/sh -c 'rm -f /run/gencore/pppoe/*.session'
+Restart=always
+RestartSec=5
+UNIT
+systemctl disable --now gencore-pppoe >/dev/null 2>&1 || true
 install -d -o unbound -g unbound -m 0750 /var/lib/unbound/rpz
 # FRR starts only the daemons /etc/frr/daemons enables: BGP, OSPF and BFD.
 sed -i -e 's/^bgpd=no/bgpd=yes/' -e 's/^ospfd=no/ospfd=yes/' -e 's/^bfdd=no/bfdd=yes/' /etc/frr/daemons

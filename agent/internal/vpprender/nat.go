@@ -14,6 +14,16 @@ const maxDNATPorts = 64
 // maxPoolAddresses bounds an SNAT pool (each address is one nat44-ed pool entry).
 const maxPoolAddresses = 1024
 
+// zoneHasDown reports whether a zone has an interface that is down (State.Down).
+func (c *fwCompiler) zoneHasDown(zone string) bool {
+	for _, z := range c.downOf {
+		if z == zone {
+			return true
+		}
+	}
+	return false
+}
+
 func natTag(rule, n int) string { return fmt.Sprintf("%snat:%d:%d", TagPrefix, rule, n) }
 
 // compileNAT fills st.NAT from the policy's NAT rules (ADR-0028). Port-forward external
@@ -56,8 +66,10 @@ func compileNAT(c *fwCompiler) {
 			}
 			egress := ifacesOf(r.Match.ToZone)
 			if len(egress) == 0 {
-				fail("match/to_zone", "zone %q has no data-plane interface", r.Match.ToZone)
-				continue
+				if !c.zoneHasDown(r.Match.ToZone) {
+					fail("match/to_zone", "zone %q has no data-plane interface", r.Match.ToZone)
+				}
+				continue // a PPPoE interface without a session: nothing to translate yet
 			}
 			ok := true
 			for _, n := range egress {
@@ -73,8 +85,10 @@ func compileNAT(c *fwCompiler) {
 			switch {
 			case t.Interface != "":
 				if !slices.Contains(egress, t.Interface) {
-					fail("translate/interface", "masquerade interface %s is not in zone %q", t.Interface, r.Match.ToZone)
-					continue
+					if c.downOf[t.Interface] != r.Match.ToZone {
+						fail("translate/interface", "masquerade interface %s is not in zone %q", t.Interface, r.Match.ToZone)
+					}
+					continue // down (a PPPoE interface without a session): its address comes with the session
 				}
 				nat.IfAddrs[t.Interface] = true
 			default:
@@ -175,10 +189,20 @@ func (c *fwCompiler) compileDNAT(nat *NAT, k int, r policy.NATRule, ifacesOf fun
 	}
 	external := ext[0].Addr()
 	onIface := false
+	for n, z := range c.downOf {
+		if z == r.Match.FromZone && st.Down[n] {
+			fail("match/from_zone", "interface %s is a PPPoE interface; port forwards need a static address", n)
+			return
+		}
+	}
 	for _, n := range outside {
 		i := st.Interfaces[n]
 		if i.DHCP {
 			fail("match/from_zone", "interface %s uses DHCP; port forwards need a static address", n)
+			return
+		}
+		if i.Kind == KindPPPoE {
+			fail("match/from_zone", "interface %s is a PPPoE interface; port forwards need a static address", n)
 			return
 		}
 		if i.Table != 0 {

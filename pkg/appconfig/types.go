@@ -162,6 +162,7 @@ type Network struct {
 	VLANs        []VLAN        `json:"vlans,omitempty"`
 	Bonds        []Bond        `json:"bonds,omitempty"`
 	Bridges      []Bridge      `json:"bridges,omitempty"`
+	PPPoE        []PPPoE       `json:"pppoe,omitempty" jsonschema:"description=PPPoE client interfaces: the appliance dials an ISP (DP-13\\, ADR-0051); at most one"`
 	VRFs         []VRF         `json:"vrfs,omitempty"`
 	StaticRoutes []StaticRoute `json:"static_routes,omitempty"`
 	Routing      Routing       `json:"routing"`
@@ -218,6 +219,35 @@ type Bridge struct {
 	Name    string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z][a-zA-Z0-9_-]{0\\,14}$"`
 	Members []string `json:"members" jsonschema:"required,minItems=1,description=Interface\\, VLAN or bond names"`
 	IPConfig
+}
+
+// PPPoE is a PPPoE client interface (DP-13, ADR-0051). The appliance dials the ISP's access
+// concentrator over Source; the session it gets is a WAN interface named Name, which zones, NAT,
+// routes and services refer to. Its address, peer and DNS servers come from the ISP.
+type PPPoE struct {
+	Name        string `json:"name" jsonschema:"required,pattern=^[a-zA-Z][a-zA-Z0-9_-]{0\\,11}$,description=Interface name (e.g. pppoe0); at most 12 characters"`
+	Source      string `json:"source" jsonschema:"required,description=Interface\\, VLAN or bond that carries the session; it has no addresses of its own"`
+	Username    string `json:"username" jsonschema:"required,maxLength=128"`
+	Password    string `json:"password" jsonschema:"required,description=secret:// reference to the password (PAP or CHAP)"`
+	ServiceName string `json:"service_name,omitempty" jsonschema:"maxLength=64,description=Service name to request; empty = any"`
+	ACName      string `json:"ac_name,omitempty" jsonschema:"maxLength=64,description=Access concentrator to accept; empty = the first that answers"`
+	MTU         int    `json:"mtu,omitempty" jsonschema:"minimum=576,maximum=1492,default=1492,description=MTU of the session (TCP MSS is clamped to it)"`
+	// NoDefaultRoute leaves the default route to static routes or routing protocols.
+	NoDefaultRoute bool   `json:"no_default_route,omitempty" jsonschema:"description=Do not install a default route through the session"`
+	Description    string `json:"description,omitempty"`
+	Disabled       bool   `json:"disabled,omitempty" jsonschema:"description=Do not dial"`
+}
+
+// PPPoEMTU is the MTU of a PPPoE session when none is configured: Ethernet's 1500 less the PPPoE
+// and PPP headers (RFC 2516).
+const PPPoEMTU = 1492
+
+// SessionMTU is the configured MTU, or PPPoEMTU.
+func (p PPPoE) SessionMTU() int {
+	if p.MTU > 0 {
+		return p.MTU
+	}
+	return PPPoEMTU
 }
 
 // VRF is a routing instance.

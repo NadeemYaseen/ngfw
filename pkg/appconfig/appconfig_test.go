@@ -128,6 +128,62 @@ func TestInterfaceTopology(t *testing.T) {
 	mustHave(t, ps, "net.vlan_mtu", "/network/vlans/0/mtu")
 }
 
+// pppoeConfig is the example with its WAN dialled over PPPoE (ADR-0051).
+func pppoeConfig(t *testing.T) *Config {
+	c := load(t)
+	c.Network.Interfaces[1].Addresses = nil // wan0 carries the session
+	c.Network.PPPoE = []PPPoE{{Name: "pppoe0", Source: "wan0", Username: "customer@isp", Password: "secret://pppoe-wan"}}
+	c.Policy.Zones[0].Interfaces = []string{"pppoe0"}
+	// The default route comes from the session; a route out of it needs no next hop.
+	c.Network.StaticRoutes = []StaticRoute{{Prefix: "192.0.2.0/24", Interface: "pppoe0"}}
+	return c
+}
+
+func TestPPPoE(t *testing.T) {
+	if ps := Validate(pppoeConfig(t)); ps.HasErrors() {
+		t.Fatalf("valid PPPoE configuration refused:\n%s", ps.Error())
+	}
+	if pppoeConfig(t).Network.PPPoE[0].SessionMTU() != 1492 {
+		t.Fatal("default session MTU is not 1492")
+	}
+
+	c := pppoeConfig(t)
+	pp := &c.Network.PPPoE[0]
+	pp.Password = "plain"
+	pp.MTU = 1500
+	pp.Username = `a"b`
+	pp.ACName = "bras\\1"
+	c.Network.Interfaces[1].Addresses = []string{"203.0.113.2/30"}
+	c.Network.PPPoE = append(c.Network.PPPoE, PPPoE{Name: "pppoe-with-a-long-name", Source: "mgmt0", Username: "u", Password: "secret://x"})
+	c.Policy.Zones[0].Interfaces = []string{"wan0"}
+	ps := Validate(c)
+	mustHave(t, ps, "net.pppoe_password", "/network/pppoe/0/password")
+	mustHave(t, ps, "net.pppoe_mtu", "/network/pppoe/0/mtu")
+	mustHave(t, ps, "net.pppoe_text", "/network/pppoe/0/username")
+	mustHave(t, ps, "net.pppoe_text", "/network/pppoe/0/ac_name")
+	mustHave(t, ps, "net.member_has_address", "/network/interfaces/1/addresses")
+	mustHave(t, ps, "net.pppoe_count", "/network/pppoe/1")
+	mustHave(t, ps, "net.pppoe_name", "/network/pppoe/1/name")
+	mustHave(t, ps, "net.member_mgmt", "/network/interfaces/0/management")
+	// The source is the session's carrier: zones name the PPPoE interface instead.
+	mustHave(t, ps, "pol.zone_interface_member", "/policy/zones/0/interfaces/0")
+	for _, p := range ps {
+		if p.Code == "pol.zone_interface_member" && !strings.Contains(p.Message, "reference pppoe0 instead") {
+			t.Fatalf("member message should name the PPPoE interface: %s", p.Message)
+		}
+	}
+
+	// The source must leave room for the PPPoE and PPP headers.
+	c = pppoeConfig(t)
+	c.Network.Interfaces[1].MTU = 1496
+	mustHave(t, Validate(c), "net.pppoe_mtu", "/network/pppoe/0/mtu")
+
+	// An unzoned PPPoE interface is reported like any other WAN.
+	c = pppoeConfig(t)
+	c.Policy.Zones[0].Interfaces = nil
+	mustHave(t, Validate(c), "pol.unzoned_interface", "/network/pppoe/0")
+}
+
 func TestAddressOverlapAndMTU(t *testing.T) {
 	c := load(t)
 	c.Network.VLANs[1].Addresses = []string{"10.20.10.129/25"}    // overlaps bond0.10 in default VRF

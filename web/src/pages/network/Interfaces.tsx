@@ -19,6 +19,7 @@ import {
 } from '../../design/components'
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
+import { PPPoECard } from './Pppoe'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
 
 type Kind = 'interfaces' | 'vlans' | 'bonds' | 'bridges'
@@ -280,6 +281,12 @@ export function Interfaces() {
           emptyMessage={t('network.noInterfaces')}
         />
       </Card>
+      <PPPoECard
+        net={net}
+        problems={problems}
+        canEdit={canEdit}
+        existing={[...rows.map((r) => r.name), ...(net.pppoe ?? []).map((p) => p.name)]}
+      />
       {editing && (
         <EditInterface
           row={editing}

@@ -61,6 +61,8 @@ const (
 	OpAddRoute     OpKind = "add-route"
 	OpDelACL       OpKind = "del-acl"
 	OpDelTable     OpKind = "del-table"
+	OpAddPPPoECP   OpKind = "add-pppoe-control"
+	OpDelPPPoECP   OpKind = "del-pppoe-control"
 )
 
 // Op is one change. Interface holds the full desired (or, for deletes, observed) interface.
@@ -101,6 +103,8 @@ type Op struct {
 	Rate uint32
 	// IKE is the profile of OpAddIKE, OpDelIKE and OpInitiateIKE.
 	IKE IKEProfile
+	// PPPoE is the control plane of OpAddPPPoECP and OpDelPPPoECP.
+	PPPoE PPPoEControl
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -194,6 +198,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s", o.Kind, o.NAT)
 	case OpEnableNAT, OpAddExport, OpDelExport:
 		return string(o.Kind)
+	case OpAddPPPoECP, OpDelPPPoECP:
+		return fmt.Sprintf("%s uplink %s", o.Kind, o.PPPoE.Source)
 	case OpNATLogging, OpNATForward:
 		return fmt.Sprintf("%s %v", o.Kind, o.On)
 	case OpAddIKE, OpDelIKE, OpInitiateIKE:
@@ -283,7 +289,7 @@ func Diff(cur, want *State) []Op {
 	for changed := true; changed; {
 		changed = false
 		for n, c := range cur.Interfaces {
-			if c.Kind != KindVLAN || recreate[n] {
+			if (c.Kind != KindVLAN && c.Kind != KindPPPoE) || recreate[n] {
 				continue
 			}
 			if _, keep := want.Interfaces[c.Parent]; !keep || recreate[c.Parent] {
@@ -417,6 +423,12 @@ func Diff(cur, want *State) []Op {
 			}
 		}
 	}
+	// 3b. The PPPoE control plane, before its uplink can go: the plugin would send to a stale
+	// interface.
+	cpChanged := cur.PPPoE != nil && (want.PPPoE == nil || *cur.PPPoE != *want.PPPoE || gone(cur.PPPoE.Source))
+	if cpChanged {
+		add(Op{Kind: OpDelPPPoECP, PPPoE: *cur.PPPoE})
+	}
 	// 4. Interfaces, children first; their ACLs are unbound first.
 	for k := len(curOrder) - 1; k >= 0; k-- {
 		if n := curOrder[k]; gone(n) {
@@ -467,6 +479,10 @@ func Diff(cur, want *State) []Op {
 		if !leaving && attrsDiffer(c, w) {
 			add(Op{Kind: OpSetInterface, Interface: w})
 		}
+	}
+	// 7b. The PPPoE control plane, once its uplink exists.
+	if want.PPPoE != nil && (cur.PPPoE == nil || cpChanged) {
+		add(Op{Kind: OpAddPPPoECP, PPPoE: *want.PPPoE})
 	}
 	// 8. linux-cp pairs, before addresses: linux-cp copies to the host only the addresses added
 	// after the pair exists, and FRR, Kea and Unbound need them there.
