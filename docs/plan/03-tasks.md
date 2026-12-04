@@ -218,7 +218,7 @@ Owner column is filled when staffing is known.
 | PERF-02 | Phase-1 targets validation (FW, NAT, IPsec, WG) and tuning guide | 1 | M | PERF-01, FW-03 | todo |
 | PERF-03 | gdpi overhead measurement & optimization (prefetch, batching, flow table sizing) | 2 | M | DPI-02 | todo |
 | PERF-04 | **Suricata over memif IPS benchmark** (decides IDS-09): throughput, latency, loss vs. workers | 2 | M | IDS-03 | todo |
-| PERF-05 | 72 h soak with session churn; leak/crash detection 2026-12-03: a first run in the virtual lab comes first (delivery sequence, wave A); the hardware run follows PERF-02 | 2 | S | PERF-02 | todo |
+| PERF-05 | 72 h soak with session churn; leak/crash detection 2026-12-03: a first run in the virtual lab comes first (delivery sequence, wave A); the hardware run follows PERF-02. 2026-12-04: tooling (`tools/lab/soak.sh`, `tools/soak/{churn,sample.py,report.py}`, verdict tests in CI); 3-minute dry run clean (54 000 connections, 0 errors); the 72 h virtual-lab run started 2026-12-04 23:19 UTC on the OS-11 build (results on the lab host, `results/soak-20261204T231903Z`) | 2 | S | PERF-02 | doing |
 | PERF-06 | GA targets validation incl. gfw v2, 100G, QAT; publish datasheet numbers | 4 | L | FW-10 | todo |
 
 ## QA — Quality

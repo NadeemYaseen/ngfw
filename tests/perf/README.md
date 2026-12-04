@@ -75,4 +75,16 @@ trex> stats   # watch tcps_connects/sec and active flows; raise -m until drops/r
   physical run must confirm: TRex stats keys used in `run_ndr.py` (`opackets/ipackets`, latency
   histogram shape) against v3.06, line-rate detection via `get_port_attr(...)["speed"]`, and the
   IMIX stream weighting.
-- Soak (72 h), p99 at 50 % NDR, and regression gating queries belong to PERF-02/PERF-05/INF-06.
+- p99 at 50 % NDR and regression gating queries belong to PERF-02/INF-06.
+
+## Soak (PERF-05)
+
+`tools/lab/soak.sh` runs a soak in the virtual lab: `tools/soak/churn` makes connection churn
+from the client to the server through the appliance (short TCP connections, one in ten reset,
+UDP flows from fresh ports, long-lived connections that idle and reconnect), while
+`tools/soak/sample.py` records the appliance every minute (service PIDs and restarts, RSS,
+fds, threads, VPP heap and buffers, NAT and ACL sessions, the agent's Go heap and goroutines,
+readiness, disk). `tools/soak/report.py` turns both into a verdict: no crash or restart, no
+readiness gap of two samples, connection errors under 0.01 %, and no series growing after the
+warm-up (last quarter against first quarter, with per-series tolerances; tests in
+`report_test.py`). The hardware run repeats it at load (after PERF-02).

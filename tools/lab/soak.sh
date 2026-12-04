@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Soak test in the virtual lab (PERF-05): connection churn through the appliance for hours or
+# days while the appliance is sampled every minute; the report finds crashes, restarts,
+# readiness gaps, connection errors and leaks.
+#
+#   tools/lab/soak.sh start <churn binary> [duration, default 72h] [churn load flags...]
+#   tools/lab/soak.sh status
+#   tools/lab/soak.sh stop
+#   tools/lab/soak.sh report             fetch the data, write results/soak-<start>/report.md
+#
+# Build the generator on the dev box: CGO_ENABLED=0 go build -o churn ./tools/soak/churn
+# Run on the lab host from tools/lab, with tools/soak beside it (../soak). Everything runs as
+# transient systemd units on the VMs (gencore-soak-*), so the test survives the lab host's SSH
+# sessions; `report` can run at any time, also during the run.
+#
+# Default load: 200 new TCP connections a second (one in ten reset), 100 new UDP flows a second
+# and 200 long-lived connections, client -> server through NAT, firewall, DPI and IDS: about
+# 80 000 NAT sessions in steady state, well inside the 262 144 the agent configures.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+soak=$here/../soak
+[ -d "$soak" ] || soak=$here/soak
+# shellcheck disable=SC1091
+source "$here/lab.env"
+# shellcheck disable=SC1091
+[ -f "$here/lab.env.local" ] && source "$here/lab.env.local"
+SSH_OPTS=${SSH_OPTS:-"-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10"}
+log() { printf '\e[1;34m[soak]\e[0m %s\n' "$*"; }
+# shellcheck disable=SC2086
+rsh() { local vm=$1; shift; local ipvar="IP_MGMT_$vm"; ssh $SSH_OPTS "gencore@${!ipvar}" "$@"; }
+# shellcheck disable=SC2086
+rcp() { local vm=$1 dst=$2; shift 2; local ipvar="IP_MGMT_$vm"; scp -q $SSH_OPTS "$@" "gencore@${!ipvar}:$dst"; }
+dir=/var/tmp/gencore-soak
+state=$here/results/soak-current
+
+case "${1:-}" in
+start)
+  bin=${2:?usage: soak.sh start <churn binary> [duration] [load flags...]}
+  duration=${3:-72h}
+  shift 3 2>/dev/null || shift $#
+  [ ! -e "$state" ] || { echo "a soak is recorded as running ($state): soak.sh stop first" >&2; exit 1; }
+  for vm in client server appliance; do
+    rsh "$vm" "sudo systemctl stop gencore-soak-load gencore-soak-serve gencore-soak-sample 2>/dev/null; sudo rm -rf $dir; mkdir -p $dir" || true
+  done
+  rcp server "$dir/" "$bin"
+  rcp client "$dir/" "$bin"
+  rcp appliance "$dir/" "$soak/sample.py"
+  version=$(rsh appliance "/usr/local/bin/gencore-agent -version" | awk '{print $2}')
+  rsh server "sudo systemd-run --unit gencore-soak-serve -p LimitNOFILE=1048576 $dir/churn serve" >/dev/null
+  rsh appliance "sudo systemd-run --unit gencore-soak-sample python3 $dir/sample.py -out $dir/samples.jsonl" >/dev/null
+  sleep 2
+  rsh client "sudo systemd-run --unit gencore-soak-load -p LimitNOFILE=1048576 -p StandardOutput=append:$dir/load.jsonl \
+    -p StandardError=append:$dir/load.err $dir/churn load -target $IP_WAN_server -duration $duration $*" >/dev/null
+  start=$(date -u +%Y%m%dT%H%M%SZ)
+  mkdir -p "$here/results/soak-$start"
+  printf 'start=%s\nduration=%s\nversion=%s\nflags=%s\n' "$start" "$duration" "$version" "$*" > "$here/results/soak-$start/run.env"
+  ln -sfn "soak-$start" "$state"
+  log "started: $duration of churn against $version (results: results/soak-$start)"
+  ;;
+status)
+  [ -e "$state" ] || { echo "no soak recorded as running"; exit 0; }
+  cat "$state/run.env"
+  for u in "client gencore-soak-load" "server gencore-soak-serve" "appliance gencore-soak-sample"; do
+    set -- $u
+    printf '%-10s %-20s %s\n' "$1" "$2" "$(rsh "$1" "systemctl is-active $2" 2>/dev/null || true)"
+  done
+  echo "last load report:"; rsh client "tail -1 $dir/load.jsonl" 2>/dev/null || true
+  echo "last sample:"; rsh appliance "tail -1 $dir/samples.jsonl" 2>/dev/null | cut -c1-400 || true
+  ;;
+stop)
+  for u in "client gencore-soak-load" "server gencore-soak-serve" "appliance gencore-soak-sample"; do
+    set -- $u
+    rsh "$1" "sudo systemctl stop $2" 2>/dev/null || true
+  done
+  log "stopped; run soak.sh report for the results"
+  ;;
+report)
+  [ -e "$state" ] || { echo "no soak recorded (results/soak-current)" >&2; exit 1; }
+  out=$(cd "$state" && pwd -P)
+  rsh appliance "cat $dir/samples.jsonl" > "$out/samples.jsonl"
+  rsh client "cat $dir/load.jsonl" > "$out/load.jsonl"
+  rsh client "cat $dir/load.err" > "$out/load.err" 2>/dev/null || true
+  rc=0
+  python3 "$soak/report.py" "$out/samples.jsonl" "$out/load.jsonl" > "$out/report.md" || rc=$?
+  cat "$out/report.md"
+  # A finished run is no longer current.
+  if ! rsh client "systemctl is-active -q gencore-soak-load" 2>/dev/null; then
+    rsh appliance "sudo systemctl stop gencore-soak-sample" 2>/dev/null || true
+    rsh server "sudo systemctl stop gencore-soak-serve" 2>/dev/null || true
+    rm -f "$state"
+    log "the run has ended; results kept in $out"
+  fi
+  exit "$rc"
+  ;;
+*)
+  sed -n '2,20p' "$0" >&2
+  exit 2
+  ;;
+esac

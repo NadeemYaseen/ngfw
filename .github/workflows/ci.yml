@@ -17,6 +17,8 @@ jobs:
         with: { version: v2.15.0, install-mode: goinstall }
       - run: go test -race -count=1 -coverprofile=cover.out ./...
       - run: go build -trimpath -o bin/gencore-agent ./agent/cmd/gencore-agent
+      - name: tool tests (soak report verdicts)
+        run: python3 -m unittest discover -s tools/soak -p '*_test.py'
       - name: policy schema up to date
         run: |
           go run ./pkg/policy/cmd/policy-schema > /tmp/schema.json

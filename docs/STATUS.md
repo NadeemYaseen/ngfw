@@ -33,7 +33,8 @@ Update at the end of every working session. Newest entry first.
   1. Support the customer's installation; any field issue becomes 0.0.2
      (`docs/plan/09-release-process.md`).
   2. DP-13: CI data-plane build with patches 0002/0003, then the lab run.
-  3. PERF-05 soak in the virtual lab. (FW-07's live workflow passes in CI.) OS-11 done except multi-node NUMA on hardware (LAB-01); every release from 0.0.2 on runs
+  3. PERF-05: the 72 h virtual-lab soak runs until 2026-12-07 23:19 UTC; read its report
+     (`soak.sh report` on the lab host). (FW-07's live workflow passes in CI.) OS-11 done except multi-node NUMA on hardware (LAB-01); every release from 0.0.2 on runs
      `tools/lab/upgrade-test.sh`.
   4. IDS-12 alert-driven blocking, TEL-13 user identity in flows, DP-08 policing (ADR first),
      FW-12 denied-connection logging (ADR first).
@@ -42,6 +43,20 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-04 (late) — PERF-05 soak tooling; 72 h run started (Claude)
+
+- `tools/soak/churn` (Go): server and load generator; 200 short TCP connections/s (10 % end
+  with a reset), 100 UDP flows/s from fresh source ports, 200 long-lived connections that
+  idle 30 s between requests and reconnect after 5–30 min; errors by kind, latency per minute.
+- `tools/soak/sample.py` on the appliance every minute; `tools/soak/report.py` verdict:
+  crashes/restarts, readiness gaps, error rate, leaks (last-quarter vs first-quarter mean
+  after the warm-up, per-series tolerance, process lifetimes split at restarts). Verdict tests
+  run in CI. `tools/lab/soak.sh start|status|stop|report` (transient systemd units on the VMs).
+- Dry run (3 min): 36 000 TCP, 18 000 UDP, 1 116 long-lived requests, 0 errors, p99 1.3 ms.
+- **72 h run started 2026-12-04 23:19 UTC** against the OS-11 build on the lab appliance
+  (lab host `/root/lab-smoke`, `./soak.sh report` at any time). Ends 2026-12-07 23:19 UTC.
+- Observation to follow in the soak: the idle agent's Go heap in use was 140–210 MB.
 
 ### 2026-12-04 — OS-11 software edition: safe upgrades, CPU isolation (Claude)
 
