@@ -2,11 +2,14 @@ package vpprender
 
 import (
 	"context"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -101,11 +104,11 @@ func TestLiveConformanceStateful(t *testing.T) {
 	pol := func(lanOut bool) *policy.Policy {
 		p := &policy.Policy{SchemaVersion: 1,
 			Zones:          []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
-			ServiceObjects: []policy.ServiceObject{tcpSvc("pub", "5002"), tcpSvc("rej", "5003"), tcpSvc("blocked", "5004")},
+			ServiceObjects: []policy.ServiceObject{tcpSvc("pub", "5002"), tcpSvc("rej", "5003"), tcpSvc("blocked", "5004"), tcpSvc("pub-closed", "5005")},
 			Rules: []policy.Rule{
 				{ID: "deny", Name: "no 5004 out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Services: []string{"blocked"}, Action: policy.ActionDeny},
 				{ID: "rej", Name: "reject 5003 in", Enabled: true, From: []string{"wan"}, To: []string{"lan"}, Services: []string{"rej"}, Action: policy.ActionReject},
-				{ID: "pub", Name: "publish 5002", Enabled: true, From: []string{"wan"}, To: []string{"lan"}, Services: []string{"pub"}, Action: policy.ActionAllow},
+				{ID: "pub", Name: "publish 5002", Enabled: true, From: []string{"wan"}, To: []string{"lan"}, Services: []string{"pub", "pub-closed"}, Action: policy.ActionAllow},
 			},
 			Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}}
 		if lanOut {
@@ -138,6 +141,15 @@ func TestLiveConformanceStateful(t *testing.T) {
 		{"wan→lan TCP reject rule", func() string { return probe("h2", "tcp", "10.0.1.2:5003") }, `timeout`},
 		// ICMP errors about an allowed flow reach its sender (related traffic).
 		{"lan→wan UDP to a closed port: port unreachable comes back", func() string { return probe("h1", "udp", "10.0.2.2:6999") }, `unreachable`},
+		// TCP state: the RST of an allowed flow reaches the sender, both ways, so a client
+		// fails fast instead of waiting for a timeout.
+		{"lan→wan TCP to a closed port: the RST comes back", func() string { return probe("h1", "tcp", "10.0.2.2:5099") }, `refused`},
+		{"wan→lan TCP published, nothing listening: the RST comes back", func() string { return probe("h2", "tcp", "10.0.1.2:5005") }, `refused`},
+		// Half-close: after the client's FIN the server still sends (the session is not torn
+		// down at the first FIN).
+		{"lan→wan TCP half-close: data after the FIN", func() string { return probe("h1", "halfclose", "10.0.2.2:5002") }, `ok echo bye`},
+		// A connection reset by its client does not block a new one on the same ports.
+		{"lan→wan TCP reset, then a new connection from the same port", func() string { return probe("h1", "rst-reuse", "10.0.2.2:5002", "41000") }, `ok from 10\.0\.1\.2:41000`},
 	})
 
 	// Policy change: an established connection continues; new ones follow the new policy.
@@ -190,8 +202,35 @@ func TestLiveConformanceNAT(t *testing.T) {
 	if ma == nil || mb == nil || ma[1] != mb[1] {
 		t.Errorf("endpoint-independent mapping: %q and %q (want the same 10.0.2.1 port)", a, b)
 	}
+	// RFC 5382 REQ-1, the same for TCP: one inside address and port, one outside port.
+	ta := probe("h1", "tcp", "10.0.2.2:5002", "1500", "42000")
+	tb := probe("h1", "tcp", "10.0.2.2:5003", "1500", "42000")
+	ma, mb = mapped.FindStringSubmatch(ta), mapped.FindStringSubmatch(tb)
+	if ma == nil || mb == nil || ma[1] != mb[1] {
+		t.Errorf("TCP endpoint-independent mapping: %q and %q (want the same 10.0.2.1 port)", ta, tb)
+	}
+	// RFC 5382 REQ-5 and RFC 4787 REQ-5: session timeouts at least the minimums (established TCP
+	// 2 h 4 min, transitory TCP 4 min, UDP 2 min). VPP's defaults meet them; an upgrade that
+	// changes them must show up here.
+	out, err := exec.CommandContext(ctx, "docker", "exec", os.Getenv("GENCORE_VPP_CONTAINER"), "vppctl", "show", "nat", "timeouts").CombinedOutput()
+	if err != nil {
+		t.Fatalf("nat timeouts: %v %s", err, out)
+	}
+	for name, minimum := range map[string]int{"tcp-established": 7440, "tcp-transitory": 240, "udp": 120} {
+		m := regexp.MustCompile(name + ` timeout: (\d+)sec`).FindSubmatch(out)
+		if m == nil {
+			t.Errorf("no %s timeout in %q", name, out)
+			continue
+		}
+		if v, _ := strconv.Atoi(string(m[1])); v < minimum {
+			t.Errorf("%s timeout %d s, RFC minimum %d s", name, v, minimum)
+		}
+	}
 	runCases(t, "NAT", []conformanceCase{
 		{"lan→wan TCP masqueraded", func() string { return probe("h1", "tcp", "10.0.2.2:5002") }, `ok from 10\.0\.2\.1:\d+`},
+		{"lan→wan TCP to a closed port: the RST comes back through NAT", func() string { return probe("h1", "tcp", "10.0.2.2:5099") }, `refused`},
+		{"lan→wan TCP half-close through NAT", func() string { return probe("h1", "halfclose", "10.0.2.2:5002") }, `ok echo bye`},
+		{"lan→wan TCP reset, then a new connection from the same port through NAT", func() string { return probe("h1", "rst-reuse", "10.0.2.2:5002", "43000") }, `ok from 10\.0\.2\.1:\d+`},
 		// RFC 5508: the ICMP error is translated back to the inside host.
 		{"lan→wan UDP to a closed port: port unreachable through NAT", func() string { return probe("h1", "udp", "10.0.2.2:6999") }, `unreachable`},
 		{"port forward wan:8080 → h1:5002", func() string { return probe("h2", "tcp", "10.0.2.1:8080") }, `ok from 10\.0\.2\.2:\d+`},
@@ -200,5 +239,147 @@ func TestLiveConformanceNAT(t *testing.T) {
 		{"hairpin lan → wan:8080 → lan", func() string { return probe("h1", "tcp", "10.0.2.1:8080") }, `ok from .*`},
 		// Nothing else on the outside address answers from the inside network.
 		{"wan→NAT address, port not forwarded", func() string { return probe("h2", "tcp", "10.0.2.1:9999") }, `timeout|refused`},
+	})
+}
+
+// TestLiveConformanceIPv6: the stateful guarantees hold for IPv6 (h1 2001:db8:1::2 on the lan
+// side, h2 2001:db8:2::2 on the wan side), with neighbour discovery and ICMPv6 errors working
+// through the firewall.
+func TestLiveConformanceIPv6(t *testing.T) {
+	ctx, vpp, probe := conformanceHosts(t, true)
+	ctr := os.Getenv("GENCORE_VPP_CONTAINER")
+	hosts := `ip -n h1 addr add 2001:db8:1::2/64 dev veth-ap nodad; ip -n h1 -6 route replace default via 2001:db8:1::1
+		ip -n h2 addr add 2001:db8:2::2/64 dev veth-bp nodad; ip -n h2 -6 route replace default via 2001:db8:2::1`
+	if out, err := exec.CommandContext(ctx, "docker", "exec", ctr, "sh", "-c", hosts).CombinedOutput(); err != nil {
+		t.Fatalf("hosts: %v %s", err, out)
+	}
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "exec", ctr, "sh", "-c", "ip -n h1 -6 addr flush dev veth-ap scope global; ip -n h2 -6 addr flush dev veth-bp scope global").Run()
+	})
+	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}, Dataplane: func() (Dataplane, error) { return vpp, nil }})
+	c := conformanceConfig(&policy.Policy{SchemaVersion: 1,
+		Zones:          []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
+		ServiceObjects: []policy.ServiceObject{tcpSvc("pub", "5002"), tcpSvc("blocked", "5004")},
+		Rules: []policy.Rule{
+			{ID: "deny", Name: "no 5004 out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Services: []string{"blocked"}, Action: policy.ActionDeny},
+			{ID: "pub", Name: "publish 5002", Enabled: true, From: []string{"wan"}, To: []string{"lan"}, Services: []string{"pub"}, Action: policy.ActionAllow},
+			{ID: "out", Name: "lan out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Action: policy.ActionAllow},
+		},
+		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}})
+	c.Network.Interfaces[0].Addresses = append(c.Network.Interfaces[0].Addresses, "2001:db8:1::1/64")
+	c.Network.Interfaces[1].Addresses = append(c.Network.Interfaces[1].Addresses, "2001:db8:2::1/64")
+	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
+	if err := r.Apply(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	runCases(t, "IPv6", []conformanceCase{
+		{"lan→wan TCP", func() string { return probe("h1", "tcp", "[2001:db8:2::2]:5002") }, `ok from \[2001:db8:1::2\]:\d+`},
+		{"lan→wan UDP, reply through the session", func() string { return probe("h1", "udp", "[2001:db8:2::2]:6000") }, `ok from \[2001:db8:1::2\]:\d+`},
+		{"wan→lan UDP unsolicited", func() string { return probe("h2", "udp", "[2001:db8:1::2]:6000") }, `timeout`},
+		{"wan→lan TCP not published", func() string { return probe("h2", "tcp", "[2001:db8:1::2]:5004") }, `timeout`},
+		{"wan→lan TCP published", func() string { return probe("h2", "tcp", "[2001:db8:1::2]:5002") }, `ok from \[2001:db8:2::2\]:\d+`},
+		{"lan→wan TCP denied by an earlier rule", func() string { return probe("h1", "tcp", "[2001:db8:2::2]:5004") }, `timeout`},
+		{"lan→wan TCP to a closed port: the RST comes back", func() string { return probe("h1", "tcp", "[2001:db8:2::2]:5099") }, `refused`},
+		{"lan→wan TCP half-close: data after the FIN", func() string { return probe("h1", "halfclose", "[2001:db8:2::2]:5002") }, `ok echo bye`},
+		// ICMPv6 errors about an allowed flow reach its sender (related traffic).
+		{"lan→wan UDP to a closed port: ICMPv6 port unreachable comes back", func() string { return probe("h1", "udp", "[2001:db8:2::2]:6999") }, `unreachable`},
+	})
+}
+
+// TestLiveConformanceUsersSchedules: user-based rules (ADR-0050) and time-based rules (ADR-0049)
+// end to end. A user rule allows h1 out only while alice is logged in at h1's address; a
+// schedule rule allows tcp/5003 out until its window ends. The agent re-applies on login
+// changes and when a schedule starts or ends (Resync), as here.
+func TestLiveConformanceUsersSchedules(t *testing.T) {
+	ctx, vpp, probe := conformanceHosts(t, true)
+	var mu sync.Mutex
+	logins := map[string]netip.Addr{}
+	users := func(names []string) []netip.Addr {
+		mu.Lock()
+		defer mu.Unlock()
+		var out []netip.Addr
+		for _, n := range names {
+			if a, ok := logins[n]; ok {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	login := func(user, addr string) {
+		mu.Lock()
+		if addr == "" {
+			delete(logins, user)
+		} else {
+			logins[user] = netip.MustParseAddr(addr)
+		}
+		mu.Unlock()
+	}
+	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}, Dataplane: func() (Dataplane, error) { return vpp, nil },
+		Users: users})
+	end := time.Now().Add(20 * time.Second).UTC()
+	c := conformanceConfig(&policy.Policy{SchemaVersion: 1,
+		Zones:          []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
+		ServiceObjects: []policy.ServiceObject{tcpSvc("web", "5002"), tcpSvc("timed", "5003")},
+		Schedules: []policy.Schedule{{Name: "window", Absolute: &policy.Absolute{
+			Start: end.Add(-time.Hour).Format(time.RFC3339), End: end.Format(time.RFC3339)}}},
+		Rules: []policy.Rule{
+			{ID: "u", Name: "alice out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Services: []string{"web"}, Users: []string{"alice"}, Action: policy.ActionAllow},
+			{ID: "s", Name: "timed out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Services: []string{"timed"}, Schedule: "window", Action: policy.ActionAllow},
+		},
+		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}})
+	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
+	if err := r.Apply(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	open := r.ActiveSchedules(time.Now())
+	if open != "window" {
+		t.Fatalf("active schedules while the window is open: %q", open)
+	}
+	resync := func() {
+		t.Helper()
+		if _, err := r.Resync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	web := func() string { return probe("h1", "tcp", "10.0.2.2:5002") }
+	timed := func() string { return probe("h1", "tcp", "10.0.2.2:5003") }
+
+	runCases(t, "nobody logged in, window open", []conformanceCase{
+		{"user rule", web, `timeout`},
+		{"schedule rule", timed, `ok from 10\.0\.1\.2:\d+`},
+	})
+	login("alice", "10.0.1.2")
+	resync()
+	runCases(t, "alice at h1", []conformanceCase{{"user rule", web, `ok from 10\.0\.1\.2:\d+`}})
+	login("alice", "10.0.1.99")
+	resync()
+	runCases(t, "alice elsewhere", []conformanceCase{{"user rule", web, `timeout`}})
+	login("alice", "")
+	resync()
+	runCases(t, "alice logged out", []conformanceCase{{"user rule", web, `timeout`}})
+
+	// The window ends: the agent sees the active schedules change and re-applies. A connection
+	// opened inside the window is held across its end.
+	if time.Until(end) < 2*time.Second {
+		t.Fatalf("the window closed before the test reached it (%s left)", time.Until(end))
+	}
+	held := make(chan string, 1)
+	secs := strconv.Itoa(int(time.Until(end).Seconds()) + 3)
+	go func() { held <- probe("h1", "hold", "10.0.2.2:5003", secs) }()
+	time.Sleep(time.Until(end) + 500*time.Millisecond)
+	if after := r.ActiveSchedules(time.Now()); after == open {
+		t.Fatalf("active schedules unchanged at the end of the window: %q", after)
+	}
+	resync()
+	runCases(t, "window closed", []conformanceCase{
+		{"schedule rule, new connection", timed, `timeout`},
+		// As with any policy change, a connection opened inside the window continues.
+		{"schedule rule, connection opened inside the window", func() string { return <-held }, `alive \d+`},
 	})
 }

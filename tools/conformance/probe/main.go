@@ -1,9 +1,14 @@
 // Command probe is the traffic tool of the firewall conformance suite (FW-07). It runs inside
 // the test hosts' network namespaces and prints one line a test can assert on.
 //
-//	probe tcp-serve PORT            accept; send "from ADDR:PORT\n", then echo lines back
+//	probe tcp-serve PORT            accept; send "from ADDR:PORT\n", echo lines back, and after
+//	                                the client's FIN send "bye\n" (data after a half-close)
 //	probe udp-serve PORT            answer each datagram with "from ADDR:PORT"
-//	probe tcp HOST:PORT [MS]        → "ok from …" | "refused" | "timeout"
+//	probe tcp HOST:PORT [MS] [SRC]  → "ok from …" | "refused" | "timeout" (SRC: local port)
+//	probe halfclose HOST:PORT       send a line, then FIN; → "ok echo bye" when the server's
+//	                                echo and its data after the FIN arrive
+//	probe rst-reuse HOST:PORT SRC   connect from SRC, abort with RST, connect again from SRC
+//	                                → "ok from …" (the second connection) | "refused" | "timeout"
 //	probe udp HOST:PORT [SRC] [MS]  → "ok from …" | "unreachable" | "timeout" (SRC: local port)
 //	probe hold HOST:PORT SECONDS    keep a TCP connection busy → "alive N" | "broken after N: ERR"
 //
@@ -40,7 +45,11 @@ func main() {
 	case "udp-serve":
 		udpServe(os.Args[2])
 	case "tcp":
-		fmt.Println(tcpProbe(os.Args[2], ms(arg(3, "1500"))))
+		fmt.Println(tcpProbe(os.Args[2], ms(arg(3, "1500")), arg(4, "0")))
+	case "halfclose":
+		fmt.Println(halfClose(os.Args[2]))
+	case "rst-reuse":
+		fmt.Println(rstReuse(os.Args[2], arg(3, "0")))
 	case "udp":
 		fmt.Println(udpProbe(os.Args[2], arg(3, "0"), ms(arg(4, "1500"))))
 	case "hold":
@@ -70,6 +79,9 @@ func tcpServe(port string) {
 			for sc.Scan() {
 				fmt.Fprintf(c, "%s\n", sc.Text())
 			}
+			// The client half-closed: the connection still carries data the other way.
+			time.Sleep(200 * time.Millisecond)
+			fmt.Fprintf(c, "bye\n")
 		}(c)
 	}
 }
@@ -90,8 +102,28 @@ func udpServe(port string) {
 	}
 }
 
-func tcpProbe(addr string, timeout time.Duration) string {
-	c, err := net.DialTimeout("tcp", addr, timeout)
+// dialer binds src (a port, "0" = any) with SO_REUSEADDR, so a port can be reused while its
+// previous connection is in TIME_WAIT.
+func dialer(src string, timeout time.Duration) *net.Dialer {
+	d := &net.Dialer{Timeout: timeout}
+	if src != "0" {
+		port, _ := strconv.Atoi(src)
+		d.LocalAddr = &net.TCPAddr{Port: port}
+		d.Control = func(_, _ string, rc syscall.RawConn) error {
+			var serr error
+			if err := rc.Control(func(fd uintptr) {
+				serr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
+			}); err != nil {
+				return err
+			}
+			return serr
+		}
+	}
+	return d
+}
+
+func tcpProbe(addr string, timeout time.Duration, src string) string {
+	c, err := dialer(src, timeout).Dial("tcp", addr)
 	if err != nil {
 		if errors.Is(err, syscall.ECONNREFUSED) {
 			return "refused"
@@ -161,4 +193,54 @@ func hold(addr string, d time.Duration) string {
 		time.Sleep(200 * time.Millisecond)
 	}
 	return fmt.Sprintf("alive %d", n)
+}
+
+func halfClose(addr string) string {
+	c, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			return "refused"
+		}
+		return "timeout"
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+	r := bufio.NewReader(c)
+	if _, err := r.ReadString('\n'); err != nil { // the greeting
+		return "timeout"
+	}
+	fmt.Fprintf(c, "echo\n")
+	if err := c.(*net.TCPConn).CloseWrite(); err != nil {
+		return "error " + err.Error()
+	}
+	var got []string
+	for {
+		line, err := r.ReadString('\n')
+		if line = strings.TrimSpace(line); line != "" {
+			got = append(got, line)
+		}
+		if err != nil {
+			break
+		}
+	}
+	if len(got) == 0 {
+		return "timeout"
+	}
+	return "ok " + strings.Join(got, " ")
+}
+
+func rstReuse(addr, src string) string {
+	c, err := dialer(src, 2*time.Second).Dial("tcp", addr)
+	if err != nil {
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			return "refused"
+		}
+		return "timeout"
+	}
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _ = bufio.NewReader(c).ReadString('\n')
+	_ = c.(*net.TCPConn).SetLinger(0) // close with RST: no TIME_WAIT on this side
+	_ = c.Close()
+	time.Sleep(200 * time.Millisecond)
+	return tcpProbe(addr, 2*time.Second, src)
 }

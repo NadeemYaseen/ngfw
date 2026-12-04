@@ -31,8 +31,8 @@ Update at the end of every working session. Newest entry first.
   1. Support the customer's installation; any field issue becomes 0.0.2
      (`docs/plan/09-release-process.md`).
   2. DP-13: CI data-plane build with patches 0002/0003, then the lab run.
-  3. FW-07 remaining cases, OS-11 software-edition upgrade path, PERF-05 soak in the
-     virtual lab.
+  3. FW-07: first CI run of the live workflow; OS-11 software-edition upgrade path, PERF-05
+     soak in the virtual lab.
   4. IDS-12 alert-driven blocking, TEL-13 user identity in flows, DP-08 policing (ADR first),
      FW-12 denied-connection logging (ADR first).
 - **On hold (product owner):** LACP verification against a physical switch (no budget);
@@ -40,6 +40,16 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-04 — FW-07 conformance: TCP, RFC 5382, IPv6, users and schedules; live CI (Claude)
+
+- New cases, all passing on the dev VPP: RST of allowed flows both ways, half-close, reset and
+  reuse of a port; RFC 5382 TCP endpoint-independent mapping, RST and half-close through NAT,
+  NAT session timeouts at least the RFC minimums; IPv6 stateful cases and ICMPv6 errors; user
+  rules and schedule windows end to end. Probe tool gained `halfclose`, `rst-reuse` and a
+  source port for `tcp`.
+- New workflow `live.yml`: every live test in CI against the latest dataplane build's packages
+  (also the first CI check of VPP patches 0002/0003 with real traffic).
 
 ### 2026-12-04 — DP-14 routes for the appliance's own traffic; telemetry fix (Claude)
 

@@ -158,7 +158,9 @@ func TestLivePPPoE(t *testing.T) {
 	// completes it; here the frame crosses a veth into pppoe-server's packet socket, which reads
 	// it unfinished. LAN hosts on a wire send complete checksums, as h1 does without offload.
 	must("ip netns exec h1 ethtool -K veth-ap tx off >/dev/null")
-	t.Cleanup(func() { _ = exec.Command("docker", "exec", ctr, "ip", "netns", "exec", "h1", "ethtool", "-K", "veth-ap", "tx", "on").Run() })
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "exec", ctr, "ip", "netns", "exec", "h1", "ethtool", "-K", "veth-ap", "tx", "on").Run()
+	})
 	// The appliance's own traffic (resolver, NTP) leaves through the session too (DP-14): the
 	// ISP host's address is behind the default route, which the agent mirrors into the kernel.
 	appliance := func(stage string) {

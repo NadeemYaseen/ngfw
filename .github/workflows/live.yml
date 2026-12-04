@@ -1,0 +1,60 @@
+name: live
+# Live tests against a real VPP (FW-07 conformance suite, PPPoE, routes, bonds, bridges, NAT):
+# tools/vpp-dev starts a disposable VPP with test hosts in a privileged container, from the
+# packages of the latest successful dataplane build on master (that build takes about an hour,
+# so it is not repeated here). Runs when the agent, the shared packages or the test tools change,
+# after every dataplane build, and on demand.
+on:
+  push:
+    branches: [master]
+    paths: ["agent/**", "pkg/**", "tools/conformance/**", "tools/vpp-dev/**", "go.mod", "go.sum", ".github/workflows/live.yml"]
+  pull_request:
+    paths: ["agent/**", "pkg/**", "tools/conformance/**", "tools/vpp-dev/**", "go.mod", "go.sum", ".github/workflows/live.yml"]
+  workflow_run:
+    workflows: [dataplane]
+    branches: [master]
+    types: [completed]
+  workflow_dispatch:
+permissions: { contents: read, actions: read }
+concurrency:
+  group: live-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  live:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: true }
+      - name: VPP packages of the latest dataplane build on master
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow dataplane.yml --branch master \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          [ -n "$run" ] || { echo "no successful dataplane build on master"; exit 1; }
+          echo "dataplane run $run"
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name vpp-debs --dir dataplane/out
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name gencore-plugin-debs --dir dataplane/out || true
+          ls dataplane/out
+      - name: Kernel modules the PPPoE test needs (pppd in the container uses the host kernel)
+        run: |
+          sudo modprobe pppoe || { sudo apt-get update && sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe pppoe; }
+          lsmod | grep -E '^(pppoe|ppp_generic)'
+      - name: Start the disposable VPP
+        run: sudo tools/vpp-dev/vpp-dev.sh dataplane/out
+      - name: Live tests
+        # Root: the tests enter the container's namespaces (PPPoE watcher, kernel routes) and read
+        # the API socket in the docker volume.
+        run: |
+          sudo --preserve-env=PATH,HOME,GOPATH,GOMODCACHE,GOCACHE,GOFLAGS env \
+            GENCORE_VPP_CONTAINER=gc-vpp GENCORE_VPP_SOCKET="$(sudo tools/vpp-dev/vpp-dev.sh socket)" \
+            go test -count=1 -v -run 'TestLive' ./agent/internal/vpprender/ 2>&1 | grep -v 'level=' | tee live.log
+          grep -q '^ok' live.log
+      - name: VPP state on failure
+        if: failure()
+        run: |
+          sudo docker exec gc-vpp vppctl show interface || true
+          sudo docker exec gc-vpp vppctl show errors || true
+          sudo docker logs gc-vpp 2>&1 | tail -50 || true

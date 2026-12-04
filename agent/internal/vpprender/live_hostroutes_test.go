@@ -33,7 +33,9 @@ func TestLiveHostRoutes(t *testing.T) {
 	if out, err := sh("ip -n h2 addr replace 198.51.100.1/32 dev lo"); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	t.Cleanup(func() { _ = exec.Command("docker", "exec", ctr, "ip", "-n", "h2", "addr", "del", "198.51.100.1/32", "dev", "lo").Run() })
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "exec", ctr, "ip", "-n", "h2", "addr", "del", "198.51.100.1/32", "dev", "lo").Run()
+	})
 	ns := liveNetns(t)
 	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}, Dataplane: func() (Dataplane, error) { return vpp, nil },
 		HostRoutes: func(want []hostroute.Route) error { return hostroute.SyncNetns(ns, want) }})
