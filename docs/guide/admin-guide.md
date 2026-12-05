@@ -616,6 +616,9 @@ make it noisy.
   this rule.
 - **Destination NAT (port forward)**: publish an internal server, for example WAN TCP 443 to
   192.168.10.20:443. You also need a firewall rule *from wan to lan* allowing that traffic.
+- **Reaching a port forward from inside.** A LAN client cannot yet reach a forwarded server by the
+  public address (hairpin NAT). Give internal clients the server's internal address instead,
+  usually through DNS: the internal name of the server resolves to 192.168.10.20.
 
 ![NAT rules](img/10-nat.png)
 

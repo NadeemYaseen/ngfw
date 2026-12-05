@@ -79,3 +79,37 @@ ACLs in place, using two-zone hosts where the "internet" host has no route to th
   DP-03 session budget.
 - FW-07 conformance tests cover the RFC 4787/5382 behaviours of nat44-ed (endpoint-dependent
   mapping) once the suite exists.
+
+## Addendum 2026-12-05: hairpinning measured, design constraints (FW-03)
+
+Measured on VPP 26.10 (`tools/vpp-dev`, conformance NAT setup: masquerade on eth2, forward
+10.0.2.1:8080 → 10.0.1.2:5002):
+
+- **Why it fails today.** A LAN packet to the forward's public address is for an interface
+  address, so it is delivered locally (the netns answers "refused"). nat44-ed only translates
+  on output-feature interfaces, and the output arc is never reached.
+- **nat44-ed `in` feature on the LAN interface translates hairpin connections**, with
+  destination and source NAT in one session. But it is not usable as it is:
+  - It also translates the packets of *established* masquerade sessions on LAN input (the
+    session lookup matches them). The first packet passes gdpi untranslated and the following
+    ones translated, which breaks DPI, application control and IPS steering. It also sends
+    every later packet through the output feature's slow path.
+  - When the forward remaps the port (8080 → 5002), the reply's source port is not restored
+    (the hairpin o2i flow lacks the source-port rewrite in `nat44_ed_in2out.c`). The client
+    then gets 10.0.2.1:5002 instead of :8080. This is an upstream defect.
+- **The firewall preamble admits any packet to or from the appliance's own addresses**
+  (ADR-0027 §4). A translation that does destination and source NAT in one step is therefore
+  never checked against the policy: a LAN host would reach a forwarded server that the policy
+  forbids it.
+
+Constraints for the implementation, which is deferred behind the customer's requirements
+(DP-08):
+
+1. Translate only hairpin connections on the inside path. Other sessions stay on the output
+   feature, so gdpi and the ACLs see every packet of a flow the same way. This is a carried
+   nat44-ed patch, including the source-port fix.
+2. The policy decides hairpin access as "client zone → server zone" on the translated (internal)
+   destination, like any port forward (§1). The compiler emits those checks into the input ACL
+   ahead of the own-address preamble, for each forward's public address and port.
+3. Until then, the supported way is split DNS: internal clients resolve the server's name to
+   its internal address. The FW-07 known-gap entry stays.
