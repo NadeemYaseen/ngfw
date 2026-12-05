@@ -33,7 +33,7 @@ Update at the end of every working session. Newest entry first.
   1. Support the customer's installation; any field issue becomes 0.0.2
      (`docs/plan/09-release-process.md`).
   2. DP-13: CI data-plane build with patches 0002/0003, then the lab run.
-  3. PERF-05: the 72 h virtual-lab soak runs until 2026-12-07 23:19 UTC; read its report
+  3. PERF-05: the 72 h virtual-lab soak (restarted, see 6) runs until 2026-12-08 10:56 UTC; read its report
      (`soak.sh report` on the lab host). (FW-07's live workflow passes in CI.) OS-11 done except multi-node NUMA on hardware (LAB-01); every release from 0.0.2 on runs
      `tools/lab/upgrade-test.sh`.
   4. IDS-12 (ADR-0054) and TEL-13 (ADR-0055) built; their lab checks (Suricata alert cut,
@@ -47,13 +47,15 @@ Update at the end of every working session. Newest entry first.
      /firewall/deny-log and a Policy › Defaults card show the counters. Live test passes (one
      record per attempt, flood held to the budget); the whole live suite passes. Also fixed:
      disabling flow export failed in VPP (path MTU 0 refused). Open: lab check after the soak
-     (ends 2026-12-07 23:19 UTC), together with IDS-12 and TEL-13.
+     (now 2026-12-08 10:56 UTC), together with IDS-12 and TEL-13.
   6. 2026-12-05: **PERF-05 soak finding:** gencore-agent RSS 275 → 500 MB in the first 2.7 h
      (available memory 963 → 615 MB of 4 GB). Cause found and fixed: the IPFIX collector's
      context table kept the session-id index entry of every reused 5-tuple (and its context
-     and app record) forever. The running soak (build 500370a) is left as is and will show
-     the growth; a re-run with the fixed agent is needed to pass PERF-05's memory criterion.
-     The support bundle now carries the agent's heap profile for such cases.
+     and app record) forever. The first soak (build 500370a) ended at 10:05 UTC with VPP
+     aborting under memory exhaustion (ADR-0058 now fences the agent). **Soak restarted
+     2026-12-05 10:56 UTC on v0.0.1-23-gc92bdc4** (leak fix, ADR-0058 limits, gdpi QoS, gfw)
+     after a passing smoke test; ends 2026-12-08 10:56 UTC (results/soak-20261205T105648Z on
+     the lab host). The lab checks for FW-12, IDS-12, TEL-13 and DP-08 follow it.
   7. 2026-12-05: FW-03 hairpin measured and constrained (ADR-0028 addendum), split DNS
      meanwhile. DP-08 bandwidth limits and DSCP marking built (ADR-0057); lab check under
      multi-worker load after the soak. Next: DP-12 ADR (shaping), FW-03 hairpin.
