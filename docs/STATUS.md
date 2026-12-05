@@ -2,65 +2,64 @@
 
 Update at the end of every working session. Newest entry first.
 
-## Current snapshot
+## Current snapshot (2026-12-05)
 
-- **Release (2026-12-02): 0.0.1 delivered to the first customer site** (tag `v0.0.1`, bundle
-  `gencore-ngfw-v0.0.1.tar.gz`, sha256 `ef53aeb4…`). It was built from the CI data plane (VPP
-  26.10 with patch 0001), passed the fresh-install test on plain Debian 13 and the full smoke
-  test. How to make the next one: `docs/plan/09-release-process.md`.
-- **Phase:** 0 (Foundations) for the platform roadmap. Product features for a standalone
-  appliance are in place: network (interfaces, VLANs, bonds, bridges, static and dynamic
-  routing with BFD, DHCP, DNS, WireGuard and IPsec), firewall (zones, objects, schedules, NAT,
-  application control, protection), IDS/IPS, visibility, notifications, diagnostics.
-  ADRs 0001–0058.
-- **FW-07 conformance suite** (`make conformance`): real traffic through VPP with a probe tool
-  in the test hosts. It found and fixed a defect: ICMP errors about allowed flows were dropped,
-  breaking path-MTU discovery (critical for the customer's PPPoE WAN), traceroute and
-  port-unreachable answers (ADR-0027 addendum). It records hairpinning as a known gap (FW-03).
-  Release notes now collect 0.0.2 changes as they land.
-- **Plan re-sequenced (2026-12-03)** against the customer's architecture and packet-flow
-  documents: `docs/plan/10-requirements-trace.md` maps every expectation (done, planned, new,
-  or by design with the reason); new tasks OS-11, DP-12, DP-13, FW-11, FW-12, IDS-12, TEL-13;
-  DP-08 extended to per-user and per-application limits; DP-04 marked done; the delivery
-  sequence in `docs/plan/03-tasks.md` replaces the original critical path.
-- **DP-13 PPPoE WAN (2026-12-04, the customer's WAN needs it):** implemented (ADR-0051):
-  pppd dials on a control tap, VPP's pppoe plugin carries the session (patches 0002 uplink,
-  0003 session dump fix), agent watcher and renderer, API, UI card, guide. Live test passes
-  on the dev VPP; the CI data-plane build with both patches succeeded; a lab run is next.
-- **OS-11 (2026-12-04):** safe in-place upgrades with automatic rollback (ADR-0052) and
-  NUMA-local, isolated worker CPUs (ADR-0053); lab upgrade test from 0.0.1 passes.
-- **Next actions:** wave A of the delivery sequence:
-  1. Support the customer's installation; any field issue becomes 0.0.2
-     (`docs/plan/09-release-process.md`).
-  2. DP-13: CI data-plane build with patches 0002/0003, then the lab run.
-  3. PERF-05: the 72 h virtual-lab soak (restarted, see 6) runs until 2026-12-08 10:56 UTC; read its report
-     (`soak.sh report` on the lab host). (FW-07's live workflow passes in CI.) OS-11 done except multi-node NUMA on hardware (LAB-01); every release from 0.0.2 on runs
-     `tools/lab/upgrade-test.sh`.
-  4. IDS-12 (ADR-0054) and TEL-13 (ADR-0055) built; their lab checks (Suricata alert cut,
-     RADIUS-stamped flows) follow the soak. Next: DP-08 policing (ADR first), FW-03 hairpin.
-  5. 2026-12-05: FW-12 denied-connection logging built (ADR-0056). New VPP plugin gfw (package
-     gencore-vpp-plugin-gfw, enabled by the installer): a feature on VPP's error-drop arc that
-     re-matches ACL drops against the interface ACL, so no VPP patch and no fail-open risk;
-     logged entries come from deny rules with a log mode and defaults.log; dedupe 10 s,
-     1000 records/s per appliance, 100k inspections/s per worker; IPFIX domain 3 (IEs 18/19).
-     The collector writes deny rows (verdict deny, rule) into the connection log; GET
-     /firewall/deny-log and a Policy › Defaults card show the counters. Live test passes (one
-     record per attempt, flood held to the budget); the whole live suite passes. Also fixed:
-     disabling flow export failed in VPP (path MTU 0 refused). Open: lab check after the soak
-     (now 2026-12-08 10:56 UTC), together with IDS-12 and TEL-13.
-  6. 2026-12-05: **PERF-05 soak finding:** gencore-agent RSS 275 → 500 MB in the first 2.7 h
-     (available memory 963 → 615 MB of 4 GB). Cause found and fixed: the IPFIX collector's
-     context table kept the session-id index entry of every reused 5-tuple (and its context
-     and app record) forever. The first soak (build 500370a) ended at 10:05 UTC with VPP
-     aborting under memory exhaustion (ADR-0058 now fences the agent). **Soak restarted
-     2026-12-05 10:56 UTC on v0.0.1-23-gc92bdc4** (leak fix, ADR-0058 limits, gdpi QoS, gfw)
-     after a passing smoke test; ends 2026-12-08 10:56 UTC (results/soak-20261205T105648Z on
-     the lab host). The lab checks for FW-12, IDS-12, TEL-13 and DP-08 follow it.
-  7. 2026-12-05: FW-03 hairpin measured and constrained (ADR-0028 addendum), split DNS
-     meanwhile. DP-08 bandwidth limits and DSCP marking built (ADR-0057); lab check under
-     multi-worker load after the soak. Next: DP-12 ADR (shaping), FW-03 hairpin.
-- **On hold (product owner):** LACP verification against a physical switch (no budget);
-  upstream submission of VPP patch 0001 (carried and rebased instead).
+- **Release:** 0.0.1 delivered to the first customer site on 2026-12-02 (tag `v0.0.1`, bundle
+  sha256 `ef53aeb4…`). 0.0.2 changes collect in `docs/guide/release-notes.md`; how to cut it:
+  `docs/plan/09-release-process.md`.
+- **Phase 0** (Foundations). A standalone appliance is feature-complete for the customer:
+  network (interfaces, VLANs, bonds, bridges, static/BGP/OSPF with BFD, DHCP, DNS, PPPoE,
+  WireGuard, IPsec), firewall (zones, objects, schedules, users, NAT, application control,
+  protection, deny logging, bandwidth limits), IDS/IPS with alert blocking, visibility per
+  client and user, notifications, diagnostics, safe upgrades. ADRs 0001–0058.
+
+### Wave A (delivery sequence in `docs/plan/03-tasks.md`)
+
+| Task | State | What is left |
+| --- | --- | --- |
+| OS-11 upgrades with rollback, isolated CPUs | **done** | multi-node NUMA on hardware (LAB-01) |
+| DP-14 routes for the appliance's own traffic | **done** | — |
+| FW-07 conformance suite | built, in CI | TCP idle-expiry and SYN edge cases need a packet crafter |
+| DP-13 PPPoE WAN | built, CI build passes | lab run (VLAN uplink, reconnect) |
+| IDS-12 alert-driven blocking | built | lab check: cut within 1 s of the alert |
+| TEL-13 user identity in flows | built | lab check with RADIUS accounting |
+| FW-12 denied-connection logging | built | lab check |
+| DP-08 bandwidth limits and DSCP | built | lab check under multi-worker load |
+| PERF-05 72 h soak | **running** on c92bdc4 since 2026-12-05 10:56 UTC | report on 2026-12-08 10:56 UTC |
+| FW-03 hairpin NAT | in progress | see below |
+
+The lab checks run together after the soak; they need the lab appliance, which the soak
+occupies.
+
+### In progress: FW-03 hairpin (uncommitted)
+
+- VPP patch 0004 (nat44-ed inside path translates hairpin connections only, the reply's public
+  port restored, handoff bypass for other traffic) builds and works on the dev VPP.
+- The agent enables the inside feature on routed, zoned interfaces when a port forward exists,
+  and decides hairpin connections in the client's input ACL ahead of the preamble.
+- Conformance: hairpin to a forward works (RFC 4787 REQ-9); it is denied when the policy does
+  not allow the client zone; masquerade traffic stays untranslated on LAN input (traced).
+- **Open:** with 2 workers the dev VPP died while enabling gdpi; find out whether that is
+  gdpi with workers (related to the soak's barrier crash?) or patch 0004. Then the whole live
+  suite, the ADR-0028 addendum, guide and release notes, and commit.
+
+### Found and fixed on 2026-12-05
+
+- Agent memory leak under connection churn (IPFIX collector, reused 5-tuples); it drove the
+  first soak to memory exhaustion and a VPP abort.
+- ADR-0058: the agent is capped at 40% of RAM, VPP is last for the OOM killer.
+- Burst floor of the bandwidth limits brought to ADR-0057's 16 packets.
+
+### Next (wave B, in order)
+
+1. DP-12 egress shaping and priority queues: ADR first (DP-08 done).
+2. CAP-01..04 alert-triggered capture.
+3. OS-01..04 GencoreOS image, A/B updates, installer ISO.
+4. UI-10 end-to-end tests, QA-02 plugin tests.
+5. FW-03 NAT64.
+
+- **On hold (product owner):** LACP test against a physical switch; upstream submission of
+  VPP patches (carried and rebased instead).
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log

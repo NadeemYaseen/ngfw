@@ -275,17 +275,18 @@ Rules for ordering:
 
 ### Wave A: now (prerequisites met)
 
-| Task | Why now |
-| --- | --- |
-| FW-07 conformance suite (stateful, NAT, users, schedules) | The firewall now carries a customer; regressions must be caught by tests, not by the field |
-| OS-11 software edition (upgrade path, boot tuning) | The customer runs it; the 0.0.1 → 0.0.2 upgrade must be safe (the configuration store issue found on 2026-12-02 shows why) |
-| PERF-05 soak in the virtual lab (72 h, session churn) | Leaks and crashes before load; the hardware run repeats it later |
-| IDS-12 alert-driven blocking | Packet-flow step 8; builds on the EVE consumer and gsteer that exist |
-| TEL-13 user identity in flows | Packet-flow step 9; RADIUS identity exists (ADR-0050) |
-| DP-08 policing per rule, application and user (ADR first) | Packet-flow step 7, first half; policers, gdpi and identity exist |
-| FW-12 denied-connection logging (ADR first) | Packet-flow step 4 |
-| DP-13 PPPoE client (ADR-0051) | The customer's WAN needs it (2026-12-03) |
-| DP-14 routes for the appliance's own traffic (ADR-0026 addendum) — done 2026-12-04 | Found with DP-13: the resolver and other local services need a route beyond the connected subnets, on any WAN |
+| Task | Why now | State (2026-12-05) |
+| --- | --- | --- |
+| FW-07 conformance suite (stateful, NAT, users, schedules) | The firewall now carries a customer; regressions must be caught by tests, not by the field | built, in CI; packet-crafter cases open |
+| OS-11 software edition (upgrade path, boot tuning) | The customer runs it; the 0.0.1 → 0.0.2 upgrade must be safe (the configuration store issue found on 2026-12-02 shows why) | done |
+| PERF-05 soak in the virtual lab (72 h, session churn) | Leaks and crashes before load; the hardware run repeats it later | running (ends 2026-12-08) |
+| IDS-12 alert-driven blocking | Packet-flow step 8; builds on the EVE consumer and gsteer that exist | built; lab check after the soak |
+| TEL-13 user identity in flows | Packet-flow step 9; RADIUS identity exists (ADR-0050) | built; lab check after the soak |
+| DP-08 policing per rule, application and user (ADR first) | Packet-flow step 7, first half; policers, gdpi and identity exist | built; lab check after the soak |
+| FW-12 denied-connection logging (ADR first) | Packet-flow step 4 | built; lab check after the soak |
+| DP-13 PPPoE client (ADR-0051) | The customer's WAN needs it (2026-12-03) | built; lab run after the soak |
+| DP-14 routes for the appliance's own traffic (ADR-0026 addendum) | Found with DP-13: the resolver and other local services need a route beyond the connected subnets, on any WAN | done |
+| FW-03 hairpin NAT (ADR-0028 addendum) | FW-07 known gap; inside hosts reaching a port forward by its public address | in progress: VPP patch 0004 and compiler work on the dev VPP; multi-worker check open |
 
 ### Wave B: next (needs wave A or a design decision)
 
