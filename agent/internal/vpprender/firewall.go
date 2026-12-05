@@ -318,12 +318,6 @@ func (c *fwCompiler) checkUnsupported() {
 		if r.CaptureProfile != "" {
 			noEffect = append(noEffect, "capture profile")
 		}
-		if r.RateLimitKbps > 0 {
-			noEffect = append(noEffect, "rate limit")
-		}
-		if r.DSCP != nil {
-			noEffect = append(noEffect, "DSCP rewrite")
-		}
 		if len(noEffect) > 0 {
 			c.probs = append(c.probs, warning(path, "dataplane.not_enforced", "rule %q: %s has no effect yet", r.Name, strings.Join(noEffect, ", ")))
 		}

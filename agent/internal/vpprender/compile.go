@@ -70,6 +70,9 @@ type CompileOptions struct {
 	Geo func(cc string) []netip.Prefix
 	// PPPoE returns the session pppd holds for a PPPoE interface (ADR-0051); nil: none.
 	PPPoE func(name string) (PPPoESession, bool)
+	// Logins returns the logged-in addresses and their users (ADR-0050), for per-user
+	// bandwidth limits (ADR-0057); nil: nobody is logged in.
+	Logins func() map[netip.Addr]string
 }
 
 // CompileWith compiles with the given outside inputs.
@@ -231,6 +234,11 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	compileIDS(cfg, st)
 	compileIPSPolicy(cfg, st)
 	compileDenyLog(cfg, st)
+	var logins map[netip.Addr]string
+	if o.Logins != nil {
+		logins = o.Logins()
+	}
+	probs = append(probs, compileQoS(cfg, st, logins)...)
 	return st, probs
 }
 

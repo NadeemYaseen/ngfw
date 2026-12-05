@@ -16,6 +16,8 @@
 #include <vnet/vnet.h>
 #include <vnet/ip/ip.h>
 #include <vppinfra/bihash_16_8.h>
+#include <vppinfra/bihash_8_8.h>
+#include <vlib/counter.h>
 
 #include <ndpi/ndpi_api.h>
 
@@ -43,6 +45,15 @@
 #define GDPI_BLOCK_APP	 1 /* application control (ADR-0034) */
 #define GDPI_BLOCK_ALERT 2 /* an IDS alert on the flow (ADR-0054) */
 #define GDPI_BLOCK_ADDR	 3 /* an endpoint is a blocked address (ADR-0054) */
+/* Bandwidth limits and marking (ADR-0057). */
+#define GDPI_QOS_NONE	     0xffff /* a flow without a QoS class */
+#define GDPI_QOS_MAX_CLASSES 1024
+#define GDPI_QOS_MAX_BUCKETS (64 << 10)
+#define GDPI_QOS_NO_DSCP     0xff
+#define GDPI_QOS_IDLE	     300.0 /* a per-user or per-client budget unused this long is freed */
+#define GDPI_QOS_PER_RULE    0
+#define GDPI_QOS_PER_USER    1
+#define GDPI_QOS_PER_CLIENT  2
 
 typedef struct
 {
@@ -68,6 +79,9 @@ typedef struct
   u8 ips_mode;	   /* 0 not inspected, 1 copy, 2 inline, GDPI_IPS_UNDECIDED (ADR-0038) */
   u8 ips_profile;  /* the IPS profile of the rule, GDPI_PROFILE_NONE (ADR-0054) */
   u32 addr_gen;	   /* blocked-address generation the endpoints were last checked against */
+  u16 qos_class;   /* the rule's QoS class (ADR-0057), GDPI_QOS_NONE */
+  u32 qos_bucket;  /* its budget, ~0 = not resolved yet (or none available) */
+  u32 qos_gen;	   /* gdpi_main_t.qos_gen when qos_bucket was resolved */
   struct ndpi_flow_struct *nf; /* nDPI state while classifying; NULL when done */
   char host[GDPI_HOST_LEN]; /* SNI / HTTP host / DNS query, NUL-terminated */
 } gdpi_flow_t;
@@ -80,7 +94,39 @@ typedef struct
   u64 created, classified, gave_up, expired, table_full, exported, blocked;
   u64 alert_blocked, addr_blocked; /* flows blocked by an alert, by a blocked address */
   u64 next_session;
+  /* Tokens this thread leased from each budget, by bucket * 2 + direction (ADR-0057 §4). */
+  f64 *qos_lease;
+  u64 qos_no_budget; /* flows not limited: the budget pool was full */
 } gdpi_per_thread_t;
+
+/* A QoS class (ADR-0057): the limits and marking of one bandwidth profile and DSCP pair.
+ * Direction 0 is upload (from the flow's initiator), 1 download. */
+typedef struct
+{
+  u8 in_use;
+  u8 per;  /* GDPI_QOS_PER_* */
+  u8 dscp; /* GDPI_QOS_NO_DSCP: not marked */
+  u32 kbps[2];
+  f64 rate[2];	/* bytes per second; 0 unlimited */
+  f64 burst[2]; /* bucket depth, bytes */
+  f64 lease[2]; /* the most a worker takes from the bucket at once, bytes */
+  u32 shared;	/* the budget of a per-rule class */
+  u32 n_budgets; /* budgets in use (shared, per-user or per-client) */
+  u8 *name;
+} gdpi_qos_class_t;
+
+/* One budget: a token bucket per direction, shared by the workers under its lock. */
+typedef struct
+{
+  CLIB_CACHE_LINE_ALIGN_MARK (cacheline0);
+  volatile u32 lock;
+  u8 in_use;
+  u16 class_index;
+  f64 tokens[2];
+  f64 last[2];
+  f64 last_used;
+  u64 key; /* the budget table key of a per-user or per-client budget; ~0 for a shared one */
+} gdpi_qos_bucket_t;
 
 /* Application control (ADR-0034). */
 #define GDPI_MAX_APP_RULES 4096
@@ -138,6 +184,21 @@ typedef struct
    * once per change. */
   uword *blocked_addrs;
   u32 addr_gen;
+  /* Bandwidth limits and marking (ADR-0057). Classes, maps, points and the user map change on
+   * the main thread under the barrier; budgets are allocated by workers under qos_lock. */
+  gdpi_qos_class_t *qos_classes; /* by class index */
+  u16 **qos_by_acl;		 /* by VPP acl_index: the class of each entry (GDPI_QOS_NONE) */
+  gdpi_ips_t *qos_point[2];	 /* [input, output] by sw_if_index: the ACL new flows match */
+  gdpi_qos_bucket_t *qos_buckets; /* GDPI_QOS_MAX_BUCKETS, allocated with the first class */
+  u32 *qos_free;		  /* free budget indexes */
+  clib_bihash_8_8_t qos_table;	  /* class << 40 | kind << 32 | key -> budget */
+  uword *qos_users;		  /* IPv4 address (network order) -> user + 1 */
+  volatile u32 qos_lock;
+  u32 qos_gen; /* bumped when budgets are freed or the user map changes: flows re-resolve */
+  u32 qos_dynamic; /* per-user and per-client budgets in use */
+  f64 qos_next_expiry;
+  u8 qos_ready;
+  vlib_combined_counter_main_t qos_passed[2], qos_dropped[2]; /* by class, per direction */
 
   vlib_main_t *vlib_main;
   vnet_main_t *vnet_main;
@@ -198,6 +259,59 @@ void gdpi_ips_decide (gdpi_main_t *gm, gdpi_flow_t *f);
 int gdpi_flow_block (gdpi_main_t *gm, ip4_address_t src, ip4_address_t dst, u16 sport, u16 dport,
 		     u8 proto, u64 profile_mask, u8 *found, u8 *profile);
 void gdpi_addr_block (gdpi_main_t *gm, ip4_address_t addr, int is_add);
+
+int gdpi_point_set (gdpi_ips_t **v, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
+		    clib_error_t **err);
+
+/* qos.c (ADR-0057). */
+int gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u32 up_kbps,
+			u32 down_kbps, const char *name, clib_error_t **err);
+int gdpi_qos_acl_set (gdpi_main_t *gm, u32 acl_index, u16 *classes, clib_error_t **err);
+int gdpi_qos_point_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
+			clib_error_t **err);
+void gdpi_qos_users_set (gdpi_main_t *gm, ip4_address_t *addrs, u32 *users);
+u32 gdpi_qos_budgets (gdpi_main_t *gm, u32 class_index);
+void gdpi_qos_expire (gdpi_main_t *gm, f64 now);
+u32 gdpi_qos_resolve (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, f64 now);
+int gdpi_qos_refill (gdpi_main_t *gm, gdpi_per_thread_t *pt, u32 bi, u8 dir, u32 len, f64 now);
+void gdpi_show_qos (vlib_main_t *vm, gdpi_main_t *gm);
+
+/* The QoS class of an ACL entry (worker context). */
+static_always_inline u16
+gdpi_qos_class_of (gdpi_main_t *gm, u32 acl_index, u32 entry)
+{
+  if (acl_index >= vec_len (gm->qos_by_acl))
+    return GDPI_QOS_NONE;
+  u16 *v = gm->qos_by_acl[acl_index];
+  return entry < vec_len (v) ? v[entry] : GDPI_QOS_NONE;
+}
+
+/* Spend len bytes of budget bi in direction dir: from this thread's lease when it covers them,
+ * else from the shared bucket (gdpi_qos_refill). 1 if the packet conforms. */
+static_always_inline int
+gdpi_qos_take (gdpi_main_t *gm, gdpi_per_thread_t *pt, u32 bi, u8 dir, u32 len, f64 now)
+{
+  f64 *lease = &pt->qos_lease[2 * bi + dir];
+  if (PREDICT_TRUE (*lease >= len))
+    {
+      *lease -= len;
+      return 1;
+    }
+  return gdpi_qos_refill (gm, pt, bi, dir, len, now);
+}
+
+/* Rewrite the DSCP of an IPv4 header, keeping ECN; incremental checksum update (RFC 1624). */
+static_always_inline void
+gdpi_qos_mark (ip4_header_t *ip, u8 dscp)
+{
+  u8 tos = (dscp << 2) | (ip->tos & 3);
+  if (tos == ip->tos)
+    return;
+  ip_csum_t sum = ip->checksum;
+  sum = ip_csum_update (sum, ip->tos, tos, ip4_header_t, tos);
+  ip->checksum = ip_csum_fold (sum);
+  ip->tos = tos;
+}
 void gdpi_show_ips_policy (vlib_main_t *vm, gdpi_main_t *gm);
 void gdpi_show_app_policy (vlib_main_t *vm, gdpi_main_t *gm);
 

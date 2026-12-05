@@ -726,6 +726,59 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 			return fmt.Errorf("gdpi ips policy %s: %w", op.AppKey.Interface, err)
 		}
 		return nil
+	case OpSetQoSClass, OpDelQoSClass:
+		c := op.QoSClass
+		req := &gdpi.GdpiQosClassSet{Index: uint32(op.QoSIndex), IsAdd: op.Kind == OpSetQoSClass, Per: c.Per, Dscp: c.DSCP,
+			UploadKbps: c.UpKbps, DownloadKbps: c.DownKbps, Name: c.Name}
+		if _, err := gdpi.NewServiceClient(g.conn).GdpiQosClassSet(ctx, req); err != nil {
+			return fmt.Errorf("gdpi qos class %d: %w", op.QoSIndex, err)
+		}
+		return nil
+	case OpSetQoSACL, OpDelQoSACL:
+		idx, ok := g.aclIndex(op.ACL)
+		if !ok && !strings.HasPrefix(op.ACL, foreignACL) {
+			return fmt.Errorf("qos map: acl %s not in VPP", op.ACL)
+		}
+		if !ok {
+			if _, err := fmt.Sscanf(op.ACL, foreignACL+"%d)", &idx); err != nil {
+				return fmt.Errorf("qos map %s: %w", op.ACL, err)
+			}
+		}
+		req := &gdpi.GdpiQosACLSet{ACLIndex: idx}
+		if op.Kind == OpSetQoSACL {
+			req.Classes, req.NEntries = op.QoSClasses, uint32(len(op.QoSClasses))
+		}
+		if _, err := gdpi.NewServiceClient(g.conn).GdpiQosACLSet(ctx, req); err != nil {
+			return fmt.Errorf("gdpi qos map %s: %w", op.ACL, err)
+		}
+		return nil
+	case OpSetQoSPoint, OpDelQoSPoint:
+		sw, err := g.idx(op.AppKey.Interface)
+		if err != nil {
+			return err
+		}
+		req := &gdpi.GdpiQosPointSet{SwIfIndex: sw, IsOutput: op.AppKey.Output, IsAdd: op.Kind == OpSetQoSPoint}
+		if op.Kind == OpSetQoSPoint {
+			idx, ok := g.aclIndex(op.ACL)
+			if !ok {
+				return fmt.Errorf("qos point: acl %s not in VPP", op.ACL)
+			}
+			req.ACLIndex = idx
+		}
+		if _, err := gdpi.NewServiceClient(g.conn).GdpiQosPointSet(ctx, req); err != nil {
+			return fmt.Errorf("gdpi qos point %s: %w", op.AppKey.Interface, err)
+		}
+		return nil
+	case OpSetQoSUsers:
+		req := &gdpi.GdpiQosUsersSet{}
+		for _, a := range slices.SortedFunc(maps.Keys(op.QoSUsers), netip.Addr.Compare) {
+			req.Users = append(req.Users, gdpi.GdpiQosUser{Addr: a.As4(), User: op.QoSUsers[a]})
+		}
+		req.NUsers = uint32(len(req.Users))
+		if _, err := gdpi.NewServiceClient(g.conn).GdpiQosUsersSet(ctx, req); err != nil {
+			return fmt.Errorf("gdpi qos users: %w", err)
+		}
+		return nil
 	case OpSetDenyLog, OpDelDenyLog:
 		sw, err := g.idx(op.AppKey.Interface)
 		if err != nil {
@@ -1432,7 +1485,128 @@ func (g *GoVPP) dumpDPI(ctx context.Context, st *State) error {
 	if err := g.dumpApps(ctx, st); err != nil {
 		return err
 	}
-	return g.dumpIPSPolicy(ctx, st)
+	if err := g.dumpIPSPolicy(ctx, st); err != nil {
+		return err
+	}
+	return g.dumpQoS(ctx, st)
+}
+
+// foreignACL names an ACL index the agent has no tag for (read back from gdpi).
+const foreignACL = "(foreign acl "
+
+// dumpQoS reads gdpi's QoS classes, maps, points and user map back (ADR-0057). A gdpi without
+// QoS sets NoQoS.
+func (g *GoVPP) dumpQoS(ctx context.Context, st *State) error {
+	c := gdpi.NewServiceClient(g.conn)
+	cs, err := func() ([]*gdpi.GdpiQosClassDetails, error) {
+		s, err := c.GdpiQosClassDump(ctx, &gdpi.GdpiQosClassDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	}()
+	if isUnknownMsg(err) {
+		st.NoQoS = true
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("gdpi_qos_class_dump: %w", err)
+	}
+	for _, d := range cs {
+		st.QoS.Classes[uint16(d.Index)] = QoSClass{Name: d.Name, Per: d.Per, DSCP: d.Dscp, UpKbps: d.UploadKbps, DownKbps: d.DownloadKbps}
+	}
+	g.mu.Lock()
+	tagOf := make(map[uint32]string, len(g.acls))
+	for t, i := range g.acls {
+		tagOf[i] = t
+	}
+	g.mu.Unlock()
+	tag := func(i uint32) string {
+		if t := tagOf[i]; t != "" {
+			return t
+		}
+		return fmt.Sprintf("%s%d)", foreignACL, i)
+	}
+	ms, err := func() ([]*gdpi.GdpiQosACLDetails, error) {
+		s, err := c.GdpiQosACLDump(ctx, &gdpi.GdpiQosACLDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	}()
+	if err != nil {
+		return fmt.Errorf("gdpi_qos_acl_dump: %w", err)
+	}
+	for _, m := range ms {
+		st.QoS.ACLs[tag(m.ACLIndex)] = slices.Clone(m.Classes)
+	}
+	ps, err := func() ([]*gdpi.GdpiQosPointDetails, error) {
+		s, err := c.GdpiQosPointDump(ctx, &gdpi.GdpiQosPointDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	}()
+	if err != nil {
+		return fmt.Errorf("gdpi_qos_point_dump: %w", err)
+	}
+	for _, p := range ps {
+		if n := g.Name(uint32(p.SwIfIndex)); n != "" {
+			st.QoS.Points[AppPolicyKey{Interface: n, Output: p.IsOutput}] = tag(p.ACLIndex)
+		}
+	}
+	us, err := func() ([]*gdpi.GdpiQosUsersDetails, error) {
+		s, err := c.GdpiQosUsersDump(ctx, &gdpi.GdpiQosUsersDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	}()
+	if err != nil {
+		return fmt.Errorf("gdpi_qos_users_dump: %w", err)
+	}
+	for _, u := range us {
+		st.QoS.Users[netip.AddrFrom4(u.Addr)] = u.User
+	}
+	return nil
+}
+
+// QoSCounters are one QoS class's counters since it was set (ADR-0057): [0] upload (from the
+// initiator), [1] download.
+type QoSCounters struct {
+	Index          uint16
+	Name           string
+	Budgets        uint32
+	PassedPackets  [2]uint64
+	PassedBytes    [2]uint64
+	DroppedPackets [2]uint64
+	DroppedBytes   [2]uint64
+}
+
+// QoSStats reads the QoS classes' counters; nil without gdpi QoS.
+func (g *GoVPP) QoSStats(ctx context.Context) ([]QoSCounters, error) {
+	cs, err := dumpOptional(func() ([]*gdpi.GdpiQosClassDetails, error) {
+		s, err := gdpi.NewServiceClient(g.conn).GdpiQosClassDump(ctx, &gdpi.GdpiQosClassDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]QoSCounters, 0, len(cs))
+	for _, d := range cs {
+		q := QoSCounters{Index: uint16(d.Index), Name: d.Name, Budgets: d.Budgets}
+		for k := 0; k < 2; k++ {
+			if k < len(d.PassedPackets) {
+				q.PassedPackets[k], q.PassedBytes[k] = d.PassedPackets[k], d.PassedBytes[k]
+				q.DroppedPackets[k], q.DroppedBytes[k] = d.DroppedPackets[k], d.DroppedBytes[k]
+			}
+		}
+		out = append(out, q)
+	}
+	return out, nil
 }
 
 // dumpApps reads the application rules and policies back (ADR-0034). A gdpi plugin without

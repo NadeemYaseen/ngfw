@@ -64,6 +64,9 @@ type Options struct {
 	Users func(names []string) []netip.Addr
 	// PPPoE returns the session of a PPPoE interface (ADR-0051); nil: no sessions.
 	PPPoE func(name string) (PPPoESession, bool)
+	// Logins returns the logged-in addresses and users (ADR-0050), for per-user bandwidth
+	// limits (ADR-0057); nil: nobody is logged in.
+	Logins func() map[netip.Addr]string
 	// HostRoutes mirrors routes into the data-plane namespace's kernel table for the appliance's
 	// own traffic (DP-14; hostroute.SyncNetns); nil: not mirrored. Its failure does not fail the
 	// reconcile: it is reported in Status and retried on the next resync.
@@ -92,6 +95,7 @@ type Renderer struct {
 	zones    atomic.Pointer[map[string]string]
 	origins  atomic.Pointer[appliedRules]
 	noDPI    atomic.Bool   // warned that DPI is configured but VPP has no gdpi plugin
+	noQoS    atomic.Bool   // warned that rules limit bandwidth but gdpi cannot
 	noGFW    atomic.Bool   // warned that deny logging is configured but VPP has no gfw plugin
 	gsteer   atomic.Int32  // VPP had gsteer at the last reconcile: 0 not known yet, 1 no, 2 yes
 	capGen   atomic.Uint64 // incremented whenever the IDS capture TAPs are (re)created
@@ -244,6 +248,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.gsteer.Store(2)
 		}
 		lowerIPSPolicy(want, cur.NoDPI)
+		if lowerQoS(want, cur.NoDPI || cur.NoQoS) && !r.noQoS.Swap(true) {
+			r.log.Warn("rules limit bandwidth or mark DSCP, but VPP's gdpi plugin cannot (missing or older than ADR-0057); the rules are enforced without limits")
+		}
 		if lowerDenyLog(want, cur.NoGFW) && !r.noGFW.Swap(true) {
 			r.log.Warn("rules log denied connections, but VPP has no gfw plugin (gencore-vpp-plugin-gfw); denies are enforced but not logged")
 		}
@@ -369,7 +376,7 @@ func (r *Renderer) FQDNNames() []string {
 }
 
 func (r *Renderer) compileOptions() CompileOptions {
-	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo, Users: r.opts.Users, PPPoE: r.opts.PPPoE}
+	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo, Users: r.opts.Users, PPPoE: r.opts.PPPoE, Logins: r.opts.Logins}
 	if r.opts.Learned != nil {
 		o.Learned = r.opts.Learned()
 	}

@@ -111,6 +111,17 @@ func TestInvalidCases(t *testing.T) {
 		{"bad log mode", func(p *Policy) { p.Rules[0].Log = "verbose" }, `invalid log mode "verbose"`},
 		{"dscp out of range", func(p *Policy) { p.Rules[2].DSCP = u8(64) }, "dscp 64 out of range"},
 		{"ips on deny", func(p *Policy) { p.Rules[0].IPSProfile = "strict" }, "ips_profile only applies to action allow"},
+		{"unknown bandwidth profile", func(p *Policy) { p.Rules[2].RateLimitKbps = 0; p.Rules[2].BandwidthProfile = "slow" }, `unknown bandwidth profile "slow"`},
+		{"profile and rate limit", func(p *Policy) {
+			p.BandwidthProfiles = []BandwidthProfile{{Name: "slow", DownloadKbps: 1000}}
+			p.Rules[2].BandwidthProfile = "slow"
+		}, "either bandwidth_profile or rate_limit_kbps"},
+		{"profile without rates", func(p *Policy) { p.BandwidthProfiles = []BandwidthProfile{{Name: "slow"}} }, "set a download or an upload limit"},
+		{"profile bad scope", func(p *Policy) { p.BandwidthProfiles = []BandwidthProfile{{Name: "slow", UploadKbps: 1, Per: "site"}} }, "per must be rule, user or client"},
+		{"duplicate profile", func(p *Policy) {
+			p.BandwidthProfiles = []BandwidthProfile{{Name: "slow", UploadKbps: 1}, {Name: "slow", UploadKbps: 2}}
+		}, `duplicate bandwidth profile name "slow"`},
+		{"limit on deny", func(p *Policy) { p.Rules[0].RateLimitKbps = 100 }, "bandwidth limits and dscp only apply to action allow"},
 		{"rule id not uuid", func(p *Policy) { p.Rules[0].ID = "rule-1" }, `id "rule-1" is not a UUID`},
 		{"duplicate rule id", func(p *Policy) { p.Rules[1].ID = p.Rules[0].ID }, "duplicate rule id"},
 		{"empty rule name", func(p *Policy) { p.Rules[0].Name = "" }, "name is required"},

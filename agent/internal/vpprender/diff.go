@@ -2,6 +2,7 @@ package vpprender
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -58,6 +59,13 @@ const (
 	OpSetIPSFail   OpKind = "set-ips-fail"
 	OpSetIPSPolicy OpKind = "set-ips-policy"
 	OpDelIPSPolicy OpKind = "del-ips-policy"
+	OpSetQoSClass  OpKind = "set-qos-class"
+	OpDelQoSClass  OpKind = "del-qos-class"
+	OpSetQoSACL    OpKind = "set-qos-acl"
+	OpDelQoSACL    OpKind = "del-qos-acl"
+	OpSetQoSPoint  OpKind = "set-qos-point"
+	OpDelQoSPoint  OpKind = "del-qos-point"
+	OpSetQoSUsers  OpKind = "set-qos-users"
 	OpSetDenyLog   OpKind = "set-deny-log"
 	OpDelDenyLog   OpKind = "del-deny-log"
 	OpDenyLogOn    OpKind = "deny-log-enable"
@@ -96,6 +104,13 @@ type Op struct {
 	BusyFailOpen bool
 	// IPSPolicy is the content of OpSetIPSPolicy on AppKey (ADR-0038).
 	IPSPolicy IPSPolicy
+	// QoSIndex and QoSClass are the class of OpSetQoSClass and OpDelQoSClass; QoSClasses the
+	// map of OpSetQoSACL (on ACL); OpSetQoSPoint sets ACL at AppKey; QoSUsers is the user map
+	// (ADR-0057).
+	QoSIndex   uint16
+	QoSClass   QoSClass
+	QoSClasses []uint16
+	QoSUsers   map[netip.Addr]uint32
 	// DenyLog is the content of OpSetDenyLog on AppKey (ADR-0056); OpDenyLogOn uses On.
 	DenyLog DenyLogPoint
 	// On is the target state of OpNATLogging.
@@ -254,6 +269,19 @@ func (o Op) String() string {
 			dir = "output"
 		}
 		return fmt.Sprintf("%s %s %s (%d entries)", o.Kind, o.AppKey.Interface, dir, len(o.DenyLog.Entries))
+	case OpSetQoSClass, OpDelQoSClass:
+		c := o.QoSClass
+		return fmt.Sprintf("%s %d %q up %d down %d kbit/s per %d dscp %d", o.Kind, o.QoSIndex, c.Name, c.UpKbps, c.DownKbps, c.Per, c.DSCP)
+	case OpSetQoSACL, OpDelQoSACL:
+		return fmt.Sprintf("%s %s (%d entries)", o.Kind, o.ACL, len(o.QoSClasses))
+	case OpSetQoSPoint, OpDelQoSPoint:
+		dir := "input"
+		if o.AppKey.Output {
+			dir = "output"
+		}
+		return fmt.Sprintf("%s %s %s %s", o.Kind, o.AppKey.Interface, dir, o.ACL)
+	case OpSetQoSUsers:
+		return fmt.Sprintf("%s (%d addresses)", o.Kind, len(o.QoSUsers))
 	case OpDenyLogOn:
 		return fmt.Sprintf("%s %t", o.Kind, o.On)
 	case OpSetIPSFail:
@@ -370,6 +398,21 @@ func Diff(cur, want *State) []Op {
 		}
 		if cur.DenyLog.Enabled && !want.DenyLog.Enabled {
 			add(Op{Kind: OpDenyLogOn, On: false})
+		}
+	}
+	// 1d. QoS (ADR-0057): points of interfaces that go away or change, and the class maps of
+	// ACLs no longer wanted, before the ACLs are deleted (11): a lookup context holds its ACL,
+	// and a map left behind would apply to a new ACL that reuses the index.
+	if !cur.NoDPI && !cur.NoQoS {
+		for _, k := range sortedAppKeys(cur.QoS.Points) {
+			if w, ok := want.QoS.Points[k]; !ok || w != cur.QoS.Points[k] || gone(k.Interface) || !want.DPI[k.Interface] {
+				add(Op{Kind: OpDelQoSPoint, AppKey: k, ACL: cur.QoS.Points[k], Interface: cur.Interfaces[k.Interface]})
+			}
+		}
+		for _, tag := range sortedKeys(cur.QoS.ACLs) {
+			if _, ok := want.QoS.ACLs[tag]; !ok {
+				add(Op{Kind: OpDelQoSACL, ACL: tag})
+			}
 		}
 	}
 	// 1d. gdpi on interfaces that no longer want it or go away (nothing when VPP has no gdpi).
@@ -640,6 +683,33 @@ func Diff(cur, want *State) []Op {
 	for _, k := range sortedAppKeys(want.IPSPolicy) {
 		if c, ok := cur.IPSPolicy[k]; !ok || recreate[k.Interface] || !ipsPolicyEqual(c, want.IPSPolicy[k]) {
 			add(Op{Kind: OpSetIPSPolicy, AppKey: k, IPSPolicy: want.IPSPolicy[k], Interface: want.Interfaces[k.Interface]})
+		}
+	}
+	// 9d'''. QoS (ADR-0057): classes, then the maps that refer to them and to the 5b ACLs, then
+	// the points (gdpi on), the user map, and the classes no longer used.
+	if !cur.NoDPI && !cur.NoQoS {
+		for _, i := range sortedQoSClasses(want.QoS.Classes) {
+			if c, ok := cur.QoS.Classes[i]; !ok || c != want.QoS.Classes[i] {
+				add(Op{Kind: OpSetQoSClass, QoSIndex: i, QoSClass: want.QoS.Classes[i]})
+			}
+		}
+		for _, tag := range sortedKeys(want.QoS.ACLs) {
+			if c, ok := cur.QoS.ACLs[tag]; !ok || !slices.Equal(c, want.QoS.ACLs[tag]) {
+				add(Op{Kind: OpSetQoSACL, ACL: tag, QoSClasses: want.QoS.ACLs[tag]})
+			}
+		}
+		for _, k := range sortedAppKeys(want.QoS.Points) {
+			if c, ok := cur.QoS.Points[k]; !ok || c != want.QoS.Points[k] || recreate[k.Interface] {
+				add(Op{Kind: OpSetQoSPoint, AppKey: k, ACL: want.QoS.Points[k], Interface: want.Interfaces[k.Interface]})
+			}
+		}
+		if !maps.Equal(cur.QoS.Users, want.QoS.Users) {
+			add(Op{Kind: OpSetQoSUsers, QoSUsers: want.QoS.Users})
+		}
+		for _, i := range sortedQoSClasses(cur.QoS.Classes) {
+			if _, ok := want.QoS.Classes[i]; !ok {
+				add(Op{Kind: OpDelQoSClass, QoSIndex: i, QoSClass: cur.QoS.Classes[i]})
+			}
 		}
 	}
 	// 9d''. Deny logging, once the ACLs are there (ADR-0056).

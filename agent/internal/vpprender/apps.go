@@ -131,18 +131,28 @@ func (c *fwCompiler) segments(name string, output bool, pieces []aclPiece, index
 	}
 	var segs []AppSegment
 	var plain []ACLRule
+	var plainOrigins []string
+	origins := func(p aclPiece) []string {
+		o := make([]string, len(p.rules))
+		for k := range o {
+			o[k] = p.origin
+		}
+		return o
+	}
 	flush := func() {
 		if len(plain) == 0 {
 			return
 		}
 		tag := appTag(name, output, len(segs))
 		c.st.ACLs[tag] = plain
+		c.st.SegmentOrigins[tag] = plainOrigins
 		segs = append(segs, AppSegment{ACL: tag, Rule: PlainSegment})
-		plain = nil
+		plain, plainOrigins = nil, nil
 	}
 	for _, p := range pieces {
 		if p.app == nil {
 			plain = append(plain, p.rules...)
+			plainOrigins = append(plainOrigins, origins(p)...)
 			continue
 		}
 		if len(p.rules) == 0 {
@@ -151,6 +161,7 @@ func (c *fwCompiler) segments(name string, output bool, pieces []aclPiece, index
 		flush()
 		tag := appTag(name, output, len(segs))
 		c.st.ACLs[tag] = slices.Clone(p.rules)
+		c.st.SegmentOrigins[tag] = origins(p)
 		segs = append(segs, AppSegment{ACL: tag, Rule: index[p.app.ID]})
 	}
 	flush()

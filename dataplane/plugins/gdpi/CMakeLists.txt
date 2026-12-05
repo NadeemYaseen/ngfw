@@ -2,7 +2,7 @@
 pkg_check_modules(NDPI REQUIRED libndpi=5.0.0)
 
 add_vpp_plugin(gdpi
-  SOURCES gdpi.c node.c export.c gdpi_api.c policy.c
+  SOURCES gdpi.c node.c export.c gdpi_api.c policy.c qos.c
   API_FILES gdpi.api
   LINK_LIBRARIES ${NDPI_LINK_LIBRARIES}
   COMPONENT gencore-vpp-plugin-gdpi

@@ -6,6 +6,7 @@
  *   show gdpi flows [verbose] [max N]   the flow table
  *   show gdpi app-policy                application control rules and segments (ADR-0034)
  *   show gdpi ips-policy                per-rule inspection modes (ADR-0038)
+ *   show gdpi qos                       bandwidth limits and marking, with counters (ADR-0057)
  *
  * startup.conf:  gdpi { max-packets 32 idle-timeout 120 flows-per-thread 65536 pen 65535 no-export }
  *
@@ -88,6 +89,8 @@ gdpi_expire_process (vlib_main_t *vm, vlib_node_runtime_t *rt, vlib_frame_t *f)
       vlib_worker_thread_barrier_sync (vm);
       gdpi_export_update (gm);
       f64 now = vlib_time_now (vm);
+      if (gm->qos_ready)
+	gdpi_qos_expire (gm, now);
       gdpi_per_thread_t *pt;
       vec_foreach (pt, gm->per_thread)
 	{
@@ -217,6 +220,11 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 	  gdpi_show_ips_policy (vm, gm);
 	  return 0;
 	}
+      else if (unformat (input, "qos"))
+	{
+	  gdpi_show_qos (vm, gm);
+	  return 0;
+	}
       else if (unformat (input, "verbose"))
 	verbose = 1;
       else if (unformat (input, "max %u", &max))
@@ -341,7 +349,7 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 /* Not mp-safe: runs under the worker barrier, so reading the per-thread tables is safe. */
 VLIB_CLI_COMMAND (gdpi_show_command, static) = {
   .path = "show gdpi",
-  .short_help = "show gdpi [summary | flows [verbose] [max <n>] | app-policy]",
+  .short_help = "show gdpi [summary | flows [verbose] [max <n>] | app-policy | ips-policy | qos]",
   .function = gdpi_show_command_fn,
 };
 

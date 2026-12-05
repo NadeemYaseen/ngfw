@@ -6,8 +6,8 @@
 // Package gdpi contains generated bindings for API file gdpi.api.
 //
 // Contents:
-// -  2 structs
-// - 26 messages
+// -  3 structs
+// - 42 messages
 package gdpi
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.4.0"
-	VersionCrc = 0x87f05103
+	APIVersion = "0.5.0"
+	VersionCrc = 0xf394219a
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -35,15 +35,21 @@ type GdpiIpsEntry struct {
 	Profile uint8 `binapi:"u8,name=profile" json:"profile,omitempty"`
 }
 
+// GdpiQosUser defines type 'gdpi_qos_user'.
+type GdpiQosUser struct {
+	Addr ip_types.IP4Address `binapi:"ip4_address,name=addr" json:"addr,omitempty"`
+	User uint32              `binapi:"u32,name=user" json:"user,omitempty"`
+}
+
 // GdpiSegment defines type 'gdpi_segment'.
 type GdpiSegment struct {
 	ACLIndex  uint32 `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
 	RuleIndex uint32 `binapi:"u32,name=rule_index" json:"rule_index,omitempty"`
 }
 
-// Add or remove a blocked address: flows with it as an endpoint are dropped (ADR-0054).
+// Add or remove a blocked address: flows with it as an endpoint are dropped (ADR-0054);
 //
-//	The agent owns expiry.
+//	removing it lets the flows it blocked pass again. The agent owns expiry.
 //
 // GdpiAddrBlock defines message 'gdpi_addr_block'.
 type GdpiAddrBlock struct {
@@ -1143,6 +1149,710 @@ func (m *GdpiIpsPolicyV2Dump) Unmarshal(b []byte) error {
 	return nil
 }
 
+// GdpiQosACLDetails defines message 'gdpi_qos_acl_details'.
+type GdpiQosACLDetails struct {
+	ACLIndex uint32   `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	NEntries uint32   `binapi:"u32,name=n_entries" json:"-"`
+	Classes  []uint16 `binapi:"u16[n_entries],name=classes" json:"classes,omitempty"`
+}
+
+func (m *GdpiQosACLDetails) Reset()               { *m = GdpiQosACLDetails{} }
+func (*GdpiQosACLDetails) GetMessageName() string { return "gdpi_qos_acl_details" }
+func (*GdpiQosACLDetails) GetCrcString() string   { return "064fcb04" }
+func (*GdpiQosACLDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiQosACLDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4                  // m.ACLIndex
+	size += 4                  // m.NEntries
+	size += 2 * len(m.Classes) // m.Classes
+	return size
+}
+func (m *GdpiQosACLDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.ACLIndex)
+	buf.EncodeUint32(uint32(len(m.Classes)))
+	for i := 0; i < len(m.Classes); i++ {
+		var x uint16
+		if i < len(m.Classes) {
+			x = uint16(m.Classes[i])
+		}
+		buf.EncodeUint16(x)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosACLDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.ACLIndex = buf.DecodeUint32()
+	m.NEntries = buf.DecodeUint32()
+	m.Classes = make([]uint16, m.NEntries)
+	for i := 0; i < len(m.Classes); i++ {
+		m.Classes[i] = buf.DecodeUint16()
+	}
+	return nil
+}
+
+// GdpiQosACLDump defines message 'gdpi_qos_acl_dump'.
+type GdpiQosACLDump struct{}
+
+func (m *GdpiQosACLDump) Reset()               { *m = GdpiQosACLDump{} }
+func (*GdpiQosACLDump) GetMessageName() string { return "gdpi_qos_acl_dump" }
+func (*GdpiQosACLDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiQosACLDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiQosACLDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiQosACLDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosACLDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// The QoS class of each entry of a VPP ACL (65535 none): an interface ACL or an app
+//
+//	segment. n_entries 0 removes the map.
+//
+// GdpiQosACLSet defines message 'gdpi_qos_acl_set'.
+type GdpiQosACLSet struct {
+	ACLIndex uint32   `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	NEntries uint32   `binapi:"u32,name=n_entries" json:"-"`
+	Classes  []uint16 `binapi:"u16[n_entries],name=classes" json:"classes,omitempty"`
+}
+
+func (m *GdpiQosACLSet) Reset()               { *m = GdpiQosACLSet{} }
+func (*GdpiQosACLSet) GetMessageName() string { return "gdpi_qos_acl_set" }
+func (*GdpiQosACLSet) GetCrcString() string   { return "76df55ba" }
+func (*GdpiQosACLSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiQosACLSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4                  // m.ACLIndex
+	size += 4                  // m.NEntries
+	size += 2 * len(m.Classes) // m.Classes
+	return size
+}
+func (m *GdpiQosACLSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.ACLIndex)
+	buf.EncodeUint32(uint32(len(m.Classes)))
+	for i := 0; i < len(m.Classes); i++ {
+		var x uint16
+		if i < len(m.Classes) {
+			x = uint16(m.Classes[i])
+		}
+		buf.EncodeUint16(x)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosACLSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.ACLIndex = buf.DecodeUint32()
+	m.NEntries = buf.DecodeUint32()
+	m.Classes = make([]uint16, m.NEntries)
+	for i := 0; i < len(m.Classes); i++ {
+		m.Classes[i] = buf.DecodeUint16()
+	}
+	return nil
+}
+
+// GdpiQosACLSetReply defines message 'gdpi_qos_acl_set_reply'.
+type GdpiQosACLSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiQosACLSetReply) Reset()               { *m = GdpiQosACLSetReply{} }
+func (*GdpiQosACLSetReply) GetMessageName() string { return "gdpi_qos_acl_set_reply" }
+func (*GdpiQosACLSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiQosACLSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiQosACLSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiQosACLSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosACLSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// A class with its counters since it was set: [0] upload, [1] download.
+//   - budgets - budgets in use (per-user or per-client ones, or the shared one)
+//
+// GdpiQosClassDetails defines message 'gdpi_qos_class_details'.
+type GdpiQosClassDetails struct {
+	Index          uint32   `binapi:"u32,name=index" json:"index,omitempty"`
+	Per            uint8    `binapi:"u8,name=per" json:"per,omitempty"`
+	Dscp           uint8    `binapi:"u8,name=dscp" json:"dscp,omitempty"`
+	UploadKbps     uint32   `binapi:"u32,name=upload_kbps" json:"upload_kbps,omitempty"`
+	DownloadKbps   uint32   `binapi:"u32,name=download_kbps" json:"download_kbps,omitempty"`
+	Name           string   `binapi:"string[64],name=name" json:"name,omitempty"`
+	Budgets        uint32   `binapi:"u32,name=budgets" json:"budgets,omitempty"`
+	PassedPackets  []uint64 `binapi:"u64[2],name=passed_packets" json:"passed_packets,omitempty"`
+	PassedBytes    []uint64 `binapi:"u64[2],name=passed_bytes" json:"passed_bytes,omitempty"`
+	DroppedPackets []uint64 `binapi:"u64[2],name=dropped_packets" json:"dropped_packets,omitempty"`
+	DroppedBytes   []uint64 `binapi:"u64[2],name=dropped_bytes" json:"dropped_bytes,omitempty"`
+}
+
+func (m *GdpiQosClassDetails) Reset()               { *m = GdpiQosClassDetails{} }
+func (*GdpiQosClassDetails) GetMessageName() string { return "gdpi_qos_class_details" }
+func (*GdpiQosClassDetails) GetCrcString() string   { return "2b04ff77" }
+func (*GdpiQosClassDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiQosClassDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4     // m.Index
+	size += 1     // m.Per
+	size += 1     // m.Dscp
+	size += 4     // m.UploadKbps
+	size += 4     // m.DownloadKbps
+	size += 64    // m.Name
+	size += 4     // m.Budgets
+	size += 8 * 2 // m.PassedPackets
+	size += 8 * 2 // m.PassedBytes
+	size += 8 * 2 // m.DroppedPackets
+	size += 8 * 2 // m.DroppedBytes
+	return size
+}
+func (m *GdpiQosClassDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.Index)
+	buf.EncodeUint8(m.Per)
+	buf.EncodeUint8(m.Dscp)
+	buf.EncodeUint32(m.UploadKbps)
+	buf.EncodeUint32(m.DownloadKbps)
+	buf.EncodeString(m.Name, 64)
+	buf.EncodeUint32(m.Budgets)
+	for i := 0; i < 2; i++ {
+		var x uint64
+		if i < len(m.PassedPackets) {
+			x = uint64(m.PassedPackets[i])
+		}
+		buf.EncodeUint64(x)
+	}
+	for i := 0; i < 2; i++ {
+		var x uint64
+		if i < len(m.PassedBytes) {
+			x = uint64(m.PassedBytes[i])
+		}
+		buf.EncodeUint64(x)
+	}
+	for i := 0; i < 2; i++ {
+		var x uint64
+		if i < len(m.DroppedPackets) {
+			x = uint64(m.DroppedPackets[i])
+		}
+		buf.EncodeUint64(x)
+	}
+	for i := 0; i < 2; i++ {
+		var x uint64
+		if i < len(m.DroppedBytes) {
+			x = uint64(m.DroppedBytes[i])
+		}
+		buf.EncodeUint64(x)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosClassDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Index = buf.DecodeUint32()
+	m.Per = buf.DecodeUint8()
+	m.Dscp = buf.DecodeUint8()
+	m.UploadKbps = buf.DecodeUint32()
+	m.DownloadKbps = buf.DecodeUint32()
+	m.Name = buf.DecodeString(64)
+	m.Budgets = buf.DecodeUint32()
+	m.PassedPackets = make([]uint64, 2)
+	for i := 0; i < len(m.PassedPackets); i++ {
+		m.PassedPackets[i] = buf.DecodeUint64()
+	}
+	m.PassedBytes = make([]uint64, 2)
+	for i := 0; i < len(m.PassedBytes); i++ {
+		m.PassedBytes[i] = buf.DecodeUint64()
+	}
+	m.DroppedPackets = make([]uint64, 2)
+	for i := 0; i < len(m.DroppedPackets); i++ {
+		m.DroppedPackets[i] = buf.DecodeUint64()
+	}
+	m.DroppedBytes = make([]uint64, 2)
+	for i := 0; i < len(m.DroppedBytes); i++ {
+		m.DroppedBytes[i] = buf.DecodeUint64()
+	}
+	return nil
+}
+
+// GdpiQosClassDump defines message 'gdpi_qos_class_dump'.
+type GdpiQosClassDump struct{}
+
+func (m *GdpiQosClassDump) Reset()               { *m = GdpiQosClassDump{} }
+func (*GdpiQosClassDump) GetMessageName() string { return "gdpi_qos_class_dump" }
+func (*GdpiQosClassDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiQosClassDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiQosClassDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiQosClassDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosClassDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// A QoS class (ADR-0057): the bandwidth limits and marking of a rule's profile.
+//
+//	Upload is the direction from the flow's initiator. Changing a class keeps its index.
+//	- per - 0 one budget for the rule, 1 per logged-in user, 2 per initiating address
+//	- dscp - 0..63, or 255 not marked
+//	- upload_kbps, download_kbps - 0 unlimited
+//
+// GdpiQosClassSet defines message 'gdpi_qos_class_set'.
+type GdpiQosClassSet struct {
+	Index        uint32 `binapi:"u32,name=index" json:"index,omitempty"`
+	IsAdd        bool   `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+	Per          uint8  `binapi:"u8,name=per" json:"per,omitempty"`
+	Dscp         uint8  `binapi:"u8,name=dscp" json:"dscp,omitempty"`
+	UploadKbps   uint32 `binapi:"u32,name=upload_kbps" json:"upload_kbps,omitempty"`
+	DownloadKbps uint32 `binapi:"u32,name=download_kbps" json:"download_kbps,omitempty"`
+	Name         string `binapi:"string[64],name=name" json:"name,omitempty"`
+}
+
+func (m *GdpiQosClassSet) Reset()               { *m = GdpiQosClassSet{} }
+func (*GdpiQosClassSet) GetMessageName() string { return "gdpi_qos_class_set" }
+func (*GdpiQosClassSet) GetCrcString() string   { return "21fb3063" }
+func (*GdpiQosClassSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiQosClassSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4  // m.Index
+	size += 1  // m.IsAdd
+	size += 1  // m.Per
+	size += 1  // m.Dscp
+	size += 4  // m.UploadKbps
+	size += 4  // m.DownloadKbps
+	size += 64 // m.Name
+	return size
+}
+func (m *GdpiQosClassSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.Index)
+	buf.EncodeBool(m.IsAdd)
+	buf.EncodeUint8(m.Per)
+	buf.EncodeUint8(m.Dscp)
+	buf.EncodeUint32(m.UploadKbps)
+	buf.EncodeUint32(m.DownloadKbps)
+	buf.EncodeString(m.Name, 64)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosClassSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Index = buf.DecodeUint32()
+	m.IsAdd = buf.DecodeBool()
+	m.Per = buf.DecodeUint8()
+	m.Dscp = buf.DecodeUint8()
+	m.UploadKbps = buf.DecodeUint32()
+	m.DownloadKbps = buf.DecodeUint32()
+	m.Name = buf.DecodeString(64)
+	return nil
+}
+
+// GdpiQosClassSetReply defines message 'gdpi_qos_class_set_reply'.
+type GdpiQosClassSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiQosClassSetReply) Reset()               { *m = GdpiQosClassSetReply{} }
+func (*GdpiQosClassSetReply) GetMessageName() string { return "gdpi_qos_class_set_reply" }
+func (*GdpiQosClassSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiQosClassSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiQosClassSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiQosClassSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosClassSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// GdpiQosPointDetails defines message 'gdpi_qos_point_details'.
+type GdpiQosPointDetails struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	IsOutput  bool                           `binapi:"bool,name=is_output" json:"is_output,omitempty"`
+	ACLIndex  uint32                         `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+}
+
+func (m *GdpiQosPointDetails) Reset()               { *m = GdpiQosPointDetails{} }
+func (*GdpiQosPointDetails) GetMessageName() string { return "gdpi_qos_point_details" }
+func (*GdpiQosPointDetails) GetCrcString() string   { return "c07b5632" }
+func (*GdpiQosPointDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiQosPointDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.SwIfIndex
+	size += 1 // m.IsOutput
+	size += 4 // m.ACLIndex
+	return size
+}
+func (m *GdpiQosPointDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBool(m.IsOutput)
+	buf.EncodeUint32(m.ACLIndex)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosPointDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.IsOutput = buf.DecodeBool()
+	m.ACLIndex = buf.DecodeUint32()
+	return nil
+}
+
+// GdpiQosPointDump defines message 'gdpi_qos_point_dump'.
+type GdpiQosPointDump struct{}
+
+func (m *GdpiQosPointDump) Reset()               { *m = GdpiQosPointDump{} }
+func (*GdpiQosPointDump) GetMessageName() string { return "gdpi_qos_point_dump" }
+func (*GdpiQosPointDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiQosPointDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiQosPointDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiQosPointDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosPointDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// The ACL new flows on this interface and direction are matched against for their
+//
+//	QoS class: the interface's firewall ACL.
+//
+// GdpiQosPointSet defines message 'gdpi_qos_point_set'.
+type GdpiQosPointSet struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	IsOutput  bool                           `binapi:"bool,name=is_output" json:"is_output,omitempty"`
+	IsAdd     bool                           `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+	ACLIndex  uint32                         `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+}
+
+func (m *GdpiQosPointSet) Reset()               { *m = GdpiQosPointSet{} }
+func (*GdpiQosPointSet) GetMessageName() string { return "gdpi_qos_point_set" }
+func (*GdpiQosPointSet) GetCrcString() string   { return "ad5181fa" }
+func (*GdpiQosPointSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiQosPointSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.SwIfIndex
+	size += 1 // m.IsOutput
+	size += 1 // m.IsAdd
+	size += 4 // m.ACLIndex
+	return size
+}
+func (m *GdpiQosPointSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBool(m.IsOutput)
+	buf.EncodeBool(m.IsAdd)
+	buf.EncodeUint32(m.ACLIndex)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosPointSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.IsOutput = buf.DecodeBool()
+	m.IsAdd = buf.DecodeBool()
+	m.ACLIndex = buf.DecodeUint32()
+	return nil
+}
+
+// GdpiQosPointSetReply defines message 'gdpi_qos_point_set_reply'.
+type GdpiQosPointSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiQosPointSetReply) Reset()               { *m = GdpiQosPointSetReply{} }
+func (*GdpiQosPointSetReply) GetMessageName() string { return "gdpi_qos_point_set_reply" }
+func (*GdpiQosPointSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiQosPointSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiQosPointSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiQosPointSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosPointSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// GdpiQosUsersDetails defines message 'gdpi_qos_users_details'.
+type GdpiQosUsersDetails struct {
+	Addr ip_types.IP4Address `binapi:"ip4_address,name=addr" json:"addr,omitempty"`
+	User uint32              `binapi:"u32,name=user" json:"user,omitempty"`
+}
+
+func (m *GdpiQosUsersDetails) Reset()               { *m = GdpiQosUsersDetails{} }
+func (*GdpiQosUsersDetails) GetMessageName() string { return "gdpi_qos_users_details" }
+func (*GdpiQosUsersDetails) GetCrcString() string   { return "48eab2ca" }
+func (*GdpiQosUsersDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiQosUsersDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 * 4 // m.Addr
+	size += 4     // m.User
+	return size
+}
+func (m *GdpiQosUsersDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBytes(m.Addr[:], 4)
+	buf.EncodeUint32(m.User)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosUsersDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	copy(m.Addr[:], buf.DecodeBytes(4))
+	m.User = buf.DecodeUint32()
+	return nil
+}
+
+// GdpiQosUsersDump defines message 'gdpi_qos_users_dump'.
+type GdpiQosUsersDump struct{}
+
+func (m *GdpiQosUsersDump) Reset()               { *m = GdpiQosUsersDump{} }
+func (*GdpiQosUsersDump) GetMessageName() string { return "gdpi_qos_users_dump" }
+func (*GdpiQosUsersDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiQosUsersDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiQosUsersDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiQosUsersDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosUsersDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// Replace the address -> user map that per-user budgets follow (ADR-0050 logins).
+// GdpiQosUsersSet defines message 'gdpi_qos_users_set'.
+type GdpiQosUsersSet struct {
+	NUsers uint32        `binapi:"u32,name=n_users" json:"-"`
+	Users  []GdpiQosUser `binapi:"gdpi_qos_user[n_users],name=users" json:"users,omitempty"`
+}
+
+func (m *GdpiQosUsersSet) Reset()               { *m = GdpiQosUsersSet{} }
+func (*GdpiQosUsersSet) GetMessageName() string { return "gdpi_qos_users_set" }
+func (*GdpiQosUsersSet) GetCrcString() string   { return "fb64b4e2" }
+func (*GdpiQosUsersSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiQosUsersSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.NUsers
+	for j1 := 0; j1 < len(m.Users); j1++ {
+		var s1 GdpiQosUser
+		_ = s1
+		if j1 < len(m.Users) {
+			s1 = m.Users[j1]
+		}
+		size += 1 * 4 // s1.Addr
+		size += 4     // s1.User
+	}
+	return size
+}
+func (m *GdpiQosUsersSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(len(m.Users)))
+	for j0 := 0; j0 < len(m.Users); j0++ {
+		var v0 GdpiQosUser // Users
+		if j0 < len(m.Users) {
+			v0 = m.Users[j0]
+		}
+		buf.EncodeBytes(v0.Addr[:], 4)
+		buf.EncodeUint32(v0.User)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosUsersSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.NUsers = buf.DecodeUint32()
+	m.Users = make([]GdpiQosUser, m.NUsers)
+	for j0 := 0; j0 < len(m.Users); j0++ {
+		copy(m.Users[j0].Addr[:], buf.DecodeBytes(4))
+		m.Users[j0].User = buf.DecodeUint32()
+	}
+	return nil
+}
+
+// GdpiQosUsersSetReply defines message 'gdpi_qos_users_set_reply'.
+type GdpiQosUsersSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiQosUsersSetReply) Reset()               { *m = GdpiQosUsersSetReply{} }
+func (*GdpiQosUsersSetReply) GetMessageName() string { return "gdpi_qos_users_set_reply" }
+func (*GdpiQosUsersSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiQosUsersSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiQosUsersSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiQosUsersSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQosUsersSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
 func init() { file_gdpi_binapi_init() }
 func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiAddrBlock)(nil), "gdpi_addr_block_69c1005a")
@@ -1171,6 +1881,22 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiIpsPolicySetV2Reply)(nil), "gdpi_ips_policy_set_v2_reply_e8d4e804")
 	api.RegisterMessage((*GdpiIpsPolicyV2Details)(nil), "gdpi_ips_policy_v2_details_f77e35fb")
 	api.RegisterMessage((*GdpiIpsPolicyV2Dump)(nil), "gdpi_ips_policy_v2_dump_51077d14")
+	api.RegisterMessage((*GdpiQosACLDetails)(nil), "gdpi_qos_acl_details_064fcb04")
+	api.RegisterMessage((*GdpiQosACLDump)(nil), "gdpi_qos_acl_dump_51077d14")
+	api.RegisterMessage((*GdpiQosACLSet)(nil), "gdpi_qos_acl_set_76df55ba")
+	api.RegisterMessage((*GdpiQosACLSetReply)(nil), "gdpi_qos_acl_set_reply_e8d4e804")
+	api.RegisterMessage((*GdpiQosClassDetails)(nil), "gdpi_qos_class_details_2b04ff77")
+	api.RegisterMessage((*GdpiQosClassDump)(nil), "gdpi_qos_class_dump_51077d14")
+	api.RegisterMessage((*GdpiQosClassSet)(nil), "gdpi_qos_class_set_21fb3063")
+	api.RegisterMessage((*GdpiQosClassSetReply)(nil), "gdpi_qos_class_set_reply_e8d4e804")
+	api.RegisterMessage((*GdpiQosPointDetails)(nil), "gdpi_qos_point_details_c07b5632")
+	api.RegisterMessage((*GdpiQosPointDump)(nil), "gdpi_qos_point_dump_51077d14")
+	api.RegisterMessage((*GdpiQosPointSet)(nil), "gdpi_qos_point_set_ad5181fa")
+	api.RegisterMessage((*GdpiQosPointSetReply)(nil), "gdpi_qos_point_set_reply_e8d4e804")
+	api.RegisterMessage((*GdpiQosUsersDetails)(nil), "gdpi_qos_users_details_48eab2ca")
+	api.RegisterMessage((*GdpiQosUsersDump)(nil), "gdpi_qos_users_dump_51077d14")
+	api.RegisterMessage((*GdpiQosUsersSet)(nil), "gdpi_qos_users_set_fb64b4e2")
+	api.RegisterMessage((*GdpiQosUsersSetReply)(nil), "gdpi_qos_users_set_reply_e8d4e804")
 }
 
 // Messages returns list of all messages in this module.
@@ -1202,5 +1928,21 @@ func AllMessages() []api.Message {
 		(*GdpiIpsPolicySetV2Reply)(nil),
 		(*GdpiIpsPolicyV2Details)(nil),
 		(*GdpiIpsPolicyV2Dump)(nil),
+		(*GdpiQosACLDetails)(nil),
+		(*GdpiQosACLDump)(nil),
+		(*GdpiQosACLSet)(nil),
+		(*GdpiQosACLSetReply)(nil),
+		(*GdpiQosClassDetails)(nil),
+		(*GdpiQosClassDump)(nil),
+		(*GdpiQosClassSet)(nil),
+		(*GdpiQosClassSetReply)(nil),
+		(*GdpiQosPointDetails)(nil),
+		(*GdpiQosPointDump)(nil),
+		(*GdpiQosPointSet)(nil),
+		(*GdpiQosPointSetReply)(nil),
+		(*GdpiQosUsersDetails)(nil),
+		(*GdpiQosUsersDump)(nil),
+		(*GdpiQosUsersSet)(nil),
+		(*GdpiQosUsersSetReply)(nil),
 	}
 }

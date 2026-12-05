@@ -213,6 +213,13 @@ type State struct {
 	DPI map[string]bool
 	// NoDPI is read back: VPP has no gdpi plugin, so DPI is not programmed.
 	NoDPI bool
+	// QoS is gdpi's bandwidth limits and marking (ADR-0057); NoQoS is read back: the gdpi
+	// plugin predates them.
+	QoS   QoS
+	NoQoS bool
+	// SegmentOrigins is ACLOrigins for the app segment ACLs (ADR-0034), kept apart so rule hit
+	// counting reads only the interface ACLs. Compile output, not read back.
+	SegmentOrigins map[string][]string
 	// IDS is the stage-1 intrusion-detection mirror (ADR-0033), used when VPP has no gsteer.
 	IDS IDSMirror
 	// IPS is inspection through gsteer (ADR-0035): copy (IDS) or inline (IPS) per interface.
@@ -457,7 +464,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{},
+		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{},
 		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}}
 }
 
@@ -494,6 +501,8 @@ func (s *State) Clone() *State {
 		c.DPI[k] = true
 	}
 	c.NoDPI = s.NoDPI
+	c.QoS = s.QoS.clone()
+	c.NoQoS = s.NoQoS
 	c.DenyLog, c.NoGFW = s.DenyLog.clone(), s.NoGFW
 	c.IDS.Enabled = s.IDS.Enabled
 	for k := range s.IDS.Mirror {

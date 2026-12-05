@@ -746,6 +746,14 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	r := vpprender.New(vpprender.Options{
 		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, Geo: countries,
 		Learned: routes.Routes, Users: logins.Addresses,
+		// Per-user bandwidth budgets follow the logins (ADR-0057).
+		Logins: func() map[netip.Addr]string {
+			m := map[netip.Addr]string{}
+			for _, l := range logins.Logins() {
+				m[l.IP] = l.User
+			}
+			return m
+		},
 		PPPoE: func(name string) (vpprender.PPPoESession, bool) {
 			s, ok := sessions.Session(name)
 			return vpprender.PPPoESession{ID: s.ID, PeerMAC: s.PeerMAC, Local: s.Local, Peer: s.Peer}, ok

@@ -26,6 +26,14 @@ type RPCService interface {
 	GdpiIpsPolicySet(ctx context.Context, in *GdpiIpsPolicySet) (*GdpiIpsPolicySetReply, error)
 	GdpiIpsPolicySetV2(ctx context.Context, in *GdpiIpsPolicySetV2) (*GdpiIpsPolicySetV2Reply, error)
 	GdpiIpsPolicyV2Dump(ctx context.Context, in *GdpiIpsPolicyV2Dump) (RPCService_GdpiIpsPolicyV2DumpClient, error)
+	GdpiQosACLDump(ctx context.Context, in *GdpiQosACLDump) (RPCService_GdpiQosACLDumpClient, error)
+	GdpiQosACLSet(ctx context.Context, in *GdpiQosACLSet) (*GdpiQosACLSetReply, error)
+	GdpiQosClassDump(ctx context.Context, in *GdpiQosClassDump) (RPCService_GdpiQosClassDumpClient, error)
+	GdpiQosClassSet(ctx context.Context, in *GdpiQosClassSet) (*GdpiQosClassSetReply, error)
+	GdpiQosPointDump(ctx context.Context, in *GdpiQosPointDump) (RPCService_GdpiQosPointDumpClient, error)
+	GdpiQosPointSet(ctx context.Context, in *GdpiQosPointSet) (*GdpiQosPointSetReply, error)
+	GdpiQosUsersDump(ctx context.Context, in *GdpiQosUsersDump) (RPCService_GdpiQosUsersDumpClient, error)
+	GdpiQosUsersSet(ctx context.Context, in *GdpiQosUsersSet) (*GdpiQosUsersSetReply, error)
 }
 
 type serviceClient struct {
@@ -355,4 +363,212 @@ func (c *serviceClient_GdpiIpsPolicyV2DumpClient) Recv() (*GdpiIpsPolicyV2Detail
 	default:
 		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
 	}
+}
+
+func (c *serviceClient) GdpiQosACLDump(ctx context.Context, in *GdpiQosACLDump) (RPCService_GdpiQosACLDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GdpiQosACLDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GdpiQosACLDumpClient interface {
+	Recv() (*GdpiQosACLDetails, error)
+	api.Stream
+}
+
+type serviceClient_GdpiQosACLDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GdpiQosACLDumpClient) Recv() (*GdpiQosACLDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GdpiQosACLDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) GdpiQosACLSet(ctx context.Context, in *GdpiQosACLSet) (*GdpiQosACLSetReply, error) {
+	out := new(GdpiQosACLSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiQosClassDump(ctx context.Context, in *GdpiQosClassDump) (RPCService_GdpiQosClassDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GdpiQosClassDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GdpiQosClassDumpClient interface {
+	Recv() (*GdpiQosClassDetails, error)
+	api.Stream
+}
+
+type serviceClient_GdpiQosClassDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GdpiQosClassDumpClient) Recv() (*GdpiQosClassDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GdpiQosClassDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) GdpiQosClassSet(ctx context.Context, in *GdpiQosClassSet) (*GdpiQosClassSetReply, error) {
+	out := new(GdpiQosClassSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiQosPointDump(ctx context.Context, in *GdpiQosPointDump) (RPCService_GdpiQosPointDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GdpiQosPointDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GdpiQosPointDumpClient interface {
+	Recv() (*GdpiQosPointDetails, error)
+	api.Stream
+}
+
+type serviceClient_GdpiQosPointDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GdpiQosPointDumpClient) Recv() (*GdpiQosPointDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GdpiQosPointDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) GdpiQosPointSet(ctx context.Context, in *GdpiQosPointSet) (*GdpiQosPointSetReply, error) {
+	out := new(GdpiQosPointSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiQosUsersDump(ctx context.Context, in *GdpiQosUsersDump) (RPCService_GdpiQosUsersDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GdpiQosUsersDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GdpiQosUsersDumpClient interface {
+	Recv() (*GdpiQosUsersDetails, error)
+	api.Stream
+}
+
+type serviceClient_GdpiQosUsersDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GdpiQosUsersDumpClient) Recv() (*GdpiQosUsersDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GdpiQosUsersDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) GdpiQosUsersSet(ctx context.Context, in *GdpiQosUsersSet) (*GdpiQosUsersSetReply, error) {
+	out := new(GdpiQosUsersSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
 }

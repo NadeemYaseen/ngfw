@@ -46,6 +46,7 @@ format_gdpi_trace (u8 *s, va_list *args)
   _ (NOT_IP4_L4, not_ip4_l4, INFO, "not TCP/UDP/ICMP or a non-first fragment")                  \
   _ (HANDOFF, handoff, INFO, "packets handed off to the flow's owner thread")                   \
   _ (BLOCKED, blocked, INFO, "packets of blocked flows (application, alert or address)")       \
+  _ (QOS_DROPPED, qos_dropped, INFO, "packets above a bandwidth limit (ADR-0057)")              \
   _ (CONGESTION_DROP, congestion_drop, ERROR, "handoff queue full, packet dropped")
 
 typedef enum
@@ -146,7 +147,8 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
   u32 n_stay = 0, n_away = 0;
   f64 now = vlib_time_now (vm);
   u64 now_ms = (u64) (unix_time_now () * 1e3);
-  u32 inspected = 0, bypassed = 0, new_flows = 0, full = 0, other = 0, exported = 0, blocked = 0;
+  u32 inspected = 0, bypassed = 0, new_flows = 0, full = 0, other = 0, exported = 0, blocked = 0,
+      qos_dropped = 0;
 
   vlib_get_buffers (vm, from, bufs, n_vectors);
 
@@ -154,7 +156,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
     {
       vlib_buffer_t *b0 = bufs[i];
       u32 flow_index = ~0;
-      u8 new_flow = 0;
+      u8 new_flow = 0, qos_drop = 0;
       gdpi_flow_t *f = 0;
 
       if (is_output && (b0->flags & (GDPI_BUFFER_F_INSPECTED | VNET_BUFFER_F_FLOW_REPORT)))
@@ -266,6 +268,32 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
       else
 	bypassed++;
 
+      /* Bandwidth limit and marking of the flow's rule (ADR-0057). */
+      if (f->qos_class != GDPI_QOS_NONE && !f->blocked)
+	{
+	  gdpi_qos_class_t *c = vec_elt_at_index (gm->qos_classes, f->qos_class);
+	  if (PREDICT_TRUE (c->in_use))
+	    {
+	      if (c->rate[dir] > 0)
+		{
+		  if (f->qos_bucket == ~0 || f->qos_gen != gm->qos_gen)
+		    gdpi_qos_resolve (gm, pt, f, now);
+		  qos_drop = f->qos_bucket != ~0 &&
+			     !gdpi_qos_take (gm, pt, f->qos_bucket, dir, len, now);
+		}
+	      if (qos_drop)
+		vlib_increment_combined_counter (&gm->qos_dropped[dir], vm->thread_index,
+						 f->qos_class, 1, len);
+	      else
+		{
+		  if (c->dscp != GDPI_QOS_NO_DSCP)
+		    gdpi_qos_mark (ip, c->dscp);
+		  vlib_increment_combined_counter (&gm->qos_passed[dir], vm->thread_index,
+						   f->qos_class, 1, len);
+		}
+	    }
+	}
+
     next:;
       u32 next0;
       if (PREDICT_FALSE (f && f->blocked))
@@ -273,6 +301,12 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  next0 = GDPI_NEXT_DROP;
 	  b0->error = node->errors[GDPI_ERROR_BLOCKED];
 	  blocked++;
+	}
+      else if (PREDICT_FALSE (qos_drop))
+	{
+	  next0 = GDPI_NEXT_DROP;
+	  b0->error = node->errors[GDPI_ERROR_QOS_DROPPED];
+	  qos_dropped++;
 	}
       else
 	vnet_feature_next (&next0, b0);
@@ -299,6 +333,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_TABLE_FULL, full);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_NOT_IP4_L4, other);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_BLOCKED, blocked);
+  vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_QOS_DROPPED, qos_dropped);
   return n_vectors;
 }
 

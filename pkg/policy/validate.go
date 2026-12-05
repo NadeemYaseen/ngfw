@@ -47,6 +47,7 @@ type validator struct {
 	svcs     map[string]*ServiceObject
 	apps     map[string]bool
 	scheds   map[string]bool
+	bw       map[string]bool
 }
 
 func (v *validator) errf(format string, args ...any) {
@@ -66,6 +67,7 @@ func Validate(p *Policy) error {
 		svcs:   map[string]*ServiceObject{},
 		apps:   map[string]bool{},
 		scheds: map[string]bool{},
+		bw:     map[string]bool{},
 	}
 	v.header()
 	v.collectZones()
@@ -73,6 +75,7 @@ func Validate(p *Policy) error {
 	v.collectServices()
 	v.collectApps()
 	v.collectSchedules()
+	v.collectBandwidth()
 	v.checkAddressGroups()
 	v.checkServiceGroups()
 	v.checkRules()
@@ -272,6 +275,30 @@ func (v *validator) collectApps() {
 		v.apps[a.Name] = true
 		if len(a.Apps) == 0 && len(a.Categories) == 0 {
 			v.errf("app object %q: must list at least one app or category", a.Name)
+		}
+	}
+}
+
+func (v *validator) collectBandwidth() {
+	for i, b := range v.p.BandwidthProfiles {
+		where := fmt.Sprintf("bandwidth_profiles[%d]", i)
+		if !nameRe.MatchString(b.Name) {
+			v.errf("%s: invalid bandwidth profile name %q", where, b.Name)
+		}
+		if v.bw[b.Name] {
+			v.errf("%s: duplicate bandwidth profile name %q", where, b.Name)
+		}
+		v.bw[b.Name] = true
+		switch b.Per {
+		case "", BandwidthPerRule, BandwidthPerUser, BandwidthPerClient:
+		default:
+			v.errf("bandwidth profile %q: per must be rule, user or client, not %q", b.Name, b.Per)
+		}
+		if b.DownloadKbps > MaxBandwidthKbps || b.UploadKbps > MaxBandwidthKbps {
+			v.errf("bandwidth profile %q: rates are at most %d kbit/s", b.Name, MaxBandwidthKbps)
+		}
+		if b.DownloadKbps == 0 && b.UploadKbps == 0 {
+			v.errf("bandwidth profile %q: set a download or an upload limit", b.Name)
 		}
 	}
 }
@@ -506,6 +533,15 @@ func (v *validator) checkRules() {
 		if r.Log != "" && !validLog(r.Log) {
 			v.errf("%s: invalid log mode %q", where, r.Log)
 		}
+		if r.BandwidthProfile != "" && !v.bw[r.BandwidthProfile] {
+			v.errf("%s: unknown bandwidth profile %q", where, r.BandwidthProfile)
+		}
+		if r.BandwidthProfile != "" && r.RateLimitKbps != 0 {
+			v.errf("%s: set either bandwidth_profile or rate_limit_kbps, not both", where)
+		}
+		if r.RateLimitKbps > MaxBandwidthKbps {
+			v.errf("%s: rate_limit_kbps is at most %d", where, MaxBandwidthKbps)
+		}
 		if r.DSCP != nil && *r.DSCP > 63 {
 			v.errf("%s: dscp %d out of range 0-63", where, *r.DSCP)
 		}
@@ -513,8 +549,8 @@ func (v *validator) checkRules() {
 			if r.IPSProfile != "" {
 				v.errf("%s: ips_profile only applies to action allow", where)
 			}
-			if r.RateLimitKbps != 0 || r.DSCP != nil {
-				v.errf("%s: rate_limit_kbps/dscp only apply to action allow", where)
+			if r.RateLimitKbps != 0 || r.BandwidthProfile != "" || r.DSCP != nil {
+				v.errf("%s: bandwidth limits and dscp only apply to action allow", where)
 			}
 		}
 	}

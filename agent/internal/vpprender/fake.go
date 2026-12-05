@@ -3,6 +3,8 @@ package vpprender
 import (
 	"context"
 	"fmt"
+	"maps"
+	"net/netip"
 	"slices"
 	"sync"
 )
@@ -210,6 +212,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if !st.DPI[i.Name] {
 			return fmt.Errorf("del dpi %s: not enabled", i.Name)
 		}
+		for k := range st.QoS.Points {
+			if k.Interface == i.Name {
+				return fmt.Errorf("del dpi %s: qos point still set", i.Name)
+			}
+		}
 		delete(st.DPI, i.Name)
 	case OpSetAppRule:
 		if st.NoDPI {
@@ -292,6 +299,53 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			}
 		}
 		st.DenyLog.Points[op.AppKey] = DenyLogPoint{ACL: op.DenyLog.ACL, Entries: slices.Clone(op.DenyLog.Entries)}
+	case OpSetQoSClass:
+		if st.NoDPI || st.NoQoS {
+			return fmt.Errorf("set qos class: no gdpi qos")
+		}
+		if op.QoSIndex >= MaxQoSClasses {
+			return fmt.Errorf("set qos class %d: out of range", op.QoSIndex)
+		}
+		st.QoS.Classes[op.QoSIndex] = op.QoSClass
+	case OpDelQoSClass:
+		if _, ok := st.QoS.Classes[op.QoSIndex]; !ok {
+			return fmt.Errorf("del qos class %d: none", op.QoSIndex)
+		}
+		delete(st.QoS.Classes, op.QoSIndex)
+	case OpSetQoSACL:
+		acl, ok := st.ACLs[op.ACL]
+		if !ok || len(acl) != len(op.QoSClasses) {
+			return fmt.Errorf("set qos acl %s: missing or %d entries for %d classes", op.ACL, len(acl), len(op.QoSClasses))
+		}
+		for _, c := range op.QoSClasses {
+			if _, ok := st.QoS.Classes[c]; c != QoSNone && !ok {
+				return fmt.Errorf("set qos acl %s: no class %d", op.ACL, c)
+			}
+		}
+		st.QoS.ACLs[op.ACL] = slices.Clone(op.QoSClasses)
+	case OpDelQoSACL:
+		if _, ok := st.QoS.ACLs[op.ACL]; !ok {
+			return fmt.Errorf("del qos acl %s: none", op.ACL)
+		}
+		delete(st.QoS.ACLs, op.ACL)
+	case OpSetQoSPoint:
+		if !st.DPI[op.AppKey.Interface] {
+			return fmt.Errorf("set qos point %s: gdpi off", op.AppKey.Interface)
+		}
+		if _, ok := st.ACLs[op.ACL]; !ok {
+			return fmt.Errorf("set qos point %s: acl %s missing", op.AppKey.Interface, op.ACL)
+		}
+		st.QoS.Points[op.AppKey] = op.ACL
+	case OpDelQoSPoint:
+		if _, ok := st.QoS.Points[op.AppKey]; !ok {
+			return fmt.Errorf("del qos point %s: none", op.AppKey.Interface)
+		}
+		delete(st.QoS.Points, op.AppKey)
+	case OpSetQoSUsers:
+		st.QoS.Users = maps.Clone(op.QoSUsers)
+		if st.QoS.Users == nil {
+			st.QoS.Users = map[netip.Addr]uint32{}
+		}
 	case OpDelDenyLog:
 		if _, ok := st.DenyLog.Points[op.AppKey]; !ok {
 			return fmt.Errorf("del deny log %s: none", op.AppKey.Interface)
@@ -351,6 +405,14 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			if p.ACL == op.ACL {
 				return fmt.Errorf("acl %s still in the deny log of %s", op.ACL, k.Interface)
 			}
+		}
+		for k, p := range st.QoS.Points {
+			if p == op.ACL {
+				return fmt.Errorf("acl %s still the qos point of %s", op.ACL, k.Interface)
+			}
+		}
+		if _, ok := st.QoS.ACLs[op.ACL]; ok { // its index could be reused by a new ACL
+			return fmt.Errorf("acl %s still has a qos map", op.ACL)
 		}
 		delete(st.ACLs, op.ACL)
 	case OpBindACL:

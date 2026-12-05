@@ -12,6 +12,8 @@ type Policy struct {
 	ServiceObjects []ServiceObject `json:"service_objects,omitempty"`
 	AppObjects     []AppObject     `json:"app_objects,omitempty"`
 	Schedules      []Schedule      `json:"schedules,omitempty"`
+	// BandwidthProfiles are the limits allow rules refer to (ADR-0057).
+	BandwidthProfiles []BandwidthProfile `json:"bandwidth_profiles,omitempty"`
 	Rules          []Rule          `json:"rules" jsonschema:"description=Ordered firewall rules; first match wins"`
 	NATRules       []NATRule       `json:"nat_rules,omitempty" jsonschema:"description=Ordered NAT rules; first match wins per NAT type"`
 	Defaults       Defaults        `json:"defaults"`
@@ -138,6 +140,28 @@ type Absolute struct {
 	End   string `json:"end" jsonschema:"required,format=date-time"`
 }
 
+// BandwidthScope says who shares a bandwidth profile's budget (ADR-0057 §1).
+type BandwidthScope string
+
+const (
+	BandwidthPerRule   BandwidthScope = "rule"   // one budget for all connections of the rule
+	BandwidthPerUser   BandwidthScope = "user"   // one per logged-in user; per address without a login
+	BandwidthPerClient BandwidthScope = "client" // one per initiating address
+)
+
+// MaxBandwidthKbps bounds a profile's rates (400 Gbit/s).
+const MaxBandwidthKbps = 400_000_000
+
+// BandwidthProfile limits the connections of the allow rules that refer to it, in each
+// direction. Upload is the direction from the side that opened the connection.
+type BandwidthProfile struct {
+	Name         string         `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,64}$"`
+	Description  string         `json:"description,omitempty"`
+	DownloadKbps uint32         `json:"download_kbps,omitempty" jsonschema:"maximum=400000000,description=Limit towards the side that opened the connection, in kbit/s; 0 means unlimited"`
+	UploadKbps   uint32         `json:"upload_kbps,omitempty" jsonschema:"maximum=400000000,description=Limit from the side that opened the connection, in kbit/s; 0 means unlimited"`
+	Per          BandwidthScope `json:"per,omitempty" jsonschema:"enum=rule,enum=user,enum=client,default=rule,description=Who shares the budget: the whole rule, each user, or each client address"`
+}
+
 // Schedule constrains when a rule is active. Exactly one of Recurring or Absolute is set.
 type Schedule struct {
 	Name        string     `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,64}$"`
@@ -163,8 +187,10 @@ type Rule struct {
 	Log            LogMode  `json:"log,omitempty" jsonschema:"enum=none,enum=start,enum=end,enum=both,default=none"`
 	IPSProfile     string   `json:"ips_profile,omitempty" jsonschema:"description=IDS/IPS profile name (IDS-08); empty means no inspection"`
 	CaptureProfile string   `json:"capture_profile,omitempty" jsonschema:"description=Packet capture profile name (CAP-01)"`
-	RateLimitKbps  uint32   `json:"rate_limit_kbps,omitempty" jsonschema:"description=Per-rule policer in kbit/s; 0 means unlimited"`
-	DSCP           *uint8   `json:"dscp,omitempty" jsonschema:"minimum=0,maximum=63,description=Rewrite DSCP of matching traffic"`
+	RateLimitKbps  uint32   `json:"rate_limit_kbps,omitempty" jsonschema:"description=Shared limit of the rule in each direction, in kbit/s; 0 means unlimited. Shorthand for a bandwidth profile with per rule"`
+	// BandwidthProfile names the rule's limits (ADR-0057); not with RateLimitKbps.
+	BandwidthProfile string `json:"bandwidth_profile,omitempty" jsonschema:"description=Bandwidth profile name; empty means unlimited"`
+	DSCP             *uint8 `json:"dscp,omitempty" jsonschema:"minimum=0,maximum=63,description=Rewrite DSCP of matching traffic"`
 	Description    string   `json:"description,omitempty"`
 	Tags           []string `json:"tags,omitempty"`
 }

@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.4.0";
+option version = "0.5.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
 
@@ -212,4 +212,125 @@ define gdpi_addr_block_details
 {
   u32 context;
   vl_api_ip4_address_t addr;
+};
+
+/** \\brief A QoS class (ADR-0057): the bandwidth limits and marking of a rule's profile.
+    Upload is the direction from the flow's initiator. Changing a class keeps its index.
+    @param per - 0 one budget for the rule, 1 per logged-in user, 2 per initiating address
+    @param dscp - 0..63, or 255 not marked
+    @param upload_kbps, download_kbps - 0 unlimited */
+autoreply define gdpi_qos_class_set
+{
+  u32 client_index;
+  u32 context;
+  u32 index;
+  bool is_add;
+  u8 per;
+  u8 dscp;
+  u32 upload_kbps;
+  u32 download_kbps;
+  string name[64];
+};
+
+define gdpi_qos_class_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** \\brief A class with its counters since it was set: [0] upload, [1] download.
+    @param budgets - budgets in use (per-user or per-client ones, or the shared one) */
+define gdpi_qos_class_details
+{
+  u32 context;
+  u32 index;
+  u8 per;
+  u8 dscp;
+  u32 upload_kbps;
+  u32 download_kbps;
+  string name[64];
+  u32 budgets;
+  u64 passed_packets[2];
+  u64 passed_bytes[2];
+  u64 dropped_packets[2];
+  u64 dropped_bytes[2];
+};
+
+/** \\brief The QoS class of each entry of a VPP ACL (65535 none): an interface ACL or an app
+    segment. n_entries 0 removes the map. */
+autoreply define gdpi_qos_acl_set
+{
+  u32 client_index;
+  u32 context;
+  u32 acl_index;
+  u32 n_entries;
+  u16 classes[n_entries];
+};
+
+define gdpi_qos_acl_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gdpi_qos_acl_details
+{
+  u32 context;
+  u32 acl_index;
+  u32 n_entries;
+  u16 classes[n_entries];
+};
+
+/** \\brief The ACL new flows on this interface and direction are matched against for their
+    QoS class: the interface's firewall ACL. */
+autoreply define gdpi_qos_point_set
+{
+  u32 client_index;
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  bool is_output;
+  bool is_add;
+  u32 acl_index;
+};
+
+define gdpi_qos_point_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gdpi_qos_point_details
+{
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  bool is_output;
+  u32 acl_index;
+};
+
+typedef gdpi_qos_user
+{
+  vl_api_ip4_address_t addr;
+  u32 user;
+};
+
+/** \\brief Replace the address -> user map that per-user budgets follow (ADR-0050 logins). */
+autoreply define gdpi_qos_users_set
+{
+  u32 client_index;
+  u32 context;
+  u32 n_users;
+  vl_api_gdpi_qos_user_t users[n_users];
+};
+
+define gdpi_qos_users_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gdpi_qos_users_details
+{
+  u32 context;
+  vl_api_ip4_address_t addr;
+  u32 user;
 };

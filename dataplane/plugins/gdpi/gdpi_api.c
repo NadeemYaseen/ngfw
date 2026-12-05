@@ -311,6 +311,189 @@ vl_api_gdpi_addr_block_dump_t_handler (vl_api_gdpi_addr_block_dump_t *mp)
 		     }));
 }
 
+/* Bandwidth limits and marking (ADR-0057). */
+
+static void
+vl_api_gdpi_qos_class_set_t_handler (vl_api_gdpi_qos_class_set_t *mp)
+{
+  vl_api_gdpi_qos_class_set_reply_t *rmp;
+  clib_error_t *err = 0;
+  int rv = 0;
+  char name[65];
+  clib_memcpy (name, mp->name, 64);
+  name[64] = 0;
+  if (gdpi_qos_class_set (&gdpi_main, ntohl (mp->index), mp->is_add, mp->per, mp->dscp,
+			  ntohl (mp->upload_kbps), ntohl (mp->download_kbps), name, &err))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  REPLY_MACRO (VL_API_GDPI_QOS_CLASS_SET_REPLY);
+}
+
+static void
+vl_api_gdpi_qos_class_dump_t_handler (vl_api_gdpi_qos_class_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  gdpi_main_t *gm = &gdpi_main;
+  gdpi_qos_class_t *c;
+  vec_foreach (c, gm->qos_classes)
+    {
+      if (!c->in_use)
+	continue;
+      u32 i = c - gm->qos_classes;
+      vl_api_gdpi_qos_class_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp));
+      clib_memset (rmp, 0, sizeof (*rmp));
+      rmp->_vl_msg_id = htons (VL_API_GDPI_QOS_CLASS_DETAILS + gm->msg_id_base);
+      rmp->context = mp->context;
+      rmp->index = htonl (i);
+      rmp->per = c->per;
+      rmp->dscp = c->dscp;
+      rmp->upload_kbps = htonl (c->kbps[0]);
+      rmp->download_kbps = htonl (c->kbps[1]);
+      clib_memcpy (rmp->name, c->name, clib_min (vec_len (c->name), 63));
+      rmp->budgets = htonl (gdpi_qos_budgets (gm, i));
+      for (int d = 0; d < 2; d++)
+	{
+	  vlib_counter_t p, x;
+	  vlib_get_combined_counter (&gm->qos_passed[d], i, &p);
+	  vlib_get_combined_counter (&gm->qos_dropped[d], i, &x);
+	  rmp->passed_packets[d] = clib_host_to_net_u64 (p.packets);
+	  rmp->passed_bytes[d] = clib_host_to_net_u64 (p.bytes);
+	  rmp->dropped_packets[d] = clib_host_to_net_u64 (x.packets);
+	  rmp->dropped_bytes[d] = clib_host_to_net_u64 (x.bytes);
+	}
+      vl_api_send_msg (reg, (u8 *) rmp);
+    }
+}
+
+static void
+vl_api_gdpi_qos_acl_set_t_handler (vl_api_gdpi_qos_acl_set_t *mp)
+{
+  vl_api_gdpi_qos_acl_set_reply_t *rmp;
+  clib_error_t *err = 0;
+  int rv = 0;
+  u32 n = ntohl (mp->n_entries);
+  u16 *classes = 0;
+  for (u32 i = 0; i < n; i++)
+    vec_add1 (classes, ntohs (mp->classes[i]));
+  if (gdpi_qos_acl_set (&gdpi_main, ntohl (mp->acl_index), classes, &err))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  vec_free (classes);
+  REPLY_MACRO (VL_API_GDPI_QOS_ACL_SET_REPLY);
+}
+
+static void
+vl_api_gdpi_qos_acl_dump_t_handler (vl_api_gdpi_qos_acl_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  gdpi_main_t *gm = &gdpi_main;
+  for (u32 a = 0; a < vec_len (gm->qos_by_acl); a++)
+    {
+      u16 *v = gm->qos_by_acl[a];
+      if (!vec_len (v))
+	continue;
+      u32 n = vec_len (v);
+      vl_api_gdpi_qos_acl_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp) + n * sizeof (u16));
+      clib_memset (rmp, 0, sizeof (*rmp) + n * sizeof (u16));
+      rmp->_vl_msg_id = htons (VL_API_GDPI_QOS_ACL_DETAILS + gm->msg_id_base);
+      rmp->context = mp->context;
+      rmp->acl_index = htonl (a);
+      rmp->n_entries = htonl (n);
+      for (u32 i = 0; i < n; i++)
+	rmp->classes[i] = htons (v[i]);
+      vl_api_send_msg (reg, (u8 *) rmp);
+    }
+}
+
+static void
+vl_api_gdpi_qos_point_set_t_handler (vl_api_gdpi_qos_point_set_t *mp)
+{
+  vl_api_gdpi_qos_point_set_reply_t *rmp;
+  clib_error_t *err = 0;
+  int rv = 0;
+  VALIDATE_SW_IF_INDEX (mp);
+  if (gdpi_qos_point_set (&gdpi_main, ntohl (mp->sw_if_index), mp->is_output, mp->is_add,
+			  ntohl (mp->acl_index), &err))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  BAD_SW_IF_INDEX_LABEL;
+  REPLY_MACRO (VL_API_GDPI_QOS_POINT_SET_REPLY);
+}
+
+static void
+vl_api_gdpi_qos_point_dump_t_handler (vl_api_gdpi_qos_point_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  gdpi_main_t *gm = &gdpi_main;
+  for (int dir = 0; dir < 2; dir++)
+    for (u32 i = 0; i < vec_len (gm->qos_point[dir]); i++)
+      {
+	if (gm->qos_point[dir][i].acl_index == ~0)
+	  continue;
+	vl_api_gdpi_qos_point_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp));
+	clib_memset (rmp, 0, sizeof (*rmp));
+	rmp->_vl_msg_id = htons (VL_API_GDPI_QOS_POINT_DETAILS + gm->msg_id_base);
+	rmp->context = mp->context;
+	rmp->sw_if_index = htonl (i);
+	rmp->is_output = dir;
+	rmp->acl_index = htonl (gm->qos_point[dir][i].acl_index);
+	vl_api_send_msg (reg, (u8 *) rmp);
+      }
+}
+
+static void
+vl_api_gdpi_qos_users_set_t_handler (vl_api_gdpi_qos_users_set_t *mp)
+{
+  vl_api_gdpi_qos_users_set_reply_t *rmp;
+  int rv = 0;
+  u32 n = ntohl (mp->n_users);
+  ip4_address_t *addrs = 0;
+  u32 *users = 0;
+  for (u32 i = 0; i < n; i++)
+    {
+      ip4_address_t a;
+      ip4_address_decode (mp->users[i].addr, &a);
+      vec_add1 (addrs, a);
+      vec_add1 (users, ntohl (mp->users[i].user));
+    }
+  gdpi_qos_users_set (&gdpi_main, addrs, users);
+  vec_free (addrs);
+  vec_free (users);
+  REPLY_MACRO (VL_API_GDPI_QOS_USERS_SET_REPLY);
+}
+
+static void
+vl_api_gdpi_qos_users_dump_t_handler (vl_api_gdpi_qos_users_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg || !gdpi_main.qos_users)
+    return;
+  hash_pair_t *hp;
+  hash_foreach_pair (hp, gdpi_main.qos_users, ({
+		       vl_api_gdpi_qos_users_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp));
+		       clib_memset (rmp, 0, sizeof (*rmp));
+		       rmp->_vl_msg_id =
+			 htons (VL_API_GDPI_QOS_USERS_DETAILS + gdpi_main.msg_id_base);
+		       rmp->context = mp->context;
+		       ip4_address_t a = { .as_u32 = (u32) hp->key };
+		       ip4_address_encode (&a, rmp->addr);
+		       rmp->user = htonl ((u32) hp->value[0] - 1);
+		       vl_api_send_msg (reg, (u8 *) rmp);
+		     }));
+}
+
 #include <gdpi/gdpi.api.c>
 
 clib_error_t *

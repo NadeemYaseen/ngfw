@@ -252,31 +252,96 @@ gdpi_ips_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, int is_add
   return 0;
 }
 
-/* The IPS mode and profile of a new flow: those of the entry of the firewall ACL it matches,
- * where gdpi first saw it, with the initiator's 5-tuple. Worker context. */
+/* A point that new flows on this interface and direction are matched against: the firewall
+ * ACL in gdpi's own lookup context (QoS, ADR-0057; IPS points have theirs above). Main thread,
+ * under the barrier. */
+int
+gdpi_point_set (gdpi_ips_t **v, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
+		clib_error_t **err)
+{
+  if ((*err = gdpi_acl_init ()))
+    return -1;
+  gdpi_ips_t none = { .acl_index = ~0, .lc_index = ~0 };
+  vec_validate_init_empty (*v, sw_if_index, none);
+  gdpi_ips_t *p = vec_elt_at_index (*v, sw_if_index);
+  if (!is_add)
+    {
+      if (p->lc_index != ~0)
+	gdpi_acl.put_lookup_context_index (p->lc_index);
+      *p = none;
+      return 0;
+    }
+  if (!gdpi_acl.acl_exists (acl_index))
+    {
+      *err = clib_error_return (0, "ACL %u does not exist", acl_index);
+      return -1;
+    }
+  if (p->lc_index == ~0)
+    {
+      int lc = gdpi_acl.get_lookup_context_index (gdpi_acl_user_id, sw_if_index,
+						  (2u << 20) | ((u32) (is_output != 0) << 16));
+      if (lc < 0)
+	{
+	  *err = clib_error_return (0, "no ACL lookup context: %d", lc);
+	  return -1;
+	}
+      p->lc_index = lc;
+    }
+  u32 *acls = 0;
+  vec_add1 (acls, acl_index);
+  gdpi_acl.set_acl_vec_for_context (p->lc_index, acls);
+  vec_free (acls);
+  p->acl_index = acl_index;
+  return 0;
+}
+
+static_always_inline int
+gdpi_point_match (gdpi_ips_t *p, fa_5tuple_t *t0, u32 *acl_match, u32 *rule_match)
+{
+  fa_5tuple_t t = *t0;
+  u8 action = 0;
+  u32 acl_pos = ~0, trace = 0;
+  *acl_match = *rule_match = ~0;
+  return gdpi_acl.match_5tuple (p->lc_index, (fa_5tuple_opaque_t *) &t, 0 /* is_ip6 */, &action,
+				&acl_pos, acl_match, rule_match, &trace);
+}
+
+/* A new flow's IPS mode and profile (ADR-0038, ADR-0054) and QoS class (ADR-0057): those of the
+ * entry of the firewall ACL it matches where gdpi first saw it, with the initiator's 5-tuple.
+ * When IPS and QoS points hold the same ACL, one lookup serves both. Worker context. */
 void
 gdpi_ips_decide (gdpi_main_t *gm, gdpi_flow_t *f)
 {
-  gdpi_ips_t *v = gm->ips[f->first_output];
+  gdpi_ips_t *v = gm->ips[f->first_output], *q = gm->qos_point[f->first_output];
+  gdpi_ips_t *ip = 0, *qp = 0;
   f->ips_profile = GDPI_PROFILE_NONE;
-  if (gdpi_acl_user_id == ~0 || f->first_sw_if >= vec_len (v) || v[f->first_sw_if].lc_index == ~0)
-    {
-      f->ips_mode = GDPI_IPS_UNDECIDED;
-      return;
-    }
-  gdpi_ips_t *p = &v[f->first_sw_if];
+  f->ips_mode = GDPI_IPS_UNDECIDED;
+  f->qos_class = GDPI_QOS_NONE;
+  f->qos_bucket = ~0;
+  if (gdpi_acl_user_id == ~0)
+    return;
+  if (f->first_sw_if < vec_len (v) && v[f->first_sw_if].lc_index != ~0)
+    ip = &v[f->first_sw_if];
+  if (f->first_sw_if < vec_len (q) && q[f->first_sw_if].lc_index != ~0)
+    qp = &q[f->first_sw_if];
+  if (!ip && !qp)
+    return;
   fa_5tuple_t t;
   gdpi_flow_tuple (f, &t);
-  u8 action = 0;
-  u32 acl_pos = ~0, acl_match = ~0, rule_match = ~0, trace = 0;
-  f->ips_mode = 0;
-  if (!gdpi_acl.match_5tuple (p->lc_index, (fa_5tuple_opaque_t *) &t, 0 /* is_ip6 */, &action,
-			      &acl_pos, &acl_match, &rule_match, &trace))
-    return;
-  if (rule_match < vec_len (p->modes))
-    f->ips_mode = p->modes[rule_match];
-  if (rule_match < vec_len (p->profiles))
-    f->ips_profile = p->profiles[rule_match];
+  u32 acl_match, rule_match;
+  int hit = gdpi_point_match (ip ? ip : qp, &t, &acl_match, &rule_match);
+  if (ip)
+    {
+      f->ips_mode = 0;
+      if (hit && rule_match < vec_len (ip->modes))
+	f->ips_mode = ip->modes[rule_match];
+      if (hit && rule_match < vec_len (ip->profiles))
+	f->ips_profile = ip->profiles[rule_match];
+      if (qp && qp->acl_index != ip->acl_index)
+	hit = gdpi_point_match (qp, &t, &acl_match, &rule_match);
+    }
+  if (qp && hit)
+    f->qos_class = gdpi_qos_class_of (gm, acl_match, rule_match);
 }
 
 /* Alert-driven blocking (ADR-0054). Both run on the main thread under the worker barrier (the
@@ -364,6 +429,22 @@ gdpi_app_matches (gdpi_app_rule_t *r, gdpi_flow_t *f)
   return 0;
 }
 
+/* The deciding rule of an app walk gives the flow its QoS class (ADR-0057 §3), when QoS is
+ * on where the flow was first seen. */
+static_always_inline void
+gdpi_policy_qos (gdpi_main_t *gm, gdpi_flow_t *f, u32 acl_match, u32 rule_match)
+{
+  gdpi_ips_t *q = gm->qos_point[f->first_output];
+  if (f->first_sw_if >= vec_len (q) || q[f->first_sw_if].lc_index == ~0)
+    return;
+  u16 c = gdpi_qos_class_of (gm, acl_match, rule_match);
+  if (c != f->qos_class)
+    {
+      f->qos_class = c;
+      f->qos_bucket = ~0;
+    }
+}
+
 /* Worker context, once per flow when classification ends: 1 if the policy blocks the flow. */
 int
 gdpi_policy_blocks (gdpi_main_t *gm, gdpi_flow_t *f)
@@ -385,7 +466,10 @@ gdpi_policy_blocks (gdpi_main_t *gm, gdpi_flow_t *f)
 				  &acl_pos, &acl_match, &rule_match, &trace))
 	continue;
       if (s->rule_index == GDPI_PLAIN_SEGMENT)
-	return action == 0; /* 0 deny, 1 permit, 2 permit+reflect */
+	{
+	  gdpi_policy_qos (gm, f, acl_match, rule_match);
+	  return action == 0; /* 0 deny, 1 permit, 2 permit+reflect */
+	}
       if (s->rule_index >= vec_len (gm->app_rules))
 	continue;
       gdpi_app_rule_t *r = vec_elt_at_index (gm->app_rules, s->rule_index);
@@ -393,6 +477,8 @@ gdpi_policy_blocks (gdpi_main_t *gm, gdpi_flow_t *f)
 	continue;
       if (r->deny)
 	__atomic_fetch_add (&r->blocked, 1, __ATOMIC_RELAXED);
+      else
+	gdpi_policy_qos (gm, f, acl_match, rule_match);
       return r->deny;
     }
   return 0;

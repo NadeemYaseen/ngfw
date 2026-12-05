@@ -5248,6 +5248,42 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "BandwidthProfile": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+          },
+          "description": {
+            "type": "string"
+          },
+          "download_kbps": {
+            "type": "integer",
+            "maximum": 400000000,
+            "description": "Limit towards the side that opened the connection"
+          },
+          "upload_kbps": {
+            "type": "integer",
+            "maximum": 400000000,
+            "description": "Limit from the side that opened the connection"
+          },
+          "per": {
+            "type": "string",
+            "enum": [
+              "rule",
+              "user",
+              "client"
+            ],
+            "description": "Who shares the budget: the whole rule",
+            "default": "rule"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      },
       "BlockStats": {
         "properties": {
           "considered": {
@@ -8213,6 +8249,12 @@
             },
             "type": "array"
           },
+          "bandwidth_profiles": {
+            "items": {
+              "$ref": "#/components/schemas/BandwidthProfile"
+            },
+            "type": "array"
+          },
           "rules": {
             "items": {
               "$ref": "#/components/schemas/Rule"
@@ -8686,7 +8728,11 @@
           },
           "rate_limit_kbps": {
             "type": "integer",
-            "description": "Per-rule policer in kbit/s; 0 means unlimited"
+            "description": "Shared limit of the rule in each direction"
+          },
+          "bandwidth_profile": {
+            "type": "string",
+            "description": "Bandwidth profile name; empty means unlimited"
           },
           "dscp": {
             "type": "integer",
