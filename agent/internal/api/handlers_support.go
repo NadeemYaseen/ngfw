@@ -93,6 +93,7 @@ func (s *Server) supportItems() []support.Item {
 	}
 	items = append(items, support.EngineFiles(s.opts.EngineRoot)...)
 	items = append(items, support.SystemFiles()...)
+	items = append(items, support.AgentRuntime()...)
 	if s.opts.Runner != nil {
 		items = append(items, support.Commands(s.opts.Runner)...)
 	}

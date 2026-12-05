@@ -104,3 +104,12 @@ func TestBundle(t *testing.T) {
 		t.Fatal("manifest mismatch")
 	}
 }
+
+func TestAgentRuntime(t *testing.T) {
+	for _, it := range AgentRuntime() {
+		b, err := it.Data(t.Context())
+		if err != nil || len(b) == 0 {
+			t.Fatalf("%s: %d bytes, %v", it.Name, len(b), err)
+		}
+	}
+}

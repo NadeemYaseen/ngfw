@@ -993,8 +993,8 @@ kept in `/var/lib/gencore-agent.failed-<time>` for support.
 
 ### 10.6 Support bundle
 
-**System › Support bundle** downloads a file with versions, health, logs and the configuration,
-passwords removed, for Gencore support.
+**System › Support bundle** downloads a file with versions, health, logs, the configuration
+(passwords removed) and the management agent's memory profile, for Gencore support.
 
 ### 10.7 Diagnostics: ping, traceroute, packet capture
 

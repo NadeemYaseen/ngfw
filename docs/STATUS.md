@@ -48,7 +48,13 @@ Update at the end of every working session. Newest entry first.
      record per attempt, flood held to the budget); the whole live suite passes. Also fixed:
      disabling flow export failed in VPP (path MTU 0 refused). Open: lab check after the soak
      (ends 2026-12-07 23:19 UTC), together with IDS-12 and TEL-13.
-  6. 2026-12-05: FW-03 hairpin measured and constrained (ADR-0028 addendum), split DNS
+  6. 2026-12-05: **PERF-05 soak finding:** gencore-agent RSS 275 → 500 MB in the first 2.7 h
+     (available memory 963 → 615 MB of 4 GB). Cause found and fixed: the IPFIX collector's
+     context table kept the session-id index entry of every reused 5-tuple (and its context
+     and app record) forever. The running soak (build 500370a) is left as is and will show
+     the growth; a re-run with the fixed agent is needed to pass PERF-05's memory criterion.
+     The support bundle now carries the agent's heap profile for such cases.
+  7. 2026-12-05: FW-03 hairpin measured and constrained (ADR-0028 addendum), split DNS
      meanwhile. DP-08 bandwidth limits and DSCP marking built (ADR-0057); lab check under
      multi-worker load after the soak. Next: DP-12 ADR (shaping), FW-03 hairpin.
 - **On hold (product owner):** LACP verification against a physical switch (no budget);
@@ -56,6 +62,15 @@ Update at the end of every working session. Newest entry first.
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-05 — soak memory growth fixed (Claude)
+
+- Read-only soak status: agent heap and RSS rising ~80 MB/h with connection churn. Metrics
+  showed contexts stable (40k) but 1.0–1.4M live heap objects. `contextTable.putContext`
+  updated a reused tuple's context in place without removing its old session id from `byID`;
+  `sweep` removed only the newest id, so the old ids pinned the context forever. Fixed
+  (old id unindexed, its app metadata dropped); test `TestContextTableTupleReuse`.
+- Support bundle: `agent/heap.pprof` and `agent/goroutines.txt`.
 
 ### 2026-12-05 — DP-08 bandwidth limits and DSCP marking (Claude)
 

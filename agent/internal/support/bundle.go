@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/pprof"
 	"sort"
 	"strings"
 	"time"
@@ -230,6 +231,24 @@ func SystemFiles() []Item {
 		FileItem("system/loadavg", "/proc/loadavg", nil),
 		FileItem("system/uptime", "/proc/uptime", nil),
 		FileItem("system/cmdline", "/proc/cmdline", nil),
+	}
+}
+
+// AgentRuntime is the agent's own heap profile and goroutine stacks (pprof formats: `go tool
+// pprof agent/heap.pprof`), for memory growth and stuck work. They hold code locations and
+// allocation sizes, no configuration or traffic data.
+func AgentRuntime() []Item {
+	return []Item{
+		{Name: "agent/heap.pprof", Data: func(context.Context) ([]byte, error) {
+			var b bytes.Buffer
+			err := pprof.Lookup("heap").WriteTo(&b, 0)
+			return b.Bytes(), err
+		}},
+		{Name: "agent/goroutines.txt", Data: func(context.Context) ([]byte, error) {
+			var b bytes.Buffer
+			err := pprof.Lookup("goroutine").WriteTo(&b, 1)
+			return b.Bytes(), err
+		}},
 	}
 }
 

@@ -336,6 +336,34 @@ func TestContextTableBoundsAndTTL(t *testing.T) {
 	}
 }
 
+// TestContextTableTupleReuse: a 5-tuple reused by a new connection (a new session id) replaces
+// the context, and nothing of the old session stays indexed after the sweep (soak finding: the
+// old byID entry kept every reused tuple's context alive).
+func TestContextTableTupleReuse(t *testing.T) {
+	now := t0
+	tbl := newContextTable(100, time.Minute, func() time.Time { return now })
+	mk := func(id uint64) *Record {
+		return &Record{SessionID: id, HasSession: true, Proto: 6, Src: netip.MustParseAddr("10.0.0.1"), Dst: netip.MustParseAddr("10.0.0.2"), SrcPort: 1000, DstPort: 80}
+	}
+	for id := uint64(1); id <= 50; id++ {
+		tbl.putContext(mk(id))
+		tbl.putApp(&Record{SessionID: id, HasApp: true, AppName: "HTTP"})
+	}
+	if len(tbl.byID) != 1 || tbl.byID[50] == nil || tbl.lookup(mk(0)).sessionID != 50 {
+		t.Fatalf("after reuse: %d ids indexed", len(tbl.byID))
+	}
+	// App metadata of the replaced session must not attach to the new one.
+	tbl.putApp(&Record{SessionID: 3, HasApp: true, AppName: "SSH"})
+	if a := tbl.lookup(mk(0)).app; a == nil || a.AppName != "HTTP" {
+		t.Fatalf("app of the current session: %+v", a)
+	}
+	now = now.Add(2 * time.Minute)
+	tbl.sweep()
+	if tbl.len() != 0 || len(tbl.byID) != 0 || len(tbl.orphan) != 0 {
+		t.Fatalf("left after sweep: %d keys, %d ids, %d orphans", tbl.len(), len(tbl.byID), len(tbl.orphan))
+	}
+}
+
 func TestRiskNames(t *testing.T) {
 	if RiskNamesFromBitmap(0) != nil || RiskNamesFromBitmap(1) != nil {
 		t.Fatal("NO_RISK must yield nothing")

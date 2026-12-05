@@ -633,6 +633,13 @@ func (t *contextTable) putContext(r *Record) bool {
 		}
 		sc = &sessionContext{}
 		t.byKey[k] = sc
+	} else if sc.sessionID != r.SessionID {
+		// The tuple is reused by a new connection: unindex the old session (or it stays in
+		// byID, keeping this context alive, for good) and drop its application.
+		if t.byID[sc.sessionID] == sc {
+			delete(t.byID, sc.sessionID)
+		}
+		sc.app = nil
 	}
 	if old, ok := t.byID[r.SessionID]; ok && old != sc {
 		delete(t.byID, r.SessionID)

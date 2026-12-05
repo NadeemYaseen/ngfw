@@ -48,6 +48,12 @@ Fixes and additions since 0.0.1, collected as they are made:
   already had `rate_limit_kbps` or `dscp` now enforce them. Applies to IPv4. The update replaces
   the `gencore-vpp-plugin-gdpi` package.
 
+- **Fixed: the management agent's memory grew with connection churn.** When a client reused
+  the same addresses and ports for a new connection, the agent kept the old connection's
+  details for good, about 80 MB an hour under the lab's load test. An appliance with many
+  short connections could run short of memory after days. The support bundle now includes the
+  agent's memory profile.
+
 ## 0.0.1 — first release (December 2026)
 
 The first, early release for a customer site: version 0.0.1. Versions before 1.0 may change
