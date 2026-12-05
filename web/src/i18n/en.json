@@ -1482,5 +1482,18 @@
   "clients.sessionsOfUser": "Sessions of {user}",
   "clients.userSearchHint": "part of a user name",
   "clients.usersSub": "Users logged in through an identity source (RADIUS accounting), with the traffic of their addresses while they were logged in.",
-  "clients.noUsers": "No traffic of logged-in users in this window. Users appear when an identity source reports logins (Policy › Users)."
+  "clients.noUsers": "No traffic of logged-in users in this window. Users appear when an identity source reports logins (Policy › Users).",
+  "policy.logDenyHint": "Denied attempts appear in Clients › Sessions with verdict deny and this rule: one record per attempt (retries within 10 s count once), at most 1000 per second for the appliance.",
+  "policy.logAllowHint": "Allowed connections are always in the connection log (Clients › Sessions); this mode selects nothing yet.",
+  "policy.logDefaultHint": "Logs connections denied by the default action and by zones that deny traffic within themselves. Off by default: it can be noisy.",
+  "policy.denyLog": "Denied-connection logging",
+  "policy.denyLogSub": "Connections the firewall denied, recorded for the rules that log them. Counted since the data plane started.",
+  "policy.denyLogUnavailable": "The data plane has no gfw plugin (gencore-vpp-plugin-gfw): denied connections are blocked but not logged.",
+  "policy.denyLogOff": "No rule logs denied connections. Set Logging on a deny rule, or on the defaults above.",
+  "policy.denyLogNoExport": "Flow export is off, so denied connections cannot be recorded.",
+  "policy.denyLogLogged": "Denied attempts recorded",
+  "policy.denyLogDeduplicated": "Retries of a recorded attempt",
+  "policy.denyLogRateLimited": "Not recorded (rate limit)",
+  "policy.denyLogLimit": "a flood or scan: above {rate} records per second, attempts are counted only",
+  "policy.denyLogNotLogged": "Dropped by rules that do not log"
 }

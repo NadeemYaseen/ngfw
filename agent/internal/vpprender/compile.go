@@ -230,6 +230,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	compileDPI(cfg, st)
 	compileIDS(cfg, st)
 	compileIPSPolicy(cfg, st)
+	compileDenyLog(cfg, st)
 	return st, probs
 }
 

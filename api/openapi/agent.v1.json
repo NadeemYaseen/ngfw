@@ -2827,6 +2827,41 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/firewall/deny-log": {
+      "get": {
+        "operationId": "firewall.deny_log",
+        "summary": "State of denied-connection logging",
+        "description": "Whether denied connections are logged (rules with a log mode, defaults.log), the limits, and since VPP started how many firewall drops were recorded, deduplicated, rate-limited or not inspected (ADR-0056). available=false when VPP has no gfw plugin.",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DenyLogStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/firewall/inspection": {
       "get": {
         "operationId": "firewall.inspection",
@@ -6328,6 +6363,60 @@
         "required": [
           "inter_zone_action"
         ]
+      },
+      "DenyLogStatus": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "VPP has the gfw plugin; without it denies are enforced but not logged"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Some rule (or defaults.log) logs denied connections"
+          },
+          "export_ready": {
+            "type": "boolean",
+            "description": "Records can be sent: the flow export is configured"
+          },
+          "records_per_second": {
+            "type": "integer",
+            "description": "Record budget for the appliance"
+          },
+          "dedupe_ms": {
+            "type": "integer",
+            "description": "An attempt (5-tuple"
+          },
+          "acl_drops": {
+            "type": "integer",
+            "description": "Packets the firewall policy dropped"
+          },
+          "logged": {
+            "type": "integer",
+            "description": "Denied attempts recorded"
+          },
+          "deduplicated": {
+            "type": "integer",
+            "description": "Drops of an attempt already recorded (retransmissions)"
+          },
+          "rate_limited": {
+            "type": "integer",
+            "description": "Attempts not recorded: over the record budget"
+          },
+          "not_logged": {
+            "type": "integer",
+            "description": "Drops by rules that do not log"
+          },
+          "inspect_skipped": {
+            "type": "integer",
+            "description": "Drops not inspected: over the inspection budget (a flood)"
+          },
+          "unexported": {
+            "type": "integer",
+            "description": "Records not sent: no flow export"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "DevicePlan": {
         "properties": {

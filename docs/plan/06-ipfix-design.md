@@ -82,6 +82,13 @@ Gencore needs an IANA Private Enterprise Number (PEN). Application: <https://www
 | 15 | gencoreVrf | unsigned32 | VPP FIB index |
 | 16 | gencoreDpiState | unsigned8 | 0 in-progress, 1 final, 2 gave-up (for de-dup of app updates) |
 | 17 | gencoreTenantId | unsigned32 | SFDP tenant (Phase 4) |
+| 18 | gencoreAclIndex | unsigned32 | VPP ACL that denied the packet (gfw deny records, ADR-0056) |
+| 19 | gencoreAclEntry | unsigned32 | entry of that ACL; the agent maps it to the policy rule |
+
+gfw deny records (ADR-0056) use observation domain 3, UDP source port 4741: an IPv4 and an IPv6
+template with the 5-tuple, tcpControlBits, ingress and egress interface, flowDirection (0 input
+ACL, 1 output ACL), flowStartMilliseconds, octetDeltaCount, packetDeltaCount (1),
+gencoreVerdict (2) and IEs 18 and 19. gdpi uses domain 2, port 4740.
 
 NAT fields use **standard IANA IEs**: postNATSourceIPv4Address (225), postNATDestinationIPv4Address (226),
 postNAPTSourceTransportPort (227), postNAPTDestinationTransportPort (228), postNATSourceIPv6Address (281),

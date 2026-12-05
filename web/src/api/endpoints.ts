@@ -28,6 +28,7 @@ import type {
   HardwareInfo,
   RulesetsInfo,
   Inspection,
+  DenyLogStatus,
   UpdatesInfo,
   CentralInfo,
   HealthResponse,
@@ -252,6 +253,7 @@ export const firewall = {
   ruleHits: () => api<RuleHitsInfo>(`${base}/firewall/rule-hits`),
   connections: () => api<ConnectionsInfo>(`${base}/firewall/connections`),
   inspection: () => api<Inspection>(`${base}/firewall/inspection`),
+  denyLog: () => api<DenyLogStatus>(`${base}/firewall/deny-log`),
   rulesets: () => api<RulesetsInfo>(`${base}/security/rulesets`),
   blocks: () => api<BlocksInfo>(`${base}/security/blocks`),
   unblock: (addr: string) =>

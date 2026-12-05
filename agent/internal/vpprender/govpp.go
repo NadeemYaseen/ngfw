@@ -30,6 +30,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/fib_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/flowprobe"
 	"github.com/gencore/ngfw/agent/internal/vppapi/gdpi"
+	"github.com/gencore/ngfw/agent/internal/vppapi/gfw"
 	"github.com/gencore/ngfw/agent/internal/vppapi/gsteer"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ikev2"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ikev2_types"
@@ -464,6 +465,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpFlows(ctx, st); err != nil {
 		return nil, err
 	}
+	if err := g.dumpDenyLog(ctx, st); err != nil {
+		return nil, err
+	}
 	if err := g.dumpDPI(ctx, st); err != nil {
 		return nil, err
 	}
@@ -720,6 +724,29 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		}
 		if _, err := gdpi.NewServiceClient(g.conn).GdpiIpsPolicySetV2(ctx, req); err != nil {
 			return fmt.Errorf("gdpi ips policy %s: %w", op.AppKey.Interface, err)
+		}
+		return nil
+	case OpSetDenyLog, OpDelDenyLog:
+		sw, err := g.idx(op.AppKey.Interface)
+		if err != nil {
+			return err
+		}
+		req := &gfw.GfwDenyLogInterfaceSet{SwIfIndex: sw, IsOutput: op.AppKey.Output, IsAdd: op.Kind == OpSetDenyLog}
+		if op.Kind == OpSetDenyLog {
+			idx, ok := g.aclIndex(op.DenyLog.ACL)
+			if !ok {
+				return fmt.Errorf("deny log: acl %s not in VPP", op.DenyLog.ACL)
+			}
+			req.ACLIndex, req.Entries, req.NEntries = idx, op.DenyLog.Entries, uint32(len(op.DenyLog.Entries))
+		}
+		if _, err := gfw.NewServiceClient(g.conn).GfwDenyLogInterfaceSet(ctx, req); err != nil {
+			return fmt.Errorf("gfw deny log %s: %w", op.AppKey.Interface, err)
+		}
+		return nil
+	case OpDenyLogOn:
+		// The limits keep gfw's defaults (ADR-0056 §3).
+		if _, err := gfw.NewServiceClient(g.conn).GfwDenyLogSet(ctx, &gfw.GfwDenyLogSet{Enable: op.On}); err != nil {
+			return fmt.Errorf("gfw deny log: %w", err)
 		}
 		return nil
 	case OpSetIPSFail:
@@ -1288,9 +1315,11 @@ func (g *GoVPP) addExport(ctx context.Context) error {
 }
 
 func (g *GoVPP) delExport(ctx context.Context) error {
-	// A zero collector address disables the exporter.
+	// A zero collector address disables the exporter. VPP still validates the other fields: ~0
+	// selects the defaults (a path MTU of 0 is refused).
 	if _, err := ipfix_export.NewServiceClient(g.conn).SetIpfixExporter(ctx, &ipfix_export.SetIpfixExporter{
-		CollectorAddress: toAddress(netip.IPv4Unspecified()), SrcAddress: toAddress(netip.IPv4Unspecified())}); err != nil {
+		CollectorAddress: toAddress(netip.IPv4Unspecified()), SrcAddress: toAddress(netip.IPv4Unspecified()),
+		VrfID: ^uint32(0), PathMtu: ^uint32(0), TemplateInterval: ^uint32(0)}); err != nil {
 		return err
 	}
 	if g.hasExport {
@@ -2344,4 +2373,76 @@ func (g *GoVPP) OwnAddresses(ctx context.Context) ([]netip.Addr, error) {
 		}
 	}
 	return out, nil
+}
+
+// dumpDenyLog reads gfw's deny logging back (ADR-0056); without the gfw plugin it sets NoGFW.
+func (g *GoVPP) dumpDenyLog(ctx context.Context, st *State) error {
+	c := gfw.NewServiceClient(g.conn)
+	s, err := c.GfwDenyLogGet(ctx, &gfw.GfwDenyLogGet{})
+	if isUnknownMsg(err) {
+		st.NoGFW = true
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("gfw_deny_log_get: %w", err)
+	}
+	st.DenyLog.Enabled = s.Enable
+	ps, err := func() ([]*gfw.GfwDenyLogInterfaceDetails, error) {
+		s, err := c.GfwDenyLogInterfaceDump(ctx, &gfw.GfwDenyLogInterfaceDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	}()
+	if err != nil {
+		return fmt.Errorf("gfw_deny_log_interface_dump: %w", err)
+	}
+	g.mu.Lock()
+	tagOf := make(map[uint32]string, len(g.acls))
+	for t, i := range g.acls {
+		tagOf[i] = t
+	}
+	g.mu.Unlock()
+	for _, p := range ps {
+		n := g.Name(uint32(p.SwIfIndex))
+		if n == "" {
+			continue
+		}
+		tag := tagOf[p.ACLIndex]
+		if tag == "" {
+			tag = fmt.Sprintf("(foreign acl %d)", p.ACLIndex)
+		}
+		st.DenyLog.Points[AppPolicyKey{Interface: n, Output: p.IsOutput}] = DenyLogPoint{ACL: tag, Entries: slices.Clone(p.Entries)}
+	}
+	return nil
+}
+
+// DenyLogStats is gfw's deny-log state and counters (ADR-0056), summed over the workers.
+type DenyLogStats struct {
+	Available        bool   `json:"available" jsonschema:"description=VPP has the gfw plugin"`
+	Enabled          bool   `json:"enabled"`
+	ExportReady      bool   `json:"export_ready" jsonschema:"description=An IPFIX exporter is configured"`
+	RecordsPerSecond uint32 `json:"records_per_second"`
+	DedupeMs         uint32 `json:"dedupe_ms"`
+	ACLDrops         uint64 `json:"acl_drops" jsonschema:"description=Packets dropped by an ACL deny"`
+	Logged           uint64 `json:"logged" jsonschema:"description=Records sent"`
+	Deduplicated     uint64 `json:"deduplicated" jsonschema:"description=Drops of an attempt already recorded"`
+	RateLimited      uint64 `json:"rate_limited" jsonschema:"description=Records over the record budget"`
+	NotLogged        uint64 `json:"not_logged" jsonschema:"description=Drops by entries not marked for logging, or on interfaces that log nothing"`
+	InspectSkipped   uint64 `json:"inspect_skipped" jsonschema:"description=Drops over the inspection budget"`
+	Unexported       uint64 `json:"unexported" jsonschema:"description=Records not sent: no IPFIX exporter"`
+}
+
+// DenyLogStats reads gfw's counters; Available is false without the plugin.
+func (g *GoVPP) DenyLogStats(ctx context.Context) (DenyLogStats, error) {
+	r, err := gfw.NewServiceClient(g.conn).GfwDenyLogGet(ctx, &gfw.GfwDenyLogGet{})
+	if isUnknownMsg(err) {
+		return DenyLogStats{}, nil
+	}
+	if err != nil {
+		return DenyLogStats{}, fmt.Errorf("gfw_deny_log_get: %w", err)
+	}
+	return DenyLogStats{Available: true, Enabled: r.Enable, ExportReady: r.ExportReady, RecordsPerSecond: r.RecordsPerSecond, DedupeMs: r.DedupeMs,
+		ACLDrops: r.ACLDrops, Logged: r.Logged, Deduplicated: r.Deduplicated, RateLimited: r.RateLimited, NotLogged: r.NotLogged + r.NoPolicy,
+		InspectSkipped: r.InspectSkipped, Unexported: r.Unexported}, nil
 }

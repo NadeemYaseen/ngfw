@@ -12,7 +12,7 @@ Update at the end of every working session. Newest entry first.
   appliance are in place: network (interfaces, VLANs, bonds, bridges, static and dynamic
   routing with BFD, DHCP, DNS, WireGuard and IPsec), firewall (zones, objects, schedules, NAT,
   application control, protection), IDS/IPS, visibility, notifications, diagnostics.
-  ADRs 0001–0055.
+  ADRs 0001–0056.
 - **FW-07 conformance suite** (`make conformance`): real traffic through VPP with a probe tool
   in the test hosts. It found and fixed a defect: ICMP errors about allowed flows were dropped,
   breaking path-MTU discovery (critical for the customer's PPPoE WAN), traceroute and
@@ -37,13 +37,43 @@ Update at the end of every working session. Newest entry first.
      (`soak.sh report` on the lab host). (FW-07's live workflow passes in CI.) OS-11 done except multi-node NUMA on hardware (LAB-01); every release from 0.0.2 on runs
      `tools/lab/upgrade-test.sh`.
   4. IDS-12 (ADR-0054) and TEL-13 (ADR-0055) built; their lab checks (Suricata alert cut,
-     RADIUS-stamped flows) follow the soak. Next: DP-08 policing (ADR first), FW-12
-     denied-connection logging (ADR first), FW-03 hairpin.
+     RADIUS-stamped flows) follow the soak. Next: DP-08 policing (ADR first), FW-03 hairpin.
+  5. 2026-12-05: FW-12 denied-connection logging built (ADR-0056). New VPP plugin gfw (package
+     gencore-vpp-plugin-gfw, enabled by the installer): a feature on VPP's error-drop arc that
+     re-matches ACL drops against the interface ACL, so no VPP patch and no fail-open risk;
+     logged entries come from deny rules with a log mode and defaults.log; dedupe 10 s,
+     1000 records/s per appliance, 100k inspections/s per worker; IPFIX domain 3 (IEs 18/19).
+     The collector writes deny rows (verdict deny, rule) into the connection log; GET
+     /firewall/deny-log and a Policy › Defaults card show the counters. Live test passes (one
+     record per attempt, flood held to the budget); the whole live suite passes. Also fixed:
+     disabling flow export failed in VPP (path MTU 0 refused). Open: lab check after the soak
+     (ends 2026-12-07 23:19 UTC), together with IDS-12 and TEL-13.
 - **On hold (product owner):** LACP verification against a physical switch (no budget);
   upstream submission of VPP patch 0001 (carried and rebased instead).
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-05 — FW-12 denied-connection logging (Claude)
+
+- **ADR-0056.** New Gencore VPP plugin **gfw**: node `gfw-drop` on the `error-drop` feature arc
+  picks out packets the four ACL nodes dropped ("ACL deny packets"), re-matches them with the
+  ACL plugin's exported matcher in its own lookup context to find the entry, and writes an IPFIX
+  record (domain 3, port 4741, IEs gencoreAclIndex 18 / gencoreAclEntry 19) for logged entries.
+  Per-worker dedupe (10 s), record budget (1000/s per appliance) and inspection budget
+  (100k/s per worker); counters via `gfw_deny_log_get` and `show gfw`. Records stop when the
+  exporter is disabled.
+- **Agent.** Renderer state `DenyLog` (ops set/del/enable, ordered around the ACLs; lowered
+  when VPP has no gfw). Collector record kind deny → connection-log rows with verdict deny,
+  the rule (`DeniedRule` maps ACL entry → origin) and the user. `GET /api/v1/firewall/deny-log`.
+- **UI.** Policy › Defaults card (recorded, retries, rate-limited, unlogged), log-field hints.
+- **Packaging.** `gencore-vpp-plugin-gfw` built with the plugins, enabled by install.sh and lab
+  provisioning; CI checks the gfw, gdpi and gsteer bindings against their API files.
+- **Fix.** Disabling flow export failed (`set_ipfix_exporter` refuses path MTU 0); now sends ~0.
+- Checks: live suite passes (TestLiveDenyLog: 1 record per telnet attempt with SYN retries
+  deduplicated; 200-attempt flood held to the 5/s budget), go test/vet/golangci-lint, web lint,
+  112 vitest, build, `make schema`.
+- Open: lab check after the soak.
 
 ### 2026-12-05 — TEL-13 user identity in flows and reports (Claude)
 

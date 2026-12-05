@@ -310,7 +310,9 @@ func (c *fwCompiler) checkUnsupported() {
 			c.probs = append(c.probs, warning(path+"/action", "dataplane.reject_as_deny", "rule %q: reject is enforced as deny (silent drop) by the stage-1 firewall", r.Name))
 		}
 		var noEffect []string
-		if r.Log != "" && r.Log != policy.LogNone {
+		// Denies are logged by gfw (ADR-0056); allowed connections are in the connection log
+		// whatever the mode, which selects nothing yet (FW-05).
+		if r.Log != "" && r.Log != policy.LogNone && r.Action == policy.ActionAllow {
 			noEffect = append(noEffect, "logging")
 		}
 		if r.CaptureProfile != "" {

@@ -60,6 +60,9 @@ const (
 	geVRF           uint16 = 15
 	geDPIState      uint16 = 16
 	geTenantID      uint16 = 17
+	// gfw deny records (ADR-0056): the ACL and entry that denied the packet.
+	geACLIndex uint16 = 18
+	geACLEntry uint16 = 19
 )
 
 // LabPEN is the placeholder enterprise number used until IANA assigns Gencore's PEN. It must

@@ -74,7 +74,7 @@ The sequence in which the open items are built is in
 | 2 Vector of up to 256 packets | Done | VPP frame size. |
 | 3 L2/L3 checks, invalid packets dropped | Done | ethernet and ip4 input; uRPF and bogon filtering (FW-06). Zones are compiled into each interface's ACLs, not looked up per packet. |
 | 4 Stateful firewall: session fast path, zone policy, default deny | Done | FW-02. |
-| 4 "Dropped and logged" | New | FW-12: denied connections logged (rate-limited) into the connection log. Today they are counted per rule only. |
+| 4 "Dropped and logged" | Built (lab check pending) | FW-12, ADR-0056: denies of rules with logging (and of the defaults, optionally) recorded in the connection log, one record per attempt, rate-limited in the data plane. |
 | 5 NAT44, PAT | Done | FW-03. |
 | 5 CGNAT | New | FW-11. |
 | 5 NAT session linked to the firewall session | Planned | One session table is the purpose of the session engine (FW-08). Stage 1 correlates NAT and flows in the NAT log (TEL-12); it is not faked with a second table. |

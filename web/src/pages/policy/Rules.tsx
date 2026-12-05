@@ -521,6 +521,7 @@ function RuleDialog({
             value={log}
             onChange={(e) => setLog(e.target.value as LogMode)}
             options={LOG_MODES}
+            hint={action === 'allow' ? t('policy.logAllowHint') : t('policy.logDenyHint')}
           />
         </div>
         <div className="gc-form__row">

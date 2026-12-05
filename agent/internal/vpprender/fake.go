@@ -278,6 +278,30 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("set ips policy %s: %d profiles for %d modes", op.AppKey.Interface, len(op.IPSPolicy.Profiles), len(op.IPSPolicy.Modes))
 		}
 		st.IPSPolicy[op.AppKey] = IPSPolicy{ACL: op.IPSPolicy.ACL, Modes: slices.Clone(op.IPSPolicy.Modes), Profiles: slices.Clone(op.IPSPolicy.Profiles)}
+	case OpSetDenyLog:
+		if st.NoGFW {
+			return fmt.Errorf("set deny log %s: no gfw", op.AppKey.Interface)
+		}
+		acl, ok := st.ACLs[op.DenyLog.ACL]
+		if !ok {
+			return fmt.Errorf("set deny log %s: acl %s missing", op.AppKey.Interface, op.DenyLog.ACL)
+		}
+		for _, e := range op.DenyLog.Entries {
+			if int(e) >= len(acl) {
+				return fmt.Errorf("set deny log %s: entry %d of %d", op.AppKey.Interface, e, len(acl))
+			}
+		}
+		st.DenyLog.Points[op.AppKey] = DenyLogPoint{ACL: op.DenyLog.ACL, Entries: slices.Clone(op.DenyLog.Entries)}
+	case OpDelDenyLog:
+		if _, ok := st.DenyLog.Points[op.AppKey]; !ok {
+			return fmt.Errorf("del deny log %s: none", op.AppKey.Interface)
+		}
+		delete(st.DenyLog.Points, op.AppKey)
+	case OpDenyLogOn:
+		if st.NoGFW {
+			return fmt.Errorf("deny log: no gfw")
+		}
+		st.DenyLog.Enabled = op.On
 	case OpDelIPSPolicy:
 		if _, ok := st.IPSPolicy[op.AppKey]; !ok {
 			return fmt.Errorf("del ips policy %s: none", op.AppKey.Interface)
@@ -321,6 +345,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 				if sg.ACL == op.ACL {
 					return fmt.Errorf("acl %s still in the app policy of %s", op.ACL, k.Interface)
 				}
+			}
+		}
+		for k, p := range st.DenyLog.Points {
+			if p.ACL == op.ACL {
+				return fmt.Errorf("acl %s still in the deny log of %s", op.ACL, k.Interface)
 			}
 		}
 		delete(st.ACLs, op.ACL)

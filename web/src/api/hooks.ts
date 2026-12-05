@@ -23,6 +23,7 @@ export const keys = {
   ruleHits: ['firewall', 'rule-hits'] as const,
   connections: ['firewall', 'connections'] as const,
   inspection: ['firewall', 'inspection'] as const,
+  denyLog: ['firewall', 'deny-log'] as const,
   blocks: ['security', 'blocks'] as const,
   rulesets: ['security', 'rulesets'] as const,
 }
@@ -169,6 +170,16 @@ export const useInspection = (enabled: boolean) =>
   useQuery({
     queryKey: keys.inspection,
     queryFn: firewall.inspection,
+    enabled,
+    retry: false,
+    refetchInterval: 10_000,
+  })
+
+/** Denied-connection logging (gfw, ADR-0056); refreshed every 10 s. */
+export const useDenyLog = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.denyLog,
+    queryFn: firewall.denyLog,
     enabled,
     retry: false,
     refetchInterval: 10_000,

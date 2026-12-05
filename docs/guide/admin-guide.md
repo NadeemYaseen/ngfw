@@ -568,6 +568,7 @@ A rule has:
 | IPS profile | inspect the traffic this rule allows (section 8) |
 | Schedule | when the rule applies; empty means always |
 | Users or groups | the rule applies only to traffic from where these users are logged in (below); empty means everyone |
+| Logging | on a deny or reject rule: record the connections it denies (below) |
 
 ![Editing a rule](img/06-rule-edit.png)
 
@@ -591,6 +592,21 @@ and YouTube), then a rule *from lan to wan*, *Applications: streaming*, *deny*, 
 **above** the general "LAN to Internet" rule. The first packets of a connection pass while the
 application is being recognised; the connection is then cut. The rule's hits column shows
 "*n* flows blocked by app".
+
+**Seeing what the firewall denied.** Set **Logging** on a deny rule (any mode other than *No
+logging*). The connections it denies then appear in **Clients › Sessions** with verdict *deny*
+and the rule's name (filter *Verdict: deny*). To see what the default action blocks, set
+**Logging** under **Policy › Defaults**. It is off by default because scans from the Internet
+make it noisy.
+
+- One attempt is one record: a client that retries (a TCP client resends its first packet
+  several times) within 10 seconds is recorded once.
+- At most 1000 denied attempts per second are recorded for the appliance. Above that, during a
+  flood or a scan, attempts are counted but not recorded, and the firewall keeps blocking
+  them at full speed.
+- **Policy › Defaults** shows how many attempts were recorded and how many the limit held back.
+- Allowed connections are always in the connection log. Logging on an allow rule changes
+  nothing yet.
 
 ### 7.4 NAT
 

@@ -579,6 +579,23 @@ export interface RulesetsInfo {
   note?: string
 }
 
+/** GET /api/v1/firewall/deny-log: logging of denied connections by gfw (ADR-0056). Counters
+ *  are since VPP started. */
+export interface DenyLogStatus {
+  available: boolean
+  enabled: boolean
+  export_ready: boolean
+  records_per_second: number
+  dedupe_ms: number
+  acl_drops: number
+  logged: number
+  deduplicated: number
+  rate_limited: number
+  not_logged: number
+  inspect_skipped: number
+  unexported: number
+}
+
 /** GET /api/v1/firewall/inspection: IDS/IPS inspection through VPP gsteer (ADR-0035). */
 export interface InspectionCounters {
   sent: number

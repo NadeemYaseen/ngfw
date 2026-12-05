@@ -58,6 +58,9 @@ const (
 	OpSetIPSFail   OpKind = "set-ips-fail"
 	OpSetIPSPolicy OpKind = "set-ips-policy"
 	OpDelIPSPolicy OpKind = "del-ips-policy"
+	OpSetDenyLog   OpKind = "set-deny-log"
+	OpDelDenyLog   OpKind = "del-deny-log"
+	OpDenyLogOn    OpKind = "deny-log-enable"
 	OpAddRoute     OpKind = "add-route"
 	OpDelACL       OpKind = "del-acl"
 	OpDelTable     OpKind = "del-table"
@@ -93,6 +96,8 @@ type Op struct {
 	BusyFailOpen bool
 	// IPSPolicy is the content of OpSetIPSPolicy on AppKey (ADR-0038).
 	IPSPolicy IPSPolicy
+	// DenyLog is the content of OpSetDenyLog on AppKey (ADR-0056); OpDenyLogOn uses On.
+	DenyLog DenyLogPoint
 	// On is the target state of OpNATLogging.
 	On bool
 	// WGPeer is the peer of OpAddWGPeer/OpDelWGPeer.
@@ -243,6 +248,14 @@ func (o Op) String() string {
 			dir = "output"
 		}
 		return fmt.Sprintf("%s %s %s (%d entries)", o.Kind, o.AppKey.Interface, dir, len(o.IPSPolicy.Modes))
+	case OpSetDenyLog, OpDelDenyLog:
+		dir := "input"
+		if o.AppKey.Output {
+			dir = "output"
+		}
+		return fmt.Sprintf("%s %s %s (%d entries)", o.Kind, o.AppKey.Interface, dir, len(o.DenyLog.Entries))
+	case OpDenyLogOn:
+		return fmt.Sprintf("%s %t", o.Kind, o.On)
 	case OpSetIPSFail:
 		if o.FailClosed {
 			return string(o.Kind) + " closed"
@@ -345,6 +358,18 @@ func Diff(cur, want *State) []Op {
 			if _, ok := want.AppRules[i]; !ok {
 				add(Op{Kind: OpDelAppRule, AppIndex: i, AppRule: cur.AppRules[i]})
 			}
+		}
+	}
+	// 1d. Deny logging (ADR-0056) of interfaces that go away or no longer log, before their
+	// ACLs are deleted: the ACL plugin refuses to delete an ACL a lookup context uses.
+	if !cur.NoGFW {
+		for _, k := range sortedAppKeys(cur.DenyLog.Points) {
+			if _, ok := want.DenyLog.Points[k]; !ok || gone(k.Interface) {
+				add(Op{Kind: OpDelDenyLog, AppKey: k, Interface: cur.Interfaces[k.Interface]})
+			}
+		}
+		if cur.DenyLog.Enabled && !want.DenyLog.Enabled {
+			add(Op{Kind: OpDenyLogOn, On: false})
 		}
 	}
 	// 1d. gdpi on interfaces that no longer want it or go away (nothing when VPP has no gdpi).
@@ -615,6 +640,17 @@ func Diff(cur, want *State) []Op {
 	for _, k := range sortedAppKeys(want.IPSPolicy) {
 		if c, ok := cur.IPSPolicy[k]; !ok || recreate[k.Interface] || !ipsPolicyEqual(c, want.IPSPolicy[k]) {
 			add(Op{Kind: OpSetIPSPolicy, AppKey: k, IPSPolicy: want.IPSPolicy[k], Interface: want.Interfaces[k.Interface]})
+		}
+	}
+	// 9d''. Deny logging, once the ACLs are there (ADR-0056).
+	if !cur.NoGFW {
+		for _, k := range sortedAppKeys(want.DenyLog.Points) {
+			if c, ok := cur.DenyLog.Points[k]; !ok || recreate[k.Interface] || !c.equal(want.DenyLog.Points[k]) {
+				add(Op{Kind: OpSetDenyLog, AppKey: k, DenyLog: want.DenyLog.Points[k], Interface: want.Interfaces[k.Interface]})
+			}
+		}
+		if want.DenyLog.Enabled && !cur.DenyLog.Enabled {
+			add(Op{Kind: OpDenyLogOn, On: true})
 		}
 	}
 	// 9e. IDS mirror TAP, then SPAN of the inspected interfaces into it.

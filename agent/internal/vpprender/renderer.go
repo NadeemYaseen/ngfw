@@ -92,6 +92,7 @@ type Renderer struct {
 	zones    atomic.Pointer[map[string]string]
 	origins  atomic.Pointer[appliedRules]
 	noDPI    atomic.Bool   // warned that DPI is configured but VPP has no gdpi plugin
+	noGFW    atomic.Bool   // warned that deny logging is configured but VPP has no gfw plugin
 	gsteer   atomic.Int32  // VPP had gsteer at the last reconcile: 0 not known yet, 1 no, 2 yes
 	capGen   atomic.Uint64 // incremented whenever the IDS capture TAPs are (re)created
 
@@ -243,6 +244,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.gsteer.Store(2)
 		}
 		lowerIPSPolicy(want, cur.NoDPI)
+		if lowerDenyLog(want, cur.NoGFW) && !r.noGFW.Swap(true) {
+			r.log.Warn("rules log denied connections, but VPP has no gfw plugin (gencore-vpp-plugin-gfw); denies are enforced but not logged")
+		}
 		if probs := lowerInspection(want, cur.NoSteer); probs != nil {
 			return ops, probs
 		}

@@ -220,6 +220,10 @@ type State struct {
 	// IPSPolicy is, per DPI interface and direction, the IPS mode of each entry of the interface
 	// ACL; gdpi marks flows with it for gsteer (per-rule inspection, ADR-0038).
 	IPSPolicy map[AppPolicyKey]IPSPolicy
+	// DenyLog is gfw's logging of denied connections (ADR-0056).
+	DenyLog DenyLog
+	// NoGFW is read back: VPP has no gfw plugin, so denied connections are not logged.
+	NoGFW bool
 	// NoSteer is read back: VPP has no gsteer plugin. Copy-mode interfaces then use the SPAN
 	// mirror, and inline mode cannot be programmed.
 	NoSteer bool
@@ -453,7 +457,8 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}}
+		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{},
+		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}}
 }
 
 // Clone returns a deep copy.
@@ -489,6 +494,7 @@ func (s *State) Clone() *State {
 		c.DPI[k] = true
 	}
 	c.NoDPI = s.NoDPI
+	c.DenyLog, c.NoGFW = s.DenyLog.clone(), s.NoGFW
 	c.IDS.Enabled = s.IDS.Enabled
 	for k := range s.IDS.Mirror {
 		c.IDS.Mirror[k] = true

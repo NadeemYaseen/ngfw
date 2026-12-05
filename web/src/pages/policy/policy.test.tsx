@@ -147,6 +147,21 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
             ],
           })
         : problem(503, 'dataplane.unavailable', 'renderer off'),
+    'GET /api/v1/firewall/deny-log': () =>
+      json({
+        available: true,
+        enabled: true,
+        export_ready: true,
+        records_per_second: 1000,
+        dedupe_ms: 10000,
+        acl_drops: 1500,
+        logged: 120,
+        deduplicated: 30,
+        rate_limited: 1200,
+        not_logged: 150,
+        inspect_skipped: 0,
+        unexported: 0,
+      }),
     'PUT /api/v1/secrets/radius-10-1-0-5': () => json({ id: 'radius-10-1-0-5', referenced_by: [] }),
     'GET /api/v1/identity/logins': () =>
       json({
@@ -336,6 +351,19 @@ describe('Policy pages', () => {
         value: [{ name: 'streaming', apps: ['NetFlix', 'YouTube'], categories: ['Streaming'] }],
       },
     ])
+  })
+
+  it('shows what deny logging recorded and what the rate limit held back', async () => {
+    setup()
+    renderAt('/policy/defaults')
+    const card =
+      (await screen.findByText('Denied-connection logging')).closest('section') ?? document.body
+    expect(await within(card as HTMLElement).findByText('120')).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText('1,200')).toBeInTheDocument()
+    expect(
+      within(card as HTMLElement).getByText(/above 1,000 records per second/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Logs connections denied by the default action/)).toBeInTheDocument()
   })
 
   it('adds a RADIUS identity source with its secret in the secret store', async () => {

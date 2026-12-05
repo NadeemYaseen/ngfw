@@ -19,6 +19,37 @@ type FirewallSource interface {
 	Inspection(ctx context.Context) (Inspection, error)
 	// VPN returns the live state of IPsec connections and WireGuard peers.
 	VPN(ctx context.Context) (VPNStatus, error)
+	// DenyLog returns the state and counters of denied-connection logging (ADR-0056).
+	DenyLog(ctx context.Context) (DenyLogStatus, error)
+}
+
+// DenyLogStatus is gfw's logging of denied connections (ADR-0056): its limits and, since VPP
+// started, what happened to the packets the firewall dropped.
+type DenyLogStatus struct {
+	Available        bool   `json:"available" jsonschema:"description=VPP has the gfw plugin; without it denies are enforced but not logged"`
+	Enabled          bool   `json:"enabled" jsonschema:"description=Some rule (or defaults.log) logs denied connections"`
+	ExportReady      bool   `json:"export_ready" jsonschema:"description=Records can be sent: the flow export is configured"`
+	RecordsPerSecond uint32 `json:"records_per_second" jsonschema:"description=Record budget for the appliance"`
+	DedupeMs         uint32 `json:"dedupe_ms" jsonschema:"description=An attempt (5-tuple, interface, direction) is recorded once per this time"`
+	ACLDrops         uint64 `json:"acl_drops" jsonschema:"description=Packets the firewall policy dropped"`
+	Logged           uint64 `json:"logged" jsonschema:"description=Denied attempts recorded"`
+	Deduplicated     uint64 `json:"deduplicated" jsonschema:"description=Drops of an attempt already recorded (retransmissions)"`
+	RateLimited      uint64 `json:"rate_limited" jsonschema:"description=Attempts not recorded: over the record budget"`
+	NotLogged        uint64 `json:"not_logged" jsonschema:"description=Drops by rules that do not log"`
+	InspectSkipped   uint64 `json:"inspect_skipped" jsonschema:"description=Drops not inspected: over the inspection budget (a flood)"`
+	Unexported       uint64 `json:"unexported" jsonschema:"description=Records not sent: no flow export"`
+}
+
+func (s *Server) handleDenyLog(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	fw, err := s.firewall()
+	if err != nil {
+		return nil, err
+	}
+	st, err := fw.DenyLog(r.Context())
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%v", err)
+	}
+	return st, nil
 }
 
 // VPNStatus is the live state of the tunnels (ADR-0040, ADR-0042).

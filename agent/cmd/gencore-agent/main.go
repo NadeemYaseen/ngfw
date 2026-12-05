@@ -661,6 +661,20 @@ func (f firewallSource) VPN(ctx context.Context) (api.VPNStatus, error) {
 	return out, nil
 }
 
+func (f firewallSource) DenyLog(ctx context.Context) (api.DenyLogStatus, error) {
+	g, err := f.vpp()
+	if err != nil {
+		return api.DenyLogStatus{}, err
+	}
+	s, err := g.DenyLogStats(ctx)
+	if err != nil {
+		return api.DenyLogStatus{}, err
+	}
+	return api.DenyLogStatus{Available: s.Available, Enabled: s.Enabled, ExportReady: s.ExportReady, RecordsPerSecond: s.RecordsPerSecond,
+		DedupeMs: s.DedupeMs, ACLDrops: s.ACLDrops, Logged: s.Logged, Deduplicated: s.Deduplicated, RateLimited: s.RateLimited,
+		NotLogged: s.NotLogged, InspectSkipped: s.InspectSkipped, Unexported: s.Unexported}, nil
+}
+
 func (f firewallSource) Inspection(ctx context.Context) (api.Inspection, error) {
 	g, err := f.vpp()
 	if err != nil {
@@ -1155,6 +1169,13 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 			opts.Observed = dp.r.Observed
 			opts.Zone = dp.r.Zone
 			opts.Rule = dp.r.MatchRule
+			// Denied attempts name the ACL entry that denied them (ADR-0056).
+			opts.DenyRule = func(acl, entry uint32) string {
+				if g := dp.current.Load(); g != nil {
+					return dp.r.DeniedRule(acl, entry, g.ACLIndex)
+				}
+				return ""
+			}
 		}
 		// Who was logged in at the client address when the flow started (TEL-13, ADR-0055).
 		opts.User = logins.UserAt

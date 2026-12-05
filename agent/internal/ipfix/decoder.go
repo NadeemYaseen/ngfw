@@ -25,6 +25,9 @@ const (
 	KindApp
 	// KindNAT is a NAT event (RFC 8158: session create/delete, pool exhausted, quota).
 	KindNAT
+	// KindDeny is a gfw record of a denied connection attempt (ADR-0056): a one-packet flow with
+	// the ACL entry that denied it.
+	KindDeny
 )
 
 func (k Kind) String() string {
@@ -37,6 +40,8 @@ func (k Kind) String() string {
 		return "app"
 	case KindNAT:
 		return "nat"
+	case KindDeny:
+		return "deny"
 	}
 	return "unknown"
 }
@@ -88,6 +93,9 @@ type Record struct {
 	VRF        uint32
 	HasVRF     bool
 	TenantID   uint32
+	// gfw deny records (ADR-0056)
+	ACLIndex, ACLEntry uint32
+	HasACL             bool
 
 	// Gencore application metadata
 	AppID         uint32
@@ -252,6 +260,8 @@ func (d *Decoder) mapRecord(rec netflow.DataRecord, templateID uint16) Record {
 	switch {
 	case r.HasNATEvent:
 		r.Kind = KindNAT
+	case r.HasACL && hasPackets && r.HasTuple:
+		r.Kind = KindDeny
 	case hasPackets:
 		r.Kind = KindFlow
 	case r.HasSession && r.HasTuple:
@@ -310,6 +320,11 @@ func (d *Decoder) mapGencore(r *Record, ie uint16, v []byte) {
 		r.HasApp = true
 	case geTenantID:
 		r.TenantID = uint32(u64(v))
+	case geACLIndex:
+		r.ACLIndex = uint32(u64(v))
+		r.HasACL = true
+	case geACLEntry:
+		r.ACLEntry = uint32(u64(v))
 	}
 }
 

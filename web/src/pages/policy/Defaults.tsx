@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import type { Action, LogMode } from '../../api/policy'
 import type { ApplianceConfig } from '../../api/appconfig'
+import { useDenyLog } from '../../api/hooks'
+import { useAuth } from '../../auth/AuthProvider'
 import { Alert, Button, Card, Checkbox, Input, Select } from '../../design/components'
-import { t } from '../../i18n'
+import { formatNumber, t } from '../../i18n'
 import { useCanEdit, useSave } from '../network/shared'
 import { ACTIONS, LOG_MODES, usePolicy } from './common'
 
@@ -14,8 +16,48 @@ export function Defaults() {
   return (
     <div className="gc-stack">
       <DefaultsForm key={JSON.stringify(d)} action={d.inter_zone_action} log={d.log ?? 'none'} />
+      <DenyLogCard />
       <ControlPlaneForm key={JSON.stringify(cp ?? {})} config={data.config} />
     </div>
+  )
+}
+
+/** What the data plane does with denied connections (gfw, ADR-0056): whether they are logged,
+ *  and how many were recorded, deduplicated and held back by the rate limit. */
+function DenyLogCard() {
+  const q = useDenyLog(useAuth().can('analytics:read'))
+  const s = q.data
+  if (!s) return null
+  return (
+    <Card title={t('policy.denyLog')} subtitle={t('policy.denyLogSub')}>
+      {!s.available ? (
+        <Alert tone="warning">{t('policy.denyLogUnavailable')}</Alert>
+      ) : !s.enabled ? (
+        <p className="gc-note">{t('policy.denyLogOff')}</p>
+      ) : (
+        <>
+          {!s.export_ready && <Alert tone="warning">{t('policy.denyLogNoExport')}</Alert>}
+          <dl className="gc-kv">
+            <dt>{t('policy.denyLogLogged')}</dt>
+            <dd>{formatNumber(s.logged)}</dd>
+            <dt>{t('policy.denyLogDeduplicated')}</dt>
+            <dd>{formatNumber(s.deduplicated)}</dd>
+            <dt>{t('policy.denyLogRateLimited')}</dt>
+            <dd>
+              {formatNumber(s.rate_limited + s.inspect_skipped)}
+              {s.rate_limited + s.inspect_skipped > 0 && (
+                <span className="gc-note">
+                  {' '}
+                  {t('policy.denyLogLimit', { rate: formatNumber(s.records_per_second) })}
+                </span>
+              )}
+            </dd>
+            <dt>{t('policy.denyLogNotLogged')}</dt>
+            <dd>{formatNumber(s.not_logged)}</dd>
+          </dl>
+        </>
+      )}
+    </Card>
   )
 }
 
@@ -108,6 +150,7 @@ function DefaultsForm({
             onChange={(e) => setLog(e.target.value as LogMode)}
             options={LOG_MODES}
             disabled={!canEdit}
+            hint={t('policy.logDefaultHint')}
           />
         </div>
         {canEdit && (

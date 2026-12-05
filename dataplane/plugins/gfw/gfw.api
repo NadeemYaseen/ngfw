@@ -1,0 +1,93 @@
+/*
+ * gfw: Gencore firewall plugin. Stage 1 logs connections the ACL plugin denied (ADR-0056):
+ * a feature on the error-drop arc re-matches ACL drops against the interface's ACL and exports
+ * one IPFIX record per denied attempt for the entries marked for logging, within rate limits.
+ *
+ * Copyright (c) 2026 Gencore. All rights reserved.
+ */
+option version = "0.1.0";
+
+import "vnet/interface_types.api";
+
+/** \brief Turn deny logging on or off and set its limits. A limit of 0 keeps the default
+    (1000 records/s for the appliance, burst of 2 s, 10 s deduplication, 100000 inspections/s
+    per worker).
+    @param records_per_second - records exported per second, shared by the workers
+    @param burst - records a worker may send at once above its share
+    @param dedupe_ms - the same 5-tuple, interface and direction is recorded once per this time
+    @param inspect_per_second - ACL drops re-matched per second on each worker */
+autoreply define gfw_deny_log_set
+{
+  u32 client_index;
+  u32 context;
+  bool enable;
+  u32 records_per_second;
+  u32 burst;
+  u32 dedupe_ms;
+  u32 inspect_per_second;
+};
+
+define gfw_deny_log_get
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** \brief Settings and counters, summed over the workers.
+    @param acl_drops - packets dropped by an ACL deny that reached gfw
+    @param logged - records sent
+    @param deduplicated - drops of an attempt already recorded
+    @param rate_limited - records over the record budget
+    @param not_logged - drops whose ACL entry is not marked for logging
+    @param inspect_skipped - drops over the inspection budget, not inspected
+    @param no_policy - drops on an interface and direction gfw has no ACL for
+    @param unexported - records not sent because no IPFIX exporter is configured */
+define gfw_deny_log_get_reply
+{
+  u32 context;
+  i32 retval;
+  bool enable;
+  bool export_ready;
+  u32 records_per_second;
+  u32 burst;
+  u32 dedupe_ms;
+  u32 inspect_per_second;
+  u64 acl_drops;
+  u64 logged;
+  u64 deduplicated;
+  u64 rate_limited;
+  u64 not_logged;
+  u64 inspect_skipped;
+  u64 no_policy;
+  u64 unexported;
+};
+
+/** \brief The ACL bound at an interface and direction, and its entries whose denies are
+    logged (entry indexes in the ACL). is_add 0 removes it. */
+autoreply define gfw_deny_log_interface_set
+{
+  u32 client_index;
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  bool is_output;
+  bool is_add;
+  u32 acl_index;
+  u32 n_entries;
+  u32 entries[n_entries];
+};
+
+define gfw_deny_log_interface_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gfw_deny_log_interface_details
+{
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  bool is_output;
+  u32 acl_index;
+  u32 n_entries;
+  u32 entries[n_entries];
+};

@@ -206,8 +206,9 @@ apt-get install -y -qq curl ca-certificates gnupg python3 driverctl pciutils ipr
 # vpp-dbg, vpp-dev and the dev headers are for building plugins, not for running.
 mapfile -t debs < <(ls "$here"/debs/*.deb | grep -vE '/(vpp-dbg|vpp-dev|libvppinfra-dev|vpp-plugin-devtools)_')
 apt-get install -y -qq --reinstall "${debs[@]}" >/dev/null || die "package installation failed"
-gsteer=0; gdpi=0; ids=0
+gsteer=0; gdpi=0; gfw=0; ids=0
 dpkg -s gencore-vpp-plugin-gsteer >/dev/null 2>&1 && gsteer=1
+dpkg -s gencore-vpp-plugin-gfw >/dev/null 2>&1 && gfw=1
 dpkg -s gencore-vpp-plugin-gdpi >/dev/null 2>&1 && gdpi=1
 dpkg -s gencore-suricata >/dev/null 2>&1 && ids=1
 [ "$IPS_MODE" = ips ] && [ "$gsteer" = 0 ] && die "IPS_MODE=ips needs gencore-vpp-plugin-gsteer in debs/"
@@ -334,6 +335,9 @@ plugins="  plugin default { disable }
   plugin mss_clamp_plugin.so { enable }
   plugin lacp_plugin.so { enable }
   plugin pppoe_plugin.so { enable }"
+# gfw logs denied connections (ADR-0056).
+[ "$gfw" = 1 ] && plugins="$plugins
+  plugin gfw_plugin.so { enable }"
 [ "$gdpi" = 1 ] && plugins="$plugins
   plugin gdpi_plugin.so { enable }"
 [ "$gsteer" = 1 ] && plugins="$plugins

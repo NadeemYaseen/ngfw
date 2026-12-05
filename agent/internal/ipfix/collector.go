@@ -139,6 +139,9 @@ type Options struct {
 	// ingress interface (vpprender.Renderer.MatchRule); nil leaves rule_id to the session
 	// context.
 	Rule func(inIf string, proto uint8, src, dst netip.Addr, sport, dport uint16) string
+	// DenyRule maps the ACL entry of a gfw deny record to its policy rule id, or default,
+	// intra:<zone> (vpprender.Renderer.DeniedRule, ADR-0056); nil leaves rule_id empty.
+	DenyRule func(aclIndex, entry uint32) string
 	// User returns who was logged in at a client address at a time (ADR-0055); nil: no users.
 	User func(addr netip.Addr, at time.Time) string
 	// OnNAT is called for every NAT event (syslog/SIEM forwarding, ADR-0039); nil disables it.
@@ -348,6 +351,10 @@ func (c *Collector) emit(msg *Message, exporter, deviceID string, table *telemet
 			if c.opts.OnNAT != nil {
 				c.opts.OnNAT(row)
 			}
+		case KindDeny:
+			if err := table.Push(c.denyRow(r, exporter, deviceID)); err != nil {
+				c.mErrors.WithLabelValues("push").Inc()
+			}
 		case KindFlow:
 			if r.Direction == 1 && c.opts.Observed != nil && c.opts.Observed(c.ifName(r.InIf)) {
 				c.mRecords.WithLabelValues("flow_duplicate").Inc()
@@ -430,7 +437,34 @@ func (c *Collector) replay(deviceID string, table *telemetry.Table) {
 	}
 }
 
+// denyRow is the connection-log row of a denied attempt (ADR-0056): the packet's source is the
+// client, the interface where it was denied gives the zones, and the ACL entry the rule.
+func (c *Collector) denyRow(r *Record, exporter, deviceID string) FlowRow {
+	row := c.baseRow(r, exporter, deviceID)
+	row.Direction, row.Verdict = "fwd", "deny"
+	row.FlowEnd = row.FlowStart
+	if c.opts.DenyRule != nil {
+		row.RuleID = c.opts.DenyRule(r.ACLIndex, r.ACLEntry)
+	}
+	if c.opts.User != nil {
+		row.ClientUser = c.opts.User(r.Src, r.FlowStart)
+	}
+	if c.opts.Zone != nil {
+		row.InZone = c.opts.Zone(row.InIf)
+		if row.OutIf != "" {
+			row.OutZone = c.opts.Zone(row.OutIf)
+		}
+	}
+	return row
+}
+
 func (c *Collector) row(r *Record, exporter, deviceID string) FlowRow {
+	row := c.baseRow(r, exporter, deviceID)
+	return c.join(r, row)
+}
+
+// baseRow maps the record's own fields.
+func (c *Collector) baseRow(r *Record, exporter, deviceID string) FlowRow {
 	row := FlowRow{
 		TS: stamp(r.ExportTime), FlowStart: stamp(r.FlowStart), FlowEnd: stamp(r.FlowEnd), DeviceID: deviceID,
 		VRF: r.VRF, InIf: c.ifName(r.InIf), OutIf: c.ifName(r.OutIf),
@@ -448,6 +482,12 @@ func (c *Collector) row(r *Record, exporter, deviceID string) FlowRow {
 	if r.FlowEnd.IsZero() {
 		row.FlowEnd = row.TS
 	}
+	return row
+}
+
+// join adds the session context and application of the record's connection, and the inline
+// Gencore fields.
+func (c *Collector) join(r *Record, row FlowRow) FlowRow {
 	if ctx := c.ctxs.lookup(r); ctx != nil {
 		c.mJoins.WithLabelValues("hit").Inc()
 		row.SessionID = ctx.sessionID
