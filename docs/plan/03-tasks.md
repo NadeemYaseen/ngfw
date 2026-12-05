@@ -144,10 +144,10 @@ Owner column is filled when staffing is known.
 
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| CAP-01 | gcap VPP node: capture profiles (zone pair/app/5-tuple filter/alert-triggered), snaplen, per-session ring for pre-alert window, memif ring out | 3 | L | FW-02, IDS-02 | todo |
-| CAP-02 | capd: memif consumer, pcapng segment writer (NVMe, direct I/O), rotation, retention by size/time, encryption at rest option | 3 | M | CAP-01 | todo |
-| CAP-03 | Capture index in ClickHouse (session ↔ file/offset/time), slice extraction API, download with filters | 3 | M | CAP-02, TEL-04 | todo |
-| CAP-04 | UI: capture profiles, live/scheduled captures, session→pcap download, alert→pcap | 3 | M | CAP-03, UI-06 | todo |
+| CAP-01 | gcap VPP node: capture profiles (zone pair/app/5-tuple filter/alert-triggered), snaplen, per-session ring for pre-alert window, memif ring out. 2026-12-05: ADR-0060: capture lives in gdpi in stage 1 (class field, pre-alert window per worker, shared-memory ring per thread instead of memif) | 3 | L | FW-02, IDS-02 | doing |
+| CAP-02 | capd: memif consumer, pcapng segment writer (NVMe, direct I/O), rotation, retention by size/time, encryption at rest option. 2026-12-05: ADR-0060: `gencore-agent capd` in its own unit; pcapng segments with a sidecar index, capture_index rows, retention by days and disk share | 3 | M | CAP-01 | doing |
+| CAP-03 | Capture index in ClickHouse (session ↔ file/offset/time), slice extraction API, download with filters. 2026-12-05: ADR-0060: captured sessions listed from the sidecars (works without ClickHouse), session pcap download, `capture:read`, audited | 3 | M | CAP-02, TEL-04 | doing |
+| CAP-04 | UI: capture profiles, live/scheduled captures, session→pcap download, alert→pcap. 2026-12-05: ADR-0060: Captures page, download from a session and from an alert | 3 | M | CAP-03, UI-06 | doing |
 | CAP-05 | Capture performance to 10 Gbps sustained; drop accounting | 4 | M | CAP-02 | todo |
 
 ## ENG — Engines/services packaging (separate processes)
