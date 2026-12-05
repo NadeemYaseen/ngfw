@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.5.0"
-	VersionCrc = 0xf394219a
+	APIVersion = "0.6.0"
+	VersionCrc = 0xbb1aeec
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -1321,6 +1321,7 @@ type GdpiQosClassDetails struct {
 	Index          uint32   `binapi:"u32,name=index" json:"index,omitempty"`
 	Per            uint8    `binapi:"u8,name=per" json:"per,omitempty"`
 	Dscp           uint8    `binapi:"u8,name=dscp" json:"dscp,omitempty"`
+	Priority       uint8    `binapi:"u8,name=priority" json:"priority,omitempty"`
 	UploadKbps     uint32   `binapi:"u32,name=upload_kbps" json:"upload_kbps,omitempty"`
 	DownloadKbps   uint32   `binapi:"u32,name=download_kbps" json:"download_kbps,omitempty"`
 	Name           string   `binapi:"string[64],name=name" json:"name,omitempty"`
@@ -1333,7 +1334,7 @@ type GdpiQosClassDetails struct {
 
 func (m *GdpiQosClassDetails) Reset()               { *m = GdpiQosClassDetails{} }
 func (*GdpiQosClassDetails) GetMessageName() string { return "gdpi_qos_class_details" }
-func (*GdpiQosClassDetails) GetCrcString() string   { return "2b04ff77" }
+func (*GdpiQosClassDetails) GetCrcString() string   { return "84b7beea" }
 func (*GdpiQosClassDetails) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -1345,6 +1346,7 @@ func (m *GdpiQosClassDetails) Size() (size int) {
 	size += 4     // m.Index
 	size += 1     // m.Per
 	size += 1     // m.Dscp
+	size += 1     // m.Priority
 	size += 4     // m.UploadKbps
 	size += 4     // m.DownloadKbps
 	size += 64    // m.Name
@@ -1363,6 +1365,7 @@ func (m *GdpiQosClassDetails) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint32(m.Index)
 	buf.EncodeUint8(m.Per)
 	buf.EncodeUint8(m.Dscp)
+	buf.EncodeUint8(m.Priority)
 	buf.EncodeUint32(m.UploadKbps)
 	buf.EncodeUint32(m.DownloadKbps)
 	buf.EncodeString(m.Name, 64)
@@ -1402,6 +1405,7 @@ func (m *GdpiQosClassDetails) Unmarshal(b []byte) error {
 	m.Index = buf.DecodeUint32()
 	m.Per = buf.DecodeUint8()
 	m.Dscp = buf.DecodeUint8()
+	m.Priority = buf.DecodeUint8()
 	m.UploadKbps = buf.DecodeUint32()
 	m.DownloadKbps = buf.DecodeUint32()
 	m.Name = buf.DecodeString(64)
@@ -1457,6 +1461,8 @@ func (m *GdpiQosClassDump) Unmarshal(b []byte) error {
 //	Upload is the direction from the flow's initiator. Changing a class keeps its index.
 //	- per - 0 one budget for the rule, 1 per logged-in user, 2 per initiating address
 //	- dscp - 0..63, or 255 not marked
+//	- priority - the gshape tin of the class's packets (ADR-0059): 0 voice, 1 video,
+//	       2 best effort, 3 bulk; 255 none (the packet's DSCP decides)
 //	- upload_kbps, download_kbps - 0 unlimited
 //
 // GdpiQosClassSet defines message 'gdpi_qos_class_set'.
@@ -1465,6 +1471,7 @@ type GdpiQosClassSet struct {
 	IsAdd        bool   `binapi:"bool,name=is_add" json:"is_add,omitempty"`
 	Per          uint8  `binapi:"u8,name=per" json:"per,omitempty"`
 	Dscp         uint8  `binapi:"u8,name=dscp" json:"dscp,omitempty"`
+	Priority     uint8  `binapi:"u8,name=priority" json:"priority,omitempty"`
 	UploadKbps   uint32 `binapi:"u32,name=upload_kbps" json:"upload_kbps,omitempty"`
 	DownloadKbps uint32 `binapi:"u32,name=download_kbps" json:"download_kbps,omitempty"`
 	Name         string `binapi:"string[64],name=name" json:"name,omitempty"`
@@ -1472,7 +1479,7 @@ type GdpiQosClassSet struct {
 
 func (m *GdpiQosClassSet) Reset()               { *m = GdpiQosClassSet{} }
 func (*GdpiQosClassSet) GetMessageName() string { return "gdpi_qos_class_set" }
-func (*GdpiQosClassSet) GetCrcString() string   { return "21fb3063" }
+func (*GdpiQosClassSet) GetCrcString() string   { return "e052eca0" }
 func (*GdpiQosClassSet) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -1485,6 +1492,7 @@ func (m *GdpiQosClassSet) Size() (size int) {
 	size += 1  // m.IsAdd
 	size += 1  // m.Per
 	size += 1  // m.Dscp
+	size += 1  // m.Priority
 	size += 4  // m.UploadKbps
 	size += 4  // m.DownloadKbps
 	size += 64 // m.Name
@@ -1499,6 +1507,7 @@ func (m *GdpiQosClassSet) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeBool(m.IsAdd)
 	buf.EncodeUint8(m.Per)
 	buf.EncodeUint8(m.Dscp)
+	buf.EncodeUint8(m.Priority)
 	buf.EncodeUint32(m.UploadKbps)
 	buf.EncodeUint32(m.DownloadKbps)
 	buf.EncodeString(m.Name, 64)
@@ -1510,6 +1519,7 @@ func (m *GdpiQosClassSet) Unmarshal(b []byte) error {
 	m.IsAdd = buf.DecodeBool()
 	m.Per = buf.DecodeUint8()
 	m.Dscp = buf.DecodeUint8()
+	m.Priority = buf.DecodeUint8()
 	m.UploadKbps = buf.DecodeUint32()
 	m.DownloadKbps = buf.DecodeUint32()
 	m.Name = buf.DecodeString(64)
@@ -1885,9 +1895,9 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiQosACLDump)(nil), "gdpi_qos_acl_dump_51077d14")
 	api.RegisterMessage((*GdpiQosACLSet)(nil), "gdpi_qos_acl_set_76df55ba")
 	api.RegisterMessage((*GdpiQosACLSetReply)(nil), "gdpi_qos_acl_set_reply_e8d4e804")
-	api.RegisterMessage((*GdpiQosClassDetails)(nil), "gdpi_qos_class_details_2b04ff77")
+	api.RegisterMessage((*GdpiQosClassDetails)(nil), "gdpi_qos_class_details_84b7beea")
 	api.RegisterMessage((*GdpiQosClassDump)(nil), "gdpi_qos_class_dump_51077d14")
-	api.RegisterMessage((*GdpiQosClassSet)(nil), "gdpi_qos_class_set_21fb3063")
+	api.RegisterMessage((*GdpiQosClassSet)(nil), "gdpi_qos_class_set_e052eca0")
 	api.RegisterMessage((*GdpiQosClassSetReply)(nil), "gdpi_qos_class_set_reply_e8d4e804")
 	api.RegisterMessage((*GdpiQosPointDetails)(nil), "gdpi_qos_point_details_c07b5632")
 	api.RegisterMessage((*GdpiQosPointDump)(nil), "gdpi_qos_point_dump_51077d14")

@@ -633,8 +633,43 @@ direction and how many per-user or per-client budgets are in use.
 - Limits and DSCP marking need application recognition (DPI), which is on by default, and
   apply to IPv4 connections; the commit warns when a limited rule also carries IPv6.
 - **DSCP marking** sets the rule's packets to that DSCP value in both directions, for
-  equipment downstream that prioritises by it (46 is the usual value for voice). The appliance
-  itself does not queue by priority yet.
+  equipment downstream that prioritises by it (46 is the usual value for voice). On shaped
+  interfaces the appliance also queues by it (next paragraph).
+
+**Priority on a full Internet link.** When the line is full, packets wait in a queue. Without
+shaping that queue is in the modem or at the ISP, where voice waits behind downloads. **Network ›
+Interfaces › Shaping** moves the queue into the appliance, where it is ordered:
+
+1. **Shape an interface**, usually the WAN (or the PPPoE interface), with **Upload** and
+   **Download** at 85–95% of what the line really delivers. Measure the line with nothing else
+   running; the advertised rate is often higher than what it delivers. If the rate is set
+   above the line's, the queue stays in the modem and priorities have no effect.
+2. **Link overhead** is what the line adds to each packet: 38 bytes on Ethernet (the default),
+   46 on PPPoE (the default for a PPPoE interface). DSL and cable lines add more; when small
+   packets (voice) still suffer, raise it.
+3. Traffic falls in four classes, by its DSCP value or by the rule's **Priority**:
+
+   | Class | DSCP | Share |
+   | --- | --- | --- |
+   | Voice | 46 (EF), 44, 40, 32, 48, 56 | first, up to 25% |
+   | Video | 34–38 (AF4x), 26–30 (AF3x), 24, 18–22 (AF2x), 16 | next, up to 50% |
+   | Best effort | 0 and everything else | the rest |
+   | Bulk | 8 (CS1), 1 (LE) | 6.25%, then what others leave |
+
+   - A class gets its share first, in the order of the table. Beyond its share it competes
+     with the others for the rest.
+   - Inside each class, every connection gets an equal part, so one large download cannot
+     crowd out the other connections.
+   - Packets that wait too long (more than 5 ms for 100 ms) are dropped, so TCP slows down
+     before the queue grows.
+4. A rule's **Priority** puts its connections in a class without changing their DSCP, for
+   example *Voice* for the rule that allows the SIP and RTP ports of the phone system, or
+   *Bulk* for the backup server's rule. Like limits, it needs DPI and applies to IPv4; IPv6
+   traffic is classed by its DSCP.
+
+The card shows per class the packets sent and dropped and the longest time a packet waited.
+On a full link, voice should wait a few milliseconds; if best effort waits more than about
+100 ms, the rate is set above the line's.
 
 ### 7.4 NAT
 

@@ -88,6 +88,8 @@ type Options struct {
 	DHCPLeases func(ctx context.Context) ([]identity.Lease, error)
 	// Links reports admin and link state of the data-plane interfaces; nil: unavailable.
 	Links func(ctx context.Context) ([]Link, error)
+	// Shapers reports the shaped interfaces and their classes (ADR-0059); nil: unavailable.
+	Shapers func(ctx context.Context) (ShapersStatus, error)
 	// Bonds reports the live state of the bonds' ports (DP-05); nil: unavailable.
 	Bonds func(ctx context.Context) ([]BondState, error)
 	// Routing reports BGP sessions and OSPF adjacencies (ADR-0048); nil: unavailable.

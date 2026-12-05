@@ -137,3 +137,54 @@ FQ-CoDel shaper, pfSense limiters) is therefore:
 - gdpi gains a per-flow tin. The agent gains a shaper compiler and reconciler, `network.shapers`
   and `rule.priority` in the schemas, and a new package `gencore-vpp-plugin-gshape`.
 - In stage 2 (FW-08) the tin decision moves into the session engine. The scheduler stays.
+
+## Addendum 2026-12-05: implementation
+
+Built as decided, with these details settled in the code:
+
+1. **Order of the shares (§2).** Best effort's share is 100%, so under "while under its share"
+   it would always come before bulk, and bulk would starve.
+   - Voice, video and bulk are served in that order while under their shares.
+   - Best effort has no guaranteed share. It takes what the guaranteed classes leave, and its
+     weight in the round robin.
+   - Bulk's 6.25% is therefore a guaranteed minimum.
+   - Over its share, a class competes with its weight. It gets the larger of its share and its
+     weighted part of the rest, not their sum, since both draw on the same clock (measured:
+     voice asking for 40% got 25% beside saturating TCP).
+2. **The rule's priority (§3)** is a field of the gdpi QoS class (`gdpi_qos_class_set.priority`;
+   gdpi API 0.6.0).
+   - A rule with only a priority gets a class without limits or marking.
+   - gdpi sets `VNET_BUFFER_F_QOS_DATA_VALID`, with `qos.source` 0xa5 and `qos.bits` the tin.
+     gshape trusts only that source.
+3. **Arc position (§4).** VPP 26.10 keeps feature configurations in one shared heap, and a
+   buffer no longer carries its arc.
+   - gshape resolves the next feature at enqueue, on the owner thread, against the feature
+     node of the arc. That node follows from the direction and the IP version.
+   - gshape stores the target node with the queued packet and sends with
+     `vlib_put_frame_to_node`.
+   - Handoff uses VPP's handoff queues (`vlib_handoff_alloc_queues`), one per direction,
+     allocated with the first shaper when there are workers. The owner thread queues its own
+     packets directly.
+4. **Length counted.**
+   - The IP packet plus `overhead_bytes`.
+   - A GSO packet counts as its segments, each with headers and overhead.
+   - Measured on the dev VPP (af_packet, GSO): within 0.5% of the configured rate.
+5. **CoDel at low rates.** As CAKE does it:
+   - target = max(5 ms, 1.5 MTU at the rate);
+   - interval = max(100 ms + target − 5 ms, 2 × target).
+6. **Queue limit.** The smaller of 250 ms of the rate (at least 64 MTU) and 1/8 of the buffer
+   pool in packets.
+
+**Verified on the dev VPP (`TestLiveShaping`), without workers and with 2 workers.** Shaped at
+20 Mbit/s up and 10 Mbit/s down:
+
+- TCP reached 20 087 and 10 048 kbit/s of IP packets.
+- Beside 8 saturating TCP flows, a 4 Mbit/s UDP stream lost:
+  - 0.0% as EF;
+  - 43.8% unmarked;
+  - 0.0% unmarked when placed in voice by a rule's priority.
+- Voice waited at most 2.4 ms.
+- With workers, upload and download ran on different workers, with no handoff drops.
+
+Not done yet: the lab measurement on real NICs (the per-core rate bound in Consequences) and
+ECN marking instead of dropping.

@@ -38,7 +38,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: vpp-debs, path: dataplane/out/*.deb, retention-days: 14 }
   build-plugins:
-    # Gencore VPP plugins (gfw, gdpi, gsteer) and libndpi, out of tree against the vpp-dev package just built.
+    # Gencore VPP plugins (gfw, gdpi, gsteer, gshape) and libndpi, out of tree against the vpp-dev package just built.
     needs: build-vpp
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -50,7 +50,7 @@ jobs:
         run: dataplane/scripts/build-plugins.sh dataplane/out
       - name: Go bindings match the plugin API (else run tools/gen-binapi.sh)
         run: |
-          for p in gfw gdpi gsteer; do
+          for p in gfw gdpi gsteer gshape; do
             root=$(mktemp -d)
             dpkg-deb -x dataplane/out/gencore-vpp-plugin-${p}_*.deb "$root"
             want=$(grep -o '"vl_api_version": "[^"]*"' "$root/usr/share/vpp/api/plugins/$p.api.json" | cut -d'"' -f4)

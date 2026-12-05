@@ -39,4 +39,5 @@ sfdp_services_plugin.so
 gfw_plugin.so
 gdpi_plugin.so
 gsteer_plugin.so
+gshape_plugin.so
 gcap_plugin.so

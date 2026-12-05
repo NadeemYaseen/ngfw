@@ -152,6 +152,19 @@ const (
 // MaxBandwidthKbps bounds a profile's rates (400 Gbit/s).
 const MaxBandwidthKbps = 400_000_000
 
+// Priority is a shaper class (ADR-0059), in priority order.
+type Priority string
+
+const (
+	PriorityVoice      Priority = "voice"
+	PriorityVideo      Priority = "video"
+	PriorityBestEffort Priority = "best_effort"
+	PriorityBulk       Priority = "bulk"
+)
+
+// Priorities lists the classes in the shaper's tin order.
+var Priorities = []Priority{PriorityVoice, PriorityVideo, PriorityBestEffort, PriorityBulk}
+
 // BandwidthProfile limits the connections of the allow rules that refer to it, in each
 // direction. Upload is the direction from the side that opened the connection.
 type BandwidthProfile struct {
@@ -189,10 +202,13 @@ type Rule struct {
 	CaptureProfile string   `json:"capture_profile,omitempty" jsonschema:"description=Packet capture profile name (CAP-01)"`
 	RateLimitKbps  uint32   `json:"rate_limit_kbps,omitempty" jsonschema:"description=Shared limit of the rule in each direction, in kbit/s; 0 means unlimited. Shorthand for a bandwidth profile with per rule"`
 	// BandwidthProfile names the rule's limits (ADR-0057); not with RateLimitKbps.
-	BandwidthProfile string   `json:"bandwidth_profile,omitempty" jsonschema:"description=Bandwidth profile name; empty means unlimited"`
-	DSCP             *uint8   `json:"dscp,omitempty" jsonschema:"minimum=0,maximum=63,description=Rewrite DSCP of matching traffic"`
-	Description      string   `json:"description,omitempty"`
-	Tags             []string `json:"tags,omitempty"`
+	BandwidthProfile string `json:"bandwidth_profile,omitempty" jsonschema:"description=Bandwidth profile name; empty means unlimited"`
+	DSCP             *uint8 `json:"dscp,omitempty" jsonschema:"minimum=0,maximum=63,description=Rewrite DSCP of matching traffic"`
+	// Priority places the rule's connections in a shaper class (ADR-0059) without rewriting
+	// their DSCP.
+	Priority    Priority `json:"priority,omitempty" jsonschema:"enum=voice,enum=video,enum=best_effort,enum=bulk,description=Class on shaped interfaces (network.shapers); empty: the packet's DSCP decides"`
+	Description string   `json:"description,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
 }
 
 // NATType enumerates NAT rule kinds.

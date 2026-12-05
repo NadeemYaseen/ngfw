@@ -288,6 +288,13 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 		{
 		  if (c->dscp != GDPI_QOS_NO_DSCP)
 		    gdpi_qos_mark (ip, c->dscp);
+		  if (c->priority != GDPI_QOS_NO_PRIORITY)
+		    {
+		      /* The rule's priority for the shaper (ADR-0059 §3). */
+		      vnet_buffer2 (b0)->qos.bits = c->priority;
+		      vnet_buffer2 (b0)->qos.source = GDPI_GSHAPE_QOS_SOURCE;
+		      b0->flags |= VNET_BUFFER_F_QOS_DATA_VALID;
+		    }
 		  vlib_increment_combined_counter (&gm->qos_passed[dir], vm->thread_index,
 						   f->qos_class, 1, len);
 		}

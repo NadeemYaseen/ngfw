@@ -50,6 +50,9 @@
 #define GDPI_QOS_MAX_CLASSES 1024
 #define GDPI_QOS_MAX_BUCKETS (64 << 10)
 #define GDPI_QOS_NO_DSCP     0xff
+#define GDPI_QOS_NO_PRIORITY 0xff
+/* gshape reads a class's priority from the buffer (ADR-0059): the same value as gshape.h. */
+#define GDPI_GSHAPE_QOS_SOURCE 0xa5
 #define GDPI_QOS_IDLE	     300.0 /* a per-user or per-client budget unused this long is freed */
 #define GDPI_QOS_PER_RULE    0
 #define GDPI_QOS_PER_USER    1
@@ -106,6 +109,7 @@ typedef struct
   u8 in_use;
   u8 per;  /* GDPI_QOS_PER_* */
   u8 dscp; /* GDPI_QOS_NO_DSCP: not marked */
+  u8 priority; /* gshape tin, GDPI_QOS_NO_PRIORITY: none */
   u32 kbps[2];
   f64 rate[2];	/* bytes per second; 0 unlimited */
   f64 burst[2]; /* bucket depth, bytes */
@@ -264,7 +268,7 @@ int gdpi_point_set (gdpi_ips_t **v, u32 sw_if_index, int is_output, int is_add, 
 		    clib_error_t **err);
 
 /* qos.c (ADR-0057). */
-int gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u32 up_kbps,
+int gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u8 priority, u32 up_kbps,
 			u32 down_kbps, const char *name, clib_error_t **err);
 int gdpi_qos_acl_set (gdpi_main_t *gm, u32 acl_index, u16 *classes, clib_error_t **err);
 int gdpi_qos_point_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, int is_add, u32 acl_index,

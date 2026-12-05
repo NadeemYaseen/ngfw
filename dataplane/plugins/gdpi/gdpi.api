@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.5.0";
+option version = "0.6.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
 
@@ -218,6 +218,8 @@ define gdpi_addr_block_details
     Upload is the direction from the flow's initiator. Changing a class keeps its index.
     @param per - 0 one budget for the rule, 1 per logged-in user, 2 per initiating address
     @param dscp - 0..63, or 255 not marked
+    @param priority - the gshape tin of the class's packets (ADR-0059): 0 voice, 1 video,
+           2 best effort, 3 bulk; 255 none (the packet's DSCP decides)
     @param upload_kbps, download_kbps - 0 unlimited */
 autoreply define gdpi_qos_class_set
 {
@@ -227,6 +229,7 @@ autoreply define gdpi_qos_class_set
   bool is_add;
   u8 per;
   u8 dscp;
+  u8 priority;
   u32 upload_kbps;
   u32 download_kbps;
   string name[64];
@@ -246,6 +249,7 @@ define gdpi_qos_class_details
   u32 index;
   u8 per;
   u8 dscp;
+  u8 priority;
   u32 upload_kbps;
   u32 download_kbps;
   string name[64];

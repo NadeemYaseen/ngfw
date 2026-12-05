@@ -131,12 +131,22 @@ export interface PPPoE {
   disabled?: boolean
 }
 
+/** network.shapers[]: upload and download shaped below the line rate, with priority classes
+ *  (DP-12, ADR-0059). Rates in kbit/s; overhead_bytes defaults to 38 (46 on PPPoE). */
+export interface Shaper {
+  interface: string
+  upload_kbps?: number
+  download_kbps?: number
+  overhead_bytes?: number
+}
+
 export interface Network {
   interfaces?: PhysInterface[]
   vlans?: VLAN[]
   bonds?: Bond[]
   bridges?: Bridge[]
   pppoe?: PPPoE[]
+  shapers?: Shaper[]
   vrfs?: VRF[]
   static_routes?: StaticRoute[]
   routing?: Routing

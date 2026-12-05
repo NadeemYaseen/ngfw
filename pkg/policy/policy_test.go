@@ -121,7 +121,7 @@ func TestInvalidCases(t *testing.T) {
 		{"duplicate profile", func(p *Policy) {
 			p.BandwidthProfiles = []BandwidthProfile{{Name: "slow", UploadKbps: 1}, {Name: "slow", UploadKbps: 2}}
 		}, `duplicate bandwidth profile name "slow"`},
-		{"limit on deny", func(p *Policy) { p.Rules[0].RateLimitKbps = 100 }, "bandwidth limits and dscp only apply to action allow"},
+		{"limit on deny", func(p *Policy) { p.Rules[0].RateLimitKbps = 100 }, "bandwidth limits, dscp and priority only apply to action allow"},
 		{"rule id not uuid", func(p *Policy) { p.Rules[0].ID = "rule-1" }, `id "rule-1" is not a UUID`},
 		{"duplicate rule id", func(p *Policy) { p.Rules[1].ID = p.Rules[0].ID }, "duplicate rule id"},
 		{"empty rule name", func(p *Policy) { p.Rules[0].Name = "" }, "name is required"},

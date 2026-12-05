@@ -468,6 +468,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpDenyLog(ctx, st); err != nil {
 		return nil, err
 	}
+	if err := g.dumpShapers(ctx, st); err != nil {
+		return nil, err
+	}
 	if err := g.dumpDPI(ctx, st); err != nil {
 		return nil, err
 	}
@@ -726,9 +729,11 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 			return fmt.Errorf("gdpi ips policy %s: %w", op.AppKey.Interface, err)
 		}
 		return nil
+	case OpSetShaper, OpDelShaper:
+		return g.setShaper(ctx, op.ShaperKey, op.Shaper, op.Kind == OpDelShaper)
 	case OpSetQoSClass, OpDelQoSClass:
 		c := op.QoSClass
-		req := &gdpi.GdpiQosClassSet{Index: uint32(op.QoSIndex), IsAdd: op.Kind == OpSetQoSClass, Per: c.Per, Dscp: c.DSCP,
+		req := &gdpi.GdpiQosClassSet{Index: uint32(op.QoSIndex), IsAdd: op.Kind == OpSetQoSClass, Per: c.Per, Dscp: c.DSCP, Priority: c.Priority,
 			UploadKbps: c.UpKbps, DownloadKbps: c.DownKbps, Name: c.Name}
 		if _, err := gdpi.NewServiceClient(g.conn).GdpiQosClassSet(ctx, req); err != nil {
 			return fmt.Errorf("gdpi qos class %d: %w", op.QoSIndex, err)
@@ -1528,7 +1533,7 @@ func (g *GoVPP) dumpQoS(ctx context.Context, st *State) error {
 		return fmt.Errorf("gdpi_qos_class_dump: %w", err)
 	}
 	for _, d := range cs {
-		st.QoS.Classes[uint16(d.Index)] = QoSClass{Name: d.Name, Per: d.Per, DSCP: d.Dscp, UpKbps: d.UploadKbps, DownKbps: d.DownloadKbps}
+		st.QoS.Classes[uint16(d.Index)] = QoSClass{Name: d.Name, Per: d.Per, DSCP: d.Dscp, UpKbps: d.UploadKbps, DownKbps: d.DownloadKbps, Priority: d.Priority}
 	}
 	g.mu.Lock()
 	tagOf := make(map[uint32]string, len(g.acls))

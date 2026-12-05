@@ -239,6 +239,8 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		logins = o.Logins()
 	}
 	probs = append(probs, compileQoS(cfg, st, logins)...)
+	probs = append(probs, compileShapers(cfg, st)...)
+	probs = append(probs, priorityWarnings(cfg, st)...)
 	return st, probs
 }
 

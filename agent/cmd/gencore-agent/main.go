@@ -495,6 +495,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		PPPoE:           pppoeStatusFor(store, sessions),
 		Bonds:           bondsFor(firewall),
 		Links:           linksFor(firewall),
+		Shapers:         shapersFor(firewall),
 		Logins:          logins.Logins,
 		DHCPLeases: identity.NewKeaLeases(identity.KeaOptions{Logger: log,
 			Subnets: func() map[int]identity.Subnet { c, _ := store.Running(); return identity.SubnetsFromConfig(c) }}).Leases,
@@ -2099,6 +2100,36 @@ func linksFor(fw api.FirewallSource) func(context.Context) ([]api.Link, error) {
 		out := make([]api.Link, 0, len(ls))
 		for _, l := range ls {
 			out = append(out, api.Link{Name: l.Name, AdminUp: l.AdminUp, LinkUp: l.LinkUp, SpeedMbps: l.SpeedMbps, MAC: l.MAC})
+		}
+		return out, nil
+	}
+}
+
+func shapersFor(fw api.FirewallSource) func(context.Context) (api.ShapersStatus, error) {
+	src, ok := fw.(firewallSource)
+	if !ok {
+		return nil
+	}
+	dp := src.dp
+	return func(ctx context.Context) (api.ShapersStatus, error) {
+		g := dp.current.Load()
+		if g == nil {
+			return api.ShapersStatus{}, vpprender.ErrUnavailable
+		}
+		ss, available, err := g.ShaperStats(ctx)
+		if err != nil {
+			return api.ShapersStatus{}, err
+		}
+		out := api.ShapersStatus{Available: available, Shapers: []api.ShaperState{}}
+		for _, s := range ss {
+			st := api.ShaperState{Interface: s.Interface, Direction: s.Direction, RateKbps: s.RateKbps, OverheadBytes: s.OverheadBytes,
+				Thread: s.Thread, LimitBytes: s.LimitBytes, Classes: []api.ShaperClass{}}
+			for _, t := range s.Tins {
+				st.Classes = append(st.Classes, api.ShaperClass{Class: string(t.Class), SentPackets: t.SentPackets, SentBytes: t.SentBytes,
+					CoDelDrops: t.CoDelDrops, OverflowDrops: t.OverflowDrops, BacklogPackets: t.BacklogPackets, BacklogBytes: t.BacklogBytes,
+					MaxDelayMicros: t.MaxDelayMicros})
+			}
+			out.Shapers = append(out.Shapers, st)
 		}
 		return out, nil
 	}

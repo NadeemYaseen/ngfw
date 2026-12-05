@@ -68,6 +68,10 @@ export interface Schedule {
   absolute?: { start: string; end: string }
 }
 
+/** A shaper class (network.shapers, ADR-0059), in priority order. */
+export type Priority = 'voice' | 'video' | 'best_effort' | 'bulk'
+export const priorities: Priority[] = ['voice', 'video', 'best_effort', 'bulk']
+
 export interface Rule {
   id: string
   name: string
@@ -87,6 +91,8 @@ export interface Rule {
   rate_limit_kbps?: number
   bandwidth_profile?: string
   dscp?: number
+  /** Shaper class on shaped interfaces (ADR-0059); unset: the packet's DSCP decides */
+  priority?: Priority
   description?: string
   tags?: string[]
 }

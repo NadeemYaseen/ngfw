@@ -351,6 +351,22 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del deny log %s: none", op.AppKey.Interface)
 		}
 		delete(st.DenyLog.Points, op.AppKey)
+	case OpSetShaper:
+		if st.NoShape {
+			return fmt.Errorf("set shaper %s: no gshape", op.ShaperKey)
+		}
+		if _, ok := st.Interfaces[op.ShaperKey.Interface]; !ok {
+			return fmt.Errorf("set shaper %s: interface missing", op.ShaperKey)
+		}
+		if op.Shaper.Kbps < 64 {
+			return fmt.Errorf("set shaper %s: rate %d", op.ShaperKey, op.Shaper.Kbps)
+		}
+		st.Shapers[op.ShaperKey] = op.Shaper
+	case OpDelShaper:
+		if _, ok := st.Shapers[op.ShaperKey]; !ok {
+			return fmt.Errorf("del shaper %s: none", op.ShaperKey)
+		}
+		delete(st.Shapers, op.ShaperKey)
 	case OpDenyLogOn:
 		if st.NoGFW {
 			return fmt.Errorf("deny log: no gfw")
@@ -480,6 +496,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if cur.InACL != "" || cur.OutACL != "" {
 			return fmt.Errorf("interface %s still has ACLs bound", i.Name)
+		}
+		for k := range st.Shapers {
+			if k.Interface == i.Name {
+				return fmt.Errorf("interface %s is still shaped", i.Name)
+			}
 		}
 		if cur.Kind == KindBridge { // deleting a bridge releases its members (as GoVPP does)
 			for n, x := range st.Interfaces {

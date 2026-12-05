@@ -27,6 +27,7 @@ Update at the end of every working session. Newest entry first.
 | DP-08 bandwidth limits and DSCP | built | lab check under multi-worker load |
 | PERF-05 72 h soak | **running** on c92bdc4 since 2026-12-05 10:56 UTC | report on 2026-12-08 10:56 UTC |
 | FW-03 hairpin NAT | built (dev VPP) | lab check after the soak |
+| DP-12 shaping and priority queues (wave B) | built (dev VPP) | lab measurement on real NICs |
 
 The lab checks run together after the soak; they need the lab appliance, which the soak
 occupies.
@@ -44,6 +45,19 @@ occupies.
 - Limit: DPI, IPS and limits see the two directions of a hairpin connection as separate flows
   (FW-08 removes this).
 
+### DP-12 shaping and priority queues (2026-12-05)
+
+- ADR-0059 and its implementation addendum: new plugin gshape (package
+  `gencore-vpp-plugin-gshape`). Each shaped direction has one owner thread; four classes
+  (voice, video, best effort, bulk) with shares; flow-fair queueing with CoDel in each.
+- Configured as `network.shapers` (rates, link overhead) and a rule's `priority`. The UI has
+  Network › Interfaces › Shaping and a rule Priority field. `GET /api/v1/network/shapers`
+  gives the counters; the guide is 7.3.
+- Dev VPP, 0 and 2 workers: rates within 0.5%. Beside 8 saturating TCP flows, a voice stream
+  lost 0% (43.8% as best effort), and so did a rule-prioritised unmarked stream. Voice waited
+  at most 2.4 ms. The whole live suite passes on 2 workers.
+- Open: measurement on real NICs (how much one core shapes), ECN marking.
+
 ### Found and fixed on 2026-12-05
 
 - `tools/vpp-dev`: `GC_VPP_WORKERS=<n>` runs workers (and a 2 GB heap: NAT's per-thread
@@ -55,17 +69,28 @@ occupies.
 
 ### Next (wave B, in order)
 
-1. DP-12 egress shaping and priority queues: ADR first (DP-08 done).
-2. CAP-01..04 alert-triggered capture.
-3. OS-01..04 GencoreOS image, A/B updates, installer ISO.
-4. UI-10 end-to-end tests, QA-02 plugin tests.
-5. FW-03 NAT64.
+1. CAP-01..04 alert-triggered capture.
+2. OS-01..04 GencoreOS image, A/B updates, installer ISO.
+3. UI-10 end-to-end tests, QA-02 plugin tests.
+4. FW-03 NAT64.
 
 - **On hold (product owner):** LACP test against a physical switch; upstream submission of
   VPP patches (carried and rebased instead).
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-05 — DP-12 shaping and priority queues (Claude)
+
+- ADR-0059 (shaper design) and its implementation addendum; plugin gshape; gdpi QoS classes
+  carry a rule's priority (gdpi API 0.6.0, bindings regenerated); `network.shapers`,
+  `rule.priority`; renderer ops `set-shaper`/`del-shaper`; `GET /api/v1/network/shapers`; UI
+  Shaping card and rule Priority; guide 7.3; release notes; installer, lab provisioning,
+  allowlist and CI binding check include gshape.
+- Tests: TestShapers (compile, reconcile in place, removal with a VLAN, without the plugin),
+  TestLiveShaping (0 and 2 workers), the UI's shaping test; whole live suite on 2 workers.
+- Soak (PERF-05) at 45 minutes: agent heap 133–202 MB and RSS 224–315 MB with no trend, no
+  restarts.
 
 ### 2026-12-05 — soak memory growth fixed (Claude)
 

@@ -407,6 +407,16 @@
           "minimum": 0,
           "description": "Rewrite DSCP of matching traffic"
         },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "voice",
+            "video",
+            "best_effort",
+            "bulk"
+          ],
+          "description": "Class on shaped interfaces (network.shapers); empty: the packet's DSCP decides"
+        },
         "description": {
           "type": "string"
         },

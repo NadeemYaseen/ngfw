@@ -41,6 +41,8 @@ type QoSClass struct {
 	DSCP     uint8
 	UpKbps   uint32
 	DownKbps uint32
+	// Priority is the shaper tin of the class's packets (ADR-0059), NoPriority: none.
+	Priority uint8
 }
 
 // QoS is gdpi's QoS state.
@@ -89,7 +91,7 @@ func (q QoS) used() bool { return len(q.Classes) > 0 }
 // is one budget per rule, so its key includes the rule; per-user and per-client profiles are
 // shared by the rules that use them (a user has one budget per profile).
 func qosOf(r policy.Rule, profiles map[string]policy.BandwidthProfile) (string, QoSClass, bool) {
-	c := QoSClass{Per: QoSPerRule, DSCP: NoDSCP}
+	c := QoSClass{Per: QoSPerRule, DSCP: NoDSCP, Priority: NoPriority}
 	key := ""
 	switch {
 	case r.BandwidthProfile != "":
@@ -118,6 +120,13 @@ func qosOf(r policy.Rule, profiles map[string]policy.BandwidthProfile) (string, 
 		key += fmt.Sprintf("/dscp:%d", *r.DSCP)
 		if c.Name == "" {
 			c.Name = fmt.Sprintf("DSCP %d", *r.DSCP)
+		}
+	}
+	if r.Priority != "" {
+		c.Priority = priorityTin(r.Priority)
+		key += "/priority:" + string(r.Priority)
+		if c.Name == "" {
+			c.Name = "priority " + string(r.Priority)
 		}
 	}
 	if len(c.Name) > 63 { // gdpi keeps 63 bytes (string[64]); names are ASCII
@@ -159,7 +168,7 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) 
 	if len(st.DPI) == 0 {
 		for _, k := range limited {
 			probs = append(probs, warning(fmt.Sprintf("/policy/rules/%d", k), "dataplane.not_enforced",
-				"rule %q: bandwidth limits and DSCP marking need DPI (security.dpi), which is off: they have no effect", cfg.Policy.Rules[k].Name))
+				"rule %q: bandwidth limits, DSCP marking and priority need DPI (security.dpi), which is off: they have no effect", cfg.Policy.Rules[k].Name))
 		}
 		return probs
 	}
@@ -260,7 +269,7 @@ func qosIPv6Warnings(cfg *appconfig.Config, st *State, limited []int) appconfig.
 		for _, z := range append(slices.Clone(r.From), r.To...) {
 			if v6[z] || (z == policy.AnyZone && len(v6) > 0) {
 				probs = append(probs, warning(fmt.Sprintf("/policy/rules/%d", k), "dataplane.qos_ipv4_only",
-					"rule %q: bandwidth limits and DSCP marking apply to IPv4 connections; IPv6 connections are not limited yet", r.Name))
+					"rule %q: bandwidth limits, DSCP marking and priority apply to IPv4 connections; IPv6 connections are not limited or prioritised yet (their DSCP decides their class)", r.Name))
 				break
 			}
 		}

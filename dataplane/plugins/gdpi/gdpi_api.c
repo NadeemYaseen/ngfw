@@ -322,7 +322,7 @@ vl_api_gdpi_qos_class_set_t_handler (vl_api_gdpi_qos_class_set_t *mp)
   char name[65];
   clib_memcpy (name, mp->name, 64);
   name[64] = 0;
-  if (gdpi_qos_class_set (&gdpi_main, ntohl (mp->index), mp->is_add, mp->per, mp->dscp,
+  if (gdpi_qos_class_set (&gdpi_main, ntohl (mp->index), mp->is_add, mp->per, mp->dscp, mp->priority,
 			  ntohl (mp->upload_kbps), ntohl (mp->download_kbps), name, &err))
     {
       rv = VNET_API_ERROR_INVALID_VALUE;
@@ -351,6 +351,7 @@ vl_api_gdpi_qos_class_dump_t_handler (vl_api_gdpi_qos_class_dump_t *mp)
       rmp->index = htonl (i);
       rmp->per = c->per;
       rmp->dscp = c->dscp;
+      rmp->priority = c->priority;
       rmp->upload_kbps = htonl (c->kbps[0]);
       rmp->download_kbps = htonl (c->kbps[1]);
       clib_memcpy (rmp->name, c->name, clib_min (vec_len (c->name), 63));

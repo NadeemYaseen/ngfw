@@ -66,6 +66,8 @@ const (
 	OpSetQoSPoint  OpKind = "set-qos-point"
 	OpDelQoSPoint  OpKind = "del-qos-point"
 	OpSetQoSUsers  OpKind = "set-qos-users"
+	OpSetShaper    OpKind = "set-shaper"
+	OpDelShaper    OpKind = "del-shaper"
 	OpSetDenyLog   OpKind = "set-deny-log"
 	OpDelDenyLog   OpKind = "del-deny-log"
 	OpDenyLogOn    OpKind = "deny-log-enable"
@@ -125,6 +127,9 @@ type Op struct {
 	IKE IKEProfile
 	// PPPoE is the control plane of OpAddPPPoECP and OpDelPPPoECP.
 	PPPoE PPPoEControl
+	// ShaperKey and Shaper are the direction and rate of OpSetShaper and OpDelShaper (ADR-0059).
+	ShaperKey ShaperKey
+	Shaper    Shaper
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -232,6 +237,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %d pps", o.Kind, o.Rate)
 	case OpSetMSS:
 		return fmt.Sprintf("%s %s %d", o.Kind, o.Interface.Name, o.Interface.MSS)
+	case OpSetShaper, OpDelShaper:
+		return fmt.Sprintf("%s %s %d kbit/s overhead %d", o.Kind, o.ShaperKey, o.Shaper.Kbps, o.Shaper.Overhead)
 	case OpUnnumbered:
 		return fmt.Sprintf("%s %s from %q", o.Kind, o.Interface.Name, o.Interface.Unnumbered)
 	case OpSetURPF:
@@ -402,6 +409,15 @@ func Diff(cur, want *State) []Op {
 		}
 		if cur.DenyLog.Enabled && !want.DenyLog.Enabled {
 			add(Op{Kind: OpDenyLogOn, On: false})
+		}
+	}
+	// 1d. Shapers (ADR-0059) no longer wanted or on interfaces that go away (queued packets are
+	// dropped).
+	if !cur.NoShape {
+		for _, k := range sortedShaperKeys(cur.Shapers) {
+			if _, ok := want.Shapers[k]; !ok || gone(k.Interface) {
+				add(Op{Kind: OpDelShaper, ShaperKey: k, Shaper: cur.Shapers[k], Interface: cur.Interfaces[k.Interface]})
+			}
 		}
 	}
 	// 1d. QoS (ADR-0057): points of interfaces that go away or change, and the class maps of
@@ -748,6 +764,14 @@ func Diff(cur, want *State) []Op {
 		for _, n := range sortedKeys(want.IPS.Steer) {
 			if m := want.IPS.Steer[n]; cur.IPS.Steer[n] != m || recreate[n] || !cur.IPS.Enabled || newTransport {
 				add(Op{Kind: OpSetSteer, Interface: want.Interfaces[n], Steer: m})
+			}
+		}
+	}
+	// 9g. Shapers, new or changed in place (ADR-0059).
+	if !cur.NoShape {
+		for _, k := range sortedShaperKeys(want.Shapers) {
+			if c, ok := cur.Shapers[k]; !ok || c != want.Shapers[k] || recreate[k.Interface] {
+				add(Op{Kind: OpSetShaper, ShaperKey: k, Shaper: want.Shapers[k], Interface: want.Interfaces[k.Interface]})
 			}
 		}
 	}

@@ -163,12 +163,40 @@ type Network struct {
 	Bonds        []Bond        `json:"bonds,omitempty"`
 	Bridges      []Bridge      `json:"bridges,omitempty"`
 	PPPoE        []PPPoE       `json:"pppoe,omitempty" jsonschema:"description=PPPoE client interfaces: the appliance dials an ISP (DP-13\\, ADR-0051); at most one"`
+	Shapers      []Shaper      `json:"shapers,omitempty" jsonschema:"description=Shaped interfaces: upload and download below the line rate with priority classes (DP-12\\, ADR-0059)"`
 	VRFs         []VRF         `json:"vrfs,omitempty"`
 	StaticRoutes []StaticRoute `json:"static_routes,omitempty"`
 	Routing      Routing       `json:"routing"`
 	DHCP         DHCP          `json:"dhcp"`
 	DNS          DNSService    `json:"dns"`
 }
+
+// Shaper shapes an interface's traffic slightly below its line's rate, so the queue forms in
+// the appliance, where priority classes and flow fairness order it (ADR-0059). Set the rates to
+// 85-95% of the line's real rates.
+type Shaper struct {
+	Interface string `json:"interface" jsonschema:"required,description=A routed interface: physical\\, VLAN\\, bond or PPPoE"`
+	// UploadKbps shapes what the interface sends; DownloadKbps what it receives. 0: not shaped.
+	UploadKbps   uint32 `json:"upload_kbps,omitempty" jsonschema:"minimum=0,maximum=400000000,description=Rate of the interface's egress in kbit/s (0: not shaped)"`
+	DownloadKbps uint32 `json:"download_kbps,omitempty" jsonschema:"minimum=0,maximum=400000000,description=Rate of the interface's ingress in kbit/s (0: not shaped)"`
+	// OverheadBytes is counted per packet on top of its IP length; nil: 38 (Ethernet), 46 on
+	// PPPoE.
+	OverheadBytes *uint16 `json:"overhead_bytes,omitempty" jsonschema:"minimum=0,maximum=256,description=Link bytes per packet beyond the IP packet; default 38 (Ethernet)\\, 46 on PPPoE"`
+}
+
+// Overhead returns the per-packet overhead of the shaper (ADR-0059 §1).
+func (s Shaper) Overhead(pppoe bool) uint16 {
+	switch {
+	case s.OverheadBytes != nil:
+		return *s.OverheadBytes
+	case pppoe:
+		return 46
+	}
+	return 38
+}
+
+// MinShaperKbps is the lowest shaped rate.
+const MinShaperKbps = 64
 
 // IPConfig is the L3 configuration shared by every interface kind.
 type IPConfig struct {

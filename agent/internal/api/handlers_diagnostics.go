@@ -256,6 +256,50 @@ func (s *Server) handleLinks(_ http.ResponseWriter, r *http.Request, _ *Principa
 	return LinksStatus{Links: ls}, nil
 }
 
+// ShaperClass is one class of a shaped direction (ADR-0059). Counters are since VPP started;
+// max_delay_us since the previous read.
+type ShaperClass struct {
+	Class          string `json:"class" jsonschema:"enum=voice,enum=video,enum=best_effort,enum=bulk"`
+	SentPackets    uint64 `json:"sent_packets"`
+	SentBytes      uint64 `json:"sent_bytes" jsonschema:"description=Bytes sent\\, counting the link overhead"`
+	CoDelDrops     uint64 `json:"codel_drops" jsonschema:"description=Packets dropped to keep the queueing delay down"`
+	OverflowDrops  uint64 `json:"overflow_drops" jsonschema:"description=Packets dropped because the queue was full"`
+	BacklogPackets uint32 `json:"backlog_packets"`
+	BacklogBytes   uint32 `json:"backlog_bytes"`
+	MaxDelayMicros uint32 `json:"max_delay_us" jsonschema:"description=Longest queueing delay of a sent packet since the previous read"`
+}
+
+// ShaperState is one shaped direction of an interface.
+type ShaperState struct {
+	Interface     string        `json:"interface"`
+	Direction     string        `json:"direction" jsonschema:"enum=upload,enum=download"`
+	RateKbps      uint32        `json:"rate_kbps"`
+	OverheadBytes uint16        `json:"overhead_bytes"`
+	Thread        uint32        `json:"thread" jsonschema:"description=VPP thread that runs the shaper"`
+	LimitBytes    uint32        `json:"limit_bytes" jsonschema:"description=Most bytes the shaper queues"`
+	Classes       []ShaperClass `json:"classes"`
+}
+
+// ShapersStatus answers GET /api/v1/network/shapers.
+type ShapersStatus struct {
+	Available bool          `json:"available" jsonschema:"description=VPP has the gshape plugin; without it shapers are not applied"`
+	Shapers   []ShaperState `json:"shapers"`
+}
+
+func (s *Server) handleShapers(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.Shapers == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not managed by this agent")
+	}
+	st, err := s.opts.Shapers(r.Context())
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%s", err.Error())
+	}
+	if st.Shapers == nil {
+		st.Shapers = []ShaperState{}
+	}
+	return st, nil
+}
+
 // DHCPLeases answers GET /api/v1/dhcp/leases.
 type DHCPLeases struct {
 	Running bool             `json:"running" jsonschema:"description=False when the DHCP server is not running (none configured)"`

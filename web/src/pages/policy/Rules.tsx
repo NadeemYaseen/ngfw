@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
 import { useRuleHits } from '../../api/hooks'
 import type { PatchOp } from '../../api/appconfig'
-import { newID } from '../../api/policy'
-import type { Action, LogMode, Policy, Rule } from '../../api/policy'
+import { newID, priorities } from '../../api/policy'
+import type { Action, LogMode, Policy, Priority, Rule } from '../../api/policy'
 import {
   Alert,
   Badge,
@@ -380,6 +380,7 @@ function RuleDialog({
   const legacyRate = r?.rate_limit_kbps ? `rate:${r.rate_limit_kbps}` : ''
   const [bandwidth, setBandwidth] = useState(r?.bandwidth_profile ?? legacyRate)
   const [dscp, setDscp] = useState(r?.dscp !== undefined ? String(r.dscp) : '')
+  const [priority, setPriority] = useState<Priority | ''>(r?.priority ?? '')
   const [description, setDescription] = useState(r?.description ?? '')
   const [tags, setTags] = useState((r?.tags ?? []).join(', '))
   const { save, busy, error } = useSave(onClose)
@@ -421,6 +422,7 @@ function RuleDialog({
       bandwidth_profile:
         action === 'allow' && bandwidth && !bandwidth.startsWith('rate:') ? bandwidth : undefined,
       dscp: action === 'allow' ? dscpNum : undefined,
+      priority: action === 'allow' ? priority || undefined : undefined,
       description: description.trim() || undefined,
       tags: splitList(tags),
     })
@@ -589,6 +591,17 @@ function RuleDialog({
             disabled={action !== 'allow'}
             hint={t('policy.dscpHint')}
             error={dscpBad ? t('policy.dscpRange') : undefined}
+          />
+          <Select
+            label={t('policy.priority')}
+            value={priority}
+            onChange={(e) => setPriority(e.target.value as Priority | '')}
+            disabled={action !== 'allow'}
+            hint={t('policy.priorityHint')}
+            options={[
+              { value: '', label: t('policy.priorityByDscp') },
+              ...priorities.map((p) => ({ value: p, label: t(`shaper.class.${p}`) })),
+            ]}
           />
         </div>
         <Input

@@ -20,6 +20,7 @@ import {
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { PPPoECard } from './Pppoe'
+import { ShapingCard } from './Shaping'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
 
 type Kind = 'interfaces' | 'vlans' | 'bonds' | 'bridges'
@@ -287,6 +288,7 @@ export function Interfaces() {
         canEdit={canEdit}
         existing={[...rows.map((r) => r.name), ...(net.pppoe ?? []).map((p) => p.name)]}
       />
+      <ShapingCard net={net} problems={problems} canEdit={canEdit} />
       {editing && (
         <EditInterface
           row={editing}

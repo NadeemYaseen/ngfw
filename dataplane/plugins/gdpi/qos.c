@@ -124,7 +124,7 @@ gdpi_qos_rates (gdpi_qos_class_t *c, u32 up_kbps, u32 down_kbps)
 /* Main thread, under the barrier. A class that changes keeps its index: flows that use it
  * follow the new limits at once; its budgets start full again. */
 int
-gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u32 up_kbps,
+gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u8 priority, u32 up_kbps,
 		    u32 down_kbps, const char *name, clib_error_t **err)
 {
   if (index >= GDPI_QOS_MAX_CLASSES)
@@ -132,9 +132,11 @@ gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u32
       *err = clib_error_return (0, "class %u: at most %u classes", index, GDPI_QOS_MAX_CLASSES);
       return -1;
     }
-  if (per > GDPI_QOS_PER_CLIENT || (dscp > 63 && dscp != GDPI_QOS_NO_DSCP))
+  if (per > GDPI_QOS_PER_CLIENT || (dscp > 63 && dscp != GDPI_QOS_NO_DSCP) ||
+      (priority > 3 && priority != GDPI_QOS_NO_PRIORITY))
     {
-      *err = clib_error_return (0, "class %u: bad scope %u or DSCP %u", index, per, dscp);
+      *err = clib_error_return (0, "class %u: bad scope %u, DSCP %u or priority %u", index, per,
+				dscp, priority);
       return -1;
     }
   gdpi_qos_init (gm);
@@ -167,6 +169,7 @@ gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u32
   c->in_use = 1;
   c->per = per;
   c->dscp = dscp;
+  c->priority = priority;
   c->name = format (0, "%s", name);
   gdpi_qos_rates (c, up_kbps, down_kbps);
   if (per == GDPI_QOS_PER_RULE && (up_kbps || down_kbps))
@@ -333,9 +336,10 @@ gdpi_show_qos (vlib_main_t *vm, gdpi_main_t *gm)
 	  vlib_get_combined_counter (&gm->qos_passed[k], i, &p[k]);
 	  vlib_get_combined_counter (&gm->qos_dropped[k], i, &d[k]);
 	}
-      vlib_cli_output (vm, "  [%u] %v: up %U, down %U, per %s, dscp %d, %u budgets", i, c->name,
+      vlib_cli_output (vm, "  [%u] %v: up %U, down %U, per %s, dscp %d, priority %d, %u budgets", i, c->name,
 		       format_gdpi_kbps, c->kbps[0], format_gdpi_kbps, c->kbps[1], per[c->per],
-		       c->dscp == GDPI_QOS_NO_DSCP ? -1 : c->dscp, gdpi_qos_budgets (gm, i));
+		       c->dscp == GDPI_QOS_NO_DSCP ? -1 : c->dscp,
+		       c->priority == GDPI_QOS_NO_PRIORITY ? -1 : c->priority, gdpi_qos_budgets (gm, i));
       vlib_cli_output (vm, "      up: passed %llu packets %llu bytes, dropped %llu packets",
 		       p[0].packets, p[0].bytes, d[0].packets);
       vlib_cli_output (vm, "      down: passed %llu packets %llu bytes, dropped %llu packets",

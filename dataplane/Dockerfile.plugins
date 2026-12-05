@@ -34,7 +34,8 @@ RUN cmake -S /src/plugins -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_
  && ninja -C /build \
  && DESTDIR=/stage/gfw cmake --install /build --component gencore-vpp-plugin-gfw \
  && DESTDIR=/stage/gdpi cmake --install /build --component gencore-vpp-plugin-gdpi \
- && DESTDIR=/stage/gsteer cmake --install /build --component gencore-vpp-plugin-gsteer
+ && DESTDIR=/stage/gsteer cmake --install /build --component gencore-vpp-plugin-gsteer \
+ && DESTDIR=/stage/gshape cmake --install /build --component gencore-vpp-plugin-gshape
 
 # Packages. libndpi ships the LGPL text and where its exact source is (LGPL-3.0 §4).
 COPY dataplane/packaging/ /src/packaging/
@@ -56,6 +57,8 @@ RUN set -e; out=/out; mkdir -p $out; \
     pkg gencore-vpp-plugin-gfw "$vppver-gencore$GENCORE_REV" /stage/gfw "Gencore firewall plugin for VPP (denied-connection logging)" \
       "vpp (= $vppver), vpp-plugin-core (= $vppver)"; \
     pkg gencore-vpp-plugin-gsteer "$vppver-gencore$GENCORE_REV" /stage/gsteer "Gencore inline IPS steering plugin for VPP (Suricata)" \
+      "vpp (= $vppver)"; \
+    pkg gencore-vpp-plugin-gshape "$vppver-gencore$GENCORE_REV" /stage/gshape "Gencore shaper plugin for VPP (priority tins, FQ-CoDel)" \
       "vpp (= $vppver)"; \
     ls -l $out
 

@@ -368,6 +368,7 @@ func (v *validator) collectInterfaces() {
 		}
 	}
 	v.pppoe()
+	v.shapers()
 	// Per-interface L3 checks, in document order so overlap reports are deterministic.
 	for _, name := range v.order {
 		it := v.ifaces[name]
@@ -405,6 +406,38 @@ func (v *validator) claimMember(path, m, owner string, kinds ...string) {
 	}
 	if it.ip.VRF != "" {
 		v.err(it.path+"/vrf", "net.member_vrf", "member %q must not set a VRF; set it on %s", m, owner)
+	}
+}
+
+// shapers checks network.shapers (ADR-0059): a routed interface, once, with a rate.
+func (v *validator) shapers() {
+	seen := map[string]int{}
+	for i, s := range v.c.Network.Shapers {
+		p := ptr("network", "shapers", i)
+		it, ok := v.ifaces[s.Interface]
+		switch {
+		case !ok:
+			v.err(p+"/interface", "net.shaper_interface", "interface %q does not exist", s.Interface)
+		case v.members[s.Interface] != "":
+			v.err(p+"/interface", "net.shaper_interface", "%q is a member of %s; shape %s instead", s.Interface, v.members[s.Interface], v.members[s.Interface])
+		case it.ip.Management:
+			v.err(p+"/interface", "net.shaper_interface", "%q is the management interface, which the data plane does not carry", s.Interface)
+		}
+		if j, dup := seen[s.Interface]; dup {
+			v.err(p+"/interface", "net.shaper_duplicate", "interface %q is already shaped at index %d", s.Interface, j)
+		}
+		seen[s.Interface] = i
+		if s.UploadKbps == 0 && s.DownloadKbps == 0 {
+			v.err(p, "net.shaper_rate", "set upload_kbps, download_kbps or both")
+		}
+		for f, r := range map[string]uint32{"upload_kbps": s.UploadKbps, "download_kbps": s.DownloadKbps} {
+			if r != 0 && (r < MinShaperKbps || r > 400_000_000) {
+				v.err(p+"/"+f, "net.shaper_rate", "%s %d out of range %d..400000000", f, r, MinShaperKbps)
+			}
+		}
+		if s.OverheadBytes != nil && *s.OverheadBytes > 256 {
+			v.err(p+"/overhead_bytes", "net.shaper_overhead", "overhead_bytes %d out of range 0..256", *s.OverheadBytes)
+		}
 	}
 }
 

@@ -38,8 +38,9 @@ fi
 GDPI=0; IDS=0; GSTEER=0
 dpkg -s gencore-vpp-plugin-gdpi >/dev/null 2>&1 && GDPI=1
 dpkg -s gencore-vpp-plugin-gsteer >/dev/null 2>&1 && GSTEER=1
-GFW=0
+GFW=0; GSHAPE=0
 dpkg -s gencore-vpp-plugin-gfw >/dev/null 2>&1 && GFW=1
+dpkg -s gencore-vpp-plugin-gshape >/dev/null 2>&1 && GSHAPE=1
 dpkg -s gencore-suricata >/dev/null 2>&1 && IDS=1
 if [ "$IDS" = 1 ]; then
   install -d -m 0755 /var/lib/gencore/suricata/rules
@@ -49,9 +50,9 @@ fi
 # --- VPP: the renderer's plugins, linux-cp into netns "dataplane", no static startup config ---
 conf=/etc/vpp/startup.conf
 sed -i '/^  startup-config /d' "$conf"
-python3 -I - "$conf" "$GDPI" "$GSTEER" "$GFW" <<'EOF'
+python3 -I - "$conf" "$GDPI" "$GSTEER" "$GFW" "$GSHAPE" <<'EOF'
 import re, sys
-p, gdpi, gsteer, gfw = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4] == "1"
+p, gdpi, gsteer, gfw, gshape = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4] == "1", sys.argv[5] == "1"
 s = open(p).read()
 plugins = """plugins {
   plugin default { disable }
@@ -73,6 +74,7 @@ plugins = """plugins {
   plugin lacp_plugin.so { enable }
 """ + ("  plugin gfw_plugin.so { enable }\n" if gfw else "") + \
     ("  plugin gdpi_plugin.so { enable }\n" if gdpi else "") + \
+    ("  plugin gshape_plugin.so { enable }\n" if gshape else "") + \
     ("  plugin gsteer_plugin.so { enable }\n  plugin memif_plugin.so { enable }\n" if gsteer else "") + "}"
 s = re.sub(r"plugins \{.*?\n\}", plugins, s, count=1, flags=re.S)
 if "linux-cp {" not in s:

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -545,12 +546,15 @@ func (v *validator) checkRules() {
 		if r.DSCP != nil && *r.DSCP > 63 {
 			v.errf("%s: dscp %d out of range 0-63", where, *r.DSCP)
 		}
+		if r.Priority != "" && !slices.Contains(Priorities, r.Priority) {
+			v.errf("%s: invalid priority %q (voice, video, best_effort or bulk)", where, r.Priority)
+		}
 		if r.Action != ActionAllow {
 			if r.IPSProfile != "" {
 				v.errf("%s: ips_profile only applies to action allow", where)
 			}
-			if r.RateLimitKbps != 0 || r.BandwidthProfile != "" || r.DSCP != nil {
-				v.errf("%s: bandwidth limits and dscp only apply to action allow", where)
+			if r.RateLimitKbps != 0 || r.BandwidthProfile != "" || r.DSCP != nil || r.Priority != "" {
+				v.errf("%s: bandwidth limits, dscp and priority only apply to action allow", where)
 			}
 		}
 	}

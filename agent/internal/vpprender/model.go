@@ -231,6 +231,10 @@ type State struct {
 	DenyLog DenyLog
 	// NoGFW is read back: VPP has no gfw plugin, so denied connections are not logged.
 	NoGFW bool
+	// Shapers are gshape's shaped directions (ADR-0059); NoShape is read back: VPP has no gshape
+	// plugin.
+	Shapers map[ShaperKey]Shaper
+	NoShape bool
 	// NoSteer is read back: VPP has no gsteer plugin. Copy-mode interfaces then use the SPAN
 	// mirror, and inline mode cannot be programmed.
 	NoSteer bool
@@ -471,7 +475,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{},
+		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{},
 		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}}
 }
 
@@ -511,6 +515,7 @@ func (s *State) Clone() *State {
 	c.QoS = s.QoS.clone()
 	c.NoQoS = s.NoQoS
 	c.DenyLog, c.NoGFW = s.DenyLog.clone(), s.NoGFW
+	c.Shapers, c.NoShape = cloneShapers(s.Shapers), s.NoShape
 	c.IDS.Enabled = s.IDS.Enabled
 	for k := range s.IDS.Mirror {
 		c.IDS.Mirror[k] = true

@@ -1205,6 +1205,13 @@
           "type": "array",
           "description": "PPPoE client interfaces: the appliance dials an ISP (DP-13, ADR-0051); at most one"
         },
+        "shapers": {
+          "items": {
+            "$ref": "#/$defs/Shaper"
+          },
+          "type": "array",
+          "description": "Shaped interfaces: upload and download below the line rate with priority classes (DP-12, ADR-0059)"
+        },
         "vrfs": {
           "items": {
             "$ref": "#/$defs/VRF"
@@ -1729,6 +1736,16 @@
           "minimum": 0,
           "description": "Rewrite DSCP of matching traffic"
         },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "voice",
+            "video",
+            "best_effort",
+            "bulk"
+          ],
+          "description": "Class on shaped interfaces (network.shapers); empty: the packet's DSCP decides"
+        },
         "description": {
           "type": "string"
         },
@@ -1864,6 +1881,37 @@
       "required": [
         "name",
         "protocol"
+      ]
+    },
+    "Shaper": {
+      "properties": {
+        "interface": {
+          "type": "string",
+          "description": "A routed interface: physical, VLAN, bond or PPPoE"
+        },
+        "upload_kbps": {
+          "type": "integer",
+          "maximum": 400000000,
+          "minimum": 0,
+          "description": "Rate of the interface's egress in kbit/s (0: not shaped)"
+        },
+        "download_kbps": {
+          "type": "integer",
+          "maximum": 400000000,
+          "minimum": 0,
+          "description": "Rate of the interface's ingress in kbit/s (0: not shaped)"
+        },
+        "overhead_bytes": {
+          "type": "integer",
+          "maximum": 256,
+          "minimum": 0,
+          "description": "Link bytes per packet beyond the IP packet; default 38 (Ethernet), 46 on PPPoE"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "interface"
       ]
     },
     "StaticRoute": {

@@ -1,0 +1,58 @@
+/*
+ * gshape: Gencore shaper (ADR-0059). Shapes an interface's upload or download below the line
+ * rate, with four priority tins and FQ-CoDel inside each.
+ *
+ * Copyright (c) 2026 Gencore. All rights reserved.
+ */
+option version = "0.1.0";
+
+import "vnet/interface_types.api";
+
+/** \brief Add, change or remove the shaper of one direction of an interface.
+    @param is_add - add or change; 0 removes (queued packets are dropped)
+    @param direction - 0 upload (egress), 1 download (ingress)
+    @param rate_kbps - the shaped rate, kbit/s, counting overhead_bytes per packet
+    @param overhead_bytes - bytes added to every IP packet's length (38 Ethernet, 46 PPPoE) */
+autoreply define gshape_shaper_set
+{
+  u32 client_index;
+  u32 context;
+  bool is_add;
+  vl_api_interface_index_t sw_if_index;
+  u8 direction;
+  u32 rate_kbps;
+  u16 overhead_bytes;
+};
+
+define gshape_shaper_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** \brief One tin's counters. max_delay_us is the longest queueing delay of a sent packet
+    since the last dump. */
+typedef gshape_tin
+{
+  u64 sent_packets;
+  u64 sent_bytes;
+  u64 codel_drops;
+  u64 overflow_drops;
+  u32 backlog_packets;
+  u32 backlog_bytes;
+  u32 max_delay_us;
+};
+
+/** \brief A shaper. tins: voice, video, best effort, bulk. */
+define gshape_shaper_details
+{
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  u8 direction;
+  u32 rate_kbps;
+  u16 overhead_bytes;
+  u32 thread_index;
+  u32 limit_bytes;
+  u32 limit_packets;
+  vl_api_gshape_tin_t tins[4];
+};

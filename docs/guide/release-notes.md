@@ -54,6 +54,10 @@ Fixes and additions since 0.0.1, collected as they are made:
   short connections could run short of memory after days. The support bundle now includes the
   agent's memory profile.
 
+- **New: shaping and priority queues.** The Internet link can be shaped slightly below its
+  rate so that voice and video go first and every connection gets its fair share when the line
+  is full (guide 7.3, Network › Interfaces › Shaping). Rules can set a priority. The bundle has
+  a new data-plane package, `gencore-vpp-plugin-gshape`.
 - **New: hairpin NAT.** LAN clients can reach a port-forwarded server by the public address;
   the firewall decides those connections with the rules from the client's zone to the
   server's (guide 7.4). The bundle's VPP carries a fourth fix of our own, to its NAT.
