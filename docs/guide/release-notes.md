@@ -54,6 +54,10 @@ Fixes and additions since 0.0.1, collected as they are made:
   short connections could run short of memory after days. The support bundle now includes the
   agent's memory profile.
 
+- **New: hairpin NAT.** LAN clients can reach a port-forwarded server by the public address;
+  the firewall decides those connections with the rules from the client's zone to the
+  server's (guide 7.4). The bundle's VPP carries a fourth fix of our own, to its NAT.
+
 ## 0.0.1 — first release (December 2026)
 
 The first, early release for a customer site: version 0.0.1. Versions before 1.0 may change

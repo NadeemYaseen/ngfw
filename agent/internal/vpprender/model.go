@@ -418,6 +418,10 @@ type NAT struct {
 	// Outputs are interfaces with the nat44-ed output feature; IfAddrs are interfaces whose
 	// address is in the pool (masquerade).
 	Outputs map[string]bool
+	// Inside are interfaces with the nat44-ed inside feature, for hairpinning: a host reaching a
+	// port forward by its public address (ADR-0028 addendum 2026-12-05, VPP patch 0004: the
+	// inside path translates hairpin connections only).
+	Inside  map[string]bool
 	IfAddrs map[string]bool
 	Pool    map[netip.Addr]bool
 	// Statics are keyed by tag (gc:nat:<rule>:<n>).
@@ -435,12 +439,12 @@ type StaticMapping struct {
 }
 
 func newNAT() NAT {
-	return NAT{Outputs: map[string]bool{}, IfAddrs: map[string]bool{}, Pool: map[netip.Addr]bool{}, Statics: map[string]StaticMapping{}}
+	return NAT{Outputs: map[string]bool{}, Inside: map[string]bool{}, IfAddrs: map[string]bool{}, Pool: map[netip.Addr]bool{}, Statics: map[string]StaticMapping{}}
 }
 
 // used reports whether any NAT is configured.
 func (n NAT) used() bool {
-	return len(n.Outputs)+len(n.IfAddrs)+len(n.Pool)+len(n.Statics) > 0
+	return len(n.Outputs)+len(n.Inside)+len(n.IfAddrs)+len(n.Pool)+len(n.Statics) > 0
 }
 
 func (n NAT) clone() NAT {
@@ -448,6 +452,9 @@ func (n NAT) clone() NAT {
 	c.Enabled, c.Logging, c.Forwarding = n.Enabled, n.Logging, n.Forwarding
 	for k := range n.Outputs {
 		c.Outputs[k] = true
+	}
+	for k := range n.Inside {
+		c.Inside[k] = true
 	}
 	for k := range n.IfAddrs {
 		c.IfAddrs[k] = true

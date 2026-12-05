@@ -1198,6 +1198,19 @@ func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
 			st.NAT.Outputs[n] = true
 		}
 	}
+	ifs, err := nc.Nat44InterfaceDump(ctx, &nat.Nat44InterfaceDump{})
+	if err != nil {
+		return err
+	}
+	features, err := collect(ifs.Recv)
+	if err != nil {
+		return fmt.Errorf("nat44_interface_dump: %w", err)
+	}
+	for _, d := range features {
+		if n, ok := g.names[d.SwIfIndex]; ok && d.Flags&nat_types.NAT_IS_INSIDE != 0 {
+			st.NAT.Inside[n] = true
+		}
+	}
 	ias, err := nc.Nat44InterfaceAddrDump(ctx, &nat.Nat44InterfaceAddrDump{})
 	if err != nil {
 		return err
@@ -1271,6 +1284,8 @@ func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 	switch o.Kind {
 	case NATOutput:
 		_, err = nc.Nat44EdAddDelOutputInterface(ctx, &nat.Nat44EdAddDelOutputInterface{IsAdd: add, SwIfIndex: sw})
+	case NATInside:
+		_, err = nc.Nat44InterfaceAddDelFeature(ctx, &nat.Nat44InterfaceAddDelFeature{IsAdd: add, Flags: nat_types.NAT_IS_INSIDE, SwIfIndex: sw})
 	case NATIfAddr:
 		_, err = nc.Nat44AddDelInterfaceAddr(ctx, &nat.Nat44AddDelInterfaceAddr{IsAdd: add, SwIfIndex: sw})
 	case NATPool:

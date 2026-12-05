@@ -1,0 +1,277 @@
+From 9eec42b284b66222ec76430af5478e6d67b2da1b Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Sat, 5 Dec 2026 11:04:34 +0000
+Subject: [PATCH] nat: hairpinning on the inside path only, with the reply's
+ port
+
+Type: fix
+
+With the nat44-ed inside feature on an interface and the output feature
+on the outside interface, the inside path translated every packet of an
+established output-feature session on input. The first packet of a flow
+passed untranslated and the following ones translated, so features
+between input and output saw two views of one flow, and the inside path
+duplicated the output feature's work.
+
+The inside (non-output-feature) in2out path now translates hairpin
+connections only: TCP or UDP to a static mapping's external address and
+port (identity mappings excluded), and the replies of hairpin sessions,
+addressed to a NAT address. Everything else passes untouched to the
+next feature, in the in2out nodes and, with workers, already in the
+in2out handoff (counter "not hairpin, passed"). The TTL-1 check of that
+path applies to translated packets only.
+
+A hairpin session restored the reply's source address but not its
+source port, so with a static mapping that changes the port (external
+8080 to local 5002) the client got its reply from :5002 and reset the
+connection. The reply's source port is now the external port.
+
+Change-Id: I4a1b2c3d4e5f60718293a4b5c6d7e8f901234567
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/plugins/nat/nat44-ed/nat44_ed_handoff.c | 60 ++++++++++++++++++---
+ src/plugins/nat/nat44-ed/nat44_ed_in2out.c  | 31 +++++++++++
+ src/plugins/nat/nat44-ed/nat44_ed_inlines.h | 38 +++++++++++++
+ 3 files changed, 121 insertions(+), 8 deletions(-)
+
+diff --git a/src/plugins/nat/nat44-ed/nat44_ed_handoff.c b/src/plugins/nat/nat44-ed/nat44_ed_handoff.c
+index 4ee641b..930a287 100644
+--- a/src/plugins/nat/nat44-ed/nat44_ed_handoff.c
++++ b/src/plugins/nat/nat44-ed/nat44_ed_handoff.c
+@@ -27,7 +27,11 @@ typedef struct
+ #define foreach_nat44_handoff_error                                           \
+   _ (CONGESTION_DROP, "congestion drop")                                      \
+   _ (SAME_WORKER, "same worker")                                              \
+-  _ (DO_HANDOFF, "do handoff")
++  _ (DO_HANDOFF, "do handoff")                                                \
++  _ (BYPASS, "not hairpin, passed")
++
++/* thread_indices value of a packet the inside handoff passes on (no worker has that index). */
++#define NAT44_HANDOFF_BYPASS ((u16) ~0)
+ 
+ typedef enum
+ {
+@@ -67,6 +71,10 @@ nat44_worker_handoff_fn_inline (vlib_main_t * vm,
+ 				u8 is_in2out)
+ {
+   u32 n_enq, n_left_from, *from, do_handoff = 0, same_worker = 0;
++  /* Inside path: packets that cannot be hairpin pass on without a handoff (see
++   * nat44_ed_inside_hairpin_candidate). */
++  const int inside = is_in2out && !is_output;
++  u32 n_bypass = 0;
+ 
+   u16 thread_indices[VLIB_FRAME_SIZE], *ti = thread_indices;
+   vlib_buffer_t *bufs[VLIB_FRAME_SIZE], **b = bufs;
+@@ -88,7 +96,7 @@ nat44_worker_handoff_fn_inline (vlib_main_t * vm,
+       fq_index = sm->fq_out2in_index;
+     }
+ 
+-  while (n_left_from >= 4)
++  while (!inside && n_left_from >= 4)
+     {
+       u32 arc_next0, arc_next1, arc_next2, arc_next3;
+       u32 sw_if_index0, sw_if_index1, sw_if_index2, sw_if_index3;
+@@ -214,7 +222,12 @@ nat44_worker_handoff_fn_inline (vlib_main_t * vm,
+       sw_if_index0 = vnet_buffer (b[0])->sw_if_index[VLIB_RX];
+       rx_fib_index0 = ip4_fib_table_get_index_for_sw_if_index (sw_if_index0);
+ 
+-      if (is_in2out)
++      if (inside && !nat44_ed_inside_hairpin_candidate (sm, b[0], ip0))
++	{
++	  ti[0] = NAT44_HANDOFF_BYPASS;
++	  n_bypass++;
++	}
++      else if (is_in2out)
+ 	{
+ 	  ti[0] = nat44_ed_get_in2out_worker_index (b[0], ip0, rx_fib_index0,
+ 						    is_output);
+@@ -225,7 +238,9 @@ nat44_worker_handoff_fn_inline (vlib_main_t * vm,
+ 						    is_output);
+ 	}
+ 
+-      if (ti[0] == thread_index)
++      if (ti[0] == NAT44_HANDOFF_BYPASS)
++	;
++      else if (ti[0] == thread_index)
+ 	same_worker++;
+       else
+ 	do_handoff++;
+@@ -260,14 +275,43 @@ nat44_worker_handoff_fn_inline (vlib_main_t * vm,
+ 	}
+     }
+ 
+-  n_enq =
+-    vlib_buffer_enqueue_to_thread (vm, node, fq_index, from, thread_indices, frame->n_vectors);
++  u32 n_handoff = frame->n_vectors;
++  if (n_bypass)
++    {
++      u32 bypass[VLIB_FRAME_SIZE], hand[VLIB_FRAME_SIZE];
++      u16 bypass_next[VLIB_FRAME_SIZE], hand_ti[VLIB_FRAME_SIZE];
++      u32 nb = 0, nh = 0, i;
++      vlib_get_buffers (vm, from, bufs, frame->n_vectors);
++      for (i = 0; i < frame->n_vectors; i++)
++	{
++	  if (thread_indices[i] == NAT44_HANDOFF_BYPASS)
++	    {
++	      bypass[nb] = from[i];
++	      bypass_next[nb++] = vnet_buffer2 (bufs[i])->nat.arc_next;
++	    }
++	  else
++	    {
++	      hand[nh] = from[i];
++	      hand_ti[nh++] = thread_indices[i];
++	    }
++	}
++      vlib_buffer_enqueue_to_next (vm, node, bypass, bypass_next, nb);
++      n_handoff = nh;
++      n_enq = nh ? vlib_buffer_enqueue_to_thread (vm, node, fq_index, hand,
++						    hand_ti, nh) :
++		   0;
++      vlib_node_increment_counter (vm, node->node_index,
++				   NAT44_HANDOFF_ERROR_BYPASS, nb);
++    }
++  else
++    n_enq = vlib_buffer_enqueue_to_thread (vm, node, fq_index, from,
++					   thread_indices, frame->n_vectors);
+ 
+-  if (n_enq < frame->n_vectors)
++  if (n_enq < n_handoff)
+     {
+       vlib_node_increment_counter (vm, node->node_index,
+ 				   NAT44_HANDOFF_ERROR_CONGESTION_DROP,
+-				   frame->n_vectors - n_enq);
++				   n_handoff - n_enq);
+     }
+ 
+   vlib_node_increment_counter (vm, node->node_index,
+diff --git a/src/plugins/nat/nat44-ed/nat44_ed_in2out.c b/src/plugins/nat/nat44-ed/nat44_ed_in2out.c
+index 700f269..dc32014 100644
+--- a/src/plugins/nat/nat44-ed/nat44_ed_in2out.c
++++ b/src/plugins/nat/nat44-ed/nat44_ed_in2out.c
+@@ -515,6 +515,10 @@ slow_path_ed (vlib_main_t *vm, snat_main_t *sm, vlib_buffer_t *b,
+ 	}
+       nat_6t_flow_txfib_rewrite_set (&s->o2i, rx_fib_index);
+       nat_6t_flow_saddr_rewrite_set (&s->o2i, r_addr.as_u32);
++      /* A hairpin reply comes from the mapping's local port; the client expects the external
++       * port it connected to. */
++      if (s->flags & SNAT_SESSION_FLAG_HAIRPINNING && IP_PROTOCOL_ICMP != proto)
++	nat_6t_flow_sport_rewrite_set (&s->o2i, r_port);
+ 
+       if (nat_ed_alloc_addr_and_port (
+ 	    sm, rx_fib_index, tx_sw_if_index, proto, thread_index, l_addr,
+@@ -560,6 +564,8 @@ slow_path_ed (vlib_main_t *vm, snat_main_t *sm, vlib_buffer_t *b,
+       nat_6t_flow_daddr_rewrite_set (&s->o2i, l_addr.as_u32);
+       nat_6t_flow_txfib_rewrite_set (&s->o2i, rx_fib_index);
+       nat_6t_flow_saddr_rewrite_set (&s->o2i, r_addr.as_u32);
++      if (is_hairpinning && IP_PROTOCOL_ICMP != proto)
++	nat_6t_flow_sport_rewrite_set (&s->o2i, r_port);
+       if (nat_ed_ses_o2i_flow_hash_add_del (sm, thread_index, s, 2))
+ 	{
+ 	  nat_elog_notice (sm, "out2in key add failed");
+@@ -1096,6 +1102,10 @@ nat44_ed_in2out_fast_path_node_fn_inline (vlib_main_t *vm,
+ 							   rx_sw_if_index0);
+       lookup.fib_index = rx_fib_index0;
+ 
++      if (!is_output_feature &&
++	  !nat44_ed_inside_hairpin_candidate (sm, b0, ip0))
++	goto trace0;
++
+       if (PREDICT_FALSE (!is_output_feature && ip0->ttl == 1))
+ 	{
+ 	  vnet_buffer (b0)->sw_if_index[VLIB_TX] = (u32) ~ 0;
+@@ -1190,6 +1200,12 @@ nat44_ed_in2out_fast_path_node_fn_inline (vlib_main_t *vm,
+ 
+       ASSERT (thread_index == s0->thread_index);
+ 
++      if (!is_output_feature && !(s0->flags & SNAT_SESSION_FLAG_HAIRPINNING))
++	{
++	  s0 = 0;
++	  goto trace0;
++	}
++
+       if (PREDICT_FALSE (per_vrf_sessions_is_expired (s0, thread_index)))
+ 	{
+ 	  // session is closed, go slow path
+@@ -1372,6 +1388,10 @@ nat44_ed_in2out_slow_path_node_fn_inline (vlib_main_t *vm,
+       rx_fib_index0 = fib_table_get_index_for_sw_if_index (FIB_PROTOCOL_IP4,
+ 							   rx_sw_if_index0);
+ 
++      if (!is_output_feature &&
++	  !nat44_ed_inside_hairpin_candidate (sm, b0, ip0))
++	goto trace0;
++
+       if (PREDICT_FALSE (!is_output_feature && ip0->ttl == 1))
+ 	{
+ 	  vnet_buffer (b0)->sw_if_index[VLIB_TX] = (u32) ~ 0;
+@@ -1449,10 +1469,21 @@ nat44_ed_in2out_slow_path_node_fn_inline (vlib_main_t *vm,
+ 	  s0 =
+ 	    pool_elt_at_index (tsm->sessions,
+ 			       ed_value_get_session_index (&value0));
++	  if (!is_output_feature &&
++	      !(s0->flags & SNAT_SESSION_FLAG_HAIRPINNING))
++	    {
++	      s0 = 0;
++	      goto trace0;
++	    }
+ 	}
+ 
+       if (!s0)
+ 	{
++	  /* Inside path: only a connection to a static mapping's external address starts a
++	   * hairpin session; the rest passes (see nat44_ed_inside_hairpin_candidate). */
++	  if (!is_output_feature && !nat44_ed_inside_is_forward (sm, b0, ip0))
++	    goto trace0;
++
+ 	  if (is_output_feature)
+ 	    {
+ 	      if (PREDICT_FALSE (nat44_ed_not_translate_output_feature (
+diff --git a/src/plugins/nat/nat44-ed/nat44_ed_inlines.h b/src/plugins/nat/nat44-ed/nat44_ed_inlines.h
+index 51f2832..d68db24 100644
+--- a/src/plugins/nat/nat44-ed/nat44_ed_inlines.h
++++ b/src/plugins/nat/nat44-ed/nat44_ed_inlines.h
+@@ -838,4 +838,42 @@ nat44_ed_is_unk_proto (u8 proto)
+   return 1 - lookup_table[proto];
+ }
+ 
++/* Hairpinning on the inside path. The inside (non-output-feature) in2out path translates
++ * hairpin connections only: an inside host reaching a static mapping (port forward) by its
++ * external address, and the server's replies. Other traffic of an inside interface passes
++ * untouched and is translated, if at all, by the output feature of the outside interface, so
++ * every packet of a flow is seen the same way by the features around NAT. A hairpin packet is
++ * TCP or UDP addressed to one of NAT's addresses (the reply of a hairpin session) or to the
++ * external address and port of a static mapping (a new connection). */
++/* A static mapping (port forward) for the packet's destination; identity mappings (the
++ * router's own listeners on an outside address) are not forwards. */
++static_always_inline int
++nat44_ed_inside_is_forward (snat_main_t *sm, vlib_buffer_t *b, ip4_header_t *ip)
++{
++  snat_static_mapping_t *m;
++
++  if (PREDICT_TRUE (!pool_elts (sm->static_mappings)))
++    return 0;
++  m = nat44_ed_sm_o2i_lookup (sm, ip->dst_address,
++			      vnet_buffer (b)->ip.reass.l4_dst_port, 0,
++			      ip->protocol);
++  return m && !is_sm_identity_nat (m->flags);
++}
++
++static_always_inline int
++nat44_ed_inside_hairpin_candidate (snat_main_t *sm, vlib_buffer_t *b,
++				   ip4_header_t *ip)
++{
++  snat_address_t *ap;
++
++  if (ip->protocol != IP_PROTOCOL_TCP && ip->protocol != IP_PROTOCOL_UDP)
++    return 0;
++  vec_foreach (ap, sm->addresses)
++    {
++      if (ap->addr.as_u32 == ip->dst_address.as_u32)
++	return 1;
++    }
++  return nat44_ed_inside_is_forward (sm, b, ip);
++}
++
+ #endif /* __included_nat44_ed_inlines_h__ */
+-- 
+2.43.0
+

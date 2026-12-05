@@ -14,9 +14,9 @@ type Policy struct {
 	Schedules      []Schedule      `json:"schedules,omitempty"`
 	// BandwidthProfiles are the limits allow rules refer to (ADR-0057).
 	BandwidthProfiles []BandwidthProfile `json:"bandwidth_profiles,omitempty"`
-	Rules          []Rule          `json:"rules" jsonschema:"description=Ordered firewall rules; first match wins"`
-	NATRules       []NATRule       `json:"nat_rules,omitempty" jsonschema:"description=Ordered NAT rules; first match wins per NAT type"`
-	Defaults       Defaults        `json:"defaults"`
+	Rules             []Rule             `json:"rules" jsonschema:"description=Ordered firewall rules; first match wins"`
+	NATRules          []NATRule          `json:"nat_rules,omitempty" jsonschema:"description=Ordered NAT rules; first match wins per NAT type"`
+	Defaults          Defaults           `json:"defaults"`
 }
 
 // Action is a firewall verdict.
@@ -189,10 +189,10 @@ type Rule struct {
 	CaptureProfile string   `json:"capture_profile,omitempty" jsonschema:"description=Packet capture profile name (CAP-01)"`
 	RateLimitKbps  uint32   `json:"rate_limit_kbps,omitempty" jsonschema:"description=Shared limit of the rule in each direction, in kbit/s; 0 means unlimited. Shorthand for a bandwidth profile with per rule"`
 	// BandwidthProfile names the rule's limits (ADR-0057); not with RateLimitKbps.
-	BandwidthProfile string `json:"bandwidth_profile,omitempty" jsonschema:"description=Bandwidth profile name; empty means unlimited"`
-	DSCP             *uint8 `json:"dscp,omitempty" jsonschema:"minimum=0,maximum=63,description=Rewrite DSCP of matching traffic"`
-	Description    string   `json:"description,omitempty"`
-	Tags           []string `json:"tags,omitempty"`
+	BandwidthProfile string   `json:"bandwidth_profile,omitempty" jsonschema:"description=Bandwidth profile name; empty means unlimited"`
+	DSCP             *uint8   `json:"dscp,omitempty" jsonschema:"minimum=0,maximum=63,description=Rewrite DSCP of matching traffic"`
+	Description      string   `json:"description,omitempty"`
+	Tags             []string `json:"tags,omitempty"`
 }
 
 // NATType enumerates NAT rule kinds.

@@ -80,9 +80,7 @@ type conformanceCase struct {
 // knownGaps are cases the product does not meet yet, by case name: the task that closes the gap
 // and the answer seen today. Such a case is reported, not failed, while it answers as recorded;
 // when the behaviour changes it fails, so the entry is removed on purpose with the fix.
-var knownGaps = map[string]struct{ task, today string }{
-	"hairpin lan → wan:8080 → lan": {"FW-03 hairpinning (stage-1 NAT translates only on the outside interface, ADR-0028)", `timeout|refused`},
-}
+var knownGaps = map[string]struct{ task, today string }{}
 
 func runCases(t *testing.T, stage string, cases []conformanceCase) {
 	t.Helper()
@@ -234,11 +232,29 @@ func TestLiveConformanceNAT(t *testing.T) {
 		// RFC 5508: the ICMP error is translated back to the inside host.
 		{"lan→wan UDP to a closed port: port unreachable through NAT", func() string { return probe("h1", "udp", "10.0.2.2:6999") }, `unreachable`},
 		{"port forward wan:8080 → h1:5002", func() string { return probe("h2", "tcp", "10.0.2.1:8080") }, `ok from 10\.0\.2\.2:\d+`},
-		// RFC 4787 REQ-9, hairpinning: an inside host reaches a forwarded port on the outside
-		// address. A known gap today (knownGaps).
-		{"hairpin lan → wan:8080 → lan", func() string { return probe("h1", "tcp", "10.0.2.1:8080") }, `ok from .*`},
+		// RFC 4787 REQ-9 / RFC 5382 REQ-8, hairpinning: an inside host reaches a forwarded port on
+		// the outside address (here its own), the server sees the outside address as the source,
+		// and the reply comes from the public port (VPP patch 0004, ADR-0028 addendum).
+		{"hairpin lan → wan:8080 → lan", func() string { return probe("h1", "tcp", "10.0.2.1:8080") }, `ok from 10\.0\.2\.1:\d+`},
+		{"hairpin UDP to a port not forwarded: not translated", func() string { return probe("h1", "udp", "10.0.2.1:6000") }, `timeout|unreachable`},
 		// Nothing else on the outside address answers from the inside network.
 		{"wan→NAT address, port not forwarded", func() string { return probe("h2", "tcp", "10.0.2.1:9999") }, `timeout|refused`},
+	})
+	// The policy decides hairpin connections like the connection they become (lan → lan to
+	// 10.0.1.2:5002): without lan in the published rule, the default denies them, also though
+	// the public address is the appliance's own (the preamble).
+	p.Rules[1].From = []string{"wan"}
+	if err := r.Apply(ctx, conformanceConfig(p), nil); err != nil {
+		t.Fatal(err)
+	}
+	p.Zones[0].IntraZoneAction = policy.ActionDeny
+	if err := r.Apply(ctx, conformanceConfig(p), nil); err != nil {
+		t.Fatal(err)
+	}
+	runCases(t, "hairpin not allowed", []conformanceCase{
+		{"hairpin lan → wan:8080 → lan", func() string { return probe("h1", "tcp", "10.0.2.1:8080") }, `timeout`},
+		{"port forward wan:8080 → h1:5002", func() string { return probe("h2", "tcp", "10.0.2.1:8080") }, `ok from 10\.0\.2\.2:\d+`},
+		{"lan→wan TCP masqueraded", func() string { return probe("h1", "tcp", "10.0.2.2:5002") }, `ok from 10\.0\.2\.1:\d+`},
 	})
 }
 

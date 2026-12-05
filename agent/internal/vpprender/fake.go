@@ -489,7 +489,7 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 				}
 			}
 		}
-		if st.NAT.Outputs[i.Name] || st.NAT.IfAddrs[i.Name] {
+		if st.NAT.Outputs[i.Name] || st.NAT.Inside[i.Name] || st.NAT.IfAddrs[i.Name] {
 			return fmt.Errorf("interface %s is still used by NAT", i.Name)
 		}
 		if st.Flows.Observe[i.Name] {
@@ -630,6 +630,11 @@ func (f *FakeDataplane) natOp(op Op) error {
 	switch o.Kind {
 	case NATOutput:
 		return set(n.Outputs[o.Interface], func() { n.Outputs[o.Interface] = true }, func() { delete(n.Outputs, o.Interface) })
+	case NATInside:
+		if n.Outputs[o.Interface] && add {
+			return fmt.Errorf("nat %s: interface has the output feature", o)
+		}
+		return set(n.Inside[o.Interface], func() { n.Inside[o.Interface] = true }, func() { delete(n.Inside, o.Interface) })
 	case NATIfAddr:
 		return set(n.IfAddrs[o.Interface], func() { n.IfAddrs[o.Interface] = true }, func() { delete(n.IfAddrs, o.Interface) })
 	case NATPool:

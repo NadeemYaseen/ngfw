@@ -11,6 +11,7 @@
 # GC_VPP_NAME runs a second instance beside the first (default gc-vpp; volume <name>-run).
 # Gencore plugin packages (gencore-*.deb from dataplane/scripts/build-plugins.sh) in the deb dir
 # are installed too.
+# GC_VPP_WORKERS=<n> starts n worker threads (default: main thread only).
 # GC_VPP_PLUGIN_OVERRIDES=<dir> mounts each *_plugin.so in dir over the packaged plugin of the same
 # name: a patch built out of tree is tried before the CI build carries it.
 set -euo pipefail
@@ -26,6 +27,12 @@ debs="$1"
 ctx="$(mktemp -d)"
 trap 'rm -rf "$ctx"' EXIT
 cp "$here/Dockerfile" "$here/startup.conf" "$ctx/"
+# GC_VPP_WORKERS=<n> runs n worker threads, as the appliance does (NAT handoff, gdpi flow owners).
+if [ -n "${GC_VPP_WORKERS:-}" ]; then
+  sed -i "s/^cpu { main-core 0 }/cpu { main-core 0 workers $GC_VPP_WORKERS }/" "$ctx/startup.conf"
+  # NAT allocates its session tables per thread (262 144 sessions each): 512M is too small.
+  sed -i "s/main-heap-size 512M/main-heap-size 2G/" "$ctx/startup.conf"
+fi
 cp "$debs"/libvppinfra_*.deb "$debs"/vpp_*.deb "$debs"/vpp-plugin-core_*.deb "$debs"/vpp-crypto-engines_*.deb "$ctx/"
 cp "$debs"/gencore-*.deb "$ctx/" 2>/dev/null || true
 docker build -q -t gencore-vpp-dev "$ctx" >/dev/null

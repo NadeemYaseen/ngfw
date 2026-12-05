@@ -2,6 +2,8 @@ package vpprender
 
 import (
 	"fmt"
+	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -171,5 +173,67 @@ func TestBGPThroughNAT(t *testing.T) {
 	st, _ = Compile(cfg, fwPorts)
 	if m := st.NAT.Statics[TagPrefix+"nat:id:bfd:192.0.2.1"]; !m.Identity || m.Proto != protoUDP || m.ExternalPort != 3784 {
 		t.Fatalf("bfd identity mapping: %+v", m)
+	}
+}
+
+// TestHairpin: with port forwards, the routed inside interfaces get the inside feature, and a
+// host there reaching a forward by its public address is decided as the connection it becomes
+// (lan → dmz to the internal address and port), in the input ACL ahead of the preamble
+// (ADR-0028 addendum 2026-12-05).
+func TestHairpin(t *testing.T) {
+	cfg := natConfig()
+	cfg.Policy.Rules = append([]policy.Rule{{ID: "h", Name: "admins to web", Enabled: true, From: []string{"lan"}, To: []string{"dmz"},
+		Src: []string{"admins"}, Dst: []string{"web"}, Services: []string{"https"}, Action: policy.ActionAllow}}, cfg.Policy.Rules...)
+	st, probs := Compile(cfg, fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	if got := fmt.Sprint(sortedKeys(st.NAT.Inside)); got != "[eth1 eth1.20]" {
+		t.Fatalf("inside: %s", got)
+	}
+	public := netip.MustParseAddr("192.0.2.1")
+	decide := func(src string, port uint16) (bool, string) {
+		p := pkt{netip.MustParseAddr(src), public, protoTCP, 40000, port}
+		for e, r := range st.ACLs[inTag("eth1")] {
+			if match(r, p) {
+				return r.Action != ACLDeny, st.ACLOrigins[inTag("eth1")][e]
+			}
+		}
+		return false, ""
+	}
+	for _, c := range []struct {
+		src     string
+		port    uint16
+		allowed bool
+		origin  string
+	}{
+		{"10.0.1.15", 443, true, "h"},            // an admin: the rule for the internal server
+		{"10.0.1.15", 8443, true, "h"},           // remapped to 443: decided on the internal port
+		{"10.0.1.50", 443, false, OriginDefault}, // not an admin: lan → dmz default deny
+		{"10.0.1.15", 80, false, OriginDefault},  // the rule allows https only
+		{"10.0.1.50", 22, true, OriginPreamble},  // not a forward: the appliance's own address
+	} {
+		if ok, o := decide(c.src, c.port); ok != c.allowed || o != c.origin {
+			t.Errorf("%s → public:%d: allowed %t by %q, want %t by %q", c.src, c.port, ok, o, c.allowed, c.origin)
+		}
+	}
+
+	// A deny with applications blocks hairpin connections it could match; a warning says so.
+	cfg.Policy.AppObjects = []policy.AppObject{{Name: "video", Apps: []string{"YouTube"}}}
+	cfg.Policy.Rules = append([]policy.Rule{{ID: "v", Name: "no video", Enabled: true, From: []string{"lan"}, To: []string{"any"},
+		Apps: []string{"video"}, Action: policy.ActionDeny}}, cfg.Policy.Rules...)
+	st, probs = Compile(cfg, fwPorts)
+	if !slices.ContainsFunc(probs, func(p appconfig.Problem) bool { return p.Code == "dataplane.hairpin_apps" }) {
+		t.Fatalf("no hairpin_apps warning: %v", probs)
+	}
+	if ok, o := decide("10.0.1.15", 443); ok || o != "v" {
+		t.Fatalf("app deny: allowed %t by %q", ok, o)
+	}
+
+	// Without a port forward (only identity mappings): no inside feature.
+	cfg = natConfig()
+	cfg.Policy.NATRules = cfg.Policy.NATRules[:1]
+	if st, _ = Compile(cfg, fwPorts); len(st.NAT.Inside) != 0 {
+		t.Fatalf("inside without forwards: %v", st.NAT.Inside)
 	}
 }

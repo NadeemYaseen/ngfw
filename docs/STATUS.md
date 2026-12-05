@@ -26,25 +26,28 @@ Update at the end of every working session. Newest entry first.
 | FW-12 denied-connection logging | built | lab check |
 | DP-08 bandwidth limits and DSCP | built | lab check under multi-worker load |
 | PERF-05 72 h soak | **running** on c92bdc4 since 2026-12-05 10:56 UTC | report on 2026-12-08 10:56 UTC |
-| FW-03 hairpin NAT | in progress | see below |
+| FW-03 hairpin NAT | built (dev VPP) | lab check after the soak |
 
 The lab checks run together after the soak; they need the lab appliance, which the soak
 occupies.
 
-### In progress: FW-03 hairpin (uncommitted)
+### FW-03 hairpin (2026-12-05)
 
-- VPP patch 0004 (nat44-ed inside path translates hairpin connections only, the reply's public
-  port restored, handoff bypass for other traffic) builds and works on the dev VPP.
+- VPP patch 0004: the nat44-ed inside path translates hairpin connections only (other traffic
+  passes untouched, already in the handoff), and the reply keeps the public port.
 - The agent enables the inside feature on routed, zoned interfaces when a port forward exists,
-  and decides hairpin connections in the client's input ACL ahead of the preamble.
-- Conformance: hairpin to a forward works (RFC 4787 REQ-9); it is denied when the policy does
-  not allow the client zone; masquerade traffic stays untranslated on LAN input (traced).
-- **Open:** with 2 workers the dev VPP died while enabling gdpi; find out whether that is
-  gdpi with workers (related to the soak's barrier crash?) or patch 0004. Then the whole live
-  suite, the ADR-0028 addendum, guide and release notes, and commit.
+  and decides hairpin connections in the client's input ACL, ahead of the preamble, as the
+  connection they become.
+- Conformance passes on the dev VPP with 0 and 2 workers: hairpin works (RFC 4787 REQ-9), it
+  is denied when the policy does not allow the client zone, and masquerade traffic stays
+  untranslated on LAN input (traced). Whole live suite passes in both modes.
+- Limit: DPI, IPS and limits see the two directions of a hairpin connection as separate flows
+  (FW-08 removes this).
 
 ### Found and fixed on 2026-12-05
 
+- `tools/vpp-dev`: `GC_VPP_WORKERS=<n>` runs workers (and a 2 GB heap: NAT's per-thread
+  session tables do not fit 512 MB; with workers it ran out of memory on "enable NAT").
 - Agent memory leak under connection churn (IPFIX collector, reused 5-tuples); it drove the
   first soak to memory exhaustion and a VPP abort.
 - ADR-0058: the agent is capped at 40% of RAM, VPP is last for the OOM killer.

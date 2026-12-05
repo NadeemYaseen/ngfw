@@ -355,9 +355,9 @@ func TestSIDOverrides(t *testing.T) {
 	got := strings.Join(rules, "\n")
 	for _, want := range []string{
 		`alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"ET MALWARE beacon"`, // severity 1, but an alert exception
-		`alert http any any -> any any (msg:"ET MALWARE disabled"`,             // enabled although commented out
-		`drop http any any -> any any (msg:"ET POLICY curl"`,                   // drop by SID (priority 4)
-		`alert tcp any any -> any 23 (msg:"ET POLICY telnet"`,                  // a drop rule kept as alert
+		`alert http any any -> any any (msg:"ET MALWARE disabled"`,               // enabled although commented out
+		`drop http any any -> any any (msg:"ET POLICY curl"`,                     // drop by SID (priority 4)
+		`alert tcp any any -> any 23 (msg:"ET POLICY telnet"`,                    // a drop rule kept as alert
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %s in\n%s", want, got)

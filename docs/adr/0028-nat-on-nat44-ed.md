@@ -113,3 +113,42 @@ Constraints for the implementation, which is deferred behind the customer's requ
    ahead of the own-address preamble, for each forward's public address and port.
 3. Until then, the supported way is split DNS: internal clients resolve the server's name to
    its internal address. The FW-07 known-gap entry stays.
+
+## Addendum 2026-12-05 (later): hairpinning implemented
+
+The constraints above are met as follows:
+
+1. **VPP patch 0004** (`dataplane/patches/`) changes how the nat44-ed inside path, the `in`
+   feature, behaves.
+   - It translates hairpin connections only: TCP or UDP to a static mapping's external address
+     and port (identity mappings excluded), and the replies of hairpin sessions, which are
+     addressed to a NAT address.
+   - Everything else passes untouched. With workers this happens already in the in2out
+     handoff, so other LAN traffic is not handed off.
+   - The reply's source port is restored to the external port.
+   - Gencore uses no classic inside/outside NAT, so nothing else depends on the old behaviour.
+2. **The compiler gives the inside feature to every routed, zoned interface of the default VRF
+   that is not a NAT outside interface,** when a real port forward exists. The server's
+   replies need it on the server's interface too.
+3. **The policy decides hairpin connections in the client's input ACL, ahead of the
+   preamble.**
+   - For each forward, the enabled rules are walked in order for "client zone → zone of the
+     internal address (longest prefix match), destination internal address, internal port".
+   - A matching rule's sources and action are emitted on the public address and external
+     port.
+   - The intra-zone action closes the walk when the zones are the same, otherwise
+     `defaults.inter_zone_action`.
+   - Entries keep the rule's ID as their origin, so hits, deny logging and bandwidth classes
+     attribute them.
+   - Rules with applications cannot be decided before classification. For hairpin
+     connections, a deny with applications blocks them and an allow with applications grants
+     nothing. The warning `dataplane.hairpin_apps` names the rule.
+4. **Limit.** Both legs of a hairpin connection are translated at input, so gdpi sees its two
+   directions as different 5-tuples. Application recognition, IPS steering and download
+   limits are partial for hairpin connections, while firewall and NAT are exact. Split DNS
+   stays the recommendation where that matters (guide 7.4). The FW-08 session engine removes
+   this.
+
+Verified on the dev VPP with 0 and 2 workers: the FW-07 hairpin case (to its own forwarded
+port, remapped 8080 → 5002), hairpin denied when the client zone is not allowed, and
+masquerade traffic untranslated on LAN input (packet trace). The whole live suite passes.

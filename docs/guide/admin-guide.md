@@ -644,9 +644,17 @@ direction and how many per-user or per-client budgets are in use.
   this rule.
 - **Destination NAT (port forward)**: publish an internal server, for example WAN TCP 443 to
   192.168.10.20:443. You also need a firewall rule *from wan to lan* allowing that traffic.
-- **Reaching a port forward from inside.** A LAN client cannot yet reach a forwarded server by the
-  public address (hairpin NAT). Give internal clients the server's internal address instead,
-  usually through DNS: the internal name of the server resolves to 192.168.10.20.
+- **Reaching a port forward from inside (hairpin NAT).** A LAN client can reach a forwarded
+  server by the public address, for example when the server's public name resolves to the WAN
+  address everywhere.
+  - The firewall decides such a connection like the connection it becomes. A client in *lan*
+    reaching 192.168.10.20:443 needs a rule *from lan to* the server's zone that allows it,
+    not only the *wan* rule.
+  - The server sees the WAN address as the source, not the client's address.
+  - Application recognition, IPS inspection and bandwidth limits treat the two directions of
+    such a connection separately, so they are partial for it. Internal DNS that gives inside
+    clients the internal address avoids the detour and keeps them complete.
+  - IPv4 TCP and UDP only.
 
 ![NAT rules](img/10-nat.png)
 

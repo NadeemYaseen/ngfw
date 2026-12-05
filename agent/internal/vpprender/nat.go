@@ -169,10 +169,106 @@ func compileNAT(c *fwCompiler) {
 			}
 		}
 	}
+	// Hairpinning (ADR-0028 addendum 2026-12-05): with a port forward, every routed interface
+	// of the default VRF that is not a NAT outside interface gets the inside feature, so a host
+	// there reaches the forward by its public address, and the server's replies (on its own
+	// interface) are translated back. VPP patch 0004 limits the inside path to such connections;
+	// the firewall decides them in the client's input ACL (hairpinPieces).
+	forwards := false
+	for _, m := range nat.Statics {
+		forwards = forwards || !m.Identity
+	}
+	if forwards {
+		for _, n := range st.ordered() {
+			i := st.Interfaces[n]
+			if nat.Outputs[n] || i.l2() || i.Table != 0 || c.zoneOf[n] == "" {
+				continue
+			}
+			nat.Inside[n] = true
+		}
+	}
 	if nat.used() {
 		nat.Enabled, nat.Forwarding = true, true
 	}
 	st.NAT = nat
+}
+
+// hairpinPieces decides hairpin connections in the input ACL of an inside interface, ahead of
+// the preamble (which admits anything addressed to the appliance, so also a forward's public
+// address). Each port forward is decided as the connection it becomes: from this interface's
+// zone to the zone of the internal address, to the internal address and port (ADR-0028 §1).
+// The decision is emitted on the public address and port, which is what the ACL sees: it runs
+// before nat44-ed translates. Rules with applications cannot be decided before classification
+// and gdpi sees the two directions of a hairpin connection as different flows, so for hairpin
+// connections a deny with applications blocks and an allow with applications grants nothing.
+func (c *fwCompiler) hairpinPieces(i Interface, zone string) []aclPiece {
+	if !c.st.NAT.Inside[i.Name] {
+		return nil
+	}
+	var out []aclPiece
+	for _, tag := range sortedKeys(c.st.NAT.Statics) {
+		m := c.st.NAT.Statics[tag]
+		if m.Identity || !m.Local.Is4() {
+			continue
+		}
+		to := c.zoneOfAddr(i.Table, m.Local)
+		public := []netip.Prefix{netip.PrefixFrom(m.External, 32)}
+		for k := range c.pol.Rules {
+			r := &c.pol.Rules[k]
+			if !r.Enabled || !inZones(r.From, zone) || !inZones(r.To, to) {
+				continue
+			}
+			if !slices.ContainsFunc(c.addresses(r.Dst), func(p netip.Prefix) bool { return p.Contains(m.Local) }) {
+				continue
+			}
+			var svcs []service
+			for _, sv := range c.services(r.Services) {
+				if (sv.proto == 0 || sv.proto == m.Proto) && sv.dstPort.First <= m.LocalPort && m.LocalPort <= sv.dstPort.Last {
+					svcs = append(svcs, service{proto: m.Proto, srcPort: sv.srcPort, dstPort: PortRange{m.ExternalPort, m.ExternalPort}})
+				}
+			}
+			if len(svcs) == 0 {
+				continue
+			}
+			src := c.addresses(r.Src)
+			if len(r.Users) > 0 {
+				if src = intersect(src, c.userPrefixes(r.Users)); len(src) == 0 {
+					continue
+				}
+			}
+			act := actionOf(r.Action)
+			if len(r.Apps) > 0 {
+				c.probs = append(c.probs, warning(fmt.Sprintf("/policy/rules/%d", k), "dataplane.hairpin_apps",
+					"rule %q names applications and matches hosts in zone %q reaching the port forward %s:%d by its public address: for those connections it %s",
+					r.Name, zoneName(zone), m.External, m.ExternalPort, map[bool]string{true: "denies every application", false: "grants nothing"}[act == ACLDeny]))
+				if act != ACLDeny {
+					continue
+				}
+			}
+			out = append(out, aclPiece{origin: r.ID, rules: emit(nil, act, src, public, svcs)})
+		}
+		svc := []service{{proto: m.Proto, srcPort: AnyPort, dstPort: PortRange{m.ExternalPort, m.ExternalPort}}}
+		if zone != "" && zone == to {
+			intra := ACLReflect
+			if a := c.zones[zone].IntraZoneAction; a != "" {
+				intra = actionOf(a)
+			}
+			out = append(out, aclPiece{origin: OriginIntra + zone, rules: emit(nil, intra, []netip.Prefix{all4}, public, svc)})
+		} else {
+			out = append(out, aclPiece{origin: OriginDefault, rules: emit(nil, actionOf(c.pol.Defaults.InterZoneAction), []netip.Prefix{all4}, public, svc)})
+		}
+	}
+	return out
+}
+
+// zoneOfAddr is the zone whose address set (ADR-0027 §2) holds a in a table; "" when none.
+func (c *fwCompiler) zoneOfAddr(table uint32, a netip.Addr) string {
+	for _, z := range sortedKeys(c.sets[table]) {
+		if slices.ContainsFunc(c.sets[table][z], func(p netip.Prefix) bool { return p.Contains(a) }) {
+			return z
+		}
+	}
+	return ""
 }
 
 func (c *fwCompiler) compileDNAT(nat *NAT, k int, r policy.NATRule, ifacesOf func(string) []string, fail func(string, string, ...any)) {

@@ -133,6 +133,7 @@ type NATKind string
 // nat44-ed object kinds, in the order they are added (ADR-0028 §6).
 const (
 	NATOutput NATKind = "output"  // output feature on Interface
+	NATInside NATKind = "inside"  // inside feature on Interface (hairpinning)
 	NATIfAddr NATKind = "if-addr" // Interface's address in the pool
 	NATPool   NATKind = "pool"    // Address in the pool
 	NATStatic NATKind = "static"  // static mapping Tag
@@ -163,6 +164,9 @@ func natObjects(n NAT) []NATObject {
 	var out []NATObject
 	for _, i := range sortedKeys(n.Outputs) {
 		out = append(out, NATObject{Kind: NATOutput, Interface: i})
+	}
+	for _, i := range sortedKeys(n.Inside) {
+		out = append(out, NATObject{Kind: NATInside, Interface: i})
 	}
 	for _, i := range sortedKeys(n.IfAddrs) {
 		out = append(out, NATObject{Kind: NATIfAddr, Interface: i})
