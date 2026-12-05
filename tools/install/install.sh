@@ -377,6 +377,8 @@ EOF
 mkdir -p /var/log/vpp /etc/systemd/system/vpp.service.d
 cat > /etc/systemd/system/vpp.service.d/10-gencore-netns.conf <<'EOF'
 [Service]
+# The data plane is the last process the OOM killer picks (ADR-0058).
+OOMScoreAdjust=-900
 ExecStartPre=-/usr/bin/ip netns add dataplane
 # Services in the namespace (DNS resolver, DHCP server) bind loopback addresses too.
 ExecStartPre=/usr/bin/ip netns exec dataplane ip link set lo up
@@ -547,6 +549,9 @@ ExecStart=/usr/local/bin/gencore-agent -config /etc/gencore/agent.json
 Restart=on-failure
 # A helper killed by the OOM killer (suricata -T) must not stop the agent.
 OOMPolicy=continue
+# The control plane must not starve the data plane (ADR-0058): a leak gets the agent killed and
+# restarted, not VPP's workers stalled. Its helpers (suricata -T) share this budget.
+MemoryMax=40%
 
 [Install]
 WantedBy=multi-user.target

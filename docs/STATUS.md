@@ -12,7 +12,7 @@ Update at the end of every working session. Newest entry first.
   appliance are in place: network (interfaces, VLANs, bonds, bridges, static and dynamic
   routing with BFD, DHCP, DNS, WireGuard and IPsec), firewall (zones, objects, schedules, NAT,
   application control, protection), IDS/IPS, visibility, notifications, diagnostics.
-  ADRs 0001–0057.
+  ADRs 0001–0058.
 - **FW-07 conformance suite** (`make conformance`): real traffic through VPP with a probe tool
   in the test hosts. It found and fixed a defect: ICMP errors about allowed flows were dropped,
   breaking path-MTU discovery (critical for the customer's PPPoE WAN), traceroute and
@@ -71,6 +71,11 @@ Update at the end of every working session. Newest entry first.
   `sweep` removed only the newest id, so the old ids pinned the context forever. Fixed
   (old id unindexed, its app metadata dropped); test `TestContextTableTupleReuse`.
 - Support bundle: `agent/heap.pprof` and `agent/goroutines.txt`.
+- The soak's report (results/soak-20261204T231903Z on the lab host): agent RSS reached 1.35 GB,
+  available memory 0 MB for 30 min, then **VPP aborted** ("worker thread deadlock" from a
+  barrier in gdpi's expiry process: workers stalled on page faults under memory pressure, no
+  swap). **ADR-0058:** agent `MemoryMax=40%` with a Go soft limit of half of it, VPP
+  `OOMScoreAdjust=-900`; a leak now restarts the agent, not the data plane.
 
 ### 2026-12-05 — DP-08 bandwidth limits and DSCP marking (Claude)
 
