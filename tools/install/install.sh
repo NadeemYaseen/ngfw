@@ -144,15 +144,18 @@ if [ "$mode" = upgrade ]; then
     etc/systemd/system/kea-dhcp4-server.service.d etc/systemd/system/unbound.service.d \
     etc/systemd/system/frr.service.d etc/clickhouse-server/config.d/gencore.xml usr/lib/gencore \
     etc/default/grub.d/90-gencore-isolation.cfg etc/sysctl.d/80-vpp.conf \
-    etc/systemd/system/gencore-hugepages.service; do
+    etc/systemd/system/gencore-hugepages.service etc/systemd/system/gencore-capd.service; do
     if [ -e "/$f" ]; then keep+=("$f"); else absent+=("$f"); fi
   done
   for f in /etc/systemd/system/gencore-*.service /etc/systemd/system/gencore-*.timer; do
-    [ -e "$f" ] && [ "$f" != /etc/systemd/system/gencore-hugepages.service ] && keep+=("${f#/}")
+    case "$f" in */gencore-hugepages.service | */gencore-capd.service) continue ;; esac
+    [ -e "$f" ] && keep+=("${f#/}")
   done
   printf '%s\n' "${absent[@]}" > "$snap/absent"
-  # The telemetry spool and downloaded rulesets are caches; sockets cannot be archived.
+  # The telemetry spool and downloaded rulesets are caches, packet captures too large (the
+  # rollback moves all three back); sockets cannot be archived.
   tar -C / --exclude=var/lib/gencore-agent/telemetry --exclude=var/lib/gencore-agent/rulesets \
+    --exclude=var/lib/gencore-agent/captures \
     --exclude='*.sock' -czpf "$snap/files.tar.gz" "${keep[@]}" || die "cannot snapshot the installation into $snap"
   dpkg-query -W -f '${Package}=${Version}\n' | grep -E '^(vpp|libvppinfra|gencore-)' > "$snap/packages" || true
   echo "$old_version" > "$snap/version"
@@ -560,6 +563,25 @@ MemoryMax=40%
 [Install]
 WantedBy=multi-user.target
 EOF
+# Packet capture writer: drains gdpi's capture rings into pcapng files (ADR-0060). Idle until a
+# rule has a capture profile.
+cat > /etc/systemd/system/gencore-capd.service <<'EOF'
+[Unit]
+Description=Gencore packet capture writer (ADR-0060)
+After=vpp.service
+
+[Service]
+ExecStart=/usr/local/bin/gencore-agent capd -config /etc/gencore/agent.json
+Restart=always
+RestartSec=2
+# Writing captures must not compete with the data plane or the agent (ADR-0060 §5).
+MemoryMax=256M
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target
+EOF
 # Country data (DB-IP Lite, CC BY 4.0) for country address objects and flow enrichment;
 # refreshed monthly. Without Internet access the installation continues without it.
 cat > /etc/systemd/system/gencore-geoip-update.service <<'UNIT'
@@ -593,7 +615,8 @@ if [ ! -s /var/lib/gencore/geoip/dbip-country-lite.csv.gz ]; then
   fi
 fi
 systemctl enable gencore-agent >/dev/null 2>&1
-systemctl restart gencore-agent
+systemctl enable gencore-capd >/dev/null 2>&1
+systemctl restart gencore-agent gencore-capd
 for _ in $(seq 60); do curl -sf http://127.0.0.1:9090/healthz >/dev/null && break; sleep 1; done
 curl -sf http://127.0.0.1:9090/healthz >/dev/null || die "the agent is not healthy: journalctl -u gencore-agent"
 port=${MGMT_LISTEN##*:}

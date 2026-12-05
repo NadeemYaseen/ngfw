@@ -43,6 +43,8 @@ type QoSClass struct {
 	DownKbps uint32
 	// Priority is the shaper tin of the class's packets (ADR-0059), NoPriority: none.
 	Priority uint8
+	// Capture is the capture profile of the class's flows (ADR-0060), NoCapture: none.
+	Capture uint8
 }
 
 // QoS is gdpi's QoS state.
@@ -90,8 +92,8 @@ func (q QoS) used() bool { return len(q.Classes) > 0 }
 // qosOf returns the class a rule asks for and the key that identifies it: a per-rule profile
 // is one budget per rule, so its key includes the rule; per-user and per-client profiles are
 // shared by the rules that use them (a user has one budget per profile).
-func qosOf(r policy.Rule, profiles map[string]policy.BandwidthProfile) (string, QoSClass, bool) {
-	c := QoSClass{Per: QoSPerRule, DSCP: NoDSCP, Priority: NoPriority}
+func qosOf(r policy.Rule, profiles map[string]policy.BandwidthProfile, captures map[string]uint8) (string, QoSClass, bool) {
+	c := QoSClass{Per: QoSPerRule, DSCP: NoDSCP, Priority: NoPriority, Capture: NoCapture}
 	key := ""
 	switch {
 	case r.BandwidthProfile != "":
@@ -129,6 +131,13 @@ func qosOf(r policy.Rule, profiles map[string]policy.BandwidthProfile) (string, 
 			c.Name = "priority " + string(r.Priority)
 		}
 	}
+	if i, ok := captures[r.CaptureProfile]; ok && r.CaptureProfile != "" {
+		c.Capture = i
+		key += "/capture:" + r.CaptureProfile
+		if c.Name == "" {
+			c.Name = "capture " + r.CaptureProfile
+		}
+	}
 	if len(c.Name) > 63 { // gdpi keeps 63 bytes (string[64]); names are ASCII
 		c.Name = c.Name[:63]
 	}
@@ -147,6 +156,7 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) 
 	for _, p := range cfg.Policy.BandwidthProfiles {
 		profiles[p.Name] = p
 	}
+	captures := CaptureProfileIndex(cfg)
 	byKey := map[string]QoSClass{}
 	ruleKey := map[string]string{}
 	var probs appconfig.Problems
@@ -155,7 +165,7 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) 
 		if !r.Enabled || r.Action != policy.ActionAllow {
 			continue
 		}
-		key, c, ok := qosOf(r, profiles)
+		key, c, ok := qosOf(r, profiles, captures)
 		if !ok {
 			continue
 		}
@@ -168,7 +178,7 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) 
 	if len(st.DPI) == 0 {
 		for _, k := range limited {
 			probs = append(probs, warning(fmt.Sprintf("/policy/rules/%d", k), "dataplane.not_enforced",
-				"rule %q: bandwidth limits, DSCP marking and priority need DPI (security.dpi), which is off: they have no effect", cfg.Policy.Rules[k].Name))
+				"rule %q: bandwidth limits, DSCP marking, priority and capture need DPI (security.dpi), which is off: they have no effect", cfg.Policy.Rules[k].Name))
 		}
 		return probs
 	}

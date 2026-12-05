@@ -9,6 +9,7 @@ import (
 
 	"github.com/gencore/ngfw/agent/internal/auth"
 	"github.com/gencore/ngfw/agent/internal/secrets"
+	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/openapi"
 )
 
@@ -128,5 +129,30 @@ func TestBackupRestoreSubcommands(t *testing.T) {
 	}
 	if code := run([]string{"restore", "-config", cfg2, out}, stdout, stderr); code != 1 {
 		t.Fatalf("restore without passphrase exit %d", code)
+	}
+}
+
+// An unknown subcommand is an error, not a second agent (a newer release's unit after a rollback).
+func TestUnknownCommandDoesNotStartTheAgent(t *testing.T) {
+	stdout, stderr := captureFile(t), captureFile(t)
+	if code := run([]string{"no-such-command", "-config", "/nonexistent.json"}, stdout, stderr); code != exitConfig {
+		t.Fatalf("exit %d: %s", code, readAll(t, stderr))
+	}
+	if !strings.Contains(readAll(t, stderr), `unknown command "no-such-command"`) {
+		t.Fatal(readAll(t, stderr))
+	}
+}
+
+// capd.json carries the profiles by the index gdpi uses, their daily limits and the interface
+// names.
+func TestCapdConfig(t *testing.T) {
+	c := &appconfig.Config{}
+	c.Security.CaptureProfiles = []appconfig.CaptureProfile{{Name: "z", MaxMBPerDay: 5}, {Name: "a"}}
+	c.Security.CaptureDiskPercent = 30
+	c.Telemetry.Retention.CapturesDays = 3
+	got := capdConfig(c, func(i uint32) string { return map[uint32]string{1: "wan"}[i] }, []uint32{1, 2})
+	if got.Profiles["0"].Name != "a" || got.Profiles["1"].Name != "z" || got.Profiles["1"].MaxMBPerDay != 5 ||
+		got.Interfaces["1"] != "wan" || len(got.Interfaces) != 1 || got.Days != 3 || got.DiskPercent != 30 {
+		t.Fatalf("%+v", got)
 	}
 }

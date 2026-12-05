@@ -21,6 +21,8 @@
 
 #include <ndpi/ndpi_api.h>
 
+#include <gdpi/capture.h>
+
 #define GDPI_DEFAULT_MAX_PACKETS     32
 #define GDPI_DEFAULT_IDLE_TIMEOUT    120.0
 #define GDPI_DEFAULT_FLOWS_PER_THREAD (64 << 10)
@@ -51,6 +53,12 @@
 #define GDPI_QOS_MAX_BUCKETS (64 << 10)
 #define GDPI_QOS_NO_DSCP     0xff
 #define GDPI_QOS_NO_PRIORITY 0xff
+/* Capture (ADR-0060). */
+#define GDPI_CAP_NONE		    0xff
+#define GDPI_CAP_MAX_PROFILES	    64
+#define GDPI_CAP_POST_PACKETS	    10000 /* captured after an alert, per flow */
+#define GDPI_CAP_DEFAULT_RING_MB   16
+#define GDPI_CAP_DEFAULT_WINDOW_MB 16
 /* gshape reads a class's priority from the buffer (ADR-0059): the same value as gshape.h. */
 #define GDPI_GSHAPE_QOS_SOURCE 0xa5
 #define GDPI_QOS_IDLE	     300.0 /* a per-user or per-client budget unused this long is freed */
@@ -85,6 +93,7 @@ typedef struct
   u16 qos_class;   /* the rule's QoS class (ADR-0057), GDPI_QOS_NONE */
   u32 qos_bucket;  /* its budget, ~0 = not resolved yet (or none available) */
   u32 qos_gen;	   /* gdpi_main_t.qos_gen when qos_bucket was resolved */
+  u32 cap_post;	   /* packets still captured after an alert (ADR-0060) */
   struct ndpi_flow_struct *nf; /* nDPI state while classifying; NULL when done */
   char host[GDPI_HOST_LEN]; /* SNI / HTTP host / DNS query, NUL-terminated */
 } gdpi_flow_t;
@@ -100,7 +109,19 @@ typedef struct
   /* Tokens this thread leased from each budget, by bucket * 2 + direction (ADR-0057 §4). */
   f64 *qos_lease;
   u64 qos_no_budget; /* flows not limited: the budget pool was full */
+  /* Capture window (ADR-0060): bytes written and freed since it was made. */
+  u8 *cap_window;
+  u64 cap_wh, cap_wt;
+  u64 cap_window_written, cap_alerts;
 } gdpi_per_thread_t;
+
+/* A capture profile (ADR-0060). */
+typedef struct
+{
+  u8 in_use;
+  u8 on_alert;
+  u16 snaplen;
+} gdpi_cap_profile_t;
 
 /* A QoS class (ADR-0057): the limits and marking of one bandwidth profile and DSCP pair.
  * Direction 0 is upload (from the flow's initiator), 1 download. */
@@ -110,6 +131,7 @@ typedef struct
   u8 per;  /* GDPI_QOS_PER_* */
   u8 dscp; /* GDPI_QOS_NO_DSCP: not marked */
   u8 priority; /* gshape tin, GDPI_QOS_NO_PRIORITY: none */
+  u8 capture;  /* capture profile, GDPI_CAP_NONE: none (ADR-0060) */
   u32 kbps[2];
   f64 rate[2];	/* bytes per second; 0 unlimited */
   f64 burst[2]; /* bucket depth, bytes */
@@ -204,6 +226,15 @@ typedef struct
   u8 qos_ready;
   vlib_combined_counter_main_t qos_passed[2], qos_dropped[2]; /* by class, per direction */
 
+  /* Capture (ADR-0060). */
+  gdpi_cap_profile_t *cap_profiles;
+  u8 cap_enabled;
+  u8 *cap_shm;
+  uword cap_shm_size;
+  gdpi_cap_file_hdr_t *cap_hdr;
+  u64 cap_window_size;
+  u32 cap_ring_mb, cap_window_mb;
+
   vlib_main_t *vlib_main;
   vnet_main_t *vnet_main;
   u16 msg_id_base;
@@ -268,8 +299,20 @@ int gdpi_point_set (gdpi_ips_t **v, u32 sw_if_index, int is_output, int is_add, 
 		    clib_error_t **err);
 
 /* qos.c (ADR-0057). */
-int gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u8 priority, u32 up_kbps,
-			u32 down_kbps, const char *name, clib_error_t **err);
+int gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u8 priority,
+			u8 capture, u32 up_kbps, u32 down_kbps, const char *name, clib_error_t **err);
+
+/* capture.c (ADR-0060). */
+clib_error_t *gdpi_capture_enable (gdpi_main_t *gm, int enable, u32 ring_mb, u32 window_mb);
+clib_error_t *gdpi_capture_profile_set (gdpi_main_t *gm, u32 index, int is_add, u16 snaplen,
+					u8 on_alert);
+void gdpi_capture_packet (vlib_main_t *vm, gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f,
+			  u32 flow_index, vlib_buffer_t *b, u32 l3, u16 len, u8 is_output, u8 dir);
+void gdpi_capture_flow (gdpi_main_t *gm, ip4_address_t src, ip4_address_t dst, u16 sport, u16 dport,
+			u8 proto, u8 *found, u8 *captured, u32 *window_packets, u64 *session_id);
+void gdpi_capture_counters (gdpi_main_t *gm, u64 *records, u64 *dropped, u64 *window_written,
+			    u64 *alerts);
+void gdpi_show_capture (vlib_main_t *vm, gdpi_main_t *gm);
 int gdpi_qos_acl_set (gdpi_main_t *gm, u32 acl_index, u16 *classes, clib_error_t **err);
 int gdpi_qos_point_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
 			clib_error_t **err);

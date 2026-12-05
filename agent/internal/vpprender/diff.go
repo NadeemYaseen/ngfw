@@ -13,69 +13,72 @@ type OpKind string
 
 // Operation kinds, listed in the order Diff emits them (ADR-0026 §1).
 const (
-	OpDelRoute     OpKind = "del-route"
-	OpDelFlowprobe OpKind = "del-flowprobe"
-	OpDelAppPolicy OpKind = "del-app-policy"
-	OpDelAppRule   OpKind = "del-app-rule"
-	OpDelDPI       OpKind = "del-dpi"
-	OpDelMirror    OpKind = "del-mirror"
-	OpDelIDS       OpKind = "del-ids"
-	OpDelIPS       OpKind = "del-ips"
-	OpDelExport    OpKind = "del-export"
-	OpDelNAT       OpKind = "del-nat"
-	OpDelLCP       OpKind = "del-lcp"
-	OpDelAddress   OpKind = "del-address"
-	OpDelInterface OpKind = "del-interface"
-	OpAddTable     OpKind = "add-table"
-	OpSetACL       OpKind = "set-acl"
-	OpAddInterface OpKind = "add-interface"
-	OpBindACL      OpKind = "bind-acl"
-	OpSetInterface OpKind = "set-interface"
-	OpAddLCP       OpKind = "add-lcp"
-	OpAddAddress   OpKind = "add-address"
-	OpEnableNAT    OpKind = "enable-nat"
-	OpNATLogging   OpKind = "nat-logging"
-	OpNATForward   OpKind = "nat-forwarding"
-	OpSetURPF      OpKind = "set-urpf"
-	OpSetCoPP      OpKind = "set-copp"
-	OpUnnumbered   OpKind = "set-unnumbered"
-	OpSetMSS       OpKind = "set-mss-clamp"
-	OpAddIKE       OpKind = "add-ike-profile"
-	OpDelIKE       OpKind = "del-ike-profile"
-	OpInitiateIKE  OpKind = "initiate-ike"
-	OpAddWGPeer    OpKind = "add-wg-peer"
-	OpDelWGPeer    OpKind = "del-wg-peer"
-	OpAddNAT       OpKind = "add-nat"
-	OpAddExport    OpKind = "add-export"
-	OpFlowParams   OpKind = "flow-params"
-	OpAddFlowprobe OpKind = "add-flowprobe"
-	OpAddDPI       OpKind = "add-dpi"
-	OpSetAppRule   OpKind = "set-app-rule"
-	OpSetAppPolicy OpKind = "set-app-policy"
-	OpAddIDS       OpKind = "add-ids"
-	OpAddMirror    OpKind = "add-mirror"
-	OpAddIPS       OpKind = "add-ips"
-	OpSetSteer     OpKind = "set-steer"
-	OpSetIPSFail   OpKind = "set-ips-fail"
-	OpSetIPSPolicy OpKind = "set-ips-policy"
-	OpDelIPSPolicy OpKind = "del-ips-policy"
-	OpSetQoSClass  OpKind = "set-qos-class"
-	OpDelQoSClass  OpKind = "del-qos-class"
-	OpSetQoSACL    OpKind = "set-qos-acl"
-	OpDelQoSACL    OpKind = "del-qos-acl"
-	OpSetQoSPoint  OpKind = "set-qos-point"
-	OpDelQoSPoint  OpKind = "del-qos-point"
-	OpSetQoSUsers  OpKind = "set-qos-users"
-	OpSetShaper    OpKind = "set-shaper"
-	OpDelShaper    OpKind = "del-shaper"
-	OpSetDenyLog   OpKind = "set-deny-log"
-	OpDelDenyLog   OpKind = "del-deny-log"
-	OpDenyLogOn    OpKind = "deny-log-enable"
-	OpAddRoute     OpKind = "add-route"
-	OpDelACL       OpKind = "del-acl"
-	OpDelTable     OpKind = "del-table"
-	OpAddPPPoECP   OpKind = "add-pppoe-control"
-	OpDelPPPoECP   OpKind = "del-pppoe-control"
+	OpDelRoute          OpKind = "del-route"
+	OpDelFlowprobe      OpKind = "del-flowprobe"
+	OpDelAppPolicy      OpKind = "del-app-policy"
+	OpDelAppRule        OpKind = "del-app-rule"
+	OpDelDPI            OpKind = "del-dpi"
+	OpDelMirror         OpKind = "del-mirror"
+	OpDelIDS            OpKind = "del-ids"
+	OpDelIPS            OpKind = "del-ips"
+	OpDelExport         OpKind = "del-export"
+	OpDelNAT            OpKind = "del-nat"
+	OpDelLCP            OpKind = "del-lcp"
+	OpDelAddress        OpKind = "del-address"
+	OpDelInterface      OpKind = "del-interface"
+	OpAddTable          OpKind = "add-table"
+	OpSetACL            OpKind = "set-acl"
+	OpAddInterface      OpKind = "add-interface"
+	OpBindACL           OpKind = "bind-acl"
+	OpSetInterface      OpKind = "set-interface"
+	OpAddLCP            OpKind = "add-lcp"
+	OpAddAddress        OpKind = "add-address"
+	OpEnableNAT         OpKind = "enable-nat"
+	OpNATLogging        OpKind = "nat-logging"
+	OpNATForward        OpKind = "nat-forwarding"
+	OpSetURPF           OpKind = "set-urpf"
+	OpSetCoPP           OpKind = "set-copp"
+	OpUnnumbered        OpKind = "set-unnumbered"
+	OpSetMSS            OpKind = "set-mss-clamp"
+	OpAddIKE            OpKind = "add-ike-profile"
+	OpDelIKE            OpKind = "del-ike-profile"
+	OpInitiateIKE       OpKind = "initiate-ike"
+	OpAddWGPeer         OpKind = "add-wg-peer"
+	OpDelWGPeer         OpKind = "del-wg-peer"
+	OpAddNAT            OpKind = "add-nat"
+	OpAddExport         OpKind = "add-export"
+	OpFlowParams        OpKind = "flow-params"
+	OpAddFlowprobe      OpKind = "add-flowprobe"
+	OpAddDPI            OpKind = "add-dpi"
+	OpSetAppRule        OpKind = "set-app-rule"
+	OpSetAppPolicy      OpKind = "set-app-policy"
+	OpAddIDS            OpKind = "add-ids"
+	OpAddMirror         OpKind = "add-mirror"
+	OpAddIPS            OpKind = "add-ips"
+	OpSetSteer          OpKind = "set-steer"
+	OpSetIPSFail        OpKind = "set-ips-fail"
+	OpSetIPSPolicy      OpKind = "set-ips-policy"
+	OpDelIPSPolicy      OpKind = "del-ips-policy"
+	OpSetQoSClass       OpKind = "set-qos-class"
+	OpDelQoSClass       OpKind = "del-qos-class"
+	OpSetQoSACL         OpKind = "set-qos-acl"
+	OpDelQoSACL         OpKind = "del-qos-acl"
+	OpSetQoSPoint       OpKind = "set-qos-point"
+	OpDelQoSPoint       OpKind = "del-qos-point"
+	OpSetQoSUsers       OpKind = "set-qos-users"
+	OpSetShaper         OpKind = "set-shaper"
+	OpCaptureOn         OpKind = "capture-enable"
+	OpSetCaptureProfile OpKind = "set-capture-profile"
+	OpDelCaptureProfile OpKind = "del-capture-profile"
+	OpDelShaper         OpKind = "del-shaper"
+	OpSetDenyLog        OpKind = "set-deny-log"
+	OpDelDenyLog        OpKind = "del-deny-log"
+	OpDenyLogOn         OpKind = "deny-log-enable"
+	OpAddRoute          OpKind = "add-route"
+	OpDelACL            OpKind = "del-acl"
+	OpDelTable          OpKind = "del-table"
+	OpAddPPPoECP        OpKind = "add-pppoe-control"
+	OpDelPPPoECP        OpKind = "del-pppoe-control"
 )
 
 // Op is one change. Interface holds the full desired (or, for deletes, observed) interface.
@@ -130,6 +133,11 @@ type Op struct {
 	// ShaperKey and Shaper are the direction and rate of OpSetShaper and OpDelShaper (ADR-0059).
 	ShaperKey ShaperKey
 	Shaper    Shaper
+	// Capture holds the sizes of OpCaptureOn (with On); CaptureIndex and CaptureProfile the
+	// profile of OpSetCaptureProfile and OpDelCaptureProfile (ADR-0060).
+	Capture        Capture
+	CaptureIndex   uint8
+	CaptureProfile CaptureProfile
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -239,6 +247,10 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s %d", o.Kind, o.Interface.Name, o.Interface.MSS)
 	case OpSetShaper, OpDelShaper:
 		return fmt.Sprintf("%s %s %d kbit/s overhead %d", o.Kind, o.ShaperKey, o.Shaper.Kbps, o.Shaper.Overhead)
+	case OpCaptureOn:
+		return fmt.Sprintf("%s %t ring %d MB window %d MB", o.Kind, o.On, o.Capture.RingMB, o.Capture.WindowMB)
+	case OpSetCaptureProfile, OpDelCaptureProfile:
+		return fmt.Sprintf("%s %d snaplen %d on-alert %t", o.Kind, o.CaptureIndex, o.CaptureProfile.Snaplen, o.CaptureProfile.OnAlert)
 	case OpUnnumbered:
 		return fmt.Sprintf("%s %s from %q", o.Kind, o.Interface.Name, o.Interface.Unnumbered)
 	case OpSetURPF:
@@ -419,6 +431,10 @@ func Diff(cur, want *State) []Op {
 				add(Op{Kind: OpDelShaper, ShaperKey: k, Shaper: cur.Shapers[k], Interface: cur.Interfaces[k.Interface]})
 			}
 		}
+	}
+	// 1d. Capture off when no rule captures any more (ADR-0060); the rings go with it.
+	if !cur.NoDPI && !cur.NoCapture && cur.Capture.Enabled && !want.Capture.Enabled {
+		add(Op{Kind: OpCaptureOn, On: false})
 	}
 	// 1d. QoS (ADR-0057): points of interfaces that go away or change, and the class maps of
 	// ACLs no longer wanted, before the ACLs are deleted (11): a lookup context holds its ACL,
@@ -707,6 +723,22 @@ func Diff(cur, want *State) []Op {
 	}
 	// 9d'''. QoS (ADR-0057): classes, then the maps that refer to them and to the 5b ACLs, then
 	// the points (gdpi on), the user map, and the classes no longer used.
+	// Capture (ADR-0060): the rings once gdpi runs (9d), then the profiles the classes name.
+	if !cur.NoDPI && !cur.NoCapture && want.Capture.Enabled {
+		if !cur.Capture.Enabled || cur.Capture.RingMB != want.Capture.RingMB || cur.Capture.WindowMB != want.Capture.WindowMB {
+			add(Op{Kind: OpCaptureOn, On: true, Capture: want.Capture})
+		}
+		for _, i := range sortedCaptureProfiles(want.Capture.Profiles) {
+			if c, ok := cur.Capture.Profiles[i]; !ok || c != want.Capture.Profiles[i] {
+				add(Op{Kind: OpSetCaptureProfile, CaptureIndex: i, CaptureProfile: want.Capture.Profiles[i]})
+			}
+		}
+		for _, i := range sortedCaptureProfiles(cur.Capture.Profiles) {
+			if _, ok := want.Capture.Profiles[i]; !ok {
+				add(Op{Kind: OpDelCaptureProfile, CaptureIndex: i, CaptureProfile: cur.Capture.Profiles[i]})
+			}
+		}
+	}
 	if !cur.NoDPI && !cur.NoQoS {
 		for _, i := range sortedQoSClasses(want.QoS.Classes) {
 			if c, ok := cur.QoS.Classes[i]; !ok || c != want.QoS.Classes[i] {

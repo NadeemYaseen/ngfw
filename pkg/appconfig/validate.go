@@ -1094,6 +1094,15 @@ func (v *validator) security() {
 		if p.Snaplen != 0 && (p.Snaplen < 64 || p.Snaplen > 65535) {
 			v.err(pp+"/snaplen", "sec.snaplen", "snaplen out of range 64..65535")
 		}
+		if p.MaxMBPerDay < 0 || p.MaxMBPerDay > 1000000 {
+			v.err(pp+"/max_mb_per_day", "sec.capture_limit", "max_mb_per_day out of range 0..1000000")
+		}
+	}
+	if n := len(v.c.Security.CaptureProfiles); n > MaxCaptureProfiles {
+		v.err(ptr("security", "capture_profiles"), "sec.capture_profiles", "%d capture profiles; at most %d", n, MaxCaptureProfiles)
+	}
+	if d := v.c.Security.CaptureDiskPercent; d != 0 && (d < 1 || d > 80) {
+		v.err(ptr("security", "capture_disk_percent"), "sec.capture_disk_percent", "capture_disk_percent out of range 1..80")
 	}
 	seen = map[string]int{}
 	for i, f := range v.c.Security.Feeds {

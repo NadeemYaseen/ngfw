@@ -88,18 +88,19 @@ type Renderer struct {
 	opts Options
 	log  *slog.Logger
 
-	mu       sync.Mutex // serialises reconciles
-	running  *appconfig.Config
-	status   Status
-	observed atomic.Pointer[map[string]bool]
-	zones    atomic.Pointer[map[string]string]
-	origins  atomic.Pointer[appliedRules]
-	noDPI    atomic.Bool   // warned that DPI is configured but VPP has no gdpi plugin
-	noQoS    atomic.Bool   // warned that rules limit bandwidth but gdpi cannot
-	noGFW    atomic.Bool   // warned that deny logging is configured but VPP has no gfw plugin
-	noShape  atomic.Bool   // warned that shapers are configured but VPP has no gshape plugin
-	gsteer   atomic.Int32  // VPP had gsteer at the last reconcile: 0 not known yet, 1 no, 2 yes
-	capGen   atomic.Uint64 // incremented whenever the IDS capture TAPs are (re)created
+	mu        sync.Mutex // serialises reconciles
+	running   *appconfig.Config
+	status    Status
+	observed  atomic.Pointer[map[string]bool]
+	zones     atomic.Pointer[map[string]string]
+	origins   atomic.Pointer[appliedRules]
+	noDPI     atomic.Bool   // warned that DPI is configured but VPP has no gdpi plugin
+	noQoS     atomic.Bool   // warned that rules limit bandwidth but gdpi cannot
+	noGFW     atomic.Bool   // warned that deny logging is configured but VPP has no gfw plugin
+	noShape   atomic.Bool   // warned that shapers are configured but VPP has no gshape plugin
+	noCapture atomic.Bool   // warned that capture is configured but gdpi cannot capture
+	gsteer    atomic.Int32  // VPP had gsteer at the last reconcile: 0 not known yet, 1 no, 2 yes
+	capGen    atomic.Uint64 // incremented whenever the IDS capture TAPs are (re)created
 
 	opsTotal    prometheus.Counter
 	driftTotal  prometheus.Counter
@@ -251,6 +252,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		lowerIPSPolicy(want, cur.NoDPI)
 		if lowerQoS(want, cur.NoDPI || cur.NoQoS) && !r.noQoS.Swap(true) {
 			r.log.Warn("rules limit bandwidth or mark DSCP, but VPP's gdpi plugin cannot (missing or older than ADR-0057); the rules are enforced without limits")
+		}
+		if lowerCapture(want, cur.NoDPI || cur.NoCapture) && !r.noCapture.Swap(true) {
+			r.log.Warn("rules capture packets, but VPP's gdpi cannot (missing or older than ADR-0060); the rules are enforced without capture")
 		}
 		if lowerShapers(want, cur.NoShape) && !r.noShape.Swap(true) {
 			r.log.Warn("interfaces are shaped (network.shapers), but VPP has no gshape plugin (gencore-vpp-plugin-gshape); traffic is forwarded unshaped")

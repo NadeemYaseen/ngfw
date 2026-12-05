@@ -227,7 +227,7 @@ function ClassTable({ status }: { status: ShapersStatus }) {
       accessor: (r) => `${r.iface} ${r.dir}`,
       cell: (r) => (
         <span className="mono">
-          {r.iface} {t(`shaper.${r.dir}`)}
+          {r.iface} {t(r.dir === 'upload' ? 'shaper.upload' : 'shaper.download')}
         </span>
       ),
     },

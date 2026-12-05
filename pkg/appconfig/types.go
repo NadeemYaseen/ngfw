@@ -456,8 +456,11 @@ type Security struct {
 	// (parking full, no buffers); the default drops it, as an overloaded inline IPS does.
 	IPSFailOpenBusy bool             `json:"ips_fail_open_busy,omitempty" jsonschema:"description=When inline inspection is overloaded: forward traffic uninspected (true) or drop it (false\\, default)"`
 	CaptureProfiles []CaptureProfile `json:"capture_profiles,omitempty"`
-	Feeds           []Feed           `json:"feeds,omitempty"`
-	DPI             DPI              `json:"dpi"`
+	// CaptureDiskPercent bounds the captures' share of their filesystem; the oldest go first
+	// (ADR-0060 §6).
+	CaptureDiskPercent int    `json:"capture_disk_percent,omitempty" jsonschema:"minimum=1,maximum=80,default=20"`
+	Feeds              []Feed `json:"feeds,omitempty"`
+	DPI                DPI    `json:"dpi"`
 	// ControlPlane limits the traffic the data plane hands to the appliance's own services (DNS,
 	// DHCP, routing protocols, VPN key exchange): control-plane policing (FW-06, ADR-0041).
 	ControlPlane ControlPlane `json:"control_plane,omitzero"`
@@ -518,11 +521,17 @@ const MaxIPSProfiles = 64
 
 // CaptureProfile defines what to capture for forensic storage; referenced from policy rules.
 type CaptureProfile struct {
-	Name        string `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
-	Snaplen     int    `json:"snaplen,omitempty" jsonschema:"minimum=64,maximum=65535,default=1600"`
-	OnAlertOnly bool   `json:"on_alert_only,omitempty"`
-	MaxMBPerDay int    `json:"max_mb_per_day,omitempty" jsonschema:"minimum=0"`
+	Name    string `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
+	Snaplen int    `json:"snaplen,omitempty" jsonschema:"minimum=64,maximum=65535,default=1600"`
+	// OnAlertOnly holds a flow's packets in memory and keeps them only when an IDS alert names
+	// the flow, with the packets after it (ADR-0060 §3).
+	OnAlertOnly bool `json:"on_alert_only,omitempty"`
+	// MaxMBPerDay bounds what the profile stores a day (UTC); 0: only the disk share bounds it.
+	MaxMBPerDay int `json:"max_mb_per_day,omitempty" jsonschema:"minimum=0,maximum=1000000"`
 }
+
+// MaxCaptureProfiles is the data plane's limit (gdpi).
+const MaxCaptureProfiles = 64
 
 // Feed is a threat-intelligence or category list source.
 type Feed struct {

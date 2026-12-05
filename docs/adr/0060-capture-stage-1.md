@@ -125,3 +125,45 @@ Customers here expect "download the packets of this alert or this session".
 - Captures hold traffic contents.
   - Access is limited to roles with `capture:read`, and every download is audited.
   - Encryption at rest is SEC-05.
+
+## Addendum: implementation (2026-12-05)
+
+Built as decided, with these refinements:
+
+- **The agent, not capd, sends `capture_index` rows.** A telemetry source of the agent reads each
+  closed segment's summary and pushes one row per session. capd then needs no ClickHouse or
+  Central credentials, and rows go through the agent's buffered, retried pipeline like every
+  other table.
+- **capd's configuration is `capd.json`**, written by the agent into the capture directory when
+  it changes:
+  - the profiles by index, with their daily limits;
+  - the data-plane interface names (for the pcapng interface blocks);
+  - the retention days and the disk share.
+
+  capd reads no appliance configuration of its own.
+- **Profile indexes** are the profiles' positions in name order (at most 64). gdpi, capd and
+  the agent share them.
+- **Segment files**, per segment, in `<data_dir>/captures/<UTC day>/`:
+  - `<start ns>.pcapng`: LINKTYPE_RAW, nanosecond timestamps, direction in `epb_flags`;
+  - `.idx`: 48 bytes per packet (session, offset, time, lengths, initiator 5-tuple, trigger,
+    profile, direction);
+  - `.sum.json`, written on close: the sessions. capd rebuilds a missing one from the index
+    after a crash.
+
+  Listing reads the summaries, and the index of the segment being written.
+- **Counters** (records, drops, alerts, window packets) start again when gdpi makes the rings,
+  as the rings themselves do.
+- **The window scan runs under the worker barrier**, as every gdpi API handler does. It costs one
+  pass over the window's records (16 MB) per alert, and the trigger is limited to 20 alerts a
+  second. Measure on the lab appliance (CAP-01 open item).
+- **Rollback safety.**
+  - The installer records `gencore-capd.service` as absent when updating from a release
+    without it, so a rollback removes the unit.
+  - The agent now refuses an unknown subcommand instead of starting a second agent.
+  - Captures are not part of the update snapshot (too large); a rollback moves them back like
+    the telemetry spool.
+- **Live test** (`TestLiveCapture`, dev VPP, 0 and 2 workers):
+  - a policy-captured TCP exchange: 11 packets, both directions;
+  - an on-alert UDP flow: the 5 packets held in the window plus the 3 after the alert, and
+    nothing of a second flow on the same rule without an alert;
+  - capd's segment exports a pcap that holds the server's answer.

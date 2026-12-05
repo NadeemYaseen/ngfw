@@ -4,6 +4,12 @@
 
 Fixes and additions since 0.0.1, collected as they are made:
 
+- **New: capture profiles.** A rule can keep the packets of the connections it allows, all of
+  them or only those an IDS alert names (with the packets held from before the alert); download
+  them as pcap from **Diagnostics › Captured sessions** or from an alert on the Threats page
+  (guide 8.4). Captures are kept 7 days within a share of the disk, and only operators and
+  administrators can download them (audited). The update adds the service `gencore-capd`.
+
 - **Fixed: upgrades.** A configuration saved by 0.0.1 could not be opened by a later version
   that adds settings; the appliance would not start after the upgrade. Found before any
   release that would have triggered it.

@@ -238,6 +238,17 @@ export interface IPsecConnection {
   interface?: string
 }
 
+/** security.capture_profiles[] (CAP-01, ADR-0060). */
+export interface CaptureProfile {
+  name: string
+  /** Bytes kept of each packet (default 1600). */
+  snaplen?: number
+  /** Keep a flow's packets only when an IDS alert names it, with those after it. */
+  on_alert_only?: boolean
+  /** Most MB the profile stores a day; 0 or absent: only the disk share bounds it. */
+  max_mb_per_day?: number
+}
+
 export interface ApplianceConfig {
   schema_version: number
   system: { hostname: string; [k: string]: unknown }
@@ -253,7 +264,9 @@ export interface ApplianceConfig {
     ips_fail_open_busy?: boolean
     /** Networks (CIDR) alert-driven blocking never blocks (ADR-0054). */
     block_exceptions?: string[]
-    capture_profiles?: Array<{ name: string }>
+    capture_profiles?: CaptureProfile[]
+    /** The captures' share of their filesystem, percent (default 20; ADR-0060). */
+    capture_disk_percent?: number
     /** Control-plane policing (ADR-0041); on by default at 10000 pps. */
     control_plane?: { disabled?: boolean; rate_pps?: number }
     [k: string]: unknown

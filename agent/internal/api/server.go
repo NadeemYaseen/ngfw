@@ -90,6 +90,10 @@ type Options struct {
 	Links func(ctx context.Context) ([]Link, error)
 	// Shapers reports the shaped interfaces and their classes (ADR-0059); nil: unavailable.
 	Shapers func(ctx context.Context) (ShapersStatus, error)
+	// Captures lists and serves captured sessions (CAP-01..04, ADR-0060); nil without a data
+	// plane. CaptureProfileNames numbers the running configuration's capture profiles.
+	Captures            CaptureSource
+	CaptureProfileNames func() map[string]uint8
 	// Bonds reports the live state of the bonds' ports (DP-05); nil: unavailable.
 	Bonds func(ctx context.Context) ([]BondState, error)
 	// Routing reports BGP sessions and OSPF adjacencies (ADR-0048); nil: unavailable.

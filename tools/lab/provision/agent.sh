@@ -132,8 +132,26 @@ MemoryMax=40%
 [Install]
 WantedBy=multi-user.target
 EOF
+cat > /etc/systemd/system/gencore-capd.service <<'EOF'
+[Unit]
+Description=Gencore packet capture writer (ADR-0060)
+After=vpp.service
+
+[Service]
+ExecStart=/usr/local/bin/gencore-agent capd -config /etc/gencore/agent.json
+Restart=always
+RestartSec=2
+# Writing captures must not compete with the data plane or the agent (ADR-0060 §5).
+MemoryMax=256M
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target
+EOF
 systemctl daemon-reload
 systemctl enable --now gencore-agent >/dev/null 2>&1
+systemctl enable --now gencore-capd >/dev/null 2>&1
 for _ in $(seq 30); do curl -sf http://127.0.0.1:9090/healthz >/dev/null && break; sleep 1; done
 curl -sf http://127.0.0.1:9090/healthz >/dev/null || die "agent not healthy; journalctl -u gencore-agent"
 

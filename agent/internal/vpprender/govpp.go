@@ -113,6 +113,17 @@ func (g *GoVPP) Name(idx uint32) string {
 	return g.names[interface_types.InterfaceIndex(idx)]
 }
 
+// Indexes returns the VPP interface indexes the agent owns.
+func (g *GoVPP) Indexes() []uint32 {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	out := make([]uint32, 0, len(g.names))
+	for i := range g.names {
+		out = append(out, uint32(i))
+	}
+	return out
+}
+
 // NewGoVPP binds to a connection and registers the agent's route source. Source ids are not
 // stable across VPP restarts, so call it again after every reconnect.
 func NewGoVPP(ctx context.Context, conn api.Connection) (*GoVPP, error) {
@@ -471,6 +482,13 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpShapers(ctx, st); err != nil {
 		return nil, err
 	}
+	if !st.NoDPI {
+		if err := g.dumpCapture(ctx, st); err != nil {
+			return nil, err
+		}
+	} else {
+		st.NoCapture = true
+	}
 	if err := g.dumpDPI(ctx, st); err != nil {
 		return nil, err
 	}
@@ -731,9 +749,11 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return nil
 	case OpSetShaper, OpDelShaper:
 		return g.setShaper(ctx, op.ShaperKey, op.Shaper, op.Kind == OpDelShaper)
+	case OpCaptureOn, OpSetCaptureProfile, OpDelCaptureProfile:
+		return g.execCapture(ctx, op)
 	case OpSetQoSClass, OpDelQoSClass:
 		c := op.QoSClass
-		req := &gdpi.GdpiQosClassSet{Index: uint32(op.QoSIndex), IsAdd: op.Kind == OpSetQoSClass, Per: c.Per, Dscp: c.DSCP, Priority: c.Priority,
+		req := &gdpi.GdpiQosClassSet{Index: uint32(op.QoSIndex), IsAdd: op.Kind == OpSetQoSClass, Per: c.Per, Dscp: c.DSCP, Priority: c.Priority, Capture: c.Capture,
 			UploadKbps: c.UpKbps, DownloadKbps: c.DownKbps, Name: c.Name}
 		if _, err := gdpi.NewServiceClient(g.conn).GdpiQosClassSet(ctx, req); err != nil {
 			return fmt.Errorf("gdpi qos class %d: %w", op.QoSIndex, err)
@@ -1533,7 +1553,7 @@ func (g *GoVPP) dumpQoS(ctx context.Context, st *State) error {
 		return fmt.Errorf("gdpi_qos_class_dump: %w", err)
 	}
 	for _, d := range cs {
-		st.QoS.Classes[uint16(d.Index)] = QoSClass{Name: d.Name, Per: d.Per, DSCP: d.Dscp, UpKbps: d.UploadKbps, DownKbps: d.DownloadKbps, Priority: d.Priority}
+		st.QoS.Classes[uint16(d.Index)] = QoSClass{Name: d.Name, Per: d.Per, DSCP: d.Dscp, UpKbps: d.UploadKbps, DownKbps: d.DownloadKbps, Priority: d.Priority, Capture: d.Capture}
 	}
 	g.mu.Lock()
 	tagOf := make(map[uint32]string, len(g.acls))

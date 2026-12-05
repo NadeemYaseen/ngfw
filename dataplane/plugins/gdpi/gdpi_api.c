@@ -278,6 +278,101 @@ vl_api_gdpi_flow_block_t_handler (vl_api_gdpi_flow_block_t *mp)
 		}));
 }
 
+/* Capture (ADR-0060). */
+static void
+vl_api_gdpi_capture_enable_t_handler (vl_api_gdpi_capture_enable_t *mp)
+{
+  vl_api_gdpi_capture_enable_reply_t *rmp;
+  int rv = 0;
+  clib_error_t *err =
+    gdpi_capture_enable (&gdpi_main, mp->enable, ntohl (mp->ring_mb), ntohl (mp->window_mb));
+  if (err)
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  REPLY_MACRO (VL_API_GDPI_CAPTURE_ENABLE_REPLY);
+}
+
+static void
+vl_api_gdpi_capture_profile_set_t_handler (vl_api_gdpi_capture_profile_set_t *mp)
+{
+  vl_api_gdpi_capture_profile_set_reply_t *rmp;
+  int rv = 0;
+  clib_error_t *err = gdpi_capture_profile_set (&gdpi_main, mp->index, mp->is_add,
+						ntohs (mp->snaplen), mp->on_alert);
+  if (err)
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  REPLY_MACRO (VL_API_GDPI_CAPTURE_PROFILE_SET_REPLY);
+}
+
+static void
+vl_api_gdpi_capture_profile_dump_t_handler (vl_api_gdpi_capture_profile_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  gdpi_main_t *gm = &gdpi_main;
+  for (u32 i = 0; i < vec_len (gm->cap_profiles); i++)
+    {
+      gdpi_cap_profile_t *p = &gm->cap_profiles[i];
+      if (!p->in_use)
+	continue;
+      vl_api_gdpi_capture_profile_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp));
+      clib_memset (rmp, 0, sizeof (*rmp));
+      rmp->_vl_msg_id = htons (VL_API_GDPI_CAPTURE_PROFILE_DETAILS + gm->msg_id_base);
+      rmp->context = mp->context;
+      rmp->index = i;
+      rmp->snaplen = htons (p->snaplen);
+      rmp->on_alert = p->on_alert;
+      vl_api_send_msg (reg, (u8 *) rmp);
+    }
+}
+
+static void
+vl_api_gdpi_capture_flow_t_handler (vl_api_gdpi_capture_flow_t *mp)
+{
+  vl_api_gdpi_capture_flow_reply_t *rmp;
+  int rv = 0;
+  ip4_address_t src, dst;
+  u8 found, captured;
+  u32 window;
+  u64 session_id;
+  ip4_address_decode (mp->src, &src);
+  ip4_address_decode (mp->dst, &dst);
+  gdpi_capture_flow (&gdpi_main, src, dst, mp->src_port /* network order */, mp->dst_port,
+		     mp->proto, &found, &captured, &window, &session_id);
+  REPLY_MACRO2 (VL_API_GDPI_CAPTURE_FLOW_REPLY, ({
+		  rmp->found = found;
+		  rmp->captured = captured;
+		  rmp->window_packets = htonl (window);
+		  rmp->session_id = clib_host_to_net_u64 (session_id);
+		}));
+}
+
+static void
+vl_api_gdpi_capture_get_t_handler (vl_api_gdpi_capture_get_t *mp)
+{
+  vl_api_gdpi_capture_get_reply_t *rmp;
+  gdpi_main_t *gm = &gdpi_main;
+  int rv = 0;
+  u64 records, dropped, window, alerts;
+  gdpi_capture_counters (gm, &records, &dropped, &window, &alerts);
+  REPLY_MACRO2 (VL_API_GDPI_CAPTURE_GET_REPLY, ({
+		  rmp->enabled = gm->cap_enabled;
+		  rmp->ring_mb = htonl (gm->cap_ring_mb);
+		  rmp->window_mb = htonl (gm->cap_window_mb);
+		  rmp->generation = clib_host_to_net_u64 (gm->cap_enabled ? gm->cap_hdr->generation : 0);
+		  rmp->records = clib_host_to_net_u64 (records);
+		  rmp->dropped = clib_host_to_net_u64 (dropped);
+		  rmp->alerts = clib_host_to_net_u64 (alerts);
+		  rmp->window_packets = clib_host_to_net_u64 (window);
+		}));
+}
+
 static void
 vl_api_gdpi_addr_block_t_handler (vl_api_gdpi_addr_block_t *mp)
 {
@@ -322,7 +417,7 @@ vl_api_gdpi_qos_class_set_t_handler (vl_api_gdpi_qos_class_set_t *mp)
   char name[65];
   clib_memcpy (name, mp->name, 64);
   name[64] = 0;
-  if (gdpi_qos_class_set (&gdpi_main, ntohl (mp->index), mp->is_add, mp->per, mp->dscp, mp->priority,
+  if (gdpi_qos_class_set (&gdpi_main, ntohl (mp->index), mp->is_add, mp->per, mp->dscp, mp->priority, mp->capture,
 			  ntohl (mp->upload_kbps), ntohl (mp->download_kbps), name, &err))
     {
       rv = VNET_API_ERROR_INVALID_VALUE;
@@ -352,6 +447,7 @@ vl_api_gdpi_qos_class_dump_t_handler (vl_api_gdpi_qos_class_dump_t *mp)
       rmp->per = c->per;
       rmp->dscp = c->dscp;
       rmp->priority = c->priority;
+      rmp->capture = c->capture;
       rmp->upload_kbps = htonl (c->kbps[0]);
       rmp->download_kbps = htonl (c->kbps[1]);
       clib_memcpy (rmp->name, c->name, clib_min (vec_len (c->name), 63));

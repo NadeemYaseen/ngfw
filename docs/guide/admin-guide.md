@@ -778,6 +778,50 @@ Good to know:
   considered.
 - Address blocks survive a restart of the appliance's services and of the data plane.
 
+### 8.4 Keeping the packets: capture profiles
+
+A capture profile keeps the packets of the connections a rule allows, to download later as a
+`.pcap` file for Wireshark. This is how you investigate an alert after the fact: what was sent,
+and what came back.
+
+1. **Policy › Profiles › Capture profiles › Add capture profile**:
+   - **Name**: letters, digits, `-` and `_`.
+   - **Only when an IDS alert names the connection**: the appliance holds each connection's
+     recent packets in memory and keeps them only when an alert is raised on the connection,
+     together with the next 10,000 packets. Without it, every connection of the rule is kept.
+   - **Bytes per packet**: 1600 (the default) keeps whole packets; 128 keeps the headers and the
+     start of the contents, and makes the files ten times smaller.
+   - **Most MB a day**: an upper limit for the profile; packets beyond it that day are not kept.
+2. In the rule (**Policy › Firewall rules › Edit**), choose the profile under **Capture
+   profile**. Only *allow* rules capture.
+3. Commit.
+
+**Diagnostics › Captured sessions** lists what was kept, most recent first: when, the
+connection, packets, bytes and why (*Rule* or *IDS alert*). **Download pcap** saves one
+connection's packets. On the **Threats** page, an alert's details offer **Download the packets**
+when its connection was captured.
+
+How much is kept:
+
+- Captures are deleted after the capture retention days (7 by default, section 9.7).
+- They may use at most a share of the disk: **Disk share for captures** under the capture
+  profiles, 20% by default. Beyond it, the oldest are deleted first.
+- How far back the memory for *Only when an IDS alert* reaches depends on the traffic: it holds
+  the last 16 MB of such connections per data-plane CPU. On a busy link that can be seconds;
+  the download shows where it starts.
+
+Good to know:
+
+- Captures hold the contents of traffic, passwords in unencrypted protocols included. Only
+  operators and administrators can see and download them, and every download is recorded in the
+  audit log (**System › Audit**). Auditors cannot.
+- The data plane never waits for the disk: when the writer falls behind, packets are not kept
+  and **Captured sessions** says how many.
+- Only IPv4 traffic through interfaces with application identification (DPI) is captured.
+- A capture profile on a busy rule fills the disk quickly: at 100 Mbit/s, about 750 MB a minute
+  at 1600 bytes per packet. Prefer *Only when an IDS alert*, a small number of bytes per packet,
+  or a daily limit.
+
 ## 9. Tracking connections
 
 The connection history is filled from the data plane's flow records. A connection appears in the
@@ -932,8 +976,9 @@ Connection records are kept for the days set at installation:
 - `NAT_RETENTION_DAYS` for the NAT log (default 180). Set it to what local law requires of you;
   ask your legal advisor.
 
-Alerts are kept 180 days, DNS, TLS and HTTP details 30 days. To change the retention, edit `install.conf` and run the
-installer again (section 10.5). Older records are deleted automatically, a day at a time.
+Alerts are kept 180 days, DNS, TLS and HTTP details 30 days, captured packets 7 days (or less
+when they reach their disk share, section 8.4). To change the retention, edit `install.conf` and
+run the installer again (section 10.5). Older records are deleted automatically, a day at a time.
 
 Disk use depends on the traffic. As a rough guide, 100 clients produce a few hundred megabytes
 of history per day (unverified; check **System › Overview** and `df -h` after the first week).
@@ -1049,6 +1094,7 @@ kept in `/var/lib/gencore-agent.failed-<time>` for support.
 - **Packet capture** records the packets passing an interface for 1–60 seconds, optionally only
   those from or to one address, and downloads them as a `.pcap` file for Wireshark. It needs the
   operator or admin role. Captures contain traffic, so each one is recorded in the audit log.
+- **Captured sessions** lists the connections capture profiles kept (section 8.4).
 
 ![Diagnostics: ping and packet capture](img/32-diagnostics.png)
 
@@ -1070,6 +1116,7 @@ Logs:
 journalctl -u gencore-agent -f        # the agent
 journalctl -u vpp                     # the data plane
 journalctl -u gencore-suricata        # Suricata
+journalctl -u gencore-capd            # the packet capture writer
 sudo vppctl show interface            # data ports and counters
 ```
 
@@ -1096,7 +1143,8 @@ This is the first release for your site. Known limits, with work planned:
 - **No high availability (second appliance)** yet.
 - **Updates** are applied by running the installer of the new bundle (10.5); there is no
   one-click update yet.
-- Continuous, policy-driven packet recording is planned; Diagnostics offers on-demand capture.
+- Packet capture (8.4) keeps IPv4 connections of allow rules only; the files are not encrypted
+  on disk yet.
 - Throughput figures in 2.1 are from virtual machines; your hardware will differ.
 
 ## 13. Command reference

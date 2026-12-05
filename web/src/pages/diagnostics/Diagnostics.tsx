@@ -6,13 +6,16 @@ import { Alert, Button, Card, Input, PageHeader, Select } from '../../design/com
 import { t } from '../../i18n'
 import { dataInterfaces } from '../policy/common'
 import { errorMessage } from '../system/util'
+import { CapturedSessions } from './Captures'
 
-/** Diagnostics (DIAG-01, ADR-0045): ping and traceroute from the data plane, packet capture. */
+/** Forensics: captured sessions (ADR-0060); diagnostics (DIAG-01, ADR-0045): ping and traceroute
+ * from the data plane, packet capture. */
 export function Diagnostics() {
   return (
     <>
       <PageHeader title={t('nav.forensics')} subtitle={t('diag.subtitle')} />
       <div className="gc-stack">
+        <CapturedSessions />
         <Tools />
         <Capture />
       </div>

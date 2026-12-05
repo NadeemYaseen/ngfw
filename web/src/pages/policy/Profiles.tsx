@@ -17,6 +17,7 @@ import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
 import { NAME_RE, usePolicy } from './common'
+import { CaptureProfiles } from './CaptureProfiles'
 import { RuleFeeds } from './RuleFeeds'
 
 /** Rules that inspect with a profile: enabled or not, they keep the name referenced. */
@@ -180,6 +181,7 @@ export function Profiles() {
         />
       </Card>
       <RuleFeeds config={config} problems={problems} />
+      <CaptureProfiles policy={policy} config={config} problems={problems} canEdit={canEdit} />
       <Card title={t('policy.ipsFailure')}>
         {(
           [

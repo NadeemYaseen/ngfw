@@ -52,7 +52,7 @@ The sequence in which the open items are built is in
 | Enrichment with App ID, GeoIP | Done | DPI-05, TEL-08. |
 | Enrichment with User ID | Built (lab check pending) | TEL-13, ADR-0055: the RADIUS logins (ADR-0050) stamped on flow and session records at collection; per-user reports. |
 | Kafka between collector and ClickHouse | By design | Rejected in ADR-0006 and ADR-0010: the appliance writes to ClickHouse directly with an on-disk buffer (AGT-05); Central ingests over gRPC with NATS JetStream (CEN-06, ADR-0020). Kafka's operational weight buys nothing at this scale. |
-| PCAP ring buffer, save 60 s before and after an alert | Planned | CAP-01 (per-session ring for the pre-alert window, alert-triggered profiles), CAP-02..04. |
+| PCAP ring buffer, save 60 s before and after an alert | Built (ADR-0060); lab check after the soak | CAP-01..04: per-thread pre-alert window (16 MB, so its length in seconds depends on the traffic), 10 000 packets after the alert, pcapng with session index, download from the alert. |
 
 ## Layer 4: control plane and manager
 

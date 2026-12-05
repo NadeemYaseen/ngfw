@@ -351,6 +351,28 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del deny log %s: none", op.AppKey.Interface)
 		}
 		delete(st.DenyLog.Points, op.AppKey)
+	case OpCaptureOn:
+		if st.NoDPI || st.NoCapture {
+			return fmt.Errorf("capture: no gdpi capture")
+		}
+		if op.On && len(st.DPI) == 0 {
+			return fmt.Errorf("capture: gdpi runs on no interface")
+		}
+		st.Capture.Enabled = op.On
+		st.Capture.RingMB, st.Capture.WindowMB = 0, 0
+		if op.On {
+			st.Capture.RingMB, st.Capture.WindowMB = op.Capture.RingMB, op.Capture.WindowMB
+		}
+	case OpSetCaptureProfile:
+		if st.NoCapture {
+			return fmt.Errorf("capture profile: no gdpi capture")
+		}
+		st.Capture.Profiles[op.CaptureIndex] = op.CaptureProfile
+	case OpDelCaptureProfile:
+		if _, ok := st.Capture.Profiles[op.CaptureIndex]; !ok {
+			return fmt.Errorf("del capture profile %d: none", op.CaptureIndex)
+		}
+		delete(st.Capture.Profiles, op.CaptureIndex)
 	case OpSetShaper:
 		if st.NoShape {
 			return fmt.Errorf("set shaper %s: no gshape", op.ShaperKey)

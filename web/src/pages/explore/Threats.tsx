@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { downloadCapture, matchAlert, useCaptures } from '../../api/captures'
 import { analytics } from '../../api/endpoints'
 import { useBlocks, useInspection, useUnblock } from '../../api/hooks'
+import { useAuth } from '../../auth/AuthProvider'
 import type { AnalyticsAlertDetail, BlockedAddress, BlockedFlow, Inspection } from '../../api/types'
 import {
   Alert,
@@ -169,6 +171,7 @@ export function Threats() {
               <pre className="gc-pre">{detail.payload_printable}</pre>
             </>
           )}
+          <AlertPackets alert={detail} />
           <p>
             <Link
               to={`/clients?view=sessions&ip=${encodeURIComponent(detail.dst)}&port=${detail.dst_port}`}
@@ -180,6 +183,48 @@ export function Threats() {
         </Dialog>
       )}
     </>
+  )
+}
+
+/** The alert's captured packets, when a capture profile kept them (ADR-0060). */
+function AlertPackets({ alert }: { alert: AnalyticsAlertDetail }) {
+  const can = useAuth().can('capture:read')
+  const hour = 3600_000
+  const q = useCaptures(
+    {
+      addr: alert.src,
+      since: new Date(alert.ts - hour).toISOString(),
+      until: new Date(alert.ts + hour).toISOString(),
+    },
+    can,
+  )
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  if (!can || !q.data) return null
+  const s = matchAlert(q.data.sessions, alert)
+  return (
+    <div style={{ marginTop: 'var(--space-4)' }}>
+      {err && <Alert tone="danger">{err}</Alert>}
+      {s ? (
+        <Button
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setErr(null)
+            try {
+              await downloadCapture(s.session_id)
+            } catch (e) {
+              setErr(errorMessage(e))
+            }
+            setBusy(false)
+          }}
+        >
+          {t('capture.alertDownload', { n: formatNumber(s.packets) })}
+        </Button>
+      ) : (
+        <p className="gc-note">{t('capture.alertNone')}</p>
+      )}
+    </div>
   )
 }
 

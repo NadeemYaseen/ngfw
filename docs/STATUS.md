@@ -11,7 +11,7 @@ Update at the end of every working session. Newest entry first.
   network (interfaces, VLANs, bonds, bridges, static/BGP/OSPF with BFD, DHCP, DNS, PPPoE,
   WireGuard, IPsec), firewall (zones, objects, schedules, users, NAT, application control,
   protection, deny logging, bandwidth limits), IDS/IPS with alert blocking, visibility per
-  client and user, notifications, diagnostics, safe upgrades. ADRs 0001–0058.
+  client and user, notifications, diagnostics, safe upgrades. ADRs 0001–0060.
 
 ### Wave A (delivery sequence in `docs/plan/03-tasks.md`)
 
@@ -28,9 +28,59 @@ Update at the end of every working session. Newest entry first.
 | PERF-05 72 h soak | **running** on c92bdc4 since 2026-12-05 10:56 UTC | report on 2026-12-08 10:56 UTC |
 | FW-03 hairpin NAT | built (dev VPP) | lab check after the soak |
 | DP-12 shaping and priority queues (wave B) | built (dev VPP) | lab measurement on real NICs |
+| CAP-01..04 policy and alert-triggered capture (wave B) | built (dev VPP) | lab check with Suricata alerts; encryption at rest (SEC-05) |
 
 The lab checks run together after the soak; they need the lab appliance, which the soak
 occupies.
+
+### Soak finding: no ClickHouse on the lab appliance (2026-12-05)
+
+- Read-only check at 1 h 45 min: memory flat (agent heap 141–213 MB, RSS ~294 MB), no
+  restarts, but `/readyz` reports telemetry not ready since 11:09.
+- Cause: the lab provisioning (`tools/lab/provision/agent.sh`) installs no ClickHouse, and
+  the agent's default sink is `127.0.0.1:8123`. Correlation queries failed from the first
+  minute; readiness flipped when the 512 MB disk buffer filled. The agent behaves as designed:
+  the buffer stays at its quota, the oldest rows are evicted, readiness says why.
+- So this soak covers the agent with its sink down, not ClickHouse ingestion as a bundle
+  install has it (the installer sets up ClickHouse). Next soak: on a bundle install
+  (`tools/lab/fresh-install.sh`), or with ClickHouse added to the lab provisioning.
+
+### CAP-01..04 capture (2026-12-05)
+
+- ADR-0060 and its implementation addendum.
+- In gdpi:
+  - A rule's capture profile is a field of its class.
+  - Captured packets go to a shared-memory ring per thread.
+  - Profiles with *on alert* hold packets in a 16 MB window per thread.
+  - `gdpi_capture_flow` writes the window out and captures the next 10 000 packets; gdpi API
+    0.7.0.
+- **`gencore-agent capd`** (unit `gencore-capd`):
+  - drains the rings into pcapng segments with an index and a session summary;
+  - enforces a daily limit per profile;
+  - applies retention by days and by disk share (`security.capture_disk_percent`).
+- **The agent:**
+  - writes `capd.json`;
+  - sends `capture_index` rows;
+  - asks gdpi to capture the flows IDS alerts name;
+  - serves `GET /api/v1/captures`, `/captures/status` and `/captures/{id}.pcap`. They need the
+    new permission `capture:read` (operator, admin), and downloads are audited.
+- **UI:**
+  - capture profiles and disk share under Policy › Profiles;
+  - Captured sessions under Diagnostics;
+  - packets from an alert on the Threats page.
+- **Docs:** guide 8.4, release notes.
+- **Tests:**
+  - unit (ring, segments, retention, budget, recovery, trigger);
+  - API;
+  - renderer;
+  - UI;
+  - TestLiveCapture with 0 and 2 workers: policy capture of both directions, window + post-alert
+    packets, nothing without an alert;
+  - the whole live suite on 2 workers (232 s).
+- **Installer and rollback:**
+  - captures are kept out of the update snapshot and moved back on rollback;
+  - the capd unit is removed by a rollback to a release without it;
+  - the agent refuses unknown subcommands.
 
 ### FW-03 hairpin (2026-12-05)
 
@@ -69,16 +119,27 @@ occupies.
 
 ### Next (wave B, in order)
 
-1. CAP-01..04 alert-triggered capture.
-2. OS-01..04 GencoreOS image, A/B updates, installer ISO.
-3. UI-10 end-to-end tests, QA-02 plugin tests.
-4. FW-03 NAT64.
+1. OS-01..04 GencoreOS image, A/B updates, installer ISO.
+2. UI-10 end-to-end tests, QA-02 plugin tests.
+3. FW-03 NAT64.
 
 - **On hold (product owner):** LACP test against a physical switch; upstream submission of
   VPP patches (carried and rebased instead).
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-05 — CAP-01..04 capture (Claude)
+
+- ADR-0060 (capture design) and implementation addendum; gdpi capture (profiles, class field,
+  shm rings, pre-alert window, `gdpi_capture_flow`/`_get`, API 0.7.0, bindings regenerated);
+  package `agent/internal/capture` (ring reader, pcapng segments, store, capd, trigger,
+  indexer); `capd` subcommand and unit; capture API and `capture:read`; config
+  `security.capture_disk_percent`; UI; guide 8.4; release notes; installer, lab provisioning
+  and rollback.
+- Fixed on the way: a template-literal i18n key in Shaping.tsx that TypeScript rejected once
+  the key list grew.
+- Soak: read-only check found the lab appliance has no ClickHouse (see the snapshot section).
 
 ### 2026-12-05 — DP-12 shaping and priority queues (Claude)
 

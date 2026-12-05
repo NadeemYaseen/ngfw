@@ -23,11 +23,11 @@ version=$(cat "$snap/version" 2>/dev/null || echo unknown)
 state=/var/lib/gencore-agent
 log "restoring $version from $snap"
 
-for u in gencore-agent gencore-pppoe kea-dhcp4-server unbound frr vpp; do
+for u in gencore-capd gencore-agent gencore-pppoe kea-dhcp4-server unbound frr vpp; do
   systemctl stop "$u" 2>/dev/null || true
 done
 # The failed release's state is kept for diagnosis; the snapshot's replaces it. Caches the
-# snapshot leaves out (telemetry spool, rulesets) move back.
+# snapshot leaves out (telemetry spool, rulesets, packet captures) move back.
 failed=$state.failed-$(date -u +%Y%m%dT%H%M%SZ)
 [ -d "$state" ] && mv "$state" "$failed"
 grub_before=$(cat /etc/default/grub.d/90-gencore-isolation.cfg 2>/dev/null || true)
@@ -46,7 +46,7 @@ if [ "$(cat /etc/default/grub.d/90-gencore-isolation.cfg 2>/dev/null || true)" !
   echo "*** System restart required (Gencore: kernel command line) ***" > /run/reboot-required
   warn "the kernel arguments changed back: reboot when convenient"
 fi
-for d in telemetry rulesets; do
+for d in telemetry rulesets captures; do
   [ -d "$failed/$d" ] && [ ! -e "$state/$d" ] && mv "$failed/$d" "$state/$d"
 done
 
@@ -64,6 +64,7 @@ systemctl restart vpp
 for _ in $(seq 60); do vppctl show version >/dev/null 2>&1 && break; sleep 1; done
 vppctl show version >/dev/null 2>&1 || die "VPP did not start: journalctl -u vpp"
 systemctl restart gencore-agent
+systemctl restart gencore-capd 2>/dev/null || true # absent before ADR-0060
 # Ready five checks in a row (10 s), as the upgrade's gate.
 streak=0
 for _ in $(seq 150); do

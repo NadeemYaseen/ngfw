@@ -81,6 +81,7 @@ export const adminSession = {
     'audit:read',
     'events:read',
     'analytics:read',
+    'capture:read',
     'apikeys:manage',
     'users:manage',
     'system:backup',

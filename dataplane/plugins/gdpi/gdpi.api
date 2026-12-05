@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.6.0";
+option version = "0.7.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
 
@@ -220,6 +220,7 @@ define gdpi_addr_block_details
     @param dscp - 0..63, or 255 not marked
     @param priority - the gshape tin of the class's packets (ADR-0059): 0 voice, 1 video,
            2 best effort, 3 bulk; 255 none (the packet's DSCP decides)
+    @param capture - the capture profile of the class's flows (ADR-0060), 255 none
     @param upload_kbps, download_kbps - 0 unlimited */
 autoreply define gdpi_qos_class_set
 {
@@ -230,6 +231,7 @@ autoreply define gdpi_qos_class_set
   u8 per;
   u8 dscp;
   u8 priority;
+  u8 capture;
   u32 upload_kbps;
   u32 download_kbps;
   string name[64];
@@ -250,6 +252,7 @@ define gdpi_qos_class_details
   u8 per;
   u8 dscp;
   u8 priority;
+  u8 capture;
   u32 upload_kbps;
   u32 download_kbps;
   string name[64];
@@ -337,4 +340,90 @@ define gdpi_qos_users_details
   u32 context;
   vl_api_ip4_address_t addr;
   u32 user;
+};
+
+/** \\brief Make (or remove) the capture rings in /dev/shm/gencore-capture and the pre-alert
+    windows (ADR-0060). Changing a size remakes them; what they held is lost.
+    @param ring_mb, window_mb - per thread; 0: 16 */
+autoreply define gdpi_capture_enable
+{
+  u32 client_index;
+  u32 context;
+  bool enable;
+  u32 ring_mb;
+  u32 window_mb;
+};
+
+/** \\brief Set or remove a capture profile; a class refers to it by index.
+    @param on_alert - hold the flows' packets in the window until an alert names the flow */
+autoreply define gdpi_capture_profile_set
+{
+  u32 client_index;
+  u32 context;
+  u8 index;
+  bool is_add;
+  u16 snaplen;
+  bool on_alert;
+};
+
+define gdpi_capture_profile_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gdpi_capture_profile_details
+{
+  u32 context;
+  u8 index;
+  u16 snaplen;
+  bool on_alert;
+};
+
+/** \\brief An alert named the flow with this 5-tuple (either direction): when its profile
+    captures on alerts, write out what the window holds of it and capture what follows.
+    @param src_port, dst_port - host order; 0 for ICMP */
+define gdpi_capture_flow
+{
+  u32 client_index;
+  u32 context;
+  vl_api_ip4_address_t src;
+  vl_api_ip4_address_t dst;
+  u16 src_port;
+  u16 dst_port;
+  u8 proto;
+};
+
+/** \\brief found - gdpi tracks the flow; captured - its packets are captured (now or before);
+    window_packets - packets written from the window now; session_id - the flow's */
+define gdpi_capture_flow_reply
+{
+  u32 context;
+  i32 retval;
+  bool found;
+  bool captured;
+  u32 window_packets;
+  u64 session_id;
+};
+
+define gdpi_capture_get
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** \\brief records - written to the rings; dropped - did not fit (capd too slow);
+    window_packets - written from the windows on alerts */
+define gdpi_capture_get_reply
+{
+  u32 context;
+  i32 retval;
+  bool enabled;
+  u32 ring_mb;
+  u32 window_mb;
+  u64 generation;
+  u64 records;
+  u64 dropped;
+  u64 alerts;
+  u64 window_packets;
 };

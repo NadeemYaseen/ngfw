@@ -44,6 +44,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/auth"
 	"github.com/gencore/ngfw/agent/internal/backup"
+	"github.com/gencore/ngfw/agent/internal/capture"
 	"github.com/gencore/ngfw/agent/internal/central"
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/deviceid"
@@ -106,6 +107,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runGeoIPUpdate(args[1:], stdout, stderr)
 		case "hwlayout":
 			return runHWLayout(args[1:], stdout, stderr)
+		case "capd":
+			return runCapd(args[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("gencore-agent", flag.ContinueOnError)
@@ -115,6 +118,11 @@ func run(args []string, stdout, stderr *os.File) int {
 	logFormat := fs.String("log-format", "", "override log format: json|text")
 	showVersion := fs.Bool("version", false, "print version and exit")
 	if err := fs.Parse(args); err != nil {
+		return exitConfig
+	}
+	if fs.NArg() > 0 {
+		// An unknown subcommand (a unit of a newer release, say) must not start a second agent.
+		fmt.Fprintf(stderr, "gencore-agent: unknown command %q\n", fs.Arg(0))
 		return exitConfig
 	}
 	if *showVersion {
@@ -245,6 +253,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 	// Alert-driven blocking in the data plane (IDS-12, ADR-0054).
 	var blocker *alertblock.Blocker
+	var capTrigger *capture.Trigger
 	if dpLink != nil {
 		sec, _ := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 		go logins.Serve(ctx, dpLink.netns, func() radius.Settings { return radiusSettings(store, sec, log) }, log)
@@ -259,6 +268,22 @@ func run(args []string, stdout, stderr *os.File) int {
 			StateFile: filepath.Join(cfg.DataDir, "alertblock.json"), Logger: log, Registerer: hs.Prometheus(),
 		})
 		go func() { _ = blocker.Run(ctx) }()
+		// Alert-triggered capture (CAP-01, ADR-0060 §3) and what capd needs to know.
+		capTrigger = capture.NewTrigger(capture.TriggerOptions{
+			VPP: func() capture.VPP {
+				if g := dpLink.current.Load(); g != nil {
+					return g
+				}
+				return nil
+			},
+			Enabled: func() bool {
+				c, _ := store.Running()
+				return c != nil && slices.ContainsFunc(c.Security.CaptureProfiles, func(p appconfig.CaptureProfile) bool { return p.OnAlertOnly })
+			},
+			Logger: log, Registerer: hs.Prometheus(),
+		})
+		go func() { _ = capTrigger.Run(ctx) }()
+		go keepCapdConfig(ctx, captureDir(cfg), func() *appconfig.Config { c, _ := store.Running(); return c }, dpLink, log)
 	}
 	defer store.Close()
 	runningCfg, running := store.Running()
@@ -317,7 +342,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	go notifier.Run(ctx)
 
 	if !cfg.Telemetry.Disabled {
-		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert, blocker, logins)
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert, blocker, capTrigger, logins)
 		if err != nil {
 			log.Error("cannot start telemetry pipeline", "err", err)
 			return exitStartup
@@ -362,7 +387,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -442,7 +467,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -496,7 +521,15 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Bonds:           bondsFor(firewall),
 		Links:           linksFor(firewall),
 		Shapers:         shapersFor(firewall),
-		Logins:          logins.Logins,
+		Captures:        captures,
+		CaptureProfileNames: func() map[string]uint8 {
+			c, _ := store.Running()
+			if c == nil {
+				return nil
+			}
+			return vpprender.CaptureProfileIndex(c)
+		},
+		Logins: logins.Logins,
 		DHCPLeases: identity.NewKeaLeases(identity.KeaOptions{Logger: log,
 			Subnets: func() map[int]identity.Subnet { c, _ := store.Running(); return identity.SubnetsFromConfig(c) }}).Leases,
 		Rulesets:   rulesets,
@@ -1135,7 +1168,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
-func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string), blocker *alertblock.Blocker, logins *radius.Table) (func(context.Context) error, error) {
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string), blocker *alertblock.Blocker, capTrigger *capture.Trigger, logins *radius.Table) (func(context.Context) error, error) {
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -1229,6 +1262,20 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		sources = append(sources, ipfix.New(opts))
 	}
 	// DHCP leases → client_identity (TEL-05); harmless when Kea is not running.
+	// Captured sessions → capture_index (CAP-03, ADR-0060 §5).
+	sources = append(sources, &capture.Indexer{Store: capture.NewStore(captureDir(cfg)), Policy: policy,
+		ProfileName: func(i uint8) string {
+			c, _ := store.Running()
+			if c == nil {
+				return ""
+			}
+			for n, x := range vpprender.CaptureProfileIndex(c) {
+				if x == i {
+					return n
+				}
+			}
+			return ""
+		}})
 	sources = append(sources, identity.NewKeaLeases(identity.KeaOptions{
 		Logger: log, Registerer: reg,
 		Subnets: func() map[int]identity.Subnet { c, _ := store.Running(); return identity.SubnetsFromConfig(c) },
@@ -1241,6 +1288,9 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 				idsAlert(int(a.Severity), a.Signature, ev.SrcIP, ev.DestIP)
 				if blocker != nil {
 					blocker.OnAlert(ev)
+				}
+				if capTrigger != nil {
+					capTrigger.OnAlert(ev)
 				}
 				fwd.Send(syslogfwd.Message{
 					Severity: syslogfwd.IDSSeverity(a.Severity), Kind: "ids", ID: strconv.FormatUint(uint64(a.SignatureID), 10), Text: a.Signature,

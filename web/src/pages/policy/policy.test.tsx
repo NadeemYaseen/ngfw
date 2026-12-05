@@ -520,6 +520,43 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('adds an on-alert capture profile and sets the disk share', async () => {
+    const patches = setup(true, true, { security: { ips_profiles: [{ name: 'p', mode: 'ips' }] } })
+    const user = userEvent.setup()
+    renderAt('/policy/profiles')
+    expect(await screen.findByText(/No capture profiles/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add capture profile' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'bad.name')
+    const saveBtn = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    expect(saveBtn).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText('Name'))
+    await user.type(within(dialog).getByLabelText('Name'), 'forensics')
+    await user.click(within(dialog).getByLabelText(/Only when an IDS alert/))
+    await user.type(within(dialog).getByLabelText('Bytes per packet'), '32')
+    expect(saveBtn).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText('Bytes per packet'))
+    await user.type(within(dialog).getByLabelText('Bytes per packet'), '256')
+    await user.type(within(dialog).getByLabelText('Most MB a day'), '500')
+    await user.click(saveBtn)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/security/capture_profiles',
+        value: [{ name: 'forensics', on_alert_only: true, snaplen: 256, max_mb_per_day: 500 }],
+      },
+    ])
+    await user.type(screen.getByLabelText('Disk share for captures (%)'), '90')
+    expect(screen.getByText('Between 1 and 80')).toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Disk share for captures (%)'))
+    await user.type(screen.getByLabelText('Disk share for captures (%)'), '30')
+    const form = screen.getByLabelText('Disk share for captures (%)').closest('.gc-form')
+    await user.click(within(form as HTMLElement).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual([{ op: 'add', path: '/security/capture_disk_percent', value: 30 }])
+  })
+
   it('sets fail-closed for inline inspection', async () => {
     const patches = setup(true, true, { security: { ips_profiles: [{ name: 'p', mode: 'ips' }] } })
     const user = userEvent.setup()

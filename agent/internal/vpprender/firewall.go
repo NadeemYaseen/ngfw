@@ -315,8 +315,8 @@ func (c *fwCompiler) checkUnsupported() {
 		if r.Log != "" && r.Log != policy.LogNone && r.Action == policy.ActionAllow {
 			noEffect = append(noEffect, "logging")
 		}
-		if r.CaptureProfile != "" {
-			noEffect = append(noEffect, "capture profile")
+		if captureNotOnAllow(r) {
+			noEffect = append(noEffect, "capture profile (only allow rules capture)")
 		}
 		if len(noEffect) > 0 {
 			c.probs = append(c.probs, warning(path, "dataplane.not_enforced", "rule %q: %s has no effect yet", r.Name, strings.Join(noEffect, ", ")))

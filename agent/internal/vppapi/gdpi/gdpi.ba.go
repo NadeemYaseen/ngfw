@@ -7,7 +7,7 @@
 //
 // Contents:
 // -  3 structs
-// - 42 messages
+// - 52 messages
 package gdpi
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.6.0"
-	VersionCrc = 0xbb1aeec
+	APIVersion = "0.7.0"
+	VersionCrc = 0xa5073ad6
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -531,6 +531,437 @@ func (m *GdpiAppRuleSetReply) Marshal(b []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 func (m *GdpiAppRuleSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// Make (or remove) the capture rings in /dev/shm/gencore-capture and the pre-alert
+//
+//	windows (ADR-0060). Changing a size remakes them; what they held is lost.
+//	- ring_mb, window_mb - per thread; 0: 16
+//
+// GdpiCaptureEnable defines message 'gdpi_capture_enable'.
+type GdpiCaptureEnable struct {
+	Enable   bool   `binapi:"bool,name=enable" json:"enable,omitempty"`
+	RingMb   uint32 `binapi:"u32,name=ring_mb" json:"ring_mb,omitempty"`
+	WindowMb uint32 `binapi:"u32,name=window_mb" json:"window_mb,omitempty"`
+}
+
+func (m *GdpiCaptureEnable) Reset()               { *m = GdpiCaptureEnable{} }
+func (*GdpiCaptureEnable) GetMessageName() string { return "gdpi_capture_enable" }
+func (*GdpiCaptureEnable) GetCrcString() string   { return "a9979c2e" }
+func (*GdpiCaptureEnable) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiCaptureEnable) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 // m.Enable
+	size += 4 // m.RingMb
+	size += 4 // m.WindowMb
+	return size
+}
+func (m *GdpiCaptureEnable) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBool(m.Enable)
+	buf.EncodeUint32(m.RingMb)
+	buf.EncodeUint32(m.WindowMb)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCaptureEnable) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Enable = buf.DecodeBool()
+	m.RingMb = buf.DecodeUint32()
+	m.WindowMb = buf.DecodeUint32()
+	return nil
+}
+
+// GdpiCaptureEnableReply defines message 'gdpi_capture_enable_reply'.
+type GdpiCaptureEnableReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiCaptureEnableReply) Reset()               { *m = GdpiCaptureEnableReply{} }
+func (*GdpiCaptureEnableReply) GetMessageName() string { return "gdpi_capture_enable_reply" }
+func (*GdpiCaptureEnableReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiCaptureEnableReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiCaptureEnableReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiCaptureEnableReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCaptureEnableReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// An alert named the flow with this 5-tuple (either direction): when its profile
+//
+//	captures on alerts, write out what the window holds of it and capture what follows.
+//	- src_port, dst_port - host order; 0 for ICMP
+//
+// GdpiCaptureFlow defines message 'gdpi_capture_flow'.
+type GdpiCaptureFlow struct {
+	Src     ip_types.IP4Address `binapi:"ip4_address,name=src" json:"src,omitempty"`
+	Dst     ip_types.IP4Address `binapi:"ip4_address,name=dst" json:"dst,omitempty"`
+	SrcPort uint16              `binapi:"u16,name=src_port" json:"src_port,omitempty"`
+	DstPort uint16              `binapi:"u16,name=dst_port" json:"dst_port,omitempty"`
+	Proto   uint8               `binapi:"u8,name=proto" json:"proto,omitempty"`
+}
+
+func (m *GdpiCaptureFlow) Reset()               { *m = GdpiCaptureFlow{} }
+func (*GdpiCaptureFlow) GetMessageName() string { return "gdpi_capture_flow" }
+func (*GdpiCaptureFlow) GetCrcString() string   { return "8c2ed02f" }
+func (*GdpiCaptureFlow) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiCaptureFlow) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 * 4 // m.Src
+	size += 1 * 4 // m.Dst
+	size += 2     // m.SrcPort
+	size += 2     // m.DstPort
+	size += 1     // m.Proto
+	return size
+}
+func (m *GdpiCaptureFlow) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBytes(m.Src[:], 4)
+	buf.EncodeBytes(m.Dst[:], 4)
+	buf.EncodeUint16(m.SrcPort)
+	buf.EncodeUint16(m.DstPort)
+	buf.EncodeUint8(m.Proto)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCaptureFlow) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	copy(m.Src[:], buf.DecodeBytes(4))
+	copy(m.Dst[:], buf.DecodeBytes(4))
+	m.SrcPort = buf.DecodeUint16()
+	m.DstPort = buf.DecodeUint16()
+	m.Proto = buf.DecodeUint8()
+	return nil
+}
+
+// found - gdpi tracks the flow; captured - its packets are captured (now or before);
+//
+//	window_packets - packets written from the window now; session_id - the flow's
+//
+// GdpiCaptureFlowReply defines message 'gdpi_capture_flow_reply'.
+type GdpiCaptureFlowReply struct {
+	Retval        int32  `binapi:"i32,name=retval" json:"retval,omitempty"`
+	Found         bool   `binapi:"bool,name=found" json:"found,omitempty"`
+	Captured      bool   `binapi:"bool,name=captured" json:"captured,omitempty"`
+	WindowPackets uint32 `binapi:"u32,name=window_packets" json:"window_packets,omitempty"`
+	SessionID     uint64 `binapi:"u64,name=session_id" json:"session_id,omitempty"`
+}
+
+func (m *GdpiCaptureFlowReply) Reset()               { *m = GdpiCaptureFlowReply{} }
+func (*GdpiCaptureFlowReply) GetMessageName() string { return "gdpi_capture_flow_reply" }
+func (*GdpiCaptureFlowReply) GetCrcString() string   { return "cc66c300" }
+func (*GdpiCaptureFlowReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiCaptureFlowReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	size += 1 // m.Found
+	size += 1 // m.Captured
+	size += 4 // m.WindowPackets
+	size += 8 // m.SessionID
+	return size
+}
+func (m *GdpiCaptureFlowReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	buf.EncodeBool(m.Found)
+	buf.EncodeBool(m.Captured)
+	buf.EncodeUint32(m.WindowPackets)
+	buf.EncodeUint64(m.SessionID)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCaptureFlowReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	m.Found = buf.DecodeBool()
+	m.Captured = buf.DecodeBool()
+	m.WindowPackets = buf.DecodeUint32()
+	m.SessionID = buf.DecodeUint64()
+	return nil
+}
+
+// GdpiCaptureGet defines message 'gdpi_capture_get'.
+type GdpiCaptureGet struct{}
+
+func (m *GdpiCaptureGet) Reset()               { *m = GdpiCaptureGet{} }
+func (*GdpiCaptureGet) GetMessageName() string { return "gdpi_capture_get" }
+func (*GdpiCaptureGet) GetCrcString() string   { return "51077d14" }
+func (*GdpiCaptureGet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiCaptureGet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiCaptureGet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCaptureGet) Unmarshal(b []byte) error {
+	return nil
+}
+
+// records - written to the rings; dropped - did not fit (capd too slow);
+//
+//	window_packets - written from the windows on alerts
+//
+// GdpiCaptureGetReply defines message 'gdpi_capture_get_reply'.
+type GdpiCaptureGetReply struct {
+	Retval        int32  `binapi:"i32,name=retval" json:"retval,omitempty"`
+	Enabled       bool   `binapi:"bool,name=enabled" json:"enabled,omitempty"`
+	RingMb        uint32 `binapi:"u32,name=ring_mb" json:"ring_mb,omitempty"`
+	WindowMb      uint32 `binapi:"u32,name=window_mb" json:"window_mb,omitempty"`
+	Generation    uint64 `binapi:"u64,name=generation" json:"generation,omitempty"`
+	Records       uint64 `binapi:"u64,name=records" json:"records,omitempty"`
+	Dropped       uint64 `binapi:"u64,name=dropped" json:"dropped,omitempty"`
+	Alerts        uint64 `binapi:"u64,name=alerts" json:"alerts,omitempty"`
+	WindowPackets uint64 `binapi:"u64,name=window_packets" json:"window_packets,omitempty"`
+}
+
+func (m *GdpiCaptureGetReply) Reset()               { *m = GdpiCaptureGetReply{} }
+func (*GdpiCaptureGetReply) GetMessageName() string { return "gdpi_capture_get_reply" }
+func (*GdpiCaptureGetReply) GetCrcString() string   { return "7f96e80d" }
+func (*GdpiCaptureGetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiCaptureGetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	size += 1 // m.Enabled
+	size += 4 // m.RingMb
+	size += 4 // m.WindowMb
+	size += 8 // m.Generation
+	size += 8 // m.Records
+	size += 8 // m.Dropped
+	size += 8 // m.Alerts
+	size += 8 // m.WindowPackets
+	return size
+}
+func (m *GdpiCaptureGetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	buf.EncodeBool(m.Enabled)
+	buf.EncodeUint32(m.RingMb)
+	buf.EncodeUint32(m.WindowMb)
+	buf.EncodeUint64(m.Generation)
+	buf.EncodeUint64(m.Records)
+	buf.EncodeUint64(m.Dropped)
+	buf.EncodeUint64(m.Alerts)
+	buf.EncodeUint64(m.WindowPackets)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCaptureGetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	m.Enabled = buf.DecodeBool()
+	m.RingMb = buf.DecodeUint32()
+	m.WindowMb = buf.DecodeUint32()
+	m.Generation = buf.DecodeUint64()
+	m.Records = buf.DecodeUint64()
+	m.Dropped = buf.DecodeUint64()
+	m.Alerts = buf.DecodeUint64()
+	m.WindowPackets = buf.DecodeUint64()
+	return nil
+}
+
+// GdpiCaptureProfileDetails defines message 'gdpi_capture_profile_details'.
+type GdpiCaptureProfileDetails struct {
+	Index   uint8  `binapi:"u8,name=index" json:"index,omitempty"`
+	Snaplen uint16 `binapi:"u16,name=snaplen" json:"snaplen,omitempty"`
+	OnAlert bool   `binapi:"bool,name=on_alert" json:"on_alert,omitempty"`
+}
+
+func (m *GdpiCaptureProfileDetails) Reset()               { *m = GdpiCaptureProfileDetails{} }
+func (*GdpiCaptureProfileDetails) GetMessageName() string { return "gdpi_capture_profile_details" }
+func (*GdpiCaptureProfileDetails) GetCrcString() string   { return "3aea1f66" }
+func (*GdpiCaptureProfileDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiCaptureProfileDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 // m.Index
+	size += 2 // m.Snaplen
+	size += 1 // m.OnAlert
+	return size
+}
+func (m *GdpiCaptureProfileDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(m.Index)
+	buf.EncodeUint16(m.Snaplen)
+	buf.EncodeBool(m.OnAlert)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCaptureProfileDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Index = buf.DecodeUint8()
+	m.Snaplen = buf.DecodeUint16()
+	m.OnAlert = buf.DecodeBool()
+	return nil
+}
+
+// GdpiCaptureProfileDump defines message 'gdpi_capture_profile_dump'.
+type GdpiCaptureProfileDump struct{}
+
+func (m *GdpiCaptureProfileDump) Reset()               { *m = GdpiCaptureProfileDump{} }
+func (*GdpiCaptureProfileDump) GetMessageName() string { return "gdpi_capture_profile_dump" }
+func (*GdpiCaptureProfileDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiCaptureProfileDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiCaptureProfileDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiCaptureProfileDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCaptureProfileDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// Set or remove a capture profile; a class refers to it by index.
+//   - on_alert - hold the flows' packets in the window until an alert names the flow
+//
+// GdpiCaptureProfileSet defines message 'gdpi_capture_profile_set'.
+type GdpiCaptureProfileSet struct {
+	Index   uint8  `binapi:"u8,name=index" json:"index,omitempty"`
+	IsAdd   bool   `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+	Snaplen uint16 `binapi:"u16,name=snaplen" json:"snaplen,omitempty"`
+	OnAlert bool   `binapi:"bool,name=on_alert" json:"on_alert,omitempty"`
+}
+
+func (m *GdpiCaptureProfileSet) Reset()               { *m = GdpiCaptureProfileSet{} }
+func (*GdpiCaptureProfileSet) GetMessageName() string { return "gdpi_capture_profile_set" }
+func (*GdpiCaptureProfileSet) GetCrcString() string   { return "6b98e585" }
+func (*GdpiCaptureProfileSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiCaptureProfileSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 // m.Index
+	size += 1 // m.IsAdd
+	size += 2 // m.Snaplen
+	size += 1 // m.OnAlert
+	return size
+}
+func (m *GdpiCaptureProfileSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(m.Index)
+	buf.EncodeBool(m.IsAdd)
+	buf.EncodeUint16(m.Snaplen)
+	buf.EncodeBool(m.OnAlert)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCaptureProfileSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Index = buf.DecodeUint8()
+	m.IsAdd = buf.DecodeBool()
+	m.Snaplen = buf.DecodeUint16()
+	m.OnAlert = buf.DecodeBool()
+	return nil
+}
+
+// GdpiCaptureProfileSetReply defines message 'gdpi_capture_profile_set_reply'.
+type GdpiCaptureProfileSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiCaptureProfileSetReply) Reset()               { *m = GdpiCaptureProfileSetReply{} }
+func (*GdpiCaptureProfileSetReply) GetMessageName() string { return "gdpi_capture_profile_set_reply" }
+func (*GdpiCaptureProfileSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiCaptureProfileSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiCaptureProfileSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiCaptureProfileSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCaptureProfileSetReply) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
 	m.Retval = buf.DecodeInt32()
 	return nil
@@ -1322,6 +1753,7 @@ type GdpiQosClassDetails struct {
 	Per            uint8    `binapi:"u8,name=per" json:"per,omitempty"`
 	Dscp           uint8    `binapi:"u8,name=dscp" json:"dscp,omitempty"`
 	Priority       uint8    `binapi:"u8,name=priority" json:"priority,omitempty"`
+	Capture        uint8    `binapi:"u8,name=capture" json:"capture,omitempty"`
 	UploadKbps     uint32   `binapi:"u32,name=upload_kbps" json:"upload_kbps,omitempty"`
 	DownloadKbps   uint32   `binapi:"u32,name=download_kbps" json:"download_kbps,omitempty"`
 	Name           string   `binapi:"string[64],name=name" json:"name,omitempty"`
@@ -1334,7 +1766,7 @@ type GdpiQosClassDetails struct {
 
 func (m *GdpiQosClassDetails) Reset()               { *m = GdpiQosClassDetails{} }
 func (*GdpiQosClassDetails) GetMessageName() string { return "gdpi_qos_class_details" }
-func (*GdpiQosClassDetails) GetCrcString() string   { return "84b7beea" }
+func (*GdpiQosClassDetails) GetCrcString() string   { return "facb0af3" }
 func (*GdpiQosClassDetails) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -1347,6 +1779,7 @@ func (m *GdpiQosClassDetails) Size() (size int) {
 	size += 1     // m.Per
 	size += 1     // m.Dscp
 	size += 1     // m.Priority
+	size += 1     // m.Capture
 	size += 4     // m.UploadKbps
 	size += 4     // m.DownloadKbps
 	size += 64    // m.Name
@@ -1366,6 +1799,7 @@ func (m *GdpiQosClassDetails) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint8(m.Per)
 	buf.EncodeUint8(m.Dscp)
 	buf.EncodeUint8(m.Priority)
+	buf.EncodeUint8(m.Capture)
 	buf.EncodeUint32(m.UploadKbps)
 	buf.EncodeUint32(m.DownloadKbps)
 	buf.EncodeString(m.Name, 64)
@@ -1406,6 +1840,7 @@ func (m *GdpiQosClassDetails) Unmarshal(b []byte) error {
 	m.Per = buf.DecodeUint8()
 	m.Dscp = buf.DecodeUint8()
 	m.Priority = buf.DecodeUint8()
+	m.Capture = buf.DecodeUint8()
 	m.UploadKbps = buf.DecodeUint32()
 	m.DownloadKbps = buf.DecodeUint32()
 	m.Name = buf.DecodeString(64)
@@ -1463,6 +1898,7 @@ func (m *GdpiQosClassDump) Unmarshal(b []byte) error {
 //	- dscp - 0..63, or 255 not marked
 //	- priority - the gshape tin of the class's packets (ADR-0059): 0 voice, 1 video,
 //	       2 best effort, 3 bulk; 255 none (the packet's DSCP decides)
+//	- capture - the capture profile of the class's flows (ADR-0060), 255 none
 //	- upload_kbps, download_kbps - 0 unlimited
 //
 // GdpiQosClassSet defines message 'gdpi_qos_class_set'.
@@ -1472,6 +1908,7 @@ type GdpiQosClassSet struct {
 	Per          uint8  `binapi:"u8,name=per" json:"per,omitempty"`
 	Dscp         uint8  `binapi:"u8,name=dscp" json:"dscp,omitempty"`
 	Priority     uint8  `binapi:"u8,name=priority" json:"priority,omitempty"`
+	Capture      uint8  `binapi:"u8,name=capture" json:"capture,omitempty"`
 	UploadKbps   uint32 `binapi:"u32,name=upload_kbps" json:"upload_kbps,omitempty"`
 	DownloadKbps uint32 `binapi:"u32,name=download_kbps" json:"download_kbps,omitempty"`
 	Name         string `binapi:"string[64],name=name" json:"name,omitempty"`
@@ -1479,7 +1916,7 @@ type GdpiQosClassSet struct {
 
 func (m *GdpiQosClassSet) Reset()               { *m = GdpiQosClassSet{} }
 func (*GdpiQosClassSet) GetMessageName() string { return "gdpi_qos_class_set" }
-func (*GdpiQosClassSet) GetCrcString() string   { return "e052eca0" }
+func (*GdpiQosClassSet) GetCrcString() string   { return "5b33f053" }
 func (*GdpiQosClassSet) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -1493,6 +1930,7 @@ func (m *GdpiQosClassSet) Size() (size int) {
 	size += 1  // m.Per
 	size += 1  // m.Dscp
 	size += 1  // m.Priority
+	size += 1  // m.Capture
 	size += 4  // m.UploadKbps
 	size += 4  // m.DownloadKbps
 	size += 64 // m.Name
@@ -1508,6 +1946,7 @@ func (m *GdpiQosClassSet) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint8(m.Per)
 	buf.EncodeUint8(m.Dscp)
 	buf.EncodeUint8(m.Priority)
+	buf.EncodeUint8(m.Capture)
 	buf.EncodeUint32(m.UploadKbps)
 	buf.EncodeUint32(m.DownloadKbps)
 	buf.EncodeString(m.Name, 64)
@@ -1520,6 +1959,7 @@ func (m *GdpiQosClassSet) Unmarshal(b []byte) error {
 	m.Per = buf.DecodeUint8()
 	m.Dscp = buf.DecodeUint8()
 	m.Priority = buf.DecodeUint8()
+	m.Capture = buf.DecodeUint8()
 	m.UploadKbps = buf.DecodeUint32()
 	m.DownloadKbps = buf.DecodeUint32()
 	m.Name = buf.DecodeString(64)
@@ -1877,6 +2317,16 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiAppRuleDump)(nil), "gdpi_app_rule_dump_51077d14")
 	api.RegisterMessage((*GdpiAppRuleSet)(nil), "gdpi_app_rule_set_81653695")
 	api.RegisterMessage((*GdpiAppRuleSetReply)(nil), "gdpi_app_rule_set_reply_e8d4e804")
+	api.RegisterMessage((*GdpiCaptureEnable)(nil), "gdpi_capture_enable_a9979c2e")
+	api.RegisterMessage((*GdpiCaptureEnableReply)(nil), "gdpi_capture_enable_reply_e8d4e804")
+	api.RegisterMessage((*GdpiCaptureFlow)(nil), "gdpi_capture_flow_8c2ed02f")
+	api.RegisterMessage((*GdpiCaptureFlowReply)(nil), "gdpi_capture_flow_reply_cc66c300")
+	api.RegisterMessage((*GdpiCaptureGet)(nil), "gdpi_capture_get_51077d14")
+	api.RegisterMessage((*GdpiCaptureGetReply)(nil), "gdpi_capture_get_reply_7f96e80d")
+	api.RegisterMessage((*GdpiCaptureProfileDetails)(nil), "gdpi_capture_profile_details_3aea1f66")
+	api.RegisterMessage((*GdpiCaptureProfileDump)(nil), "gdpi_capture_profile_dump_51077d14")
+	api.RegisterMessage((*GdpiCaptureProfileSet)(nil), "gdpi_capture_profile_set_6b98e585")
+	api.RegisterMessage((*GdpiCaptureProfileSetReply)(nil), "gdpi_capture_profile_set_reply_e8d4e804")
 	api.RegisterMessage((*GdpiEnableDisable)(nil), "gdpi_enable_disable_ae6cfcfb")
 	api.RegisterMessage((*GdpiEnableDisableReply)(nil), "gdpi_enable_disable_reply_e8d4e804")
 	api.RegisterMessage((*GdpiFlowBlock)(nil), "gdpi_flow_block_5b6c86cc")
@@ -1895,9 +2345,9 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiQosACLDump)(nil), "gdpi_qos_acl_dump_51077d14")
 	api.RegisterMessage((*GdpiQosACLSet)(nil), "gdpi_qos_acl_set_76df55ba")
 	api.RegisterMessage((*GdpiQosACLSetReply)(nil), "gdpi_qos_acl_set_reply_e8d4e804")
-	api.RegisterMessage((*GdpiQosClassDetails)(nil), "gdpi_qos_class_details_84b7beea")
+	api.RegisterMessage((*GdpiQosClassDetails)(nil), "gdpi_qos_class_details_facb0af3")
 	api.RegisterMessage((*GdpiQosClassDump)(nil), "gdpi_qos_class_dump_51077d14")
-	api.RegisterMessage((*GdpiQosClassSet)(nil), "gdpi_qos_class_set_e052eca0")
+	api.RegisterMessage((*GdpiQosClassSet)(nil), "gdpi_qos_class_set_5b33f053")
 	api.RegisterMessage((*GdpiQosClassSetReply)(nil), "gdpi_qos_class_set_reply_e8d4e804")
 	api.RegisterMessage((*GdpiQosPointDetails)(nil), "gdpi_qos_point_details_c07b5632")
 	api.RegisterMessage((*GdpiQosPointDump)(nil), "gdpi_qos_point_dump_51077d14")
@@ -1924,6 +2374,16 @@ func AllMessages() []api.Message {
 		(*GdpiAppRuleDump)(nil),
 		(*GdpiAppRuleSet)(nil),
 		(*GdpiAppRuleSetReply)(nil),
+		(*GdpiCaptureEnable)(nil),
+		(*GdpiCaptureEnableReply)(nil),
+		(*GdpiCaptureFlow)(nil),
+		(*GdpiCaptureFlowReply)(nil),
+		(*GdpiCaptureGet)(nil),
+		(*GdpiCaptureGetReply)(nil),
+		(*GdpiCaptureProfileDetails)(nil),
+		(*GdpiCaptureProfileDump)(nil),
+		(*GdpiCaptureProfileSet)(nil),
+		(*GdpiCaptureProfileSetReply)(nil),
 		(*GdpiEnableDisable)(nil),
 		(*GdpiEnableDisableReply)(nil),
 		(*GdpiFlowBlock)(nil),

@@ -124,7 +124,7 @@ gdpi_qos_rates (gdpi_qos_class_t *c, u32 up_kbps, u32 down_kbps)
 /* Main thread, under the barrier. A class that changes keeps its index: flows that use it
  * follow the new limits at once; its budgets start full again. */
 int
-gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u8 priority, u32 up_kbps,
+gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u8 priority, u8 capture, u32 up_kbps,
 		    u32 down_kbps, const char *name, clib_error_t **err)
 {
   if (index >= GDPI_QOS_MAX_CLASSES)
@@ -170,6 +170,7 @@ gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u8 
   c->per = per;
   c->dscp = dscp;
   c->priority = priority;
+  c->capture = capture;
   c->name = format (0, "%s", name);
   gdpi_qos_rates (c, up_kbps, down_kbps);
   if (per == GDPI_QOS_PER_RULE && (up_kbps || down_kbps))

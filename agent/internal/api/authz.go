@@ -21,17 +21,20 @@ const (
 	PermAnalyticsRead Permission = "analytics:read"
 	PermSystemBackup  Permission = "system:backup"
 	PermSystemReset   Permission = "system:reset"
+	// PermCaptureRead lists and downloads captured packets (ADR-0060 §7): traffic contents, so
+	// not for auditors.
+	PermCaptureRead Permission = "capture:read"
 )
 
 // grants is the role → permission matrix. Roles are cumulative: operator ⊇ auditor, admin ⊇ operator.
 var grants = map[appconfig.Role][]Permission{
 	appconfig.RoleAuditor:  {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead},
-	appconfig.RoleOperator: {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead, PermConfigWrite, PermConfigCommit},
-	appconfig.RoleAdmin:    {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead, PermConfigWrite, PermConfigCommit, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset},
+	appconfig.RoleOperator: {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead, PermConfigWrite, PermConfigCommit, PermCaptureRead},
+	appconfig.RoleAdmin:    {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead, PermConfigWrite, PermConfigCommit, PermCaptureRead, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset},
 }
 
 // AllPermissions lists every permission (documentation and tests).
-var AllPermissions = []Permission{PermSelf, PermAnalyticsRead, PermSystemRead, PermConfigRead, PermConfigWrite, PermConfigCommit, PermAuditRead, PermEventsRead, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset}
+var AllPermissions = []Permission{PermSelf, PermAnalyticsRead, PermSystemRead, PermConfigRead, PermConfigWrite, PermConfigCommit, PermAuditRead, PermEventsRead, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset, PermCaptureRead}
 
 // Allowed reports whether role holds permission p.
 func Allowed(role appconfig.Role, p Permission) bool {

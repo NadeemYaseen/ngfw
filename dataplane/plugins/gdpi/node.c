@@ -301,6 +301,11 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	    }
 	}
 
+      /* Capture (ADR-0060): the rule's profile, before the verdict, so dropped packets of a
+       * captured flow are in the capture too. */
+      if (PREDICT_FALSE (gm->cap_enabled) && f->qos_class != GDPI_QOS_NONE)
+	gdpi_capture_packet (vm, gm, pt, f, flow_index, b0, l3, len, is_output, dir);
+
     next:;
       u32 next0;
       if (PREDICT_FALSE (f && f->blocked))

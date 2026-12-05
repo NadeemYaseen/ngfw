@@ -1651,6 +1651,183 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/captures": {
+      "get": {
+        "operationId": "captures.list",
+        "summary": "Captured sessions: by a rule's capture profile or after an IDS alert (ADR-0060)",
+        "description": "Most recent first. Filters: since and until (RFC 3339, overlap), session_id, addr (either endpoint), limit (1-5000, default 500). Works without ClickHouse: read from the capture files.",
+        "tags": [
+          "diagnostics"
+        ],
+        "parameters": [
+          {
+            "description": "RFC 3339 time",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "RFC 3339 time",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id (decimal)",
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "An endpoint address",
+            "in": "query",
+            "name": "addr",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most sessions returned",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapturesList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "capture:read"
+      }
+    },
+    "/api/v1/captures/status": {
+      "get": {
+        "operationId": "captures.status",
+        "summary": "Capture state: the data plane's rings and window, the writer (gencore-capd), disk use and alert-triggered captures",
+        "tags": [
+          "diagnostics"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dataplane": true,
+                    "writer": {
+                      "$ref": "#/components/schemas/CaptureStatus"
+                    },
+                    "writer_stale": {
+                      "type": "boolean"
+                    },
+                    "alerts": {
+                      "$ref": "#/components/schemas/TriggerStats"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "capture:read"
+      }
+    },
+    "/api/v1/captures/{session}": {
+      "get": {
+        "operationId": "captures.download",
+        "summary": "Download a captured session as a pcap file (path: \u003csession_id\u003e.pcap)",
+        "description": "Its packets in time order (nanosecond timestamps, raw IPv4). 404 capture.not_found when the session was not captured or retention removed it. Audited: a capture holds traffic contents.",
+        "tags": [
+          "diagnostics"
+        ],
+        "parameters": [
+          {
+            "description": "Session id, with or without .pcap",
+            "in": "path",
+            "name": "session",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "capture:read",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/config/candidate": {
       "delete": {
         "operationId": "config.candidate_discard",
@@ -5840,6 +6017,7 @@
           },
           "max_mb_per_day": {
             "type": "integer",
+            "maximum": 1000000,
             "minimum": 0
           }
         },
@@ -5876,6 +6054,85 @@
         "required": [
           "interface"
         ]
+      },
+      "CaptureStatus": {
+        "properties": {
+          "dataplane": true,
+          "writer": {
+            "$ref": "#/components/schemas/CaptureStatus"
+          },
+          "writer_stale": {
+            "type": "boolean"
+          },
+          "alerts": {
+            "$ref": "#/components/schemas/TriggerStats"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CapturedSession": {
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "profile_index": {
+            "type": "integer"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "first": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "packets": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "stored": {
+            "type": "integer"
+          },
+          "proto": {
+            "type": "integer"
+          },
+          "src": {
+            "type": "string"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "segments": {
+            "type": "integer"
+          },
+          "profile": {
+            "type": "string",
+            "description": "Capture profile (security.capture_profiles); empty when no longer configured"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CapturesList": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/CapturedSession"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "Central": {
         "properties": {
@@ -9136,6 +9393,12 @@
             },
             "type": "array"
           },
+          "capture_disk_percent": {
+            "type": "integer",
+            "maximum": 80,
+            "minimum": 1,
+            "default": 20
+          },
           "feeds": {
             "items": {
               "$ref": "#/components/schemas/Feed"
@@ -9839,6 +10102,36 @@
         "required": [
           "host"
         ]
+      },
+      "TriggerStats": {
+        "properties": {
+          "alerts": {
+            "type": "integer"
+          },
+          "captured": {
+            "type": "integer"
+          },
+          "not_found": {
+            "type": "integer"
+          },
+          "no_profile": {
+            "type": "integer"
+          },
+          "duplicates": {
+            "type": "integer"
+          },
+          "dropped": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "integer"
+          },
+          "window_packets": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "UnblockRequest": {
         "properties": {

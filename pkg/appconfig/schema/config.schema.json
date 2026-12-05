@@ -439,6 +439,7 @@
         },
         "max_mb_per_day": {
           "type": "integer",
+          "maximum": 1000000,
           "minimum": 0
         }
       },
@@ -1809,6 +1810,12 @@
             "$ref": "#/$defs/CaptureProfile"
           },
           "type": "array"
+        },
+        "capture_disk_percent": {
+          "type": "integer",
+          "maximum": 80,
+          "minimum": 1,
+          "default": 20
         },
         "feeds": {
           "items": {
