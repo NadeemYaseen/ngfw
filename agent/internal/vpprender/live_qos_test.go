@@ -18,9 +18,6 @@ import (
 // packets per direction.
 func TestLiveQoS(t *testing.T) {
 	ctx, vpp, _, tcp := liveHosts(t, true)
-	if _, err := vpp.QoSStats(ctx); err != nil {
-		t.Fatal(err)
-	}
 	st, err := vpp.Dump(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +111,7 @@ func TestLiveQoS(t *testing.T) {
 			t.Errorf("%s: %.0f kbit/s, limit %.0f (want 75%%..105%%)", c.name, got, c.limit)
 		}
 	}
-	qs, err := vpp.QoSStats(ctx)
+	qs, _, err := vpp.QoSStats(ctx)
 	if err != nil || len(qs) != 1 {
 		t.Fatalf("stats: %v %v", qs, err)
 	}
@@ -134,7 +131,7 @@ func TestLiveQoS(t *testing.T) {
 	if got > down*1.05 || got < down*0.75 {
 		t.Errorf("download per client: %.0f kbit/s, limit %d", got, down)
 	}
-	if qs, err = vpp.QoSStats(ctx); err != nil || len(qs) != 1 || qs[0].Budgets != 1 || qs[0].DroppedPackets[1] == 0 {
+	if qs, _, err = vpp.QoSStats(ctx); err != nil || len(qs) != 1 || qs[0].Budgets != 1 || qs[0].DroppedPackets[1] == 0 {
 		t.Errorf("per-client stats: %+v %v", qs, err)
 	}
 }

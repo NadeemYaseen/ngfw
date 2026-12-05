@@ -41,10 +41,14 @@ type appliedRules struct {
 	acls  map[string][]ACLRule
 	inACL map[string]string
 	apps  map[string]bool
+	// The QoS classes and the rules that use each (ADR-0057).
+	qos      map[uint16]QoSClass
+	qosRules map[uint16][]string
 }
 
 func newAppliedRules(cfg *appconfig.Config, st *State) *appliedRules {
-	a := &appliedRules{origins: st.ACLOrigins, names: map[string]string{}, acls: st.ACLs, inACL: map[string]string{}, apps: map[string]bool{}}
+	a := &appliedRules{origins: st.ACLOrigins, names: map[string]string{}, acls: st.ACLs, inACL: map[string]string{}, apps: map[string]bool{},
+		qos: st.QoS.Classes, qosRules: st.QoS.Rules}
 	if cfg != nil && cfg.Policy != nil {
 		for _, r := range cfg.Policy.Rules {
 			if r.Enabled {

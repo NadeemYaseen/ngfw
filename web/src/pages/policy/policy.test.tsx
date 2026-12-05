@@ -57,6 +57,7 @@ const policy = {
     { name: 'unused', type: 'prefix', values: ['192.0.2.0/24'] },
   ],
   service_objects: [{ name: 'https', protocol: 'tcp', ports: '443' }],
+  bandwidth_profiles: [{ name: 'guests', download_kbps: 5000, upload_kbps: 1000, per: 'user' }],
   rules: [
     {
       id: RULE_A,
@@ -67,6 +68,7 @@ const policy = {
       src: ['lan-net'],
       services: ['https'],
       action: 'allow',
+      bandwidth_profile: 'guests',
     },
     {
       id: RULE_B,
@@ -161,6 +163,24 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
         not_logged: 150,
         inspect_skipped: 0,
         unexported: 0,
+      }),
+    'GET /api/v1/firewall/bandwidth': () =>
+      json({
+        available: true,
+        classes: [
+          {
+            name: 'guests',
+            per: 'user',
+            upload_kbps: 1000,
+            download_kbps: 5000,
+            rules: [{ id: RULE_A, name: 'lan to internet' }],
+            budgets: 3,
+            passed_packets: [100, 200],
+            passed_bytes: [1000, 2000],
+            dropped_packets: [4, 1234],
+            dropped_bytes: [10, 20],
+          },
+        ],
       }),
     'PUT /api/v1/secrets/radius-10-1-0-5': () => json({ id: 'radius-10-1-0-5', referenced_by: [] }),
     'GET /api/v1/identity/logins': () =>
@@ -413,6 +433,31 @@ describe('Policy pages', () => {
         op: 'add',
         path: '/policy/schedules',
         value: [{ name: 'night', recurring: { days: ['fri'], start: '22:00', end: '06:00' } }],
+      },
+    ])
+  })
+
+  it('adds a bandwidth profile and shows what the limits dropped', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('tab', { name: 'Bandwidth' }))
+    expect(await screen.findByText('↓ 1,234 ↑ 4 packets; 3 budgets')).toBeInTheDocument()
+    // Referenced by a rule: not deletable.
+    expect(screen.getByRole('button', { name: 'Delete guests' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Add bandwidth profile' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'video')
+    expect(within(dialog).getByRole('button', { name: 'Save to candidate' })).toBeDisabled()
+    await user.type(within(dialog).getByLabelText('Download limit (Mbit/s)'), '2.5')
+    await user.selectOptions(within(dialog).getByLabelText('Applies to'), 'client')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/policy/bandwidth_profiles/-',
+        value: { name: 'video', download_kbps: 2500, per: 'client' },
       },
     ])
   })

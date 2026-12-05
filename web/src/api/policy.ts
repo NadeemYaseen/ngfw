@@ -51,6 +51,16 @@ export interface AppObject {
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
 
 /** A weekly window (local time; end before start wraps midnight) or a one-off window. */
+/** Limits of the allow rules that refer to it (ADR-0057). Upload is from the side that opened
+ *  the connection. */
+export interface BandwidthProfile {
+  name: string
+  description?: string
+  download_kbps?: number
+  upload_kbps?: number
+  per?: 'rule' | 'user' | 'client'
+}
+
 export interface Schedule {
   name: string
   description?: string
@@ -75,6 +85,7 @@ export interface Rule {
   ips_profile?: string
   capture_profile?: string
   rate_limit_kbps?: number
+  bandwidth_profile?: string
   dscp?: number
   description?: string
   tags?: string[]
@@ -105,6 +116,7 @@ export interface Policy {
   service_objects?: ServiceObject[]
   app_objects?: AppObject[]
   schedules?: Schedule[]
+  bandwidth_profiles?: BandwidthProfile[]
   rules: Rule[]
   nat_rules?: NATRule[]
   defaults: { inter_zone_action: Action; log?: LogMode }

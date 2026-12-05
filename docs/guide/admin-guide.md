@@ -541,6 +541,7 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
 - **Services**: protocol and ports (`https` = TCP 443, `rdp` = TCP 3389).
 - **Applications**: groups of applications recognised in the traffic, by name (YouTube, NetFlix,
   TLS.Github) or by category (Streaming, SocialNetwork).
+- **Bandwidth**: download and upload limits that allow rules use (7.3, *Limiting bandwidth*).
 
 An object that a rule uses cannot be deleted.
 
@@ -569,6 +570,8 @@ A rule has:
 | Schedule | when the rule applies; empty means always |
 | Users or groups | the rule applies only to traffic from where these users are logged in (below); empty means everyone |
 | Logging | on a deny or reject rule: record the connections it denies (below) |
+| Bandwidth | on an allow rule: a bandwidth profile that limits its connections (below) |
+| DSCP marking | on an allow rule: the DSCP value (0–63) its packets carry, both directions |
 
 ![Editing a rule](img/06-rule-edit.png)
 
@@ -607,6 +610,31 @@ make it noisy.
 - **Policy › Defaults** shows how many attempts were recorded and how many the limit held back.
 - Allowed connections are always in the connection log. Logging on an allow rule changes
   nothing yet.
+
+**Limiting bandwidth.** Under **Policy › Objects › Bandwidth**, **Add bandwidth profile** with a
+download limit, an upload limit (Mbit/s; leave one empty for no limit) and what it **applies
+to**:
+
+- *All connections of the rule together*: one budget the rule's connections share, for example
+  50 Mbit/s for the guest network in total.
+- *Each user*: every user logged in through RADIUS (*Rules for users and groups* above) gets
+  the full limit, whatever the number of devices; an address without a login counts as its own
+  user.
+- *Each client address*: every address that opens connections gets the full limit.
+
+Then select the profile as the rule's **Bandwidth**. Upload is the direction from the side that
+opened the connection; for a rule from *lan* to *wan* that is what the LAN clients send. To
+limit an application, give a rule with that application group the profile, above the general
+rule, as for blocking. The tab shows, per profile, the packets the limits dropped in each
+direction and how many per-user or per-client budgets are in use.
+
+- Packets above the limit are dropped. TCP adapts to that, so a single download settles
+  somewhat below the limit (85–99% in our tests); the limit itself is not exceeded.
+- Limits and DSCP marking need application recognition (DPI), which is on by default, and
+  apply to IPv4 connections; the commit warns when a limited rule also carries IPv6.
+- **DSCP marking** sets the rule's packets to that DSCP value in both directions, for
+  equipment downstream that prioritises by it (46 is the usual value for voice). The appliance
+  itself does not queue by priority yet.
 
 ### 7.4 NAT
 

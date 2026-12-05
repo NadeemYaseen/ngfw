@@ -596,6 +596,27 @@ export interface DenyLogStatus {
   unexported: number
 }
 
+/** GET /api/v1/firewall/bandwidth: limits and marking in force (ADR-0057). [0] upload, [1]
+ *  download; counters since the class was last set. */
+export interface BandwidthClass {
+  name: string
+  per: 'rule' | 'user' | 'client'
+  dscp?: number
+  upload_kbps: number
+  download_kbps: number
+  rules: Array<{ id: string; name: string }>
+  budgets: number
+  passed_packets: [number, number]
+  passed_bytes: [number, number]
+  dropped_packets: [number, number]
+  dropped_bytes: [number, number]
+}
+
+export interface BandwidthStatus {
+  available: boolean
+  classes: BandwidthClass[]
+}
+
 /** GET /api/v1/firewall/inspection: IDS/IPS inspection through VPP gsteer (ADR-0035). */
 export interface InspectionCounters {
   sent: number

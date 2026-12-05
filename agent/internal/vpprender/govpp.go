@@ -1583,17 +1583,21 @@ type QoSCounters struct {
 	DroppedBytes   [2]uint64
 }
 
-// QoSStats reads the QoS classes' counters; nil without gdpi QoS.
-func (g *GoVPP) QoSStats(ctx context.Context) ([]QoSCounters, error) {
-	cs, err := dumpOptional(func() ([]*gdpi.GdpiQosClassDetails, error) {
+// QoSStats reads the QoS classes' counters; available is false when VPP has no gdpi or one
+// without QoS.
+func (g *GoVPP) QoSStats(ctx context.Context) (stats []QoSCounters, available bool, err error) {
+	cs, err := func() ([]*gdpi.GdpiQosClassDetails, error) {
 		s, err := gdpi.NewServiceClient(g.conn).GdpiQosClassDump(ctx, &gdpi.GdpiQosClassDump{})
 		if err != nil {
 			return nil, err
 		}
 		return collect(s.Recv)
-	})
+	}()
+	if isUnknownMsg(err) {
+		return nil, false, nil
+	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	out := make([]QoSCounters, 0, len(cs))
 	for _, d := range cs {
@@ -1606,7 +1610,7 @@ func (g *GoVPP) QoSStats(ctx context.Context) ([]QoSCounters, error) {
 		}
 		out = append(out, q)
 	}
-	return out, nil
+	return out, true, nil
 }
 
 // dumpApps reads the application rules and policies back (ADR-0034). A gdpi plugin without

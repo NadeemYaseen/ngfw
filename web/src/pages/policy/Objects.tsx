@@ -1,9 +1,13 @@
 import { useState } from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
+import { useBandwidth } from '../../api/hooks'
+import type { BandwidthClass } from '../../api/types'
+import { useAuth } from '../../auth/AuthProvider'
 import type {
   AddressObject,
   AddressType,
   AppObject,
+  BandwidthProfile,
   Policy,
   Protocol,
   Schedule,
@@ -23,7 +27,7 @@ import {
   Textarea,
 } from '../../design/components'
 import type { Column } from '../../design/components'
-import { t } from '../../i18n'
+import { formatNumber, t } from '../../i18n'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
 import { NAME_RE, usePolicy } from './common'
 
@@ -70,6 +74,11 @@ export function Objects() {
           id: 'sched',
           label: t('policy.schedules'),
           content: <ScheduleObjects policy={data.policy} problems={data.problems} />,
+        },
+        {
+          id: 'bw',
+          label: t('policy.bandwidthProfiles'),
+          content: <BandwidthObjects policy={data.policy} problems={data.problems} />,
         },
       ]}
     />
@@ -1051,6 +1060,291 @@ function ScheduleDialog({
           </div>
         )}
         <p className="gc-note">{t('policy.scheduleNote')}</p>
+        <Input
+          label={t('network.description')}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={128}
+        />
+      </div>
+    </Dialog>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bandwidth profiles (ADR-0057).
+
+function bandwidthRefs(policy: Policy, name: string): number {
+  return policy.rules.filter((r) => r.bandwidth_profile === name).length
+}
+
+function kbps(v?: number): string {
+  if (!v) return t('policy.unlimited')
+  return v >= 1000 && v % 1000 === 0
+    ? t('policy.mbps', { n: formatNumber(v / 1000) })
+    : t('policy.kbps', { n: formatNumber(v) })
+}
+
+/** What the data plane dropped for a profile now: its classes summed (one per rule for per-rule
+ *  profiles, one per DSCP value). */
+function dropped(classes: BandwidthClass[], name: string): string {
+  const mine = classes.filter((c) => c.name === name)
+  if (mine.length === 0) return '–'
+  const sum = (k: 0 | 1) => mine.reduce((n, c) => n + c.dropped_packets[k], 0)
+  const budgets = mine.reduce((n, c) => n + c.budgets, 0)
+  return t('policy.bandwidthDropped', {
+    down: formatNumber(sum(1)),
+    up: formatNumber(sum(0)),
+    budgets: formatNumber(budgets),
+  })
+}
+
+function BandwidthObjects({ policy, problems }: { policy: Policy; problems: Problems }) {
+  const canEdit = useCanEdit()
+  const live = useBandwidth(useAuth().can('analytics:read'))
+  const [editing, setEditing] = useState<{ index: number; obj: BandwidthProfile } | 'new' | null>(
+    null,
+  )
+  const del = useSave()
+  const list = policy.bandwidth_profiles ?? []
+  const rows = list.map((obj, index) => ({ index, obj }))
+  const classes = live.data?.classes ?? []
+  const columns: Column<(typeof rows)[number]>[] = [
+    {
+      id: 'name',
+      header: t('network.name'),
+      accessor: (r) => r.obj.name,
+      sortable: true,
+      cell: (r) => <span className="mono">{r.obj.name}</span>,
+    },
+    { id: 'down', header: t('policy.download'), accessor: (r) => kbps(r.obj.download_kbps) },
+    { id: 'up', header: t('policy.upload'), accessor: (r) => kbps(r.obj.upload_kbps) },
+    {
+      id: 'per',
+      header: t('policy.bandwidthPer'),
+      accessor: (r) => t(`policy.per.${r.obj.per ?? 'rule'}`),
+    },
+    {
+      id: 'refs',
+      header: t('policy.usedBy'),
+      accessor: (r) => bandwidthRefs(policy, r.obj.name),
+      numeric: true,
+    },
+    ...(live.data
+      ? [
+          {
+            id: 'now',
+            header: t('policy.bandwidthNow'),
+            accessor: (r: (typeof rows)[number]) => dropped(classes, r.obj.name),
+          },
+        ]
+      : []),
+    {
+      id: 'problems',
+      header: '',
+      accessor: () => '',
+      cell: (r) => (
+        <RowProblems
+          problems={problemsUnder(problems, ptr('policy', 'bandwidth_profiles', r.index))}
+        />
+      ),
+    },
+    {
+      id: 'ops',
+      header: t('table.action'),
+      accessor: () => '',
+      cell: (r) => {
+        const refs = bandwidthRefs(policy, r.obj.name)
+        return (
+          canEdit && (
+            <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+              <Button
+                size="sm"
+                onClick={() => setEditing(r)}
+                aria-label={t('network.editNamed', { name: r.obj.name })}
+              >
+                {t('network.edit')}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={refs > 0}
+                title={refs > 0 ? t('policy.inUse', { n: refs }) : undefined}
+                aria-label={t('network.deleteNamed', { name: r.obj.name })}
+                onClick={() =>
+                  del.save([
+                    {
+                      op: 'test',
+                      path: ptr('policy', 'bandwidth_profiles', r.index, 'name'),
+                      value: r.obj.name,
+                    },
+                    { op: 'remove', path: ptr('policy', 'bandwidth_profiles', r.index) },
+                  ])
+                }
+              >
+                {t('common.delete')}
+              </Button>
+            </span>
+          )
+        )
+      },
+    },
+  ]
+  return (
+    <div className="gc-stack">
+      {del.error && <Alert tone="danger">{del.error}</Alert>}
+      {live.data && !live.data.available && (
+        <Alert tone="warning">{t('policy.bandwidthUnavailable')}</Alert>
+      )}
+      <Card
+        title={t('policy.bandwidthProfiles')}
+        subtitle={t('policy.bandwidthProfilesSub')}
+        actions={
+          canEdit && (
+            <Button size="sm" variant="primary" onClick={() => setEditing('new')}>
+              {t('policy.addBandwidthProfile')}
+            </Button>
+          )
+        }
+      >
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(r) => r.obj.name}
+          caption={t('policy.bandwidthProfiles')}
+          emptyMessage={t('policy.noObjects')}
+        />
+      </Card>
+      {editing && (
+        <BandwidthDialog
+          current={editing === 'new' ? null : editing}
+          names={list.map((o) => o.name)}
+          hasList={!!policy.bandwidth_profiles}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+/** Rates are entered in Mbit/s (decimals allowed) and stored in kbit/s. */
+function toKbps(v: string): number | null {
+  if (v.trim() === '') return 0
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < 0 || n > 400_000) return null
+  return Math.round(n * 1000)
+}
+
+function BandwidthDialog({
+  current,
+  names,
+  hasList,
+  onClose,
+}: {
+  current: { index: number; obj: BandwidthProfile } | null
+  names: string[]
+  hasList: boolean
+  onClose: () => void
+}) {
+  const o = current?.obj
+  const mbps = (v?: number) => (v ? String(v / 1000) : '')
+  const [name, setName] = useState(o?.name ?? '')
+  const [down, setDown] = useState(mbps(o?.download_kbps))
+  const [up, setUp] = useState(mbps(o?.upload_kbps))
+  const [per, setPer] = useState<NonNullable<BandwidthProfile['per']>>(o?.per ?? 'rule')
+  const [description, setDescription] = useState(o?.description ?? '')
+  const { save, busy, error } = useSave(onClose)
+  const dup = !current && names.includes(name)
+  const d = toKbps(down)
+  const u = toKbps(up)
+  const ok = NAME_RE.test(name) && !dup && d !== null && u !== null && (d > 0 || u > 0)
+
+  const submit = () => {
+    const obj: BandwidthProfile = compact({
+      name,
+      description: description.trim() || undefined,
+      download_kbps: d || undefined,
+      upload_kbps: u || undefined,
+      per: per === 'rule' ? undefined : per,
+    })
+    if (current) {
+      save([
+        {
+          op: 'test',
+          path: ptr('policy', 'bandwidth_profiles', current.index, 'name'),
+          value: current.obj.name,
+        },
+        { op: 'replace', path: ptr('policy', 'bandwidth_profiles', current.index), value: obj },
+      ])
+    } else {
+      save([
+        hasList
+          ? { op: 'add', path: '/policy/bandwidth_profiles/-', value: obj }
+          : { op: 'add', path: '/policy/bandwidth_profiles', value: [obj] },
+      ])
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={
+        current
+          ? t('network.editNamed', { name: current.obj.name })
+          : t('policy.addBandwidthProfile')
+      }
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" onClick={submit} disabled={busy || !ok}>
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <Input
+          label={t('network.name')}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          disabled={!!current}
+          error={!current && name && (!NAME_RE.test(name) || dup) ? t('policy.nameBad') : undefined}
+        />
+        <div className="gc-form__row">
+          <Input
+            label={t('policy.downloadMbps')}
+            inputMode="decimal"
+            value={down}
+            placeholder={t('policy.unlimited')}
+            onChange={(e) => setDown(e.target.value)}
+            error={d === null ? t('policy.rateBad') : undefined}
+          />
+          <Input
+            label={t('policy.uploadMbps')}
+            inputMode="decimal"
+            value={up}
+            placeholder={t('policy.unlimited')}
+            onChange={(e) => setUp(e.target.value)}
+            error={u === null ? t('policy.rateBad') : undefined}
+          />
+        </div>
+        <Select
+          label={t('policy.bandwidthPer')}
+          value={per}
+          onChange={(e) => setPer(e.target.value as NonNullable<BandwidthProfile['per']>)}
+          options={[
+            { value: 'rule', label: t('policy.per.rule') },
+            { value: 'user', label: t('policy.per.user') },
+            { value: 'client', label: t('policy.per.client') },
+          ]}
+          hint={t(`policy.perHint.${per}`)}
+        />
+        <p className="gc-note">{t('policy.bandwidthNote')}</p>
         <Input
           label={t('network.description')}
           value={description}

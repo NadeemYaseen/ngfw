@@ -42,6 +42,12 @@ Fixes and additions since 0.0.1, collected as they are made:
   (from RADIUS accounting), and **Clients › Users** reports traffic per user; sessions can be
   filtered by user (guide 9.4, 9.5). The update adds the column to the analytics store.
 
+- **New: bandwidth limits and DSCP marking.** Bandwidth profiles (download and upload limit, for
+  the rule as a whole, per user or per client address) under **Policy › Objects › Bandwidth**;
+  an allow rule picks one, and can mark its packets with a DSCP value (guide 7.3). Rules that
+  already had `rate_limit_kbps` or `dscp` now enforce them. Applies to IPv4. The update replaces
+  the `gencore-vpp-plugin-gdpi` package.
+
 ## 0.0.1 — first release (December 2026)
 
 The first, early release for a customer site: version 0.0.1. Versions before 1.0 may change

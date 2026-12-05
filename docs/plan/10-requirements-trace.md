@@ -35,7 +35,7 @@ The sequence in which the open items are built is in
 | CGNAT | New | FW-11: port-block allocation, per-subscriber limits, block logging. |
 | BGP, OSPF | Done | ENG-01, ADR-0048, with BFD and leak protection. |
 | WireGuard, IPsec | Done | DP-07, ADR-0040, ADR-0042. |
-| Hierarchical QoS, per-user and per-app bandwidth limits | Planned → New | DP-08 now covers policers per rule, application and user, and DSCP marking. Egress shaping with priority queues is DP-12, which starts with a design decision: VPP's DPDK HQoS integration was removed upstream (to be confirmed in DP-12), so the scheduler is ours to choose. |
+| Hierarchical QoS, per-user and per-app bandwidth limits | Built (policing) / Planned (shaping) | 2026-12-05: DP-08 built (ADR-0057): limits per rule, application (a rule with apps), user and client, and DSCP marking, in gdpi. Earlier: DP-08 now covers policers per rule, application and user, and DSCP marking. Egress shaping with priority queues is DP-12, which starts with a design decision: VPP's DPDK HQoS integration was removed upstream (to be confirmed in DP-12), so the scheduler is ours to choose. |
 | L7 application ID in the data plane | Done | gdpi (DPI-02..05). |
 
 ## Layer 3: security engines
@@ -79,7 +79,7 @@ The sequence in which the open items are built is in
 | 5 CGNAT | New | FW-11. |
 | 5 NAT session linked to the firewall session | Planned | One session table is the purpose of the session engine (FW-08). Stage 1 correlates NAT and flows in the NAT log (TEL-12); it is not faked with a second table. |
 | 6 L7 classification, app control drops the session | Done | DPI-04. |
-| 7 Per-user and per-app bandwidth limits, priority queueing | Planned → New | DP-08 (policers), DP-12 (shaping and priority queues). |
+| 7 Per-user and per-app bandwidth limits, priority queueing | Built (limits) / Planned (queueing) | DP-08 (ADR-0057, built 2026-12-05: policing and DSCP marking), DP-12 (shaping and priority queues). |
 | 8 Copy to Suricata; the packet continues | Done | Copy mode (IDS-02). |
 | 8 Verdict blocks the rest of the session | Built (lab check pending) | IDS-12, ADR-0054. |
 | 9 IPFIX with addresses, ports, protocol, bytes, packets, times, App ID | Done | |

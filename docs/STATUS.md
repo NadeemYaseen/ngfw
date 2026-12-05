@@ -12,7 +12,7 @@ Update at the end of every working session. Newest entry first.
   appliance are in place: network (interfaces, VLANs, bonds, bridges, static and dynamic
   routing with BFD, DHCP, DNS, WireGuard and IPsec), firewall (zones, objects, schedules, NAT,
   application control, protection), IDS/IPS, visibility, notifications, diagnostics.
-  ADRs 0001–0056.
+  ADRs 0001–0057.
 - **FW-07 conformance suite** (`make conformance`): real traffic through VPP with a probe tool
   in the test hosts. It found and fixed a defect: ICMP errors about allowed flows were dropped,
   breaking path-MTU discovery (critical for the customer's PPPoE WAN), traceroute and
@@ -48,11 +48,35 @@ Update at the end of every working session. Newest entry first.
      record per attempt, flood held to the budget); the whole live suite passes. Also fixed:
      disabling flow export failed in VPP (path MTU 0 refused). Open: lab check after the soak
      (ends 2026-12-07 23:19 UTC), together with IDS-12 and TEL-13.
+  6. 2026-12-05: FW-03 hairpin measured and constrained (ADR-0028 addendum), split DNS
+     meanwhile. DP-08 bandwidth limits and DSCP marking built (ADR-0057); lab check under
+     multi-worker load after the soak. Next: DP-12 ADR (shaping), FW-03 hairpin.
 - **On hold (product owner):** LACP verification against a physical switch (no budget);
   upstream submission of VPP patch 0001 (carried and rebased instead).
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-05 — DP-08 bandwidth limits and DSCP marking (Claude)
+
+- **ADR-0057.** Policy: `bandwidth_profiles` (download/upload kbit/s, per rule | user | client),
+  `rule.bandwidth_profile`; `rate_limit_kbps` stays as per-rule shorthand; `dscp` now enforced.
+  Validation refuses unknown profiles, profile plus rate_limit, limits on non-allow rules.
+- **gdpi 0.5.0** (`qos.c`): QoS class per flow from the deciding ACL entry (interface "points"
+  and app segments, one lookup shared with the IPS decision), token buckets shared by workers
+  through ≤1 ms leases under a per-bucket spinlock, burst max(100 ms, 16×1514 B), per-user and
+  per-client budgets on demand (bihash, 5 min idle expiry, 64k pool), DSCP rewrite with
+  incremental checksum, counters per class and direction; `show gdpi qos`.
+- **Agent:** compile (classes by sorted key, maps per ACL, points per DPI interface, login user
+  map), reconcile ordered with ACLs, read-back, warnings without DPI or for IPv6;
+  GET /api/v1/firewall/bandwidth.
+- **UI:** Policy › Objects › Bandwidth (profiles, live drops and budgets), rule fields
+  Bandwidth and DSCP marking, "limit" badge.
+- **Tests:** unit (compile, app rule, reconcile), UI, live: limits never exceeded, 86–99%
+  reached by TCP (the floor is 75%: a policer, not a shaper), DSCP 10 on the wire, per-client
+  budget. Whole live suite passes.
+- Docs: guide 7.2/7.3, release notes, 03-tasks (DP-08 doing: lab check open), requirements
+  trace rows 38 and 82.
 
 ### 2026-12-05 — FW-12 denied-connection logging (Claude)
 

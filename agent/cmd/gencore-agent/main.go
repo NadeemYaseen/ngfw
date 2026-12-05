@@ -675,6 +675,37 @@ func (f firewallSource) DenyLog(ctx context.Context) (api.DenyLogStatus, error) 
 		NotLogged: s.NotLogged, InspectSkipped: s.InspectSkipped, Unexported: s.Unexported}, nil
 }
 
+func (f firewallSource) Bandwidth(ctx context.Context) (api.BandwidthStatus, error) {
+	g, err := f.vpp()
+	if err != nil {
+		return api.BandwidthStatus{}, err
+	}
+	stats, available, err := g.QoSStats(ctx)
+	if err != nil {
+		return api.BandwidthStatus{}, err
+	}
+	out := api.BandwidthStatus{Available: available, Classes: []api.BandwidthClass{}}
+	classes, rules := f.dp.r.QoSClasses()
+	per := map[uint8]string{vpprender.QoSPerRule: "rule", vpprender.QoSPerUser: "user", vpprender.QoSPerClient: "client"}
+	for _, s := range stats {
+		c, ok := classes[s.Index]
+		if !ok {
+			continue
+		}
+		b := api.BandwidthClass{Name: c.Name, Per: per[c.Per], UploadKbps: c.UpKbps, DownloadKbps: c.DownKbps, Rules: []api.BandwidthRule{},
+			Budgets: s.Budgets, PassedPackets: s.PassedPackets, PassedBytes: s.PassedBytes, DroppedPackets: s.DroppedPackets, DroppedBytes: s.DroppedBytes}
+		if c.DSCP != vpprender.NoDSCP {
+			d := c.DSCP
+			b.DSCP = &d
+		}
+		for _, r := range rules[s.Index] {
+			b.Rules = append(b.Rules, api.BandwidthRule{ID: r.ID, Name: r.Name})
+		}
+		out.Classes = append(out.Classes, b)
+	}
+	return out, nil
+}
+
 func (f firewallSource) Inspection(ctx context.Context) (api.Inspection, error) {
 	g, err := f.vpp()
 	if err != nil {

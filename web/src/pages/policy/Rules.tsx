@@ -213,6 +213,9 @@ export function Rules() {
           <ActionBadge action={r.rule.action} />
           {r.rule.ips_profile && <Badge tone="info">IPS</Badge>}
           {r.rule.capture_profile && <Badge tone="info">PCAP</Badge>}
+          {(r.rule.bandwidth_profile || r.rule.rate_limit_kbps) && (
+            <Badge tone="info">{t('policy.limitedBadge')}</Badge>
+          )}
           {r.rule.log && r.rule.log !== 'none' && <Badge>log</Badge>}
           <RowProblems problems={problemsUnder(problems, ptr('policy', 'rules', r.index))} />
         </span>
@@ -373,6 +376,10 @@ function RuleDialog({
   const [log, setLog] = useState<LogMode>(r?.log ?? 'none')
   const [ips, setIps] = useState(r?.ips_profile ?? '')
   const [capture, setCapture] = useState(r?.capture_profile ?? '')
+  // A rule's rate_limit_kbps (the shorthand) shows as its own choice until a profile replaces it.
+  const legacyRate = r?.rate_limit_kbps ? `rate:${r.rate_limit_kbps}` : ''
+  const [bandwidth, setBandwidth] = useState(r?.bandwidth_profile ?? legacyRate)
+  const [dscp, setDscp] = useState(r?.dscp !== undefined ? String(r.dscp) : '')
   const [description, setDescription] = useState(r?.description ?? '')
   const [tags, setTags] = useState((r?.tags ?? []).join(', '))
   const { save, busy, error } = useSave(onClose)
@@ -385,7 +392,10 @@ function RuleDialog({
   const svc = (policy.service_objects ?? []).map((o) => ({ value: o.name }))
   const appObjs = (policy.app_objects ?? []).map((o) => ({ value: o.name }))
   const sched = (policy.schedules ?? []).map((s) => ({ value: s.name, label: s.name }))
-  const ok = name.trim().length > 0 && from.length > 0 && to.length > 0
+  const dscpNum = dscp === '' ? undefined : Number(dscp)
+  const dscpBad =
+    dscpNum !== undefined && (!Number.isInteger(dscpNum) || dscpNum < 0 || dscpNum > 63)
+  const ok = name.trim().length > 0 && from.length > 0 && to.length > 0 && !dscpBad
 
   const submit = () => {
     const rule: Rule = compact({
@@ -404,8 +414,13 @@ function RuleDialog({
       log: log === 'none' ? undefined : log,
       ips_profile: action === 'allow' ? ips || undefined : undefined,
       capture_profile: capture || undefined,
-      rate_limit_kbps: r?.rate_limit_kbps,
-      dscp: r?.dscp,
+      rate_limit_kbps:
+        action === 'allow' && bandwidth === legacyRate && legacyRate
+          ? r?.rate_limit_kbps
+          : undefined,
+      bandwidth_profile:
+        action === 'allow' && bandwidth && !bandwidth.startsWith('rate:') ? bandwidth : undefined,
+      dscp: action === 'allow' ? dscpNum : undefined,
       description: description.trim() || undefined,
       tags: splitList(tags),
     })
@@ -543,6 +558,37 @@ function RuleDialog({
               { value: '', label: t('policy.noCapture') },
               ...profiles.capture.map((p) => ({ value: p, label: p })),
             ]}
+          />
+        </div>
+        <div className="gc-form__row">
+          <Select
+            label={t('policy.bandwidth')}
+            value={bandwidth}
+            onChange={(e) => setBandwidth(e.target.value)}
+            disabled={action !== 'allow'}
+            hint={t('policy.bandwidthHint')}
+            options={[
+              { value: '', label: t('policy.unlimited') },
+              ...(legacyRate
+                ? [
+                    {
+                      value: legacyRate,
+                      label: t('policy.rateEachWay', { kbps: r?.rate_limit_kbps ?? 0 }),
+                    },
+                  ]
+                : []),
+              ...(policy.bandwidth_profiles ?? []).map((p) => ({ value: p.name, label: p.name })),
+            ]}
+          />
+          <Input
+            label={t('policy.dscp')}
+            inputMode="numeric"
+            value={dscp}
+            placeholder={t('policy.dscpNone')}
+            onChange={(e) => setDscp(e.target.value.replace(/\D/g, ''))}
+            disabled={action !== 'allow'}
+            hint={t('policy.dscpHint')}
+            error={dscpBad ? t('policy.dscpRange') : undefined}
           />
         </div>
         <Input

@@ -116,7 +116,7 @@ gdpi_qos_rates (gdpi_qos_class_t *c, u32 up_kbps, u32 down_kbps)
     {
       c->rate[d] = c->kbps[d] * 125.0; /* kbit/s -> bytes/s */
       /* 100 ms of the rate lets TCP reach it without a queue; at least a few full packets. */
-      c->burst[d] = clib_max (c->rate[d] * 0.1, 4 * 1514.0);
+      c->burst[d] = clib_max (c->rate[d] * 0.1, 16 * 1514.0);
       c->lease[d] = clib_min (clib_max (c->rate[d] * 0.001, 1514.0), c->burst[d] / 4);
     }
 }

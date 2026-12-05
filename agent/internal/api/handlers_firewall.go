@@ -21,6 +21,52 @@ type FirewallSource interface {
 	VPN(ctx context.Context) (VPNStatus, error)
 	// DenyLog returns the state and counters of denied-connection logging (ADR-0056).
 	DenyLog(ctx context.Context) (DenyLogStatus, error)
+	// Bandwidth returns the bandwidth limits in force and their counters (ADR-0057).
+	Bandwidth(ctx context.Context) (BandwidthStatus, error)
+}
+
+// BandwidthStatus is the bandwidth limits and DSCP marking the data plane enforces (ADR-0057).
+type BandwidthStatus struct {
+	Available bool             `json:"available" jsonschema:"description=VPP's gdpi can limit and mark; without it, rules with limits are enforced without them"`
+	Classes   []BandwidthClass `json:"classes"`
+}
+
+// BandwidthClass is one set of limits in force: a bandwidth profile (of one rule, for per-rule
+// profiles) with a DSCP value. Counters are since the class was last set; [0] is upload (from
+// the side that opened the connection), [1] download.
+type BandwidthClass struct {
+	Name           string          `json:"name" jsonschema:"description=The bandwidth profile, or the rule's rate_limit_kbps, or DSCP n"`
+	Per            string          `json:"per" jsonschema:"enum=rule,enum=user,enum=client"`
+	DSCP           *uint8          `json:"dscp,omitempty"`
+	UploadKbps     uint32          `json:"upload_kbps" jsonschema:"description=0 means unlimited"`
+	DownloadKbps   uint32          `json:"download_kbps" jsonschema:"description=0 means unlimited"`
+	Rules          []BandwidthRule `json:"rules"`
+	Budgets        uint32          `json:"budgets" jsonschema:"description=Budgets in use: 1 for a per-rule profile, else one per active user or client"`
+	PassedPackets  [2]uint64       `json:"passed_packets"`
+	PassedBytes    [2]uint64       `json:"passed_bytes"`
+	DroppedPackets [2]uint64       `json:"dropped_packets"`
+	DroppedBytes   [2]uint64       `json:"dropped_bytes"`
+}
+
+// BandwidthRule is a policy rule that uses a class.
+type BandwidthRule struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (s *Server) handleBandwidth(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	fw, err := s.firewall()
+	if err != nil {
+		return nil, err
+	}
+	st, err := fw.Bandwidth(r.Context())
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%v", err)
+	}
+	if st.Classes == nil {
+		st.Classes = []BandwidthClass{}
+	}
+	return st, nil
 }
 
 // DenyLogStatus is gfw's logging of denied connections (ADR-0056): its limits and, since VPP

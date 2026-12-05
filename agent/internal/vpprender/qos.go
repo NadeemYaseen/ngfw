@@ -286,3 +286,25 @@ func sortedQoSClasses(m map[uint16]QoSClass) []uint16 {
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
 }
+
+// QoSRule names a policy rule of a QoS class.
+type QoSRule struct {
+	ID   string
+	Name string
+}
+
+// QoSClasses returns the QoS classes of the last applied configuration and the rules that use
+// each, in policy order.
+func (r *Renderer) QoSClasses() (map[uint16]QoSClass, map[uint16][]QoSRule) {
+	a := r.origins.Load()
+	if a == nil {
+		return nil, nil
+	}
+	rules := make(map[uint16][]QoSRule, len(a.qosRules))
+	for i, ids := range a.qosRules {
+		for _, id := range ids {
+			rules[i] = append(rules[i], QoSRule{ID: id, Name: a.names[id]})
+		}
+	}
+	return a.qos, rules
+}

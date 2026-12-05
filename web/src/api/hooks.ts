@@ -24,6 +24,7 @@ export const keys = {
   connections: ['firewall', 'connections'] as const,
   inspection: ['firewall', 'inspection'] as const,
   denyLog: ['firewall', 'deny-log'] as const,
+  bandwidth: ['firewall', 'bandwidth'] as const,
   blocks: ['security', 'blocks'] as const,
   rulesets: ['security', 'rulesets'] as const,
 }
@@ -180,6 +181,16 @@ export const useDenyLog = (enabled: boolean) =>
   useQuery({
     queryKey: keys.denyLog,
     queryFn: firewall.denyLog,
+    enabled,
+    retry: false,
+    refetchInterval: 10_000,
+  })
+
+/** Bandwidth limits in force with their counters (ADR-0057); refreshed every 10 s. */
+export const useBandwidth = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.bandwidth,
+    queryFn: firewall.bandwidth,
     enabled,
     retry: false,
     refetchInterval: 10_000,

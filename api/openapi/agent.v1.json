@@ -2741,6 +2741,41 @@
         "x-gencore-websocket": true
       }
     },
+    "/api/v1/firewall/bandwidth": {
+      "get": {
+        "operationId": "firewall.bandwidth",
+        "summary": "Bandwidth limits and DSCP marking in force",
+        "description": "The bandwidth classes the data plane enforces (a profile with a DSCP value, per rule for per-rule profiles), the rules that use them, and per direction the packets and bytes passed and dropped (ADR-0057). available=false when VPP's gdpi cannot limit.",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BandwidthStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/firewall/connections": {
       "get": {
         "operationId": "firewall.connections",
@@ -5248,6 +5283,77 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "BandwidthClass": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The bandwidth profile"
+          },
+          "per": {
+            "type": "string",
+            "enum": [
+              "rule",
+              "user",
+              "client"
+            ]
+          },
+          "dscp": {
+            "type": "integer"
+          },
+          "upload_kbps": {
+            "type": "integer",
+            "description": "0 means unlimited"
+          },
+          "download_kbps": {
+            "type": "integer",
+            "description": "0 means unlimited"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/BandwidthRule"
+            },
+            "type": "array"
+          },
+          "budgets": {
+            "type": "integer",
+            "description": "Budgets in use: 1 for a per-rule profile"
+          },
+          "passed_packets": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2
+          },
+          "passed_bytes": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2
+          },
+          "dropped_packets": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2
+          },
+          "dropped_bytes": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "BandwidthProfile": {
         "properties": {
           "name": {
@@ -5283,6 +5389,34 @@
         "required": [
           "name"
         ]
+      },
+      "BandwidthRule": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "BandwidthStatus": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "VPP's gdpi can limit and mark; without it"
+          },
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/BandwidthClass"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "BlockStats": {
         "properties": {
