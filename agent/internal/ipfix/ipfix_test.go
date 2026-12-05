@@ -476,6 +476,13 @@ func TestDataBeforeTemplate(t *testing.T) {
 // Internet client's direction "fwd" because its first packet starts earlier (ADR-0029 §7).
 func TestInitiatorDirection(t *testing.T) {
 	c, p, tbl, sink := setup(t)
+	// The user of the client address is stamped on both directions (ADR-0055).
+	c.opts.User = func(a netip.Addr, when time.Time) string {
+		if a.Unmap() == netip.MustParseAddr("198.51.100.10") && !when.Before(t0) {
+			return "alice"
+		}
+		return ""
+	}
 	at := func(src, dst string, sport, dport uint16, start time.Time) []byte {
 		return rec(nil).u32(1).u32(2).u8(0).u64(4).ntp(start).ntp(start.Add(time.Millisecond)).
 			ip(src).ip(dst).u8(6).u64(240).u16(sport).u16(dport).u16(0x12)
@@ -495,9 +502,9 @@ func TestInitiatorDirection(t *testing.T) {
 	rows := sink.flows(t)
 	got := []string{}
 	for _, r := range rows {
-		got = append(got, r.Direction+" "+strings.TrimPrefix(r.SrcAddr, "::ffff:"))
+		got = append(got, r.Direction+" "+strings.TrimPrefix(r.SrcAddr, "::ffff:")+" "+r.ClientUser)
 	}
-	if strings.Join(got, ",") != "fwd 198.51.100.10,rev 192.168.10.10,rev 192.168.10.10" {
+	if strings.Join(got, ",") != "fwd 198.51.100.10 alice,rev 192.168.10.10 alice,rev 192.168.10.10 alice" {
 		t.Fatalf("directions: %v", got)
 	}
 }

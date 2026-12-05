@@ -568,7 +568,7 @@
   "clients.topApp": "Top application",
   "clients.sessionsOf": "Sessions of {ip}",
   "clients.search": "Search",
-  "clients.searchHint": "host name or MAC",
+  "clients.searchHint": "host name, MAC or user",
   "clients.none": "No client traffic in this window.",
   "clients.start": "Started",
   "clients.verdict": "Verdict",
@@ -578,7 +578,7 @@
   "clients.rule": "Rule",
   "clients.port": "Port",
   "clients.sessionSearch": "Search",
-  "clients.sessionSearchHint": "SNI or host name",
+  "clients.sessionSearchHint": "SNI, host name or user",
   "clients.noSessions": "No sessions match.",
   "central.name": "Gencore Central",
   "central.nav.devices": "Devices",
@@ -1475,5 +1475,12 @@
   "threats.profile": "Profile",
   "threats.unblock": "Unblock",
   "threats.unblockNamed": "Unblock {addr}",
-  "threats.blockStats": "{blocked} connections blocked; {notFound} alerts for traffic the data plane does not track; {exceptions} excepted"
+  "threats.blockStats": "{blocked} connections blocked; {notFound} alerts for traffic the data plane does not track; {exceptions} excepted",
+  "clients.users": "Users",
+  "clients.user": "User",
+  "clients.addresses": "Addresses",
+  "clients.sessionsOfUser": "Sessions of {user}",
+  "clients.userSearchHint": "part of a user name",
+  "clients.usersSub": "Users logged in through an identity source (RADIUS accounting), with the traffic of their addresses while they were logged in.",
+  "clients.noUsers": "No traffic of logged-in users in this window. Users appear when an identity source reports logins (Policy › Users)."
 }

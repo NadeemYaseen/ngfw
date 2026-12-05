@@ -51,8 +51,11 @@ type Login struct {
 // renews it within the session timeout (a missed Stop must not keep a user's rules on an
 // address forever).
 type Table struct {
-	mu      sync.Mutex
-	logins  map[netip.Addr]Login
+	mu     sync.Mutex
+	logins map[netip.Addr]Login
+	// ended are logins that ended in the last EndedMemory, by address, newest first: flow
+	// records arrive after their packets and belong to the user of their time (ADR-0055).
+	ended   map[netip.Addr][]Login
 	timeout time.Duration
 	now     func() time.Time
 	version uint64
@@ -66,7 +69,58 @@ func NewTable(timeout time.Duration, now func() time.Time) *Table {
 	if now == nil {
 		now = time.Now
 	}
-	return &Table{logins: map[netip.Addr]Login{}, timeout: timeout, now: now}
+	return &Table{logins: map[netip.Addr]Login{}, ended: map[netip.Addr][]Login{}, timeout: timeout, now: now}
+}
+
+// EndedMemory is how long a login is remembered after it ended, for UserAt.
+const EndedMemory = 15 * time.Minute
+
+// end records a login that ended now (Expires becomes the end time). Caller holds mu.
+func (t *Table) end(l Login, at time.Time) {
+	if at.Before(l.Expires) {
+		l.Expires = at
+	}
+	list := append([]Login{l}, t.ended[l.IP]...)
+	keep := list[:0]
+	for _, e := range list {
+		if at.Sub(e.Expires) < EndedMemory {
+			keep = append(keep, e)
+		}
+	}
+	if len(keep) == 0 {
+		delete(t.ended, l.IP)
+		return
+	}
+	t.ended[l.IP] = keep
+}
+
+// UserAt returns the user logged in at ip at time at: the current login if it began by then,
+// else a login that ended within EndedMemory and covered that time; "" if none (ADR-0055).
+func (t *Table) UserAt(ip netip.Addr, at time.Time) string {
+	ip = ip.Unmap()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := t.now()
+	if l, ok := t.logins[ip]; ok {
+		if now.Before(l.Expires) {
+			if !at.Before(l.Since.Add(-time.Minute)) {
+				return l.User
+			}
+		} else {
+			delete(t.logins, ip)
+			t.version++
+			t.end(l, l.Expires)
+		}
+	}
+	for _, e := range t.ended[ip] {
+		if now.Sub(e.Expires) >= EndedMemory {
+			break
+		}
+		if !at.Before(e.Since.Add(-time.Minute)) && at.Before(e.Expires) {
+			return e.User
+		}
+	}
+	return ""
 }
 
 // Version changes whenever the set of (address, user, groups) changes; expiry is applied first.
@@ -83,6 +137,7 @@ func (t *Table) expire() {
 		if !now.Before(l.Expires) {
 			delete(t.logins, ip)
 			t.version++
+			t.end(l, l.Expires)
 		}
 	}
 }
@@ -131,6 +186,8 @@ func (t *Table) set(l Login) {
 	prev, ok := t.logins[l.IP]
 	if ok && prev.User == l.User {
 		l.Since = prev.Since
+	} else if ok {
+		t.end(prev, t.now())
 	}
 	if !ok || prev.User != l.User || !slices.Equal(prev.Groups, l.Groups) {
 		t.version++
@@ -144,6 +201,7 @@ func (t *Table) remove(ip netip.Addr, user string) {
 	if l, ok := t.logins[ip]; ok && (user == "" || strings.EqualFold(l.User, user)) {
 		delete(t.logins, ip)
 		t.version++
+		t.end(l, t.now())
 	}
 }
 
@@ -154,6 +212,7 @@ func (t *Table) removeSource(src string) {
 		if l.Source == src {
 			delete(t.logins, ip)
 			t.version++
+			t.end(l, t.now())
 		}
 	}
 }

@@ -434,6 +434,17 @@ export interface AnalyticsClient {
   zone: string
 }
 
+/** GET /analytics/users: one user's traffic in a window (ADR-0055). */
+export interface AnalyticsUser {
+  user: string
+  bytes: number
+  flows: number
+  /** Client addresses the user's traffic came from (at most 10). */
+  addresses: string[]
+  top_app: string
+  last_seen: number
+}
+
 export interface AnalyticsClientDetail {
   ip: string
   window: string

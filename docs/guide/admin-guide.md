@@ -729,6 +729,7 @@ Use the search box to find a client, a port or a destination.
 **Clients** lists every address seen in the selected period, with:
 
 - its host name and MAC (from DHCP);
+- the user logged in at it, when an identity source reports logins (**Policy › Users**);
 - data volume and number of connections;
 - applications used, the top application, and the last activity.
 
@@ -743,6 +744,14 @@ Use the search box to find a client, a port or a destination.
 
 ![Client details](img/22-client-detail.png)
 
+**Clients › Users** lists the users seen in the period's traffic, with their data volume,
+connections, the addresses they used and their top application. Click a user for their sessions.
+
+A connection carries the user who was logged in at its client address **when it started**, as
+reported by RADIUS accounting from your Wi-Fi controller, VPN or 802.1X switches (**Policy ›
+Users**). When the address later passes to someone else, earlier connections keep their user.
+Traffic of addresses where nobody is logged in has no user and is not listed here.
+
 ### 9.5 Sessions: the connection log
 
 **Clients › Sessions** is the searchable log of connections. Each row is one connection:
@@ -753,7 +762,8 @@ Use the search box to find a client, a port or a destination.
 - the application, the zones;
 - the verdict (allow, or deny when an application rule blocked it);
 - an alert marker, and the bytes in each direction;
-- the firewall **rule** that allowed it.
+- the firewall **rule** that allowed it;
+- the **user** logged in at the client when it started.
 
 Filters:
 
@@ -763,8 +773,9 @@ Filters:
 | Address | 192.168.10.25 (client or server) |
 | Port | 443 |
 | Application | YouTube |
+| User | alice (exact name) |
 | Verdict | deny |
-| Search | a server name: `teams.microsoft.com` |
+| Search | a server name, host name or user: `teams.microsoft.com` |
 
 Typical questions it answers:
 
@@ -772,6 +783,7 @@ Typical questions it answers:
   first, with the time of each connection.
 - **"Who used Netflix this week?"** Application = NetFlix, window = 7 days.
 - **"Who connected to this server?"** Address = the server's address.
+- **"What did Alice do yesterday?"** User = alice, window = 24 hours.
 - **"Which connections were blocked?"** Verdict = deny.
 
 ![Sessions](img/14-sessions.png)

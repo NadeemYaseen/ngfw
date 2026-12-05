@@ -327,7 +327,9 @@ WITH
       anyIf(r_country, r_dir = 'fwd') AS dst_country,
       anyIf(r_asn, r_dir = 'fwd') AS dst_asn,
       sumIf(r_pkts, r_dir = 'fwd') AS pkts_fwd, sumIf(r_pkts, r_dir = 'rev') AS pkts_rev,
-      sumIf(r_bytes, r_dir = 'fwd') AS bytes_fwd, sumIf(r_bytes, r_dir = 'rev') AS bytes_rev
+      sumIf(r_bytes, r_dir = 'fwd') AS bytes_fwd, sumIf(r_bytes, r_dir = 'rev') AS bytes_rev,
+      -- The user the collector stamped on the flows (ADR-0055); the latest record's wins.
+      argMaxIf(r_user, r_end, r_user != '') AS client_user
     FROM (
       SELECT
         toString(direction) AS r_dir, flow_start AS r_start, flow_end AS r_end, in_zone AS r_in_zone, out_zone AS r_out_zone,
@@ -336,7 +338,7 @@ WITH
         if(direction = 'fwd', dst_addr, src_addr) AS r_saddr, if(direction = 'fwd', dst_port, src_port) AS r_sport,
         nat_src_addr AS r_nat_saddr, nat_src_port AS r_nat_sport, nat_dst_addr AS r_nat_daddr, nat_dst_port AS r_nat_dport,
         rule_id AS r_rule, toString(verdict) AS r_verdict, app AS r_app, app_category AS r_cat, app_confidence AS r_conf,
-        sni AS r_sni, ja4 AS r_ja4, dpi_risks AS r_risks, dst_country AS r_country, dst_asn AS r_asn, packets AS r_pkts, bytes AS r_bytes,
+        sni AS r_sni, ja4 AS r_ja4, dpi_risks AS r_risks, dst_country AS r_country, dst_asn AS r_asn, packets AS r_pkts, bytes AS r_bytes, client_user AS r_user,
         if(session_id != 0, session_id,
            sipHash64({device:String}, vrf, proto, r_caddr, r_cport, r_saddr, r_sport, toStartOfInterval(flow_start, toIntervalMinute(15)))) AS key
       FROM flows
@@ -397,7 +399,7 @@ SELECT
   if(f.app != '', f.app, p.app), if(f.app_category != '', f.app_category, p.app_category),
   if(f.sni != '', f.sni, p.sni), if(f.ja4 != '', f.ja4, p.ja4),
   arrayDistinct(arrayConcat(p.dpi_risks, f.dpi_risks)),
-  i.mac, i.host, i.usr, i.dtype,
+  i.mac, i.host, multiIf(f.client_user != '', f.client_user, p.client_user != '', p.client_user, i.usr), i.dtype,
   if(p.session_id = 0, f.dst_country, p.dst_country), if(p.dst_asn != 0, p.dst_asn, f.dst_asn),
   p.pkts_fwd + f.pkts_fwd, p.pkts_rev + f.pkts_rev, p.bytes_fwd + f.bytes_fwd, p.bytes_rev + f.bytes_rev,
   a.n, a.sev, multiIf(a.blocked = 1, 'drop', a.n > 0, 'alert', 'none'),

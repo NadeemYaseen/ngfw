@@ -51,6 +51,11 @@ func (f *fakeAnalytics) Clients(_ context.Context, fl analytics.Filter) ([]analy
 	return []analytics.ClientStat{{IP: "10.0.0.1", Bytes: 1}}, f.err
 }
 
+func (f *fakeAnalytics) Users(_ context.Context, fl analytics.Filter) ([]analytics.UserStat, error) {
+	f.filter = fl
+	return []analytics.UserStat{{User: "alice", Bytes: 5, Addresses: []string{"10.0.0.1"}}}, f.err
+}
+
 func (f *fakeAnalytics) ClientDetail(_ context.Context, ip, window string) (*analytics.ClientDetail, error) {
 	f.window = window
 	if ip == "bad" {
@@ -116,6 +121,10 @@ func TestExplorerEndpoints(t *testing.T) {
 	cp := decode[ClientPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/clients?q=laptop", nil, 200))
 	if fa.filter.Text != "laptop" || len(cp.Clients) != 1 {
 		t.Fatalf("clients = %+v", cp)
+	}
+	up := decode[UserPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/users?user=alice%40corp&window=7d", nil, 200))
+	if fa.filter.User != "alice@corp" || fa.filter.Window != "7d" || len(up.Users) != 1 || up.Users[0].User != "alice" {
+		t.Fatalf("users = %+v filter %+v", up, fa.filter)
 	}
 	fa.err = errors.New("down")
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/clients", nil, 503); errCode(t, body) != "analytics.unavailable" {

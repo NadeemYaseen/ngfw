@@ -314,7 +314,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	go notifier.Run(ctx)
 
 	if !cfg.Telemetry.Disabled {
-		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert, blocker)
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert, blocker, logins)
 		if err != nil {
 			log.Error("cannot start telemetry pipeline", "err", err)
 			return exitStartup
@@ -1078,7 +1078,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
-func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string), blocker *alertblock.Blocker) (func(context.Context) error, error) {
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string), blocker *alertblock.Blocker, logins *radius.Table) (func(context.Context) error, error) {
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -1156,6 +1156,8 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 			opts.Zone = dp.r.Zone
 			opts.Rule = dp.r.MatchRule
 		}
+		// Who was logged in at the client address when the flow started (TEL-13, ADR-0055).
+		opts.User = logins.UserAt
 		opts.OnNAT = func(n ipfix.NATRow) {
 			ts, _ := time.Parse("2006-01-02T15:04:05.000Z07:00", n.TS)
 			fwd.Send(syslogfwd.NATMessage(ts, n.Event, n.Proto, unmapAddr(n.SrcAddr), n.SrcPort, unmapAddr(n.NATSrcAddr), n.NATSrcPort))

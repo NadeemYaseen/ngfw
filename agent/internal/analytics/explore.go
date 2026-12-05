@@ -20,6 +20,7 @@ type Filter struct {
 	Verdict  string // allow | deny | reject | bypass
 	Severity uint8  // alerts at least this severe (Suricata scale: 1 most severe)
 	Text     string // substring of signature / SNI / host name (case-insensitive)
+	User     string // exact user name stamped on the traffic (ADR-0055)
 	Limit    int    // default 100, max 1000
 	Before   int64  // unix ms cursor: rows strictly older than this
 }
@@ -68,6 +69,9 @@ func (f Filter) params() (map[string]string, error) {
 	if len(f.Text) > 128 {
 		return nil, fmt.Errorf("%w: text is too long", ErrBadFilter)
 	}
+	if len(f.User) > 128 || strings.ContainsFunc(f.User, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return nil, fmt.Errorf("%w: user is too long or has control characters", ErrBadFilter)
+	}
 	before := f.Before
 	if before <= 0 {
 		before = 1 << 62
@@ -80,6 +84,7 @@ func (f Filter) params() (map[string]string, error) {
 		"minutes": strconv.Itoa(minutes), "limit": strconv.Itoa(limit), "ip": ip, "has_ip": hasIP,
 		"port": strconv.Itoa(int(f.Port)), "app": f.App, "zone": f.Zone, "verdict": f.Verdict,
 		"severity": strconv.Itoa(int(sev)), "text": strings.ToLower(f.Text), "before": strconv.FormatInt(before, 10),
+		"user": f.User,
 	}, nil
 }
 
@@ -153,7 +158,9 @@ WHERE device_id = {device:String}
   AND ({app:String} = '' OR app = {app:String})
   AND ({zone:String} = '' OR in_zone = {zone:String} OR out_zone = {zone:String})
   AND ({verdict:String} = '' OR toString(verdict) = {verdict:String})
-  AND ({text:String} = '' OR positionCaseInsensitive(sni, {text:String}) > 0 OR positionCaseInsensitive(client_host, {text:String}) > 0)
+  AND ({user:String} = '' OR client_user = {user:String})
+  AND ({text:String} = '' OR positionCaseInsensitive(sni, {text:String}) > 0 OR positionCaseInsensitive(client_host, {text:String}) > 0
+       OR positionCaseInsensitive(client_user, {text:String}) > 0)
 ORDER BY start_ts DESC
 LIMIT {limit:UInt16}`
 
@@ -172,7 +179,7 @@ ORDER BY ids_alerts.ts DESC
 LIMIT {limit:UInt16}`
 
 const qClients = `SELECT IPv6NumToString(c.src_addr) AS ip, toFloat64(c.total_bytes) AS bytes, toFloat64(c.total_flows) AS flows, c.apps, c.top_app,
-  toUnixTimestamp(c.last_ts) * 1000 AS last_seen, i.mac, i.hostname, i.usr AS user, i.zone
+  toUnixTimestamp(c.last_ts) * 1000 AS last_seen, i.mac, i.hostname, if(u.usr != '', u.usr, i.usr) AS user, i.zone
 FROM (
   SELECT src_addr, sum(bytes) AS total_bytes, sum(flows) AS total_flows, toUInt32(uniqExactIf(app, app != '')) AS apps,
          argMaxIf(app, bytes, app != '') AS top_app, max(ts) AS last_ts
@@ -186,9 +193,65 @@ LEFT JOIN (
          argMax(user, updated_at) AS usr, argMax(zone, updated_at) AS zone
   FROM client_identity WHERE device_id = {device:String} GROUP BY ip
 ) AS i ON i.ip = c.src_addr
-WHERE ({text:String} = '' OR positionCaseInsensitive(i.hostname, {text:String}) > 0 OR positionCaseInsensitive(i.mac, {text:String}) > 0)
+LEFT JOIN (
+  -- The user stamped on the window's traffic (ADR-0055) wins over the identity table's.
+  SELECT client_addr, argMax(user, ts) AS usr
+  FROM user_stats_1m
+  WHERE device_id = {device:String} AND ts >= now() - toIntervalMinute({minutes:UInt32})
+  GROUP BY client_addr
+) AS u ON u.client_addr = c.src_addr
+WHERE ({text:String} = '' OR positionCaseInsensitive(i.hostname, {text:String}) > 0 OR positionCaseInsensitive(i.mac, {text:String}) > 0
+       OR positionCaseInsensitive(user, {text:String}) > 0)
+  AND ({user:String} = '' OR user = {user:String})
 ORDER BY c.total_bytes DESC
 LIMIT {limit:UInt16}`
+
+// UserStat is one user's traffic in a window (ADR-0055).
+type UserStat struct {
+	User      string   `json:"user"`
+	Bytes     float64  `json:"bytes"`
+	Flows     float64  `json:"flows"`
+	Addresses []string `json:"addresses" jsonschema:"description=Client addresses the user's traffic came from (at most 10)"`
+	TopApp    string   `json:"top_app"`
+	LastSeen  int64    `json:"last_seen"` // unix ms
+}
+
+const qUsers = `SELECT user, toFloat64(sum(b)) AS bytes, toFloat64(sum(f)) AS flows,
+  arraySlice(arraySort(groupUniqArrayArray(addrs)), 1, 10) AS addresses,
+  argMaxIf(app, b, app != '') AS top_app, toUnixTimestamp(max(last)) * 1000 AS last_seen
+FROM (
+  SELECT user, app, sum(bytes) AS b, sum(flows) AS f, max(ts) AS last,
+         groupUniqArray(16)(IPv6NumToString(client_addr)) AS addrs
+  FROM user_stats_1m
+  WHERE device_id = {device:String} AND ts >= now() - toIntervalMinute({minutes:UInt32})
+    AND ({user:String} = '' OR user = {user:String})
+    AND ({text:String} = '' OR positionCaseInsensitive(user, {text:String}) > 0)
+  GROUP BY user, app
+)
+GROUP BY user
+ORDER BY bytes DESC
+LIMIT {limit:UInt16}`
+
+// Users lists the users seen in the window's traffic by volume.
+func (c *Client) Users(ctx context.Context, f Filter) ([]UserStat, error) {
+	p, err := f.params()
+	if err != nil {
+		return nil, err
+	}
+	out := []UserStat{}
+	if err := c.query(ctx, qUsers, p, &out); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		for k, a := range out[i].Addresses {
+			out[i].Addresses[k] = unmap(a)
+		}
+		if out[i].Addresses == nil {
+			out[i].Addresses = []string{}
+		}
+	}
+	return out, nil
+}
 
 // Sessions lists correlated sessions, newest first.
 func (c *Client) Sessions(ctx context.Context, f Filter) ([]Session, error) {

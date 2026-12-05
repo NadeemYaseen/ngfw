@@ -5,6 +5,7 @@ import type {
   AnalyticsApplications,
   AnalyticsClient,
   AnalyticsClientDetail,
+  AnalyticsUser,
   BlocksInfo,
   NATLogPage,
   AnalyticsDashboard,
@@ -204,6 +205,8 @@ export const analytics = {
   natLog: (q: ExplorerQuery) => api<NATLogPage>(`${base}/analytics/nat-log`, { query: q }),
   clients: (q: ExplorerQuery) =>
     api<{ clients: AnalyticsClient[] }>(`${base}/analytics/clients`, { query: q }),
+  users: (q: ExplorerQuery) =>
+    api<{ users: AnalyticsUser[] }>(`${base}/analytics/users`, { query: q }),
   client: (ip: string, window: string) =>
     api<AnalyticsClientDetail>(`${base}/analytics/clients/${encodeURIComponent(ip)}`, {
       query: { window },

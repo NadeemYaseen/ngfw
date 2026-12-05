@@ -124,6 +124,7 @@ type AnalyticsSource interface {
 	Sessions(ctx context.Context, f analytics.Filter) ([]analytics.Session, error)
 	Alerts(ctx context.Context, f analytics.Filter) ([]analytics.AlertDetail, error)
 	Clients(ctx context.Context, f analytics.Filter) ([]analytics.ClientStat, error)
+	Users(ctx context.Context, f analytics.Filter) ([]analytics.UserStat, error)
 	ClientDetail(ctx context.Context, ip, window string) (*analytics.ClientDetail, error)
 	Applications(ctx context.Context, window string) (*analytics.Applications, error)
 	NATLog(ctx context.Context, f analytics.NATFilter) ([]analytics.NATTranslation, error)

@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { analytics } from '../../api/endpoints'
-import type { AnalyticsClient, AnalyticsSession } from '../../api/types'
+import type { AnalyticsClient, AnalyticsSession, AnalyticsUser } from '../../api/types'
 import {
   Alert,
   Badge,
@@ -38,10 +38,20 @@ export function Clients() {
           className={view === 'clients' ? 'is-active' : undefined}
           onClick={(e) => {
             e.preventDefault()
-            f.set({ view: 'clients', ip: '', port: '', app: '', zone: '', verdict: '' })
+            f.set({ view: 'clients', ip: '', port: '', app: '', zone: '', verdict: '', user: '' })
           }}
         >
           {t('clients.clients')}
+        </a>
+        <a
+          href="?view=users"
+          className={view === 'users' ? 'is-active' : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            f.set({ view: 'users', ip: '', port: '', app: '', zone: '', verdict: '', user: '' })
+          }}
+        >
+          {t('clients.users')}
         </a>
         <a
           href="?view=sessions"
@@ -68,6 +78,8 @@ export function Clients() {
         <Sessions filters={f} />
       ) : view === 'nat' ? (
         <NATLog filters={f} />
+      ) : view === 'users' ? (
+        <UserList filters={f} />
       ) : (
         <ClientList filters={f} />
       )}
@@ -114,6 +126,13 @@ function ClientList({ filters: f }: { filters: Filters }) {
           {c.hostname || t('clients.details')}
         </Link>
       ),
+    },
+    {
+      id: 'user',
+      header: t('clients.user'),
+      accessor: (c) => c.user,
+      sortable: true,
+      cell: (c) => c.user || '—',
     },
     {
       id: 'mac',
@@ -182,7 +201,10 @@ function ClientList({ filters: f }: { filters: Filters }) {
 
 function Sessions({ filters: f }: { filters: Filters }) {
   const [before, setBefore] = useState<number | undefined>()
-  const query = { ...f.query(['window', 'ip', 'port', 'app', 'zone', 'verdict', 'q']), before }
+  const query = {
+    ...f.query(['window', 'ip', 'port', 'app', 'zone', 'verdict', 'user', 'q']),
+    before,
+  }
   const q = useQuery({
     queryKey: ['analytics', 'sessions', query],
     queryFn: () => analytics.sessions(query),
@@ -221,6 +243,12 @@ function Sessions({ filters: f }: { filters: Filters }) {
       header: t('clients.host'),
       accessor: (s) => s.client_host || s.client_mac,
       cell: (s) => s.client_host || <span className="mono">{s.client_mac}</span>,
+    },
+    {
+      id: 'user',
+      header: t('clients.user'),
+      accessor: (s) => s.client_user,
+      cell: (s) => s.client_user || '—',
     },
     {
       id: 'app',
@@ -294,6 +322,11 @@ function Sessions({ filters: f }: { filters: Filters }) {
             value={f.get('app')}
             onChange={(e) => reset({ app: e.target.value })}
           />
+          <Input
+            label={t('clients.user')}
+            value={f.get('user')}
+            onChange={(e) => reset({ user: e.target.value.trim() })}
+          />
           <Select
             label={t('clients.verdict')}
             value={f.get('verdict')}
@@ -329,6 +362,96 @@ function Sessions({ filters: f }: { filters: Filters }) {
           <Button onClick={() => setBefore(q.data!.next_before)}>{t('audit.older')}</Button>
         )}
       </div>
+    </>
+  )
+}
+
+/** Users seen in the window's traffic (ADR-0055): the user stamped on each flow by the identity
+ *  sources (RADIUS accounting). Each user links to their sessions. */
+function UserList({ filters: f }: { filters: Filters }) {
+  const query = f.query(['window', 'q'])
+  const q = useQuery({
+    queryKey: ['analytics', 'users', query],
+    queryFn: () => analytics.users(query),
+    retry: false,
+  })
+  const columns: Column<AnalyticsUser>[] = [
+    {
+      id: 'user',
+      header: t('clients.user'),
+      accessor: (u) => u.user,
+      sortable: true,
+      cell: (u) => (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => f.set({ view: 'sessions', user: u.user, q: '' })}
+          aria-label={t('clients.sessionsOfUser', { user: u.user })}
+        >
+          {u.user}
+        </Button>
+      ),
+    },
+    {
+      id: 'addresses',
+      header: t('clients.addresses'),
+      accessor: (u) => u.addresses.join(' '),
+      cell: (u) => <span className="mono">{u.addresses.join(', ')}</span>,
+    },
+    {
+      id: 'bytes',
+      header: t('table.bytes'),
+      accessor: (u) => u.bytes,
+      numeric: true,
+      sortable: true,
+      cell: (u) => formatBytes(u.bytes),
+    },
+    {
+      id: 'flows',
+      header: t('dashboard.flows'),
+      accessor: (u) => u.flows,
+      numeric: true,
+      sortable: true,
+      cell: (u) => formatNumber(u.flows),
+    },
+    { id: 'top', header: t('clients.topApp'), accessor: (u) => u.top_app },
+    {
+      id: 'seen',
+      header: t('users.lastSeen'),
+      accessor: (u) => u.last_seen,
+      sortable: true,
+      cell: (u) => formatDateTimeMs(u.last_seen),
+    },
+  ]
+  return (
+    <>
+      <Card>
+        <div className="gc-form__row">
+          <WindowSelect value={f.get('window')} onChange={(v) => f.set({ window: v })} />
+          <Input
+            label={t('clients.search')}
+            value={f.get('q')}
+            onChange={(e) => f.set({ q: e.target.value })}
+            placeholder={t('clients.userSearchHint')}
+          />
+        </div>
+      </Card>
+      {q.isError && (
+        <Alert tone="info" title={t('dashboard.unavailableTitle')}>
+          {errorMessage(q.error)}
+        </Alert>
+      )}
+      <Card title={t('clients.users')} subtitle={t('clients.usersSub')} flush>
+        <DataTable
+          columns={columns}
+          rows={q.data?.users ?? []}
+          rowKey={(u) => u.user}
+          caption={t('clients.users')}
+          loading={q.isLoading}
+          emptyMessage={t('clients.noUsers')}
+          initialSort={{ column: 'bytes', dir: 'desc' }}
+        />
+      </Card>
     </>
   )
 }

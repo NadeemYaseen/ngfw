@@ -247,6 +247,38 @@ describe('Explorers', () => {
     const last = calls.filter((c) => c.path === '/api/v1/analytics/sessions').at(-1)
     expect(last?.query.get('ip')).toBe('10.20.10.5')
   })
+
+  it('lists users by traffic and drills into their sessions', async () => {
+    const { calls } = mockApi({
+      ...base,
+      'GET /api/v1/analytics/users': () =>
+        json({
+          users: [
+            {
+              user: 'alice@corp',
+              bytes: 92000,
+              flows: 2,
+              addresses: ['10.20.10.5'],
+              top_app: 'TLS.YouTube',
+              last_seen: 1763290800000,
+            },
+          ],
+        }),
+      'GET /api/v1/analytics/sessions': () =>
+        json({ sessions: [{ ...session, client_user: 'alice@corp' }] }),
+    })
+    const user = userEvent.setup()
+    renderAt('/clients?view=users')
+    const table = await screen.findByRole('table', { name: 'Users' })
+    expect(await within(table).findByText('10.20.10.5')).toBeInTheDocument()
+    expect(within(table).getByText('TLS.YouTube')).toBeInTheDocument()
+    await user.click(within(table).getByRole('button', { name: 'Sessions of alice@corp' }))
+    const sessions = await screen.findByRole('table', { name: 'Sessions' })
+    expect(await within(sessions).findByText('alice@corp')).toBeInTheDocument()
+    expect(screen.getByLabelText('User')).toHaveValue('alice@corp')
+    const last = calls.filter((c) => c.path === '/api/v1/analytics/sessions').at(-1)
+    expect(last?.query.get('user')).toBe('alice@corp')
+  })
 })
 
 describe('NAT log', () => {

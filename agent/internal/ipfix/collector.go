@@ -56,6 +56,7 @@ type FlowRow struct {
 	DstCountry    string   `json:"dst_country"`
 	SrcASN        uint32   `json:"src_asn"`
 	DstASN        uint32   `json:"dst_asn"`
+	ClientUser    string   `json:"client_user"`
 	Exporter      string   `json:"exporter"`
 }
 
@@ -138,6 +139,8 @@ type Options struct {
 	// ingress interface (vpprender.Renderer.MatchRule); nil leaves rule_id to the session
 	// context.
 	Rule func(inIf string, proto uint8, src, dst netip.Addr, sport, dport uint16) string
+	// User returns who was logged in at a client address at a time (ADR-0055); nil: no users.
+	User func(addr netip.Addr, at time.Time) string
 	// OnNAT is called for every NAT event (syslog/SIEM forwarding, ADR-0039); nil disables it.
 	OnNAT func(NATRow)
 }
@@ -360,6 +363,14 @@ func (c *Collector) emit(msg *Message, exporter, deviceID string, table *telemet
 		row.Direction = c.orient.direction(r)
 		if row.RuleID == "" && row.Direction == "fwd" && c.opts.Rule != nil {
 			row.RuleID = c.opts.Rule(row.InIf, r.Proto, r.Src, r.Dst, r.SrcPort, r.DstPort)
+		}
+		if row.ClientUser == "" && c.opts.User != nil {
+			// The client is the initiator: the source of fwd records, the destination of rev.
+			client := r.Src
+			if row.Direction == "rev" {
+				client = r.Dst
+			}
+			row.ClientUser = c.opts.User(client, r.FlowStart)
 		}
 		if c.opts.Zone != nil {
 			if row.InZone == "" {

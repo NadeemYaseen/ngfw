@@ -19,5 +19,8 @@ INSERT INTO gencore.nat_events (ts, device_id, event, ip_version, proto, vrf, sr
 VALUES (now64(3), 'dev-1', 'create', 4, 6, 0, toIPv6('192.168.1.10'), 51000, toIPv6('203.0.113.5'), 40000, toIPv6('::'), 0, toIPv6('::'), 0, 0, 0, 'vpp');
 SELECT src_addr, src_port FROM gencore.nat_events WHERE nat_src_addr = toIPv6('203.0.113.5') AND nat_src_port = 40000;
 SELECT app, sum(bytes) FROM gencore.app_stats_1m GROUP BY app;
+INSERT INTO gencore.flows (ts, flow_start, flow_end, device_id, direction, ip_version, proto, src_addr, dst_addr, src_port, dst_port, packets, bytes, verdict, app, client_user, exporter)
+VALUES (now64(3), now64(3), now64(3), 'dev-1', 'rev', 4, 6, toIPv6('1.1.1.1'), toIPv6('192.168.1.10'), 443, 51000, 8, 9000, 'allow', 'TLS.Cloudflare', 'alice', 'vpp');
+SELECT user, IPv6NumToString(client_addr), sum(bytes) FROM gencore.user_stats_1m GROUP BY user, client_addr;
 "
 echo "ClickHouse schema OK"

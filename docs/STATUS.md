@@ -12,7 +12,7 @@ Update at the end of every working session. Newest entry first.
   appliance are in place: network (interfaces, VLANs, bonds, bridges, static and dynamic
   routing with BFD, DHCP, DNS, WireGuard and IPsec), firewall (zones, objects, schedules, NAT,
   application control, protection), IDS/IPS, visibility, notifications, diagnostics.
-  ADRs 0001–0054.
+  ADRs 0001–0055.
 - **FW-07 conformance suite** (`make conformance`): real traffic through VPP with a probe tool
   in the test hosts. It found and fixed a defect: ICMP errors about allowed flows were dropped,
   breaking path-MTU discovery (critical for the customer's PPPoE WAN), traceroute and
@@ -36,13 +36,31 @@ Update at the end of every working session. Newest entry first.
   3. PERF-05: the 72 h virtual-lab soak runs until 2026-12-07 23:19 UTC; read its report
      (`soak.sh report` on the lab host). (FW-07's live workflow passes in CI.) OS-11 done except multi-node NUMA on hardware (LAB-01); every release from 0.0.2 on runs
      `tools/lab/upgrade-test.sh`.
-  4. IDS-12 built (ADR-0054); its lab check with Suricata follows the soak. Next: TEL-13 user
-     identity in flows, DP-08 policing (ADR first), FW-12 denied-connection logging (ADR first).
+  4. IDS-12 (ADR-0054) and TEL-13 (ADR-0055) built; their lab checks (Suricata alert cut,
+     RADIUS-stamped flows) follow the soak. Next: DP-08 policing (ADR first), FW-12
+     denied-connection logging (ADR first), FW-03 hairpin.
 - **On hold (product owner):** LACP verification against a physical switch (no budget);
   upstream submission of VPP patch 0001 (carried and rebased instead).
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-05 — TEL-13 user identity in flows and reports (Claude)
+
+- **ADR-0055.** The IPFIX collector stamps each flow with the user logged in at its client
+  address (source of fwd, destination of rev records) at the flow's start, from the RADIUS
+  login table (ADR-0050). Logins are remembered 15 min after they end, so late records and
+  reused addresses are attributed correctly (`radius.Table.UserAt`).
+- Sessions take the user from their flows before the identity table. Migration 005 adds
+  `flows.client_user` and `user_stats_1m` (+ view); both ClickHouse writers skip unknown
+  fields, so a store before 005 drops the user instead of failing.
+- API: `user` filter on sessions and clients (text search matches users too),
+  `GET /analytics/users`. UI: Clients › Users view linking to the user's sessions, user
+  columns and filter. Guide 9.4/9.5, release notes.
+- Tests: `UserAt` (logout, address reuse, memory), collector stamping on both directions,
+  API, UI, and the correlation integration test against ClickHouse 25.8 with migration 005
+  (session user, client user, user filters, users report).
+- Open: lab check with RADIUS accounting sent from the client VM (after the soak).
 
 ### 2026-12-04 (night) — IDS-12 alert-driven blocking (Claude)
 

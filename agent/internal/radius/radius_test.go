@@ -111,3 +111,37 @@ func TestAccounting(t *testing.T) {
 		t.Fatal("login without renewal did not expire")
 	}
 }
+
+func TestUserAt(t *testing.T) {
+	now := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	tab := NewTable(time.Hour, func() time.Time { return now })
+	ip := netip.MustParseAddr("10.20.0.5")
+	tab.set(Login{IP: ip, User: "alice", Source: "wlc", Since: now, Expires: now.Add(time.Hour)})
+	if u := tab.UserAt(ip, now.Add(-30*time.Second)); u != "alice" {
+		t.Fatalf("flow just before the Start: %q", u)
+	}
+	if u := tab.UserAt(ip, now.Add(-10*time.Minute)); u != "" {
+		t.Fatalf("flow long before the login: %q", u)
+	}
+	// Logout, then bob takes the address.
+	now = now.Add(20 * time.Minute)
+	tab.remove(ip, "alice")
+	loggedOut := now
+	now = now.Add(time.Minute)
+	tab.set(Login{IP: ip, User: "bob", Source: "wlc", Since: now, Expires: now.Add(time.Hour)})
+	now = now.Add(time.Minute)
+	if u := tab.UserAt(ip, loggedOut.Add(-5*time.Minute)); u != "alice" {
+		t.Fatalf("flow of alice's time collected after the logout: %q", u)
+	}
+	if u := tab.UserAt(ip, now); u != "bob" {
+		t.Fatalf("current flow: %q", u)
+	}
+	// Forgotten after EndedMemory.
+	now = loggedOut.Add(EndedMemory + time.Minute)
+	if u := tab.UserAt(ip, loggedOut.Add(-5*time.Minute)); u != "" {
+		t.Fatalf("ended login remembered too long: %q", u)
+	}
+	if u := tab.UserAt(netip.MustParseAddr("::ffff:10.20.0.5"), now); u != "bob" {
+		t.Fatalf("mapped address: %q", u)
+	}
+}

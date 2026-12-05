@@ -32,6 +32,9 @@ Fixes and additions since 0.0.1, collected as they are made:
   attacker's address for a while, with an exception list, an unblock button on the Threats page
   and an audit record for every block (guide 8.3). Applies to IPv4 traffic through inspected
   interfaces.
+- **New: users in reports.** Connections now carry the user logged in at the client address
+  (from RADIUS accounting), and **Clients › Users** reports traffic per user; sessions can be
+  filtered by user (guide 9.4, 9.5). The update adds the column to the analytics store.
 
 ## 0.0.1 — first release (December 2026)
 

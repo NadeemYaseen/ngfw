@@ -50,7 +50,7 @@ The sequence in which the open items are built is in
 | IPFIX v10 from VPP | Done | flowprobe and gdpi records (TEL-02/03, DPI-05). |
 | GoFlow2 collects | By design | GoFlow2 is the decoder library inside the agent's collector (TEL-03); one process less on the appliance. Central ingests third-party flows with it (TEL-09). |
 | Enrichment with App ID, GeoIP | Done | DPI-05, TEL-08. |
-| Enrichment with User ID | New | TEL-13: the RADIUS logins (ADR-0050) and later sources in flow and session records. |
+| Enrichment with User ID | Built (lab check pending) | TEL-13, ADR-0055: the RADIUS logins (ADR-0050) stamped on flow and session records at collection; per-user reports. |
 | Kafka between collector and ClickHouse | By design | Rejected in ADR-0006 and ADR-0010: the appliance writes to ClickHouse directly with an on-disk buffer (AGT-05); Central ingests over gRPC with NATS JetStream (CEN-06, ADR-0020). Kafka's operational weight buys nothing at this scale. |
 | PCAP ring buffer, save 60 s before and after an alert | Planned | CAP-01 (per-session ring for the pre-alert window, alert-triggered profiles), CAP-02..04. |
 
@@ -83,7 +83,7 @@ The sequence in which the open items are built is in
 | 8 Copy to Suricata; the packet continues | Done | Copy mode (IDS-02). |
 | 8 Verdict blocks the rest of the session | Built (lab check pending) | IDS-12, ADR-0054. |
 | 9 IPFIX with addresses, ports, protocol, bytes, packets, times, App ID | Done | |
-| 9 User ID in IPFIX | New | TEL-13. |
+| 9 User ID in IPFIX | Built (lab check pending) | TEL-13, ADR-0055: stamped when the agent collects the IPFIX records, not in VPP's export. |
 | 10 Egress through DPDK TX | Done | |
 
 The order differs from the expected one: classification and inspection run before routing

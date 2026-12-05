@@ -112,7 +112,7 @@ type ClientPage struct {
 
 func explorerFilter(r *http.Request) (analytics.Filter, error) {
 	q := r.URL.Query()
-	f := analytics.Filter{Window: q.Get("window"), IP: q.Get("ip"), App: q.Get("app"), Zone: q.Get("zone"), Verdict: q.Get("verdict"), Text: q.Get("q")}
+	f := analytics.Filter{Window: q.Get("window"), IP: q.Get("ip"), App: q.Get("app"), Zone: q.Get("zone"), Verdict: q.Get("verdict"), Text: q.Get("q"), User: q.Get("user")}
 	num := func(name string, bits int) (uint64, error) {
 		v := q.Get(name)
 		if v == "" {
@@ -256,6 +256,21 @@ func (s *Server) handleClientsExplorer(_ http.ResponseWriter, r *http.Request, _
 			return nil, err
 		}
 		return ClientPage{Clients: rows}, nil
+	})
+}
+
+// UserPage lists users by traffic (ADR-0055).
+type UserPage struct {
+	Users []analytics.UserStat `json:"users"`
+}
+
+func (s *Server) handleUsersExplorer(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		rows, err := s.opts.Analytics.Users(r.Context(), f)
+		if err != nil {
+			return nil, err
+		}
+		return UserPage{Users: rows}, nil
 	})
 }
 

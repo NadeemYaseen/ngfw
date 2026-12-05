@@ -34,6 +34,7 @@ type sessionRow struct {
 	Risks         []string `json:"dpi_risks"`
 	ClientMAC     string   `json:"client_mac"`
 	ClientHost    string   `json:"client_host"`
+	ClientUser    string   `json:"client_user"`
 	PktsFwd       uint64   `json:"pkts_fwd"`
 	PktsRev       uint64   `json:"pkts_rev"`
 	BytesFwd      uint64   `json:"bytes_fwd"`
@@ -47,7 +48,7 @@ func sessions(t *testing.T, base string) []sessionRow {
 	t.Helper()
 	out := exec(t, base, `SELECT session_id, closed, close_reason, in_zone, out_zone, IPv6NumToString(src_addr) AS src, IPv6NumToString(dst_addr) AS dst,
 	  src_port, dst_port, IPv6NumToString(nat_src_addr) AS nat_src, rule_id, rule_name, toString(verdict) AS verdict, app, sni, dpi_risks,
-	  client_mac, client_host, pkts_fwd, pkts_rev, bytes_fwd, bytes_rev, ids_alert_count, ids_max_severity, ips_action
+	  client_mac, client_host, client_user, pkts_fwd, pkts_rev, bytes_fwd, bytes_rev, ids_alert_count, ids_max_severity, ips_action
 	FROM gencore.sessions FINAL WHERE device_id = 'dev-1' ORDER BY session_id FORMAT JSONEachRow SETTINGS output_format_json_quote_64bit_integers = 0`)
 	var rows []sessionRow
 	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
@@ -101,9 +102,11 @@ func TestCorrelationEngine(t *testing.T) {
 		}
 		return r
 	}
+	// The collector stamps the client's user on both directions (ADR-0055).
+	withUser := func(r ipfix.FlowRow, u string) ipfix.FlowRow { r.ClientUser = u; return r }
 	write("flows",
-		flow("fwd", "10.20.10.5", "142.250.1.1", 51000, 443, 2000, 0),
-		flow("rev", "142.250.1.1", "10.20.10.5", 443, 51000, 90000, 0),
+		withUser(flow("fwd", "10.20.10.5", "142.250.1.1", 51000, 443, 2000, 0), "alice"),
+		withUser(flow("rev", "142.250.1.1", "10.20.10.5", 443, 51000, 90000, 0), "alice"),
 		flow("fwd", "10.20.10.6", "1.1.1.1", 52000, 53, 300, 777), // data-plane session id
 	)
 	write("ids_alerts", eve.AlertRow{TS: ms(now), DeviceID: "dev-1", SrcAddr: "::ffff:142.250.1.1", DstAddr: "::ffff:10.20.10.5", SrcPort: 443, DstPort: 51000,
@@ -146,7 +149,7 @@ func TestCorrelationEngine(t *testing.T) {
 	if yt.NATSrc != "::ffff:203.0.113.2" || yt.RuleName != "lan to internet" || yt.Verdict != "allow" || len(yt.Risks) != 1 {
 		t.Fatalf("context: %+v", yt)
 	}
-	if yt.ClientMAC != "52:54:00:12:34:56" || yt.ClientHost != "laptop-1" {
+	if yt.ClientMAC != "52:54:00:12:34:56" || yt.ClientHost != "laptop-1" || yt.ClientUser != "alice" {
 		t.Fatalf("identity join: %+v", yt)
 	}
 	if yt.AlertCount != 1 || yt.AlertSeverity != 2 || yt.IPSAction != "drop" {
@@ -193,6 +196,24 @@ func TestCorrelationEngine(t *testing.T) {
 	}
 	if cl, _ = ac.Clients(ctx, analytics.Filter{Text: "laptop"}); len(cl) != 1 {
 		t.Fatalf("client text filter = %+v", cl)
+	}
+	// Users (TEL-13, ADR-0055): stamped on flows, aggregated per user and filterable.
+	if cl[0].User != "alice" {
+		t.Fatalf("client user = %+v", cl[0])
+	}
+	if cl, _ = ac.Clients(ctx, analytics.Filter{User: "alice"}); len(cl) != 1 || cl[0].IP != "10.20.10.5" {
+		t.Fatalf("client user filter = %+v", cl)
+	}
+	if ss, _ = ac.Sessions(ctx, analytics.Filter{User: "alice"}); len(ss) != 1 || ss[0].ClientUser != "alice" {
+		t.Fatalf("session user filter = %+v", ss)
+	}
+	us, err := ac.Users(ctx, analytics.Filter{})
+	if err != nil || len(us) != 1 || us[0].User != "alice" || us[0].Bytes != 92000 || us[0].Flows != 2 ||
+		len(us[0].Addresses) != 1 || us[0].Addresses[0] != "10.20.10.5" || us[0].TopApp != "TLS.YouTube" {
+		t.Fatalf("users = %+v %v", us, err)
+	}
+	if us, _ = ac.Users(ctx, analytics.Filter{Text: "bob"}); len(us) != 0 {
+		t.Fatalf("users text filter = %+v", us)
 	}
 
 	// A second export interval for the same session adds bytes once; nothing is double counted.
