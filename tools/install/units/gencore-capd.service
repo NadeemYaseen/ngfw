@@ -1,0 +1,15 @@
+[Unit]
+Description=Gencore packet capture writer (ADR-0060)
+After=vpp.service
+
+[Service]
+ExecStart=/usr/local/bin/gencore-agent capd -config /etc/gencore/agent.json
+Restart=always
+RestartSec=2
+# Writing captures must not compete with the data plane or the agent (ADR-0060 §5).
+MemoryMax=256M
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

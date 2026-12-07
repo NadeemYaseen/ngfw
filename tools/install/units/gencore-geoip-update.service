@@ -1,0 +1,7 @@
+[Unit]
+Description=Gencore GeoIP data update (DB-IP Lite)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gencore-agent geoip-update

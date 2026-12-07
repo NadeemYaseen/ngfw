@@ -545,66 +545,14 @@ if [ "$mode" = install ]; then
   rm -f /etc/gencore/admin.password
   umask 022
 fi
-cat > /etc/systemd/system/gencore-agent.service <<'EOF'
-[Unit]
-Description=Gencore appliance agent
-After=vpp.service network-online.target
-Requires=vpp.service
-
-[Service]
-ExecStart=/usr/local/bin/gencore-agent -config /etc/gencore/agent.json
-Restart=on-failure
-# A helper killed by the OOM killer (suricata -T) must not stop the agent.
-OOMPolicy=continue
-# The control plane must not starve the data plane (ADR-0058): a leak gets the agent killed and
-# restarted, not VPP's workers stalled. Its helpers (suricata -T) share this budget.
-MemoryMax=40%
-
-[Install]
-WantedBy=multi-user.target
-EOF
+install -m 0644 "$here/units/gencore-agent.service" /etc/systemd/system/gencore-agent.service
 # Packet capture writer: drains gdpi's capture rings into pcapng files (ADR-0060). Idle until a
 # rule has a capture profile.
-cat > /etc/systemd/system/gencore-capd.service <<'EOF'
-[Unit]
-Description=Gencore packet capture writer (ADR-0060)
-After=vpp.service
-
-[Service]
-ExecStart=/usr/local/bin/gencore-agent capd -config /etc/gencore/agent.json
-Restart=always
-RestartSec=2
-# Writing captures must not compete with the data plane or the agent (ADR-0060 §5).
-MemoryMax=256M
-Nice=10
-IOSchedulingClass=idle
-
-[Install]
-WantedBy=multi-user.target
-EOF
+install -m 0644 "$here/units/gencore-capd.service" /etc/systemd/system/gencore-capd.service
 # Country data (DB-IP Lite, CC BY 4.0) for country address objects and flow enrichment;
 # refreshed monthly. Without Internet access the installation continues without it.
-cat > /etc/systemd/system/gencore-geoip-update.service <<'UNIT'
-[Unit]
-Description=Gencore GeoIP data update (DB-IP Lite)
-After=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/gencore-agent geoip-update
-UNIT
-cat > /etc/systemd/system/gencore-geoip-update.timer <<'UNIT'
-[Unit]
-Description=Monthly GeoIP data update
-
-[Timer]
-OnCalendar=*-*-03 04:00
-RandomizedDelaySec=6h
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-UNIT
+install -m 0644 "$here/units/gencore-geoip-update.service" /etc/systemd/system/gencore-geoip-update.service
+install -m 0644 "$here/units/gencore-geoip-update.timer" /etc/systemd/system/gencore-geoip-update.timer
 systemctl daemon-reload
 systemctl enable --now gencore-geoip-update.timer >/dev/null 2>&1
 if [ ! -s /var/lib/gencore/geoip/dbip-country-lite.csv.gz ]; then
