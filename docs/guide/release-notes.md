@@ -1,8 +1,17 @@
 # Gencore NGFW release notes
 
-## 0.0.2 — in preparation
+## 0.0.2 (December 2026)
 
-Fixes and additions since 0.0.1, collected as they are made:
+The second release for your site. The update keeps your configuration, accounts and history.
+
+### Updating from 0.0.1
+
+Run the new bundle's installer with `--upgrade`, naming 0.0.1's `install.conf` and bundle
+once, as section 10.5 of the guide shows. Traffic stops for about a minute. The installer asks
+for a reboot to isolate the data plane's CPUs: reboot when convenient. If the new release does
+not become ready, the installer puts 0.0.1 back by itself; `sudo gencore-rollback` does it later.
+
+### What is new and fixed
 
 - **New: capture profiles.** A rule can keep the packets of the connections it allows, all of
   them or only those an IDS alert names (with the packets held from before the alert); download
@@ -78,6 +87,22 @@ Fixes and additions since 0.0.1, collected as they are made:
   minute, with the number of rows lost.
 - **Fixed: the management agent's memory use crept up** by about 40 MB a day under steady load,
   because the kernel's transparent huge pages kept memory the agent had already freed.
+
+### Not yet verified
+
+- Everything in this release was tested on virtual machines (the fresh installation, the update
+  from 0.0.1 with its automatic rollback, and each new feature with traffic), not yet on
+  physical network cards.
+- PPPoE was tested against a PPPoE server on our development system, not yet over a provider's
+  line.
+- Shaping: how much traffic one CPU core can shape on your hardware.
+- Inline IPS under sustained load: in a 48-hour load test, about 0.2% of inspected packets
+  were dropped because Suricata's verdict took longer than 200 ms. The cause is being
+  investigated; detect mode is not affected.
+- User-based rules and reports were tested with RADIUS accounting messages from a test client,
+  not yet with your Wi-Fi controller or VPN.
+
+See section 12 of the guide for the current limits.
 
 ## 0.0.1 — first release (December 2026)
 

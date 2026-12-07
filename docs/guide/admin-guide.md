@@ -1135,7 +1135,7 @@ sudo vppctl show interface            # data ports and counters
 
 ## 12. Current limits
 
-This is the first release for your site. Known limits, with work planned:
+Known limits of this release, with work planned:
 
 - **The rule shown for a connection is found by matching it against the firewall rules in force
   when its record arrived.** A connection that started just before a rule change can show the new

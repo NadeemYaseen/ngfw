@@ -36,10 +36,20 @@ occupies.
 ### Release 0.0.2 (in preparation, 2026-12-07)
 
 - Product owner: release within 24 h. The soak was stopped at 48 h (product owner's decision) so
-  that the lab is free for the fresh-install and upgrade tests (`09-release-process.md`).
-- Needs: the commits pushed, then the `dataplane` CI build (VPP with patch 0004, the plugins
-  gfw, gshape and the new gdpi and gsteer), then the bundle, fresh-install test, upgrade test from
-  0.0.1, and the lab checks of the wave A features on the installed bundle.
+  that the lab is free for the release tests (`09-release-process.md`).
+- **First round** (bundle from 798818d, dataplane run 47805763642, all four patches applied):
+  live suite in CI passed on those packages; fresh install passed; upgrade test from 0.0.1
+  passed (forced rollback, upgrade, upgrade from kept settings, reboot, smoke); the new
+  `tools/lab/feature-checks.sh` passed bandwidth limits, shaping, deny logging, hairpin NAT,
+  capture, alert blocking and inline IPS.
+- **Found by it:** VPP's main thread still 93% busy on the appliance: flowprobe's timer process
+  compared a vector pointer instead of its length (upstream defect). VPP patch 0005, ADR-0029
+  addendum; dev VPP 100% → 4%, whole live suite passes. Also: a policer reaches about half its
+  limit for one TCP connection at the lab's 0.5 ms round trip (92–97% at 20 ms): documented
+  (guide 12, feature list); the feature checks add 20 ms of WAN delay.
+- **Second round** (after 3501409): CI build, tag moved, bundle, fresh install, upgrade test,
+  feature checks; then release notes and the tag to push.
+- New: `docs/guide/features.md`, the customer feature list by release (ships in the bundle).
 
 ### Soak result (PERF-05, 48 h, c92bdc4; report on the lab host, results/soak-20261205T105648Z)
 
