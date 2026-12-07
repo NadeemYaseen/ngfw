@@ -858,7 +858,7 @@
           "type": "integer",
           "maximum": 4,
           "minimum": 0,
-          "description": "In IPS mode, drop alerts with Suricata severity \u003c= this (1 = highest); 0 = alert only"
+          "description": "In IPS mode, drop alerts with Suricata severity \u003c= this (1 = highest; noalert rules are not converted); 0 = alert only"
         },
         "suppress": {
           "items": {

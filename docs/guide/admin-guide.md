@@ -718,7 +718,9 @@ traffic.
 - **IPS profiles.** Mode **Detect** raises alerts and lets the traffic pass. Mode **Prevent** also
   blocks traffic that a *drop* rule matches. A profile can also:
   - limit the rule categories;
-  - turn alerts of a severity into drops (*Also drop alerts by severity*: 1 = critical only);
+  - turn alerts of a severity into drops (*Also drop alerts by severity*: 1 = critical only).
+    Rules that only mark a connection for other rules (marked "noalert") are left as they are;
+    to drop one of them, name it by its SID;
   - disable or force individual rules by their signature ID (SID);
   - suppress noisy rules.
 - **Rule feeds.** The rule sets the appliance downloads daily. **Add rule feed** offers ET Open,

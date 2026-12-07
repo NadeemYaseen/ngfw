@@ -446,12 +446,15 @@ func transform(cats []category, sel selection, classes map[string]int) (rules []
 			if has(sel.Disable, id) && !has(sel.Enable, id) {
 				continue
 			}
+			// A noalert rule only sets state (flowbits) for other rules: as a drop it would discard
+			// matching traffic without any alert (sid 2021067 sets a flag on every HTTP request to an
+			// IP address). drop_on_severity skips it; a drop asked for by SID still applies.
 			if strings.HasPrefix(l, "alert ") && !has(sel.Alert, id) &&
-				(has(sel.Drop, id) || sel.DropSev > 0 && severity(l, classes) <= sel.DropSev) {
+				(has(sel.Drop, id) || sel.DropSev > 0 && !noAlert(l) && severity(l, classes) <= sel.DropSev) {
 				l = "drop" + strings.TrimPrefix(l, "alert")
 				drops++
 			}
-			if strings.HasPrefix(l, "drop ") && has(sel.Alert, id) && !strings.Contains(l, "noalert") {
+			if strings.HasPrefix(l, "drop ") && has(sel.Alert, id) && !noAlert(l) {
 				l = "alert" + strings.TrimPrefix(l, "drop") // an exception keeps it an alert
 			}
 			rules = append(rules, l)
@@ -459,6 +462,11 @@ func transform(cats []category, sel selection, classes map[string]int) (rules []
 	}
 	return rules, drops
 }
+
+// reNoAlert finds the noalert keyword (alone or as flowbits:noalert), not the word in a msg.
+var reNoAlert = regexp.MustCompile(`;\s*(?:flowbits\s*:\s*)?noalert\s*;`)
+
+func noAlert(rule string) bool { return reNoAlert.MatchString(rule) }
 
 var reSID = regexp.MustCompile(`[;(]\s*sid\s*:\s*(\d+)\s*;`)
 

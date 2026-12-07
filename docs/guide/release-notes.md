@@ -13,6 +13,11 @@ not become ready, the installer puts 0.0.1 back by itself; `sudo gencore-rollbac
 
 ### What is new and fixed
 
+- **Fixed: a Prevent profile no longer blocks web requests to IP addresses.** With "drop at
+  severity" set, the IDS also turned rules that only mark a connection for other rules (ET's
+  "noalert" rules) into drops. One of them matches every HTTP request to an IP address
+  (`http://192.0.2.10/`), so such requests were dropped without an alert. These rules now stay
+  markers; a rule you set to drop by its number still drops.
 - **Fixed: downloads on a slow Internet line.** IDS rules, GeoIP data and updates were given
   a fixed time to download (2 to 10 minutes) and failed on a slow but working line: an
   appliance whose line gave the rule server less than about 20 KB/s never got IDS rules. A

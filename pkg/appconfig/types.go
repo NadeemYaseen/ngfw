@@ -485,7 +485,7 @@ type IPSProfile struct {
 	Name           string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
 	Mode           string   `json:"mode" jsonschema:"required,enum=ids,enum=ips"`
 	Categories     []string `json:"categories,omitempty" jsonschema:"description=Enabled rule categories; empty = all"`
-	DropOnSeverity int      `json:"drop_on_severity,omitempty" jsonschema:"minimum=0,maximum=4,description=In IPS mode\\, drop alerts with Suricata severity <= this (1 = highest); 0 = alert only"`
+	DropOnSeverity int      `json:"drop_on_severity,omitempty" jsonschema:"minimum=0,maximum=4,description=In IPS mode\\, drop alerts with Suricata severity <= this (1 = highest; noalert rules are not converted); 0 = alert only"`
 	Suppress       []uint32 `json:"suppress,omitempty" jsonschema:"description=Rule SIDs to suppress"`
 	// Per-rule overrides of the managed rulesets (ADR-0037 addendum), applied like
 	// suricata-update's disable.conf, enable.conf and drop.conf, in that order; AlertSIDs then

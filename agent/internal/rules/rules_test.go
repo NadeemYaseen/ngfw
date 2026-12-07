@@ -409,3 +409,24 @@ func TestFailedFetchRetriedSoon(t *testing.T) {
 		t.Fatal("after a success the feed's own interval applies")
 	}
 }
+
+// A noalert rule (a flowbit setter) is not turned into a drop by severity: as a drop it would
+// discard traffic without an alert. ET Open's sid 2021067 matched every HTTP request to an IP
+// address and made Prevent drop them silently (lab, 2026-12-07). A drop by SID still applies.
+func TestNoAlertRulesNotDroppedBySeverity(t *testing.T) {
+	const feed = `alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"ET INFO Dotted Quad Host M1 (noalert)"; flow:established,to_server; http.host; content:"."; flowbits:set,http.dottedquadhost; flowbits:noalert; classtype:bad-unknown; sid:2021067; rev:5;)
+alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"ET HUNTING set with plain keyword"; flow:to_server; content:"x"; noalert; classtype:bad-unknown; sid:2900001; rev:1;)
+alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"ET HUNTING curl to Dotted Quad (noalert in msg only)"; flowbits:isset,http.dottedquadhost; classtype:bad-unknown; sid:2034567; rev:1;)
+`
+	cats := []category{{Name: "c", Lines: lines([]byte(feed))}}
+	classes := loadClasses(writeTemp(t, classification))
+	rules, drops := transform(cats, selection{DropSev: 3}, classes)
+	got := strings.Join(rules, "\n")
+	if drops != 1 || !strings.HasPrefix(rules[0], "alert ") || !strings.HasPrefix(rules[1], "alert ") || !strings.HasPrefix(rules[2], "drop ") {
+		t.Fatalf("%d drops:\n%s", drops, got)
+	}
+	rules, _ = transform(cats, selection{DropSev: 3, Drop: []uint32{2021067}}, classes)
+	if !strings.HasPrefix(rules[0], "drop ") {
+		t.Fatalf("a drop by SID not applied to a noalert rule:\n%s", rules[0])
+	}
+}
