@@ -234,7 +234,7 @@ else ok "the attack response was dropped inline"; fi
 # drops the request itself: until 0.0.2 a noalert rule did, and the check above passed anyway.
 for _ in $(seq 1 15); do
   al=$(api GET "/api/v1/analytics/alerts?window=15m&port=8083" | python3 -I -c 'import json,sys
-d=json.load(sys.stdin); rows=d.get("rows") if isinstance(d,dict) else d
+rows=json.load(sys.stdin).get("alerts")
 print(" ".join(sorted({str(r.get("action")) for r in rows or [] if "id check returned root" in str(r.get("signature"))})))' 2>/dev/null)
   [[ $al == *blocked* ]] && break
   sleep 2

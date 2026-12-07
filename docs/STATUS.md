@@ -33,7 +33,7 @@ Update at the end of every working session. Newest entry first.
 The lab checks run together after the soak; they need the lab appliance, which the soak
 occupies.
 
-### Release 0.0.2 (in preparation, 2026-12-07)
+### Release 0.0.2 (tested 2026-12-07; tag v0.0.2)
 
 - Product owner: release within 24 h. The soak was stopped at 48 h (product owner's decision) so
   that the lab is free for the release tests (`09-release-process.md`).
@@ -47,8 +47,40 @@ occupies.
   addendum; dev VPP 100% → 4%, whole live suite passes. Also: a policer reaches about half its
   limit for one TCP connection at the lab's 0.5 ms round trip (92–97% at 20 ms): documented
   (guide 12, feature list); the feature checks add 20 ms of WAN delay.
-- **Second round** (after 3501409): CI build, tag moved, bundle, fresh install, upgrade test,
-  feature checks; then release notes and the tag to push.
+- **Second round** (dataplane run 47842370843, patches 0001–0005 applied): `live` in CI 15/16;
+  TestLiveQoS at 72% of its limit against a 75% floor, the same round-trip effect: the test now
+  adds 20 ms (98% in every local run) with a 90% floor. Fresh install passed (ruleset check now
+  runs: ET Open 53,150 rules); `vpp_main` on the appliance 12% busy (was 93–100%).
+- **Found by it:** the lab reached rules.emergingthreats.net at 17–19 KB/s; the rule fetch's
+  2-minute total timeout then never completes the 2.3 MB feed. GeoIP (10 min) and the updater
+  (5 min, overriding its own length-based deadline for up to 4 GB) had the same flaw. Fixed:
+  `pkg/download`, limits on connect/TLS/headers and a 60 s stall timeout instead (ADR-0061).
+  The upgrade test now records the previous release's failed smoke test as a warning (0.0.1
+  cannot get rules over that line) and still requires the new release's to pass. The lab's
+  fresh install pauses Debian's apt timers for installers older than 0.0.2.
+- **Third round** (bundle from the ADR-0061 commits): fresh install passed, including the
+  ruleset over the 17 KB/s line. The upgrade test stopped at 0.0.1's install: the lab's
+  cloud-init took 10 min on a slow mirror and held the dpkg lock past the script's 5-min wait;
+  `fresh-install.sh` now waits up to 30 min and fails saying so.
+- **Found by it (also present in the first round, missed in its summary):** inline check 7's
+  normal request never passed. Captured on Suricata's inline interfaces: the HTTP request went
+  in and never came out; a replay with noalert removed named sid 2021067 "ET INFO Dotted Quad
+  Host M1 (noalert)", a flowbit setter on every HTTP request to an IP address, which
+  drop_on_severity had turned into a silent drop. Fixed: noalert rules are not converted by
+  severity (a drop by SID still applies); guide 8.x and release notes. The attack-response check
+  had passed only because the request was already dropped: it now requires the attack's alert
+  marked blocked.
+- **Fourth round, passed** (bundle `14eaff380b408d0f4743e2b082f4ae6628405202912d45c43a92a48f90a0992d`,
+  tag v0.0.2 on e145476; CI `ci` and `live` green on e145476, TestLiveQoS 98% of its limits):
+  upgrade test from 0.0.1 passed in full (0.0.1's own smoke passed too; forced rollback,
+  upgrade, upgrade from kept settings, reboot, smoke); fresh install passed (ET Open 53,150
+  rules over the slow line); feature checks 18/18 (bandwidth limits, shaping, deny logging,
+  hairpin, capture, alert blocking, inline IPS: a normal request passes, the attack response is
+  dropped and its alert recorded as blocked, `vpp_main` 12%). The first run of the new
+  blocked-alert check read the wrong response field (test fix only).
+- **Not verified in 0.0.2** (release notes): physical NICs, PPPoE over a provider line,
+  shaping capacity per core on real hardware, IPS late verdicts under sustained load (soak,
+  0.2%), user identity from a real Wi-Fi controller/VPN. Next: re-soak on a bundle install.
 - New: `docs/guide/features.md`, the customer feature list by release (ships in the bundle).
 
 ### Soak result (PERF-05, 48 h, c92bdc4; report on the lab host, results/soak-20261205T105648Z)

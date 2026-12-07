@@ -12,7 +12,7 @@ of the administrator guide.
 | Release | State |
 | --- | --- |
 | 0.0.1 | delivered 2026-12-02 |
-| 0.0.2 | in preparation: the rows marked 0.0.2 are final once its release tests pass |
+| 0.0.2 | released 2026-12-08 |
 
 ## Network
 
