@@ -141,6 +141,6 @@ else
 fi
 
 log "6. smoke test"
-"$here/smoke-test.sh" || fails=$((fails + 1))
+"$here/smoke-test.sh" "$conf" || fails=$((fails + 1))
 
 if [ "$fails" = 0 ]; then log "upgrade test passed"; else log "upgrade test: $fails failure(s)"; exit 1; fi

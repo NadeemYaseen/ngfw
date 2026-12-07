@@ -108,4 +108,4 @@ for i in $(seq 1 60); do
 done
 
 log "smoke test"
-"$here/smoke-test.sh"
+"$here/smoke-test.sh" "$conf"

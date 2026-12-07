@@ -36,30 +36,9 @@ rsh() { local vm=$1; shift; local ipvar="IP_MGMT_$vm"; ssh $SSH_OPTS "gencore@${
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# api METHOD PATH [body file]: the agent API on the appliance, as admin.
-if [ -n "${1:-}" ]; then
-  pw=$(sed -n 's/^ADMIN_PASSWORD=//p' "$1" | tail -1); pw=${pw#[\"\']}; pw=${pw%[\"\']}
-else
-  pw=$(rsh appliance "sudo cat /etc/gencore/admin.password")
-fi
-[ -n "$pw" ] || { echo "no admin password (give the install.conf)" >&2; exit 1; }
-# The API: plain HTTP on 127.0.0.1:8443 as the lab provisioning sets it up, or HTTPS on 443 with
-# the appliance's own certificate as the installer does.
-base=http://127.0.0.1:8443
-if ! rsh appliance "curl -s -o /dev/null $base/api/v1/auth/session"; then base=https://127.0.0.1; fi
-# The password goes over stdin, not on a command line.
-token=$(python3 -I -c 'import json,sys; print(json.dumps({"username":"admin","password":sys.stdin.read().rstrip("\n")}))' <<<"$pw" |
-  rsh appliance "curl -sk -H 'Content-Type: application/json' --data-binary @- $base/api/v1/auth/login" |
-  python3 -I -c 'import json,sys; print(json.load(sys.stdin)["token"])') || { echo "login failed" >&2; exit 1; }
-unset pw
-api() {
-  local m=$1 p=$2 body=${3:-}
-  if [ -n "$body" ]; then
-    rsh appliance "curl -sk -X $m -H 'Authorization: Bearer $token' -H 'Content-Type: application/json' --data-binary @- $base$p" <"$body"
-  else
-    rsh appliance "curl -sk -X $m -H 'Authorization: Bearer $token' $base$p"
-  fi
-}
+# shellcheck disable=SC1091
+source "$here/api.sh"
+api_login "${1:-}" || exit 1
 commit() { # commit <config file> <message>
   local r
   r=$(api PUT /api/v1/config/candidate "$1")
@@ -185,7 +164,7 @@ print(s[0]["session_id"] if s else "")' <<<"$c" 2>/dev/null)
   sleep 5
 done
 if [ -n "$sid" ]; then
-  rsh appliance "curl -sk -H 'Authorization: Bearer $token' -o /tmp/fc.pcap $base/api/v1/captures/$sid"
+  rsh appliance "curl -sk -H 'Authorization: Bearer $api_token' -o /tmp/fc.pcap $api_base/api/v1/captures/$sid"
   size=$(rsh appliance "stat -c %s /tmp/fc.pcap; rm -f /tmp/fc.pcap")
   if [ "${size:-0}" -gt 1000 ]; then ok "session $sid captured, pcap of $size bytes"; else bad "pcap of session $sid has ${size:-0} bytes"; fi
 else bad "no captured session within 2 min: $c"; fi

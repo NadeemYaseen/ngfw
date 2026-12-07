@@ -17,7 +17,9 @@
 #      (ADR-0048), and BFD up where enabled
 #  11. CPU isolation (OS-11): VPP's worker CPUs isolated and quiet, measured over 10 s: local
 #      timer interrupts, forced context switches of the worker threads, other threads there
-# Exit non-zero on any failure. Run from the host after `lab.sh up` and `lab.sh provision`.
+# Exit non-zero on any failure. Run from the host after `lab.sh up` and `lab.sh provision`, or
+# after a bundle install with its install.conf as the argument (the API checks log in with its
+# admin password): tools/lab/smoke-test.sh [install.conf]
 set -uo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -33,6 +35,12 @@ rsh()  { local vm=$1; shift; local ipvar="IP_MGMT_$vm"; ssh $SSH_OPTS "gencore@$
 
 # Right after provisioning, VPP's DPDK links and neighbour entries take a few seconds to come up
 # (first run on nested KVM, 2026-11-26): wait for the appliance to answer before judging.
+# shellcheck disable=SC1091
+source "$here/api.sh"
+# The API checks need a login; without one they fail rather than pass unseen.
+api_ok=0
+api_login "${1:-}" && api_ok=1
+
 reachable() { local i; for i in $(seq 30); do rsh client "ping -c 1 -W 1 $1" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
 
 echo "== 1. connectivity"
@@ -92,7 +100,7 @@ if grep -q 'enabled on' <<<"$gd"; then
     if [ "$code" = 200 ] && [ "$blocked" != 200 ]; then ok "application control: GitHub HTTP $code, Wikipedia blocked (HTTP ${blocked:-none})"
       rsh appliance "sudo vppctl show gdpi app-policy" 2>/dev/null | grep -E 'blocked' | sed 's/^/       /'
       # The agent's rule hits carry the block count of the app rule (ADR-0034).
-      n=$(rsh appliance 'tok=$(curl -s -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"$(sudo cat /etc/gencore/admin.password)\"}" http://127.0.0.1:8443/api/v1/auth/login | python3 -I -c "import json,sys; print(json.load(sys.stdin)[\"token\"])"); curl -s -H "Authorization: Bearer $tok" http://127.0.0.1:8443/api/v1/firewall/rule-hits' 2>/dev/null |
+      n=$(api GET /api/v1/firewall/rule-hits 2>/dev/null |
         python3 -I -c 'import json,sys; print(sum(r.get("app_blocked", 0) for r in json.load(sys.stdin)["rules"] if r["name"] == "Block Wikipedia"))' 2>/dev/null || echo 0)
       if [ "${n:-0}" -ge 1 ]; then ok "rule hits: \"Block Wikipedia\" blocked $n flows"
       else bad "rule hits: no app_blocked count on \"Block Wikipedia\""; fi
@@ -126,8 +134,9 @@ if rsh appliance "systemctl is-active -q gencore-suricata" 2>/dev/null; then
   if [ "$after" -ge $((before + want)) ]; then ok "IDS alerts reached the agent ($before -> $after)"
   else bad "IDS alerts $before -> $after (want +$want); journalctl -u gencore-suricata, /var/log/gencore-suricata/"; fi
   # Managed rulesets (ADR-0037): the feed was fetched and installed.
-  rs=$(rsh appliance 'tok=$(curl -s -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"$(sudo cat /etc/gencore/admin.password)\"}" http://127.0.0.1:8443/api/v1/auth/login | python3 -I -c "import json,sys; print(json.load(sys.stdin)[\"token\"])"); curl -s -H "Authorization: Bearer $tok" http://127.0.0.1:8443/api/v1/security/rulesets' 2>/dev/null || true)
-  if grep -q '"name"' <<<"$rs"; then
+  rs=$(api GET /api/v1/security/rulesets 2>/dev/null || true)
+  if [ $api_ok = 0 ]; then bad "ruleset: no API login (give the install.conf)"
+  elif grep -q '"name"' <<<"$rs"; then
     line=$(python3 -I -c 'import json,sys; f=json.load(sys.stdin)["feeds"][0]; print(f["name"], f["rules"], f["drops"], f.get("error",""))' <<<"$rs" 2>/dev/null || true)
     read -r rname rcount rdrops rerr <<<"$line"
     if [ "${rcount:-0}" -gt 0 ] && [ -z "${rerr:-}" ]; then ok "ruleset $rname installed: $rcount rules, $rdrops turned into drop"
