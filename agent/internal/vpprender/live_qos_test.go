@@ -14,8 +14,8 @@ import (
 
 // TestLiveQoS checks bandwidth limits and marking (DP-08, ADR-0057) with real TCP traffic between
 // the tools/vpp-dev hosts: a rule's upload and download limits hold within 5%, and TCP reaches
-// at least 75% of them (a policer, not a shaper: 85-99% measured), its packets carry the DSCP on the wire, and gdpi counts passed and dropped
-// packets per direction.
+// at least 90% of them over a 20 ms round trip (98% measured on 2026-12-07), its packets carry
+// the DSCP on the wire, and gdpi counts passed and dropped packets per direction.
 func TestLiveQoS(t *testing.T) {
 	ctx, vpp, _, tcp := liveHosts(t, true)
 	st, err := vpp.Dump(ctx)
@@ -77,7 +77,16 @@ func TestLiveQoS(t *testing.T) {
 		t.Errorf("DSCP 10 not on the wire: %s", capture)
 	}
 
-	// Throughput, each direction: iperf3 from h1 (the initiator) to h2.
+	// Throughput, each direction: iperf3 from h1 (the initiator) to h2, over a 20 ms round trip
+	// as an Internet link has. A policer's TCP rate depends on it: over the veth pair's few
+	// microseconds one connection reaches only 70-90% of the limit and the test would be flaky;
+	// at 20 ms the lab measured 92-97% (guide section 12).
+	if out := sh("ip netns exec h2 tc qdisc replace dev veth-bp root netem delay 20ms limit 10000 && echo ok"); !strings.Contains(out, "ok") {
+		t.Fatalf("netem on h2 (needs the sch_netem module): %s", out)
+	}
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "exec", ctr, "ip", "netns", "exec", "h2", "tc", "qdisc", "del", "dev", "veth-bp", "root").Run()
+	})
 	_ = sh("pkill -x iperf3; ip netns exec h2 iperf3 -s -D")
 	t.Cleanup(func() { _ = exec.Command("docker", "exec", ctr, "pkill", "-x", "iperf3").Run() })
 	time.Sleep(time.Second)
@@ -107,8 +116,8 @@ func TestLiveQoS(t *testing.T) {
 	}{{"upload", false, up}, {"download", true, down}} {
 		got := measure(c.reverse)
 		t.Logf("%s: %.0f kbit/s (limit %.0f)", c.name, got, c.limit)
-		if got > c.limit*1.05 || got < c.limit*0.75 {
-			t.Errorf("%s: %.0f kbit/s, limit %.0f (want 75%%..105%%)", c.name, got, c.limit)
+		if got > c.limit*1.05 || got < c.limit*0.90 {
+			t.Errorf("%s: %.0f kbit/s, limit %.0f (want 90%%..105%%)", c.name, got, c.limit)
 		}
 	}
 	qs, _, err := vpp.QoSStats(ctx)
@@ -128,7 +137,7 @@ func TestLiveQoS(t *testing.T) {
 	}
 	got := measure(true)
 	t.Logf("download per client: %.0f kbit/s (limit %d)", got, down)
-	if got > down*1.05 || got < down*0.75 {
+	if got > down*1.05 || got < down*0.90 {
 		t.Errorf("download per client: %.0f kbit/s, limit %d", got, down)
 	}
 	if qs, _, err = vpp.QoSStats(ctx); err != nil || len(qs) != 1 || qs[0].Budgets != 1 || qs[0].DroppedPackets[1] == 0 {

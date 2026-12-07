@@ -60,11 +60,11 @@ jobs:
           gh run download "$run" --repo "$GITHUB_REPOSITORY" --name vpp-debs --dir dataplane/out
           gh run download "$run" --repo "$GITHUB_REPOSITORY" --name gencore-plugin-debs --dir dataplane/out || true
           ls dataplane/out
-      - name: Kernel modules the PPPoE test needs (pppd in the container uses the host kernel)
+      - name: Kernel modules the tests need (pppd in the container and tc netem use the host kernel)
         if: steps.gate.outputs.skip != 'true'
         run: |
-          sudo modprobe pppoe || { sudo apt-get update && sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe pppoe; }
-          lsmod | grep -E '^(pppoe|ppp_generic)'
+          sudo modprobe pppoe && sudo modprobe sch_netem || { sudo apt-get update && sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe pppoe && sudo modprobe sch_netem; }
+          lsmod | grep -E '^(pppoe|ppp_generic|sch_netem)'
       - name: Start the disposable VPP
         if: steps.gate.outputs.skip != 'true'
         run: sudo tools/vpp-dev/vpp-dev.sh dataplane/out
