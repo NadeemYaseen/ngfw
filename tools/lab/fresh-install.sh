@@ -71,6 +71,12 @@ name=$(basename "$bundle" .tar.gz)
 scp -q $SSH_OPTS "$bundle" "$conf" "gencore@$ip:/tmp/"
 on "cd /tmp && tar xzf $name.tar.gz && cd $name && sha256sum -c SHA256SUMS --quiet && cp /tmp/$(basename "$conf") install.conf"
 
+# Installers up to 0.0.1 did not wait for Debian's automatic updates, which run shortly after the
+# first boot and hold the dpkg lock (0.0.2 waits itself). Wait here, as an administrator would.
+for _ in $(seq 120); do
+  on "pgrep -x 'apt|apt-get|dpkg' || pgrep -f '^/usr/bin/python3 /usr/bin/unattended-upgrade( |$)'" >/dev/null 2>&1 || break
+  sleep 5
+done
 log "running the installer (guide 3.4)"
 # The full output is kept: a failing installer's last lines say why.
 ilog=$(mktemp /tmp/fresh-installer.XXXXXX.log)
