@@ -459,3 +459,23 @@ func TestShutdownDuringWrite(t *testing.T) {
 		t.Fatalf("rows = %v", rows)
 	}
 }
+
+// A full disk buffer is logged once a minute per table and kind, with what was lost meanwhile.
+func TestDropLogRateLimit(t *testing.T) {
+	var d dropLog
+	t0 := time.Unix(1000, 0)
+	if r, n, ok := d.add("dropped", "flows", 10, t0); !ok || r != 10 || n != 1 {
+		t.Fatalf("first: %d %d %t", r, n, ok)
+	}
+	for i := 1; i <= 19; i++ {
+		if _, _, ok := d.add("dropped", "flows", 5, t0.Add(time.Duration(i)*3*time.Second)); ok {
+			t.Fatalf("logged again after %d s", i*3)
+		}
+	}
+	if _, _, ok := d.add("evicted", "flows", 7, t0.Add(10*time.Second)); !ok {
+		t.Fatal("another kind has its own limit")
+	}
+	if r, n, ok := d.add("dropped", "flows", 5, t0.Add(time.Minute)); !ok || r != 100 || n != 20 {
+		t.Fatalf("after a minute: %d %d %t", r, n, ok)
+	}
+}

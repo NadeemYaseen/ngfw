@@ -94,6 +94,7 @@ type Pipeline struct {
 	backoff  atomic.Int64 // current retry delay (ns)
 	nextTry  atomic.Int64 // unix nanos before which the sink is not retried
 	flushReq chan string  // table names asking for an early flush
+	drops    dropLog      // "disk buffer full" warnings, at most one a minute per table and kind
 
 	mRows     *prometheus.CounterVec
 	mBatches  *prometheus.CounterVec
@@ -370,7 +371,9 @@ func (p *Pipeline) spill(t *Table, data []byte, n int) {
 			et.dropped += rows
 			et.mu.Unlock()
 		}
-		p.log.Warn("disk buffer full; oldest rows evicted", "table", table, "rows", rows, "for", t.name)
+		if rows, n, ok := p.drops.add("evicted", table, rows, p.opts.Now()); ok {
+			p.log.Warn("disk buffer full; oldest rows evicted", "table", table, "rows", rows, "events", n, "for", t.name)
+		}
 	}
 	switch {
 	case errors.Is(err, ErrQuota):
@@ -378,7 +381,9 @@ func (p *Pipeline) spill(t *Table, data []byte, n int) {
 		t.mu.Lock()
 		t.dropped += n
 		t.mu.Unlock()
-		p.log.Warn("disk buffer full; batch dropped", "table", t.name, "rows", n)
+		if rows, k, ok := p.drops.add("dropped", t.name, n, p.opts.Now()); ok {
+			p.log.Warn("disk buffer full; batches dropped", "table", t.name, "rows", rows, "batches", k)
+		}
 	case err != nil:
 		p.log.Error("spill to disk failed; keeping rows in memory", "table", t.name, "err", err)
 		t.requeue(data, n)
@@ -564,4 +569,35 @@ func (p *Pipeline) RunSources(ctx context.Context, sources ...Source) {
 		}(s)
 	}
 	wg.Wait()
+}
+
+// dropLogEvery is how often a full disk buffer is logged per table and kind. While the sink is
+// down for days, the buffer drops a batch every few seconds; the metrics count every row.
+const dropLogEvery = time.Minute
+
+// dropLog rate-limits the "disk buffer full" warnings: the first is logged at once, later ones
+// at most every dropLogEvery, with the rows and events since the last line.
+type dropLog struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+	rows map[string]int
+	n    map[string]int
+}
+
+// add records rows lost; when a line is due it returns the rows and events since the last one.
+func (d *dropLog) add(kind, table string, rows int, now time.Time) (int, int, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.last == nil {
+		d.last, d.rows, d.n = map[string]time.Time{}, map[string]int{}, map[string]int{}
+	}
+	k := kind + "/" + table
+	d.rows[k] += rows
+	d.n[k]++
+	if at, ok := d.last[k]; ok && now.Sub(at) < dropLogEvery {
+		return 0, 0, false
+	}
+	r, n := d.rows[k], d.n[k]
+	d.last[k], d.rows[k], d.n[k] = now, 0, 0
+	return r, n, true
 }

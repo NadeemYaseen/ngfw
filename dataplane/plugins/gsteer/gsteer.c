@@ -39,15 +39,25 @@ gsteer_init_tables (gsteer_main_t *gm)
   return 0;
 }
 
-/* gsteer-timer polls on every thread while any interface is steered. */
+/* gsteer-timer runs on every thread while any interface is steered. It polls where packets are
+ * received: the workers, or the main thread when there are none. With workers, the main thread
+ * parks only what it forwards itself (the appliance's own traffic), and a polling node there would
+ * keep it from ever sleeping: a whole core of the housekeeping CPU, shared with the agent and
+ * Suricata. There it runs on an interrupt the heartbeat raises every 25 ms, well within the
+ * 200 ms timeout. */
 void
 gsteer_update_nodes (gsteer_main_t *gm)
 {
-  vlib_node_state_t st = vec_len (gm->enabled_sw_if) && gm->tx_sw_if_index != ~0 ?
-			   VLIB_NODE_STATE_POLLING :
-			   VLIB_NODE_STATE_DISABLED;
+  int on = vec_len (gm->enabled_sw_if) && gm->tx_sw_if_index != ~0;
+  int workers = vlib_get_n_threads () > 1;
   foreach_vlib_main ()
-    vlib_node_set_state (this_vlib_main, gsteer_timer_node.index, st);
+    {
+      vlib_node_state_t st = !on ? VLIB_NODE_STATE_DISABLED :
+			     workers && this_vlib_main->thread_index == 0 ?
+					   VLIB_NODE_STATE_INTERRUPT :
+					   VLIB_NODE_STATE_POLLING;
+      vlib_node_set_state (this_vlib_main, gsteer_timer_node.index, st);
+    }
   vlib_process_signal_event (gm->vlib_main, gsteer_heartbeat_node.index, 1, 0);
 }
 
@@ -162,6 +172,9 @@ gsteer_heartbeat_process (vlib_main_t *vm, vlib_node_runtime_t *rt, vlib_frame_t
       vlib_process_get_events (vm, 0);
       if (gm->tx_sw_if_index == ~0 || !vec_len (gm->enabled_sw_if))
 	continue;
+      /* The main thread's timeouts, when gsteer-timer is not polling there. */
+      if (vlib_node_get_state (vm, gsteer_timer_node.index) == VLIB_NODE_STATE_INTERRUPT)
+	vlib_node_set_interrupt_pending (vm, gsteer_timer_node.index);
       u32 bi;
       if (vlib_buffer_alloc (vm, &bi, 1) != 1)
 	continue;

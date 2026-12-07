@@ -67,6 +67,15 @@ Fixes and additions since 0.0.1, collected as they are made:
 - **New: hairpin NAT.** LAN clients can reach a port-forwarded server by the public address;
   the firewall decides those connections with the rules from the client's zone to the
   server's (guide 7.4). The bundle's VPP carries a fourth fix of our own, to its NAT.
+- **Fixed: the data plane kept one CPU fully busy with nothing to do.** With inline IPS on, the
+  data plane's main thread polled without pause on the CPU it shares with the management agent,
+  Suricata and the operating system. That CPU is now free again (measured: 100% → 4%). The
+  update replaces the `gencore-vpp-plugin-gsteer` package.
+- **Fixed: the system log filled up while the analytics store was unreachable.** The agent
+  logged a warning every few seconds for each batch it could not store. It now logs once a
+  minute, with the number of rows lost.
+- **Fixed: the management agent's memory use crept up** by about 40 MB a day under steady load,
+  because the kernel's transparent huge pages kept memory the agent had already freed.
 
 ## 0.0.1 — first release (December 2026)
 

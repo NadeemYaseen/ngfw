@@ -54,3 +54,18 @@ on Linux-based NOSes, and a protected data plane that is the last process to be 
   Restarts are visible in the soak report and in systemd's restart counter.
 - The installer and `install.sh --upgrade` rewrite the units, so updated appliances get the
   limits.
+
+## Addendum 2026-12-07: no transparent huge pages for the agent
+
+In the second PERF-05 soak, the agent's RSS grew by 40 MB a day while its Go heap stayed flat
+(+5.5 MB a day).
+- **Cause:** the appliance runs with transparent huge pages set to "always" (Debian's default)
+  and `khugepaged/max_ptes_none` at 511, and 260 MB of the agent's RSS were huge pages.
+  khugepaged folds the heap pages the Go runtime has returned to the kernel back into huge
+  pages. RSS then creeps towards the heap's reservation (560 MB at the check) while the heap
+  itself does not grow.
+- **Decision:** the agent disables THP for its own process at startup
+  (`prctl(PR_SET_THP_DISABLE)`); helpers it starts inherit this. The system setting stays as
+  it is, because VPP's memory is not involved and changing THP for the whole appliance would
+  need its own measurement.
+- **Verification:** the next soak.

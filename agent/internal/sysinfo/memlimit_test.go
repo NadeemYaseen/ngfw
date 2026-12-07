@@ -3,6 +3,7 @@ package sysinfo
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -24,5 +25,19 @@ func TestCgroupMemoryMax(t *testing.T) {
 	}
 	if got := cgroupMemoryMax(filepath.Join(d, "none"), d); got != 0 {
 		t.Fatalf("no cgroup file: %d", got)
+	}
+}
+
+// The agent can switch transparent huge pages off for itself.
+func TestDisableTHP(t *testing.T) {
+	if err := DisableTHP(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		t.Skip(err)
+	}
+	if strings.Contains(string(b), "THP_enabled:") && !strings.Contains(string(b), "THP_enabled:\t0") {
+		t.Fatalf("THP still enabled: %s", b)
 	}
 }

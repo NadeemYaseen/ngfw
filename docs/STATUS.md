@@ -2,7 +2,7 @@
 
 Update at the end of every working session. Newest entry first.
 
-## Current snapshot (2026-12-05)
+## Current snapshot (2026-12-07)
 
 - **Release:** 0.0.1 delivered to the first customer site on 2026-12-02 (tag `v0.0.1`, bundle
   sha256 `ef53aeb4…`). 0.0.2 changes collect in `docs/guide/release-notes.md`; how to cut it:
@@ -25,13 +25,42 @@ Update at the end of every working session. Newest entry first.
 | TEL-13 user identity in flows | built | lab check with RADIUS accounting |
 | FW-12 denied-connection logging | built | lab check |
 | DP-08 bandwidth limits and DSCP | built | lab check under multi-worker load |
-| PERF-05 72 h soak | **running** on c92bdc4 since 2026-12-05 10:56 UTC | report on 2026-12-08 10:56 UTC |
+| PERF-05 72 h soak | stopped at 48 h (2026-12-07) for the 0.0.2 release tests; **failed** | fixes below; re-soak on a bundle install with ClickHouse |
 | FW-03 hairpin NAT | built (dev VPP) | lab check after the soak |
 | DP-12 shaping and priority queues (wave B) | built (dev VPP) | lab measurement on real NICs |
 | CAP-01..04 policy and alert-triggered capture (wave B) | built (dev VPP) | lab check with Suricata alerts; encryption at rest (SEC-05) |
 
 The lab checks run together after the soak; they need the lab appliance, which the soak
 occupies.
+
+### Release 0.0.2 (in preparation, 2026-12-07)
+
+- Product owner: release within 24 h. The soak was stopped at 48 h (product owner's decision) so
+  that the lab is free for the fresh-install and upgrade tests (`09-release-process.md`).
+- Needs: the commits pushed, then the `dataplane` CI build (VPP with patch 0004, the plugins
+  gfw, gshape and the new gdpi and gsteer), then the bundle, fresh-install test, upgrade test from
+  0.0.1, and the lab checks of the wave A features on the installed bundle.
+
+### Soak result (PERF-05, 48 h, c92bdc4; report on the lab host, results/soak-20261205T105648Z)
+
+- No crashes or restarts. VPP, Suricata and the agent's heap, goroutines and fds are stable.
+- **Readiness**: the lab appliance has no ClickHouse (below).
+- **Agent RSS +40 MB a day while its heap is flat.** Transparent huge pages ("always", the
+  Debian default): 260 MB of the RSS were huge pages that khugepaged folds back over memory the
+  Go runtime returned. Bounded by the heap's reservation (560 MB), not a leak. Fixed: the agent
+  disables THP for itself (ADR-0058 addendum).
+- **`vpp_main` at 100% of CPU 0** (the housekeeping CPU): gsteer's timeout node polled on the
+  main thread. Fixed: interrupt mode there when there are workers (ADR-0035 addendum).
+- **The agent logged "disk buffer full" every few seconds** while the sink was down (hundreds of
+  thousands of lines). Fixed: once a minute per table, with the rows lost.
+- **Connection errors 0.33% (limit 0.01%; the first soak had 0.0145%)**, nearly all UDP echo
+  timeouts. They were spread over the whole run and halved after 2026-12-06 13:00. gsteer had
+  dropped 1.70M of 722M inline packets as "no verdict within 200 ms", with 1.69M echoes arriving
+  after that, so Suricata's verdicts came back late rather than blocking the packets. In a
+  60 s window on 2026-12-07 gsteer dropped none while the load still saw a few timeouts.
+  Separately, VPP CLI commands that stop the workers (`show runtime`) gave a minute of 84 timeouts
+  with a 3.3 s maximum. **Cause not established**; to check on the re-soak, together with the
+  THP and main-thread fixes.
 
 ### Soak finding: no ClickHouse on the lab appliance (2026-12-05)
 
@@ -128,6 +157,14 @@ occupies.
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-07 — soak read, fixes for 0.0.2 (Claude)
+
+- Soak report at 47.8 h (read-only), then the soak stopped at 48 h for the release tests (product
+  owner). Findings and fixes in the snapshot section: gsteer main-thread polling (ADR-0035
+  addendum), THP for the agent (ADR-0058 addendum), rate-limited "disk buffer full" warnings.
+- Tests: the gsteer timer with a tc echo on the dev VPP (2 workers and none), the whole live suite
+  on 2 workers, Go unit tests, lint.
 
 ### 2026-12-05 — CAP-01..04 capture (Claude)
 

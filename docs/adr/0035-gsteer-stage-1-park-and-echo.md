@@ -251,3 +251,23 @@ Sources:
 - [Fortinet: config ips global (FortiOS 6.2.7)](https://docs.fortinet.com/document/fortigate/6.2.7/cli-reference/384620)
 - [Fortinet: config ips global (FortiOS 7.0.1)](https://docs.fortinet.com/document/fortigate/7.0.1/cli-reference/411620)
 - [Palo Alto Networks: Security Profile: Vulnerability Protection](https://docs.paloaltonetworks.com/network-security/security-policy/administration/security-profiles/security-profile-vulnerability-protection)
+
+## Addendum 2026-12-07: the main thread does not poll for timeouts
+
+The PERF-05 soak (read-only check on 2026-12-07) found `vpp_main` at 100% of CPU 0 for the whole
+run. `gsteer-timer` was a polling input node on every thread, the main thread included, so the
+main thread never slept. CPU 0 is the housekeeping CPU that the agent, Suricata and the OS share
+(OS-11); a busy-polling VPP main thread takes it from them.
+
+- **With workers, `gsteer-timer` runs in interrupt mode on the main thread.** The heartbeat
+  process (every 25 ms, on the main thread) raises the interrupt. If the node stops at its batch
+  limit with more entries due, it raises the interrupt again itself. The workers poll as before.
+- **Without workers, nothing changes:** the main thread receives packets and polls anyway.
+- **The cost:** with workers, the main thread parks only the traffic it forwards itself (the
+  appliance's own traffic). Its timeouts can now fire up to 25 ms late, inside a 200 ms timeout.
+- **Measured (dev VPP, 2 workers, a tc redirect standing in for Suricata):**
+  - Without the change, `vpp_main` used 100% of a CPU; with it, 4%.
+  - Pings the main thread sends are released by their echo. Without an echo they are dropped
+    on timeout, and the timeout ring empties.
+  - Without workers, the behaviour is unchanged.
+  - The whole live suite passes.

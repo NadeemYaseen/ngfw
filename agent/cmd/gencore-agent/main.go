@@ -149,6 +149,9 @@ func run(args []string, stdout, stderr *os.File) int {
 	log := newLogger(stderr, cfg.LogLevel, cfg.LogFormat)
 	slog.SetDefault(log)
 	log.Info("starting", "version", version.Version, "commit", version.Commit, "config", *cfgPath)
+	if err := sysinfo.DisableTHP(); err != nil {
+		log.Warn("transparent huge pages not disabled for the agent", "err", err)
+	}
 	if l := sysinfo.SetGoMemoryLimit(); l > 0 {
 		log.Info("go memory limit from the service's memory cap", "bytes", l)
 	}

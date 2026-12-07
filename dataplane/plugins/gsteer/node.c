@@ -3,7 +3,8 @@
  *   gsteer-ip4-input  (ip4-unicast arc) and gsteer-ip4-output (ip4-output arc): send copies to
  *                     Suricata, park inline originals, and pass released originals on;
  *   gsteer-return     (receive path of the TAP from Suricata): match echoes, release originals;
- *   gsteer-timer      (input node on every thread while gsteer is on): time out originals.
+ *   gsteer-timer      (input node on every thread while gsteer is on; an interrupt on the main
+ *                     thread when there are workers): time out originals.
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
@@ -457,6 +458,11 @@ VLIB_NODE_FN (gsteer_timer_node)
     }
   if (n_to)
     vlib_buffer_enqueue_to_next (vm, node, to, nexts, n_to);
+  /* Stopped at a batch limit: not polled here (the main thread with workers), so run again now
+   * rather than at the next heartbeat. */
+  if (node->state == VLIB_NODE_STATE_INTERRUPT && pt->head != pt->tail &&
+      (n_to >= VLIB_FRAME_SIZE || popped > 4 * VLIB_FRAME_SIZE))
+    vlib_node_set_interrupt_pending (vm, node->node_index);
   return n_to;
 }
 
