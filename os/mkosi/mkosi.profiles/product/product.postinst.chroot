@@ -1,0 +1,6 @@
+#!/bin/sh
+# In the image (ADR-0062): the machine-independent setup the bundle installer also runs, then
+# the units first boot enables once it has configured the machine (gencore-firstboot, next step).
+set -e
+/usr/lib/gencore/setup/static-setup.sh /usr/lib/gencore/setup --offline
+systemctl disable vpp.service gencore-agent.service gencore-capd.service >/dev/null 2>&1 || true

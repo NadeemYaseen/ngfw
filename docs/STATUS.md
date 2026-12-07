@@ -83,6 +83,16 @@ the rest need the lab appliance after the re-soak.
   0.2%), user identity from a real Wi-Fi controller/VPN. Next: re-soak on a bundle install.
 - New: `docs/guide/features.md`, the customer feature list by release (ships in the bundle).
 
+### Re-soak (PERF-05, 0.0.2 bundle install, inline IPS Prevent; started 2026-12-07 19:20 UTC)
+
+- **First 2 h** (`tools/soak/late_verdicts.py`): late-verdict drops 67 of 31.3M inspected
+  packets (0.0002%; the 48 h soak before the fixes: 0.24%); connection errors 0.0038% (limit
+  0.01%; before: 0.33%); worst latency 152 ms (before: 9 s). The remaining drops correlate with
+  nothing measured (|rho| < 0.3); Suricata's inline thread waits on the run queue about 2% of
+  each minute. The improvement follows 0.0.2's main-thread fixes (gsteer timer, flowprobe) and
+  the sampler no longer stopping VPP's workers every minute; which of them mattered most is
+  not separated. Final verdict at 72 h (2026-12-10 19:20 UTC).
+
 ### Soak result (PERF-05, 48 h, c92bdc4; report on the lab host, results/soak-20261205T105648Z)
 
 - No crashes or restarts. VPP, Suricata and the agent's heap, goroutines and fds are stable.

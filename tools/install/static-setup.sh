@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# The appliance's machine-independent setup (ADR-0062): files, drop-ins and unit states that are
+# the same on every machine. Run by install.sh on the customer's Debian (software edition) and by
+# the GencoreOS image build (OS-01), so both editions are set up by the same steps.
+#
+#   static-setup.sh <dir with units/ and pppoe-hook> [--offline]
+#
+# --offline: in an image build (no running systemd): units are enabled or disabled, not started
+# or stopped. Directories under /var are declared in tmpfiles.d (the image's /var is the data
+# partition, empty on first boot) and also created now.
+set -euo pipefail
+src=${1:?usage: static-setup.sh <dir> [--offline]}
+offline=0; [ "${2:-}" = --offline ] && offline=1
+disable() { systemctl disable "$@" >/dev/null 2>&1 || true; [ $offline = 1 ] || systemctl stop "$@" >/dev/null 2>&1 || true; }
+
+# --- VPP and the services in its namespace --------------------------------------------------
+mkdir -p /etc/systemd/system/vpp.service.d
+cat > /etc/systemd/system/vpp.service.d/10-gencore-netns.conf <<'EOF'
+[Service]
+# The data plane is the last process the OOM killer picks (ADR-0058).
+OOMScoreAdjust=-900
+ExecStartPre=-/usr/bin/ip netns add dataplane
+# Services in the namespace (DNS resolver, DHCP server) bind loopback addresses too.
+ExecStartPre=/usr/bin/ip netns exec dataplane ip link set lo up
+EOF
+# The DHCP server (Kea), the DNS resolver (Unbound) and the routing daemons (FRR) serve the
+# data-plane networks, so they run in the data-plane namespace where those addresses are; routes
+# FRR installs there reach VPP through linux-cp. The agent writes their configuration and starts
+# them only when Network > DHCP, DNS resolver or Routing is configured.
+for u in kea-dhcp4-server unbound frr; do
+  mkdir -p /etc/systemd/system/$u.service.d
+  cat > /etc/systemd/system/$u.service.d/10-gencore-netns.conf <<'UNIT'
+[Unit]
+After=vpp.service
+
+[Service]
+NetworkNamespacePath=/run/netns/dataplane
+UNIT
+  disable $u
+done
+# PPPoE WAN client (ADR-0051): pppd dials in the data-plane namespace on the control tap the agent
+# creates in VPP (gc-pppoe); its hooks report the session, which the agent registers in VPP. The
+# agent writes /etc/ppp/peers/gencore and starts the unit only when Network > PPPoE is configured.
+install -d -m 0755 /usr/lib/gencore
+install -m 0755 "$src/pppoe-hook" /usr/lib/gencore/pppoe-hook
+ln -sf pppoe-hook /usr/lib/gencore/pppoe-up
+ln -sf pppoe-hook /usr/lib/gencore/pppoe-down
+# The agent's kernel routes in the data-plane namespace (DP-14, ADR-0026 addendum 2026-12-04).
+install -d /etc/iproute2/rt_protos.d
+echo '247 gencore' > /etc/iproute2/rt_protos.d/gencore.conf
+cat > /etc/systemd/system/gencore-pppoe.service <<'UNIT'
+[Unit]
+Description=Gencore PPPoE WAN client (pppd, ADR-0051)
+After=vpp.service
+# pppd waits for its control tap after a VPP restart: never give up.
+StartLimitIntervalSec=0
+
+[Service]
+NetworkNamespacePath=/run/netns/dataplane
+ExecStart=/usr/sbin/pppd call gencore nodetach
+ExecStopPost=/bin/sh -c 'rm -f /run/gencore/pppoe/*.session'
+Restart=always
+RestartSec=5
+UNIT
+disable gencore-pppoe
+# FRR starts only the daemons /etc/frr/daemons enables: BGP, OSPF and BFD.
+sed -i -e 's/^bgpd=no/bgpd=yes/' -e 's/^ospfd=no/ospfd=yes/' -e 's/^bfdd=no/bfdd=yes/' /etc/frr/daemons
+# Debian's AppArmor profile confines kea-dhcp4; the agent checks a rendered configuration
+# (kea-dhcp4 -t) in its staging directory before applying it.
+if [ -d /etc/apparmor.d/local ]; then
+  printf '# Gencore: let the agent validate rendered configurations (kea-dhcp4 -t)\n/tmp/gencore-render-*/** r,\n' \
+    > /etc/apparmor.d/local/usr.sbin.kea-dhcp4
+  [ $offline = 1 ] || apparmor_parser -r /etc/apparmor.d/usr.sbin.kea-dhcp4 2>/dev/null || true
+fi
+
+# --- the agent's units ----------------------------------------------------------------------
+for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer; do
+  install -m 0644 "$src/units/$u" /etc/systemd/system/$u
+done
+
+# --- state directories ----------------------------------------------------------------------
+cat > /usr/lib/tmpfiles.d/gencore.conf <<'EOF'
+# Gencore state directories (ADR-0062: on GencoreOS /var is the data partition, empty on first
+# boot; on the software edition the installer creates them too).
+d /var/log/vpp 0755 root root -
+d /var/lib/unbound/rpz 0750 unbound unbound -
+d /var/lib/gencore/suricata/rules 0755 root root -
+f /var/lib/gencore/suricata/rules/local.rules 0644 root root -
+EOF
+systemd-tmpfiles --create /usr/lib/tmpfiles.d/gencore.conf

@@ -381,65 +381,8 @@ $plugins
 linux-cp { default netns dataplane lcp-sync }
 logging { default-log-level notice default-syslog-log-level notice }
 EOF
-mkdir -p /var/log/vpp /etc/systemd/system/vpp.service.d
-cat > /etc/systemd/system/vpp.service.d/10-gencore-netns.conf <<'EOF'
-[Service]
-# The data plane is the last process the OOM killer picks (ADR-0058).
-OOMScoreAdjust=-900
-ExecStartPre=-/usr/bin/ip netns add dataplane
-# Services in the namespace (DNS resolver, DHCP server) bind loopback addresses too.
-ExecStartPre=/usr/bin/ip netns exec dataplane ip link set lo up
-EOF
-# The DHCP server (Kea), the DNS resolver (Unbound) and the routing daemons (FRR) serve the
-# data-plane networks, so they run in the data-plane namespace where those addresses are; routes
-# FRR installs there reach VPP through linux-cp. The agent writes their configuration and starts
-# them only when Network > DHCP, DNS resolver or Routing is configured.
-for u in kea-dhcp4-server unbound frr; do
-  mkdir -p /etc/systemd/system/$u.service.d
-  cat > /etc/systemd/system/$u.service.d/10-gencore-netns.conf <<'UNIT'
-[Unit]
-After=vpp.service
-
-[Service]
-NetworkNamespacePath=/run/netns/dataplane
-UNIT
-  systemctl disable --now $u >/dev/null 2>&1 || true
-done
-# PPPoE WAN client (ADR-0051): pppd dials in the data-plane namespace on the control tap the agent
-# creates in VPP (gc-pppoe); its hooks report the session, which the agent registers in VPP. The
-# agent writes /etc/ppp/peers/gencore and starts the unit only when Network > PPPoE is configured.
-install -d -m 0755 /usr/lib/gencore
-install -m 0755 "$here/pppoe-hook" /usr/lib/gencore/pppoe-hook
-ln -sf pppoe-hook /usr/lib/gencore/pppoe-up
-ln -sf pppoe-hook /usr/lib/gencore/pppoe-down
-# The agent's kernel routes in the data-plane namespace (DP-14, ADR-0026 addendum 2026-12-04).
-install -d /etc/iproute2/rt_protos.d
-echo '247 gencore' > /etc/iproute2/rt_protos.d/gencore.conf
-cat > /etc/systemd/system/gencore-pppoe.service <<'UNIT'
-[Unit]
-Description=Gencore PPPoE WAN client (pppd, ADR-0051)
-After=vpp.service
-# pppd waits for its control tap after a VPP restart: never give up.
-StartLimitIntervalSec=0
-
-[Service]
-NetworkNamespacePath=/run/netns/dataplane
-ExecStart=/usr/sbin/pppd call gencore nodetach
-ExecStopPost=/bin/sh -c 'rm -f /run/gencore/pppoe/*.session'
-Restart=always
-RestartSec=5
-UNIT
-systemctl disable --now gencore-pppoe >/dev/null 2>&1 || true
-install -d -o unbound -g unbound -m 0750 /var/lib/unbound/rpz
-# FRR starts only the daemons /etc/frr/daemons enables: BGP, OSPF and BFD.
-sed -i -e 's/^bgpd=no/bgpd=yes/' -e 's/^ospfd=no/ospfd=yes/' -e 's/^bfdd=no/bfdd=yes/' /etc/frr/daemons
-# Debian's AppArmor profile confines kea-dhcp4; the agent checks a rendered configuration
-# (kea-dhcp4 -t) in its staging directory before applying it.
-if [ -d /etc/apparmor.d/local ]; then
-  printf '# Gencore: let the agent validate rendered configurations (kea-dhcp4 -t)\n/tmp/gencore-render-*/** r,\n' \
-    > /etc/apparmor.d/local/usr.sbin.kea-dhcp4
-  apparmor_parser -r /etc/apparmor.d/usr.sbin.kea-dhcp4 2>/dev/null || true
-fi
+# Machine-independent files, drop-ins and unit states, shared with the GencoreOS image (ADR-0062).
+"$here/static-setup.sh" "$here"
 systemctl daemon-reload
 systemctl stop gencore-agent 2>/dev/null || true
 systemctl enable vpp >/dev/null 2>&1
@@ -545,14 +488,10 @@ if [ "$mode" = install ]; then
   rm -f /etc/gencore/admin.password
   umask 022
 fi
-install -m 0644 "$here/units/gencore-agent.service" /etc/systemd/system/gencore-agent.service
 # Packet capture writer: drains gdpi's capture rings into pcapng files (ADR-0060). Idle until a
 # rule has a capture profile.
-install -m 0644 "$here/units/gencore-capd.service" /etc/systemd/system/gencore-capd.service
 # Country data (DB-IP Lite, CC BY 4.0) for country address objects and flow enrichment;
 # refreshed monthly. Without Internet access the installation continues without it.
-install -m 0644 "$here/units/gencore-geoip-update.service" /etc/systemd/system/gencore-geoip-update.service
-install -m 0644 "$here/units/gencore-geoip-update.timer" /etc/systemd/system/gencore-geoip-update.timer
 systemctl daemon-reload
 systemctl enable --now gencore-geoip-update.timer >/dev/null 2>&1
 if [ ! -s /var/lib/gencore/geoip/dbip-country-lite.csv.gz ]; then
