@@ -4,7 +4,7 @@
 FROM debian:trixie
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       mkosi systemd-repart systemd-ukify systemd-boot-efi dosfstools e2fsprogs erofs-utils \
-      cryptsetup-bin mtools debian-archive-keyring apt bubblewrap ca-certificates zstd \
+      cryptsetup-bin mtools reprepro debian-archive-keyring apt bubblewrap ca-certificates zstd \
       qemu-system-x86 ovmf python3 kmod cpio \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src/os/mkosi
