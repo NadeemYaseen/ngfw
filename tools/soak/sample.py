@@ -5,9 +5,10 @@ interval with what a leak or a crash shows up in.
     sample.py [-interval 60] [-out /var/tmp/gencore-soak/samples.jsonl]
 
 Per sample:
-- services: main PID, restarts (systemd NRestarts), RSS, open fds, threads of VPP, the agent,
+- services: main PID, restarts (systemd NRestarts), RSS, open fds, threads, CPU seconds of VPP, the agent,
   Suricata and the services the agent runs (Kea, Unbound, FRR) when they run;
-- VPP: main heap used, buffers in use, NAT sessions, ACL sessions;
+- VPP (stats segment): main heap used, buffers in use, NAT sessions, gsteer's late-verdict
+  drops and echoes (counters); ACL sessions once an hour (CLI);
 - agent: Go heap in use and goroutines (from its /metrics), readiness and failing checks;
 - system: memory available, disk used on / and the agent's state directory size.
 
@@ -51,29 +52,42 @@ def unit(name):
         rec["rss"] = int(re.search(r"VmRSS:\s+(\d+)", status).group(1)) * 1024
         rec["threads"] = int(re.search(r"Threads:\s+(\d+)", status).group(1))
         rec["fds"] = len(os.listdir(f"/proc/{pid}/fd"))
+        stat = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+        rec["cpu_s"] = round((int(stat[11]) + int(stat[12])) / os.sysconf("SC_CLK_TCK"), 2)
     except (OSError, AttributeError):
         pass
     return rec
 
 
-def vpp():
+STATS = {
+    "heap_used": "/mem/main heap/used",
+    "buffers_used": "/buffer-pools/default-numa-0/used",
+    "nat_sessions": "/nat44-ed/total-sessions",
+    "gsteer_late_drops": "/err/gsteer-timer/dropped",
+    "gsteer_echoes": "/err/gsteer-return/echo",
+}
+
+
+def vpp(n):
+    """VPP's counters from its stats segment, which is read without stopping the workers: a CLI
+    command takes the worker barrier, and the 2026-12-05 soak saw connection timeouts from it.
+    ACL sessions exist only as a CLI command: read once an hour (every 60th sample)."""
     rec = {}
-    m = re.search(r"used:\s*([\d.]+[kmgKMG]?)", run("vppctl", "show", "memory", "main-heap"))
-    if m:
-        rec["heap_used"] = size(m.group(1))
-    used = None
-    for line in run("vppctl", "show", "buffers").splitlines():
-        f = line.split()
-        if len(f) >= 9 and f[-1].isdigit() and f[1].isdigit():
-            used = (used or 0) + int(f[-1])
-    if used is not None:
-        rec["buffers_used"] = used
-    m = re.search(r"total sessions:\s*(\d+)", run("vppctl", "show", "nat44", "summary"))
-    if m:
-        rec["nat_sessions"] = int(m.group(1))
-    m = re.search(r"Sessions active: add (\d+) - deact (\d+)", run("vppctl", "show", "acl-plugin", "sessions"))
-    if m:
-        rec["acl_sessions"] = int(m.group(1)) - int(m.group(2))
+    out = run("vpp_get_stats", "dump", *STATS.values())
+    for key, name in STATS.items():
+        total, seen = 0, False
+        for line in out.splitlines():
+            if not line.endswith(" " + name):
+                continue
+            m = re.match(r"(?:\[\d+ @ \d+\]: )?([\d.]+)", line)
+            if m:
+                total, seen = total + int(float(m.group(1))), True
+        if seen:
+            rec[key] = total
+    if n % 60 == 0:
+        m = re.search(r"Sessions active: add (\d+) - deact (\d+)", run("vppctl", "show", "acl-plugin", "sessions"))
+        if m:
+            rec["acl_sessions"] = int(m.group(1)) - int(m.group(2))
     return rec
 
 
@@ -121,6 +135,7 @@ def main():
     ap.add_argument("-out", default="/var/tmp/gencore-soak/samples.jsonl")
     a = ap.parse_args()
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
+    n = 0
     while True:
         start = time.time()
         rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "units": {}}
@@ -128,7 +143,8 @@ def main():
             r = unit(u)
             if r:
                 rec["units"][u] = r
-        rec["vpp"] = vpp()
+        rec["vpp"] = vpp(n)
+        n += 1
         rec["agent"] = agent()
         rec["system"] = system()
         with open(a.out, "a") as f:
