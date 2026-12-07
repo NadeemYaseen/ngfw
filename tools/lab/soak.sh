@@ -57,6 +57,44 @@ start)
   for vm in client server appliance; do
     rsh "$vm" "sudo systemctl stop gencore-soak-load gencore-soak-serve gencore-soak-sample 2>/dev/null; sudo rm -rf $dir; mkdir -p $dir" || true
   done
+  # Inline IPS (PERF-05 measures the product's heaviest path): every IPS profile a rule uses runs
+  # as Prevent, dropping severity-1 alerts, as the lab provisioning sets it up. A bundle install
+  # starts in Detect. SOAK_IPS=asis keeps the configuration as it is.
+  ips=${SOAK_IPS:-prevent}
+  if [ "$ips" = prevent ]; then
+    # shellcheck disable=SC1091
+    source "$here/api.sh"
+    api_login "${SOAK_INSTALL_CONF:-}" || { echo "no API login (SOAK_INSTALL_CONF=<install.conf> for a bundle install)" >&2; exit 1; }
+    tmp=$(mktemp -d)
+    api GET /api/v1/config/running >"$tmp/running.json"
+    out=$(python3 -I - "$tmp/running.json" "$tmp/cand.json" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1]))["config"]
+used = {r.get("ips_profile") for r in c.get("policy", {}).get("rules", []) if r.get("enabled") and r.get("ips_profile")}
+changed = []
+for p in c.get("security", {}).get("ips_profiles", []):
+    if p["name"] in used and (p.get("mode") != "ips" or not p.get("drop_on_severity")):
+        p["mode"], p["drop_on_severity"] = "ips", p.get("drop_on_severity") or 1
+        changed.append(p["name"])
+json.dump(c, open(sys.argv[2], "w"))
+print("none" if not used else ",".join(changed) or "unchanged")
+PY
+)
+    case $out in
+      none) echo "no rule uses an IPS profile: the soak would not inspect anything (SOAK_IPS=asis to go on)" >&2; exit 1 ;;
+      unchanged) log "IPS profiles already inline" ;;
+      *) r=$(api PUT /api/v1/config/candidate "$tmp/cand.json")
+         grep -q '"error"' <<<"$r" && { echo "candidate refused: $r" >&2; exit 1; }
+         echo '{"message":"soak: IPS profiles inline (Prevent, severity 1)"}' >"$tmp/commit.json"
+         r=$(api POST /api/v1/config/commit "$tmp/commit.json")
+         grep -q '"error"' <<<"$r" && { echo "commit refused: $r" >&2; exit 1; }
+         log "IPS profiles set to Prevent, severity 1: $out"
+         sleep 30 ;; # Suricata restarts in IPS mode
+    esac
+    rm -rf "$tmp"
+    gst=$(rsh appliance "sudo vppctl show gsteer" 2>&1 || true)
+    grep -q "(fallback inline)" <<<"$gst" || { echo "gsteer does not steer inline: $gst" >&2; exit 1; }
+  fi
   rcp server "$dir/" "$bin"
   rcp client "$dir/" "$bin"
   rcp appliance "$dir/" "$soak/sample.py"
@@ -68,7 +106,7 @@ start)
     -p StandardError=append:$dir/load.err $dir/churn load -target $IP_WAN_server -duration $duration $*" >/dev/null
   start=$(date -u +%Y%m%dT%H%M%SZ)
   mkdir -p "$here/results/soak-$start"
-  printf 'start=%s\nduration=%s\nversion=%s\nflags=%s\nnot_ready_allowed=%s\n' "$start" "$duration" "$version" "$*" "${SOAK_ALLOW_NOT_READY:-0}" > "$here/results/soak-$start/run.env"
+  printf 'start=%s\nduration=%s\nversion=%s\nflags=%s\nnot_ready_allowed=%s\nips=%s\n' "$start" "$duration" "$version" "$*" "${SOAK_ALLOW_NOT_READY:-0}" "$ips" > "$here/results/soak-$start/run.env"
   ln -sfn "soak-$start" "$state"
   log "started: $duration of churn against $version (results: results/soak-$start)"
   ;;
