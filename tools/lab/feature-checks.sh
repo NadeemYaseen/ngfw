@@ -109,7 +109,14 @@ fi
 # section 12).
 sdev=$(rsh server "ip -o route get $IP_LAN_client | sed -n 's/.* dev \([^ ]*\).*/\1/p'")
 rsh server "sudo tc qdisc replace dev $sdev root netem delay 20ms limit 10000"
-trap 'rsh server "sudo tc qdisc del dev $sdev root" 2>/dev/null; restore; rm -rf "$work"' EXIT
+# FC_KEEP=1 leaves the test configuration and the delay in place, to look into a failure; commit
+# the original configuration again afterwards (its file is printed).
+if [ "${FC_KEEP:-0}" = 1 ]; then
+  cp "$work/base.json" /tmp/fc-base.json
+  trap 'echo "FC_KEEP: test configuration left in place; the original is /tmp/fc-base.json (server delay on $sdev)"; rm -rf "$work"' EXIT
+else
+  trap 'rsh server "sudo tc qdisc del dev $sdev root" 2>/dev/null; restore; rm -rf "$work"' EXIT
+fi
 
 mbps() { python3 -I -c 'import json,sys; print(round(json.load(sys.stdin)["end"]["sum_received"]["bits_per_second"]/1e6,1))' 2>/dev/null; }
 within() { python3 -I -c 'import sys; v,lo,hi=map(float,sys.argv[1:]); sys.exit(0 if lo<=v<=hi else 1)' "$@"; }
@@ -207,10 +214,33 @@ left=$(api GET /api/v1/security/blocks | python3 -I -c 'import json,sys; print("
 rsh server "mkdir -p /tmp/smoke-www && echo hello > /tmp/smoke-www/plain.txt; ss -ltn | grep -q ':8083 ' || setsid -f python3 -m http.server 8083 --directory /tmp/smoke-www </dev/null >/dev/null 2>&1"
 sleep 2
 ua="Mozilla/5.0 (X11; Linux x86_64)" # curl's own user agent to an address is itself an ET Open alert
-if [ "$(rsh client "curl -s -m 5 -A '$ua' http://$IP_WAN_server:8083/plain.txt")" = hello ]; then ok "a normal request passes inline inspection"
-else bad "a normal request did not pass inline inspection"; fi
+r=$(rsh client "curl -s -m 5 -A '$ua' -w ' http=%{http_code} connect=%{time_connect}s total=%{time_total}s' http://$IP_WAN_server:8083/plain.txt; echo \" curl=\$?\"")
+if [[ $r == hello* ]]; then ok "a normal request passes inline inspection"
+else
+  bad "a normal request did not pass inline inspection: $r; gsteer: $(rsh appliance "sudo vppctl show gsteer" 2>&1 | tr -s ' \n' ' ' | cut -c1-400)"
+  # Why Suricata dropped it: its non-zero drop counters, and drop rules that raise no alert.
+  rsh appliance "sudo suricatasc -c dump-counters /run/gencore/suricata-command.sock" 2>/dev/null | python3 -I -c '
+import json,sys
+def walk(p,o):
+    if isinstance(o,dict):
+        for k,v in o.items(): walk(p+"."+k if p else k,v)
+    elif isinstance(o,(int,float)) and o and any(w in p for w in ("drop","exception","invalid","reject")): print("    suricata", p, o)
+walk("", json.load(sys.stdin).get("message",{}))' || true
+  rsh appliance "sudo grep -c '^drop' /var/lib/gencore/suricata/rules/gencore.rules; sudo grep '^drop' /var/lib/gencore/suricata/rules/gencore.rules | grep -c noalert" | sed 's/^/    drop rules, then those with noalert: /'
+fi
 if rsh client "curl -s -o /dev/null -m 5 -A '$ua' http://$IP_WAN_server:8083/id.txt"; then bad "the attack response passed (want: dropped by Suricata)"
 else ok "the attack response was dropped inline"; fi
+# The drop must come from the attack's signature (an alert marked blocked), not from a rule that
+# drops the request itself: until 0.0.2 a noalert rule did, and the check above passed anyway.
+for _ in $(seq 1 15); do
+  al=$(api GET "/api/v1/analytics/alerts?window=15m&port=8083" | python3 -I -c 'import json,sys
+d=json.load(sys.stdin); rows=d.get("rows") if isinstance(d,dict) else d
+print(" ".join(sorted({str(r.get("action")) for r in rows or [] if "id check returned root" in str(r.get("signature"))})))' 2>/dev/null)
+  [[ $al == *blocked* ]] && break
+  sleep 2
+done
+if [[ $al == *blocked* ]]; then ok "its alert is recorded as blocked"
+else bad "no alert \"id check returned root\" marked blocked for port 8083 (actions seen: ${al:-none})"; fi
 gst=$(rsh appliance "sudo vppctl show gsteer" | sed 's/\x1b\[[0-9;]*m//g')
 if grep -qE "^ *released +[1-9]" <<<"$gst" && grep -qE "^ *dropped +[1-9]" <<<"$gst"; then ok "gsteer released and dropped packets by verdict"
 else bad "gsteer counters: $(grep -E '^ *(sent|released|dropped) ' <<<"$gst" | tr -s ' ' | tr '\n' ';')"; fi

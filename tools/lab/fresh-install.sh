@@ -58,7 +58,14 @@ fi
 log "re-creating the appliance as plain Debian 13 (no lab kernel arguments, as on a customer's machine)"
 LAB_PLAIN_APPLIANCE=1 "$here/lab.sh" up >/dev/null
 wait_ssh
-for i in $(seq 1 150); do on 'cloud-init status 2>/dev/null | grep -q done' 2>/dev/null && break; sleep 2; done
+# The lab's cloud-init installs its test tools from Debian's mirrors and holds the package lock
+# meanwhile: 10 minutes on a slow mirror (2026-12-07). Wait for it to finish, or fail saying so.
+log "waiting for cloud-init's first-boot setup"
+# Exit status 2 is "done with recoverable warnings".
+if ! on "timeout 1800 cloud-init status --wait >/dev/null; rc=\$?; [ \$rc = 0 ] || [ \$rc = 2 ]"; then
+  echo "cloud-init did not finish within 30 minutes: $(on 'cloud-init status --long' 2>&1 | tr '\n' ' ')" >&2
+  exit 1
+fi
 # Debian's daily apt jobs start soon after the first boot; an installer older than 0.0.2 does not
 # wait for them, so the test does.
 for i in $(seq 1 120); do
