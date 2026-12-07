@@ -1,0 +1,8 @@
+# GencoreOS (ADR-0062): until first boot assigns the management port, every Ethernet port asks
+# for an address by DHCP (as Fedora CoreOS does). First boot's management configuration, in
+# /etc/systemd/network, takes precedence; data ports are bound to vfio-pci and leave the kernel.
+[Match]
+Type=ether
+
+[Network]
+DHCP=yes

@@ -20,7 +20,7 @@ boot() {
     timeout 600 qemu-system-x86_64 -machine q35 '"${kvm:+-enable-kvm -cpu host}"' -m 2048 -smp 2 -nographic -no-reboot \
       -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
       -drive if=pflash,format=raw,file=/w/vars.fd \
-      -drive file=/w/disk.raw,format=raw,if=virtio -nic none' 2>&1 | tr -d '\r' >"$work/boot$1.log" || true
+      -drive file=/w/disk.raw,format=raw,if=virtio -nic user,model=virtio-net-pci' 2>&1 | tr -d '\r' >"$work/boot$1.log" || true
   grep '^SELFTEST' "$work/boot$1.log" || { echo "boot $1: no self-test output; console log $work/boot$1.log" >&2; tail -30 "$work/boot$1.log" >&2; exit 1; }
 }
 fails=0
