@@ -1,0 +1,6 @@
+[Unit]
+Description=GencoreOS development self-test (QEMU)
+After=multi-user.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gencore-os-selftest

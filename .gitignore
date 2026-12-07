@@ -19,3 +19,4 @@ engines/out/
 docs/guide/admin-guide.html
 docs/guide/admin-guide.pdf
 docs/guide/admin-guide.page.html
+!os/mkosi/**/bin/

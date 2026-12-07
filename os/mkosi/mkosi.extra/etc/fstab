@@ -1,0 +1,4 @@
+# GencoreOS (ADR-0062): the data partition at /var, and /etc as an overlay whose upper layer is
+# on it. Both are mounted in the initrd, before the system's systemd reads /etc.
+PARTLABEL=gencore-var  /var  ext4     defaults,x-initrd.mount,x-systemd.growfs  0 2
+overlay                /etc  overlay  x-initrd.mount,x-systemd.requires-mounts-for=/sysroot/var,lowerdir=/sysroot/etc,upperdir=/sysroot/var/lib/gencore-os/etc,workdir=/sysroot/var/lib/gencore-os/etc-work  0 0

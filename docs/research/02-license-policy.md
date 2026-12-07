@@ -70,6 +70,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | go-oidc, crewjam/saml, go-webauthn | latest | Apache-2.0 / BSD-2 / BSD-3 | IAM federation & MFA | approved |
 | RAUC | 1.13+ | LGPL-2.1 | OS updater (separate process/binary) | approved |
 | mkosi | latest | LGPL-2.1 (tool only) | image build tool, not shipped | approved |
+| erofs-utils, systemd-repart, systemd-ukify (Debian 13) | Debian 13 | GPL-2.0+ / LGPL-2.1+ (tools only) | GencoreOS image build (OS-01, ADR-0062): file systems, partitions, kernel image; run in the build container, not shipped as part of our code (the image ships Debian's unmodified systemd anyway) | approved |
+| QEMU, OVMF (EDK II) | Debian 13 | GPL-2.0 / BSD-2-Clause-Patent (test tools only) | boot test of the image (`os/test-image.sh`), not shipped | approved |
 | Debian | 13 (trixie) | DFSG-free mix (GPL kernel etc.) | base OS, unmodified packages | approved |
 | syft / grype | latest | Apache-2.0 | SBOM + CVE scanning in CI | approved |
 | DB-IP Lite / IPinfo Lite | monthly | CC-BY-4.0 / IPinfo free terms | GeoIP/ASN data | approved with attribution |
