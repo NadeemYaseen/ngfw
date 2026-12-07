@@ -87,7 +87,17 @@ EOF
 }
 
 log "1. fresh install of $(basename "$prev")"
-"$here/fresh-install.sh" "$prev" "$conf"
+# The previous release's own defects are not this release's: a failed smoke test of it is
+# reported and the test goes on (the upgraded appliance's smoke test, step 6, must pass). A
+# failed installation stops the test.
+rc=0
+"$here/fresh-install.sh" "$prev" "$conf" || rc=$?
+case $rc in
+  0) ;;
+  2) log "WARNING: the smoke test of $(basename "$prev") failed (above); its defects are recorded, the upgrade test goes on"
+     baseline_warning=1 ;;
+  *) log "the installation of $(basename "$prev") failed"; exit 1 ;;
+esac
 pname=$(basename "$prev" .tar.gz)
 nname=$(basename "$new" .tar.gz)
 prev_version=$(version)
@@ -141,6 +151,12 @@ else
 fi
 
 log "6. smoke test"
+# A ruleset the previous release could not download is fetched by the new one after its start.
+for _ in $(seq 1 120); do
+  on "curl -s http://127.0.0.1:9090/readyz >/dev/null && sudo journalctl -u gencore-agent --no-pager | grep -q 'ruleset installed.*feeds=[1-9]'" 2>/dev/null && break
+  sleep 5
+done
 "$here/smoke-test.sh" "$conf" || fails=$((fails + 1))
+[ "${baseline_warning:-0}" = 0 ] || log "note: the smoke test of the previous release failed (step 1)"
 
 if [ "$fails" = 0 ]; then log "upgrade test passed"; else log "upgrade test: $fails failure(s)"; exit 1; fi

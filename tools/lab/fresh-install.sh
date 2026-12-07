@@ -7,6 +7,8 @@
 #
 #   tools/lab/fresh-install.sh <bundle.tar.gz> <install.conf>
 #
+# Exit status: 0 passed, 2 installed but the smoke test failed, other: the installation failed.
+#
 # Run on the lab host from tools/lab. The current appliance disk is kept as
 # <disk>.before-fresh-install, to restore the previous appliance: stop the VM and move it back.
 # The appliance's memory comes from lab.env (APPLIANCE_MEM_MB; override it in lab.env.local).
@@ -113,12 +115,13 @@ done
 on "curl -s http://127.0.0.1:9090/readyz" | sed 's/^/    /'; echo
 on "curl -sk -o /dev/null -w '    web UI: HTTP %{http_code}\n' https://127.0.0.1/"
 
-# The first ET Open download runs after the reboot (about a minute); the IDS check needs it.
+# The first ET Open download runs after the reboot (a minute or more); the IDS check needs it.
 log "waiting for the IDS ruleset (first ET Open download)"
-for i in $(seq 1 60); do
+for i in $(seq 1 120); do
   on "sudo journalctl -u gencore-agent -b --no-pager | grep -q 'ruleset installed.*feeds=[1-9]'" 2>/dev/null && break
   sleep 5
 done
 
 log "smoke test"
-"$here/smoke-test.sh" "$conf"
+# Exit status 2: installed, but the smoke test failed (upgrade-test.sh tells the two apart).
+"$here/smoke-test.sh" "$conf" || exit 2
