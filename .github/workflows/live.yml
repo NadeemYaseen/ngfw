@@ -25,19 +25,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      # A push that also changes the data plane starts a dataplane build for the same commit; the
-      # packages of the previous build would test the new agent against the old data plane (a new
-      # VPP patch or plugin the tests rely on is missing). Those pushes are tested by the run that
-      # follows the dataplane build (workflow_run) instead.
-      - name: Leave this commit to the run after its dataplane build
+      # While a dataplane build on master is queued or running, the newest finished packages may
+      # predate a VPP patch or plugin the agent on master relies on (as on 2026-12-07: hairpin
+      # conformance timed out without patch 0004). The run that follows that build
+      # (workflow_run) tests the latest master on the new packages instead.
+      - name: Leave the tests to the run after a dataplane build in progress
         id: gate
         if: github.event_name == 'push'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          n=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow dataplane.yml --commit "$GITHUB_SHA" \
-            --event push --json databaseId --jq length)
-          if [ "${n:-0}" -gt 0 ]; then
-            echo "this push builds the data plane; the live tests run after that build"
+          n=0
+          for st in queued in_progress waiting pending requested; do
+            c=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow dataplane.yml --branch master \
+              --status "$st" --json databaseId --jq length)
+            n=$((n + ${c:-0}))
+          done
+          if [ "$n" -gt 0 ]; then
+            echo "a dataplane build on master is not finished; the live tests run after it"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@v4
