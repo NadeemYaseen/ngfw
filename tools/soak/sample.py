@@ -10,7 +10,9 @@ Per sample:
 - VPP (stats segment): main heap used, buffers in use, NAT sessions, gsteer's late-verdict
   drops and echoes (counters); ACL sessions once an hour (CLI);
 - agent: Go heap in use and goroutines (from its /metrics), readiness and failing checks;
-- system: memory available, disk used on / and the agent's state directory size.
+- system: memory available, disk used on / and the agent's state directory size;
+- pressure: Linux's stall totals (PSI) for CPU, memory and I/O, reclaim and compaction stalls;
+- Suricata's packet threads: CPU and run-queue wait seconds, involuntary context switches.
 
 A value that cannot be read is left out rather than guessed; the report treats a missing
 series as unmeasured.
@@ -117,6 +119,48 @@ def agent():
     return rec
 
 
+VMSTAT = ("allocstall_normal", "allocstall_movable", "compact_stall", "pgmajfault", "thp_fault_alloc")
+
+
+def pressure():
+    """Linux's stall accounting (PSI): microseconds some task waited for CPU, memory or I/O, and
+    the reclaim and compaction stalls behind memory waits. Cumulative counters."""
+    rec = {}
+    for res in ("cpu", "memory", "io"):
+        try:
+            for line in open(f"/proc/pressure/{res}"):
+                kind, rest = line.split(" ", 1)
+                rec[f"{res}_{kind}_us"] = int(re.search(r"total=(\d+)", rest).group(1))
+        except (OSError, AttributeError):
+            pass
+    try:
+        for line in open("/proc/vmstat"):
+            k, v = line.split()
+            if k in VMSTAT:
+                rec[k] = int(v)
+    except OSError:
+        pass
+    return rec
+
+
+def suricata_workers(pid):
+    """Per Suricata packet thread (W#...): CPU seconds, seconds waiting on the run queue (ready
+    but not running: the delay behind a late verdict), involuntary context switches."""
+    rec = {}
+    try:
+        for tid in os.listdir(f"/proc/{pid}/task"):
+            base = f"/proc/{pid}/task/{tid}"
+            comm = open(f"{base}/comm").read().strip()
+            if not comm.startswith("W#"):
+                continue
+            run_ns, wait_ns, _ = (int(x) for x in open(f"{base}/schedstat").read().split())
+            nv = int(re.search(r"nonvoluntary_ctxt_switches:\s+(\d+)", open(f"{base}/status").read()).group(1))
+            rec[comm] = {"cpu_s": round(run_ns / 1e9, 3), "wait_s": round(wait_ns / 1e9, 3), "nvcsw": nv}
+    except (OSError, AttributeError, ValueError):
+        pass
+    return rec
+
+
 def system():
     rec = {}
     mem = open("/proc/meminfo").read()
@@ -147,6 +191,10 @@ def main():
         n += 1
         rec["agent"] = agent()
         rec["system"] = system()
+        rec["pressure"] = pressure()
+        sur = rec["units"].get("gencore-suricata")
+        if sur:
+            rec["suricata_workers"] = suricata_workers(sur["pid"])
         with open(a.out, "a") as f:
             f.write(json.dumps(rec, sort_keys=True) + "\n")
         time.sleep(max(1, a.interval - (time.time() - start)))
