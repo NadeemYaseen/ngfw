@@ -21,17 +21,17 @@ Update at the end of every working session. Newest entry first.
 | DP-14 routes for the appliance's own traffic | **done** | — |
 | FW-07 conformance suite | built, in CI | TCP idle-expiry and SYN edge cases need a packet crafter |
 | DP-13 PPPoE WAN | built, CI build passes | lab run (VLAN uplink, reconnect) |
-| IDS-12 alert-driven blocking | built | lab check: cut within 1 s of the alert |
+| IDS-12 alert-driven blocking | **lab-checked** (feature checks, 2026-12-07) | cut time measured to the second only |
 | TEL-13 user identity in flows | built | lab check with RADIUS accounting |
-| FW-12 denied-connection logging | built | lab check |
-| DP-08 bandwidth limits and DSCP | built | lab check under multi-worker load |
-| PERF-05 72 h soak | stopped at 48 h (2026-12-07) for the 0.0.2 release tests; **failed** | fixes below; re-soak on a bundle install with ClickHouse |
-| FW-03 hairpin NAT | built (dev VPP) | lab check after the soak |
-| DP-12 shaping and priority queues (wave B) | built (dev VPP) | lab measurement on real NICs |
-| CAP-01..04 policy and alert-triggered capture (wave B) | built (dev VPP) | lab check with Suricata alerts; encryption at rest (SEC-05) |
+| FW-12 denied-connection logging | **lab-checked** (feature checks) | — |
+| DP-08 bandwidth limits and DSCP | **lab-checked** at 20 ms RTT (2 workers, 5 Mbit/s: 96%) | one TCP flow at short round trips (48% on the lab at 0.5 ms; probe narrowed it to the worker split and NAT handoff) |
+| PERF-05 72 h soak | **re-soak running** since 2026-12-07 19:20 UTC on the 0.0.2 bundle install (ClickHouse, inline IPS Prevent sev 1), ends 2026-12-10 19:20 | sampler now records late verdicts, PSI and Suricata thread waits (`tools/soak/late_verdicts.py`) |
+| FW-03 hairpin NAT | **lab-checked** (feature checks) | — |
+| DP-12 shaping and priority queues (wave B) | **lab-checked** on virtio (40 Mbit/s: 93%) | measurement on real NICs |
+| CAP-01..04 policy and alert-triggered capture (wave B) | **lab-checked** (policy capture and pcap download) | alert-triggered capture on the lab; encryption at rest (SEC-05) |
 
-The lab checks run together after the soak; they need the lab appliance, which the soak
-occupies.
+The release feature checks (`tools/lab/feature-checks.sh`, 2026-12-07) did most lab checks;
+the rest need the lab appliance after the re-soak.
 
 ### Release 0.0.2 (tested 2026-12-07; tag v0.0.2)
 
