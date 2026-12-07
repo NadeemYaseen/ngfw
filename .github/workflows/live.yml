@@ -25,10 +25,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # A push that also changes the data plane starts a dataplane build for the same commit; the
+      # packages of the previous build would test the new agent against the old data plane (a new
+      # VPP patch or plugin the tests rely on is missing). Those pushes are tested by the run that
+      # follows the dataplane build (workflow_run) instead.
+      - name: Leave this commit to the run after its dataplane build
+        id: gate
+        if: github.event_name == 'push'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          n=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow dataplane.yml --commit "$GITHUB_SHA" \
+            --event push --json databaseId --jq length)
+          if [ "${n:-0}" -gt 0 ]; then
+            echo "this push builds the data plane; the live tests run after that build"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip != 'true'
       - uses: actions/setup-go@v5
+        if: steps.gate.outputs.skip != 'true'
         with: { go-version-file: go.mod, cache: true }
       - name: VPP packages of the latest dataplane build on master
+        if: steps.gate.outputs.skip != 'true'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow dataplane.yml --branch master \
@@ -39,12 +57,15 @@ jobs:
           gh run download "$run" --repo "$GITHUB_REPOSITORY" --name gencore-plugin-debs --dir dataplane/out || true
           ls dataplane/out
       - name: Kernel modules the PPPoE test needs (pppd in the container uses the host kernel)
+        if: steps.gate.outputs.skip != 'true'
         run: |
           sudo modprobe pppoe || { sudo apt-get update && sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe pppoe; }
           lsmod | grep -E '^(pppoe|ppp_generic)'
       - name: Start the disposable VPP
+        if: steps.gate.outputs.skip != 'true'
         run: sudo tools/vpp-dev/vpp-dev.sh dataplane/out
       - name: Live tests
+        if: steps.gate.outputs.skip != 'true'
         # Root: the tests enter the container's namespaces (PPPoE watcher, kernel routes) and read
         # the API socket in the docker volume.
         run: |
