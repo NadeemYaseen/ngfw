@@ -9,6 +9,7 @@
 #   tools/lab/soak.sh report             fetch the data, write results/soak-<start>/report.md
 #
 # Build the generator on the dev box: CGO_ENABLED=0 go build -o churn ./tools/soak/churn
+# Run it on a bundle install (fresh-install.sh): `start` refuses an appliance that is not ready.
 # Run on the lab host from tools/lab, with tools/soak beside it (../soak). Everything runs as
 # transient systemd units on the VMs (gencore-soak-*), so the test survives the lab host's SSH
 # sessions; `report` can run at any time, also during the run.
@@ -39,6 +40,20 @@ start)
   duration=${3:-72h}
   shift 3 2>/dev/null || shift $#
   [ ! -e "$state" ] || { echo "a soak is recorded as running ($state): soak.sh stop first" >&2; exit 1; }
+  # A soak judges the product as installed: every readiness check must pass before the load
+  # starts. The 2026-12-05 run had no history database (the lab provisioning installs none), so
+  # it measured the agent with its sink down. Install with fresh-install.sh (the bundle sets up
+  # ClickHouse), or set SOAK_ALLOW_NOT_READY=1 to measure such a case on purpose.
+  rz=$(rsh appliance "curl -s http://127.0.0.1:9090/readyz" || true)
+  if ! python3 -I -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("status")=="ready" else 1)' <<<"$rz" 2>/dev/null; then
+    if [ "${SOAK_ALLOW_NOT_READY:-0}" = 1 ]; then
+      log "WARNING: the appliance is not ready ($rz); starting anyway (SOAK_ALLOW_NOT_READY=1)"
+    else
+      echo "the appliance is not ready: $rz" >&2
+      echo "install the bundle with fresh-install.sh (it sets up the history database), or SOAK_ALLOW_NOT_READY=1" >&2
+      exit 1
+    fi
+  fi
   for vm in client server appliance; do
     rsh "$vm" "sudo systemctl stop gencore-soak-load gencore-soak-serve gencore-soak-sample 2>/dev/null; sudo rm -rf $dir; mkdir -p $dir" || true
   done
@@ -53,7 +68,7 @@ start)
     -p StandardError=append:$dir/load.err $dir/churn load -target $IP_WAN_server -duration $duration $*" >/dev/null
   start=$(date -u +%Y%m%dT%H%M%SZ)
   mkdir -p "$here/results/soak-$start"
-  printf 'start=%s\nduration=%s\nversion=%s\nflags=%s\n' "$start" "$duration" "$version" "$*" > "$here/results/soak-$start/run.env"
+  printf 'start=%s\nduration=%s\nversion=%s\nflags=%s\nnot_ready_allowed=%s\n' "$start" "$duration" "$version" "$*" "${SOAK_ALLOW_NOT_READY:-0}" > "$here/results/soak-$start/run.env"
   ln -sfn "soak-$start" "$state"
   log "started: $duration of churn against $version (results: results/soak-$start)"
   ;;
