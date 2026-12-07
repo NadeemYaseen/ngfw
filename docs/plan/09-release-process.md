@@ -25,7 +25,8 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
 
    Check that the build log shows each patch applied (`applying /src/patches/...`).
 2. **Release notes** in `docs/guide/release-notes.md`: what the release contains and what is
-   not verified. Update the guide's "Current limits" (section 12).
+   not verified. Update the guide's "Current limits" (section 12), and the feature list
+   `docs/guide/features.md`: a row for each new feature, with the release and its limits.
 3. **Tag** the commit locally: `git tag -a vX.Y.Z -m "..."`. It is pushed only after the tests
    pass; if they fail, fix, commit and move the tag (`git tag -f -a`).
 4. **Bundle**: `tools/install/bundle.sh /root/work/.vpp-debs-ci/vpp /root/work/release`.
@@ -51,8 +52,16 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
    if the upgrade asked for it, and runs the smoke test, including the CPU isolation
    measurement (section 11). Every check must pass. The delivered bundles of earlier releases
    stay on the lab host (`/root/gencore-ngfw-v*.tar.gz`) for this.
-7. **Feature checks** not in the smoke test, as the release needs them; for 0.0.1, single-hop
-   eBGP through NAT on the CI-built data plane.
+7. **Feature checks** not in the smoke test, on the installed appliance, from `tools/lab`:
+
+   ```sh
+   ./feature-checks.sh
+   ```
+
+   It commits a test configuration through the API and checks bandwidth limits, shaping,
+   deny logging, hairpin NAT, capture and alert blocking with traffic, then commits the original
+   configuration again (from 0.0.2 on). Add checks the release needs beyond these by hand; for
+   0.0.1, single-hop eBGP through NAT on the CI-built data plane.
 8. **Push** the commits and the tag (`git push && git push origin vX.Y.Z`). Deliver the bundle
    and its sha256.
 

@@ -89,3 +89,19 @@ follows; Decisions 1–6 are unchanged.
 - **§9. "Client" means initiator.** Client analytics follow the correlation engine: the client is
   the side that opened the connection. The Internet host of a port-forwarded connection is
   therefore a client in the top-clients list, and the LAN server is its destination.
+
+## Addendum 2026-12-07: flowprobe kept VPP's main thread busy (patch 0005)
+
+The release tests of 0.0.2 found VPP's main thread 93% busy on the lab appliance, once gsteer no
+longer polled there (ADR-0035 addendum of the same day).
+- **Cause:** a defect in flowprobe's timer process (VPP 26.10). It picks a 100 µs sleep when
+  `expired_passive_per_worker[i] > 0`, which tests the vector's pointer, not its length. A
+  worker's vector stays allocated after its first expired flow, so from then on the process woke
+  about 10 000 times a second and the main thread never slept. It also let the last worker
+  decide for all.
+- **Decision:** we carry `dataplane/patches/0005-flowprobe-poll-fast-only-while-expired-flows-pending.patch`.
+  The process sleeps 100 µs while any worker has expired flows left to walk, and 100 ms
+  otherwise. Every appliance exports flows, so every appliance had this.
+- **Measured** on the dev VPP with flow export on and flows expired: the main thread was 100%
+  busy with the stock plugin and 4% with the patched one, at 1 worker. With 2 workers the stock
+  plugin showed it only when the last worker had expired flows, as on the lab appliance.

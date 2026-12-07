@@ -1,0 +1,45 @@
+From 46ee2b5efbe010b1c6d3d52efdc219e06c6bad9b Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Mon, 7 Dec 2026 13:04:24 +0000
+Subject: [PATCH] flowprobe: poll fast only while expired flows are pending
+
+Type: fix
+
+The timer process chose its sleep from expired_passive_per_worker[i] > 0,
+which compares the vector pointer, not its length. A worker's vector
+stays allocated after its first expired flow, so the process woke every
+100 us for good, and the main thread never slept: a whole CPU on an
+appliance whose main core is shared with the control plane. The loop
+also let the last worker decide for all of them.
+
+The process now sleeps 100 us while any worker has expired flows left
+to walk, and 100 ms otherwise.
+
+Change-Id: I5b2c3d4e5f60718293a4b5c6d7e8f9012345678a
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/plugins/flowprobe/flowprobe.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/plugins/flowprobe/flowprobe.c b/src/plugins/flowprobe/flowprobe.c
+index e8651e9..7698eb4 100644
+--- a/src/plugins/flowprobe/flowprobe.c
++++ b/src/plugins/flowprobe/flowprobe.c
+@@ -1386,8 +1386,12 @@ timer_process (vlib_main_t * vm, vlib_node_runtime_t * rt, vlib_frame_t * f)
+ 	    {
+ 	      vlib_node_set_interrupt_pending (worker_vm,
+ 					       flowprobe_walker_node.index);
+-	      sleep_duration =
+-		(fm->expired_passive_per_worker[i] > 0) ? 1e-4 : 0.1;
++	      /* A worker's vector stays allocated once used, so test its
++	       * length, not the pointer: poll fast only while some worker
++	       * has expired flows left. Read without a lock: a stale length
++	       * changes one sleep only. */
++	      if (vec_len (fm->expired_passive_per_worker[i]))
++		sleep_duration = 1e-4;
+ 	    }
+ 	}
+       vlib_process_suspend (vm, sleep_duration);
+-- 
+2.43.0
+

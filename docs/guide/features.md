@@ -48,7 +48,7 @@ of the administrator guide.
 | Time-based rules (schedules) | Rules that apply only at certain times, for example social media allowed at lunchtime only. | 0.0.2 | 7.3 | |
 | User and group rules | Rules by user or group, learned from RADIUS accounting (Wi-Fi controllers, VPN, NAC), for example "only the finance group reaches the accounting server". | 0.0.2 | 7.3 | Needs a RADIUS accounting source |
 | Denied-connection logging | Blocked connections appear in the connection log with the rule that blocked them. Use it to find what a rule is stopping, or to see scans. | 0.0.2 | 7.3 | At most 1000 records a second |
-| Bandwidth limits | Download and upload limits for a rule as a whole, per user or per client address, for example "guests 5 Mbit/s each". | 0.0.2 | 7.3 | IPv4 |
+| Bandwidth limits | Download and upload limits for a rule as a whole, per user or per client address, for example "guests 5 Mbit/s each". | 0.0.2 | 7.3 | IPv4; drops excess traffic: over the Internet TCP reaches 90–97% of the limit, between local networks (under 1 ms) one connection about half |
 | DSCP marking | Marks a rule's packets with a DSCP value, so the ISP or the WAN treats them with priority. | 0.0.2 | 7.3 | IPv4 |
 | Shaping and priority queues | Shapes the Internet link slightly below its rate so that voice and video go first and every connection gets a fair share when the line is full. Rules can set a priority. | 0.0.2 | 7.3 | |
 | Source NAT (masquerade) | LAN clients reach the Internet behind the appliance's public address. | 0.0.1 | 7.4 | |
