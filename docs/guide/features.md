@@ -95,7 +95,7 @@ of the administrator guide.
 | Commit, versions and rollback | Changes are collected, validated and committed as a whole. Every commit is a version you can compare and go back to. Commit-confirmed undoes a change that cut you off. | 0.0.1 | 5 | |
 | Accounts and roles | One account per person; roles admin, operator and auditor (read only). | 0.0.1 | 4.3 | |
 | Two-factor login | TOTP codes (Google or Microsoft Authenticator, …); accounts lock after failed logins. | 0.0.1 | 4.3 | |
-| API keys | Keys for scripts and integrations (System › API keys). | 0.0.1 | — | Not yet described in the guide |
+| API keys | Keys for scripts and integrations, with a role and an expiry, revocable; their use is audited. | 0.0.1 | 4.3 | |
 | Own TLS certificate | Use your certificate for the web interface. | 0.0.1 | 4.2 | |
 | E-mail notifications | Mails on failed health checks, VPN or BGP sessions down, a port losing its link, and critical alerts. | 0.0.1 | 10.2 | |
 | Backups | Backup and restore of the configuration, optionally with every version, accounts and secrets, encrypted with a passphrase. | 0.0.1 | 10.3 | |

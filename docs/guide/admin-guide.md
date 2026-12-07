@@ -274,6 +274,19 @@ own certificate authority:
 - Five failed logins lock an account for 15 minutes. Sessions end after 30 minutes without
   activity.
 
+**API keys** (System › API keys) let scripts and other systems use the appliance's API without
+a person's login, for example a monitoring system reading the health status or a backup job:
+
+- **Create key**: a name, a role (*auditor* read only, *operator* edit and commit, *admin*
+  everything) and an expiry (30, 90 or 365 days, or never). A key never gets a higher role than
+  the account that creates it.
+- The token is shown **once**, right after creation: copy it into the other system's secret
+  store. Send it as `Authorization: Bearer <token>` or `X-API-Key: <token>`.
+- The list shows who created each key and when it was last used. **Revoke** ends a key at once.
+  Creating and revoking keys, and every request made with a key (under its name and ID), are
+  in the audit log (10.4).
+- The API is described at `https://<management address>/api/v1/openapi.json` (OpenAPI 3.1).
+
 ![My account: password and two-factor login](img/25-account-mfa.png)
 
 ![Users](img/24-users.png)
