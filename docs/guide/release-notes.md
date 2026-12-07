@@ -13,6 +13,10 @@ not become ready, the installer puts 0.0.1 back by itself; `sudo gencore-rollbac
 
 ### What is new and fixed
 
+- **Fixed: downloads on a slow Internet line.** IDS rules, GeoIP data and updates were given
+  a fixed time to download (2 to 10 minutes) and failed on a slow but working line: an
+  appliance whose line gave the rule server less than about 20 KB/s never got IDS rules. A
+  download now continues while data arrives and is abandoned only after a minute without any.
 - **New: capture profiles.** A rule can keep the packets of the connections it allows, all of
   them or only those an IDS alert names (with the packets held from before the alert); download
   them as pcap from **Diagnostics › Captured sessions** or from an alert on the Threats page

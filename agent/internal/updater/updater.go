@@ -30,6 +30,7 @@ import (
 	"github.com/theupdateframework/go-tuf/v2/metadata/config"
 	"github.com/theupdateframework/go-tuf/v2/metadata/updater"
 
+	"github.com/gencore/ngfw/pkg/download"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/tufrepo"
 )
@@ -124,7 +125,7 @@ func New(o Options) (*Updater, error) {
 		o.SeedRoot = DefaultSeedRoot
 	}
 	if o.HTTP == nil {
-		o.HTTP = &http.Client{Timeout: 5 * time.Minute}
+		o.HTTP = download.Default()
 	}
 	if o.MaxDownload == 0 {
 		o.MaxDownload = 4 << 30
@@ -432,7 +433,7 @@ func (u *Updater) download(ctx context.Context, t Target) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	resp, err := u.o.HTTP.Do(req)
+	resp, err := download.Do(u.o.HTTP, req, 0)
 	if err != nil {
 		return "", err
 	}
@@ -491,7 +492,7 @@ func (f *fetcher) DownloadFile(url string, maxLength int64, _ time.Duration) ([]
 	if err != nil {
 		return nil, err
 	}
-	resp, err := f.client.Do(req)
+	resp, err := download.Do(f.client, req, 0)
 	if err != nil {
 		return nil, err
 	}

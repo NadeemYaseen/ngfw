@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/download"
 	"github.com/gencore/ngfw/pkg/policy"
 )
 
@@ -121,7 +122,7 @@ func New(opts Options) *Manager {
 		opts.Unit = "gencore-suricata.service"
 	}
 	if opts.Client == nil {
-		opts.Client = &http.Client{Timeout: 2 * time.Minute}
+		opts.Client = download.Default()
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
@@ -310,6 +311,10 @@ func (m *Manager) fetch(ctx context.Context, f appconfig.Feed) error {
 	if b, err := os.ReadFile(m.cachePath(f.Name) + ".json"); err == nil {
 		_ = json.Unmarshal(b, &meta)
 	}
+	// Limited by progress, not duration (ADR-0061): a slow link still gets its rules; a total
+	// limit of an hour stops a body that trickles a byte a minute.
+	ctx, cancel := context.WithTimeout(ctx, time.Hour)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.URL, nil)
 	if err != nil {
 		return err
@@ -323,7 +328,7 @@ func (m *Manager) fetch(ctx context.Context, f appconfig.Feed) error {
 			req.Header.Set("If-Modified-Since", meta.LastModified)
 		}
 	}
-	resp, err := m.opts.Client.Do(req)
+	resp, err := download.Do(m.opts.Client, req, 0)
 	if err != nil {
 		return err
 	}

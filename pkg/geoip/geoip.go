@@ -25,6 +25,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/gencore/ngfw/pkg/download"
 )
 
 // Attribution is the credit the DB-IP licence requires wherever results are shown.
@@ -341,7 +343,7 @@ var Files = map[string]string{"country": "dbip-country-lite.csv.gz", "asn": "dbi
 // the files in dir. It returns the month used.
 func Update(ctx context.Context, client *http.Client, baseURL, dir string, now time.Time) (string, error) {
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Minute}
+		client = download.Default()
 	}
 	if baseURL == "" {
 		baseURL = DefaultBaseURL
@@ -355,7 +357,7 @@ func Update(ctx context.Context, client *http.Client, baseURL, dir string, now t
 		ok := true
 		for kind, name := range Files {
 			url := fmt.Sprintf("%s/dbip-%s-lite-%s.csv.gz", strings.TrimRight(baseURL, "/"), kind, month)
-			p, err := download(ctx, client, url, filepath.Join(dir, "."+name+".new"))
+			p, err := fetchFile(ctx, client, url, filepath.Join(dir, "."+name+".new"))
 			if err != nil {
 				lastErr, ok = err, false
 				break
@@ -396,13 +398,13 @@ func Update(ctx context.Context, client *http.Client, baseURL, dir string, now t
 	return "", fmt.Errorf("geoip: no DB-IP files for this or last month: %w", lastErr)
 }
 
-func download(ctx context.Context, client *http.Client, url, dest string) (string, error) {
+func fetchFile(ctx context.Context, client *http.Client, url, dest string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("User-Agent", "gencore-agent geoip-update")
-	resp, err := client.Do(req)
+	resp, err := download.Do(client, req, 0)
 	if err != nil {
 		return "", err
 	}
