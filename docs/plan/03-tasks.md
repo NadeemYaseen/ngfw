@@ -36,7 +36,7 @@ Owner column is filled when staffing is known.
 
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| OS-01 | mkosi Debian 13 minimal image: read-only root, dm-verity, `/data` + `/var/log` volumes, systemd | 0 | M | INF-02 | todo |
+| OS-01 | mkosi Debian 13 minimal image: read-only root, dm-verity, `/data` + `/var/log` volumes, systemd. 2026-12-07: ADR-0062 decided the composition: product packages in the verity root, state on one data partition at `/var`, `/etc` as an overlay, machine-dependent steps of install.sh in a first-boot unit (`hwplan firstboot`), GRUB with RAUC's grub backend, per-device kernel arguments on the boot partition | 0 | M | INF-02 | doing |
 | OS-02 | Kernel/boot tuning profile: hugepages (1G), isolcpus/nohz_full/rcu_nocbs, IOMMU, vfio-pci binding service, irqbalance policy. 2026-12-04: the software edition's part is done (OS-11, ADR-0053: isolation, irqaffinity, NUMA-local 2M pages); the image's profile remains | 0 | S | OS-01 | doing |
 | OS-03 | RAUC A/B: slot layout, bundle format, signing, install/activate/rollback, health-check hook (VPP up, agent up, mgmt reachable) | 0 | M | OS-01 | todo |
 | OS-04 | Installer: ISO/USB with TUI (disk, mgmt IP, admin password), unattended answer file; qcow2/OVA export | 1 | M | OS-03 | todo |
