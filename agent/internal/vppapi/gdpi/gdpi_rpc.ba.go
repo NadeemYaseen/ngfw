@@ -24,6 +24,7 @@ type RPCService interface {
 	GdpiCaptureGet(ctx context.Context, in *GdpiCaptureGet) (*GdpiCaptureGetReply, error)
 	GdpiCaptureProfileDump(ctx context.Context, in *GdpiCaptureProfileDump) (RPCService_GdpiCaptureProfileDumpClient, error)
 	GdpiCaptureProfileSet(ctx context.Context, in *GdpiCaptureProfileSet) (*GdpiCaptureProfileSetReply, error)
+	GdpiClientDump(ctx context.Context, in *GdpiClientDump) (RPCService_GdpiClientDumpClient, error)
 	GdpiEnableDisable(ctx context.Context, in *GdpiEnableDisable) (*GdpiEnableDisableReply, error)
 	GdpiFlowBlock(ctx context.Context, in *GdpiFlowBlock) (*GdpiFlowBlockReply, error)
 	GdpiInterfaceDump(ctx context.Context, in *GdpiInterfaceDump) (RPCService_GdpiInterfaceDumpClient, error)
@@ -282,6 +283,49 @@ func (c *serviceClient) GdpiCaptureProfileSet(ctx context.Context, in *GdpiCaptu
 		return nil, err
 	}
 	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiClientDump(ctx context.Context, in *GdpiClientDump) (RPCService_GdpiClientDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GdpiClientDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GdpiClientDumpClient interface {
+	Recv() (*GdpiClientDetails, error)
+	api.Stream
+}
+
+type serviceClient_GdpiClientDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GdpiClientDumpClient) Recv() (*GdpiClientDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GdpiClientDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
 }
 
 func (c *serviceClient) GdpiEnableDisable(ctx context.Context, in *GdpiEnableDisable) (*GdpiEnableDisableReply, error) {

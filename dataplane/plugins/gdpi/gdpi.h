@@ -26,6 +26,12 @@
 #define GDPI_DEFAULT_MAX_PACKETS     32
 #define GDPI_DEFAULT_IDLE_TIMEOUT    120.0
 #define GDPI_DEFAULT_FLOWS_PER_THREAD (64 << 10)
+/* Live per-client counters (ADR-0064 §2). */
+#define GDPI_DEFAULT_CLIENTS_PER_THREAD (16 << 10)
+#define GDPI_CLIENT_IDLE		 60.0 /* a client slot without flows, idle this long, is freed */
+#define GDPI_CLIENT_NONE		 (~0U)
+#define GDPI_CLIENT_FULL		 (~1U) /* no slot was free: retried when one is freed */
+#define GDPI_CLIENT_RATES_MAX		 1000 /* the most clients one dump returns */
 #define GDPI_HOST_LEN		     64
 #define GDPI_EXPORT_APP_LEN	     32
 #define GDPI_EXPORT_CAT_LEN	     24
@@ -94,9 +100,43 @@ typedef struct
   u32 qos_bucket;  /* its budget, ~0 = not resolved yet (or none available) */
   u32 qos_gen;	   /* gdpi_main_t.qos_gen when qos_bucket was resolved */
   u32 cap_post;	   /* packets still captured after an alert (ADR-0060) */
+  u32 client;	   /* its initiator's slot in the thread's client table, GDPI_CLIENT_* */
+  u32 client_gen;  /* the slot's generation when cached; with GDPI_CLIENT_FULL: clients_freed */
   struct ndpi_flow_struct *nf; /* nDPI state while classifying; NULL when done */
   char host[GDPI_HOST_LEN]; /* SNI / HTTP host / DNS query, NUL-terminated */
 } gdpi_flow_t;
+
+/* A client's live counters on one thread (ADR-0064 §2). The table never grows, so the main
+ * thread reads it without the barrier: a worker makes gen odd while it (re)assigns the slot, and
+ * a reader that sees gen change skips the slot for that second. Freed (gen += 2) only under the
+ * barrier. Directions as flows': [0] from the client (upload), [1] towards it. */
+typedef struct
+{
+  volatile u32 gen;
+  u8 in_use;
+  ip4_address_t addr;
+  u32 flows; /* flows of this thread with it as initiator */
+  f64 last_active;
+  u64 bytes[2];
+  u64 packets[2];
+} gdpi_client_t;
+
+/* One client's rates, as the main thread computed them in the last second. */
+typedef struct
+{
+  ip4_address_t addr;
+  u32 flows;
+  f64 bps[2];
+  f64 pps[2];
+} gdpi_client_rate_t;
+
+/* What the main thread last read of a slot: the rate is the change since then. */
+typedef struct
+{
+  u32 gen;
+  u64 bytes[2];
+  u64 packets[2];
+} gdpi_client_seen_t;
 
 typedef struct
 {
@@ -113,6 +153,12 @@ typedef struct
   u8 *cap_window;
   u64 cap_wh, cap_wt;
   u64 cap_window_written, cap_alerts;
+  /* Live client counters (ADR-0064 §2): fixed table, free slots, address -> slot. */
+  gdpi_client_t *clients;
+  u32 *client_free;
+  clib_bihash_8_8_t client_table;
+  u64 clients_full; /* flows whose initiator found no free slot */
+  gdpi_client_seen_t *client_seen; /* main thread only: by slot */
 } gdpi_per_thread_t;
 
 /* A capture profile (ADR-0060). */
@@ -191,6 +237,10 @@ typedef struct
   gdpi_per_thread_t *per_thread;
   u32 max_packets;
   u32 flows_per_thread;
+  u32 clients_per_thread;
+  volatile u32 clients_freed; /* bumped when slots are freed: full flows retry */
+  gdpi_client_rate_t *client_rates; /* main thread: last second, highest total rate first */
+  f64 client_rates_at;
   f64 idle_timeout;
   u8 initialized;
   u8 export_enabled; /* startup.conf: gdpi { no-export } turns it off */
@@ -244,6 +294,36 @@ extern gdpi_main_t gdpi_main;
 extern vlib_node_registration_t gdpi_ip4_input_node;
 extern vlib_node_registration_t gdpi_ip4_output_node;
 extern vlib_node_registration_t gdpi_expire_node;
+
+void gdpi_clients_init (gdpi_main_t *gm);
+u32 gdpi_client_assign (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, f64 now);
+void gdpi_client_flow_free (gdpi_per_thread_t *pt, gdpi_flow_t *f);
+void gdpi_clients_expire (gdpi_main_t *gm, f64 now);
+void gdpi_show_clients (vlib_main_t *vm, gdpi_main_t *gm, u32 max);
+
+/* Count a packet for its flow's initiator (ADR-0064 §2). Worker context. */
+static_always_inline void
+gdpi_client_count (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, u8 dir, u32 len,
+		   f64 now)
+{
+  u32 ci = f->client;
+  if (PREDICT_FALSE (ci == GDPI_CLIENT_FULL))
+    {
+      if (f->client_gen == gm->clients_freed)
+	return;
+      ci = GDPI_CLIENT_NONE;
+    }
+  if (PREDICT_FALSE (ci == GDPI_CLIENT_NONE || pt->clients[ci].gen != f->client_gen))
+    {
+      ci = gdpi_client_assign (gm, pt, f, now);
+      if (ci >= GDPI_CLIENT_FULL)
+	return;
+    }
+  gdpi_client_t *c = pt->clients + ci;
+  c->bytes[dir] += len;
+  c->packets[dir]++;
+  c->last_active = now;
+}
 
 /* Normalised 5-tuple key: both directions of a flow give the same key. */
 static_always_inline void

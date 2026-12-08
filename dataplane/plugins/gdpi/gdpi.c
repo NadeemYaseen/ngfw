@@ -9,7 +9,10 @@
  *   show gdpi qos                       bandwidth limits and marking, with counters (ADR-0057)
  *   show gdpi capture                   capture rings, window and profiles (ADR-0060)
  *
- * startup.conf:  gdpi { max-packets 32 idle-timeout 120 flows-per-thread 65536 pen 65535 no-export }
+ *   show gdpi clients [max N]           live per-client rates (ADR-0064)
+ *
+ * startup.conf:  gdpi { max-packets 32 idle-timeout 120 flows-per-thread 65536
+ *                       clients-per-thread 16384 pen 65535 no-export }
  *
  * Classified flows are exported over IPFIX to exporter 0's collector (export.c) once one is set.
  *
@@ -36,6 +39,7 @@ gdpi_flow_free (gdpi_per_thread_t *pt, gdpi_flow_t *f)
       ndpi_free_flow (f->nf);
       f->nf = 0;
     }
+  gdpi_client_flow_free (pt, f);
   pool_put (pt->flows, f);
 }
 
@@ -71,6 +75,7 @@ gdpi_init_tables (gdpi_main_t *gm)
 	return clib_error_return (0, "nDPI: initialisation failed");
       clib_bihash_init_16_8 (&pt->table, "gdpi flows", buckets, mem);
     }
+  gdpi_clients_init (gm);
   gm->initialized = 1;
   return 0;
 }
@@ -113,6 +118,7 @@ gdpi_expire_process (vlib_main_t *vm, vlib_node_runtime_t *rt, vlib_frame_t *f)
 	      pt->expired++;
 	    }
 	}
+      gdpi_clients_expire (gm, now);
       vlib_worker_thread_barrier_release (vm);
     }
   return 0;
@@ -203,7 +209,7 @@ static clib_error_t *
 gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
 {
   gdpi_main_t *gm = &gdpi_main;
-  int flows = 0, verbose = 0;
+  int flows = 0, verbose = 0, clients = 0;
   u32 max = 100;
   while (unformat_check_input (input) != UNFORMAT_END_OF_INPUT)
     {
@@ -231,6 +237,8 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 	  gdpi_show_capture (vm, gm);
 	  return 0;
 	}
+      else if (unformat (input, "clients"))
+	clients = 1;
       else if (unformat (input, "verbose"))
 	verbose = 1;
       else if (unformat (input, "max %u", &max))
@@ -243,6 +251,11 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
   if (!gm->initialized)
     {
       vlib_cli_output (vm, "  not enabled on any interface");
+      return 0;
+    }
+  if (clients)
+    {
+      gdpi_show_clients (vm, gm, max);
       return 0;
     }
   if (gm->n_workers)
@@ -355,7 +368,7 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 /* Not mp-safe: runs under the worker barrier, so reading the per-thread tables is safe. */
 VLIB_CLI_COMMAND (gdpi_show_command, static) = {
   .path = "show gdpi",
-  .short_help = "show gdpi [summary | flows [verbose] [max <n>] | app-policy | ips-policy | qos]",
+  .short_help = "show gdpi [summary | flows [verbose] [max <n>] | clients [max <n>] | app-policy | ips-policy | qos | capture]",
   .function = gdpi_show_command_fn,
 };
 
@@ -370,6 +383,8 @@ gdpi_config (vlib_main_t *vm, unformat_input_t *input)
       else if (unformat (input, "idle-timeout %f", &gm->idle_timeout))
 	;
       else if (unformat (input, "flows-per-thread %u", &gm->flows_per_thread))
+	;
+      else if (unformat (input, "clients-per-thread %u", &gm->clients_per_thread))
 	;
       else if (unformat (input, "pen %u", &gm->pen))
 	;
@@ -395,6 +410,8 @@ gdpi_init (vlib_main_t *vm)
     gm->idle_timeout = GDPI_DEFAULT_IDLE_TIMEOUT;
   if (!gm->flows_per_thread)
     gm->flows_per_thread = GDPI_DEFAULT_FLOWS_PER_THREAD;
+  if (!gm->clients_per_thread)
+    gm->clients_per_thread = GDPI_DEFAULT_CLIENTS_PER_THREAD;
   if (!gm->pen)
     gm->pen = GDPI_LAB_PEN;
   gm->export_enabled = !gm->export_disabled_by_config;

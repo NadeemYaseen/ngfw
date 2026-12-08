@@ -7,7 +7,7 @@
 //
 // Contents:
 // -  3 structs
-// - 52 messages
+// - 54 messages
 package gdpi
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.7.0"
-	VersionCrc = 0xa5073ad6
+	APIVersion = "0.8.0"
+	VersionCrc = 0x19899dce
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -964,6 +964,102 @@ func (m *GdpiCaptureProfileSetReply) Marshal(b []byte) ([]byte, error) {
 func (m *GdpiCaptureProfileSetReply) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
 	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// One client's rates.
+//   - up_bps, down_bps - bits per second from the client and towards it
+//   - up_pps, down_pps - packets per second
+//   - flows - its flows gdpi tracks
+//
+// GdpiClientDetails defines message 'gdpi_client_details'.
+type GdpiClientDetails struct {
+	Addr    ip_types.IP4Address `binapi:"ip4_address,name=addr" json:"addr,omitempty"`
+	UpBps   uint64              `binapi:"u64,name=up_bps" json:"up_bps,omitempty"`
+	DownBps uint64              `binapi:"u64,name=down_bps" json:"down_bps,omitempty"`
+	UpPps   uint64              `binapi:"u64,name=up_pps" json:"up_pps,omitempty"`
+	DownPps uint64              `binapi:"u64,name=down_pps" json:"down_pps,omitempty"`
+	Flows   uint32              `binapi:"u32,name=flows" json:"flows,omitempty"`
+}
+
+func (m *GdpiClientDetails) Reset()               { *m = GdpiClientDetails{} }
+func (*GdpiClientDetails) GetMessageName() string { return "gdpi_client_details" }
+func (*GdpiClientDetails) GetCrcString() string   { return "0d2e2a13" }
+func (*GdpiClientDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiClientDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 * 4 // m.Addr
+	size += 8     // m.UpBps
+	size += 8     // m.DownBps
+	size += 8     // m.UpPps
+	size += 8     // m.DownPps
+	size += 4     // m.Flows
+	return size
+}
+func (m *GdpiClientDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBytes(m.Addr[:], 4)
+	buf.EncodeUint64(m.UpBps)
+	buf.EncodeUint64(m.DownBps)
+	buf.EncodeUint64(m.UpPps)
+	buf.EncodeUint64(m.DownPps)
+	buf.EncodeUint32(m.Flows)
+	return buf.Bytes(), nil
+}
+func (m *GdpiClientDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	copy(m.Addr[:], buf.DecodeBytes(4))
+	m.UpBps = buf.DecodeUint64()
+	m.DownBps = buf.DecodeUint64()
+	m.UpPps = buf.DecodeUint64()
+	m.DownPps = buf.DecodeUint64()
+	m.Flows = buf.DecodeUint32()
+	return nil
+}
+
+// Live per-client rates (ADR-0064): the clients (flow initiators) gdpi counted in the
+//
+//	last second, highest total rate first. Rates are recomputed once a second on the main thread.
+//	- max - the most clients to return; 0 or above 1000: 1000
+//
+// GdpiClientDump defines message 'gdpi_client_dump'.
+type GdpiClientDump struct {
+	Max uint32 `binapi:"u32,name=max" json:"max,omitempty"`
+}
+
+func (m *GdpiClientDump) Reset()               { *m = GdpiClientDump{} }
+func (*GdpiClientDump) GetMessageName() string { return "gdpi_client_dump" }
+func (*GdpiClientDump) GetCrcString() string   { return "8efb7a9a" }
+func (*GdpiClientDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiClientDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Max
+	return size
+}
+func (m *GdpiClientDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.Max)
+	return buf.Bytes(), nil
+}
+func (m *GdpiClientDump) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Max = buf.DecodeUint32()
 	return nil
 }
 
@@ -2327,6 +2423,8 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiCaptureProfileDump)(nil), "gdpi_capture_profile_dump_51077d14")
 	api.RegisterMessage((*GdpiCaptureProfileSet)(nil), "gdpi_capture_profile_set_6b98e585")
 	api.RegisterMessage((*GdpiCaptureProfileSetReply)(nil), "gdpi_capture_profile_set_reply_e8d4e804")
+	api.RegisterMessage((*GdpiClientDetails)(nil), "gdpi_client_details_0d2e2a13")
+	api.RegisterMessage((*GdpiClientDump)(nil), "gdpi_client_dump_8efb7a9a")
 	api.RegisterMessage((*GdpiEnableDisable)(nil), "gdpi_enable_disable_ae6cfcfb")
 	api.RegisterMessage((*GdpiEnableDisableReply)(nil), "gdpi_enable_disable_reply_e8d4e804")
 	api.RegisterMessage((*GdpiFlowBlock)(nil), "gdpi_flow_block_5b6c86cc")
@@ -2384,6 +2482,8 @@ func AllMessages() []api.Message {
 		(*GdpiCaptureProfileDump)(nil),
 		(*GdpiCaptureProfileSet)(nil),
 		(*GdpiCaptureProfileSetReply)(nil),
+		(*GdpiClientDetails)(nil),
+		(*GdpiClientDump)(nil),
 		(*GdpiEnableDisable)(nil),
 		(*GdpiEnableDisableReply)(nil),
 		(*GdpiFlowBlock)(nil),

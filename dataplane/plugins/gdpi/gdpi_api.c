@@ -591,6 +591,35 @@ vl_api_gdpi_qos_users_dump_t_handler (vl_api_gdpi_qos_users_dump_t *mp)
 		     }));
 }
 
+static void
+vl_api_gdpi_client_dump_t_handler (vl_api_gdpi_client_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  u32 max = ntohl (mp->max);
+  if (max == 0 || max > GDPI_CLIENT_RATES_MAX)
+    max = GDPI_CLIENT_RATES_MAX;
+  gdpi_client_rate_t *r;
+  u32 sent = 0;
+  vec_foreach (r, gdpi_main.client_rates)
+    {
+      if (sent++ >= max)
+	break;
+      vl_api_gdpi_client_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp));
+      clib_memset (rmp, 0, sizeof (*rmp));
+      rmp->_vl_msg_id = htons (VL_API_GDPI_CLIENT_DETAILS + gdpi_main.msg_id_base);
+      rmp->context = mp->context;
+      ip4_address_encode (&r->addr, rmp->addr);
+      rmp->up_bps = clib_host_to_net_u64 ((u64) r->bps[0]);
+      rmp->down_bps = clib_host_to_net_u64 ((u64) r->bps[1]);
+      rmp->up_pps = clib_host_to_net_u64 ((u64) r->pps[0]);
+      rmp->down_pps = clib_host_to_net_u64 ((u64) r->pps[1]);
+      rmp->flows = htonl (r->flows);
+      vl_api_send_msg (reg, (u8 *) rmp);
+    }
+}
+
 #include <gdpi/gdpi.api.c>
 
 clib_error_t *

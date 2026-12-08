@@ -228,6 +228,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  f->first_sw_if = vnet_buffer (b0)->sw_if_index[is_output ? VLIB_TX : VLIB_RX];
 	  f->first_output = is_output;
 	  f->session_id = ((u64) vm->thread_index << 56) | (++pt->next_session & ((1ULL << 56) - 1));
+	  f->client = GDPI_CLIENT_NONE;
 	  gdpi_ips_decide (gm, f);
 	  f->nf = ndpi_flow_malloc (SIZEOF_FLOW_STRUCT);
 	  if (f->nf)
@@ -300,6 +301,10 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 		}
 	    }
 	}
+
+      /* Live per-client counters (ADR-0064): what passes, so a limited client shows its limit. */
+      if (!f->blocked && !qos_drop)
+	gdpi_client_count (gm, pt, f, dir, len, now);
 
       /* Capture (ADR-0060): the rule's profile, before the verdict, so dropped packets of a
        * captured flow are in the capture too. */

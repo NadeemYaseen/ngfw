@@ -1505,6 +1505,41 @@ func (g *GoVPP) CloseNATSession(ctx context.Context, proto uint8, inside, remote
 	return err
 }
 
+// ClientRate is one client's live rates from gdpi (ADR-0064 §2): bits and packets per second
+// over the last second, up = from the client.
+type ClientRate struct {
+	Addr                           netip.Addr
+	UpBps, DownBps, UpPps, DownPps uint64
+	Flows                          uint32
+}
+
+// ClientRates returns up to max clients by current rate, highest first. ErrNoClientRates when
+// gdpi is missing or too old to count clients.
+func (g *GoVPP) ClientRates(ctx context.Context, max uint32) ([]ClientRate, error) {
+	s, err := gdpi.NewServiceClient(g.conn).GdpiClientDump(ctx, &gdpi.GdpiClientDump{Max: max})
+	if err != nil {
+		if isUnknownMsg(err) {
+			return nil, ErrNoClientRates
+		}
+		return nil, err
+	}
+	ds, err := collect(s.Recv)
+	if err != nil {
+		if isUnknownMsg(err) {
+			return nil, ErrNoClientRates
+		}
+		return nil, fmt.Errorf("gdpi_client_dump: %w", err)
+	}
+	out := make([]ClientRate, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, ClientRate{Addr: netip.AddrFrom4(d.Addr), UpBps: d.UpBps, DownBps: d.DownBps, UpPps: d.UpPps, DownPps: d.DownPps, Flows: d.Flows})
+	}
+	return out, nil
+}
+
+// ErrNoClientRates: the data plane cannot count clients (no gdpi, or one before API 0.8.0).
+var ErrNoClientRates = errors.New("the data plane does not count clients (gdpi missing or too old)")
+
 // dumpOptional runs a dump from a plugin that may not be loaded; an unknown message means none.
 func dumpOptional[T any](dump func() ([]T, error)) ([]T, error) {
 	r, err := dump()
