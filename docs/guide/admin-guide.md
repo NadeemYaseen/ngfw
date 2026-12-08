@@ -127,6 +127,12 @@ gives it one, and the installer stops with "this machine has no active IOMMU". T
 
    Stop and start the VM (not only reboot it from inside) after changing these.
 
+   **VMware ESXi / Workstation** (unverified: not yet tested by Gencore): the data plane drives
+   VMXNET3 NICs (DPDK's vmxnet3 driver is in the build). With the VM powered off, enable the
+   virtual IOMMU: ESXi: Edit Settings › CPU › *Expose IOMMU to the guest OS* (VM hardware
+   version 14 or later, EFI firmware); Workstation: Processors › *Virtualize IOMMU*. Use VMXNET3
+   for all three NICs. PCI passthrough (DirectPath I/O) of physical cards works as option 1.
+
 In both cases the VM needs **three network ports** (management, LAN, WAN), and the installer
 asks for one reboot to turn the IOMMU on in the VM's kernel.
 
