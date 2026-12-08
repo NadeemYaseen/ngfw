@@ -1408,11 +1408,12 @@ func runSetPassword(args []string, stdout, stderr *os.File) int {
 	fs.SetOutput(stderr)
 	cfgPath := fs.String("config", "/etc/gencore/agent.json", "path to agent process config (JSON)")
 	pwFile := fs.String("password-file", "", "read the password from this file instead of stdin")
+	clearPW := fs.Bool("clear", false, "remove the user's password instead: with no admin password left, the web UI asks for one (initial setup)")
 	if err := fs.Parse(args); err != nil {
 		return exitConfig
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(stderr, "usage: gencore-agent set-password [-config agent.json] [-password-file f] <user>")
+		fmt.Fprintln(stderr, "usage: gencore-agent set-password [-config agent.json] [-password-file f | -clear] <user>")
 		return exitConfig
 	}
 	user := fs.Arg(0)
@@ -1420,6 +1421,9 @@ func runSetPassword(args []string, stdout, stderr *os.File) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "config error: %v\n", err)
 		return exitConfig
+	}
+	if *clearPW {
+		return clearPassword(cfg, fs.Arg(0), stdout, stderr)
 	}
 	var raw []byte
 	if *pwFile != "" {
@@ -1481,6 +1485,45 @@ func runSetPassword(args []string, stdout, stderr *os.File) int {
 	}
 	fmt.Fprintf(stdout, "password for %q stored in secret://%s\n", user, id)
 	return exitOK
+}
+
+// clearPassword removes user's stored password (GencoreOS first boot without an answer file sets
+// a temporary one to commit the initial configuration, then clears it so the web UI's initial
+// setup asks the operator; ADR-0063).
+func clearPassword(cfg agentcfg.Config, user string, stdout, stderr *os.File) int {
+	store, err := openStoreForCLI(cfg, false)
+	if err != nil {
+		fmt.Fprintf(stderr, "open configuration store: %v\n", err)
+		return exitStartup
+	}
+	running, _ := store.Running()
+	store.Close()
+	for _, u := range running.System.AdminUsers {
+		if u.Name != user {
+			continue
+		}
+		id, ok := secrets.ParseRef(u.PasswordHash)
+		if !ok {
+			fmt.Fprintf(stderr, "user %q has an inline password_hash; nothing to clear\n", user)
+			return 1
+		}
+		sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+		if err == nil {
+			err = sec.Delete(id)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if al, err := audit.Open(filepath.Join(cfg.DataDir, "audit"), audit.Options{}); err == nil {
+			_, _ = al.Append(audit.Entry{Actor: audit.Actor{Name: user, Method: "cli"}, Action: "auth.clear_password", Target: "secret://" + id})
+			_ = al.Close()
+		}
+		fmt.Fprintf(stdout, "password for %q removed (secret://%s)\n", user, id)
+		return exitOK
+	}
+	fmt.Fprintf(stderr, "user %q is not in the running configuration\n", user)
+	return 1
 }
 
 // openStoreForCLI opens the store read-only (works while the agent runs; seeds nothing) or, for

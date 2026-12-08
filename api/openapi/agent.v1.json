@@ -6914,6 +6914,9 @@
           },
           "used_pct": {
             "type": "number"
+          },
+          "read_only": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,

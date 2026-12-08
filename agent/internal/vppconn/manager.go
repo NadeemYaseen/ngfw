@@ -82,7 +82,20 @@ type Manager struct {
 func init() {
 	// govpp logs every failed attempt at Warn via logrus; the manager reports state itself.
 	core.SetLogLevel(logrus.ErrorLevel)
+	// govpp declares VPP "not responding" after three health probes unanswered for 250 ms each.
+	// VPP's main thread legitimately stops answering for seconds while it runs a heavy request
+	// (enabling NAT allocates every worker's session table: 2.5 s measured on a 4-vCPU VM), so
+	// those limits tear down a healthy connection in the middle of a commit. A VPP that exits
+	// closes the socket, which is detected at once; these limits only catch a hung VPP: about
+	// 15 s without an answer (probes every 2 s, each waiting 3 s, three in a row).
+	core.HealthCheckProbeInterval = 2 * time.Second
+	core.HealthCheckReplyTimeout = 3 * time.Second
+	core.HealthCheckThreshold = 2
 }
+
+// disconnectTimeout bounds govpp's Disconnect: it waits for its socket reader, which a stalled
+// exchange can keep busy; the manager then abandons that connection and makes a new one.
+const disconnectTimeout = 5 * time.Second
 
 // New creates a Manager. It does not connect until Run is called.
 func New(opts Options) *Manager {
@@ -193,7 +206,7 @@ func (m *Manager) Run(ctx context.Context) error {
 		failed := m.follow(ctx, conn, events)
 		m.conn.Store(nil)
 		m.setState(Disconnected)
-		conn.Disconnect()
+		m.disconnect(conn)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -242,7 +255,15 @@ func (m *Manager) follow(ctx context.Context, conn *core.Connection, events <-ch
 				m.setState(Connected)
 				stopHooks()
 				hookCancel = m.startHooks(ctx, conn)
-			case core.NotResponding, core.Disconnected:
+			case core.NotResponding:
+				// govpp would disconnect and reconnect by itself, but its disconnect can wait for
+				// ever on a stalled exchange while callers keep using the old connection. Drop it
+				// and connect afresh instead.
+				m.log.Warn("vpp connection lost", "state", ev.State.String(), "err", ev.Error)
+				m.conn.Store(nil)
+				m.setState(Disconnected)
+				return true
+			case core.Disconnected:
 				m.log.Warn("vpp connection lost", "state", ev.State.String(), "err", ev.Error)
 				m.setState(Disconnected)
 				stopHooks()
@@ -254,6 +275,21 @@ func (m *Manager) follow(ctx context.Context, conn *core.Connection, events <-ch
 				return true
 			}
 		}
+	}
+}
+
+// disconnect closes conn, giving up after disconnectTimeout (the goroutine then finishes or not
+// on its own; the connection is no longer used).
+func (m *Manager) disconnect(conn *core.Connection) {
+	done := make(chan struct{})
+	go func() {
+		conn.Disconnect()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(disconnectTimeout):
+		m.log.Warn("vpp disconnect did not finish; abandoning the old connection", "timeout", disconnectTimeout)
 	}
 }
 

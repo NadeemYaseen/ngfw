@@ -2,6 +2,7 @@ package vppconn
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"log/slog"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"go.fd.io/govpp/adapter"
 	"go.fd.io/govpp/adapter/socketclient"
+	"go.fd.io/govpp/binapi/memclnt"
+	"go.fd.io/govpp/codec"
 	"go.fd.io/govpp/core"
 )
 
@@ -176,3 +179,97 @@ func TestStatsWithoutVPP(t *testing.T) {
 type discard struct{}
 
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
+
+// pingAdapter is a govpp adapter that connects and answers health probes (control_ping) until
+// silent is set, as a VPP whose main thread is busy with a long request.
+type pingAdapter struct {
+	connects *atomic.Int64
+	silent   *atomic.Bool
+	cb       atomic.Pointer[adapter.MsgCallback]
+}
+
+const (
+	pingID      = 10
+	pingReplyID = 11
+)
+
+func (a *pingAdapter) Connect() error    { a.connects.Add(1); return nil }
+func (a *pingAdapter) Disconnect() error { return nil }
+func (a *pingAdapter) GetMsgID(name, _ string) (uint16, error) {
+	switch name {
+	case "control_ping":
+		return pingID, nil
+	case "control_ping_reply":
+		return pingReplyID, nil
+	}
+	return 100, nil
+}
+func (a *pingAdapter) SetMsgCallback(cb adapter.MsgCallback) { a.cb.Store(&cb) }
+func (a *pingAdapter) WaitReady() error                      { return nil }
+func (a *pingAdapter) SendMsg(ctx uint32, data []byte) error {
+	if a.silent.Load() || binary.BigEndian.Uint16(data) != pingID {
+		return nil
+	}
+	reply, err := codec.EncodeMsg(&memclnt.ControlPingReply{}, pingReplyID)
+	if err != nil {
+		return err
+	}
+	binary.BigEndian.PutUint32(reply[2:6], ctx)
+	if cb := a.cb.Load(); cb != nil {
+		go (*cb)(pingReplyID, reply)
+	}
+	return nil
+}
+
+// A VPP that stops answering is dropped and connected afresh by the manager (govpp's own
+// reconnect can wait for ever on the stalled exchange).
+func TestManagerReconnectsWhenVPPStopsResponding(t *testing.T) {
+	saved := [3]any{core.HealthCheckProbeInterval, core.HealthCheckReplyTimeout, core.HealthCheckThreshold}
+	core.HealthCheckProbeInterval, core.HealthCheckReplyTimeout, core.HealthCheckThreshold = 20*time.Millisecond, 20*time.Millisecond, 1
+	t.Cleanup(func() {
+		core.HealthCheckProbeInterval = saved[0].(time.Duration)
+		core.HealthCheckReplyTimeout = saved[1].(time.Duration)
+		core.HealthCheckThreshold = saved[2].(int)
+	})
+	var connects atomic.Int64
+	var silent atomic.Bool
+	m := New(Options{
+		Socket:       filepath.Join(t.TempDir(), "api.sock"),
+		ReconnectMin: 5 * time.Millisecond,
+		ReconnectMax: 20 * time.Millisecond,
+		Logger:       slog.New(slog.NewTextHandler(discard{}, nil)),
+		NewAdapter:   func(string) adapter.VppAPI { return &pingAdapter{connects: &connects, silent: &silent} },
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { _ = m.Run(ctx); close(stopped) }()
+	// Runs before the health-check settings are restored (cleanups run last-in first-out): no
+	// govpp goroutine may read them while they change.
+	t.Cleanup(func() {
+		cancel()
+		<-stopped
+		time.Sleep(100 * time.Millisecond)
+	})
+	waitFor := func(what string, cond func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			if cond() {
+				return
+			}
+		}
+		t.Fatalf("timed out waiting for %s", what)
+	}
+	waitFor("first connection", m.IsConnected)
+	first, _ := m.Conn()
+	silent.Store(true)
+	waitFor("the connection to be dropped", func() bool { return !m.IsConnected() })
+	silent.Store(false)
+	waitFor("a new connection", m.IsConnected)
+	second, _ := m.Conn()
+	if second == first {
+		t.Fatal("the manager kept the connection that stopped responding")
+	}
+	if connects.Load() < 2 {
+		t.Fatalf("Connect called %d times, want a fresh connect", connects.Load())
+	}
+}

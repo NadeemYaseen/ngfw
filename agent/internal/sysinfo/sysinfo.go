@@ -22,6 +22,9 @@ type Disk struct {
 	UsedBytes  uint64  `json:"used_bytes"`
 	FreeBytes  uint64  `json:"free_bytes"`
 	UsedPct    float64 `json:"used_pct"`
+	// ReadOnly: mounted read-only (GencoreOS's verified root, ADR-0062): always "full" by its
+	// numbers, and nothing writes to it, so the readiness check leaves it out.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // Resources is a snapshot of the host.
@@ -95,7 +98,7 @@ func (r *Reader) Read() (*Resources, error) {
 		total := st.Blocks * uint64(st.Bsize)
 		free := st.Bavail * uint64(st.Bsize)
 		used := total - st.Bfree*uint64(st.Bsize)
-		d := Disk{Path: p, TotalBytes: total, UsedBytes: used, FreeBytes: free}
+		d := Disk{Path: p, TotalBytes: total, UsedBytes: used, FreeBytes: free, ReadOnly: st.Flags&stRdonly != 0}
 		if used+free > 0 {
 			d.UsedPct = 100 * float64(used) / float64(used+free)
 		}
@@ -132,14 +135,22 @@ func (r *Reader) Check(context.Context) error {
 	if err != nil {
 		return err
 	}
-	var full []string
-	for _, d := range res.Disks {
-		if d.UsedPct >= r.o.Threshold {
-			full = append(full, fmt.Sprintf("%s is %.0f%% full", d.Path, d.UsedPct))
-		}
-	}
-	if len(full) > 0 {
+	if full := fullDisks(res.Disks, r.o.Threshold); len(full) > 0 {
 		return fmt.Errorf("%s: shorten the history retention or add disk space", strings.Join(full, "; "))
 	}
 	return nil
+}
+
+// stRdonly is ST_RDONLY in statfs(2)'s f_flags.
+const stRdonly = 0x1
+
+// fullDisks lists the writable filesystems used at or beyond threshold percent.
+func fullDisks(disks []Disk, threshold float64) []string {
+	var full []string
+	for _, d := range disks {
+		if !d.ReadOnly && d.UsedPct >= threshold {
+			full = append(full, fmt.Sprintf("%s is %.0f%% full", d.Path, d.UsedPct))
+		}
+	}
+	return full
 }

@@ -28,3 +28,15 @@ func TestRead(t *testing.T) {
 		t.Fatalf("check above threshold: %v", err)
 	}
 }
+
+func TestFullDisksSkipsReadOnly(t *testing.T) {
+	disks := []Disk{
+		{Path: "/", UsedPct: 100, ReadOnly: true},
+		{Path: "/var", UsedPct: 95},
+		{Path: "/var/log", UsedPct: 40},
+	}
+	got := fullDisks(disks, 90)
+	if len(got) != 1 || got[0] != "/var is 95% full" {
+		t.Fatalf("fullDisks = %q", got)
+	}
+}

@@ -1,5 +1,20 @@
 # Gencore NGFW release notes
 
+## Next release (in preparation)
+
+### What is new and fixed
+
+- **Fixed: a long data-plane change no longer leaves the appliance degraded.** Some changes
+  keep the data plane busy for a few seconds (turning on address translation, for example, on
+  a small or virtual machine). The management service took that for a hung data plane, dropped
+  its connection and waited two minutes on it; the change then failed and could not be undone
+  ("appliance degraded"). The service now waits up to about 15 seconds and, if the data plane
+  stays silent, reconnects at once.
+- **Fixed: "disk full" on a read-only file system.** The readiness check counted read-only file
+  systems, which always look full; it now checks only those the appliance writes to.
+- **New: `gencore-agent set-password -clear admin`** removes the admin password from the
+  console, so the next visit to the web UI asks for a new one.
+
 ## 0.0.2 (December 2026)
 
 The second release for your site. The update keeps your configuration, accounts and history.

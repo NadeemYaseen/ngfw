@@ -88,6 +88,16 @@ func TestSetPasswordSubcommand(t *testing.T) {
 	if code := run([]string{"set-password", "-config", cfgPath, "-password-file", pwFile, "admin"}, stdout, stderr); code != 1 {
 		t.Fatalf("weak password exit %d", code)
 	}
+	// -clear removes the password, so the web UI's initial setup applies again.
+	if code := run([]string{"set-password", "-config", cfgPath, "-clear", "admin"}, stdout, stderr); code != 0 {
+		t.Fatalf("clear exit %d: %s", code, readAll(t, stderr))
+	}
+	if sec.Exists("admin-password") {
+		t.Fatal("password still stored after -clear")
+	}
+	if code := run([]string{"set-password", "-config", cfgPath, "-clear", "nobody"}, stdout, stderr); code != 1 {
+		t.Fatalf("clear unknown user exit %d", code)
+	}
 }
 
 func TestBackupRestoreSubcommands(t *testing.T) {
