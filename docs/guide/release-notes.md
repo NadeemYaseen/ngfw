@@ -8,8 +8,7 @@
   needed (found 2)").** The reboot isolates the data plane's CPUs, and the installer then counted
   only the remaining ones. Running it again (to repair, or after it stopped for the reboot) and
   upgrading from 0.0.2 failed on every appliance with isolated CPUs. It now counts all CPUs; the
-  System overview showed the same smaller number and is fixed too. With 0.0.2, see the
-  workaround in the support notes.
+  System overview showed the same smaller number and is fixed too.
 - **Fixed: a long data-plane change no longer leaves the appliance degraded.** Some changes
   keep the data plane busy for a few seconds (turning on address translation, for example, on
   a small or virtual machine). The management service took that for a hung data plane, dropped
