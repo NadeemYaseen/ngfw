@@ -67,6 +67,21 @@ func (s *Server) handleDataplane(_ http.ResponseWriter, r *http.Request, _ *Prin
 	return snap, nil
 }
 
+func (s *Server) handleDataplaneRates(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	var after int64
+	if v := r.URL.Query().Get("after"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			return nil, errf(http.StatusBadRequest, "request.bad_query", "after must be a time in Unix milliseconds")
+		}
+		after = n
+	}
+	if s.opts.LiveRates == nil || !s.opts.LiveRates.Up() {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not running")
+	}
+	return s.opts.LiveRates.Rates(after), nil
+}
+
 func (s *Server) handleAnalyticsDashboard(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	window := r.URL.Query().Get("window")
 	if window == "" {

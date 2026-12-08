@@ -4026,6 +4026,56 @@
         "x-gencore-permission": "system:read"
       }
     },
+    "/api/v1/system/dataplane/rates": {
+      "get": {
+        "operationId": "system.dataplane_rates",
+        "summary": "Live interface rates, sampled once a second (ADR-0064)",
+        "description": "Bits and packets per second of each data-plane interface, with the last five minutes of points. Pass after (Unix milliseconds) to receive only newer points: a page polling every second gets one point per interface. 503 (dataplane.unavailable) while VPP is not running.",
+        "tags": [
+          "system"
+        ],
+        "parameters": [
+          {
+            "description": "Return only points newer than this time (Unix milliseconds)",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    },
     "/api/v1/system/factory-reset": {
       "post": {
         "operationId": "system.factory_reset",
@@ -5072,6 +5122,14 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "AnalyticsPoint": {
+        "items": {
+          "type": "number"
+        },
+        "type": "array",
+        "maxItems": 2,
+        "minItems": 2
       },
       "AnalyticsSession": {
         "properties": {
@@ -7773,6 +7831,33 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "LivestatsInterface": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "rx_bps": {
+            "type": "number"
+          },
+          "tx_bps": {
+            "type": "number"
+          },
+          "rx_pps": {
+            "type": "number"
+          },
+          "tx_pps": {
+            "type": "number"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "LocalOverride": {
         "properties": {
           "since": {
@@ -8644,8 +8729,8 @@
           "type": "number"
         },
         "type": "array",
-        "maxItems": 2,
-        "minItems": 2
+        "maxItems": 3,
+        "minItems": 3
       },
       "Policy": {
         "properties": {
@@ -8857,6 +8942,24 @@
           "name",
           "url"
         ]
+      },
+      "Rates": {
+        "properties": {
+          "interval_ms": {
+            "type": "integer"
+          },
+          "now": {
+            "type": "integer"
+          },
+          "interfaces": {
+            "items": {
+              "$ref": "#/components/schemas/LivestatsInterface"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "Recurring": {
         "properties": {
@@ -9432,7 +9535,7 @@
           },
           "points": {
             "items": {
-              "$ref": "#/components/schemas/Point"
+              "$ref": "#/components/schemas/AnalyticsPoint"
             },
             "type": "array"
           }

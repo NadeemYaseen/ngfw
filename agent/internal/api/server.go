@@ -31,6 +31,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/identity"
+	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/secrets"
@@ -66,6 +67,9 @@ type Options struct {
 	UI fs.FS
 	// Dataplane supplies VPP stats-segment snapshots for GET /system/dataplane (nil = 503).
 	Dataplane DataplaneSource
+	// LiveRates supplies the once-a-second interface rates for GET /system/dataplane/rates
+	// (ADR-0064; nil = 503).
+	LiveRates LiveRatesSource
 	// Analytics answers dashboard queries from ClickHouse (nil = 503).
 	Analytics AnalyticsSource
 	// DeviceID identifies the appliance in support bundles.
@@ -139,6 +143,12 @@ type AnalyticsSource interface {
 // DataplaneSource returns a (cached) VPP stats snapshot; *vppmetrics.Exporter implements it.
 type DataplaneSource interface {
 	Snapshot(ctx context.Context) (*vppconn.Snapshot, error)
+}
+
+// LiveRatesSource returns the live interface rates; *livestats.Sampler implements it.
+type LiveRatesSource interface {
+	Up() bool
+	Rates(afterMs int64) livestats.Rates
 }
 
 // Server is the API HTTP server.

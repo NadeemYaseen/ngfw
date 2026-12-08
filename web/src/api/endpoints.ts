@@ -24,6 +24,7 @@ import type {
   ConnectionKey,
   ConnectionsInfo,
   DataplaneSnapshot,
+  LiveRates,
   FactoryResetResponse,
   HardwareInfo,
   RulesetsInfo,
@@ -134,6 +135,8 @@ export const system = {
   version: () => api<BuildInfo>(`${base}/system/version`),
   health: () => api<HealthResponse>(`${base}/system/health`),
   dataplane: () => api<DataplaneSnapshot>(`${base}/system/dataplane`),
+  dataplaneRates: (after: number) =>
+    api<LiveRates>(`${base}/system/dataplane/rates?after=${after}`),
   hardware: () => api<HardwareInfo>(`${base}/system/hardware`),
   central: () => api<CentralInfo>(`${base}/system/central`),
   setOverride: (enabled: boolean, reason: string) =>

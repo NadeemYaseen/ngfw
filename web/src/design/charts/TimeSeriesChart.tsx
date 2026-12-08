@@ -16,6 +16,8 @@ export interface TimeSeriesChartProps {
   valueFormatter?: (v: number) => string
   stacked?: boolean
   loading?: boolean
+  /** Off for charts updated every second (no transition on each update). */
+  animation?: boolean
 }
 
 export function TimeSeriesChart({
@@ -25,9 +27,11 @@ export function TimeSeriesChart({
   valueFormatter = (v) => String(v),
   stacked,
   loading,
+  animation = true,
 }: TimeSeriesChartProps) {
   const option = useMemo<EChartsCoreOption>(
     () => ({
+      animation,
       grid: { left: 56, right: 16, top: 32, bottom: 32 },
       tooltip: {
         trigger: 'axis',
@@ -48,7 +52,7 @@ export function TimeSeriesChart({
         emphasis: { focus: 'series' },
       })),
     }),
-    [series, valueFormatter, stacked],
+    [series, valueFormatter, stacked, animation],
   )
   return <EChart option={option} height={height} ariaLabel={ariaLabel} loading={loading} />
 }

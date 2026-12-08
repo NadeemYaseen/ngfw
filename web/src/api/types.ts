@@ -265,6 +265,22 @@ export interface DataplaneSnapshot {
   buffers: Array<{ name: string; cached: number; used: number; available: number }>
 }
 
+/** One interface's live rates (ADR-0064); a point is [unix ms, received bit/s, sent bit/s]. */
+export interface LiveInterface {
+  name: string
+  rx_bps: number
+  tx_bps: number
+  rx_pps: number
+  tx_pps: number
+  points: Array<[number, number, number]>
+}
+
+export interface LiveRates {
+  interval_ms: number
+  now: number
+  interfaces: LiveInterface[]
+}
+
 export interface AnalyticsAlert {
   ts: number
   severity: number

@@ -336,6 +336,50 @@ describe('Dashboard', () => {
     expect(screen.getAllByText('No flow data in this window yet.').length).toBe(3)
   })
 
+  it('shows live interface rates and asks only for newer points', async () => {
+    const { calls } = mockApi({
+      ...authenticated,
+      'GET /api/v1/system/dataplane/rates': () =>
+        json({
+          interval_ms: 1000,
+          now: 2000,
+          interfaces: [
+            {
+              name: 'lan',
+              rx_bps: 1000,
+              tx_bps: 2_000_000,
+              rx_pps: 1,
+              tx_pps: 200,
+              points: [[1000, 1000, 2_000_000]],
+            },
+            {
+              name: 'wan',
+              rx_bps: 3_000_000,
+              tx_bps: 1000,
+              rx_pps: 300,
+              tx_pps: 1,
+              points: [[1000, 3_000_000, 1000]],
+            },
+          ],
+        }),
+    })
+    renderAt('/dashboard')
+    expect(await screen.findByText('now, all interfaces')).toBeInTheDocument()
+    // The tile sums what every interface received: 3 Mbps + 1 kbps.
+    expect(screen.getAllByText('3 Mbps')[0]).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Live traffic, wan' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'lan' })).toBeInTheDocument()
+    await waitFor(
+      () =>
+        expect(
+          calls.some(
+            (c) => c.path === '/api/v1/system/dataplane/rates' && c.query.get('after') === '1000',
+          ),
+        ).toBe(true),
+      { timeout: 3000 },
+    )
+  })
+
   it('requests the selected window', async () => {
     const { calls } = mockApi(authenticated)
     const user = userEvent.setup()

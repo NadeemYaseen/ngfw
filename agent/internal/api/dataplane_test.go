@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 )
 
@@ -35,4 +36,35 @@ func TestDataplaneEndpoint(t *testing.T) {
 		t.Fatalf("snapshot = %+v", snap)
 	}
 	env.anon().expect(http.MethodGet, "/api/v1/system/dataplane", nil, 401)
+}
+
+type fakeLive struct {
+	up    bool
+	after int64
+}
+
+func (f *fakeLive) Up() bool { return f.up }
+func (f *fakeLive) Rates(after int64) livestats.Rates {
+	f.after = after
+	return livestats.Rates{IntervalMs: 1000, Interfaces: []livestats.Interface{{Name: "wan", RxBps: 8000, Points: []livestats.Point{{1, 8000, 0}}}}}
+}
+
+func TestDataplaneRatesEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	if body := aud.expect(http.MethodGet, "/api/v1/system/dataplane/rates", nil, 503); errCode(t, body) != "dataplane.unavailable" {
+		t.Fatalf("no source: %s", body)
+	}
+	live := &fakeLive{}
+	env.srv.opts.LiveRates = live
+	if body := aud.expect(http.MethodGet, "/api/v1/system/dataplane/rates", nil, 503); errCode(t, body) != "dataplane.unavailable" {
+		t.Fatalf("vpp down: %s", body)
+	}
+	live.up = true
+	aud.expect(http.MethodGet, "/api/v1/system/dataplane/rates?after=x", nil, 400)
+	r := decode[livestats.Rates](t, aud.expect(http.MethodGet, "/api/v1/system/dataplane/rates?after=1234", nil, 200))
+	if live.after != 1234 || len(r.Interfaces) != 1 || r.Interfaces[0].RxBps != 8000 {
+		t.Fatalf("rates = %+v (after %d)", r, live.after)
+	}
+	env.anon().expect(http.MethodGet, "/api/v1/system/dataplane/rates", nil, 401)
 }

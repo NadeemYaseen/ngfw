@@ -6,6 +6,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
+	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/version"
@@ -169,6 +170,11 @@ func (s *Server) routeTable() []Route {
 			Summary:     "VPP stats-segment snapshot: system rates, interfaces, non-zero error counters, buffer pools",
 			Description: "Cached for 2 s and shared with the Prometheus exporter. 503 (dataplane.unavailable) while VPP is not running.",
 			Response:    vppconn.Snapshot{}, Handler: s.handleDataplane},
+		{Method: http.MethodGet, Path: "/api/v1/system/dataplane/rates", OperationID: "system.dataplane_rates", Tag: tagSystem, Permission: PermSystemRead,
+			Summary:     "Live interface rates, sampled once a second (ADR-0064)",
+			Description: "Bits and packets per second of each data-plane interface, with the last five minutes of points. Pass after (Unix milliseconds) to receive only newer points: a page polling every second gets one point per interface. 503 (dataplane.unavailable) while VPP is not running.",
+			Params:      []Param{{Name: "after", In: "query", Description: "Return only points newer than this time (Unix milliseconds)", Schema: map[string]any{"type": "integer", "minimum": 0}}},
+			Response:    livestats.Rates{}, Handler: s.handleDataplaneRates},
 		{Method: http.MethodGet, Path: "/api/v1/system/hardware", OperationID: "system.hardware", Tag: tagSystem, Permission: PermSystemRead,
 			Summary: "Detected CPUs, memory and NICs with the product tier and the core/queue/hugepage plan (DP-02)", Response: HardwareInfo{}, Handler: s.handleHardware},
 		{Method: http.MethodGet, Path: "/api/v1/system/central", OperationID: "system.central", Tag: tagSystem, Permission: PermSystemRead,

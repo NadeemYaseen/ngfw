@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useDashboard } from '../api/hooks'
+import { useLiveRates } from '../api/live'
 import type { AnalyticsAlert } from '../api/types'
 import { TimeSeriesChart, TopNBarChart } from '../design/charts'
 import {
   Alert,
   Badge,
+  Button,
   Card,
   DataTable,
   PageHeader,
@@ -64,10 +66,98 @@ function Empty({ text }: { text: string }) {
   return <p className="gc-note gc-empty">{text}</p>
 }
 
+/** The live card (ADR-0064): every interface's rate each second, and one interface's graph. */
+function LiveTraffic({ live }: { live: ReturnType<typeof useLiveRates> }) {
+  const [picked, setPicked] = useState('')
+  const ifs = live.interfaces
+  const shown = ifs.find((i) => i.name === picked) ?? ifs.find((i) => i.name === 'wan') ?? ifs[0]
+  const series = useMemo(
+    () =>
+      shown
+        ? [
+            {
+              name: t('dashboard.live.received'),
+              points: shown.points.map((p) => [p[0], p[1]] as [number, number]),
+              area: true,
+            },
+            {
+              name: t('dashboard.live.sent'),
+              points: shown.points.map((p) => [p[0], p[2]] as [number, number]),
+              area: true,
+            },
+          ]
+        : [],
+    [shown],
+  )
+  return (
+    <Card
+      title={t('dashboard.live.title')}
+      subtitle={t('dashboard.live.subtitle')}
+      actions={
+        ifs.length > 0 && (
+          <Select
+            label={t('dashboard.live.interface')}
+            value={shown?.name ?? ''}
+            onChange={(e) => setPicked(e.target.value)}
+            options={ifs.map((i) => ({ value: i.name, label: i.name }))}
+          />
+        )
+      }
+    >
+      {!live.loaded ? (
+        <Empty text={t('common.loading')} />
+      ) : live.error || !shown ? (
+        <Empty text={t('dashboard.live.unavailable')} />
+      ) : (
+        <>
+          <TimeSeriesChart
+            series={series}
+            valueFormatter={formatBits}
+            ariaLabel={`${t('dashboard.live.title')}, ${shown.name}`}
+            height={220}
+            animation={false}
+          />
+          <p className="gc-note">{t('dashboard.live.note')}</p>
+          <table className="gc-table" aria-label={t('dashboard.live.title')}>
+            <thead>
+              <tr>
+                <th>{t('dashboard.live.interface')}</th>
+                <th className="num">{t('dashboard.live.received')}</th>
+                <th className="num">{t('dashboard.live.sent')}</th>
+                <th className="num">{t('dashboard.live.packets')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ifs.map((i) => (
+                <tr key={i.name} aria-selected={i.name === shown.name}>
+                  <td>
+                    <Button variant="ghost" size="sm" onClick={() => setPicked(i.name)}>
+                      {i.name}
+                    </Button>
+                  </td>
+                  <td className="num mono">{formatBits(i.rx_bps)}</td>
+                  <td className="num mono">{formatBits(i.tx_bps)}</td>
+                  <td className="num mono">
+                    {formatNumber(Math.round(i.rx_pps))} / {formatNumber(Math.round(i.tx_pps))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </Card>
+  )
+}
+
 export function Dashboard() {
   const [window, setWindow] = useState('1h')
   const q = useDashboard(window)
   const d = q.data
+  const live = useLiveRates()
+  const liveOK = live.loaded && !live.error && live.interfaces.length > 0
+  // Everything the data plane receives, once: forwarded traffic plus traffic to the appliance.
+  const liveTotal = live.interfaces.reduce((a, i) => a + i.rx_bps, 0)
   const label = t(`dashboard.window.${window}` as 'dashboard.window.1h')
   return (
     <>
@@ -92,8 +182,9 @@ export function Dashboard() {
       <div className="gc-grid gc-grid--stats">
         <StatTile
           label={t('dashboard.throughput')}
-          value={d ? formatBits(d.totals.current_bps) : '—'}
-          loading={q.isLoading}
+          value={liveOK ? formatBits(liveTotal) : d ? formatBits(d.totals.current_bps) : '—'}
+          meta={liveOK ? t('dashboard.live.now') : t('dashboard.fromFlows')}
+          loading={!live.loaded && q.isLoading}
         />
         <StatTile
           label={t('dashboard.volume')}
@@ -125,7 +216,13 @@ export function Dashboard() {
         />
       </div>
 
-      <Card title={t('dashboard.trafficByZone')} subtitle={label}>
+      <LiveTraffic live={live} />
+
+      <Card
+        title={t('dashboard.trafficByZone')}
+        subtitle={label}
+        style={{ marginTop: 'var(--space-4)' }}
+      >
         {d && d.traffic.length > 0 ? (
           <TimeSeriesChart
             series={d.traffic}

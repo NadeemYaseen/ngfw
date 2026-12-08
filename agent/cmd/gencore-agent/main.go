@@ -56,6 +56,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/learned"
+	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/notify"
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/radius"
@@ -184,6 +185,8 @@ func run(args []string, stdout, stderr *os.File) int {
 	defer stats.Close()
 	dataplane := vppmetrics.New(vppmetrics.Options{Source: stats})
 	hs.Prometheus().MustRegister(dataplane)
+	// Live interface rates for the dashboard, sampled once a second (ADR-0064).
+	live := livestats.New(stats, time.Second, 300)
 
 	bus := events.New()
 	// SIEM forwarding of audit entries and IDS alerts (TEL-11); targets follow system.logging.remote.
@@ -338,6 +341,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	errCh := make(chan error, 5)
 	go func() { errCh <- wrap("health server", hs.Serve(ctx)) }()
 	go func() { errCh <- wrap("vpp connection manager", vpp.Run(ctx)) }()
+	go live.Run(ctx)
 	go publishVPPState(ctx, vpp, bus)
 
 	// E-mail notifications of a standalone appliance (AGT-12, ADR-0044).
@@ -390,7 +394,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -470,7 +474,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -511,6 +515,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		InsecureCookies: cfg.API.InsecureHTTP,
 		UI:              webui.FS(),
 		Dataplane:       dataplane,
+		LiveRates:       live,
 		Analytics:       analyticsClient(cfg, log),
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
