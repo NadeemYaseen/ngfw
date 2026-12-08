@@ -134,7 +134,9 @@ Set LAN_PCI and WAN_PCI in $conf to two ports without an address (not the manage
     done
   fi
 done
-ncpu=$(nproc)
+# All online CPUs: after the reboot, isolcpus keeps this shell off the data plane's worker CPUs,
+# and plain nproc counts only the CPUs a process may use.
+ncpu=$(nproc --all)
 memmb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
 [ "$ncpu" -ge 4 ] || die "at least 4 CPU cores are needed (found $ncpu)"
 [ "$memmb" -ge 7000 ] || warn "8 GB of RAM or more is recommended (found ${memmb} MB)"

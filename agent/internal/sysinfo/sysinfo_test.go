@@ -2,6 +2,8 @@ package sysinfo
 
 import (
 	"context"
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -38,5 +40,23 @@ func TestFullDisksSkipsReadOnly(t *testing.T) {
 	got := fullDisks(disks, 90)
 	if len(got) != 1 || got[0] != "/var is 95% full" {
 		t.Fatalf("fullDisks = %q", got)
+	}
+}
+
+func TestOnlineCPUs(t *testing.T) {
+	for in, want := range map[string]int{"0-3\n": 4, "0-3,6\n": 5, "0,2,4-5\n": 4, "0\n": 1} {
+		root := t.TempDir()
+		if err := os.MkdirAll(root+"/sys/devices/system/cpu", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(root+"/sys/devices/system/cpu/online", []byte(in), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := onlineCPUs(root); got != want {
+			t.Errorf("onlineCPUs(%q) = %d, want %d", in, got, want)
+		}
+	}
+	if got := onlineCPUs(t.TempDir()); got != runtime.NumCPU() {
+		t.Errorf("without sysfs: %d, want runtime.NumCPU() %d", got, runtime.NumCPU())
 	}
 }

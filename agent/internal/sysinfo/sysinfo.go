@@ -61,7 +61,7 @@ func New(o Options) *Reader {
 
 // Read returns the current resources.
 func (r *Reader) Read() (*Resources, error) {
-	out := &Resources{CPUs: runtime.NumCPU(), Disks: []Disk{}}
+	out := &Resources{CPUs: onlineCPUs(r.o.Root), Disks: []Disk{}}
 	if b, err := os.ReadFile(r.o.Root + "/proc/uptime"); err == nil {
 		if f := strings.Fields(string(b)); len(f) > 0 {
 			out.UptimeSeconds, _ = strconv.ParseFloat(f[0], 64)
@@ -153,4 +153,32 @@ func fullDisks(disks []Disk, threshold float64) []string {
 		}
 	}
 	return full
+}
+
+// onlineCPUs counts the host's online CPUs (/sys/devices/system/cpu/online, "0-3,6"). Go's
+// runtime.NumCPU counts only the CPUs this process may run on, which excludes the data plane's
+// isolated worker CPUs (isolcpus); it remains the fallback.
+func onlineCPUs(root string) int {
+	b, err := os.ReadFile(root + "/sys/devices/system/cpu/online")
+	if err != nil {
+		return runtime.NumCPU()
+	}
+	n := 0
+	for _, part := range strings.Split(strings.TrimSpace(string(b)), ",") {
+		lo, hi, isRange := strings.Cut(part, "-")
+		a, err1 := strconv.Atoi(lo)
+		z := a
+		var err2 error
+		if isRange {
+			z, err2 = strconv.Atoi(hi)
+		}
+		if err1 != nil || err2 != nil || z < a {
+			return runtime.NumCPU()
+		}
+		n += z - a + 1
+	}
+	if n == 0 {
+		return runtime.NumCPU()
+	}
+	return n
 }

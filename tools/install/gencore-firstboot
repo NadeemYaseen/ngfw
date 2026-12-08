@@ -92,7 +92,7 @@ done
 install -d "$state"
 {
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "cpus=$(nproc)"
+  echo "cpus=$(nproc --all)"
   echo "memory_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo)"
   echo "ports=${ports[*]}"
 } > "$state/machine"

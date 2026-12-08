@@ -114,6 +114,16 @@ if on "test -e /run/reboot-required || { grep -qE 'intel_iommu=on|amd_iommu=on' 
   reboot_and_wait
 fi
 
+# Customers run the installer again after the reboot it asks for (to repair, or because it
+# stopped for the reboot). It must work with the reboot's settings active: isolated CPUs hide
+# the data plane's cores from the shell (0.0.2 counted 2 of 4 CPUs and refused to run).
+log "running the installer again after the reboot (repair run)"
+on "cd /tmp/$name && sudo ./install.sh install.conf" >>"$ilog.rerun" 2>&1 || {
+  tail -30 "$ilog.rerun" | sed 's/^/    /'
+  echo "the installer failed when run again after the reboot (full output: $ilog.rerun)" >&2
+  exit 1
+}
+
 log "waiting for the appliance to be ready"
 for i in $(seq 1 90); do
   on "curl -s http://127.0.0.1:9090/readyz" 2>/dev/null | grep -q '"status":"ready"' && break
