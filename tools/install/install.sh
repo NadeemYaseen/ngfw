@@ -66,6 +66,28 @@ fi
 . "$conf"
 
 # --- defaults and checks -------------------------------------------------------------------
+
+# This server's Ethernet ports: PCI address, Linux name, MAC, link, IPv4 address, model.
+ethernet_ports() {
+  local n dev pci addr
+  printf '  %-14s %-12s %-18s %-6s %-18s %s\n' PCI NAME MAC LINK ADDRESS MODEL
+  for n in /sys/class/net/*; do
+    [ -e "$n/device" ] && [ "$(cat "$n/type" 2>/dev/null)" = 1 ] || continue
+    dev=$(readlink -f "$n/device")
+    # A virtio NIC's device is the virtio device; the PCI function is its parent.
+    [ "$(basename "$(readlink -f "$dev/subsystem")")" = virtio ] && dev=$(dirname "$dev")
+    [ "$(basename "$(readlink -f "$dev/subsystem")")" = pci ] || continue
+    pci=$(basename "$dev")
+    addr=$(ip -4 -br addr show dev "$(basename "$n")" 2>/dev/null | awk '{print $3}')
+    printf '  %-14s %-12s %-18s %-6s %-18s %s\n' "$pci" "$(basename "$n")" "$(cat "$n/address")" \
+      "$(cat "$n/operstate")" "${addr:--}" "$(lspci -s "$pci" 2>/dev/null | sed 's/^[^ ]* [^:]*: //' | cut -c1-50)"
+  done
+  # Ports already given to the data plane (an earlier installation) have no Linux name.
+  for d in /sys/bus/pci/drivers/vfio-pci/0000:*; do
+    [ -e "$d" ] && printf '  %-14s %-12s (bound to vfio-pci: already a data port)\n' "$(basename "$d")" -
+  done
+  return 0
+}
 HOSTNAME_FW=${HOSTNAME_FW:-gencore-fw}
 TIMEZONE=${TIMEZONE:-UTC}
 DNS_SERVERS=${DNS_SERVERS:-}
@@ -100,7 +122,9 @@ done
 [ "$(uname -m)" = x86_64 ] || die "x86_64 only"
 grep -qw sse4_2 /proc/cpuinfo || die "the CPU lacks SSE4.2 (needed by VPP, DPDK and Suricata's pattern matcher)"
 for pci in "$LAN_PCI" "$WAN_PCI" ${DMZ_PCI:+"$DMZ_PCI"}; do
-  [ -e "/sys/bus/pci/devices/$pci" ] || die "no PCI device $pci (list them with: lspci -D | grep -i ethernet)"
+  [ -e "/sys/bus/pci/devices/$pci" ] || die "no PCI device $pci on this server (install.conf.example's addresses are examples). This server's Ethernet ports:
+$(ethernet_ports)
+Set LAN_PCI and WAN_PCI in $conf to two ports without an address (not the management port)."
   if [ -d "/sys/bus/pci/devices/$pci/net" ]; then
     for nic in /sys/bus/pci/devices/"$pci"/net/*; do
       n=$(basename "$nic")

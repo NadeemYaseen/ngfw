@@ -12,6 +12,10 @@
   stays silent, reconnects at once.
 - **Fixed: "disk full" on a read-only file system.** The readiness check counted read-only file
   systems, which always look full; it now checks only those the appliance writes to.
+- **Clearer installer message for a wrong port address.** When `LAN_PCI`, `WAN_PCI` or
+  `DMZ_PCI` names a port the server does not have (often the example values left in
+  `install.conf`), the installer lists the server's Ethernet ports with their PCI address,
+  name, MAC, link state and IP address.
 - **New: `gencore-agent set-password -clear admin`** removes the admin password from the
   console, so the next visit to the web UI asks for a new one.
 
