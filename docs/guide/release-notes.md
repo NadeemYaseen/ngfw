@@ -9,6 +9,10 @@
   only the remaining ones. Running it again (to repair, or after it stopped for the reboot) and
   upgrading from 0.0.2 failed on every appliance with isolated CPUs. It now counts all CPUs; the
   System overview showed the same smaller number and is fixed too.
+- **Fixed: the data plane did not start in virtual machines with a narrow virtual IOMMU**
+  (VMware, QEMU's default): "rte_eal_init failed: Cannot allocate memory". The installer now
+  reads the IOMMU's address width and, under 48 bits, has the data plane use physical DMA
+  addresses.
 - **Fixed: a long data-plane change no longer leaves the appliance degraded.** Some changes
   keep the data plane busy for a few seconds (turning on address translation, for example, on
   a small or virtual machine). The management service took that for a hung data plane, dropped

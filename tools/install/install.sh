@@ -399,6 +399,20 @@ done
 # --- VPP -----------------------------------------------------------------------------------
 nworkers=$(python3 -c "import sys; print(sum(int(b or a)-int(a)+1 for a,_,b in (p.partition('-') for p in sys.argv[1].split(','))))" "$VPP_WORKERS")
 heap_pages=2M; buffers=65536
+# DPDK gives devices virtual addresses as DMA addresses (IOVA as VA) by default, which needs an
+# IOMMU at least 48 bits wide. Virtual IOMMUs are often narrower (QEMU's default and VMware's:
+# 39 bits), and rte_eal_init then fails with "Cannot allocate memory": use physical addresses
+# there (VPP runs as root, which PA mode needs).
+iova=
+for cap in /sys/class/iommu/dmar*/intel-iommu/cap; do
+  [ -r "$cap" ] || continue
+  mgaw=$(( ((0x$(cat "$cap") >> 16) & 0x3f) + 1 ))
+  if [ "$mgaw" -lt 48 ]; then
+    iova="  iova-mode pa"
+    log "the IOMMU is $mgaw bits wide (under 48): the data plane uses physical DMA addresses"
+    break
+  fi
+done
 [ "$HUGEPAGES" -lt 768 ] && heap_pages=default && buffers=16384
 dev() { printf '  dev %s { name %s num-rx-queues %s num-tx-queues %s }\n' "$1" "$2" "$nworkers" "$nworkers"; }
 plugins="  plugin default { disable }
@@ -454,6 +468,7 @@ $(dev "$LAN_PCI" lan)
 $(dev "$WAN_PCI" wan)
 $( [ -n "$DMZ_PCI" ] && dev "$DMZ_PCI" dmz )
   uio-driver vfio-pci
+$iova
 }
 plugins {
 $plugins
