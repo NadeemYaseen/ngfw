@@ -187,10 +187,10 @@ function DefaultsForm({
 
 /** The timeouts and their defaults and limits in seconds, as pkg/policy checks them. */
 const TIMEOUTS: Array<{ key: keyof SessionTimeouts; def: number; min: number; max: number }> = [
-  { key: 'tcp_established', def: 3600, min: 60, max: 86400 },
-  { key: 'tcp_closing', def: 120, min: 10, max: 3600 },
+  { key: 'tcp_established', def: 7440, min: 60, max: 86400 },
+  { key: 'tcp_closing', def: 240, min: 10, max: 3600 },
   { key: 'udp', def: 120, min: 10, max: 3600 },
-  { key: 'icmp', def: 30, min: 5, max: 600 },
+  { key: 'icmp', def: 60, min: 5, max: 600 },
 ]
 
 /** Connection timeouts (ADR-0065): policy.defaults.session_timeouts. */
@@ -223,6 +223,11 @@ function TimeoutsForm({ initial }: { initial: SessionTimeouts }) {
               placeholder={String(f.def)}
               onChange={(e) => setVals({ ...vals, [f.key]: e.target.value.replace(/\D/g, '') })}
               error={bad(f) ? t('policy.timeoutRange', { min: f.min, max: f.max }) : undefined}
+              hint={
+                vals[f.key] !== '' && Number(vals[f.key]) < f.def
+                  ? t('policy.timeoutBelowRFC', { min: f.def })
+                  : undefined
+              }
               disabled={!canEdit}
             />
           ))}

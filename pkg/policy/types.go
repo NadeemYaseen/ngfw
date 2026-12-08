@@ -261,18 +261,20 @@ type Defaults struct {
 // SessionTimeouts are the idle times, in seconds, after which the data plane forgets a
 // connection and its translation (ADR-0065). Zero or absent: the default.
 type SessionTimeouts struct {
-	TCPEstablished uint32 `json:"tcp_established,omitempty" jsonschema:"minimum=0,maximum=86400,default=3600,description=Idle TCP connection (seconds; 60 to 86400)"`
-	TCPClosing     uint32 `json:"tcp_closing,omitempty" jsonschema:"minimum=0,maximum=3600,default=120,description=TCP connection being opened or closed (seconds; 10 to 3600)"`
-	UDP            uint32 `json:"udp,omitempty" jsonschema:"minimum=0,maximum=3600,default=120,description=UDP flow (seconds; 10 to 3600)"`
-	ICMP           uint32 `json:"icmp,omitempty" jsonschema:"minimum=0,maximum=600,default=30,description=ICMP query such as a ping (seconds; 5 to 600)"`
+	TCPEstablished uint32 `json:"tcp_established,omitempty" jsonschema:"minimum=0,maximum=86400,default=7440,description=Idle TCP connection (seconds; 60 to 86400; RFC 5382 minimum 7440)"`
+	TCPClosing     uint32 `json:"tcp_closing,omitempty" jsonschema:"minimum=0,maximum=3600,default=240,description=TCP connection being opened or closed (seconds; 10 to 3600; RFC 5382 minimum 240)"`
+	UDP            uint32 `json:"udp,omitempty" jsonschema:"minimum=0,maximum=3600,default=120,description=UDP flow (seconds; 10 to 3600; RFC 4787 minimum 120)"`
+	ICMP           uint32 `json:"icmp,omitempty" jsonschema:"minimum=0,maximum=600,default=60,description=ICMP query such as a ping (seconds; 5 to 600; RFC 5508 minimum 60)"`
 }
 
-// Session timeout defaults (ADR-0065), in seconds.
+// Session timeout defaults (ADR-0065 addendum), in seconds: the minimums of the NAT
+// behavioural RFCs (5382 REQ-5 for TCP, 4787 REQ-5 for UDP, 5508 REQ-1 for ICMP), so the
+// defaults are compliant and as short as compliance allows.
 const (
-	DefaultTCPEstablished = 3600
-	DefaultTCPClosing     = 120
+	DefaultTCPEstablished = 7440
+	DefaultTCPClosing     = 240
 	DefaultUDP            = 120
-	DefaultICMP           = 30
+	DefaultICMP           = 60
 )
 
 // Resolved returns the timeouts with defaults for the unset ones; t may be nil.

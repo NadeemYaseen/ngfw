@@ -393,7 +393,7 @@ describe('Policy pages', () => {
     const card = ((await screen.findByText('Connection timeouts')).closest('section') ??
       document.body) as HTMLElement
     const icmp = within(card).getByLabelText('ICMP (ping)')
-    expect(icmp).toHaveAttribute('placeholder', '30')
+    expect(icmp).toHaveAttribute('placeholder', '60')
     await user.type(icmp, '2')
     expect(within(card).getByText('Between 5 and 600 seconds')).toBeInTheDocument()
     await user.clear(icmp)

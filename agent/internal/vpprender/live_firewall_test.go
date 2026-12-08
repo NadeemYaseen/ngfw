@@ -208,8 +208,8 @@ func TestLiveNAT(t *testing.T) {
 	apply(cfg(true, 5000))
 	// Session timeouts (ADR-0065): the defaults reach nat44-ed.
 	if out, err := exec.CommandContext(ctx, "docker", "exec", os.Getenv("GENCORE_VPP_CONTAINER"), "vppctl", "show", "nat", "timeouts").CombinedOutput(); err != nil ||
-		!strings.Contains(string(out), "udp timeout: 120sec") || !strings.Contains(string(out), "tcp-established timeout: 3600sec") ||
-		!strings.Contains(string(out), "tcp-transitory timeout: 120sec") || !strings.Contains(string(out), "icmp timeout: 30sec") {
+		!strings.Contains(string(out), "udp timeout: 120sec") || !strings.Contains(string(out), "tcp-established timeout: 7440sec") ||
+		!strings.Contains(string(out), "tcp-transitory timeout: 240sec") || !strings.Contains(string(out), "icmp timeout: 60sec") {
 		t.Errorf("nat timeouts: %v\n%s", err, out)
 	}
 	check("NAT", "lan→wan tcp masqueraded", tcp("h1", "10.0.2.2", "5001"), true)

@@ -39,3 +39,15 @@ Palo Alto TCP 3600 s, UDP 30 s, ICMP 6 s, TCP time-wait 15 s; Linux conntrack TC
   need keepalives or a longer timeout.
 - Not covered: the ACL plugin's reflective sessions (stateful filtering without NAT) keep their
   own timeouts, which VPP sets only from the CLI; to align in a follow-up.
+
+## Addendum 2026-12-08: defaults are the RFC minimums
+
+The NAT conformance suite (FW-07, `TestLiveConformanceNAT`) failed with the defaults above:
+RFC 5382 REQ-5 requires established TCP mappings to last at least 2 h 4 min and transitory
+ones 4 min; RFC 4787 REQ-5 requires UDP at least 2 min; RFC 5508 REQ-1 ICMP queries at least
+60 s. The vendor values cited trade compliance for memory. The appliance is a NAT for whole
+networks, where cutting idle connections breaks applications, and the conformance suite is a
+product commitment. So the defaults are the RFC minimums: TCP established 7440 s, closing
+240 s, UDP 120 s (shorter than VPP's 300 s, still compliant), ICMP 60 s. Lower values remain
+allowed in the same ranges; the UI says when a value is under the RFC minimum. A configured
+value below the minimum is the operator's choice; the conformance suite runs on the defaults.

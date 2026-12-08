@@ -246,7 +246,7 @@ func TestNATTimeouts(t *testing.T) {
 	if probs.HasErrors() {
 		t.Fatal(probs)
 	}
-	if st.NAT.Timeouts != (NATTimeouts{UDP: 120, TCPEstablished: 3600, TCPTransitory: 120, ICMP: 30}) {
+	if st.NAT.Timeouts != (NATTimeouts{UDP: 120, TCPEstablished: 7440, TCPTransitory: 240, ICMP: 60}) {
 		t.Fatalf("defaults = %+v", st.NAT.Timeouts)
 	}
 	fake := NewFakeDataplane("eth1", "eth2")

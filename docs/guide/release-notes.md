@@ -11,9 +11,9 @@
   System overview showed the same smaller number and is fixed too.
 - **Live traffic on the dashboard:** the throughput and a graph per interface, updated every
   second (they came from flow records, a minute late).
-- **Connection timeouts** (Policy › Defaults), with shorter defaults than before: idle TCP 1 h
-  (was 2 h 4 min), TCP after closing 2 min (was 4 min), UDP 2 min (was 5 min), ping 30 s (was
-  60 s). Finished connections leave Policy › Connections and the NAT log sooner.
+- **Connection timeouts** (Policy › Defaults). Defaults are the minimums of the NAT standards:
+  open TCP 2 h 4 min, TCP after closing 4 min, UDP 2 min (was 5 min), ping 60 s. Lower values
+  remove finished connections from Policy › Connections and the NAT log sooner.
 - **VPN: clients showed as connected for good** once they had connected. A client now shows
   as connected while its last handshake is under 3 minutes old, with the time of the last
   handshake.

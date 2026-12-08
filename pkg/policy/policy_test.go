@@ -266,10 +266,10 @@ func TestSchemaEmbeddedAndCurrent(t *testing.T) {
 
 func TestSessionTimeoutsResolved(t *testing.T) {
 	var none *SessionTimeouts
-	if got := none.Resolved(); got != (SessionTimeouts{3600, 120, 120, 30}) {
+	if got := none.Resolved(); got != (SessionTimeouts{7440, 240, 120, 60}) {
 		t.Fatalf("defaults = %+v", got)
 	}
-	if got := (&SessionTimeouts{UDP: 60}).Resolved(); got != (SessionTimeouts{3600, 120, 60, 30}) {
+	if got := (&SessionTimeouts{UDP: 60}).Resolved(); got != (SessionTimeouts{7440, 240, 60, 60}) {
 		t.Fatalf("partial = %+v", got)
 	}
 }

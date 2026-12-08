@@ -1001,9 +1001,12 @@ and port, the remote address, packets, bytes and idle time. **Close** ends a con
 Use the search box to find a client, a port or a destination.
 
 A connection stays in the list until it has been idle for its timeout. A ping stops being
-listed 30 s after the last reply. A finished TCP connection is removed 2 minutes after it
-closes. An open but idle TCP connection is removed after 1 hour. The NAT log records the
-connection's end at the same moment. A download that has finished in the browser is often
+listed 60 s after the last reply. A finished TCP connection is removed 4 minutes after it
+closes, a UDP flow after 2 minutes idle. An open but idle TCP connection is removed after
+2 h 4 min. The NAT log records the connection's end at the same moment. These defaults are the
+minimums the NAT standards require (RFC 5382, 4787, 5508). Lower values remove connections
+sooner, but applications that keep an idle connection open (SSH, databases, some VPNs) may
+lose it. A download that has finished in the browser is often
 still listed: browsers keep HTTPS connections open for reuse, and they really are open. Set
 the timeouts under **Policy › Defaults › Connection timeouts**.
 
