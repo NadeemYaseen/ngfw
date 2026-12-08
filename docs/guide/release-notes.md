@@ -9,6 +9,15 @@
   only the remaining ones. Running it again (to repair, or after it stopped for the reboot) and
   upgrading from 0.0.2 failed on every appliance with isolated CPUs. It now counts all CPUs; the
   System overview showed the same smaller number and is fixed too.
+- **Live traffic on the dashboard:** the throughput and a graph per interface, updated every
+  second (they came from flow records, a minute late).
+- **VPN: clients showed as connected for good** once they had connected. A client now shows
+  as connected while its last handshake is under 3 minutes old, with the time of the last
+  handshake.
+- **VPN: peers can be edited** (name, networks, endpoint, keepalive).
+- **VPN: full tunnel.** When a client sends all its traffic through the tunnel, the page
+  offers the missing firewall rule from the VPN zone to the Internet and proposes public DNS
+  servers. Without the rule the client had no Internet.
 - **Fixed: the data plane did not start in virtual machines with a narrow virtual IOMMU**
   (VMware, QEMU's default): "rte_eal_init failed: Cannot allocate memory". The installer now
   reads the IOMMU's address width and, under 48 bits, has the data plane use physical DMA

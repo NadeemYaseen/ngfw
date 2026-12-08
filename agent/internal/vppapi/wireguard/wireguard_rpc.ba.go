@@ -21,6 +21,7 @@ type RPCService interface {
 	WireguardPeerAdd(ctx context.Context, in *WireguardPeerAdd) (*WireguardPeerAddReply, error)
 	WireguardPeerAddV2(ctx context.Context, in *WireguardPeerAddV2) (*WireguardPeerAddV2Reply, error)
 	WireguardPeerRemove(ctx context.Context, in *WireguardPeerRemove) (*WireguardPeerRemoveReply, error)
+	WireguardPeersActivityDump(ctx context.Context, in *WireguardPeersActivityDump) (RPCService_WireguardPeersActivityDumpClient, error)
 	WireguardPeersDump(ctx context.Context, in *WireguardPeersDump) (RPCService_WireguardPeersDumpClient, error)
 	WireguardPeersV2Dump(ctx context.Context, in *WireguardPeersV2Dump) (RPCService_WireguardPeersV2DumpClient, error)
 }
@@ -137,6 +138,49 @@ func (c *serviceClient) WireguardPeerRemove(ctx context.Context, in *WireguardPe
 		return nil, err
 	}
 	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) WireguardPeersActivityDump(ctx context.Context, in *WireguardPeersActivityDump) (RPCService_WireguardPeersActivityDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_WireguardPeersActivityDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_WireguardPeersActivityDumpClient interface {
+	Recv() (*WireguardPeersActivityDetails, error)
+	api.Stream
+}
+
+type serviceClient_WireguardPeersActivityDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_WireguardPeersActivityDumpClient) Recv() (*WireguardPeersActivityDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *WireguardPeersActivityDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
 }
 
 func (c *serviceClient) WireguardPeersDump(ctx context.Context, in *WireguardPeersDump) (RPCService_WireguardPeersDumpClient, error) {

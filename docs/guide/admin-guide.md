@@ -561,7 +561,13 @@ The tunnel port must reach the appliance. If another router sits in front of it,
 1. **Add client** on the tunnel and enter a name (for example `laptop-anna`). The page proposes
    the client's tunnel address, the appliance's public address and the networks it reaches.
    *Send all the client's traffic through the tunnel* also routes its Internet traffic through
-   the office.
+   the office. For that the client needs:
+   - a firewall rule *from vpn to your Internet zone* (wan). The page offers to add it when it
+     is missing. Without it the client reaches the LAN but not the Internet.
+   - DNS servers it can reach through the tunnel. The page proposes public resolvers (your
+     resolver's upstream servers, if you set them). The appliance's own resolver cannot answer
+     VPN clients yet. The client's usual DNS server, often its home router, is not reachable
+     once all traffic goes through the tunnel.
 2. **Create client** shows the client configuration as a QR code and as text. The client's
    private key is shown only this once.
 3. Commit the change.
@@ -572,6 +578,14 @@ The tunnel port must reach the appliance. If another router sits in front of it,
 ![Adding a client](img/29-vpn-client.png)
 
 ![The client configuration, shown once](img/30-vpn-client-config.png)
+
+The peer list shows a client as *connected* while its last handshake is under 3 minutes
+old (a connected WireGuard client renews it every 2 minutes), with the time of the last
+handshake. WireGuard has no disconnect message, so a client that goes away shows as not
+connected within 3 minutes.
+
+**Edit** changes a peer's name, networks, endpoint and keepalive. A client's keys cannot be
+changed there.
 
 To remove a user's access, delete their peer and commit. A lost configuration file cannot be
 shown again: delete the peer and create a new client.

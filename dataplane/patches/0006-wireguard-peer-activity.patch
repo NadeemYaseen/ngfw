@@ -1,0 +1,120 @@
+From d1ec42d29889ba42be2f13f14a7050a85e35e4a8 Mon Sep 17 00:00:00 2001
+From: Gencore <dev@gencore.invalid>
+Date: Tue, 8 Dec 2026 23:19:02 +0000
+Subject: [PATCH] wireguard: report each peer's handshake and receive age
+
+The peer flag WIREGUARD_PEER_ESTABLISHED is set at the first handshake and
+never cleared when the peer goes away (WireGuard has no disconnect; key
+zeroing does not clear it), so API clients cannot tell a connected peer from
+one gone for hours. wireguard_peers_activity_dump reports, per peer, the
+seconds since the last session was derived and since the last authenticated
+packet, as wg(8) shows its latest handshake.
+
+Type: improvement
+Change-Id: I0000000000000000000000000000000000000006
+---
+ src/plugins/wireguard/wireguard.api   | 26 +++++++++++++++-
+ src/plugins/wireguard/wireguard_api.c | 43 +++++++++++++++++++++++++++
+ 2 files changed, 68 insertions(+), 1 deletion(-)
+
+diff --git a/src/plugins/wireguard/wireguard.api b/src/plugins/wireguard/wireguard.api
+index a9ca991..9d427c6 100644
+--- a/src/plugins/wireguard/wireguard.api
++++ b/src/plugins/wireguard/wireguard.api
+@@ -14,7 +14,7 @@
+  * limitations under the License.
+  */
+ 
+-option version = "1.4.0";
++option version = "1.5.0";
+ 
+ import "vnet/interface_types.api";
+ import "vnet/ip/ip_types.api";
+@@ -222,6 +222,30 @@ autoreply define wireguard_peer_remove
+     @param context - sender context, to match reply w/ request
+     @param peer_index - peer index to be dumped.  If 0xFFFFFFFF dumps all peers
+ */
++/** \brief Peer activity: how long ago each peer completed its last handshake and sent its
++    last packet. WireGuard has no disconnect: a peer whose handshake is older than
++    REJECT_AFTER_TIME (180 s) has no usable session.
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++*/
++define wireguard_peers_activity_dump {
++  u32 client_index;
++  u32 context;
++};
++
++/** \brief One peer's activity
++    @param context - sender context, to match reply w/ request
++    @param peer_index - the peer (as in wireguard_peers_details)
++    @param handshake_age - seconds since the last session was derived; -1: never
++    @param rx_age - seconds since the last authenticated packet; -1: never
++*/
++define wireguard_peers_activity_details {
++  u32 context;
++  u32 peer_index;
++  f64 handshake_age;
++  f64 rx_age;
++};
++
+ define wireguard_peers_dump {
+   option deprecated;
+   u32 client_index;
+diff --git a/src/plugins/wireguard/wireguard_api.c b/src/plugins/wireguard/wireguard_api.c
+index b6103c8..4c2b567 100644
+--- a/src/plugins/wireguard/wireguard_api.c
++++ b/src/plugins/wireguard/wireguard_api.c
+@@ -358,6 +358,49 @@ vl_api_wireguard_peers_v2_dump_t_handler (vl_api_wireguard_peers_v2_dump_t *mp)
+     wg_api_send_peers_v2_details (ntohl (mp->peer_index), &ctx);
+ }
+ 
++static walk_rc_t
++wg_api_send_peers_activity_details (index_t peeri, void *data)
++{
++  vl_api_wireguard_peers_activity_details_t *rmp;
++  wg_deatils_walk_t *ctx = data;
++  wg_peer_t *peer;
++  f64 now = vlib_time_now (vlib_get_main ());
++
++  if (pool_is_free_index (wg_peer_pool, peeri))
++    return (WALK_CONTINUE);
++  peer = wg_peer_get (peeri);
++
++  rmp = vl_msg_api_alloc_zero (sizeof (*rmp));
++  rmp->_vl_msg_id =
++    htons (VL_API_WIREGUARD_PEERS_ACTIVITY_DETAILS + wg_main.msg_id_base);
++  rmp->context = ctx->context;
++  rmp->peer_index = htonl (peeri);
++  rmp->handshake_age =
++    clib_host_to_net_f64 (peer->session_derived ? now - peer->session_derived : -1);
++  rmp->rx_age = clib_host_to_net_f64 (
++    peer->last_received_packet ? now - peer->last_received_packet : -1);
++
++  vl_api_send_msg (ctx->reg, (u8 *) rmp);
++  return (WALK_CONTINUE);
++}
++
++static void
++vl_api_wireguard_peers_activity_dump_t_handler (
++  vl_api_wireguard_peers_activity_dump_t *mp)
++{
++  vl_api_registration_t *reg;
++
++  reg = vl_api_client_index_to_registration (mp->client_index);
++  if (reg == NULL)
++    return;
++
++  wg_deatils_walk_t ctx = {
++    .reg = reg,
++    .context = mp->context,
++  };
++  wg_peer_walk (wg_api_send_peers_activity_details, &ctx);
++}
++
+ static vpe_client_registration_t *
+ wg_api_client_lookup (wg_peer_t *peer, u32 client_index)
+ {
+-- 
+2.43.0
+

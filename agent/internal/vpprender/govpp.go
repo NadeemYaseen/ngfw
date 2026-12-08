@@ -2380,12 +2380,20 @@ type IPsecStatus struct {
 	Up              bool
 }
 
-// WGPeerStatus is one WireGuard peer: Established after a handshake; Endpoint as VPP knows it.
+// WGPeerStatus is one WireGuard peer: Established while its last handshake is recent;
+// Endpoint as VPP knows it.
 type WGPeerStatus struct {
 	Interface, PublicKey string
 	Established          bool
 	Endpoint             netip.AddrPort
+	// HandshakeAge is the time since the last handshake; -1 never or unknown (a VPP without
+	// patch 0006).
+	HandshakeAge time.Duration
 }
+
+// wgSessionLifetime is WireGuard's REJECT_AFTER_TIME: a session older than this is unusable,
+// and a live peer re-handshakes before it (every 2 minutes while it sends).
+const wgSessionLifetime = 180 * time.Second
 
 // VPNStatus reads the IKE SAs and WireGuard peers of the owned tunnels.
 func (g *GoVPP) VPNStatus(ctx context.Context) (*VPNStatus, error) {
@@ -2411,13 +2419,37 @@ func (g *GoVPP) VPNStatus(ctx context.Context) (*VPNStatus, error) {
 	if err != nil {
 		return nil, fmt.Errorf("wireguard_peers_dump: %w", err)
 	}
+	// VPP sets the established flag at the first handshake and never clears it (WireGuard has
+	// no disconnect), so a peer gone for hours still has it. Patch 0006 reports the handshake
+	// age: established means a handshake within the session lifetime, as wg(8) users read it.
+	activity, err := dumpOptional(func() ([]*wg.WireguardPeersActivityDetails, error) {
+		s, err := wg.NewServiceClient(g.conn).WireguardPeersActivityDump(ctx, &wg.WireguardPeersActivityDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("wireguard_peers_activity_dump: %w", err)
+	}
+	age := map[uint32]float64{}
+	for _, a := range activity {
+		age[a.PeerIndex] = a.HandshakeAge
+	}
 	for _, d := range peers {
 		p := d.Peer
 		name, owned := names[p.SwIfIndex]
 		if !owned {
 			continue
 		}
-		s := WGPeerStatus{Interface: name, PublicKey: base64.StdEncoding.EncodeToString(p.PublicKey), Established: p.Flags&wg.WIREGUARD_PEER_ESTABLISHED != 0}
+		s := WGPeerStatus{Interface: name, PublicKey: base64.StdEncoding.EncodeToString(p.PublicKey),
+			Established: p.Flags&wg.WIREGUARD_PEER_ESTABLISHED != 0, HandshakeAge: -1}
+		if a, ok := age[p.PeerIndex]; ok {
+			if a >= 0 {
+				s.HandshakeAge = time.Duration(a * float64(time.Second))
+			}
+			s.Established = s.Established && a >= 0 && s.HandshakeAge < wgSessionLifetime
+		}
 		if ep := fromAddress(p.Endpoint); ep.IsValid() && !ep.IsUnspecified() {
 			s.Endpoint = netip.AddrPortFrom(ep, p.Port)
 		}

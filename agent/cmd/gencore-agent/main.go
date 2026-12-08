@@ -698,6 +698,10 @@ func (f firewallSource) VPN(ctx context.Context) (api.VPNStatus, error) {
 	}
 	for _, p := range st.WireGuard {
 		w := api.WGPeerStatus{Interface: p.Interface, PublicKey: p.PublicKey, Established: p.Established}
+		if p.HandshakeAge >= 0 {
+			secs := int64(p.HandshakeAge / time.Second)
+			w.LatestHandshake = &secs
+		}
 		if p.Endpoint.IsValid() {
 			w.Endpoint = p.Endpoint.String()
 		}

@@ -10,6 +10,7 @@ Patches applied to the pinned VPP tree (`dataplane/VERSIONS`) before the build
 | 0003-pppoe-session-details-message-id | `pppoe_session_dump` answered with the plugin-relative message ID (no `msg_id_base`), so API clients never recognised the details and every dump looked empty; the agent could not read its PPPoE session back (still on upstream master, 2026-12-04); verified out of tree on the dev VPP 2026-12-04 (`TestLivePPPoE`) | to be submitted |
 | 0004-nat-hairpin-on-inside-path-only | with the nat44-ed inside feature (hairpinning, ADR-0028 addendum 2026-12-05), the inside path also translated established output-feature sessions on input, so features around NAT saw a flow two ways; it now translates hairpin connections only (TCP/UDP to a forward's external address and port, and their replies), passes the rest already in the handoff, and restores the reply's external source port (upstream defect: with a remapped port the client got the reply from the local port); verified on the dev VPP with 0 and 2 workers 2026-12-05 (`TestLiveConformanceNAT`, whole live suite) | to be submitted |
 | 0005-flowprobe-poll-fast-only-while-expired-flows-pending | flowprobe's timer process chose a 100 µs sleep by comparing a per-worker vector's pointer, not its length, so after the first expired flow it woke about 10 000 times a second for good and VPP's main thread never slept (ADR-0029 addendum 2026-12-07); it now polls fast only while a worker has expired flows left; verified out of tree on the dev VPP 2026-12-07 (main thread 100% → 4%, whole live suite) | to be submitted |
+| 0006-wireguard-peer-activity | the peer flag `WIREGUARD_PEER_ESTABLISHED` is set at the first handshake and never cleared (WireGuard has no disconnect; key zeroing does not clear it), so the VPN page showed clients connected for good; new message `wireguard_peers_activity_dump` (API 1.5.0) reports each peer's seconds since its last handshake and last packet; the agent counts a peer connected while its handshake is under 180 s old and falls back to the flag on a VPP without the message; binding generated from the patched .api (existing message CRCs unchanged); built in CI | to be submitted |
 
 Rules:
 
@@ -19,5 +20,5 @@ Rules:
   upstream fixes under Apache-2.0 (CLAUDE.md) and drop a patch when the release containing it
   is pinned.
 - Until then we carry the patch and rebase it on every VPP upgrade (product owner, 2026-12-02:
-  no upstream submission for now). The Change-Ids in 0001 to 0005 are placeholders.
+  no upstream submission for now). The Change-Ids in 0001 to 0006 are placeholders.
 - A patch that no longer applies fails the build. Rebase it when `VPP_TAG` changes.

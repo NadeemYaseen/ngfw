@@ -8,7 +8,7 @@
 // Contents:
 // -  1 enum
 // -  3 structs
-// - 21 messages
+// - 23 messages
 package wireguard
 
 import (
@@ -28,8 +28,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "wireguard"
-	APIVersion = "1.4.0"
-	VersionCrc = 0x709f48a6
+	APIVersion = "1.5.0"
+	VersionCrc = 0x8790087e
 )
 
 // WireguardPeerFlags defines enum 'wireguard_peer_flags'.
@@ -911,6 +911,86 @@ func (m *WireguardPeerRemoveReply) Unmarshal(b []byte) error {
 	return nil
 }
 
+// One peer's activity
+//   - peer_index - the peer (as in wireguard_peers_details)
+//   - handshake_age - seconds since the last session was derived; -1: never
+//   - rx_age - seconds since the last authenticated packet; -1: never
+//
+// WireguardPeersActivityDetails defines message 'wireguard_peers_activity_details'.
+type WireguardPeersActivityDetails struct {
+	PeerIndex    uint32  `binapi:"u32,name=peer_index" json:"peer_index,omitempty"`
+	HandshakeAge float64 `binapi:"f64,name=handshake_age" json:"handshake_age,omitempty"`
+	RxAge        float64 `binapi:"f64,name=rx_age" json:"rx_age,omitempty"`
+}
+
+func (m *WireguardPeersActivityDetails) Reset() { *m = WireguardPeersActivityDetails{} }
+func (*WireguardPeersActivityDetails) GetMessageName() string {
+	return "wireguard_peers_activity_details"
+}
+func (*WireguardPeersActivityDetails) GetCrcString() string { return "5f583a30" }
+func (*WireguardPeersActivityDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *WireguardPeersActivityDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.PeerIndex
+	size += 8 // m.HandshakeAge
+	size += 8 // m.RxAge
+	return size
+}
+func (m *WireguardPeersActivityDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.PeerIndex)
+	buf.EncodeFloat64(m.HandshakeAge)
+	buf.EncodeFloat64(m.RxAge)
+	return buf.Bytes(), nil
+}
+func (m *WireguardPeersActivityDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.PeerIndex = buf.DecodeUint32()
+	m.HandshakeAge = buf.DecodeFloat64()
+	m.RxAge = buf.DecodeFloat64()
+	return nil
+}
+
+// Peer activity: how long ago each peer completed its last handshake and sent its
+//
+//	last packet. WireGuard has no disconnect: a peer whose handshake is older than
+//	REJECT_AFTER_TIME (180 s) has no usable session.
+//
+// WireguardPeersActivityDump defines message 'wireguard_peers_activity_dump'.
+type WireguardPeersActivityDump struct{}
+
+func (m *WireguardPeersActivityDump) Reset()               { *m = WireguardPeersActivityDump{} }
+func (*WireguardPeersActivityDump) GetMessageName() string { return "wireguard_peers_activity_dump" }
+func (*WireguardPeersActivityDump) GetCrcString() string   { return "51077d14" }
+func (*WireguardPeersActivityDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *WireguardPeersActivityDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *WireguardPeersActivityDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *WireguardPeersActivityDump) Unmarshal(b []byte) error {
+	return nil
+}
+
 // Dump peer details
 //   - peer - peer details
 //
@@ -1001,9 +1081,6 @@ func (m *WireguardPeersDetails) Unmarshal(b []byte) error {
 	return nil
 }
 
-// Dump all peers
-//   - peer_index - peer index to be dumped.  If 0xFFFFFFFF dumps all peers
-//
 // WireguardPeersDump defines message 'wireguard_peers_dump'.
 // Deprecated: the message will be removed in the future versions
 type WireguardPeersDump struct {
@@ -1185,6 +1262,8 @@ func file_wireguard_binapi_init() {
 	api.RegisterMessage((*WireguardPeerEvent)(nil), "wireguard_peer_event_4e1b5d67")
 	api.RegisterMessage((*WireguardPeerRemove)(nil), "wireguard_peer_remove_3b74607a")
 	api.RegisterMessage((*WireguardPeerRemoveReply)(nil), "wireguard_peer_remove_reply_e8d4e804")
+	api.RegisterMessage((*WireguardPeersActivityDetails)(nil), "wireguard_peers_activity_details_5f583a30")
+	api.RegisterMessage((*WireguardPeersActivityDump)(nil), "wireguard_peers_activity_dump_51077d14")
 	api.RegisterMessage((*WireguardPeersDetails)(nil), "wireguard_peers_details_6a9f6bc3")
 	api.RegisterMessage((*WireguardPeersDump)(nil), "wireguard_peers_dump_3b74607a")
 	api.RegisterMessage((*WireguardPeersV2Details)(nil), "wireguard_peers_v2_details_f5b86f42")
@@ -1211,6 +1290,8 @@ func AllMessages() []api.Message {
 		(*WireguardPeerEvent)(nil),
 		(*WireguardPeerRemove)(nil),
 		(*WireguardPeerRemoveReply)(nil),
+		(*WireguardPeersActivityDetails)(nil),
+		(*WireguardPeersActivityDump)(nil),
 		(*WireguardPeersDetails)(nil),
 		(*WireguardPeersDump)(nil),
 		(*WireguardPeersV2Details)(nil),

@@ -243,6 +243,7 @@ export const secrets = {
         public_key: string
         established: boolean
         endpoint?: string
+        latest_handshake_seconds?: number
       }>
       at: string
     }>(`${base}/vpn/status`),

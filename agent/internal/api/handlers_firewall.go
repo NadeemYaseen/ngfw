@@ -116,8 +116,11 @@ type IPsecConnStatus struct {
 type WGPeerStatus struct {
 	Interface   string `json:"interface"`
 	PublicKey   string `json:"public_key"`
-	Established bool   `json:"established" jsonschema:"description=A handshake completed"`
+	Established bool   `json:"established" jsonschema:"description=Connected: a handshake within the last 3 minutes (WireGuard's session lifetime). On a data plane that cannot tell the handshake time: a handshake completed once"`
 	Endpoint    string `json:"endpoint,omitempty"`
+	// LatestHandshake is the seconds since the last handshake; absent when there was none or
+	// the data plane cannot tell.
+	LatestHandshake *int64 `json:"latest_handshake_seconds,omitempty" jsonschema:"description=Seconds since the last handshake; absent when unknown or never"`
 }
 
 func (s *Server) handleVPNStatus(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {

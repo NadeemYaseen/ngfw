@@ -36,7 +36,10 @@ function renderAt(path: string) {
 
 const SERVER = 'GRbD78d3UCRYnTFMoPjbDzdvH/oQrGGkvJ+5nevzSSA='
 
-function setup(withTunnel: boolean) {
+function setup(
+  withTunnel: boolean,
+  peer: { established: boolean; latest_handshake_seconds?: number } = { established: true },
+) {
   const cfg = {
     schema_version: 1,
     system: { hostname: 'fw' },
@@ -47,7 +50,24 @@ function setup(withTunnel: boolean) {
       ],
       static_routes: [{ prefix: '0.0.0.0/0', next_hop: '203.0.113.1' }],
     },
-    policy: { schema_version: 1, zones: [{ name: 'lan', interfaces: ['lan'] }], rules: [] },
+    policy: {
+      schema_version: 1,
+      zones: [
+        { name: 'lan', interfaces: ['lan'] },
+        { name: 'wan', interfaces: ['wan'] },
+        ...(withTunnel ? [{ name: 'vpn', interfaces: ['wg0'] }] : []),
+      ],
+      rules: [
+        {
+          id: 'r1',
+          name: 'vpn to lan',
+          enabled: true,
+          from: ['vpn'],
+          to: ['lan'],
+          action: 'allow',
+        },
+      ],
+    },
     vpn: withTunnel
       ? {
           wireguard: [
@@ -85,13 +105,45 @@ function setup(withTunnel: boolean) {
     'GET /api/v1/vpn/status': () =>
       json({
         ipsec: [],
-        wireguard: [{ interface: 'wg0', public_key: 'A'.repeat(43) + '=', established: true }],
+        wireguard: [{ interface: 'wg0', public_key: 'A'.repeat(43) + '=', ...peer }],
         at: '2026-11-27T00:00:00Z',
       }),
   })
 }
 
 describe('VPN', () => {
+  it('shows a peer as not connected with its last handshake, and edits it', async () => {
+    const { calls } = setup(true, { established: false, latest_handshake_seconds: 7200 })
+    const user = userEvent.setup()
+    renderAt('/network/vpn')
+    expect(await screen.findByText('last handshake 2 h ago')).toBeInTheDocument()
+    expect(screen.getByText('not connected')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Edit phone' }))
+    const dialog = screen.getByRole('dialog')
+    const name = within(dialog).getByLabelText('Name')
+    await user.clear(name)
+    await user.type(name, 'phone-anna')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    const ops = calls.find((c) => c.method === 'PATCH')!.body as Array<{
+      op: string
+      path: string
+      value: unknown
+    }>
+    expect(ops).toEqual([
+      { op: 'test', path: '/vpn/wireguard/0/peers/0/public_key', value: 'A'.repeat(43) + '=' },
+      {
+        op: 'replace',
+        path: '/vpn/wireguard/0/peers/0',
+        value: {
+          name: 'phone-anna',
+          public_key: 'A'.repeat(43) + '=',
+          allowed_ips: ['10.99.9.2/32'],
+        },
+      },
+    ])
+  })
+
   it('adds a tunnel with a generated key and puts it in a new zone', async () => {
     const { calls } = setup(false)
     const user = userEvent.setup()
@@ -121,6 +173,37 @@ describe('VPN', () => {
     expect(ops[1]).toMatchObject({
       path: '/policy/zones/-',
       value: { name: 'vpn', interfaces: ['wg0'] },
+    })
+  })
+
+  it('sends all traffic through the tunnel: public DNS and a rule to the Internet', async () => {
+    const { calls } = setup(true)
+    const user = userEvent.setup()
+    renderAt('/network/vpn')
+    await user.click(await screen.findByRole('button', { name: 'Add client' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'laptop')
+    await user.click(within(dialog).getByLabelText(/Send all the client's traffic/))
+    expect(within(dialog).getByText(/No firewall rule allows zone vpn/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Create client' }))
+    const conf = (await within(dialog).findByLabelText(
+      'Configuration for laptop',
+    )) as HTMLTextAreaElement
+    expect(conf.value).toContain('AllowedIPs = 0.0.0.0/0')
+    expect(conf.value).toContain('DNS = 1.1.1.1, 9.9.9.9')
+    const patch = calls.find((c) => c.method === 'PATCH')!.body as Array<{
+      path: string
+      value: unknown
+    }>
+    expect(patch[1]).toMatchObject({
+      path: '/policy/rules/-',
+      value: {
+        name: 'vpn to Internet',
+        enabled: true,
+        from: ['vpn'],
+        to: ['wan'],
+        action: 'allow',
+      },
     })
   })
 
@@ -206,9 +289,7 @@ describe('VPN', () => {
         },
       ],
     })
-    expect(ops[1]).toMatchObject({
-      path: '/policy/zones/-',
-      value: { name: 'vpn', interfaces: ['ipsec0'] },
-    })
+    // The vpn zone exists (the WireGuard tunnel's): the IPsec interface joins it.
+    expect(ops[1]).toMatchObject({ path: '/policy/zones/2/interfaces/-', value: 'ipsec0' })
   })
 })

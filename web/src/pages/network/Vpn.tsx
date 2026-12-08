@@ -11,6 +11,7 @@ import type {
   WireGuardPeer,
 } from '../../api/appconfig'
 import { ApiError } from '../../api/client'
+import { newID } from '../../api/policy'
 import { secrets } from '../../api/endpoints'
 import { useWorkingConfig } from '../../api/hooks'
 import {
@@ -71,11 +72,11 @@ export function Vpn() {
             index={index}
             canEdit={canEdit}
             problems={problemsUnder(problems, ptr('vpn', 'wireguard', index))}
-            established={
-              new Set(
+            peerStatus={
+              new Map(
                 (status.data?.wireguard ?? [])
-                  .filter((p) => p.interface === tun.name && p.established)
-                  .map((p) => p.public_key),
+                  .filter((p) => p.interface === tun.name)
+                  .map((p) => [p.public_key, p]),
               )
             }
           />
@@ -99,15 +100,17 @@ function TunnelCard({
   index,
   canEdit,
   problems,
-  established,
+  peerStatus,
 }: {
   cfg: ApplianceConfig
   tunnel: WireGuardInterface
   index: number
   canEdit: boolean
   problems: ReturnType<typeof problemsUnder>
-  established: Set<string>
+  peerStatus: Map<string, PeerStatus>
 }) {
+  const established = (key: string) => peerStatus.get(key)?.established ?? false
+  const [editing, setEditing] = useState<{ peer: WireGuardPeer; k: number } | null>(null)
   const keyId = secretId(tunnel.private_key)
   const pub = useQuery({
     queryKey: ['secrets', 'wireguard', keyId],
@@ -149,13 +152,22 @@ function TunnelCard({
     {
       id: 'state',
       header: t('vpn.state'),
-      accessor: (r) => (established.has(r.peer.public_key) ? 1 : 0),
-      cell: (r) =>
-        established.has(r.peer.public_key) ? (
-          <Badge tone="success">{t('vpn.connected')}</Badge>
-        ) : (
-          <Badge tone="neutral">{t('vpn.notConnected')}</Badge>
-        ),
+      accessor: (r) => (established(r.peer.public_key) ? 1 : 0),
+      cell: (r) => {
+        const hs = peerStatus.get(r.peer.public_key)?.latest_handshake_seconds
+        return (
+          <>
+            {established(r.peer.public_key) ? (
+              <Badge tone="success">{t('vpn.connected')}</Badge>
+            ) : (
+              <Badge tone="neutral">{t('vpn.notConnected')}</Badge>
+            )}
+            {hs !== undefined && (
+              <span className="gc-note"> {t('vpn.lastHandshake', { ago: formatAgo(hs) })}</span>
+            )}
+          </>
+        )
+      },
     },
     {
       id: 'key',
@@ -169,14 +181,23 @@ function TunnelCard({
       accessor: () => '',
       cell: (r) =>
         canEdit && (
-          <Button
-            size="sm"
-            variant="danger"
-            aria-label={t('network.deleteNamed', { name: r.peer.name || r.peer.public_key })}
-            onClick={() => removePeer(r.k)}
-          >
-            {t('common.delete')}
-          </Button>
+          <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+            <Button
+              size="sm"
+              aria-label={t('network.editNamed', { name: r.peer.name || r.peer.public_key })}
+              onClick={() => setEditing(r)}
+            >
+              {t('network.edit')}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              aria-label={t('network.deleteNamed', { name: r.peer.name || r.peer.public_key })}
+              onClick={() => removePeer(r.k)}
+            >
+              {t('common.delete')}
+            </Button>
+          </span>
         ),
     },
   ]
@@ -232,8 +253,30 @@ function TunnelCard({
       {dialog === 'site' && (
         <SiteDialog tunnel={tunnel} index={index} onClose={() => setDialog(null)} />
       )}
+      {editing && (
+        <SiteDialog
+          key={editing.peer.public_key}
+          tunnel={tunnel}
+          index={index}
+          edit={editing}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </Card>
   )
+}
+
+interface PeerStatus {
+  established: boolean
+  latest_handshake_seconds?: number
+}
+
+/** "25 s", "4 min", "3 h", "2 d". */
+function formatAgo(secs: number): string {
+  if (secs < 60) return `${Math.max(0, Math.round(secs))} s`
+  if (secs < 3600) return `${Math.round(secs / 60)} min`
+  if (secs < 86400) return `${Math.round(secs / 3600)} h`
+  return `${Math.round(secs / 86400)} d`
 }
 
 /** Removes a tunnel and its zone membership (zones may not name a missing interface). */
@@ -458,6 +501,48 @@ function nextClientAddress(tun: WireGuardInterface): string {
   return ''
 }
 
+/** Zones of the Internet side: the egress zones of source-NAT rules, else the zone of the
+ * default route's interface. */
+function internetZones(cfg: ApplianceConfig): string[] {
+  const zones = cfg.policy?.zones ?? []
+  const out = new Set<string>()
+  for (const r of cfg.policy?.nat_rules ?? [])
+    if (r.enabled && r.type === 'snat' && r.match.to_zone && r.match.to_zone !== 'any')
+      out.add(r.match.to_zone)
+  if (out.size === 0) {
+    const def = (cfg.network.static_routes ?? []).find((r) => r.prefix === '0.0.0.0/0')
+    for (const i of cfg.network.interfaces ?? []) {
+      const onDefault =
+        (def?.interface && def.interface === i.name) ||
+        (def?.next_hop && (i.addresses ?? []).some((a) => inPrefix(def.next_hop!, a))) ||
+        (!def && i.dhcp_client && !i.management)
+      if (onDefault)
+        for (const z of zones) if ((z.interfaces ?? []).includes(i.name)) out.add(z.name)
+    }
+  }
+  return [...out]
+}
+
+/** Whether an enabled allow rule lets zone `from` reach zone `to` ("any" counts). */
+function allowsZone(cfg: ApplianceConfig, from: string, to: string): boolean {
+  return (cfg.policy?.rules ?? []).some(
+    (r) =>
+      r.enabled &&
+      r.action === 'allow' &&
+      (r.from.includes(from) || r.from.includes('any')) &&
+      (r.to.includes(to) || r.to.includes('any')),
+  )
+}
+
+/** DNS servers for a full-tunnel client. The appliance's resolver cannot answer through a
+ * WireGuard tunnel yet (DP-15): the resolver's upstreams, else public resolvers. */
+function fullTunnelDNS(cfg: ApplianceConfig): string {
+  const ups = (cfg.network.dns?.resolver?.upstreams ?? [])
+    .map((u) => u.split('@')[0].split('#')[0].trim())
+    .filter((u) => v4(u) !== null)
+  return (ups.length ? ups : ['1.1.1.1', '9.9.9.9']).join(', ')
+}
+
 function defaultEndpointHost(cfg: ApplianceConfig, tun: WireGuardInterface): string {
   if (tun.source) return tun.source
   const def = (cfg.network.static_routes ?? []).find((r) => r.prefix === '0.0.0.0/0')
@@ -488,6 +573,13 @@ function ClientDialog({
     insideNetworks(cfg, tunnel, defaultEndpointHost(cfg, tunnel)).join(', '),
   )
   const [dns, setDns] = useState('')
+  const tunnelZone = (cfg.policy?.zones ?? []).find((z) =>
+    (z.interfaces ?? []).includes(tunnel.name),
+  )?.name
+  const wanZones = internetZones(cfg)
+  const missingRule =
+    !!tunnelZone && wanZones.length > 0 && !wanZones.some((w) => allowsZone(cfg, tunnelZone, w))
+  const [addRule, setAddRule] = useState(true)
   const [result, setResult] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -508,11 +600,25 @@ function ClientDialog({
         preshared_key: `secret://${pskId}`,
         allowed_ips: [`${address}/32`],
       }
-      save([
+      const ops: PatchOp[] = [
         tunnel.peers
           ? { op: 'add', path: ptr('vpn', 'wireguard', index, 'peers', '-'), value: peer }
           : { op: 'add', path: ptr('vpn', 'wireguard', index, 'peers'), value: [peer] },
-      ])
+      ]
+      if (fullTunnel && missingRule && addRule && tunnelZone && cfg.policy)
+        ops.push({
+          op: 'add',
+          path: ptr('policy', 'rules', '-'),
+          value: {
+            id: newID(),
+            name: `${tunnelZone} to Internet`,
+            enabled: true,
+            from: [tunnelZone],
+            to: [wanZones[0]],
+            action: 'allow',
+          },
+        })
+      save(ops)
       const allowed = fullTunnel ? '0.0.0.0/0' : routes
       setResult(
         [
@@ -615,8 +721,22 @@ function ClientDialog({
           <Checkbox
             label={t('vpn.fullTunnel')}
             checked={fullTunnel}
-            onChange={(e) => setFullTunnel(e.target.checked)}
+            onChange={(e) => {
+              setFullTunnel(e.target.checked)
+              // The client's own DNS server is usually not reachable through the tunnel.
+              if (e.target.checked && !dns.trim()) setDns(fullTunnelDNS(cfg))
+            }}
           />
+          {fullTunnel && missingRule && (
+            <Alert tone="warning">
+              {t('vpn.fullTunnelNoRule', { vpn: tunnelZone!, wan: wanZones[0] })}
+              <Checkbox
+                label={t('vpn.fullTunnelAddRule', { vpn: tunnelZone!, wan: wanZones[0] })}
+                checked={addRule}
+                onChange={(e) => setAddRule(e.target.checked)}
+              />
+            </Alert>
+          )}
           {!fullTunnel && (
             <Input
               label={t('vpn.clientRoutes')}
@@ -628,7 +748,8 @@ function ClientDialog({
             label={t('vpn.clientDns')}
             value={dns}
             onChange={(e) => setDns(e.target.value)}
-            placeholder="10.1.0.1"
+            placeholder="1.1.1.1"
+            hint={t('vpn.clientDnsHint')}
           />
         </div>
       )}
@@ -636,20 +757,26 @@ function ClientDialog({
   )
 }
 
+/** Adds a site (a peer with networks behind it), or edits an existing peer (`edit`): a client
+ * or a site. A client's keys stay: to issue a new configuration, delete it and add it again. */
 function SiteDialog({
   tunnel,
   index,
+  edit,
   onClose,
 }: {
   tunnel: WireGuardInterface
   index: number
+  edit?: { peer: WireGuardPeer; k: number }
   onClose: () => void
 }) {
-  const [name, setName] = useState('')
-  const [key, setKey] = useState('')
-  const [endpoint, setEndpoint] = useState('')
-  const [allowed, setAllowed] = useState('')
-  const [keepalive, setKeepalive] = useState('25')
+  const [name, setName] = useState(edit?.peer.name ?? '')
+  const [key, setKey] = useState(edit?.peer.public_key ?? '')
+  const [endpoint, setEndpoint] = useState(edit?.peer.endpoint ?? '')
+  const [allowed, setAllowed] = useState(edit ? edit.peer.allowed_ips.join(', ') : '')
+  const [keepalive, setKeepalive] = useState(
+    edit ? (edit.peer.keepalive ? String(edit.peer.keepalive) : '') : '25',
+  )
   const { save, busy, error } = useSave(onClose)
   const keyOk = /^[A-Za-z0-9+/]{43}=$/.test(key.trim())
   const prefixes = allowed
@@ -660,10 +787,19 @@ function SiteDialog({
     const peer: WireGuardPeer = compact({
       name: name.trim() || undefined,
       public_key: key.trim(),
+      preshared_key: edit?.peer.preshared_key,
       endpoint: endpoint.trim() || undefined,
       allowed_ips: prefixes,
       keepalive: keepalive ? Number(keepalive) : undefined,
     })
+    if (edit) {
+      const at = ptr('vpn', 'wireguard', index, 'peers', edit.k)
+      save([
+        { op: 'test', path: `${at}/public_key`, value: edit.peer.public_key },
+        { op: 'replace', path: at, value: peer },
+      ])
+      return
+    }
     save([
       tunnel.peers
         ? { op: 'add', path: ptr('vpn', 'wireguard', index, 'peers', '-'), value: peer }
@@ -674,7 +810,11 @@ function SiteDialog({
     <Dialog
       open
       onClose={onClose}
-      title={t('vpn.addSite')}
+      title={
+        edit
+          ? t('vpn.editPeer', { name: edit.peer.name || edit.peer.public_key.slice(0, 12) })
+          : t('vpn.addSite')
+      }
       closeLabel={t('common.close')}
       actions={
         <>
@@ -693,6 +833,7 @@ function SiteDialog({
     >
       <div className="gc-form">
         {error && <Alert tone="danger">{error}</Alert>}
+        {edit && <p className="gc-note">{t('vpn.editNote')}</p>}
         <Input label={t('vpn.peerName')} value={name} onChange={(e) => setName(e.target.value)} />
         <Input
           label={t('vpn.peerKey')}
