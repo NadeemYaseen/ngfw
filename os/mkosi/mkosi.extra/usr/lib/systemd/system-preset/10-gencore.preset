@@ -1,14 +1,17 @@
-# GencoreOS unit states (ADR-0062). systemd applies presets when the image is built and again on
-# first boot (fresh machine-id); Debian's default is to enable everything, so the units the agent
-# starts on demand, and those first boot enables after configuring the machine, are listed here.
+# GencoreOS unit states (ADR-0062). The image build applies these lines (product profile's
+# post-installation script); systemd's first-boot preset pass (fresh machine-id) enables what is
+# listed here but disables nothing, and Debian's default enables everything.
 # Started by the agent when configured (as install.sh leaves them):
 disable kea-dhcp4-server.service
 disable unbound.service
 disable unbound-resolvconf.service
 disable frr.service
 disable gencore-pppoe.service
-# Enabled by gencore-firstboot once the machine is configured:
+# First boot configures the machine (ADR-0063), then enables these:
+enable gencore-firstboot.service
 disable vpp.service
+# Its package enables it, and it wants VPP: it would start VPP, which takes every unused NIC.
+disable gencore-suricata.service
 disable gencore-agent.service
 disable gencore-capd.service
 enable gencore-geoip-update.timer

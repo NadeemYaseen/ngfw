@@ -1,6 +1,7 @@
 [Unit]
 Description=GencoreOS development self-test (QEMU)
-After=multi-user.target
+# After the serial getty: agetty hangs up ttyS0 when it starts, and output written before is lost.
+After=multi-user.target serial-getty@ttyS0.service getty.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/gencore-os-selftest

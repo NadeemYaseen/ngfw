@@ -5,6 +5,8 @@
 #   sudo ./install.sh --upgrade [install.conf]      upgrade an installed appliance to this release
 #        [--previous <unpacked bundle of the installed release>]
 #   sudo ./install.sh --rollback [snapshot]         go back to the release before the last upgrade
+#   install.sh --firstboot install.conf             GencoreOS first boot (ADR-0063): the image has
+#                                                   the packages and static setup; this runs the rest
 #
 # An upgrade (ADR-0052) reuses the settings the installation kept in /etc/gencore/install.conf
 # (an appliance installed by 0.0.1 needs its install.conf once), never touches the admin password
@@ -29,10 +31,14 @@ die() { printf '\e[1;31m[gencore] ERROR:\e[0m %s\n' "$*" >&2; exit 1; }
 
 mode=install
 previous=
+# GencoreOS first boot (ADR-0063): packages, the agent, the static setup and the rollback copy are
+# in the image already; no questions on a terminal; kernel arguments go to the boot partition.
+firstboot=0
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in
   --upgrade) mode=upgrade; shift ;;
+  --firstboot) firstboot=1; shift ;;
   --previous)
     previous=$(cd "${2:-/nonexistent}" 2>/dev/null && pwd) && [ -d "$previous/debs" ] ||
       die "--previous needs the unpacked bundle of the installed release (with debs/)"
@@ -111,9 +117,22 @@ memmb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
 if [ "$CLICKHOUSE" = local ] && [ "$memmb" -lt 15000 ]; then
   warn "a local ClickHouse with Suricata needs 16 GB or more; found ${memmb} MB"
 fi
-ls "$here"/debs/vpp_*.deb >/dev/null 2>&1 || die "no VPP packages in $here/debs (run from the unpacked bundle)"
-[ -x "$here/bin/gencore-agent" ] || die "no $here/bin/gencore-agent"
+agent_bin=$here/bin/gencore-agent
+if [ "$firstboot" = 1 ]; then
+  agent_bin=/usr/local/bin/gencore-agent
+  [ "$mode" = install ] || die "--firstboot installs; it does not upgrade"
+else
+  ls "$here"/debs/vpp_*.deb >/dev/null 2>&1 || die "no VPP packages in $here/debs (run from the unpacked bundle)"
+fi
+[ -x "$agent_bin" ] || die "no $agent_bin"
 
+# Without a password in its answers, first boot commits the initial configuration with a random
+# one and removes it at the end: the web UI's first login sets it (ADR-0063).
+temp_password=0
+if [ "$firstboot" = 1 ] && [ -z "${ADMIN_PASSWORD:-}" ]; then
+  ADMIN_PASSWORD=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
+  temp_password=1
+fi
 if [ "$mode" = install ]; then
   if [ -z "${ADMIN_PASSWORD:-}" ]; then
     read -r -s -p "Password for the web UI account 'admin' (12+ characters): " ADMIN_PASSWORD; echo
@@ -123,7 +142,7 @@ if [ "$mode" = install ]; then
   [ "${#ADMIN_PASSWORD}" -ge 12 ] || die "the admin password needs 12 characters or more"
 fi
 [ -x "$here/gencore-rollback" ] || die "no $here/gencore-rollback (run from the unpacked bundle)"
-new_version=$("$here/bin/gencore-agent" -version | awk '{print $2}')
+new_version=$("$agent_bin" -version | awk '{print $2}')
 
 # --- upgrade: snapshot first, roll back on any failure (ADR-0052) ---------------------------
 snap=
@@ -200,6 +219,7 @@ wait_apt() {
   done
   die "another package manager run has not finished after 10 minutes: $({ pgrep -ax 'apt|apt-get|dpkg'; pgrep -af '^/usr/bin/python3 /usr/bin/unattended-upgrade( |$)'; } | head -3 | tr '\n' ' ')"
 }
+if [ "$firstboot" = 0 ]; then
 echo 'DPkg::Lock::Timeout "600";' > /etc/apt/apt.conf.d/90gencore-lock-timeout
 wait_apt
 log "installing packages (Debian's dependencies come from the configured apt sources)"
@@ -209,6 +229,7 @@ apt-get install -y -qq curl ca-certificates gnupg python3 driverctl pciutils ipr
 # vpp-dbg, vpp-dev and the dev headers are for building plugins, not for running.
 mapfile -t debs < <(ls "$here"/debs/*.deb | grep -vE '/(vpp-dbg|vpp-dev|libvppinfra-dev|vpp-plugin-devtools)_')
 apt-get install -y -qq --reinstall "${debs[@]}" >/dev/null || die "package installation failed"
+fi
 gsteer=0; gdpi=0; gfw=0; gshape=0; ids=0
 dpkg -s gencore-vpp-plugin-gsteer >/dev/null 2>&1 && gsteer=1
 dpkg -s gencore-vpp-plugin-gfw >/dev/null 2>&1 && gfw=1
@@ -221,7 +242,7 @@ dpkg -s gencore-suricata >/dev/null 2>&1 && ids=1
 # VPP's main thread and workers on the data ports' NUMA node, workers on physical cores first;
 # the worker CPUs isolated from the kernel's scheduler, timer tick, RCU and IRQs.
 case "$CPU_ISOLATION" in auto | off) ;; *) die "CPU_ISOLATION is auto or off, not $CPU_ISOLATION" ;; esac
-layout=$("$here/bin/gencore-agent" hwlayout -ports "$LAN_PCI,$WAN_PCI${DMZ_PCI:+,$DMZ_PCI}" ${VPP_WORKERS:+-workers "$VPP_WORKERS"}) ||
+layout=$("$agent_bin" hwlayout -ports "$LAN_PCI,$WAN_PCI${DMZ_PCI:+,$DMZ_PCI}" ${VPP_WORKERS:+-workers "$VPP_WORKERS"}) ||
   die "cannot place the data plane on this server's CPUs (VPP_WORKERS=$VPP_WORKERS)"
 VPP_MAIN=0 ISOLATE=0 NUMA_NODE=0 NUMA_NODES=1 KERNEL_ARGS=
 while IFS='=' read -r k v; do
@@ -270,6 +291,23 @@ else
   fi
 fi
 reboot_needed=0
+if [ "$firstboot" = 1 ]; then
+  # GencoreOS: the image's command line has the IOMMU arguments; this machine's isolation
+  # arguments go to the boot partition, outside both slots (ADR-0062 §4), where the boot loader
+  # reads them from OS-03 on (ADR-0063 §5).
+  esp=
+  for d in /efi /boot; do
+    # systemd-gpt-auto-generator automounts the EFI system partition at one of them.
+    ls "$d/" >/dev/null 2>&1 && [ "$(stat -f -c %T "$d")" = msdos ] && { esp=$d; break; }
+  done
+  if [ -n "$esp" ]; then
+    install -d "$esp/gencore"
+    printf '%s\n' "$KERNEL_ARGS" > "$esp/gencore/cmdline"
+    log "kernel arguments for this machine in $esp/gencore/cmdline (applied by the boot loader from OS-03)"
+  else
+    warn "no boot partition mounted: kernel arguments ($KERNEL_ARGS) not recorded"
+  fi
+else
 # The isolation lives in its own GRUB drop-in, rewritten when the layout changes.
 grubcfg=/etc/default/grub.d/90-gencore-isolation.cfg
 if [ -n "$KERNEL_ARGS" ]; then
@@ -294,6 +332,8 @@ if ! grep -qE 'intel_iommu=on|amd_iommu=on|iommu=pt' /proc/cmdline; then
     update-grub >/dev/null 2>&1 || warn "update-grub failed: add '$iommu iommu=pt' to the kernel command line yourself"
   fi
   reboot_needed=1
+fi
+
 fi
 
 # --- NICs to vfio-pci (persistent through driverctl) ---------------------------------------
@@ -382,7 +422,7 @@ linux-cp { default netns dataplane lcp-sync }
 logging { default-log-level notice default-syslog-log-level notice }
 EOF
 # Machine-independent files, drop-ins and unit states, shared with the GencoreOS image (ADR-0062).
-"$here/static-setup.sh" "$here"
+[ "$firstboot" = 1 ] || "$here/static-setup.sh" "$here"
 systemctl daemon-reload
 systemctl stop gencore-agent 2>/dev/null || true
 systemctl enable vpp >/dev/null 2>&1
@@ -398,6 +438,10 @@ done
 log "VPP $(vppctl show version | awk '{print $2}') owns the data ports (workers $VPP_WORKERS)"
 
 # --- ClickHouse ----------------------------------------------------------------------------
+if [ "$firstboot" = 1 ] && [ "$CLICKHOUSE" = local ] && ! command -v clickhouse-server >/dev/null; then
+  warn "this image has no ClickHouse: no connection history (CLICKHOUSE=none; name a server in the answers to keep it)"
+  CLICKHOUSE=none
+fi
 ch_url=$CLICKHOUSE
 if [ "$CLICKHOUSE" = local ]; then
   ch_url=http://127.0.0.1:8123
@@ -456,7 +500,7 @@ EOF
 fi
 
 # --- the agent -----------------------------------------------------------------------------
-install -m 0755 "$here/bin/gencore-agent" /usr/local/bin/gencore-agent
+[ "$firstboot" = 1 ] || install -m 0755 "$here/bin/gencore-agent" /usr/local/bin/gencore-agent
 install -d -m 0750 "$STATE" /etc/gencore
 install -d -m 0755 /var/lib/gencore/suricata/rules
 [ -f /var/lib/gencore/suricata/rules/local.rules ] || : > /var/lib/gencore/suricata/rules/local.rules
@@ -502,6 +546,8 @@ if [ ! -s /var/lib/gencore/geoip/dbip-country-lite.csv.gz ]; then
   fi
 fi
 systemctl enable gencore-agent >/dev/null 2>&1
+# The bundle's package enabled Suricata; the image keeps it off until its first boot (ADR-0063).
+[ "$firstboot" = 1 ] && [ "$ids" = 1 ] && systemctl enable gencore-suricata >/dev/null 2>&1
 systemctl enable gencore-capd >/dev/null 2>&1
 systemctl restart gencore-agent gencore-capd
 for _ in $(seq 60); do curl -sf http://127.0.0.1:9090/healthz >/dev/null && break; sleep 1; done
@@ -589,6 +635,13 @@ EOF
   [ "${out##*$'\n'}" = 200 ] || die "committing the initial configuration failed: ${out%$'\n'*}"
   log "initial configuration committed: lan $LAN_ADDRESS, wan $WAN_ADDRESS, LAN to Internet allowed with NAT"
 fi
+if [ "$temp_password" = 1 ]; then
+  # The temporary password goes: the web UI's first login chooses the admin password.
+  call -X POST "$API/api/v1/auth/logout" >/dev/null || true
+  gencore-agent set-password -config /etc/gencore/agent.json -clear admin >/dev/null ||
+    die "cannot remove the temporary admin password"
+  log "no admin password in the answers: the web UI asks for one at the first login"
+fi
 fi
 
 # --- what an upgrade or a rollback needs later (ADR-0052) ----------------------------------
@@ -605,6 +658,8 @@ umask 077
 umask 022
 # The installed release's packages and agent, so the next upgrade's snapshot holds them and its
 # rollback can reinstall them (hard links: the snapshot keeps them after this directory goes).
+# GencoreOS updates whole slots (RAUC, ADR-0062 §5): no release copy, no gencore-rollback.
+if [ "$firstboot" = 0 ]; then
 rel=/var/lib/gencore/releases/$new_version
 if [ ! -d "$rel/debs" ]; then
   install -d "$rel/debs.tmp"
@@ -616,8 +671,9 @@ for r in /var/lib/gencore/releases/*/; do
   [ "${r%/}" = "$rel" ] || rm -rf "${r:?}"
 done
 install -m 0755 "$here/gencore-rollback" /usr/local/sbin/gencore-rollback
+fi
 
-mgmt_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}' | head -1)
+mgmt_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}' | head -1 || true)
 echo
 log "done. Web UI: https://${mgmt_ip:-<management-address>}:${port}/  (user admin)"
 log "the certificate is self-signed until you install your own (see the guide, section 4.2)"

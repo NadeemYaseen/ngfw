@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# GencoreOS first boot (ADR-0063): the answers from the boot partition (gencore/install.conf), or
+# default port roles in PCI order, then the bundle installer's machine-dependent steps
+# (install.sh --firstboot). Runs once (gencore-firstboot.service); a factory reset runs it again.
+set -euo pipefail
+setup=$(cd "$(dirname "$0")" && pwd)
+state=/var/lib/gencore-os
+log() { printf '[gencore-firstboot] %s\n' "$*" >&2; }
+# A line on the console's login prompt (agetty reads /run/issue.d).
+issue() { install -d /run/issue.d && printf '\n  Gencore: %s\n\n' "$*" > /run/issue.d/50-gencore.issue; }
+trap 'rc=$?; [ $rc = 0 ] || issue "first boot failed (journalctl -u gencore-firstboot); it runs again at the next boot"' EXIT
+
+# The EFI system partition (systemd-gpt-auto-generator automounts it at /efi or /boot).
+esp_dir() { local d; for d in /efi /boot; do ls "$d/" >/dev/null 2>&1 && [ "$(stat -f -c %T "$d")" = msdos ] && { echo "$d"; return 0; }; done; return 0; }
+esp=$(esp_dir)
+work=/run/gencore-firstboot
+install -d -m 0700 "$work"
+conf=$work/install.conf
+
+# Ethernet ports on PCI, in PCI address order, with their kernel names.
+ports=()
+declare -A ifname
+for n in /sys/class/net/*; do
+  [ -e "$n/device" ] && [ "$(cat "$n/type")" = 1 ] || continue
+  dev=$(readlink -f "$n/device")
+  # A virtio NIC's device is the virtio device; the PCI function is its parent.
+  [ "$(basename "$(readlink -f "$dev/subsystem")")" = virtio ] && dev=$(dirname "$dev")
+  [ "$(basename "$(readlink -f "$dev/subsystem")")" = pci ] || continue
+  pci=$(basename "$dev")
+  ports+=("$pci")
+  ifname[$pci]=$(basename "$n")
+done
+mapfile -t ports < <(printf '%s\n' "${ports[@]}" | sort)
+# Ports already given to vfio-pci (a first boot that failed after binding them) count too.
+for d in /sys/bus/pci/drivers/vfio-pci/0000:*; do
+  [ -e "$d" ] || continue
+  ports+=("$(basename "$d")")
+done
+mapfile -t ports < <(printf '%s\n' "${ports[@]}" | sort -u)
+
+if [ -n "$esp" ] && [ -f "$esp/gencore/install.conf" ]; then
+  cp "$esp/gencore/install.conf" "$conf"
+  log "answers from $esp/gencore/install.conf"
+else
+  # Default roles (ADR-0063 §3): management (stays with Linux), WAN, LAN, DMZ.
+  if [ "${#ports[@]}" -lt 3 ]; then
+    issue "found ${#ports[@]} Ethernet port(s); 3 are needed (management, WAN, LAN). Put the answers in gencore/install.conf on the boot partition and reboot."
+    log "found ${#ports[@]} Ethernet ports (${ports[*]}); 3 or more are needed without an answer file"
+    exit 1
+  fi
+  {
+    echo "# Default roles on first boot (ADR-0063): management ${ports[0]}, WAN, LAN${ports[3]:+, DMZ} in PCI order."
+    echo "WAN_PCI=${ports[1]}"
+    echo "WAN_ADDRESS=dhcp"
+    echo "LAN_PCI=${ports[2]}"
+    echo "LAN_ADDRESS=192.168.1.1/24"
+    if [ -n "${ports[3]:-}" ]; then
+      echo "DMZ_PCI=${ports[3]}"
+      echo "DMZ_ADDRESS=10.20.0.1/24"
+    fi
+  } > "$conf"
+  log "no answer file: management ${ports[0]} (${ifname[${ports[0]}]:-?}), WAN ${ports[1]}, LAN ${ports[2]}${ports[3]:+, DMZ ${ports[3]}}"
+fi
+
+# The data ports leave Linux: networkd stops managing them and their DHCP addresses go, before
+# the installer checks that they are unused and binds them to vfio-pci.
+data=$(. "$conf"; echo "${LAN_PCI:-} ${WAN_PCI:-} ${DMZ_PCI:-}")
+install -d /etc/systemd/network
+for pci in $data; do
+  printf '# Gencore data port (first boot): owned by VPP.\n[Match]\nPath=pci-%s\n\n[Link]\nUnmanaged=yes\n' "$pci" \
+    > "/etc/systemd/network/10-gencore-data-$pci.network"
+done
+networkctl reload 2>/dev/null || true
+for pci in $data; do
+  n=${ifname[$pci]:-}
+  [ -n "$n" ] || continue
+  ip route flush dev "$n" 2>/dev/null || true
+  ip addr flush dev "$n" 2>/dev/null || true
+  ip link set "$n" down 2>/dev/null || true
+done
+
+# networkd's reload reconfigures every link: wait for the management port to be configured again
+# (its DHCP lease) before the installer downloads anything.
+/usr/lib/systemd/systemd-networkd-wait-online --any --timeout=60 >/dev/null 2>&1 ||
+  log "the management port has no network configuration yet; continuing (downloads are retried later)"
+
+"$setup/install.sh" --firstboot "$conf"
+
+# The answers leave the boot partition (the password is not kept in clear text anywhere); the
+# settings without it are in /etc/gencore/install.conf.
+[ -n "$esp" ] && rm -f "$esp/gencore/install.conf"
+install -d "$state"
+{
+  echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "cpus=$(nproc)"
+  echo "memory_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo)"
+  echo "ports=${ports[*]}"
+} > "$state/machine"
+touch "$state/firstboot.done"
+mgmt=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}' | head -1 || true)
+port=$(. /etc/gencore/install.conf; p=${MGMT_LISTEN:-:443}; echo "${p##*:}")
+issue "web UI at https://${mgmt:-<management address>}:$port/ (user admin)"
+log "done"

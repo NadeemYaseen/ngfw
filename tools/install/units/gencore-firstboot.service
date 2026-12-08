@@ -1,0 +1,17 @@
+[Unit]
+Description=Gencore first boot: this machine's layout, ports and initial configuration (ADR-0063)
+# Once; a factory reset (an empty data partition) runs it again.
+ConditionPathExists=!/var/lib/gencore-os/firstboot.done
+After=local-fs.target systemd-networkd.service systemd-udev-settle.service
+Wants=systemd-networkd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/gencore/setup/gencore-firstboot
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target

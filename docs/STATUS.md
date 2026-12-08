@@ -2,7 +2,7 @@
 
 Update at the end of every working session. Newest entry first.
 
-## Current snapshot (2026-12-07)
+## Current snapshot (2026-12-08)
 
 - **Release:** 0.0.1 delivered to the first customer site on 2026-12-02 (tag `v0.0.1`, bundle
   sha256 `ef53aeb4…`). 0.0.2 changes collect in `docs/guide/release-notes.md`; how to cut it:
@@ -82,6 +82,23 @@ the rest need the lab appliance after the re-soak.
   shaping capacity per core on real hardware, IPS late verdicts under sustained load (soak,
   0.2%), user identity from a real Wi-Fi controller/VPN. Next: re-soak on a bundle install.
 - New: `docs/guide/features.md`, the customer feature list by release (ships in the bundle).
+
+### GencoreOS image (OS-01, ADR-0062, ADR-0063; 2026-12-08)
+
+- `os/build-image.sh <out> --bundle <release bundle>` builds the appliance image from a release
+  bundle's packages; `os/test-image.sh --product` boots it twice in QEMU (UEFI, vIOMMU, three
+  NICs). Passed: verified read-only root, data partition, `/etc` overlay, first boot (default
+  port roles, initial configuration, admin password left to the setup page), agent ready on both
+  boots, no failed units.
+- The installer's machine-independent setup is one script shared by both editions
+  (`tools/install/static-setup.sh`); first boot runs `install.sh --firstboot`. The bundle
+  installer's changes need the lab's fresh-install and upgrade tests after the soak.
+- Agent fixes found by the image test, which apply to the bundle edition too: a VPP request that
+  holds VPP's main thread for seconds (enabling NAT) no longer leaves the agent on a dead API
+  connection (`vppconn`); the disk readiness check skips read-only file systems;
+  `set-password -clear`.
+- Not yet: ClickHouse in the image (first boot uses `CLICKHOUSE=none`), worker-CPU isolation
+  (needs the boot loader of OS-03 to read `gencore/cmdline`), slot B and RAUC, installer ISO.
 
 ### Re-soak (PERF-05, 0.0.2 bundle install, inline IPS Prevent; started 2026-12-07 19:20 UTC)
 
@@ -209,6 +226,16 @@ the rest need the lab appliance after the re-soak.
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-07/08 — re-soak, GencoreOS image and first boot (Claude)
+
+- Re-soak of 0.0.2 started (72 h, inline IPS Prevent); first 2 h: late verdicts 0.0002%, errors
+  0.0038%. Sampler reads VPP's stats segment without the barrier; `late_verdicts.py`.
+- OS-01: ADR-0062 (composition), ADR-0063 (first boot); base and product images built and
+  boot-tested in QEMU; shared static setup; `install.sh --firstboot`; `gencore-firstboot`.
+- Agent: vppconn health limits and own reconnect on "not responding" (test with a fake adapter
+  that stops answering; fails on the old code); disk check skips read-only mounts;
+  `set-password -clear`.
 
 ### 2026-12-07 — soak read, fixes for 0.0.2 (Claude)
 
