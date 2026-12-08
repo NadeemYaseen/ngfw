@@ -697,6 +697,9 @@
             "both"
           ],
           "default": "none"
+        },
+        "session_timeouts": {
+          "$ref": "#/$defs/SessionTimeouts"
         }
       },
       "additionalProperties": false,
@@ -1889,6 +1892,40 @@
         "name",
         "protocol"
       ]
+    },
+    "SessionTimeouts": {
+      "properties": {
+        "tcp_established": {
+          "type": "integer",
+          "maximum": 86400,
+          "minimum": 0,
+          "description": "Idle TCP connection (seconds; 60 to 86400)",
+          "default": 3600
+        },
+        "tcp_closing": {
+          "type": "integer",
+          "maximum": 3600,
+          "minimum": 0,
+          "description": "TCP connection being opened or closed (seconds; 10 to 3600)",
+          "default": 120
+        },
+        "udp": {
+          "type": "integer",
+          "maximum": 3600,
+          "minimum": 0,
+          "description": "UDP flow (seconds; 10 to 3600)",
+          "default": 120
+        },
+        "icmp": {
+          "type": "integer",
+          "maximum": 600,
+          "minimum": 0,
+          "description": "ICMP query such as a ping (seconds; 5 to 600)",
+          "default": 30
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
     },
     "Shaper": {
       "properties": {

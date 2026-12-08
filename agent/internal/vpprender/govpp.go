@@ -89,6 +89,8 @@ type GoVPP struct {
 	hasPPPoE bool
 	// natLogging is the NAT event export state this connection set (VPP cannot report it).
 	natLogging bool
+	// natTimeouts are the session timeouts this connection set (VPP has no getter).
+	natTimeouts NATTimeouts
 	// wgPeers maps WGPeer keys to VPP peer indexes.
 	wgPeers map[string]uint32
 	// ikeInit is when this connection last initiated each IKE profile (pending counts as up).
@@ -685,6 +687,16 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 	case OpNATForward:
 		_, err := nat.NewServiceClient(g.conn).Nat44ForwardingEnableDisable(ctx, &nat.Nat44ForwardingEnableDisable{Enable: op.On})
 		return err
+	case OpNATTimeouts:
+		// nat_set_timeouts is marked deprecated in 26.10 but is nat44-ed's only setter. It applies
+		// to existing sessions too: their expiry is computed from the current timeouts.
+		t := op.NATTimeouts
+		if _, err := nat.NewServiceClient(g.conn).NatSetTimeouts(ctx, &nat.NatSetTimeouts{UDP: t.UDP, TCPEstablished: t.TCPEstablished,
+			TCPTransitory: t.TCPTransitory, ICMP: t.ICMP}); err != nil {
+			return err
+		}
+		g.natTimeouts = t
+		return nil
 	case OpNATLogging:
 		// nat_ipfix_enable_disable is marked deprecated in 26.10 but has no replacement yet. A
 		// domain of its own keeps NAT template ids apart from flowprobe's (ADR-0039).
@@ -1203,6 +1215,7 @@ func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
 	// !enabled), so the state is what this connection last set: unknown (false) after a
 	// connect, which re-asserts it once. Enable and disable are idempotent in VPP (ADR-0039).
 	st.NAT.Logging = g.natLogging
+	st.NAT.Timeouts = g.natTimeouts
 	st.NAT.Forwarding = cfg.ForwardingEnabled
 	outs, err := nc.Nat44EdOutputInterfaceGet(ctx, &nat.Nat44EdOutputInterfaceGet{Cursor: noInterface})
 	if err != nil {

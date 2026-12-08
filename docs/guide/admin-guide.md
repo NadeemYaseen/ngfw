@@ -1000,6 +1000,13 @@ seconds. For each one: the inside client address and port, the **translated** (p
 and port, the remote address, packets, bytes and idle time. **Close** ends a connection at once.
 Use the search box to find a client, a port or a destination.
 
+A connection stays in the list until it has been idle for its timeout. A ping stops being
+listed 30 s after the last reply. A finished TCP connection is removed 2 minutes after it
+closes. An open but idle TCP connection is removed after 1 hour. The NAT log records the
+connection's end at the same moment. A download that has finished in the browser is often
+still listed: browsers keep HTTPS connections open for reuse, and they really are open. Set
+the timeouts under **Policy › Defaults › Connection timeouts**.
+
 ![Live connections with their NAT translation](img/12-connections.png)
 
 ### 9.4 Clients

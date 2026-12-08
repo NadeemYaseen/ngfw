@@ -125,7 +125,19 @@ export interface Policy {
   bandwidth_profiles?: BandwidthProfile[]
   rules: Rule[]
   nat_rules?: NATRule[]
-  defaults: { inter_zone_action: Action; log?: LogMode }
+  defaults: {
+    inter_zone_action: Action
+    log?: LogMode
+    session_timeouts?: SessionTimeouts
+  }
+}
+
+/** Idle seconds before a connection is forgotten (ADR-0065); unset: the default. */
+export interface SessionTimeouts {
+  tcp_established?: number
+  tcp_closing?: number
+  udp?: number
+  icmp?: number
 }
 
 /** RFC 4122 v4 id for new rules (crypto.randomUUID where available). */

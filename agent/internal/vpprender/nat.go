@@ -189,6 +189,8 @@ func compileNAT(c *fwCompiler) {
 	}
 	if nat.used() {
 		nat.Enabled, nat.Forwarding = true, true
+		t := pol.Defaults.SessionTimeouts.Resolved()
+		nat.Timeouts = NATTimeouts{UDP: t.UDP, TCPEstablished: t.TCPEstablished, TCPTransitory: t.TCPClosing, ICMP: t.ICMP}
 	}
 	st.NAT = nat
 }

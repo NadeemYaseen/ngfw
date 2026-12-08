@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Action, LogMode } from '../../api/policy'
+import type { Action, LogMode, SessionTimeouts } from '../../api/policy'
 import type { ApplianceConfig } from '../../api/appconfig'
 import { useDenyLog } from '../../api/hooks'
 import { useAuth } from '../../auth/AuthProvider'
@@ -16,6 +16,10 @@ export function Defaults() {
   return (
     <div className="gc-stack">
       <DefaultsForm key={JSON.stringify(d)} action={d.inter_zone_action} log={d.log ?? 'none'} />
+      <TimeoutsForm
+        key={JSON.stringify(d.session_timeouts ?? {})}
+        initial={d.session_timeouts ?? {}}
+      />
       <DenyLogCard />
       <ControlPlaneForm key={JSON.stringify(cp ?? {})} config={data.config} />
     </div>
@@ -170,6 +174,74 @@ function DefaultsForm({
                         : { inter_zone_action: action, log },
                   },
                 ])
+              }}
+            >
+              {t('network.saveToCandidate')}
+            </Button>
+          </div>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+/** The timeouts and their defaults and limits in seconds, as pkg/policy checks them. */
+const TIMEOUTS: Array<{ key: keyof SessionTimeouts; def: number; min: number; max: number }> = [
+  { key: 'tcp_established', def: 3600, min: 60, max: 86400 },
+  { key: 'tcp_closing', def: 120, min: 10, max: 3600 },
+  { key: 'udp', def: 120, min: 10, max: 3600 },
+  { key: 'icmp', def: 30, min: 5, max: 600 },
+]
+
+/** Connection timeouts (ADR-0065): policy.defaults.session_timeouts. */
+function TimeoutsForm({ initial }: { initial: SessionTimeouts }) {
+  const canEdit = useCanEdit()
+  const [vals, setVals] = useState<Record<string, string>>(
+    Object.fromEntries(TIMEOUTS.map((f) => [f.key, initial[f.key] ? String(initial[f.key]) : ''])),
+  )
+  const [saved, setSaved] = useState(false)
+  const { save, busy, error } = useSave(() => setSaved(true))
+  const bad = (f: (typeof TIMEOUTS)[number]) => {
+    const v = vals[f.key]
+    return v !== '' && (Number(v) < f.min || Number(v) > f.max)
+  }
+  const value: SessionTimeouts = Object.fromEntries(
+    TIMEOUTS.filter((f) => vals[f.key] !== '').map((f) => [f.key, Number(vals[f.key])]),
+  )
+  return (
+    <Card title={t('policy.timeouts')} subtitle={t('policy.timeoutsSub')}>
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        {saved && !error && <Alert tone="success">{t('network.savedToCandidate')}</Alert>}
+        <div className="gc-form__row">
+          {TIMEOUTS.map((f) => (
+            <Input
+              key={f.key}
+              label={t(`policy.timeout.${f.key}` as 'policy.timeout.udp')}
+              inputMode="numeric"
+              value={vals[f.key]}
+              placeholder={String(f.def)}
+              onChange={(e) => setVals({ ...vals, [f.key]: e.target.value.replace(/\D/g, '') })}
+              error={bad(f) ? t('policy.timeoutRange', { min: f.min, max: f.max }) : undefined}
+              disabled={!canEdit}
+            />
+          ))}
+        </div>
+        <p className="gc-note">{t('policy.timeoutsNote')}</p>
+        {canEdit && (
+          <div className="gc-form__actions">
+            <Button
+              variant="primary"
+              disabled={busy || TIMEOUTS.some(bad)}
+              onClick={() => {
+                setSaved(false)
+                save(
+                  Object.keys(value).length
+                    ? [{ op: 'add', path: '/policy/defaults/session_timeouts', value }]
+                    : initial && Object.keys(initial).length
+                      ? [{ op: 'remove', path: '/policy/defaults/session_timeouts' }]
+                      : [],
+                )
               }}
             >
               {t('network.saveToCandidate')}

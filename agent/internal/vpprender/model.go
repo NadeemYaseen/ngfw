@@ -412,10 +412,17 @@ func (f FlowExport) clone() FlowExport {
 	return c
 }
 
+// NATTimeouts are nat44-ed's session timeouts in seconds (ADR-0065).
+type NATTimeouts struct {
+	UDP, TCPEstablished, TCPTransitory, ICMP uint32
+}
+
 // NAT is the nat44-ed configuration (ADR-0028). The agent owns all of it except static mappings,
 // which are owned by tag.
 type NAT struct {
 	Enabled bool
+	// Timeouts are the session idle timeouts (ADR-0065); set whenever NAT is enabled.
+	Timeouts NATTimeouts
 	// Logging exports NAT session create/delete events over IPFIX (RFC 8158, ADR-0039). It is
 	// on whenever NAT and flow export both are.
 	Logging bool
@@ -457,7 +464,7 @@ func (n NAT) used() bool {
 
 func (n NAT) clone() NAT {
 	c := newNAT()
-	c.Enabled, c.Logging, c.Forwarding = n.Enabled, n.Logging, n.Forwarding
+	c.Enabled, c.Logging, c.Forwarding, c.Timeouts = n.Enabled, n.Logging, n.Forwarding, n.Timeouts
 	for k := range n.Outputs {
 		c.Outputs[k] = true
 	}

@@ -723,6 +723,22 @@ func (v *validator) checkDefaults() {
 	if v.p.Defaults.Log != "" && !validLog(v.p.Defaults.Log) {
 		v.errf("defaults.log %q is invalid", v.p.Defaults.Log)
 	}
+	if t := v.p.Defaults.SessionTimeouts; t != nil {
+		for _, f := range []struct {
+			name     string
+			v        uint32
+			min, max uint32
+		}{
+			{"tcp_established", t.TCPEstablished, 60, 86400},
+			{"tcp_closing", t.TCPClosing, 10, 3600},
+			{"udp", t.UDP, 10, 3600},
+			{"icmp", t.ICMP, 5, 600},
+		} {
+			if f.v != 0 && (f.v < f.min || f.v > f.max) {
+				v.errf("defaults.session_timeouts.%s %d is out of range (%d to %d seconds)", f.name, f.v, f.min, f.max)
+			}
+		}
+	}
 }
 
 func validAction(a Action) bool {

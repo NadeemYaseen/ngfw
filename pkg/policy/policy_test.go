@@ -71,6 +71,8 @@ func TestInvalidCases(t *testing.T) {
 		expect string // substring that must appear in the error
 	}{
 		{"unknown from zone", func(p *Policy) { p.Rules[1].From = []string{"guest"} }, `unknown zone "guest"`},
+		{"icmp timeout too short", func(p *Policy) { p.Defaults.SessionTimeouts = &SessionTimeouts{ICMP: 2} }, "session_timeouts.icmp 2 is out of range"},
+		{"tcp timeout too long", func(p *Policy) { p.Defaults.SessionTimeouts = &SessionTimeouts{TCPEstablished: 90000} }, "session_timeouts.tcp_established 90000 is out of range"},
 		{"unknown to zone", func(p *Policy) { p.Rules[1].To = []string{"wan", "nope"} }, `unknown zone "nope"`},
 		{"any mixed with zone", func(p *Policy) { p.Rules[1].To = []string{"any", "wan"} }, `cannot combine "any"`},
 		{"empty from", func(p *Policy) { p.Rules[1].From = nil }, "from must list at least one zone"},
@@ -259,5 +261,15 @@ func TestSchemaEmbeddedAndCurrent(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Errorf("schema missing %s", want)
 		}
+	}
+}
+
+func TestSessionTimeoutsResolved(t *testing.T) {
+	var none *SessionTimeouts
+	if got := none.Resolved(); got != (SessionTimeouts{3600, 120, 120, 30}) {
+		t.Fatalf("defaults = %+v", got)
+	}
+	if got := (&SessionTimeouts{UDP: 60}).Resolved(); got != (SessionTimeouts{3600, 120, 60, 30}) {
+		t.Fatalf("partial = %+v", got)
 	}
 }

@@ -36,6 +36,7 @@ const (
 	OpEnableNAT         OpKind = "enable-nat"
 	OpNATLogging        OpKind = "nat-logging"
 	OpNATForward        OpKind = "nat-forwarding"
+	OpNATTimeouts       OpKind = "nat-timeouts"
 	OpSetURPF           OpKind = "set-urpf"
 	OpSetCoPP           OpKind = "set-copp"
 	OpUnnumbered        OpKind = "set-unnumbered"
@@ -83,11 +84,13 @@ const (
 
 // Op is one change. Interface holds the full desired (or, for deletes, observed) interface.
 type Op struct {
-	Kind      OpKind
-	Table     uint32
-	Interface Interface
-	Address   netip.Prefix
-	Route     Route
+	Kind OpKind
+	// NATTimeouts is the target of OpNATTimeouts.
+	NATTimeouts NATTimeouts
+	Table       uint32
+	Interface   Interface
+	Address     netip.Prefix
+	Route       Route
 	// ACL is the tag of OpSetACL/OpDelACL; Rules the content of OpSetACL.
 	ACL   string
 	Rules []ACLRule
@@ -239,6 +242,9 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s uplink %s", o.Kind, o.PPPoE.Source)
 	case OpNATLogging, OpNATForward:
 		return fmt.Sprintf("%s %v", o.Kind, o.On)
+	case OpNATTimeouts:
+		t := o.NATTimeouts
+		return fmt.Sprintf("%s tcp %d/%d udp %d icmp %d", o.Kind, t.TCPEstablished, t.TCPTransitory, t.UDP, t.ICMP)
 	case OpAddIKE, OpDelIKE, OpInitiateIKE:
 		return fmt.Sprintf("%s %s (%s, peer %s)", o.Kind, o.IKE.Conn, o.IKE.Name, o.IKE.Remote)
 	case OpSetCoPP:
@@ -644,6 +650,9 @@ func Diff(cur, want *State) []Op {
 	}
 	if want.NAT.Enabled && want.NAT.Forwarding != cur.NAT.Forwarding {
 		add(Op{Kind: OpNATForward, On: want.NAT.Forwarding})
+	}
+	if want.NAT.Enabled && want.NAT.Timeouts != cur.NAT.Timeouts {
+		add(Op{Kind: OpNATTimeouts, NATTimeouts: want.NAT.Timeouts})
 	}
 	have := map[NATObject]bool{}
 	for _, o := range curNAT {

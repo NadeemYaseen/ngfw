@@ -254,4 +254,40 @@ type NATRule struct {
 type Defaults struct {
 	InterZoneAction Action  `json:"inter_zone_action" jsonschema:"required,enum=allow,enum=deny,enum=reject,default=deny"`
 	Log             LogMode `json:"log,omitempty" jsonschema:"enum=none,enum=start,enum=end,enum=both,default=none"`
+	// SessionTimeouts are how long an idle connection is kept (ADR-0065).
+	SessionTimeouts *SessionTimeouts `json:"session_timeouts,omitempty"`
+}
+
+// SessionTimeouts are the idle times, in seconds, after which the data plane forgets a
+// connection and its translation (ADR-0065). Zero or absent: the default.
+type SessionTimeouts struct {
+	TCPEstablished uint32 `json:"tcp_established,omitempty" jsonschema:"minimum=0,maximum=86400,default=3600,description=Idle TCP connection (seconds; 60 to 86400)"`
+	TCPClosing     uint32 `json:"tcp_closing,omitempty" jsonschema:"minimum=0,maximum=3600,default=120,description=TCP connection being opened or closed (seconds; 10 to 3600)"`
+	UDP            uint32 `json:"udp,omitempty" jsonschema:"minimum=0,maximum=3600,default=120,description=UDP flow (seconds; 10 to 3600)"`
+	ICMP           uint32 `json:"icmp,omitempty" jsonschema:"minimum=0,maximum=600,default=30,description=ICMP query such as a ping (seconds; 5 to 600)"`
+}
+
+// Session timeout defaults (ADR-0065), in seconds.
+const (
+	DefaultTCPEstablished = 3600
+	DefaultTCPClosing     = 120
+	DefaultUDP            = 120
+	DefaultICMP           = 30
+)
+
+// Resolved returns the timeouts with defaults for the unset ones; t may be nil.
+func (t *SessionTimeouts) Resolved() SessionTimeouts {
+	out := SessionTimeouts{DefaultTCPEstablished, DefaultTCPClosing, DefaultUDP, DefaultICMP}
+	if t == nil {
+		return out
+	}
+	for _, f := range []struct {
+		v   uint32
+		dst *uint32
+	}{{t.TCPEstablished, &out.TCPEstablished}, {t.TCPClosing, &out.TCPClosing}, {t.UDP, &out.UDP}, {t.ICMP, &out.ICMP}} {
+		if f.v != 0 {
+			*f.dst = f.v
+		}
+	}
+	return out
 }

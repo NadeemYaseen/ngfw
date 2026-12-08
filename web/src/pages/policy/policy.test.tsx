@@ -386,6 +386,25 @@ describe('Policy pages', () => {
     expect(screen.getByText(/Logs connections denied by the default action/)).toBeInTheDocument()
   })
 
+  it('sets connection timeouts, keeping the defaults for empty fields', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/defaults')
+    const card = ((await screen.findByText('Connection timeouts')).closest('section') ??
+      document.body) as HTMLElement
+    const icmp = within(card).getByLabelText('ICMP (ping)')
+    expect(icmp).toHaveAttribute('placeholder', '30')
+    await user.type(icmp, '2')
+    expect(within(card).getByText('Between 5 and 600 seconds')).toBeInTheDocument()
+    await user.clear(icmp)
+    await user.type(icmp, '10')
+    await user.click(within(card).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches.length).toBe(1))
+    expect(patches[0]).toEqual([
+      { op: 'add', path: '/policy/defaults/session_timeouts', value: { icmp: 10 } },
+    ])
+  })
+
   it('adds a RADIUS identity source with its secret in the secret store', async () => {
     const patches = setup()
     const user = userEvent.setup()

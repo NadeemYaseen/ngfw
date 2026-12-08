@@ -1,6 +1,7 @@
 package vpprender
 
 import (
+	"context"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -235,5 +236,27 @@ func TestHairpin(t *testing.T) {
 	cfg.Policy.NATRules = cfg.Policy.NATRules[:1]
 	if st, _ = Compile(cfg, fwPorts); len(st.NAT.Inside) != 0 {
 		t.Fatalf("inside without forwards: %v", st.NAT.Inside)
+	}
+}
+
+// Session timeouts (ADR-0065): defaults with NAT, the policy's values, changed in place.
+func TestNATTimeouts(t *testing.T) {
+	cfg := natConfig()
+	st, probs := Compile(cfg, fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	if st.NAT.Timeouts != (NATTimeouts{UDP: 120, TCPEstablished: 3600, TCPTransitory: 120, ICMP: 30}) {
+		t.Fatalf("defaults = %+v", st.NAT.Timeouts)
+	}
+	fake := NewFakeDataplane("eth1", "eth2")
+	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }})
+	if err := r.Apply(context.Background(), cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Policy.Defaults.SessionTimeouts = &policy.SessionTimeouts{ICMP: 10}
+	ops, err := r.reconcile(context.Background(), cfg, true)
+	if err != nil || len(ops) != 1 || ops[0].Kind != OpNATTimeouts || ops[0].NATTimeouts.ICMP != 10 || ops[0].NATTimeouts.UDP != 120 {
+		t.Fatalf("change: %v %v", ops, err)
 	}
 }
