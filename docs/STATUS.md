@@ -227,6 +227,20 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-08/09 — customer installation of 0.0.2 on VMware (Claude)
+
+- The customer installed 0.0.2 in a VMware VM (three VMXNET3 NICs, virtual IOMMU exposed) after a
+  Proxmox attempt. Four installer bugs the lab did not show, all fixed for the next release:
+  the port list on a wrong PCI address (a8a8c82); a clear stop without an IOMMU instead of a
+  no-IOMMU fallback Debian's kernel lacks (abf6e8f); `nproc --all`, since the reboot's isolcpus
+  hid CPUs from the second run (4ebb854: every repair run and every upgrade from 0.0.2 would
+  have failed; the fresh-install test now runs the installer twice); `iova-mode pa` under a
+  48-bit IOMMU (a4e6e5a). On 0.0.2 the site used hand patches for the last two.
+- Guide: 2.2 virtual machines (libvirt validated; Proxmox and VMware unverified), 2.3 the three
+  ports and their addresses, the management port's Internet access.
+- Next: the upgrade test must start from a 0.0.2 with the site's hand patches; VMXNET3 is now a
+  production NIC without a lab test.
+
 ### 2026-12-07/08 — re-soak, GencoreOS image and first boot (Claude)
 
 - Re-soak of 0.0.2 started (72 h, inline IPS Prevent); first 2 h: late verdicts 0.0002%, errors
