@@ -136,7 +136,79 @@ gives it one, and the installer stops with "this machine has no active IOMMU". T
 In both cases the VM needs **three network ports** (management, LAN, WAN), and the installer
 asks for one reboot to turn the IOMMU on in the VM's kernel.
 
-### 2.3 Information to collect
+### 2.3 The three ports and their addresses
+
+The appliance has three kinds of port. Each needs a decision before the installation:
+
+```text
+   Internet (ISP router)
+          │
+          │  WAN port      public address from the ISP, e.g. 125.209.78.138/30
+   ┌──────┴───────────────────────┐
+   │       Gencore firewall       │── management port: the server's own address,
+   └──────┬───────────────────────┘   e.g. 172.16.1.235/20 (web UI, SSH, downloads)
+          │  LAN port      the office clients' gateway, e.g. 192.168.10.1/24
+          │
+   Office PCs, switch, Wi-Fi
+```
+
+| Port | What it connects to | Address | Configured in |
+| --- | --- | --- | --- |
+| **Management** | the network you administer the server from | a fixed address of that network, with its gateway and DNS | Debian's installer (section 3.1); **not** in `install.conf` |
+| **WAN** | the ISP's router or modem | the address, prefix and gateway the ISP gave you, or `dhcp` | `WAN_PCI`, `WAN_ADDRESS`, `WAN_GATEWAY` |
+| **LAN** | the office network (switch, Wi-Fi) | a free address of the office network: it becomes the clients' default gateway | `LAN_PCI`, `LAN_ADDRESS` |
+| DMZ (optional) | servers reachable from the Internet | a free address of the DMZ network | `DMZ_PCI`, `DMZ_ADDRESS` |
+
+**The management port.**
+
+- It stays with Linux: the web UI (`https://<management address>/`) and SSH use it.
+- **It needs Internet access, during the installation and afterwards.** While the installer
+  runs, the WAN port is not working yet, so everything is downloaded through the management
+  port:
+  - Debian's packages (the installer adds Kea, Unbound, FRR and other dependencies from
+    Debian's mirrors);
+  - ClickHouse from `packages.clickhouse.com`, for the connection history on the appliance;
+  - the attack rules from `rules.emergingthreats.net`;
+  - the country data from `download.db-ip.com`.
+
+  After the installation the appliance keeps using the management port for rule and
+  country-data updates. Give it a default gateway and DNS servers that reach the Internet
+  over HTTPS (port 443), directly or through a proxy-free route. The gateway may be the
+  firewall itself once it runs, if the management network is one of its LAN networks.
+- Check it before you start: `curl -sI https://deb.debian.org | head -1` must answer
+  `HTTP/... 200`.
+
+**The WAN port.**
+
+- Use exactly the address and **prefix** the ISP gave you (a `/30` has two usable addresses: the
+  ISP router's and yours). A wrong prefix makes the firewall look for the ISP router in the
+  wrong place.
+- `WAN_GATEWAY` is the ISP router's address (in a `/30` usually the other usable address).
+- With an ISP that gives addresses by DHCP: `WAN_ADDRESS=dhcp` and no gateway.
+
+**The LAN port.**
+
+- `LAN_ADDRESS` is an unused address of the office network, with that network's prefix. Check
+  that it is free: `ping` it from a PC must get no answer.
+- After the installation every office PC must use it as its **default gateway** (change the
+  DHCP server's "router" option, or use the firewall's DHCP server, section 6.3). Traffic that
+  does not go through the firewall is neither filtered nor seen.
+- The management network and the office network can be **separate** (recommended: a
+  dedicated management network) or **the same**. If they are the same, the LAN address and the
+  management address are two different free addresses of that network, both with the network's
+  real prefix (for example `172.16.1.235/20` for management and `LAN_ADDRESS=172.16.1.242/20`).
+
+**Every data port (WAN, LAN, DMZ) must be unconfigured in Linux.** No address, no DHCP, not in
+`/etc/network/interfaces`. The data plane takes the port away from Linux; the installer stops
+if a data port still has an address or a route ("is it the management NIC?"). If Debian's
+installer configured one, remove its lines from `/etc/network/interfaces` and run
+`sudo ip addr flush dev <name>`.
+
+**Which PCI address is which port.** `LAN_PCI` and `WAN_PCI` are PCI addresses, not Linux names.
+For each port name: `ethtool -i <name> | grep bus-info`. The management port (the one with the
+server's address) is never one of them.
+
+### 2.4 Information to collect
 
 | Item | Example | Where it goes |
 | --- | --- | --- |
@@ -161,8 +233,8 @@ The installation takes about 30 minutes. You need console or SSH access to the s
 1. Install **Debian 13 (trixie), 64-bit**, "minimal" with the SSH server. No desktop.
 2. Give the **management port** a static address during installation. Leave the LAN, WAN and DMZ
    ports **unconfigured** (no address, no DHCP).
-3. Make sure the server can reach the Debian package mirrors and, for the attack rules, the
-   Internet over HTTPS (through the management port, or later through the firewall itself).
+3. Make sure the management port reaches the Internet over HTTPS: the installer downloads
+   Debian packages, ClickHouse, the attack rules and the country data through it (section 2.3).
 
 ### 3.2 Copy the bundle and find the port addresses
 

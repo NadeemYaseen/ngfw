@@ -8,18 +8,25 @@ NTP_SERVERS="pool.ntp.org"
 DNS_SERVERS="1.1.1.1 9.9.9.9"  # resolvers the firewall itself uses
 
 # --- Data ports (taken over by the data plane; Linux no longer sees them) ---
-# PCI addresses from: lspci -D | grep -i ethernet
+# Guide section 2.3 explains the three ports. These are EXAMPLE addresses: use this server's.
+# For each port name: ethtool -i <name> | grep bus-info   (or: lspci -D | grep -i ethernet)
+# Never the management port (the one with the server's address: you would lose the server).
+# The data ports must have no address in Linux (remove them from /etc/network/interfaces).
 LAN_PCI=0000:03:00.0
 WAN_PCI=0000:03:00.1
 # DMZ_PCI=0000:04:00.0       # optional third port
 
 # --- Addresses ---
-LAN_ADDRESS=192.168.10.1/24  # the firewall's address on the LAN (the clients' default gateway)
-WAN_ADDRESS=203.0.113.2/29   # the Internet side: address/prefix, or dhcp
+LAN_ADDRESS=192.168.10.1/24  # a FREE address of the office network, with its real prefix: the
+                             # clients' default gateway after the installation
+WAN_ADDRESS=203.0.113.2/29   # the Internet side: address/prefix exactly as the ISP gave it, or dhcp
 WAN_GATEWAY=203.0.113.1      # the ISP's router (leave empty with dhcp)
 # DMZ_ADDRESS=10.20.0.1/24
 
 # --- Management: the web UI listens on the management NIC (the one Linux keeps) ---
+# Its address, gateway and DNS come from Debian's installation, not from this file. It must reach
+# the Internet over HTTPS: the installer downloads packages, ClickHouse, attack rules and country
+# data through it (the WAN port is not working until the installation is done).
 MGMT_LISTEN=:443
 
 # --- Connection history (ClickHouse) ---
