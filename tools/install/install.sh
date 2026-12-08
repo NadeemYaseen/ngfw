@@ -363,9 +363,23 @@ fi
 # --- NICs to vfio-pci (persistent through driverctl) ---------------------------------------
 modprobe vfio-pci
 echo vfio-pci > /etc/modules-load.d/vfio-pci.conf
+# vfio-pci needs an active IOMMU (VT-d/AMD-Vi), or a kernel built with vfio's no-IOMMU mode,
+# which Debian's is not. Without either no port can be bound: say what to do, before anything
+# is stopped.
 if [ ! -d /sys/kernel/iommu_groups ] || [ -z "$(ls -A /sys/kernel/iommu_groups 2>/dev/null)" ]; then
-  warn "no IOMMU active yet: binding in no-IOMMU mode until the reboot (enable VT-d/AMD-Vi in the BIOS)"
-  echo 1 > /sys/module/vfio/parameters/enable_unsafe_noiommu_mode 2>/dev/null || true
+  if [ -e /sys/module/vfio/parameters/enable_unsafe_noiommu_mode ]; then
+    warn "no IOMMU active yet: binding in no-IOMMU mode until the reboot (enable VT-d/AMD-Vi in the BIOS)"
+    echo 1 > /sys/module/vfio/parameters/enable_unsafe_noiommu_mode
+  elif ! grep -qE 'intel_iommu=on|amd_iommu=on|iommu=pt' /proc/cmdline; then
+    echo "*** System restart required (Gencore: kernel command line) ***" > /run/reboot-required
+    die "the IOMMU is not active yet: the installer added it to the kernel command line. Reboot, then run the installer again (sudo reboot; sudo ./install.sh $conf)"
+  else
+    die "this machine has no active IOMMU, which the data ports need (vfio-pci).
+  On a server: enable VT-d (Intel) or AMD-Vi / IOMMU in the BIOS or UEFI setup.
+  On a virtual machine: pass the data NICs through from the host (PCI passthrough, recommended),
+  or give the VM a virtual IOMMU and NICs that use it (guide, section 2.2: QEMU/KVM, Proxmox).
+  Then run the installer again."
+  fi
 fi
 # A running VPP holds its ports open, and rebinding them would wait for it: stop it first.
 systemctl stop gencore-agent 2>/dev/null || true

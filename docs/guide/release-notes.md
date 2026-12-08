@@ -16,6 +16,11 @@
   `DMZ_PCI` names a port the server does not have (often the example values left in
   `install.conf`), the installer lists the server's Ethernet ports with their PCI address,
   name, MAC, link state and IP address.
+- **Clear installer message when the IOMMU is missing.** The data ports need an IOMMU. Without
+  one the installer failed at "cannot bind ... to vfio-pci". It now says whether a reboot is
+  needed (the IOMMU is enabled on the kernel command line but not active yet) or the machine has
+  none: VT-d/AMD-Vi in the BIOS, or for a virtual machine PCI passthrough or a virtual IOMMU
+  (new section 2.2 of the guide).
 - **New: `gencore-agent set-password -clear admin`** removes the admin password from the
   console, so the next visit to the web UI asks for a new one.
 

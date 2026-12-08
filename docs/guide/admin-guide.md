@@ -93,7 +93,44 @@ unverified until measured on your server):
 - Suricata needs about 0.45 GB of memory for the full ET Open ruleset, and as much again during
   a ruleset update.
 
-### 2.2 Information to collect
+### 2.2 Running in a virtual machine
+
+The data plane takes its ports over from Linux (vfio-pci), which needs an **IOMMU**. On a
+server that is VT-d or AMD-Vi in the BIOS. A virtual machine has none unless the hypervisor
+gives it one, and the installer stops with "this machine has no active IOMMU". Two ways:
+
+1. **PCI passthrough of the LAN and WAN cards (recommended).** The host gives the VM the
+   physical ports; the VM's IOMMU comes with them and the data plane runs at the card's speed.
+   Enable the IOMMU on the host (BIOS and host kernel) and add the two ports to the VM as PCI
+   devices. The management port can stay a virtual NIC.
+2. **Virtual NICs (virtio) with a virtual IOMMU.** Gencore tests this way, on QEMU/KVM with
+   libvirt: machine type q35, an Intel virtual IOMMU with interrupt remapping and caching mode,
+   and the data NICs set to translate their DMA through it:
+
+   ```xml
+   <features><ioapic driver='qemu'/></features>
+   <iommu model='intel'><driver intremap='on' caching_mode='on' aw_bits='48'/></iommu>
+   <interface type='network'> ... <model type='virtio'/>
+     <driver name='vhost' queues='2' iommu='on' ats='on'/>
+   </interface>
+   ```
+
+   Without `iommu='on' ats='on'` on the data NICs the data plane's virtio driver hangs.
+
+   **Proxmox VE** (unverified: not yet tested by Gencore): machine type q35 with *vIOMMU: Intel*
+   (Hardware › Machine), and, because the web interface has no setting for the NICs' DMA
+   translation, a line in the VM's file `/etc/pve/qemu-server/<vmid>.conf`:
+
+   ```text
+   args: -global virtio-net-pci.iommu_platform=on -global virtio-net-pci.ats=on
+   ```
+
+   Stop and start the VM (not only reboot it from inside) after changing these.
+
+In both cases the VM needs **three network ports** (management, LAN, WAN), and the installer
+asks for one reboot to turn the IOMMU on in the VM's kernel.
+
+### 2.3 Information to collect
 
 | Item | Example | Where it goes |
 | --- | --- | --- |
