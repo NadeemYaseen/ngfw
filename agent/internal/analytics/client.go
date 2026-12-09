@@ -65,6 +65,11 @@ type ClientDetail struct {
 	JA4          []string            `json:"ja4" jsonschema:"description=TLS client fingerprints seen from this address"`
 	UserAgents   []string            `json:"user_agents"`
 	Alerts       []AlertDetail       `json:"alerts"`
+	// Monthly is the client's upload and download per calendar month (UTC), last 24 months.
+	Monthly []ClientPoint `json:"monthly"`
+	// DetailWindow is the period destinations, risks and fingerprints cover when shorter than
+	// Window (flows are kept 30 days); empty when they cover Window.
+	DetailWindow string `json:"detail_window,omitempty"`
 }
 
 // The client is the source of its forward flows and the destination of reverse flows
@@ -100,20 +105,56 @@ const qClientJA4 = `SELECT groupUniqArray(10)(ja4) AS v FROM flows WHERE ` + cli
 const qClientUA = `SELECT groupUniqArray(10)(user_agent) AS v FROM http_events
 WHERE device_id = {device:String} AND ts >= now() - toIntervalMinute({minutes:UInt32}) AND src_addr = toIPv6({ip:String}) AND user_agent != ''`
 
+// The long-period queries read client_traffic_1h (migration 006).
+const clientHourWhere = `device_id = {device:String} AND client_addr = toIPv6({ip:String})
+  AND client_traffic_1h.ts >= now() - toIntervalMinute({minutes:UInt32})`
+
+const qClientTotalsLong = `SELECT toFloat64(sum(bytes_up)) AS up, toFloat64(sum(bytes_down)) AS down,
+  toFloat64(sum(flows)) AS flows FROM client_traffic_1h WHERE ` + clientHourWhere
+
+const qClientTimelineLong = `SELECT toUnixTimestamp(toStartOfDay(client_traffic_1h.ts)) * 1000 AS ts,
+  toFloat64(sum(bytes_up)) AS up, toFloat64(sum(bytes_down)) AS down
+FROM client_traffic_1h WHERE ` + clientHourWhere + ` GROUP BY ts ORDER BY ts`
+
+const qClientAppsLong = `SELECT app, toFloat64(sum(bytes_up) + sum(bytes_down)) AS bytes, toFloat64(sum(flows)) AS flows
+FROM client_traffic_1h WHERE ` + clientHourWhere + ` AND app != '' GROUP BY app ORDER BY bytes DESC LIMIT 10`
+
+const qClientMonthly = `SELECT toUnixTimestamp(toDateTime(toStartOfMonth(client_traffic_1h.ts))) * 1000 AS ts,
+  toFloat64(sum(bytes_up)) AS up, toFloat64(sum(bytes_down)) AS down
+FROM client_traffic_1h WHERE device_id = {device:String} AND client_addr = toIPv6({ip:String})
+  AND client_traffic_1h.ts >= toStartOfMonth(now()) - INTERVAL 23 MONTH GROUP BY ts ORDER BY ts`
+
 // ClientDetail gathers identity, traffic, applications, destinations, risks, fingerprints and
 // recent alerts for one client address.
 func (c *Client) ClientDetail(ctx context.Context, ip, window string) (*ClientDetail, error) {
 	if ip == "" {
 		return nil, fmt.Errorf("%w: ip is required", ErrBadFilter)
 	}
-	f := Filter{IP: ip, Window: window, Limit: 20}
+	f := Filter{IP: ip, Window: window, Limit: 20, Long: true}
 	p, err := f.params()
 	if err != nil {
 		return nil, err
 	}
 	minutes, _ := strconv.Atoi(p["minutes"])
 	p["bucket"] = strconv.Itoa(max(60, minutes*60/60)) // about 60 points per window
-	d := &ClientDetail{IP: unmap(p["ip"]), Window: window, Timeline: []ClientPoint{}, Apps: []ClientApp{}, Destinations: []ClientDestination{}, Risks: []ClientRisk{}, JA4: []string{}, UserAgents: []string{}}
+	_, long := LongWindows[window]
+	d := &ClientDetail{IP: unmap(p["ip"]), Window: window, Timeline: []ClientPoint{}, Apps: []ClientApp{}, Destinations: []ClientDestination{}, Risks: []ClientRisk{}, JA4: []string{}, UserAgents: []string{}, Monthly: []ClientPoint{}}
+	// Flow-based details over a long period: what the flows still hold.
+	fp := p
+	if long {
+		fp = make(map[string]string, len(p))
+		for k, v := range p {
+			fp[k] = v
+		}
+		fp["minutes"] = strconv.Itoa(min(minutes, flowDays*1440))
+		if minutes > flowDays*1440 {
+			d.DetailWindow = "30d"
+		}
+	}
+	totalsQ, timelineQ, appsQ := qClientTotals, qClientTimeline, qClientApps
+	if long {
+		totalsQ, timelineQ, appsQ = qClientTotalsLong, qClientTimelineLong, qClientAppsLong
+	}
 	if d.Window == "" {
 		d.Window = "24h"
 	}
@@ -125,7 +166,7 @@ func (c *Client) ClientDetail(ctx context.Context, ip, window string) (*ClientDe
 		d.Identity = &ids[0]
 	}
 	var totals []struct{ Up, Down, Flows float64 }
-	if err := c.query(ctx, qClientTotals, p, &totals); err != nil {
+	if err := c.query(ctx, totalsQ, p, &totals); err != nil {
 		return nil, err
 	}
 	if len(totals) > 0 {
@@ -134,8 +175,9 @@ func (c *Client) ClientDetail(ctx context.Context, ip, window string) (*ClientDe
 	for _, q := range []struct {
 		sql string
 		dst any
-	}{{qClientTimeline, &d.Timeline}, {qClientApps, &d.Apps}, {qClientDestinations, &d.Destinations}, {qClientRisks, &d.Risks}} {
-		if err := c.query(ctx, q.sql, p, q.dst); err != nil {
+		p   map[string]string
+	}{{timelineQ, &d.Timeline, p}, {appsQ, &d.Apps, p}, {qClientDestinations, &d.Destinations, fp}, {qClientRisks, &d.Risks, fp}, {qClientMonthly, &d.Monthly, p}} {
+		if err := c.query(ctx, q.sql, q.p, q.dst); err != nil {
 			return nil, err
 		}
 	}
@@ -143,14 +185,14 @@ func (c *Client) ClientDetail(ctx context.Context, ip, window string) (*ClientDe
 		d.Destinations[i].Addr = unmap(d.Destinations[i].Addr)
 	}
 	var arr []struct{ V []string }
-	if err := c.query(ctx, qClientJA4, p, &arr); err != nil {
+	if err := c.query(ctx, qClientJA4, fp, &arr); err != nil {
 		return nil, err
 	}
 	if len(arr) > 0 && arr[0].V != nil {
 		d.JA4 = arr[0].V
 	}
 	arr = nil
-	if err := c.query(ctx, qClientUA, p, &arr); err != nil {
+	if err := c.query(ctx, qClientUA, fp, &arr); err != nil {
 		return nil, err
 	}
 	if len(arr) > 0 && arr[0].V != nil {

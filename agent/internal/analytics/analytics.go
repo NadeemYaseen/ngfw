@@ -26,6 +26,14 @@ var ErrBadWindow = errors.New("analytics: unsupported window")
 // Windows are the supported dashboard windows, mapped to minutes.
 var Windows = map[string]int{"15m": 15, "1h": 60, "6h": 360, "24h": 1440, "7d": 10080}
 
+// LongWindows are the periods of one client's history (minutes): its traffic comes from
+// client_traffic_1h (two years), its sessions, alerts and destinations from tables kept less
+// long (flows 30 days, sessions 90, alerts 180), so those cover what is kept.
+var LongWindows = map[string]int{"30d": 43200, "365d": 525600, "all": 1051200}
+
+// flowDays is how long flows are kept (migration 001): the limit of flow-based client details.
+const flowDays = 30
+
 // Config configures the client.
 type Config struct {
 	URL      string

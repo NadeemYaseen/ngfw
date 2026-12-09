@@ -3091,6 +3091,64 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/firewall/connections/close-client": {
+      "post": {
+        "operationId": "firewall.connections_close_client",
+        "summary": "End every live connection of one client",
+        "description": "Deletes the NAT sessions the client opened (static mappings stay). The client can open new connections at once; to keep it off, block it by policy.",
+        "tags": [
+          "firewall"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseClientRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloseClientResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:commit",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/firewall/deny-log": {
       "get": {
         "operationId": "firewall.deny_log",
@@ -3748,11 +3806,62 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/security/blocks/block": {
+      "post": {
+        "operationId": "security.block",
+        "summary": "Block a client address or a user by hand",
+        "description": "ADR-0067: every packet to or from the address (for a user: every address the user is logged in at, followed within 30 s as logins change) is dropped in the data plane, open connections included, whatever the policy allows. For minutes, or until unblocked. Kept across restarts. 422 block.own_address for an address of the appliance.",
+        "tags": [
+          "firewall"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:commit",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/security/blocks/unblock": {
       "post": {
         "operationId": "security.unblock",
-        "summary": "Remove an address block before it expires",
-        "description": "Traffic to and from the address passes again, including flows its block cut; flows an alert blocked stay blocked until they end. 404 when the address is not blocked.",
+        "summary": "Remove an address or user block",
+        "description": "Traffic to and from the address (or the user's addresses) passes again, including flows its block cut; flows an alert blocked stay blocked until they end. 404 when not blocked.",
         "tags": [
           "firewall"
         ],
@@ -5130,6 +5239,15 @@
               "$ref": "#/components/schemas/AnalyticsAlertDetail"
             },
             "type": "array"
+          },
+          "monthly": {
+            "items": {
+              "$ref": "#/components/schemas/ClientPoint"
+            },
+            "type": "array"
+          },
+          "detail_window": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -5740,6 +5858,30 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "BlockRequest": {
+        "properties": {
+          "addr": {
+            "type": "string",
+            "description": "IPv4 address of the client"
+          },
+          "user": {
+            "type": "string",
+            "description": "User name from the identity sources"
+          },
+          "minutes": {
+            "type": "integer",
+            "maximum": 5256000,
+            "minimum": 0,
+            "description": "How long; 0 or absent: until unblocked"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "BlockStats": {
         "properties": {
           "considered": {
@@ -5802,6 +5944,17 @@
           "peer": {
             "type": "string",
             "description": "The other address of the alert"
+          },
+          "manual": {
+            "type": "boolean",
+            "description": "Blocked by an operator (ADR-0067); until is then absent when the block has no end"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string",
+            "description": "The operator who blocked it"
           }
         },
         "additionalProperties": false,
@@ -5838,6 +5991,37 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "BlockedUser": {
+        "properties": {
+          "user": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Absent: until unblocked"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Where the user is logged in now: these addresses are blocked"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "BlocksInfo": {
         "properties": {
           "addresses": {
@@ -5845,6 +6029,13 @@
               "$ref": "#/components/schemas/BlockedAddress"
             },
             "type": "array"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/BlockedUser"
+            },
+            "type": "array",
+            "description": "Users blocked by hand, with where they are logged in now"
           },
           "flows": {
             "items": {
@@ -6395,6 +6586,32 @@
           },
           "flows": {
             "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CloseClientRequest": {
+        "properties": {
+          "ip": {
+            "type": "string",
+            "description": "The inside (client) IPv4 address"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ip"
+        ]
+      },
+      "CloseClientResult": {
+        "properties": {
+          "closed": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer",
+            "description": "Connections that ended on their own before they could be closed"
           }
         },
         "additionalProperties": false,
@@ -7899,6 +8116,10 @@
           },
           "user": {
             "type": "string"
+          },
+          "zone": {
+            "type": "string",
+            "description": "Zone of the appliance network the client is on; empty for a client elsewhere (for example on the Internet, through a port forward)"
           },
           "up_bps": {
             "type": "integer",
@@ -10385,13 +10606,14 @@
           "addr": {
             "type": "string",
             "description": "IPv4 address"
+          },
+          "user": {
+            "type": "string",
+            "description": "A user blocked by hand"
           }
         },
         "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "addr"
-        ]
+        "type": "object"
       },
       "UpdatesInfo": {
         "properties": {

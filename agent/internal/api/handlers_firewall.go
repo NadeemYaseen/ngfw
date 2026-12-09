@@ -264,6 +264,49 @@ func (s *Server) handleConnections(_ http.ResponseWriter, r *http.Request, _ *Pr
 	return ConnectionsInfo{Connections: cs, At: time.Now().UTC(), Note: connectionsNote}, nil
 }
 
+// CloseClientRequest names the client whose connections are ended.
+type CloseClientRequest struct {
+	IP string `json:"ip" jsonschema:"required,description=The inside (client) IPv4 address"`
+}
+
+// CloseClientResult says how many connections were ended.
+type CloseClientResult struct {
+	Closed int `json:"closed"`
+	Failed int `json:"failed" jsonschema:"description=Connections that ended on their own before they could be closed"`
+}
+
+func (s *Server) handleCloseClient(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	fw, err := s.firewall()
+	if err != nil {
+		return nil, err
+	}
+	var req CloseClientRequest
+	if err := decodeJSON(r, &req, false); err != nil {
+		return nil, err
+	}
+	ip, err := netip.ParseAddr(req.IP)
+	if err != nil || !ip.Is4() {
+		return nil, errf(http.StatusUnprocessableEntity, "request.invalid", "ip must be an IPv4 address")
+	}
+	cs, err := fw.Connections(r.Context())
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%v", err)
+	}
+	var res CloseClientResult
+	for _, c := range cs {
+		in, err := netip.ParseAddrPort(c.Inside)
+		if err != nil || in.Addr() != ip || c.Static {
+			continue
+		}
+		if err := fw.CloseConnection(r.Context(), c.ConnectionKey); err != nil {
+			res.Failed++
+			continue
+		}
+		res.Closed++
+	}
+	return res, nil
+}
+
 func (s *Server) handleCloseConnection(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	fw, err := s.firewall()
 	if err != nil {

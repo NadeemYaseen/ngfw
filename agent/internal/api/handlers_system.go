@@ -184,6 +184,7 @@ func (s *Server) explore(r *http.Request, run func(analytics.Filter) (any, error
 
 func (s *Server) handleSessionsExplorer(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	return s.explore(r, func(f analytics.Filter) (any, error) {
+		f.Long = f.IP != "" // one client's sessions: as far back as they are kept
 		rows, err := s.opts.Analytics.Sessions(r.Context(), f)
 		if err != nil {
 			return nil, err

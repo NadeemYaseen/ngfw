@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
+	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/policy"
 )
 
 type fakeDataplane struct{ err error }
@@ -114,4 +117,116 @@ func TestLiveClientsEndpoint(t *testing.T) {
 		t.Fatalf("leases read %d times; want cached", leaseReads)
 	}
 	env.anon().expect(http.MethodGet, "/api/v1/analytics/live/clients", nil, 401)
+}
+
+type fakeFirewall struct {
+	FirewallSource // unused methods panic
+	conns          []Connection
+	closed         []ConnectionKey
+}
+
+func (f *fakeFirewall) Connections(context.Context) ([]Connection, error) { return f.conns, nil }
+func (f *fakeFirewall) CloseConnection(_ context.Context, k ConnectionKey) error {
+	if k.Remote == "198.51.100.9:443" {
+		return errors.New("no such session") // ended on its own meanwhile
+	}
+	f.closed = append(f.closed, k)
+	return nil
+}
+
+func TestCloseClientConnections(t *testing.T) {
+	env := newEnv(t, true)
+	fw := &fakeFirewall{conns: []Connection{
+		{ConnectionKey: ConnectionKey{Proto: 6, Inside: "10.0.1.20:50000", Remote: "142.250.1.1:443"}},
+		{ConnectionKey: ConnectionKey{Proto: 17, Inside: "10.0.1.20:50001", Remote: "1.1.1.1:53"}},
+		{ConnectionKey: ConnectionKey{Proto: 6, Inside: "10.0.1.20:50002", Remote: "198.51.100.9:443"}},
+		{ConnectionKey: ConnectionKey{Proto: 6, Inside: "10.0.1.200:50000", Remote: "142.250.1.1:443"}},
+		{ConnectionKey: ConnectionKey{Proto: 6, Inside: "10.0.1.20:22", Remote: "0.0.0.0:0"}, Static: true},
+	}}
+	env.srv.opts.Firewall = fw
+	adm := env.login("admin", adminPW)
+	adm.expect(http.MethodPost, "/api/v1/firewall/connections/close-client", map[string]any{"ip": "nope"}, 422)
+	r := decode[CloseClientResult](t, adm.expect(http.MethodPost, "/api/v1/firewall/connections/close-client", map[string]any{"ip": "10.0.1.20"}, 200))
+	if r.Closed != 2 || r.Failed != 1 || len(fw.closed) != 2 || fw.closed[1].Remote != "1.1.1.1:53" {
+		t.Fatalf("result %+v, closed %+v", r, fw.closed)
+	}
+	env.login("aud", audPW).expect(http.MethodPost, "/api/v1/firewall/connections/close-client", map[string]any{"ip": "10.0.1.20"}, 403)
+}
+
+func TestNetZones(t *testing.T) {
+	cfg := &appconfig.Config{}
+	cfg.Network.Interfaces = []appconfig.Interface{
+		{Name: "eth1", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.0.1/16"}}},
+		{Name: "eth2", IPConfig: appconfig.IPConfig{Addresses: []string{"203.0.113.2/29"}}},
+		{Name: "eth3", IPConfig: appconfig.IPConfig{Addresses: []string{"192.168.9.1/24"}}}, // in no zone
+	}
+	cfg.Network.VLANs = []appconfig.VLAN{{Name: "eth1.20", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.20.1/24"}}}}
+	cfg.VPN.WireGuard = []appconfig.WireGuardInterface{{Name: "wg0", Addresses: []string{"10.99.0.1/24"}}}
+	cfg.Policy = &policy.Policy{Zones: []policy.Zone{
+		{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "guest", Interfaces: []string{"eth1.20"}},
+		{Name: "wan", Interfaces: []string{"eth2"}}, {Name: "vpn", Interfaces: []string{"wg0"}},
+	}}
+	zs := netZones(cfg)
+	zoneOf := func(a string) string {
+		for _, z := range zs {
+			if z.prefix.Contains(netip.MustParseAddr(a)) {
+				return z.zone
+			}
+		}
+		return ""
+	}
+	for addr, want := range map[string]string{"10.0.5.5": "lan", "10.0.20.7": "guest", "10.99.0.2": "vpn", "203.0.113.3": "wan", "192.168.9.5": "", "8.8.8.8": ""} {
+		if got := zoneOf(addr); got != want {
+			t.Errorf("%s: zone %q, want %q", addr, got, want)
+		}
+	}
+}
+
+type fakeBlocks struct {
+	addr  netip.Addr
+	user  string
+	until time.Time
+	by    string
+}
+
+func (f *fakeBlocks) Blocks() BlocksInfo                            { return BlocksInfo{} }
+func (f *fakeBlocks) Unblock(context.Context, netip.Addr) error     { return ErrNotBlocked }
+func (f *fakeBlocks) UnblockUser(_ context.Context, u string) error { f.user = ""; return nil }
+func (f *fakeBlocks) Block(_ context.Context, a netip.Addr, until time.Time, _, by string) error {
+	if a == netip.MustParseAddr("198.51.100.2") {
+		return ErrOwnAddress
+	}
+	f.addr, f.until, f.by = a, until, by
+	return nil
+}
+func (f *fakeBlocks) BlockUser(_ context.Context, u string, until time.Time, _, by string) error {
+	f.user, f.until, f.by = u, until, by
+	return nil
+}
+
+func TestManualBlockEndpoints(t *testing.T) {
+	env := newEnv(t, true)
+	fb := &fakeBlocks{}
+	env.srv.opts.Blocks = fb
+	adm := env.login("admin", adminPW)
+	const path = "/api/v1/security/blocks/block"
+	adm.expect(http.MethodPost, path, map[string]any{}, 422)
+	adm.expect(http.MethodPost, path, map[string]any{"addr": "10.0.1.20", "user": "bob"}, 422)
+	adm.expect(http.MethodPost, path, map[string]any{"addr": "10.0.1.20", "minutes": -1}, 422)
+	if body := adm.expect(http.MethodPost, path, map[string]any{"addr": "198.51.100.2"}, 422); errCode(t, body) != "block.own_address" {
+		t.Fatalf("own address: %s", body)
+	}
+	adm.expect(http.MethodPost, path, map[string]any{"addr": "10.0.1.20", "reason": "abuse"}, 204)
+	if fb.addr.String() != "10.0.1.20" || !fb.until.IsZero() || fb.by != "admin" {
+		t.Fatalf("addr block: %+v", fb)
+	}
+	adm.expect(http.MethodPost, path, map[string]any{"user": "bob", "minutes": 60}, 204)
+	if fb.user != "bob" || time.Until(fb.until) < 59*time.Minute {
+		t.Fatalf("user block: %+v", fb)
+	}
+	adm.expect(http.MethodPost, "/api/v1/security/blocks/unblock", map[string]any{"user": "bob"}, 204)
+	if fb.user != "" {
+		t.Fatal("user not unblocked")
+	}
+	env.login("aud", audPW).expect(http.MethodPost, path, map[string]any{"addr": "10.0.1.20"}, 403)
 }

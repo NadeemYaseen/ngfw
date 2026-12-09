@@ -104,7 +104,7 @@ func TestExplorerEndpoints(t *testing.T) {
 	fa := &fakeAnalytics{}
 	env.srv.opts.Analytics = fa
 	page := decode[SessionPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/sessions?ip=10.0.0.5&port=443&app=TLS.YouTube&zone=lan&verdict=allow&q=you&limit=2&window=6h", nil, 200))
-	want := analytics.Filter{Window: "6h", IP: "10.0.0.5", Port: 443, App: "TLS.YouTube", Zone: "lan", Verdict: "allow", Text: "you", Limit: 2}
+	want := analytics.Filter{Window: "6h", IP: "10.0.0.5", Port: 443, App: "TLS.YouTube", Zone: "lan", Verdict: "allow", Text: "you", Limit: 2, Long: true}
 	if fa.filter != want || len(page.Sessions) != 2 || page.NextBefore != 999 {
 		t.Fatalf("filter = %+v page = %+v", fa.filter, page)
 	}

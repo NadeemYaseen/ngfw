@@ -23,4 +23,20 @@ INSERT INTO gencore.flows (ts, flow_start, flow_end, device_id, direction, ip_ve
 VALUES (now64(3), now64(3), now64(3), 'dev-1', 'rev', 4, 6, toIPv6('1.1.1.1'), toIPv6('192.168.1.10'), 443, 51000, 8, 9000, 'allow', 'TLS.Cloudflare', 'alice', 'vpp');
 SELECT user, IPv6NumToString(client_addr), sum(bytes) FROM gencore.user_stats_1m GROUP BY user, client_addr;
 "
+# client_traffic_1h: both directions attributed to the client, upload and download apart; the
+# history backfill in 006 adds nothing when the file is applied again (every upgrade does).
+docker exec $name clickhouse-client -n -q "
+SELECT IPv6NumToString(client_addr), sum(bytes_up), sum(bytes_down) FROM gencore.client_traffic_1h GROUP BY client_addr;"
+docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/006_client_traffic_1h.sql
+got=$(docker exec $name clickhouse-client -q "SELECT sum(bytes_up), sum(bytes_down) FROM gencore.client_traffic_1h WHERE client_addr = toIPv6('192.168.1.10')")
+[ "$got" = "$(printf '5000\t9000')" ] || { echo "client_traffic_1h: got '$got', want 5000 and 9000 once"; exit 1; }
+# Backfill: an appliance upgraded with 30 days of flows gets them, once (empty table first).
+docker exec $name clickhouse-client -n -q "
+INSERT INTO gencore.flows (ts, flow_start, flow_end, device_id, direction, ip_version, proto, src_addr, dst_addr, src_port, dst_port, packets, bytes, verdict, app, exporter)
+VALUES (now64(3) - INTERVAL 2 DAY, now64(3), now64(3), 'dev-1', 'rev', 4, 6, toIPv6('1.1.1.1'), toIPv6('192.168.1.11'), 443, 51000, 8, 7000, 'allow', 'TLS.Cloudflare', 'vpp');
+TRUNCATE TABLE gencore.client_traffic_1h;"
+docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/006_client_traffic_1h.sql
+docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/006_client_traffic_1h.sql
+got=$(docker exec $name clickhouse-client -q "SELECT sum(bytes_down) FROM gencore.client_traffic_1h WHERE client_addr = toIPv6('192.168.1.11')")
+[ "$got" = 7000 ] || { echo "client_traffic_1h backfill: got '$got', want 7000 once"; exit 1; }
 echo "ClickHouse schema OK"

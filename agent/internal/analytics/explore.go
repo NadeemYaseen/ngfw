@@ -23,6 +23,7 @@ type Filter struct {
 	User     string // exact user name stamped on the traffic (ADR-0055)
 	Limit    int    // default 100, max 1000
 	Before   int64  // unix ms cursor: rows strictly older than this
+	Long     bool   // also accept LongWindows: one client's history (sessions, alerts, detail)
 }
 
 var (
@@ -37,6 +38,9 @@ func (f Filter) params() (map[string]string, error) {
 		window = "24h"
 	}
 	minutes, ok := Windows[window]
+	if !ok && f.Long {
+		minutes, ok = LongWindows[window]
+	}
 	if !ok {
 		return nil, fmt.Errorf("%w %q", ErrBadWindow, window)
 	}

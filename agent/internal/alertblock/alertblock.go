@@ -1,4 +1,5 @@
-// Package alertblock turns IDS alerts into blocks in the data plane (IDS-12, ADR-0054).
+// Package alertblock turns IDS alerts into blocks in the data plane (IDS-12, ADR-0054), and
+// holds the operator's manual blocks of clients and users (ADR-0067).
 //
 // In copy mode Suricata can only alert. For an alert that an IPS profile's block policy matches,
 // the blocker asks gdpi to drop the rest of the flow and, when the profile says so, blocks the
@@ -57,6 +58,9 @@ type Options struct {
 	Now        func() time.Time
 	Rate       float64 // calls per second; 0 = DefaultRate
 	Burst      int     // 0 = DefaultBurst
+	// Logins returns where users are logged in now (RADIUS accounting, ADR-0050), for user
+	// blocks; nil: user blocks match no address.
+	Logins func() map[string][]netip.Addr
 }
 
 // AuditFunc records a block or an unblock in the audit log.
@@ -71,7 +75,25 @@ type Address struct {
 	Signature string     `json:"signature"`
 	SID       uint32     `json:"sid"`
 	Peer      string     `json:"peer,omitempty"` // the other address of the alert
+	// Manual blocks (ADR-0067): set by an operator; Until zero means until unblocked.
+	Manual bool   `json:"manual,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	By     string `json:"by,omitempty"`
 }
+
+// UserBlock is an operator's block of a user (ADR-0067): every address the user is logged in at
+// (identity sources) is blocked, including addresses of later logins.
+type UserBlock struct {
+	User      string       `json:"user"`
+	Since     time.Time    `json:"since"`
+	Until     time.Time    `json:"until,omitempty" jsonschema:"description=Zero: until unblocked"`
+	Reason    string       `json:"reason,omitempty"`
+	By        string       `json:"by,omitempty"`
+	Addresses []netip.Addr `json:"addresses" jsonschema:"description=Where the user is logged in now"`
+}
+
+// expired: a block with an end that has passed.
+func expired(until, now time.Time) bool { return !until.IsZero() && !now.Before(until) }
 
 // Flow is one flow an alert blocked.
 type Flow struct {
@@ -132,6 +154,7 @@ type Blocker struct {
 	mu      sync.Mutex
 	auditFn AuditFunc
 	addrs   map[netip.Addr]*Address
+	users   map[string]*UserBlock
 	recent  []Flow
 	seen    map[flowKey]time.Time
 	stats   Stats
@@ -161,7 +184,7 @@ func New(o Options) *Blocker {
 		o.Burst = DefaultBurst
 	}
 	b := &Blocker{o: o, log: o.Logger.With("component", "alertblock"), queue: make(chan alert, queueSize),
-		addrs: map[netip.Addr]*Address{}, seen: map[flowKey]time.Time{}, applied: map[netip.Addr]bool{}, tokens: float64(o.Burst)}
+		addrs: map[netip.Addr]*Address{}, users: map[string]*UserBlock{}, seen: map[flowKey]time.Time{}, applied: map[netip.Addr]bool{}, tokens: float64(o.Burst)}
 	b.mFlows = prometheus.NewCounter(prometheus.CounterOpts{Name: "gencore_alertblock_flows_blocked_total", Help: "Flows blocked in the data plane because of an IDS alert (ADR-0054)"})
 	b.mAddrs = prometheus.NewCounter(prometheus.CounterOpts{Name: "gencore_alertblock_addresses_blocked_total", Help: "Addresses blocked because of an IDS alert (ADR-0054)"})
 	b.mErrors = prometheus.NewCounter(prometheus.CounterOpts{Name: "gencore_alertblock_errors_total", Help: "Data-plane blocking calls that failed"})
@@ -423,7 +446,7 @@ func (b *Blocker) handle(ctx context.Context, a alert) {
 func (b *Blocker) blockAddr(ctx context.Context, vpp VPP, e Address) {
 	b.mu.Lock()
 	old, had := b.addrs[e.Addr]
-	if had && !e.Until.After(old.Until) {
+	if had && (old.Manual || !e.Until.After(old.Until)) {
 		b.mu.Unlock()
 		return
 	}
@@ -505,12 +528,19 @@ func (b *Blocker) gc(now time.Time) {
 func (b *Blocker) reconcile(ctx context.Context) {
 	now := b.o.Now()
 	b.gc(now)
-	var expired []Address
+	var expiredAddrs []Address
 	b.mu.Lock()
 	for a, e := range b.addrs {
-		if !now.Before(e.Until) {
-			expired = append(expired, *e)
+		if expired(e.Until, now) {
+			expiredAddrs = append(expiredAddrs, *e)
 			delete(b.addrs, a)
+		}
+	}
+	var expiredUsers []UserBlock
+	for u, e := range b.users {
+		if expired(e.Until, now) {
+			expiredUsers = append(expiredUsers, *e)
+			delete(b.users, u)
 		}
 	}
 	want := map[netip.Addr]bool{}
@@ -519,12 +549,23 @@ func (b *Blocker) reconcile(ctx context.Context) {
 	}
 	n := len(b.addrs)
 	b.mu.Unlock()
-	b.mActive.Set(float64(n))
-	for _, e := range expired {
-		b.log.Info("address block expired", "addr", e.Addr)
-		b.record("ids.unblock_address", e.Addr.String(), map[string]any{"reason": "expired", "since": e.Since, "profile": e.Profile})
+	for _, a := range b.userAddrs() {
+		want[a] = true
 	}
-	if len(expired) > 0 {
+	for _, e := range expiredUsers {
+		b.log.Info("user block expired", "user", e.User)
+		b.record("security.unblock_user", e.User, map[string]any{"reason": "expired", "since": e.Since})
+	}
+	b.mActive.Set(float64(n))
+	for _, e := range expiredAddrs {
+		b.log.Info("address block expired", "addr", e.Addr)
+		action := "ids.unblock_address"
+		if e.Manual {
+			action = "security.unblock_address"
+		}
+		b.record(action, e.Addr.String(), map[string]any{"reason": "expired", "since": e.Since, "profile": e.Profile})
+	}
+	if len(expiredAddrs) > 0 || len(expiredUsers) > 0 {
 		b.save()
 	}
 	vpp := b.vpp()
@@ -592,37 +633,187 @@ func (b *Blocker) Unblock(ctx context.Context, a netip.Addr) error {
 	return nil
 }
 
+// ErrOwnAddress refuses a manual block of one of the appliance's own addresses.
+var ErrOwnAddress = errors.New("the address is the appliance's own")
+
+// Block blocks an address by hand (ADR-0067): all its traffic through the data plane is
+// dropped, open connections included, whatever the policy allows, until unblocked or until
+// (zero: no end). It replaces an alert's block of the address.
+func (b *Blocker) Block(ctx context.Context, a netip.Addr, until time.Time, reason, by string) error {
+	a = a.Unmap()
+	if !a.Is4() || !a.IsGlobalUnicast() {
+		return errors.New("only a unicast IPv4 address can be blocked")
+	}
+	vpp := b.vpp()
+	if vpp != nil && slices.Contains(b.ownAddresses(ctx, vpp), a) {
+		return ErrOwnAddress
+	}
+	now := b.o.Now().UTC()
+	e := &Address{Addr: a, Since: now, Until: until.UTC(), Profile: "manual", Manual: true, Reason: reason, By: by}
+	if until.IsZero() {
+		e.Until = time.Time{}
+	}
+	b.mu.Lock()
+	if old, ok := b.addrs[a]; ok && old.Manual {
+		e.Since = old.Since
+	}
+	b.addrs[a] = e
+	n := len(b.addrs)
+	b.mu.Unlock()
+	b.mActive.Set(float64(n))
+	b.save()
+	b.log.Info("address blocked by hand", "addr", a, "until", e.Until, "by", by)
+	b.record("security.block_address", a.String(), e)
+	return b.apply(ctx, a)
+}
+
+// BlockUser blocks every address the user is logged in at, now and at later logins (applied
+// within the reconcile interval), until unblocked or until (zero: no end).
+func (b *Blocker) BlockUser(ctx context.Context, user string, until time.Time, reason, by string) error {
+	if user == "" {
+		return errors.New("a user name is required")
+	}
+	now := b.o.Now().UTC()
+	e := &UserBlock{User: user, Since: now, Until: until.UTC(), Reason: reason, By: by}
+	if until.IsZero() {
+		e.Until = time.Time{}
+	}
+	b.mu.Lock()
+	if old, ok := b.users[user]; ok {
+		e.Since = old.Since
+	}
+	b.users[user] = e
+	b.mu.Unlock()
+	b.save()
+	b.log.Info("user blocked by hand", "user", user, "until", e.Until, "by", by)
+	b.record("security.block_user", user, e)
+	for _, a := range b.loginsOf(user) {
+		if err := b.apply(ctx, a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// UnblockUser removes a user block; the user's addresses pass again unless blocked otherwise.
+func (b *Blocker) UnblockUser(ctx context.Context, user string) error {
+	b.mu.Lock()
+	_, ok := b.users[user]
+	delete(b.users, user)
+	b.mu.Unlock()
+	if !ok {
+		return ErrNotBlocked
+	}
+	b.save()
+	b.log.Info("user unblocked", "user", user)
+	b.reconcile(ctx)
+	return nil
+}
+
+// apply adds an address to gdpi's list now (the reconcile retries on failure).
+func (b *Blocker) apply(ctx context.Context, a netip.Addr) error {
+	vpp := b.vpp()
+	if vpp == nil {
+		return nil // applied when VPP is back
+	}
+	if err := vpp.AddrBlock(ctx, a, true); err != nil {
+		b.countError()
+		return err
+	}
+	b.mu.Lock()
+	b.applied[a] = true
+	b.mu.Unlock()
+	return nil
+}
+
+// loginsOf returns where the user is logged in now, IPv4 only, without the appliance's own.
+func (b *Blocker) loginsOf(user string) []netip.Addr {
+	if b.o.Logins == nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, a := range b.o.Logins()[user] {
+		if a = a.Unmap(); a.Is4() && a.IsGlobalUnicast() {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// userAddrs returns the addresses of every blocked user.
+func (b *Blocker) userAddrs() []netip.Addr {
+	b.mu.Lock()
+	users := make([]string, 0, len(b.users))
+	for u := range b.users {
+		users = append(users, u)
+	}
+	b.mu.Unlock()
+	var out []netip.Addr
+	for _, u := range users {
+		out = append(out, b.loginsOf(u)...)
+	}
+	return out
+}
+
 // Snapshot is the blocker's state for the API.
 type Snapshot struct {
-	Addresses []Address `json:"addresses"`
-	Flows     []Flow    `json:"flows"`
-	Stats     Stats     `json:"stats"`
+	Addresses []Address   `json:"addresses"`
+	Users     []UserBlock `json:"users"`
+	Flows     []Flow      `json:"flows"`
+	Stats     Stats       `json:"stats"`
 }
 
 // Snapshot returns the blocked addresses (soonest expiry first), the latest flow blocks (newest
 // first) and the counters.
 func (b *Blocker) Snapshot() Snapshot {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	s := Snapshot{Addresses: make([]Address, 0, len(b.addrs)), Flows: make([]Flow, 0, len(b.recent)), Stats: b.stats}
+	s := Snapshot{Addresses: make([]Address, 0, len(b.addrs)), Users: make([]UserBlock, 0, len(b.users)), Flows: make([]Flow, 0, len(b.recent)), Stats: b.stats}
 	for _, e := range b.addrs {
 		s.Addresses = append(s.Addresses, *e)
 	}
+	// Manual blocks first (newest first), then alert blocks by soonest expiry.
 	slices.SortFunc(s.Addresses, func(x, y Address) int {
-		if c := x.Until.Compare(y.Until); c != 0 {
+		if x.Manual != y.Manual {
+			if x.Manual {
+				return -1
+			}
+			return 1
+		}
+		if x.Manual {
+			if c := y.Since.Compare(x.Since); c != 0 {
+				return c
+			}
+		} else if c := x.Until.Compare(y.Until); c != 0 {
 			return c
 		}
 		return x.Addr.Compare(y.Addr)
 	})
+	for _, u := range b.users {
+		s.Users = append(s.Users, *u)
+	}
+	slices.SortFunc(s.Users, func(x, y UserBlock) int { return strings.Compare(x.User, y.User) })
 	for i := len(b.recent) - 1; i >= 0; i-- {
 		s.Flows = append(s.Flows, b.recent[i])
+	}
+	b.mu.Unlock()
+	if logins := b.o.Logins; logins != nil {
+		now := logins()
+		for i := range s.Users {
+			s.Users[i].Addresses = append([]netip.Addr{}, now[s.Users[i].User]...)
+		}
+	}
+	for i := range s.Users {
+		if s.Users[i].Addresses == nil {
+			s.Users[i].Addresses = []netip.Addr{}
+		}
 	}
 	return s
 }
 
 type stateFile struct {
-	Addresses []Address `json:"addresses"`
-	Flows     []Flow    `json:"flows,omitempty"`
+	Addresses []Address   `json:"addresses"`
+	Users     []UserBlock `json:"users,omitempty"`
+	Flows     []Flow      `json:"flows,omitempty"`
 }
 
 func (b *Blocker) load() {
@@ -646,6 +837,11 @@ func (b *Blocker) load() {
 			b.addrs[e.Addr] = &e
 		}
 	}
+	for _, u := range st.Users {
+		if u.User != "" {
+			b.users[u.User] = &u
+		}
+	}
 	b.recent = st.Flows
 	b.mActive.Set(float64(len(b.addrs)))
 }
@@ -658,6 +854,9 @@ func (b *Blocker) save() {
 	st := stateFile{Addresses: make([]Address, 0, len(b.addrs)), Flows: slices.Clone(b.recent)}
 	for _, e := range b.addrs {
 		st.Addresses = append(st.Addresses, *e)
+	}
+	for _, u := range b.users {
+		st.Users = append(st.Users, UserBlock{User: u.User, Since: u.Since, Until: u.Until, Reason: u.Reason, By: u.By})
 	}
 	b.mu.Unlock()
 	raw, err := json.MarshalIndent(st, "", "  ")

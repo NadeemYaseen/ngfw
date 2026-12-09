@@ -272,6 +272,13 @@ func run(args []string, stdout, stderr *os.File) int {
 			},
 			Config:    func() *appconfig.Config { c, _ := store.Running(); return c },
 			StateFile: filepath.Join(cfg.DataDir, "alertblock.json"), Logger: log, Registerer: hs.Prometheus(),
+			Logins: func() map[string][]netip.Addr {
+				m := map[string][]netip.Addr{}
+				for _, l := range logins.Logins() {
+					m[l.User] = append(m[l.User], l.IP)
+				}
+				return m
+			},
 		})
 		go func() { _ = blocker.Run(ctx) }()
 		// Alert-triggered capture (CAP-01, ADR-0060 §3) and what capd needs to know.
@@ -597,12 +604,45 @@ func (s blockSource) Blocks() api.BlocksInfo {
 	snap := s.b.Snapshot()
 	out := api.BlocksInfo{Addresses: make([]api.BlockedAddress, 0, len(snap.Addresses)), Flows: make([]api.BlockedFlow, 0, len(snap.Flows)), Stats: api.BlockStats(snap.Stats)}
 	for _, a := range snap.Addresses {
-		out.Addresses = append(out.Addresses, api.BlockedAddress{Addr: a.Addr.String(), Since: a.Since, Until: a.Until, Profile: a.Profile, Signature: a.Signature, SID: a.SID, Peer: a.Peer})
+		out.Addresses = append(out.Addresses, api.BlockedAddress{Addr: a.Addr.String(), Since: a.Since, Until: a.Until, Profile: a.Profile, Signature: a.Signature, SID: a.SID, Peer: a.Peer,
+			Manual: a.Manual, Reason: a.Reason, By: a.By})
+	}
+	out.Users = make([]api.BlockedUser, 0, len(snap.Users))
+	for _, u := range snap.Users {
+		bu := api.BlockedUser{User: u.User, Since: u.Since, Reason: u.Reason, By: u.By, Addresses: make([]string, 0, len(u.Addresses))}
+		if !u.Until.IsZero() {
+			until := u.Until
+			bu.Until = &until
+		}
+		for _, a := range u.Addresses {
+			bu.Addresses = append(bu.Addresses, a.String())
+		}
+		out.Users = append(out.Users, bu)
 	}
 	for _, f := range snap.Flows {
 		out.Flows = append(out.Flows, api.BlockedFlow(f))
 	}
 	return out
+}
+
+func (s blockSource) Block(ctx context.Context, a netip.Addr, until time.Time, reason, by string) error {
+	err := s.b.Block(ctx, a, until, reason, by)
+	if errors.Is(err, alertblock.ErrOwnAddress) {
+		return api.ErrOwnAddress
+	}
+	return err
+}
+
+func (s blockSource) BlockUser(ctx context.Context, user string, until time.Time, reason, by string) error {
+	return s.b.BlockUser(ctx, user, until, reason, by)
+}
+
+func (s blockSource) UnblockUser(ctx context.Context, user string) error {
+	err := s.b.UnblockUser(ctx, user)
+	if errors.Is(err, alertblock.ErrNotBlocked) {
+		return api.ErrNotBlocked
+	}
+	return err
 }
 
 func (s blockSource) Unblock(ctx context.Context, a netip.Addr) error {

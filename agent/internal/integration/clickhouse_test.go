@@ -237,6 +237,20 @@ func TestClientDetailQueries(t *testing.T) {
 	if len(d.Risks) != 1 || d.Risks[0].Risk != "TLS_MISSING_SNI" || len(d.JA4) != 1 || len(d.Timeline) == 0 {
 		t.Fatalf("risks/ja4/timeline: %+v %+v %+v", d.Risks, d.JA4, d.Timeline)
 	}
+	// A year: traffic from client_traffic_1h (migration 006), destinations from the flows kept.
+	y, err := ac.ClientDetail(ctx, "10.0.0.5", "365d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if y.BytesUp != 2000 || y.BytesDown != 90000 || y.Flows != 2 || len(y.Timeline) != 1 || y.DetailWindow != "30d" {
+		t.Fatalf("365d: %+v", y)
+	}
+	if len(y.Apps) != 1 || y.Apps[0].Bytes != 2000 || len(y.Destinations) != 1 || len(y.Monthly) != 1 || y.Monthly[0].Down != 90000 {
+		t.Fatalf("365d apps/destinations/monthly: %+v %+v %+v", y.Apps, y.Destinations, y.Monthly)
+	}
+	if _, err := ac.Clients(ctx, analytics.Filter{Window: "365d"}); err == nil {
+		t.Fatal("a long window accepted outside one client's history")
+	}
 	if _, err := ac.ClientDetail(ctx, "not-an-ip", "1h"); err == nil {
 		t.Fatal("bad ip accepted")
 	}

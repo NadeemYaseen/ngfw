@@ -279,3 +279,73 @@ func TestRateLimit(t *testing.T) {
 		t.Fatalf("6 tokens with burst 3 at 1000/s took %v", d)
 	}
 }
+
+func TestManualAddressBlock(t *testing.T) {
+	cfg := config(appconfig.IPSProfile{Name: "guard", Mode: "ids", Block: appconfig.AlertBlock{OnSeverity: 1, Address: "source", AddressMinutes: 10}})
+	h := newHarness(t, cfg)
+	ctx := context.Background()
+	if err := h.b.Block(ctx, wanAddr, time.Time{}, "", "admin"); err != ErrOwnAddress {
+		t.Fatalf("own address: %v", err)
+	}
+	if err := h.b.Block(ctx, netip.MustParseAddr("2001:db8::1"), time.Time{}, "", "admin"); err == nil {
+		t.Fatal("IPv6 accepted")
+	}
+	if err := h.b.Block(ctx, client, time.Time{}, "abuse", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if !h.vpp.addrs[client] {
+		t.Fatal("not applied at once")
+	}
+	// An alert on the client does not shorten the block to the profile's 10 minutes.
+	h.vpp.flows[fk(client, server, 50000, 443)] = 0
+	h.alert(ev(client, server, 50000, 443, 1, "x"))
+	h.now = h.now.Add(365 * 24 * time.Hour)
+	h.b.reconcile(ctx)
+	s := h.b.Snapshot()
+	if len(s.Addresses) != 1 || !s.Addresses[0].Manual || s.Addresses[0].Reason != "abuse" || !h.vpp.addrs[client] {
+		t.Fatalf("manual block without end not kept: %+v", s.Addresses)
+	}
+	// With an end: expires.
+	if err := h.b.Block(ctx, client, h.now.Add(time.Hour), "abuse", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	h.now = h.now.Add(2 * time.Hour)
+	h.b.reconcile(ctx)
+	if h.vpp.addrs[client] || !slices.Contains(h.audits, "security.unblock_address "+client.String()) {
+		t.Fatalf("timed block not expired: %v %v", h.vpp.addrs, h.audits)
+	}
+}
+
+func TestUserBlockFollowsLogins(t *testing.T) {
+	h := newHarness(t, config())
+	ctx := context.Background()
+	logins := map[string][]netip.Addr{"bob": {client}}
+	h.b.o.Logins = func() map[string][]netip.Addr { return logins }
+	if err := h.b.BlockUser(ctx, "bob", time.Time{}, "", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if !h.vpp.addrs[client] {
+		t.Fatal("logged-in address not blocked at once")
+	}
+	// bob moves to another address: the reconcile follows.
+	other := netip.MustParseAddr("192.168.1.77")
+	logins = map[string][]netip.Addr{"bob": {other}}
+	h.b.reconcile(ctx)
+	if h.vpp.addrs[client] || !h.vpp.addrs[other] {
+		t.Fatalf("not following the login: %v", h.vpp.addrs)
+	}
+	if s := h.b.Snapshot(); len(s.Users) != 1 || len(s.Users[0].Addresses) != 1 || s.Users[0].Addresses[0] != other {
+		t.Fatalf("snapshot: %+v", s.Users)
+	}
+	// Kept across restarts.
+	b2 := New(Options{VPP: func() VPP { return h.vpp }, StateFile: h.b.o.StateFile, Now: func() time.Time { return h.now }})
+	if len(b2.Snapshot().Users) != 1 {
+		t.Fatal("user block not kept")
+	}
+	if err := h.b.UnblockUser(ctx, "bob"); err != nil || h.vpp.addrs[other] {
+		t.Fatalf("unblock: %v %v", err, h.vpp.addrs)
+	}
+	if err := h.b.UnblockUser(ctx, "bob"); err != ErrNotBlocked {
+		t.Fatalf("second unblock: %v", err)
+	}
+}
