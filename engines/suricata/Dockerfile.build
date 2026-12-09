@@ -29,6 +29,18 @@ RUN set -e; out=/out; mkdir -p $out; ver=$(/stage/usr/bin/suricata -V | grep -o 
     mkdir -p /stage/usr/share/doc/gencore-suricata; cp COPYING /stage/usr/share/doc/gencore-suricata/GPL-2.0; \
     printf 'Upstream: Suricata %s (OISF), unmodified\nSource: %s\nSHA-256: %s\nLicense: GPL-2.0-only\n' \
       "$ver" "$SURICATA_TARBALL" "$SURICATA_SHA256" > /stage/usr/share/doc/gencore-suricata/copyright; \
+    # The Rust crates the tarball vendors are compiled into the binary; their notices go with it
+    # (DOC-02). Every vendored crate is listed, built for this platform or not.
+    { echo "Rust crates vendored by Suricata $ver (rust/vendor of the source tarball), with their licences."; \
+      for d in rust/vendor/*/; do \
+        n=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$d/Cargo.toml" | head -1); \
+        v=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$d/Cargo.toml" | head -1); \
+        l=$(sed -n 's/^license *= *"\(.*\)"/\1/p' "$d/Cargo.toml" | head -1); \
+        printf '\n==== %s %s (%s)\n' "$n" "$v" "${l:-see files}"; \
+        found=0; for f in "$d"LICENSE* "$d"COPYING* "$d"NOTICE*; do if [ -f "$f" ]; then found=1; printf '\n-- %s\n' "${f##*/}"; cat "$f"; fi; done; \
+        if [ $found = 0 ]; then a=$(awk '/^authors *=/{f=1} f{printf "%s", $0; if (/\]/) exit}' "$d/Cargo.toml" | sed 's/^authors *= *//'); \
+          printf '\nThe crate ships no licence file. Licence (Cargo.toml): %s. Authors: %s. The licence texts are those of the SPDX identifiers above, as elsewhere in this file.\n' "${l:-not stated}" "${a:-not stated}"; fi; \
+      done; } > /stage/usr/share/doc/gencore-suricata/rust-crates.txt; \
     # DPDK loads its drivers at runtime: the memif PMD (the gsteer transport, IDS-03) and the ring
     # mempool driver (packet pools fail with EINVAL without it) are listed explicitly, they are not
     # link dependencies.

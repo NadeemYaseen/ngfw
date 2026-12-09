@@ -227,6 +227,16 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-09 — DOC-02 third-party notices (Claude)
+
+- `tools/notices` builds THIRD-PARTY-NOTICES.txt for the bundle; CI runs it on every push. Found
+  on the way: VPP's .debs statically contain DPDK 26.07 (register said 25.11), ipsec-mb,
+  quicly/picotls, libxdp/libbpf and rdma-core 64.0; their notices were nowhere. Register
+  corrected. The UI had no DB-IP attribution (CC BY requires it): System › About now.
+- GPL/LGPL: written source offer (3 years) for Suricata and nDPI. A downloadable source archive
+  per release would be the stronger form; not done.
+- Suricata package now carries its 215 vendored Rust crates' notices (rust-crates.txt).
+
 ### 2026-12-09 — SEC-08 checklist (Claude)
 
 - `docs/security/network-service-checklist.md`: eight items, with a status table for every

@@ -164,6 +164,8 @@ func (s *Server) routeTable() []Route {
 		// --- system / audit / events ----------------------------------------------------------
 		{Method: http.MethodGet, Path: "/api/v1/system/version", OperationID: "system.version", Tag: tagSystem, Permission: PermSystemRead,
 			Summary: "Agent build information", Response: version.Info{}, Handler: s.handleVersion},
+		{Method: http.MethodGet, Path: "/api/v1/system/notices", OperationID: "system.notices", Tag: tagSystem, Permission: PermSystemRead,
+			Summary: "Third-party software notices of the installed release (text/plain)", Handler: s.handleNotices},
 		{Method: http.MethodGet, Path: "/api/v1/system/health", OperationID: "system.health", Tag: tagSystem, Permission: PermSystemRead,
 			Summary: "Readiness checks (vpp, config, ...)", Response: HealthResponse{}, Handler: s.handleHealth},
 		{Method: http.MethodGet, Path: "/api/v1/system/dataplane", OperationID: "system.dataplane", Tag: tagSystem, Permission: PermSystemRead,

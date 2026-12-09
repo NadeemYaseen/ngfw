@@ -49,6 +49,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm build
+      # DOC-02: the bundle's third-party notices build, so a dependency with an unknown or
+      # disallowed licence fails here, not at release time.
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: true }
+      - name: third-party notices
+        working-directory: .
+        run: go run ./tools/notices -out "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt"
   clickhouse-schema:
     runs-on: ubuntu-latest
     steps:

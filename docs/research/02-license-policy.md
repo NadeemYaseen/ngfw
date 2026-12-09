@@ -25,8 +25,11 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | Component | Version target | SPDX | Integration | Status |
 |---|---|---|---|---|
 | FD.io VPP | 26.06 (track 26.10) | Apache-2.0 | core of gencore-dp; our plugins link against it | approved |
-| DPDK | 25.11 (as bundled by VPP 26.02+) | BSD-3-Clause | VPP driver backend | approved |
-| rdma-core | 60.x | (BSD-2 OR GPL-2.0) dual | VPP rdma plugin (Mellanox) | approved (BSD option) |
+| DPDK | 26.07 (as VPP 26.10 builds it, `build/external/packages/dpdk.mk`) | BSD-3-Clause | VPP driver backend, statically in `dpdk_plugin.so` | approved |
+| rdma-core | 64.0 (as VPP 26.10 builds it) | (Linux-OpenIB/BSD OR GPL-2.0) dual | VPP rdma plugin and DPDK mlx drivers (Mellanox), static | approved (BSD option) |
+| Intel IPsec Multi-Buffer (intel-ipsec-mb) | 2.0.2 (as VPP 26.10 builds it) | BSD-3-Clause | static in VPP's `ipsecmb` crypto engine and DPDK's crypto drivers | approved |
+| quicly (vpp-quic fork) and picotls | 0.1.6-vpp | MIT | static in VPP's QUIC/TLS plugins (shipped in vpp-plugin-core, not loaded: plugins.allowlist) | approved |
+| libxdp (xdp-tools) and libbpf | 1.5.5 | (LGPL-2.1 OR BSD-2-Clause) dual | static in VPP's af_xdp plugin (loaded: plugins.allowlist) | approved (BSD option) |
 | nDPI (libndpi) | **5.0 only** (ADR-0031) | LGPL-3.0-or-later | **dynamic link** from gdpi plugin; 6.x excluded: its TLS/QUIC/DNS/DHCP dissectors are ntop dual-licensed (for-profit use needs a commercial licence) | approved with constraint |
 | vpp-ndpi (reference code) | git (2026) | Apache-2.0 | code may be borrowed with NOTICE attribution | approved as reference |
 | sfw (justindthomas) | git | LGPL-3.0 OR GPL-3.0 | **reference only**, no code copy | reference only |

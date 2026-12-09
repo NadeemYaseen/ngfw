@@ -189,7 +189,9 @@ if [ "$mode" = upgrade ]; then
     etc/systemd/system/kea-dhcp4-server.service.d etc/systemd/system/unbound.service.d \
     etc/systemd/system/frr.service.d etc/clickhouse-server/config.d/gencore.xml usr/lib/gencore \
     etc/default/grub.d/90-gencore-isolation.cfg etc/sysctl.d/80-vpp.conf \
-    etc/systemd/system/gencore-hugepages.service etc/systemd/system/gencore-capd.service; do
+    etc/systemd/system/gencore-hugepages.service etc/systemd/system/gencore-capd.service \
+    etc/systemd/system/gencore-capd.service.d etc/systemd/resolved.conf.d/10-gencore.conf \
+    usr/share/doc/gencore; do
     if [ -e "/$f" ]; then keep+=("$f"); else absent+=("$f"); fi
   done
   for f in /etc/systemd/system/gencore-*.service /etc/systemd/system/gencore-*.timer; do
@@ -556,6 +558,8 @@ fi
 
 # --- the agent -----------------------------------------------------------------------------
 [ "$firstboot" = 1 ] || install -m 0755 "$here/bin/gencore-agent" /usr/local/bin/gencore-agent
+# Third-party notices (DOC-02); System › About shows them.
+[ "$firstboot" = 1 ] || install -D -m 0644 "$here/THIRD-PARTY-NOTICES.txt" /usr/share/doc/gencore/THIRD-PARTY-NOTICES.txt
 install -d -m 0750 "$STATE" /etc/gencore
 install -d -m 0755 /var/lib/gencore/suricata/rules
 [ -f /var/lib/gencore/suricata/rules/local.rules ] || : > /var/lib/gencore/suricata/rules/local.rules

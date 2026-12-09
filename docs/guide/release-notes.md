@@ -68,6 +68,8 @@ Built on master after the next release's content was frozen; it ships once it is
   accounting from its clients. Until now an Internet host could, for example, open a TCP
   connection to the BGP port. The installer adds the `nftables` package for this.
 - **The management network no longer answers LLMNR or mDNS name queries.**
+- **System › About** shows the version and the third-party notices (also in the bundle as
+  `THIRD-PARTY-NOTICES.txt`), with the source code offer for the GPL and LGPL components.
 - **The capture writer, the GeoIP update and the filter loader run sandboxed**: no privileges,
   a read-only system apart from their own directory, and for the capture writer no network.
 

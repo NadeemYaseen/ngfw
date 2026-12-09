@@ -1,0 +1,114 @@
+{
+  "_comment": "Third-party code Gencore builds into the packages of a release bundle (DOC-02). Go modules and the web UI's npm packages are found by tools/notices itself. Keep versions in step with dataplane/VERSIONS and VPP's build/external/packages/*.mk; texts/ holds each upstream licence file as fetched at that tag.",
+  "components": [
+    {
+      "name": "FD.io VPP",
+      "version": "26.10",
+      "license": "Apache-2.0",
+      "packages": ["vpp", "libvppinfra", "vpp-plugin-core", "vpp-plugin-dpdk", "vpp-crypto-engines", "vpp-drivers"],
+      "source": "https://github.com/FDio/vpp (tag v26.10)",
+      "modified": "Modified by Gencore (fixes carried as patches on the upstream tag).",
+      "copyright": "Copyright (c) Cisco and/or its affiliates and the other FD.io VPP contributors, as named in the source files.",
+      "texts": ["vpp.LICENSE"]
+    },
+    {
+      "name": "DPDK",
+      "version": "26.07",
+      "license": "BSD-3-Clause",
+      "packages": ["vpp-plugin-dpdk"],
+      "source": "https://fast.dpdk.org/rel/dpdk-26.07.tar.xz (as VPP 26.10 builds it)",
+      "copyright": "Copyright (c) Intel Corporation and the other DPDK contributors, as named in the source files' SPDX headers.",
+      "texts": ["dpdk.bsd-3-clause.txt"]
+    },
+    {
+      "name": "Intel IPsec Multi-Buffer library (intel-ipsec-mb)",
+      "version": "2.0.2",
+      "license": "BSD-3-Clause",
+      "packages": ["vpp-crypto-engines", "vpp-plugin-dpdk"],
+      "source": "https://github.com/intel/intel-ipsec-mb (tag v2.0.2)",
+      "texts": ["intel-ipsec-mb.LICENSE"]
+    },
+    {
+      "name": "quicly",
+      "version": "0.1.6-vpp",
+      "license": "MIT",
+      "packages": ["vpp-plugin-core"],
+      "source": "https://github.com/vpp-quic/quicly (release v0.1.6-vpp)",
+      "texts": ["quicly.LICENSE"]
+    },
+    {
+      "name": "picotls (as vendored by quicly 0.1.6-vpp; core and OpenSSL binding only)",
+      "version": "0.1.6-vpp",
+      "license": "MIT",
+      "packages": ["vpp-plugin-core"],
+      "source": "https://github.com/h2o/picotls",
+      "texts": ["picotls.LICENSE"]
+    },
+    {
+      "name": "libxdp (xdp-tools)",
+      "version": "1.5.5",
+      "license": "BSD-2-Clause",
+      "license_note": "Dual-licensed LGPL-2.1 OR BSD-2-Clause; used under BSD-2-Clause.",
+      "packages": ["vpp-plugin-core"],
+      "source": "https://github.com/xdp-project/xdp-tools (tag v1.5.5)",
+      "copyright": "Copyright (c) the xdp-tools contributors, as named in the source files.",
+      "texts": ["xdp-tools.LICENSE", "xdp-tools.BSD-2-Clause"]
+    },
+    {
+      "name": "libbpf (as vendored by xdp-tools 1.5.5)",
+      "version": "xdp-tools 1.5.5",
+      "license": "BSD-2-Clause",
+      "license_note": "Dual-licensed LGPL-2.1 OR BSD-2-Clause; used under BSD-2-Clause.",
+      "packages": ["vpp-plugin-core"],
+      "source": "https://github.com/libbpf/libbpf",
+      "copyright": "Copyright (c) the libbpf contributors, as named in the source files.",
+      "texts": ["libbpf.LICENSE.BSD-2-Clause"]
+    },
+    {
+      "name": "rdma-core",
+      "version": "64.0",
+      "license": "Linux-OpenIB",
+      "license_note": "Dual-licensed GPL-2.0 OR the OpenIB.org BSD licence (some files BSD as in COPYING.BSD_FB); used under the BSD options.",
+      "packages": ["vpp-plugin-core", "vpp-plugin-dpdk"],
+      "source": "https://github.com/linux-rdma/rdma-core (tag v64.0)",
+      "texts": ["rdma-core.COPYING.md", "rdma-core.COPYING.BSD_MIT", "rdma-core.COPYING.BSD_FB"]
+    },
+    {
+      "name": "nDPI",
+      "version": "5.0",
+      "license": "LGPL-3.0-or-later",
+      "packages": ["gencore-libndpi"],
+      "source": "https://github.com/ntop/nDPI (tag 5.0, commit 375f99ef9fb4999d778b57bbeece171b3fa9fba6)",
+      "modified": "Unmodified. Gencore software links to it dynamically; you may replace the library with a modified version.",
+      "offer": true,
+      "texts": ["ndpi.COPYING", "gpl-3.0.txt"]
+    },
+    {
+      "name": "Suricata",
+      "version": "8.0.8",
+      "license": "GPL-2.0-only",
+      "packages": ["gencore-suricata"],
+      "source": "https://www.openinfosecfoundation.org/download/suricata-8.0.8.tar.gz (SHA-256 bb56bbaeb4da81b4c90e61148f93b789ea924412207388bc9cba0a7ac6a24a8f)",
+      "modified": "Unmodified; runs as a separate program. The notices of the Rust crates compiled into it are in /usr/share/doc/gencore-suricata/rust-crates.txt.",
+      "offer": true,
+      "texts": ["suricata.COPYING"]
+    }
+  ],
+  "data": [
+    {
+      "name": "IP geolocation by DB-IP (https://db-ip.com)",
+      "license": "CC-BY-4.0",
+      "note": "Downloaded by the appliance (System › GeoIP); used for country objects and flow enrichment."
+    },
+    {
+      "name": "Emerging Threats Open rules (Proofpoint)",
+      "license": "BSD-3-Clause, some rules GPL-2.0",
+      "note": "Downloaded by the appliance when configured (Policy › IDS rule feeds offers it); each rule keeps its licence header."
+    },
+    {
+      "name": "abuse.ch feeds (URLhaus, ThreatFox, SSLBL, Feodo Tracker)",
+      "license": "CC0-1.0",
+      "note": "Downloaded by the appliance when configured."
+    }
+  ]
+}

@@ -17,6 +17,7 @@ const SECTIONS: Array<{ to: string; key: MessageKey; perm?: string; end?: boolea
   { to: '/system/central', key: 'system.central' },
   { to: '/system/updates', key: 'system.updates' },
   { to: '/system/support', key: 'system.support' },
+  { to: '/system/about', key: 'system.about' },
 ]
 
 /** System area: secondary navigation + routed sections (UI-02). */

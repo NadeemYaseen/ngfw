@@ -4376,6 +4376,33 @@
         "x-gencore-permission": "system:read"
       }
     },
+    "/api/v1/system/notices": {
+      "get": {
+        "operationId": "system.notices",
+        "summary": "Third-party software notices of the installed release (text/plain)",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    },
     "/api/v1/system/notifications/test": {
       "post": {
         "operationId": "notifications.test",

@@ -135,6 +135,8 @@ export const config = {
 
 export const system = {
   version: () => api<BuildInfo>(`${base}/system/version`),
+  /** Third-party notices as text, opened in a new tab (the session cookie authenticates GETs). */
+  noticesUrl: `${base}/system/notices`,
   health: () => api<HealthResponse>(`${base}/system/health`),
   dataplane: () => api<DataplaneSnapshot>(`${base}/system/dataplane`),
   dataplaneRates: (after: number) =>

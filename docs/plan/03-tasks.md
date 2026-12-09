@@ -264,7 +264,7 @@ Owner column is filled when staffing is known.
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
 | DOC-01 | Docs site (static, versioned): admin guide, API reference (generated), release notes, HCL. 2026-11-26: administrator guide `docs/guide/admin-guide.md` (install, configure, track connections, operate; 27 screenshots from the real UI, HTML/PDF renderings) and installer `tools/install/` (install.sh, install.conf.example, bundle.sh), validated by a clean install on the KVM lab appliance | 1 | M | AGT-06 | doing |
-| DOC-02 | Third-party notices/NOTICE file generation from dependency register; About page attribution | 1 | S | INF-04 | todo |
+| DOC-02 | Third-party notices/NOTICE file generation from dependency register; About page attribution. 2026-12-09: `tools/notices` writes THIRD-PARTY-NOTICES.txt into the bundle from components.json (what we build into packages: VPP, DPDK, ipsec-mb, quicly, picotls, libxdp, libbpf, rdma-core, nDPI, Suricata, with upstream licence texts at the pinned tags), the Go modules and standard library in the agent, and the UI's npm packages; unknown or disallowed licences fail the build and CI; GPL/LGPL written source offer; Suricata's package lists its vendored Rust crates' notices; installed to /usr/share/doc/gencore, served at /api/v1/system/notices, System › About (with the DB-IP CC BY credit) | 1 | S | INF-04 | done |
 | DOC-03 | Datasheet, architecture whitepaper, competitive positioning | 3 | M | PERF-02 | todo |
 | DOC-04 | Entitlement/licensing system for Gencore product (offline-capable license files, feature flags) | 4 | M | CEN-05 | todo |
 | DOC-05 | Support processes: tiers, SLA, support bundle intake, knowledge base | 4 | S | OS-08 | todo |

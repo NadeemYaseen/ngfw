@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +36,26 @@ type AuditVerifyResponse struct {
 
 func (s *Server) handleVersion(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
 	return version.Get(), nil
+}
+
+// DefaultNoticesFile is where the installer puts the bundle's third-party notices.
+const DefaultNoticesFile = "/usr/share/doc/gencore/THIRD-PARTY-NOTICES.txt"
+
+// handleNotices serves the third-party notices of the installed release (DOC-02).
+func (s *Server) handleNotices(w http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
+	path := s.opts.NoticesFile
+	if path == "" {
+		path = DefaultNoticesFile
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errf(http.StatusNotFound, "system.no_notices", "the third-party notices are not installed (%s)", path)
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b)
+	return responded, nil
 }
 
 func (s *Server) handleHealth(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {

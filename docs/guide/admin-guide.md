@@ -1335,6 +1335,14 @@ kept in `/var/lib/gencore-agent.failed-<time>` for support.
 
 ![Diagnostics: ping and packet capture](img/32-diagnostics.png)
 
+### 10.8 About: version and third-party licences
+
+**System › About** shows the release and build, and opens the third-party notices: the licence
+and notice of every open-source component in the appliance, and how to get the source code of
+its GPL and LGPL parts (Suricata, nDPI). The same file is in the bundle
+(`THIRD-PARTY-NOTICES.txt`) and on the appliance in `/usr/share/doc/gencore/`. IP geolocation
+data is by DB-IP, under CC BY 4.0.
+
 ## 11. Troubleshooting
 
 | Symptom | Check |

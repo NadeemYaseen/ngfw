@@ -77,6 +77,9 @@ type Options struct {
 	Analytics AnalyticsSource
 	// DeviceID identifies the appliance in support bundles.
 	DeviceID string
+	// NoticesFile is the bundle's third-party notices (DOC-02); default
+	// /usr/share/doc/gencore/THIRD-PARTY-NOTICES.txt.
+	NoticesFile string
 	// EngineRoot prefixes engine config paths read into support bundles (default "/").
 	EngineRoot string
 	// HWRoot is the sysfs/procfs root for hardware detection (default "/").

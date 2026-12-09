@@ -30,6 +30,8 @@ echo "building the web UI and the agent"
   -ldflags "-s -w -X github.com/gencore/ngfw/agent/internal/version.Version=$ver" \
   -o "$b/bin/gencore-agent" ./agent/cmd/gencore-agent)
 
+# Third-party notices of everything above (DOC-02); stops on a licence the policy does not allow.
+(cd "$repo" && go run ./tools/notices -out "$b/THIRD-PARTY-NOTICES.txt")
 cp "$repo"/central/migrations/clickhouse/*.sql "$b"/clickhouse/schema/
 cp "$repo"/tools/install/install.sh "$repo"/tools/install/install.conf.example "$b"/
 cp "$repo"/engines/pppoe/pppoe-hook "$b"/
