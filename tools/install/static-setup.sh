@@ -74,7 +74,7 @@ if [ -d /etc/apparmor.d/local ]; then
 fi
 
 # --- the agent's units ----------------------------------------------------------------------
-for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer gencore-dp-filter.service; do
+for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer gencore-dp-filter.service gencore-mgmt-filter.service; do
   install -m 0644 "$src/units/$u" /etc/systemd/system/$u
 done
 # capd may write only its captures directory (ADR-0069). The unit names the installer's data_dir;
@@ -92,6 +92,8 @@ fi
 # The data-plane namespace filter (ADR-0068): loaded at boot once the agent has rendered it.
 install -d -m 0755 /etc/gencore/nftables
 systemctl enable gencore-dp-filter.service >/dev/null 2>&1 || true
+# The host's own services (ADR-0070): loaded early at boot once the agent has rendered it.
+systemctl enable gencore-mgmt-filter.service >/dev/null 2>&1 || true
 
 # --- management network: no name broadcasting -------------------------------------------------
 # systemd-resolved answers LLMNR (port 5355) and mDNS on every link by default: a name-spoofing and

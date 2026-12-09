@@ -28,6 +28,10 @@ WAN_GATEWAY=203.0.113.1      # the ISP's router (leave empty with dhcp)
 # the Internet over HTTPS: the installer downloads packages, ClickHouse, attack rules and country
 # data through it (the WAN port is not working until the installation is done).
 MGMT_LISTEN=:443
+# on: the server answers only the web UI/API, SSH (on sshd's ports) and the host services set in
+# System › Management access; everything else addressed to it is dropped (ADR-0070). off: for a
+# server that runs other services the firewall does not know about.
+MGMT_FILTER=on
 
 # --- Connection history (ClickHouse) ---
 # local: installed on this server (needs 16 GB RAM or more in total)

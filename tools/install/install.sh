@@ -93,6 +93,7 @@ TIMEZONE=${TIMEZONE:-UTC}
 DNS_SERVERS=${DNS_SERVERS:-}
 NTP_SERVERS=${NTP_SERVERS:-pool.ntp.org}
 MGMT_LISTEN=${MGMT_LISTEN:-:443}
+MGMT_FILTER=${MGMT_FILTER:-on}
 CLICKHOUSE=${CLICKHOUSE:-local}
 CLICKHOUSE_MEMORY_RATIO=${CLICKHOUSE_MEMORY_RATIO:-0.25}
 IPS_MODE=${IPS_MODE:-ids}
@@ -564,12 +565,22 @@ install -d -m 0750 "$STATE" /etc/gencore
 install -d -m 0755 /var/lib/gencore/suricata/rules
 [ -f /var/lib/gencore/suricata/rules/local.rules ] || : > /var/lib/gencore/suricata/rules/local.rules
 renderers=false; [ "$ids" = 1 ] && renderers=true
+# The management filter (ADR-0070) keeps the host's SSH reachable: its ports as sshd has them.
+# No SSH server: none ([0]). sshd present but not readable: 22.
+case "$MGMT_FILTER" in on|off) ;; *) die "MGMT_FILTER must be on or off, not $MGMT_FILTER" ;; esac
+if command -v sshd >/dev/null 2>&1; then
+  ssh_ports=$(sshd -T 2>/dev/null | awk '$1 == "port" && $2 ~ /^[0-9]+$/ {print $2}
+    $1 == "listenaddress" {n = split($2, a, ":"); if (a[n] ~ /^[0-9]+$/) print a[n]}' | sort -un | paste -sd, -)
+  ssh_ports=${ssh_ports:-22}
+else
+  ssh_ports=0
+fi
 python3 - > /etc/gencore/agent.json <<EOF
 import json
 cfg = {
   "data_dir": "$STATE", "listen_addr": "127.0.0.1:9090", "log_format": "text",
   "vpp": {"api_socket": "/run/vpp/api.sock", "stats_socket": "/run/vpp/stats.sock"},
-  "api": {"listen_addr": "$MGMT_LISTEN"},
+  "api": {"listen_addr": "$MGMT_LISTEN", "host_filter": "$MGMT_FILTER", "ssh_ports": [$ssh_ports]},
   "dataplane": {"enabled": True, "netns": "dataplane",
                 "ports": {n: {"device": n} for n in ["lan", "wan"] + (["dmz"] if "$DMZ_PCI" else [])},
                 # Flow records leave the data plane after FLOW_ACTIVE for long connections and
@@ -708,7 +719,7 @@ fi
 umask 077
 {
   echo "# Settings of the Gencore installation ($new_version, $(date -u +%Y-%m-%d)); used by install.sh --upgrade."
-  for v in HOSTNAME_FW TIMEZONE DNS_SERVERS NTP_SERVERS MGMT_LISTEN CLICKHOUSE CLICKHOUSE_MEMORY_RATIO IPS_MODE ET_OPEN \
+  for v in HOSTNAME_FW TIMEZONE DNS_SERVERS NTP_SERVERS MGMT_LISTEN MGMT_FILTER CLICKHOUSE CLICKHOUSE_MEMORY_RATIO IPS_MODE ET_OPEN \
     FLOW_RETENTION_DAYS SESSION_RETENTION_DAYS NAT_RETENTION_DAYS FLOW_ACTIVE FLOW_IDLE HUGEPAGES VPP_WORKERS CPU_ISOLATION \
     LAN_PCI WAN_PCI DMZ_PCI LAN_ADDRESS WAN_ADDRESS WAN_GATEWAY DMZ_ADDRESS; do
     printf '%s=%q\n' "$v" "${!v}"

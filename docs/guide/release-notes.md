@@ -67,6 +67,11 @@ Built on master after the next release's content was frozen; it ships once it is
   4.4): DNS and DHCP on their interfaces, BGP and BFD from the configured neighbours, RADIUS
   accounting from its clients. Until now an Internet host could, for example, open a TCP
   connection to the BGP port. The installer adds the `nftables` package for this.
+- **The server answers only the web interface, the API, SSH and the services you list**
+  (guide 4.5, System › Management access). **Upgrade note:** if you run other services on the
+  firewall server (a monitoring agent, SNMP), add them under System › Management access before
+  upgrading, or set `MGMT_FILTER=off` in `install.conf`. The management networks you set there
+  now limit SSH as well as the web interface.
 - **The management network no longer answers LLMNR or mDNS name queries.**
 - **System › About** shows the version and the third-party notices (also in the bundle as
   `THIRD-PARTY-NOTICES.txt`), with the source code offer for the GPL and LGPL components.

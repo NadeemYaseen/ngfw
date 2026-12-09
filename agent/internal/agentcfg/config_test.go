@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -164,5 +165,32 @@ func TestTelemetryValidation(t *testing.T) {
 	}
 	if cfg.Telemetry.ClickHouseURL != "https://central.example:8443" {
 		t.Fatalf("env override not applied: %+v", cfg.Telemetry)
+	}
+}
+
+func TestHostFilterPorts(t *testing.T) {
+	for _, c := range []struct {
+		listen   string
+		disabled bool
+		ssh      []int
+		api      uint16
+		sshWant  []uint16
+	}{
+		{":443", false, nil, 443, []uint16{22}},
+		{"0.0.0.0:8443", false, []int{2222, 22}, 8443, []uint16{2222, 22}},
+		{"127.0.0.1:443", false, []int{0}, 0, nil},
+		{":443", true, nil, 0, []uint16{22}},
+	} {
+		cfg := Default()
+		cfg.API.ListenAddr, cfg.API.Disabled, cfg.API.SSHPorts = c.listen, c.disabled, c.ssh
+		api, ssh := cfg.HostFilterPorts()
+		if api != c.api || !slices.Equal(ssh, c.sshWant) {
+			t.Errorf("%+v: api %d ssh %v", c, api, ssh)
+		}
+	}
+	cfg := Default()
+	cfg.API.HostFilter = "maybe"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "host_filter") {
+		t.Errorf("host_filter maybe: %v", err)
 	}
 }

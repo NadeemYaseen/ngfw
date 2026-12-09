@@ -427,6 +427,28 @@ as soon as it runs, and a service you remove is closed first. The management int
 API, SSH) is on the management network only and never on the data networks. A support bundle
 (10.6) includes the rules and how many packets they dropped.
 
+### 4.5 Management access: who can reach the appliance itself
+
+The server the appliance runs on answers only:
+- the web interface and API;
+- SSH, on the ports its SSH server uses;
+- the other services you list under **System › Management access**.
+
+Everything else addressed to the server is dropped. Outgoing connections (updates, DNS, time,
+mail) are not affected.
+
+- **Management networks**: only these networks reach the web interface, the API and SSH, for
+  example `192.0.2.0/24` for the IT network. Empty means any address that can reach the
+  management network.
+- **Other services on the host**: a monitoring agent or anything else you run on the server,
+  with its protocol and ports, and optionally the addresses allowed to reach it.
+- **Commit with Commit-confirmed** (section 5) when you change these. If the new list does not
+  include the address you work from, you cannot confirm, and the appliance goes back by itself.
+- On a server that runs services the firewall cannot know about, the filter can be turned off:
+  `MGMT_FILTER=off` in `install.conf`, then `install.sh --upgrade`.
+- If you change the SSH port, run `install.sh --upgrade` so the filter learns it, or add the new
+  port as a host service first.
+
 ## 5. How configuration changes work
 
 Changes are not applied one by one. Every edit goes into a **candidate** configuration; you

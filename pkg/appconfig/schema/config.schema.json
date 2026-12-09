@@ -28,6 +28,13 @@
         "require_admin_mfa": {
           "type": "boolean",
           "description": "Admins must use a TOTP second factor; admins without one can only enrol"
+        },
+        "host_services": {
+          "items": {
+            "$ref": "#/$defs/HostService"
+          },
+          "type": "array",
+          "description": "Other services on the appliance host that stay reachable (the API and SSH are already); everything else addressed to the host is dropped"
         }
       },
       "additionalProperties": false,
@@ -836,6 +843,42 @@
       },
       "additionalProperties": false,
       "type": "object"
+    },
+    "HostService": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "udp"
+          ]
+        },
+        "ports": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "sources": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Source prefixes allowed; empty = system.api.allowed_cidrs, or any when that is empty"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "protocol",
+        "ports"
+      ]
     },
     "IPSProfile": {
       "properties": {

@@ -1229,6 +1229,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 		return nil, err
 	}
 	frr := render.FRR{}
+	apiPort, sshPorts := cfg.HostFilterPorts()
 	// Kea (_kea) and Unbound (unbound) keep their state in their packages' directories, which
 	// Debian's AppArmor profiles allow.
 	kea := render.Kea{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns}
@@ -1239,6 +1240,8 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 			// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
 			// listed here; one that is not is unreachable.
 			render.DPFilter{Services: []render.Exposer{frr, kea, unbound}, IPFIXInterface: vpprender.ExportHostIf},
+			// The host's own services (ADR-0070).
+			render.MgmtFilter{Off: cfg.API.HostFilter == "off", APIPort: apiPort, SSHPorts: sshPorts},
 			frr,
 			kea,
 			unbound,

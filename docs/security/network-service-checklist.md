@@ -37,7 +37,7 @@ OpenVPN (DP-20).
 
 | Service | 1 Threat model | 2 Reach | 3 Privilege | 4 Bounded | 5 Fuzzed | 6 Text | 7 Logged | 8 Refusals |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Management API (agent, 443) | ✓ agent TB1 | management network only (the data networks are in another namespace); optional `allowed_cidrs`; ✗ nftables on the management interface (SEC-04 rest) | ✗ agent root (ADR-0069 steps A, B) | ✓ login rate limit per source, lockout, upload caps | ✓ authn, config store, backup | ✓ | ✓ audit log | ✓ authz matrix tests |
+| Management API (agent, 443) | ✓ agent TB1 | management network only (the data networks are in another namespace); host filter with `allowed_cidrs` for the API and SSH (ADR-0070) | ✗ agent root (ADR-0069 steps A, B) | ✓ login rate limit per source, lockout, upload caps | ✓ authn, config store, backup | ✓ | ✓ audit log | ✓ authz matrix tests |
 | RADIUS accounting (agent, UDP 1813) | ✓ agent TB6 | ✓ from its clients only | ✗ agent root (steps A, B) | ✓ shared secret first; 262,144 logins, refusals logged | ✓ `FuzzHandle` (signed inputs) | ✓ control characters stripped; constant-time authenticator | ✓ logins in the identity list; refusals at debug | ✓ unknown client, wrong secret, malformed |
 | IPFIX collector (agent, UDP 4739) | ✓ agent TB4 | ✓ internal link from VPP only | ✗ agent root (steps A, B) | ✓ bounded decoder | ✓ ipfix | ✓ | – internal | ✓ |
 | capd (packets in captures) | ✓ ADR-0060 | – no listener | ✓ full profile, no network | ✓ daily and disk limits | ✓ `FuzzFlowOf` | – | ✓ | – |

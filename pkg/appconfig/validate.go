@@ -206,6 +206,28 @@ func (v *validator) system() {
 			v.err(ptr("system", "api", "allowed_cidrs", i), "sys.api_cidr", "%q is not a CIDR prefix", c)
 		}
 	}
+	for i, h := range s.API.HostServices {
+		hp := ptr("system", "api", "host_services", i)
+		if !reName.MatchString(h.Name) {
+			v.err(hp+"/name", "sys.host_service_name", "name %q: letters, digits, _ and -", h.Name)
+		}
+		if h.Protocol != "tcp" && h.Protocol != "udp" {
+			v.err(hp+"/protocol", "sys.host_service_proto", "protocol must be tcp or udp")
+		}
+		if len(h.Ports) == 0 {
+			v.err(hp+"/ports", "sys.host_service_port", "at least one port")
+		}
+		for _, port := range h.Ports {
+			if port < 1 || port > 65535 {
+				v.err(hp+"/ports", "sys.host_service_port", "port %d out of range", port)
+			}
+		}
+		for j, c := range h.Sources {
+			if _, err := netip.ParsePrefix(c); err != nil {
+				v.err(ptr("system", "api", "host_services", i, "sources", j), "sys.host_service_source", "%q is not a CIDR prefix", c)
+			}
+		}
+	}
 	if s.API.TLSCert != "" && !reSecretRef.MatchString(s.API.TLSCert) {
 		v.err(p+"/api/tls_cert", "sys.secret_ref", "tls_cert must be a secret:// reference")
 	}

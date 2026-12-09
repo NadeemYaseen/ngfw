@@ -136,6 +136,17 @@ type API struct {
 	// RequireAdminMFA forces admins to enrol a TOTP authenticator: until they do, their sessions
 	// can only reach the enrolment endpoints.
 	RequireAdminMFA bool `json:"require_admin_mfa,omitempty" jsonschema:"description=Admins must use a TOTP second factor; admins without one can only enrol"`
+	// HostServices are other services on the appliance's host that the management filter keeps
+	// open (ADR-0070), e.g. a monitoring agent; the API and SSH are open already.
+	HostServices []HostService `json:"host_services,omitempty" jsonschema:"description=Other services on the appliance host that stay reachable (the API and SSH are already); everything else addressed to the host is dropped"`
+}
+
+// HostService is a service on the appliance host reachable through the management filter.
+type HostService struct {
+	Name     string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
+	Protocol string   `json:"protocol" jsonschema:"required,enum=tcp,enum=udp"`
+	Ports    []int    `json:"ports" jsonschema:"required,minItems=1"`
+	Sources  []string `json:"sources,omitempty" jsonschema:"description=Source prefixes allowed; empty = system.api.allowed_cidrs\\, or any when that is empty"`
 }
 
 // Logging configures remote log forwarding.

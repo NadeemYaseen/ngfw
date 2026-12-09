@@ -227,6 +227,16 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-09 — SEC-04: management filter on the host (Claude)
+
+- ADR-0070: the host namespace now default-deny too (table inet gencore-mgmt): API and SSH
+  (ports from `sshd -T`, written by the installer) limited by system.api.allowed_cidrs, host
+  services, DHCP client replies. System › Management access edits both lists, with the
+  commit-confirmed warning. `MGMT_FILTER=off` opt-out. Kernel test passes; the shared nft writer
+  now serves both filters.
+- Upgrade note in the release notes: services the customer runs on the server must be listed.
+- Lab after the soak: port scan WAN/LAN/management, lockout recovery with commit-confirmed.
+
 ### 2026-12-09 — DOC-02 third-party notices (Claude)
 
 - `tools/notices` builds THIRD-PARTY-NOTICES.txt for the bundle; CI runs it on every push. Found

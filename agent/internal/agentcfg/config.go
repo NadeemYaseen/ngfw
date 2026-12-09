@@ -15,6 +15,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -69,6 +70,12 @@ type API struct {
 	TLSKeyFile  string `json:"tls_key_file"`
 	// InsecureHTTP serves plaintext HTTP; only accepted for loopback listen addresses.
 	InsecureHTTP bool `json:"insecure_http"`
+	// HostFilter "off" turns off the filter of the host's own services (ADR-0070), for hosts
+	// that run services the configuration cannot know; "" or "on" keeps it.
+	HostFilter string `json:"host_filter"`
+	// SSHPorts are the host's SSH ports the filter keeps open (the installer reads sshd's);
+	// empty means 22. [0] means none.
+	SSHPorts []int `json:"ssh_ports"`
 	// SessionTTL is the default absolute session lifetime; system.api.session_ttl overrides it.
 	SessionTTL Duration `json:"session_ttl"`
 	// IdleTimeout ends sessions after inactivity (0 disables).
@@ -354,6 +361,29 @@ func isLoopbackListen(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// HostFilterPorts are the ports the management filter keeps open for the API and SSH
+// (ADR-0070): the API's port unless it is disabled or listens on loopback only, and the SSH
+// ports (22 when unset, none for [0]).
+func (c *Config) HostFilterPorts() (api uint16, ssh []uint16) {
+	if !c.API.Disabled && !isLoopbackListen(c.API.ListenAddr) {
+		if _, p, err := net.SplitHostPort(c.API.ListenAddr); err == nil {
+			if n, err := strconv.Atoi(p); err == nil && n > 0 && n < 65536 {
+				api = uint16(n)
+			}
+		}
+	}
+	switch {
+	case len(c.API.SSHPorts) == 0:
+		ssh = []uint16{22}
+	case len(c.API.SSHPorts) == 1 && c.API.SSHPorts[0] == 0:
+	default:
+		for _, p := range c.API.SSHPorts {
+			ssh = append(ssh, uint16(p))
+		}
+	}
+	return api, ssh
+}
+
 // Validate checks the configuration for consistency.
 func (c *Config) Validate() error {
 	var errs []error
@@ -416,6 +446,16 @@ func (c *Config) Validate() error {
 		}
 		if c.API.InsecureHTTP && !isLoopbackListen(c.API.ListenAddr) {
 			errs = append(errs, fmt.Errorf("api.insecure_http is only allowed with a loopback api.listen_addr, got %q", c.API.ListenAddr))
+		}
+		switch c.API.HostFilter {
+		case "", "on", "off":
+		default:
+			errs = append(errs, fmt.Errorf("api.host_filter must be on or off, got %q", c.API.HostFilter))
+		}
+		for _, p := range c.API.SSHPorts {
+			if p < 0 || p > 65535 || (p == 0 && len(c.API.SSHPorts) > 1) {
+				errs = append(errs, fmt.Errorf("api.ssh_ports: %d is not a port ([0] alone means none)", p))
+			}
 		}
 		if (c.API.TLSCertFile == "") != (c.API.TLSKeyFile == "") {
 			errs = append(errs, errors.New("api.tls_cert_file and api.tls_key_file must be set together"))

@@ -101,7 +101,13 @@ func TestSystemChecks(t *testing.T) {
 	c.System.AdminUsers = []AdminUser{{Name: "ops", Role: RoleOperator, PasswordHash: "plain"}}
 	c.System.API.AllowedCIDRs = []string{"10.0.0.0"}
 	c.System.Logging.Remote = []SyslogTarget{{Address: "nohost", Protocol: "sctp"}}
+	c.System.API.HostServices = []HostService{{Name: "bad name", Protocol: "icmp", Ports: []int{0}, Sources: []string{"x"}}, {Name: "ok", Protocol: "tcp"}}
 	ps := Validate(c)
+	mustHave(t, ps, "sys.host_service_name", "/system/api/host_services/0/name")
+	mustHave(t, ps, "sys.host_service_proto", "/system/api/host_services/0/protocol")
+	mustHave(t, ps, "sys.host_service_port", "/system/api/host_services/0/ports")
+	mustHave(t, ps, "sys.host_service_source", "/system/api/host_services/0/sources/0")
+	mustHave(t, ps, "sys.host_service_port", "/system/api/host_services/1/ports")
 	mustHave(t, ps, "sys.hostname", "/system/hostname")
 	mustHave(t, ps, "sys.timezone", "/system/timezone")
 	mustHave(t, ps, "sys.no_admin", "/system/admin_users")
