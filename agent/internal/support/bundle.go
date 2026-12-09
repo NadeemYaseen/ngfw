@@ -265,5 +265,9 @@ func Commands(run Runner) []Item {
 		CommandItem("vpp/show-buffers.txt", run, "vppctl", "show", "buffers"),
 		CommandItem("system/df.txt", run, "df", "-h"),
 		CommandItem("system/ip-addr.txt", run, "ip", "-br", "addr"),
+		// The data-plane namespace filter with its counters (ADR-0068), and what listens there.
+		CommandItem("dataplane/nft-ruleset.txt", run, "ip", "netns", "exec", "dataplane", "nft", "list", "ruleset"),
+		CommandItem("dataplane/listeners.txt", run, "ip", "netns", "exec", "dataplane", "ss", "-lntupH"),
+		CommandItem("logs/gencore-dp-filter.log", run, "journalctl", "-u", "gencore-dp-filter", "-n", "200", "--no-pager", "-o", "short-iso"),
 	}
 }

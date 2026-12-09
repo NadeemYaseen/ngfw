@@ -1228,13 +1228,20 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 	if err != nil {
 		return nil, err
 	}
+	frr := render.FRR{}
+	// Kea (_kea) and Unbound (unbound) keep their state in their packages' directories, which
+	// Debian's AppArmor profiles allow.
+	kea := render.Kea{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns}
+	unbound := render.Unbound{RPZDir: "/var/lib/unbound/rpz"}
 	return render.New(render.Options{
 		Engines: []render.Engine{
-			render.FRR{},
-			// Kea (_kea) and Unbound (unbound) keep their state in their packages' directories, which
-			// Debian's AppArmor profiles allow.
-			render.Kea{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns},
-			render.Unbound{RPZDir: "/var/lib/unbound/rpz"},
+			// First: a service that is added is reachable when it starts, one that is removed is
+			// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
+			// listed here; one that is not is unreachable.
+			render.DPFilter{Services: []render.Exposer{frr, kea, unbound}, IPFIXInterface: vpprender.ExportHostIf},
+			frr,
+			kea,
+			unbound,
 			// pppd dials on the control tap the VPP renderer creates (ADR-0051).
 			render.PPPoE{Device: vpprender.PPPoEHostIf},
 			// IPsec is negotiated by VPP's IKEv2 plugin (ADR-0042); the strongSwan renderer is kept

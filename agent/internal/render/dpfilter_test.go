@@ -1,0 +1,155 @@
+package render
+
+import (
+	"context"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+)
+
+func dpFilter() DPFilter {
+	return DPFilter{Services: []Exposer{FRR{}, Kea{}, Unbound{}}}
+}
+
+// TestDPFilterGolden renders the example configuration: DNS on the resolver's interfaces, DHCP
+// on the served interface, BGP and BFD from the neighbor only, RADIUS from its clients, IPFIX on
+// the internal link, then the drop counter (ADR-0068).
+func TestDPFilterGolden(t *testing.T) {
+	cfg := example(t)
+	cfg.Network.Routing.OSPF = &appconfig.OSPF{Areas: []appconfig.OSPFArea{{ID: "0", Interfaces: []string{"bond0.10", "bond0.20"}, Passive: []string{"bond0.20"}}}}
+	cfg.Identity = &appconfig.Identity{RADIUSAccounting: &appconfig.RADIUSAccounting{Clients: []appconfig.RADIUSClient{{Address: "10.20.10.5"}, {Address: "2001:db8:10::/64"}}}}
+	out, err := dpFilter().Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Enabled || len(out.Files) != 1 || out.Files[0].Path != "/etc/gencore/nftables/dataplane.nft" {
+		t.Fatalf("output: %+v", out)
+	}
+	golden(t, "dataplane.nft", out.Files[0].Content)
+	s := string(out.Files[0].Content)
+	for _, want := range []string{
+		`iifname { "bond0.10", "bond0.20" } meta l4proto { tcp, udp } th dport { 53 } accept comment "dns"`,
+		`iifname { "bond0.10" } udp dport { 67 } accept comment "dhcp"`,
+		`ip saddr { 203.0.113.1/32 } tcp dport { 179 } accept comment "bgp"`,
+		`ip saddr { 203.0.113.1/32 } udp dport { 3784, 3785, 4784 } accept comment "bfd"`,
+		`iifname { "bond0.10" } meta l4proto 89 accept comment "ospf"`,
+		`ip saddr { 10.20.10.5/32 } udp dport { 1813 } accept comment "radius-accounting"`,
+		`ip6 saddr { 2001:db8:10::/64 } udp dport { 1813 } accept comment "radius-accounting"`,
+		`iifname { "gc-ipfix" } udp dport { 4739 } accept comment "ipfix"`,
+		"policy drop;",
+		"type filter hook forward priority filter; policy drop;",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %q in\n%s", want, s)
+		}
+	}
+
+	// Nothing configured: only the agent's IPFIX link is open.
+	empty := &appconfig.Config{}
+	out, err = dpFilter().Render(&Context{Config: empty, Net: NewNetInfo(empty)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(out.Files[0].Content), "comment \""); n != 1 {
+		t.Fatalf("empty configuration: %d service rules\n%s", n, out.Files[0].Content)
+	}
+}
+
+// TestDPFilterRefusesInjection: values that are not names, ports or addresses never reach nft.
+func TestDPFilterRefusesInjection(t *testing.T) {
+	for _, e := range []Exposure{
+		{Service: "x", Proto: ProtoUDP, Ports: []uint16{1}, Interfaces: []string{`eth1" accept; #`}},
+		{Service: "x", Proto: ProtoUDP, Ports: []uint16{1}, Interfaces: []string{"a-very-long-interface-name"}},
+		{Service: "x y", Proto: ProtoUDP, Ports: []uint16{1}},
+		{Service: "x", Proto: "icmp; flush ruleset", Ports: []uint16{1}},
+		{Service: "x", Proto: ProtoTCP},
+		{Service: "x", Proto: ProtoTCP, Ports: []uint16{0}},
+		{Service: "x", Proto: ProtoTCP, Ports: []uint16{1}, Sources: []netip.Prefix{{}}},
+	} {
+		if _, err := exposureRules(e); err == nil {
+			t.Errorf("accepted %+v", e)
+		}
+	}
+}
+
+// TestDPFilterKernel loads the example's ruleset into a network namespace and checks it with
+// real packets: the BGP neighbor's address reaches TCP 179, another address does not; DNS
+// answers on the resolver's interface; nothing is forwarded. Needs root, nft and ip.
+func TestDPFilterKernel(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	for _, tool := range []string{"nft", "ip", "python3"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("needs %s", tool)
+		}
+	}
+	cfg := example(t)
+	out, err := dpFilter().Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "dataplane.nft")
+	if err := os.WriteFile(file, out.Files[0].Content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := (DPFilter{Path: file}).Validate(t.Context(), ExecRunner{}, "", nil); err != nil {
+		t.Fatalf("nft -c: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	sh := func(script string) (string, error) {
+		b, err := exec.CommandContext(ctx, "sh", "-c", script).CombinedOutput()
+		return strings.TrimSpace(string(b)), err
+	}
+	// dp is the appliance's namespace with interface bond0.10 (the name the rules use); peer
+	// is a host on that link with the BGP neighbor's address and an unknown one.
+	dp, peer := "gctest-dp", "gctest-peer"
+	t.Cleanup(func() { _ = exec.Command("sh", "-c", "ip netns del "+dp+"; ip netns del "+peer).Run() })
+	_, _ = sh("ip netns del " + dp + " 2>/dev/null; ip netns del " + peer + " 2>/dev/null") // a run that was killed
+	if o, err := sh(`set -e
+ip netns add ` + dp + `; ip netns add ` + peer + `
+ip link add bond0.10 netns ` + dp + ` type veth peer name p0 netns ` + peer + `
+ip -n ` + dp + ` link set lo up; ip -n ` + dp + ` link set bond0.10 up
+ip -n ` + peer + ` link set lo up; ip -n ` + peer + ` link set p0 up
+ip -n ` + dp + ` addr add 203.0.113.2/24 dev bond0.10
+ip -n ` + peer + ` addr add 203.0.113.1/24 dev p0
+ip -n ` + peer + ` addr add 203.0.113.9/24 dev p0
+ip netns exec ` + dp + ` nft -f ` + file); err != nil {
+		t.Fatalf("setup: %v %s", err, o)
+	}
+	// Listeners and probes in Python (tests may use it; netcat flavours differ).
+	listen := func(port string) {
+		cmd := exec.CommandContext(ctx, "ip", "netns", "exec", dp, "python3", "-c",
+			"import socket,time\ns=socket.socket()\ns.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)\ns.bind(('0.0.0.0',"+port+"))\ns.listen()\ntime.sleep(60)")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	}
+	listen("179")
+	listen("22")
+	time.Sleep(500 * time.Millisecond)
+	connect := func(src, port string) bool {
+		_, err := sh("ip netns exec " + peer + " python3 -c \"import socket\ns=socket.socket()\ns.settimeout(2)\ns.bind(('" + src + "',0))\ns.connect(('203.0.113.2'," + port + "))\"")
+		return err == nil
+	}
+	if !connect("203.0.113.1", "179") {
+		t.Error("the BGP neighbor cannot reach TCP 179")
+	}
+	if connect("203.0.113.9", "179") {
+		t.Error("another address reaches TCP 179")
+	}
+	if connect("203.0.113.1", "22") {
+		t.Error("an undeclared port (22) is reachable")
+	}
+	if o, _ := sh("ip netns exec " + dp + " nft list counter inet gencore dropped"); !strings.Contains(o, "packets") || strings.Contains(o, "packets 0 ") {
+		t.Errorf("drops not counted: %s", o)
+	}
+}

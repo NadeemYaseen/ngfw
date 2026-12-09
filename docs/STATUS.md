@@ -227,6 +227,18 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-09 — M1 security baseline: data-plane namespace filter (Claude)
+
+- Found: the VPP ACL passes everything to the appliance's addresses (port forwards need it), and
+  the data-plane namespace had no filter; BGP's TCP port answered any source. ADR-0068: default
+  deny there, built from what each engine declares (render.Exposer), applied first on commit,
+  `nft -c` validated, unit gencore-dp-filter at boot. nftables registered (GPL-2.0, process).
+- Kernel test with two namespaces passes; the full live suite passes with the filter loaded in
+  the dev VPP's namespace. Support bundle has the ruleset and listeners. LLMNR/mDNS off on the
+  management network.
+- Next in this lane: OS-06 service sandboxing, then SEC-08 checklist, DOC-02. Lab: port scan of
+  WAN/LAN after the soak.
+
 ### 2026-12-09 — DP-16 queues built (Claude)
 
 - gdpi API 0.9.0: queue table (LPM on the initiator, max 65,536 prefixes), `show gdpi queues`,

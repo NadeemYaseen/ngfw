@@ -63,6 +63,11 @@ Built on master after the next release's content was frozen; it ships once it is
   routers. The most specific queue applies: a single PC's queue overrides its LAN's. The page
   shows each queue's clients now with their speed; a client's page shows its queue. A rule's
   bandwidth profile still applies on top (guide 7.3).
+- **The appliance answers on its data networks only for the services you configured** (guide
+  4.4): DNS and DHCP on their interfaces, BGP and BFD from the configured neighbours, RADIUS
+  accounting from its clients. Until now an Internet host could, for example, open a TCP
+  connection to the BGP port. The installer adds the `nftables` package for this.
+- **The management network no longer answers LLMNR or mDNS name queries.**
 
 ## 0.0.2 (December 2026)
 

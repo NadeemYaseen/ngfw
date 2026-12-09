@@ -15,5 +15,9 @@ disable gencore-suricata.service
 disable gencore-agent.service
 disable gencore-capd.service
 enable gencore-geoip-update.timer
+# Loads the data-plane namespace filter at boot once it exists (ADR-0068).
+enable gencore-dp-filter.service
+# Debian's own ruleset in the root namespace is not used.
+disable nftables.service
 enable systemd-networkd.service
 enable systemd-resolved.service

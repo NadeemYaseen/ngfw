@@ -1,0 +1,19 @@
+# The default-deny filter of the appliance's services in the data-plane namespace (ADR-0068).
+# The agent renders the ruleset on every commit and reloads this unit; at boot it is loaded once
+# VPP has created the namespace. A VPP restart keeps the namespace, and the filter with it.
+[Unit]
+Description=Gencore data-plane namespace filter (ADR-0068)
+After=vpp.service
+Before=kea-dhcp4-server.service unbound.service frr.service gencore-pppoe.service
+ConditionPathExists=/etc/gencore/nftables/dataplane.nft
+ConditionPathExists=/run/netns/dataplane
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+NetworkNamespacePath=/run/netns/dataplane
+ExecStart=/usr/sbin/nft -f /etc/gencore/nftables/dataplane.nft
+ExecReload=/usr/sbin/nft -f /etc/gencore/nftables/dataplane.nft
+
+[Install]
+WantedBy=multi-user.target

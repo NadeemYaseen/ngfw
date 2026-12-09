@@ -406,6 +406,27 @@ a person's login, for example a monitoring system reading the health status or a
 
 ![Users](img/24-users.png)
 
+### 4.4 What the networks can reach on the appliance
+
+On the data networks (LAN, WAN, DMZ and so on), the appliance answers only for the services you
+configured, and only where you configured them. Everything else addressed to the appliance is
+dropped:
+
+| Service | Reachable from |
+| --- | --- |
+| DNS resolver (6.3) | the interfaces under *Listen on* |
+| DHCP server (6.3) | the interfaces of its subnets |
+| BGP and BFD (6.2) | the configured neighbours' addresses only |
+| OSPF (6.2) | the area's interfaces (not the passive ones) |
+| RADIUS accounting (7.3, *Rules for users and groups*) | the configured RADIUS clients only |
+| Port forwards (7.4), WireGuard and IPsec (6.4) | as configured; the data plane handles them |
+| Ping | every network |
+
+The list is built from the configuration on every commit, so a service you add is reachable
+as soon as it runs, and a service you remove is closed first. The management interface (web UI,
+API, SSH) is on the management network only and never on the data networks. A support bundle
+(10.6) includes the rules and how many packets they dropped.
+
 ## 5. How configuration changes work
 
 Changes are not applied one by one. Every edit goes into a **candidate** configuration; you

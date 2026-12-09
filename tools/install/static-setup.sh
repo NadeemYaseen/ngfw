@@ -74,9 +74,19 @@ if [ -d /etc/apparmor.d/local ]; then
 fi
 
 # --- the agent's units ----------------------------------------------------------------------
-for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer; do
+for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer gencore-dp-filter.service; do
   install -m 0644 "$src/units/$u" /etc/systemd/system/$u
 done
+# The data-plane namespace filter (ADR-0068): loaded at boot once the agent has rendered it.
+install -d -m 0755 /etc/gencore/nftables
+systemctl enable gencore-dp-filter.service >/dev/null 2>&1 || true
+
+# --- management network: no name broadcasting -------------------------------------------------
+# systemd-resolved answers LLMNR (port 5355) and mDNS on every link by default: a name-spoofing and
+# information-leak vector on the management network, and nothing the appliance needs (SEC-04).
+mkdir -p /etc/systemd/resolved.conf.d
+printf '[Resolve]\nLLMNR=no\nMulticastDNS=no\n' > /etc/systemd/resolved.conf.d/10-gencore.conf
+[ $offline = 1 ] || systemctl try-restart systemd-resolved.service >/dev/null 2>&1 || true
 
 # --- state directories ----------------------------------------------------------------------
 cat > /usr/lib/tmpfiles.d/gencore.conf <<'EOF'
