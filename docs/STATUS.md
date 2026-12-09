@@ -245,10 +245,12 @@ the rest need the lab appliance after the re-soak.
   latest sessions. Block a client or user by hand (ADR-0067, gdpi address list): client page
   and Clients › Blocked.
 - Customer feature lists planned: DP-18 to DP-21, FW-13 to FW-15, DPI-09/10, TEL-14/15.
-- Priorities aligned (03-tasks.md, "Delivery sequence (2026-12-09)"): release 0.0.3 with the
-  lab checks first, then the security baseline, then queues and MAC objects, the network user
-  directory (new AGT-13), PPPoE server and ISP module, feeds and URL categories, multi-WAN,
-  access control, reports, remote-access VPNs, TLS inspection last. New SEC-08 (hardening of
+- Delivery plan of record: docs/plan/11-delivery-plan.md. The roadmap's milestones (M1 0.1 to
+  M4 1.0) stay the backbone; each customer request is embedded in the phase its components
+  belong to (M1: multi-WAN, MAC objects, IKEv2; M2: queues, URL categories, web activity,
+  user directory, PPPoE server, ISP module; M3: reports, ARP/loop alerts, captive portal,
+  OpenVPN; 5+: TLS inspection). Two lanes (data plane, management) in phase order; customer
+  drops every 4–6 weeks. New tasks AGT-13 (network user directory) and SEC-08 (hardening of
   services facing network users). DP-16 work in progress is stashed (`git stash list`).
 - Whole live suite passes on the dev VPP with the new gdpi (2 workers).
 

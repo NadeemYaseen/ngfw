@@ -95,6 +95,10 @@ Status:
     NOTICE generation (DOC-02);
   - the remaining UI forms (BGP/OSPF, VPN, application objects, schedules).
 
+Customer requests embedded (2026-12-09, [11-delivery-plan.md](11-delivery-plan.md)): DP-18
+multi-WAN (with DP-06), FW-13 MAC objects, DP-15/DP-19 IKEv2 remote access, SEC-08 hardening of
+services facing network users.
+
 ## Phase 2 — NGFW Core (months 5–9) → "0.5"
 
 - gdpi plugin (nDPI): app/category/SNI/JA4/risk; app-based rules & rate limits; DPI IEs in IPFIX.
@@ -130,6 +134,9 @@ Status:
   - VPP plugin tests (QA-02);
   - PERF-03..05.
 
+Customer requests embedded (2026-12-09): DP-16 Queues, DPI-09 URL categories, TEL-14 web
+activity, AGT-13 network user directory, DP-17 PPPoE server, DP-21 ISP management.
+
 ## Phase 3 — Intelligence, Forensics, HA (months 9–13) → "0.9 beta"
 
 - gcap + capd: policy and alert-triggered capture, pcap index, UI search/download, retention.
@@ -159,6 +166,9 @@ Status:
   - cloud images (OS-09) and datasheet (DOC-03);
   - the design-partner beta.
 
+Customer requests embedded (2026-12-09): TEL-15 reports and retention, FW-14 ARP/loop alerts,
+FW-15 access control and captive portal (moved here from Phase 5+), DP-20 OpenVPN server.
+
 ## Phase 4 — Gencore Session Engine, Performance, GA (months 13–18) → "1.0 GA"
 
 - gfw stage 2 on SFDP: unified session table, ALGs, session limits/DoS, per-session logging, HA session sync; conformance suite parity; cut-over.
@@ -172,7 +182,7 @@ DOC-04, DOC-05.
 
 ## Phase 5+ — Differentiators (post-GA)
 
-TLS inspection (forward proxy), AV/file control (ClamAV as separate process), URL categorization engine, SD-WAN steering, identity agents/captive portal, ML encrypted-traffic analytics, DPU/SmartNIC offload, Terraform provider, MSSP multi-tenancy, certifications (ICSA Labs firewall, Common Criteria NDcPP readiness).
+TLS inspection (forward proxy, DPI-10), AV/file control (ClamAV as separate process), URL categorization engine beyond DPI-09, SD-WAN steering, identity agents, ML encrypted-traffic analytics, DPU/SmartNIC offload, Terraform provider, MSSP multi-tenancy, certifications (ICSA Labs firewall, Common Criteria NDcPP readiness).
 
 ## Milestone summary
 

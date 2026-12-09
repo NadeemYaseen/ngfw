@@ -314,42 +314,22 @@ Rules for ordering:
 | OS-01..03 GencoreOS image and A/B updates; OS-04 installer ISO | The software edition's tuning and profiles (OS-11) are reused |
 | UI-10 end-to-end tests, QA-02 plugin tests | Wave A features in place |
 
-### Delivery sequence (2026-12-09): customer feature lists aligned
+### Delivery sequence (2026-12-09): customer feature lists embedded in the roadmap
 
-Releases, gates, risks and the definition of done: [11-delivery-plan.md](11-delivery-plan.md).
+The order is the roadmap's (M1 0.1 → M2 0.5 → M3 0.9 → M4 1.0). The customer's requests of
+2026-12-08/09 are embedded in the phase their components belong to, not inserted ahead of it.
+The milestones, lanes, customer drops and the place of each request are in
+[11-delivery-plan.md](11-delivery-plan.md) §4–§6. In short:
 
-Supersedes the order of waves A and B above (they stay as the record). Inputs: the open tasks,
-the customer's requests of 2026-12-08/09 and their two feature lists (tasks DP-16..21, FW-13..15,
-DPI-09/10, TEL-14/15, AGT-13, SEC-08). The rules above still apply; three more:
-
-5. **Shared foundations before the features that need them**: the network user directory
-   (AGT-13), the signed feed pipeline (ENG-05), policy routing (DP-06) and appliance services
-   through tunnels (DP-15) are built once, not per feature.
-6. **No new service that faces network users ships without SEC-08** (threat model, sandbox,
-   limits, fuzzing, zone reachability).
-7. **Validation debt is paid before breadth**: what is "built; lab check open" is checked and
-   released before the next wave starts, so the customer's site never runs untested code.
-
-| Step | Work | Why in this place | Prerequisites |
-| --- | --- | --- | --- |
-| 1 | **Release 0.0.3**: soak verdict (PERF-05); lab checks of DP-08, DP-12, IDS-12, CAP-01..04, TEL-13, FW-12, DP-13, FW-03 hairpin, ADR-0064/0065/0067 features; CI VPP build with patches 0002, 0003, 0006; fresh install and upgrade from the site's hand-patched 0.0.2 on a VMware-like VM (QA-04); release process (09) | The site runs 0.0.2 with hand patches; everything built since is untested in the lab | soak ends 2026-12-10 |
-| 2 | **Security baseline**: SEC-04 rest (punt filters, nftables in the LCP namespace), OS-06 service sandboxing, SEC-08 checklist, DOC-02 notices | Step 4 adds services that LAN users reach; the baseline comes first | – |
-| 3 | **DP-16 Queues** (ADR-0066 §1) | The customer's first ask; builds on DP-08 (step 1); foundation for PPPoE profiles and ISP limits | step 1 |
-| 3 | **FW-13 MAC objects** | Small; foundation for FW-15, queues and blocks by MAC | TEL-05 |
-| 4 | **AGT-13 network user directory** (ADR) | Shared by PPPoE, portal, IKEv2, OpenVPN, ISP module | step 2 |
-| 5 | **DP-17 PPPoE server** (spike, ADR-0066 §2 decided, SEC-08), then **DP-21 ISP management** | Customer request; MikroTik-like subscriber access | DP-16, AGT-13, SEC-08 |
-| 6 | **ENG-05 signed feed pipeline**, then **DPI-09 URL categories** (+ malware and adult lists), then **TEL-14 web activity** | Content filtering and browsing history; categories need a verified, updatable source | step 2 |
-| 7 | **DP-06 policy routing and ECMP**, then **DP-18 multi-WAN** | Load balancing, failover, ISP links | step 1 |
-| 8 | **FW-15 access control and captive portal** | Needs MAC objects, directory and the hardening | FW-13, AGT-13, SEC-08 |
-| 9 | **TEL-15 reports and retention**, **FW-14 ARP/loop alerts** | Reporting and LAN hygiene; independent of the above | AGT-12, TEL-04 |
-| 10 | **DP-15**, then **DP-19 IKEv2 remote access**, **DP-20 OpenVPN** | Remote users; need tunnel clients to reach appliance services and the directory | DP-15, AGT-13, SEC-08 |
-| 11 | **DPI-10 TLS inspection** (ADR, legal and privacy review) | Only if SNI-based filtering (DPI-09) proves insufficient | DPI-09 |
-
-Each step ends with its tests (unit, live on the dev VPP, lab), the guide and release notes,
-and goes to the customer only in a release (step 1's process). PPTP and WebVPN are not planned
-(broken encryption; a leading source of firewall vulnerabilities); PPTP passthrough stays in
-FW-09. Hardware-bound work (wave C), GencoreOS (OS-01..03) and HA (AGT-10) keep their places
-and run alongside where they do not compete for the same code.
+- **0.0.3 now:** lab checks of what is built, upgrade from the site's 0.0.2.
+- **M1:** security baseline (SEC-04, OS-06, SEC-08), DP-06 with **DP-18 multi-WAN**,
+  **FW-13 MAC objects**, VPN remote access with **DP-15/DP-19 IKEv2**, GencoreOS (OS-01..04).
+- **M2:** **DP-16 Queues** (with DP-08), ENG-05 feeds with **DPI-09 URL categories** and
+  **TEL-14 web activity**, identity with **AGT-13 directory, DP-17 PPPoE server, DP-21 ISP
+  management**, the IDS and Central remainders.
+- **M3:** **TEL-15 reports**, **FW-14 ARP/loop alerts**, **FW-15 captive portal**, **DP-20
+  OpenVPN**, HA.
+- **M4:** the session engine (FW-08..10) with DoS limits. **5+:** DPI-10 TLS inspection.
 
 ### Wave C: needs the lab hardware (LAB-01)
 
