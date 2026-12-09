@@ -22,6 +22,8 @@ export interface DataTableProps<Row> {
   initialSort?: { column: string; dir: 'asc' | 'desc' }
   loading?: boolean
   maxHeight?: number | string
+  /** Mouse shortcut for a row; keep a link or button in the row for keyboard users. */
+  onRowClick?: (row: Row) => void
 }
 
 type SortState = { column: string; dir: 'asc' | 'desc' } | null
@@ -43,6 +45,7 @@ export function DataTable<Row>({
   initialSort,
   loading,
   maxHeight,
+  onRowClick,
 }: DataTableProps<Row>) {
   const [sort, setSort] = useState<SortState>(initialSort ?? null)
 
@@ -112,7 +115,18 @@ export function DataTable<Row>({
             </tr>
           )}
           {sorted.map((row) => (
-            <tr key={rowKey(row)}>
+            <tr
+              key={rowKey(row)}
+              className={onRowClick ? 'is-clickable' : undefined}
+              onClick={
+                onRowClick
+                  ? (e) => {
+                      // A click on the row's own link or button does its own thing.
+                      if (!(e.target as HTMLElement).closest('a, button')) onRowClick(row)
+                    }
+                  : undefined
+              }
+            >
               {columns.map((c) => (
                 <td key={c.id} className={c.numeric ? 'num' : undefined}>
                   {c.cell ? c.cell(row) : (c.accessor(row) ?? '')}

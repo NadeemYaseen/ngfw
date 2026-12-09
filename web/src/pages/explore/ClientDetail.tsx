@@ -16,6 +16,14 @@ import {
 import type { Column } from '../../design/components'
 import { formatBytes, formatNumber, t } from '../../i18n'
 import { errorMessage } from '../system/util'
+import {
+  ClientBlock,
+  ClientConnections,
+  ClientLive,
+  ClientMonthly,
+  ClientSessions,
+  ClientWindowSelect,
+} from './ClientSections'
 import { formatDateTimeMs } from './common'
 
 type Dest = AnalyticsClientDetail['destinations'][number]
@@ -26,7 +34,7 @@ type AlertRow = AnalyticsClientDetail['alerts'][number]
 /** One client address (TEL-07): identity, traffic over time, applications, destinations, risks, alerts. */
 export function ClientDetail() {
   const { ip = '' } = useParams()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const window = params.get('window') || '24h'
   const q = useQuery({
     queryKey: ['analytics', 'client', ip, window],
@@ -114,10 +122,28 @@ export function ClientDetail() {
   return (
     <>
       <PageHeader
-        title={<span className="mono">{ip}</span>}
-        subtitle={<Link to={`/clients?window=${window}`}>{t('clientDetail.back')}</Link>}
+        title={
+          <span>
+            {d?.identity?.hostname ? `${d.identity.hostname} ` : ''}
+            <span className="mono">{ip}</span>
+          </span>
+        }
+        subtitle={<Link to="/clients">{t('clientDetail.back')}</Link>}
+        actions={
+          <div className="gc-form__row" style={{ alignItems: 'end' }}>
+            <ClientBlock ip={ip} />
+            <ClientWindowSelect
+              value={window}
+              onChange={(v) => setParams({ window: v }, { replace: true })}
+            />
+          </div>
+        }
       />
       {q.error && <Alert tone="danger">{errorMessage(q.error)}</Alert>}
+      <div className="gc-grid gc-grid--2">
+        <ClientLive ip={ip} />
+        <ClientConnections ip={ip} />
+      </div>
       <div className="gc-grid gc-grid--stats">
         <StatTile
           label={t('clientDetail.up')}
@@ -127,6 +153,12 @@ export function ClientDetail() {
         <StatTile
           label={t('clientDetail.down')}
           value={d ? formatBytes(d.bytes_down) : '–'}
+          loading={q.isLoading}
+        />
+        <StatTile
+          label={t('clientDetail.total')}
+          value={d ? formatBytes(d.bytes_up + d.bytes_down) : '–'}
+          meta={t(`dashboard.window.${window}` as 'dashboard.window.1h')}
           loading={q.isLoading}
         />
         <StatTile
@@ -202,6 +234,17 @@ export function ClientDetail() {
           )}
         </Card>
       </div>
+      <div className="gc-grid gc-grid--2">
+        <ClientSessions ip={ip} window={window} />
+        <ClientMonthly months={d?.monthly ?? []} />
+      </div>
+      {d?.detail_window && (
+        <p className="gc-note">
+          {t('clientDetail.detailWindow', {
+            window: t(`dashboard.window.${d.detail_window}` as 'dashboard.window.1h'),
+          })}
+        </p>
+      )}
       <div className="gc-grid gc-grid--2">
         <Card title={t('clientDetail.apps')} flush>
           <DataTable

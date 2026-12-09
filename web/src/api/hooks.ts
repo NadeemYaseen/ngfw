@@ -214,6 +214,23 @@ export function useUnblock() {
   })
 }
 
+/** Blocks a client address or a user by hand (ADR-0067). */
+export function useBlock() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: firewall.block,
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.blocks }),
+  })
+}
+
+export function useUnblockUser() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: firewall.unblockUser,
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.blocks }),
+  })
+}
+
 /** Managed rule feeds and their state (ADR-0037); refreshed every 15 s. */
 export const useRulesets = (enabled: boolean) =>
   useQuery({

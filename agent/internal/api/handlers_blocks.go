@@ -40,16 +40,16 @@ type BlocksInfo struct {
 
 // BlockedAddress is an address an alert blocked until a time.
 type BlockedAddress struct {
-	Addr      string    `json:"addr"`
-	Since     time.Time `json:"since"`
-	Until     time.Time `json:"until"`
-	Profile   string    `json:"profile" jsonschema:"description=The IPS profile whose block policy matched"`
-	Signature string    `json:"signature"`
-	SID       uint32    `json:"sid"`
-	Peer      string    `json:"peer,omitempty" jsonschema:"description=The other address of the alert"`
-	Manual    bool      `json:"manual,omitempty" jsonschema:"description=Blocked by an operator (ADR-0067); until is then absent when the block has no end"`
-	Reason    string    `json:"reason,omitempty"`
-	By        string    `json:"by,omitempty" jsonschema:"description=The operator who blocked it"`
+	Addr      string     `json:"addr"`
+	Since     time.Time  `json:"since"`
+	Until     *time.Time `json:"until,omitempty" jsonschema:"description=Absent: a manual block until unblocked"`
+	Profile   string     `json:"profile" jsonschema:"description=The IPS profile whose block policy matched (manual for blocks by hand)"`
+	Signature string     `json:"signature"`
+	SID       uint32     `json:"sid"`
+	Peer      string     `json:"peer,omitempty" jsonschema:"description=The other address of the alert"`
+	Manual    bool       `json:"manual,omitempty" jsonschema:"description=Blocked by an operator (ADR-0067); until is then absent when the block has no end"`
+	Reason    string     `json:"reason,omitempty"`
+	By        string     `json:"by,omitempty" jsonschema:"description=The operator who blocked it"`
 }
 
 // BlockedUser is a user an operator blocked (ADR-0067).

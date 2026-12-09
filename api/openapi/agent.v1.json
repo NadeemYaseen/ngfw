@@ -449,6 +449,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "description": "Only this client (empty list when it has no traffic now)",
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5929,11 +5938,12 @@
           },
           "until": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "Absent: a manual block until unblocked"
           },
           "profile": {
             "type": "string",
-            "description": "The IPS profile whose block policy matched"
+            "description": "The IPS profile whose block policy matched (manual for blocks by hand)"
           },
           "signature": {
             "type": "string"

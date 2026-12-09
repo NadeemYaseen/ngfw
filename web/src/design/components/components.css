@@ -311,6 +311,10 @@
   gap: var(--space-1);
   align-items: center;
 }
+.gc-table tbody tr.is-clickable {
+  cursor: pointer;
+}
+
 .gc-table tbody tr:hover {
   background: var(--color-surface-2);
 }

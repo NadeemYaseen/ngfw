@@ -25,19 +25,28 @@ export function useFilters(defaults: Record<string, string> = {}) {
   return { get, set, query }
 }
 
+/** Periods only one client's history offers (the agent's LongWindows). */
+const LONG_WINDOWS = ['30d', '365d', 'all'].map((w) => ({
+  value: w,
+  label: t(`dashboard.window.${w}` as 'dashboard.window.1h'),
+}))
+
 export function WindowSelect({
   value,
   onChange,
+  long = false,
 }: {
   value: string
   onChange: (v: string) => void
+  /** Also offer 30 days, 12 months and everything (one client's sessions). */
+  long?: boolean
 }) {
   return (
     <Select
       label={t('dashboard.window')}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      options={WINDOWS}
+      options={long ? [...WINDOWS, ...LONG_WINDOWS] : WINDOWS}
     />
   )
 }

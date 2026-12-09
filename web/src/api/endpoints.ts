@@ -13,6 +13,7 @@ import type {
   AuditVerify,
   BackupManifest,
   BandwidthStatus,
+  BlockRequest,
   BlocksInfo,
   BuildInfo,
   CandidateResponse,
@@ -209,8 +210,8 @@ export const analytics = {
   applications: (window: string) =>
     api<AnalyticsApplications>(`${base}/analytics/applications`, { query: { window } }),
   natLog: (q: ExplorerQuery) => api<NATLogPage>(`${base}/analytics/nat-log`, { query: q }),
-  liveClients: (limit: number) =>
-    api<LiveClients>(`${base}/analytics/live/clients`, { query: { limit } }),
+  liveClients: (limit: number, ip?: string) =>
+    api<LiveClients>(`${base}/analytics/live/clients`, { query: { limit, ip } }),
   clients: (q: ExplorerQuery) =>
     api<{ clients: AnalyticsClient[] }>(`${base}/analytics/clients`, { query: q }),
   users: (q: ExplorerQuery) =>
@@ -267,6 +268,15 @@ export const firewall = {
   blocks: () => api<BlocksInfo>(`${base}/security/blocks`),
   unblock: (addr: string) =>
     api<void>(`${base}/security/blocks/unblock`, { method: 'POST', body: { addr } }),
+  unblockUser: (user: string) =>
+    api<void>(`${base}/security/blocks/unblock`, { method: 'POST', body: { user } }),
+  block: (b: BlockRequest) =>
+    api<void>(`${base}/security/blocks/block`, { method: 'POST', body: b }),
+  closeClient: (ip: string) =>
+    api<{ closed: number; failed: number }>(`${base}/firewall/connections/close-client`, {
+      method: 'POST',
+      body: { ip },
+    }),
   close: (c: Connection | ConnectionKey) =>
     api<void>(`${base}/firewall/connections/close`, {
       method: 'POST',

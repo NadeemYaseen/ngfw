@@ -61,6 +61,14 @@ func (s *Server) handleLiveClients(_ http.ResponseWriter, r *http.Request, _ *Pr
 		}
 		limit = n
 	}
+	var only netip.Addr
+	if v := r.URL.Query().Get("ip"); v != "" {
+		a, err := netip.ParseAddr(v)
+		if err != nil {
+			return nil, errf(http.StatusBadRequest, "request.bad_query", "ip must be an address")
+		}
+		only, limit = a.Unmap(), 1000 // look among all counted clients
+	}
 	if s.opts.LiveClients == nil {
 		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data-plane renderer is off on this appliance")
 	}
@@ -82,6 +90,9 @@ func (s *Server) handleLiveClients(_ http.ResponseWriter, r *http.Request, _ *Pr
 	}
 	out := LiveClients{At: time.Now().UTC(), Clients: make([]LiveClient, 0, len(rates))}
 	for _, c := range rates {
+		if only.IsValid() && c.Addr != only {
+			continue
+		}
 		lc := LiveClient{IP: c.Addr.String(), User: users[c.Addr], UpBps: c.UpBps, DownBps: c.DownBps,
 			UpPps: c.UpPps, DownPps: c.DownPps, Flows: c.Flows}
 		for _, z := range zones {

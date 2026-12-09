@@ -17,6 +17,7 @@ import type { Column } from '../../design/components'
 import { formatBytes, formatNumber, t } from '../../i18n'
 import { errorMessage } from '../system/util'
 import { endpoint, formatDateTimeMs, protoName, useFilters, WindowSelect } from './common'
+import { BlockedClients } from './Blocking'
 import { LiveClientsView } from './LiveClients'
 import { NATLog } from './NATLog'
 
@@ -75,6 +76,16 @@ export function Clients() {
           {t('clients.sessions')}
         </a>
         <a
+          href="?view=blocked"
+          className={view === 'blocked' ? 'is-active' : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            f.set({ view: 'blocked' })
+          }}
+        >
+          {t('block.tab')}
+        </a>
+        <a
           href="?view=nat"
           className={view === 'nat' ? 'is-active' : undefined}
           onClick={(e) => {
@@ -87,6 +98,8 @@ export function Clients() {
       </nav>
       {view === 'live' ? (
         <LiveClientsView />
+      ) : view === 'blocked' ? (
+        <BlockedClients />
       ) : view === 'sessions' ? (
         <Sessions filters={f} />
       ) : view === 'nat' ? (
@@ -318,11 +331,20 @@ function Sessions({ filters: f }: { filters: Filters }) {
     <>
       <Card>
         <div className="gc-form__row">
-          <WindowSelect value={f.get('window')} onChange={(v) => reset({ window: v })} />
+          <WindowSelect
+            value={f.get('window')}
+            onChange={(v) => reset({ window: v })}
+            long={!!f.get('ip')}
+          />
           <Input
             label={t('threats.ip')}
             value={f.get('ip')}
-            onChange={(e) => reset({ ip: e.target.value.trim() })}
+            onChange={(e) => {
+              const ip = e.target.value.trim()
+              // The long periods exist for one client's sessions only.
+              const long = ['30d', '365d', 'all'].includes(f.get('window'))
+              reset(ip || !long ? { ip } : { ip, window: '24h' })
+            }}
           />
           <Input
             label={t('clients.port')}

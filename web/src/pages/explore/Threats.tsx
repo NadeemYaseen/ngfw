@@ -299,8 +299,8 @@ function BlockedCard() {
     {
       id: 'until',
       header: t('threats.until'),
-      accessor: (a) => a.until,
-      cell: (a) => formatDateTimeMs(Date.parse(a.until)),
+      accessor: (a) => a.until ?? '',
+      cell: (a) => (a.until ? formatDateTimeMs(Date.parse(a.until)) : '—'),
       width: 170,
     },
     { id: 'profile', header: t('threats.profile'), accessor: (a) => a.profile },
@@ -362,7 +362,7 @@ function BlockedCard() {
       {unblock.isError && <Alert tone="danger">{errorMessage(unblock.error)}</Alert>}
       <DataTable
         columns={addrCols}
-        rows={d.addresses}
+        rows={d.addresses.filter((a) => !a.manual)}
         rowKey={(a) => a.addr}
         caption={t('threats.blockedAddresses')}
         emptyMessage={t('threats.noBlockedAddresses')}

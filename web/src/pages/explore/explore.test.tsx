@@ -263,6 +263,75 @@ describe('Explorers', () => {
     )
   })
 
+  it('blocks a user and unblocks an address on the Blocked tab', async () => {
+    const { calls } = mockApi({
+      ...base,
+      'GET /api/v1/security/blocks': () =>
+        json({
+          addresses: [
+            {
+              addr: '10.20.10.9',
+              since: '2026-12-09T09:00:00Z',
+              profile: 'manual',
+              signature: '',
+              sid: 0,
+              manual: true,
+              reason: 'abuse',
+              by: 'admin',
+            },
+            {
+              addr: '203.0.113.9',
+              since: '2026-12-09T09:00:00Z',
+              until: '2026-12-09T10:00:00Z',
+              profile: 'guard',
+              signature: 'ET X',
+              sid: 1,
+            },
+          ],
+          users: [],
+          flows: [],
+          stats: {
+            considered: 1,
+            flows_blocked: 1,
+            not_found: 0,
+            other_profile: 0,
+            duplicates: 0,
+            exceptions: 0,
+            dropped: 0,
+            errors: 0,
+          },
+          at: '',
+        }),
+      'POST /api/v1/security/blocks/block': () => new Response(null, { status: 204 }),
+      'POST /api/v1/security/blocks/unblock': () => new Response(null, { status: 204 }),
+    })
+    const user = userEvent.setup()
+    renderAt('/clients?view=blocked')
+    const addrs = await screen.findByRole('table', { name: 'Blocked addresses' })
+    expect(await within(addrs).findByText('10.20.10.9')).toBeInTheDocument()
+    expect(within(addrs).getByText('until unblocked')).toBeInTheDocument()
+    // Alert blocks belong to Threats.
+    expect(within(addrs).queryByText('203.0.113.9')).not.toBeInTheDocument()
+    await user.click(within(addrs).getByRole('button', { name: 'Unblock 10.20.10.9' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === '/api/v1/security/blocks/unblock')?.body).toEqual({
+        addr: '10.20.10.9',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Block a client or user' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Block a client or user' })
+    await user.selectOptions(within(dialog).getByLabelText('Block'), 'user')
+    await user.type(within(dialog).getByLabelText('User'), 'bob')
+    await user.selectOptions(within(dialog).getByLabelText('For'), '1440')
+    await user.click(within(dialog).getByRole('button', { name: 'Block' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === '/api/v1/security/blocks/block')?.body).toEqual({
+        user: 'bob',
+        minutes: 1440,
+      }),
+    )
+  })
+
   it('drills from a client into its sessions', async () => {
     const { calls } = mockApi({
       ...base,
@@ -414,15 +483,108 @@ describe('Client detail', () => {
           ja4: ['t13d1516h2_8daaf6152771'],
           user_agents: [],
           alerts: [],
+          monthly: [
+            { ts: Date.UTC(2026, 10, 1), up: 1_000_000, down: 5_000_000 },
+            { ts: Date.UTC(2026, 11, 1), up: 2000, down: 90000 },
+          ],
         }),
+      'GET /api/v1/analytics/live/clients': () =>
+        json({
+          at: '2026-12-09T10:00:00Z',
+          clients: [
+            {
+              ip: '10.0.0.5',
+              up_bps: 1000,
+              down_bps: 12_000_000,
+              up_pps: 1,
+              down_pps: 1000,
+              flows: 4,
+            },
+          ],
+        }),
+      'GET /api/v1/firewall/connections': () =>
+        json({
+          at: '2026-12-09T10:00:00Z',
+          connections: [
+            {
+              proto: 6,
+              inside: '10.0.0.5:51000',
+              outside: '203.0.113.2:40000',
+              remote: '142.250.1.1:443',
+              packets: 9,
+              bytes: 9000,
+              idle_seconds: 3,
+              static: false,
+              source: 'nat',
+            },
+            {
+              proto: 6,
+              inside: '10.0.0.6:51000',
+              outside: '203.0.113.2:40001',
+              remote: '142.250.1.1:443',
+              packets: 1,
+              bytes: 100,
+              idle_seconds: 3,
+              static: false,
+              source: 'nat',
+            },
+          ],
+        }),
+      'POST /api/v1/firewall/connections/close-client': () => json({ closed: 1, failed: 0 }),
+      'GET /api/v1/security/blocks': () =>
+        json({
+          addresses: [],
+          users: [],
+          flows: [],
+          stats: {
+            considered: 0,
+            flows_blocked: 0,
+            not_found: 0,
+            other_profile: 0,
+            duplicates: 0,
+            exceptions: 0,
+            dropped: 0,
+            errors: 0,
+          },
+          at: '',
+        }),
+      'POST /api/v1/security/blocks/block': () => new Response(null, { status: 204 }),
+      'GET /api/v1/analytics/sessions': () => json({ sessions: [session] }),
     })
+    const user = userEvent.setup()
     renderAt('/clients/10.0.0.5?window=6h')
     const dests = await screen.findByRole('table', { name: 'Top destinations' })
     expect(await within(dests).findByText('www.youtube.com')).toBeInTheDocument()
     expect(within(dests).getByText('US')).toBeInTheDocument()
     expect(within(dests).getByText('AS15169')).toBeInTheDocument()
-    expect(screen.getByText('laptop-5')).toBeInTheDocument()
+    expect(screen.getAllByText('laptop-5').length).toBeGreaterThan(0)
     expect(screen.getByText('t13d1516h2_8daaf6152771')).toBeInTheDocument()
+    // Now: the live rate; open connections of this client only, with Close all.
+    expect(await screen.findByText('12 Mbps')).toBeInTheDocument()
+    const conns = await screen.findByRole('table', { name: 'Open connections (1)' })
+    expect(within(conns).getByText('142.250.1.1:443')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close all' }))
+    expect(await screen.findByText(/1 connections closed/)).toBeInTheDocument()
+    expect(calls.find((c) => c.path === '/api/v1/firewall/connections/close-client')?.body).toEqual(
+      { ip: '10.0.0.5' },
+    )
+    // History: by month, newest first; latest sessions with a link to all of them.
+    const months = screen.getByRole('table', { name: 'Usage by month' })
+    expect(within(months).getAllByRole('row')[1]).toHaveTextContent('December 2026')
+    expect(
+      await screen.findByRole('link', { name: 'All sessions of this client' }),
+    ).toHaveAttribute('href', '/clients?view=sessions&ip=10.0.0.5&window=6h')
+    // Block, until unblocked.
+    await user.click(await screen.findByRole('button', { name: 'Block' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Block 10.0.0.5' })
+    await user.type(within(dialog).getByLabelText('Reason'), 'abuse')
+    await user.click(within(dialog).getByRole('button', { name: 'Block' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === '/api/v1/security/blocks/block')?.body).toEqual({
+        addr: '10.0.0.5',
+        reason: 'abuse',
+      }),
+    )
     expect(screen.getByText('TLS_MISSING_SNI')).toBeInTheDocument()
     expect(screen.getByText('No IDS alerts involving this client.')).toBeInTheDocument()
     expect(screen.getByText(/IP geolocation by DB-IP/)).toBeInTheDocument()

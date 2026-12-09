@@ -11,6 +11,12 @@
   System overview showed the same smaller number and is fixed too.
 - **Live traffic on the dashboard:** the throughput and a graph per interface, updated every
   second (they came from flow records, a minute late).
+- **Active clients on the dashboard:** every client using the network now with its download,
+  upload and connections, filterable by zone and name; a click opens the client.
+- **Client page:** live speed, open connections with Close and Close all, totals for periods up
+  to 12 months or 2 years, usage by month, latest sessions.
+- **Block a client or user** (client page, Clients › Blocked): all its traffic stops at once,
+  whatever the rules allow, for a time or until unblocked.
 - **Live bandwidth per client:** Clients › Live lists every client's download and upload over
   the last second, updated every second, with host name, MAC and user, and a 2-minute graph of
   the client you pick; the dashboard shows the top clients now.

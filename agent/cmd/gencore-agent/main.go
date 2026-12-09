@@ -604,7 +604,12 @@ func (s blockSource) Blocks() api.BlocksInfo {
 	snap := s.b.Snapshot()
 	out := api.BlocksInfo{Addresses: make([]api.BlockedAddress, 0, len(snap.Addresses)), Flows: make([]api.BlockedFlow, 0, len(snap.Flows)), Stats: api.BlockStats(snap.Stats)}
 	for _, a := range snap.Addresses {
-		out.Addresses = append(out.Addresses, api.BlockedAddress{Addr: a.Addr.String(), Since: a.Since, Until: a.Until, Profile: a.Profile, Signature: a.Signature, SID: a.SID, Peer: a.Peer,
+		var until *time.Time
+		if !a.Until.IsZero() {
+			u := a.Until
+			until = &u
+		}
+		out.Addresses = append(out.Addresses, api.BlockedAddress{Addr: a.Addr.String(), Since: a.Since, Until: until, Profile: a.Profile, Signature: a.Signature, SID: a.SID, Peer: a.Peer,
 			Manual: a.Manual, Reason: a.Reason, By: a.By})
 	}
 	out.Users = make([]api.BlockedUser, 0, len(snap.Users))

@@ -78,6 +78,7 @@ export function useLiveClients(
   limit = 100,
   intervalMs = 1000,
   keepMs = 120_000,
+  ip?: string,
 ): LiveClientsState {
   const [state, setState] = useState<LiveClientsState>({
     clients: [],
@@ -92,7 +93,7 @@ export function useLiveClients(
     const tick = async () => {
       if (!document.hidden) {
         try {
-          const r = await analytics.liveClients(limit)
+          const r = await analytics.liveClients(limit, ip)
           if (stopped) return
           const now = Date.parse(r.at) || Date.now()
           const next = new Map<string, Array<[number, number, number]>>()
@@ -121,6 +122,6 @@ export function useLiveClients(
       stopped = true
       clearTimeout(timer)
     }
-  }, [enabled, limit, intervalMs, keepMs])
+  }, [enabled, limit, intervalMs, keepMs, ip])
   return state
 }

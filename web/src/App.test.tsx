@@ -346,12 +346,14 @@ describe('Dashboard', () => {
             {
               ip: '10.0.1.20',
               hostname: 'laptop',
+              zone: 'lan',
               up_bps: 1000,
               down_bps: 16_000_000,
               up_pps: 1,
               down_pps: 1400,
               flows: 2,
             },
+            { ip: '198.51.100.7', up_bps: 500, down_bps: 500, up_pps: 1, down_pps: 1, flows: 1 },
           ],
         }),
       'GET /api/v1/system/dataplane/rates': () =>
@@ -380,9 +382,18 @@ describe('Dashboard', () => {
     })
     renderAt('/dashboard')
     expect(await screen.findByText('now, all interfaces')).toBeInTheDocument()
-    const top = await screen.findByRole('table', { name: 'Top clients now' })
+    // Active clients: local ones by default (the Internet host is listed under All).
+    const top = await screen.findByRole('table', { name: 'Active clients' })
     expect(within(top).getByText('laptop (10.0.1.20)')).toBeInTheDocument()
     expect(within(top).getByText('16 Mbps')).toBeInTheDocument()
+    expect(within(top).queryByText('198.51.100.7')).not.toBeInTheDocument()
+    expect(screen.getByText('Active clients (1)')).toBeInTheDocument()
+    await userEvent.setup().selectOptions(screen.getByLabelText('Zone'), 'all')
+    expect(within(top).getByText('198.51.100.7')).toBeInTheDocument()
+    expect(within(top).getByRole('link', { name: 'laptop (10.0.1.20)' })).toHaveAttribute(
+      'href',
+      '/clients/10.0.1.20',
+    )
     // The tile sums what every interface received: 3 Mbps + 1 kbps.
     expect(screen.getAllByText('3 Mbps')[0]).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Live traffic, wan' })).toBeInTheDocument()

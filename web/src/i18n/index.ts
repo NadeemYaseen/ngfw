@@ -56,3 +56,12 @@ export function formatTime(iso: string | number | Date): string {
     second: '2-digit',
   }).format(new Date(iso))
 }
+
+/** A month and year in the current locale, in UTC (as the data is bucketed). */
+export function formatMonth(ms: number): string {
+  return new Intl.DateTimeFormat(current, {
+    year: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  }).format(ms)
+}

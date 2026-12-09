@@ -982,6 +982,11 @@ The **Dashboard** summarises a time window (15 minutes to 7 days):
 - the top applications and top clients;
 - the most recent alerts.
 
+**Active clients** on the dashboard lists the clients using the network now, updated every
+second: download, upload and open connections of each, and the totals. It shows clients on the
+appliance's own networks; choose a zone, or **All** to include Internet hosts reaching a port
+forward, and search by address, host name, MAC or user. Click a client to open its page.
+
 ![Dashboard](img/02-dashboard.png)
 
 ### 9.2 Applications
@@ -1017,7 +1022,7 @@ the timeouts under **Policy › Defaults › Connection timeouts**.
 **Clients › Live** shows who is using the Internet right now: each client's download and
 upload over the last second, updated every second, with its host name, MAC, user and open
 connections. Pick a client to follow it on a 2-minute graph; the host name opens its detail. The
-dashboard's **Top clients now** shows the ten busiest. The client of a connection is the side
+dashboard's **Active clients** shows them too. The client of a connection is the side
 that opened it, so a server reached through a port forward appears as its visitors. Only traffic
 that passes is counted: a client held by a bandwidth limit shows the limit, not what it asked
 for. Live rates need the data plane with DPI.
@@ -1031,12 +1036,30 @@ for. Live rates need the data plane with DPI.
 
 ![Clients](img/13-clients.png)
 
-**Details** on a client shows:
+**Details** on a client (or a click on it on the dashboard) shows:
 
-- its upload and download over time;
+- **Now**: its download, upload and connections this second, with the last 2 minutes;
+- its **open connections**, each with **Close**, and **Close all**. A closed connection is gone,
+  but the client can open new ones at once; to stop it, block it (below);
+- its download, upload and total for the period you choose: from 15 minutes to 12 months, or
+  everything kept (2 years);
+- its upload and download over time, and **usage by month** for the last 24 months;
+- its **latest sessions**, with a link to all of them (Clients › Sessions, as far back as
+  sessions are kept);
 - its applications and destinations (with the TLS server name);
 - the risks nDPI flagged (for example `NUMERIC_IP_HOST` or `POSSIBLE_EXPLOIT`);
 - its alerts.
+
+For periods longer than 30 days, destinations, risks and fingerprints cover the last 30 days
+(connection details are kept that long); the traffic figures cover the whole period.
+
+**Block** on a client's page cuts it off at once: every connection of the address through the
+firewall is dropped, open ones included, whatever the firewall rules allow. Choose how long (1
+hour to 30 days, or until unblocked) and a reason. **Clients › Blocked** lists the blocked
+clients and users, blocks a client address or a **user** (every address the user is logged in
+at, followed within 30 seconds as the user logs in elsewhere), and unblocks. Blocks stay after a
+restart and are recorded in the audit log. Traffic between two devices on the same switch does
+not pass the firewall and is not blocked.
 
 ![Client details](img/22-client-detail.png)
 

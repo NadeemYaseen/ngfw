@@ -389,6 +389,7 @@ func (s *Server) routeTable() []Route {
 			Description: "From the data plane's per-client counters (ADR-0064 §2): the side that opened a connection is its client; only traffic that passes (not blocked, not dropped by a limit) is counted. Poll once a second.",
 			Params: []Param{
 				{Name: "limit", In: "query", Description: "Most clients, highest rate first (default 100, max 1000)", Schema: map[string]any{"type": "integer"}},
+				{Name: "ip", In: "query", Description: "Only this client (empty list when it has no traffic now)", Schema: map[string]any{"type": "string"}},
 			}, Response: LiveClients{}, Handler: s.handleLiveClients},
 		{Method: http.MethodGet, Path: "/api/v1/analytics/users", OperationID: "analytics.users", Tag: "analytics", Permission: PermAnalyticsRead,
 			Summary:     "Users by traffic in a window: volume, connections, client addresses, top application, last seen",

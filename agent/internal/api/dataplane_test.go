@@ -112,7 +112,10 @@ func TestLiveClientsEndpoint(t *testing.T) {
 	if c := r.Clients[1]; c.User != "alice" || c.Hostname != "" {
 		t.Fatalf("second = %+v", c)
 	}
-	aud.expect(http.MethodGet, "/api/v1/analytics/live/clients", nil, 200)
+	one := decode[LiveClients](t, aud.expect(http.MethodGet, "/api/v1/analytics/live/clients?ip=10.0.1.30", nil, 200))
+	if len(one.Clients) != 1 || one.Clients[0].IP != "10.0.1.30" || src.max != 1000 {
+		t.Fatalf("one client: %+v (max %d)", one, src.max)
+	}
 	if leaseReads != 1 {
 		t.Fatalf("leases read %d times; want cached", leaseReads)
 	}

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useDashboard } from '../api/hooks'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useLiveClients, useLiveRates } from '../api/live'
+import type { LiveClientSeries } from '../api/live'
 import { useAuth } from '../auth/AuthProvider'
 import type { AnalyticsAlert } from '../api/types'
 import { TimeSeriesChart, TopNBarChart } from '../design/charts'
@@ -11,6 +12,7 @@ import {
   Button,
   Card,
   DataTable,
+  Input,
   PageHeader,
   Select,
   SeverityBadge,
@@ -152,43 +154,117 @@ function LiveTraffic({ live }: { live: ReturnType<typeof useLiveRates> }) {
   )
 }
 
-/** The busiest clients this second (ADR-0064 §2), with a link to Clients › Live. */
-function TopClientsNow() {
-  const live = useLiveClients(true, 10)
-  if (live.error || (live.loaded && live.clients.length === 0)) return null
+/** Clients using the network now (ADR-0064 §2): by default those on the appliance's own
+ *  networks, filterable by zone and by name; a click opens the client. */
+function ActiveClients() {
+  const live = useLiveClients(true, 500)
+  const navigate = useNavigate()
+  const [zone, setZone] = useState('local')
+  const [q, setQ] = useState('')
+  const zones = [...new Set(live.clients.map((c) => c.zone).filter((z): z is string => !!z))].sort()
+  const needle = q.trim().toLowerCase()
+  const rows = live.clients.filter(
+    (c) =>
+      (zone === 'all' || (zone === 'local' ? !!c.zone : c.zone === zone)) &&
+      (!needle || [c.ip, c.hostname, c.mac, c.user].some((v) => v?.toLowerCase().includes(needle))),
+  )
+  const down = rows.reduce((a, c) => a + c.down_bps, 0)
+  const up = rows.reduce((a, c) => a + c.up_bps, 0)
+  const conns = rows.reduce((a, c) => a + c.flows, 0)
+  const cols: Column<LiveClientSeries>[] = [
+    {
+      id: 'host',
+      header: t('dashboard.client'),
+      accessor: (c) => c.hostname || c.ip,
+      sortable: true,
+      cell: (c) => (
+        <Link to={`/clients/${encodeURIComponent(c.ip)}`}>
+          {c.hostname ? `${c.hostname} (${c.ip})` : c.ip}
+        </Link>
+      ),
+    },
+    {
+      id: 'user',
+      header: t('clients.user'),
+      accessor: (c) => c.user ?? '',
+      sortable: true,
+      cell: (c) => c.user || '—',
+    },
+    {
+      id: 'zone',
+      header: t('dashboard.zone'),
+      accessor: (c) => c.zone ?? '',
+      sortable: true,
+      cell: (c) => c.zone || '—',
+    },
+    {
+      id: 'down',
+      header: t('clients.live.download'),
+      accessor: (c) => c.down_bps,
+      numeric: true,
+      sortable: true,
+      cell: (c) => formatBits(c.down_bps),
+    },
+    {
+      id: 'up',
+      header: t('clients.live.upload'),
+      accessor: (c) => c.up_bps,
+      numeric: true,
+      sortable: true,
+      cell: (c) => formatBits(c.up_bps),
+    },
+    {
+      id: 'flows',
+      header: t('clients.live.connections'),
+      accessor: (c) => c.flows,
+      numeric: true,
+      sortable: true,
+      cell: (c) => formatNumber(c.flows),
+    },
+  ]
+  if (live.error) return null
   return (
     <Card
-      title={t('dashboard.topClientsNow')}
-      subtitle={t('dashboard.topClientsNowSub')}
+      title={t('dashboard.activeClientsNow', { n: formatNumber(rows.length) })}
+      subtitle={t('dashboard.activeClientsSub', {
+        down: formatBits(down),
+        up: formatBits(up),
+        conns: formatNumber(conns),
+      })}
       style={{ marginTop: 'var(--space-4)' }}
-      actions={<Link to="/clients?view=live">{t('dashboard.allClientsLive')}</Link>}
+      actions={
+        <div className="gc-form__row">
+          <Select
+            label={t('dashboard.zone')}
+            value={zone}
+            onChange={(e) => setZone(e.target.value)}
+            options={[
+              { value: 'local', label: t('dashboard.localClients') },
+              ...zones.map((z) => ({ value: z, label: z })),
+              { value: 'all', label: t('dashboard.allClients') },
+            ]}
+          />
+          <Input
+            label={t('clients.search')}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t('clients.live.searchHint')}
+          />
+        </div>
+      }
+      flush
     >
-      <table className="gc-table" aria-label={t('dashboard.topClientsNow')}>
-        <thead>
-          <tr>
-            <th>{t('clients.host')}</th>
-            <th>{t('clients.user')}</th>
-            <th className="num">{t('clients.live.download')}</th>
-            <th className="num">{t('clients.live.upload')}</th>
-            <th className="num">{t('clients.live.connections')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {live.clients.slice(0, 10).map((c) => (
-            <tr key={c.ip}>
-              <td>
-                <Link to={`/clients/${encodeURIComponent(c.ip)}`}>
-                  {c.hostname ? `${c.hostname} (${c.ip})` : c.ip}
-                </Link>
-              </td>
-              <td>{c.user || '—'}</td>
-              <td className="num mono">{formatBits(c.down_bps)}</td>
-              <td className="num mono">{formatBits(c.up_bps)}</td>
-              <td className="num mono">{formatNumber(c.flows)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <DataTable
+        columns={cols}
+        rows={rows}
+        rowKey={(c) => c.ip}
+        caption={t('dashboard.activeClientsCaption')}
+        loading={!live.loaded}
+        emptyMessage={t('clients.live.none')}
+        initialSort={{ column: 'down', dir: 'desc' }}
+        onRowClick={(c) => navigate(`/clients/${encodeURIComponent(c.ip)}`)}
+        maxHeight={480}
+      />
     </Card>
   )
 }
@@ -261,7 +337,7 @@ export function Dashboard() {
       </div>
 
       <LiveTraffic live={live} />
-      {canAnalytics && <TopClientsNow />}
+      {canAnalytics && <ActiveClients />}
 
       <Card
         title={t('dashboard.trafficByZone')}

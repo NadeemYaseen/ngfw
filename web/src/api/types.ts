@@ -287,6 +287,8 @@ export interface LiveClient {
   hostname?: string
   mac?: string
   user?: string
+  /** Zone of the appliance network the client is on; absent for a client elsewhere. */
+  zone?: string
   up_bps: number
   down_bps: number
   up_pps: number
@@ -511,6 +513,10 @@ export interface AnalyticsClientDetail {
   ja4: string[]
   user_agents: string[]
   alerts: AnalyticsAlertDetail[]
+  /** Upload and download per calendar month (UTC), last 24 months. */
+  monthly: Array<{ ts: number; up: number; down: number }>
+  /** The period destinations and risks cover when shorter than the window (flows: 30 days). */
+  detail_window?: string
 }
 
 /** GET /system/updates (AGT-08, UI-02). */
@@ -693,6 +699,8 @@ export interface RuleHitsInfo {
 /** GET /security/blocks: alert-driven blocking (ADR-0054). */
 export interface BlocksInfo {
   addresses: BlockedAddress[]
+  /** Users blocked by hand (ADR-0067), with where they are logged in now. */
+  users: BlockedUser[]
   /** The latest flows alerts blocked, newest first (at most 200). */
   flows: BlockedFlow[]
   stats: BlockStats
@@ -702,11 +710,34 @@ export interface BlocksInfo {
 export interface BlockedAddress {
   addr: string
   since: string
-  until: string
+  /** Absent: a manual block until unblocked. */
+  until?: string
   profile: string
   signature: string
   sid: number
   peer?: string
+  /** Blocked by an operator (ADR-0067). */
+  manual?: boolean
+  reason?: string
+  by?: string
+}
+
+export interface BlockedUser {
+  user: string
+  since: string
+  until?: string
+  reason?: string
+  by?: string
+  addresses: string[]
+}
+
+/** POST /security/blocks/block: exactly one of addr and user. */
+export interface BlockRequest {
+  addr?: string
+  user?: string
+  /** 0 or absent: until unblocked. */
+  minutes?: number
+  reason?: string
 }
 
 export interface BlockedFlow {
