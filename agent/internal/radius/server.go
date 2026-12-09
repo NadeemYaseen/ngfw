@@ -63,6 +63,8 @@ func (t *Table) Serve(ctx context.Context, netnsPath string, settings func() Set
 
 func (t *Table) read(c *net.UDPConn, settings func() Settings, log *slog.Logger) {
 	buf := make([]byte, 4096)
+	var refused uint64
+	var warned time.Time
 	for {
 		n, from, err := c.ReadFromUDPAddrPort(buf)
 		if err != nil {
@@ -77,6 +79,10 @@ func (t *Table) read(c *net.UDPConn, settings func() Settings, log *slog.Logger)
 			continue
 		}
 		_, _ = c.WriteToUDPAddrPort(resp, from)
+		if r := t.Refused(); r != refused && time.Since(warned) >= time.Minute {
+			log.Warn("RADIUS login table full: logins not recorded", "max", MaxLogins, "refused", r)
+			refused, warned = r, time.Now()
+		}
 	}
 }
 

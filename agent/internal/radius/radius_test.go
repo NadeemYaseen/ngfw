@@ -6,8 +6,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // request builds an Accounting-Request as a RADIUS client does (RFC 2866 §3).
@@ -143,5 +145,73 @@ func TestUserAt(t *testing.T) {
 	}
 	if u := tab.UserAt(netip.MustParseAddr("::ffff:10.20.0.5"), now); u != "bob" {
 		t.Fatalf("mapped address: %q", u)
+	}
+}
+
+// FuzzHandle feeds Accounting-Requests from a known client. The harness signs each input with
+// the client's secret, so the attribute parser and the table see it, as from a client that holds
+// the secret (SEC-08: the listener faces the data networks).
+func FuzzHandle(f *testing.F) {
+	f.Add([]byte{40, 6, 0, 0, 0, 1, 1, 7, 'a', 'l', 'i', 'c', 'e', 8, 6, 10, 1, 0, 101})
+	f.Add([]byte{40, 6, 0, 0, 0, 2, 8, 6, 10, 1, 0, 101})
+	f.Add([]byte{40, 6, 0, 0, 0, 7})
+	f.Add([]byte{1, 1})
+	f.Add([]byte{1, 255, 'x'})
+	clients := []Client{{Prefix: netip.MustParsePrefix("10.1.0.0/24"), Secret: []byte("s3cret")}}
+	src := netip.MustParseAddr("10.1.0.5")
+	f.Fuzz(func(t *testing.T, body []byte) {
+		if len(body) > 4000 {
+			return
+		}
+		tab := NewTable(time.Hour, nil)
+		pkt := make([]byte, 20, 20+len(body))
+		pkt[0], pkt[1] = codeAccountingRequest, 1
+		binary.BigEndian.PutUint16(pkt[2:4], uint16(20+len(body)))
+		pkt = append(pkt, body...)
+		h := md5.New() //nolint:gosec
+		h.Write(pkt[:4])
+		h.Write(make([]byte, 16))
+		h.Write(body)
+		h.Write([]byte("s3cret"))
+		copy(pkt[4:20], h.Sum(nil))
+		resp, err := tab.Handle(pkt, src, clients)
+		if err == nil && (len(resp) != 20 || resp[0] != codeAccountingResponse) {
+			t.Fatalf("response %x", resp)
+		}
+		for _, l := range tab.Logins() {
+			if l.User == "" || !l.IP.IsValid() || strings.ContainsFunc(l.User, unicode.IsControl) {
+				t.Fatalf("login %+v", l)
+			}
+		}
+		// The same bytes, unsigned or truncated, are never accepted.
+		if _, err := tab.Handle(append([]byte{codeAccountingRequest, 1, 0, 20}, make([]byte, 16)...), src, clients); err == nil && len(body) > 0 {
+			t.Fatal("unsigned request accepted")
+		}
+	})
+}
+
+// TestTableBounded: Starts beyond MaxLogins are answered but not recorded; ended logins of
+// addresses that do not return are forgotten.
+func TestTableBounded(t *testing.T) {
+	now := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	tab := NewTable(time.Hour, func() time.Time { return now })
+	for i := range MaxLogins + 10 {
+		ip := netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)})
+		tab.set(Login{IP: ip, User: "u", Expires: now.Add(time.Hour)})
+	}
+	if n := len(tab.Logins()); n != MaxLogins || tab.Refused() != 10 {
+		t.Fatalf("%d logins, %d refused", n, tab.Refused())
+	}
+	now = now.Add(time.Hour) // all expire
+	if n := len(tab.Logins()); n != 0 {
+		t.Fatalf("%d logins after expiry", n)
+	}
+	now = now.Add(EndedMemory)
+	tab.Logins()
+	tab.mu.Lock()
+	n := len(tab.ended)
+	tab.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d ended lists kept", n)
 	}
 }

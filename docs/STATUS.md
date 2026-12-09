@@ -227,6 +227,17 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-09 — SEC-08 checklist (Claude)
+
+- `docs/security/network-service-checklist.md`: eight items, with a status table for every
+  service that faces the networks today; the release process checks it. Threat model TB6 for
+  the data-network services.
+- Gaps closed along the way: RADIUS accounting (login table capped at 262,144 with a logged
+  refusal count, constant-time authenticator check, control characters stripped from names,
+  fuzz target with signed packets: 3.5 M execs/min, clean); capd's packet header reader fuzzed.
+- Open ✗ in the table: agent privilege (ADR-0069 A/B), nftables on the management interface,
+  a Suricata profile.
+
 ### 2026-12-09 — OS-06 sandboxing, first part (Claude)
 
 - ADR-0069: per-process systemd profiles by exposure. capd, GeoIP update and gencore-dp-filter

@@ -5,8 +5,8 @@
 package radius
 
 import (
-	"bytes"
 	"crypto/md5" //nolint:gosec // RFC 2866 defines the authenticators with MD5
+	"crypto/subtle"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // RADIUS codes and attributes used here.
@@ -59,7 +61,13 @@ type Table struct {
 	timeout time.Duration
 	now     func() time.Time
 	version uint64
+	// refused counts Starts not recorded because the table was full (MaxLogins).
+	refused uint64
 }
+
+// MaxLogins bounds the table (SEC-08): a client that holds the shared secret, or a broken one,
+// cannot grow the agent's memory without limit. Far above the sessions of one site.
+const MaxLogins = 262144
 
 // NewTable creates an empty table; timeout 0 means 12 hours.
 func NewTable(timeout time.Duration, now func() time.Time) *Table {
@@ -140,6 +148,19 @@ func (t *Table) expire() {
 			t.end(l, l.Expires)
 		}
 	}
+	// Ended logins of addresses that never log in again are forgotten too.
+	for ip, list := range t.ended {
+		if len(list) == 0 || now.Sub(list[0].Expires) >= EndedMemory {
+			delete(t.ended, ip)
+		}
+	}
+}
+
+// Refused is how many logins were not recorded because the table was full.
+func (t *Table) Refused() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.refused
 }
 
 // Logins returns the current logins sorted by address.
@@ -184,6 +205,10 @@ func (t *Table) set(l Login) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	prev, ok := t.logins[l.IP]
+	if !ok && len(t.logins) >= MaxLogins {
+		t.refused++
+		return
+	}
 	if ok && prev.User == l.User {
 		l.Since = prev.Since
 	} else if ok {
@@ -256,7 +281,7 @@ func (t *Table) Handle(pkt []byte, src netip.Addr, clients []Client) ([]byte, er
 	h.Write(make([]byte, 16))
 	h.Write(pkt[20:])
 	h.Write(secret)
-	if !bytes.Equal(h.Sum(nil), pkt[4:20]) {
+	if subtle.ConstantTimeCompare(h.Sum(nil), pkt[4:20]) != 1 {
 		return nil, ErrAuthenticator
 	}
 	attrs, err := parseAttrs(pkt[20:])
@@ -274,7 +299,7 @@ func (t *Table) Handle(pkt []byte, src netip.Addr, clients []Client) ([]byte, er
 	}
 	user := ""
 	if v := attrs[attrUserName]; len(v) > 0 {
-		user = strings.TrimSpace(string(v[0]))
+		user = printable(v[0])
 	}
 	switch status {
 	case statusStart, statusInterim:
@@ -282,7 +307,7 @@ func (t *Table) Handle(pkt []byte, src netip.Addr, clients []Client) ([]byte, er
 			var groups []string
 			for _, a := range []byte{attrClass, attrFilterID} {
 				for _, v := range attrs[a] {
-					if g := strings.TrimSpace(string(v)); g != "" && !slices.Contains(groups, g) {
+					if g := printable(v); g != "" && !slices.Contains(groups, g) {
 						groups = append(groups, g)
 					}
 				}
@@ -308,6 +333,17 @@ func (t *Table) Handle(pkt []byte, src netip.Addr, clients []Client) ([]byte, er
 	h.Write(secret)
 	copy(resp[4:20], h.Sum(nil))
 	return resp, nil
+}
+
+// printable is an attribute as text: valid UTF-8 without control characters, trimmed. User and
+// group names reach logs, the UI and rule matching; a client cannot put escape sequences there.
+func printable(b []byte) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, string(b)))
 }
 
 func parseAttrs(b []byte) (map[byte][][]byte, error) {

@@ -1,0 +1,53 @@
+# Checklist for services that face network users (SEC-08)
+
+Every service that receives traffic from users, devices or the Internet passes this checklist
+before it ships, and again when what it parses or who can reach it changes. The release process
+(09-release-process, step 2) checks the table below. Services still to come must pass it before
+they ship: PPPoE server (DP-17), captive portal (FW-15), IKEv2 remote access (DP-19) and
+OpenVPN (DP-20).
+
+## The checklist
+
+1. **Threat model.** The service's ADR has a threat model section, or it has a row in
+   `docs/security/threat-model-*.md`: who can reach it, what it parses, and what a compromise
+   yields.
+2. **Reachable only where configured.** On the data networks, the engine declares its exposure
+   (`render.Exposer`, ADR-0068): interfaces, ports and, where the protocol has fixed peers, the
+   peers' addresses. A service that declares nothing cannot be reached.
+3. **Least privilege.** The service runs as its own user, or in the systemd profile of
+   ADR-0069, with only the capabilities and paths it needs. The unit file says why for each
+   one it adds.
+4. **Bounded.** There is a limit on everything a peer can make it hold (table entries,
+   sessions, buffered bytes) and on how fast. Going over the limit is logged, at most once a
+   minute, and does not stop service for everyone else.
+5. **Parsers fuzzed.** Every decoder we write for its input has a Go fuzz target, which the
+   weekly `fuzz` workflow runs (SEC-03), or a libFuzzer target for C. Third-party parsers:
+   say where upstream fuzzes them.
+6. **Untrusted text is cleaned.** Names and strings from the wire are stripped of control
+   characters before they reach logs, the UI or rule matching. Comparisons of secrets or
+   authenticators are constant-time.
+7. **Logged.** Accepted and refused sessions are in its log. Logins and changes to who is
+   logged in are in the audit trail or the identity log, and the support bundle has the log.
+8. **Tested refusals.** Tests show that a peer that is not allowed (wrong address, wrong secret,
+   malformed input) is refused.
+
+## Services today
+
+✓ the item is met; ✗ it is not, with the plan named; – the item does not apply.
+
+| Service | 1 Threat model | 2 Reach | 3 Privilege | 4 Bounded | 5 Fuzzed | 6 Text | 7 Logged | 8 Refusals |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Management API (agent, 443) | ✓ agent TB1 | management network only (the data networks are in another namespace); optional `allowed_cidrs`; ✗ nftables on the management interface (SEC-04 rest) | ✗ agent root (ADR-0069 steps A, B) | ✓ login rate limit per source, lockout, upload caps | ✓ authn, config store, backup | ✓ | ✓ audit log | ✓ authz matrix tests |
+| RADIUS accounting (agent, UDP 1813) | ✓ agent TB6 | ✓ from its clients only | ✗ agent root (steps A, B) | ✓ shared secret first; 262,144 logins, refusals logged | ✓ `FuzzHandle` (signed inputs) | ✓ control characters stripped; constant-time authenticator | ✓ logins in the identity list; refusals at debug | ✓ unknown client, wrong secret, malformed |
+| IPFIX collector (agent, UDP 4739) | ✓ agent TB4 | ✓ internal link from VPP only | ✗ agent root (steps A, B) | ✓ bounded decoder | ✓ ipfix | ✓ | – internal | ✓ |
+| capd (packets in captures) | ✓ ADR-0060 | – no listener | ✓ full profile, no network | ✓ daily and disk limits | ✓ `FuzzFlowOf` | – | ✓ | – |
+| DNS resolver (Unbound) | ✓ agent TB6 | ✓ listen interfaces; Unbound's access-control | ✓ `unbound` user, AppArmor (Debian) | ✓ Unbound's limits; no per-client rate limit: LAN only, not an open resolver | upstream (OSS-Fuzz) | – | Unbound log | ✓ access-control golden test |
+| DHCP server (Kea) | ✓ agent TB6 | ✓ subnet interfaces | ✓ `_kea` user, AppArmor (Debian) | ✓ pools bound the leases | upstream (Kea's fuzz targets; unverified) | – | Kea log | Kea's own |
+| BGP, BFD, OSPF (FRR) | ✓ agent TB6 | ✓ neighbours only (BGP, BFD); area interfaces (OSPF) | ✓ `frr` user with its capabilities (Debian) | ✓ maximum prefixes per neighbour | upstream (OSS-Fuzz; unverified) | – | FRR log | ✓ kernel test (other source refused) |
+| IDS (Suricata) | ✓ data-plane threat model | – no listener (inline via memif) | ✗ root (ADR-0069 next: its own profile) | ✓ Suricata's default memcaps | upstream (OSS-Fuzz) | – | EVE | – |
+
+## When the table changes
+
+- A new service adds its row in the commit that adds the service. Its ✗ items name the task
+  that closes them.
+- The release notes list any ✗ that the release ships with.
