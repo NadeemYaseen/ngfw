@@ -97,6 +97,76 @@ Not planned:
 - **WebVPN portals:** a leading source of firewall vulnerabilities. IKEv2, WireGuard and
   OpenVPN cover remote access.
 
+## 4a. Work in progress before the wish lists
+
+57 tasks were in progress (`doing`) on 2026-12-09, most of them built and with a named
+remainder. None is dropped. Each remainder goes to one of five places:
+
+1. **Into 0.0.3 (checked and released):**
+   - PERF-05 soak;
+   - lab checks of DP-08, DP-12, IDS-12, CAP-01..04, TEL-13, FW-12, DP-13, FW-03 hairpin;
+   - the IDS-05 end-to-end check with Suricata 8;
+   - the CI check of the VPP TTL-1 patch (ENG-01).
+2. **Into the customer releases, as their prerequisites.** These remainders are the
+   foundations the new features stand on, so they are finished there, not separately:
+
+| Remainder | Goes with | Release |
+| --- | --- | --- |
+| SEC-04 nftables in the data-plane namespace, punt filters (CoPP is done, ADR-0041; the old "needs DP-06/OS-02" note is outdated, confirm at start) | security baseline, SEC-08 | 0.0.4 |
+| SEC-03 libFuzzer harnesses for gfw and gdpi (gdpi grows with queues) | security baseline | 0.0.4 |
+| FW-07 ACL-plugin session timeouts (stateful filtering without NAT keeps VPP defaults: the rest of the customer's "sessions stay" report, ADR-0065 follow-up) | queues release | 0.0.4 |
+| TEL-05 VPP ARP/ND identity source | FW-13 MAC objects | 0.0.4 |
+| TEL-07 per-user rollups | DP-21 ISP accounting | 0.0.5 |
+| IDS-06 signed rulesets (TUF), AGT-08 ruleset and feed installers | ENG-05 feed pipeline | 0.0.6 |
+| ENG-04 per-zone views | DPI-09 DNS category blocking | 0.0.6 |
+| DPI-03 per-app counters and app summary, UI-07 applications page | DPI-09, TEL-14 | 0.0.6 |
+| FW-03 several SNAT rules (pool selection), extra public addresses | DP-18 NAT per link | 0.0.7 |
+| TEL-05 captive portal source | FW-15 | 0.0.8 |
+| CEN-07 / UI-09 report engine and templates (one engine for appliance and Central) | TEL-15 | 0.0.8 |
+| DP-07 / ENG-03 certificates, EAP, SA readback, DNS endpoints, QR codes | DP-19 IKEv2 remote access | 0.0.9 |
+
+3. **Platform and quality track.** This runs alongside the releases, in the gaps of the
+   management-side lane (§2.6). It ships in a release when it is ready, never holding a
+   customer release back.
+   - **GencoreOS image and A/B updates:** OS-01, OS-02 image profile, OS-03, OS-04 installer
+     ISO and OVA, AGT-08 rollback reporting. This is the product's proper form: signed,
+     immutable, rollback on failure. Target: a preview image after 0.0.5. A VMware OVA is the
+     first build, because that is the site's platform.
+   - **SEC-02 key ceremony and DOC-02 notices**, before the first image ships.
+   - **Quality:**
+     - UI-10 end-to-end tests: start in 0.0.4, then grow with each release;
+     - QA-02 plugin tests: with every plugin change;
+     - FW-07 packet-crafter cases.
+   - **Smaller remainders, taken when the area is touched:**
+     - UI-03 forms (BFD, route maps, VRF);
+     - UI-04 drag-and-drop and bulk edit;
+     - UI-05/06 countries and the raw flow explorer;
+     - DPI-05 end-of-flow record;
+     - DPI-02/CAP-01 IPv6 in gdpi;
+     - IDS-11 GSO mirror;
+     - TEL-03 sFlow and IPv6 flows;
+     - ENG-02 DHCPv6 and relay.
+4. **Parked, with the reason, until the condition changes:**
+   - **Hardware-bound remainders (wave C):** DP-03, PERF-02..04, OS-07, FW-04 and DPI-07
+     throughput, DP-12 on real NICs, IDS-01 core pinning. Parked because there is no
+     reference hardware (owner decision). Measurements on the customer's VM are taken with
+     their consent and marked as such.
+   - **Central:** CEN-03..07, CEN-10, AGT-07 stream, UI-08. Parked because there is one
+     customer, who runs standalone. Security fixes still go in. It resumes with a second site
+     or a customer request.
+   - **DP-05 LACP partner test:** on hold (owner decision). **DP-11 upstream submissions:** not
+     done (owner decision: patches are carried).
+5. **The session engine (FW-08, gfw v2), as its own decision.** Several remainders wait for it:
+   - FW-05 live connections without NAT;
+   - FW-06 SYN-flood and per-source session limits;
+   - FW-09 ALGs;
+   - TEL-06 session ids;
+   - session sync for HA (AGT-11).
+
+   It is the largest piece of work left. Its ADR and a spike on VPP's SFDP start after 0.0.6,
+   so the design is settled before HA (AGT-10) and before the DoS work the customer's "DDoS
+   protection" ultimately needs. Until then, DoS protection v1 (ADR-0041) stays as built.
+
 ## 5. Dependencies and critical path
 
 ```mermaid
@@ -194,3 +264,4 @@ Settled by industry practice unless the owner decides otherwise:
 3. Upgrade test from a hand-patched 0.0.2 on a VMware-like VM. Release 0.0.3 through the
    release process.
 4. Start the 0.0.4 security baseline. Resume DP-16 from the stash in parallel (data-plane lane).
+5. Move the remainders of §4a item 2 into their release's scope as each release starts.
