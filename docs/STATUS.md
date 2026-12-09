@@ -245,6 +245,11 @@ the rest need the lab appliance after the re-soak.
   latest sessions. Block a client or user by hand (ADR-0067, gdpi address list): client page
   and Clients › Blocked.
 - Customer feature lists planned: DP-18 to DP-21, FW-13 to FW-15, DPI-09/10, TEL-14/15.
+- Priorities aligned (03-tasks.md, "Delivery sequence (2026-12-09)"): release 0.0.3 with the
+  lab checks first, then the security baseline, then queues and MAC objects, the network user
+  directory (new AGT-13), PPPoE server and ISP module, feeds and URL categories, multi-WAN,
+  access control, reports, remote-access VPNs, TLS inspection last. New SEC-08 (hardening of
+  services facing network users). DP-16 work in progress is stashed (`git stash list`).
 - Whole live suite passes on the dev VPP with the new gdpi (2 workers).
 
 ### 2026-12-08/09 — customer installation of 0.0.2 on VMware (Claude)
