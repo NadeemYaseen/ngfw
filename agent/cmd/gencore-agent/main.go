@@ -110,6 +110,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runHWLayout(args[1:], stdout, stderr)
 		case "capd":
 			return runCapd(args[1:], stdout, stderr)
+		case "verify-bundle":
+			return runVerifyBundle(args[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("gencore-agent", flag.ContinueOnError)

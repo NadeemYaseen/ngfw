@@ -18,6 +18,7 @@ and the release it came with.
 | `bin/gencore-agent` | The appliance agent with the web interface |
 | `clickhouse/schema/` | Schema of the connection history database |
 | `docs/` | Administrator guide |
+| `release-signers` | Gencore's release keys: later upgrades must be signed by one of them |
 | `THIRD-PARTY-NOTICES.txt` | Licences and notices of the third-party software included, and the source code offer |
 | `SHA256SUMS` | Checksums of every file in the bundle |
 

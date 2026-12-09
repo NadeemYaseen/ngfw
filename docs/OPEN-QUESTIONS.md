@@ -22,6 +22,10 @@ resolved, so the list has gaps.
     servers to publish (port forwards); an existing DHCP server to keep or replace.
 19. **Reports**: does the customer need scheduled reports (daily usage per client, top sites,
     alerts) by e-mail or PDF, beyond the web pages?
+20. **Release key ceremony** (ADR-0071, SEC-02): a Gencore key holder and a witness create the
+    offline release key with `docs/security/release-key-ceremony.md` (about 30 minutes, no
+    purchase: a live USB laptop and two USB drives). Until then bundles are unsigned and
+    customers check them only by SHA-256. Wanted before 0.0.3 is delivered.
 
 ## Resolved
 

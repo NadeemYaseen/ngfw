@@ -1,0 +1,33 @@
+#!/bin/sh
+# Upgrades this appliance to a new release bundle, after checking the bundle's signature with the
+# release keys of the installed release (ADR-0071):
+#
+#   sudo gencore-upgrade /path/to/gencore-ngfw-vX.Y.Z.tar.gz      (the .sig next to it)
+#
+# Nothing from the new bundle runs before its signature is verified. Then the bundle's own
+# checksums are checked and its installer upgrades with the settings kept from the installation.
+set -eu
+[ "$(id -u)" = 0 ] || { echo "gencore-upgrade: run as root" >&2; exit 1; }
+[ $# -eq 1 ] || { echo "usage: gencore-upgrade <gencore-ngfw-vX.Y.Z.tar.gz>" >&2; exit 2; }
+bundle=$1
+signers=/usr/share/gencore/release-signers
+if ! grep -q '^[^#[:space:]]' "$signers" 2>/dev/null; then
+  cat >&2 <<MSG
+gencore-upgrade: this installation has no release key yet ($signers), so it cannot check the
+bundle's signature. Check the bundle's SHA-256 against the value Gencore gave you, then unpack it
+and run its installer: sudo ./install.sh --upgrade (guide 10.5).
+MSG
+  exit 3
+fi
+/usr/local/bin/gencore-agent verify-bundle -signers "$signers" "$bundle" || {
+  echo "gencore-upgrade: the bundle is NOT signed by a Gencore release key; nothing was changed." >&2
+  exit 4
+}
+work=$(mktemp -d /var/tmp/gencore-upgrade.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+tar -C "$work" -xzf "$bundle"
+set -- "$work"/gencore-ngfw-*/
+[ $# -eq 1 ] && [ -f "$1/install.sh" ] || { echo "gencore-upgrade: not a Gencore bundle" >&2; exit 4; }
+cd "$1"
+sha256sum -c SHA256SUMS --quiet || { echo "gencore-upgrade: files in the bundle do not match its checksums" >&2; exit 4; }
+./install.sh --upgrade

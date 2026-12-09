@@ -32,6 +32,10 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
 3. **Tag** the commit locally: `git tag -a vX.Y.Z -m "..."`. It is pushed only after the tests
    pass; if they fail, fix, commit and move the tag (`git tag -f -a`).
 4. **Bundle**: `tools/install/bundle.sh /root/work/.vpp-debs-ci/vpp /root/work/release`.
+   **Sign** it on the offline signing machine (ADR-0071,
+   `docs/security/release-key-ceremony.md`):
+   `tools/release/sign-bundle.sh <release key> gencore-ngfw-vX.Y.Z.tar.gz`. Deliver the `.sig`
+   with the bundle. The script refuses a key that is not in `os/release/release-signers`.
    The bundle holds the README, the guide (Markdown, HTML, PDF), the release notes and
    SHA256SUMS over every file.
 5. **Fresh-install test** on the lab host, from `tools/lab`:

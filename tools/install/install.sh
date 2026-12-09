@@ -192,7 +192,7 @@ if [ "$mode" = upgrade ]; then
     etc/default/grub.d/90-gencore-isolation.cfg etc/sysctl.d/80-vpp.conf \
     etc/systemd/system/gencore-hugepages.service etc/systemd/system/gencore-capd.service \
     etc/systemd/system/gencore-capd.service.d etc/systemd/resolved.conf.d/10-gencore.conf \
-    usr/share/doc/gencore; do
+    usr/share/doc/gencore usr/share/gencore/release-signers usr/local/sbin/gencore-upgrade; do
     if [ -e "/$f" ]; then keep+=("$f"); else absent+=("$f"); fi
   done
   for f in /etc/systemd/system/gencore-*.service /etc/systemd/system/gencore-*.timer; do
@@ -741,6 +741,9 @@ for r in /var/lib/gencore/releases/*/; do
   [ "${r%/}" = "$rel" ] || rm -rf "${r:?}"
 done
 install -m 0755 "$here/gencore-rollback" /usr/local/sbin/gencore-rollback
+# The next upgrade is checked against the release keys this bundle carries (ADR-0071).
+install -m 0755 "$here/gencore-upgrade" /usr/local/sbin/gencore-upgrade
+install -D -m 0644 "$here/release-signers" /usr/share/gencore/release-signers
 fi
 
 mgmt_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}' | head -1 || true)

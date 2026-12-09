@@ -1,0 +1,6 @@
+# Gencore release keys (ADR-0071), in ssh-keygen allowed_signers format. A bundle must be signed
+# by one of these (namespace gencore-bundle) for gencore-upgrade to install it. The installer
+# copies this file to /usr/share/gencore/release-signers.
+#
+# Empty until the release key ceremony (docs/security/release-key-ceremony.md). Add the public
+# key as:  release@gencore namespaces="gencore-bundle" ssh-ed25519 AAAA... Gencore release key YYYY

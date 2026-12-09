@@ -73,6 +73,9 @@ Built on master after the next release's content was frozen; it ships once it is
   upgrading, or set `MGMT_FILTER=off` in `install.conf`. The management networks you set there
   now limit SSH as well as the web interface.
 - **The management network no longer answers LLMNR or mDNS name queries.**
+- **Signed bundles and `gencore-upgrade`** (guide 3.2, 10.5): each bundle comes with a
+  signature by Gencore's release key. From this release on, `sudo gencore-upgrade <bundle>`
+  checks the next bundle's signature before anything from it runs.
 - **System › About** shows the version and the third-party notices (also in the bundle as
   `THIRD-PARTY-NOTICES.txt`), with the source code offer for the GPL and LGPL components.
 - **The capture writer, the GeoIP update and the filter loader run sandboxed**: no privileges,

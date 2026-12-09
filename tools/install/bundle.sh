@@ -35,7 +35,8 @@ echo "building the web UI and the agent"
 cp "$repo"/central/migrations/clickhouse/*.sql "$b"/clickhouse/schema/
 cp "$repo"/tools/install/install.sh "$repo"/tools/install/install.conf.example "$b"/
 cp "$repo"/engines/pppoe/pppoe-hook "$b"/
-cp "$repo"/tools/install/gencore-rollback "$b"/
+cp "$repo"/tools/install/gencore-rollback "$repo"/tools/install/gencore-upgrade "$b"/
+cp "$repo"/os/release/release-signers "$b"/release-signers
 cp -r "$repo"/tools/install/units "$repo"/tools/install/static-setup.sh "$repo"/tools/install/gencore-firstboot "$b"/
 # The administrator guide as Markdown with its screenshots, plus HTML and PDF renderings.
 echo "rendering the administrator guide"

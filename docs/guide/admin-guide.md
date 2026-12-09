@@ -238,7 +238,20 @@ The installation takes about 30 minutes. You need console or SSH access to the s
 
 ### 3.2 Copy the bundle and find the port addresses
 
-Copy `gencore-ngfw-<version>.tar.gz` to the server and unpack it:
+Gencore delivers the bundle `gencore-ngfw-<version>.tar.gz` with its signature
+`gencore-ngfw-<version>.tar.gz.sig`. Check the signature **before** unpacking, on any computer
+with OpenSSH (Linux, macOS, Windows 10 or later), with Gencore's release key, which Gencore
+gives you separately and whose fingerprint it confirms by phone. Put the key line in a file
+`gencore-release-signers`, then:
+
+```sh
+ssh-keygen -Y verify -f gencore-release-signers -I release@gencore -n gencore-bundle \
+  -s gencore-ngfw-<version>.tar.gz.sig < gencore-ngfw-<version>.tar.gz
+# must print: Good "gencore-bundle" signature for release@gencore ...
+```
+
+The installed appliance keeps the key and checks every later update itself (10.5). Then copy the
+bundle to the server and unpack it:
 
 ```sh
 tar xzf gencore-ngfw-<version>.tar.gz
@@ -1306,12 +1319,18 @@ Gencore delivers a new bundle. Plan a maintenance window: traffic stops for abou
 the data plane restarts, and for two to three minutes if the update has to be undone.
 
 1. Take a backup (10.3) and keep it off the appliance.
-2. Unpack the new bundle and check it (section 3.2: `sha256sum -c SHA256SUMS`).
-3. In the new bundle's directory, run:
+2. Copy the new bundle and its `.sig` file to the server, side by side, and run:
 
    ```sh
-   sudo ./install.sh --upgrade
+   sudo gencore-upgrade gencore-ngfw-<version>.tar.gz
    ```
+
+   It checks the signature with the release keys of the installed release before it unpacks
+   anything, then the bundle's checksums, then runs the new installer. A bundle that is not
+   signed by Gencore is refused and nothing changes.
+
+   **Upgrading from a release before 0.0.3**, which has no `gencore-upgrade` yet: check the
+   bundle as in section 3.2, unpack it, and in its directory run `sudo ./install.sh --upgrade`.
 
    **From 0.0.1 only:** 0.0.1 did not keep its settings, so name its `install.conf` once, and
    the unpacked 0.0.1 bundle, so an undo can restore its packages too:

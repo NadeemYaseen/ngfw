@@ -227,6 +227,15 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-09 — SEC-02 interim: signed bundles (Claude)
+
+- Bundles went out with only SHA256SUMS inside them. ADR-0071: offline Ed25519 key,
+  `ssh-keygen -Y sign` (namespace gencore-bundle), signature next to the bundle; first install
+  checked by hand with ssh-keygen, later upgrades by `gencore-upgrade` (installed) →
+  `gencore-agent verify-bundle` before unpacking. pkg/sshsig verifies OpenSSH's format
+  (tested both ways with ssh-keygen; fuzzed). sign-bundle.sh refuses keys appliances do not trust.
+- Needs the owner: the ceremony (OPEN-QUESTIONS), before 0.0.3 delivery ideally.
+
 ### 2026-12-09 — SEC-04: management filter on the host (Claude)
 
 - ADR-0070: the host namespace now default-deny too (table inet gencore-mgmt): API and SSH
