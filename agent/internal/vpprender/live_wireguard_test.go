@@ -65,9 +65,9 @@ func TestLiveWireGuardFullTunnel(t *testing.T) {
 		ip netns exec h2 ethtool -K lo tx off >/dev/null 2>&1 || true
 		ip -n h3 link set lo up; ip -n h3 addr add 10.0.3.2/24 dev v3b; ip -n h3 link set v3b up
 		ip -n h3 link add wg0 type wireguard
-		printf '%s' '` + clientPriv + `' > /tmp/h3.key
-		ip netns exec h3 wg set wg0 private-key /tmp/h3.key peer '` + serverPub + `' endpoint 10.0.2.1:51820 allowed-ips 0.0.0.0/0 persistent-keepalive 2
-		rm -f /tmp/h3.key
+		# The key on a pipe, not in a file: CI's runners refused wg reading it from /tmp
+		# ("fopen: Permission denied"), and a private key is better kept off the disk anyway.
+		printf '%s' '` + clientPriv + `' | ip netns exec h3 wg set wg0 private-key /dev/stdin peer '` + serverPub + `' endpoint 10.0.2.1:51820 allowed-ips 0.0.0.0/0 persistent-keepalive 2
 		ip -n h3 addr add 10.98.9.2/32 dev wg0; ip -n h3 link set wg0 mtu 1420 up
 		ip -n h3 route add 10.0.2.1/32 via 10.0.3.1; ip -n h3 route add default dev wg0`); err != nil {
 		t.Fatalf("client: %v %s", err, out)
