@@ -14,6 +14,31 @@ RemainAfterExit=yes
 NetworkNamespacePath=/run/netns/dataplane
 ExecStart=/usr/sbin/nft -f /etc/gencore/nftables/dataplane.nft
 ExecReload=/usr/sbin/nft -f /etc/gencore/nftables/dataplane.nft
+# Sandbox (ADR-0069): nft needs netlink and CAP_NET_ADMIN, nothing else.
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

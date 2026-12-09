@@ -77,6 +77,18 @@ fi
 for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer gencore-dp-filter.service; do
   install -m 0644 "$src/units/$u" /etc/systemd/system/$u
 done
+# capd may write only its captures directory (ADR-0069). The unit names the installer's data_dir;
+# an existing configuration with another one gets a drop-in for it (upgrades keep agent.json).
+dd=$(sed -n 's/.*"data_dir": *"\([^"]*\)".*/\1/p' /etc/gencore/agent.json 2>/dev/null | head -1)
+rm -f /etc/systemd/system/gencore-capd.service.d/10-data-dir.conf
+if [ -n "$dd" ] && [ "$dd" != /var/lib/gencore-agent ]; then
+  case "$dd" in
+    /*[!A-Za-z0-9_./-]*|*..*) echo "static-setup: data_dir $dd not used for capd's sandbox" >&2 ;;
+    /*) mkdir -p /etc/systemd/system/gencore-capd.service.d "$dd/captures"
+        chmod 0700 "$dd/captures"
+        printf '[Service]\nReadWritePaths=%s/captures\n' "$dd" > /etc/systemd/system/gencore-capd.service.d/10-data-dir.conf ;;
+  esac
+fi
 # The data-plane namespace filter (ADR-0068): loaded at boot once the agent has rendered it.
 install -d -m 0755 /etc/gencore/nftables
 systemctl enable gencore-dp-filter.service >/dev/null 2>&1 || true
@@ -96,5 +108,9 @@ d /var/log/vpp 0755 root root -
 d /var/lib/unbound/rpz 0750 unbound unbound -
 d /var/lib/gencore/suricata/rules 0755 root root -
 f /var/lib/gencore/suricata/rules/local.rules 0644 root root -
+# Sandboxed writers can write only these, not create them (ADR-0069).
+d /var/lib/gencore/geoip 0755 root root -
+d /var/lib/gencore-agent 0750 root root -
+d /var/lib/gencore-agent/captures 0700 root root -
 EOF
 systemd-tmpfiles --create /usr/lib/tmpfiles.d/gencore.conf

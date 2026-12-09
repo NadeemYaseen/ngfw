@@ -1,0 +1,111 @@
+# ADR-0069: Sandboxing the appliance's processes (systemd profiles, staged by exposure)
+
+- Status: accepted
+- Date: 2026-12-09
+- Deciders: Claude (contractor team); delivery plan M1 security baseline (OS-06, SEC-08)
+
+## Context
+
+Every Gencore unit ran as root with no restriction. `systemd-analyze security` rated all five
+(agent, capd, GeoIP update, data-plane filter, first boot) 9.4 of 10, "UNSAFE". A flaw in any
+of them gave an attacker the whole appliance.
+
+They are not equally exposed, and they do not need equal rights:
+
+| Process | Parses untrusted input | Needs |
+| --- | --- | --- |
+| capd (ADR-0060) | packets from the network | read gdpi's ring in `/dev/shm`, write the captures directory |
+| GeoIP update | files from the Internet | outbound HTTPS, write `/var/lib/gencore/geoip` |
+| data-plane filter (ADR-0068) | the agent's ruleset | netlink, `CAP_NET_ADMIN` in the namespace |
+| first boot (ADR-0063) | nothing from outside | the whole machine, once |
+| agent | API requests (HTTPS on the management network), configuration, RADIUS, IPFIX, EVE | write engine configurations under `/etc`, systemctl, network namespaces, the VPP API, RAUC |
+
+The agent is both the most exposed (its API faces the management network; RADIUS and IPFIX face
+the data plane) and the most privileged. Industry practice for such a process is privilege
+separation: the part that parses requests runs unprivileged, and a small privileged part does
+only the system changes (OpenSSH's privsep, systemd's own split into unprivileged daemons that
+ask PID 1 over D-Bus).
+
+The third-party services keep the confinement their Debian packages give them: Unbound and Kea
+run as their own users and have AppArmor profiles, and FRR drops to `frr` with the capabilities
+it needs.
+
+## Decision
+
+1. **Each process gets the sandbox its needs allow.** The baseline is the systemd profile below.
+   Each unit widens it only by what the table above names, and the unit file says why:
+
+   ```
+   CapabilityBoundingSet=            (empty, or the named capability)
+   NoNewPrivileges=yes
+   ProtectSystem=strict              ReadWritePaths= only the unit's own directories
+   ProtectHome=yes  PrivateTmp=yes  PrivateDevices=yes
+   ProtectKernelTunables/Modules/Logs=yes  ProtectControlGroups=yes  ProtectClock=yes
+   ProtectHostname=yes  ProtectProc=invisible  ProcSubset=pid
+   RestrictNamespaces=yes  RestrictRealtime=yes  RestrictSUIDSGID=yes  LockPersonality=yes
+   MemoryDenyWriteExecute=yes  SystemCallArchitectures=native
+   SystemCallFilter=@system-service ~@privileged ~@resources
+   RestrictAddressFamilies=          only the families the unit uses
+   ```
+
+   Ownership is unchanged: the processes stay uid 0 with no capabilities. This is enough because
+   every file they share with the agent is root's own (gdpi's ring is created 0600 by VPP), and
+   with no `CAP_DAC_OVERRIDE` and a read-only file system, uid 0 gives no more than an ordinary
+   user gets. Dedicated users (`DynamicUser`) would need the ring's owner changed in VPP and the
+   agent; that comes with step 3.
+
+2. **Now (this release train):** capd, the GeoIP update and the filter loader get the full
+   profile. capd has no network at all (`PrivateNetwork`). The tmpfiles configuration creates
+   the directories they write, because they cannot create them. Before the change, each was
+   checked under the profile with `systemd-run` on a development machine: capd attached to a
+   ring created after it started and wrote its segments; the update fetched and installed both
+   files; nft loaded the ruleset into a namespace. Exposure scores: capd 0.7, the update and the
+   filter loader 1.6 (from 9.4).
+
+3. **The agent, in two steps, each with a lab check of every feature (SEC-08 checklist):**
+   - **Step A (next drop):** a capability bounding set (`CAP_NET_ADMIN`, `CAP_NET_BIND_SERVICE`,
+     `CAP_NET_RAW`, `CAP_SYS_ADMIN` for network namespaces, `CAP_CHOWN`, `CAP_DAC_OVERRIDE`,
+     `CAP_FOWNER`, `CAP_KILL`), `ProtectSystem=yes` (`/usr` and `/boot` read-only: the agent
+     never writes them), `ProtectHome`, `ProtectKernelModules/Logs`, `ProtectClock`,
+     `RestrictSUIDSGID`, `LockPersonality`, `SystemCallArchitectures=native`. The `rauc` command
+     hands an install to `rauc.service` over D-Bus, so the agent should not need the block
+     devices (to be confirmed in the same lab run). The
+     list is checked in the lab by tracing which capabilities the agent uses (`capable`
+     tracepoint) through the whole feature checklist, not by guessing.
+     `MemoryDenyWriteExecute` is left out: Suricata's rule check (`suricata -T`), which the
+     agent runs, uses PCRE2's JIT.
+   - **Step B (M2, its own ADR):** privilege separation. The API, RADIUS, IPFIX and EVE readers
+     run as an unprivileged user in the full profile. They ask a small privileged service, over
+     a local socket with a narrow typed protocol, to apply a validated configuration, restart a
+     unit or install an update. Only that service holds the capabilities in step A.
+
+4. **First boot** stays unrestricted. It runs once, before any network service, and it lays
+   out the machine.
+
+5. **No SSH server in GencoreOS** (OS-06): the image has none, and none is added. Management is
+   the web UI and API, and the console. On the software edition, SSH belongs to the customer's
+   own Debian and stays their choice.
+
+## Consequences
+
+- A flaw in capd's packet handling or in the GeoIP parser no longer gives root on the
+  appliance. It gives a process that can write one directory and, for capd, nothing on the
+  network.
+- A unit that needs a new path or capability fails visibly (EPERM, EROFS in its log) and is
+  widened in its unit file, with a comment. The support bundle has the units' logs.
+- The agent is still root until step A ships. Step B is the real fix for its exposure and is
+  planned work, not a promise without a date (11-delivery-plan, M2).
+- The directives need systemd 252 or later. Debian 13, which GencoreOS and the software
+  edition are built and tested on, has 257. An older systemd ignores the directives it does
+  not know, with a warning, so the units still start, with less protection.
+
+## Alternatives considered
+
+- **AppArmor profiles for our processes**: path-based and maintained separately from the unit.
+  The systemd profile does the same for our processes, is visible in the unit, and is checked
+  with `systemd-analyze security`. AppArmor remains for the Debian packages that ship profiles.
+- **Dedicated users now**: needs ownership changes across VPP (the ring), the agent and the
+  installer upgrade path from 0.0.2. The gain over uid 0 with no capabilities and a read-only
+  system is small. It belongs with privilege separation (step B).
+- **Harden the agent now without a lab run**: it does many privileged things, and a missed path
+  or capability breaks a feature at the customer's site. Step A gets measured first.

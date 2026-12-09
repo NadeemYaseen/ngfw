@@ -227,6 +227,15 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-09 — OS-06 sandboxing, first part (Claude)
+
+- ADR-0069: per-process systemd profiles by exposure. capd, GeoIP update and gencore-dp-filter
+  now fully sandboxed (tested under systemd-run here: capd attaches to a late ring and writes,
+  the update installs, nft loads in a namespace). The agent: step A (capability bound) after a
+  lab trace of every feature; step B privilege separation in M2.
+- CI: the live WireGuard test failed in CI since it was added (wg refused its key file in /tmp);
+  the key now goes on a pipe. To be confirmed by the live run after the dataplane build.
+
 ### 2026-12-09 — M1 security baseline: data-plane namespace filter (Claude)
 
 - Found: the VPP ACL passes everything to the appliance's addresses (port forwards need it), and
