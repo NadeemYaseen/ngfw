@@ -217,6 +217,11 @@ type State struct {
 	// plugin predates them.
 	QoS   QoS
 	NoQoS bool
+	// NoQueues is read back: the gdpi plugin predates queues (ADR-0066 §1).
+	NoQueues bool
+	// QueueTargets are the enabled queues' expanded targets, in policy order. Compile output,
+	// not read back.
+	QueueTargets []QueueTarget
 	// SegmentOrigins is ACLOrigins for the app segment ACLs (ADR-0034), kept apart so rule hit
 	// counting reads only the interface ACLs. Compile output, not read back.
 	SegmentOrigins map[string][]string
@@ -525,6 +530,8 @@ func (s *State) Clone() *State {
 	c.NoDPI = s.NoDPI
 	c.QoS = s.QoS.clone()
 	c.NoQoS = s.NoQoS
+	c.NoQueues = s.NoQueues
+	c.QueueTargets = slices.Clone(s.QueueTargets)
 	c.DenyLog, c.NoGFW = s.DenyLog.clone(), s.NoGFW
 	c.Shapers, c.NoShape = cloneShapers(s.Shapers), s.NoShape
 	c.Capture, c.NoCapture = s.Capture.clone(), s.NoCapture

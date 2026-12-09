@@ -80,7 +80,7 @@ type fakeClients struct{ max int }
 func (f *fakeClients) LiveClients(_ context.Context, max int) ([]LiveClientRate, error) {
 	f.max = max
 	return []LiveClientRate{
-		{Addr: netip.MustParseAddr("10.0.1.20"), UpBps: 100_000, DownBps: 16_000_000, Flows: 3},
+		{Addr: netip.MustParseAddr("10.0.1.20"), UpBps: 100_000, DownBps: 16_000_000, Flows: 3, Queue: "everyone"},
 		{Addr: netip.MustParseAddr("10.0.1.30"), DownBps: 1000, Flows: 1},
 	}, nil
 }
@@ -106,7 +106,7 @@ func TestLiveClientsEndpoint(t *testing.T) {
 	if src.max != 20 || len(r.Clients) != 2 {
 		t.Fatalf("clients = %+v (max %d)", r, src.max)
 	}
-	if c := r.Clients[0]; c.IP != "10.0.1.20" || c.Hostname != "laptop" || c.MAC != "52:54:00:00:00:20" || c.DownBps != 16_000_000 || c.Flows != 3 {
+	if c := r.Clients[0]; c.IP != "10.0.1.20" || c.Hostname != "laptop" || c.MAC != "52:54:00:00:00:20" || c.DownBps != 16_000_000 || c.Flows != 3 || c.Queue != "everyone" {
 		t.Fatalf("first = %+v", c)
 	}
 	if c := r.Clients[1]; c.User != "alice" || c.Hostname != "" {

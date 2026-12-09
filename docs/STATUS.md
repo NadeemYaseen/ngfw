@@ -227,6 +227,20 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-09 — DP-16 queues built (Claude)
+
+- gdpi API 0.9.0: queue table (LPM on the initiator, max 65,536 prefixes), `show gdpi queues`,
+  class delete refused while a queue uses it. Bindings regenerated against the CI VPP with
+  patch 0006 (now in /root/work/.vpp-debs-ci/vpp; the older debs are in vpp-pre0006).
+- `policy.queues` (validation, schema), compiler (zones/objects/users to prefixes, overlap
+  refused), Policy › Queues page, queue on the client page and in live clients.
+- TestLiveQueues: 98% of the limit for every client, for a single-client exception, and for a
+  rule limit under the queue; 20,000 prefixes in 0.14 s. Full live suite green;
+  TestLiveAlertBlock start-up made tolerant (one flaky failure, not reproducible).
+- Plan corrected: DP-08, DP-12, IDS-12, FW-12, hairpin and capture were already lab-checked on
+  2026-12-07.
+- Next: 0.0.3 after the soak (2026-12-10 19:20 UTC); lab check of queues in the following drop.
+
 ### 2026-12-09 — customer requests: live rates, VPN, timeouts, queues, PPPoE server (Claude)
 
 - Live rates (ADR-0064): dashboard interface rates each second (bb2886d); gdpi per-client

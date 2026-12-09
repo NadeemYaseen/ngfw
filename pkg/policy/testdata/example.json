@@ -35,6 +35,10 @@
     { "name": "business-hours", "recurring": { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "08:00", "end": "18:00" } },
     { "name": "migration-window", "absolute": { "start": "2026-12-01T22:00:00Z", "end": "2026-12-02T04:00:00Z" } }
   ],
+  "queues": [
+    { "name": "lan-clients", "description": "Every LAN client: 20 Mbit/s down, 5 up", "enabled": true, "addresses": ["any"], "zones": ["lan"], "download_kbps": 20000, "upload_kbps": 5000 },
+    { "name": "admins", "description": "Management hosts share 200 Mbit/s instead", "enabled": true, "addresses": ["mgmt-hosts"], "download_kbps": 200000, "upload_kbps": 100000, "per": "shared" }
+  ],
   "rules": [
     {
       "id": "6f1d2c3e-1111-4a5b-9c8d-0123456789ab",

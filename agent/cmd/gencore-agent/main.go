@@ -691,7 +691,7 @@ func (f firewallSource) LiveClients(ctx context.Context, max int) ([]api.LiveCli
 	}
 	out := make([]api.LiveClientRate, len(rs))
 	for i, c := range rs {
-		out[i] = api.LiveClientRate{Addr: c.Addr, UpBps: c.UpBps, DownBps: c.DownBps, UpPps: c.UpPps, DownPps: c.DownPps, Flows: c.Flows}
+		out[i] = api.LiveClientRate{Addr: c.Addr, UpBps: c.UpBps, DownBps: c.DownBps, UpPps: c.UpPps, DownPps: c.DownPps, Flows: c.Flows, Queue: f.dp.r.QueueOf(c.Addr)}
 	}
 	return out, nil
 }
@@ -805,13 +805,14 @@ func (f firewallSource) Bandwidth(ctx context.Context) (api.BandwidthStatus, err
 	}
 	out := api.BandwidthStatus{Available: available, Classes: []api.BandwidthClass{}}
 	classes, rules := f.dp.r.QoSClasses()
+	queues := f.dp.r.QueueClasses()
 	per := map[uint8]string{vpprender.QoSPerRule: "rule", vpprender.QoSPerUser: "user", vpprender.QoSPerClient: "client"}
 	for _, s := range stats {
 		c, ok := classes[s.Index]
 		if !ok {
 			continue
 		}
-		b := api.BandwidthClass{Name: c.Name, Per: per[c.Per], UploadKbps: c.UpKbps, DownloadKbps: c.DownKbps, Rules: []api.BandwidthRule{},
+		b := api.BandwidthClass{Name: c.Name, Queue: queues[s.Index], Per: per[c.Per], UploadKbps: c.UpKbps, DownloadKbps: c.DownKbps, Rules: []api.BandwidthRule{},
 			Budgets: s.Budgets, PassedPackets: s.PassedPackets, PassedBytes: s.PassedBytes, DroppedPackets: s.DroppedPackets, DroppedBytes: s.DroppedBytes}
 		if c.DSCP != vpprender.NoDSCP {
 			d := c.DSCP

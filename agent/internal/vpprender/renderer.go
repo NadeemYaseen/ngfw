@@ -96,6 +96,7 @@ type Renderer struct {
 	origins   atomic.Pointer[appliedRules]
 	noDPI     atomic.Bool   // warned that DPI is configured but VPP has no gdpi plugin
 	noQoS     atomic.Bool   // warned that rules limit bandwidth but gdpi cannot
+	noQueues  atomic.Bool   // warned that queues are configured but gdpi predates them
 	noGFW     atomic.Bool   // warned that deny logging is configured but VPP has no gfw plugin
 	noShape   atomic.Bool   // warned that shapers are configured but VPP has no gshape plugin
 	noCapture atomic.Bool   // warned that capture is configured but gdpi cannot capture
@@ -252,6 +253,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		lowerIPSPolicy(want, cur.NoDPI)
 		if lowerQoS(want, cur.NoDPI || cur.NoQoS) && !r.noQoS.Swap(true) {
 			r.log.Warn("rules limit bandwidth or mark DSCP, but VPP's gdpi plugin cannot (missing or older than ADR-0057); the rules are enforced without limits")
+		}
+		if lowerQueues(want, cur.NoQueues) && !r.noQueues.Swap(true) {
+			r.log.Warn("queues are configured (policy.queues), but VPP's gdpi plugin predates them (ADR-0066); clients are not limited by queues")
 		}
 		if lowerCapture(want, cur.NoDPI || cur.NoCapture) && !r.noCapture.Swap(true) {
 			r.log.Warn("rules capture packets, but VPP's gdpi cannot (missing or older than ADR-0060); the rules are enforced without capture")

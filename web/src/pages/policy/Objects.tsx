@@ -1088,7 +1088,7 @@ function kbps(v?: number): string {
 /** What the data plane dropped for a profile now: its classes summed (one per rule for per-rule
  *  profiles, one per DSCP value). */
 function dropped(classes: BandwidthClass[], name: string): string {
-  const mine = classes.filter((c) => c.name === name)
+  const mine = classes.filter((c) => !c.queue && c.name === name)
   if (mine.length === 0) return '–'
   const sum = (k: 0 | 1) => mine.reduce((n, c) => n + c.dropped_packets[k], 0)
   const budgets = mine.reduce((n, c) => n + c.budgets, 0)

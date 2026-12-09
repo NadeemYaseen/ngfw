@@ -59,16 +59,20 @@ type QoS struct {
 	Users map[netip.Addr]uint32
 	// Rules lists the policy rules of each class (compile output for the API, not read back).
 	Rules map[uint16][]string
+	// Queues is gdpi's queue table (ADR-0066 §1): IPv4 prefix → the class of its queue.
+	Queues map[netip.Prefix]uint16
+	// QueueClass maps a queue's name to its class (compile output for the API, not read back).
+	QueueClass map[string]uint16
 }
 
 func newQoS() QoS {
 	return QoS{Classes: map[uint16]QoSClass{}, ACLs: map[string][]uint16{}, Points: map[AppPolicyKey]string{},
-		Users: map[netip.Addr]uint32{}, Rules: map[uint16][]string{}}
+		Users: map[netip.Addr]uint32{}, Rules: map[uint16][]string{}, Queues: map[netip.Prefix]uint16{}, QueueClass: map[string]uint16{}}
 }
 
 func (q QoS) clone() QoS {
 	c := QoS{Classes: maps.Clone(q.Classes), ACLs: make(map[string][]uint16, len(q.ACLs)), Points: maps.Clone(q.Points),
-		Users: maps.Clone(q.Users), Rules: make(map[uint16][]string, len(q.Rules))}
+		Users: maps.Clone(q.Users), Rules: make(map[uint16][]string, len(q.Rules)), Queues: maps.Clone(q.Queues), QueueClass: maps.Clone(q.QueueClass)}
 	for k, v := range q.ACLs {
 		c.ACLs[k] = slices.Clone(v)
 	}
@@ -83,6 +87,12 @@ func (q QoS) clone() QoS {
 	}
 	if c.Users == nil {
 		c.Users = map[netip.Addr]uint32{}
+	}
+	if c.Queues == nil {
+		c.Queues = map[netip.Prefix]uint16{}
+	}
+	if c.QueueClass == nil {
+		c.QueueClass = map[string]uint16{}
 	}
 	return c
 }
@@ -172,7 +182,7 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) 
 		byKey[key], ruleKey[r.ID] = c, key
 		limited = append(limited, k)
 	}
-	if len(byKey) == 0 {
+	if len(byKey) == 0 && len(st.QueueTargets) == 0 {
 		return nil
 	}
 	if len(st.DPI) == 0 {
@@ -180,17 +190,41 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) 
 			probs = append(probs, warning(fmt.Sprintf("/policy/rules/%d", k), "dataplane.not_enforced",
 				"rule %q: bandwidth limits, DSCP marking, priority and capture need DPI (security.dpi), which is off: they have no effect", cfg.Policy.Rules[k].Name))
 		}
+		if len(st.QueueTargets) > 0 {
+			probs = append(probs, warning("/policy/queues", "dataplane.not_enforced",
+				"queues need DPI (security.dpi), which is off: they have no effect"))
+		}
 		return probs
 	}
 	keys := sortedKeys(byKey)
-	if len(keys) > MaxQoSClasses {
+	if len(keys)+len(st.QueueTargets) > MaxQoSClasses {
 		return append(probs, problem("/policy/rules", "dataplane.too_many_qos_classes",
-			"%d combinations of bandwidth profile and DSCP; the data plane supports %d", len(keys), MaxQoSClasses))
+			"%d combinations of bandwidth profile and DSCP and %d queues; the data plane supports %d classes", len(keys), len(st.QueueTargets), MaxQoSClasses))
 	}
 	index := map[string]uint16{}
 	for i, k := range keys {
 		index[k] = uint16(i)
 		st.QoS.Classes[uint16(i)] = byKey[k]
+	}
+	// Queues take the classes after the rules' (ADR-0066 §1), in policy order.
+	if len(st.QueueTargets) > 0 {
+		queues := map[string]policy.Queue{}
+		for _, q := range cfg.Policy.Queues {
+			queues[q.Name] = q
+		}
+		table, qprobs := queueTable(cfg, st.QueueTargets)
+		probs = append(probs, qprobs...)
+		if qprobs.HasErrors() {
+			return probs
+		}
+		for k, t := range st.QueueTargets {
+			i := uint16(len(keys) + k)
+			st.QoS.Classes[i] = queueClass(queues[t.Name])
+			st.QoS.QueueClass[t.Name] = i
+		}
+		for p, k := range table {
+			st.QoS.Queues[p] = uint16(len(keys) + k)
+		}
 	}
 	classOf := map[string]uint16{}
 	for _, k := range limited {
@@ -294,6 +328,19 @@ func lowerQoS(want *State, noQoS bool) bool {
 		return false
 	}
 	want.QoS = newQoS()
+	return true
+}
+
+// lowerQueues drops the queues when VPP's gdpi predates them (ADR-0066 §1): their classes and
+// table. Rules' limits are unchanged.
+func lowerQueues(want *State, noQueues bool) bool {
+	if !noQueues || len(want.QoS.QueueClass) == 0 {
+		return false
+	}
+	for _, i := range want.QoS.QueueClass {
+		delete(want.QoS.Classes, i)
+	}
+	want.QoS.Queues, want.QoS.QueueClass = map[netip.Prefix]uint16{}, map[string]uint16{}
 	return true
 }
 

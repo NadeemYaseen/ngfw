@@ -270,6 +270,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	bypassed++;
 
       /* Bandwidth limit and marking of the flow's rule (ADR-0057). */
+      gdpi_qos_class_t *rc = 0; /* the rule's class, when the packet conforms to it */
       if (f->qos_class != GDPI_QOS_NONE && !f->blocked)
 	{
 	  gdpi_qos_class_t *c = vec_elt_at_index (gm->qos_classes, f->qos_class);
@@ -286,20 +287,48 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 		vlib_increment_combined_counter (&gm->qos_dropped[dir], vm->thread_index,
 						 f->qos_class, 1, len);
 	      else
-		{
-		  if (c->dscp != GDPI_QOS_NO_DSCP)
-		    gdpi_qos_mark (ip, c->dscp);
-		  if (c->priority != GDPI_QOS_NO_PRIORITY)
-		    {
-		      /* The rule's priority for the shaper (ADR-0059 §3). */
-		      vnet_buffer2 (b0)->qos.bits = c->priority;
-		      vnet_buffer2 (b0)->qos.source = GDPI_GSHAPE_QOS_SOURCE;
-		      b0->flags |= VNET_BUFFER_F_QOS_DATA_VALID;
-		    }
-		  vlib_increment_combined_counter (&gm->qos_passed[dir], vm->thread_index,
-						   f->qos_class, 1, len);
-		}
+		rc = c;
 	    }
+	}
+
+      /* The queue of the flow's initiator (ADR-0066 §1), spent besides the rule's budget. */
+      if (PREDICT_FALSE (f->queue_tgen != gm->queue_tgen))
+	{
+	  f->queue_class = gdpi_queue_lookup (gm, f->addr[0]);
+	  f->queue_tgen = gm->queue_tgen;
+	  f->queue_bucket = ~0;
+	}
+      if (f->queue_class != GDPI_QOS_NONE && gm->n_queue_entries && !f->blocked && !qos_drop)
+	{
+	  gdpi_qos_class_t *q = vec_elt_at_index (gm->qos_classes, f->queue_class);
+	  if (PREDICT_TRUE (q->in_use) && q->rate[dir] > 0)
+	    {
+	      if (f->queue_bucket == ~0 || f->queue_gen != gm->qos_gen)
+		{
+		  f->queue_gen = gm->qos_gen;
+		  f->queue_bucket = gdpi_qos_resolve_class (gm, pt, f, f->queue_class, now);
+		}
+	      qos_drop = f->queue_bucket != ~0 &&
+			 !gdpi_qos_take (gm, pt, f->queue_bucket, dir, len, now);
+	      vlib_increment_combined_counter (qos_drop ? &gm->qos_dropped[dir] :
+							  &gm->qos_passed[dir],
+					       vm->thread_index, f->queue_class, 1, len);
+	    }
+	}
+
+      if (rc && !qos_drop)
+	{
+	  if (rc->dscp != GDPI_QOS_NO_DSCP)
+	    gdpi_qos_mark (ip, rc->dscp);
+	  if (rc->priority != GDPI_QOS_NO_PRIORITY)
+	    {
+	      /* The rule's priority for the shaper (ADR-0059 §3). */
+	      vnet_buffer2 (b0)->qos.bits = rc->priority;
+	      vnet_buffer2 (b0)->qos.source = GDPI_GSHAPE_QOS_SOURCE;
+	      b0->flags |= VNET_BUFFER_F_QOS_DATA_VALID;
+	    }
+	  vlib_increment_combined_counter (&gm->qos_passed[dir], vm->thread_index, f->qos_class,
+					   1, len);
 	}
 
       /* Live per-client counters (ADR-0064): what passes, so a limited client shows its limit. */

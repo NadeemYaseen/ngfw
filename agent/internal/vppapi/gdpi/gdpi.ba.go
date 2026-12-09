@@ -6,8 +6,8 @@
 // Package gdpi contains generated bindings for API file gdpi.api.
 //
 // Contents:
-// -  3 structs
-// - 54 messages
+// -  4 structs
+// - 58 messages
 package gdpi
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.8.0"
-	VersionCrc = 0x19899dce
+	APIVersion = "0.9.0"
+	VersionCrc = 0xaf8333ab
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -39,6 +39,13 @@ type GdpiIpsEntry struct {
 type GdpiQosUser struct {
 	Addr ip_types.IP4Address `binapi:"ip4_address,name=addr" json:"addr,omitempty"`
 	User uint32              `binapi:"u32,name=user" json:"user,omitempty"`
+}
+
+// GdpiQueueEntry defines type 'gdpi_queue_entry'.
+type GdpiQueueEntry struct {
+	Prefix     ip_types.IP4Address `binapi:"ip4_address,name=prefix" json:"prefix,omitempty"`
+	Len        uint8               `binapi:"u8,name=len" json:"len,omitempty"`
+	ClassIndex uint16              `binapi:"u16,name=class_index" json:"class_index,omitempty"`
 }
 
 // GdpiSegment defines type 'gdpi_segment'.
@@ -2399,6 +2406,165 @@ func (m *GdpiQosUsersSetReply) Unmarshal(b []byte) error {
 	return nil
 }
 
+// GdpiQueueDetails defines message 'gdpi_queue_details'.
+type GdpiQueueDetails struct {
+	Entry GdpiQueueEntry `binapi:"gdpi_queue_entry,name=entry" json:"entry,omitempty"`
+}
+
+func (m *GdpiQueueDetails) Reset()               { *m = GdpiQueueDetails{} }
+func (*GdpiQueueDetails) GetMessageName() string { return "gdpi_queue_details" }
+func (*GdpiQueueDetails) GetCrcString() string   { return "df561320" }
+func (*GdpiQueueDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiQueueDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 * 4 // m.Entry.Prefix
+	size += 1     // m.Entry.Len
+	size += 2     // m.Entry.ClassIndex
+	return size
+}
+func (m *GdpiQueueDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBytes(m.Entry.Prefix[:], 4)
+	buf.EncodeUint8(m.Entry.Len)
+	buf.EncodeUint16(m.Entry.ClassIndex)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQueueDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	copy(m.Entry.Prefix[:], buf.DecodeBytes(4))
+	m.Entry.Len = buf.DecodeUint8()
+	m.Entry.ClassIndex = buf.DecodeUint16()
+	return nil
+}
+
+// GdpiQueueDump defines message 'gdpi_queue_dump'.
+type GdpiQueueDump struct{}
+
+func (m *GdpiQueueDump) Reset()               { *m = GdpiQueueDump{} }
+func (*GdpiQueueDump) GetMessageName() string { return "gdpi_queue_dump" }
+func (*GdpiQueueDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiQueueDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiQueueDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiQueueDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQueueDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// Replace the queue table (all entries); flows look their queue up again.
+// GdpiQueueTableSet defines message 'gdpi_queue_table_set'.
+type GdpiQueueTableSet struct {
+	NEntries uint32           `binapi:"u32,name=n_entries" json:"-"`
+	Entries  []GdpiQueueEntry `binapi:"gdpi_queue_entry[n_entries],name=entries" json:"entries,omitempty"`
+}
+
+func (m *GdpiQueueTableSet) Reset()               { *m = GdpiQueueTableSet{} }
+func (*GdpiQueueTableSet) GetMessageName() string { return "gdpi_queue_table_set" }
+func (*GdpiQueueTableSet) GetCrcString() string   { return "856738d3" }
+func (*GdpiQueueTableSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiQueueTableSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.NEntries
+	for j1 := 0; j1 < len(m.Entries); j1++ {
+		var s1 GdpiQueueEntry
+		_ = s1
+		if j1 < len(m.Entries) {
+			s1 = m.Entries[j1]
+		}
+		size += 1 * 4 // s1.Prefix
+		size += 1     // s1.Len
+		size += 2     // s1.ClassIndex
+	}
+	return size
+}
+func (m *GdpiQueueTableSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(len(m.Entries)))
+	for j0 := 0; j0 < len(m.Entries); j0++ {
+		var v0 GdpiQueueEntry // Entries
+		if j0 < len(m.Entries) {
+			v0 = m.Entries[j0]
+		}
+		buf.EncodeBytes(v0.Prefix[:], 4)
+		buf.EncodeUint8(v0.Len)
+		buf.EncodeUint16(v0.ClassIndex)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiQueueTableSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.NEntries = buf.DecodeUint32()
+	m.Entries = make([]GdpiQueueEntry, m.NEntries)
+	for j0 := 0; j0 < len(m.Entries); j0++ {
+		copy(m.Entries[j0].Prefix[:], buf.DecodeBytes(4))
+		m.Entries[j0].Len = buf.DecodeUint8()
+		m.Entries[j0].ClassIndex = buf.DecodeUint16()
+	}
+	return nil
+}
+
+// GdpiQueueTableSetReply defines message 'gdpi_queue_table_set_reply'.
+type GdpiQueueTableSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiQueueTableSetReply) Reset()               { *m = GdpiQueueTableSetReply{} }
+func (*GdpiQueueTableSetReply) GetMessageName() string { return "gdpi_queue_table_set_reply" }
+func (*GdpiQueueTableSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiQueueTableSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiQueueTableSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiQueueTableSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiQueueTableSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
 func init() { file_gdpi_binapi_init() }
 func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiAddrBlock)(nil), "gdpi_addr_block_69c1005a")
@@ -2455,6 +2621,10 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiQosUsersDump)(nil), "gdpi_qos_users_dump_51077d14")
 	api.RegisterMessage((*GdpiQosUsersSet)(nil), "gdpi_qos_users_set_fb64b4e2")
 	api.RegisterMessage((*GdpiQosUsersSetReply)(nil), "gdpi_qos_users_set_reply_e8d4e804")
+	api.RegisterMessage((*GdpiQueueDetails)(nil), "gdpi_queue_details_df561320")
+	api.RegisterMessage((*GdpiQueueDump)(nil), "gdpi_queue_dump_51077d14")
+	api.RegisterMessage((*GdpiQueueTableSet)(nil), "gdpi_queue_table_set_856738d3")
+	api.RegisterMessage((*GdpiQueueTableSetReply)(nil), "gdpi_queue_table_set_reply_e8d4e804")
 }
 
 // Messages returns list of all messages in this module.
@@ -2514,5 +2684,9 @@ func AllMessages() []api.Message {
 		(*GdpiQosUsersDump)(nil),
 		(*GdpiQosUsersSet)(nil),
 		(*GdpiQosUsersSetReply)(nil),
+		(*GdpiQueueDetails)(nil),
+		(*GdpiQueueDump)(nil),
+		(*GdpiQueueTableSet)(nil),
+		(*GdpiQueueTableSetReply)(nil),
 	}
 }

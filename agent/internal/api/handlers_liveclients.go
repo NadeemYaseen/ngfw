@@ -27,6 +27,8 @@ type LiveClientRate struct {
 	UpPps   uint64
 	DownPps uint64
 	Flows   uint32
+	// Queue is the queue the client's connections get (ADR-0066 §1), "" for none.
+	Queue string
 }
 
 // LiveClients answers GET /api/v1/analytics/live/clients.
@@ -47,6 +49,7 @@ type LiveClient struct {
 	UpPps    uint64 `json:"up_pps"`
 	DownPps  uint64 `json:"down_pps"`
 	Flows    uint32 `json:"flows" jsonschema:"description=Connections the client has open"`
+	Queue    string `json:"queue,omitempty" jsonschema:"description=The queue that limits the client's connections (policy.queues); empty for none"`
 }
 
 // leaseTTL: leases are read from Kea at most this often for live views polled every second.
@@ -93,7 +96,7 @@ func (s *Server) handleLiveClients(_ http.ResponseWriter, r *http.Request, _ *Pr
 		if only.IsValid() && c.Addr != only {
 			continue
 		}
-		lc := LiveClient{IP: c.Addr.String(), User: users[c.Addr], UpBps: c.UpBps, DownBps: c.DownBps,
+		lc := LiveClient{IP: c.Addr.String(), User: users[c.Addr], Queue: c.Queue, UpBps: c.UpBps, DownBps: c.DownBps,
 			UpPps: c.UpPps, DownPps: c.DownPps, Flows: c.Flows}
 		for _, z := range zones {
 			if z.prefix.Contains(c.Addr) {

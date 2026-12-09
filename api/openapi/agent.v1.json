@@ -5738,6 +5738,10 @@
             "type": "string",
             "description": "The bandwidth profile"
           },
+          "queue": {
+            "type": "string",
+            "description": "Set for a queue's class (policy.queues, ADR-0066): the queue's name"
+          },
           "per": {
             "type": "string",
             "enum": [
@@ -8148,6 +8152,10 @@
           "flows": {
             "type": "integer",
             "description": "Connections the client has open"
+          },
+          "queue": {
+            "type": "string",
+            "description": "The queue that limits the client's connections (policy.queues); empty for none"
           }
         },
         "additionalProperties": false,
@@ -9114,6 +9122,13 @@
             },
             "type": "array"
           },
+          "queues": {
+            "items": {
+              "$ref": "#/components/schemas/Queue"
+            },
+            "type": "array",
+            "description": "Bandwidth limits per client, network or user; the most specific queue of a connection's initiator applies"
+          },
           "rules": {
             "items": {
               "$ref": "#/components/schemas/Rule"
@@ -9207,6 +9222,66 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "Queue": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Address object names (prefixes, ranges, groups), or \"any\" for every client of the zones"
+          },
+          "zones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "With addresses \"any\": the zones whose client networks the queue covers"
+          },
+          "users": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "User or group identities; the queue follows their logins"
+          },
+          "download_kbps": {
+            "type": "integer",
+            "maximum": 400000000,
+            "description": "Limit towards the client, in kbit/s; 0 means unlimited"
+          },
+          "upload_kbps": {
+            "type": "integer",
+            "maximum": 400000000,
+            "description": "Limit from the client, in kbit/s; 0 means unlimited"
+          },
+          "per": {
+            "type": "string",
+            "enum": [
+              "client",
+              "user",
+              "shared"
+            ],
+            "description": "Who shares the budget: each client address, each user, or everything the queue covers",
+            "default": "client"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
       },
       "RADIUSAccounting": {
         "properties": {

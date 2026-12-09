@@ -35,7 +35,8 @@ type BandwidthStatus struct {
 // profiles) with a DSCP value. Counters are since the class was last set; [0] is upload (from
 // the side that opened the connection), [1] download.
 type BandwidthClass struct {
-	Name           string          `json:"name" jsonschema:"description=The bandwidth profile, or the rule's rate_limit_kbps, or DSCP n"`
+	Name           string          `json:"name" jsonschema:"description=The bandwidth profile, or the rule's rate_limit_kbps, or DSCP n, or queue <name>"`
+	Queue          string          `json:"queue,omitempty" jsonschema:"description=Set for a queue's class (policy.queues\\, ADR-0066): the queue's name"`
 	Per            string          `json:"per" jsonschema:"enum=rule,enum=user,enum=client"`
 	DSCP           *uint8          `json:"dscp,omitempty"`
 	UploadKbps     uint32          `json:"upload_kbps" jsonschema:"description=0 means unlimited"`

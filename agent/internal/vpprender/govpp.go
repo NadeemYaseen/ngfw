@@ -806,6 +806,16 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 			return fmt.Errorf("gdpi qos point %s: %w", op.AppKey.Interface, err)
 		}
 		return nil
+	case OpSetQueues:
+		req := &gdpi.GdpiQueueTableSet{}
+		for _, p := range slices.SortedFunc(maps.Keys(op.Queues), netip.Prefix.Compare) {
+			req.Entries = append(req.Entries, gdpi.GdpiQueueEntry{Prefix: p.Addr().As4(), Len: uint8(p.Bits()), ClassIndex: op.Queues[p]})
+		}
+		req.NEntries = uint32(len(req.Entries))
+		if _, err := gdpi.NewServiceClient(g.conn).GdpiQueueTableSet(ctx, req); err != nil {
+			return fmt.Errorf("gdpi queue table: %w", err)
+		}
+		return nil
 	case OpSetQoSUsers:
 		req := &gdpi.GdpiQosUsersSet{}
 		for _, a := range slices.SortedFunc(maps.Keys(op.QoSUsers), netip.Addr.Compare) {
@@ -1655,6 +1665,24 @@ func (g *GoVPP) dumpQoS(ctx context.Context, st *State) error {
 	}
 	for _, u := range us {
 		st.QoS.Users[netip.AddrFrom4(u.Addr)] = u.User
+	}
+	qs, err := func() ([]*gdpi.GdpiQueueDetails, error) {
+		s, err := c.GdpiQueueDump(ctx, &gdpi.GdpiQueueDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	}()
+	if isUnknownMsg(err) {
+		st.NoQueues = true
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("gdpi_queue_dump: %w", err)
+	}
+	for _, q := range qs {
+		p := netip.PrefixFrom(netip.AddrFrom4(q.Entry.Prefix), int(q.Entry.Len))
+		st.QoS.Queues[p] = q.Entry.ClassIndex
 	}
 	return nil
 }

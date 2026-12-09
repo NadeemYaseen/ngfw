@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.8.0";
+option version = "0.9.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
 
@@ -340,6 +340,36 @@ define gdpi_qos_users_details
   u32 context;
   vl_api_ip4_address_t addr;
   u32 user;
+};
+
+/** \\brief A queue (ADR-0066 §1): flows whose initiator is in prefix/len get class_index as a
+    second class, besides their rule's; the longest prefix wins. */
+typedef gdpi_queue_entry
+{
+  vl_api_ip4_address_t prefix;
+  u8 len;
+  u16 class_index;
+};
+
+/** \\brief Replace the queue table (all entries); flows look their queue up again. */
+autoreply define gdpi_queue_table_set
+{
+  u32 client_index;
+  u32 context;
+  u32 n_entries;
+  vl_api_gdpi_queue_entry_t entries[n_entries];
+};
+
+define gdpi_queue_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gdpi_queue_details
+{
+  u32 context;
+  vl_api_gdpi_queue_entry_t entry;
 };
 
 /** \\brief Make (or remove) the capture rings in /dev/shm/gencore-capture and the pre-alert

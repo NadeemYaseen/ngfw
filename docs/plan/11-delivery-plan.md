@@ -13,22 +13,19 @@ the order, the gates and the risks. Review it at every milestone.
   - one site, 0.0.2 on a VMware VM (VMXNET3);
   - installed with two hand patches to the installer;
   - in production as their Internet firewall.
-- **Built since 0.0.2, not yet lab-checked:**
-  - policing per rule, user and client (DP-08);
-  - egress shaping with priority queues (DP-12);
-  - alert-triggered capture (CAP-01..04);
-  - alert-driven blocking (IDS-12);
-  - users in flows (TEL-13);
-  - denied-connection logging (FW-12);
-  - PPPoE client (DP-13);
-  - hairpin NAT;
-  - live rates per interface and client (ADR-0064);
-  - connection timeouts (ADR-0065);
-  - manual blocks and the client page (ADR-0067);
-  - VPN state and editing.
+- **Lab-checked on 2026-12-07** (release feature checks, STATUS): DP-08 policing, DP-12 shaper
+  (virtio), IDS-12 alert blocking, FW-12 deny logging, FW-03 hairpin NAT, CAP-01..04 policy
+  capture.
+- **Built, lab check still open:**
+  - users in flows (TEL-13, needs RADIUS accounting from the client VM);
+  - PPPoE client (DP-13: VLAN uplink, reconnect);
+  - alert-triggered capture;
+  - DP-08 with one TCP flow at short round trips (48% at 0.5 ms; see STATUS);
+  - since 0.0.2: live rates per interface and client (ADR-0064), connection timeouts
+    (ADR-0065), manual blocks and the client page (ADR-0067), VPN state and editing.
 - **Waiting:**
   - the 72-hour soak verdict (ends 2026-12-10 19:20 UTC);
-  - the CI VPP build with patch 0006.
+  - the CI VPP build with patch 0006 (passed 2026-12-09).
 - **Team:** the product owner and Claude. There is no reference hardware. Performance targets
   wait for the lab hardware (LAB-01).
 - **Requests:** two customer feature lists plus individual requests. Each is mapped to a task
@@ -91,13 +88,11 @@ Customer requests are in **bold** with the request in brackets.
 
 Already Phase 1 and 2 work, checked and shipped:
 - PERF-05 soak verdict;
-- lab checks:
-  - DP-08 policing, DP-12 shaper;
-  - IDS-12 alert blocking, IDS-05 with Suricata 8;
-  - CAP-01..04 capture;
-  - TEL-13 users in flows, FW-12 deny logging;
-  - DP-13 PPPoE client, FW-03 hairpin;
-  - live rates, timeouts, manual blocks, client page, VPN state (ADR-0064, 0065, 0067);
+- the open lab checks of §1: TEL-13 with RADIUS accounting, DP-13 VLAN uplink and reconnect,
+  alert-triggered capture, IDS-05 with Suricata 8, and the features since 0.0.2 (ADR-0064,
+  0065, 0067, VPN state);
+- the release feature checks (`tools/lab/feature-checks.sh`) again on the release candidate,
+  so the 2026-12-07 results hold for the code that ships;
 - CI VPP with patches 0002, 0003, 0006 (done 2026-12-09) and the TTL-1 patch (ENG-01);
 - QA-04 upgrade from the site's hand-patched 0.0.2 on a VMware-like VM.
 

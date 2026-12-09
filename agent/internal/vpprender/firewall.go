@@ -66,6 +66,9 @@ type fwCompiler struct {
 	zones  map[string]policy.Zone
 	// sets[table][zone] is the zone's address set in that table (ADR-0027 §2).
 	sets map[uint32]map[string][]netip.Prefix
+	// internet[zone] is set when the zone owns the IPv4 default route in some table: its set
+	// is every address no other zone has.
+	internet map[string]bool
 	// own[table] are the appliance's addresses (host prefixes) in that table.
 	own map[uint32][]netip.Prefix
 	// dpiOff: no gdpi to select flows per rule, so inspection falls back to zones (ADR-0038).
@@ -132,6 +135,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip
 	c.zoneSets(cfg)
 	c.checkUnsupported()
 	c.checkApps(cfg)
+	c.compileQueues()
 	compileNAT(c)
 	if c.probs.HasErrors() {
 		return c.probs
@@ -235,6 +239,12 @@ func (c *fwCompiler) zoneSets(cfg *appconfig.Config) {
 				continue
 			}
 			owner[e.p] = e.zone
+		}
+		if z, ok := owner[netip.MustParsePrefix("0.0.0.0/0")]; ok {
+			if c.internet == nil {
+				c.internet = map[string]bool{}
+			}
+			c.internet[z] = true
 		}
 		sets := map[string][]netip.Prefix{}
 		for p, z := range owner {

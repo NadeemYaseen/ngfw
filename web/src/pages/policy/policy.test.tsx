@@ -182,6 +182,33 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
           },
         ],
       }),
+    'GET /api/v1/analytics/live/clients': () =>
+      json({
+        at: '2026-12-09T10:00:00Z',
+        available: true,
+        clients: [
+          {
+            ip: '10.20.0.7',
+            hostname: 'laptop',
+            zone: 'lan',
+            queue: 'everyone',
+            up_bps: 1_000_000,
+            down_bps: 9_000_000,
+            up_pps: 90,
+            down_pps: 800,
+            flows: 12,
+          },
+          {
+            ip: '10.20.0.8',
+            zone: 'lan',
+            up_bps: 5,
+            down_bps: 5,
+            up_pps: 1,
+            down_pps: 1,
+            flows: 1,
+          },
+        ],
+      }),
     'PUT /api/v1/secrets/radius-10-1-0-5': () => json({ id: 'radius-10-1-0-5', referenced_by: [] }),
     'GET /api/v1/identity/logins': () =>
       json({
@@ -649,6 +676,97 @@ describe('Policy pages', () => {
     const spare = screen.getByRole('row', { name: /spare/ })
     expect(within(spare).getByText('Prevent')).toBeInTheDocument()
     expect(within(spare).getByRole('button', { name: 'Delete spare' })).toBeEnabled()
+  })
+
+  it('adds a queue for every client of a zone', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/queues')
+    expect(await screen.findByText(/No queues/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add queue' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'everyone')
+    const saveBtn = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    await user.type(within(dialog).getByLabelText('Download limit (Mbit/s)'), '10')
+    expect(saveBtn).toBeDisabled() // no zone yet
+    await user.click(within(dialog).getByLabelText('lan'))
+    await user.type(within(dialog).getByLabelText('Upload limit (Mbit/s)'), '2.5')
+    await user.click(saveBtn)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/policy/queues',
+        value: [
+          {
+            name: 'everyone',
+            enabled: true,
+            addresses: ['any'],
+            zones: ['lan'],
+            download_kbps: 10000,
+            upload_kbps: 2500,
+          },
+        ],
+      },
+    ])
+  })
+
+  it('lists queues with their clients now and edits one for users', async () => {
+    const patches = setup(true, true, {
+      policy: {
+        ...policy,
+        queues: [
+          {
+            name: 'everyone',
+            enabled: true,
+            addresses: ['any'],
+            zones: ['lan'],
+            download_kbps: 10000,
+          },
+          { name: 'spare', enabled: false, addresses: ['unused'], upload_kbps: 500, per: 'shared' },
+        ],
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/policy/queues')
+    const row = await screen.findByRole('row', { name: /everyone/ })
+    expect(within(row).getByText('Every client in lan')).toBeInTheDocument()
+    expect(within(row).getByText('10 Mbit/s')).toBeInTheDocument()
+    expect(await within(row).findByText(/^1: ↓ 9/)).toBeInTheDocument()
+    const spare = screen.getByRole('row', { name: /spare/ })
+    expect(within(spare).getByText('Off')).toBeInTheDocument()
+    expect(within(spare).getByText('Shared by everything it covers')).toBeInTheDocument()
+    await user.click(within(row).getByRole('button', { name: 'Clients' }))
+    const clients = await screen.findByRole('table', { name: 'Clients in queue everyone' })
+    expect(within(clients).getByRole('link', { name: '10.20.0.7' })).toHaveAttribute(
+      'href',
+      '/clients/10.20.0.7',
+    )
+    expect(within(clients).queryByText('10.20.0.8')).not.toBeInTheDocument()
+
+    await user.click(within(spare).getByRole('button', { name: 'Edit spare' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByLabelText('unused'))
+    const save = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    expect(save).toBeDisabled() // no address and no user
+    await user.type(within(dialog).getByLabelText('Users or groups'), 'alice, staff')
+    await user.click(within(dialog).getByLabelText('Enabled'))
+    await user.click(save)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      { op: 'test', path: '/policy/queues/1/name', value: 'spare' },
+      {
+        op: 'replace',
+        path: '/policy/queues/1',
+        value: {
+          name: 'spare',
+          enabled: true,
+          users: ['alice', 'staff'],
+          upload_kbps: 500,
+          per: 'shared',
+        },
+      },
+    ])
   })
 
   it('adds a masquerade source NAT rule', async () => {

@@ -14,9 +14,11 @@ type Policy struct {
 	Schedules      []Schedule      `json:"schedules,omitempty"`
 	// BandwidthProfiles are the limits allow rules refer to (ADR-0057).
 	BandwidthProfiles []BandwidthProfile `json:"bandwidth_profiles,omitempty"`
-	Rules             []Rule             `json:"rules" jsonschema:"description=Ordered firewall rules; first match wins"`
-	NATRules          []NATRule          `json:"nat_rules,omitempty" jsonschema:"description=Ordered NAT rules; first match wins per NAT type"`
-	Defaults          Defaults           `json:"defaults"`
+	// Queues limit clients wherever their connections go (ADR-0066 §1).
+	Queues   []Queue   `json:"queues,omitempty" jsonschema:"description=Bandwidth limits per client\\, network or user; the most specific queue of a connection's initiator applies"`
+	Rules    []Rule    `json:"rules" jsonschema:"description=Ordered firewall rules; first match wins"`
+	NATRules []NATRule `json:"nat_rules,omitempty" jsonschema:"description=Ordered NAT rules; first match wins per NAT type"`
+	Defaults Defaults  `json:"defaults"`
 }
 
 // Action is a firewall verdict.
@@ -173,6 +175,40 @@ type BandwidthProfile struct {
 	DownloadKbps uint32         `json:"download_kbps,omitempty" jsonschema:"maximum=400000000,description=Limit towards the side that opened the connection, in kbit/s; 0 means unlimited"`
 	UploadKbps   uint32         `json:"upload_kbps,omitempty" jsonschema:"maximum=400000000,description=Limit from the side that opened the connection, in kbit/s; 0 means unlimited"`
 	Per          BandwidthScope `json:"per,omitempty" jsonschema:"enum=rule,enum=user,enum=client,default=rule,description=Who shares the budget: the whole rule, each user, or each client address"`
+}
+
+// QueueScope says who shares a queue's budget (ADR-0066 §1).
+type QueueScope string
+
+const (
+	QueuePerClient QueueScope = "client" // each client address its own budget (the usual case)
+	QueuePerUser   QueueScope = "user"   // each logged-in user one budget over all their devices
+	QueueShared    QueueScope = "shared" // one budget for everything the queue covers
+)
+
+// AnyClient as a queue's address target means every client of the queue's zones.
+const AnyClient = "any"
+
+// MaxQueues bounds the number of queues.
+const MaxQueues = 512
+
+// Queue limits the bandwidth of the clients it targets, whatever rule lets their connections
+// through (ADR-0066 §1). A connection belongs to the most specific queue that covers the
+// address that opened it: a user's address, then the longest matching prefix. Upload is the
+// direction from that client.
+type Queue struct {
+	Name        string `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,64}$"`
+	Description string `json:"description,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	// Addresses are address objects (prefixes, ranges, groups of them), or "any" with Zones.
+	Addresses []string `json:"addresses,omitempty" jsonschema:"description=Address object names (prefixes\\, ranges\\, groups)\\, or \"any\" for every client of the zones"`
+	// Zones are the zones whose networks "any" covers.
+	Zones []string `json:"zones,omitempty" jsonschema:"description=With addresses \"any\": the zones whose client networks the queue covers"`
+	// Users are user or group identities (ADR-0050): the addresses they are logged in at.
+	Users        []string   `json:"users,omitempty" jsonschema:"description=User or group identities; the queue follows their logins"`
+	DownloadKbps uint32     `json:"download_kbps,omitempty" jsonschema:"maximum=400000000,description=Limit towards the client\\, in kbit/s; 0 means unlimited"`
+	UploadKbps   uint32     `json:"upload_kbps,omitempty" jsonschema:"maximum=400000000,description=Limit from the client\\, in kbit/s; 0 means unlimited"`
+	Per          QueueScope `json:"per,omitempty" jsonschema:"enum=client,enum=user,enum=shared,default=client,description=Who shares the budget: each client address\\, each user\\, or everything the queue covers"`
 }
 
 // Schedule constrains when a rule is active. Exactly one of Recurring or Absolute is set.

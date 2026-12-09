@@ -61,6 +61,20 @@ export interface BandwidthProfile {
   per?: 'rule' | 'user' | 'client'
 }
 
+/** A bandwidth limit per client, network or user (policy.queues, ADR-0066 §1). */
+export interface Queue {
+  name: string
+  description?: string
+  enabled: boolean
+  /** Address object names, or ['any'] with zones: every client of those zones. */
+  addresses?: string[]
+  zones?: string[]
+  users?: string[]
+  download_kbps?: number
+  upload_kbps?: number
+  per?: 'client' | 'user' | 'shared'
+}
+
 export interface Schedule {
   name: string
   description?: string
@@ -123,6 +137,7 @@ export interface Policy {
   app_objects?: AppObject[]
   schedules?: Schedule[]
   bandwidth_profiles?: BandwidthProfile[]
+  queues?: Queue[]
   rules: Rule[]
   nat_rules?: NATRule[]
   defaults: {

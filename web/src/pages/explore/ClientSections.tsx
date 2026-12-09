@@ -103,6 +103,16 @@ export function ClientLive({ ip }: { ip: string }) {
             <dd className="mono">{formatBits(c?.up_bps ?? 0)}</dd>
             <dt>{t('clients.live.connections')}</dt>
             <dd className="mono">{formatNumber(c?.flows ?? 0)}</dd>
+            {c?.queue && (
+              <>
+                <dt>{t('policy.queues')}</dt>
+                <dd>
+                  <Link to="/policy/queues" className="mono">
+                    {c.queue}
+                  </Link>
+                </dd>
+              </>
+            )}
           </dl>
           {c ? (
             <TimeSeriesChart

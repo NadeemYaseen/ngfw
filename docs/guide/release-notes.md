@@ -54,6 +54,16 @@
 - **New: `gencore-agent set-password -clear admin`** removes the admin password from the
   console, so the next visit to the web UI asks for a new one.
 
+## The release after (in development)
+
+Built on master after the next release's content was frozen; it ships once it is lab-checked.
+
+- **Queues** (Policy › Queues): a download and upload limit for every client of a zone, for a
+  group of addresses, or for users, set up in one place, as with simple queues on other
+  routers. The most specific queue applies: a single PC's queue overrides its LAN's. The page
+  shows each queue's clients now with their speed; a client's page shows its queue. A rule's
+  bandwidth profile still applies on top (guide 7.3).
+
 ## 0.0.2 (December 2026)
 
 The second release for your site. The update keeps your configuration, accounts and history.

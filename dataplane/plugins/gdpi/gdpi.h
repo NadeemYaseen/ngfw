@@ -56,6 +56,7 @@
 /* Bandwidth limits and marking (ADR-0057). */
 #define GDPI_QOS_NONE	     0xffff /* a flow without a QoS class */
 #define GDPI_QOS_MAX_CLASSES 1024
+#define GDPI_QUEUE_MAX_ENTRIES 65536 /* queue table (ADR-0066): prefixes after the agent expands targets */
 #define GDPI_QOS_MAX_BUCKETS (64 << 10)
 #define GDPI_QOS_NO_DSCP     0xff
 #define GDPI_QOS_NO_PRIORITY 0xff
@@ -99,6 +100,10 @@ typedef struct
   u16 qos_class;   /* the rule's QoS class (ADR-0057), GDPI_QOS_NONE */
   u32 qos_bucket;  /* its budget, ~0 = not resolved yet (or none available) */
   u32 qos_gen;	   /* gdpi_main_t.qos_gen when qos_bucket was resolved */
+  u16 queue_class; /* the queue of its initiator (ADR-0066), GDPI_QOS_NONE */
+  u32 queue_bucket; /* the queue's budget, ~0 = not resolved yet (or none available) */
+  u32 queue_gen;    /* gdpi_main_t.qos_gen when queue_bucket was resolved */
+  u32 queue_tgen;   /* gdpi_main_t.queue_tgen when queue_class was looked up; 0 never */
   u32 cap_post;	   /* packets still captured after an alert (ADR-0060) */
   u32 client;	   /* its initiator's slot in the thread's client table, GDPI_CLIENT_* */
   u32 client_gen;  /* the slot's generation when cached; with GDPI_CLIENT_FULL: clients_freed */
@@ -275,6 +280,14 @@ typedef struct
   f64 qos_next_expiry;
   u8 qos_ready;
   vlib_combined_counter_main_t qos_passed[2], qos_dropped[2]; /* by class, per direction */
+  /* Queues (ADR-0066 §1): initiator prefix -> class, longest prefix first. Replaced whole on
+   * the main thread under the barrier; queue_tgen counts the replacements (flows look their
+   * queue up again). Keys: len << 32 | masked address (host order). */
+  clib_bihash_8_8_t queue_table; /* at most GDPI_QUEUE_MAX_ENTRIES */
+  u8 *queue_lens; /* prefix lengths in use, longest first */
+  u32 n_queue_entries;
+  u32 queue_tgen;
+  u8 queue_ready;
 
   /* Capture (ADR-0060). */
   gdpi_cap_profile_t *cap_profiles;
@@ -400,6 +413,12 @@ void gdpi_qos_users_set (gdpi_main_t *gm, ip4_address_t *addrs, u32 *users);
 u32 gdpi_qos_budgets (gdpi_main_t *gm, u32 class_index);
 void gdpi_qos_expire (gdpi_main_t *gm, f64 now);
 u32 gdpi_qos_resolve (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, f64 now);
+u32 gdpi_qos_resolve_class (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, u16 class_index,
+			    f64 now);
+int gdpi_queue_table_set (gdpi_main_t *gm, ip4_address_t *prefixes, u8 *lens, u16 *classes,
+			  clib_error_t **err);
+u16 gdpi_queue_lookup (gdpi_main_t *gm, ip4_address_t a);
+void gdpi_show_queues (vlib_main_t *vm, gdpi_main_t *gm);
 int gdpi_qos_refill (gdpi_main_t *gm, gdpi_per_thread_t *pt, u32 bi, u8 dir, u32 len, f64 now);
 void gdpi_show_qos (vlib_main_t *vm, gdpi_main_t *gm);
 

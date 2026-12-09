@@ -44,11 +44,27 @@ type appliedRules struct {
 	// The QoS classes and the rules that use each (ADR-0057).
 	qos      map[uint16]QoSClass
 	qosRules map[uint16][]string
+	// The queue table and each queue class's queue name (ADR-0066 §1), as enforced.
+	queues     map[netip.Prefix]uint16
+	queueNames map[uint16]string
+	queueLens  []int // prefix lengths in the table, longest first
 }
 
 func newAppliedRules(cfg *appconfig.Config, st *State) *appliedRules {
 	a := &appliedRules{origins: st.ACLOrigins, names: map[string]string{}, acls: st.ACLs, inACL: map[string]string{}, apps: map[string]bool{},
-		qos: st.QoS.Classes, qosRules: st.QoS.Rules}
+		qos: st.QoS.Classes, qosRules: st.QoS.Rules, queues: st.QoS.Queues, queueNames: map[uint16]string{}}
+	for n, i := range st.QoS.QueueClass {
+		a.queueNames[i] = n
+	}
+	lens := map[int]bool{}
+	for p := range st.QoS.Queues {
+		lens[p.Bits()] = true
+	}
+	for l := 32; l >= 0; l-- {
+		if lens[l] {
+			a.queueLens = append(a.queueLens, l)
+		}
+	}
 	if cfg != nil && cfg.Policy != nil {
 		for _, r := range cfg.Policy.Rules {
 			if r.Enabled {

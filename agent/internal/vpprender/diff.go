@@ -67,6 +67,7 @@ const (
 	OpSetQoSPoint       OpKind = "set-qos-point"
 	OpDelQoSPoint       OpKind = "del-qos-point"
 	OpSetQoSUsers       OpKind = "set-qos-users"
+	OpSetQueues         OpKind = "set-queues"
 	OpSetShaper         OpKind = "set-shaper"
 	OpCaptureOn         OpKind = "capture-enable"
 	OpSetCaptureProfile OpKind = "set-capture-profile"
@@ -119,6 +120,8 @@ type Op struct {
 	QoSClass   QoSClass
 	QoSClasses []uint16
 	QoSUsers   map[netip.Addr]uint32
+	// Queues is the queue table of OpSetQueues (ADR-0066 §1): prefix → class.
+	Queues map[netip.Prefix]uint16
 	// DenyLog is the content of OpSetDenyLog on AppKey (ADR-0056); OpDenyLogOn uses On.
 	DenyLog DenyLogPoint
 	// On is the target state of OpNATLogging.
@@ -311,6 +314,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s %s %s", o.Kind, o.AppKey.Interface, dir, o.ACL)
 	case OpSetQoSUsers:
 		return fmt.Sprintf("%s (%d addresses)", o.Kind, len(o.QoSUsers))
+	case OpSetQueues:
+		return fmt.Sprintf("%s (%d prefixes)", o.Kind, len(o.Queues))
 	case OpDenyLogOn:
 		return fmt.Sprintf("%s %t", o.Kind, o.On)
 	case OpSetIPSFail:
@@ -766,6 +771,11 @@ func Diff(cur, want *State) []Op {
 		}
 		if !maps.Equal(cur.QoS.Users, want.QoS.Users) {
 			add(Op{Kind: OpSetQoSUsers, QoSUsers: want.QoS.Users})
+		}
+		// The queue table once its classes exist, and before classes it no longer uses go
+		// (gdpi refuses to delete a class a queue points at).
+		if !cur.NoQueues && !maps.Equal(cur.QoS.Queues, want.QoS.Queues) {
+			add(Op{Kind: OpSetQueues, Queues: want.QoS.Queues})
 		}
 		for _, i := range sortedQoSClasses(cur.QoS.Classes) {
 			if _, ok := want.QoS.Classes[i]; !ok {

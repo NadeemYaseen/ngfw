@@ -316,6 +316,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if _, ok := st.QoS.Classes[op.QoSIndex]; !ok {
 			return fmt.Errorf("del qos class %d: none", op.QoSIndex)
 		}
+		for p, c := range st.QoS.Queues {
+			if c == op.QoSIndex {
+				return fmt.Errorf("del qos class %d: queue %s uses it", op.QoSIndex, p)
+			}
+		}
 		delete(st.QoS.Classes, op.QoSIndex)
 	case OpSetQoSACL:
 		acl, ok := st.ACLs[op.ACL]
@@ -346,6 +351,22 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del qos point %s: none", op.AppKey.Interface)
 		}
 		delete(st.QoS.Points, op.AppKey)
+	case OpSetQueues:
+		if st.NoDPI || st.NoQoS || st.NoQueues {
+			return fmt.Errorf("set queues: no gdpi queues")
+		}
+		if len(op.Queues) > MaxQueueEntries {
+			return fmt.Errorf("set queues: %d entries", len(op.Queues))
+		}
+		for p, c := range op.Queues {
+			if _, ok := st.QoS.Classes[c]; !ok || !p.Addr().Is4() || p != p.Masked() {
+				return fmt.Errorf("set queues: %s -> class %d invalid", p, c)
+			}
+		}
+		st.QoS.Queues = maps.Clone(op.Queues)
+		if st.QoS.Queues == nil {
+			st.QoS.Queues = map[netip.Prefix]uint16{}
+		}
 	case OpSetQoSUsers:
 		st.QoS.Users = maps.Clone(op.QoSUsers)
 		if st.QoS.Users == nil {

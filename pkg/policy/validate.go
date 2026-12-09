@@ -81,6 +81,7 @@ func Validate(p *Policy) error {
 	v.checkServiceGroups()
 	v.checkRules()
 	v.checkNATRules()
+	v.checkQueues()
 	v.checkDefaults()
 	if len(v.problems) == 0 {
 		return nil
@@ -558,6 +559,108 @@ func (v *validator) checkRules() {
 			}
 		}
 	}
+}
+
+// checkQueues validates the queues (ADR-0066 §1). Address targets must be addresses a client
+// can have: prefixes, ranges and groups of them, not countries or FQDNs.
+func (v *validator) checkQueues() {
+	if len(v.p.Queues) > MaxQueues {
+		v.errf("queues: at most %d", MaxQueues)
+	}
+	names := map[string]bool{}
+	for i, q := range v.p.Queues {
+		where := fmt.Sprintf("queues[%d] (%q)", i, q.Name)
+		if !nameRe.MatchString(q.Name) {
+			v.errf("queues[%d]: invalid queue name %q", i, q.Name)
+		}
+		if names[q.Name] {
+			v.errf("%s: duplicate queue name", where)
+		}
+		names[q.Name] = true
+		if len(q.Addresses) == 0 && len(q.Users) == 0 {
+			v.errf("%s: set addresses or users", where)
+		}
+		anyClient := slices.Contains(q.Addresses, AnyClient)
+		if anyClient && len(q.Addresses) > 1 {
+			v.errf("%s: addresses cannot combine %q with address objects", where, AnyClient)
+		}
+		seen := map[string]bool{}
+		for _, n := range q.Addresses {
+			if n == AnyClient {
+				continue
+			}
+			if seen[n] {
+				v.errf("%s: duplicate address object %q", where, n)
+			}
+			seen[n] = true
+			if t := v.clientAddrKind(n, 0); t != "" {
+				v.errf("%s: address object %q %s", where, n, t)
+			}
+		}
+		switch {
+		case anyClient && len(q.Zones) == 0:
+			v.errf("%s: addresses %q needs the zones it covers", where, AnyClient)
+		case !anyClient && len(q.Zones) > 0:
+			v.errf("%s: zones only apply with addresses %q", where, AnyClient)
+		}
+		zs := map[string]bool{}
+		for _, z := range q.Zones {
+			if zs[z] {
+				v.errf("%s: duplicate zone %q", where, z)
+			}
+			zs[z] = true
+			if z == AnyZone {
+				v.errf("%s: list the zones (zone %q would include the Internet)", where, AnyZone)
+			} else if !v.zones[z] {
+				v.errf("%s: unknown zone %q", where, z)
+			}
+		}
+		us := map[string]bool{}
+		for _, u := range q.Users {
+			k := strings.ToLower(strings.TrimSpace(u))
+			if k == "" {
+				v.errf("%s: empty user", where)
+			} else if us[k] {
+				v.errf("%s: duplicate user %q", where, u)
+			}
+			us[k] = true
+		}
+		switch q.Per {
+		case "", QueuePerClient, QueuePerUser, QueueShared:
+		default:
+			v.errf("%s: per must be client, user or shared, not %q", where, q.Per)
+		}
+		if q.DownloadKbps > MaxBandwidthKbps || q.UploadKbps > MaxBandwidthKbps {
+			v.errf("%s: rates are at most %d kbit/s", where, MaxBandwidthKbps)
+		}
+		if q.DownloadKbps == 0 && q.UploadKbps == 0 {
+			v.errf("%s: set a download or an upload limit", where)
+		}
+	}
+}
+
+// clientAddrKind says why an address object cannot name clients ("" when it can).
+func (v *validator) clientAddrKind(name string, depth int) string {
+	a, ok := v.addrs[name]
+	if !ok {
+		return "is unknown"
+	}
+	if depth > 16 {
+		return "nests too deep"
+	}
+	switch a.Type {
+	case AddressGeo:
+		return "is a country; queues take client addresses"
+	case AddressFQDN:
+		return "is an FQDN; queues take client addresses"
+	case AddressGroup:
+		for _, m := range a.Members {
+			if t := v.clientAddrKind(m, depth+1); t != "" {
+				return "has a member that " + t
+			}
+		}
+	}
+	return ""
 }
 
 func (v *validator) checkZoneList(where, field string, zones []string) {

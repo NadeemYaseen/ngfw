@@ -93,7 +93,14 @@ func TestLiveAlertBlock(t *testing.T) {
 		time.Sleep(time.Second)
 		return lines() > a
 	}
-	if !growing() {
+	// The sender and listener start asynchronously (docker exec -d): give them up to 5 s.
+	started := false
+	for range 5 {
+		if started = growing(); started {
+			break
+		}
+	}
+	if !started {
 		t.Fatal("the connection does not pass before blocking")
 	}
 

@@ -1,6 +1,7 @@
 # ADR-0066: PPPoE server for LAN users, and queues per client and per PPPoE user
 
-- Status: proposed (the session hand-off in §2 is to be confirmed by a spike on the dev VPP)
+- Status: §1 accepted and implemented (2026-12-09, DP-16); §2 proposed (the session hand-off is
+  to be confirmed by a spike on the dev VPP)
 - Date: 2026-12-09
 - Deciders: Claude (contractor team), product owner (feature scope, 2026-12-09)
 
@@ -38,6 +39,36 @@ has no access-concentrator role.
   and queue).
 - UI: **Policy › Queues**: one table with each queue, its limits and, live, the clients in it
   with their current rates (ADR-0064 §2).
+
+#### §1 as implemented (2026-12-09)
+
+Details settled while building DP-16 (§1 was still proposed, so it is amended here rather than
+superseded):
+
+- **Zones are explicit.** `addresses: ["any"]` needs `zones` (the zones' address sets: subnets
+  and routes, ADR-0027 §2); zone `any` is refused. A default of "every zone but the Internet"
+  would depend on which zone holds the default route, which changes with the routing. A zone
+  that holds the default route gets a warning: its queue would cover every Internet host that
+  connects in.
+- **`per`: `client` (default), `user`, `shared`.** `user` (one budget per logged-in user over
+  all their devices) reuses ADR-0057's per-user budgets.
+- **Specificity.** The agent expands targets to IPv4 prefixes; gdpi looks the initiator up
+  longest prefix first. Two queues that name exactly the same prefix are refused at commit
+  (`dataplane.queue_overlap`), because neither would be more specific. A logged-in user's host
+  prefix overrides an address object's identical host prefix, since the user is the more
+  specific identity; between two users' queues, the earlier queue wins.
+- **Classes.** Each enabled queue is one gdpi class after the rules' classes (1,024 in all). The
+  table holds at most 65,536 prefixes; 20,000 program and read back in 0.14 s on the dev VPP.
+  gdpi refuses to delete a class a queue still points at, so the agent replaces the table
+  before deleting classes. A gdpi without queue messages (before API 0.9.0) is detected on read
+  back, and queues are then left out with a warning.
+- **Per packet.** A flow looks its queue up again when the table changes. The rule's budget is
+  taken first, then the queue's; a packet either budget refuses is dropped. A packet the rule
+  passes and the queue drops has used rule tokens; at the rates involved the difference is
+  within the 5% tolerance.
+- **PPPoE profile targets** come with the PPPoE server (§2, DP-17).
+- Measured on the dev VPP, 2 workers, 20 ms RTT (TestLiveQueues): every-client queue 98% of
+  the limit both ways; single-client exception 98%; a rule limit under the queue 98%.
 
 ### 2. PPPoE server: VPP's pppoe plugin in the data path, `pppoe-server` and `pppd` for control
 

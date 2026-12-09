@@ -592,6 +592,73 @@ vl_api_gdpi_qos_users_dump_t_handler (vl_api_gdpi_qos_users_dump_t *mp)
 }
 
 static void
+vl_api_gdpi_queue_table_set_t_handler (vl_api_gdpi_queue_table_set_t *mp)
+{
+  vl_api_gdpi_queue_table_set_reply_t *rmp;
+  int rv = 0;
+  clib_error_t *err = 0;
+  u32 n = ntohl (mp->n_entries);
+  ip4_address_t *prefixes = 0;
+  u8 *lens = 0;
+  u16 *classes = 0;
+  if (n > GDPI_QUEUE_MAX_ENTRIES)
+    {
+      rv = VNET_API_ERROR_TABLE_TOO_BIG;
+      goto done;
+    }
+  for (u32 i = 0; i < n; i++)
+    {
+      ip4_address_t a;
+      ip4_address_decode (mp->entries[i].prefix, &a);
+      vec_add1 (prefixes, a);
+      vec_add1 (lens, mp->entries[i].len);
+      vec_add1 (classes, ntohs (mp->entries[i].class_index));
+    }
+  if (gdpi_queue_table_set (&gdpi_main, prefixes, lens, classes, &err))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+done:
+  vec_free (prefixes);
+  vec_free (lens);
+  vec_free (classes);
+  REPLY_MACRO (VL_API_GDPI_QUEUE_TABLE_SET_REPLY);
+}
+
+typedef struct
+{
+  vl_api_registration_t *reg;
+  u32 context;
+} gdpi_queue_dump_ctx_t;
+
+static int
+gdpi_queue_dump_walk (clib_bihash_kv_8_8_t *kv, void *arg)
+{
+  gdpi_queue_dump_ctx_t *ctx = arg;
+  vl_api_gdpi_queue_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp));
+  clib_memset (rmp, 0, sizeof (*rmp));
+  rmp->_vl_msg_id = htons (VL_API_GDPI_QUEUE_DETAILS + gdpi_main.msg_id_base);
+  rmp->context = ctx->context;
+  ip4_address_t a = { .as_u32 = clib_host_to_net_u32 ((u32) kv->key) };
+  ip4_address_encode (&a, rmp->entry.prefix);
+  rmp->entry.len = (u8) (kv->key >> 32);
+  rmp->entry.class_index = htons ((u16) kv->value);
+  vl_api_send_msg (ctx->reg, (u8 *) rmp);
+  return BIHASH_WALK_CONTINUE;
+}
+
+static void
+vl_api_gdpi_queue_dump_t_handler (vl_api_gdpi_queue_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg || !gdpi_main.queue_ready || !gdpi_main.n_queue_entries)
+    return;
+  gdpi_queue_dump_ctx_t ctx = { .reg = reg, .context = mp->context };
+  clib_bihash_foreach_key_value_pair_8_8 (&gdpi_main.queue_table, gdpi_queue_dump_walk, &ctx);
+}
+
+static void
 vl_api_gdpi_client_dump_t_handler (vl_api_gdpi_client_dump_t *mp)
 {
   vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);

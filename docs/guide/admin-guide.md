@@ -778,6 +778,37 @@ direction and how many per-user or per-client budgets are in use.
   equipment downstream that prioritises by it (46 is the usual value for voice). On shaped
   interfaces the appliance also queues by it (next paragraph).
 
+**Queues: a limit for every client.** For "every client gets 10 Mbit/s", or "this PC gets 2",
+use **Policy › Queues** rather than rules. A queue limits clients whatever rule lets their
+traffic through. **Add queue** with:
+
+- **Covers**: either *Every client of zones*, such as **lan**, which covers the zones'
+  subnets and the networks routed behind them; or *Addresses and users*, which covers address
+  objects (single addresses, networks, ranges, or groups of them) and users or groups logged
+  in through RADIUS (*Rules for users and groups* above).
+- **Download** and **Upload** limits in Mbit/s. Download is what the client receives.
+- **Applies to**: *Each client address* (the usual choice), *Each user* (all of a user's
+  devices together) or *Shared by everything it covers* (one budget, such as a department's
+  share).
+
+A connection gets the **most specific** queue that covers the client that opened it:
+
+1. a logged-in user's queue;
+2. otherwise, the queue for the narrowest network or address.
+
+So a queue for one PC overrides the queue for its LAN, whatever the order of the list. Two
+queues that name exactly the same network are refused when you commit, because neither would
+be more specific.
+
+The table shows each queue's clients now, with their total speed and the packets dropped;
+**Clients** lists them. A client's page (9.4) shows its queue.
+
+- A rule's bandwidth profile still applies on top of the queue: the lower of the two holds.
+  Use rules for applications ("video at 5 Mbit/s") and queues for clients.
+- Like profiles, queues drop what exceeds the limit (TCP settles at 90–99% of it), need DPI,
+  and limit IPv4 clients. A queue on the Internet zone would cover every Internet host that
+  connects in; the commit warns about that.
+
 **Priority on a full Internet link.** When the line is full, packets wait in a queue. Without
 shaping that queue is in the modem or at the ISP, where voice waits behind downloads. **Network ›
 Interfaces › Shaping** moves the queue into the appliance, where it is ordered:

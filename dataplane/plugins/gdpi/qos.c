@@ -121,6 +121,35 @@ gdpi_qos_rates (gdpi_qos_class_t *c, u32 up_kbps, u32 down_kbps)
     }
 }
 
+typedef struct
+{
+  u64 class_index;
+  int found;
+} gdpi_queue_use_t;
+
+static int
+gdpi_queue_use_walk (clib_bihash_kv_8_8_t *kv, void *arg)
+{
+  gdpi_queue_use_t *u = arg;
+  if (kv->value == u->class_index)
+    {
+      u->found = 1;
+      return BIHASH_WALK_STOP;
+    }
+  return BIHASH_WALK_CONTINUE;
+}
+
+/* Main thread: whether an entry of the queue table points at the class. */
+static int
+gdpi_queue_uses_class (gdpi_main_t *gm, u32 index)
+{
+  if (!gm->queue_ready || !gm->n_queue_entries)
+    return 0;
+  gdpi_queue_use_t u = { .class_index = index };
+  clib_bihash_foreach_key_value_pair_8_8 (&gm->queue_table, gdpi_queue_use_walk, &u);
+  return u.found;
+}
+
 /* Main thread, under the barrier. A class that changes keeps its index: flows that use it
  * follow the new limits at once; its budgets start full again. */
 int
@@ -137,6 +166,12 @@ gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u8 
     {
       *err = clib_error_return (0, "class %u: bad scope %u, DSCP %u or priority %u", index, per,
 				dscp, priority);
+      return -1;
+    }
+  if (!is_add && gdpi_queue_uses_class (gm, index))
+    {
+      *err = clib_error_return (0, "class %u: a queue uses it; replace the queue table first",
+				index);
       return -1;
     }
   gdpi_qos_init (gm);
@@ -254,10 +289,18 @@ gdpi_qos_expire (gdpi_main_t *gm, f64 now)
 u32
 gdpi_qos_resolve (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, f64 now)
 {
-  gdpi_qos_class_t *c = vec_elt_at_index (gm->qos_classes, f->qos_class);
   f->qos_gen = gm->qos_gen;
+  return f->qos_bucket = gdpi_qos_resolve_class (gm, pt, f, f->qos_class, now);
+}
+
+/* Worker context: the budget of class_index for flow f (its rule's class or its queue). */
+u32
+gdpi_qos_resolve_class (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, u16 class_index,
+			f64 now)
+{
+  gdpi_qos_class_t *c = vec_elt_at_index (gm->qos_classes, class_index);
   if (c->per == GDPI_QOS_PER_RULE)
-    return f->qos_bucket = c->shared;
+    return c->shared;
   u64 kind = 0, key = f->addr[0].as_u32;
   if (c->per == GDPI_QOS_PER_USER && gm->qos_users)
     {
@@ -265,14 +308,14 @@ gdpi_qos_resolve (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, f64 no
       if (u)
 	kind = 1, key = u[0] - 1;
     }
-  clib_bihash_kv_8_8_t kv = { .key = ((u64) f->qos_class << 40) | (kind << 32) | key };
+  clib_bihash_kv_8_8_t kv = { .key = ((u64) class_index << 40) | (kind << 32) | key };
   if (clib_bihash_search_8_8 (&gm->qos_table, &kv, &kv) == 0)
-    return f->qos_bucket = kv.value;
+    return kv.value;
   gdpi_qos_lock (&gm->qos_lock);
   u32 bi;
   if (clib_bihash_search_8_8 (&gm->qos_table, &kv, &kv) == 0)
     bi = kv.value;
-  else if ((bi = gdpi_qos_bucket_get (gm, f->qos_class, kv.key, now)) != ~0)
+  else if ((bi = gdpi_qos_bucket_get (gm, class_index, kv.key, now)) != ~0)
     {
       kv.value = bi;
       clib_bihash_add_del_8_8 (&gm->qos_table, &kv, 1 /* add */);
@@ -280,7 +323,108 @@ gdpi_qos_resolve (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, f64 no
   gdpi_qos_unlock (&gm->qos_lock);
   if (bi == ~0)
     pt->qos_no_budget++;
-  return f->qos_bucket = bi;
+  return bi;
+}
+
+static int
+gdpi_queue_count_walk (clib_bihash_kv_8_8_t *kv, void *arg)
+{
+  ((gdpi_queue_use_t *) arg)->found++;
+  return BIHASH_WALK_CONTINUE;
+}
+
+/* Main thread, under the barrier: replace the queue table. Every class must exist. */
+int
+gdpi_queue_table_set (gdpi_main_t *gm, ip4_address_t *prefixes, u8 *lens, u16 *classes,
+		      clib_error_t **err)
+{
+  if (vec_len (prefixes) > GDPI_QUEUE_MAX_ENTRIES)
+    {
+      *err = clib_error_return (0, "%u queue entries: at most %u", vec_len (prefixes),
+				GDPI_QUEUE_MAX_ENTRIES);
+      return -1;
+    }
+  for (u32 i = 0; i < vec_len (prefixes); i++)
+    if (lens[i] > 32 || classes[i] >= vec_len (gm->qos_classes) ||
+	!gm->qos_classes[classes[i]].in_use)
+      {
+	*err = clib_error_return (0, "queue entry %u: bad length %u or no class %u", i, lens[i],
+				  classes[i]);
+	return -1;
+      }
+  if (!gm->queue_ready)
+    {
+      clib_bihash_init_8_8 (&gm->queue_table, "gdpi queues", 16384, 32 << 20);
+      gm->queue_ready = 1;
+    }
+  else
+    {
+      clib_bihash_free_8_8 (&gm->queue_table);
+      clib_bihash_init_8_8 (&gm->queue_table, "gdpi queues", 16384, 32 << 20);
+    }
+  u8 used[33] = { 0 };
+  for (u32 i = 0; i < vec_len (prefixes); i++)
+    {
+      u32 a = clib_net_to_host_u32 (prefixes[i].as_u32);
+      u32 mask = lens[i] ? ~0U << (32 - lens[i]) : 0;
+      clib_bihash_kv_8_8_t kv = { .key = ((u64) lens[i] << 32) | (a & mask),
+				  .value = classes[i] };
+      clib_bihash_add_del_8_8 (&gm->queue_table, &kv, 1 /* add */);
+      used[lens[i]] = 1;
+    }
+  vec_reset_length (gm->queue_lens);
+  for (int l = 32; l >= 0; l--)
+    if (used[l])
+      vec_add1 (gm->queue_lens, l);
+  /* Entries, not requests: a prefix given twice keeps its last class. */
+  gm->n_queue_entries = 0;
+  if (vec_len (prefixes))
+    {
+      gdpi_queue_use_t count = { .class_index = ~0ULL };
+      clib_bihash_foreach_key_value_pair_8_8 (&gm->queue_table, gdpi_queue_count_walk, &count);
+      gm->n_queue_entries = count.found;
+    }
+  gm->queue_tgen++;
+  if (gm->queue_tgen == 0)
+    gm->queue_tgen = 1; /* 0 means a flow never looked */
+  return 0;
+}
+
+/* Worker context: the queue class of an initiator address, GDPI_QOS_NONE without one. */
+u16
+gdpi_queue_lookup (gdpi_main_t *gm, ip4_address_t addr)
+{
+  if (!gm->n_queue_entries)
+    return GDPI_QOS_NONE;
+  u32 a = clib_net_to_host_u32 (addr.as_u32);
+  u8 *l;
+  vec_foreach (l, gm->queue_lens)
+    {
+      u32 mask = *l ? ~0U << (32 - *l) : 0;
+      clib_bihash_kv_8_8_t kv = { .key = ((u64) *l << 32) | (a & mask) };
+      if (clib_bihash_search_8_8 (&gm->queue_table, &kv, &kv) == 0)
+	return (u16) kv.value;
+    }
+  return GDPI_QOS_NONE;
+}
+
+static int
+gdpi_queue_walk (clib_bihash_kv_8_8_t *kv, void *arg)
+{
+  vlib_main_t *vm = arg;
+  ip4_address_t a = { .as_u32 = clib_host_to_net_u32 ((u32) kv->key) };
+  gdpi_qos_class_t *c = vec_elt_at_index (gdpi_main.qos_classes, kv->value);
+  vlib_cli_output (vm, "  %U/%u -> [%u] %v", format_ip4_address, &a, (u32) (kv->key >> 32),
+		   (u32) kv->value, c->name);
+  return BIHASH_WALK_CONTINUE;
+}
+
+void
+gdpi_show_queues (vlib_main_t *vm, gdpi_main_t *gm)
+{
+  vlib_cli_output (vm, "queues (ADR-0066): %u entries", gm->n_queue_entries);
+  if (gm->n_queue_entries)
+    clib_bihash_foreach_key_value_pair_8_8 (&gm->queue_table, gdpi_queue_walk, vm);
 }
 
 /* Worker context: the lease does not cover the packet. Refill the shared bucket by the time

@@ -7,6 +7,7 @@
  *   show gdpi app-policy                application control rules and segments (ADR-0034)
  *   show gdpi ips-policy                per-rule inspection modes (ADR-0038)
  *   show gdpi qos                       bandwidth limits and marking, with counters (ADR-0057)
+ *   show gdpi queues                    queue table: prefix -> class (ADR-0066)
  *   show gdpi capture                   capture rings, window and profiles (ADR-0060)
  *
  *   show gdpi clients [max N]           live per-client rates (ADR-0064)
@@ -227,6 +228,11 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 	  gdpi_show_ips_policy (vm, gm);
 	  return 0;
 	}
+      else if (unformat (input, "queues"))
+	{
+	  gdpi_show_queues (vm, gm);
+	  return 0;
+	}
       else if (unformat (input, "qos"))
 	{
 	  gdpi_show_qos (vm, gm);
@@ -368,7 +374,7 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 /* Not mp-safe: runs under the worker barrier, so reading the per-thread tables is safe. */
 VLIB_CLI_COMMAND (gdpi_show_command, static) = {
   .path = "show gdpi",
-  .short_help = "show gdpi [summary | flows [verbose] [max <n>] | clients [max <n>] | app-policy | ips-policy | qos | capture]",
+  .short_help = "show gdpi [summary | flows [verbose] [max <n>] | clients [max <n>] | app-policy | ips-policy | qos | queues | capture]",
   .function = gdpi_show_command_fn,
 };
 

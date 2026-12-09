@@ -71,6 +71,24 @@ func TestInvalidCases(t *testing.T) {
 		expect string // substring that must appear in the error
 	}{
 		{"unknown from zone", func(p *Policy) { p.Rules[1].From = []string{"guest"} }, `unknown zone "guest"`},
+		{"queue without target", func(p *Policy) { p.Queues[1].Addresses = nil }, "set addresses or users"},
+		{"queue any without zones", func(p *Policy) { p.Queues[0].Zones = nil }, `addresses "any" needs the zones`},
+		{"queue zones without any", func(p *Policy) { p.Queues[1].Zones = []string{"lan"} }, `zones only apply with addresses "any"`},
+		{"queue any zone", func(p *Policy) { p.Queues[0].Zones = []string{"any"} }, "would include the Internet"},
+		{"queue unknown zone", func(p *Policy) { p.Queues[0].Zones = []string{"guest"} }, `unknown zone "guest"`},
+		{"queue any mixed", func(p *Policy) { p.Queues[1].Addresses = []string{"any", "lan-net"} }, `cannot combine "any"`},
+		{"queue fqdn", func(p *Policy) { p.Queues[1].Addresses = []string{"update-servers"} }, "is an FQDN"},
+		{"queue country", func(p *Policy) { p.Queues[1].Addresses = []string{"blocked-countries"} }, "is a country"},
+		{"queue group with country", func(p *Policy) {
+			p.AddressObjects = append(p.AddressObjects, AddressObject{Name: "mixed", Type: AddressGroup, Members: []string{"lan-net", "blocked-countries"}})
+			p.Queues[1].Addresses = []string{"mixed"}
+		}, "has a member that is a country"},
+		{"queue unknown address", func(p *Policy) { p.Queues[1].Addresses = []string{"ghost"} }, `address object "ghost" is unknown`},
+		{"queue no rates", func(p *Policy) { p.Queues[0].DownloadKbps, p.Queues[0].UploadKbps = 0, 0 }, "set a download or an upload limit"},
+		{"queue bad scope", func(p *Policy) { p.Queues[0].Per = "site" }, "per must be client, user or shared"},
+		{"queue duplicate name", func(p *Policy) { p.Queues[1].Name = "lan-clients" }, "duplicate queue name"},
+		{"queue duplicate user", func(p *Policy) { p.Queues[1].Users = []string{"alice", "Alice"} }, `duplicate user "Alice"`},
+		{"queue rate too high", func(p *Policy) { p.Queues[0].DownloadKbps = MaxBandwidthKbps + 1 }, "rates are at most"},
 		{"icmp timeout too short", func(p *Policy) { p.Defaults.SessionTimeouts = &SessionTimeouts{ICMP: 2} }, "session_timeouts.icmp 2 is out of range"},
 		{"tcp timeout too long", func(p *Policy) { p.Defaults.SessionTimeouts = &SessionTimeouts{TCPEstablished: 90000} }, "session_timeouts.tcp_established 90000 is out of range"},
 		{"unknown to zone", func(p *Policy) { p.Rules[1].To = []string{"wan", "nope"} }, `unknown zone "nope"`},

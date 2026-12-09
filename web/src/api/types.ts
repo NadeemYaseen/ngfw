@@ -294,6 +294,8 @@ export interface LiveClient {
   up_pps: number
   down_pps: number
   flows: number
+  /** The queue that limits the client's connections (policy.queues). */
+  queue?: string
 }
 
 export interface LiveClients {
@@ -640,6 +642,8 @@ export interface DenyLogStatus {
  *  download; counters since the class was last set. */
 export interface BandwidthClass {
   name: string
+  /** Set for a queue's class: the queue's name (policy.queues). */
+  queue?: string
   per: 'rule' | 'user' | 'client'
   dscp?: number
   upload_kbps: number
