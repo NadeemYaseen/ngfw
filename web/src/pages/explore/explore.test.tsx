@@ -214,6 +214,55 @@ describe('Explorers', () => {
     expect(await screen.findByText('No address is blocked.')).toBeInTheDocument()
   })
 
+  it("shows each client's rates now and follows one in the chart", async () => {
+    let n = 0
+    const { calls } = mockApi({
+      ...base,
+      'GET /api/v1/analytics/live/clients': () => {
+        n++
+        return json({
+          at: new Date(1763290800000 + n * 1000).toISOString(),
+          clients: [
+            {
+              ip: '10.20.10.6',
+              user: 'alice',
+              up_bps: 1000,
+              down_bps: 500_000,
+              up_pps: 1,
+              down_pps: 50,
+              flows: 1,
+            },
+            {
+              ip: '10.20.10.5',
+              hostname: 'laptop-1',
+              mac: '52:54:00:12:34:56',
+              up_bps: 100_000,
+              down_bps: 16_000_000,
+              up_pps: 10,
+              down_pps: 1400,
+              flows: 3,
+            },
+          ],
+        })
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/clients?view=live')
+    const table = await screen.findByRole('table', { name: 'Clients now' })
+    expect(await within(table).findByText('16 Mbps')).toBeInTheDocument()
+    expect(within(table).getByText('alice')).toBeInTheDocument()
+    expect(screen.getByText(/2 active clients: 16.5 Mbps download/)).toBeInTheDocument()
+    // The busiest client is followed first; picking another follows it.
+    expect(screen.getByRole('img', { name: 'laptop-1, live' })).toBeInTheDocument()
+    await user.click(within(table).getByRole('button', { name: 'Show 10.20.10.6 in the chart' }))
+    expect(screen.getByRole('img', { name: '10.20.10.6, live' })).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Search'), 'laptop')
+    expect(within(table).queryByText('alice')).not.toBeInTheDocument()
+    expect(calls.find((c) => c.path === '/api/v1/analytics/live/clients')?.query.get('limit')).toBe(
+      '100',
+    )
+  })
+
   it('drills from a client into its sessions', async () => {
     const { calls } = mockApi({
       ...base,

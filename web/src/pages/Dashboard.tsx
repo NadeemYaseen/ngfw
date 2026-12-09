@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useDashboard } from '../api/hooks'
-import { useLiveRates } from '../api/live'
+import { Link } from 'react-router'
+import { useLiveClients, useLiveRates } from '../api/live'
+import { useAuth } from '../auth/AuthProvider'
 import type { AnalyticsAlert } from '../api/types'
 import { TimeSeriesChart, TopNBarChart } from '../design/charts'
 import {
@@ -150,11 +152,53 @@ function LiveTraffic({ live }: { live: ReturnType<typeof useLiveRates> }) {
   )
 }
 
+/** The busiest clients this second (ADR-0064 §2), with a link to Clients › Live. */
+function TopClientsNow() {
+  const live = useLiveClients(true, 10)
+  if (live.error || (live.loaded && live.clients.length === 0)) return null
+  return (
+    <Card
+      title={t('dashboard.topClientsNow')}
+      subtitle={t('dashboard.topClientsNowSub')}
+      style={{ marginTop: 'var(--space-4)' }}
+      actions={<Link to="/clients?view=live">{t('dashboard.allClientsLive')}</Link>}
+    >
+      <table className="gc-table" aria-label={t('dashboard.topClientsNow')}>
+        <thead>
+          <tr>
+            <th>{t('clients.host')}</th>
+            <th>{t('clients.user')}</th>
+            <th className="num">{t('clients.live.download')}</th>
+            <th className="num">{t('clients.live.upload')}</th>
+            <th className="num">{t('clients.live.connections')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {live.clients.slice(0, 10).map((c) => (
+            <tr key={c.ip}>
+              <td>
+                <Link to={`/clients/${encodeURIComponent(c.ip)}`}>
+                  {c.hostname ? `${c.hostname} (${c.ip})` : c.ip}
+                </Link>
+              </td>
+              <td>{c.user || '—'}</td>
+              <td className="num mono">{formatBits(c.down_bps)}</td>
+              <td className="num mono">{formatBits(c.up_bps)}</td>
+              <td className="num mono">{formatNumber(c.flows)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  )
+}
+
 export function Dashboard() {
   const [window, setWindow] = useState('1h')
   const q = useDashboard(window)
   const d = q.data
   const live = useLiveRates()
+  const canAnalytics = useAuth().can('analytics:read')
   const liveOK = live.loaded && !live.error && live.interfaces.length > 0
   // Everything the data plane receives, once: forwarded traffic plus traffic to the appliance.
   const liveTotal = live.interfaces.reduce((a, i) => a + i.rx_bps, 0)
@@ -217,6 +261,7 @@ export function Dashboard() {
       </div>
 
       <LiveTraffic live={live} />
+      {canAnalytics && <TopClientsNow />}
 
       <Card
         title={t('dashboard.trafficByZone')}

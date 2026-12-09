@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { system } from './endpoints'
-import type { LiveInterface } from './types'
+import { analytics, system } from './endpoints'
+import type { LiveClient, LiveInterface } from './types'
 
 export interface LiveState {
   /** Interfaces by name with up to `keepMs` of points, oldest first. */
@@ -54,5 +54,73 @@ export function useLiveRates(enabled = true, intervalMs = 1000, keepMs = 300_000
       clearTimeout(timer)
     }
   }, [enabled, intervalMs, keepMs])
+  return state
+}
+
+/** A client now and its last points: [time ms, down bit/s, up bit/s]. */
+export interface LiveClientSeries extends LiveClient {
+  points: Array<[number, number, number]>
+}
+
+export interface LiveClientsState {
+  /** Clients in the last answer, highest total rate first. */
+  clients: LiveClientSeries[]
+  loaded: boolean
+  error: boolean
+}
+
+/**
+ * Polls the clients' live rates once a second (ADR-0064 §2) and keeps each listed client's
+ * last `keepMs` as a series, so a client can be followed in a chart. Paused while hidden.
+ */
+export function useLiveClients(
+  enabled = true,
+  limit = 100,
+  intervalMs = 1000,
+  keepMs = 120_000,
+): LiveClientsState {
+  const [state, setState] = useState<LiveClientsState>({
+    clients: [],
+    loaded: false,
+    error: false,
+  })
+  useEffect(() => {
+    if (!enabled) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let held = new Map<string, Array<[number, number, number]>>()
+    const tick = async () => {
+      if (!document.hidden) {
+        try {
+          const r = await analytics.liveClients(limit)
+          if (stopped) return
+          const now = Date.parse(r.at) || Date.now()
+          const next = new Map<string, Array<[number, number, number]>>()
+          const clients = r.clients
+            .map((c) => {
+              const points = [
+                ...(held.get(c.ip) ?? []).filter((p) => p[0] > now - keepMs),
+                [now, c.down_bps, c.up_bps] as [number, number, number],
+              ]
+              next.set(c.ip, points)
+              return { ...c, points }
+            })
+            .sort((a, b) => b.down_bps + b.up_bps - (a.down_bps + a.up_bps))
+          held = next
+          setState({ clients, loaded: true, error: false })
+        } catch {
+          if (stopped) return
+          held = new Map()
+          setState({ clients: [], loaded: true, error: true })
+        }
+      }
+      if (!stopped) timer = setTimeout(tick, intervalMs)
+    }
+    void tick()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [enabled, limit, intervalMs, keepMs])
   return state
 }

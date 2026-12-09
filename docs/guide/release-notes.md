@@ -11,6 +11,9 @@
   System overview showed the same smaller number and is fixed too.
 - **Live traffic on the dashboard:** the throughput and a graph per interface, updated every
   second (they came from flow records, a minute late).
+- **Live bandwidth per client:** Clients › Live lists every client's download and upload over
+  the last second, updated every second, with host name, MAC and user, and a 2-minute graph of
+  the client you pick; the dashboard shows the top clients now.
 - **Connection timeouts** (Policy › Defaults). Defaults are the minimums of the NAT standards:
   open TCP 2 h 4 min, TCP after closing 4 min, UDP 2 min (was 5 min), ping 60 s. Lower values
   remove finished connections from Policy › Connections and the NAT log sooner.

@@ -520,6 +520,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
 		Firewall:        firewall,
+		LiveClients:     liveClientsFor(firewall),
 		Blocks:          blocksFor(blocker),
 		Notifier:        notifier,
 		Diagnostics:     diag,
@@ -624,6 +625,30 @@ func firewallFor(dp *dataplaneLink, stats *vppconn.Stats) api.FirewallSource {
 		return nil // keep the interface nil: the API then answers dataplane.unavailable
 	}
 	return firewallSource{dp: dp, stats: stats}
+}
+
+// liveClientsFor serves per-client rates from the same VPP connection (ADR-0064 §2).
+func liveClientsFor(fw api.FirewallSource) api.LiveClientsSource {
+	if f, ok := fw.(firewallSource); ok {
+		return f
+	}
+	return nil
+}
+
+func (f firewallSource) LiveClients(ctx context.Context, max int) ([]api.LiveClientRate, error) {
+	g, err := f.vpp()
+	if err != nil {
+		return nil, err
+	}
+	rs, err := g.ClientRates(ctx, uint32(max))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.LiveClientRate, len(rs))
+	for i, c := range rs {
+		out[i] = api.LiveClientRate{Addr: c.Addr, UpBps: c.UpBps, DownBps: c.DownBps, UpPps: c.UpPps, DownPps: c.DownPps, Flows: c.Flows}
+	}
+	return out, nil
 }
 
 func (f firewallSource) vpp() (*vpprender.GoVPP, error) {

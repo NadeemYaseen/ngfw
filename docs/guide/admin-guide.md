@@ -1014,6 +1014,14 @@ the timeouts under **Policy › Defaults › Connection timeouts**.
 
 ### 9.4 Clients
 
+**Clients › Live** shows who is using the Internet right now: each client's download and
+upload over the last second, updated every second, with its host name, MAC, user and open
+connections. Pick a client to follow it on a 2-minute graph; the host name opens its detail. The
+dashboard's **Top clients now** shows the ten busiest. The client of a connection is the side
+that opened it, so a server reached through a port forward appears as its visitors. Only traffic
+that passes is counted: a client held by a bandwidth limit shows the limit, not what it asked
+for. Live rates need the data plane with DPI.
+
 **Clients** lists every address seen in the selected period, with:
 
 - its host name and MAC (from DHCP);

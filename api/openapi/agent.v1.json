@@ -432,6 +432,58 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/analytics/live/clients": {
+      "get": {
+        "operationId": "analytics.live_clients",
+        "summary": "Clients by traffic over the last second, with host name, MAC and user",
+        "description": "From the data plane's per-client counters (ADR-0064 §2): the side that opened a connection is its client; only traffic that passes (not blocked, not dropped by a limit) is counted. Poll once a second.",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "Most clients, highest rate first (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveClients"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/analytics/nat-log": {
       "get": {
         "operationId": "analytics.nat_log",
@@ -7827,6 +7879,58 @@
           "links": {
             "items": {
               "$ref": "#/components/schemas/Link"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LiveClient": {
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "up_bps": {
+            "type": "integer",
+            "description": "Bits per second from the client over the last second"
+          },
+          "down_bps": {
+            "type": "integer",
+            "description": "Bits per second to the client over the last second"
+          },
+          "up_pps": {
+            "type": "integer"
+          },
+          "down_pps": {
+            "type": "integer"
+          },
+          "flows": {
+            "type": "integer",
+            "description": "Connections the client has open"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LiveClients": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/LiveClient"
             },
             "type": "array"
           }

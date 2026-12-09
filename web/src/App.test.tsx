@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -339,6 +339,21 @@ describe('Dashboard', () => {
   it('shows live interface rates and asks only for newer points', async () => {
     const { calls } = mockApi({
       ...authenticated,
+      'GET /api/v1/analytics/live/clients': () =>
+        json({
+          at: '2026-12-09T10:00:00Z',
+          clients: [
+            {
+              ip: '10.0.1.20',
+              hostname: 'laptop',
+              up_bps: 1000,
+              down_bps: 16_000_000,
+              up_pps: 1,
+              down_pps: 1400,
+              flows: 2,
+            },
+          ],
+        }),
       'GET /api/v1/system/dataplane/rates': () =>
         json({
           interval_ms: 1000,
@@ -365,6 +380,9 @@ describe('Dashboard', () => {
     })
     renderAt('/dashboard')
     expect(await screen.findByText('now, all interfaces')).toBeInTheDocument()
+    const top = await screen.findByRole('table', { name: 'Top clients now' })
+    expect(within(top).getByText('laptop (10.0.1.20)')).toBeInTheDocument()
+    expect(within(top).getByText('16 Mbps')).toBeInTheDocument()
     // The tile sums what every interface received: 3 Mbps + 1 kbps.
     expect(screen.getAllByText('3 Mbps')[0]).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Live traffic, wan' })).toBeInTheDocument()

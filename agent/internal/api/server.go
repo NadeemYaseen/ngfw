@@ -70,6 +70,9 @@ type Options struct {
 	// LiveRates supplies the once-a-second interface rates for GET /system/dataplane/rates
 	// (ADR-0064; nil = 503).
 	LiveRates LiveRatesSource
+	// LiveClients supplies per-client rates for GET /analytics/live/clients (ADR-0064 §2;
+	// nil = 503).
+	LiveClients LiveClientsSource
 	// Analytics answers dashboard queries from ClickHouse (nil = 503).
 	Analytics AnalyticsSource
 	// DeviceID identifies the appliance in support bundles.
@@ -160,6 +163,10 @@ type Server struct {
 
 	viewMu sync.Mutex
 	cached *view
+
+	leaseMu  sync.Mutex
+	leases   map[string]identity.Lease
+	leasesAt time.Time
 
 	mfaMu       sync.Mutex
 	enrollments map[string]pendingEnrollment

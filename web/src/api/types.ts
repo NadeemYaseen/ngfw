@@ -281,6 +281,24 @@ export interface LiveRates {
   interfaces: LiveInterface[]
 }
 
+/** A client's rates over the last second (ADR-0064 §2); up is from the client. */
+export interface LiveClient {
+  ip: string
+  hostname?: string
+  mac?: string
+  user?: string
+  up_bps: number
+  down_bps: number
+  up_pps: number
+  down_pps: number
+  flows: number
+}
+
+export interface LiveClients {
+  at: string
+  clients: LiveClient[]
+}
+
 export interface AnalyticsAlert {
   ts: number
   severity: number

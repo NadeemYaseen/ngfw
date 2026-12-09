@@ -376,6 +376,12 @@ func (s *Server) routeTable() []Route {
 				{Name: "limit", In: "query", Description: "Page size (default 100, max 1000)", Schema: map[string]any{"type": "integer"}},
 				{Name: "before", In: "query", Description: "Unix ms cursor from next_before", Schema: map[string]any{"type": "integer"}},
 			}, Response: ClientPage{}, Handler: s.handleClientsExplorer},
+		{Method: http.MethodGet, Path: "/api/v1/analytics/live/clients", OperationID: "analytics.live_clients", Tag: "analytics", Permission: PermAnalyticsRead,
+			Summary:     "Clients by traffic over the last second, with host name, MAC and user",
+			Description: "From the data plane's per-client counters (ADR-0064 §2): the side that opened a connection is its client; only traffic that passes (not blocked, not dropped by a limit) is counted. Poll once a second.",
+			Params: []Param{
+				{Name: "limit", In: "query", Description: "Most clients, highest rate first (default 100, max 1000)", Schema: map[string]any{"type": "integer"}},
+			}, Response: LiveClients{}, Handler: s.handleLiveClients},
 		{Method: http.MethodGet, Path: "/api/v1/analytics/users", OperationID: "analytics.users", Tag: "analytics", Permission: PermAnalyticsRead,
 			Summary:     "Users by traffic in a window: volume, connections, client addresses, top application, last seen",
 			Description: "Users come from the identity sources (RADIUS accounting, ADR-0050) and are stamped on flows as they are collected (ADR-0055). Traffic without a logged-in user is not listed.",

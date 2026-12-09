@@ -17,6 +17,7 @@ import type { Column } from '../../design/components'
 import { formatBytes, formatNumber, t } from '../../i18n'
 import { errorMessage } from '../system/util'
 import { endpoint, formatDateTimeMs, protoName, useFilters, WindowSelect } from './common'
+import { LiveClientsView } from './LiveClients'
 import { NATLog } from './NATLog'
 
 const VERDICTS = [
@@ -33,6 +34,16 @@ export function Clients() {
     <>
       <PageHeader title={t('nav.clients')} subtitle={t('clients.subtitle')} />
       <nav className="gc-subnav" aria-label={t('clients.views')}>
+        <a
+          href="?view=live"
+          className={view === 'live' ? 'is-active' : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            f.set({ view: 'live', ip: '', port: '', app: '', zone: '', verdict: '', user: '' })
+          }}
+        >
+          {t('clients.live.tab')}
+        </a>
         <a
           href="?view=clients"
           className={view === 'clients' ? 'is-active' : undefined}
@@ -74,7 +85,9 @@ export function Clients() {
           {t('clients.natLog')}
         </a>
       </nav>
-      {view === 'sessions' ? (
+      {view === 'live' ? (
+        <LiveClientsView />
+      ) : view === 'sessions' ? (
         <Sessions filters={f} />
       ) : view === 'nat' ? (
         <NATLog filters={f} />
