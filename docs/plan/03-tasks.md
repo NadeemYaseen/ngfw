@@ -316,6 +316,8 @@ Rules for ordering:
 
 ### Delivery sequence (2026-12-09): customer feature lists aligned
 
+Releases, gates, risks and the definition of done: [11-delivery-plan.md](11-delivery-plan.md).
+
 Supersedes the order of waves A and B above (they stay as the record). Inputs: the open tasks,
 the customer's requests of 2026-12-08/09 and their two feature lists (tasks DP-16..21, FW-13..15,
 DPI-09/10, TEL-14/15, AGT-13, SEC-08). The rules above still apply; three more:
@@ -330,7 +332,7 @@ DPI-09/10, TEL-14/15, AGT-13, SEC-08). The rules above still apply; three more:
 
 | Step | Work | Why in this place | Prerequisites |
 | --- | --- | --- | --- |
-| 1 | **Release 0.0.3**: soak verdict (PERF-05); lab checks of DP-08, IDS-12, TEL-13, FW-12, DP-13, FW-03 hairpin, ADR-0064/0065/0067 features; CI VPP build with patches 0002, 0003, 0006; fresh install and upgrade from the site's hand-patched 0.0.2 on a VMware-like VM (QA-04); release process (09) | The site runs 0.0.2 with hand patches; everything built since is untested in the lab | soak ends 2026-12-10 |
+| 1 | **Release 0.0.3**: soak verdict (PERF-05); lab checks of DP-08, DP-12, IDS-12, CAP-01..04, TEL-13, FW-12, DP-13, FW-03 hairpin, ADR-0064/0065/0067 features; CI VPP build with patches 0002, 0003, 0006; fresh install and upgrade from the site's hand-patched 0.0.2 on a VMware-like VM (QA-04); release process (09) | The site runs 0.0.2 with hand patches; everything built since is untested in the lab | soak ends 2026-12-10 |
 | 2 | **Security baseline**: SEC-04 rest (punt filters, nftables in the LCP namespace), OS-06 service sandboxing, SEC-08 checklist, DOC-02 notices | Step 4 adds services that LAN users reach; the baseline comes first | – |
 | 3 | **DP-16 Queues** (ADR-0066 §1) | The customer's first ask; builds on DP-08 (step 1); foundation for PPPoE profiles and ISP limits | step 1 |
 | 3 | **FW-13 MAC objects** | Small; foundation for FW-15, queues and blocks by MAC | TEL-05 |

@@ -27,7 +27,7 @@ work (benchmarks, NIC validation, performance targets) and the GencoreOS image w
 
 The customer's architecture and packet-flow expectations are mapped to tasks in
 [10-requirements-trace.md](10-requirements-trace.md). The order of the remaining work is the
-delivery sequence in [03-tasks.md](03-tasks.md#delivery-sequence-2026-12-03). The per-phase
+delivery plan in [11-delivery-plan.md](11-delivery-plan.md) (release train from 0.0.3, 2026-12-09). The per-phase
 "Status" sections below are as of 2026-11-23; the task list is the current record.
 
 ## Phase 0 — Foundations (weeks 1–6)

@@ -60,6 +60,7 @@ docs/plan/04-performance-targets.md ← numbers we commit to and how we measure 
 docs/plan/05-security-and-compliance.md ← secure development, hardening, certification path
 docs/plan/09-release-process.md ← how a customer bundle is built, fresh-install tested and tagged
 docs/plan/10-requirements-trace.md ← customer requirements (architecture, packet flow) mapped to tasks
+docs/plan/11-delivery-plan.md ← release train from 0.0.3, order, gates, definition of done, risks (plan of record)
 ```
 
 Source code layout (single Go module `github.com/gencore/ngfw` at repo root; `make` targets in Makefile):
