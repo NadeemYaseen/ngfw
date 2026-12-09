@@ -227,6 +227,19 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-09 — customer requests: live rates, VPN, timeouts, queues, PPPoE server (Claude)
+
+- Live rates (ADR-0064): dashboard interface rates each second (bb2886d); gdpi per-client
+  counters, `gdpi_client_dump`, `TestLiveClientRates` (07f7cfc). Next: the agent endpoint
+  `GET /analytics/live/clients` and the Clients › Live view.
+- VPN (61fcff0): connected state from the handshake age (VPP patch 0006, built in CI), peer
+  editing, full-tunnel dialog (rule to the Internet, public DNS), `TestLiveWireGuardFullTunnel`.
+  DP-15: the appliance's own services are unreachable through tunnels.
+- Connection timeouts (ADR-0065, 2a0120d, b2a9eb0): configurable, defaults at the NAT RFC
+  minimums after the conformance suite failed with shorter ones.
+- Queues and PPPoE server: ADR-0066 proposed, DP-16 then DP-17 (spike first).
+- Whole live suite passes on the dev VPP with the new gdpi (2 workers).
+
 ### 2026-12-08/09 — customer installation of 0.0.2 on VMware (Claude)
 
 - The customer installed 0.0.2 in a VMware VM (three VMXNET3 NICs, virtual IOMMU exposed) after a
