@@ -238,6 +238,13 @@ the rest need the lab appliance after the re-soak.
 - Connection timeouts (ADR-0065, 2a0120d, b2a9eb0): configurable, defaults at the NAT RFC
   minimums after the conformance suite failed with shorter ones.
 - Queues and PPPoE server: ADR-0066 proposed, DP-16 then DP-17 (spike first).
+- Clients now (f29f713): `GET /analytics/live/clients`, Clients › Live.
+- Dashboard Active clients and the client page (e658a79, 91ac9eb): live speed, open connections
+  with Close / Close all (`/firewall/connections/close-client`), periods to 12 months and 2
+  years from ClickHouse 006 `client_traffic_1h` (backfilled once from flows), usage by month,
+  latest sessions. Block a client or user by hand (ADR-0067, gdpi address list): client page
+  and Clients › Blocked.
+- Customer feature lists planned: DP-18 to DP-21, FW-13 to FW-15, DPI-09/10, TEL-14/15.
 - Whole live suite passes on the dev VPP with the new gdpi (2 workers).
 
 ### 2026-12-08/09 — customer installation of 0.0.2 on VMware (Claude)
