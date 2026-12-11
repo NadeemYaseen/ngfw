@@ -47,6 +47,7 @@ format_gdpi_trace (u8 *s, va_list *args)
   _ (HANDOFF, handoff, INFO, "packets handed off to the flow's owner thread")                   \
   _ (BLOCKED, blocked, INFO, "packets of blocked flows (application, alert or address)")       \
   _ (QOS_DROPPED, qos_dropped, INFO, "packets above a bandwidth limit (ADR-0057)")              \
+  _ (WAN_DROPPED, wan_dropped, INFO, "packets of a policy route whose link is down (ADR-0073)") \
   _ (CONGESTION_DROP, congestion_drop, ERROR, "handoff queue full, packet dropped")
 
 typedef enum
@@ -156,7 +157,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
     {
       vlib_buffer_t *b0 = bufs[i];
       u32 flow_index = ~0;
-      u8 new_flow = 0, qos_drop = 0;
+      u8 new_flow = 0, qos_drop = 0, wan_drop = 0;
       gdpi_flow_t *f = 0;
 
       if (is_output && (b0->flags & (GDPI_BUFFER_F_INSPECTED | VNET_BUFFER_F_FLOW_REPORT)))
@@ -229,7 +230,14 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  f->first_output = is_output;
 	  f->session_id = ((u64) vm->thread_index << 56) | (++pt->next_session & ((1ULL << 56) - 1));
 	  f->client = GDPI_CLIENT_NONE;
+	  f->wan_link = f->wan_route = GDPI_WAN_NONE;
 	  gdpi_ips_decide (gm, f);
+	  if (gm->wan_n_links)
+	    {
+	      gdpi_wan_decide (gm, f, b0, is_output);
+	      if (f->wan_link < GDPI_WAN_MAX_LINKS)
+		pt->wan_flows[f->wan_link]++;
+	    }
 	  f->nf = ndpi_flow_malloc (SIZEOF_FLOW_STRUCT);
 	  if (f->nf)
 	    clib_memset (f->nf, 0, SIZEOF_FLOW_STRUCT);
@@ -268,6 +276,22 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	}
       else
 	bypassed++;
+
+      /* Multi-WAN (ADR-0073): the pinned direction routes in its link's table. */
+      if (f->wan_kind != GDPI_WAN_KIND_NONE && !is_output && dir == f->wan_kind - 1)
+	{
+	  if (PREDICT_FALSE (f->wan_gen != gm->wan_gen))
+	    {
+	      u8 was = f->wan_link;
+	      gdpi_wan_recheck (gm, f);
+	      if (f->wan_link != was && f->wan_link < GDPI_WAN_MAX_LINKS)
+		pt->wan_flows[f->wan_link]++;
+	    }
+	  if (f->wan_link < GDPI_WAN_MAX_LINKS)
+	    vnet_buffer (b0)->sw_if_index[VLIB_TX] = gm->wan_links[f->wan_link].fib_index;
+	  else if (f->wan_link == GDPI_WAN_DROP)
+	    wan_drop = 1;
+	}
 
       /* Bandwidth limit and marking of the flow's rule (ADR-0057). */
       gdpi_qos_class_t *rc = 0; /* the rule's class, when the packet conforms to it */
@@ -347,6 +371,12 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  next0 = GDPI_NEXT_DROP;
 	  b0->error = node->errors[GDPI_ERROR_BLOCKED];
 	  blocked++;
+	}
+      else if (PREDICT_FALSE (wan_drop))
+	{
+	  next0 = GDPI_NEXT_DROP;
+	  b0->error = node->errors[GDPI_ERROR_WAN_DROPPED];
+	  pt->wan_dropped++;
 	}
       else if (PREDICT_FALSE (qos_drop))
 	{

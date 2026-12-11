@@ -3,7 +3,8 @@
 //
 //	probe tcp-serve PORT            accept; send "from ADDR:PORT\n", echo lines back, and after
 //	                                the client's FIN send "bye\n" (data after a half-close)
-//	probe udp-serve PORT            answer each datagram with "from ADDR:PORT"
+//	probe udp-serve PORT [ADDR]     answer each datagram with "from ADDR:PORT" (ADDR: bind
+//	                                there, so answers leave from that address)
 //	probe tcp HOST:PORT [MS] [SRC]  → "ok from …" | "refused" | "timeout" (SRC: local port)
 //	probe halfclose HOST:PORT       send a line, then FIN; → "ok echo bye" when the server's
 //	                                echo and its data after the FIN arrive
@@ -43,7 +44,7 @@ func main() {
 	case "tcp-serve":
 		tcpServe(os.Args[2])
 	case "udp-serve":
-		udpServe(os.Args[2])
+		udpServe(os.Args[2], arg(3, ""))
 	case "tcp":
 		fmt.Println(tcpProbe(os.Args[2], ms(arg(3, "1500")), arg(4, "0")))
 	case "halfclose":
@@ -86,8 +87,8 @@ func tcpServe(port string) {
 	}
 }
 
-func udpServe(port string) {
-	c, err := net.ListenPacket("udp", ":"+port)
+func udpServe(port, addr string) {
+	c, err := net.ListenPacket("udp", net.JoinHostPort(addr, port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

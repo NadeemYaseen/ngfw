@@ -69,6 +69,14 @@
 /* gshape reads a class's priority from the buffer (ADR-0059): the same value as gshape.h. */
 #define GDPI_GSHAPE_QOS_SOURCE 0xa5
 #define GDPI_QOS_IDLE	     300.0 /* a per-user or per-client budget unused this long is freed */
+/* Multi-WAN (ADR-0073). */
+#define GDPI_WAN_MAX_LINKS	8
+#define GDPI_WAN_NONE		0xff /* not pinned */
+#define GDPI_WAN_DROP		0xfe /* its policy route's link is down and it may not use another */
+#define GDPI_WAN_NO_FALLBACK	0x80 /* route ACL map: the link only */
+#define GDPI_WAN_KIND_NONE	0
+#define GDPI_WAN_KIND_OUT	1 /* to the Internet: the initiator's packets are pinned */
+#define GDPI_WAN_KIND_IN	2 /* arrived on a link: the responder's packets are pinned */
 #define GDPI_QOS_PER_RULE    0
 #define GDPI_QOS_PER_USER    1
 #define GDPI_QOS_PER_CLIENT  2
@@ -107,6 +115,10 @@ typedef struct
   u32 cap_post;	   /* packets still captured after an alert (ADR-0060) */
   u32 client;	   /* its initiator's slot in the thread's client table, GDPI_CLIENT_* */
   u32 client_gen;  /* the slot's generation when cached; with GDPI_CLIENT_FULL: clients_freed */
+  u8 wan_kind;	   /* GDPI_WAN_KIND_* (ADR-0073) */
+  u8 wan_link;	   /* the link slot its pinned direction uses, GDPI_WAN_NONE or GDPI_WAN_DROP */
+  u8 wan_route;	   /* its policy route: slot | GDPI_WAN_NO_FALLBACK, or GDPI_WAN_NONE */
+  u32 wan_gen;	   /* gdpi_main_t.wan_gen when wan_link was checked */
   struct ndpi_flow_struct *nf; /* nDPI state while classifying; NULL when done */
   char host[GDPI_HOST_LEN]; /* SNI / HTTP host / DNS query, NUL-terminated */
 } gdpi_flow_t;
@@ -164,7 +176,28 @@ typedef struct
   clib_bihash_8_8_t client_table;
   u64 clients_full; /* flows whose initiator found no free slot */
   gdpi_client_seen_t *client_seen; /* main thread only: by slot */
+  u64 wan_flows[GDPI_WAN_MAX_LINKS]; /* flows pinned to each link slot (ADR-0073) */
+  u64 wan_dropped; /* packets dropped: policy route's link down, no fallback */
 } gdpi_per_thread_t;
+
+/* A multi-WAN link (ADR-0073). */
+typedef struct
+{
+  u8 in_use;
+  u8 up;
+  u8 tier; /* lowest healthy tier carries the traffic */
+  u16 weight;
+  u32 table_id;	 /* its FIB table: a default route via the link's gateway */
+  u32 fib_index; /* locked while in use */
+  u32 sw_if_index; /* its interface: flows arriving here reply by it; ~0 none */
+} gdpi_wan_link_t;
+
+/* The link of a policy route (an entry of the route ACL), by its table. */
+typedef struct
+{
+  u32 table_id; /* ~0: the entry pins nothing */
+  u8 no_fallback;
+} gdpi_wan_route_t;
 
 /* A capture profile (ADR-0060). */
 typedef struct
@@ -297,6 +330,17 @@ typedef struct
   gdpi_cap_file_hdr_t *cap_hdr;
   u64 cap_window_size;
   u32 cap_ring_mb, cap_window_mb;
+
+  /* Multi-WAN (ADR-0073): links by slot, changed on the main thread under the barrier; wan_gen
+   * counts the changes (flows re-check their link once per change). */
+  gdpi_wan_link_t wan_links[GDPI_WAN_MAX_LINKS];
+  u32 wan_n_links;
+  u32 wan_gen;
+  u8 *wan_by_sw_if;	  /* sw_if_index -> slot + 1, 0 = not a link's interface */
+  volatile u32 wan_default_lbi; /* the main table's default route (load-balance), ~0 none */
+  gdpi_ips_t *wan_route;	  /* [0]: the route ACL in its own lookup context */
+  gdpi_wan_route_t *wan_routes;	  /* by route ACL entry */
+  u8 *wan_route_links; /* by route ACL entry: slot | GDPI_WAN_NO_FALLBACK, or NONE (derived) */
 
   vlib_main_t *vlib_main;
   vnet_main_t *vnet_main;
@@ -458,6 +502,16 @@ gdpi_qos_mark (ip4_header_t *ip, u8 dscp)
   ip->checksum = ip_csum_fold (sum);
   ip->tos = tos;
 }
+/* wan.c (ADR-0073). */
+int gdpi_wan_links_set (gdpi_main_t *gm, gdpi_wan_link_t *links, clib_error_t **err);
+int gdpi_wan_route_set (gdpi_main_t *gm, u32 acl_index, gdpi_wan_route_t *routes,
+			clib_error_t **err);
+int gdpi_wan_route_match (gdpi_main_t *gm, gdpi_flow_t *f, u32 *acl_match, u32 *entry);
+void gdpi_wan_refresh_default (gdpi_main_t *gm);
+void gdpi_wan_decide (gdpi_main_t *gm, gdpi_flow_t *f, vlib_buffer_t *b, int is_output);
+void gdpi_wan_recheck (gdpi_main_t *gm, gdpi_flow_t *f);
+void gdpi_wan_counters (gdpi_main_t *gm, u64 *flows);
+void gdpi_show_wan (vlib_main_t *vm, gdpi_main_t *gm);
 void gdpi_show_ips_policy (vlib_main_t *vm, gdpi_main_t *gm);
 void gdpi_show_app_policy (vlib_main_t *vm, gdpi_main_t *gm);
 

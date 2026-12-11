@@ -687,6 +687,103 @@ vl_api_gdpi_client_dump_t_handler (vl_api_gdpi_client_dump_t *mp)
     }
 }
 
+/* Multi-WAN (ADR-0073). */
+
+static void
+vl_api_gdpi_wan_links_set_t_handler (vl_api_gdpi_wan_links_set_t *mp)
+{
+  vl_api_gdpi_wan_links_set_reply_t *rmp;
+  gdpi_main_t *gm = &gdpi_main;
+  clib_error_t *err = 0;
+  int rv = 0;
+  gdpi_wan_link_t *links = 0;
+  for (u32 i = 0; i < mp->n_links; i++)
+    {
+      vl_api_gdpi_wan_link_t *l = mp->links + i;
+      gdpi_wan_link_t w = { .table_id = ntohl (l->table_id), .sw_if_index = ntohl (l->sw_if_index),
+			    .weight = ntohs (l->weight), .tier = l->tier, .up = l->up };
+      vec_add1 (links, w);
+    }
+  if (gdpi_wan_links_set (gm, links, &err))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  vec_free (links);
+  REPLY_MACRO (VL_API_GDPI_WAN_LINKS_SET_REPLY);
+}
+
+static void
+vl_api_gdpi_wan_route_set_t_handler (vl_api_gdpi_wan_route_set_t *mp)
+{
+  vl_api_gdpi_wan_route_set_reply_t *rmp;
+  clib_error_t *err = 0;
+  int rv = 0;
+  u32 n = ntohl (mp->n_entries);
+  gdpi_wan_route_t *routes = 0;
+  for (u32 i = 0; i < n; i++)
+    {
+      gdpi_wan_route_t r = { .table_id = ntohl (mp->routes[i].table_id),
+			     .no_fallback = mp->routes[i].no_fallback };
+      vec_add1 (routes, r);
+    }
+  if (gdpi_wan_route_set (&gdpi_main, ntohl (mp->acl_index), routes, &err))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  vec_free (routes);
+  REPLY_MACRO (VL_API_GDPI_WAN_ROUTE_SET_REPLY);
+}
+
+static void
+vl_api_gdpi_wan_route_get_t_handler (vl_api_gdpi_wan_route_get_t *mp)
+{
+  vl_api_gdpi_wan_route_get_reply_t *rmp;
+  gdpi_main_t *gm = &gdpi_main;
+  int rv = 0;
+  u32 acl = gm->wan_route && gm->wan_route[0].lc_index != ~0 ? gm->wan_route[0].acl_index : ~0;
+  u32 n = acl == ~0 ? 0 : vec_len (gm->wan_routes);
+  REPLY_MACRO3 (VL_API_GDPI_WAN_ROUTE_GET_REPLY, n * sizeof (vl_api_gdpi_wan_route_t), ({
+		  rmp->acl_index = htonl (acl);
+		  rmp->n_entries = htonl (n);
+		  for (u32 i = 0; i < n; i++)
+		    {
+		      rmp->routes[i].table_id = htonl (gm->wan_routes[i].table_id);
+		      rmp->routes[i].no_fallback = gm->wan_routes[i].no_fallback;
+		    }
+		}));
+}
+
+static void
+vl_api_gdpi_wan_link_dump_t_handler (vl_api_gdpi_wan_link_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  gdpi_main_t *gm = &gdpi_main;
+  u64 flows[GDPI_WAN_MAX_LINKS];
+  gdpi_wan_counters (gm, flows);
+  for (u32 s = 0; s < GDPI_WAN_MAX_LINKS; s++)
+    {
+      gdpi_wan_link_t *l = gm->wan_links + s;
+      if (!l->in_use)
+	continue;
+      vl_api_gdpi_wan_link_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp));
+      clib_memset (rmp, 0, sizeof (*rmp));
+      rmp->_vl_msg_id = htons (VL_API_GDPI_WAN_LINK_DETAILS + gm->msg_id_base);
+      rmp->context = mp->context;
+      rmp->slot = s;
+      rmp->link.table_id = htonl (l->table_id);
+      rmp->link.sw_if_index = htonl (l->sw_if_index);
+      rmp->link.weight = htons (l->weight);
+      rmp->link.tier = l->tier;
+      rmp->link.up = l->up;
+      rmp->flows = clib_host_to_net_u64 (flows[s]);
+      vl_api_send_msg (reg, (u8 *) rmp);
+    }
+}
+
 #include <gdpi/gdpi.api.c>
 
 clib_error_t *

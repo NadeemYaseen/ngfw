@@ -3,7 +3,7 @@
 # dataplane.yml .debs, starts it privileged, and creates the dataplane netns and two veth pairs:
 # veth-a and veth-b stay in the container's netns for af_packet ports; their peers are moved
 # into the test hosts' namespaces h1 and h2 (configure them with `docker exec gc-vpp ip netns
-# exec h1 ...`).
+# exec h1 ...`). veth-c and h4 are a second Internet link (multi-WAN tests).
 #
 #   tools/vpp-dev/vpp-dev.sh <dir with the .deb files>   # build and start
 #   GENCORE_VPP_SOCKET=$(tools/vpp-dev/vpp-dev.sh socket) go test -run TestLiveVPP ./agent/internal/vpprender/
@@ -51,6 +51,9 @@ for _ in $(seq 40); do docker exec "$name" vppctl -s /run/vpp/cli.sock show vers
 # On the appliance the OS creates the netns before VPP starts (OS-01).
 docker exec "$name" sh -c 'ip netns add dataplane
   n=1; for p in a b; do ip netns add h$n; ip link add veth-$p type veth peer name veth-${p}p
-    ip link set veth-$p up; ip link set veth-${p}p netns h$n; ip -n h$n link set veth-${p}p up; ip -n h$n link set lo up; n=$((n+1)); done'
+    ip link set veth-$p up; ip link set veth-${p}p netns h$n; ip -n h$n link set veth-${p}p up; ip -n h$n link set lo up; n=$((n+1)); done
+  # A second Internet link for multi-WAN (ADR-0073): h4 behind veth-c (h3 is the WireGuard test'"'"'s).
+  ip netns add h4; ip link add veth-c type veth peer name veth-cp; ip link set veth-c up
+  ip link set veth-cp netns h4; ip -n h4 link set veth-cp up; ip -n h4 link set lo up'
 docker exec "$name" vppctl -s /run/vpp/cli.sock show version
 echo "API socket: $("$0" socket)"

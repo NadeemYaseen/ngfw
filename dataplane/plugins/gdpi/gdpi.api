@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.9.0";
+option version = "0.10.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
 
@@ -481,4 +481,83 @@ define gdpi_client_details
   u64 up_pps;
   u64 down_pps;
   u32 flows;
+};
+
+/** \brief A multi-WAN link (ADR-0073).
+    @param table_id - the link's IPv4 table: a default route via its gateway
+    @param sw_if_index - its interface: connections that arrive there reply by it (~0 none)
+    @param weight - share of new connections within its tier, 1-1000
+    @param tier - the lowest tier with a healthy link carries the traffic, >= 1
+    @param up - healthy (the agent's checks)
+*/
+typedef gdpi_wan_link
+{
+  u32 table_id;
+  vl_api_interface_index_t sw_if_index;
+  u16 weight;
+  u8 tier;
+  bool up;
+};
+
+/** \brief Replace the multi-WAN links (none: connections are not pinned). A link keeps its pinned
+    connections while its table_id stays. */
+autoreply define gdpi_wan_links_set
+{
+  u32 client_index;
+  u32 context;
+  u8 n_links;
+  vl_api_gdpi_wan_link_t links[n_links];
+};
+
+/** \brief The link of a policy route (an entry of the route ACL).
+    @param table_id - the link's table_id (~0: the entry pins nothing, a link of no route)
+    @param no_fallback - while the link is down, drop the connection rather than use another
+*/
+typedef gdpi_wan_route
+{
+  u32 table_id;
+  bool no_fallback;
+};
+
+/** \brief Policy routes: the route ACL (~0 none) and the link of each of its entries. Links are
+    named by table_id, so the routes survive link changes; a route whose link is gone falls back
+    as if the link were down. */
+autoreply define gdpi_wan_route_set
+{
+  u32 client_index;
+  u32 context;
+  u32 acl_index;
+  u32 n_entries;
+  vl_api_gdpi_wan_route_t routes[n_entries];
+};
+
+define gdpi_wan_route_get
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** \brief The policy routes as gdpi holds them (table_id ~0 for a link that is gone). */
+define gdpi_wan_route_get_reply
+{
+  u32 context;
+  i32 retval;
+  u32 acl_index;
+  u32 n_entries;
+  vl_api_gdpi_wan_route_t routes[n_entries];
+};
+
+define gdpi_wan_link_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** \brief A link as gdpi holds it, with the connections pinned to it since it was added. */
+define gdpi_wan_link_details
+{
+  u32 context;
+  u8 slot;
+  vl_api_gdpi_wan_link_t link;
+  u64 flows;
 };

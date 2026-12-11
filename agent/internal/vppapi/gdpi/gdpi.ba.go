@@ -6,8 +6,8 @@
 // Package gdpi contains generated bindings for API file gdpi.api.
 //
 // Contents:
-// -  4 structs
-// - 58 messages
+// -  6 structs
+// - 66 messages
 package gdpi
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.9.0"
-	VersionCrc = 0xaf8333ab
+	APIVersion = "0.10.0"
+	VersionCrc = 0xb58a8770
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -52,6 +52,21 @@ type GdpiQueueEntry struct {
 type GdpiSegment struct {
 	ACLIndex  uint32 `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
 	RuleIndex uint32 `binapi:"u32,name=rule_index" json:"rule_index,omitempty"`
+}
+
+// GdpiWanLink defines type 'gdpi_wan_link'.
+type GdpiWanLink struct {
+	TableID   uint32                         `binapi:"u32,name=table_id" json:"table_id,omitempty"`
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	Weight    uint16                         `binapi:"u16,name=weight" json:"weight,omitempty"`
+	Tier      uint8                          `binapi:"u8,name=tier" json:"tier,omitempty"`
+	Up        bool                           `binapi:"bool,name=up" json:"up,omitempty"`
+}
+
+// GdpiWanRoute defines type 'gdpi_wan_route'.
+type GdpiWanRoute struct {
+	TableID    uint32 `binapi:"u32,name=table_id" json:"table_id,omitempty"`
+	NoFallback bool   `binapi:"bool,name=no_fallback" json:"no_fallback,omitempty"`
 }
 
 // Add or remove a blocked address: flows with it as an endpoint are dropped (ADR-0054);
@@ -2565,6 +2580,379 @@ func (m *GdpiQueueTableSetReply) Unmarshal(b []byte) error {
 	return nil
 }
 
+// A link as gdpi holds it, with the connections pinned to it since it was added.
+// GdpiWanLinkDetails defines message 'gdpi_wan_link_details'.
+type GdpiWanLinkDetails struct {
+	Slot  uint8       `binapi:"u8,name=slot" json:"slot,omitempty"`
+	Link  GdpiWanLink `binapi:"gdpi_wan_link,name=link" json:"link,omitempty"`
+	Flows uint64      `binapi:"u64,name=flows" json:"flows,omitempty"`
+}
+
+func (m *GdpiWanLinkDetails) Reset()               { *m = GdpiWanLinkDetails{} }
+func (*GdpiWanLinkDetails) GetMessageName() string { return "gdpi_wan_link_details" }
+func (*GdpiWanLinkDetails) GetCrcString() string   { return "24cb4282" }
+func (*GdpiWanLinkDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiWanLinkDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 // m.Slot
+	size += 4 // m.Link.TableID
+	size += 4 // m.Link.SwIfIndex
+	size += 2 // m.Link.Weight
+	size += 1 // m.Link.Tier
+	size += 1 // m.Link.Up
+	size += 8 // m.Flows
+	return size
+}
+func (m *GdpiWanLinkDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(m.Slot)
+	buf.EncodeUint32(m.Link.TableID)
+	buf.EncodeUint32(uint32(m.Link.SwIfIndex))
+	buf.EncodeUint16(m.Link.Weight)
+	buf.EncodeUint8(m.Link.Tier)
+	buf.EncodeBool(m.Link.Up)
+	buf.EncodeUint64(m.Flows)
+	return buf.Bytes(), nil
+}
+func (m *GdpiWanLinkDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Slot = buf.DecodeUint8()
+	m.Link.TableID = buf.DecodeUint32()
+	m.Link.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.Link.Weight = buf.DecodeUint16()
+	m.Link.Tier = buf.DecodeUint8()
+	m.Link.Up = buf.DecodeBool()
+	m.Flows = buf.DecodeUint64()
+	return nil
+}
+
+// GdpiWanLinkDump defines message 'gdpi_wan_link_dump'.
+type GdpiWanLinkDump struct{}
+
+func (m *GdpiWanLinkDump) Reset()               { *m = GdpiWanLinkDump{} }
+func (*GdpiWanLinkDump) GetMessageName() string { return "gdpi_wan_link_dump" }
+func (*GdpiWanLinkDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiWanLinkDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiWanLinkDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiWanLinkDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiWanLinkDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// Replace the multi-WAN links (none: connections are not pinned). A link keeps its pinned
+//
+//	connections while its table_id stays.
+//
+// GdpiWanLinksSet defines message 'gdpi_wan_links_set'.
+type GdpiWanLinksSet struct {
+	NLinks uint8         `binapi:"u8,name=n_links" json:"-"`
+	Links  []GdpiWanLink `binapi:"gdpi_wan_link[n_links],name=links" json:"links,omitempty"`
+}
+
+func (m *GdpiWanLinksSet) Reset()               { *m = GdpiWanLinksSet{} }
+func (*GdpiWanLinksSet) GetMessageName() string { return "gdpi_wan_links_set" }
+func (*GdpiWanLinksSet) GetCrcString() string   { return "b0fac9eb" }
+func (*GdpiWanLinksSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiWanLinksSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 // m.NLinks
+	for j1 := 0; j1 < len(m.Links); j1++ {
+		var s1 GdpiWanLink
+		_ = s1
+		if j1 < len(m.Links) {
+			s1 = m.Links[j1]
+		}
+		size += 4 // s1.TableID
+		size += 4 // s1.SwIfIndex
+		size += 2 // s1.Weight
+		size += 1 // s1.Tier
+		size += 1 // s1.Up
+	}
+	return size
+}
+func (m *GdpiWanLinksSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(uint8(len(m.Links)))
+	for j0 := 0; j0 < len(m.Links); j0++ {
+		var v0 GdpiWanLink // Links
+		if j0 < len(m.Links) {
+			v0 = m.Links[j0]
+		}
+		buf.EncodeUint32(v0.TableID)
+		buf.EncodeUint32(uint32(v0.SwIfIndex))
+		buf.EncodeUint16(v0.Weight)
+		buf.EncodeUint8(v0.Tier)
+		buf.EncodeBool(v0.Up)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiWanLinksSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.NLinks = buf.DecodeUint8()
+	m.Links = make([]GdpiWanLink, m.NLinks)
+	for j0 := 0; j0 < len(m.Links); j0++ {
+		m.Links[j0].TableID = buf.DecodeUint32()
+		m.Links[j0].SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+		m.Links[j0].Weight = buf.DecodeUint16()
+		m.Links[j0].Tier = buf.DecodeUint8()
+		m.Links[j0].Up = buf.DecodeBool()
+	}
+	return nil
+}
+
+// GdpiWanLinksSetReply defines message 'gdpi_wan_links_set_reply'.
+type GdpiWanLinksSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiWanLinksSetReply) Reset()               { *m = GdpiWanLinksSetReply{} }
+func (*GdpiWanLinksSetReply) GetMessageName() string { return "gdpi_wan_links_set_reply" }
+func (*GdpiWanLinksSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiWanLinksSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiWanLinksSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiWanLinksSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiWanLinksSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// GdpiWanRouteGet defines message 'gdpi_wan_route_get'.
+type GdpiWanRouteGet struct{}
+
+func (m *GdpiWanRouteGet) Reset()               { *m = GdpiWanRouteGet{} }
+func (*GdpiWanRouteGet) GetMessageName() string { return "gdpi_wan_route_get" }
+func (*GdpiWanRouteGet) GetCrcString() string   { return "51077d14" }
+func (*GdpiWanRouteGet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiWanRouteGet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiWanRouteGet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiWanRouteGet) Unmarshal(b []byte) error {
+	return nil
+}
+
+// The policy routes as gdpi holds them (table_id ~0 for a link that is gone).
+// GdpiWanRouteGetReply defines message 'gdpi_wan_route_get_reply'.
+type GdpiWanRouteGetReply struct {
+	Retval   int32          `binapi:"i32,name=retval" json:"retval,omitempty"`
+	ACLIndex uint32         `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	NEntries uint32         `binapi:"u32,name=n_entries" json:"-"`
+	Routes   []GdpiWanRoute `binapi:"gdpi_wan_route[n_entries],name=routes" json:"routes,omitempty"`
+}
+
+func (m *GdpiWanRouteGetReply) Reset()               { *m = GdpiWanRouteGetReply{} }
+func (*GdpiWanRouteGetReply) GetMessageName() string { return "gdpi_wan_route_get_reply" }
+func (*GdpiWanRouteGetReply) GetCrcString() string   { return "32fbe957" }
+func (*GdpiWanRouteGetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiWanRouteGetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	size += 4 // m.ACLIndex
+	size += 4 // m.NEntries
+	for j1 := 0; j1 < len(m.Routes); j1++ {
+		var s1 GdpiWanRoute
+		_ = s1
+		if j1 < len(m.Routes) {
+			s1 = m.Routes[j1]
+		}
+		size += 4 // s1.TableID
+		size += 1 // s1.NoFallback
+	}
+	return size
+}
+func (m *GdpiWanRouteGetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	buf.EncodeUint32(m.ACLIndex)
+	buf.EncodeUint32(uint32(len(m.Routes)))
+	for j0 := 0; j0 < len(m.Routes); j0++ {
+		var v0 GdpiWanRoute // Routes
+		if j0 < len(m.Routes) {
+			v0 = m.Routes[j0]
+		}
+		buf.EncodeUint32(v0.TableID)
+		buf.EncodeBool(v0.NoFallback)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiWanRouteGetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	m.ACLIndex = buf.DecodeUint32()
+	m.NEntries = buf.DecodeUint32()
+	m.Routes = make([]GdpiWanRoute, m.NEntries)
+	for j0 := 0; j0 < len(m.Routes); j0++ {
+		m.Routes[j0].TableID = buf.DecodeUint32()
+		m.Routes[j0].NoFallback = buf.DecodeBool()
+	}
+	return nil
+}
+
+// Policy routes: the route ACL (~0 none) and the link of each of its entries. Links are
+//
+//	named by table_id, so the routes survive link changes; a route whose link is gone falls back
+//	as if the link were down.
+//
+// GdpiWanRouteSet defines message 'gdpi_wan_route_set'.
+type GdpiWanRouteSet struct {
+	ACLIndex uint32         `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	NEntries uint32         `binapi:"u32,name=n_entries" json:"-"`
+	Routes   []GdpiWanRoute `binapi:"gdpi_wan_route[n_entries],name=routes" json:"routes,omitempty"`
+}
+
+func (m *GdpiWanRouteSet) Reset()               { *m = GdpiWanRouteSet{} }
+func (*GdpiWanRouteSet) GetMessageName() string { return "gdpi_wan_route_set" }
+func (*GdpiWanRouteSet) GetCrcString() string   { return "e66b91a6" }
+func (*GdpiWanRouteSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiWanRouteSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.ACLIndex
+	size += 4 // m.NEntries
+	for j1 := 0; j1 < len(m.Routes); j1++ {
+		var s1 GdpiWanRoute
+		_ = s1
+		if j1 < len(m.Routes) {
+			s1 = m.Routes[j1]
+		}
+		size += 4 // s1.TableID
+		size += 1 // s1.NoFallback
+	}
+	return size
+}
+func (m *GdpiWanRouteSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.ACLIndex)
+	buf.EncodeUint32(uint32(len(m.Routes)))
+	for j0 := 0; j0 < len(m.Routes); j0++ {
+		var v0 GdpiWanRoute // Routes
+		if j0 < len(m.Routes) {
+			v0 = m.Routes[j0]
+		}
+		buf.EncodeUint32(v0.TableID)
+		buf.EncodeBool(v0.NoFallback)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiWanRouteSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.ACLIndex = buf.DecodeUint32()
+	m.NEntries = buf.DecodeUint32()
+	m.Routes = make([]GdpiWanRoute, m.NEntries)
+	for j0 := 0; j0 < len(m.Routes); j0++ {
+		m.Routes[j0].TableID = buf.DecodeUint32()
+		m.Routes[j0].NoFallback = buf.DecodeBool()
+	}
+	return nil
+}
+
+// GdpiWanRouteSetReply defines message 'gdpi_wan_route_set_reply'.
+type GdpiWanRouteSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiWanRouteSetReply) Reset()               { *m = GdpiWanRouteSetReply{} }
+func (*GdpiWanRouteSetReply) GetMessageName() string { return "gdpi_wan_route_set_reply" }
+func (*GdpiWanRouteSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiWanRouteSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiWanRouteSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiWanRouteSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiWanRouteSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
 func init() { file_gdpi_binapi_init() }
 func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiAddrBlock)(nil), "gdpi_addr_block_69c1005a")
@@ -2625,6 +3013,14 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiQueueDump)(nil), "gdpi_queue_dump_51077d14")
 	api.RegisterMessage((*GdpiQueueTableSet)(nil), "gdpi_queue_table_set_856738d3")
 	api.RegisterMessage((*GdpiQueueTableSetReply)(nil), "gdpi_queue_table_set_reply_e8d4e804")
+	api.RegisterMessage((*GdpiWanLinkDetails)(nil), "gdpi_wan_link_details_24cb4282")
+	api.RegisterMessage((*GdpiWanLinkDump)(nil), "gdpi_wan_link_dump_51077d14")
+	api.RegisterMessage((*GdpiWanLinksSet)(nil), "gdpi_wan_links_set_b0fac9eb")
+	api.RegisterMessage((*GdpiWanLinksSetReply)(nil), "gdpi_wan_links_set_reply_e8d4e804")
+	api.RegisterMessage((*GdpiWanRouteGet)(nil), "gdpi_wan_route_get_51077d14")
+	api.RegisterMessage((*GdpiWanRouteGetReply)(nil), "gdpi_wan_route_get_reply_32fbe957")
+	api.RegisterMessage((*GdpiWanRouteSet)(nil), "gdpi_wan_route_set_e66b91a6")
+	api.RegisterMessage((*GdpiWanRouteSetReply)(nil), "gdpi_wan_route_set_reply_e8d4e804")
 }
 
 // Messages returns list of all messages in this module.
@@ -2688,5 +3084,13 @@ func AllMessages() []api.Message {
 		(*GdpiQueueDump)(nil),
 		(*GdpiQueueTableSet)(nil),
 		(*GdpiQueueTableSetReply)(nil),
+		(*GdpiWanLinkDetails)(nil),
+		(*GdpiWanLinkDump)(nil),
+		(*GdpiWanLinksSet)(nil),
+		(*GdpiWanLinksSetReply)(nil),
+		(*GdpiWanRouteGet)(nil),
+		(*GdpiWanRouteGetReply)(nil),
+		(*GdpiWanRouteSet)(nil),
+		(*GdpiWanRouteSetReply)(nil),
 	}
 }

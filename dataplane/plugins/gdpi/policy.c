@@ -306,6 +306,17 @@ gdpi_point_match (gdpi_ips_t *p, fa_5tuple_t *t0, u32 *acl_match, u32 *rule_matc
 				&acl_pos, acl_match, rule_match, &trace);
 }
 
+/* The route ACL entry a new flow's initiator 5-tuple matches (multi-WAN, ADR-0073). */
+int
+gdpi_wan_route_match (gdpi_main_t *gm, gdpi_flow_t *f, u32 *acl_match, u32 *entry)
+{
+  if (gdpi_acl_user_id == ~0 || !gm->wan_route || gm->wan_route[0].lc_index == ~0)
+    return 0;
+  fa_5tuple_t t;
+  gdpi_flow_tuple (f, &t);
+  return gdpi_point_match (&gm->wan_route[0], &t, acl_match, entry);
+}
+
 /* A new flow's IPS mode and profile (ADR-0038, ADR-0054) and QoS class (ADR-0057): those of the
  * entry of the firewall ACL it matches where gdpi first saw it, with the initiator's 5-tuple.
  * When IPS and QoS points hold the same ACL, one lookup serves both. Worker context. */

@@ -42,6 +42,10 @@ type RPCService interface {
 	GdpiQosUsersSet(ctx context.Context, in *GdpiQosUsersSet) (*GdpiQosUsersSetReply, error)
 	GdpiQueueDump(ctx context.Context, in *GdpiQueueDump) (RPCService_GdpiQueueDumpClient, error)
 	GdpiQueueTableSet(ctx context.Context, in *GdpiQueueTableSet) (*GdpiQueueTableSetReply, error)
+	GdpiWanLinkDump(ctx context.Context, in *GdpiWanLinkDump) (RPCService_GdpiWanLinkDumpClient, error)
+	GdpiWanLinksSet(ctx context.Context, in *GdpiWanLinksSet) (*GdpiWanLinksSetReply, error)
+	GdpiWanRouteGet(ctx context.Context, in *GdpiWanRouteGet) (*GdpiWanRouteGetReply, error)
+	GdpiWanRouteSet(ctx context.Context, in *GdpiWanRouteSet) (*GdpiWanRouteSetReply, error)
 }
 
 type serviceClient struct {
@@ -748,6 +752,76 @@ func (c *serviceClient_GdpiQueueDumpClient) Recv() (*GdpiQueueDetails, error) {
 
 func (c *serviceClient) GdpiQueueTableSet(ctx context.Context, in *GdpiQueueTableSet) (*GdpiQueueTableSetReply, error) {
 	out := new(GdpiQueueTableSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiWanLinkDump(ctx context.Context, in *GdpiWanLinkDump) (RPCService_GdpiWanLinkDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GdpiWanLinkDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GdpiWanLinkDumpClient interface {
+	Recv() (*GdpiWanLinkDetails, error)
+	api.Stream
+}
+
+type serviceClient_GdpiWanLinkDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GdpiWanLinkDumpClient) Recv() (*GdpiWanLinkDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GdpiWanLinkDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) GdpiWanLinksSet(ctx context.Context, in *GdpiWanLinksSet) (*GdpiWanLinksSetReply, error) {
+	out := new(GdpiWanLinksSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiWanRouteGet(ctx context.Context, in *GdpiWanRouteGet) (*GdpiWanRouteGetReply, error) {
+	out := new(GdpiWanRouteGetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiWanRouteSet(ctx context.Context, in *GdpiWanRouteSet) (*GdpiWanRouteSetReply, error) {
+	out := new(GdpiWanRouteSetReply)
 	err := c.conn.Invoke(ctx, in, out)
 	if err != nil {
 		return nil, err
