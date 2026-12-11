@@ -155,6 +155,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 	}
 	c.compileApps(cfg)
 	c.compileProtection()
+	c.compileWANRules(cfg)
 	return c.probs
 }
 
@@ -197,6 +198,13 @@ func (c *fwCompiler) zoneSets(cfg *appconfig.Config) {
 		}
 		if ok {
 			byTable[r.Table] = append(byTable[r.Table], entry{r.Prefix, zone})
+		}
+	}
+	// The multi-WAN links' default routes (installed once VPP is read back, ADR-0073): the
+	// Internet is in the links' zone.
+	for _, t := range slices.Sorted(maps.Keys(c.st.WAN.Links)) {
+		if zone, ok := c.zoneOf[c.st.WAN.Links[t].Interface]; ok {
+			byTable[0] = append(byTable[0], entry{netip.MustParsePrefix("0.0.0.0/0"), zone})
 		}
 	}
 	// Learned routes (BGP, OSPF; default table only, where FRR runs) join the zone of their

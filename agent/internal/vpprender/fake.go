@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
 // FakeDataplane is an in-memory Dataplane that refuses changes in the orders VPP refuses them
@@ -96,6 +98,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			if r.Table == op.Table {
 				return fmt.Errorf("table %d holds route %s", op.Table, r.Prefix)
 			}
+		}
+		if _, ok := st.WAN.Links[op.Table]; ok {
+			return fmt.Errorf("table %d is a wan link's", op.Table)
 		}
 		delete(st.Tables, op.Table)
 	case OpAddIKE:
@@ -351,6 +356,41 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del qos point %s: none", op.AppKey.Interface)
 		}
 		delete(st.QoS.Points, op.AppKey)
+	case OpSetWANLinks:
+		if st.NoDPI || st.NoWAN {
+			return fmt.Errorf("set wan links: no gdpi multi-WAN")
+		}
+		if len(op.WAN.Links) > appconfig.MaxWANLinks {
+			return fmt.Errorf("set wan links: %d links", len(op.WAN.Links))
+		}
+		for t, l := range op.WAN.Links {
+			if _, ok := st.Interfaces[l.Interface]; !ok {
+				return fmt.Errorf("set wan links: interface %s missing", l.Interface)
+			}
+			if _, ok := st.Tables[t]; !ok {
+				return fmt.Errorf("set wan links: table %d missing", t)
+			}
+		}
+		st.WAN.Links = maps.Clone(op.WAN.Links)
+		if st.WAN.Links == nil {
+			st.WAN.Links = map[uint32]WANLink{}
+		}
+		return nil
+	case OpSetWANRoutes:
+		if st.NoDPI || st.NoWAN {
+			return fmt.Errorf("set wan routes: no gdpi multi-WAN")
+		}
+		if op.WAN.RouteACL != "" {
+			rules, ok := st.ACLs[op.WAN.RouteACL]
+			if !ok {
+				return fmt.Errorf("set wan routes: acl %s missing", op.WAN.RouteACL)
+			}
+			if len(rules) != len(op.WAN.Routes) {
+				return fmt.Errorf("set wan routes: %d routes for %d entries", len(op.WAN.Routes), len(rules))
+			}
+		}
+		st.WAN.RouteACL, st.WAN.Routes = op.WAN.RouteACL, slices.Clone(op.WAN.Routes)
+		return nil
 	case OpSetQueues:
 		if st.NoDPI || st.NoQoS || st.NoQueues {
 			return fmt.Errorf("set queues: no gdpi queues")
@@ -453,6 +493,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if _, ok := st.ACLs[op.ACL]; !ok {
 			return fmt.Errorf("acl %s missing", op.ACL)
 		}
+		if st.WAN.RouteACL == op.ACL {
+			return fmt.Errorf("acl %s holds the wan routes", op.ACL)
+		}
 		for _, x := range st.Interfaces {
 			if x.InACL == op.ACL || x.OutACL == op.ACL {
 				return fmt.Errorf("acl %s still bound to %s", op.ACL, x.Name)
@@ -530,6 +573,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 	case OpDelInterface:
 		if !exists {
 			return fmt.Errorf("interface %s missing", i.Name)
+		}
+		for t, l := range st.WAN.Links {
+			if l.Interface == i.Name {
+				return fmt.Errorf("interface %s is the interface of wan link %d", i.Name, t)
+			}
 		}
 		for _, x := range st.Interfaces {
 			if (x.Kind == KindVLAN || x.Kind == KindPPPoE) && x.Parent == i.Name {

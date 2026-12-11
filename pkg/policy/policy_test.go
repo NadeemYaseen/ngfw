@@ -161,6 +161,19 @@ func TestInvalidCases(t *testing.T) {
 		{"schedule empty window", func(p *Policy) { p.Schedules[0].Recurring.End = "08:00" }, "empty window"},
 		{"absolute bad rfc3339", func(p *Policy) { p.Schedules[1].Absolute.Start = "2026-12-01 22:00" }, "is not RFC 3339"},
 		{"absolute end before start", func(p *Policy) { p.Schedules[1].Absolute.End = "2026-11-30T00:00:00Z" }, "end must be after"},
+		{"wan rule unknown src", func(p *Policy) {
+			p.WANRules = []WANRule{{ID: "6f1c9a3e-2b4d-4c8e-9f0a-1b2c3d4e5f60", Name: "voip", Src: []string{"ghost"}, Link: "fiber"}}
+		}, `wan_rules[0] ("voip"): unknown src address object "ghost"`},
+		{"wan rule no link", func(p *Policy) {
+			p.WANRules = []WANRule{{ID: "6f1c9a3e-2b4d-4c8e-9f0a-1b2c3d4e5f60", Name: "voip"}}
+		}, "link is required"},
+		{"wan rule bad fallback", func(p *Policy) {
+			p.WANRules = []WANRule{{ID: "6f1c9a3e-2b4d-4c8e-9f0a-1b2c3d4e5f60", Name: "voip", Link: "fiber", Fallback: "drop"}}
+		}, `invalid fallback "drop"`},
+		{"wan rule duplicate id", func(p *Policy) {
+			r := WANRule{ID: "6f1c9a3e-2b4d-4c8e-9f0a-1b2c3d4e5f60", Name: "voip", Link: "fiber"}
+			p.WANRules = []WANRule{r, r}
+		}, "duplicate wan rule id"},
 		{"snat without target", func(p *Policy) { p.NATRules[0].Translate = NATTranslate{} }, "snat requires exactly one of"},
 		{"snat two targets", func(p *Policy) { p.NATRules[0].Translate.Interface = "eth0" }, "snat allows only one of"},
 		{"snat pool wrong type", func(p *Policy) { p.NATRules[0].Translate.Pool = "update-servers" }, "must be a prefix or range object"},

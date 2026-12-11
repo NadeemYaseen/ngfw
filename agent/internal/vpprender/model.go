@@ -150,6 +150,9 @@ type RouteKey struct {
 	NextHop   netip.Addr
 	Interface string
 	Blackhole bool
+	// ViaMain resolves NextHop in the main table rather than in Table (a multi-WAN link's
+	// table, ADR-0073 §1).
+	ViaMain bool
 }
 
 // Route is a static route path owned by the agent (API route source).
@@ -157,7 +160,12 @@ type Route struct {
 	RouteKey
 	// Preference is the administrative distance (config metric, default 1).
 	Preference uint8
+	// Weight is the path's share among the paths of its prefix (multi-WAN links); 0 is 1.
+	Weight uint8
 }
+
+// weight is the path weight VPP holds.
+func (r Route) weight() uint8 { return max(r.Weight, 1) }
 
 // ACLAction is what an ACL rule does with a matching packet.
 type ACLAction uint8
@@ -260,6 +268,10 @@ type State struct {
 	// DHCPRouters is, per interface with a bound DHCP client lease, the lease's router: VPP's
 	// DHCP client installs the default route through it. Readback only.
 	DHCPRouters map[string]netip.Addr
+	// WAN is gdpi's multi-WAN link table and policy routes (ADR-0073); NoWAN is read back: the
+	// gdpi plugin predates multi-WAN.
+	WAN   WAN
+	NoWAN bool
 }
 
 // Application control (stage 1, ADR-0034).
@@ -492,7 +504,7 @@ func (n NAT) clone() NAT {
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
 		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{},
-		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}}
+		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}, WAN: newWAN()}
 }
 
 // Clone returns a deep copy.
@@ -561,6 +573,7 @@ func (s *State) Clone() *State {
 		c.Down[k] = true
 	}
 	maps.Copy(c.DHCPRouters, s.DHCPRouters)
+	c.WAN, c.NoWAN = s.WAN.clone(), s.NoWAN
 	return c
 }
 

@@ -607,6 +607,74 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "WANRule": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "src": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Source address object names (devices by MAC too); empty means any"
+        },
+        "dst": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Destination address object names; empty means any"
+        },
+        "services": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Service object names; empty means any"
+        },
+        "users": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "User or group identities: their logged-in devices; empty means any user"
+        },
+        "link": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The link the connections take"
+        },
+        "fallback": {
+          "type": "string",
+          "enum": [
+            "other_links",
+            "none"
+          ],
+          "description": "While the link is down: use the other links, or drop the connections",
+          "default": "other_links"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "link"
+      ]
+    },
     "Zone": {
       "properties": {
         "name": {
@@ -729,6 +797,13 @@
       },
       "type": "array",
       "description": "Ordered NAT rules; first match wins per NAT type"
+    },
+    "wan_rules": {
+      "items": {
+        "$ref": "#/$defs/WANRule"
+      },
+      "type": "array",
+      "description": "Ordered policy routes: Internet connections that match go by the rule's link; first match wins"
     },
     "defaults": {
       "$ref": "#/$defs/Defaults"

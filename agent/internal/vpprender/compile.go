@@ -76,6 +76,8 @@ type CompileOptions struct {
 	// Logins returns the logged-in addresses and their users (ADR-0050), for per-user
 	// bandwidth limits (ADR-0057); nil: nobody is logged in.
 	Logins func() map[netip.Addr]string
+	// WANHealth reports whether a multi-WAN link is healthy (ADR-0073 §2); nil: every link is.
+	WANHealth func(link string) bool
 }
 
 // CompileWith compiles with the given outside inputs.
@@ -224,8 +226,10 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		}
 		st.Routes[key] = Route{RouteKey: key, Preference: pref}
 	}
+	compileWAN(cfg, st, o.WANHealth)
 	if !probs.HasErrors() {
 		probs = append(probs, compileFirewall(cfg, st, o)...)
+		compileWANNAT(st)
 	}
 	if cp := cfg.Security.ControlPlane; !cp.Disabled {
 		st.CoPP = appconfig.DefaultControlPlanePPS

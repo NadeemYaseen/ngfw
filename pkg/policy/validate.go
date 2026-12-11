@@ -83,6 +83,7 @@ func Validate(p *Policy) error {
 	v.checkServiceGroups()
 	v.checkRules()
 	v.checkNATRules()
+	v.checkWANRules()
 	v.checkQueues()
 	v.checkDefaults()
 	if len(v.problems) == 0 {
@@ -566,6 +567,48 @@ func (v *validator) checkRules() {
 			if r.RateLimitKbps != 0 || r.BandwidthProfile != "" || r.DSCP != nil || r.Priority != "" {
 				v.errf("%s: bandwidth limits, dscp and priority only apply to action allow", where)
 			}
+		}
+	}
+}
+
+// checkWANRules validates the policy routes (ADR-0073 §3). Their links are the appliance
+// configuration's: whether a rule's link exists is checked where both documents meet.
+func (v *validator) checkWANRules() {
+	ids := map[string]string{}
+	for i, r := range v.p.WANRules {
+		where := fmt.Sprintf("wan_rules[%d] (%q)", i, r.Name)
+		if !uuidRe.MatchString(r.ID) {
+			v.errf("%s: id %q is not a UUID", where, r.ID)
+		} else if other, dup := ids[strings.ToLower(r.ID)]; dup {
+			v.errf("%s: duplicate wan rule id %q (also used by %q)", where, r.ID, other)
+		} else {
+			ids[strings.ToLower(r.ID)] = r.Name
+		}
+		if r.Name == "" {
+			v.errf("wan_rules[%d]: name is required", i)
+		} else if len(r.Name) > 128 {
+			v.errf("%s: name longer than 128 characters", where)
+		}
+		for _, n := range r.Src {
+			if _, ok := v.addrs[n]; !ok {
+				v.errf("%s: unknown src address object %q", where, n)
+			}
+		}
+		for _, n := range r.Dst {
+			if _, ok := v.addrs[n]; !ok {
+				v.errf("%s: unknown dst address object %q", where, n)
+			}
+		}
+		for _, n := range r.Services {
+			if _, ok := v.svcs[n]; !ok {
+				v.errf("%s: unknown service object %q", where, n)
+			}
+		}
+		if r.Link == "" {
+			v.errf("%s: link is required", where)
+		}
+		if r.Fallback != "" && r.Fallback != WANFallbackOtherLinks && r.Fallback != WANFallbackNone {
+			v.errf("%s: invalid fallback %q (other_links or none)", where, r.Fallback)
 		}
 	}
 }

@@ -1113,6 +1113,20 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "MultiWAN": {
+      "properties": {
+        "links": {
+          "items": {
+            "$ref": "#/$defs/WANLink"
+          },
+          "type": "array",
+          "maxItems": 8,
+          "description": "The Internet links (up to 8)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
     "NATMatch": {
       "properties": {
         "from_zone": {
@@ -1259,6 +1273,10 @@
           },
           "type": "array",
           "description": "Shaped interfaces: upload and download below the line rate with priority classes (DP-12, ADR-0059)"
+        },
+        "multi_wan": {
+          "$ref": "#/$defs/MultiWAN",
+          "description": "Several Internet links: connections spread over them and move off a link that fails (DP-18, ADR-0073)"
         },
         "vrfs": {
           "items": {
@@ -1471,6 +1489,13 @@
           },
           "type": "array",
           "description": "Ordered NAT rules; first match wins per NAT type"
+        },
+        "wan_rules": {
+          "items": {
+            "$ref": "#/$defs/WANRule"
+          },
+          "type": "array",
+          "description": "Ordered policy routes: Internet connections that match go by the rule's link; first match wins"
         },
         "defaults": {
           "$ref": "#/$defs/Defaults"
@@ -2341,6 +2366,170 @@
         "interface",
         "vrid",
         "vips"
+      ]
+    },
+    "WANLink": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the link (a letter, then up to 31 letters, digits, _ or -)"
+        },
+        "interface": {
+          "type": "string",
+          "description": "Its interface: physical, VLAN, bond or PPPoE, in the main routing table"
+        },
+        "gateway": {
+          "type": "string",
+          "description": "IPv4 gateway; empty on a DHCP or PPPoE interface: the one the ISP gives"
+        },
+        "weight": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1,
+          "description": "Share of new connections among the links of its tier",
+          "default": 1
+        },
+        "tier": {
+          "type": "integer",
+          "maximum": 4,
+          "minimum": 1,
+          "description": "1 for the main links; 2-4 for backups used only when every link of a lower tier is down",
+          "default": 1
+        },
+        "monitor": {
+          "$ref": "#/$defs/WANMonitor",
+          "description": "How the link's health is checked"
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Carry no connections (the link stays configured)"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "interface"
+      ]
+    },
+    "WANMonitor": {
+      "properties": {
+        "targets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 4,
+          "description": "IPv4 addresses to ping through the link; default the gateway and 1.1.1.1"
+        },
+        "interval_ms": {
+          "type": "integer",
+          "maximum": 10000,
+          "minimum": 100,
+          "description": "Time between probe rounds",
+          "default": 500
+        },
+        "down_after": {
+          "type": "integer",
+          "maximum": 60,
+          "minimum": 1,
+          "description": "Rounds lost in a row that take the link down",
+          "default": 4
+        },
+        "up_after": {
+          "type": "integer",
+          "maximum": 600,
+          "minimum": 1,
+          "description": "Good rounds in a row that bring it back",
+          "default": 10
+        },
+        "max_loss_percent": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1,
+          "description": "Loss over the last 20 rounds that takes the link down",
+          "default": 40
+        },
+        "max_latency_ms": {
+          "type": "integer",
+          "maximum": 10000,
+          "minimum": 1,
+          "description": "Average round trip over the last 20 rounds that takes the link down",
+          "default": 800
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "WANRule": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "src": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Source address object names (devices by MAC too); empty means any"
+        },
+        "dst": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Destination address object names; empty means any"
+        },
+        "services": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Service object names; empty means any"
+        },
+        "users": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "User or group identities: their logged-in devices; empty means any user"
+        },
+        "link": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The link the connections take"
+        },
+        "fallback": {
+          "type": "string",
+          "enum": [
+            "other_links",
+            "none"
+          ],
+          "description": "While the link is down: use the other links, or drop the connections",
+          "default": "other_links"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "link"
       ]
     },
     "WireGuardInterface": {

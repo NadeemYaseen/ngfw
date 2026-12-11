@@ -24,6 +24,7 @@ var (
 	// rePPPoEText is what pppd's option files can carry in a quoted word.
 	rePPPoEText  = regexp.MustCompile(`^[^"\\\x00-\x1f\x7f]{0,128}$`)
 	reName       = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
+	reWANName    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,31}$`)
 	reDottedQuad = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
 )
 
@@ -76,6 +77,7 @@ func Validate(c *Config) Problems {
 	v.collectTunnels()
 	v.checkAddresses()
 	v.staticRoutes()
+	v.multiWAN()
 	v.routing()
 	v.dhcp()
 	v.dns()
@@ -270,6 +272,9 @@ func (v *validator) collectVRFs() {
 		v.vrfs[r.Name] = true
 		if r.TableID == 0 {
 			v.err(p+"/table_id", "net.vrf_table", "table_id must be >= 1")
+		}
+		if r.TableID >= WANTableBase && r.TableID <= WANTableBase+0xffff {
+			v.err(p+"/table_id", "net.vrf_table_reserved", "table_ids %d..%d are the multi-WAN links' tables", WANTableBase, WANTableBase+0xffff)
 		}
 		if j, dup := tables[r.TableID]; dup {
 			v.err(p+"/table_id", "net.vrf_table_duplicate", "table_id %d already used by VRF at index %d", r.TableID, j)
@@ -615,6 +620,99 @@ func (v *validator) staticRoutes() {
 			if nh.IsLinkLocalUnicast() && r.Interface == "" {
 				v.err(p+"/interface", "net.route_ll_interface", "link-local next_hop requires interface")
 			}
+		}
+	}
+}
+
+// multiWAN checks network.multi_wan (ADR-0073): up to 8 links, each on its own routed interface
+// of the main table, with a gateway it can reach (or one the ISP gives), and no static default
+// route beside them: the links route the Internet.
+func (v *validator) multiWAN() {
+	links := v.c.Network.MultiWAN.Links
+	if len(links) > MaxWANLinks {
+		v.err(ptr("network", "multi_wan", "links", MaxWANLinks), "net.wan_count", "at most %d links", MaxWANLinks)
+	}
+	names, ifaces := map[string]int{}, map[string]int{}
+	for i, l := range links {
+		p := ptr("network", "multi_wan", "links", i)
+		if !reWANName.MatchString(l.Name) {
+			v.err(p+"/name", "net.wan_name", "link name %q is invalid (a letter, then up to 31 letters, digits, _ or -)", l.Name)
+		}
+		if j, dup := names[l.Name]; dup {
+			v.err(p+"/name", "net.wan_duplicate", "link %q is already defined at index %d", l.Name, j)
+		}
+		names[l.Name] = i
+		if j, dup := ifaces[l.Interface]; dup {
+			v.err(p+"/interface", "net.wan_interface_duplicate", "interface %q is already link %q", l.Interface, links[j].Name)
+		}
+		ifaces[l.Interface] = i
+		if l.Weight < 0 || l.Weight > 100 {
+			v.err(p+"/weight", "net.wan_weight", "weight %d out of range 1..100", l.Weight)
+		}
+		if l.Tier < 0 || l.Tier > 4 {
+			v.err(p+"/tier", "net.wan_tier", "tier %d out of range 1..4", l.Tier)
+		}
+		v.wanMonitor(p+"/monitor", l.Monitor)
+		it, ok := v.requireDataIface(p+"/interface", l.Interface, "net.wan_interface")
+		if !ok {
+			continue
+		}
+		if it.ip.VRF != "" {
+			v.err(p+"/interface", "net.wan_interface_vrf", "interface %q is in VRF %q; links route the main table", l.Interface, it.ip.VRF)
+		}
+		givesGateway := it.kind == "pppoe" || it.ip.DHCPClient
+		switch {
+		case l.Gateway == "" && !givesGateway:
+			v.err(p+"/gateway", "net.wan_gateway", "set the gateway: %q gets no address from DHCP or PPPoE", l.Interface)
+		case l.Gateway != "":
+			gw, err := netip.ParseAddr(l.Gateway)
+			switch {
+			case err != nil || !gw.Is4():
+				v.err(p+"/gateway", "net.wan_gateway", "%q is not an IPv4 address", l.Gateway)
+			case it.kind == "pppoe":
+				v.err(p+"/gateway", "net.wan_gateway", "a PPPoE link has no gateway address: leave it empty")
+			case !it.ip.DHCPClient && !v.reachable(gw, "", l.Interface):
+				v.err(p+"/gateway", "net.wan_gateway", "gateway %s is not inside a prefix of %q", gw, l.Interface)
+			}
+		}
+	}
+	var rules []policy.WANRule
+	if v.c.Policy != nil {
+		rules = v.c.Policy.WANRules
+	}
+	for i, r := range rules {
+		if _, ok := names[r.Link]; !ok && r.Link != "" {
+			v.err(ptr("policy", "wan_rules", i, "link"), "pol.wan_rule_link", "%q is not a multi-WAN link (network.multi_wan.links)", r.Link)
+		}
+	}
+	if len(links) == 0 {
+		return
+	}
+	for i, r := range v.c.Network.StaticRoutes {
+		if pfx, err := netip.ParsePrefix(r.Prefix); err == nil && pfx.Bits() == 0 && pfx.Addr().Is4() && r.VRF == "" && !r.Blackhole {
+			v.err(ptr("network", "static_routes", i, "prefix"), "net.wan_default_route",
+				"the multi-WAN links route the Internet: remove this IPv4 default route")
+		}
+	}
+}
+
+func (v *validator) wanMonitor(p string, m WANMonitor) {
+	if len(m.Targets) > 4 {
+		v.err(p+"/targets", "net.wan_targets", "at most 4 targets")
+	}
+	for k, t := range m.Targets {
+		if a, err := netip.ParseAddr(t); err != nil || !a.Is4() || a.IsUnspecified() || a.IsMulticast() {
+			v.err(p+ptr("targets", k), "net.wan_targets", "%q is not a unicast IPv4 address", t)
+		}
+	}
+	for _, f := range []struct {
+		name     string
+		val, min int
+		max      int
+	}{{"interval_ms", m.IntervalMS, 100, 10000}, {"down_after", m.DownAfter, 1, 60}, {"up_after", m.UpAfter, 1, 600},
+		{"max_loss_percent", m.MaxLossPercent, 1, 100}, {"max_latency_ms", m.MaxLatencyMS, 1, 10000}} {
+		if f.val != 0 && (f.val < f.min || f.val > f.max) {
+			v.err(p+"/"+f.name, "net.wan_monitor", "%s %d out of range %d..%d", f.name, f.val, f.min, f.max)
 		}
 	}
 }

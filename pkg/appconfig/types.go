@@ -175,11 +175,69 @@ type Network struct {
 	Bridges      []Bridge      `json:"bridges,omitempty"`
 	PPPoE        []PPPoE       `json:"pppoe,omitempty" jsonschema:"description=PPPoE client interfaces: the appliance dials an ISP (DP-13\\, ADR-0051); at most one"`
 	Shapers      []Shaper      `json:"shapers,omitempty" jsonschema:"description=Shaped interfaces: upload and download below the line rate with priority classes (DP-12\\, ADR-0059)"`
+	MultiWAN     MultiWAN      `json:"multi_wan" jsonschema:"description=Several Internet links: connections spread over them and move off a link that fails (DP-18\\, ADR-0073)"`
 	VRFs         []VRF         `json:"vrfs,omitempty"`
 	StaticRoutes []StaticRoute `json:"static_routes,omitempty"`
 	Routing      Routing       `json:"routing"`
 	DHCP         DHCP          `json:"dhcp"`
 	DNS          DNSService    `json:"dns"`
+}
+
+// MultiWAN spreads new Internet connections over several links and moves them off a link that
+// fails; each connection keeps its link (ADR-0073). Policy routes are the policy document's
+// wan_rules.
+type MultiWAN struct {
+	Links []WANLink `json:"links,omitempty" jsonschema:"maxItems=8,description=The Internet links (up to 8)"`
+}
+
+// MaxWANLinks bounds network.multi_wan.links (gdpi's link table).
+const MaxWANLinks = 8
+
+// WANTableBase starts the routing tables of the multi-WAN links ("GW", then 16 bits); VRFs may
+// not use table ids from it to WANTableBase+0xffff.
+const WANTableBase = 0x47570000
+
+// WANLink is one Internet link.
+type WANLink struct {
+	Name string `json:"name" jsonschema:"required,description=Name of the link (a letter\\, then up to 31 letters\\, digits\\, _ or -)"`
+	// Interface is a routed interface of the main routing table.
+	Interface string `json:"interface" jsonschema:"required,description=Its interface: physical\\, VLAN\\, bond or PPPoE\\, in the main routing table"`
+	// Gateway is the next hop to the ISP; empty: the DHCP lease's router or the PPPoE peer.
+	Gateway string `json:"gateway,omitempty" jsonschema:"description=IPv4 gateway; empty on a DHCP or PPPoE interface: the one the ISP gives"`
+	// Weight is the link's share of new connections within its tier; 0: 1.
+	Weight int `json:"weight,omitempty" jsonschema:"minimum=1,maximum=100,default=1,description=Share of new connections among the links of its tier"`
+	// Tier orders links: the lowest tier with a healthy link carries the traffic; 0: 1.
+	Tier        int        `json:"tier,omitempty" jsonschema:"minimum=1,maximum=4,default=1,description=1 for the main links; 2-4 for backups used only when every link of a lower tier is down"`
+	Monitor     WANMonitor `json:"monitor" jsonschema:"description=How the link's health is checked"`
+	Disabled    bool       `json:"disabled,omitempty" jsonschema:"description=Carry no connections (the link stays configured)"`
+	Description string     `json:"description,omitempty"`
+}
+
+// LinkWeight is the weight with its default.
+func (l WANLink) LinkWeight() int {
+	if l.Weight == 0 {
+		return 1
+	}
+	return l.Weight
+}
+
+// LinkTier is the tier with its default.
+func (l WANLink) LinkTier() int {
+	if l.Tier == 0 {
+		return 1
+	}
+	return l.Tier
+}
+
+// WANMonitor is a link's health check: ICMP echo through the link to its targets (ADR-0073 §2).
+// Zero values take the defaults.
+type WANMonitor struct {
+	Targets        []string `json:"targets,omitempty" jsonschema:"maxItems=4,description=IPv4 addresses to ping through the link; default the gateway and 1.1.1.1"`
+	IntervalMS     int      `json:"interval_ms,omitempty" jsonschema:"minimum=100,maximum=10000,default=500,description=Time between probe rounds"`
+	DownAfter      int      `json:"down_after,omitempty" jsonschema:"minimum=1,maximum=60,default=4,description=Rounds lost in a row that take the link down"`
+	UpAfter        int      `json:"up_after,omitempty" jsonschema:"minimum=1,maximum=600,default=10,description=Good rounds in a row that bring it back"`
+	MaxLossPercent int      `json:"max_loss_percent,omitempty" jsonschema:"minimum=1,maximum=100,default=40,description=Loss over the last 20 rounds that takes the link down"`
+	MaxLatencyMS   int      `json:"max_latency_ms,omitempty" jsonschema:"minimum=1,maximum=10000,default=800,description=Average round trip over the last 20 rounds that takes the link down"`
 }
 
 // Shaper shapes an interface's traffic slightly below its line's rate, so the queue forms in

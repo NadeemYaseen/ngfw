@@ -9,23 +9,19 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	aclapi "github.com/gencore/ngfw/agent/internal/vppapi/acl"
-	acl "github.com/gencore/ngfw/agent/internal/vppapi/acl_types"
-	"github.com/gencore/ngfw/agent/internal/vppapi/fib_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/gdpi"
-	"github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
-	"github.com/gencore/ngfw/agent/internal/vppapi/ip"
-	"github.com/gencore/ngfw/agent/internal/vppapi/ip_types"
-	nat "github.com/gencore/ngfw/agent/internal/vppapi/nat44_ed"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
 )
 
-// TestLiveWANPinning checks gdpi's multi-WAN pinning (ADR-0073 §1) on the dev VPP: a LAN (h1)
-// and two Internet links (h2 behind eth2, h4 behind eth3), both answering as 198.51.100.1.
+// TestLiveWANPinning checks multi-WAN (ADR-0073) from configuration to packets on the dev VPP:
+// a LAN (h1) and two Internet links (h2 behind eth2, h4 behind eth3), both answering as
+// 198.51.100.1. The renderer programs the links' tables and routes, NAT by link and gdpi's
+// pinning; the test plays the health monitor.
 // A probe answer "ok from 100.64.N.1" proves the connection left by link N with link N's NAT
 // address; a connection that leaves by one link with the other's address gets no answer.
 func TestLiveWANPinning(t *testing.T) {
@@ -55,22 +51,35 @@ func TestLiveWANPinning(t *testing.T) {
 		}
 	}
 
+	// Each run uses its own block of 440 source ports, from a 240 s cycle (twice gdpi's idle
+	// timeout): a run soon after another would find the previous run's pinned flows.
+	base := 20000 + 440*int(time.Now().Unix()/10%24)
+	port := func(p int) string { return fmt.Sprint(base + p) }
+
+	// The links' health, as the monitor will report it (ADR-0073 §2).
+	var healthy sync.Map
+	healthy.Store("isp1", true)
+	healthy.Store("isp2", true)
 	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}, "eth3": {Host: "veth-c"}},
-		Dataplane: func() (Dataplane, error) { return vpp, nil }})
+		Dataplane: func() (Dataplane, error) { return vpp, nil },
+		WANHealth: func(link string) bool { up, _ := healthy.Load(link); return up == true }})
 	c := &appconfig.Config{}
 	c.Network.Interfaces = []appconfig.Interface{
 		{Name: "eth1", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.1.1/24"}}},
 		{Name: "eth2", IPConfig: appconfig.IPConfig{Addresses: []string{"100.64.1.1/24"}}},
 		{Name: "eth3", IPConfig: appconfig.IPConfig{Addresses: []string{"100.64.2.1/24"}}},
 	}
-	c.Network.StaticRoutes = []appconfig.StaticRoute{
-		{Prefix: "0.0.0.0/0", NextHop: "100.64.1.2", Interface: "eth2"},
-		{Prefix: "0.0.0.0/0", NextHop: "100.64.2.2", Interface: "eth3"},
+	c.Network.MultiWAN.Links = []appconfig.WANLink{
+		{Name: "isp1", Interface: "eth2", Gateway: "100.64.1.2", Weight: 3},
+		{Name: "isp2", Interface: "eth3", Gateway: "100.64.2.2"},
+	}
+	udpFrom := func(name string, first int) policy.ServiceObject {
+		return policy.ServiceObject{Name: name, Protocol: policy.ProtoUDP, SourcePorts: fmt.Sprintf("%d-%d", base+first, base+first+19)}
 	}
 	c.Policy = &policy.Policy{SchemaVersion: 1,
 		Zones:          []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2", "eth3"}}},
 		AddressObjects: []policy.AddressObject{{Name: "link2-ip", Type: policy.AddressPrefix, Values: []string{"100.64.2.1/32"}}},
-		ServiceObjects: []policy.ServiceObject{tcpSvc("fwd", "8080"), tcpSvc("pub", "5002")},
+		ServiceObjects: []policy.ServiceObject{tcpSvc("fwd", "8080"), tcpSvc("pub", "5002"), udpFrom("by-isp2", 400), udpFrom("only-isp2", 420)},
 		Rules: []policy.Rule{
 			{ID: "out", Name: "lan out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Action: policy.ActionAllow},
 			{ID: "pub", Name: "published", Enabled: true, From: []string{"wan"}, To: []string{"lan"}, Services: []string{"pub"}, Action: policy.ActionAllow},
@@ -81,6 +90,12 @@ func TestLiveWANPinning(t *testing.T) {
 			{ID: "fwd", Name: "8080 on link 2 to h1", Enabled: true, Type: policy.NATDest, Match: policy.NATMatch{FromZone: "wan", Dst: "link2-ip", Service: "fwd"},
 				Translate: policy.NATTranslate{Address: "10.0.1.2", Port: 5002}},
 		},
+		// 5. Policy routes: source ports 400-419 go by link 2, else by link 1; 420-439 by
+		// link 2 only.
+		WANRules: []policy.WANRule{
+			{ID: "r1", Name: "by isp2", Enabled: true, Services: []string{"by-isp2"}, Link: "isp2"},
+			{ID: "r2", Name: "only isp2", Enabled: true, Services: []string{"only-isp2"}, Link: "isp2", Fallback: policy.WANFallbackNone},
+		},
 		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}}
 	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
 		t.Fatal(err)
@@ -89,73 +104,28 @@ func TestLiveWANPinning(t *testing.T) {
 	if err := r.Apply(ctx, c, nil); err != nil {
 		t.Fatal(err)
 	}
-
-	// What the agent adds for multi-WAN (step 2 of ADR-0073 §6): a table per link with a
-	// default route via its gateway, each link's address in the NAT pool bound to VRF 0, and
-	// the links in gdpi.
-	ipc, natc, gc := ip.NewServiceClient(vpp.conn), nat.NewServiceClient(vpp.conn), gdpi.NewServiceClient(vpp.conn)
-	sw := func(name string) interface_types.InterfaceIndex {
-		i, err := vpp.idx(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return i
-	}
-	type link struct {
-		table uint32
-		ifc   string
-		gw    string
-		addr  string
-	}
-	links := []link{{1001, "eth2", "100.64.1.2", "100.64.1.1"}, {1002, "eth3", "100.64.2.2", "100.64.2.1"}}
-	// The masquerade rule added eth2's address as an interface address (bound to no VRF):
-	// multi-WAN replaces it with plain pool addresses bound to VRF 0 (ADR-0073 §4).
-	if _, err := natc.Nat44AddDelInterfaceAddr(ctx, &nat.Nat44AddDelInterfaceAddr{IsAdd: false, SwIfIndex: sw("eth2")}); err != nil {
-		t.Fatal(err)
-	}
-	for _, l := range links {
-		dropTable(ctx, ipc, l.table) // a killed run's
-		if _, err := ipc.IPTableAddDel(ctx, &ip.IPTableAddDel{IsAdd: true, Table: ip.IPTable{TableID: l.table}}); err != nil {
-			t.Fatal(err)
-		}
-		// Resolved recursively in the main table: an attached next hop on an interface of
-		// another table stays unresolved.
-		path := fib_types.FibPath{SwIfIndex: noInterface, TableID: 0, Weight: 1, Proto: fib_types.FIB_API_PATH_NH_PROTO_IP4}
-		path.Nh.Address = toAddress(netip.MustParseAddr(l.gw)).Un
-		if _, err := ipc.IPRouteAddDelV2(ctx, &ip.IPRouteAddDelV2{IsAdd: true, Route: ip.IPRouteV2{TableID: l.table,
-			Prefix: toPrefix(netip.MustParsePrefix("0.0.0.0/0")), NPaths: 1, Paths: []fib_types.FibPath{path}}}); err != nil {
-			t.Fatal(err)
-		}
-		a := netip.MustParseAddr(l.addr).As4()
-		if _, err := natc.Nat44AddDelAddressRange(ctx, &nat.Nat44AddDelAddressRange{FirstIPAddress: a, LastIPAddress: a, VrfID: 0, IsAdd: true}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Cleanup(func() {
-		ctx := context.Background()
-		_, _ = gc.GdpiWanLinksSet(ctx, &gdpi.GdpiWanLinksSet{})
-		for _, l := range links {
-			a := netip.MustParseAddr(l.addr).As4()
-			_, _ = natc.Nat44AddDelAddressRange(ctx, &nat.Nat44AddDelAddressRange{FirstIPAddress: a, LastIPAddress: a})
-			dropTable(ctx, ipc, l.table)
-		}
-	})
 	setLinks := func(up1, up2 bool) {
 		t.Helper()
-		ls := []gdpi.GdpiWanLink{
-			{TableID: 1001, SwIfIndex: sw("eth2"), Weight: 3, Tier: 1, Up: up1},
-			{TableID: 1002, SwIfIndex: sw("eth3"), Weight: 1, Tier: 1, Up: up2},
-		}
-		if _, err := gc.GdpiWanLinksSet(ctx, &gdpi.GdpiWanLinksSet{NLinks: 2, Links: ls}); err != nil {
+		healthy.Store("isp1", up1)
+		healthy.Store("isp2", up2)
+		if _, err := r.Resync(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
-	setLinks(true, true)
-	// gdpi keeps a flow until it idles 120 s: a run soon after another uses other source ports,
-	// or it would find the previous run's pinned flows.
-	// Each run uses its own block of 440 ports, from a 240 s cycle (twice the idle timeout).
-	base := 20000 + 440*int(time.Now().Unix()/10%24)
-	port := func(p int) string { return fmt.Sprint(base + p) }
+	// What the renderer programmed: gdpi's links, by their tables.
+	tables := wanTables(c.Network.MultiWAN.Links)
+	gc := gdpi.NewServiceClient(vpp.conn)
+	st, err := vpp.Dump(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := st.WAN.Links[tables["isp1"]]; l != (WANLink{Interface: "eth2", Weight: 3, Tier: 1, Up: true}) {
+		t.Fatalf("isp1 in gdpi: %+v (%+v)", l, st.WAN)
+	}
+	if fmt.Sprint(sortedAddrs(st.NAT.Pool)) != "[100.64.1.1 100.64.2.1]" || len(st.NAT.IfAddrs) != 0 {
+		t.Fatalf("masquerade by each link's address: pool %v if-addrs %v", st.NAT.Pool, st.NAT.IfAddrs)
+	}
+
 	// The first packets after setup wait for the gateways' ARP: retry before judging.
 	got := ""
 	for i := range 6 {
@@ -166,7 +136,7 @@ func TestLiveWANPinning(t *testing.T) {
 	if !strings.HasPrefix(got, "ok from 100.64.") {
 		_ = exec.Command("docker", "exec", ctr, "vppctl", "trace", "add", "af-packet-input", "8").Run()
 		got = probe("h1", "udp", "198.51.100.1:6100", port(6), "500")
-		tr, _ := exec.Command("docker", "exec", ctr, "sh", "-c", "vppctl show trace | grep -vE 'l2-|^ *[0-9a-f]{4}:'; vppctl show ip fib table 1001; vppctl show ip fib table 1002; vppctl show nat44 sessions | head -20; ip -n h2 addr; ip -n h4 addr; ip -n h4 route").CombinedOutput()
+		tr, _ := exec.Command("docker", "exec", ctr, "sh", "-c", "vppctl show trace | grep -vE 'l2-|^ *[0-9a-f]{4}:'; vppctl show gdpi wan; vppctl show ip fib 0.0.0.0/0; vppctl show nat44 addresses").CombinedOutput()
 		t.Fatalf("first probe: %q\n%s", got, tr)
 	}
 
@@ -256,28 +226,10 @@ func TestLiveWANPinning(t *testing.T) {
 		}
 	}
 
-	// 5. Policy routes: source ports 400-419 go by link 2, else by another link; 420-439 by
-	// link 2 only.
-	udp := func(first int) acl.ACLRule {
-		return acl.ACLRule{IsPermit: acl.ACL_ACTION_API_PERMIT, Proto: ip_types.IP_API_PROTO_UDP,
-			SrcPrefix: toPrefix(netip.MustParsePrefix("0.0.0.0/0")), DstPrefix: toPrefix(netip.MustParsePrefix("0.0.0.0/0")),
-			SrcportOrIcmptypeFirst: uint16(base + first), SrcportOrIcmptypeLast: uint16(base + first + 19),
-			DstportOrIcmpcodeFirst: 0, DstportOrIcmpcodeLast: 65535}
-	}
-	aclc := aclapi.NewServiceClient(vpp.conn)
-	rep, err := aclc.ACLAddReplace(ctx, &aclapi.ACLAddReplace{ACLIndex: ^uint32(0), Tag: "test-wan-routes", Count: 2, R: []acl.ACLRule{udp(400), udp(420)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = gc.GdpiWanRouteSet(context.Background(), &gdpi.GdpiWanRouteSet{ACLIndex: ^uint32(0)})
-		_, _ = aclc.ACLDel(context.Background(), &aclapi.ACLDel{ACLIndex: rep.ACLIndex})
-	})
-	routes := []gdpi.GdpiWanRoute{{TableID: 1002}, {TableID: 1002, NoFallback: true}}
-	if _, err := gc.GdpiWanRouteSet(ctx, &gdpi.GdpiWanRouteSet{ACLIndex: rep.ACLIndex, NEntries: 2, Routes: routes}); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := gc.GdpiWanRouteGet(ctx, &gdpi.GdpiWanRouteGet{}); err != nil || got.ACLIndex != rep.ACLIndex || !slices.Equal(got.Routes, routes) {
+	// 5. Policy routes (configured above), read back from gdpi by table.
+	setLinks(true, true)
+	if got, err := gc.GdpiWanRouteGet(ctx, &gdpi.GdpiWanRouteGet{}); err != nil || got.NEntries != 2 ||
+		!slices.Equal(got.Routes, []gdpi.GdpiWanRoute{{TableID: tables["isp2"]}, {TableID: tables["isp2"], NoFallback: true}}) {
 		t.Errorf("route readback: %+v %v", got, err)
 	}
 	if l1, l2, bad := count(flows(400, 10)); l2 != 10 {
@@ -298,12 +250,4 @@ func TestLiveWANPinning(t *testing.T) {
 		t.Errorf("no packet counted as dropped for a link that is down:\n%s", out)
 	}
 	t.Logf("%s", out)
-}
-
-// dropTable deletes a table and its routes. VPP's table delete only drops the API's lock:
-// routes left in the table outlive it and shadow the routes of the next table that reuses
-// its FIB index.
-func dropTable(ctx context.Context, ipc ip.RPCService, id uint32) {
-	_, _ = ipc.IPTableFlush(ctx, &ip.IPTableFlush{Table: ip.IPTable{TableID: id}})
-	_, _ = ipc.IPTableAddDel(ctx, &ip.IPTableAddDel{Table: ip.IPTable{TableID: id}})
 }

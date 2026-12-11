@@ -58,6 +58,8 @@ type Options struct {
 	FQDN func(name string) []netip.Addr
 	// MAC returns the addresses a device holds now (MAC address objects, FW-13).
 	MAC func(mac string) []netip.Addr
+	// WANHealth reports whether a multi-WAN link is healthy (ADR-0073 §2); nil: every link is.
+	WANHealth func(link string) bool
 	// Geo returns the prefixes of a country (country address objects, FW-04); nil: no GeoIP data.
 	Geo func(cc string) []netip.Prefix
 	// Learned returns the routes FRR learned (ADR-0048); nil: none.
@@ -101,6 +103,7 @@ type Renderer struct {
 	noQueues  atomic.Bool   // warned that queues are configured but gdpi predates them
 	noGFW     atomic.Bool   // warned that deny logging is configured but VPP has no gfw plugin
 	noShape   atomic.Bool   // warned that shapers are configured but VPP has no gshape plugin
+	noWAN     atomic.Bool   // warned that multi-WAN links fall back to FIB routes
 	noCapture atomic.Bool   // warned that capture is configured but gdpi cannot capture
 	gsteer    atomic.Int32  // VPP had gsteer at the last reconcile: 0 not known yet, 1 no, 2 yes
 	capGen    atomic.Uint64 // incremented whenever the IDS capture TAPs are (re)created
@@ -262,6 +265,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		if lowerCapture(want, cur.NoDPI || cur.NoCapture) && !r.noCapture.Swap(true) {
 			r.log.Warn("rules capture packets, but VPP's gdpi cannot (missing or older than ADR-0060); the rules are enforced without capture")
 		}
+		if lowerWAN(want, cur) && !r.noWAN.Swap(true) {
+			r.log.Warn("multi-WAN links are configured, but gdpi cannot pin connections (DPI off, or VPP's gdpi missing or older than ADR-0073); the links share traffic by plain routes: weights per packet flow hash, no stickiness through a recovery, no policy routes")
+		}
 		if lowerShapers(want, cur.NoShape) && !r.noShape.Swap(true) {
 			r.log.Warn("interfaces are shaped (network.shapers), but VPP has no gshape plugin (gencore-vpp-plugin-gshape); traffic is forwarded unshaped")
 		}
@@ -396,7 +402,8 @@ func (r *Renderer) objectValues(t policy.AddressType) []string {
 }
 
 func (r *Renderer) compileOptions() CompileOptions {
-	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Users: r.opts.Users, PPPoE: r.opts.PPPoE, Logins: r.opts.Logins}
+	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Users: r.opts.Users, PPPoE: r.opts.PPPoE, Logins: r.opts.Logins,
+		WANHealth: r.opts.WANHealth}
 	if r.opts.Learned != nil {
 		o.Learned = r.opts.Learned()
 	}

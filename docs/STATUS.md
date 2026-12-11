@@ -227,6 +227,40 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-11 (later) — DP-18 multi-WAN steps 1 and 2 (Claude)
+
+- **ADR-0073:** links pinned per connection in gdpi; health checks in the agent.
+- **Step 1 (gdpi, ed95734):**
+  - link table, weighted rendezvous pinning, policy routes, and replies by the arrival link;
+  - binary API 0.10.0 and `show gdpi wan`.
+- **Step 2 (agent):**
+  - `network.multi_wan.links` in the appliance configuration, and `wan_rules` (policy routes) in
+    the policy, with validation;
+  - each link gets its own table, a default route resolved in the main table, and a weighted
+    path in the main table;
+  - masquerade by each link's own address;
+  - gdpi programming and readback;
+  - FIB fallback without gdpi;
+  - a `WANHealth` hook for the step 3 monitor.
+- **TestLiveWANPinning** now goes from configuration to packets. It checks:
+  - weights 3:1 (143–156 of 200 on link 1 across the runs today);
+  - sticky connections, failover, and a recovery that moves nothing;
+  - port-forward replies by link 2;
+  - policy routes with and without fallback.
+  
+  The full live suite (21 tests) passes.
+- **Found on the way (in the ADR):**
+  - VPP's table delete leaves the table's routes behind;
+  - `ip_table_flush` sets the table's interfaces down;
+  - a link table's route must resolve its gateway in the main table;
+  - gdpi first sees a port-forward flow at the inside interface's output.
+- **Next:** step 3, the health monitor:
+  - ICMP probes per link in the namespace;
+  - events;
+  - removing the NAT sessions of a failed link.
+
+  Then step 4 (API, UI, dashboard, guide) and step 5 (lab).
+
 ### 2026-12-11 — Soak cut short; FW-13 MAC address objects (Claude)
 
 - **Soak:** the lab host lost power at 2026-12-10 06:40 UTC (journal ends mid-routine, no

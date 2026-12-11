@@ -191,6 +191,55 @@ func TestPPPoE(t *testing.T) {
 	mustHave(t, Validate(c), "pol.unzoned_interface", "/network/pppoe/0")
 }
 
+func TestMultiWAN(t *testing.T) {
+	c := load(t)
+	c.Network.StaticRoutes = c.Network.StaticRoutes[1:] // the links route the Internet
+	c.Network.Interfaces = append(c.Network.Interfaces, Interface{Name: "wan1", IPConfig: IPConfig{DHCPClient: true}})
+	c.Policy.Zones[0].Interfaces = append(c.Policy.Zones[0].Interfaces, "wan1")
+	c.Network.MultiWAN.Links = []WANLink{
+		{Name: "fiber", Interface: "wan0", Gateway: "203.0.113.1", Weight: 3},
+		{Name: "cable", Interface: "wan1"}, // the DHCP lease's router
+	}
+	if ps := Validate(c); ps.HasErrors() {
+		t.Fatalf("valid multi-WAN refused:\n%s", ps.Error())
+	}
+
+	c.Network.MultiWAN.Links = append(c.Network.MultiWAN.Links,
+		WANLink{Name: "fiber", Interface: "wan0", Gateway: "192.0.2.1", Weight: 101, Tier: 5,
+			Monitor: WANMonitor{Targets: []string{"224.0.0.1"}, IntervalMS: 50}},
+		WANLink{Name: "9lte", Interface: "bond0.20"},
+		WANLink{Name: "dmz", Interface: "dmz0", Gateway: "198.51.100.254"},
+		WANLink{Name: "mgmt", Interface: "mgmt0", Gateway: "10.10.0.2"},
+	)
+	c.Network.StaticRoutes = append(c.Network.StaticRoutes, StaticRoute{Prefix: "0.0.0.0/0", NextHop: "203.0.113.1"})
+	ps := Validate(c)
+	mustHave(t, ps, "net.wan_duplicate", "/network/multi_wan/links/2/name")
+	mustHave(t, ps, "net.wan_interface_duplicate", "/network/multi_wan/links/2/interface")
+	mustHave(t, ps, "net.wan_gateway", "/network/multi_wan/links/2/gateway") // outside wan0's prefix
+	mustHave(t, ps, "net.wan_weight", "/network/multi_wan/links/2/weight")
+	mustHave(t, ps, "net.wan_tier", "/network/multi_wan/links/2/tier")
+	mustHave(t, ps, "net.wan_targets", "/network/multi_wan/links/2/monitor/targets/0")
+	mustHave(t, ps, "net.wan_monitor", "/network/multi_wan/links/2/monitor/interval_ms")
+	mustHave(t, ps, "net.wan_name", "/network/multi_wan/links/3/name")
+	mustHave(t, ps, "net.wan_gateway", "/network/multi_wan/links/3/gateway") // static, no gateway
+	mustHave(t, ps, "net.wan_interface_vrf", "/network/multi_wan/links/4/interface")
+	mustHave(t, ps, "net.wan_interface_mgmt", "/network/multi_wan/links/5/interface")
+	mustHave(t, ps, "net.wan_default_route", "/network/static_routes/2/prefix")
+
+	c = load(t)
+	c.Network.VRFs[0].TableID = WANTableBase + 7
+	mustHave(t, Validate(c), "net.vrf_table_reserved", "/network/vrfs/0/table_id")
+
+	c = load(t)
+	c.Policy.WANRules = []policy.WANRule{{ID: "6f1c9a3e-2b4d-4c8e-9f0a-1b2c3d4e5f60", Name: "voip", Link: "fiber", Enabled: true}}
+	mustHave(t, Validate(c), "pol.wan_rule_link", "/policy/wan_rules/0/link")
+	for _, p := range ps {
+		if p.Code == "net.wan_default_route" && p.Path == "/network/static_routes/1/prefix" {
+			t.Fatal("a VRF's default route is not the Internet of the links")
+		}
+	}
+}
+
 func TestAddressOverlapAndMTU(t *testing.T) {
 	c := load(t)
 	c.Network.VLANs[1].Addresses = []string{"10.20.10.129/25"}    // overlaps bond0.10 in default VRF

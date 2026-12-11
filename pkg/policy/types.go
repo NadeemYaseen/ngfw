@@ -18,6 +18,8 @@ type Policy struct {
 	Queues   []Queue   `json:"queues,omitempty" jsonschema:"description=Bandwidth limits per client\\, network or user; the most specific queue of a connection's initiator applies"`
 	Rules    []Rule    `json:"rules" jsonschema:"description=Ordered firewall rules; first match wins"`
 	NATRules []NATRule `json:"nat_rules,omitempty" jsonschema:"description=Ordered NAT rules; first match wins per NAT type"`
+	// WANRules are policy routes over the multi-WAN links (ADR-0073 §3).
+	WANRules []WANRule `json:"wan_rules,omitempty" jsonschema:"description=Ordered policy routes: Internet connections that match go by the rule's link; first match wins"`
 	Defaults Defaults  `json:"defaults"`
 }
 
@@ -286,6 +288,30 @@ type NATRule struct {
 	Translate   NATTranslate `json:"translate"`
 	Description string       `json:"description,omitempty"`
 }
+
+// WANRule sends the Internet connections it matches by one multi-WAN link (ADR-0073 §3). The
+// links are the appliance configuration's network.multi_wan.links.
+type WANRule struct {
+	ID       string   `json:"id" jsonschema:"required,format=uuid"`
+	Name     string   `json:"name" jsonschema:"required,minLength=1,maxLength=128"`
+	Enabled  bool     `json:"enabled"`
+	Src      []string `json:"src,omitempty" jsonschema:"description=Source address object names (devices by MAC too); empty means any"`
+	Dst      []string `json:"dst,omitempty" jsonschema:"description=Destination address object names; empty means any"`
+	Services []string `json:"services,omitempty" jsonschema:"description=Service object names; empty means any"`
+	Users    []string `json:"users,omitempty" jsonschema:"description=User or group identities: their logged-in devices; empty means any user"`
+	// Link is the name of a network.multi_wan link.
+	Link     string      `json:"link" jsonschema:"required,minLength=1,description=The link the connections take"`
+	Fallback WANFallback `json:"fallback,omitempty" jsonschema:"enum=other_links,enum=none,default=other_links,description=While the link is down: use the other links\\, or drop the connections"`
+	Description string   `json:"description,omitempty"`
+}
+
+// WANFallback is what a policy route does while its link is down.
+type WANFallback string
+
+const (
+	WANFallbackOtherLinks WANFallback = "other_links"
+	WANFallbackNone       WANFallback = "none"
+)
 
 // Defaults apply when no rule matches.
 type Defaults struct {

@@ -488,8 +488,11 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		if err := g.dumpCapture(ctx, st); err != nil {
 			return nil, err
 		}
+		if err := g.dumpWAN(ctx, st); err != nil {
+			return nil, err
+		}
 	} else {
-		st.NoCapture = true
+		st.NoCapture, st.NoWAN = true, true
 	}
 	if err := g.dumpDPI(ctx, st); err != nil {
 		return nil, err
@@ -540,9 +543,10 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 						}
 						if nh := nextHop(p); nh.IsValid() && !nh.IsUnspecified() {
 							key.NextHop = nh
+							key.ViaMain = id != 0 && p.TableID == 0
 						}
 					}
-					st.Routes[key] = Route{RouteKey: key, Preference: p.Preference}
+					st.Routes[key] = Route{RouteKey: key, Preference: p.Preference, Weight: p.Weight}
 				}
 			}
 		}
@@ -771,6 +775,8 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 			return fmt.Errorf("gdpi qos class %d: %w", op.QoSIndex, err)
 		}
 		return nil
+	case OpSetWANLinks, OpSetWANRoutes:
+		return g.wanExec(ctx, op)
 	case OpSetQoSACL, OpDelQoSACL:
 		idx, ok := g.aclIndex(op.ACL)
 		if !ok && !strings.HasPrefix(op.ACL, foreignACL) {
@@ -1129,7 +1135,7 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 }
 
 func (g *GoVPP) route(ctx context.Context, r Route, add bool) error {
-	path := fib_types.FibPath{SwIfIndex: noInterface, Preference: r.Preference, Weight: 1, Proto: fib_types.FIB_API_PATH_NH_PROTO_IP4}
+	path := fib_types.FibPath{SwIfIndex: noInterface, Preference: r.Preference, Weight: r.weight(), Proto: fib_types.FIB_API_PATH_NH_PROTO_IP4}
 	if r.Prefix.Addr().Is6() {
 		path.Proto = fib_types.FIB_API_PATH_NH_PROTO_IP6
 	}
@@ -1146,6 +1152,9 @@ func (g *GoVPP) route(ctx context.Context, r Route, add bool) error {
 	if r.NextHop.IsValid() {
 		path.Nh.Address = toAddress(r.NextHop).Un
 		path.TableID = r.Table
+		if r.ViaMain {
+			path.TableID = 0
+		}
 	}
 	_, err := ip.NewServiceClient(g.conn).IPRouteAddDelV2(ctx, &ip.IPRouteAddDelV2{IsAdd: add, IsMultipath: true,
 		Route: ip.IPRouteV2{TableID: r.Table, Prefix: toPrefix(r.Prefix), Src: g.src, NPaths: 1, Paths: []fib_types.FibPath{path}}})
@@ -1587,6 +1596,90 @@ func (g *GoVPP) dumpDPI(ctx context.Context, st *State) error {
 		return err
 	}
 	return g.dumpQoS(ctx, st)
+}
+
+// dumpWAN reads gdpi's multi-WAN links and policy routes back (ADR-0073). A gdpi without
+// multi-WAN sets NoWAN.
+func (g *GoVPP) dumpWAN(ctx context.Context, st *State) error {
+	c := gdpi.NewServiceClient(g.conn)
+	ls, err := func() ([]*gdpi.GdpiWanLinkDetails, error) {
+		s, err := c.GdpiWanLinkDump(ctx, &gdpi.GdpiWanLinkDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	}()
+	if isUnknownMsg(err) {
+		st.NoWAN = true
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("gdpi_wan_link_dump: %w", err)
+	}
+	for _, d := range ls {
+		l := d.Link
+		st.WAN.Links[l.TableID] = WANLink{Interface: g.names[l.SwIfIndex], Weight: l.Weight, Tier: l.Tier, Up: l.Up}
+	}
+	r, err := c.GdpiWanRouteGet(ctx, &gdpi.GdpiWanRouteGet{})
+	if err != nil {
+		return fmt.Errorf("gdpi_wan_route_get: %w", err)
+	}
+	if r.ACLIndex != ^uint32(0) {
+		st.WAN.RouteACL = g.aclTagOf(r.ACLIndex)
+		for _, e := range r.Routes {
+			st.WAN.Routes = append(st.WAN.Routes, WANRoute{Table: e.TableID, NoFallback: e.NoFallback})
+		}
+	}
+	return nil
+}
+
+// aclTagOf is the tag of an ACL index, or a foreign name.
+func (g *GoVPP) aclTagOf(i uint32) string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	for t, x := range g.acls {
+		if x == i {
+			return t
+		}
+	}
+	return fmt.Sprintf("%s%d)", foreignACL, i)
+}
+
+// wanExec programs gdpi's links or policy routes.
+func (g *GoVPP) wanExec(ctx context.Context, op Op) error {
+	c := gdpi.NewServiceClient(g.conn)
+	if op.Kind == OpSetWANLinks {
+		req := &gdpi.GdpiWanLinksSet{}
+		for _, t := range slices.Sorted(maps.Keys(op.WAN.Links)) {
+			l := op.WAN.Links[t]
+			sw, err := g.idx(l.Interface)
+			if err != nil {
+				return err
+			}
+			req.Links = append(req.Links, gdpi.GdpiWanLink{TableID: t, SwIfIndex: sw, Weight: l.Weight, Tier: l.Tier, Up: l.Up})
+		}
+		req.NLinks = uint8(len(req.Links))
+		if _, err := c.GdpiWanLinksSet(ctx, req); err != nil {
+			return fmt.Errorf("gdpi wan links: %w", err)
+		}
+		return nil
+	}
+	req := &gdpi.GdpiWanRouteSet{ACLIndex: ^uint32(0)}
+	if op.WAN.RouteACL != "" {
+		idx, ok := g.aclIndex(op.WAN.RouteACL)
+		if !ok {
+			return fmt.Errorf("wan routes: acl %s not in VPP", op.WAN.RouteACL)
+		}
+		req.ACLIndex = idx
+		for _, r := range op.WAN.Routes {
+			req.Routes = append(req.Routes, gdpi.GdpiWanRoute{TableID: r.Table, NoFallback: r.NoFallback})
+		}
+		req.NEntries = uint32(len(req.Routes))
+	}
+	if _, err := c.GdpiWanRouteSet(ctx, req); err != nil {
+		return fmt.Errorf("gdpi wan routes: %w", err)
+	}
+	return nil
 }
 
 // foreignACL names an ACL index the agent has no tag for (read back from gdpi).

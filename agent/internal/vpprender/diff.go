@@ -68,6 +68,8 @@ const (
 	OpDelQoSPoint       OpKind = "del-qos-point"
 	OpSetQoSUsers       OpKind = "set-qos-users"
 	OpSetQueues         OpKind = "set-queues"
+	OpSetWANLinks       OpKind = "set-wan-links"
+	OpSetWANRoutes      OpKind = "set-wan-routes"
 	OpSetShaper         OpKind = "set-shaper"
 	OpCaptureOn         OpKind = "capture-enable"
 	OpSetCaptureProfile OpKind = "set-capture-profile"
@@ -122,6 +124,9 @@ type Op struct {
 	QoSUsers   map[netip.Addr]uint32
 	// Queues is the queue table of OpSetQueues (ADR-0066 §1): prefix → class.
 	Queues map[netip.Prefix]uint16
+	// WAN is gdpi's multi-WAN state: the links of OpSetWANLinks, the routes of OpSetWANRoutes
+	// (ADR-0073).
+	WAN WAN
 	// DenyLog is the content of OpSetDenyLog on AppKey (ADR-0056); OpDenyLogOn uses On.
 	DenyLog DenyLogPoint
 	// On is the target state of OpNATLogging.
@@ -316,6 +321,10 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s (%d addresses)", o.Kind, len(o.QoSUsers))
 	case OpSetQueues:
 		return fmt.Sprintf("%s (%d prefixes)", o.Kind, len(o.Queues))
+	case OpSetWANLinks:
+		return fmt.Sprintf("%s (%d links)", o.Kind, len(o.WAN.Links))
+	case OpSetWANRoutes:
+		return fmt.Sprintf("%s %q (%d entries)", o.Kind, o.WAN.RouteACL, len(o.WAN.Routes))
 	case OpDenyLogOn:
 		return fmt.Sprintf("%s %t", o.Kind, o.On)
 	case OpSetIPSFail:
@@ -379,7 +388,7 @@ func Diff(cur, want *State) []Op {
 	// 1. Routes that are no longer wanted, or whose egress interface goes away.
 	for _, r := range cur.orderedRoutes() {
 		w, ok := want.Routes[r.RouteKey]
-		if !ok || w.Preference != r.Preference || (r.Interface != "" && gone(r.Interface)) {
+		if !ok || w.Preference != r.Preference || w.weight() != r.weight() || (r.Interface != "" && gone(r.Interface)) {
 			add(Op{Kind: OpDelRoute, Route: r})
 		}
 	}
@@ -460,6 +469,24 @@ func Diff(cur, want *State) []Op {
 			if _, ok := want.QoS.ACLs[tag]; !ok {
 				add(Op{Kind: OpDelQoSACL, ACL: tag})
 			}
+		}
+	}
+	// 1d. Multi-WAN (ADR-0073): policy routes whose ACL goes, and links whose table or
+	// interface goes, before those are deleted (gdpi holds the tables).
+	wanCleared := false // the late step (10b) sets again what this one took away
+	if !cur.NoDPI && !cur.NoWAN {
+		if cur.WAN.RouteACL != "" && cur.WAN.RouteACL != want.WAN.RouteACL {
+			add(Op{Kind: OpSetWANRoutes, WAN: WAN{}})
+		}
+		keep := map[uint32]WANLink{}
+		for t, l := range cur.WAN.Links {
+			if w, ok := want.WAN.Links[t]; ok && w.Interface == l.Interface && !gone(l.Interface) {
+				keep[t] = l
+			}
+		}
+		if len(keep) < len(cur.WAN.Links) {
+			add(Op{Kind: OpSetWANLinks, WAN: WAN{Links: keep}})
+			wanCleared = true
 		}
 	}
 	// 1d. gdpi on interfaces that no longer want it or go away (nothing when VPP has no gdpi).
@@ -829,8 +856,18 @@ func Diff(cur, want *State) []Op {
 	// 10. Routes.
 	for _, r := range want.orderedRoutes() {
 		c, ok := cur.Routes[r.RouteKey]
-		if !ok || c.Preference != r.Preference || (r.Interface != "" && recreate[r.Interface]) {
+		if !ok || c.Preference != r.Preference || c.weight() != r.weight() || (r.Interface != "" && recreate[r.Interface]) {
 			add(Op{Kind: OpAddRoute, Route: r})
+		}
+	}
+	// 10b. Multi-WAN (ADR-0073): gdpi's links once their tables have routes and their interfaces
+	// exist, then the policy routes once their ACL exists (5b).
+	if !cur.NoDPI && !cur.NoWAN {
+		if wanCleared || !wanLinksEqual(cur.WAN.Links, want.WAN.Links) {
+			add(Op{Kind: OpSetWANLinks, WAN: want.WAN})
+		}
+		if !wanRoutesEqual(cur.WAN, want.WAN) {
+			add(Op{Kind: OpSetWANRoutes, WAN: want.WAN})
 		}
 	}
 	// 11. ACLs no longer wanted, once nothing binds them.

@@ -175,3 +175,38 @@ addresses).
   cover reply symmetry for non-NAT flows.
 - **Linux-style marks and policy routing (MikroTik PCC, pf route-to):** VPP has no connection
   marks outside plugins. gdpi's flow table is that mark.
+
+## Addendum 2026-12-11: step 2 (agent model and renderer)
+
+Implementing step 2 settled these details. Where they differ from the text above, they replace
+it.
+
+- **Unknown links.** A policy route naming a link that is not configured is refused at commit
+  (`pol.wan_rule_link`), like any unknown reference, not a warning.
+- **Deleting a link table.** The renderer deletes a link table's routes before the table (its
+  diff order), and gdpi's lock keeps the table until gdpi lets the link go. `ip_table_flush` is
+  no shortcut, and the agent does not use it: it removes API routes only, and it sets every
+  interface of the table administratively down.
+- **Table ids** are `0x47570000` plus 16 bits of a hash of the link's name (probing on a
+  collision), not its position. A link keeps its table, and so its pinned connections, when
+  other links are added, removed or reordered.
+- **Masquerade.** Stage-1 NAT has one source NAT rule, which masquerades by one interface of its
+  egress zone. With links in that zone, it translates by each link's own address. These
+  addresses become pool addresses bound to the main table, read from the configuration or from
+  the DHCP lease. Port forwards on a zone with a DHCP link stay refused (they need a static
+  address, as before).
+- **Zones.** The links' default routes put the Internet (`0.0.0.0/0`) in the links' zone for
+  the firewall's zone sets, as a static default route did. Links in two zones are an ambiguous
+  zone, refused at commit.
+- **Gateways and health.** A link's gateway is the configured one, else the DHCP lease's router,
+  else the PPPoE peer. A PPPoE link's table routes through the session: a recursive route via
+  the peer would resolve through the main table's default route. A link without an address or
+  a gateway is down. Until the monitor (step 3) reports health, the renderer takes it from a
+  `WANHealth` hook. A link that goes down loses its path in the main table, and gdpi moves its
+  connections.
+- **Without gdpi** (VPP's gdpi missing or older, or DPI off), the renderer drops the link tables
+  and gdpi state, and keeps only the weighted main-table paths and NAT by link. It logs a
+  warning once.
+- **The namespace's kernel** holds one default route per metric (tier). Within a tier it keeps
+  the heaviest link's route: the kernel refuses two routes of the same prefix and metric. A
+  DHCP lease's own default route stays behind at metric 100.

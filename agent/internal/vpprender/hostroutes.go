@@ -1,6 +1,8 @@
 package vpprender
 
 import (
+	"cmp"
+	"maps"
 	"net/netip"
 	"slices"
 
@@ -20,12 +22,28 @@ func HostRoutes(st *State) []hostroute.Route {
 		return ok && i.LCP
 	}
 	var out []hostroute.Route
-	for k, r := range st.Routes {
+	// The kernel holds one route per prefix and metric: of the paths of a prefix that share a
+	// preference (multi-WAN links of one tier, ADR-0073), the heaviest, then the lowest key.
+	routes := slices.Collect(maps.Values(st.Routes))
+	slices.SortFunc(routes, func(a, b Route) int {
+		return cmp.Or(cmp.Compare(b.weight(), a.weight()), a.NextHop.Compare(b.NextHop), cmp.Compare(a.Interface, b.Interface))
+	})
+	type slot struct {
+		prefix netip.Prefix
+		metric int
+	}
+	taken := map[slot]bool{}
+	for _, r := range routes {
+		k := r.RouteKey
 		if k.Table != 0 || (k.Interface != "" && !host(k.Interface)) {
 			continue
 		}
-		out = append(out, hostroute.Route{Prefix: k.Prefix, Gateway: k.NextHop, Dev: k.Interface, Blackhole: k.Blackhole,
-			Metric: max(1, int(r.Preference))})
+		m := max(1, int(r.Preference))
+		if taken[slot{k.Prefix, m}] {
+			continue
+		}
+		taken[slot{k.Prefix, m}] = true
+		out = append(out, hostroute.Route{Prefix: k.Prefix, Gateway: k.NextHop, Dev: k.Interface, Blackhole: k.Blackhole, Metric: m})
 	}
 	for name, gw := range st.DHCPRouters {
 		if i := st.Interfaces[name]; !host(name) || i.Table != 0 {
