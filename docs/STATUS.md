@@ -227,6 +227,20 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-11 — Soak cut short; FW-13 MAC address objects (Claude)
+
+- **Soak:** the lab host lost power at 2026-12-10 06:40 UTC (journal ends mid-routine, no
+  shutdown; two short boots at 06:57 and 07:08 before it stayed up at 07:12), 59 h 20 min into
+  the 72 h run. The lab VMs have been off since. The samples sit on the client VM
+  (`/var/tmp/gencore-soak`); `soak.sh report` needs the VMs started (waiting for the owner's
+  approval to start them).
+- **FW-13 (ADR-0072):** address object type `mac` for rules, groups and queues. The agent
+  resolves each MAC to the device's addresses from VPP's neighbor table (new `ip_neighbor`
+  binding) and Kea's leases, every 2 s, and recompiles on change. Queue precedence: user >
+  device > static. TestLiveDevices: the rule follows the device to a new address about 1 s
+  after its first packet. UI type *Device (MAC address)*; guide 7.2 and queue precedence.
+- Next: lab check of FW-13 with a DHCP lease change; DP-06/DP-18 ADR.
+
 ### 2026-12-09 — SEC-02 interim: signed bundles (Claude)
 
 - Bundles went out with only SHA256SUMS inside them. ADR-0071: offline Ed25519 key,

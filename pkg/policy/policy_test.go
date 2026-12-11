@@ -102,6 +102,12 @@ func TestInvalidCases(t *testing.T) {
 		{"mixed family range", func(p *Policy) { p.AddressObjects[5].Values = []string{"10.0.0.1-fd00::1"} }, "mixed address families"},
 		{"bad fqdn", func(p *Policy) { p.AddressObjects[8].Values = []string{"not a host"} }, "invalid FQDN"},
 		{"bad country", func(p *Policy) { p.AddressObjects[9].Values = []string{"usa"} }, "invalid ISO 3166-1"},
+		{"multicast mac", func(p *Policy) {
+			p.AddressObjects[9] = AddressObject{Name: "tv", Type: AddressMAC, Values: []string{"3c:22:fb:12:34:56", "01:00:5e:00:00:01"}}
+		}, `"01:00:5e:00:00:01" is not a device's MAC address`},
+		{"short mac", func(p *Policy) {
+			p.AddressObjects[9] = AddressObject{Name: "tv", Type: AddressMAC, Values: []string{"3c:22:fb"}}
+		}, "is not a device's MAC address"},
 		{"empty prefix values", func(p *Policy) { p.AddressObjects[0].Values = nil }, "requires at least one value"},
 		{"group without members", func(p *Policy) { p.AddressObjects[4].Members = nil }, "group has no members"},
 		{"unknown group member", func(p *Policy) { p.AddressObjects[4].Members = []string{"ghost"} }, `unknown member "ghost"`},

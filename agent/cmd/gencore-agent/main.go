@@ -57,6 +57,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/livestats"
+	"github.com/gencore/ngfw/agent/internal/macmap"
 	"github.com/gencore/ngfw/agent/internal/notify"
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/radius"
@@ -896,8 +897,9 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	}
 	// Routes FRR learned (BGP, OSPF) place their prefixes in zones (ADR-0048).
 	routes := learned.New(cfg.Dataplane.Netns)
+	devices := deviceTracker(log, current)
 	r := vpprender.New(vpprender.Options{
-		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, Geo: countries,
+		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, MAC: devices.Lookup, Geo: countries,
 		Learned: routes.Routes, Users: logins.Addresses,
 		// Per-user bandwidth budgets follow the logins (ADR-0057).
 		Logins: func() map[netip.Addr]string {
@@ -1059,6 +1061,23 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 					log.Warn("applying new host-name addresses failed", "err", err)
 				} else {
 					log.Info("host-name objects resolved to new addresses; firewall updated", "operations", len(ops))
+				}
+			}
+			cancel()
+		}
+	}()
+	// MAC address objects follow their devices (FW-13, ADR-0072): within seconds of a new
+	// address appearing in the neighbor table.
+	go func() {
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		for range t.C {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if devices.Refresh(ctx, r.MACs()) {
+				if ops, err := r.Resync(ctx); err != nil {
+					log.Warn("applying new device addresses failed", "err", err)
+				} else {
+					log.Info("devices moved to new addresses; firewall updated", "operations", len(ops))
 				}
 			}
 			cancel()
@@ -2348,4 +2367,40 @@ func radiusSettings(store *configstore.Store, sec *secrets.Store, log *slog.Logg
 		out.Clients = append(out.Clients, radius.Client{Prefix: p, Secret: []byte(v)})
 	}
 	return out
+}
+
+// deviceTracker binds MAC addresses to the addresses their devices hold (FW-13, ADR-0072), from
+// VPP's neighbor table and Kea's DHCPv4 leases.
+func deviceTracker(log *slog.Logger, current *atomic.Pointer[vpprender.GoVPP]) *macmap.Tracker {
+	kea := identity.NewKeaLeases(identity.KeaOptions{Logger: log})
+	return macmap.New(macmap.Options{Logger: log,
+		Neighbors: func(ctx context.Context) ([]macmap.Binding, error) {
+			g := current.Load()
+			if g == nil {
+				return nil, errors.New("data plane not connected")
+			}
+			ns, err := g.Neighbors(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]macmap.Binding, 0, len(ns))
+			for _, n := range ns {
+				out = append(out, macmap.Binding{MAC: n.MAC, Addr: n.Addr})
+			}
+			return out, nil
+		},
+		Leases: func(ctx context.Context) ([]macmap.Binding, error) {
+			ls, err := kea.Leases(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]macmap.Binding, 0, len(ls))
+			for _, l := range ls {
+				if a, err := netip.ParseAddr(l.IP); err == nil {
+					out = append(out, macmap.Binding{MAC: l.MAC, Addr: a, Until: l.Expires})
+				}
+			}
+			return out, nil
+		},
+	})
 }

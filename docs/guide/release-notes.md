@@ -80,6 +80,10 @@ Built on master after the next release's content was frozen; it ships once it is
   `THIRD-PARTY-NOTICES.txt`), with the source code offer for the GPL and LGPL components.
 - **The capture writer, the GeoIP update and the filter loader run sandboxed**: no privileges,
   a read-only system apart from their own directory, and for the capture writer no network.
+- **Rules and queues by device** (guide 7.2): an address object of type *Device (MAC
+  address)* follows the device's current addresses, from the neighbor table and the DHCP
+  leases, within seconds of a change. A device identifies itself by its MAC address, which it
+  can change: use device objects to limit or block, not to grant access.
 
 ## 0.0.2 (December 2026)
 

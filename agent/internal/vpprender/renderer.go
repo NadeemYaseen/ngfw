@@ -56,6 +56,8 @@ type Options struct {
 	Secret SecretFunc
 	// FQDN returns the current addresses of a host name (FQDN address objects, FW-04).
 	FQDN func(name string) []netip.Addr
+	// MAC returns the addresses a device holds now (MAC address objects, FW-13).
+	MAC func(mac string) []netip.Addr
 	// Geo returns the prefixes of a country (country address objects, FW-04); nil: no GeoIP data.
 	Geo func(cc string) []netip.Prefix
 	// Learned returns the routes FRR learned (ADR-0048); nil: none.
@@ -367,7 +369,13 @@ func (r *Renderer) checkDrift(ctx context.Context) {
 
 // FQDNNames returns the host names of the running configuration's FQDN address objects, for the
 // resolver to refresh (FW-04).
-func (r *Renderer) FQDNNames() []string {
+func (r *Renderer) FQDNNames() []string { return r.objectValues(policy.AddressFQDN) }
+
+// MACs returns the MAC addresses of the running configuration's MAC address objects, whose
+// address changes recompile the firewall (FW-13).
+func (r *Renderer) MACs() []string { return r.objectValues(policy.AddressMAC) }
+
+func (r *Renderer) objectValues(t policy.AddressType) []string {
 	r.mu.Lock()
 	cfg := r.running
 	r.mu.Unlock()
@@ -376,7 +384,7 @@ func (r *Renderer) FQDNNames() []string {
 	}
 	var out []string
 	for _, a := range cfg.Policy.AddressObjects {
-		if a.Type != policy.AddressFQDN {
+		if a.Type != t {
 			continue
 		}
 		for _, v := range a.Values {
@@ -388,7 +396,7 @@ func (r *Renderer) FQDNNames() []string {
 }
 
 func (r *Renderer) compileOptions() CompileOptions {
-	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, Geo: r.opts.Geo, Users: r.opts.Users, PPPoE: r.opts.PPPoE, Logins: r.opts.Logins}
+	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Users: r.opts.Users, PPPoE: r.opts.PPPoE, Logins: r.opts.Logins}
 	if r.opts.Learned != nil {
 		o.Learned = r.opts.Learned()
 	}

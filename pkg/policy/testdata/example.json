@@ -15,7 +15,8 @@
     { "name": "wan-public-ip", "type": "prefix", "values": ["203.0.113.10/32"] },
     { "name": "snat-pool", "type": "range", "values": ["203.0.113.11-203.0.113.14"] },
     { "name": "update-servers", "type": "fqdn", "values": ["*.debian.org", "deb.gencore.io"] },
-    { "name": "blocked-countries", "type": "geo", "values": ["KP", "IR"] }
+    { "name": "blocked-countries", "type": "geo", "values": ["KP", "IR"] },
+    { "name": "kids-tablet", "description": "Follows the tablet's current address (FW-13)", "type": "mac", "values": ["3c:22:fb:12:34:56"] }
   ],
   "service_objects": [
     { "name": "http", "protocol": "tcp", "ports": "80" },
@@ -37,7 +38,8 @@
   ],
   "queues": [
     { "name": "lan-clients", "description": "Every LAN client: 20 Mbit/s down, 5 up", "enabled": true, "addresses": ["any"], "zones": ["lan"], "download_kbps": 20000, "upload_kbps": 5000 },
-    { "name": "admins", "description": "Management hosts share 200 Mbit/s instead", "enabled": true, "addresses": ["mgmt-hosts"], "download_kbps": 200000, "upload_kbps": 100000, "per": "shared" }
+    { "name": "admins", "description": "Management hosts share 200 Mbit/s instead", "enabled": true, "addresses": ["mgmt-hosts"], "download_kbps": 200000, "upload_kbps": 100000, "per": "shared" },
+    { "name": "kids", "description": "The tablet gets 5 Mbit/s wherever it is", "enabled": true, "addresses": ["kids-tablet"], "download_kbps": 5000 }
   ],
   "rules": [
     {

@@ -4988,7 +4988,8 @@
               "range",
               "fqdn",
               "geo",
-              "group"
+              "group",
+              "mac"
             ]
           },
           "values": {
@@ -4996,7 +4997,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "Prefixes, ranges, FQDNs or country codes depending on type"
+            "description": "Prefixes, ranges, FQDNs, country codes or MAC addresses depending on type"
           },
           "members": {
             "items": {

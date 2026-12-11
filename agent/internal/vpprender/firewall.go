@@ -77,21 +77,23 @@ type fwCompiler struct {
 	ipsMode map[string]string
 	// fqdn resolves FQDN address objects (FW-04); nil leaves them empty.
 	fqdn func(string) []netip.Addr
+	// mac returns a device's current addresses (FW-13); nil leaves MAC objects empty.
+	mac func(string) []netip.Addr
 	// geo returns a country's prefixes (FW-04); nil: no GeoIP data, country objects refused.
 	geo func(string) []netip.Prefix
 }
 
 // compileFirewall adds the ACLs for cfg.Policy to st (ADR-0027). No policy means no ACLs:
 // the appliance routes without filtering, which the appliance validator warns about.
-func compileFirewall(cfg *appconfig.Config, st *State, fqdn func(string) []netip.Addr, geo func(string) []netip.Prefix, learned []LearnedRoute, users func([]string) []netip.Addr) appconfig.Problems {
+func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconfig.Problems {
 	pol := cfg.Policy
 	if pol == nil {
 		return nil
 	}
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, downOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
-		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: fqdn, geo: geo,
-		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: learned, users: users, identity: cfg.Identity != nil && cfg.Identity.RADIUSAccounting != nil}
+		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: o.FQDN, mac: o.MAC, geo: o.Geo,
+		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: o.Learned, users: o.Users, identity: cfg.Identity != nil && cfg.Identity.RADIUSAccounting != nil}
 	for i, p := range cfg.Security.IPSProfiles {
 		c.ipsMode[p.Name] = p.Mode
 		if p.Mode == "ips" && p.DropOnSeverity > 0 {
@@ -310,9 +312,15 @@ func (c *fwCompiler) checkUnsupported() {
 			for _, n := range field.names {
 				if t := c.addrKind(n, 0); t != "" {
 					refuse(field.name, fmt.Sprintf("address object %q (%s)", n, t))
-				} else if c.unresolved(n, 0) {
-					c.probs = append(c.probs, warning(path+"/"+field.name, "dataplane.fqdn_unresolved",
-						"rule %q: host name object %q resolves to no address yet; the rule matches nothing for it until it does", r.Name, n))
+				} else {
+					switch c.unresolved(n, 0) {
+					case policy.AddressFQDN:
+						c.probs = append(c.probs, warning(path+"/"+field.name, "dataplane.fqdn_unresolved",
+							"rule %q: host name object %q resolves to no address yet; the rule matches nothing for it until it does", r.Name, n))
+					case policy.AddressMAC:
+						c.probs = append(c.probs, warning(path+"/"+field.name, "dataplane.mac_unseen",
+							"rule %q: device object %q names a device not seen on the network now; the rule matches it once it is", r.Name, n))
+					}
 				}
 			}
 		}
@@ -357,6 +365,12 @@ func (c *fwCompiler) addrKind(name string, depth int) string {
 
 // addresses resolves address object names; empty means any.
 func (c *fwCompiler) addresses(names []string) []netip.Prefix {
+	return c.resolve(names, false)
+}
+
+// resolve resolves address object names, leaving MAC objects out when skipMAC is set (queues
+// rank devices apart from static addresses).
+func (c *fwCompiler) resolve(names []string, skipMAC bool) []netip.Prefix {
 	if len(names) == 0 {
 		return []netip.Prefix{all4, all6}
 	}
@@ -398,6 +412,15 @@ func (c *fwCompiler) addresses(names []string) []netip.Prefix {
 			}
 			for _, v := range a.Values {
 				for _, ip := range c.fqdn(strings.TrimSuffix(strings.TrimSpace(v), ".")) {
+					out = append(out, netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen()))
+				}
+			}
+		case policy.AddressMAC:
+			if c.mac == nil || skipMAC {
+				return
+			}
+			for _, v := range a.Values {
+				for _, ip := range c.mac(v) {
 					out = append(out, netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen()))
 				}
 			}
@@ -710,27 +733,62 @@ func (c *fwCompiler) compileProtection() {
 	}
 }
 
-// unresolved reports whether an FQDN object (or a group member) currently has no address.
-func (c *fwCompiler) unresolved(name string, depth int) bool {
+// unresolved reports the type of an FQDN or MAC object (or group member) that currently has no
+// address for one of its values; "" when every value has one.
+func (c *fwCompiler) unresolved(name string, depth int) policy.AddressType {
 	a, ok := c.addrs[name]
 	if !ok || depth > 16 {
-		return false
+		return ""
 	}
 	switch a.Type {
 	case policy.AddressFQDN:
 		for _, v := range a.Values {
 			if c.fqdn == nil || len(c.fqdn(strings.TrimSuffix(strings.TrimSpace(v), "."))) == 0 {
-				return true
+				return a.Type
+			}
+		}
+	case policy.AddressMAC:
+		for _, v := range a.Values {
+			if c.mac == nil || len(c.mac(v)) == 0 {
+				return a.Type
 			}
 		}
 	case policy.AddressGroup:
 		for _, m := range a.Members {
-			if c.unresolved(m, depth+1) {
-				return true
+			if t := c.unresolved(m, depth+1); t != "" {
+				return t
 			}
 		}
 	}
-	return false
+	return ""
+}
+
+// devicePrefixes returns the host prefixes of the MAC objects among names (and their groups).
+func (c *fwCompiler) devicePrefixes(names []string) []netip.Prefix {
+	var out []netip.Prefix
+	var walk func(string, int)
+	walk = func(n string, depth int) {
+		a, ok := c.addrs[n]
+		if !ok || depth > 16 || c.mac == nil {
+			return
+		}
+		switch a.Type {
+		case policy.AddressMAC:
+			for _, v := range a.Values {
+				for _, ip := range c.mac(v) {
+					out = append(out, netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen()))
+				}
+			}
+		case policy.AddressGroup:
+			for _, m := range a.Members {
+				walk(m, depth+1)
+			}
+		}
+	}
+	for _, n := range names {
+		walk(n, 0)
+	}
+	return normalise(out)
 }
 
 // bgpBFD reports whether any BGP neighbor uses BFD.

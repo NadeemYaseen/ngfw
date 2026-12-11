@@ -203,3 +203,42 @@ func TestQueueOf(t *testing.T) {
 		t.Fatalf("queue classes: %v", names)
 	}
 }
+
+// TestQueuesDevices: a queue by MAC object covers the device's addresses; a device overrides an
+// address range, a logged-in user overrides the device, and devices never make a commit fail
+// (two queues for one device: the first wins).
+func TestQueuesDevices(t *testing.T) {
+	cfg := queueConfig()
+	cfg.Policy.AddressObjects = append(cfg.Policy.AddressObjects,
+		policy.AddressObject{Name: "tv", Type: policy.AddressMAC, Values: []string{"02:00:00:00:00:0a"}},
+		policy.AddressObject{Name: "devices", Type: policy.AddressGroup, Members: []string{"tv", "admins"}})
+	cfg.Policy.Queues = append(cfg.Policy.Queues,
+		policy.Queue{Name: "tv", Enabled: true, Addresses: []string{"tv"}, DownloadKbps: 4000},
+		policy.Queue{Name: "tv2", Enabled: true, Addresses: []string{"tv"}, DownloadKbps: 1000})
+	mac := func(m string) []netip.Addr {
+		if m == "02:00:00:00:00:0a" {
+			return []netip.Addr{netip.MustParseAddr("10.0.1.15"), netip.MustParseAddr("10.0.1.20")}
+		}
+		return nil
+	}
+	st, probs := CompileWith(cfg, fwPorts, CompileOptions{Users: bossAt, MAC: mac})
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	tv, boss, admins := st.QoS.QueueClass["tv"], st.QoS.QueueClass["boss"], st.QoS.QueueClass["admins"]
+	for addr, want := range map[string]uint16{"10.0.1.15": tv, "10.0.1.20": boss, "10.0.1.16": admins} {
+		if got, ok := queueOf(st.QoS.Queues, addr); !ok || got != want {
+			t.Errorf("%s: class %d, want %d", addr, got, want)
+		}
+	}
+	// In a group with static members, the group's static part stays static.
+	cfg.Policy.Queues[1].Addresses = []string{"devices"}
+	cfg.Policy.Queues = cfg.Policy.Queues[:4]
+	st, probs = CompileWith(cfg, fwPorts, CompileOptions{Users: bossAt, MAC: mac})
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	if got, _ := queueOf(st.QoS.Queues, "10.0.1.16"); got != st.QoS.QueueClass["admins"] {
+		t.Errorf("group: 10.0.1.16 in class %d", got)
+	}
+}

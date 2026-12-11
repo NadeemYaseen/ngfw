@@ -1,8 +1,10 @@
 package policy
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -169,6 +171,13 @@ func (v *validator) collectAddresses() {
 			for _, s := range a.Values {
 				if !countryRe.MatchString(s) {
 					v.errf("address object %q: invalid ISO 3166-1 alpha-2 country code %q", a.Name, s)
+				}
+			}
+		case AddressMAC:
+			v.requireValues(a, where)
+			for _, s := range a.Values {
+				if hw, err := net.ParseMAC(s); err != nil || len(hw) != 6 || hw[0]&1 == 1 || bytes.Equal(hw, make(net.HardwareAddr, 6)) {
+					v.errf("address object %q: %q is not a device's MAC address (six bytes, unicast, for example 3c:22:fb:12:34:56)", a.Name, s)
 				}
 			}
 		case AddressGroup:

@@ -19,11 +19,15 @@ import (
 //   - address objects: their prefixes (ranges split into prefixes);
 //   - users and groups: the addresses they are logged in at, as host prefixes (ADR-0050).
 //
+//   - devices (MAC address objects, FW-13, ADR-0072): the addresses they hold now, as host
+//     prefixes.
+//
 // The most specific prefix wins, so a single client's queue overrides its network's. Two
-// queues that name the same prefix are refused: neither would be more specific. A logged-in
-// user's address is a host prefix and overrides an address object's host prefix for the same
-// address (the user is the more specific identity); between two users' queues the earlier
-// queue in the list wins.
+// queues that name the same prefix are refused: neither would be more specific. A device's
+// address overrides an address object's host prefix for the same address, and a logged-in
+// user's address overrides both (the user is the most specific identity); between two device
+// queues, or two user queues, the earlier queue in the list wins. Device and user addresses
+// change while the appliance runs, so they never make a commit fail.
 
 // MaxQueueEntries is gdpi's queue table size (GDPI_QUEUE_MAX_ENTRIES).
 const MaxQueueEntries = 65536
@@ -33,8 +37,9 @@ type QueueTarget struct {
 	Name string
 	// Static are the prefixes of its address targets; Users the host prefixes of its users'
 	// logins. IPv4 only (gdpi is IPv4 only, ADR-0057 §6).
-	Static []netip.Prefix
-	Users  []netip.Prefix
+	Static  []netip.Prefix
+	Devices []netip.Prefix
+	Users   []netip.Prefix
 }
 
 // compileQueues expands the enabled queues' targets into st.QueueTargets (in policy order).
@@ -73,7 +78,8 @@ func (c *fwCompiler) compileQueues() {
 				add(&t.Static, zone)
 			}
 		} else if len(q.Addresses) > 0 {
-			add(&t.Static, c.addresses(q.Addresses))
+			add(&t.Static, c.resolve(q.Addresses, true))
+			add(&t.Devices, c.devicePrefixes(q.Addresses))
 		}
 		if len(q.Users) > 0 {
 			if !c.identity {
@@ -82,7 +88,7 @@ func (c *fwCompiler) compileQueues() {
 			}
 			add(&t.Users, c.userPrefixes(q.Users))
 		}
-		t.Static, t.Users = normalise(t.Static), normalise(t.Users)
+		t.Static, t.Devices, t.Users = normalise(t.Static), normalise(t.Devices), normalise(t.Users)
 		if v6 {
 			c.probs = append(c.probs, warning(path, "dataplane.qos_ipv4_only",
 				"queue %q: queues limit IPv4 clients; its IPv6 addresses are not limited yet", q.Name))
@@ -92,8 +98,8 @@ func (c *fwCompiler) compileQueues() {
 }
 
 // queueTable builds gdpi's queue table from the targets: prefix → index into targets.
-// Static prefixes named by two queues are an error; users' host prefixes override static
-// ones, the first queue winning between users.
+// Static prefixes named by two queues are an error; devices' host prefixes override static
+// ones and users' override both, the first queue winning between devices and between users.
 func queueTable(cfg *appconfig.Config, targets []QueueTarget) (map[netip.Prefix]int, appconfig.Problems) {
 	table := map[netip.Prefix]int{}
 	var probs appconfig.Problems
@@ -111,13 +117,18 @@ func queueTable(cfg *appconfig.Config, targets []QueueTarget) (map[netip.Prefix]
 			table[p] = i
 		}
 	}
-	byUser := map[netip.Prefix]bool{}
-	for i, t := range targets {
-		for _, p := range t.Users {
-			if byUser[p] {
-				continue
+	for _, dynamic := range []func(QueueTarget) []netip.Prefix{
+		func(t QueueTarget) []netip.Prefix { return t.Devices },
+		func(t QueueTarget) []netip.Prefix { return t.Users },
+	} {
+		taken := map[netip.Prefix]bool{}
+		for i, t := range targets {
+			for _, p := range dynamic(t) {
+				if taken[p] {
+					continue
+				}
+				table[p], taken[p] = i, true
 			}
-			table[p], byUser[p] = i, true
 		}
 	}
 	if len(table) > MaxQueueEntries {

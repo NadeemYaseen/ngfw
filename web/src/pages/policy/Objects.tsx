@@ -94,6 +94,7 @@ const ADDRESS_TYPES: Array<{ value: AddressType; label: string }> = [
   { value: 'range', label: t('policy.addr.range') },
   { value: 'fqdn', label: t('policy.addr.fqdn') },
   { value: 'geo', label: t('policy.addr.geo') },
+  { value: 'mac', label: t('policy.addr.mac') },
   { value: 'group', label: t('policy.addr.group') },
 ]
 

@@ -626,3 +626,37 @@ func TestUserRule(t *testing.T) {
 		t.Fatalf("no identity source: %v", probs)
 	}
 }
+
+// TestMACObjects: a rule by MAC matches the addresses the device holds now (FW-13, ADR-0072),
+// follows it to a new address on the next compile, and warns while the device is unseen.
+func TestMACObjects(t *testing.T) {
+	cfg := fwConfig()
+	cfg.Policy.AddressObjects = append(cfg.Policy.AddressObjects,
+		policy.AddressObject{Name: "kids-tablet", Type: policy.AddressMAC, Values: []string{"02:00:00:00:00:01"}})
+	cfg.Policy.Rules = append([]policy.Rule{{ID: "mac", Name: "tablet offline", Enabled: true, From: []string{"lan"}, To: []string{"any"},
+		Src: []string{"kids-tablet"}, Action: policy.ActionDeny}}, cfg.Policy.Rules...)
+	at := map[string][]netip.Addr{}
+	mac := func(m string) []netip.Addr { return at[m] }
+	web := func(st *State, src string) bool {
+		sim := &aclSim{st: st, sessions: map[string]bool{}}
+		ok, _ := sim.connect("eth1", pkt{netip.MustParseAddr(src), netip.MustParseAddr("203.0.113.40"), protoTCP, 40000, 443})
+		return ok
+	}
+	_, probs := CompileWith(cfg, fwPorts, CompileOptions{MAC: mac})
+	if probs.HasErrors() || !slices.ContainsFunc(probs, func(p appconfig.Problem) bool { return p.Code == "dataplane.mac_unseen" }) {
+		t.Fatalf("unseen device: %v", probs)
+	}
+	at["02:00:00:00:00:01"] = []netip.Addr{netip.MustParseAddr("10.0.1.30")}
+	st, probs := CompileWith(cfg, fwPorts, CompileOptions{MAC: mac})
+	if probs.HasErrors() || slices.ContainsFunc(probs, func(p appconfig.Problem) bool { return p.Code == "dataplane.mac_unseen" }) {
+		t.Fatalf("seen device: %v", probs)
+	}
+	if web(st, "10.0.1.30") || !web(st, "10.0.1.31") {
+		t.Fatal("rule by MAC does not match the device's address only")
+	}
+	at["02:00:00:00:00:01"] = []netip.Addr{netip.MustParseAddr("10.0.1.31")} // new lease
+	st, _ = CompileWith(cfg, fwPorts, CompileOptions{MAC: mac})
+	if !web(st, "10.0.1.30") || web(st, "10.0.1.31") {
+		t.Fatal("rule by MAC did not follow the device")
+	}
+}

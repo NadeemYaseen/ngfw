@@ -456,6 +456,27 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('adds a device object by MAC address', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('button', { name: 'Add address' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'kids-tablet')
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'mac')
+    expect(within(dialog).getByText(/does not authenticate it/)).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText(/^Values/), '3c:22:fb:12:34:56')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/policy/address_objects/-',
+        value: { name: 'kids-tablet', type: 'mac', values: ['3c:22:fb:12:34:56'] },
+      },
+    ])
+  })
+
   it('adds a weekly schedule on the Schedules tab', async () => {
     const patches = setup()
     const user = userEvent.setup()

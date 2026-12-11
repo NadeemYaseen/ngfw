@@ -736,6 +736,20 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
   are refused. Connections already open
   when the rule is committed continue until they go idle. Rules apply to traffic through the
   firewall, not to the appliance's own services (VPN).
+- **Devices**: one or more MAC addresses (type *Device (MAC address)*), for rules and queues
+  that follow a device rather than an address: a phone or tablet that gets a different address
+  from DHCP keeps its rules. **Clients** shows each device's MAC address. The appliance finds
+  the device's current addresses (IPv4 and IPv6) from its neighbor table and the DHCP leases,
+  checked every 2 seconds, so a rule follows a device within seconds of its first packet at a
+  new address. A device the appliance has not seen yet is matched once it appears, and an
+  address it gave up stays with it for 2 minutes unless another device takes it. Three limits:
+  - only devices on networks attached to the appliance are seen; a device behind another router
+    shows that router's MAC address;
+  - a device chooses its own MAC address (phones randomise it per Wi-Fi network unless that is
+    turned off for yours), so a device object identifies a device but does not prove who it is:
+    use it to limit or block devices, and rules for users (7.3) for access that must be earned;
+  - connections already open when the device moves continue until they go idle, as with any
+    rule change.
 - **Services**: protocol and ports (`https` = TCP 443, `rdp` = TCP 3389).
 - **Applications**: groups of applications recognised in the traffic, by name (YouTube, NetFlix,
   TLS.Github) or by category (Streaming, SocialNetwork).
@@ -850,11 +864,13 @@ traffic through. **Add queue** with:
 A connection gets the **most specific** queue that covers the client that opened it:
 
 1. a logged-in user's queue;
-2. otherwise, the queue for the narrowest network or address.
+2. otherwise, a device's queue (an address object of type *Device*, 7.2);
+3. otherwise, the queue for the narrowest network or address.
 
 So a queue for one PC overrides the queue for its LAN, whatever the order of the list. Two
 queues that name exactly the same network are refused when you commit, because neither would
-be more specific.
+be more specific. Two queues for the same device or user never fail a commit: the first in the list
+wins.
 
 The table shows each queue's clients now, with their total speed and the packets dropped;
 **Clients** lists them. A client's page (9.4) shows its queue.

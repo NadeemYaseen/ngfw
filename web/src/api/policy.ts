@@ -18,7 +18,7 @@ export interface ZoneProtection {
   block_private?: boolean
 }
 
-export type AddressType = 'prefix' | 'range' | 'fqdn' | 'geo' | 'group'
+export type AddressType = 'prefix' | 'range' | 'fqdn' | 'geo' | 'mac' | 'group'
 
 export interface AddressObject {
   name: string
