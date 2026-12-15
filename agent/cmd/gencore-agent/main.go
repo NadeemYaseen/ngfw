@@ -61,6 +61,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/notify"
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/radius"
+	"github.com/gencore/ngfw/agent/internal/radv"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/rules"
@@ -1144,6 +1145,13 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		reg.MustRegister(inspectionCollector{current: current})
 	}
 	go wan.Run(context.Background())
+	// IPv6 router advertisements (DP-06, ADR-0074): from the interfaces' linux-cp devices, as
+	// the renderer last applied them.
+	ns := netnsPath(cfg)
+	go radv.New(radv.Options{Logger: log,
+		Interfaces: r.RouterAdverts,
+		Open:       func(dev string) (radv.Conn, error) { return radv.Open(ns, dev) },
+	}).Run(context.Background())
 	return &dataplaneLink{r: r, wan: wan, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
 }
 

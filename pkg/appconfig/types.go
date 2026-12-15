@@ -180,8 +180,53 @@ type Network struct {
 	StaticRoutes []StaticRoute `json:"static_routes,omitempty"`
 	Routing      Routing       `json:"routing"`
 	DHCP         DHCP          `json:"dhcp"`
-	DNS          DNSService    `json:"dns"`
+	// RouterAdverts serve IPv6 clients on the LAN (DP-06, ADR-0074).
+	RouterAdverts []RouterAdvert `json:"router_advertisements,omitempty" jsonschema:"description=IPv6 router advertisements: clients on these interfaces get the appliance as their IPv6 router\\, addresses by SLAAC and DNS servers (RFC 8106) (DP-06\\, ADR-0074)"`
+	DNS           DNSService     `json:"dns"`
 }
+
+// RouterAdvert sends IPv6 router advertisements on one interface (ADR-0074).
+type RouterAdvert struct {
+	Interface string `json:"interface" jsonschema:"required,description=Interface with an IPv6 address"`
+	// Mode: slaac lets clients form addresses in the interface's /64 prefixes; router-only
+	// announces the router and on-link prefixes for clients with static addresses.
+	Mode RAMode `json:"mode,omitempty" jsonschema:"enum=slaac,enum=router-only,default=slaac,description=slaac: clients form their own addresses in the interface's /64 prefixes; router-only: clients keep static addresses and learn the router"`
+	// Prefixes advertised; empty = the interface's IPv6 prefixes.
+	Prefixes []string `json:"prefixes,omitempty" jsonschema:"description=IPv6 prefixes to advertise (each inside an interface address's prefix); default = the interface's prefixes"`
+	// DNS servers (RDNSS); empty = the interface's IPv6 address when the resolver listens there.
+	DNS []string `json:"dns,omitempty" jsonschema:"maxItems=3,description=IPv6 DNS servers announced (RFC 8106); default = this appliance if the resolver listens on the interface"`
+	// SearchDomains (DNSSL).
+	SearchDomains []string `json:"search_domains,omitempty" jsonschema:"maxItems=4"`
+	Priority      RAPref   `json:"priority,omitempty" jsonschema:"enum=low,enum=medium,enum=high,default=medium,description=Default router preference (RFC 4191)"`
+	// Interval is the longest time between unsolicited advertisements (RFC 4861 MaxRtrAdvInterval).
+	Interval Duration `json:"interval,omitempty" jsonschema:"description=Longest time between advertisements\\, 4s to 1800s; default 600s"`
+}
+
+// RAMode is how clients configure themselves from a router advertisement.
+type RAMode string
+
+// Router advertisement modes.
+const (
+	RASLAAC      RAMode = "slaac"
+	RARouterOnly RAMode = "router-only"
+)
+
+// RAPref is the default router preference (RFC 4191).
+type RAPref string
+
+// Router preferences.
+const (
+	RAPrefLow    RAPref = "low"
+	RAPrefMedium RAPref = "medium"
+	RAPrefHigh   RAPref = "high"
+)
+
+// RA interval bounds and default (RFC 4861 §6.2.1).
+const (
+	RAIntervalMin     = 4 * time.Second
+	RAIntervalMax     = 1800 * time.Second
+	RAIntervalDefault = 600 * time.Second
+)
 
 // MultiWAN spreads new Internet connections over several links and moves them off a link that
 // fails; each connection keeps its link (ADR-0073). Policy routes are the policy document's

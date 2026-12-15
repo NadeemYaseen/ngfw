@@ -18,6 +18,7 @@ import {
 import type { Column } from '../../design/components'
 import { formatDateTime } from '../system/util'
 import { t } from '../../i18n'
+import { RouterAdvertsCard } from './RouterAdverts'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
 
 interface Row {
@@ -175,6 +176,7 @@ export function Dhcp() {
         />
       </Card>
       {rows.length > 0 && <LeasesCard subnets={rows} />}
+      <RouterAdvertsCard />
       {net.dhcp?.relay && (
         <Card title={t('dhcp.relay')}>
           <p className="mono">

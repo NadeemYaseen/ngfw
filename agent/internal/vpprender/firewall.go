@@ -576,6 +576,7 @@ var (
 		{protoICMP, PortRange{3, 3}, PortRange{0, 255}},
 		{protoICMP, PortRange{11, 12}, PortRange{0, 255}},
 	}
+	linkLocal6  = netip.MustParsePrefix("fe80::/10")
 	icmpErrors6 = []service{{protoICMP6, PortRange{1, 4}, PortRange{0, 255}}}
 )
 
@@ -660,7 +661,10 @@ func (c *fwCompiler) interfacePieces(i Interface) (in, out []aclPiece) {
 		if c.zones[zone].IntraZoneAction == "" {
 			intra = ACLReflect
 		}
-		own := c.zoneSet(i.Table, zone)
+		// IPv6 link-local addresses never leave their link: on the zone's interface they are the
+		// appliance and the zone's hosts (router discovery points clients at the link-local
+		// address, ADR-0074).
+		own := append(slices.Clone(c.zoneSet(i.Table, zone)), linkLocal6)
 		in = append(in, aclPiece{origin: OriginIntra + zone, rules: emit(nil, intra, any, own, anyService)})
 		out = append(out, aclPiece{origin: OriginIntra + zone, rules: emit(nil, intra, own, any, anyService)})
 	}

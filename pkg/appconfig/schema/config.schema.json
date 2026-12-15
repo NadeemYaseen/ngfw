@@ -1296,6 +1296,13 @@
         "dhcp": {
           "$ref": "#/$defs/DHCP"
         },
+        "router_advertisements": {
+          "items": {
+            "$ref": "#/$defs/RouterAdvert"
+          },
+          "type": "array",
+          "description": "IPv6 router advertisements: clients on these interfaces get the appliance as their IPv6 router, addresses by SLAAC and DNS servers (RFC 8106) (DP-06, ADR-0074)"
+        },
         "dns": {
           "$ref": "#/$defs/DNSService"
         }
@@ -1753,6 +1760,64 @@
       },
       "additionalProperties": false,
       "type": "object"
+    },
+    "RouterAdvert": {
+      "properties": {
+        "interface": {
+          "type": "string",
+          "description": "Interface with an IPv6 address"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "slaac",
+            "router-only"
+          ],
+          "description": "slaac: clients form their own addresses in the interface's /64 prefixes; router-only: clients keep static addresses and learn the router",
+          "default": "slaac"
+        },
+        "prefixes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "IPv6 prefixes to advertise (each inside an interface address's prefix); default = the interface's prefixes"
+        },
+        "dns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 3,
+          "description": "IPv6 DNS servers announced (RFC 8106); default = this appliance if the resolver listens on the interface"
+        },
+        "search_domains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 4
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "description": "Default router preference (RFC 4191)",
+          "default": "medium"
+        },
+        "interval": {
+          "$ref": "#/$defs/Duration",
+          "description": "Longest time between advertisements, 4s to 1800s; default 600s"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "interface"
+      ]
     },
     "Routing": {
       "properties": {

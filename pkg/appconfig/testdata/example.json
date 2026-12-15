@@ -45,6 +45,7 @@
       ] },
       "relay": { "interfaces": ["bond0.20"], "servers": ["10.10.0.67"] }
     },
+    "router_advertisements": [{ "interface": "bond0.10", "search_domains": ["corp.example"] }],
     "dns": { "resolver": { "listen_interfaces": ["bond0.10", "bond0.20"], "upstreams": ["1.1.1.1", "9.9.9.9"], "rpz": [{ "name": "urlhaus", "url": "https://urlhaus.abuse.ch/downloads/rpz/" }] } }
   },
   "policy": {

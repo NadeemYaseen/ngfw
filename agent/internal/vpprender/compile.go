@@ -232,6 +232,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		st.Routes[key] = Route{RouteKey: key, Preference: pref}
 	}
 	compileWAN(cfg, st, o.WANHealth)
+	compileRA(cfg, st)
 	if !probs.HasErrors() {
 		probs = append(probs, compileFirewall(cfg, st, o)...)
 		compileWANNAT(st)

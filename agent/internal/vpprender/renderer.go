@@ -15,6 +15,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/gencore/ngfw/agent/internal/hostroute"
+	"github.com/gencore/ngfw/agent/internal/radv"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
 )
@@ -112,6 +113,8 @@ type Renderer struct {
 	// wanHost are the links' kernel routes and rules last mirrored (under mu).
 	wanHost      []hostroute.Route
 	wanHostRules []hostroute.Rule
+	// ra are the router advertisements of the configuration last applied (ADR-0074).
+	ra atomic.Pointer[[]radv.Interface]
 
 	opsTotal    prometheus.Counter
 	driftTotal  prometheus.Counter
@@ -295,6 +298,8 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.syncHostRoutes(append(HostRoutes(cur), wr...), wrules)
 			infos := wanInfos(want, len(want.WAN.Links) > 0)
 			r.wan.Store(&infos)
+			ra := want.Clone().RA
+			r.ra.Store(&ra)
 			return ops, nil
 		}
 		if pass == 0 {
@@ -427,6 +432,15 @@ func (r *Renderer) compileOptions() CompileOptions {
 // reconcile.
 func (r *Renderer) WANLinks() []WANInfo {
 	if p := r.wan.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// RouterAdverts are the IPv6 router advertisements of the configuration last applied
+// (ADR-0074); nil before the first reconcile.
+func (r *Renderer) RouterAdverts() []radv.Interface {
+	if p := r.ra.Load(); p != nil {
 		return *p
 	}
 	return nil

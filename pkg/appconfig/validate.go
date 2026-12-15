@@ -81,6 +81,7 @@ func Validate(c *Config) Problems {
 	v.multiWAN()
 	v.routing()
 	v.dhcp()
+	v.routerAdverts()
 	v.dns()
 	v.policy()
 	v.vpn()
@@ -805,6 +806,71 @@ func (v *validator) requireDataIface(path, name, code string) (l3iface, bool) {
 		return it, false
 	}
 	return it, true
+}
+
+// routerAdverts checks the IPv6 router advertisements (ADR-0074).
+func (v *validator) routerAdverts() {
+	seen := map[string]int{}
+	for i, ra := range v.c.Network.RouterAdverts {
+		p := ptr("network", "router_advertisements", i)
+		if j, dup := seen[ra.Interface]; dup {
+			v.err(p+"/interface", "ra.duplicate", "interface %q already has router advertisements at index %d", ra.Interface, j)
+			continue
+		}
+		seen[ra.Interface] = i
+		it, ok := v.requireDataIface(p+"/interface", ra.Interface, "ra.interface")
+		if !ok {
+			continue
+		}
+		switch it.kind {
+		case "interface", "vlan", "bond", "bridge":
+		default:
+			v.err(p+"/interface", "ra.interface_kind", "router advertisements need an Ethernet interface; %q is a %s", ra.Interface, it.kind)
+			continue
+		}
+		var own []netip.Prefix
+		for _, a := range it.ip.Addresses {
+			if ap, err := netip.ParsePrefix(a); err == nil && ap.Addr().Is6() && !ap.Addr().IsLinkLocalUnicast() {
+				own = append(own, ap.Masked())
+			}
+		}
+		if len(own) == 0 {
+			v.err(p+"/interface", "ra.no_ipv6", "interface %q has no global IPv6 address", ra.Interface)
+			continue
+		}
+		adv := own
+		if len(ra.Prefixes) > 0 {
+			adv = nil
+			for k, s := range ra.Prefixes {
+				pfx, err := netip.ParsePrefix(s)
+				if err != nil || !pfx.Addr().Is6() {
+					v.err(p+ptr("prefixes", k), "ra.prefix", "%q is not an IPv6 prefix", s)
+					continue
+				}
+				if !slices.ContainsFunc(own, func(o netip.Prefix) bool { return o.Bits() <= pfx.Bits() && o.Contains(pfx.Addr()) }) {
+					v.err(p+ptr("prefixes", k), "ra.prefix_outside", "prefix %s is not inside an address of interface %q", pfx, ra.Interface)
+					continue
+				}
+				adv = append(adv, pfx.Masked())
+			}
+		}
+		if ra.Mode != RARouterOnly && len(adv) > 0 && !slices.ContainsFunc(adv, func(x netip.Prefix) bool { return x.Bits() == 64 }) {
+			v.err(p+"/mode", "ra.slaac_64", "SLAAC needs a /64 prefix; interface %q advertises none (use mode router-only, or a /64)", ra.Interface)
+		}
+		for k, s := range ra.DNS {
+			if a, err := netip.ParseAddr(s); err != nil || !a.Is6() || a.Is4In6() {
+				v.err(p+ptr("dns", k), "ra.dns", "%q is not an IPv6 address", s)
+			}
+		}
+		for k, d := range ra.SearchDomains {
+			if !validFQDN(d) {
+				v.err(p+ptr("search_domains", k), "ra.domain", "%q is not a valid DNS name", d)
+			}
+		}
+		if d := ra.Interval.Std(); d != 0 && (d < RAIntervalMin || d > RAIntervalMax) {
+			v.err(p+"/interval", "ra.interval", "interval must be between %s and %s", RAIntervalMin, RAIntervalMax)
+		}
+	}
 }
 
 func (v *validator) dhcp() {

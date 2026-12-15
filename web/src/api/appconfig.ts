@@ -168,6 +168,19 @@ export interface WANLink {
   description?: string
 }
 
+/** network.router_advertisements[]: IPv6 router advertisements on a LAN interface (DP-06,
+ *  ADR-0074). Prefixes default to the interface's; DNS to this appliance when the resolver
+ *  listens on the interface. */
+export interface RouterAdvert {
+  interface: string
+  mode?: 'slaac' | 'router-only'
+  prefixes?: string[]
+  dns?: string[]
+  search_domains?: string[]
+  priority?: 'low' | 'medium' | 'high'
+  interval?: string
+}
+
 export interface Network {
   interfaces?: PhysInterface[]
   vlans?: VLAN[]
@@ -176,6 +189,7 @@ export interface Network {
   pppoe?: PPPoE[]
   shapers?: Shaper[]
   multi_wan?: { links?: WANLink[] }
+  router_advertisements?: RouterAdvert[]
   vrfs?: VRF[]
   static_routes?: StaticRoute[]
   routing?: Routing

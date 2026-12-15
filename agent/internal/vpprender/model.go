@@ -13,6 +13,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+
+	"github.com/gencore/ngfw/agent/internal/radv"
 )
 
 // TagPrefix marks VPP interfaces owned by the agent (ADR-0026 §3).
@@ -272,6 +274,9 @@ type State struct {
 	// gdpi plugin predates multi-WAN.
 	WAN   WAN
 	NoWAN bool
+	// RA are the IPv6 router advertisements the agent sends (ADR-0074). Compile-only: they
+	// leave from the linux-cp devices, not from VPP.
+	RA []radv.Interface
 }
 
 // Application control (stage 1, ADR-0034).
@@ -574,6 +579,10 @@ func (s *State) Clone() *State {
 	}
 	maps.Copy(c.DHCPRouters, s.DHCPRouters)
 	c.WAN, c.NoWAN = s.WAN.clone(), s.NoWAN
+	for _, ra := range s.RA {
+		ra.Prefixes, ra.DNS, ra.Domains = slices.Clone(ra.Prefixes), slices.Clone(ra.DNS), slices.Clone(ra.Domains)
+		c.RA = append(c.RA, ra)
+	}
 	return c
 }
 

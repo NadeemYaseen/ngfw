@@ -193,6 +193,17 @@ func TestFirewallSemantics(t *testing.T) {
 		}
 	}
 
+	// The appliance's link-local address is in each interface's own zone (ADR-0074): a LAN
+	// client pings its router there (intra-zone), but the dmz's deny-by-default to the lan does
+	// not open it to the dmz through a lan interface.
+	ll := pkt{ip("fe80::5"), ip("fe80::1"), protoICMP6, 128, 0}
+	if !(&aclSim{st: st, sessions: map[string]bool{}}).check("eth1", st.Interfaces["eth1"].InACL, ll) {
+		t.Error("lan ping to the appliance's link-local address denied")
+	}
+	if (&aclSim{st: st, sessions: map[string]bool{}}).check("eth1", st.Interfaces["eth1"].InACL, pkt{ip("fe80::5"), ip("2001:db8:20::1"), protoICMP6, 128, 0}) {
+		t.Error("link-local source opens other zones")
+	}
+
 	// A new connection in the reverse direction of an allowed one is still refused.
 	sim := &aclSim{st: st, sessions: map[string]bool{}}
 	sim.connect("eth1", tcp("10.0.1.5", "198.51.100.7", 443))

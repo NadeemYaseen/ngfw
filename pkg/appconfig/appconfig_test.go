@@ -433,3 +433,32 @@ func TestContentHashIgnoresMetadata(t *testing.T) {
 		t.Fatal("content change not reflected")
 	}
 }
+
+func TestRouterAdverts(t *testing.T) {
+	bad := func(ra RouterAdvert, code, path string) {
+		t.Helper()
+		c := load(t)
+		c.Network.RouterAdverts = []RouterAdvert{ra}
+		mustHave(t, Validate(c), code, "/network/router_advertisements/0"+path)
+	}
+	bad(RouterAdvert{Interface: "nope"}, "ra.interface", "/interface")
+	bad(RouterAdvert{Interface: "dmz0"}, "ra.no_ipv6", "/interface")
+	bad(RouterAdvert{Interface: "bond0.10", Prefixes: []string{"2001:db8:99::/64"}}, "ra.prefix_outside", "/prefixes/0")
+	bad(RouterAdvert{Interface: "bond0.10", Prefixes: []string{"10.0.0.0/8"}}, "ra.prefix", "/prefixes/0")
+	bad(RouterAdvert{Interface: "bond0.10", Prefixes: []string{"2001:db8:10::/56"}}, "ra.prefix_outside", "/prefixes/0")
+	bad(RouterAdvert{Interface: "bond0.10", Prefixes: []string{"2001:db8:10::/80"}}, "ra.slaac_64", "/mode")
+	bad(RouterAdvert{Interface: "bond0.10", DNS: []string{"10.0.0.1"}}, "ra.dns", "/dns/0")
+	bad(RouterAdvert{Interface: "bond0.10", SearchDomains: []string{"bad domain"}}, "ra.domain", "/search_domains/0")
+	bad(RouterAdvert{Interface: "bond0.10", Interval: Duration(1e9)}, "ra.interval", "/interval")
+
+	c := load(t)
+	c.Network.RouterAdverts = append(c.Network.RouterAdverts, RouterAdvert{Interface: "bond0.10"})
+	mustHave(t, Validate(c), "ra.duplicate", "/network/router_advertisements/1/interface")
+
+	// router-only may advertise a longer on-link prefix.
+	c = load(t)
+	c.Network.RouterAdverts = []RouterAdvert{{Interface: "bond0.10", Mode: RARouterOnly, Prefixes: []string{"2001:db8:10::/80"}, DNS: []string{"2001:db8:10::53"}}}
+	if ps := Validate(c); ps.HasErrors() {
+		t.Fatal(ps.Errors())
+	}
+}
