@@ -133,6 +133,12 @@ func TestInterfaceTopology(t *testing.T) {
 	mustHave(t, ps, "net.vlan_parent", "/network/vlans/3/parent")
 	mustHave(t, ps, "net.vlan_duplicate", "/network/vlans/4/id")
 	mustHave(t, ps, "net.vlan_mtu", "/network/vlans/0/mtu")
+
+	// A parent without an MTU has 1500: a jumbo VLAN on it is refused too (the kernel holds a
+	// VLAN to its parent's MTU).
+	c = load(t)
+	c.Network.VLANs = append(c.Network.VLANs, VLAN{Name: "dmz0.7", Parent: "dmz0", ID: 7, IPConfig: IPConfig{MTU: 9000}})
+	mustHave(t, Validate(c), "net.vlan_mtu", "/network/vlans/2/mtu")
 }
 
 // pppoeConfig is the example with its WAN dialled over PPPoE (ADR-0051).

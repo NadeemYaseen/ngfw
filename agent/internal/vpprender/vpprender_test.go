@@ -47,8 +47,14 @@ func TestCompile(t *testing.T) {
 	if e2.Kind != KindAFPacket || e2.Port != "ens5" || !e2.DHCP || e2.MTU != 9000 || len(e2.Addresses) != 0 {
 		t.Fatalf("eth2: %+v", e2)
 	}
-	if v.Kind != KindVLAN || v.Parent != "eth1" || v.VLAN != 20 || v.Table != 10 {
+	if v.Kind != KindVLAN || v.Parent != "eth1" || v.VLAN != 20 || v.Table != 10 || v.MTU != 1500 {
 		t.Fatalf("vlan: %+v", v)
+	}
+	// A VLAN without its own MTU takes its parent's (the kernel holds it there).
+	small := demoConfig()
+	small.Network.Interfaces[1].MTU = 1400
+	if st, _ := Compile(small, ports); st.Interfaces["eth1"].MTU != 1400 || st.Interfaces["eth1.20"].MTU != 1400 {
+		t.Fatalf("vlan of a 1400 parent: %d", st.Interfaces["eth1.20"].MTU)
 	}
 	if len(st.Routes) != 2 || st.Tables[10] != "guest" {
 		t.Fatalf("routes/tables: %+v %+v", st.Routes, st.Tables)

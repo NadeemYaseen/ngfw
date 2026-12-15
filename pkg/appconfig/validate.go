@@ -1,6 +1,7 @@
 package appconfig
 
 import (
+	"cmp"
 	"fmt"
 	"net"
 	"net/netip"
@@ -371,8 +372,9 @@ func (v *validator) collectInterfaces() {
 			if parent.ip.Management != vl.Management {
 				v.err(p+"/management", "net.vlan_mgmt_mismatch", "VLAN and parent %q must both be management or both data-plane", vl.Parent)
 			}
-			if vl.MTU != 0 && parent.ip.MTU != 0 && vl.MTU > parent.ip.MTU {
-				v.err(p+"/mtu", "net.vlan_mtu", "VLAN MTU %d exceeds parent MTU %d", vl.MTU, parent.ip.MTU)
+			// The kernel holds a VLAN to its parent's MTU (default 1500).
+			if pm := cmp.Or(parent.ip.MTU, 1500); vl.MTU != 0 && vl.MTU > pm {
+				v.err(p+"/mtu", "net.vlan_mtu", "VLAN MTU %d exceeds parent MTU %d", vl.MTU, pm)
 			}
 			if _, isMember := v.members[vl.Parent]; isMember {
 				v.err(p+"/parent", "net.vlan_parent_member", "parent %q is a bond member and cannot carry VLANs", vl.Parent)

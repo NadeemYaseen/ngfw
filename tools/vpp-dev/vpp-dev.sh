@@ -45,12 +45,13 @@ if [ -n "${GC_VPP_PLUGIN_OVERRIDES:-}" ]; then
     echo "plugin override: $(basename "$so")"
   done
 fi
-docker run -d --rm --privileged --name "$name" -v "$vol":/run/vpp "${overrides[@]}" gencore-vpp-dev >/dev/null
+# The dataplane netns exists before VPP starts, as on the appliance (OS-01): linux-nl listens
+# in it from start-up, so kernel routes there reach VPP.
+docker run -d --rm --privileged --name "$name" -v "$vol":/run/vpp "${overrides[@]}" gencore-vpp-dev \
+  sh -c 'ip netns add dataplane && exec /usr/bin/vpp -c /etc/vpp/startup.conf' >/dev/null
 # The volume keeps the previous run's socket files, so wait until VPP answers.
 for _ in $(seq 40); do docker exec "$name" vppctl -s /run/vpp/cli.sock show version >/dev/null 2>&1 && break; sleep 0.5; done
-# On the appliance the OS creates the netns before VPP starts (OS-01).
-docker exec "$name" sh -c 'ip netns add dataplane
-  n=1; for p in a b; do ip netns add h$n; ip link add veth-$p type veth peer name veth-${p}p
+docker exec "$name" sh -c 'n=1; for p in a b; do ip netns add h$n; ip link add veth-$p type veth peer name veth-${p}p
     ip link set veth-$p up; ip link set veth-${p}p netns h$n; ip -n h$n link set veth-${p}p up; ip -n h$n link set lo up; n=$((n+1)); done
   # A second Internet link for multi-WAN (ADR-0073): h4 behind veth-c (h3 is the WireGuard test'"'"'s).
   ip netns add h4; ip link add veth-c type veth peer name veth-cp; ip link set veth-c up

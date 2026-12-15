@@ -169,6 +169,11 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		}
 		i := base(v.Name, v.IPConfig, path)
 		i.Kind, i.Parent, i.VLAN = KindVLAN, v.Parent, uint16(v.ID)
+		// A VLAN without its own MTU takes its parent's: the kernel holds a VLAN device to its
+		// parent's MTU, and linux-nl copies the clamped MTU back into VPP.
+		if v.MTU == 0 {
+			i.MTU = parent.MTU
+		}
 		// VPP refuses admin-up on a sub-interface whose parent is down.
 		i.Up = i.Up && parent.Up
 		st.Interfaces[i.Name] = i

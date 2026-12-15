@@ -599,6 +599,11 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		}
 		_, err = ic.SwInterfaceAddDelAddress(ctx, &interfaces.SwInterfaceAddDelAddress{SwIfIndex: sw, IsAdd: op.Kind == OpAddAddress,
 			Prefix: ip_types.AddressWithPrefix(toPrefix(op.Address))})
+		if op.Kind == OpDelAddress && errors.Is(err, api.ADDRESS_NOT_FOUND_FOR_INTERFACE) {
+			// Already gone: linux-nl mirrors the kernel deleting a VLAN's addresses with its
+			// linux-cp device, which the diff removed first.
+			return nil
+		}
 		return err
 	case OpAddLCP, OpDelLCP:
 		sw, err := g.idx(op.Interface.Name)
