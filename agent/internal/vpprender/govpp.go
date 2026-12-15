@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"net/netip"
 	"os"
@@ -33,13 +32,13 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/gfw"
 	"github.com/gencore/ngfw/agent/internal/vppapi/gsteer"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ikev2"
-	"github.com/gencore/ngfw/agent/internal/vppapi/ikev2_types"
 	interfaces "github.com/gencore/ngfw/agent/internal/vppapi/interface"
 	"github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ip"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ip_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ipfix_export"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ipip"
+	"github.com/gencore/ngfw/agent/internal/vppapi/ipsec"
 	"github.com/gencore/ngfw/agent/internal/vppapi/lcp"
 	"github.com/gencore/ngfw/agent/internal/vppapi/memif"
 	"github.com/gencore/ngfw/agent/internal/vppapi/mss_clamp"
@@ -49,6 +48,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/policer_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/span"
 	"github.com/gencore/ngfw/agent/internal/vppapi/tapv2"
+	"github.com/gencore/ngfw/agent/internal/vppapi/tunnel_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/urpf"
 	"github.com/gencore/ngfw/agent/internal/vppapi/vlib"
 	wg "github.com/gencore/ngfw/agent/internal/vppapi/wireguard"
@@ -93,8 +93,9 @@ type GoVPP struct {
 	natTimeouts NATTimeouts
 	// wgPeers maps WGPeer keys to VPP peer indexes.
 	wgPeers map[string]uint32
-	// ikeInit is when this connection last initiated each IKE profile (pending counts as up).
-	ikeInit map[string]time.Time
+	// ipsecSrc is the FIB source of the remote-access client routes (ipsecSource; under mu).
+	ipsecSrc   uint8
+	ipsecSrcOK bool
 }
 
 // aclIndex returns the VPP acl_index of an owned ACL tag.
@@ -303,7 +304,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpURPF(ctx, st); err != nil {
 		return nil, err
 	}
-	ipipIfs, err := g.dumpIPsec(ctx, st, true)
+	tunnels, err := g.dumpIPsec(ctx, st)
 	if err != nil {
 		return nil, err
 	}
@@ -421,9 +422,14 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			}
 		case hosts[d.SwIfIndex] != "":
 			i.Kind, i.Port, i.MTU = KindAFPacket, hosts[d.SwIfIndex], uint32(d.LinkMtu)
-		case ipipIfs[d.SwIfIndex] != nil:
-			t := ipipIfs[d.SwIfIndex]
-			i.Kind, i.TunSrc, i.TunDst = KindIPsec, fromAddress(t.Src), fromAddress(t.Dst)
+		case tunnels.ipip[d.SwIfIndex] != nil:
+			t := tunnels.ipip[d.SwIfIndex]
+			i.Kind, i.TunSrc, i.TunDst = KindIPIP, fromAddress(t.Src), fromAddress(t.Dst)
+			if len(d.Mtu) > 0 {
+				i.MTU = d.Mtu[0]
+			}
+		case hasKey(tunnels.itfs, d.SwIfIndex):
+			i.Kind, i.P2MP = KindIPsec, tunnels.itfs[d.SwIfIndex]
 			if len(d.Mtu) > 0 {
 				i.MTU = d.Mtu[0]
 			}
@@ -682,13 +688,9 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		}
 		_, err = interfaces.NewServiceClient(g.conn).SwInterfaceSetUnnumbered(ctx, &interfaces.SwInterfaceSetUnnumbered{SwIfIndex: src, UnnumberedSwIfIndex: sw, IsAdd: true})
 		return err
-	case OpAddIKE:
-		return g.addIKE(ctx, op.IKE)
 	case OpDelIKE:
 		_, err := ikev2.NewServiceClient(g.conn).Ikev2ProfileAddDel(ctx, &ikev2.Ikev2ProfileAddDel{Name: op.IKE.Name, IsAdd: false})
 		return err
-	case OpInitiateIKE:
-		return g.initiateIKE(ctx, op.IKE.Name)
 	case OpAddWGPeer:
 		return g.addWGPeer(ctx, op.WGPeer)
 	case OpDelWGPeer:
@@ -996,11 +998,11 @@ func (g *GoVPP) addInterface(ctx context.Context, i Interface) error {
 		if err != nil {
 			return fmt.Errorf("ipsec interface name %q: want ipsecN", i.Name)
 		}
-		r, err := ipip.NewServiceClient(g.conn).IpipAddTunnel(ctx, &ipip.IpipAddTunnel{Tunnel: ipip.IpipTunnel{Instance: uint32(inst),
-			Src: toAddress(i.TunSrc), Dst: toAddress(i.TunDst), TableID: 0}})
-		if isUnknownMsg(err) {
-			return fmt.Errorf("ipsec %s: VPP has no ipip plugin (startup.conf plugins)", i.Name)
+		mode := tunnel_types.TUNNEL_API_MODE_P2P
+		if i.P2MP {
+			mode = tunnel_types.TUNNEL_API_MODE_MP
 		}
+		r, err := ipsec.NewServiceClient(g.conn).IpsecItfCreate(ctx, &ipsec.IpsecItfCreate{Itf: ipsec.IpsecItf{UserInstance: uint32(inst), Mode: mode}})
 		if err != nil {
 			return fmt.Errorf("ipsec %s: %w", i.Name, err)
 		}
@@ -1056,6 +1058,8 @@ func (g *GoVPP) delInterface(ctx context.Context, i Interface) error {
 	case KindWireGuard:
 		_, err = wg.NewServiceClient(g.conn).WireguardInterfaceDelete(ctx, &wg.WireguardInterfaceDelete{SwIfIndex: sw})
 	case KindIPsec:
+		_, err = ipsec.NewServiceClient(g.conn).IpsecItfDelete(ctx, &ipsec.IpsecItfDelete{SwIfIndex: sw})
+	case KindIPIP:
 		_, err = ipip.NewServiceClient(g.conn).IpipDelTunnel(ctx, &ipip.IpipDelTunnel{SwIfIndex: sw})
 	case KindPPPoE:
 		err = g.delPPPoESession(ctx, i)
@@ -1136,8 +1140,8 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 			return fmt.Errorf("%s: %w", i.Name, err)
 		}
 	}
-	if i.Kind == KindIPsec {
-		return nil // IKEv2 owns the admin state of its tunnel (ADR-0042)
+	if i.Kind == KindIPsec && !i.P2MP {
+		return nil // the SA copier owns a site-to-site tunnel's admin state (ADR-0042 §4, ADR-0077)
 	}
 	flags := interface_types.IfStatusFlags(0)
 	if i.Up {
@@ -2363,13 +2367,32 @@ func (g *GoVPP) dumpCoPP(ctx context.Context, st *State) error {
 	return nil
 }
 
-// ikeInitGrace is how long an initiation counts as up before it is retried.
-const ikeInitGrace = 45 * time.Second
+func hasKey[K comparable, V any](m map[K]V, k K) bool { _, ok := m[k]; return ok }
 
-// dumpIPsec reads ipip tunnels (by sw_if_index) and the owned IKEv2 profiles, with whether an
-// IKE SA is established for each (ADR-0042).
-func (g *GoVPP) dumpIPsec(ctx context.Context, st *State, pending bool) (map[interface_types.InterfaceIndex]*ipip.IpipTunnel, error) {
-	out := map[interface_types.InterfaceIndex]*ipip.IpipTunnel{}
+// ipsecTunnels is what dumpIPsec reads: ipsec interfaces (point-to-multipoint or not) and
+// ipip tunnels left by agents before ADR-0077.
+type ipsecTunnels struct {
+	itfs map[interface_types.InterfaceIndex]bool // sw_if_index → point-to-multipoint
+	ipip map[interface_types.InterfaceIndex]*ipip.IpipTunnel
+}
+
+// dumpIPsec reads ipsec interfaces, legacy ipip tunnels and legacy IKEv2 profiles (ADR-0077:
+// the diff deletes the last two).
+func (g *GoVPP) dumpIPsec(ctx context.Context, st *State) (ipsecTunnels, error) {
+	out := ipsecTunnels{itfs: map[interface_types.InterfaceIndex]bool{}, ipip: map[interface_types.InterfaceIndex]*ipip.IpipTunnel{}}
+	itfs, err := dumpOptional(func() ([]*ipsec.IpsecItfDetails, error) {
+		s, err := ipsec.NewServiceClient(g.conn).IpsecItfDump(ctx, &ipsec.IpsecItfDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return out, fmt.Errorf("ipsec_itf_dump: %w", err)
+	}
+	for _, d := range itfs {
+		out.itfs[d.Itf.SwIfIndex] = d.Itf.Mode == tunnel_types.TUNNEL_API_MODE_MP
+	}
 	tuns, err := dumpOptional(func() ([]*ipip.IpipTunnelDetails, error) {
 		s, err := ipip.NewServiceClient(g.conn).IpipTunnelDump(ctx, &ipip.IpipTunnelDump{SwIfIndex: interface_types.InterfaceIndex(noInterface)})
 		if err != nil {
@@ -2378,188 +2401,34 @@ func (g *GoVPP) dumpIPsec(ctx context.Context, st *State, pending bool) (map[int
 		return collect(s.Recv)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("ipip_tunnel_dump: %w", err)
+		return out, fmt.Errorf("ipip_tunnel_dump: %w", err)
 	}
 	for _, d := range tuns {
 		t := d.Tunnel
-		out[t.SwIfIndex] = &t
+		out.ipip[t.SwIfIndex] = &t
 	}
-	ic := ikev2.NewServiceClient(g.conn)
 	profiles, err := dumpOptional(func() ([]*ikev2.Ikev2ProfileDetails, error) {
-		s, err := ic.Ikev2ProfileDump(ctx, &ikev2.Ikev2ProfileDump{})
+		s, err := ikev2.NewServiceClient(g.conn).Ikev2ProfileDump(ctx, &ikev2.Ikev2ProfileDump{})
 		if err != nil {
 			return nil, err
 		}
 		return collect(s.Recv)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("ikev2_profile_dump: %w", err)
-	}
-	if len(profiles) == 0 {
-		return out, nil
-	}
-	sas, err := dumpOptional(func() ([]*ikev2.Ikev2SaV3Details, error) {
-		s, err := ic.Ikev2SaV3Dump(ctx, &ikev2.Ikev2SaV3Dump{})
-		if err != nil {
-			return nil, err
-		}
-		return collect(s.Recv)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("ikev2_sa_dump: %w", err)
-	}
-	up := map[string]bool{}
-	for _, sa := range sas {
-		if sa.Sa.State == ikev2_types.AUTHENTICATED {
-			up[sa.Sa.ProfileName] = true
-		}
+		return out, fmt.Errorf("ikev2_profile_dump: %w", err)
 	}
 	for _, d := range profiles {
-		p := d.Profile
-		conn, ok := ikeConnOf(p.Name)
-		if !ok {
-			continue
+		if conn, ok := ikeConnOf(d.Profile.Name); ok {
+			st.IKE[conn] = IKEProfile{Conn: conn, Name: d.Profile.Name}
 		}
-		prof := IKEProfile{Conn: conn, Name: p.Name, Up: up[p.Name]}
-		if pending && !prof.Up {
-			g.mu.Lock()
-			prof.Up = time.Since(g.ikeInit[p.Name]) < ikeInitGrace
-			g.mu.Unlock()
-		}
-		if name, owned := g.names[interface_types.InterfaceIndex(p.TunItf)]; owned {
-			prof.Interface = name
-		}
-		st.IKE[conn] = prof
 	}
 	return out, nil
 }
 
-func ikeTS(p netip.Prefix, local bool) ikev2_types.Ikev2Ts {
-	first, last := prefixRange(p)
-	return ikev2_types.Ikev2Ts{IsLocal: local, StartPort: 0, EndPort: 65535, StartAddr: toAddress(first), EndAddr: toAddress(last)}
-}
-
-func ikeID(name string, local bool, id IKEID) *ikev2.Ikev2ProfileSetID {
-	return &ikev2.Ikev2ProfileSetID{Name: name, IsLocal: local, IDType: id.Type, Data: []byte(id.Data)}
-}
-
-// addIKE creates a profile and initiates it (ADR-0042). The tunnel interface exists already.
-func (g *GoVPP) addIKE(ctx context.Context, p IKEProfile) error {
-	ic := ikev2.NewServiceClient(g.conn)
-	sw, err := g.idx(p.Interface)
-	if err != nil {
-		return err
-	}
-	egress, err := g.egressFor(ctx, p.Local)
-	if err != nil {
-		return err
-	}
-	if _, err := ic.Ikev2ProfileAddDel(ctx, &ikev2.Ikev2ProfileAddDel{Name: p.Name, IsAdd: true}); err != nil {
-		if isUnknownMsg(err) {
-			return fmt.Errorf("ipsec %s: VPP has no ikev2 plugin (startup.conf plugins)", p.Conn)
-		}
-		return fmt.Errorf("ikev2 profile %s: %w", p.Name, err)
-	}
-	steps := []func() error{
-		func() error {
-			// Method 2 = shared key message integrity code (RFC 7296 §3.8).
-			_, err := ic.Ikev2ProfileSetAuth(ctx, &ikev2.Ikev2ProfileSetAuth{Name: p.Name, AuthMethod: 2, Data: p.PSK})
-			return err
-		},
-		func() error { _, err := ic.Ikev2ProfileSetID(ctx, ikeID(p.Name, true, p.LocalID)); return err },
-		func() error { _, err := ic.Ikev2ProfileSetID(ctx, ikeID(p.Name, false, p.RemoteID)); return err },
-		func() error {
-			_, err := ic.Ikev2ProfileSetTs(ctx, &ikev2.Ikev2ProfileSetTs{Name: p.Name, Ts: ikeTS(p.LocalTS, true)})
-			return err
-		},
-		func() error {
-			_, err := ic.Ikev2ProfileSetTs(ctx, &ikev2.Ikev2ProfileSetTs{Name: p.Name, Ts: ikeTS(p.RemoteTS, false)})
-			return err
-		},
-		func() error {
-			_, err := ic.Ikev2SetIkeTransforms(ctx, &ikev2.Ikev2SetIkeTransforms{Name: p.Name, Tr: ikev2_types.Ikev2IkeTransforms{
-				CryptoAlg: p.IKE.Encr, CryptoKeySize: p.IKE.KeyBits, IntegAlg: p.IKE.Integ, PrfAlg: p.IKE.PRF, DhGroup: p.IKE.DH}})
-			return err
-		},
-		func() error {
-			_, err := ic.Ikev2SetEspTransforms(ctx, &ikev2.Ikev2SetEspTransforms{Name: p.Name, Tr: ikev2_types.Ikev2EspTransforms{
-				CryptoAlg: p.ESP.Encr, CryptoKeySize: p.ESP.KeyBits, IntegAlg: p.ESP.Integ}})
-			return err
-		},
-		func() error {
-			_, err := ic.Ikev2SetSaLifetime(ctx, &ikev2.Ikev2SetSaLifetime{Name: p.Name, Lifetime: p.Lifetime, LifetimeJitter: 10, Handover: 5})
-			return err
-		},
-		func() error {
-			_, err := ic.Ikev2SetTunnelInterface(ctx, &ikev2.Ikev2SetTunnelInterface{Name: p.Name, SwIfIndex: sw})
-			return err
-		},
-		func() error {
-			_, err := ic.Ikev2SetResponder(ctx, &ikev2.Ikev2SetResponder{Name: p.Name,
-				Responder: ikev2_types.Ikev2Responder{SwIfIndex: egress, Addr: toAddress(p.Remote)}})
-			return err
-		},
-	}
-	for _, step := range steps {
-		if err := step(); err != nil {
-			_, _ = ic.Ikev2ProfileAddDel(ctx, &ikev2.Ikev2ProfileAddDel{Name: p.Name, IsAdd: false})
-			return fmt.Errorf("ikev2 profile %s: %w", p.Name, err)
-		}
-	}
-	// Dead-peer detection for all profiles: probe every 10 s, give up after 3 misses.
-	_, _ = ic.Ikev2ProfileSetLiveness(ctx, &ikev2.Ikev2ProfileSetLiveness{Period: 10, MaxRetries: 3})
-	return g.initiateIKE(ctx, p.Name)
-}
-
-// initiateIKE starts an IKE_SA_INIT exchange. A peer that is down only delays the SA; the next
-// reconcile after the grace period tries again.
-func (g *GoVPP) initiateIKE(ctx context.Context, name string) error {
-	g.mu.Lock()
-	if g.ikeInit == nil {
-		g.ikeInit = map[string]time.Time{}
-	}
-	g.ikeInit[name] = time.Now()
-	g.mu.Unlock()
-	if _, err := ikev2.NewServiceClient(g.conn).Ikev2InitiateSaInit(ctx, &ikev2.Ikev2InitiateSaInit{Name: name}); err != nil {
-		slog.Warn("ikev2: initiation failed; retrying later", "component", "vpprender", "profile", name, "err", err)
-	}
-	return nil
-}
-
-// egressFor is the owned interface that carries the address a (the tunnel source).
-func (g *GoVPP) egressFor(ctx context.Context, a netip.Addr) (interface_types.InterfaceIndex, error) {
-	ipc := ip.NewServiceClient(g.conn)
-	g.mu.Lock()
-	idx := maps.Clone(g.index)
-	g.mu.Unlock()
-	for _, sw := range idx {
-		as, err := ipc.IPAddressDump(ctx, &ip.IPAddressDump{SwIfIndex: sw, IsIPv6: a.Is6()})
-		if err != nil {
-			return 0, err
-		}
-		addrs, err := collect(as.Recv)
-		if err != nil {
-			return 0, err
-		}
-		for _, d := range addrs {
-			if fromPrefix(ip_types.Prefix(d.Prefix)).Addr() == a {
-				return sw, nil
-			}
-		}
-	}
-	return 0, fmt.Errorf("no data-plane interface has the tunnel source %s", a)
-}
-
-// VPNStatus is the live state of the IPsec connections and WireGuard peers (ADR-0040, ADR-0042).
+// VPNStatus is the live state of the WireGuard peers (ADR-0040). IPsec state comes from
+// strongSwan (ADR-0077).
 type VPNStatus struct {
-	IPsec     []IPsecStatus
 	WireGuard []WGPeerStatus
-}
-
-// IPsecStatus is one IPsec connection: Up while an IKE SA is established.
-type IPsecStatus struct {
-	Conn, Interface string
-	Up              bool
 }
 
 // WGPeerStatus is one WireGuard peer: Established while its last handshake is recent;
@@ -2577,20 +2446,12 @@ type WGPeerStatus struct {
 // and a live peer re-handshakes before it (every 2 minutes while it sends).
 const wgSessionLifetime = 180 * time.Second
 
-// VPNStatus reads the IKE SAs and WireGuard peers of the owned tunnels.
+// VPNStatus reads the WireGuard peers of the owned tunnels.
 func (g *GoVPP) VPNStatus(ctx context.Context) (*VPNStatus, error) {
 	out := &VPNStatus{}
-	st := NewState()
 	g.mu.Lock()
 	names := maps.Clone(g.names)
 	g.mu.Unlock()
-	if _, err := g.dumpIPsec(ctx, st, false); err != nil {
-		return nil, err
-	}
-	for _, k := range sortedKeys(st.IKE) {
-		p := st.IKE[k]
-		out.IPsec = append(out.IPsec, IPsecStatus{Conn: p.Conn, Interface: p.Interface, Up: p.Up})
-	}
 	peers, err := dumpOptional(func() ([]*wg.WireguardPeersV2Details, error) {
 		s, err := wg.NewServiceClient(g.conn).WireguardPeersV2Dump(ctx, &wg.WireguardPeersV2Dump{PeerIndex: noInterface})
 		if err != nil {

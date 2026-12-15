@@ -56,6 +56,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/hostroute"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
+	"github.com/gencore/ngfw/agent/internal/ipsec"
 	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/macmap"
@@ -412,7 +413,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -492,7 +493,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error)) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -547,6 +548,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		PPPoE:           pppoeStatusFor(store, sessions),
 		WANLinks:        wanLinks,
 		LLDP:            lldpNeighbors,
+		IPsec:           ipsecCtl,
 		Bonds:           bondsFor(firewall),
 		Links:           linksFor(firewall),
 		Shapers:         shapersFor(firewall),
@@ -767,7 +769,11 @@ func (f firewallSource) Connections(ctx context.Context) ([]api.Connection, erro
 }
 
 func (f firewallSource) VPN(ctx context.Context) (api.VPNStatus, error) {
-	out := api.VPNStatus{IPsec: []api.IPsecConnStatus{}, WireGuard: []api.WGPeerStatus{}, At: time.Now().UTC()}
+	out := api.VPNStatus{IPsec: []api.IPsecConnStatus{}, WireGuard: []api.WGPeerStatus{}, IPsecClients: []api.IPsecClient{}, IPsecProblems: []string{},
+		At: time.Now().UTC()}
+	if f.dp.ipsec != nil {
+		ipsecStatus(f.dp.r.IPsec(), f.dp.ipsec.Status(), &out)
+	}
 	g, err := f.vpp()
 	if err != nil {
 		return out, err
@@ -775,9 +781,6 @@ func (f firewallSource) VPN(ctx context.Context) (api.VPNStatus, error) {
 	st, err := g.VPNStatus(ctx)
 	if err != nil {
 		return out, err
-	}
-	for _, c := range st.IPsec {
-		out.IPsec = append(out.IPsec, api.IPsecConnStatus{Name: c.Conn, Interface: c.Interface, Up: c.Up})
 	}
 	for _, p := range st.WireGuard {
 		w := api.WGPeerStatus{Interface: p.Interface, PublicKey: p.PublicKey, Established: p.Established}
@@ -791,6 +794,42 @@ func (f firewallSource) VPN(ctx context.Context) (api.VPNStatus, error) {
 		out.WireGuard = append(out.WireGuard, w)
 	}
 	return out, nil
+}
+
+// ipsecStatus reports the site-to-site connections of the plan and the remote-access clients
+// from what charon last listed (ADR-0077).
+func ipsecStatus(plan vpprender.IPsecPlan, st ipsec.Status, out *api.VPNStatus) {
+	for _, c := range plan.Conns {
+		cs := api.IPsecConnStatus{Name: c.Name, Interface: c.Interface, State: "down"}
+		for _, ch := range st.Children {
+			if ch.Conn != ipsec.ConnName(c.Name) {
+				continue
+			}
+			if cs.State == "down" || ch.State == "INSTALLED" {
+				cs.State, cs.Remote, cs.EstablishedSeconds = ch.State, addrString(ch.Remote), ch.Established
+			}
+		}
+		cs.Up = cs.State == "INSTALLED" && st.Running
+		out.IPsec = append(out.IPsec, cs)
+	}
+	if plan.RemoteAccess != nil {
+		for _, ch := range st.Children {
+			if ch.Conn != ipsec.RemoteAccessConn || ch.State != "INSTALLED" {
+				continue
+			}
+			for _, v := range ch.VIPs {
+				out.IPsecClients = append(out.IPsecClients, api.IPsecClient{User: ch.User, Address: v.String(), Remote: addrString(ch.Remote), EstablishedSeconds: ch.Established})
+			}
+		}
+	}
+	out.IPsecProblems = append(out.IPsecProblems, st.Problems...)
+}
+
+func addrString(a netip.Addr) string {
+	if !a.IsValid() {
+		return ""
+	}
+	return a.String()
 }
 
 func (f firewallSource) DenyLog(ctx context.Context) (api.DenyLogStatus, error) {
@@ -880,6 +919,7 @@ func (f firewallSource) CloseConnection(ctx context.Context, k api.ConnectionKey
 type dataplaneLink struct {
 	r       *vpprender.Renderer
 	wan     *wanmon.Monitor
+	ipsec   *ipsec.Service
 	current *atomic.Pointer[vpprender.GoVPP]
 	netns   string // path the agent opens
 	flows   bool
@@ -1155,7 +1195,32 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		Interfaces: r.RouterAdverts,
 		Open:       func(dev string) (radv.Conn, error) { return radv.Open(ns, dev) },
 	}).Run(context.Background())
-	return &dataplaneLink{r: r, wan: wan, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+	// IPsec (DP-19, ADR-0077): strongSwan negotiates in the namespace, the service copies the
+	// SAs it installs into VPP.
+	var ipsecSecrets ipsec.SecretStore
+	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+		ipsecSecrets = sec
+	}
+	ipsecSvc := ipsec.New(ipsec.Options{
+		Socket: cfg.Dataplane.CharonSocket, Kernel: ipsec.XFRM{Netns: ns}, Plan: r.IPsec, Secrets: ipsecSecrets, Logger: log,
+		VPP: func() (ipsec.Dataplane, error) {
+			if g := current.Load(); g != nil {
+				return g, nil
+			}
+			return nil, errors.New("VPP is not connected")
+		},
+	})
+	go ipsecSvc.Run(context.Background())
+	// A changed plan reaches charon within the service's poll; a reconcile (VPP restarted and
+	// its SAs lost) needs a pass now.
+	checks.Register("ipsec", func(context.Context) error {
+		st := ipsecSvc.Status()
+		if len(st.Problems) > 0 {
+			return errors.New("IPsec: " + strings.Join(st.Problems, "; "))
+		}
+		return nil
+	})
+	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
 }
 
 // wanMonitor probes the multi-WAN links the renderer last applied (ADR-0073 §2). A link going
@@ -1213,6 +1278,14 @@ func wanMonitor(cfg agentcfg.Config, log *slog.Logger, bus *events.Bus, current 
 }
 
 // netnsPath is the data-plane namespace the agent opens.
+// ipsecFor serves the IPsec CA and client control (nil interface without a data plane).
+func ipsecFor(dp *dataplaneLink) api.IPsecControl {
+	if dp == nil || dp.ipsec == nil {
+		return nil
+	}
+	return dp.ipsec
+}
+
 func netnsPath(cfg agentcfg.Config) string {
 	if cfg.Dataplane.NetnsPath != "" {
 		return cfg.Dataplane.NetnsPath
@@ -1396,7 +1469,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 			// First: a service that is added is reachable when it starts, one that is removed is
 			// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
 			// listed here; one that is not is unreachable.
-			render.DPFilter{Services: []render.Exposer{frr, kea, unbound}, IPFIXInterface: vpprender.ExportHostIf},
+			render.DPFilter{Services: []render.Exposer{frr, kea, unbound, render.StrongSwan{}}, IPFIXInterface: vpprender.ExportHostIf},
 			// The host's own services (ADR-0070).
 			render.MgmtFilter{Off: cfg.API.HostFilter == "off", APIPort: apiPort, SSHPorts: sshPorts},
 			frr,
@@ -1406,8 +1479,9 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 			render.Timesyncd{},
 			// pppd dials on the control tap the VPP renderer creates (ADR-0051).
 			render.PPPoE{Device: vpprender.PPPoEHostIf},
-			// IPsec is negotiated by VPP's IKEv2 plugin (ADR-0042); the strongSwan renderer is kept
-			// for reference but not run.
+			// IKE in strongSwan, ESP in VPP (ADR-0077): charon runs while IPsec is configured; the
+			// agent's IPsec service loads it over VICI.
+			render.StrongSwan{},
 			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, AlertDir: alertSpoolDir(cfg), Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
 				Memif: cfg.Dataplane.IPS.Transport == "memif", WorkerCPUs: cfg.Dataplane.IPS.WorkerCPUs, ManagementCPU: cfg.Dataplane.IPS.ManagementCPU},
 		},

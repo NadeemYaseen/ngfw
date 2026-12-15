@@ -103,31 +103,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("table %d is a wan link's", op.Table)
 		}
 		delete(st.Tables, op.Table)
-	case OpAddIKE:
-		// The fake's IKE "establishes" at once and brings the tunnel up, as VPP does.
-		if t, ok := st.Interfaces[op.IKE.Interface]; ok {
-			t.Up = true
-			st.Interfaces[op.IKE.Interface] = t
-		}
-		if c, ok := st.Interfaces[op.IKE.Interface]; !ok || c.Kind != KindIPsec {
-			return fmt.Errorf("ike profile %s: no tunnel interface %s", op.IKE.Name, op.IKE.Interface)
-		}
-		if c, ok := st.IKE[op.IKE.Conn]; ok && c.Name == op.IKE.Name {
-			return fmt.Errorf("ike profile %s exists", op.IKE.Name)
-		}
-		st.IKE[op.IKE.Conn] = IKEProfile{Conn: op.IKE.Conn, Name: op.IKE.Name, Interface: op.IKE.Interface, Remote: op.IKE.Remote, Up: true}
 	case OpDelIKE:
 		if _, ok := st.IKE[op.IKE.Conn]; !ok {
 			return fmt.Errorf("ike profile %s missing", op.IKE.Name)
 		}
 		delete(st.IKE, op.IKE.Conn)
-	case OpInitiateIKE:
-		p, ok := st.IKE[op.IKE.Conn]
-		if !ok {
-			return fmt.Errorf("ike profile %s missing", op.IKE.Name)
-		}
-		p.Up = true
-		st.IKE[op.IKE.Conn] = p
 	case OpSetCoPP:
 		st.CoPP = op.Rate
 	case OpSetLLDP:
@@ -576,7 +556,7 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("wireguard %s: no private key", i.Name)
 		}
 		st.Interfaces[i.Name] = Interface{Name: i.Name, Kind: i.Kind, Port: i.Port, Parent: i.Parent, VLAN: i.VLAN, MTU: defaultMTU,
-			WGPort: i.WGPort, WGSource: i.WGSource, WGPublic: i.WGPublic, TunSrc: i.TunSrc, TunDst: i.TunDst,
+			WGPort: i.WGPort, WGSource: i.WGSource, WGPublic: i.WGPublic, TunSrc: i.TunSrc, TunDst: i.TunDst, P2MP: i.P2MP,
 			PPPoEID: i.PPPoEID, PeerMAC: i.PeerMAC, Peer: i.Peer,
 			BondMode: i.BondMode, BondFast: i.BondFast, Members: slices.Clone(i.Members)}
 		if i.Kind == KindBond { // created with its members' MTU (ADR-0046)
@@ -635,11 +615,6 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if st.URPF[i.Name] != "" {
 			return fmt.Errorf("interface %s still has uRPF", i.Name)
 		}
-		for _, p := range st.IKE {
-			if p.Interface == i.Name {
-				return fmt.Errorf("interface %s still has IKE profile %s", i.Name, p.Name)
-			}
-		}
 		for _, p := range st.WGPeers {
 			if p.Interface == i.Name {
 				return fmt.Errorf("interface %s still has WireGuard peer %s", i.Name, p.PublicKey)
@@ -679,7 +654,7 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			}
 		}
 		cur.MTU, cur.Table, cur.DHCP, cur.Bridge = i.MTU, i.Table, i.DHCP, i.Bridge
-		if i.Kind != KindIPsec { // IKEv2 owns a tunnel's admin state
+		if i.Kind != KindIPsec || i.P2MP { // the SA copier owns a site-to-site tunnel's admin state
 			cur.Up = i.Up
 		}
 		if i.MAC != "" {

@@ -47,8 +47,13 @@ const (
 	KindVLAN Kind = "vlan"
 	// KindWireGuard is a WireGuard tunnel interface (DP-07, ADR-0040).
 	KindWireGuard Kind = "wireguard"
-	// KindIPsec is an ipip tunnel interface protected by IKEv2-negotiated SAs (ADR-0042).
+	// KindIPsec is a VPP ipsec interface (ipsecN): point-to-point for a site-to-site connection,
+	// point-to-multipoint (P2MP) for remote access. The agent's SA copier protects it with the SAs
+	// strongSwan negotiates (ADR-0077).
 	KindIPsec Kind = "ipsec"
+	// KindIPIP is an ipip tunnel that an agent before ADR-0077 made for IPsec. It is only read
+	// back, so the diff deletes it and creates the ipsec interface of the same name.
+	KindIPIP Kind = "ipip"
 	// KindBond is a link aggregation over physical devices (DP-05, ADR-0046).
 	KindBond Kind = "bond"
 	// KindBridge is a bridge domain's routed interface (BVI loopback, DP-05, ADR-0047).
@@ -84,7 +89,9 @@ type Interface struct {
 	WGSource  netip.Addr
 	WGPublic  string
 	WGPrivate []byte
-	// IPsec (KindIPsec): the tunnel's outer addresses identify it.
+	// IPsec (KindIPsec): point-to-multipoint (remote access) or not identifies it.
+	P2MP bool
+	// Legacy ipip tunnels (KindIPIP): their outer addresses, as read back.
 	TunSrc, TunDst netip.Addr
 	// Bond (KindBond): mode (appconfig.BondMode), LACP fast rate and the members' VPP device
 	// names (sorted) identify it.
@@ -109,7 +116,7 @@ type Interface struct {
 
 // identity is what cannot change in place; a difference means delete and re-create.
 func (i Interface) identity() string {
-	id := fmt.Sprintf("%s|%s|%s|%d|%d|%s|%s|%s|%s", i.Kind, i.Port, i.Parent, i.VLAN, i.WGPort, i.WGSource, i.WGPublic, i.TunSrc, i.TunDst)
+	id := fmt.Sprintf("%s|%s|%s|%d|%d|%s|%s|%s|%s|%t", i.Kind, i.Port, i.Parent, i.VLAN, i.WGPort, i.WGSource, i.WGPublic, i.TunSrc, i.TunDst, i.P2MP)
 	if i.Kind == KindPPPoE {
 		id += fmt.Sprintf("|%d|%s|%s", i.PPPoEID, i.PeerMAC, i.Peer)
 	}
@@ -212,7 +219,8 @@ type State struct {
 	URPF map[string]string
 	// CoPP is the control-plane policing rate in packets per second (0 = off; FW-06).
 	CoPP uint32
-	// IKE are the IKEv2 profiles of IPsec connections, by connection name (ADR-0042).
+	// IKE are VPP IKEv2 profiles left by an agent before ADR-0077, by connection name. Read back
+	// only: the diff deletes them.
 	IKE map[string]IKEProfile
 	// WGPeers are the peers of owned WireGuard interfaces, by WGPeer.Key.
 	WGPeers map[string]WGPeer
@@ -288,6 +296,9 @@ type State struct {
 	// RA are the IPv6 router advertisements the agent sends (ADR-0074). Compile-only: they
 	// leave from the linux-cp devices, not from VPP.
 	RA []radv.Interface
+	// IPsec is what strongSwan negotiates (ADR-0077). Compile-only: the ipsec service loads it
+	// into charon, and its SA copier protects the KindIPsec interfaces.
+	IPsec IPsecPlan
 }
 
 // Application control (stage 1, ADR-0034).
@@ -591,6 +602,7 @@ func (s *State) Clone() *State {
 	maps.Copy(c.DHCPRouters, s.DHCPRouters)
 	c.WAN, c.NoWAN = s.WAN.clone(), s.NoWAN
 	c.LLDP, c.LLDPName, c.NoLLDP = maps.Clone(s.LLDP), s.LLDPName, s.NoLLDP
+	c.IPsec = s.IPsec.clone()
 	for _, ra := range s.RA {
 		ra.Prefixes, ra.DNS, ra.Domains = slices.Clone(ra.Prefixes), slices.Clone(ra.DNS), slices.Clone(ra.Domains)
 		c.RA = append(c.RA, ra)

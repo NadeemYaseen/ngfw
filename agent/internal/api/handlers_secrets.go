@@ -62,8 +62,12 @@ type WireGuardKeyPair struct {
 
 // protectedSecret reports whether id holds authentication material: TOTP seeds and anything an
 // admin user's password_hash references in the running or candidate configuration.
+// applianceSecretPrefix marks the keys and certificates the appliance creates for itself (the
+// IPsec remote-access CA and server key, ADR-0077 §5): not listed, not writable through the API.
+const applianceSecretPrefix = "ipsec-ra-"
+
 func (s *Server) protectedSecret(id string) bool {
-	if strings.HasPrefix(id, "totp-") {
+	if strings.HasPrefix(id, "totp-") || strings.HasPrefix(id, applianceSecretPrefix) {
 		return true
 	}
 	for _, c := range s.configs() {
@@ -127,6 +131,9 @@ func (s *Server) secretID(r *http.Request) (string, error) {
 	id := r.PathValue("id")
 	if _, ok := secrets.ParseRef(secrets.Scheme + id); !ok {
 		return "", errf(http.StatusBadRequest, "request.bad_secret_id", "secret ids are 1-64 characters: letters, digits, '.', '_' and '-'")
+	}
+	if strings.HasPrefix(id, applianceSecretPrefix) {
+		return "", errf(http.StatusForbidden, "secrets.protected", "secret %q is the appliance's own IPsec remote-access certificate authority or key; it is managed by the appliance", id)
 	}
 	if s.protectedSecret(id) {
 		return "", errf(http.StatusForbidden, "secrets.protected", "secret %q holds authentication material; change passwords under System › Users and My account", id)

@@ -189,6 +189,7 @@ if [ "$mode" = upgrade ]; then
     etc/iproute2/rt_protos.d/gencore.conf etc/systemd/system/vpp.service.d \
     etc/systemd/system/kea-dhcp4-server.service.d etc/systemd/system/unbound.service.d \
     etc/systemd/system/frr.service.d etc/clickhouse-server/config.d/gencore.xml usr/lib/gencore \
+    etc/systemd/system/strongswan.service.d etc/strongswan.d/zz-gencore.conf \
     etc/default/grub.d/90-gencore-isolation.cfg etc/sysctl.d/80-vpp.conf \
     etc/systemd/system/gencore-hugepages.service etc/systemd/system/gencore-capd.service \
     etc/systemd/system/gencore-capd.service.d etc/systemd/resolved.conf.d/10-gencore.conf \
@@ -254,7 +255,8 @@ wait_apt
 log "installing packages (Debian's dependencies come from the configured apt sources)"
 apt-get update -qq
 apt-get install -y -qq curl ca-certificates gnupg python3 driverctl pciutils iproute2 iputils-ping traceroute \
-  kea-dhcp4-server unbound frr ppp nftables >/dev/null
+  kea-dhcp4-server unbound frr ppp nftables \
+  charon-systemd strongswan-swanctl libcharon-extra-plugins libcharon-extauth-plugins >/dev/null
 # vpp-dbg, vpp-dev and the dev headers are for building plugins, not for running.
 mapfile -t debs < <(ls "$here"/debs/*.deb | grep -vE '/(vpp-dbg|vpp-dev|libvppinfra-dev|vpp-plugin-devtools)_')
 apt-get install -y -qq --reinstall "${debs[@]}" >/dev/null || die "package installation failed"

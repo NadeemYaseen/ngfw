@@ -1,89 +1,110 @@
 package vpprender
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
-// Route-based site-to-site IPsec with VPP's IKEv2 plugin (DP-07, ADR-0042): one ipip tunnel
-// interface (ipsecN) per connection, protected by the child SA that the IKEv2 profile negotiates.
+// IPsec (ADR-0077): strongSwan negotiates every IKEv2 SA and VPP carries the ESP. The renderer
+// makes the tunnel interfaces (VPP ipsec interfaces named ipsecN), their routes and the NAT
+// identity mappings for IKE, and compiles the IPsecPlan that the ipsec service loads into
+// charon. The service's SA copier protects the interfaces with the SAs charon installs.
 
-// IKEID is an IKEv2 identity (RFC 7296 §3.5 ID types).
-type IKEID struct {
-	Type uint8
-	Data string
-}
-
-// IANA IKEv2 identification types.
-const (
-	ikeIDIPv4  uint8 = 1
-	ikeIDFQDN  uint8 = 2
-	ikeIDEmail uint8 = 3
-	ikeIDIPv6  uint8 = 5
-)
-
-// IKETransforms is one IKE proposal (IANA transform ids; key size in bits).
-type IKETransforms struct {
-	Encr, Integ, PRF, DH uint8
-	KeyBits              uint32
-}
-
-// ESPTransforms is one ESP proposal.
-type ESPTransforms struct {
-	Encr, Integ uint8
-	KeyBits     uint32
-}
-
-// IKEProfile is one IKEv2 profile with its tunnel (desired state carries every parameter; the
-// observed state only Name, which embeds a fingerprint of them, and Up).
+// IKEProfile is a VPP IKEv2 profile left by an agent before ADR-0077 (read back to be deleted).
 type IKEProfile struct {
-	Conn      string // configuration name
-	Name      string // VPP profile name: gc-<conn>-<fingerprint>
-	Interface string // ipsecN
+	Conn string // configuration name
+	Name string // VPP profile name: gc-<conn>-<fingerprint>
+}
+
+// IPsecPlan is what charon is configured with.
+type IPsecPlan struct {
+	Conns        []IKEConn
+	RemoteAccess *RemoteAccess
+}
+
+// IKEConn is one site-to-site connection.
+type IKEConn struct {
+	Name      string
+	Interface string // the ipsecN interface its SAs protect
 	Local     netip.Addr
-	Remote    netip.Addr
-	LocalID   IKEID
-	RemoteID  IKEID
-	PSK       []byte
-	LocalTS   netip.Prefix
-	RemoteTS  netip.Prefix
-	IKE       IKETransforms
-	ESP       ESPTransforms
-	Lifetime  uint64 // seconds
-	// Up: an IKE SA is established (or an initiation was just sent).
-	Up bool
+	// Remote is the peer's address or host name; "%any" answers any peer (dynamic address).
+	Remote string
+	// LocalID and RemoteID are identities in strongSwan syntax; empty: the address.
+	LocalID, RemoteID string
+	PSK               []byte
+	// LocalTS and RemoteTS are the traffic selectors; empty: everything of the family.
+	LocalTS, RemoteTS []netip.Prefix
+	IKEProposal       string
+	ESPProposal       string
+}
+
+// RemoteAccess is the IKEv2 remote-access server (DP-19).
+type RemoteAccess struct {
+	Interface  string // the point-to-multipoint ipsecN interface
+	Local      netip.Addr
+	ServerName string
+	Pool       netip.Prefix
+	DNS        []netip.Addr
+	// Networks are the local traffic selectors; empty: 0.0.0.0/0 (full tunnel).
+	Networks    []netip.Prefix
+	Users       []RAUser
+	IKEProposal string
+	ESPProposal string
+}
+
+// RAUser is an EAP-MSCHAPv2 user.
+type RAUser struct {
+	Name     string
+	Password []byte
+}
+
+func (p IPsecPlan) clone() IPsecPlan {
+	c := IPsecPlan{Conns: slices.Clone(p.Conns)}
+	for i := range c.Conns {
+		c.Conns[i].PSK = slices.Clone(c.Conns[i].PSK)
+		c.Conns[i].LocalTS, c.Conns[i].RemoteTS = slices.Clone(c.Conns[i].LocalTS), slices.Clone(c.Conns[i].RemoteTS)
+	}
+	if p.RemoteAccess != nil {
+		ra := *p.RemoteAccess
+		ra.DNS, ra.Networks, ra.Users = slices.Clone(ra.DNS), slices.Clone(ra.Networks), slices.Clone(ra.Users)
+		c.RemoteAccess = &ra
+	}
+	return c
+}
+
+// Sources are the local addresses IKE runs on (NAT identity mappings for UDP 500 and 4500).
+func (p IPsecPlan) Sources() []netip.Addr {
+	var out []netip.Addr
+	for _, c := range p.Conns {
+		out = append(out, c.Local)
+	}
+	if p.RemoteAccess != nil {
+		out = append(out, p.RemoteAccess.Local)
+	}
+	slices.SortFunc(out, func(a, b netip.Addr) int { return a.Compare(b) })
+	return slices.Compact(out)
 }
 
 const (
 	defaultIKEProposal = "aes256gcm16-prfsha384-modp3072"
 	defaultESPProposal = "aes256gcm16"
-	ikeLifetime        = 3600 * 8
+	// The remote-access defaults are what the built-in clients offer (ADR-0077 §5): Windows
+	// proposes AES-CBC with SHA-256 and MODP 2048 unless told otherwise; Apple and Android
+	// accept AES-GCM with ECP groups.
+	defaultRAIKEProposal = "aes256gcm16-prfsha384-ecp384,aes256gcm16-prfsha256-ecp256,aes256-sha256-modp2048,aes256-sha384-ecp384"
+	defaultRAESPProposal = "aes256gcm16,aes128gcm16,aes256-sha256,aes256-sha1"
 )
 
-func ikeProfileName(conn, fp string) string {
-	return TagPrefix[:len(TagPrefix)-1] + "-" + conn + "-" + fp
-}
+// ipsecName is the ipsecN interface naming (VPP names ipsec interfaces by user instance).
+var ipsecName = regexp.MustCompile(`^ipsec([0-9]{1,4})$`)
 
-// ikeConnOf returns the connection of a VPP profile name made by ikeProfileName.
-func ikeConnOf(name string) (string, bool) {
-	rest, ok := strings.CutPrefix(name, TagPrefix[:len(TagPrefix)-1]+"-")
-	if !ok {
-		return "", false
-	}
-	i := strings.LastIndexByte(rest, '-')
-	if i <= 0 {
-		return "", false
-	}
-	return rest[:i], true
-}
-
-// compileIPsec adds the tunnel interfaces, IKEv2 profiles and routes of vpn.ipsec.
+// compileIPsec adds the tunnel interfaces and routes of vpn.ipsec and vpn.ipsec_remote_access
+// and compiles st.IPsec.
 func compileIPsec(cfg *appconfig.Config, st *State, secret SecretFunc) appconfig.Problems {
 	var probs appconfig.Problems
 	for k, c := range cfg.VPN.IPsec {
@@ -98,13 +119,13 @@ func compileIPsec(cfg *appconfig.Config, st *State, secret SecretFunc) appconfig
 			}
 			probs = append(probs, problem(p, "dataplane.ipsec", "IPsec %s: "+format, append([]any{c.Name}, a...)...))
 		}
-		if c.Interface == "" {
+		if !ipsecName.MatchString(c.Interface) {
 			fail("interface", "set a tunnel interface (ipsecN); policy-based IPsec is not supported by the data plane, route through the tunnel instead")
 			continue
 		}
-		remote, err := netip.ParseAddr(c.RemoteAddr)
-		if err != nil {
-			fail("remote_addr", "the peer address must be an IP address (a host name or %%any is not supported yet)")
+		remote := strings.TrimSpace(c.RemoteAddr)
+		if remote == "" {
+			fail("remote_addr", "set the peer's address or host name (%%any to accept any peer)")
 			continue
 		}
 		local, err := tunnelSource(cfg, st, c.LocalAddr)
@@ -112,71 +133,156 @@ func compileIPsec(cfg *appconfig.Config, st *State, secret SecretFunc) appconfig
 			fail("local_addr", "%v", err)
 			continue
 		}
-		if local.Is4() != remote.Is4() {
+		if a, err := netip.ParseAddr(remote); err == nil && a.Is4() != local.Is4() {
 			fail("local_addr", "local and peer addresses must be of the same family")
 			continue
 		}
-		if c.PSK == "" {
-			fail("psk", "a pre-shared key is required (certificates are not supported yet)")
+		if remote == "%any" && c.RemoteID == "" {
+			fail("remote_id", "a peer accepted from any address needs its identity (remote_id)")
 			continue
 		}
-		psk := c.PSK
-		if strings.HasPrefix(psk, "secret://") {
-			if secret == nil {
-				fail("psk", "no secret store available")
-				continue
-			}
-			if psk, err = secret(psk); err != nil {
-				fail("psk", "%v", err)
-				continue
-			}
+		psk, err := resolveSecret(secret, c.PSK)
+		if err != nil {
+			fail("psk", "%v", err)
+			continue
 		}
 		if len(psk) < 16 {
-			fail("psk", "the pre-shared key must have at least 16 characters")
+			fail("psk", "a pre-shared key of at least 16 characters is required (certificates are not supported yet)")
 			continue
 		}
-		ike, err := parseIKEProposal(or(c.IKEProposal, defaultIKEProposal))
-		if err != nil {
+		for _, id := range []struct{ field, v string }{{"local_id", c.LocalID}, {"remote_id", c.RemoteID}} {
+			if id.v != "" && !reIKEIdentity.MatchString(id.v) {
+				fail(id.field, "identity %q contains characters that are not allowed", id.v)
+			}
+		}
+		ikeP, espP := or(c.IKEProposal, defaultIKEProposal), or(c.ESPProposal, defaultESPProposal)
+		if err := checkProposals(ikeP, false); err != nil {
 			fail("ike_proposal", "%v", err)
 			continue
 		}
-		esp, err := parseESPProposal(or(c.ESPProposal, defaultESPProposal))
-		if err != nil {
+		if err := checkProposals(espP, true); err != nil {
 			fail("esp_proposal", "%v", err)
 			continue
 		}
-		lts, err := oneTS(c.LocalTS, local.Is4())
+		lts, err := selectors(c.LocalTS, local.Is4())
 		if err != nil {
 			fail("local_ts", "%v", err)
 			continue
 		}
-		rts, err := oneTS(c.RemoteTS, local.Is4())
+		rts, err := selectors(c.RemoteTS, local.Is4())
 		if err != nil {
 			fail("remote_ts", "%v", err)
 			continue
 		}
-		p := IKEProfile{Conn: c.Name, Interface: c.Interface, Local: local, Remote: remote, LocalID: parseIKEID(c.LocalID, local),
-			RemoteID: parseIKEID(c.RemoteID, remote), PSK: []byte(psk), LocalTS: lts, RemoteTS: rts, IKE: ike, ESP: esp, Lifetime: ikeLifetime}
-		p.Name = ikeProfileName(c.Name, p.fingerprint())
-		st.IKE[c.Name] = p
-		// Up is IKEv2's to set (attrsDiffer ignores it for tunnels).
-		tun := Interface{Name: c.Interface, Kind: KindIPsec, MTU: defaultIPsecMTU, TunSrc: local, TunDst: remote}
-		for _, n := range st.ordered() {
-			if slices.ContainsFunc(st.Interfaces[n].Addresses, func(a netip.Prefix) bool { return a.Addr() == local }) {
-				tun.Unnumbered = n
-			}
-		}
-		if tun.Unnumbered == "" {
+		unnumbered := carrierOf(st, local)
+		if unnumbered == "" {
 			fail("local_addr", "%s is not an address of a data-plane interface", local)
 			continue
 		}
-		st.Interfaces[c.Interface] = tun
-		if rts.Bits() > 0 {
-			key := RouteKey{Prefix: rts, Interface: c.Interface}
-			st.Routes[key] = Route{RouteKey: key, Preference: 1}
+		st.IPsec.Conns = append(st.IPsec.Conns, IKEConn{Name: c.Name, Interface: c.Interface, Local: local, Remote: remote,
+			LocalID: c.LocalID, RemoteID: c.RemoteID, PSK: []byte(psk), LocalTS: lts, RemoteTS: rts, IKEProposal: ikeP, ESPProposal: espP})
+		// Up is the SA copier's to set (attrsDiffer ignores it for point-to-point tunnels).
+		st.Interfaces[c.Interface] = Interface{Name: c.Interface, Kind: KindIPsec, MTU: defaultIPsecMTU, Unnumbered: unnumbered}
+		for _, p := range rts {
+			if p.Bits() > 0 {
+				key := RouteKey{Prefix: p, Interface: c.Interface}
+				st.Routes[key] = Route{RouteKey: key, Preference: 1}
+			}
 		}
 	}
+	probs = append(probs, compileRemoteAccess(cfg, st, secret)...)
 	return probs
+}
+
+// compileRemoteAccess adds the point-to-multipoint interface of vpn.ipsec_remote_access. Each
+// client's route (its virtual IP) is the SA copier's.
+func compileRemoteAccess(cfg *appconfig.Config, st *State, secret SecretFunc) appconfig.Problems {
+	ra := cfg.VPN.IPsecRemoteAccess
+	if ra == nil || ra.Disabled {
+		return nil
+	}
+	var probs appconfig.Problems
+	fail := func(field, format string, a ...any) {
+		probs = append(probs, problem("/vpn/ipsec_remote_access/"+field, "dataplane.ipsec", "IPsec remote access: "+format, a...))
+	}
+	if !ipsecName.MatchString(ra.Interface) {
+		fail("interface", "the interface is named ipsecN")
+		return probs
+	}
+	local, err := tunnelSource(cfg, st, ra.LocalAddr)
+	if err != nil {
+		fail("local_addr", "%v", err)
+		return probs
+	}
+	if !local.Is4() {
+		fail("local_addr", "remote access listens on IPv4")
+		return probs
+	}
+	unnumbered := carrierOf(st, local)
+	if unnumbered == "" {
+		fail("local_addr", "%s is not an address of a data-plane interface", local)
+		return probs
+	}
+	pool, err := netip.ParsePrefix(ra.Pool)
+	if err != nil || !pool.Addr().Is4() {
+		fail("pool", "%q is not an IPv4 prefix", ra.Pool)
+		return probs
+	}
+	plan := &RemoteAccess{Interface: ra.Interface, Local: local, ServerName: ra.ServerName, Pool: pool.Masked(),
+		IKEProposal: or(ra.IKEProposal, defaultRAIKEProposal), ESPProposal: or(ra.ESPProposal, defaultRAESPProposal)}
+	if err := checkProposals(plan.IKEProposal, false); err != nil {
+		fail("ike_proposal", "%v", err)
+		return probs
+	}
+	if err := checkProposals(plan.ESPProposal, true); err != nil {
+		fail("esp_proposal", "%v", err)
+		return probs
+	}
+	for _, d := range ra.DNS {
+		if a, err := netip.ParseAddr(d); err == nil {
+			plan.DNS = append(plan.DNS, a)
+		}
+	}
+	for _, n := range ra.Networks {
+		if p, err := netip.ParsePrefix(n); err == nil {
+			plan.Networks = append(plan.Networks, p.Masked())
+		}
+	}
+	for k, u := range ra.Users {
+		if u.Disabled {
+			continue
+		}
+		pw, err := resolveSecret(secret, u.Password)
+		if err != nil {
+			fail(fmt.Sprintf("users/%d/password", k), "user %s: %v", u.Name, err)
+			continue
+		}
+		plan.Users = append(plan.Users, RAUser{Name: u.Name, Password: []byte(pw)})
+	}
+	st.IPsec.RemoteAccess = plan
+	st.Interfaces[ra.Interface] = Interface{Name: ra.Interface, Kind: KindIPsec, P2MP: true, Up: true, MTU: defaultIPsecMTU, Unnumbered: unnumbered}
+	return probs
+}
+
+// resolveSecret reads a secret:// reference (a literal value is taken as is).
+func resolveSecret(secret SecretFunc, ref string) (string, error) {
+	if !strings.HasPrefix(ref, "secret://") {
+		return ref, nil
+	}
+	if secret == nil {
+		return "", fmt.Errorf("no secret store available")
+	}
+	return secret(ref)
+}
+
+// carrierOf is the interface that has address a.
+func carrierOf(st *State, a netip.Addr) string {
+	for _, n := range st.ordered() {
+		if slices.ContainsFunc(st.Interfaces[n].Addresses, func(p netip.Prefix) bool { return p.Addr() == a }) {
+			return n
+		}
+	}
+	return ""
 }
 
 // defaultIPsecMTU leaves room for ESP in tunnel mode over IPv4 (up to 73 bytes with AES-GCM and
@@ -190,162 +296,108 @@ func or(v, d string) string {
 	return v
 }
 
-func (p IKEProfile) fingerprint() string {
-	h := sha256.New()
-	fmt.Fprintf(h, "%s|%s|%s|%s|%d:%s|%d:%s|%s|%s|%+v|%+v|%d|", p.Conn, p.Interface, p.Local, p.Remote, p.LocalID.Type, p.LocalID.Data,
-		p.RemoteID.Type, p.RemoteID.Data, p.LocalTS, p.RemoteTS, p.IKE, p.ESP, p.Lifetime)
-	h.Write(p.PSK)
-	return hex.EncodeToString(h.Sum(nil)[:4])
-}
-
 // tunnelSource is an explicit local address, or else the first IPv4 address of the interface
 // whose connected subnet holds the default route's next hop.
 func tunnelSource(cfg *appconfig.Config, st *State, explicit string) (netip.Addr, error) {
 	return wgSource(cfg, st, appconfig.WireGuardInterface{Source: explicit})
 }
 
-// oneTS reads the traffic selector: none means everything of the family. The data plane
-// negotiates one selector per side; routes decide what enters the tunnel.
-func oneTS(list []string, v4 bool) (netip.Prefix, error) {
+// selectors reads traffic selectors: none means everything of the family.
+func selectors(list []string, v4 bool) ([]netip.Prefix, error) {
 	if len(list) == 0 {
 		if v4 {
-			return netip.MustParsePrefix("0.0.0.0/0"), nil
+			return []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}, nil
 		}
-		return netip.MustParsePrefix("::/0"), nil
+		return []netip.Prefix{netip.MustParsePrefix("::/0")}, nil
 	}
-	if len(list) > 1 {
-		return netip.Prefix{}, fmt.Errorf("one traffic selector per side is supported; use 0.0.0.0/0 on both sides and static routes through the tunnel for several networks")
+	out := make([]netip.Prefix, 0, len(list))
+	for _, s := range list {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not a CIDR prefix", s)
+		}
+		out = append(out, p.Masked())
 	}
-	p, err := netip.ParsePrefix(list[0])
-	if err != nil {
-		return netip.Prefix{}, fmt.Errorf("%q is not a CIDR prefix", list[0])
-	}
-	return p.Masked(), nil
+	return out, nil
 }
 
-// prefixRange returns the first and last address of a prefix.
-func prefixRange(p netip.Prefix) (netip.Addr, netip.Addr) {
-	first := p.Masked().Addr()
-	b := first.AsSlice()
-	bits := p.Bits()
-	for i := range b {
-		for j := 0; j < 8; j++ {
-			if i*8+j >= bits {
-				b[i] |= 0x80 >> j
-			}
-		}
-	}
-	last, _ := netip.AddrFromSlice(b)
-	return first, last
-}
+// reIKEIdentity: an IP, FQDN, user@FQDN or distinguished name; quoted for charon.
+var reIKEIdentity = regexp.MustCompile(`^[A-Za-z0-9 .,=@_:+/*-]{1,255}$`)
 
-// parseIKEID reads an identity as strongSwan writes it: an IP address, user@domain (email),
-// @fqdn or a plain host name (FQDN). Empty means the local or peer address.
-func parseIKEID(s string, addr netip.Addr) IKEID {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		s = addr.String()
-	}
-	if a, err := netip.ParseAddr(s); err == nil {
-		if a.Is4() {
-			return IKEID{Type: ikeIDIPv4, Data: string(a.AsSlice())}
-		}
-		return IKEID{Type: ikeIDIPv6, Data: string(a.AsSlice())}
-	}
-	if strings.Contains(s, "@") && !strings.HasPrefix(s, "@") {
-		return IKEID{Type: ikeIDEmail, Data: s}
-	}
-	return IKEID{Type: ikeIDFQDN, Data: strings.TrimPrefix(s, "@")}
-}
-
-// IANA IKEv2 transform ids (RFC 7296 §3.3.2 and the IKEv2 registry).
+// strongSwan proposal keywords the appliance accepts. ESP is limited to what VPP carries
+// (ADR-0077 §3); IKE is charon's own and takes any of its common algorithms.
 var (
-	ikeEncr = map[string]struct {
-		id   uint8
-		bits uint32
-	}{
-		"aes128": {12, 128}, "aes192": {12, 192}, "aes256": {12, 256},
-		"aes128ctr": {13, 128}, "aes192ctr": {13, 192}, "aes256ctr": {13, 256},
-		"aes128gcm16": {20, 128}, "aes192gcm16": {20, 192}, "aes256gcm16": {20, 256},
-		"aes128gcm": {20, 128}, "aes192gcm": {20, 192}, "aes256gcm": {20, 256},
-		"chacha20poly1305": {28, 256},
-	}
-	ikeInteg = map[string]uint8{"sha1": 2, "sha256": 12, "sha384": 13, "sha512": 14}
-	ikePRF   = map[string]uint8{"prfsha1": 2, "prfsha256": 5, "prfsha384": 6, "prfsha512": 7}
-	ikeDH    = map[string]uint8{"modp2048": 14, "modp3072": 15, "modp4096": 16, "modp6144": 17, "modp8192": 18,
-		"ecp256": 19, "ecp384": 20, "ecp521": 21}
-	// integ → the PRF strongSwan pairs with it when none is given.
-	integPRF = map[uint8]uint8{2: 2, 12: 5, 13: 6, 14: 7}
+	propEncrIKE = set("aes128", "aes192", "aes256", "aes128ctr", "aes192ctr", "aes256ctr",
+		"aes128gcm16", "aes192gcm16", "aes256gcm16", "aes128gcm", "aes192gcm", "aes256gcm", "chacha20poly1305")
+	propEncrESP = set("aes128", "aes192", "aes256", "aes128ctr", "aes192ctr", "aes256ctr",
+		"aes128gcm16", "aes192gcm16", "aes256gcm16", "aes128gcm", "aes192gcm", "aes256gcm", "chacha20poly1305")
+	propAEAD  = set("aes128gcm16", "aes192gcm16", "aes256gcm16", "aes128gcm", "aes192gcm", "aes256gcm", "chacha20poly1305")
+	propInteg = set("sha1", "sha256", "sha384", "sha512")
+	propPRF   = set("prfsha1", "prfsha256", "prfsha384", "prfsha512")
+	propDH    = set("modp2048", "modp3072", "modp4096", "modp6144", "modp8192", "ecp256", "ecp384", "ecp521", "curve25519", "x25519")
+	// modp1024 and modp1536 are refused: too weak (RFC 8247 §2.4).
+	propWeakDH = set("modp768", "modp1024", "modp1536")
 )
 
-func aead(encr uint8) bool { return encr == 20 || encr == 28 }
-
-// parseIKEProposal reads the first proposal of a strongSwan IKE proposal string
-// ("aes256gcm16-prfsha384-ecp384").
-func parseIKEProposal(s string) (IKETransforms, error) {
-	var t IKETransforms
-	for _, tok := range strings.Split(strings.Split(strings.TrimSpace(s), ",")[0], "-") {
-		switch {
-		case ikeEncr[tok].id != 0:
-			t.Encr, t.KeyBits = ikeEncr[tok].id, ikeEncr[tok].bits
-		case ikeInteg[tok] != 0:
-			t.Integ = ikeInteg[tok]
-		case ikePRF[tok] != 0:
-			t.PRF = ikePRF[tok]
-		case ikeDH[tok] != 0:
-			if strings.HasPrefix(tok, "ecp") {
-				// VPP 26.10's IKEv2 derives different keys than strongSwan with elliptic-curve
-				// groups: IKE_AUTH fails its integrity check (lab, 2026-11-27).
-				return t, fmt.Errorf("elliptic-curve group %s does not interoperate yet; use modp3072 (or modp2048, modp4096)", tok)
-			}
-			t.DH = ikeDH[tok]
-		default:
-			return t, fmt.Errorf("unsupported IKE algorithm %q", tok)
-		}
+func set(v ...string) map[string]bool {
+	m := make(map[string]bool, len(v))
+	for _, s := range v {
+		m[s] = true
 	}
-	switch {
-	case t.Encr == 0:
-		return t, fmt.Errorf("no encryption algorithm in %q", s)
-	case t.DH == 0:
-		return t, fmt.Errorf("no Diffie-Hellman group in %q", s)
-	case aead(t.Encr) && t.Integ != 0:
-		return t, fmt.Errorf("an AEAD cipher takes no integrity algorithm")
-	case !aead(t.Encr) && t.Integ == 0:
-		return t, fmt.Errorf("no integrity algorithm in %q", s)
-	}
-	if t.PRF == 0 {
-		if t.PRF = integPRF[t.Integ]; t.PRF == 0 {
-			t.PRF = 5 // prfsha256 for AEAD without an explicit PRF
-		}
-	}
-	return t, nil
+	return m
 }
 
-// parseESPProposal reads the first ESP proposal ("aes256gcm16" or "aes256-sha256"). A DH group
-// (PFS) is refused: VPP's IKEv2 does not negotiate PFS for child SAs, and a peer that requires it
-// would fail at the first rekey.
-func parseESPProposal(s string) (ESPTransforms, error) {
-	var t ESPTransforms
-	for _, tok := range strings.Split(strings.Split(strings.TrimSpace(s), ",")[0], "-") {
+// checkProposals validates a comma-separated list of strongSwan proposals. An ESP proposal may
+// carry a DH group (PFS) and esn/noesn.
+func checkProposals(s string, esp bool) error {
+	for _, prop := range strings.Split(strings.TrimSpace(s), ",") {
+		var encr, integ, dh int
+		var isAEAD bool
+		for _, tok := range strings.Split(prop, "-") {
+			switch {
+			case (esp && propEncrESP[tok]) || (!esp && propEncrIKE[tok]):
+				encr++
+				isAEAD = propAEAD[tok]
+			case propInteg[tok]:
+				integ++
+			case !esp && propPRF[tok]:
+			case propDH[tok]:
+				dh++
+			case propWeakDH[tok]:
+				return fmt.Errorf("DH group %s is too weak; use modp2048 or stronger, or an ECP group", tok)
+			case esp && (tok == "esn" || tok == "noesn"):
+			case tok == "":
+				return fmt.Errorf("empty proposal in %q", s)
+			default:
+				if esp {
+					return fmt.Errorf("unsupported ESP algorithm %q (the data plane carries AES-CBC/CTR/GCM and ChaCha20-Poly1305 with SHA-1/2)", tok)
+				}
+				return fmt.Errorf("unsupported IKE algorithm %q", tok)
+			}
+		}
 		switch {
-		case ikeEncr[tok].id != 0:
-			t.Encr, t.KeyBits = ikeEncr[tok].id, ikeEncr[tok].bits
-		case ikeInteg[tok] != 0:
-			t.Integ = ikeInteg[tok]
-		case ikeDH[tok] != 0:
-			return t, fmt.Errorf("PFS (%s) is not supported by the data plane for child SAs; remove the group and disable PFS on the peer", tok)
-		case tok == "esn" || tok == "noesn":
-		default:
-			return t, fmt.Errorf("unsupported ESP algorithm %q", tok)
+		case encr == 0:
+			return fmt.Errorf("no encryption algorithm in %q", prop)
+		case isAEAD && integ != 0:
+			return fmt.Errorf("an AEAD cipher takes no integrity algorithm (%q)", prop)
+		case !isAEAD && integ == 0:
+			return fmt.Errorf("no integrity algorithm in %q", prop)
+		case !esp && dh == 0:
+			return fmt.Errorf("no Diffie-Hellman group in %q", prop)
 		}
 	}
-	switch {
-	case t.Encr == 0:
-		return t, fmt.Errorf("no encryption algorithm in %q", s)
-	case aead(t.Encr) && t.Integ != 0:
-		return t, fmt.Errorf("an AEAD cipher takes no integrity algorithm")
-	case !aead(t.Encr) && t.Integ == 0:
-		return t, fmt.Errorf("no integrity algorithm in %q", s)
+	return nil
+}
+
+// ikeConnOf returns the connection of a legacy VPP profile name (gc-<conn>-<fingerprint>).
+func ikeConnOf(name string) (string, bool) {
+	rest, ok := strings.CutPrefix(name, TagPrefix[:len(TagPrefix)-1]+"-")
+	if !ok {
+		return "", false
 	}
-	return t, nil
+	i := strings.LastIndexByte(rest, '-')
+	if i <= 0 {
+		return "", false
+	}
+	return rest[:i], true
 }

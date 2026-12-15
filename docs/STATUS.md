@@ -227,6 +227,50 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-15 (later) — DP-19: IPsec remote access, IKE in strongSwan (Claude)
+
+- **ADR-0077:** strongSwan (charon-systemd 6.0.1, Debian) negotiates every IKEv2 SA in the
+  data-plane namespace, configured by the agent over VICI (govici 0.8.2, MIT, registered). VPP
+  carries ESP: the agent's SA copier (`agent/internal/ipsec`) reads the kernel XFRM SAs and
+  charon's children, then programs VPP SAs, tunnel protections and /32 client routes.
+  It runs on events (XFRM netlink, VICI) plus a 30 s pass. Tunnels are VPP `ipsec_itf`
+  interfaces; the 0.0.2 ipip tunnels and IKEv2 profiles are deleted on start.
+- **Spike findings:** Debian's `libcharon-extra-plugins` loads `kernel-libipsec`, which takes
+  ESP (the kernel SAs then have no keys). charon now loads an explicit plugin list. A rekey
+  breaks traffic until the new SAs are copied, which is why the copier is event-driven.
+- **Remote access** (`vpn.ipsec_remote_access`):
+  - pool, DNS, full or split tunnel;
+  - EAP-MSCHAPv2 users with passwords in the secret store;
+  - the server certificate is issued by the appliance's own CA (RSA 3072), and the CA can be
+    downloaded;
+  - default proposals that the native clients accept; Windows needs one PowerShell line,
+    which the page shows.
+- **Site-to-site:** ECP and PFS, host-name peers, responder and initiator, and re-initiation
+  every 30 s after a refusal.
+- **Agent:**
+  - `render.StrongSwan` starts and stops charon and declares IKE in the namespace filter;
+  - status adds connection state, clients and problems;
+  - `GET /vpn/ipsec/ca` and `POST /vpn/ipsec/clients/{user}/disconnect`;
+  - an `ipsec` health check;
+  - the `ipsec-ra-*` secrets are hidden from the secrets API.
+- **UI:** IPsec remote-access card with setup, users (generated passwords shown once, new
+  password, disable, delete), connected clients, Disconnect, CA download and per-OS steps.
+- **Firewall fix found by the live test:** the remote-access pool had no zone, so client
+  traffic was denied on egress. The pool now joins its interface's zone.
+- **TestLiveIPsec passes:**
+  - site-to-site with ECP-384 and PFS, both ways;
+  - remote access behind NAT, with an address, DNS and TCP to the LAN;
+  - rekey under traffic with no loss;
+  - disconnect, and teardown.
+- The full live suite passes. The dev VPP needs the current gencore plugins (built locally
+  with `dataplane/scripts/build-plugins.sh`, cache) for the WAN tests.
+- **CI:** dataplane run 49654584158 (for 7ff2584) built VPP, but `build-plugins` failed in 4 s
+  without a runner (no steps ran). The run needs a rerun from GitHub (the token cannot).
+- **Next:**
+  - the native clients on the lab (needs a Windows, Apple or Android device);
+  - DP-15 for ipsec interfaces (resolver through the tunnel);
+  - then the 0.0.3 lab checks and QA-04.
+
 ### 2026-12-15 — DP-06: IPv6 router advertisements (Claude)
 
 - Multi-WAN steps 3–4 committed (8a3faf6 fixes, dae4b44 feature); full live suite 22/22 with

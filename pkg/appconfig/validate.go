@@ -300,6 +300,9 @@ func (v *validator) collectTunnels() {
 			v.addIface("IPsec tunnel interface", ptr("vpn", "ipsec", i), c.Interface, &IPConfig{Disabled: c.Disabled})
 		}
 	}
+	if ra := v.c.VPN.IPsecRemoteAccess; ra != nil && strings.HasPrefix(ra.Interface, "ipsec") {
+		v.addIface("IPsec remote-access interface", ptr("vpn", "ipsec_remote_access"), ra.Interface, &IPConfig{Disabled: ra.Disabled})
+	}
 }
 
 func (v *validator) addIface(kind, path, name string, ip *IPConfig) {
@@ -1133,6 +1136,82 @@ func (v *validator) policy() {
 	}
 }
 
+// remoteAccess checks vpn.ipsec_remote_access (DP-19, ADR-0077).
+func (v *validator) remoteAccess() {
+	ra := v.c.VPN.IPsecRemoteAccess
+	if ra == nil {
+		return
+	}
+	p := ptr("vpn", "ipsec_remote_access")
+	if !reTunnelIPsec.MatchString(ra.Interface) {
+		v.err(p+"/interface", "vpn.if_name", "the remote-access interface is named ipsecN")
+	}
+	if !validHostOrIP(ra.ServerName) {
+		v.err(p+"/server_name", "vpn.ra_server_name", "%q is not a DNS name or IP address", ra.ServerName)
+	}
+	if ra.LocalAddr != "" {
+		if a, err := netip.ParseAddr(ra.LocalAddr); err != nil {
+			v.err(p+"/local_addr", "vpn.local", "%q is not an IP address", ra.LocalAddr)
+		} else if !v.hasAddress(a) {
+			v.err(p+"/local_addr", "vpn.local_not_configured", "%s is not configured on any interface", a)
+		}
+	}
+	pool, err := netip.ParsePrefix(ra.Pool)
+	switch {
+	case err != nil || !pool.Addr().Is4():
+		v.err(p+"/pool", "vpn.ra_pool", "%q is not an IPv4 prefix", ra.Pool)
+	case pool.Bits() < 16 || pool.Bits() > 30:
+		v.err(p+"/pool", "vpn.ra_pool", "the pool is a /16 to /30")
+	default:
+		pool = pool.Masked()
+		for name, i := range v.ifaces {
+			if i.ip == nil {
+				continue
+			}
+			for _, a := range i.ip.Addresses {
+				if q, err := netip.ParsePrefix(a); err == nil && q.Masked().Overlaps(pool) {
+					v.err(p+"/pool", "vpn.ra_pool_overlap", "the pool %s overlaps %s on %s", pool, q.Masked(), name)
+				}
+			}
+		}
+	}
+	if len(ra.DNS) > 2 {
+		v.err(p+"/dns", "vpn.ra_dns", "at most 2 DNS servers")
+	}
+	for k, d := range ra.DNS {
+		if a, err := netip.ParseAddr(d); err != nil || !a.Is4() {
+			v.err(p+ptr("dns", k), "vpn.ra_dns", "%q is not an IPv4 address", d)
+		}
+	}
+	for k, n := range ra.Networks {
+		if q, err := netip.ParsePrefix(n); err != nil || !q.Addr().Is4() {
+			v.err(p+ptr("networks", k), "vpn.ts", "%q is not an IPv4 prefix", n)
+		}
+	}
+	if len(ra.Users) == 0 {
+		v.err(p+"/users", "vpn.ra_no_users", "add at least one user")
+	}
+	names := map[string]int{}
+	for k, u := range ra.Users {
+		up := p + ptr("users", k)
+		if !reVPNUser.MatchString(u.Name) {
+			v.err(up+"/name", "vpn.ra_user", "invalid user name %q", u.Name)
+		}
+		if j, dup := names[strings.ToLower(u.Name)]; dup {
+			v.err(up+"/name", "vpn.ra_user_duplicate", "user %q already defined at index %d", u.Name, j)
+		}
+		names[strings.ToLower(u.Name)] = k
+		if !reSecretRef.MatchString(u.Password) {
+			v.err(up+"/password", "sys.secret_ref", "password must be a secret:// reference")
+		}
+	}
+}
+
+var (
+	reTunnelIPsec = regexp.MustCompile(`^ipsec[0-9]{1,4}$`)
+	reVPNUser     = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,64}$`)
+)
+
 func (v *validator) vpn() {
 	seen := map[string]int{}
 	for i, c := range v.c.VPN.IPsec {
@@ -1180,6 +1259,7 @@ func (v *validator) vpn() {
 			}
 		}
 	}
+	v.remoteAccess()
 	ports := map[int]int{}
 	for i, w := range v.c.VPN.WireGuard {
 		p := ptr("vpn", "wireguard", i)

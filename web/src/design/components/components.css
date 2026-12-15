@@ -492,6 +492,11 @@
 .gc-kv dd {
   margin: 0;
 }
+.gc-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
 .gc-toolbar {
   display: flex;
   flex-wrap: wrap;

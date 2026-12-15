@@ -529,11 +529,40 @@ type RPZFeed struct {
 
 // VPN groups tunnel configuration.
 type VPN struct {
-	IPsec     []IPsecConnection    `json:"ipsec,omitempty"`
-	WireGuard []WireGuardInterface `json:"wireguard,omitempty"`
+	IPsec []IPsecConnection `json:"ipsec,omitempty"`
+	// IPsecRemoteAccess admits road warriors with the IKEv2 clients built into Windows, macOS,
+	// iOS and Android (DP-19, ADR-0077).
+	IPsecRemoteAccess *IPsecRemoteAccess   `json:"ipsec_remote_access,omitempty"`
+	WireGuard         []WireGuardInterface `json:"wireguard,omitempty"`
 }
 
-// IPsecConnection is an IKEv2 connection (strongSwan + vpp-sswan).
+// IPsecRemoteAccess is the IKEv2 remote-access server: EAP-MSCHAPv2 users, an address pool and
+// DNS servers given to each client, on one point-to-multipoint tunnel interface.
+type IPsecRemoteAccess struct {
+	Disabled  bool   `json:"disabled,omitempty"`
+	Interface string `json:"interface" jsonschema:"required,pattern=^ipsec[0-9]{1\\,4}$,description=Tunnel interface of the clients (zones and rules name it)"`
+	// ServerName is what clients connect to and verify: a DNS name or IP address, written into
+	// the server certificate.
+	ServerName string   `json:"server_name" jsonschema:"required,description=DNS name or IP address the clients connect to; the server certificate is issued for it"`
+	LocalAddr  string   `json:"local_addr,omitempty" jsonschema:"description=Local address IKE listens on; default: the address of the default route's interface"`
+	Pool       string   `json:"pool" jsonschema:"required,description=IPv4 prefix the client addresses are taken from"`
+	DNS        []string `json:"dns,omitempty" jsonschema:"maxItems=2,description=DNS servers given to the clients"`
+	// Networks are what the clients reach through the tunnel; empty: all their traffic.
+	Networks    []string  `json:"networks,omitempty" jsonschema:"description=Networks reached through the tunnel (split tunnel); empty: all traffic"`
+	Users       []VPNUser `json:"users" jsonschema:"required,minItems=1"`
+	IKEProposal string    `json:"ike_proposal,omitempty" jsonschema:"description=IKE proposals (strongSwan syntax); default: proposals the built-in clients accept"`
+	ESPProposal string    `json:"esp_proposal,omitempty" jsonschema:"description=ESP proposals (strongSwan syntax)"`
+}
+
+// VPNUser is a remote-access user (EAP-MSCHAPv2).
+type VPNUser struct {
+	Name     string `json:"name" jsonschema:"required,pattern=^[A-Za-z0-9._@-]{1\\,64}$"`
+	Password string `json:"password" jsonschema:"required,description=secret:// reference"`
+	Disabled bool   `json:"disabled,omitempty"`
+}
+
+// IPsecConnection is a site-to-site IKEv2 connection: strongSwan negotiates, VPP carries the
+// traffic through the connection's tunnel interface (ADR-0042, ADR-0077).
 type IPsecConnection struct {
 	Name        string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
 	Disabled    bool     `json:"disabled,omitempty"`

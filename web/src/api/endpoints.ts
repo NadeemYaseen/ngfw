@@ -243,7 +243,21 @@ export const secrets = {
     ),
   vpnStatus: () =>
     api<{
-      ipsec: Array<{ name: string; interface: string; up: boolean }>
+      ipsec: Array<{
+        name: string
+        interface: string
+        up: boolean
+        state?: string
+        remote?: string
+        established_seconds?: number
+      }>
+      ipsec_clients?: Array<{
+        user: string
+        address: string
+        remote: string
+        established_seconds: number
+      }>
+      ipsec_problems?: string[]
       wireguard: Array<{
         interface: string
         public_key: string
@@ -253,6 +267,11 @@ export const secrets = {
       }>
       at: string
     }>(`${base}/vpn/status`),
+  ipsecCA: () => api<{ pem: string }>(`${base}/vpn/ipsec/ca`),
+  ipsecDisconnect: (user: string) =>
+    api<void>(`${base}/vpn/ipsec/clients/${encodeURIComponent(user)}/disconnect`, {
+      method: 'POST',
+    }),
   wireguardKeyPair: () =>
     api<{ private_key: string; public_key: string; preshared_key: string }>(
       `${base}/vpn/wireguard/keypair`,

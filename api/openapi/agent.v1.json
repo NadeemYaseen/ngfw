@@ -4810,6 +4810,89 @@
         "x-gencore-permission": "system:read"
       }
     },
+    "/api/v1/vpn/ipsec/ca": {
+      "get": {
+        "operationId": "vpn.ipsec_ca",
+        "summary": "The certificate IPsec remote-access clients install to trust the appliance",
+        "description": "Created on first use (RSA 3072, ten years); the appliance's server certificate for vpn.ipsec_remote_access.server_name is issued from it (ADR-0077).",
+        "tags": [
+          "vpn"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPsecCA"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
+    "/api/v1/vpn/ipsec/clients/{user}/disconnect": {
+      "post": {
+        "operationId": "vpn.ipsec_disconnect",
+        "summary": "Disconnect a remote-access user's IPsec sessions (the client may reconnect; disable the user to keep them out)",
+        "tags": [
+          "vpn"
+        ],
+        "parameters": [
+          {
+            "description": "The remote-access user",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/vpn/status": {
       "get": {
         "operationId": "vpn.status",
@@ -7772,6 +7855,35 @@
           "mode"
         ]
       },
+      "IPsecCA": {
+        "properties": {
+          "pem": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPsecClient": {
+        "properties": {
+          "user": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "description": "The address the client was given from the pool"
+          },
+          "remote": {
+            "type": "string",
+            "description": "Where the client connects from"
+          },
+          "established_seconds": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "IPsecConnStatus": {
         "properties": {
           "name": {
@@ -7782,7 +7894,18 @@
           },
           "up": {
             "type": "boolean",
-            "description": "An IKE SA is established"
+            "description": "An IKE SA and its child SA are established and carried by the data plane"
+          },
+          "state": {
+            "type": "string",
+            "description": "strongSwan's state of the connection: INSTALLED (up), IKE-CONNECTING or down"
+          },
+          "remote": {
+            "type": "string",
+            "description": "The peer's address in use"
+          },
+          "established_seconds": {
+            "type": "integer"
           }
         },
         "additionalProperties": false,
@@ -7845,6 +7968,68 @@
         "required": [
           "name",
           "remote_addr"
+        ]
+      },
+      "IPsecRemoteAccess": {
+        "properties": {
+          "disabled": {
+            "type": "boolean"
+          },
+          "interface": {
+            "type": "string",
+            "pattern": "^ipsec[0-9]{1,4}$",
+            "description": "Tunnel interface of the clients (zones and rules name it)"
+          },
+          "server_name": {
+            "type": "string",
+            "description": "DNS name or IP address the clients connect to; the server certificate is issued for it"
+          },
+          "local_addr": {
+            "type": "string",
+            "description": "Local address IKE listens on; default: the address of the default route's interface"
+          },
+          "pool": {
+            "type": "string",
+            "description": "IPv4 prefix the client addresses are taken from"
+          },
+          "dns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "description": "DNS servers given to the clients"
+          },
+          "networks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Networks reached through the tunnel (split tunnel); empty: all traffic"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/VPNUser"
+            },
+            "type": "array",
+            "minItems": 1
+          },
+          "ike_proposal": {
+            "type": "string",
+            "description": "IKE proposals (strongSwan syntax); default: proposals the built-in clients accept"
+          },
+          "esp_proposal": {
+            "type": "string",
+            "description": "ESP proposals (strongSwan syntax)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "interface",
+          "server_name",
+          "pool",
+          "users"
         ]
       },
       "Identity": {
@@ -11148,6 +11333,9 @@
             },
             "type": "array"
           },
+          "ipsec_remote_access": {
+            "$ref": "#/components/schemas/IPsecRemoteAccess"
+          },
           "wireguard": {
             "items": {
               "$ref": "#/components/schemas/WireGuardInterface"
@@ -11172,6 +11360,18 @@
             },
             "type": "array"
           },
+          "ipsec_clients": {
+            "items": {
+              "$ref": "#/components/schemas/IPsecClient"
+            },
+            "type": "array"
+          },
+          "ipsec_problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "at": {
             "type": "string",
             "format": "date-time"
@@ -11179,6 +11379,27 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "VPNUser": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._@-]{1,64}$"
+          },
+          "password": {
+            "type": "string",
+            "description": "secret:// reference"
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "password"
+        ]
       },
       "VRF": {
         "properties": {

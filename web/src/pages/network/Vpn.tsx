@@ -30,8 +30,19 @@ import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { errorMessage } from '../system/util'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
+import { RemoteAccessCard } from './IPsecRemoteAccess'
+import {
+  allowsZone,
+  freeIPsecInterface,
+  inPrefix,
+  internetZones,
+  networkOf,
+  str4,
+  v4,
+} from './vpnutil'
 
-/** Network › VPN: WireGuard tunnels, their peers, and client configurations (DP-07, ADR-0040). */
+/** Network › VPN: WireGuard tunnels with their peers and client configurations (DP-07, ADR-0040),
+ * IPsec site-to-site connections and the IPsec remote-access server (DP-19, ADR-0077). */
 export function Vpn() {
   const working = useWorkingConfig()
   const canEdit = useCanEdit()
@@ -88,6 +99,15 @@ export function Vpn() {
           canEdit={canEdit}
           up={new Set((status.data?.ipsec ?? []).filter((c) => c.up).map((c) => c.name))}
           problems={problems}
+        />
+      )}
+      {cfg && (
+        <RemoteAccessCard
+          cfg={cfg}
+          canEdit={canEdit}
+          problems={problems}
+          clients={status.data?.ipsec_clients ?? []}
+          engineProblems={status.data?.ipsec_problems ?? []}
         />
       )}
     </div>
@@ -449,37 +469,6 @@ function insideNetworks(
   return [...out]
 }
 
-function v4(a: string): number | null {
-  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(a)
-  if (!m) return null
-  const p = m.slice(1).map(Number)
-  if (p.some((x) => x > 255)) return null
-  return ((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0
-}
-
-function str4(n: number): string {
-  return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.')
-}
-
-function networkOf(cidr: string): string | null {
-  const [a, b] = cidr.split('/')
-  const n = v4(a)
-  const bits = Number(b)
-  if (n === null || !(bits >= 0 && bits <= 32)) return null
-  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0
-  return `${str4((n & mask) >>> 0)}/${bits}`
-}
-
-function inPrefix(addr: string, cidr: string): boolean {
-  const n = v4(addr)
-  const [a, b] = cidr.split('/')
-  const p = v4(a)
-  const bits = Number(b)
-  if (n === null || p === null) return false
-  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0
-  return (n & mask) >>> 0 === (p & mask) >>> 0
-}
-
 /** The next tunnel address no peer and not the appliance uses. */
 function nextClientAddress(tun: WireGuardInterface): string {
   const own = tun.addresses?.[0]
@@ -499,39 +488,6 @@ function nextClientAddress(tun: WireGuardInterface): string {
   const last = (((base & mask) >>> 0) | (~mask >>> 0)) - 1
   for (let n = first; n <= last; n++) if (!used.has(n)) return str4(n)
   return ''
-}
-
-/** Zones of the Internet side: the egress zones of source-NAT rules, else the zone of the
- * default route's interface. */
-function internetZones(cfg: ApplianceConfig): string[] {
-  const zones = cfg.policy?.zones ?? []
-  const out = new Set<string>()
-  for (const r of cfg.policy?.nat_rules ?? [])
-    if (r.enabled && r.type === 'snat' && r.match.to_zone && r.match.to_zone !== 'any')
-      out.add(r.match.to_zone)
-  if (out.size === 0) {
-    const def = (cfg.network.static_routes ?? []).find((r) => r.prefix === '0.0.0.0/0')
-    for (const i of cfg.network.interfaces ?? []) {
-      const onDefault =
-        (def?.interface && def.interface === i.name) ||
-        (def?.next_hop && (i.addresses ?? []).some((a) => inPrefix(def.next_hop!, a))) ||
-        (!def && i.dhcp_client && !i.management)
-      if (onDefault)
-        for (const z of zones) if ((z.interfaces ?? []).includes(i.name)) out.add(z.name)
-    }
-  }
-  return [...out]
-}
-
-/** Whether an enabled allow rule lets zone `from` reach zone `to` ("any" counts). */
-function allowsZone(cfg: ApplianceConfig, from: string, to: string): boolean {
-  return (cfg.policy?.rules ?? []).some(
-    (r) =>
-      r.enabled &&
-      r.action === 'allow' &&
-      (r.from.includes(from) || r.from.includes('any')) &&
-      (r.to.includes(to) || r.to.includes('any')),
-  )
 }
 
 /** DNS servers for a full-tunnel client: the appliance's tunnel address when the resolver
@@ -980,13 +936,7 @@ function randomPSK(): string {
 }
 
 function IPsecDialog({ cfg, onClose }: { cfg: ApplianceConfig; onClose: () => void }) {
-  const used = new Set([
-    ...(cfg.vpn?.ipsec ?? []).map((c) => c.interface),
-    ...(cfg.vpn?.wireguard ?? []).map((w) => w.name),
-  ])
-  let n = 0
-  while (used.has(`ipsec${n}`)) n++
-  const iface = `ipsec${n}`
+  const iface = freeIPsecInterface(cfg)
   const [name, setName] = useState('')
   const [peer, setPeer] = useState('')
   const [local, setLocal] = useState('')

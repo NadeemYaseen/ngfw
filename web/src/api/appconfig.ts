@@ -265,7 +265,7 @@ export interface WireGuardInterface {
   peers?: WireGuardPeer[]
 }
 
-/** vpn.ipsec[]: a route-based IKEv2 site-to-site connection (ADR-0042). */
+/** vpn.ipsec[]: a route-based IKEv2 site-to-site connection (ADR-0077). */
 export interface IPsecConnection {
   name: string
   disabled?: boolean
@@ -281,6 +281,32 @@ export interface IPsecConnection {
   esp_proposal?: string
   /** ipsecN */
   interface?: string
+}
+
+/** vpn.ipsec_remote_access.users[]: an EAP-MSCHAPv2 user (ADR-0077). */
+export interface VPNUser {
+  name: string
+  /** secret:// reference */
+  password: string
+  disabled?: boolean
+}
+
+/** vpn.ipsec_remote_access: the IKEv2 server for the clients built into Windows, macOS, iOS
+ * and Android (DP-19, ADR-0077). */
+export interface IPsecRemoteAccess {
+  disabled?: boolean
+  /** ipsecN */
+  interface: string
+  /** DNS name or IP the clients connect to; the server certificate is issued for it. */
+  server_name: string
+  local_addr?: string
+  pool: string
+  dns?: string[]
+  /** Split tunnel; empty: all traffic. */
+  networks?: string[]
+  users: VPNUser[]
+  ike_proposal?: string
+  esp_proposal?: string
 }
 
 /** security.capture_profiles[] (CAP-01, ADR-0060). */
@@ -299,7 +325,11 @@ export interface ApplianceConfig {
   system: { hostname: string; [k: string]: unknown }
   network: Network
   policy?: Policy
-  vpn?: { wireguard?: WireGuardInterface[]; ipsec?: IPsecConnection[] }
+  vpn?: {
+    wireguard?: WireGuardInterface[]
+    ipsec?: IPsecConnection[]
+    ipsec_remote_access?: IPsecRemoteAccess
+  }
   security?: {
     ips_profiles?: IPSProfile[]
     feeds?: Feed[]

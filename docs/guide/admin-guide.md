@@ -708,7 +708,7 @@ client's tunnel address.
 
 1. **Add IPsec connection** and fill in:
    - a name;
-   - the other firewall's public address;
+   - the other firewall's public address or DNS name;
    - your local network and their network (for example 10.1.0.0/24 and 192.168.60.0/24).
 
    Keep the generated pre-shared key, or enter one agreed with the other side.
@@ -723,14 +723,46 @@ client's tunnel address.
 4. The *State* column shows **connected** once the tunnel is up. The appliance starts the
    connection itself and retries while the other side is unreachable.
 
-Current IPsec limits:
+To use other algorithms, enter IKE and ESP proposals in strongSwan's notation, for example
+`aes256gcm16-prfsha384-ecp384` for IKE and `aes256gcm16-ecp384` for ESP with PFS. Elliptic-curve
+groups (ECP-256, ECP-384, Curve25519) and PFS are accepted. MODP-1024 and smaller groups are
+refused as weak. ESP is limited to what the data plane carries: AES-GCM, AES-CBC or AES-CTR
+with SHA-1/SHA-2, and ChaCha20-Poly1305.
 
-- pre-shared keys only;
-- one network per side (for more, use "all" on both sides and add static routes through the
-  tunnel);
-- the peer must have a fixed IP address;
-- elliptic-curve DH groups and PFS are not available. Choose MODP-3072, or MODP-2048 or
-  MODP-4096, on the other side.
+Current IPsec site-to-site limits:
+
+- pre-shared keys only (certificates come later);
+- one network per side in the page (for more, use "all" on both sides and add static routes
+  through the tunnel).
+
+**IPsec remote access (built-in VPN clients).** Laptops and phones can connect with the IKEv2
+client built into Windows, macOS, iOS and Android, with a user name and password and no app to
+install:
+
+1. Under **IPsec remote access**, choose **Set up remote access** and fill in:
+   - the **server name**: the DNS name or public IP address users will type. The appliance's
+     certificate is issued for exactly this name;
+   - the **client addresses**: a network not used anywhere else (10.97.0.0/24 is proposed);
+   - the **DNS servers** given to clients;
+   - the **networks through the tunnel**: empty sends all of the clients' traffic through the
+     appliance, or list your networks for a split tunnel;
+   - the **first user**.
+2. A password is generated for the user and shown once. Give it to the user, then commit.
+3. The clients' tunnel interface (ipsec1, …) joins the vpn zone. Add rules from vpn to the
+   zones remote users may reach, and to the Internet for all-traffic clients (the page warns
+   when that rule is missing).
+4. **Download CA certificate** and install it on each device as a trusted root. The page's
+   "Setting up a client" section gives the steps for each system. Windows needs one PowerShell
+   command after the VPN is added, because by default it offers only weak Diffie-Hellman groups,
+   which the appliance refuses. The command is given on the page.
+
+Users are added, disabled, given a new password, disconnected or deleted from the same card.
+Connected users show their tunnel address, where they connect from, and since when. A disabled
+user cannot connect. Disconnect closes the user's current session, and the client may connect
+again.
+
+The four built-in clients are tested against the appliance's settings with strongSwan as the
+client. The native clients themselves are still to be confirmed on the test lab (unverified).
 
 ![VPN tunnels and IPsec connections](img/28-vpn.png)
 
@@ -1479,8 +1511,9 @@ Known limits of this release, with work planned:
   is filled in from the session history, so it appears about two minutes after the connection.
 - **IPv4 only** for application identification, application blocking and attack inspection.
   IPv6 traffic is routed and filtered by the firewall rules but not inspected.
-- **VPN**: IPsec site-to-site with pre-shared keys (see 6.4 for its limits); no IPsec remote
-  access (use WireGuard). VPN peers are entered as IP addresses, not DNS names.
+- **VPN**: IPsec site-to-site with pre-shared keys (see 6.4 for its limits). IPsec remote access
+  authenticates users by password (EAP-MSCHAPv2) against the users on the VPN page; RADIUS and
+  certificates come later. WireGuard peers are entered as IP addresses, not DNS names.
 - **Bonds** (LACP, active-backup, static) are tested with the data plane but not yet against a
   physical switch. **Bridges** do not run the spanning tree protocol, and traffic between two
   ports of one bridge is not filtered.

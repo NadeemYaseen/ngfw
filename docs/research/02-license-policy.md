@@ -45,7 +45,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | libnuma (numactl) | 2.0.x (Debian's) | LGPL-2.1-only | dynamic link from Suricata's DPDK build (inside the GPL process) | approved (dynamic) |
 | libdaq (for optional Snort path) | 3.x | GPL-2.0 | not shipped in v1 | deferred |
 | Zeek | 7.x | BSD-3-Clause | separate process, optional | approved (Phase 3) |
-| strongSwan | 6.x | GPL-2.0-or-later | separate process; vpp-sswan plugin (Apache, in VPP tree) | approved (process boundary); not shipped since ADR-0042 (VPP IKEv2 negotiates IPsec) |
+| strongSwan | 6.x | GPL-2.0-or-later | separate process; vpp-sswan plugin (Apache, in VPP tree) | approved (process boundary); shipped again since ADR-0077: charon-systemd negotiates all IKEv2, ESP stays in VPP (stock Debian packages, no plugin of ours) |
 | FRR | 10.x | GPL-2.0-or-later | separate process via linux-cp; configured via vtysh/northbound | approved (process boundary) |
 | pppd (Debian `ppp`) | 2.5.x | BSD-style and GPL-2.0-or-later (per file; the PPPoE plugin is GPL) | separate process in the data-plane namespace for the PPPoE WAN client (DP-13, ADR-0051); configured by the agent through its options file and ip-up/ip-down hooks; never linked | approved (process boundary) |
 | rp-pppoe `pppoe-server` (Debian `pppoe`) | 4.x | GPL-2.0-or-later | test tooling only: the PPPoE access concentrator in the lab and the dev VPP container | approved (not shipped) |
@@ -97,6 +97,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | sirupsen/logrus | 1.10.x | MIT | required by govpp for its internal logging; agent itself uses log/slog | approved (transitive) |
 | beorn7/perks, cespare/xxhash, prometheus/{client_model,common,procfs}, munnerz/goautoneg, golang.org/x/sys, google.golang.org/protobuf | indirect via client_golang | MIT / MIT / Apache-2.0 / BSD-3 / BSD-3 / BSD-3 | indirect Go deps | approved |
 | fsnotify/fsnotify, ftrvxmtrx/fd, kylelemons/godebug, lunixbochs/struc | indirect via govpp | BSD-3 / MIT / Apache-2.0 / MIT | indirect Go deps | approved |
+| strongswan/govici | 0.8.2 | MIT | VICI client: the agent configures charon and reads its SAs (DP-19, ADR-0077); maintained by the strongSwan project; pure Go, no cgo | approved |
 | vishvananda/netlink | 1.3.1 | Apache-2.0 | route netlink in the data-plane namespace: the agent mirrors its routes there for the appliance's own traffic (DP-14, ADR-0026 addendum 2026-12-04); used by Docker, Kubernetes and CNI | approved |
 | vishvananda/netns | 0.0.5 | Apache-2.0 | namespace handles for vishvananda/netlink (indirect) | approved |
 | golang.org/x/crypto | 0.59.0 | BSD-3-Clause | Argon2id password hashing and bcrypt verification for local API accounts (AGT-06) | approved |

@@ -145,13 +145,13 @@ func compileNAT(c *fwCompiler) {
 			}
 			nat.Statics[fmt.Sprintf("%snat:id:%s", TagPrefix, n)] = StaticMapping{External: i.WGSource, Proto: protoUDP, ExternalPort: i.WGPort, Identity: true}
 		}
-		// IKE (UDP 500) and NAT-T (UDP 4500) on each IPsec tunnel source.
-		for _, p := range st.IKE {
-			if !p.Local.Is4() {
+		// IKE (UDP 500) and NAT-T (UDP 4500) on each address charon listens on (ADR-0077).
+		for _, a := range st.IPsec.Sources() {
+			if !a.Is4() {
 				continue
 			}
 			for _, port := range []uint16{500, 4500} {
-				nat.Statics[fmt.Sprintf("%snat:id:ike:%s:%d", TagPrefix, p.Local, port)] = StaticMapping{External: p.Local, Proto: protoUDP, ExternalPort: port, Identity: true}
+				nat.Statics[fmt.Sprintf("%snat:id:ike:%s:%d", TagPrefix, a, port)] = StaticMapping{External: a, Proto: protoUDP, ExternalPort: port, Identity: true}
 			}
 		}
 		// BGP (TCP 179) on the outside addresses: a peer's connection to the appliance otherwise

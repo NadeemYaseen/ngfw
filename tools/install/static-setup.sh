@@ -63,6 +63,24 @@ Restart=always
 RestartSec=5
 UNIT
 disable gencore-pppoe
+# IPsec (ADR-0077): charon negotiates IKEv2 in the data-plane namespace and the agent copies the
+# SAs into VPP. The agent configures charon over VICI and starts the unit when IPsec is
+# configured; Debian's swanctl calls would unload the agent's connections, so they are removed.
+install -d /etc/strongswan.d
+install -m 0644 "$src/strongswan-gencore.conf" /etc/strongswan.d/zz-gencore.conf
+mkdir -p /etc/systemd/system/strongswan.service.d
+cat > /etc/systemd/system/strongswan.service.d/10-gencore-netns.conf <<'UNIT'
+[Unit]
+After=vpp.service
+
+[Service]
+NetworkNamespacePath=/run/netns/dataplane
+ExecStartPost=
+ExecReload=
+Restart=always
+RestartSec=2
+UNIT
+disable strongswan
 # FRR starts only the daemons /etc/frr/daemons enables: BGP, OSPF and BFD.
 sed -i -e 's/^bgpd=no/bgpd=yes/' -e 's/^ospfd=no/ospfd=yes/' -e 's/^bfdd=no/bfdd=yes/' /etc/frr/daemons
 # Debian's AppArmor profile confines kea-dhcp4; the agent checks a rendered configuration

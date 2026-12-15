@@ -99,18 +99,40 @@ func (s *Server) handleDenyLog(_ http.ResponseWriter, r *http.Request, _ *Princi
 	return st, nil
 }
 
-// VPNStatus is the live state of the tunnels (ADR-0040, ADR-0042).
+// VPNStatus is the live state of the tunnels (ADR-0040, ADR-0077).
 type VPNStatus struct {
 	IPsec     []IPsecConnStatus `json:"ipsec"`
 	WireGuard []WGPeerStatus    `json:"wireguard"`
-	At        time.Time         `json:"at"`
+	// IPsecClients are the remote-access users connected now (vpn.ipsec_remote_access).
+	IPsecClients []IPsecClient `json:"ipsec_clients"`
+	// IPsecProblems are why IPsec connections cannot be up (strongSwan not running, an SA the
+	// data plane cannot carry).
+	IPsecProblems []string  `json:"ipsec_problems"`
+	At            time.Time `json:"at"`
 }
 
-// IPsecConnStatus is one IPsec connection.
+// IPsecConnStatus is one site-to-site IPsec connection.
 type IPsecConnStatus struct {
 	Name      string `json:"name"`
 	Interface string `json:"interface"`
-	Up        bool   `json:"up" jsonschema:"description=An IKE SA is established"`
+	Up        bool   `json:"up" jsonschema:"description=An IKE SA and its child SA are established and carried by the data plane"`
+	State     string `json:"state" jsonschema:"description=strongSwan's state of the connection: INSTALLED (up)\\, IKE-CONNECTING or down"`
+	Remote    string `json:"remote,omitempty" jsonschema:"description=The peer's address in use"`
+	// EstablishedSeconds is the age of the IKE SA.
+	EstablishedSeconds int64 `json:"established_seconds,omitempty"`
+}
+
+// IPsecClient is one connected remote-access user.
+type IPsecClient struct {
+	User               string `json:"user"`
+	Address            string `json:"address" jsonschema:"description=The address the client was given from the pool"`
+	Remote             string `json:"remote" jsonschema:"description=Where the client connects from"`
+	EstablishedSeconds int64  `json:"established_seconds"`
+}
+
+// IPsecCA is the certificate remote-access clients trust (ADR-0077 §5).
+type IPsecCA struct {
+	PEM string `json:"pem"`
 }
 
 // WGPeerStatus is one WireGuard peer.
@@ -133,6 +155,37 @@ func (s *Server) handleVPNStatus(_ http.ResponseWriter, r *http.Request, _ *Prin
 		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%s", err.Error())
 	}
 	return st, nil
+}
+
+func (s *Server) handleIPsecCA(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
+	if s.opts.IPsec == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "IPsec is not managed by this agent")
+	}
+	pem, err := s.opts.IPsec.CA()
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "vpn.ca_unavailable", "%s", err.Error())
+	}
+	return IPsecCA{PEM: pem}, nil
+}
+
+func (s *Server) handleIPsecDisconnect(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.IPsec == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "IPsec is not managed by this agent")
+	}
+	user := r.PathValue("user")
+	auditDetail(r, "user", user)
+	if err := s.opts.IPsec.Disconnect(r.Context(), user); err != nil {
+		return nil, errf(http.StatusConflict, "vpn.disconnect", "%s", err.Error())
+	}
+	return nil, nil
+}
+
+// IPsecControl manages the IPsec engine (ADR-0077).
+type IPsecControl interface {
+	// CA returns the remote-access CA certificate (PEM), creating it on first use.
+	CA() (string, error)
+	// Disconnect closes a remote-access user's sessions.
+	Disconnect(ctx context.Context, user string) error
 }
 
 // Inspection is the live state of IDS/IPS inspection through VPP gsteer (ADR-0035).

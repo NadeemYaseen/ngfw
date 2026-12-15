@@ -116,6 +116,8 @@ type Renderer struct {
 	wanHostRules []hostroute.Rule
 	// ra are the router advertisements of the configuration last applied (ADR-0074).
 	ra atomic.Pointer[[]radv.Interface]
+	// ipsec is the IPsec plan of the configuration last applied (ADR-0077).
+	ipsec atomic.Pointer[IPsecPlan]
 
 	opsTotal    prometheus.Counter
 	driftTotal  prometheus.Counter
@@ -302,8 +304,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.syncHostRoutes(append(HostRoutes(cur), wr...), wrules)
 			infos := wanInfos(want, len(want.WAN.Links) > 0)
 			r.wan.Store(&infos)
-			ra := want.Clone().RA
-			r.ra.Store(&ra)
+			wc := want.Clone()
+			r.ra.Store(&wc.RA)
+			r.ipsec.Store(&wc.IPsec)
 			return ops, nil
 		}
 		if pass == 0 {
@@ -448,6 +451,15 @@ func (r *Renderer) RouterAdverts() []radv.Interface {
 		return *p
 	}
 	return nil
+}
+
+// IPsec returns the IPsec plan of the configuration last converged (ADR-0077): the ipsec
+// service loads it into charon.
+func (r *Renderer) IPsec() IPsecPlan {
+	if p := r.ipsec.Load(); p != nil {
+		return p.clone()
+	}
+	return IPsecPlan{}
 }
 
 // ActiveSchedules returns the active schedules of the running configuration at now (see the

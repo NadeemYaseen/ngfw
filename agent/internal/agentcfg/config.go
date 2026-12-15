@@ -160,6 +160,8 @@ type Dataplane struct {
 	// NetnsPath is where the agent opens that namespace (default /run/netns/<netns>); set it when
 	// VPP runs in a container whose /run/netns the agent sees elsewhere.
 	NetnsPath string `json:"netns_path,omitempty"`
+	// CharonSocket is strongSwan's VICI socket (default /run/charon.vici, ADR-0077).
+	CharonSocket string `json:"charon_socket,omitempty"`
 	// Flows exports VPP flowprobe records to the agent's IPFIX collector (ADR-0029).
 	Flows DataplaneFlows `json:"flows"`
 	// IPS is how gsteer reaches Suricata (ADR-0035, IDS-03).
@@ -251,7 +253,7 @@ func Default() Config {
 			Correlate:        true,
 		},
 		Renderers: Renderers{Root: "/", Strict: true},
-		Dataplane: Dataplane{DriftInterval: Duration(time.Minute), Netns: "dataplane",
+		Dataplane: Dataplane{DriftInterval: Duration(time.Minute), Netns: "dataplane", CharonSocket: "/run/charon.vici",
 			Flows: DataplaneFlows{Active: Duration(time.Minute), Passive: Duration(5 * time.Minute)}},
 		Updates: Updates{
 			SeedRoot:       "/usr/share/gencore/tuf/root.json",

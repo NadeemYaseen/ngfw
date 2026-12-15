@@ -1012,6 +1012,68 @@
         "remote_addr"
       ]
     },
+    "IPsecRemoteAccess": {
+      "properties": {
+        "disabled": {
+          "type": "boolean"
+        },
+        "interface": {
+          "type": "string",
+          "pattern": "^ipsec[0-9]{1,4}$",
+          "description": "Tunnel interface of the clients (zones and rules name it)"
+        },
+        "server_name": {
+          "type": "string",
+          "description": "DNS name or IP address the clients connect to; the server certificate is issued for it"
+        },
+        "local_addr": {
+          "type": "string",
+          "description": "Local address IKE listens on; default: the address of the default route's interface"
+        },
+        "pool": {
+          "type": "string",
+          "description": "IPv4 prefix the client addresses are taken from"
+        },
+        "dns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 2,
+          "description": "DNS servers given to the clients"
+        },
+        "networks": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Networks reached through the tunnel (split tunnel); empty: all traffic"
+        },
+        "users": {
+          "items": {
+            "$ref": "#/$defs/VPNUser"
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "ike_proposal": {
+          "type": "string",
+          "description": "IKE proposals (strongSwan syntax); default: proposals the built-in clients accept"
+        },
+        "esp_proposal": {
+          "type": "string",
+          "description": "ESP proposals (strongSwan syntax)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "interface",
+        "server_name",
+        "pool",
+        "users"
+      ]
+    },
     "Identity": {
       "properties": {
         "radius_accounting": {
@@ -2386,6 +2448,9 @@
           },
           "type": "array"
         },
+        "ipsec_remote_access": {
+          "$ref": "#/$defs/IPsecRemoteAccess"
+        },
         "wireguard": {
           "items": {
             "$ref": "#/$defs/WireGuardInterface"
@@ -2395,6 +2460,27 @@
       },
       "additionalProperties": false,
       "type": "object"
+    },
+    "VPNUser": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._@-]{1,64}$"
+        },
+        "password": {
+          "type": "string",
+          "description": "secret:// reference"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "password"
+      ]
     },
     "VRF": {
       "properties": {

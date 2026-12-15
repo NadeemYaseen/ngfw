@@ -4,6 +4,15 @@
 
 ### What is new and fixed
 
+- **IPsec remote access with the built-in VPN clients** (Network › VPN › IPsec remote access):
+  Windows, macOS, iOS and Android connect by IKEv2 with a user name and password, no app
+  needed. It provides an address pool, DNS servers, a full or split tunnel, users with
+  generated passwords, a CA certificate to download, and connected users with Disconnect. IKE
+  now runs in strongSwan, and the data plane still carries the encrypted traffic.
+- **IPsec site-to-site:** elliptic-curve groups and PFS are accepted, the peer may be given as
+  a DNS name, and the appliance answers a peer that connects first as well as connecting
+  itself. Connections from 0.0.2 keep their configuration: when the upgraded appliance
+  starts, the old tunnel is replaced by the new one and the connection is negotiated again.
 - **Fixed: the installer refused to run again after its reboot ("at least 4 CPU cores are
   needed (found 2)").** The reboot isolates the data plane's CPUs, and the installer then counted
   only the remaining ones. Running it again (to repair, or after it stopped for the reboot) and
