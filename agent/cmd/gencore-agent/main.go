@@ -52,6 +52,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/fqdn"
 	"github.com/gencore/ngfw/agent/internal/health"
+	"github.com/gencore/ngfw/agent/internal/hostident"
 	"github.com/gencore/ngfw/agent/internal/hostroute"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
@@ -234,7 +235,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		ruleMgr = rules.New(rules.Options{RulesDir: filepath.Join(cfg.Renderers.Root, "/var/lib/gencore/suricata/rules"), CacheDir: filepath.Join(cfg.DataDir, "rulesets"),
 			SuricataConfig: filepath.Join(cfg.Renderers.Root, "/etc/gencore/suricata/suricata.yaml"), Runner: render.ExecRunner{}, Logger: log,
 			ValidateArgs: render.Suricata{AlertDir: alertSpoolDir(cfg)}.ValidateSet(), CommandSocket: render.SuricataCommandSocket})
-		applier = configstore.Chain{pipeline, ruleMgr}
+		// The host's hostname and time zone follow the configuration (ENG-06, ADR-0076).
+		applier = configstore.Chain{hostident.Applier{Run: hostident.Exec, Logger: log}, pipeline, ruleMgr}
 	} else {
 		log.Warn("engine renderers disabled (renderers.enabled=false): commits are stored but not applied to engines")
 	}

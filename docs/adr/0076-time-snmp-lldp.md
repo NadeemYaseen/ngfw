@@ -56,3 +56,12 @@ ENG-06 also asks for decisions on SNMP and LLDP.
 - `system.hostname` and `system.timezone` are still applied only by the installer; applying
   them on commit (hostnamectl, timedatectl) is a follow-up in ENG-06.
 - ENG-06 stays `doing`: SNMP, LLDP, hostname and time zone left.
+
+## Addendum 2026-12-15: hostname and time zone
+
+`system.hostname` and `system.timezone` are applied on commit by an applier ahead of the engine
+pipeline (`agent/internal/hostident`): it reads the host's values (`hostnamectl hostname`,
+`timedatectl show -p Timezone --value`) and sets only what differs. Values are checked against
+a hostname and a zone-name pattern before they reach a command line. A host without the tools
+(a container) logs a warning instead of failing the commit. hostnamed and timedated do the
+change, over D-Bus; the agent's unit is not sandboxed against it.
