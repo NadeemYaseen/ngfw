@@ -38,7 +38,9 @@ func TestLiveHostRoutes(t *testing.T) {
 	})
 	ns := liveNetns(t)
 	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}, Dataplane: func() (Dataplane, error) { return vpp, nil },
-		HostRoutes: func(want []hostroute.Route) error { return hostroute.SyncNetns(ns, want) }})
+		HostRoutes: func(want []hostroute.Route, rules []hostroute.Rule) error {
+			return hostroute.SyncNetns(ns, want, rules)
+		}})
 	cfg := func(withRoute bool) *appconfig.Config {
 		c := &appconfig.Config{}
 		c.Network.Interfaces = []appconfig.Interface{

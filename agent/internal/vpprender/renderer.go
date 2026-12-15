@@ -73,8 +73,9 @@ type Options struct {
 	Logins func() map[netip.Addr]string
 	// HostRoutes mirrors routes into the data-plane namespace's kernel table for the appliance's
 	// own traffic (DP-14; hostroute.SyncNetns); nil: not mirrored. Its failure does not fail the
-	// reconcile: it is reported in Status and retried on the next resync.
-	HostRoutes func(want []hostroute.Route) error
+	// reconcile: it is reported in Status and retried on the next resync. rules are the
+	// multi-WAN links' source rules (ADR-0073 §2).
+	HostRoutes func(want []hostroute.Route, rules []hostroute.Rule) error
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -107,6 +108,10 @@ type Renderer struct {
 	noCapture atomic.Bool   // warned that capture is configured but gdpi cannot capture
 	gsteer    atomic.Int32  // VPP had gsteer at the last reconcile: 0 not known yet, 1 no, 2 yes
 	capGen    atomic.Uint64 // incremented whenever the IDS capture TAPs are (re)created
+	wan       atomic.Pointer[[]WANInfo]
+	// wanHost are the links' kernel routes and rules last mirrored (under mu).
+	wanHost      []hostroute.Route
+	wanHostRules []hostroute.Rule
 
 	opsTotal    prometheus.Counter
 	driftTotal  prometheus.Counter
@@ -285,11 +290,19 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			if len(ops) > 0 {
 				r.log.Info("data plane reconciled", "operations", len(ops), "passes", pass)
 			}
-			r.syncHostRoutes(HostRoutes(cur))
+			wr, wrules := wanHostRoutes(want)
+			r.wanHost, r.wanHostRules = wr, wrules
+			r.syncHostRoutes(append(HostRoutes(cur), wr...), wrules)
+			infos := wanInfos(want, len(want.WAN.Links) > 0)
+			r.wan.Store(&infos)
 			return ops, nil
 		}
 		if pass == 0 {
-			r.syncHostRoutes(keptHostRoutes(cur, want))
+			// The links' tables and rules that stay, before VPP changes (as keptHostRoutes).
+			wr, wrules := wanHostRoutes(want)
+			wr = slices.DeleteFunc(slices.Clone(r.wanHost), func(x hostroute.Route) bool { return !slices.Contains(wr, x) })
+			wrules = slices.DeleteFunc(slices.Clone(r.wanHostRules), func(x hostroute.Rule) bool { return !slices.Contains(wrules, x) })
+			r.syncHostRoutes(append(keptHostRoutes(cur, want), wr...), wrules)
 		}
 		if pass == len(settleDelays) {
 			detail := ""
@@ -319,12 +332,12 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 }
 
 // syncHostRoutes mirrors routes into the namespace's kernel (ADR-0026 addendum 2026-12-04).
-func (r *Renderer) syncHostRoutes(want []hostroute.Route) {
+func (r *Renderer) syncHostRoutes(want []hostroute.Route, rules []hostroute.Rule) {
 	if r.opts.HostRoutes == nil {
 		return
 	}
 	msg := ""
-	if err := r.opts.HostRoutes(want); err != nil {
+	if err := r.opts.HostRoutes(want, rules); err != nil {
 		msg = err.Error()
 	}
 	if msg != r.status.HostRoutesError && msg != "" {
@@ -408,6 +421,15 @@ func (r *Renderer) compileOptions() CompileOptions {
 		o.Learned = r.opts.Learned()
 	}
 	return o
+}
+
+// WANLinks are the multi-WAN links as last applied (ADR-0073), by name; nil before the first
+// reconcile.
+func (r *Renderer) WANLinks() []WANInfo {
+	if p := r.wan.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 // ActiveSchedules returns the active schedules of the running configuration at now (see the

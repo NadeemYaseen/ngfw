@@ -210,3 +210,44 @@ it.
 - **The namespace's kernel** holds one default route per metric (tier). Within a tier it keeps
   the heaviest link's route: the kernel refuses two routes of the same prefix and metric. A
   DHCP lease's own default route stays behind at metric 100.
+
+## Addendum 2026-12-11: step 3 (health monitor)
+
+- **Probes keep to their link through the kernel.** Each link with an address and a gateway
+  gets two things in the data-plane namespace, mirrored by the agent with its routing protocol
+  (247):
+  - a kernel table, with the default route via the link's gateway;
+  - a source rule `from <link address> lookup <table>` (priority 1000).
+
+  The kernel table has the **id of the link's VPP table**. linux-nl copies every kernel route
+  into the VPP table of the same id, creating the table if needed (checked on the dev VPP). So
+  a separate id would add a stray VPP table per link. With the same id, the copy lands in the
+  link's own table, below the agent's route: lcp-rt has the lower priority. Down links keep
+  their table and rule, so their probes see them recover. The rule has a second use: the
+  appliance's replies from a link's address (management, VPN on link 2) leave by that link.
+- **The prober** is a raw ICMP socket opened in the namespace (the agent runs as root). It is
+  bound to the link's interface and address and filtered to echo replies. Each link has its own
+  identifier.
+- **Judging** follows §2, with these details:
+  - a round is lost when no target answers;
+  - loss is counted per probe over the last 20 rounds, and needs a full window, so a link
+    whose second target stops answering goes down after 10 s at the defaults (50% > 40%);
+  - recovery counts rounds whose best round trip is within the latency limit;
+  - each change of state starts a new window.
+
+  A link starts **up**: the appliance does not hold traffic back at start-up until each link
+  has proven itself. A link without an address or gateway is not probed, and the renderer
+  keeps it down.
+- **A change** triggers the following, in order:
+  1. the event `wan.link_down` or `wan.link_up` on the event bus, carrying the link's status;
+  2. a re-render: gdpi's link and the main-table path follow;
+  3. on a failure, the removal of the dynamic NAT sessions that hold the link's address.
+
+  The order matters: sessions removed before gdpi moved the flows would be recreated on the
+  failed link. Links are reported with the "network" notifications. `GET
+  /api/v1/network/wan-links` shows each link as applied, with its health.
+- **Dev VPP:** the container now creates the `dataplane` namespace before VPP starts, as the
+  appliance does (OS-01). Before this, linux-nl listened in the container's own namespace,
+  and no kernel route reached the dev VPP. Running linux-nl exposed a VPP pppoe defect that
+  matters for PPPoE links: a redial kept the old session's rewrite on adjacencies a route held
+  (VPP patch 0007, `dataplane/patches/README.md`).

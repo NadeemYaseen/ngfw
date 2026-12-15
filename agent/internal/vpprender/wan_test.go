@@ -110,9 +110,21 @@ func TestWANReconcile(t *testing.T) {
 		}
 	}
 
+	// The kernel side and the monitor's view: only the fiber link has an address and a gateway.
+	if hr, rules := wanHostRoutes(want); len(hr) != 1 || hr[0].Table != fiber || hr[0].Dev != "eth2" || hr[0].Gateway.String() != "192.0.2.254" ||
+		len(rules) != 1 || rules[0] != (hostroute.Rule{Src: netip.MustParseAddr("192.0.2.1"), Table: fiber}) {
+		t.Fatalf("host routes before the lease: %v %v", hr, rules)
+	}
+	if ws := wanInfos(want, true); len(ws) != 2 || ws[0].Name != "cable" || ws[0].Source.IsValid() || ws[1].Weight != 3 || ws[1].Source.String() != "192.0.2.1" {
+		t.Fatalf("links before the lease: %+v", ws)
+	}
+
 	// The lease comes: the cable link gets its routes, its address joins the NAT pool, and is up.
 	lease(fake)
 	want, _ = wanApply(t, fake, cfg)
+	if hr, rules := wanHostRoutes(want); len(hr) != 2 || len(rules) != 2 || !slices.Contains(rules, hostroute.Rule{Src: netip.MustParseAddr("100.64.2.7"), Table: cable}) {
+		t.Fatalf("host routes after the lease: %v %v", hr, rules)
+	}
 	st, _ = fake.Dump(t.Context())
 	routes := map[RouteKey]Route{}
 	for k, r := range st.Routes {

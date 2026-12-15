@@ -89,6 +89,31 @@ describe('App shell (authenticated)', () => {
     expect(screen.getByRole('link', { name: /admin/ })).toHaveAttribute('href', '/system/account')
   })
 
+  it('shows the Internet links on the dashboard when multi-WAN is configured', async () => {
+    const link = (name: string, up: boolean) => ({
+      name,
+      interface: name,
+      weight: 1,
+      tier: 1,
+      up,
+      probing: true,
+      loss_percent: up ? 0 : 100,
+      latency_ms: up ? 10 : -1,
+      pinned: true,
+    })
+    mockApi({
+      ...authenticated,
+      'GET /api/v1/network/wan-links': () =>
+        json({ links: [link('fiber', true), link('lte', false)] }),
+    })
+    renderAt('/dashboard')
+    const tile = (await screen.findByText('Internet links')).closest(
+      '[role="group"]',
+    ) as HTMLElement
+    expect(within(tile).getByText('1 of 2 up')).toBeInTheDocument()
+    expect(within(tile).getByText('Down: lte')).toBeInTheDocument()
+  })
+
   it('navigates via the primary navigation and marks the active link', async () => {
     mockApi(authenticated)
     const user = userEvent.setup()

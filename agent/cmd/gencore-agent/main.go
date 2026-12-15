@@ -72,6 +72,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/agent/internal/vppmetrics"
 	"github.com/gencore/ngfw/agent/internal/vpprender"
+	"github.com/gencore/ngfw/agent/internal/wanmon"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/correlate"
 	"github.com/gencore/ngfw/pkg/enroll"
@@ -355,7 +356,11 @@ func run(args []string, stdout, stderr *os.File) int {
 	go publishVPPState(ctx, vpp, bus)
 
 	// E-mail notifications of a standalone appliance (AGT-12, ADR-0044).
-	notifier := setupNotifier(cfg, log, store, checks, firewallFor(dpLink, stats))
+	var wanStatus func() []wanmon.Status
+	if dpLink != nil {
+		wanStatus = dpLink.wan.Status
+	}
+	notifier := setupNotifier(cfg, log, store, checks, firewallFor(dpLink, stats), wanStatus)
 	go notifier.Run(ctx)
 
 	if !cfg.Telemetry.Disabled {
@@ -404,7 +409,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -484,7 +489,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -537,6 +542,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Resources:       sysinfo.New(sysinfo.Options{Paths: []string{"/", cfg.DataDir, "/var/lib/clickhouse", "/var/log"}}).Read,
 		Routing:         routingFor(cfg),
 		PPPoE:           pppoeStatusFor(store, sessions),
+		WANLinks:        wanLinks,
 		Bonds:           bondsFor(firewall),
 		Links:           linksFor(firewall),
 		Shapers:         shapersFor(firewall),
@@ -869,6 +875,7 @@ func (f firewallSource) CloseConnection(ctx context.Context, k api.ConnectionKey
 // collected on the export link, interface indexes resolved to names, and duplicates dropped.
 type dataplaneLink struct {
 	r       *vpprender.Renderer
+	wan     *wanmon.Monitor
 	current *atomic.Pointer[vpprender.GoVPP]
 	netns   string // path the agent opens
 	flows   bool
@@ -898,8 +905,13 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	// Routes FRR learned (BGP, OSPF) place their prefixes in zones (ADR-0048).
 	routes := learned.New(cfg.Dataplane.Netns)
 	devices := deviceTracker(log, current)
-	r := vpprender.New(vpprender.Options{
-		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, MAC: devices.Lookup, Geo: countries,
+	// Multi-WAN links' health (DP-18, ADR-0073 §2): probed through each link; a change re-renders
+	// the links.
+	var r *vpprender.Renderer
+	wan := wanMonitor(cfg, log, bus, current, func() *vpprender.Renderer { return r })
+	r = vpprender.New(vpprender.Options{
+		WANHealth: wan.Healthy,
+		Ports:     ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, MAC: devices.Lookup, Geo: countries,
 		Learned: routes.Routes, Users: logins.Addresses,
 		// Per-user bandwidth budgets follow the logins (ADR-0057).
 		Logins: func() map[netip.Addr]string {
@@ -914,8 +926,10 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			return vpprender.PPPoESession{ID: s.ID, PeerMAC: s.PeerMAC, Local: s.Local, Peer: s.Peer}, ok
 		},
 		// Routes for the appliance's own traffic (DP-14, ADR-0026 addendum 2026-12-04).
-		HostRoutes: func(want []hostroute.Route) error { return hostroute.SyncNetns(netnsPath(cfg), want) },
-		Flows:      vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
+		HostRoutes: func(want []hostroute.Route, rules []hostroute.Rule) error {
+			return hostroute.SyncNetns(netnsPath(cfg), want, rules)
+		},
+		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {
 				return g, nil
@@ -1129,7 +1143,62 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	if reg != nil {
 		reg.MustRegister(inspectionCollector{current: current})
 	}
-	return &dataplaneLink{r: r, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+	go wan.Run(context.Background())
+	return &dataplaneLink{r: r, wan: wan, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+}
+
+// wanMonitor probes the multi-WAN links the renderer last applied (ADR-0073 §2). A link going
+// down or up is an event; the renderer then moves the link's traffic, and on a failure the
+// NAT sessions holding the link's address are removed, so their flows continue on another
+// link with that link's address.
+func wanMonitor(cfg agentcfg.Config, log *slog.Logger, bus *events.Bus, current *atomic.Pointer[vpprender.GoVPP], renderer func() *vpprender.Renderer) *wanmon.Monitor {
+	ns := netnsPath(cfg)
+	return wanmon.New(wanmon.Options{Logger: log,
+		Links: func() []wanmon.Link {
+			r := renderer()
+			if r == nil {
+				return nil
+			}
+			var out []wanmon.Link
+			for _, w := range r.WANLinks() {
+				out = append(out, wanmon.Link{Name: w.Name, Dev: w.Interface, Source: w.Source, Gateway: w.Gateway, Monitor: w.Monitor})
+			}
+			return out
+		},
+		Prober: func(l wanmon.Link) (wanmon.Prober, error) { return wanmon.NewICMPProber(ns, l) },
+		OnChange: func(st wanmon.Status) {
+			typ := "wan.link_up"
+			if !st.Up {
+				typ = "wan.link_down"
+			}
+			bus.Publish(typ, st)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			r := renderer()
+			ops, err := r.Resync(ctx)
+			if err != nil {
+				log.Warn("moving traffic after a WAN link change failed", "link", st.Name, "up", st.Up, "err", err)
+				return
+			}
+			closed := 0
+			if g := current.Load(); g != nil && !st.Up {
+				var addr netip.Addr
+				for _, w := range r.WANLinks() {
+					if w.Name == st.Name {
+						addr = w.Source
+					}
+				}
+				if ss, err := g.NATSessions(ctx); err == nil && addr.IsValid() {
+					for _, s := range ss {
+						if s.Outside.Addr() == addr && !s.Static && g.CloseNATSession(ctx, s.Proto, s.Inside, s.Remote) == nil {
+							closed++
+						}
+					}
+				}
+			}
+			log.Info("WAN link change applied", "link", st.Name, "up", st.Up, "operations", len(ops), "nat_sessions_removed", closed)
+		},
+	})
 }
 
 // netnsPath is the data-plane namespace the agent opens.
@@ -1138,6 +1207,40 @@ func netnsPath(cfg agentcfg.Config) string {
 		return cfg.Dataplane.NetnsPath
 	}
 	return "/run/netns/" + cfg.Dataplane.Netns
+}
+
+// wanLinksFor reports the multi-WAN links: as applied, with their health (ADR-0073).
+func wanLinksFor(dp *dataplaneLink) func() api.WANLinksStatus {
+	if dp == nil {
+		return nil
+	}
+	return func() api.WANLinksStatus {
+		health := map[string]wanmon.Status{}
+		for _, st := range dp.wan.Status() {
+			health[st.Name] = st
+		}
+		out := api.WANLinksStatus{Links: []api.WANLinkState{}}
+		for _, w := range dp.r.WANLinks() {
+			l := api.WANLinkState{Name: w.Name, Interface: w.Interface, Weight: w.Weight, Tier: w.Tier, PolicyRoutes: w.Rules, Pinned: w.Pinned,
+				LossPercent: -1, LatencyMS: -1}
+			if w.Source.IsValid() {
+				l.Address = w.Source.String()
+			}
+			if w.Gateway.IsValid() {
+				l.Gateway = w.Gateway.String()
+			}
+			if h, ok := health[w.Name]; ok {
+				l.Up, l.Since, l.Probing, l.Reason, l.Targets, l.LossPercent, l.LatencyMS = h.Up, h.Since, h.Probing, h.Reason, h.Targets, h.LossPercent, h.LatencyMS
+			} else {
+				l.Up, l.Reason = true, "not probed yet"
+			}
+			if !w.Source.IsValid() || !w.Gateway.IsValid() {
+				l.Up, l.Reason = false, "no address or gateway yet"
+			}
+			out.Links = append(out.Links, l)
+		}
+		return out
+	}
 }
 
 // pppoeStatusFor reports the configured PPPoE interfaces with their live sessions.
@@ -2095,7 +2198,7 @@ func unmapAddr(s string) string {
 }
 
 // setupNotifier builds the e-mail notifier from the running configuration (AGT-12).
-func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, checks *health.Registry, fw api.FirewallSource) *notify.Notifier {
+func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, checks *health.Registry, fw api.FirewallSource, wan func() []wanmon.Status) *notify.Notifier {
 	var secret func(string) (string, error)
 	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
 		secret = sec.Resolve
@@ -2133,7 +2236,8 @@ func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Sto
 			}
 			return out, nil
 		}
-		// Network events: the link of each enabled port and bond, and each BGP session.
+		// Network events: the link of each enabled port and bond, each BGP session, and each
+		// multi-WAN link's health (ADR-0073 §2).
 		links, bgp := linksFor(fw), routingFor(cfg)
 		o.Network = func(ctx context.Context) ([]notify.NetState, error) {
 			c, _ := store.Running()
@@ -2171,6 +2275,11 @@ func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Sto
 						out = append(out, notify.NetState{Key: "bgp/" + p.Family + "/" + p.Address, Name: name,
 							Up: p.State == "Established", Detail: p.State})
 					}
+				}
+			}
+			if wan != nil {
+				for _, w := range wan() {
+					out = append(out, notify.NetState{Key: "wan/" + w.Name, Name: fmt.Sprintf("WAN link %q", w.Name), Up: w.Up, Detail: w.Reason})
 				}
 			}
 			return out, nil

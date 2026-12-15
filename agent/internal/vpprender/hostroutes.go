@@ -59,6 +59,30 @@ func HostRoutes(st *State) []hostroute.Route {
 	return hostroute.Sort(out)
 }
 
+// wanHostRoutes are each multi-WAN link's kernel table and source rule (ADR-0073 §2): a default
+// route by the link, in a table with the id of the link's VPP table, and a rule sending what
+// the namespace sends from the link's address there. Health probes leave by their link this
+// way, and so do the appliance's replies to connections that arrived on the link. linux-nl
+// copies the route into the VPP table of that id, below the agent's own route (lcp-rt has the
+// lower priority). Down links keep them, so the probes see the link recover.
+func wanHostRoutes(st *State) ([]hostroute.Route, []hostroute.Rule) {
+	var routes []hostroute.Route
+	var rules []hostroute.Rule
+	for _, w := range wanInfos(st, false) {
+		i, ok := st.Interfaces[w.Interface]
+		if !ok || !i.LCP || !w.Source.IsValid() || !w.Gateway.IsValid() {
+			continue
+		}
+		r := hostroute.Route{Table: w.Table, Prefix: netip.PrefixFrom(netip.IPv4Unspecified(), 0), Gateway: w.Gateway, Dev: w.Interface, Metric: 1}
+		if i.Kind == KindPPPoE {
+			r.Gateway = netip.Addr{} // through the session
+		}
+		routes = append(routes, r)
+		rules = append(rules, hostroute.Rule{Src: w.Source, Table: w.Table})
+	}
+	return routes, rules
+}
+
 // keptHostRoutes are the host routes of cur that want keeps: mirrored before VPP changes, so a
 // route leaves the kernel before it leaves VPP (linux-cp copies kernel routes back into VPP).
 func keptHostRoutes(cur, want *State) []hostroute.Route {

@@ -161,6 +161,45 @@ func (s *Server) handleResources(_ http.ResponseWriter, _ *http.Request, _ *Prin
 	return s.opts.Resources()
 }
 
+// WANLinksStatus is the state of the multi-WAN links (DP-18, ADR-0073).
+type WANLinksStatus struct {
+	Links []WANLinkState `json:"links"`
+}
+
+// WANLinkState is one configured link: as applied, and its health.
+type WANLinkState struct {
+	Name      string `json:"name"`
+	Interface string `json:"interface"`
+	// Address and Gateway are empty while the link has none (a DHCP link before its lease).
+	Address string `json:"address,omitempty"`
+	Gateway string `json:"gateway,omitempty"`
+	Weight  int    `json:"weight"`
+	Tier    int    `json:"tier"`
+	// Up: healthy, and the link carries traffic. A link without an address or gateway is down.
+	Up    bool      `json:"up"`
+	Since time.Time `json:"since,omitzero"`
+	// Probing: the health checks run (the link has an address and a gateway).
+	Probing bool `json:"probing"`
+	// Reason is why the link is down or not probed.
+	Reason  string   `json:"reason,omitempty"`
+	Targets []string `json:"targets,omitempty"`
+	// LossPercent and LatencyMS are over the last 20 probe rounds (-1: not known).
+	LossPercent int `json:"loss_percent"`
+	LatencyMS   int `json:"latency_ms"`
+	// PolicyRoutes are the IDs of the policy routes (wan_rules) that send connections to the link.
+	PolicyRoutes []string `json:"policy_routes,omitempty"`
+	// Pinned: connections are pinned to the link (gdpi); false: plain routes share traffic
+	// (DPI off or gdpi missing, ADR-0073 §1).
+	Pinned bool `json:"pinned"`
+}
+
+func (s *Server) handleWANLinks(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
+	if s.opts.WANLinks == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not managed by this agent")
+	}
+	return s.opts.WANLinks(), nil
+}
+
 // PPPoEStatus is the state of the PPPoE WAN client (DP-13, ADR-0051).
 type PPPoEStatus struct {
 	Interfaces []PPPoEInterface `json:"interfaces"`

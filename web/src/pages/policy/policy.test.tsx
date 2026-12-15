@@ -855,3 +855,57 @@ describe('Policy pages', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 })
+
+describe('Policy routes', () => {
+  const withLinks = {
+    network: {
+      ...network,
+      multi_wan: {
+        links: [
+          { name: 'fiber', interface: 'wan0', gateway: '203.0.113.1' },
+          { name: 'lte', interface: 'dmz0', gateway: '198.51.100.254', tier: 2 },
+        ],
+      },
+    },
+  }
+
+  it('asks for links first', async () => {
+    setup()
+    renderAt('/policy/wan-routes')
+    expect(await screen.findByText(/Add the links first/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add policy route' })).not.toBeInTheDocument()
+  })
+
+  it('sends a network by a link, without fallback', async () => {
+    const patches = setup(true, true, withLinks)
+    const user = userEvent.setup()
+    renderAt('/policy/wan-routes')
+    await user.click(await screen.findByRole('button', { name: 'Add policy route' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'lan web by lte')
+    await user.click(
+      within(within(dialog).getByRole('group', { name: 'Source' })).getByLabelText('lan-net'),
+    )
+    await user.click(within(dialog).getByLabelText('https'))
+    await user.selectOptions(within(dialog).getByLabelText('Link'), 'lte')
+    await user.selectOptions(within(dialog).getByLabelText('While the link is down'), 'none')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    const [op] = patches[0] as Array<{
+      op: string
+      path: string
+      value: Array<Record<string, unknown>>
+    }>
+    expect(op.op).toBe('add')
+    expect(op.path).toBe('/policy/wan_rules')
+    expect(op.value[0]).toMatchObject({
+      name: 'lan web by lte',
+      enabled: true,
+      src: ['lan-net'],
+      services: ['https'],
+      link: 'lte',
+      fallback: 'none',
+    })
+    expect(op.value[0].id).toMatch(/^[0-9a-f-]{36}$/)
+  })
+})

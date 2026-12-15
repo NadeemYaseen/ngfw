@@ -79,7 +79,7 @@ type System struct {
 type Notifications struct {
 	Email *EmailNotifications `json:"email,omitempty"`
 	// Events selects what is mailed; empty means all of them.
-	Events []string `json:"events,omitempty" jsonschema:"description=health (readiness checks fail or recover)\\, vpn (IPsec connections go down or up)\\, ids (critical IDS alerts)\\, network (a data port loses its link or a BGP session goes down); empty = all"`
+	Events []string `json:"events,omitempty" jsonschema:"description=health (readiness checks fail or recover)\\, vpn (IPsec connections go down or up)\\, ids (critical IDS alerts)\\, network (a data port loses its link\\, or a BGP session or a multi-WAN link goes down); empty = all"`
 	// IDSSeverity mails IDS alerts of this Suricata severity or more severe (1 = critical only).
 	IDSSeverity int `json:"ids_severity,omitempty" jsonschema:"minimum=1,maximum=3,default=1"`
 }

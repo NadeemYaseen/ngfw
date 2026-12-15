@@ -67,7 +67,7 @@ func TestHostRoutesOrder(t *testing.T) {
 	var calls []call
 	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil },
 		PPPoE: pppoeSession(7),
-		HostRoutes: func(want []hostroute.Route) error {
+		HostRoutes: func(want []hostroute.Route, _ []hostroute.Rule) error {
 			calls = append(calls, call{slices.ContainsFunc(want, func(r hostroute.Route) bool { return r.Prefix == partner }), inVPP()})
 			return nil
 		}})

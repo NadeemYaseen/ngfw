@@ -110,6 +110,8 @@ type Options struct {
 	Routing func(ctx context.Context) (*routestate.Status, error)
 	// PPPoE reports the PPPoE WAN client (ADR-0051); nil: unavailable.
 	PPPoE func() PPPoEStatus
+	// WANLinks reports the multi-WAN links (ADR-0073); nil: unavailable.
+	WANLinks func() WANLinksStatus
 	// Resources reports host resources (uptime, load, memory, disks); nil: unavailable.
 	Resources func() (*sysinfo.Resources, error)
 	// Diagnostics runs ping, traceroute and packet capture in the data plane (nil: unavailable).

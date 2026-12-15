@@ -300,9 +300,9 @@ type WANRule struct {
 	Services []string `json:"services,omitempty" jsonschema:"description=Service object names; empty means any"`
 	Users    []string `json:"users,omitempty" jsonschema:"description=User or group identities: their logged-in devices; empty means any user"`
 	// Link is the name of a network.multi_wan link.
-	Link     string      `json:"link" jsonschema:"required,minLength=1,description=The link the connections take"`
-	Fallback WANFallback `json:"fallback,omitempty" jsonschema:"enum=other_links,enum=none,default=other_links,description=While the link is down: use the other links\\, or drop the connections"`
-	Description string   `json:"description,omitempty"`
+	Link        string      `json:"link" jsonschema:"required,minLength=1,description=The link the connections take"`
+	Fallback    WANFallback `json:"fallback,omitempty" jsonschema:"enum=other_links,enum=none,default=other_links,description=While the link is down: use the other links\\, or drop the connections"`
+	Description string      `json:"description,omitempty"`
 }
 
 // WANFallback is what a policy route does while its link is down.

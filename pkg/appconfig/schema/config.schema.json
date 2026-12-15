@@ -1313,7 +1313,7 @@
             "type": "string"
           },
           "type": "array",
-          "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link or a BGP session goes down); empty = all"
+          "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down); empty = all"
         },
         "ids_severity": {
           "type": "integer",

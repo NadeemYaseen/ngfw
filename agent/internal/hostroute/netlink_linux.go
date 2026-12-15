@@ -14,8 +14,8 @@ import (
 // Sync opens a netlink handle in the namespace; the agent's threads stay where they are.
 type Netns struct{ Path string }
 
-// SyncNetns mirrors want into the namespace at path.
-func SyncNetns(path string, want []Route) error {
+// SyncNetns mirrors want and rules into the namespace at path.
+func SyncNetns(path string, want []Route, rules []Rule) error {
 	ns, err := netns.GetFromPath(path)
 	if err != nil {
 		return fmt.Errorf("host routes: namespace %s: %w", path, err)
@@ -26,7 +26,7 @@ func SyncNetns(path string, want []Route) error {
 		return fmt.Errorf("host routes: netlink in %s: %w", path, err)
 	}
 	defer h.Close()
-	return Sync(&handleTable{h: h}, want)
+	return Sync(&handleTable{h: h}, want, rules)
 }
 
 type handleTable struct {
@@ -35,7 +35,8 @@ type handleTable struct {
 }
 
 func (t *handleTable) List() ([]Route, error) {
-	filter := &netlink.Route{Table: unix.RT_TABLE_MAIN, Protocol: Protocol}
+	// Every table (RT_TABLE_UNSPEC with the table filter): the main table and the links'.
+	filter := &netlink.Route{Table: unix.RT_TABLE_UNSPEC, Protocol: Protocol}
 	rs, err := t.h.RouteListFiltered(netlink.FAMILY_ALL, filter, netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
 	if err != nil {
 		return nil, err
@@ -54,6 +55,9 @@ func (t *handleTable) List() ([]Route, error) {
 			p = netip.PrefixFrom(netip.IPv4Unspecified(), 0)
 		}
 		k := Route{Prefix: p, Metric: r.Priority, Blackhole: r.Type == unix.RTN_BLACKHOLE}
+		if r.Table != unix.RT_TABLE_MAIN {
+			k.Table = uint32(r.Table)
+		}
 		if r.Gw != nil {
 			gw, _ := netip.AddrFromSlice(r.Gw)
 			k.Gateway = gw.Unmap()
@@ -81,7 +85,11 @@ func (t *handleTable) name(idx int) string {
 }
 
 func (t *handleTable) route(r Route) (*netlink.Route, error) {
-	nr := &netlink.Route{Table: unix.RT_TABLE_MAIN, Protocol: Protocol, Priority: r.Metric,
+	table := unix.RT_TABLE_MAIN
+	if r.Table != 0 {
+		table = int(r.Table)
+	}
+	nr := &netlink.Route{Table: table, Protocol: Protocol, Priority: r.Metric,
 		Dst: &net.IPNet{IP: r.Prefix.Addr().AsSlice(), Mask: net.CIDRMask(r.Prefix.Bits(), r.Prefix.Addr().BitLen())}}
 	nr.Family = unix.AF_INET
 	if r.Prefix.Addr().Is6() {
@@ -123,3 +131,34 @@ func (t *handleTable) Del(r Route) error {
 	}
 	return t.h.RouteDel(nr)
 }
+
+// Rules are the agent's rules (its Protocol), IPv4.
+func (t *handleTable) Rules() ([]Rule, error) {
+	rs, err := t.h.RuleList(netlink.FAMILY_V4)
+	if err != nil {
+		return nil, err
+	}
+	var out []Rule
+	for _, r := range rs {
+		if r.Protocol != Protocol || r.Src == nil {
+			continue
+		}
+		a, _ := netip.AddrFromSlice(r.Src.IP)
+		out = append(out, Rule{Src: a.Unmap(), Table: uint32(r.Table)})
+	}
+	return out, nil
+}
+
+func (t *handleTable) rule(r Rule) *netlink.Rule {
+	nr := netlink.NewRule()
+	nr.Family = unix.AF_INET
+	nr.Src = &net.IPNet{IP: r.Src.AsSlice(), Mask: net.CIDRMask(32, 32)}
+	nr.Table = int(r.Table)
+	nr.Priority = RulePriority
+	nr.Protocol = Protocol
+	return nr
+}
+
+func (t *handleTable) AddRule(r Rule) error { return t.h.RuleAdd(t.rule(r)) }
+
+func (t *handleTable) DelRule(r Rule) error { return t.h.RuleDel(t.rule(r)) }

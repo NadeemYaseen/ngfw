@@ -80,7 +80,9 @@ func TestLivePPPoE(t *testing.T) {
 	}
 	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}},
 		Dataplane: func() (Dataplane, error) { return vpp, nil }, PPPoE: session,
-		HostRoutes: func(want []hostroute.Route) error { return hostroute.SyncNetns(root+"/run/netns/dataplane", want) }})
+		HostRoutes: func(want []hostroute.Route, rules []hostroute.Rule) error {
+			return hostroute.SyncNetns(root+"/run/netns/dataplane", want, rules)
+		}})
 	t.Cleanup(func() { _ = r.Apply(ctx, &appconfig.Config{}, nil) })
 	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
 		t.Fatal(err)

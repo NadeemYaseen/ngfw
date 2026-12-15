@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/hostroute"
 	"github.com/gencore/ngfw/agent/internal/vppapi/gdpi"
+	"github.com/gencore/ngfw/agent/internal/wanmon"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
 )
@@ -25,31 +27,8 @@ import (
 // A probe answer "ok from 100.64.N.1" proves the connection left by link N with link N's NAT
 // address; a connection that leaves by one link with the other's address gets no answer.
 func TestLiveWANPinning(t *testing.T) {
-	ctx, vpp, probe := conformanceHosts(t, false)
+	ctx, vpp, probe, sh := liveWANHosts(t)
 	ctr := os.Getenv("GENCORE_VPP_CONTAINER")
-	sh := func(script string) {
-		t.Helper()
-		if out, err := exec.CommandContext(ctx, "docker", "exec", ctr, "sh", "-c", script).CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v %s", script, err, out)
-		}
-	}
-	// h2 and h4 are the two ISPs; both hold the "Internet server" 198.51.100.1. h4 also hosts
-	// 203.0.113.9, a remote client of a port forward on link 2.
-	sh(`ip -n h2 addr replace 100.64.1.2/24 dev veth-bp; ip -n h2 addr replace 198.51.100.1/32 dev lo
-		ip -n h4 addr flush dev veth-cp; ip -n h4 addr replace 100.64.2.2/24 dev veth-cp
-		ip -n h4 addr replace 198.51.100.1/32 dev lo; ip -n h4 addr replace 203.0.113.9/32 dev lo`)
-	t.Cleanup(func() {
-		_ = exec.Command("docker", "exec", ctr, "sh", "-c", `ip -n h2 addr del 100.64.1.2/24 dev veth-bp; ip -n h2 addr del 198.51.100.1/32 dev lo
-			ip -n h4 addr flush dev veth-cp; ip -n h4 addr flush dev lo; ip -n h4 addr add 127.0.0.1/8 dev lo`).Run()
-	})
-	// The UDP servers bind the Internet address: answering from the wildcard address would
-	// leave from the ISP-side address, which matches no NAT session.
-	for _, srv := range [][]string{{"h2", "udp-serve", "6100", "198.51.100.1"}, {"h4", "udp-serve", "6100", "198.51.100.1"}, {"h4", "tcp-serve", "5002"}} {
-		args := append([]string{"exec", "-d", ctr, "ip", "netns", "exec", srv[0], "probe"}, srv[1:]...)
-		if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
-			t.Fatalf("probe server: %v %s", err, out)
-		}
-	}
 
 	// Each run uses its own block of 440 source ports, from a 240 s cycle (twice gdpi's idle
 	// timeout): a run soon after another would find the previous run's pinned flows.
@@ -250,4 +229,177 @@ func TestLiveWANPinning(t *testing.T) {
 		t.Errorf("no packet counted as dropped for a link that is down:\n%s", out)
 	}
 	t.Logf("%s", out)
+}
+
+// liveWANHosts prepares the two ISPs of the multi-WAN tests: h2 behind eth2 (gateway
+// 100.64.1.2) and h4 behind eth3 (gateway 100.64.2.2).
+func liveWANHosts(t *testing.T) (context.Context, *GoVPP, func(host string, args ...string) string, func(string)) {
+	ctx, vpp, probe := conformanceHosts(t, false)
+	ctr := os.Getenv("GENCORE_VPP_CONTAINER")
+	sh := func(script string) {
+		t.Helper()
+		if out, err := exec.CommandContext(ctx, "docker", "exec", ctr, "sh", "-c", script).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", script, err, out)
+		}
+	}
+	// h2 and h4 are the two ISPs; both hold the "Internet server" 198.51.100.1. h4 also hosts
+	// 203.0.113.9, a remote client of a port forward on link 2.
+	sh(`ip -n h2 addr replace 100.64.1.2/24 dev veth-bp; ip -n h2 addr replace 198.51.100.1/32 dev lo
+		ip -n h4 addr flush dev veth-cp; ip -n h4 addr replace 100.64.2.2/24 dev veth-cp
+		ip -n h4 addr replace 198.51.100.1/32 dev lo; ip -n h4 addr replace 203.0.113.9/32 dev lo`)
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "exec", ctr, "sh", "-c", `ip -n h2 addr del 100.64.1.2/24 dev veth-bp; ip -n h2 addr del 198.51.100.1/32 dev lo
+			ip -n h4 addr flush dev veth-cp; ip -n h4 addr flush dev lo; ip -n h4 addr add 127.0.0.1/8 dev lo`).Run()
+	})
+	// The UDP servers bind the Internet address: answering from the wildcard address would
+	// leave from the ISP-side address, which matches no NAT session.
+	for _, srv := range [][]string{{"h2", "udp-serve", "6100", "198.51.100.1"}, {"h4", "udp-serve", "6100", "198.51.100.1"}, {"h4", "tcp-serve", "5002"}} {
+		args := append([]string{"exec", "-d", ctr, "ip", "netns", "exec", srv[0], "probe"}, srv[1:]...)
+		if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
+			t.Fatalf("probe server: %v %s", err, out)
+		}
+	}
+
+	return ctx, vpp, probe, sh
+}
+
+// TestLiveWANMonitor checks the links' health checks (ADR-0073 §2) end to end on the dev VPP:
+// each link's kernel table and source rule in the data-plane namespace, ICMP probes through
+// each link, a link going down when its ISP stops answering (its traffic moving to the other
+// link) and coming back when it answers again.
+func TestLiveWANMonitor(t *testing.T) {
+	ctx, vpp, probe, sh := liveWANHosts(t)
+	ctr := os.Getenv("GENCORE_VPP_CONTAINER")
+	ns := liveNetns(t)
+	var r *Renderer
+	changes := make(chan wanmon.Status, 10)
+	mon := wanmon.New(wanmon.Options{Poll: 100 * time.Millisecond,
+		Links: func() []wanmon.Link {
+			var out []wanmon.Link
+			for _, w := range r.WANLinks() {
+				out = append(out, wanmon.Link{Name: w.Name, Dev: w.Interface, Source: w.Source, Gateway: w.Gateway, Monitor: w.Monitor})
+			}
+			return out
+		},
+		Prober: func(l wanmon.Link) (wanmon.Prober, error) { return wanmon.NewICMPProber(ns, l) },
+		OnChange: func(st wanmon.Status) {
+			if _, err := r.Resync(context.Background()); err != nil {
+				t.Errorf("resync after %s up=%t: %v", st.Name, st.Up, err)
+			}
+			changes <- st
+		},
+	})
+	r = New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}, "eth3": {Host: "veth-c"}},
+		Dataplane: func() (Dataplane, error) { return vpp, nil },
+		HostRoutes: func(want []hostroute.Route, rules []hostroute.Rule) error {
+			return hostroute.SyncNetns(ns, want, rules)
+		},
+		WANHealth: mon.Healthy})
+	c := &appconfig.Config{}
+	c.Network.Interfaces = []appconfig.Interface{
+		{Name: "eth1", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.1.1/24"}}},
+		{Name: "eth2", IPConfig: appconfig.IPConfig{Addresses: []string{"100.64.1.1/24"}}},
+		{Name: "eth3", IPConfig: appconfig.IPConfig{Addresses: []string{"100.64.2.1/24"}}},
+	}
+	// Probe the "Internet" behind each ISP: fast rounds, so the test runs in seconds.
+	m := appconfig.WANMonitor{Targets: []string{"198.51.100.1"}, IntervalMS: 100, DownAfter: 3, UpAfter: 5}
+	c.Network.MultiWAN.Links = []appconfig.WANLink{
+		{Name: "isp1", Interface: "eth2", Gateway: "100.64.1.2", Monitor: m},
+		{Name: "isp2", Interface: "eth3", Gateway: "100.64.2.2", Monitor: m},
+	}
+	c.Policy = &policy.Policy{SchemaVersion: 1,
+		Zones: []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2", "eth3"}}},
+		Rules: []policy.Rule{{ID: "out", Name: "lan out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Action: policy.ActionAllow}},
+		NATRules: []policy.NATRule{{ID: "masq", Name: "masquerade", Enabled: true, Type: policy.NATSource,
+			Match: policy.NATMatch{FromZone: "lan", ToZone: "wan"}, Translate: policy.NATTranslate{Interface: "eth2"}}},
+		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}}
+	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
+	if err := r.Apply(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	mctx, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { mon.Run(mctx); close(done) }()
+	t.Cleanup(func() { stop(); <-done })
+
+	// The kernel side: a table per link and a rule for its address.
+	tables := wanTables(c.Network.MultiWAN.Links)
+	out, _ := exec.Command("docker", "exec", ctr, "sh", "-c", fmt.Sprintf("ip -n dataplane rule; ip -n dataplane route show table %d; ip -n dataplane route show table %d", tables["isp1"], tables["isp2"])).CombinedOutput()
+	for _, want := range []string{fmt.Sprintf("from 100.64.1.1 lookup %d", tables["isp1"]), fmt.Sprintf("from 100.64.2.1 lookup %d", tables["isp2"]),
+		"default via 100.64.1.2 dev eth2", "default via 100.64.2.2 dev eth3"} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("namespace lacks %q:\n%s", want, out)
+		}
+	}
+	// Both links answer: probed, up, with a round trip.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		st := mon.Status()
+		if len(st) == 2 && st[0].Probing && st[1].Probing && st[0].LatencyMS >= 0 && st[1].LatencyMS >= 0 && st[0].LossPercent == 0 && st[1].LossPercent == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("links not probed: %+v", st)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	select {
+	case st := <-changes:
+		t.Fatalf("a link changed while both answer: %+v", st)
+	default:
+	}
+
+	wait := func(up bool) {
+		t.Helper()
+		select {
+		case st := <-changes:
+			if st.Name != "isp2" || st.Up != up {
+				t.Fatalf("change %+v, want isp2 up=%t", st, up)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("isp2 did not go up=%t: %+v", up, mon.Status())
+		}
+	}
+	gdpiUp := func() bool {
+		cur, err := vpp.Dump(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cur.WAN.Links[tables["isp2"]].Up
+	}
+	base := 20000 + 440*int(time.Now().Unix()/10%24)
+	links := func(first int) map[string]int {
+		n := map[string]int{}
+		for p := first; p < first+20; p++ {
+			got := probe("h1", "udp", "198.51.100.1:6100", fmt.Sprint(base+p), "300")
+			if m := regexp.MustCompile(`^ok from (100\.64\.[12]\.1):\d+$`).FindStringSubmatch(got); m != nil {
+				got = m[1]
+			}
+			n[got]++
+		}
+		return n
+	}
+
+	// ISP 2 loses the Internet: the link goes down and new connections all use link 1.
+	sh(`ip -n h4 addr del 198.51.100.1/32 dev lo`)
+	wait(false)
+	if gdpiUp() {
+		t.Fatal("isp2 still up in gdpi after it went down")
+	}
+	if n := links(0); n["100.64.1.1"] != 20 {
+		t.Errorf("isp2 down: answers %v, want all by link 1", n)
+	}
+	// ISP 2 recovers: up after 5 good rounds, and new connections use it again.
+	sh(`ip -n h4 addr replace 198.51.100.1/32 dev lo`)
+	wait(true)
+	if !gdpiUp() {
+		t.Fatal("isp2 not up in gdpi after it recovered")
+	}
+	if n := links(100); n["100.64.2.1"] == 0 {
+		t.Errorf("isp2 recovered: answers %v, want some by link 2", n)
+	}
+	t.Logf("%+v", mon.Status())
 }

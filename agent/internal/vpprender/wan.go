@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
@@ -52,10 +53,16 @@ type WANRoute struct {
 
 // WANMeta is what compile knows of a link beyond gdpi's view.
 type WANMeta struct {
-	Name string
+	Name      string
+	Interface string
 	// Gateway is the configured gateway; lowerWAN fills in a DHCP lease's router or a PPPoE
 	// peer.
 	Gateway netip.Addr
+	// Source is the link's IPv4 address (lowerWAN: configured or leased; invalid: none yet).
+	Source  netip.Addr
+	Monitor appconfig.WANMonitor
+	Weight  int
+	Tier    int
 	// Rules are the policy routes (wan_rules IDs) that send connections to the link.
 	Rules []string
 }
@@ -71,6 +78,7 @@ func (w WAN) clone() WAN {
 	c := WAN{Links: maps.Clone(w.Links), RouteACL: w.RouteACL, Routes: slices.Clone(w.Routes), Meta: make(map[uint32]WANMeta, len(w.Meta)), Masquerade: w.Masquerade}
 	for k, m := range w.Meta {
 		m.Rules = slices.Clone(m.Rules)
+		m.Monitor.Targets = slices.Clone(m.Monitor.Targets)
 		c.Meta[k] = m
 	}
 	if c.Links == nil {
@@ -109,7 +117,7 @@ func compileWAN(cfg *appconfig.Config, st *State, health func(link string) bool)
 		t := tables[l.Name]
 		st.Tables[t] = "wan-" + l.Name
 		st.WAN.Links[t] = WANLink{Interface: l.Interface, Weight: uint16(l.LinkWeight()), Tier: uint8(l.LinkTier()), Up: health == nil || health(l.Name)}
-		m := WANMeta{Name: l.Name}
+		m := WANMeta{Name: l.Name, Interface: l.Interface, Monitor: l.Monitor, Weight: l.LinkWeight(), Tier: l.LinkTier()}
 		if gw, err := netip.ParseAddr(l.Gateway); err == nil {
 			m.Gateway = gw
 		}
@@ -222,7 +230,10 @@ func lowerWAN(want, cur *State) (fallback bool) {
 		case !gw.IsValid():
 			gw = cur.DHCPRouters[l.Interface]
 		}
-		m.Gateway = gw
+		m.Gateway, m.Source = gw, netip.Addr{}
+		if len(v4) > 0 {
+			m.Source = v4[0]
+		}
 		want.WAN.Meta[t] = m
 		if !ok || !gw.IsValid() || len(v4) == 0 {
 			l.Up = false
@@ -269,4 +280,32 @@ func wanLinksEqual(a, b map[uint32]WANLink) bool { return maps.Equal(a, b) }
 // wanRoutesEqual compares the policy routes.
 func wanRoutesEqual(a, b WAN) bool {
 	return a.RouteACL == b.RouteACL && slices.Equal(a.Routes, b.Routes)
+}
+
+// WANInfo is one configured link as the renderer last applied it: what the health monitor
+// probes and the API shows (ADR-0073 §2).
+type WANInfo struct {
+	Name      string
+	Interface string
+	Table     uint32
+	// Source and Gateway are invalid while the link has no address or gateway (a DHCP link
+	// before its lease); it is then down whatever its health.
+	Source, Gateway netip.Addr
+	Weight, Tier    int
+	Monitor         appconfig.WANMonitor
+	// Rules are the policy routes to the link.
+	Rules []string
+	// Pinned: gdpi pins connections to the link; false: the FIB fallback (ADR-0073 §1).
+	Pinned bool
+}
+
+// wanInfos lists st's links (after lowerWAN) by name.
+func wanInfos(st *State, pinned bool) []WANInfo {
+	out := make([]WANInfo, 0, len(st.WAN.Meta))
+	for t, m := range st.WAN.Meta {
+		out = append(out, WANInfo{Name: m.Name, Interface: m.Interface, Table: t, Source: m.Source, Gateway: m.Gateway,
+			Weight: m.Weight, Tier: m.Tier, Monitor: m.Monitor, Rules: slices.Clone(m.Rules), Pinned: pinned})
+	}
+	slices.SortFunc(out, func(a, b WANInfo) int { return strings.Compare(a.Name, b.Name) })
+	return out
 }

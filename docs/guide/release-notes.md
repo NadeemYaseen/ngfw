@@ -84,6 +84,21 @@ Built on master after the next release's content was frozen; it ships once it is
   address)* follows the device's current addresses, from the neighbor table and the DHCP
   leases, within seconds of a change. A device identifies itself by its MAC address, which it
   can change: use device objects to limit or block, not to grant access.
+- **Multi-WAN** (Network › Interfaces › Multi-WAN, Policy › Policy routes): up to 8 Internet
+  links share new connections by weight. A link of a higher tier is a backup that carries
+  traffic only while every link of the tier before is down. Each connection stays on its link,
+  with that link's address, and replies to port forwards leave by the link they came in on.
+  The appliance pings through each link; a link that stops answering goes down within about
+  2 seconds, and its connections continue on the others. It takes no traffic back until it has
+  answered well for 5 seconds. Links going down or up are mailed with the network
+  notifications. Policy routes send chosen networks, services or users by a chosen link.
+  **Upgrade note:** a static default route cannot stay beside the links: the links replace it.
+- **Fixed: after a PPPoE reconnect, the WAN could stay dead** (about every second reconnect):
+  the data plane kept sending with the old session's number. Fixed in the data plane's PPPoE
+  plugin.
+- **Fixed: a VLAN on a parent with a smaller MTU** (for example a bond at 1400) failed to
+  apply. A VLAN without its own MTU now takes its parent's, and a VLAN MTU above the parent's
+  is refused when you commit.
 
 ## 0.0.2 (December 2026)
 

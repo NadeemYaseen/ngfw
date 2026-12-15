@@ -129,6 +129,23 @@ export interface NATRule {
   description?: string
 }
 
+/** policy.wan_rules[]: a policy route (ADR-0073 §3). Connections that match leave by the
+ *  link; while it is down, by the other links (other_links) or not at all (none). The first
+ *  matching route applies. */
+export interface WANRule {
+  id: string
+  name: string
+  enabled: boolean
+  src?: string[]
+  dst?: string[]
+  services?: string[]
+  users?: string[]
+  /** a network.multi_wan link */
+  link: string
+  fallback?: 'other_links' | 'none'
+  description?: string
+}
+
 export interface Policy {
   schema_version: number
   zones: Zone[]
@@ -140,6 +157,7 @@ export interface Policy {
   queues?: Queue[]
   rules: Rule[]
   nat_rules?: NATRule[]
+  wan_rules?: WANRule[]
   defaults: {
     inter_zone_action: Action
     log?: LogMode

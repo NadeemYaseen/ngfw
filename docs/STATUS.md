@@ -227,7 +227,7 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
-### 2026-12-11 (later) — DP-18 multi-WAN steps 1 and 2 (Claude)
+### 2026-12-11 (later) — DP-18 multi-WAN steps 1 to 4 (Claude)
 
 - **ADR-0073:** links pinned per connection in gdpi; health checks in the agent.
 - **Step 1 (gdpi, ed95734):**
@@ -254,12 +254,37 @@ the rest need the lab appliance after the re-soak.
   - `ip_table_flush` sets the table's interfaces down;
   - a link table's route must resolve its gateway in the main table;
   - gdpi first sees a port-forward flow at the inside interface's output.
-- **Next:** step 3, the health monitor:
-  - ICMP probes per link in the namespace;
-  - events;
-  - removing the NAT sessions of a failed link.
-
-  Then step 4 (API, UI, dashboard, guide) and step 5 (lab).
+- **Step 3 (health monitor, `agent/internal/wanmon`):**
+  - each link is pinged through itself: a kernel table per link (the VPP link table's id) and a
+    source rule in the namespace, mirrored by `hostroute`;
+  - judged as in ADR-0073 §2: down after 4 lost rounds or over the loss or latency limits, up
+    after 10 good rounds;
+  - a change publishes `wan.link_down` / `wan.link_up`, re-renders, and removes the failed
+    link's NAT sessions; links appear in the network notifications.
+  - **TestLiveWANMonitor:** a link down in about 0.3 s at 100 ms rounds, traffic all on the other
+    link, recovery after 5 good rounds.
+- **Step 4:**
+  - `GET /api/v1/network/wan-links`;
+  - Network › Interfaces › Multi-WAN card (links, state, loss and round trip, add/edit);
+  - Policy › Policy routes page;
+  - an "Internet links" dashboard tile;
+  - guide 6.2 and release notes.
+- **The dev VPP now runs linux-nl as the appliance does.** The container creates the
+  `dataplane` namespace before VPP starts. Before this, no kernel route reached the dev VPP.
+  This found three product defects, now fixed:
+  - **PPPoE redial** left the WAN dead about every second time. VPP reused the session interface,
+    and adjacencies that linux-cp's route copy held kept the old session id. Fixed by VPP patch
+    0007 (verified out of tree: 6 of 12 runs failed without it, 12 of 12 passed with it). **CI
+    must rebuild VPP** before the lab gets it.
+  - **Deleting a VLAN's address** failed when linux-nl had already removed it with the VLAN's
+    host device: address deletes are now idempotent.
+  - **A VLAN on a parent with a smaller MTU** never converged (the kernel clamps it): a VLAN
+    without an MTU now takes its parent's, and validation compares against the parent's
+    effective MTU.
+- **Next:**
+  - push, and run the CI VPP build (patch 0007);
+  - DP-18 step 5, the lab acceptance (two links on the lab appliance, failover under load);
+  - then the next M1 item (`docs/plan/11-delivery-plan.md`).
 
 ### 2026-12-11 — Soak cut short; FW-13 MAC address objects (Claude)
 

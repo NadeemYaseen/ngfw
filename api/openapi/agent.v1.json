@@ -3434,6 +3434,41 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/network/wan-links": {
+      "get": {
+        "operationId": "network.wan_links",
+        "summary": "Live state of the multi-WAN links: health, loss and round trip, and how traffic is shared",
+        "description": "Each configured link (network.multi_wan.links) as last applied, with the result of its health checks (ADR-0073). A link starts up and goes down when its probes are lost or its loss or round trip exceeds the link's limits.",
+        "tags": [
+          "network"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WANLinksStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "meta.openapi",
@@ -8852,7 +8887,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link or a BGP session goes down); empty = all"
+            "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down); empty = all"
           },
           "ids_severity": {
             "type": "integer",
@@ -11122,6 +11157,76 @@
           "name",
           "interface"
         ]
+      },
+      "WANLinkState": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "gateway": {
+            "type": "string"
+          },
+          "weight": {
+            "type": "integer"
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "up": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "probing": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "loss_percent": {
+            "type": "integer"
+          },
+          "latency_ms": {
+            "type": "integer"
+          },
+          "policy_routes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WANLinksStatus": {
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/WANLinkState"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "WANMonitor": {
         "properties": {

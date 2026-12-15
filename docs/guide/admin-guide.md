@@ -575,6 +575,36 @@ nothing special on either side.
 
 ![Dynamic routing](img/34-routing.png)
 
+**Several Internet links (multi-WAN).** Under **Network › Interfaces › Multi-WAN**, add each
+Internet link with its interface and gateway. Leave the gateway empty on a DHCP or PPPoE
+interface: it comes from the lease or the session. Remove the static default route: the links
+replace it.
+
+- **Weight** shares new connections among the links of a tier: weights 3 and 1 send about three
+  connections in four by the first link. Each connection stays on its link, with that link's
+  address, so web sessions and VPN clients are not disturbed. Replies to a port forward leave by
+  the link the connection came in on.
+- **Tier** makes a backup: a tier 2 link (an LTE router, say) carries traffic only while every
+  tier 1 link is down.
+- **Health checks.** The appliance pings through each link twice a second, by default the
+  gateway and 1.1.1.1; **Health check targets** replaces them with your own (up to 4). A link
+  goes **down** when 4 rounds in a row get no answer (about 2 seconds). It also goes down when
+  over 40% of the pings, or an average round trip over 800 ms, is measured over the last 10
+  seconds. The links' connections then continue on the other links with their addresses: UDP
+  and calls carry on, TCP connections start again. The link comes back **up** after 5 seconds
+  of good answers, and only new connections use it. The table shows each link's state, loss and
+  round trip. Going down and up is mailed with the **network** notifications.
+- Masquerade translates by the address of the link a connection leaves by. A port forward
+  names the link's address it is reached on.
+
+**Policy › Policy routes** send chosen connections by a chosen link: a network, a server, a
+service or the devices of some users (by source, destination, service and user, as in a rule).
+The first matching route applies. While its link is down, a route either uses the other links
+(the default) or drops the connections (**Drop the connections**, for traffic that must never
+leave by another link). Multi-WAN needs application recognition (DPI), which is on by
+default. Without it, the links share traffic by plain routes, connections do not stay on their
+link after a recovery, and policy routes do not apply; the Multi-WAN card says so.
+
 ### 6.3 DHCP and DNS
 
 - **Network › DHCP**: the firewall can hand out addresses on the LAN (subnet, range, gateway, DNS

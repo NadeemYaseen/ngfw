@@ -17,8 +17,11 @@ import (
 // Protocol is the agent's kernel routing protocol number (/etc/iproute2/rt_protos.d/gencore.conf).
 const Protocol = 247
 
-// Route is one kernel route of the main table.
+// Route is one kernel route.
 type Route struct {
+	// Table is the kernel table (0: main). A multi-WAN link's table carries the link's default
+	// route, for traffic from the link's address (ADR-0073 §2).
+	Table  uint32
 	Prefix netip.Prefix
 	// Gateway is the next hop (invalid: none).
 	Gateway netip.Addr
@@ -41,11 +44,30 @@ func (r Route) String() string {
 	default:
 		s += " dev " + r.Dev
 	}
-	return fmt.Sprintf("%s metric %d", s, r.Metric)
+	s = fmt.Sprintf("%s metric %d", s, r.Metric)
+	if r.Table != 0 {
+		s += fmt.Sprintf(" table %d", r.Table)
+	}
+	return s
 }
 
+// RulePriority is the priority of the agent's source rules: before the main table (32766).
+const RulePriority = 1000
+
+// Rule sends what the namespace sends from Src to a table: a multi-WAN link's own address to
+// its link (ADR-0073 §2), so health probes, and replies to connections the appliance accepted
+// on the link, leave by the link.
+type Rule struct {
+	Src   netip.Addr
+	Table uint32
+}
+
+func (r Rule) String() string { return fmt.Sprintf("from %s lookup %d", r.Src, r.Table) }
+
+func compareRule(a, b Rule) int { return cmp.Or(a.Src.Compare(b.Src), cmp.Compare(a.Table, b.Table)) }
+
 func compare(a, b Route) int {
-	return cmp.Or(a.Prefix.Addr().Compare(b.Prefix.Addr()), cmp.Compare(a.Prefix.Bits(), b.Prefix.Bits()),
+	return cmp.Or(cmp.Compare(a.Table, b.Table), a.Prefix.Addr().Compare(b.Prefix.Addr()), cmp.Compare(a.Prefix.Bits(), b.Prefix.Bits()),
 		a.Gateway.Compare(b.Gateway), cmp.Compare(a.Dev, b.Dev), cmp.Compare(a.Metric, b.Metric),
 		cmp.Compare(fmt.Sprint(a.Blackhole), fmt.Sprint(b.Blackhole)))
 }
@@ -76,23 +98,41 @@ func Diff(have, want []Route) (del, add []Route) {
 	return del, add
 }
 
-// Table is the kernel's main routing table in the data-plane namespace, limited to Protocol.
+// Table is the kernel's routing in the data-plane namespace, limited to Protocol: routes of
+// every table, and rules.
 type Table interface {
 	List() ([]Route, error)
 	Add(Route) error
 	Del(Route) error
+	Rules() ([]Rule, error)
+	AddRule(Rule) error
+	DelRule(Rule) error
 }
 
-// Sync makes the agent's kernel routes those in want. Deletes come first; a route that cannot
-// be added (its interface not there yet, a next hop not reachable yet) does not stop the
-// others. The error joins every failure.
-func Sync(t Table, want []Route) error {
+// Sync makes the agent's kernel routes and rules those in want and rules. Rules go first when
+// deleted and last when added, around the routes. Deletes come first; a route that cannot be
+// added (its interface not there yet, a next hop not reachable yet) does not stop the others.
+// The error joins every failure.
+func Sync(t Table, want []Route, rules []Rule) error {
 	have, err := t.List()
 	if err != nil {
 		return fmt.Errorf("host routes: %w", err)
 	}
-	del, add := Diff(have, want)
+	haveRules, err := t.Rules()
+	if err != nil {
+		return fmt.Errorf("host rules: %w", err)
+	}
+	rules = slices.SortedFunc(slices.Values(rules), compareRule)
+	rules = slices.CompactFunc(rules, func(a, b Rule) bool { return compareRule(a, b) == 0 })
 	var errs []error
+	for _, r := range haveRules {
+		if _, ok := slices.BinarySearchFunc(rules, r, compareRule); !ok {
+			if err := t.DelRule(r); err != nil {
+				errs = append(errs, fmt.Errorf("host rule %s: delete: %w", r, err))
+			}
+		}
+	}
+	del, add := Diff(have, want)
 	for _, r := range del {
 		if err := t.Del(r); err != nil {
 			errs = append(errs, fmt.Errorf("host route %s: delete: %w", r, err))
@@ -101,6 +141,13 @@ func Sync(t Table, want []Route) error {
 	for _, r := range add {
 		if err := t.Add(r); err != nil {
 			errs = append(errs, fmt.Errorf("host route %s: %w", r, err))
+		}
+	}
+	for _, r := range rules {
+		if !slices.ContainsFunc(haveRules, func(h Rule) bool { return compareRule(h, r) == 0 }) {
+			if err := t.AddRule(r); err != nil {
+				errs = append(errs, fmt.Errorf("host rule %s: %w", r, err))
+			}
 		}
 	}
 	return errors.Join(errs...)

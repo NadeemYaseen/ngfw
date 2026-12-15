@@ -25,6 +25,7 @@ import { Users as PolicyUsers } from './pages/policy/Users'
 import { Nat } from './pages/policy/Nat'
 import { Profiles } from './pages/policy/Profiles'
 import { Queues } from './pages/policy/Queues'
+import { WanRoutes } from './pages/policy/WanRoutes'
 import { Objects } from './pages/policy/Objects'
 import { Rules } from './pages/policy/Rules'
 import { Zones } from './pages/policy/Zones'
@@ -76,6 +77,7 @@ export default function App() {
             <Route path="nat" element={<Nat />} />
             <Route path="profiles" element={<Profiles />} />
             <Route path="queues" element={<Queues />} />
+            <Route path="wan-routes" element={<WanRoutes />} />
             <Route path="connections" element={<Connections />} />
             <Route path="defaults" element={<Defaults />} />
             <Route path="users" element={<PolicyUsers />} />

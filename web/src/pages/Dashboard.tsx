@@ -1,4 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
+import { api } from '../api/client'
 import { useDashboard } from '../api/hooks'
 import { Link, useNavigate } from 'react-router'
 import { useLiveClients, useLiveRates } from '../api/live'
@@ -21,6 +23,7 @@ import {
 } from '../design/components'
 import type { Column } from '../design/components'
 import { formatBits, formatBytes, formatNumber, formatTime, t } from '../i18n'
+import type { WANLinksStatus } from './network/MultiWan'
 
 const WINDOWS = ['15m', '1h', '6h', '24h', '7d'].map((w) => ({
   value: w,
@@ -279,6 +282,15 @@ export function Dashboard() {
   // Everything the data plane receives, once: forwarded traffic plus traffic to the appliance.
   const liveTotal = live.interfaces.reduce((a, i) => a + i.rx_bps, 0)
   const label = t(`dashboard.window.${window}` as 'dashboard.window.1h')
+  // Multi-WAN links (ADR-0073): a tile only where links are configured and readable.
+  const wan = useQuery({
+    queryKey: ['network', 'wan-links'],
+    queryFn: () => api<WANLinksStatus>('/api/v1/network/wan-links'),
+    refetchInterval: 5_000,
+    retry: false,
+  })
+  const links = wan.data?.links ?? []
+  const down = links.filter((l) => !l.up).map((l) => l.name)
   return (
     <>
       <PageHeader
@@ -334,6 +346,17 @@ export function Dashboard() {
           value={d ? formatNumber(d.totals.blocked_24h) : '—'}
           loading={q.isLoading}
         />
+        {links.length > 0 && (
+          <StatTile
+            label={t('dashboard.wanLinks')}
+            value={t('dashboard.wanUp', { up: links.length - down.length, n: links.length })}
+            meta={
+              down.length
+                ? t('dashboard.wanDown', { names: down.join(', ') })
+                : t('dashboard.wanAllUp')
+            }
+          />
+        )}
       </div>
 
       <LiveTraffic live={live} />

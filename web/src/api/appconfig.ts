@@ -140,6 +140,34 @@ export interface Shaper {
   overhead_bytes?: number
 }
 
+/** network.multi_wan.links[].monitor: the link's health checks (ADR-0073 §2). Defaults: the
+ *  gateway and 1.1.1.1, every 500 ms, down after 4 lost rounds, up after 10 good ones, down
+ *  at 40% loss or 800 ms over the last 20 rounds. */
+export interface WANMonitor {
+  targets?: string[]
+  interval_ms?: number
+  down_after?: number
+  up_after?: number
+  max_loss_percent?: number
+  max_latency_ms?: number
+}
+
+/** network.multi_wan.links[]: an Internet link (DP-18, ADR-0073). Connections are shared by
+ *  weight among the healthy links of the lowest tier, and stay on their link. */
+export interface WANLink {
+  name: string
+  interface: string
+  /** IPv4; from the lease on a DHCP interface, none on PPPoE */
+  gateway?: string
+  /** 1-100, default 1 */
+  weight?: number
+  /** 1-4, default 1: a higher tier carries traffic only when every link of the lower is down */
+  tier?: number
+  monitor?: WANMonitor
+  disabled?: boolean
+  description?: string
+}
+
 export interface Network {
   interfaces?: PhysInterface[]
   vlans?: VLAN[]
@@ -147,6 +175,7 @@ export interface Network {
   bridges?: Bridge[]
   pppoe?: PPPoE[]
   shapers?: Shaper[]
+  multi_wan?: { links?: WANLink[] }
   vrfs?: VRF[]
   static_routes?: StaticRoute[]
   routing?: Routing
