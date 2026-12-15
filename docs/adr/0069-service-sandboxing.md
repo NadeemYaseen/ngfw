@@ -109,3 +109,20 @@ it needs.
   system is small. It belongs with privilege separation (step B).
 - **Harden the agent now without a lab run**: it does many privileged things, and a missed path
   or capability breaks a feature at the customer's site. Step A gets measured first.
+
+## Addendum 2026-12-15: strongSwan (charon, ADR-0077)
+
+charon gets the profile as a drop-in to Debian's `strongswan.service`
+(`20-gencore-sandbox.conf`, written by `static-setup.sh`). It widens the profile as follows:
+- **Capabilities:** `CAP_NET_ADMIN` (XFRM SAs, netlink), `CAP_NET_BIND_SERVICE` (UDP 500) and
+  `CAP_NET_RAW`.
+- **Writable paths:** `/run` (the VICI socket and pid file).
+- **System calls:** `capset`, because charon drops its own capabilities, and `@chown`, because
+  it sets its socket's owner. Without these two it is killed by SIGSYS (seen as syscall 92).
+
+Checked in a Debian 13 systemd container (systemd 257): the unit starts in the data-plane
+namespace, takes a connection over VICI, and completes an IKEv2 exchange with a peer in
+another namespace; the kernel SAs with their keys appear in the namespace. Exposure 2.0, against
+9.6 for Debian's unit. EAP-MSCHAPv2 was exercised by TestLiveIPsec without the profile, and
+under it only the pre-shared-key exchange: the lab check of the bundle covers EAP under the
+profile.

@@ -80,6 +80,39 @@ ExecReload=
 Restart=always
 RestartSec=2
 UNIT
+# The sandbox of ADR-0069 (SEC-08, ADR-0077 threat model), checked with a full IKE exchange in
+# a systemd container: exposure 2.0 (Debian's unit: 9.6). Widened by: CAP_NET_ADMIN (XFRM SAs
+# and netlink), CAP_NET_BIND_SERVICE (UDP 500), CAP_NET_RAW (socket-default); /run writable
+# (the VICI socket and pid file); capset (charon drops its own capabilities) and @chown (it
+# sets its socket's owner).
+cat > /etc/systemd/system/strongswan.service.d/20-gencore-sandbox.conf <<'UNIT'
+[Service]
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallFilter=capset @chown
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UNIT
 disable strongswan
 # FRR starts only the daemons /etc/frr/daemons enables: BGP, OSPF and BFD.
 sed -i -e 's/^bgpd=no/bgpd=yes/' -e 's/^ospfd=no/ospfd=yes/' -e 's/^bfdd=no/bfdd=yes/' /etc/frr/daemons

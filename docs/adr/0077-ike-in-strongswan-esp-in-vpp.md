@@ -188,10 +188,11 @@ headers, is tested only with 5.9, and is unmaintained. Here strongSwan stays sto
   XFRM netlink, which are both trusted.
 - **What a compromise yields:** charon holds the remote-access CA's server key, the site-to-site
   pre-shared keys and the users' passwords (MSCHAPv2 needs them in clear). It has CAP_NET_ADMIN
-  in the data-plane namespace and runs as root, so a compromise means traffic decryption for
-  IPsec and a foothold on the appliance. It cannot reach the management network directly,
-  because that is another namespace, but as root it could leave it.
-  - Mitigation: its own systemd profile under ADR-0069 (OS-06), which is open.
+  in the data-plane namespace and runs as uid 0, so a compromise means traffic decryption for
+  IPsec. It cannot reach the management network, which is another namespace.
+  - Mitigation: ADR-0069's profile (addendum 2026-12-15), with only three network
+    capabilities, a read-only system, no new privileges and a syscall filter. It cannot enter
+    other namespaces or load modules.
   - The CA key itself stays with the agent. charon only gets the server key.
 - **Guessing passwords:** charon has no lockout for EAP. The UI generates 20-character random
   passwords (about 117 bits), and each failure costs a full IKE exchange that cookies and

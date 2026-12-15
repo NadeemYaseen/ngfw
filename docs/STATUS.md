@@ -278,7 +278,8 @@ the rest need the lab appliance after the re-soak.
   - EAP identities cleaned and added to the login table (source `ipsec`: user rules and flows
     see remote-access users);
   - TestLiveIPsec refuses a disabled user, a wrong password and an unknown user.
-  - Still open (✗): a sandbox profile for charon (OS-06).
+  - charon runs in ADR-0069's profile (drop-in; exposure 9.6 → 2.0), checked with an IKE
+    exchange in a systemd container; EAP under the profile is left for the bundle's lab check.
 - **Next:**
   - the native clients on the lab (needs a Windows, Apple or Android device);
   - then the 0.0.3 lab checks and QA-04.
