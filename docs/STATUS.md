@@ -266,9 +266,13 @@ the rest need the lab appliance after the re-soak.
   with `dataplane/scripts/build-plugins.sh`, cache) for the WAN tests.
 - **CI:** dataplane run 49654584158 (for 7ff2584) built VPP, but `build-plugins` failed in 4 s
   without a runner (no steps ran). The run needs a rerun from GitHub (the token cannot).
+- **DP-15 for IPsec:** the remote-access interface now holds the pool's first address (clients
+  get .2 onwards) with a linux-cp TUN; a split tunnel also offers that address; the resolver can
+  listen on the interface. TestLiveIPsec reaches a namespace service on 10.97.0.1 through the
+  tunnel. Open: the VPN page proposing that address as DNS when the resolver listens there.
 - **Next:**
   - the native clients on the lab (needs a Windows, Apple or Android device);
-  - DP-15 for ipsec interfaces (resolver through the tunnel);
+  - VPN page: propose the tunnel address as DNS for remote access;
   - then the 0.0.3 lab checks and QA-04.
 
 ### 2026-12-15 — DP-06: IPv6 router advertisements (Claude)

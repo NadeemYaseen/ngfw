@@ -43,6 +43,13 @@ func NewNetInfo(cfg *appconfig.Config) *NetInfo {
 	for _, w := range cfg.VPN.WireGuard {
 		add(w.Name, appconfig.IPConfig{Addresses: w.Addresses})
 	}
+	// The IPsec remote-access interface holds its pool's first address (DP-15, ADR-0077).
+	if ra := cfg.VPN.IPsecRemoteAccess; ra != nil && !ra.Disabled {
+		if p, err := netip.ParsePrefix(ra.Pool); err == nil && p.Addr().Is4() && p.Bits() <= 30 {
+			p = p.Masked()
+			add(ra.Interface, appconfig.IPConfig{Addresses: []string{netip.PrefixFrom(p.Addr().Next(), p.Bits()).String()}})
+		}
+	}
 	return n
 }
 

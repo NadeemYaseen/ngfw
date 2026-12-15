@@ -49,7 +49,11 @@ type RemoteAccess struct {
 	Local      netip.Addr
 	ServerName string
 	Pool       netip.Prefix
-	DNS        []netip.Addr
+	// Gateway is the pool's first address: the appliance's own address on the interface, so the
+	// clients reach its services (DNS) through the tunnel (DP-15, ADR-0075); clients get the
+	// addresses after it.
+	Gateway netip.Addr
+	DNS     []netip.Addr
 	// Networks are the local traffic selectors; empty: 0.0.0.0/0 (full tunnel).
 	Networks    []netip.Prefix
 	Users       []RAUser
@@ -218,8 +222,7 @@ func compileRemoteAccess(cfg *appconfig.Config, st *State, secret SecretFunc) ap
 		fail("local_addr", "remote access listens on IPv4")
 		return probs
 	}
-	unnumbered := carrierOf(st, local)
-	if unnumbered == "" {
+	if carrierOf(st, local) == "" {
 		fail("local_addr", "%s is not an address of a data-plane interface", local)
 		return probs
 	}
@@ -228,7 +231,12 @@ func compileRemoteAccess(cfg *appconfig.Config, st *State, secret SecretFunc) ap
 		fail("pool", "%q is not an IPv4 prefix", ra.Pool)
 		return probs
 	}
-	plan := &RemoteAccess{Interface: ra.Interface, Local: local, ServerName: ra.ServerName, Pool: pool.Masked(),
+	if pool.Bits() > 30 {
+		fail("pool", "the pool is a /16 to /30")
+		return probs
+	}
+	pool = pool.Masked()
+	plan := &RemoteAccess{Interface: ra.Interface, Local: local, ServerName: ra.ServerName, Pool: pool, Gateway: pool.Addr().Next(),
 		IKEProposal: or(ra.IKEProposal, defaultRAIKEProposal), ESPProposal: or(ra.ESPProposal, defaultRAESPProposal)}
 	if err := checkProposals(plan.IKEProposal, false); err != nil {
 		fail("ike_proposal", "%v", err)
@@ -260,7 +268,11 @@ func compileRemoteAccess(cfg *appconfig.Config, st *State, secret SecretFunc) ap
 		plan.Users = append(plan.Users, RAUser{Name: u.Name, Password: []byte(pw)})
 	}
 	st.IPsec.RemoteAccess = plan
-	st.Interfaces[ra.Interface] = Interface{Name: ra.Interface, Kind: KindIPsec, P2MP: true, Up: true, MTU: defaultIPsecMTU, Unnumbered: unnumbered}
+	// Numbered with the gateway, with a linux-cp TUN: the namespace has the clients' network
+	// and the resolver can listen on the tunnel (DP-15). The clients' /32 routes are the SA
+	// copier's.
+	st.Interfaces[ra.Interface] = Interface{Name: ra.Interface, Kind: KindIPsec, P2MP: true, Up: true, MTU: defaultIPsecMTU,
+		Addresses: []netip.Prefix{netip.PrefixFrom(plan.Gateway, pool.Bits())}, LCP: true}
 	return probs
 }
 

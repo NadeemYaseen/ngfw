@@ -108,7 +108,7 @@ func (c *Charon) Load(ctx context.Context, plan vpprender.IPsecPlan, cred *Crede
 			}
 			pool := raConn + "-pool"
 			wantPools[pool] = true
-			p := msg("addrs", ra.Pool.String())
+			p := msg("addrs", clientRange(ra))
 			if len(ra.DNS) > 0 {
 				_ = p.Set("dns", addrStrings(ra.DNS))
 			}
@@ -253,7 +253,13 @@ func s2sConn(c vpprender.IKEConn) *vici.Message {
 func raConnMsg(ra *vpprender.RemoteAccess, pool, certPEM string) *vici.Message {
 	ts := []string{"0.0.0.0/0"}
 	if len(ra.Networks) > 0 {
-		ts = prefixStrings(ra.Networks)
+		// A split tunnel still reaches the appliance's own address on the tunnel (its DNS
+		// resolver, DP-15).
+		nets := slices.Clone(ra.Networks)
+		if g := ra.Gateway; g.IsValid() && !slices.ContainsFunc(nets, func(p netip.Prefix) bool { return p.Contains(g) }) {
+			nets = append(nets, netip.PrefixFrom(g, 32))
+		}
+		ts = prefixStrings(nets)
 	}
 	child := msg(
 		"local_ts", ts,
@@ -372,4 +378,14 @@ func (c *Charon) Terminate(ctx context.Context, user string) error {
 		return fmt.Errorf("%s is not connected", user)
 	}
 	return nil
+}
+
+// clientRange is the pool's addresses after the gateway, without the broadcast address
+// ("10.97.0.2-10.97.0.254").
+func clientRange(ra *vpprender.RemoteAccess) string {
+	b := ra.Pool.Addr().As4()
+	host := uint32(1)<<(32-ra.Pool.Bits()) - 1
+	v := (uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])) | host
+	last := netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}).Prev()
+	return ra.Gateway.Next().String() + "-" + last.String()
 }

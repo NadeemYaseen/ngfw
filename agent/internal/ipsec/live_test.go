@@ -216,7 +216,8 @@ func TestLiveIPsec(t *testing.T) {
     }
     children {
       home {
-        remote_ts = 10.0.1.0/24
+        # Native clients ask for everything; the appliance narrows to its networks.
+        remote_ts = 0.0.0.0/0
         esp_proposals = aes256-sha256
       }
     }
@@ -290,6 +291,19 @@ secrets {
 	if out, _ := sh("echo x | ip netns exec h3 nc -w2 -N -s " + vipOut + " 10.0.1.2 5000"); !strings.Contains(out, "hi") {
 		t.Fatalf("TCP through the road warrior's tunnel: %q\n%s", out, diag())
 	}
+	// The appliance's own services through the tunnel (DP-15): the interface holds the pool's
+	// first address with a linux-cp TUN; a service in the namespace answers the client there.
+	if vipOut == "10.97.0.1" {
+		t.Fatalf("the client was given the gateway address")
+	}
+	must("namespace service", `(ip netns exec dataplane sh -c 'while :; do echo ns | nc -l -N -s 10.97.0.1 -p 5300 >/dev/null 2>&1; done' >/dev/null 2>&1 &)`)
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "exec", ctr, "sh", "-c", `pkill -f "nc -l -N -s 10.97.0.1" ; true`).Run()
+	})
+	waitFor("the client does not reach a service of the appliance through the tunnel", func() bool {
+		out, _ := sh("echo x | ip netns exec h3 nc -w2 -N -s " + vipOut + " 10.97.0.1 5300")
+		return strings.Contains(out, "ns")
+	})
 	st := svc.Status()
 	var user string
 	for _, c := range st.Children {

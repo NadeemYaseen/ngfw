@@ -207,13 +207,6 @@ func (c *fwCompiler) zoneSets(cfg *appconfig.Config) {
 			byTable[0] = append(byTable[0], entry{netip.MustParsePrefix("0.0.0.0/0"), zone})
 		}
 	}
-	// The remote-access pool is in the zone of its interface: the clients' /32 routes are the SA
-	// copier's, not compiled here (ADR-0077).
-	if ra := c.st.IPsec.RemoteAccess; ra != nil {
-		if zone, ok := c.zoneOf[ra.Interface]; ok {
-			byTable[0] = append(byTable[0], entry{ra.Pool, zone})
-		}
-	}
 	// Learned routes (BGP, OSPF; default table only, where FRR runs) join the zone of their
 	// egress interface. A zone that learns more than maxLearnedPerZone prefixes (a large BGP
 	// table) is given the whole address space instead: as with a default route, it then owns

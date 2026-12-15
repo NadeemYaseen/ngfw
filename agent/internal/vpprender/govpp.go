@@ -619,10 +619,10 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		if err != nil {
 			return err
 		}
-		// A PPPoE session and a WireGuard tunnel are point-to-point without an Ethernet header:
+		// A PPPoE session and WireGuard and IPsec tunnels carry IP without an Ethernet header:
 		// their host side is a TUN.
 		typ := lcp.LCP_API_ITF_HOST_TAP
-		if op.Interface.Kind == KindPPPoE || op.Interface.Kind == KindWireGuard {
+		if op.Interface.Kind == KindPPPoE || op.Interface.Kind == KindWireGuard || op.Interface.Kind == KindIPsec {
 			typ = lcp.LCP_API_ITF_HOST_TUN
 		}
 		_, err = lcp.NewServiceClient(g.conn).LcpItfPairAddDelV2(ctx, &lcp.LcpItfPairAddDelV2{IsAdd: op.Kind == OpAddLCP, SwIfIndex: sw,
