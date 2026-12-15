@@ -272,6 +272,13 @@ the rest need the lab appliance after the re-soak.
   tunnel. The DNS page offers VPN tunnels (WireGuard, remote access) as listen interfaces, and
   the remote-access card offers the tunnel address as the clients' DNS when the resolver
   listens there.
+- **SEC-08 for IKEv2:**
+  - the ADR-0077 threat model and a checklist row;
+  - charon bounds (IKE SA limit, half-open limits, cookies);
+  - EAP identities cleaned and added to the login table (source `ipsec`: user rules and flows
+    see remote-access users);
+  - TestLiveIPsec refuses a disabled user, a wrong password and an unknown user.
+  - Still open (✗): a sandbox profile for charon (OS-06).
 - **Next:**
   - the native clients on the lab (needs a Windows, Apple or Android device);
   - then the 0.0.3 lab checks and QA-04.

@@ -215,3 +215,28 @@ func TestTableBounded(t *testing.T) {
 		t.Fatalf("%d ended lists kept", n)
 	}
 }
+
+func TestSyncSource(t *testing.T) {
+	now := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	tab := NewTable(time.Hour, func() time.Time { return now })
+	a, b := netip.MustParseAddr("10.97.0.2"), netip.MustParseAddr("10.97.0.3")
+	wlc := netip.MustParseAddr("10.20.0.5")
+	tab.set(Login{IP: wlc, User: "carol", Source: "wlc", Since: now, Expires: now.Add(time.Hour)})
+	tab.SyncSource("ipsec", map[netip.Addr]string{a: "alice\x1b[31m", b: "bob"})
+	if tab.UserAt(a, now) != "alice[31m" || tab.UserAt(b, now) != "bob" {
+		t.Fatalf("logins: %+v", tab.Logins())
+	}
+	// Later: bob is gone, alice stays (renewed past the first timeout); other sources untouched.
+	now = now.Add(50 * time.Minute)
+	tab.SyncSource("ipsec", map[netip.Addr]string{a: "alice\x1b[31m"})
+	if u := tab.UserAt(b, now.Add(-5*time.Minute)); u != "bob" {
+		t.Fatalf("bob's login is not remembered for its time: %q", u)
+	}
+	now = now.Add(20 * time.Minute)
+	if tab.UserAt(a, now) != "alice[31m" || tab.UserAt(wlc, now.Add(-30*time.Minute)) != "carol" {
+		t.Fatalf("after sync: %+v", tab.Logins())
+	}
+	if u := tab.UserAt(b, now); u != "" {
+		t.Fatalf("bob still logged in: %q", u)
+	}
+}

@@ -242,6 +242,30 @@ func (t *Table) removeSource(src string) {
 	}
 }
 
+// SyncSource makes the logins of one source the given set (address to user): the agent's own
+// login sources (IPsec remote access, ADR-0077) report who is connected on every pass. New
+// logins start, those still there are renewed, the rest end. User names are cleaned as RADIUS
+// ones are.
+func (t *Table) SyncSource(source string, want map[netip.Addr]string) {
+	now := t.now()
+	for ip, user := range want {
+		user = printable([]byte(user))
+		if !ip.IsValid() || user == "" {
+			continue
+		}
+		t.set(Login{IP: ip.Unmap(), User: user, Source: source, Since: now, Expires: now.Add(t.timeout)})
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for ip, l := range t.logins {
+		if _, keep := want[ip]; l.Source == source && !keep {
+			delete(t.logins, ip)
+			t.version++
+			t.end(l, now)
+		}
+	}
+}
+
 // Client is a RADIUS client allowed to send accounting, with its shared secret.
 type Client struct {
 	Prefix netip.Prefix

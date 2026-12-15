@@ -13,6 +13,10 @@
   a DNS name, and the appliance answers a peer that connects first as well as connecting
   itself. Connections from 0.0.2 keep their configuration: when the upgraded appliance
   starts, the old tunnel is replaced by the new one and the connection is negotiated again.
+- **Security note (SEC-08):** strongSwan's IKE daemon ships running as root, without a sandbox
+  of its own yet (OS-06), and EAP has no lockout after wrong passwords. Use the generated
+  passwords. Connected remote-access users appear in the identity list, so user rules apply
+  to them.
 - **Fixed: the installer refused to run again after its reboot ("at least 4 CPU cores are
   needed (found 2)").** The reboot isolates the data plane's CPUs, and the installer then counted
   only the remaining ones. Running it again (to repair, or after it stopped for the reboot) and

@@ -318,3 +318,9 @@ func TestServerCredentials(t *testing.T) {
 		t.Fatal("CA changed")
 	}
 }
+
+func TestPrintable(t *testing.T) {
+	if got := printable(" alice\x1b[2J\x00\n "); got != "alice[2J" {
+		t.Fatalf("printable = %q", got)
+	}
+}

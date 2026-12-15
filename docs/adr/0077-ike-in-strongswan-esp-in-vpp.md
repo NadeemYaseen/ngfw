@@ -176,3 +176,29 @@ headers, is tested only with 5.9, and is unmaintained. Here strongSwan stays sto
 - The CA and server keys are `ipsec-ra-*` secrets, which the secrets API neither lists nor
   writes. User passwords are `vpn-user-<name>` secrets.
 
+## Threat model (addendum 2026-12-15, SEC-08)
+
+- **Who reaches it:** anyone on the Internet, on UDP 500 and 4500, when remote access is on or
+  a site-to-site peer is given by name. Otherwise only the configured peers' addresses (the
+  namespace filter, ADR-0068). ESP never reaches charon: VPP decrypts it, and drops packets
+  without an SA.
+- **What it parses:** IKEv2 messages, certificates and EAP-MSCHAPv2 from unauthenticated peers.
+  This is strongSwan's code, a separate GPL process, fuzzed upstream in OSS-Fuzz (unverified).
+  The agent parses only VICI messages from charon (a local socket owned by root) and kernel
+  XFRM netlink, which are both trusted.
+- **What a compromise yields:** charon holds the remote-access CA's server key, the site-to-site
+  pre-shared keys and the users' passwords (MSCHAPv2 needs them in clear). It has CAP_NET_ADMIN
+  in the data-plane namespace and runs as root, so a compromise means traffic decryption for
+  IPsec and a foothold on the appliance. It cannot reach the management network directly,
+  because that is another namespace, but as root it could leave it.
+  - Mitigation: its own systemd profile under ADR-0069 (OS-06), which is open.
+  - The CA key itself stays with the agent. charon only gets the server key.
+- **Guessing passwords:** charon has no lockout for EAP. The UI generates 20-character random
+  passwords (about 117 bits), and each failure costs a full IKE exchange that cookies and
+  block_threshold limit. A lockout comes with the AGT-13 directory.
+- **Bounds:** ikesa_limit 16384, init_limit_half_open 1000, block_threshold 5 per address,
+  cookies past 10 half-open, half_open_timeout 30 s; the address pool bounds the remote-access
+  clients.
+- **Identity:** the EAP identities of connected users join the login table (source `ipsec`)
+  for user rules and flows, with control characters stripped.
+

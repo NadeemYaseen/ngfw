@@ -105,7 +105,8 @@ func TestLiveIPsec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secrets := map[string]string{"secret://branch": "a-long-pre-shared-key-for-the-branch", "secret://alice": "Alice-Passw0rd"}
+	secrets := map[string]string{"secret://branch": "a-long-pre-shared-key-for-the-branch", "secret://alice": "Alice-Passw0rd",
+		"secret://bob": "Bob-Passw0rd", "secret://carol": "Carol-Passw0rd"}
 	r := vpprender.New(vpprender.Options{Ports: map[string]vpprender.Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}},
 		Secret:    func(ref string) (string, error) { return secrets[ref], nil },
 		Dataplane: func() (vpprender.Dataplane, error) { return vpp, nil },
@@ -123,7 +124,8 @@ func TestLiveIPsec(t *testing.T) {
 		LocalTS: []string{"10.0.1.0/24"}, RemoteTS: []string{"192.168.60.0/24"},
 		IKEProposal: "aes256gcm16-prfsha384-ecp384", ESPProposal: "aes256gcm16-ecp384"}}
 	cfg.VPN.IPsecRemoteAccess = &appconfig.IPsecRemoteAccess{Interface: "ipsec9", ServerName: "vpn.test", Pool: "10.97.0.0/24",
-		DNS: []string{"10.0.1.1"}, Users: []appconfig.VPNUser{{Name: "alice", Password: "secret://alice"}}}
+		DNS: []string{"10.0.1.1"}, Users: []appconfig.VPNUser{{Name: "alice", Password: "secret://alice"},
+			{Name: "bob", Password: "secret://bob", Disabled: true}, {Name: "carol", Password: "secret://carol"}}}
 	cfg.Policy = &policy.Policy{SchemaVersion: 1,
 		Zones: []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2"}},
 			{Name: "vpn", Interfaces: []string{"ipsec0", "ipsec9"}}},
@@ -222,6 +224,75 @@ func TestLiveIPsec(t *testing.T) {
       }
     }
   }
+
+  bob {
+    version = 2
+    remote_addrs = 10.0.2.1
+    vips = 0.0.0.0
+    encap = yes
+    proposals = aes256-sha256-modp2048
+    local {
+      auth = eap-mschapv2
+      eap_id = bob
+    }
+    remote {
+      auth = pubkey
+      id = vpn.test
+    }
+    children {
+      bob {
+        # Native clients ask for everything; the appliance narrows to its networks.
+        remote_ts = 0.0.0.0/0
+        esp_proposals = aes256-sha256
+      }
+    }
+  }
+
+  carol {
+    version = 2
+    remote_addrs = 10.0.2.1
+    vips = 0.0.0.0
+    encap = yes
+    proposals = aes256-sha256-modp2048
+    local {
+      auth = eap-mschapv2
+      eap_id = carol
+    }
+    remote {
+      auth = pubkey
+      id = vpn.test
+    }
+    children {
+      carol {
+        # Native clients ask for everything; the appliance narrows to its networks.
+        remote_ts = 0.0.0.0/0
+        esp_proposals = aes256-sha256
+      }
+    }
+  }
+
+  mallory {
+    version = 2
+    remote_addrs = 10.0.2.1
+    vips = 0.0.0.0
+    encap = yes
+    proposals = aes256-sha256-modp2048
+    local {
+      auth = eap-mschapv2
+      eap_id = mallory
+    }
+    remote {
+      auth = pubkey
+      id = vpn.test
+    }
+    children {
+      mallory {
+        # Native clients ask for everything; the appliance narrows to its networks.
+        remote_ts = 0.0.0.0/0
+        esp_proposals = aes256-sha256
+      }
+    }
+  }
 }
 secrets {
   ike-branch {
@@ -231,6 +302,18 @@ secrets {
   eap-alice {
     id = alice
     secret = "Alice-Passw0rd"
+  }
+  eap-bob {
+    id = bob
+    secret = "Bob-Passw0rd"
+  }
+  eap-carol {
+    id = carol
+    secret = "not-carols-password"
+  }
+  eap-mallory {
+    id = mallory
+    secret = "Mallory-Passw0rd"
   }
 }`
 	must("peer config", "mkdir -p /srv/gc-ipsec/peer/x509ca && cat > /srv/gc-ipsec/peer/strongswan.conf <<'EOF'\n"+peerConf+"\nEOF\ncat > /srv/gc-ipsec/peer/swanctl.conf <<'EOF'\n"+swanctl+"\nEOF\ncat > /srv/gc-ipsec/peer/x509ca/ca.pem <<'EOF'\n"+ca+"\nEOF")
@@ -276,6 +359,16 @@ secrets {
 		t.Fatalf("the branch does not reach the LAN:\n%s", diag())
 	}
 
+	// Refusals (SEC-08 item 8): a disabled user, a wrong password, an unknown user.
+	for _, who := range []string{"bob", "carol", "mallory"} {
+		if out, err := peer("--initiate --timeout 10 --child " + who); err == nil {
+			t.Fatalf("%s was let in:\n%s", who, out)
+		}
+	}
+	if ip, _ := sh("ip -n h3 -4 addr show | grep -o '10\\.97\\.0\\.[0-9]*'"); ip != "" {
+		t.Fatalf("a refused client holds a pool address: %s", ip)
+	}
+
 	// Remote access: EAP-MSCHAPv2, a pool address, the agent's certificate, NAT-T forced.
 	if out, err := peer("--initiate --child home"); err != nil {
 		t.Fatalf("road warrior: %v\n%s\n%s", err, out, diag())
@@ -307,7 +400,7 @@ secrets {
 	st := svc.Status()
 	var user string
 	for _, c := range st.Children {
-		if c.Conn == raConn {
+		if c.Conn == raConn && c.State == "INSTALLED" { // refused attempts linger half-open
 			user = c.User
 		}
 	}

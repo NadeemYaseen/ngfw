@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"reflect"
 	"sort"
 	"sync"
@@ -22,6 +23,9 @@ type Options struct {
 	Plan func() vpprender.IPsecPlan
 	// VPP returns the data plane connection; an error while VPP is down.
 	VPP func() (Dataplane, error)
+	// Logins receives the connected remote-access users by address after every pass, for the
+	// identity table (user rules, flows; SEC-08 item 7). Optional.
+	Logins func(map[netip.Addr]string)
 	// Secrets keeps the remote-access CA and server key.
 	Secrets SecretStore
 	Logger  *slog.Logger
@@ -247,6 +251,17 @@ func (s *Service) pass(ctx context.Context, log *slog.Logger, plan vpprender.IPs
 			log.Warn("ipsec sa copier", "err", cerr)
 			problems = append(problems, cerr.Error())
 		}
+	}
+	if s.o.Logins != nil {
+		logins := map[netip.Addr]string{}
+		for _, ch := range children {
+			if ch.Conn == raConn && ch.State == "INSTALLED" && ch.User != "" {
+				for _, v := range ch.VIPs {
+					logins[v] = ch.User
+				}
+			}
+		}
+		s.o.Logins(logins)
 	}
 	sort.Strings(problems)
 	s.mu.Lock()

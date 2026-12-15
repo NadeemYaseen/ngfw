@@ -1203,6 +1203,8 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	}
 	ipsecSvc := ipsec.New(ipsec.Options{
 		Socket: cfg.Dataplane.CharonSocket, Kernel: ipsec.XFRM{Netns: ns}, Plan: r.IPsec, Secrets: ipsecSecrets, Logger: log,
+		// Remote-access users join the login table: user rules and flows know them (ADR-0077).
+		Logins: func(m map[netip.Addr]string) { logins.SyncSource("ipsec", m) },
 		VPP: func() (ipsec.Dataplane, error) {
 			if g := current.Load(); g != nil {
 				return g, nil

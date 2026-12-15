@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/strongswan/govici/vici"
 
@@ -301,9 +303,10 @@ func (c *Charon) Children(ctx context.Context) ([]Child, error) {
 				continue
 			}
 			base := Child{Conn: ikeName, IKEID: str(ike, "uniqueid"), Local: parseAddr(str(ike, "local-host")), Remote: parseAddr(str(ike, "remote-host"))}
-			base.User = str(ike, "remote-eap-id")
+			// Identities come from the wire: no control characters reach logs or the UI (SEC-08).
+			base.User = printable(str(ike, "remote-eap-id"))
 			if base.User == "" {
-				base.User = str(ike, "remote-id")
+				base.User = printable(str(ike, "remote-id"))
 			}
 			base.Established, _ = strconv.ParseInt(str(ike, "established"), 10, 64)
 			for _, v := range list(ike, "remote-vips") {
@@ -388,4 +391,14 @@ func clientRange(ra *vpprender.RemoteAccess) string {
 	v := (uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])) | host
 	last := netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}).Prev()
 	return ra.Gateway.Next().String() + "-" + last.String()
+}
+
+// printable is text from a peer without control characters or invalid UTF-8, trimmed.
+func printable(v string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, v))
 }

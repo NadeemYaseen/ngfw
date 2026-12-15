@@ -3,8 +3,7 @@
 Every service that receives traffic from users, devices or the Internet passes this checklist
 before it ships, and again when what it parses or who can reach it changes. The release process
 (09-release-process, step 2) checks the table below. Services still to come must pass it before
-they ship: PPPoE server (DP-17), captive portal (FW-15), IKEv2 remote access (DP-19) and
-OpenVPN (DP-20).
+they ship: PPPoE server (DP-17), captive portal (FW-15) and OpenVPN (DP-20).
 
 ## The checklist
 
@@ -44,6 +43,7 @@ OpenVPN (DP-20).
 | DNS resolver (Unbound) | ✓ agent TB6 | ✓ listen interfaces; Unbound's access-control | ✓ `unbound` user, AppArmor (Debian) | ✓ Unbound's limits; no per-client rate limit: LAN only, not an open resolver | upstream (OSS-Fuzz) | – | Unbound log | ✓ access-control golden test |
 | DHCP server (Kea) | ✓ agent TB6 | ✓ subnet interfaces | ✓ `_kea` user, AppArmor (Debian) | ✓ pools bound the leases | upstream (Kea's fuzz targets; unverified) | – | Kea log | Kea's own |
 | BGP, BFD, OSPF (FRR) | ✓ agent TB6 | ✓ neighbours only (BGP, BFD); area interfaces (OSPF) | ✓ `frr` user with its capabilities (Debian) | ✓ maximum prefixes per neighbour | upstream (OSS-Fuzz; unverified) | – | FRR log | ✓ kernel test (other source refused) |
+| IKEv2 (strongSwan charon, UDP 500/4500) | ✓ ADR-0077 threat model | ✓ IKE declared on the data networks; the peers' addresses only when every peer is an address and remote access is off | ✗ root with CAP_NET_ADMIN (ADR-0069 profile for charon, OS-06) | ✓ ikesa_limit, half-open limits per address and in all, cookies; the pool bounds the clients; no EAP lockout (generated 20-character passwords; AGT-13) | upstream (OSS-Fuzz; unverified); the agent parses only VICI and XFRM from local trusted sources | ✓ EAP identities stripped of control characters | ✓ charon's journal in the support bundle; logins in the identity list (source ipsec) | ✓ TestLiveIPsec: disabled user, wrong password and unknown user refused |
 | IDS (Suricata) | ✓ data-plane threat model | – no listener (inline via memif) | ✗ root (ADR-0069 next: its own profile) | ✓ Suricata's default memcaps | upstream (OSS-Fuzz) | – | EVE | – |
 
 ## When the table changes
