@@ -1377,6 +1377,8 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 			frr,
 			kea,
 			unbound,
+			// The appliance's own time servers (ENG-06, ADR-0076).
+			render.Timesyncd{},
 			// pppd dials on the control tap the VPP renderer creates (ADR-0051).
 			render.PPPoE{Device: vpprender.PPPoEHostIf},
 			// IPsec is negotiated by VPP's IKEv2 plugin (ADR-0042); the strongSwan renderer is kept

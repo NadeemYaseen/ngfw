@@ -83,6 +83,22 @@ type SlowValidator interface {
 	ValidateTimeout() time.Duration
 }
 
+// OptionalEngine is an Engine whose unit may be absent from the host: its files are written,
+// and a unit that is not installed is logged instead of failing the commit.
+type OptionalEngine interface {
+	Optional() bool
+}
+
+// optionalAbsent reports whether err is an optional engine's unit not being installed.
+func optionalAbsent(e Engine, err error) bool {
+	o, ok := e.(OptionalEngine)
+	if !ok || !o.Optional() {
+		return false
+	}
+	var ec interface{ ExitCode() int }
+	return errors.As(err, &ec) && ec.ExitCode() == systemctlNotLoaded
+}
+
 // ErrValidatorMissing marks a validator binary that is not installed.
 var ErrValidatorMissing = errors.New("render: validator not installed")
 
@@ -264,7 +280,7 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 		if out.Restart {
 			act, verb = p.opts.Services.Restart, "restart"
 		}
-		if err := act(cctx, e.Unit()); err != nil {
+		if err := act(cctx, e.Unit()); err != nil && !optionalAbsent(e, err) {
 			return fmt.Errorf("%s %s: %w", verb, e.Unit(), err)
 		}
 		done()
@@ -287,7 +303,11 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 	if out.Restart {
 		act, verb = p.opts.Services.Restart, "restart"
 	}
-	if err := act(cctx, e.Unit()); err != nil {
+	if err := act(cctx, e.Unit()); err != nil && optionalAbsent(e, err) {
+		p.log.Info("engine configuration written; its service is not installed", "engine", e.Name(), "unit", e.Unit())
+		done()
+		return nil
+	} else if err != nil {
 		restore()
 		rctx, rcancel := context.WithTimeout(context.Background(), p.opts.Timeout)
 		defer rcancel()
