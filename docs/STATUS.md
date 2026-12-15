@@ -258,8 +258,15 @@ the rest need the lab appliance after the re-soak.
   `ikev2_profile_set_auth` takes shared-key-mic or rsa-sig only; no configuration-payload
   messages); native clients need an address and DNS, and Windows/Android EAP or certificates. DP-19 needs an ADR and a spike (strongSwan as a
   separate process with ESP punted, or IKE in the agent).
-- **Next:** DP-19 ADR and spike; DHCPv6 server and DHCPv6-PD (rest of DP-06); DP-18 step 5 in
-  the lab.
+- **Soak verdict (PERF-05): PASSED.** The lab VMs were started (owner approved) and
+  `soak.sh report` read the samples of the 0.0.2-bundle re-soak, cut at 59.3 h by the power
+  loss: no crashes or restarts; 42.7 M short TCP connections and 21.4 M UDP flows, 0.0035 %
+  errors (mostly UDP echo timeouts); p99 median 2.7 ms, worst 38.6 ms; every memory and
+  resource series stable (VPP heap -0.2 MiB/day, agent RSS +3.6 MiB/day, Suricata +7.2
+  MiB/day). Results: lab host `/root/lab-smoke/results/soak-20261207T192030Z`.
+- **Next:** push, CI VPP build (patch 0007), then the 0.0.3 lab checks (feature checks on the
+  candidate, QA-04 upgrade from a hand-patched 0.0.2) and DP-18 step 5 on the lab; DP-19 ADR
+  and spike; DHCPv6 server and DHCPv6-PD (rest of DP-06).
 
 ### 2026-12-11 (later) — DP-18 multi-WAN steps 1 to 4 (Claude)
 
