@@ -48,8 +48,10 @@ func compileWireGuard(cfg *appconfig.Config, st *State, secret SecretFunc) appco
 			probs = append(probs, problem(path+"/source", "dataplane.wg_source", "WireGuard %s: %v", w.Name, err))
 			continue
 		}
+		// LCP: a TUN device in the data-plane namespace, so the appliance's own services answer
+		// the peers and its own traffic routes back into the tunnel (DP-15, ADR-0075).
 		i := Interface{Name: w.Name, Kind: KindWireGuard, Up: true, MTU: defaultWGMTU, WGPort: uint16(w.ListenPort), WGSource: src,
-			WGPublic: base64.StdEncoding.EncodeToString(pub), WGPrivate: priv}
+			WGPublic: base64.StdEncoding.EncodeToString(pub), WGPrivate: priv, LCP: true}
 		if w.MTU > 0 {
 			i.MTU = uint32(w.MTU)
 		}

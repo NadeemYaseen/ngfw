@@ -534,9 +534,11 @@ function allowsZone(cfg: ApplianceConfig, from: string, to: string): boolean {
   )
 }
 
-/** DNS servers for a full-tunnel client. The appliance's resolver cannot answer through a
- * WireGuard tunnel yet (DP-15): the resolver's upstreams, else public resolvers. */
-function fullTunnelDNS(cfg: ApplianceConfig): string {
+/** DNS servers for a full-tunnel client: the appliance's tunnel address when the resolver
+ * listens on the tunnel (DP-15, ADR-0075); else the resolver's upstreams, else public ones. */
+function fullTunnelDNS(cfg: ApplianceConfig, tun: WireGuardInterface): string {
+  const own = (tun.addresses ?? []).map((a) => a.split('/')[0]).find((a) => v4(a) !== null)
+  if (own && (cfg.network.dns?.resolver?.listen_interfaces ?? []).includes(tun.name)) return own
   const ups = (cfg.network.dns?.resolver?.upstreams ?? [])
     .map((u) => u.split('@')[0].split('#')[0].trim())
     .filter((u) => v4(u) !== null)
@@ -724,7 +726,7 @@ function ClientDialog({
             onChange={(e) => {
               setFullTunnel(e.target.checked)
               // The client's own DNS server is usually not reachable through the tunnel.
-              if (e.target.checked && !dns.trim()) setDns(fullTunnelDNS(cfg))
+              if (e.target.checked && !dns.trim()) setDns(fullTunnelDNS(cfg, tunnel))
             }}
           />
           {fullTunnel && missingRule && (

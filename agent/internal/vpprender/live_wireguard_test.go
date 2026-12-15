@@ -36,7 +36,7 @@ func wgKeyPair(t *testing.T) (priv, pub string) {
 // 198.51.100.1 on h2 stands for an Internet server. Its traffic must leave the appliance's WAN
 // source-NATed, and the answers must go back through the tunnel.
 func TestLiveWireGuardFullTunnel(t *testing.T) {
-	ctx, vpp, _, _ := liveHosts(t, false)
+	ctx, vpp, probe := conformanceHosts(t, false)
 	ctr := os.Getenv("GENCORE_VPP_CONTAINER")
 	sh := func(script string) (string, error) {
 		out, err := exec.CommandContext(ctx, "docker", "exec", ctr, "sh", "-c", script).CombinedOutput()
@@ -150,4 +150,25 @@ func TestLiveWireGuardFullTunnel(t *testing.T) {
 	}
 	// h2 has no route to the tunnel subnet: its answer arrived only because the connection was
 	// source-NATed to the WAN address.
+
+	// DP-15 (ADR-0075): the tunnel has a device in the data-plane namespace, with its address and
+	// the route back, so a service of the appliance there (the DNS resolver) answers the client;
+	// the service sees the client's own tunnel address.
+	if out, _ := sh("ip -n dataplane -4 addr show dev wg0; ip -n dataplane -4 route show dev wg0"); !strings.Contains(out, "10.98.9.1/24") || !strings.Contains(out, "10.98.9.0/24") {
+		t.Fatalf("no tunnel device in the data-plane namespace:\n%s", out)
+	}
+	if out, err := exec.Command("docker", "exec", "-d", ctr, "ip", "netns", "exec", "dataplane", "probe", "udp-serve", "5353", "10.98.9.1").CombinedOutput(); err != nil {
+		t.Fatalf("service in the namespace: %v %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "exec", ctr, "pkill", "-f", "probe udp-serve 5353").Run() })
+	var got string
+	for range 3 {
+		if got = probe("h3", "udp", "10.98.9.1:5353", "0", "1000"); strings.HasPrefix(got, "ok from 10.98.9.2:") {
+			break
+		}
+	}
+	if !strings.HasPrefix(got, "ok from 10.98.9.2:") {
+		out, _ := sh("vppctl show lcp; vppctl show errors | grep -v ' 0 '")
+		t.Fatalf("the appliance's service through the tunnel: %q\n%s", got, out)
+	}
 }

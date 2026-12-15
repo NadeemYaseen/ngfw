@@ -39,6 +39,7 @@ const SERVER = 'GRbD78d3UCRYnTFMoPjbDzdvH/oQrGGkvJ+5nevzSSA='
 function setup(
   withTunnel: boolean,
   peer: { established: boolean; latest_handshake_seconds?: number } = { established: true },
+  resolverOnTunnel = false,
 ) {
   const cfg = {
     schema_version: 1,
@@ -49,6 +50,7 @@ function setup(
         { name: 'wan', addresses: ['203.0.113.2/29'] },
       ],
       static_routes: [{ prefix: '0.0.0.0/0', next_hop: '203.0.113.1' }],
+      ...(resolverOnTunnel ? { dns: { resolver: { listen_interfaces: ['lan', 'wg0'] } } } : {}),
     },
     policy: {
       schema_version: 1,
@@ -174,6 +176,21 @@ describe('VPN', () => {
       path: '/policy/zones/-',
       value: { name: 'vpn', interfaces: ['wg0'] },
     })
+  })
+
+  it('gives a full-tunnel client the appliance as DNS when the resolver listens on the tunnel', async () => {
+    setup(true, { established: true }, true)
+    const user = userEvent.setup()
+    renderAt('/network/vpn')
+    await user.click(await screen.findByRole('button', { name: 'Add client' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'laptop')
+    await user.click(within(dialog).getByLabelText(/Send all the client's traffic/))
+    await user.click(within(dialog).getByRole('button', { name: 'Create client' }))
+    const conf = (await within(dialog).findByLabelText(
+      'Configuration for laptop',
+    )) as HTMLTextAreaElement
+    expect(conf.value).toContain('DNS = 10.99.9.1')
   })
 
   it('sends all traffic through the tunnel: public DNS and a rule to the Internet', async () => {

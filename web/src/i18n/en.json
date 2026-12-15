@@ -1354,7 +1354,7 @@
   "vpn.lastHandshake": "last handshake {ago} ago",
   "vpn.fullTunnelNoRule": "No firewall rule allows zone {vpn} to reach the Internet ({wan}): with all traffic through the tunnel, the client would have no Internet.",
   "vpn.fullTunnelAddRule": "Add a rule allowing {vpn} to {wan}",
-  "vpn.clientDnsHint": "Written into the client's configuration. With all traffic through the tunnel, use public DNS servers: the appliance's own resolver cannot answer through the tunnel yet.",
+  "vpn.clientDnsHint": "Written into the client's configuration. With all traffic through the tunnel, use the appliance's tunnel address if its DNS resolver listens on the tunnel (Network › DNS resolver), else public DNS servers.",
   "vpn.editPeer": "Edit {name}",
   "vpn.editNote": "A client's keys stay the same. To give someone a new configuration (lost device), delete the client and add it again.",
   "vpn.ipsec": "IPsec site-to-site",

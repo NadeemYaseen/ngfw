@@ -6,7 +6,8 @@ import (
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
-// NetInfo indexes interface addresses of the configuration (interfaces, VLANs, bonds, bridges).
+// NetInfo indexes interface addresses of the configuration (interfaces, VLANs, bonds, bridges,
+// WireGuard interfaces).
 type NetInfo struct {
 	addrs map[string][]netip.Prefix
 	vrf   map[string]string
@@ -37,6 +38,10 @@ func NewNetInfo(cfg *appconfig.Config) *NetInfo {
 	}
 	for _, b := range cfg.Network.Bridges {
 		add(b.Name, b.IPConfig)
+	}
+	// WireGuard interfaces have a device in the data-plane namespace (DP-15, ADR-0075).
+	for _, w := range cfg.VPN.WireGuard {
+		add(w.Name, appconfig.IPConfig{Addresses: w.Addresses})
 	}
 	return n
 }
