@@ -99,6 +99,14 @@ Built on master after the next release's content was frozen; it ships once it is
 - **Fixed: a VLAN on a parent with a smaller MTU** (for example a bond at 1400) failed to
   apply. A VLAN without its own MTU now takes its parent's, and a VLAN MTU above the parent's
   is refused when you commit.
+- **IPv6 for LAN clients** (Network › DHCP › IPv6 router advertisements): the firewall
+  announces itself as the IPv6 router on the interfaces you choose. Clients form their own
+  addresses in the interface's /64 prefix (SLAAC) and learn the DNS servers, including Android
+  phones, which have no DHCPv6. A client can now also ping the firewall's link-local IPv6
+  address on its own network.
+- **VPN clients can use the firewall's DNS resolver** (guide 6.4): add the WireGuard tunnel to
+  the resolver's interfaces; a client that sends all its traffic through the tunnel then
+  resolves names through the firewall, with the same blocking lists as the office.
 
 ## 0.0.2 (December 2026)
 

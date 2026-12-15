@@ -612,6 +612,13 @@ link after a recovery, and policy routes do not apply; the Multi-WAN card says s
   The **Active leases** table lists every device that has an address from the appliance, with
   its MAC, host name and expiry; **Reserve** turns a lease into a reservation, so that device
   always gets the same address (commit to apply).
+- **Network › DHCP › IPv6 router advertisements**: for IPv6 on a LAN, give the interface an
+  IPv6 address with a /64 prefix (for example `2001:db8:10::1/64`) and add the interface here.
+  The firewall then announces itself as the IPv6 router: clients form their own addresses in
+  the prefix (SLAAC) and learn the DNS servers (by default the firewall, when the DNS resolver
+  listens on the interface). *Router only* suits networks whose devices have static IPv6
+  addresses. There is no DHCPv6 server yet: Windows, macOS, iOS, Android and Linux all work with
+  SLAAC. Removing an interface tells its clients at once that the router is gone.
 - **Network › DNS resolver**: the firewall can answer DNS queries for the LAN and block domains
   with response-policy (RPZ) lists.
 
@@ -650,10 +657,12 @@ The tunnel port must reach the appliance. If another router sits in front of it,
    the office. For that the client needs:
    - a firewall rule *from vpn to your Internet zone* (wan). The page offers to add it when it
      is missing. Without it the client reaches the LAN but not the Internet.
-   - DNS servers it can reach through the tunnel. The page proposes public resolvers (your
-     resolver's upstream servers, if you set them). The appliance's own resolver cannot answer
-     VPN clients yet. The client's usual DNS server, often its home router, is not reachable
-     once all traffic goes through the tunnel.
+   - DNS servers it can reach through the tunnel. Add the tunnel (for example `wg0`) to the
+     DNS resolver's interfaces (Network › DNS resolver): the page then proposes the appliance's
+     tunnel address, and the client's lookups get the same filtering as the office's.
+     Otherwise it proposes public resolvers (your resolver's upstream servers, if you set
+     them). The client's usual DNS server, often its home router, is not reachable once all
+     traffic goes through the tunnel.
 2. **Create client** shows the client configuration as a QR code and as text. The client's
    private key is shown only this once.
 3. Commit the change.

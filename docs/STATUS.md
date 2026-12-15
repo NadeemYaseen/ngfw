@@ -227,6 +227,40 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-15 — DP-06: IPv6 router advertisements (Claude)
+
+- Multi-WAN steps 3–4 committed (8a3faf6 fixes, dae4b44 feature); full live suite 22/22 with
+  patch 0007 mounted.
+- **DP-06 gap found:** LAN clients could not use IPv6 at all: nothing sent router
+  advertisements. VPP sends none unless configured, and its own RA has no RDNSS (Android needs
+  it). It punts solicitations to the linux-cp device.
+- **ADR-0074:** `network.router_advertisements[]` (slaac or router-only, prefixes, RDNSS,
+  DNSSL, RFC 4191 priority, interval), sent by the agent (`agent/internal/radv`) from each
+  interface's linux-cp device, RFC 4861 timing, final adverts when an interface is removed,
+  none on an agent restart. UI: Network › DHCP › IPv6 router advertisements; guide 6.3.
+- **Firewall fix found by the live test:** a LAN client could not reach the router's
+  link-local address under a zone policy (default deny); link-local is now in each interface's
+  own zone (intra-zone piece).
+- Full live suite 23/23 with the RA and link-local ACL change.
+- TestLiveRA (3/3): SLAAC address, default route, the router answering under a policy, a
+  solicitation answered with RDNSS and DNSSL through VPP's punt, route gone after removal.
+- **DP-15 (ADR-0075):** WireGuard interfaces get a linux-cp TUN device (spiked: linux-cp
+  supports it as for PPPoE), so the namespace has the tunnel's address and route back, and the
+  resolver can serve VPN clients. The VPN page proposes the tunnel address as the full-tunnel
+  client's DNS when the resolver listens on the tunnel. IPsec interfaces follow with DP-19
+  (unnumbered: needs its live test first).
+- **ENG-06 (ADR-0076):** `system.ntp.servers` was never applied (only the installer's choice
+  at install time). Now a timesyncd drop-in, restarted on change; engines can be optional (a
+  host running chrony instead commits fine). Decided SNMP (net-snmp AgentX master, Go subagent
+  with VPP counters, M2) and LLDP (VPP built-in). Hostname and time zone are still applied only
+  by the installer.
+- **DP-19 note:** VPP's IKEv2 plugin has no EAP and no address pool (checked in the 26.10 API:
+  `ikev2_profile_set_auth` takes shared-key-mic or rsa-sig only; no configuration-payload
+  messages); native clients need an address and DNS, and Windows/Android EAP or certificates. DP-19 needs an ADR and a spike (strongSwan as a
+  separate process with ESP punted, or IKE in the agent).
+- **Next:** DP-19 ADR and spike; DHCPv6 server and DHCPv6-PD (rest of DP-06); DP-18 step 5 in
+  the lab.
+
 ### 2026-12-11 (later) — DP-18 multi-WAN steps 1 to 4 (Claude)
 
 - **ADR-0073:** links pinned per connection in gdpi; health checks in the agent.
