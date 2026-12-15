@@ -756,6 +756,10 @@ install:
    command after the VPN is added, because by default it offers only weak Diffie-Hellman groups,
    which the appliance refuses. The command is given on the page.
 
+To give remote users the appliance's own DNS resolver (local names, filtering), add the
+clients' tunnel interface to the resolver's listen interfaces (Network › DNS). The card then
+offers the tunnel address, the first address of the client network, as the clients' DNS server.
+
 Users are added, disabled, given a new password, disconnected or deleted from the same card.
 Connected users show their tunnel address, where they connect from, and since when. A disabled
 user cannot connect. Disconnect closes the user's current session, and the client may connect

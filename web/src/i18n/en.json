@@ -1413,6 +1413,8 @@
   "vpn.ra.howToApple": "macOS and iOS: Settings › VPN › Add VPN configuration › IKEv2: server and remote ID {server}, local ID empty, user authentication Username, then the user's name and password.",
   "vpn.ra.howToAndroid": "Android: Settings › Network › VPN › Add: type IKEv2/IPSec MSCHAPv2, server {server}, IPSec identifier = the user name, IPSec CA certificate = the installed CA, server certificate received from server; then the user's name and password (or the strongSwan app with IKEv2 EAP).",
   "vpn.ra.setupNote": "The clients' tunnel will be {iface}. Put it in a zone and allow what remote users may reach with firewall rules (for example from zone vpn to zone lan, and to the Internet for all-traffic clients).",
+  "vpn.ra.useResolver": "The appliance's DNS resolver listens on this tunnel: clients can use it at {address}.",
+  "vpn.ra.useResolverButton": "Give clients this DNS server",
   "system.notifications": "Notifications",
   "notify.title": "E-mail notifications",
   "notify.subtitle": "The appliance mails you when a readiness check fails or recovers, when an IPsec connection goes down or comes back, and on critical intrusion alerts.",

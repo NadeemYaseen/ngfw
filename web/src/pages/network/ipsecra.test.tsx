@@ -7,7 +7,7 @@ import App from '../../App'
 import { AuthProvider } from '../../auth/AuthProvider'
 import { ThemeProvider } from '../../design/theme/ThemeProvider'
 import { adminSession, json, mockApi, version2 } from '../../test/mockApi'
-import { defaultPool, userSecretId } from './vpnutil'
+import { defaultPool, poolGateway, userSecretId } from './vpnutil'
 
 vi.mock('../../design/charts/EChart', () => ({
   EChart: ({ ariaLabel }: { ariaLabel: string }) => <div role="img" aria-label={ariaLabel} />,
@@ -43,7 +43,7 @@ const RA = {
   users: [{ name: 'alice', password: 'secret://vpn-user-alice' }],
 }
 
-function setup(withRA: boolean) {
+function setup(withRA: boolean, resolverOnTunnel = false) {
   const cfg = {
     schema_version: 1,
     system: { hostname: 'fw' },
@@ -53,6 +53,7 @@ function setup(withRA: boolean) {
         { name: 'wan', addresses: ['203.0.113.2/29'] },
       ],
       static_routes: [{ prefix: '0.0.0.0/0', next_hop: '203.0.113.1' }],
+      ...(resolverOnTunnel ? { dns: { resolver: { listen_interfaces: ['lan', 'ipsec0'] } } } : {}),
     },
     policy: {
       schema_version: 1,
@@ -171,6 +172,25 @@ describe('IPsec remote access', () => {
   })
 })
 
+describe('remote-access DNS', () => {
+  it('offers the tunnel address as DNS when the resolver listens on the tunnel', async () => {
+    const { calls } = setup(true, true)
+    const user = userEvent.setup()
+    renderAt('/network/vpn')
+    await user.click(await screen.findByRole('button', { name: 'Give clients this DNS server' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    const ops = calls.find((c) => c.method === 'PATCH')!.body as Array<{
+      path: string
+      value: unknown
+    }>
+    expect(ops[0]).toMatchObject({
+      op: 'replace',
+      path: '/vpn/ipsec_remote_access/dns',
+      value: ['10.97.0.1'],
+    })
+  })
+})
+
 describe('remote-access helpers', () => {
   it('picks a pool no interface uses and a valid secret id', () => {
     const cfg = {
@@ -179,6 +199,7 @@ describe('remote-access helpers', () => {
       network: { interfaces: [{ name: 'lan', addresses: ['10.97.0.1/24'] }] },
     }
     expect(defaultPool(cfg as never)).toBe('10.98.0.0/24')
+    expect(poolGateway('10.97.0.0/24')).toBe('10.97.0.1')
     expect(userSecretId('bob@example.com')).toBe('vpn-user-bob_example.com')
   })
 })

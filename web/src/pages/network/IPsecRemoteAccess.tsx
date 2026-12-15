@@ -24,6 +24,7 @@ import {
   inPrefix,
   internetZones,
   networkOf,
+  poolGateway,
   randomPassword,
   userSecretId,
   v4,
@@ -269,6 +270,11 @@ export function RemoteAccessCard({
   }
 
   const zone = (cfg.policy?.zones ?? []).find((z) => (z.interfaces ?? []).includes(ra.interface))
+  // The resolver serves the clients on the tunnel address when it listens there (DP-15).
+  const gateway = poolGateway(ra.pool)
+  const resolverOnTunnel = (cfg.network.dns?.resolver?.listen_interfaces ?? []).includes(
+    ra.interface,
+  )
   const wan = internetZones(cfg)
   const noInternet =
     !ra.networks?.length &&
@@ -316,6 +322,21 @@ export function RemoteAccessCard({
         <Alert tone="warning">{engineProblems.join('; ')}</Alert>
       )}
       <RowProblems problems={raProblems.filter((p) => !p.path.startsWith(`${RA}/users/`))} />
+      {gateway && resolverOnTunnel && !(ra.dns ?? []).includes(gateway) && (
+        <Alert tone="info">
+          {t('vpn.ra.useResolver', { address: gateway })}{' '}
+          {canEdit && (
+            <Button
+              size="sm"
+              onClick={() =>
+                op.save([{ op: ra.dns ? 'replace' : 'add', path: `${RA}/dns`, value: [gateway] }])
+              }
+            >
+              {t('vpn.ra.useResolverButton')}
+            </Button>
+          )}
+        </Alert>
+      )}
       {noInternet && zone && (
         <Alert tone="warning">
           {t('vpn.fullTunnelNoRule', { vpn: zone.name, wan: wan.join(', ') })}

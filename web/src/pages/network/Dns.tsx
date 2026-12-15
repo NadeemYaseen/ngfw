@@ -33,6 +33,12 @@ export function Dns() {
   ]
     .filter((i) => (i.addresses ?? []).length > 0 && !i.management)
     .map((i) => i.name)
+  // VPN tunnels have an address in the data-plane namespace too (DP-15): the resolver can
+  // serve their clients.
+  const vpn = working.data?.config.vpn
+  for (const w of vpn?.wireguard ?? []) if ((w.addresses ?? []).length > 0) candidates.push(w.name)
+  if (vpn?.ipsec_remote_access && !vpn.ipsec_remote_access.disabled)
+    candidates.push(vpn.ipsec_remote_access.interface)
   // Remount the form whenever the stored resolver changes so its state starts from the document.
   return (
     <DnsForm

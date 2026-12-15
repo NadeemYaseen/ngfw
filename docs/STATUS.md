@@ -269,10 +269,11 @@ the rest need the lab appliance after the re-soak.
 - **DP-15 for IPsec:** the remote-access interface now holds the pool's first address (clients
   get .2 onwards) with a linux-cp TUN; a split tunnel also offers that address; the resolver can
   listen on the interface. TestLiveIPsec reaches a namespace service on 10.97.0.1 through the
-  tunnel. Open: the VPN page proposing that address as DNS when the resolver listens there.
+  tunnel. The DNS page offers VPN tunnels (WireGuard, remote access) as listen interfaces, and
+  the remote-access card offers the tunnel address as the clients' DNS when the resolver
+  listens there.
 - **Next:**
   - the native clients on the lab (needs a Windows, Apple or Android device);
-  - VPN page: propose the tunnel address as DNS for remote access;
   - then the 0.0.3 lab checks and QA-04.
 
 ### 2026-12-15 — DP-06: IPv6 router advertisements (Claude)

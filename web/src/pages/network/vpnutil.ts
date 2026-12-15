@@ -100,3 +100,11 @@ export function defaultPool(cfg: ApplianceConfig): string {
   }
   return '10.97.0.0/24'
 }
+
+/** The appliance's address on the remote-access tunnel: the pool's first address (DP-15). */
+export function poolGateway(pool: string): string | null {
+  const net = networkOf(pool)
+  if (!net) return null
+  const n = v4(net.split('/')[0])
+  return n === null ? null : str4(n + 1)
+}
