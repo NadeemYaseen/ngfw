@@ -310,6 +310,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpCoPP(ctx, st); err != nil {
 		return nil, err
 	}
+	if _, err := g.dumpLLDP(ctx, st); err != nil {
+		return nil, err
+	}
 	lcpOn := map[interface_types.InterfaceIndex]bool{}
 	ls, err := lcp.NewServiceClient(g.conn).LcpItfPairGet(ctx, &lcp.LcpItfPairGet{Cursor: noInterface})
 	if err != nil {
@@ -648,6 +651,10 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return g.setURPF(ctx, op.Interface.Name, op.URPF)
 	case OpSetCoPP:
 		return g.setCoPP(ctx, op.Rate)
+	case OpSetLLDP:
+		return g.setLLDP(ctx, op.LLDPName)
+	case OpSetLLDPPort:
+		return g.setLLDPPort(ctx, op)
 	case OpSetMSS:
 		sw, err := g.idx(op.Interface.Name)
 		if err != nil {

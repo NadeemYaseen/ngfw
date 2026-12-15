@@ -183,7 +183,20 @@ type Network struct {
 	// RouterAdverts serve IPv6 clients on the LAN (DP-06, ADR-0074).
 	RouterAdverts []RouterAdvert `json:"router_advertisements,omitempty" jsonschema:"description=IPv6 router advertisements: clients on these interfaces get the appliance as their IPv6 router\\, addresses by SLAAC and DNS servers (RFC 8106) (DP-06\\, ADR-0074)"`
 	DNS           DNSService     `json:"dns"`
+	// LLDP announces the appliance to switches on the listed ports (ENG-06, ADR-0076).
+	LLDP *LLDP `json:"lldp,omitempty" jsonschema:"description=LLDP: the appliance announces itself (hostname\\, port\\, management address) on these ports and lists its neighbours (ENG-06\\, ADR-0076)"`
 }
+
+// LLDP configures the Link Layer Discovery Protocol.
+type LLDP struct {
+	Interfaces []string `json:"interfaces" jsonschema:"required,minItems=1,description=Physical interfaces (NICs) that send and receive LLDP"`
+}
+
+// LLDP timers (IEEE 802.1AB defaults: every 30 s, neighbours kept 4 intervals).
+const (
+	LLDPTxInterval = 30
+	LLDPTxHold     = 4
+)
 
 // RouterAdvert sends IPv6 router advertisements on one interface (ADR-0074).
 type RouterAdvert struct {

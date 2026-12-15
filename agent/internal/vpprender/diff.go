@@ -39,6 +39,8 @@ const (
 	OpNATTimeouts       OpKind = "nat-timeouts"
 	OpSetURPF           OpKind = "set-urpf"
 	OpSetCoPP           OpKind = "set-copp"
+	OpSetLLDP           OpKind = "set-lldp"
+	OpSetLLDPPort       OpKind = "set-lldp-port"
 	OpUnnumbered        OpKind = "set-unnumbered"
 	OpSetMSS            OpKind = "set-mss-clamp"
 	OpAddIKE            OpKind = "add-ike-profile"
@@ -137,6 +139,9 @@ type Op struct {
 	URPF string
 	// Rate is OpSetCoPP's packets per second (0 = off).
 	Rate uint32
+	// LLDPName is OpSetLLDP's system name; LLDPPort OpSetLLDPPort's announcement (with On).
+	LLDPName string
+	LLDPPort LLDPPort
 	// IKE is the profile of OpAddIKE, OpDelIKE and OpInitiateIKE.
 	IKE IKEProfile
 	// PPPoE is the control plane of OpAddPPPoECP and OpDelPPPoECP.
@@ -257,6 +262,10 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s (%s, peer %s)", o.Kind, o.IKE.Conn, o.IKE.Name, o.IKE.Remote)
 	case OpSetCoPP:
 		return fmt.Sprintf("%s %d pps", o.Kind, o.Rate)
+	case OpSetLLDP:
+		return fmt.Sprintf("%s %q", o.Kind, o.LLDPName)
+	case OpSetLLDPPort:
+		return fmt.Sprintf("%s %s %v %q", o.Kind, o.Interface.Name, o.On, o.LLDPPort.Desc)
 	case OpSetMSS:
 		return fmt.Sprintf("%s %s %d", o.Kind, o.Interface.Name, o.Interface.MSS)
 	case OpSetShaper, OpDelShaper:
@@ -670,6 +679,8 @@ func Diff(cur, want *State) []Op {
 	if want.CoPP != cur.CoPP {
 		add(Op{Kind: OpSetCoPP, Rate: want.CoPP})
 	}
+	// 9a-lldp. LLDP on the ports (ENG-06).
+	diffLLDP(cur, want, recreate, add)
 	// 9a'. Reverse-path filtering, once addresses and routes exist.
 	for _, n := range sortedKeys(want.URPF) {
 		if cur.URPF[n] != want.URPF[n] || recreate[n] {

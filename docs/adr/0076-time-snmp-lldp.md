@@ -65,3 +65,16 @@ pipeline (`agent/internal/hostident`): it reads the host's values (`hostnamectl 
 a hostname and a zone-name pattern before they reach a command line. A host without the tools
 (a container) logs a warning instead of failing the commit. hostnamed and timedated do the
 change, over D-Bus; the agent's unit is not sandboxed against it.
+
+## Addendum 2026-12-15: LLDP built
+
+`network.lldp.interfaces` lists physical data-plane interfaces (bond and bridge members
+included: LLDP is per link; not management interfaces). The renderer sets VPP's lldp plugin
+(already on the allowlist): system name = hostname, every 30 s, hold 4; per port the interface
+description (else its name) and the management interface's first IPv4 and IPv6 addresses.
+`lldp_dump` returns each port's own settings as well as its last neighbour, so readback is
+exact. Without the plugin the ports are dropped with a warning. `GET /api/v1/network/lldp`
+lists the neighbours; Network › Interfaces › LLDP edits the ports and shows them.
+TestLiveLLDP: the appliance's frame carries the hostname and port description, and a frame sent
+by the test host is listed with its chassis MAC, port and TTL. The dev VPP now loads the lldp
+plugin as the appliance does.

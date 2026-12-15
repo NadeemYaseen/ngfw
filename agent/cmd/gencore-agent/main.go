@@ -412,7 +412,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -492,7 +492,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error)) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -546,6 +546,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Routing:         routingFor(cfg),
 		PPPoE:           pppoeStatusFor(store, sessions),
 		WANLinks:        wanLinks,
+		LLDP:            lldpNeighbors,
 		Bonds:           bondsFor(firewall),
 		Links:           linksFor(firewall),
 		Shapers:         shapersFor(firewall),
@@ -1217,6 +1218,28 @@ func netnsPath(cfg agentcfg.Config) string {
 		return cfg.Dataplane.NetnsPath
 	}
 	return "/run/netns/" + cfg.Dataplane.Netns
+}
+
+// lldpFor reports the LLDP neighbours (ENG-06, ADR-0076).
+func lldpFor(dp *dataplaneLink) func(context.Context) (api.LLDPStatus, error) {
+	if dp == nil {
+		return nil
+	}
+	return func(ctx context.Context) (api.LLDPStatus, error) {
+		g := dp.current.Load()
+		if g == nil {
+			return api.LLDPStatus{}, errors.New("VPP is not connected")
+		}
+		nbs, err := g.LLDPNeighbors(ctx)
+		if err != nil {
+			return api.LLDPStatus{}, err
+		}
+		var out api.LLDPStatus
+		for _, n := range nbs {
+			out.Neighbors = append(out.Neighbors, api.LLDPNeighbor{Interface: n.Interface, Chassis: n.Chassis, Port: n.Port, TTLSeconds: n.TTL, AgeSeconds: n.AgeSec})
+		}
+		return out, nil
+	}
 }
 
 // wanLinksFor reports the multi-WAN links: as applied, with their health (ADR-0073).

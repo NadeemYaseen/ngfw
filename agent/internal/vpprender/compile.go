@@ -233,6 +233,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	}
 	compileWAN(cfg, st, o.WANHealth)
 	compileRA(cfg, st)
+	compileLLDP(cfg, st)
 	if !probs.HasErrors() {
 		probs = append(probs, compileFirewall(cfg, st, o)...)
 		compileWANNAT(st)

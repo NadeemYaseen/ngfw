@@ -104,6 +104,7 @@ type Renderer struct {
 	noQoS     atomic.Bool   // warned that rules limit bandwidth but gdpi cannot
 	noQueues  atomic.Bool   // warned that queues are configured but gdpi predates them
 	noGFW     atomic.Bool   // warned that deny logging is configured but VPP has no gfw plugin
+	noLLDP    atomic.Bool   // warned that LLDP is configured but VPP has no lldp plugin
 	noShape   atomic.Bool   // warned that shapers are configured but VPP has no gshape plugin
 	noWAN     atomic.Bool   // warned that multi-WAN links fall back to FIB routes
 	noCapture atomic.Bool   // warned that capture is configured but gdpi cannot capture
@@ -275,6 +276,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		}
 		if lowerWAN(want, cur) && !r.noWAN.Swap(true) {
 			r.log.Warn("multi-WAN links are configured, but gdpi cannot pin connections (DPI off, or VPP's gdpi missing or older than ADR-0073); the links share traffic by plain routes: weights per packet flow hash, no stickiness through a recovery, no policy routes")
+		}
+		if lowerLLDP(want, cur.NoLLDP) && !r.noLLDP.Swap(true) {
+			r.log.Warn("LLDP is configured (network.lldp), but VPP has no lldp plugin; the appliance does not announce itself")
 		}
 		if lowerShapers(want, cur.NoShape) && !r.noShape.Swap(true) {
 			r.log.Warn("interfaces are shaped (network.shapers), but VPP has no gshape plugin (gencore-vpp-plugin-gshape); traffic is forwarded unshaped")

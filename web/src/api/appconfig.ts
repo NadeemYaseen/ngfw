@@ -190,6 +190,8 @@ export interface Network {
   shapers?: Shaper[]
   multi_wan?: { links?: WANLink[] }
   router_advertisements?: RouterAdvert[]
+  /** LLDP on these physical interfaces (ENG-06, ADR-0076). */
+  lldp?: { interfaces: string[] }
   vrfs?: VRF[]
   static_routes?: StaticRoute[]
   routing?: Routing

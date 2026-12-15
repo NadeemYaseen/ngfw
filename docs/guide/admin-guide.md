@@ -542,6 +542,11 @@ the connection is installed while it is up, unless you turn it off.
 One PPPoE connection is supported per appliance. Port forwards need a static public address, so
 they cannot use a PPPoE connection.
 
+**LLDP** (Network › Interfaces › LLDP): choose the ports on which the firewall announces itself
+to the switches (its host name, the port's description and the management address). The card
+lists what each port hears: the switch (usually by its MAC address) and the switch port, which
+helps to find where a cable goes.
+
 ### 6.2 Routes
 
 **Network › Static routes** holds the default route to your ISP and any routes to internal

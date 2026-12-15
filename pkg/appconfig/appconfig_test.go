@@ -462,3 +462,17 @@ func TestRouterAdverts(t *testing.T) {
 		t.Fatal(ps.Errors())
 	}
 }
+
+func TestLLDP(t *testing.T) {
+	for _, c := range []struct{ name, code string }{
+		{"nope", "lldp.interface"}, {"bond0.10", "lldp.interface_kind"}, {"bond0", "lldp.interface_kind"},
+		{"mgmt0", "lldp.interface_mgmt"}, {"eth1", "lldp.duplicate"},
+	} {
+		cfg := load(t)
+		cfg.Network.LLDP = &LLDP{Interfaces: []string{"eth1", c.name}}
+		mustHave(t, Validate(cfg), c.code, "/network/lldp/interfaces/1")
+	}
+	cfg := load(t)
+	cfg.Network.LLDP = &LLDP{}
+	mustHave(t, Validate(cfg), "lldp.no_interfaces", "/network/lldp/interfaces")
+}

@@ -82,6 +82,7 @@ func Validate(c *Config) Problems {
 	v.routing()
 	v.dhcp()
 	v.routerAdverts()
+	v.lldp()
 	v.dns()
 	v.policy()
 	v.vpn()
@@ -806,6 +807,34 @@ func (v *validator) requireDataIface(path, name, code string) (l3iface, bool) {
 		return it, false
 	}
 	return it, true
+}
+
+// lldp checks the LLDP ports: physical data-plane interfaces (bond and bridge members included:
+// LLDP runs per link).
+func (v *validator) lldp() {
+	l := v.c.Network.LLDP
+	if l == nil {
+		return
+	}
+	p := ptr("network", "lldp", "interfaces")
+	if len(l.Interfaces) == 0 {
+		v.err(p, "lldp.no_interfaces", "LLDP needs at least one interface")
+	}
+	seen := map[string]bool{}
+	for i, name := range l.Interfaces {
+		it, ok := v.ifaces[name]
+		switch {
+		case !ok:
+			v.err(p+ptr(i), "lldp.interface", "interface %q does not exist", name)
+		case it.kind != "interface":
+			v.err(p+ptr(i), "lldp.interface_kind", "LLDP runs on physical interfaces; %q is a %s", name, it.kind)
+		case it.ip.Management:
+			v.err(p+ptr(i), "lldp.interface_mgmt", "interface %q is a management interface (the host's own LLDP daemon serves it)", name)
+		case seen[name]:
+			v.err(p+ptr(i), "lldp.duplicate", "interface %q is listed twice", name)
+		}
+		seen[name] = true
+	}
 }
 
 // routerAdverts checks the IPv6 router advertisements (ADR-0074).

@@ -200,6 +200,35 @@ func (s *Server) handleWANLinks(_ http.ResponseWriter, _ *http.Request, _ *Princ
 	return s.opts.WANLinks(), nil
 }
 
+// LLDPStatus lists what the LLDP ports last heard (ENG-06, ADR-0076).
+type LLDPStatus struct {
+	Neighbors []LLDPNeighbor `json:"neighbors"`
+}
+
+// LLDPNeighbor is a device announcing itself on one of the appliance's ports.
+type LLDPNeighbor struct {
+	Interface string `json:"interface"`
+	// Chassis identifies the neighbour (usually its MAC address); Port is its port.
+	Chassis    string  `json:"chassis"`
+	Port       string  `json:"port"`
+	TTLSeconds uint16  `json:"ttl_seconds"`
+	AgeSeconds float64 `json:"age_seconds"`
+}
+
+func (s *Server) handleLLDP(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.LLDP == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not managed by this agent")
+	}
+	st, err := s.opts.LLDP(r.Context())
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%v", err)
+	}
+	if st.Neighbors == nil {
+		st.Neighbors = []LLDPNeighbor{}
+	}
+	return st, nil
+}
+
 // PPPoEStatus is the state of the PPPoE WAN client (DP-13, ADR-0051).
 type PPPoEStatus struct {
 	Interfaces []PPPoEInterface `json:"interfaces"`

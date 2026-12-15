@@ -130,6 +130,20 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		st.IKE[op.IKE.Conn] = p
 	case OpSetCoPP:
 		st.CoPP = op.Rate
+	case OpSetLLDP:
+		st.LLDPName = op.LLDPName
+	case OpSetLLDPPort:
+		if _, ok := st.Interfaces[op.Interface.Name]; !ok {
+			return fmt.Errorf("lldp: interface %s missing", op.Interface.Name)
+		}
+		if st.LLDP == nil {
+			st.LLDP = map[string]LLDPPort{}
+		}
+		if op.On {
+			st.LLDP[op.Interface.Name] = op.LLDPPort
+		} else {
+			delete(st.LLDP, op.Interface.Name)
+		}
 	case OpSetMSS:
 		c, ok := st.Interfaces[op.Interface.Name]
 		if !ok {

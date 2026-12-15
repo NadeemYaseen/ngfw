@@ -1071,6 +1071,23 @@
         "name"
       ]
     },
+    "LLDP": {
+      "properties": {
+        "interfaces": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Physical interfaces (NICs) that send and receive LLDP"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "interfaces"
+      ]
+    },
     "Logging": {
       "properties": {
         "remote": {
@@ -1305,6 +1322,10 @@
         },
         "dns": {
           "$ref": "#/$defs/DNSService"
+        },
+        "lldp": {
+          "$ref": "#/$defs/LLDP",
+          "description": "LLDP: the appliance announces itself (hostname, port, management address) on these ports and lists its neighbours (ENG-06, ADR-0076)"
         }
       },
       "additionalProperties": false,

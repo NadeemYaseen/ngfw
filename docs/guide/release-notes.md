@@ -107,6 +107,10 @@ Built on master after the next release's content was frozen; it ships once it is
 - **VPN clients can use the firewall's DNS resolver** (guide 6.4): add the WireGuard tunnel to
   the resolver's interfaces; a client that sends all its traffic through the tunnel then
   resolves names through the firewall, with the same blocking lists as the office.
+- **NTP servers, hostname and time zone apply on commit** (System settings): until now only the
+  values given to the installer took effect.
+- **LLDP** (Network › Interfaces › LLDP): the firewall announces itself to the switches on the
+  ports you choose and lists the devices they announce (switch and port).
 
 ## 0.0.2 (December 2026)
 

@@ -20,6 +20,7 @@ import {
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { PPPoECard } from './Pppoe'
+import { LldpCard } from './Lldp'
 import { MultiWanCard } from './MultiWan'
 import { ShapingCard } from './Shaping'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
@@ -291,6 +292,7 @@ export function Interfaces() {
       />
       <MultiWanCard net={net} problems={problems} canEdit={canEdit} />
       <ShapingCard net={net} problems={problems} canEdit={canEdit} />
+      <LldpCard net={net} problems={problems} canEdit={canEdit} />
       {editing && (
         <EditInterface
           row={editing}
