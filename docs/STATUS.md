@@ -227,6 +227,50 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-16 (later) — DP-06 done: IPv6 from the ISP and prefix delegation (Claude)
+
+- **ADR-0079.** The WAN takes IPv6 from the ISP with VPP's own control planes; Linux clients in
+  the namespace cannot work, because VPP consumes router advertisements.
+  - `rd_cp`: SLAAC and the default route.
+  - `dhcp6_ia_na_client_cp`: the DHCPv6 address.
+  - `dhcp6_pd_client_cp`: prefix delegation. The WAN's name is the prefix group.
+- **Configuration and data flow.**
+  - New interface settings: `ipv6_client {dhcpv6_address, prefix_delegation}`, and
+    `ipv6_delegated {from, subnet_id}` (`<prefix>:<id>::1/64`). Both are validated: kinds,
+    VRF, management interface, unique subnet IDs.
+  - Readback uses the CLI (`show dhcp6 clients`, `show ip6 pd clients`, `show ip6 addresses`).
+    The rd_cp state is remembered per connection and asserted once after a restart.
+  - Diff leaves the learned addresses alone.
+  - The learned addresses are a compile input. They feed the zones' address sets, the
+    appliance's own addresses and the router advertisement prefixes, and the WAN's zone owns
+    `::/0`. A 5-second watcher re-applies on renumbering.
+  - UI: an IPv6 section in the interface dialog (subnet ID in hex) and badges in the table.
+    The RA page accepts delegated interfaces.
+- **Found live:**
+  - VPP 26.10's `dhcp6_duid_ll_set` copies the message pointer instead of the DUID, so the
+    agent leaves VPP's own DUID-LL (first NIC, stable).
+  - Enabling IPv6 twice returns -81; it is accepted.
+  - Upstream rd_cp removed *every* interface's SLAAC addresses and RA default routes when one
+    interface was disabled. The new carried patch **0008** fixes it. It is in libvnet, so CI
+    builds it; the dev VPP lacks it.
+- **Tests.**
+  - TestLiveIPv6WAN, with Kea plus the agent's RA sender as the ISP: WAN address, SLAAC and
+    `::/0`, a DUID-LL, the delegated /64 on the LAN, the LAN client's SLAAC address in it,
+    lan→wan ping allowed and wan→lan denied, an agent restart without disturbing the clients,
+    and turning it off.
+  - TestIPv6Delegation on the fake data plane, which includes renumbering, and
+    TestParseV6Clients.
+  - Bindings rd_cp, dhcp6_ia_na_client_cp and dhcp6_pd_client_cp are generated
+    (`tools/gen-binapi.sh`).
+- **Lab:** the 0.0.3 candidate's QA-04 upgrade test passed (0.0.2 → candidate, rollback, second
+  upgrade, reboot, smoke). The feature checks first stopped without the install.conf and were
+  started again with `/root/lab-install.conf`.
+- **Next:**
+  - the feature-check result;
+  - a fresh install of the candidate with the repair run;
+  - EAP under the charon sandbox; FW-13, SEC-04 and DP-18 by hand;
+  - the remaining M1 items (OS-01..05, AGT-08, UI-03/04, FW-02, FW-07, DOC-01, SEC-02, ENG-06).
+
 ### 2026-12-16 — DP-06: DHCPv6 server; 0.0.3 candidate on the lab (Claude)
 
 - **0.0.3 lab candidate** `gencore-ngfw-v0.0.2-64-g6549165.tar.gz` (VPP from CI run

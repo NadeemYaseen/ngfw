@@ -506,6 +506,52 @@ func TestDHCP6(t *testing.T) {
 	}
 }
 
+func TestIPv6Client(t *testing.T) {
+	wan := func(c *Config) *Interface {
+		return &c.Network.Interfaces[slices.IndexFunc(c.Network.Interfaces, func(i Interface) bool { return i.Name == "wan0" })]
+	}
+	vlan := func(c *Config, name string) *VLAN {
+		return &c.Network.VLANs[slices.IndexFunc(c.Network.VLANs, func(v VLAN) bool { return v.Name == name })]
+	}
+	vlanPath := func(name string) string {
+		c := load(t)
+		return ptr("network", "vlans", slices.IndexFunc(c.Network.VLANs, func(v VLAN) bool { return v.Name == name }))
+	}
+	setup := func(c *Config) {
+		wan(c).IPv6Client = &IPv6Client{DHCPv6Address: true, PrefixDelegation: true}
+		vlan(c, "bond0.20").IPv6Delegated = &IPv6Delegated{From: "wan0", SubnetID: 1}
+	}
+	c := load(t)
+	setup(c)
+	// An advertisement on a delegated interface needs no static IPv6 address.
+	c.Network.RouterAdverts = append(c.Network.RouterAdverts, RouterAdvert{Interface: "bond0.20"})
+	if ps := Validate(c); ps.HasErrors() {
+		t.Fatal(ps.Errors())
+	}
+	bad := func(edit func(c *Config), code, path string) {
+		t.Helper()
+		c := load(t)
+		setup(c)
+		edit(c)
+		mustHave(t, Validate(c), code, path)
+	}
+	d := vlanPath("bond0.20") + "/ipv6_delegated"
+	bad(func(c *Config) { wan(c).IPv6Client.PrefixDelegation = false }, "net.ipv6_delegated_from", d+"/from")
+	bad(func(c *Config) { vlan(c, "bond0.20").IPv6Delegated.SubnetID = 70000 }, "net.ipv6_subnet_id", d+"/subnet_id")
+	bad(func(c *Config) { vlan(c, "bond0.10").IPv6Delegated = &IPv6Delegated{From: "wan0", SubnetID: 1} },
+		"net.ipv6_subnet_duplicate", vlanPath("bond0.20")+"/ipv6_delegated/subnet_id")
+	bad(func(c *Config) { wan(c).IPv6Delegated = &IPv6Delegated{From: "wan0", SubnetID: 2} },
+		"net.ipv6_client_delegated", ptr("network", "interfaces", 1)+"/ipv6_client")
+	bad(func(c *Config) { vlan(c, "bond0.20").IPv6Client = &IPv6Client{} }, "net.ipv6_client_delegated", vlanPath("bond0.20")+"/ipv6_client")
+	bad(func(c *Config) {
+		for i := range c.Network.Interfaces {
+			if c.Network.Interfaces[i].Name == "dmz0" {
+				c.Network.Interfaces[i].IPv6Client = &IPv6Client{}
+			}
+		}
+	}, "net.ipv6_client_vrf", ptr("network", "interfaces", 4)+"/ipv6_client")
+}
+
 func TestLLDP(t *testing.T) {
 	for _, c := range []struct{ name, code string }{
 		{"nope", "lldp.interface"}, {"bond0.10", "lldp.interface_kind"}, {"bond0", "lldp.interface_kind"},

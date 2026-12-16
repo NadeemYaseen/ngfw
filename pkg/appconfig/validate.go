@@ -81,6 +81,7 @@ func Validate(c *Config) Problems {
 	v.multiWAN()
 	v.routing()
 	v.dhcp()
+	v.ipv6Clients()
 	v.dhcp6()
 	v.routerAdverts()
 	v.lldp()
@@ -867,8 +868,9 @@ func (v *validator) routerAdverts() {
 				own = append(own, ap.Masked())
 			}
 		}
-		if len(own) == 0 {
-			v.err(p+"/interface", "ra.no_ipv6", "interface %q has no global IPv6 address", ra.Interface)
+		delegated := it.ip.IPv6Delegated != nil
+		if len(own) == 0 && !delegated {
+			v.err(p+"/interface", "ra.no_ipv6", "interface %q has no global IPv6 address and no delegated prefix", ra.Interface)
 			continue
 		}
 		adv := own
@@ -895,7 +897,7 @@ func (v *validator) routerAdverts() {
 		if (ra.Mode == RADHCPv6 || ra.Mode == RAAssisted) && !v.servesDHCP6(ra.Interface) {
 			v.err(p+"/mode", "ra.no_dhcp6", "mode %s needs a DHCPv6 subnet on interface %q (network.dhcp.server6)", ra.Mode, ra.Interface)
 		}
-		if (ra.Mode == "" || ra.Mode == RASLAAC || ra.Mode == RAAssisted) && len(adv) > 0 && !slices.ContainsFunc(adv, func(x netip.Prefix) bool { return x.Bits() == 64 }) {
+		if (ra.Mode == "" || ra.Mode == RASLAAC || ra.Mode == RAAssisted) && !delegated && len(adv) > 0 && !slices.ContainsFunc(adv, func(x netip.Prefix) bool { return x.Bits() == 64 }) {
 			v.err(p+"/mode", "ra.slaac_64", "SLAAC needs a /64 prefix; interface %q advertises none (use mode router-only, or a /64)", ra.Interface)
 		}
 		for k, s := range ra.DNS {
@@ -1016,6 +1018,62 @@ func (v *validator) dhcp() {
 				}
 			}
 		}
+	}
+}
+
+// ipv6Clients checks IPv6 from the ISP and delegated prefixes (ADR-0079).
+func (v *validator) ipv6Clients() {
+	subnets := map[string]map[int]string{} // WAN → subnet id → interface
+	for _, name := range v.order {
+		it := v.ifaces[name]
+		if c := it.ip.IPv6Client; c != nil {
+			p := it.path + "/ipv6_client"
+			switch {
+			case it.ip.Management:
+				v.err(p, "net.ipv6_client_mgmt", "a management interface is configured by the host, not the data plane")
+			case it.kind != "interface" && it.kind != "vlan" && it.kind != "bond":
+				v.err(p, "net.ipv6_client_kind", "IPv6 from the ISP needs an Ethernet interface, VLAN or bond; %q is a %s", name, it.kind)
+			case it.ip.VRF != "":
+				v.err(p, "net.ipv6_client_vrf", "IPv6 from the ISP works in the default table only")
+			case it.ip.IPv6Delegated != nil:
+				v.err(p, "net.ipv6_client_delegated", "an interface cannot both take IPv6 from the ISP and a delegated prefix")
+			}
+		}
+		d := it.ip.IPv6Delegated
+		if d == nil {
+			continue
+		}
+		p := it.path + "/ipv6_delegated"
+		if it.ip.Management {
+			v.err(p, "net.ipv6_delegated_mgmt", "a management interface is configured by the host, not the data plane")
+			continue
+		}
+		switch it.kind {
+		case "interface", "vlan", "bond", "bridge":
+		default:
+			v.err(p, "net.ipv6_delegated_kind", "a delegated prefix needs an Ethernet interface, VLAN, bond or bridge; %q is a %s", name, it.kind)
+			continue
+		}
+		if it.ip.VRF != "" {
+			v.err(p, "net.ipv6_delegated_vrf", "delegated prefixes work in the default table only")
+		}
+		wan, ok := v.ifaces[d.From]
+		if !ok || wan.ip.IPv6Client == nil || !wan.ip.IPv6Client.PrefixDelegation {
+			v.err(p+"/from", "net.ipv6_delegated_from", "%q does not ask for a delegated prefix (ipv6_client.prefix_delegation)", d.From)
+			continue
+		}
+		if d.SubnetID < 0 || d.SubnetID > 0xffff {
+			v.err(p+"/subnet_id", "net.ipv6_subnet_id", "subnet_id must be between 0 and 65535")
+			continue
+		}
+		if subnets[d.From] == nil {
+			subnets[d.From] = map[int]string{}
+		}
+		if other, dup := subnets[d.From][d.SubnetID]; dup {
+			v.err(p+"/subnet_id", "net.ipv6_subnet_duplicate", "subnet %d of %s is already used by %s", d.SubnetID, d.From, other)
+			continue
+		}
+		subnets[d.From][d.SubnetID] = name
 	}
 }
 

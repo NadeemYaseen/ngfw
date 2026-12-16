@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -118,6 +119,11 @@ type Renderer struct {
 	ra atomic.Pointer[[]radv.Interface]
 	// ipsec is the IPsec plan of the configuration last applied (ADR-0077).
 	ipsec atomic.Pointer[IPsecPlan]
+	// v6dyn are the IPv6 addresses VPP learned from the ISP or a delegation at the last
+	// readback (ADR-0079), a compile input (DryRun reads it without mu); v6watch the interfaces
+	// that learn them, with their static addresses, for the watcher (under mu).
+	v6dyn   atomic.Pointer[map[string][]netip.Prefix]
+	v6watch map[string][]netip.Prefix
 
 	opsTotal    prometheus.Counter
 	driftTotal  prometheus.Counter
@@ -225,12 +231,19 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.errorsTotal.Inc()
 		}
 	}()
-	want, probs := CompileWith(cfg, r.opts.Ports, r.compileOptions())
-	if probs.HasErrors() {
+	build := func() (*State, appconfig.Problems) {
+		want, probs := CompileWith(cfg, r.opts.Ports, r.compileOptions())
+		if probs.HasErrors() {
+			return nil, probs
+		}
+		compileFlows(want, r.opts.Flows)
+		want.IPS.Memif = want.IPS.Enabled && r.opts.IPSMemif
+		return want, nil
+	}
+	want, probs := build()
+	if probs != nil {
 		return nil, probs
 	}
-	compileFlows(want, r.opts.Flows)
-	want.IPS.Memif = want.IPS.Enabled && r.opts.IPSMemif
 	defer func() {
 		if err == nil {
 			obs, zones := want.Flows.Observe, want.Zones
@@ -256,6 +269,14 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		cur, err := dp.Dump(ctx)
 		if err != nil {
 			return ops, fmt.Errorf("vpprender: read back VPP state: %w", err)
+		}
+		// Addresses VPP learned from the ISP or a delegation are a compile input (ADR-0079 §4):
+		// when they differ from the ones compiled with, compile again.
+		if dyn := V6DynamicOf(cur, want); !sameV6(dyn, r.learnedV6()) {
+			r.v6dyn.Store(&dyn)
+			if want, probs = build(); probs != nil {
+				return ops, probs
+			}
 		}
 		if cur.NoDPI && len(want.AppRules) > 0 {
 			// Without gdpi a deny-with-apps rule would silently not be enforced (ADR-0034).
@@ -304,6 +325,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.syncHostRoutes(append(HostRoutes(cur), wr...), wrules)
 			infos := wanInfos(want, len(want.WAN.Links) > 0)
 			r.wan.Store(&infos)
+			r.v6watch = v6Watched(want)
 			wc := want.Clone()
 			r.ra.Store(&wc.RA)
 			r.ipsec.Store(&wc.IPsec)
@@ -429,6 +451,9 @@ func (r *Renderer) objectValues(t policy.AddressType) []string {
 func (r *Renderer) compileOptions() CompileOptions {
 	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Users: r.opts.Users, PPPoE: r.opts.PPPoE, Logins: r.opts.Logins,
 		WANHealth: r.opts.WANHealth}
+	if p := r.v6dyn.Load(); p != nil {
+		o.V6Dynamic = *p
+	}
 	if r.opts.Learned != nil {
 		o.Learned = r.opts.Learned()
 	}
@@ -442,6 +467,101 @@ func (r *Renderer) WANLinks() []WANInfo {
 		return *p
 	}
 	return nil
+}
+
+// learnedV6 returns the IPv6 addresses learned at the last readback.
+func (r *Renderer) learnedV6() map[string][]netip.Prefix {
+	if p := r.v6dyn.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// sameV6 compares two sets of learned addresses.
+func sameV6(a, b map[string][]netip.Prefix) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if w, ok := b[k]; !ok || !slices.Equal(v, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// v6Watched lists the interfaces that learn IPv6 addresses, with their static ones.
+func v6Watched(want *State) map[string][]netip.Prefix {
+	out := map[string][]netip.Prefix{}
+	for n, i := range want.Interfaces {
+		if i.V6Auto || i.V6From != "" {
+			out[n] = slices.Clone(i.Addresses)
+		}
+	}
+	return out
+}
+
+// V6Reader reads the IPv6 addresses of named interfaces, cheaper than a full Dump; the watcher
+// of learned addresses uses it when the adapter has it (ADR-0079).
+type V6Reader interface {
+	V6Addresses(ctx context.Context, names []string) (map[string][]netip.Prefix, error)
+}
+
+// RunIPv6Watch re-applies the configuration within interval of VPP learning, renumbering or
+// losing IPv6 addresses from the ISP or a delegation (ADR-0079 §4): the zones' address sets, the
+// appliance's own addresses and the router advertisements follow. It does nothing while no
+// interface learns IPv6.
+func (r *Renderer) RunIPv6Watch(ctx context.Context, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		r.mu.Lock()
+		watch, known := maps.Clone(r.v6watch), r.learnedV6()
+		r.mu.Unlock()
+		if len(watch) == 0 {
+			continue
+		}
+		dp, err := r.opts.Dataplane()
+		if err != nil {
+			continue
+		}
+		rd, ok := dp.(V6Reader)
+		if !ok {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		live, err := rd.V6Addresses(cctx, slices.Sorted(maps.Keys(watch)))
+		cancel()
+		if err != nil {
+			r.log.Debug("reading learned IPv6 addresses failed", "err", err)
+			continue
+		}
+		now := map[string][]netip.Prefix{}
+		for n, as := range live {
+			for _, a := range as {
+				if !a.Addr().IsLinkLocalUnicast() && !slices.Contains(watch[n], a) {
+					now[n] = append(now[n], a)
+				}
+			}
+			sortPrefixes(now[n])
+		}
+		if sameV6(now, known) {
+			continue
+		}
+		cctx, cancel = context.WithTimeout(ctx, 50*time.Second)
+		ops, err := r.Resync(cctx)
+		cancel()
+		if err != nil {
+			r.log.Warn("applying learned IPv6 addresses failed", "err", err)
+			continue
+		}
+		r.log.Info("IPv6 addresses from the ISP changed; firewall and router advertisements updated", "addresses", fmt.Sprint(now), "operations", len(ops))
+	}
 }
 
 // RouterAdverts are the IPv6 router advertisements of the configuration last applied

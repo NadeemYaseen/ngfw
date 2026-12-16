@@ -1,0 +1,47 @@
+From cf538ec41d09ac167b3d49dd4c1f0caa2265539b Mon Sep 17 00:00:00 2001
+From: gencore <dev@gencore.invalid>
+Date: Wed, 16 Dec 2026 01:06:49 +0000
+Subject: [PATCH] ip6-nd: rd_cp removes only the disabled interface's addresses
+ and routes
+
+Disabling address autoconfiguration on one interface removed the SLAAC
+addresses of every interface, and turning off its default routes removed
+every interface's default routes learned from router advertisements.
+With two IPv6 uplinks, turning one off cut the other until its router
+advertised again, up to the router's interval later.
+
+Remove only the entries of the interface being disabled.
+
+Type: fix
+Change-Id: I0000000000000000000000000000000000000008
+Signed-off-by: Gencore <dev@gencore.invalid>
+---
+ src/vnet/ip6-nd/rd_cp.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/vnet/ip6-nd/rd_cp.c b/src/vnet/ip6-nd/rd_cp.c
+index 9a5e8fb..ea859cd 100644
+--- a/src/vnet/ip6-nd/rd_cp.c
++++ b/src/vnet/ip6-nd/rd_cp.c
+@@ -496,14 +496,16 @@ rd_cp_set_address_autoconfig (u32 sw_if_index,
+     {
+       pool_foreach (slaac_address, rm->slaac_address_pool)
+        {
+-          remove_slaac_address (vm, slaac_address);
++	 if (slaac_address->sw_if_index == sw_if_index)
++	   remove_slaac_address (vm, slaac_address);
+       }
+     }
+   if (if_config->install_default_routes && !install_default_routes)
+     {
+       pool_foreach (default_route, rm->default_route_pool)
+        {
+-          remove_default_route (vm, default_route);
++	 if (default_route->sw_if_index == sw_if_index)
++	   remove_default_route (vm, default_route);
+       }
+     }
+ 
+-- 
+2.43.0
+

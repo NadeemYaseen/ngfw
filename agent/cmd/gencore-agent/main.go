@@ -313,6 +313,9 @@ func run(args []string, stdout, stderr *os.File) int {
 	if vppRender != nil {
 		vppRender.SetRunning(runningCfg) // reconciled by the VPP connect hook
 		go vppRender.RunDriftCheck(ctx, cfg.Dataplane.DriftInterval.Std())
+		// IPv6 from the ISP: delegated prefixes and learned addresses reach the firewall and the
+		// router advertisements within seconds (ADR-0079).
+		go vppRender.RunIPv6Watch(ctx, 5*time.Second)
 	}
 	fwd.Configure(runningCfg.System.Hostname, runningCfg.System.Logging.Remote)
 	if ruleMgr != nil {

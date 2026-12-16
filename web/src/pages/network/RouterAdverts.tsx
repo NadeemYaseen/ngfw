@@ -40,7 +40,9 @@ export function RouterAdvertsCard() {
     ...(net.bonds ?? []),
     ...(net.bridges ?? []),
   ].filter(
-    (i) => !i.management && (i.addresses ?? []).some((a) => isV6(a) && !a.startsWith('fe80')),
+    (i) =>
+      !i.management &&
+      (i.ipv6_delegated || (i.addresses ?? []).some((a) => isV6(a) && !a.startsWith('fe80'))),
   )
 
   const remove = (r: Row) =>

@@ -36,6 +36,12 @@ func compileRA(cfg *appconfig.Config, st *State) {
 				own = append(own, a)
 			}
 		}
+		// The DNS default is a static address the resolver listens on; a delegated address is
+		// not one (ADR-0079 §5).
+		static := len(own) > 0
+		// A delegated interface advertises its delegated prefix once VPP holds it; renumbering
+		// changes it here and the old prefix is withdrawn (radv).
+		own = append(own, st.V6Dynamic[ra.Interface]...)
 		if len(own) == 0 {
 			continue
 		}
@@ -69,7 +75,7 @@ func compileRA(cfg *appconfig.Config, st *State) {
 				it.DNS = append(it.DNS, a)
 			}
 		}
-		if len(ra.DNS) == 0 && resolver[ra.Interface] {
+		if len(ra.DNS) == 0 && resolver[ra.Interface] && static {
 			it.DNS = []netip.Addr{own[0].Addr()}
 		}
 		if it.Interval == 0 {

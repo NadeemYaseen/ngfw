@@ -89,6 +89,10 @@ type GoVPP struct {
 	hasPPPoE bool
 	// natLogging is the NAT event export state this connection set (VPP cannot report it).
 	natLogging bool
+	// v6auto is the router-discovery state this connection set per interface (rd_cp has no
+	// dump, ADR-0079); dhcp6On whether the DHCPv6 clients were enabled (under mu).
+	v6auto  map[interface_types.InterfaceIndex]bool
+	dhcp6On bool
 	// natTimeouts are the session timeouts this connection set (VPP has no getter).
 	natTimeouts NATTimeouts
 	// wgPeers maps WGPeer keys to VPP peer indexes.
@@ -131,7 +135,7 @@ func (g *GoVPP) Indexes() []uint32 {
 // stable across VPP restarts, so call it again after every reconnect.
 func NewGoVPP(ctx context.Context, conn api.Connection) (*GoVPP, error) {
 	g := &GoVPP{conn: conn, Netns: "dataplane", index: map[string]interface_types.InterfaceIndex{}, names: map[interface_types.InterfaceIndex]string{},
-		acls: map[string]uint32{}, bridges: map[string]uint32{}, memberOf: map[interface_types.InterfaceIndex]string{}}
+		acls: map[string]uint32{}, bridges: map[string]uint32{}, memberOf: map[interface_types.InterfaceIndex]string{}, v6auto: map[interface_types.InterfaceIndex]bool{}}
 	// Per-rule match counters for rule hits (ADR-0030 §1); idempotent, and lost on a VPP restart.
 	if _, err := acl.NewServiceClient(conn).ACLStatsIntfCountersEnable(ctx, &acl.ACLStatsIntfCountersEnable{Enable: true}); err != nil {
 		return nil, fmt.Errorf("enable ACL counters: %w", err)
@@ -400,6 +404,10 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
+	v6, err := g.readV6(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, d := range all {
 		name, owned := g.names[d.SwIfIndex]
 		if !owned {
@@ -455,6 +463,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		}
 		i.Unnumbered = g.names[unnumbered[d.SwIfIndex]]
 		i.Bridge = memberOf[d.SwIfIndex]
+		g.fillV6(&i, d.SwIfIndex, v6)
 		i.MSS = mss[d.SwIfIndex]
 		t, err := ic.SwInterfaceGetTable(ctx, &interfaces.SwInterfaceGetTable{SwIfIndex: d.SwIfIndex})
 		if err != nil {
@@ -677,6 +686,8 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 			return fmt.Errorf("mss clamp on %s: VPP has no mss_clamp plugin (startup.conf plugins)", op.Interface.Name)
 		}
 		return err
+	case OpSetIPv6:
+		return g.setIPv6(ctx, op.Interface)
 	case OpUnnumbered:
 		sw, err := g.idx(op.Interface.Name)
 		if err != nil {
@@ -1042,6 +1053,11 @@ func (g *GoVPP) delInterface(ctx context.Context, i Interface) error {
 	}
 	if err := g.setDHCP(ctx, sw, false); err != nil {
 		return err
+	}
+	if i.V6Auto || i.V6AutoUnknown || i.V6Address || i.V6PD || i.V6From != "" {
+		if err := g.setIPv6(ctx, Interface{Name: i.Name}); err != nil {
+			return err
+		}
 	}
 	if i.Kind != KindBridge {
 		if err := g.setBridgeMember(ctx, sw, ""); err != nil {

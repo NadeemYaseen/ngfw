@@ -10,6 +10,10 @@ export interface IPConfig {
   addresses?: string[]
   dhcp_client?: boolean
   management?: boolean
+  /** IPv6 from the ISP: router discovery always, plus a DHCPv6 address and/or a delegated prefix (ADR-0079). */
+  ipv6_client?: { dhcpv6_address?: boolean; prefix_delegation?: boolean }
+  /** A /64 numbered from another interface's delegated prefix (ADR-0079). */
+  ipv6_delegated?: { from: string; subnet_id?: number }
 }
 
 export interface PhysInterface extends IPConfig {

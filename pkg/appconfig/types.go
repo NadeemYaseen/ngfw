@@ -339,6 +339,25 @@ type IPConfig struct {
 	Addresses   []string `json:"addresses,omitempty" jsonschema:"description=CIDR addresses (IPv4 and/or IPv6)"`
 	DHCPClient  bool     `json:"dhcp_client,omitempty" jsonschema:"description=Obtain an IPv4 address via DHCP"`
 	Management  bool     `json:"management,omitempty" jsonschema:"description=Management interface: handled by the host stack\\, never by the data plane\\, carries the API/UI"`
+	// IPv6Client takes IPv6 from the ISP on a WAN (DP-06, ADR-0079).
+	IPv6Client *IPv6Client `json:"ipv6_client,omitempty" jsonschema:"description=IPv6 from the ISP: default route and SLAAC from its router advertisements\\, optionally a DHCPv6 address and a delegated prefix (ADR-0079)"`
+	// IPv6Delegated numbers the interface from a WAN's delegated prefix (ADR-0079).
+	IPv6Delegated *IPv6Delegated `json:"ipv6_delegated,omitempty" jsonschema:"description=Take a /64 of the prefix delegated to a WAN (ADR-0079)"`
+}
+
+// IPv6Client is the WAN side of IPv6 from the ISP (ADR-0079). Router advertisements always give
+// the default route (and SLAAC addresses where the ISP allows them).
+type IPv6Client struct {
+	// DHCPv6Address asks the ISP for an address (IA_NA).
+	DHCPv6Address bool `json:"dhcpv6_address,omitempty" jsonschema:"description=Ask for an IPv6 address by DHCPv6 (IA_NA)"`
+	// PrefixDelegation asks for a prefix (IA_PD) for the interfaces with ipv6_delegated.
+	PrefixDelegation bool `json:"prefix_delegation,omitempty" jsonschema:"description=Ask for a delegated prefix (IA_PD) for the LAN interfaces"`
+}
+
+// IPv6Delegated gives an interface the /64 number SubnetID of the prefix delegated to From.
+type IPv6Delegated struct {
+	From     string `json:"from" jsonschema:"required,description=WAN interface with ipv6_client.prefix_delegation"`
+	SubnetID int    `json:"subnet_id,omitempty" jsonschema:"minimum=0,maximum=65535,description=Which /64 of the delegated prefix: 0 to 255 for a /56\\, 0 to 65535 for a /48"`
 }
 
 // Interface is a physical interface (or virtual NIC on VIRT profiles).

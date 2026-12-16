@@ -13,6 +13,11 @@
   the firewall, fixed IPv6 addresses by client DUID, and DNS settings for clients that ask
   DHCPv6. The router advertisement mode chooses how clients get addresses: SLAAC (as before),
   DHCPv6 only, or both. IPv6 leases appear under Active leases beside the IPv4 ones.
+- **IPv6 from the ISP and prefix delegation** (Network › Interfaces › Edit › IPv6): the WAN
+  takes its IPv6 address and default route from the ISP (router advertisements, DHCPv6), and
+  requests a delegated prefix. LANs, VLANs and bridges are numbered from it by a subnet ID and
+  follow it when the ISP renumbers, together with the firewall's zones and the router
+  advertisements.
 - **IPsec site-to-site:** elliptic-curve groups and PFS are accepted, the peer may be given as
   a DNS name, and the appliance answers a peer that connects first as well as connecting
   itself. Connections from 0.0.2 keep their configuration: when the upgraded appliance

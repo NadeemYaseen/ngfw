@@ -170,7 +170,9 @@ func (c *fwCompiler) zoneSets(cfg *appconfig.Config) {
 	connected := map[uint32][]entry{}
 	for _, n := range c.st.ordered() {
 		i := c.st.Interfaces[n]
-		for _, a := range i.Addresses {
+		// The addresses VPP learned from the ISP or a delegation count as configured ones
+		// (ADR-0079 §4).
+		for _, a := range append(slices.Clone(i.Addresses), c.st.V6Dynamic[n]...) {
 			e := entry{a.Masked(), c.zoneOf[n]}
 			byTable[i.Table] = append(byTable[i.Table], e)
 			connected[i.Table] = append(connected[i.Table], e)
@@ -198,6 +200,15 @@ func (c *fwCompiler) zoneSets(cfg *appconfig.Config) {
 		}
 		if ok {
 			byTable[r.Table] = append(byTable[r.Table], entry{r.Prefix, zone})
+		}
+	}
+	// IPv6 from the ISP: its router advertisements give the interface the default route, so
+	// the IPv6 Internet is in its zone (ADR-0079 §4).
+	for _, n := range c.st.ordered() {
+		if i := c.st.Interfaces[n]; i.V6Auto && i.Table == 0 {
+			if zone, ok := c.zoneOf[n]; ok {
+				byTable[0] = append(byTable[0], entry{netip.MustParsePrefix("::/0"), zone})
+			}
 		}
 	}
 	// The multi-WAN links' default routes (installed once VPP is read back, ADR-0073): the

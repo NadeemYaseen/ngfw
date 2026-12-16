@@ -542,6 +542,26 @@ the connection is installed while it is up, unless you turn it off.
 One PPPoE connection is supported per appliance. Port forwards need a static public address, so
 they cannot use a PPPoE connection.
 
+**IPv6 from the ISP.** Most ISPs give IPv6 dynamically: the WAN learns its router from the
+ISP's router advertisements, and your networks get a prefix *delegated* by DHCPv6, usually a
+/56, which can change when the line reconnects. To use it:
+
+1. **Edit** the WAN interface and set **IPv6** to *From the ISP*. Keep **Request a delegated
+   prefix** on; keep **Also request an address with DHCPv6** on unless the ISP only uses SLAAC.
+   The interface takes an address and the IPv6 default route from the ISP.
+2. **Edit** each LAN, VLAN or bridge and set **IPv6** to *From a delegated prefix*: choose the
+   WAN and a **Subnet ID** in hex (`0` to `ff` for a /56, unique per WAN). The interface gets
+   `<prefix>:<subnet ID>::1/64`.
+3. Add the LAN under **Network › DHCP › IPv6 router advertisements** (*SLAAC*), so its clients
+   form addresses in the prefix.
+
+The interface table shows the IPv6 setting of each interface. When the ISP changes the prefix,
+the LAN addresses, the firewall's zones and the router advertisements follow within seconds, and
+clients are told to drop the old prefix. The policy works as for IPv4: allow the LAN zone to the
+WAN zone; IPv6 has no NAT, and the default denies traffic from the Internet to your devices.
+Not yet supported: IPv6 over PPPoE, the ISP's IPv6 in a VRF, the DHCPv6 server on a delegated
+prefix, and the firewall's own IPv6 traffic (updates, DNS forwarding) over a dynamic WAN.
+
 **LLDP** (Network › Interfaces › LLDP): choose the ports on which the firewall announces itself
 to the switches (its host name, the port's description and the management address). The card
 lists what each port hears: the switch (usually by its MAC address) and the switch port, which

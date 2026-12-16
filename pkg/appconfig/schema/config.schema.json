@@ -366,6 +366,14 @@
         "management": {
           "type": "boolean",
           "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+        },
+        "ipv6_client": {
+          "$ref": "#/$defs/IPv6Client",
+          "description": "IPv6 from the ISP: default route and SLAAC from its router advertisements, optionally a DHCPv6 address and a delegated prefix (ADR-0079)"
+        },
+        "ipv6_delegated": {
+          "$ref": "#/$defs/IPv6Delegated",
+          "description": "Take a /64 of the prefix delegated to a WAN (ADR-0079)"
         }
       },
       "additionalProperties": false,
@@ -421,6 +429,14 @@
         "management": {
           "type": "boolean",
           "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+        },
+        "ipv6_client": {
+          "$ref": "#/$defs/IPv6Client",
+          "description": "IPv6 from the ISP: default route and SLAAC from its router advertisements, optionally a DHCPv6 address and a delegated prefix (ADR-0079)"
+        },
+        "ipv6_delegated": {
+          "$ref": "#/$defs/IPv6Delegated",
+          "description": "Take a /64 of the prefix delegated to a WAN (ADR-0079)"
         }
       },
       "additionalProperties": false,
@@ -1165,6 +1181,39 @@
         "users"
       ]
     },
+    "IPv6Client": {
+      "properties": {
+        "dhcpv6_address": {
+          "type": "boolean",
+          "description": "Ask for an IPv6 address by DHCPv6 (IA_NA)"
+        },
+        "prefix_delegation": {
+          "type": "boolean",
+          "description": "Ask for a delegated prefix (IA_PD) for the LAN interfaces"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "IPv6Delegated": {
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "WAN interface with ipv6_client.prefix_delegation"
+        },
+        "subnet_id": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0,
+          "description": "Which /64 of the delegated prefix: 0 to 255 for a /56, 0 to 65535 for a /48"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "from"
+      ]
+    },
     "Identity": {
       "properties": {
         "radius_accounting": {
@@ -1216,6 +1265,14 @@
         "management": {
           "type": "boolean",
           "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+        },
+        "ipv6_client": {
+          "$ref": "#/$defs/IPv6Client",
+          "description": "IPv6 from the ISP: default route and SLAAC from its router advertisements, optionally a DHCPv6 address and a delegated prefix (ADR-0079)"
+        },
+        "ipv6_delegated": {
+          "$ref": "#/$defs/IPv6Delegated",
+          "description": "Take a /64 of the prefix delegated to a WAN (ADR-0079)"
         }
       },
       "additionalProperties": false,
@@ -2523,6 +2580,14 @@
         "management": {
           "type": "boolean",
           "description": "Management interface: handled by the host stack, never by the data plane, carries the API/UI"
+        },
+        "ipv6_client": {
+          "$ref": "#/$defs/IPv6Client",
+          "description": "IPv6 from the ISP: default route and SLAAC from its router advertisements, optionally a DHCPv6 address and a delegated prefix (ADR-0079)"
+        },
+        "ipv6_delegated": {
+          "$ref": "#/$defs/IPv6Delegated",
+          "description": "Take a /64 of the prefix delegated to a WAN (ADR-0079)"
         }
       },
       "additionalProperties": false,

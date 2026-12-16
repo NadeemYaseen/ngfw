@@ -79,6 +79,16 @@ type Interface struct {
 	// Addresses are sorted. Ignored when DHCP is set (the DHCP client owns them).
 	Addresses []netip.Prefix
 	DHCP      bool
+	// IPv6 from the ISP (ADR-0079): V6Auto is VPP's router-discovery control plane (SLAAC and
+	// default routes), V6Address its DHCPv6 address client and V6PD its prefix-delegation
+	// client into the prefix group named after the interface. VPP cannot report V6Auto: a new
+	// connection reads it back as V6AutoUnknown, and the reconciler asserts it once.
+	V6Auto, V6Address, V6PD bool
+	V6AutoUnknown           bool
+	// V6From is the prefix group the interface takes an address from (a WAN's delegated
+	// prefix), V6Suffix the address within it (::<subnet>:0:0:0:1/64).
+	V6From   string
+	V6Suffix netip.Prefix
 	// LCP pairs the interface with a tap of the same name in the dataplane netns.
 	LCP bool
 	// InACL and OutACL are the tags of the ACLs bound in each direction ("" = none, ADR-0027).
@@ -284,6 +294,11 @@ type State struct {
 	// DHCPRouters is, per interface with a bound DHCP client lease, the lease's router: VPP's
 	// DHCP client installs the default route through it. Readback only.
 	DHCPRouters map[string]netip.Addr
+	// V6Dynamic are, per interface with IPv6 from the ISP or a delegated prefix, the IPv6
+	// addresses VPP learned there (ADR-0079): compile input from the last readback, for the
+	// zones' address sets, the appliance's own addresses and the router advertisements. Not
+	// diffed.
+	V6Dynamic map[string][]netip.Prefix
 	// WAN is gdpi's multi-WAN link table and policy routes (ADR-0073); NoWAN is read back: the
 	// gdpi plugin predates multi-WAN.
 	WAN   WAN
@@ -530,7 +545,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{},
+		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}, V6Dynamic: map[string][]netip.Prefix{},
 		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}, WAN: newWAN()}
 }
 
@@ -600,6 +615,9 @@ func (s *State) Clone() *State {
 		c.Down[k] = true
 	}
 	maps.Copy(c.DHCPRouters, s.DHCPRouters)
+	for k, v := range s.V6Dynamic {
+		c.V6Dynamic[k] = slices.Clone(v)
+	}
 	c.WAN, c.NoWAN = s.WAN.clone(), s.NoWAN
 	c.LLDP, c.LLDPName, c.NoLLDP = maps.Clone(s.LLDP), s.LLDPName, s.NoLLDP
 	c.IPsec = s.IPsec.clone()

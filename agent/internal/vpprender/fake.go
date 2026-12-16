@@ -37,6 +37,21 @@ func (f *FakeDataplane) Dump(context.Context) (*State, error) {
 	return f.st.Clone(), nil
 }
 
+// V6Addresses implements V6Reader.
+func (f *FakeDataplane) V6Addresses(_ context.Context, names []string) (map[string][]netip.Prefix, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string][]netip.Prefix{}
+	for _, n := range names {
+		for _, a := range f.st.Interfaces[n].Addresses {
+			if a.Addr().Is6() {
+				out[n] = append(out[n], a)
+			}
+		}
+	}
+	return out, nil
+}
+
 // Mutate changes the fake's state behind the renderer's back (drift tests).
 func (f *FakeDataplane) Mutate(fn func(*State)) {
 	f.mu.Lock()
@@ -130,6 +145,14 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("mss clamp: interface %s missing", op.Interface.Name)
 		}
 		c.MSS = op.Interface.MSS
+		st.Interfaces[op.Interface.Name] = c
+	case OpSetIPv6:
+		c, ok := st.Interfaces[op.Interface.Name]
+		if !ok {
+			return fmt.Errorf("ipv6 client: interface %s missing", op.Interface.Name)
+		}
+		w := op.Interface
+		c.V6Auto, c.V6AutoUnknown, c.V6Address, c.V6PD, c.V6From, c.V6Suffix = w.V6Auto, false, w.V6Address, w.V6PD, w.V6From, w.V6Suffix
 		st.Interfaces[op.Interface.Name] = c
 	case OpUnnumbered:
 		c, ok := st.Interfaces[op.Interface.Name]

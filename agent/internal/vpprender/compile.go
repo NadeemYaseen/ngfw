@@ -78,6 +78,9 @@ type CompileOptions struct {
 	Logins func() map[netip.Addr]string
 	// WANHealth reports whether a multi-WAN link is healthy (ADR-0073 §2); nil: every link is.
 	WANHealth func(link string) bool
+	// V6Dynamic are the IPv6 addresses VPP learned on interfaces with IPv6 from the ISP or a
+	// delegated prefix (ADR-0079), from the last readback; nil: none yet.
+	V6Dynamic map[string][]netip.Prefix
 }
 
 // CompileWith compiles with the given outside inputs.
@@ -100,6 +103,12 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	management := map[string]bool{}
 	base := func(name string, ip appconfig.IPConfig, path string) Interface {
 		i := Interface{Name: name, MTU: defaultMTU, Up: !ip.Disabled, DHCP: ip.DHCPClient, LCP: true}
+		if c := ip.IPv6Client; c != nil {
+			i.V6Auto, i.V6Address, i.V6PD = true, c.DHCPv6Address, c.PrefixDelegation
+		}
+		if d := ip.IPv6Delegated; d != nil {
+			i.V6From, i.V6Suffix = d.From, DelegatedSuffix(d.SubnetID)
+		}
 		if ip.MTU > 0 {
 			i.MTU = uint32(ip.MTU)
 		}
@@ -232,6 +241,11 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		st.Routes[key] = Route{RouteKey: key, Preference: pref}
 	}
 	compileWAN(cfg, st, o.WANHealth)
+	for n, a := range o.V6Dynamic {
+		if i, ok := st.Interfaces[n]; ok && (i.V6Auto || i.V6From != "") && len(a) > 0 {
+			st.V6Dynamic[n] = slices.Clone(a)
+		}
+	}
 	compileRA(cfg, st)
 	compileLLDP(cfg, st)
 	if !probs.HasErrors() {
@@ -335,4 +349,33 @@ func compileDPI(cfg *appconfig.Config, st *State) {
 			st.DPI[n] = true
 		}
 	}
+}
+
+// DelegatedSuffix is the address an interface takes in a delegated prefix: subnet id in bits
+// 48–63, host ::1, a /64 (ADR-0079).
+func DelegatedSuffix(subnet int) netip.Prefix {
+	var b [16]byte
+	b[6], b[7], b[15] = byte(subnet>>8), byte(subnet), 1
+	return netip.PrefixFrom(netip.AddrFrom16(b), 64)
+}
+
+// V6DynamicOf returns the IPv6 addresses cur holds on want's interfaces with IPv6 from the ISP
+// or a delegated prefix that want does not configure: what VPP learned (ADR-0079).
+func V6DynamicOf(cur, want *State) map[string][]netip.Prefix {
+	out := map[string][]netip.Prefix{}
+	for n, w := range want.Interfaces {
+		if !w.V6Auto && w.V6From == "" {
+			continue
+		}
+		c, ok := cur.Interfaces[n]
+		if !ok {
+			continue
+		}
+		for _, a := range c.Addresses {
+			if a.Addr().Is6() && !a.Addr().IsLinkLocalUnicast() && !slices.Contains(w.Addresses, a) {
+				out[n] = append(out[n], a)
+			}
+		}
+	}
+	return out
 }

@@ -42,6 +42,7 @@ const (
 	OpSetLLDP           OpKind = "set-lldp"
 	OpSetLLDPPort       OpKind = "set-lldp-port"
 	OpUnnumbered        OpKind = "set-unnumbered"
+	OpSetIPv6           OpKind = "set-ipv6-client"
 	OpSetMSS            OpKind = "set-mss-clamp"
 	OpDelIKE            OpKind = "del-ike-profile"
 	OpAddWGPeer         OpKind = "add-wg-peer"
@@ -272,6 +273,9 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %t ring %d MB window %d MB", o.Kind, o.On, o.Capture.RingMB, o.Capture.WindowMB)
 	case OpSetCaptureProfile, OpDelCaptureProfile:
 		return fmt.Sprintf("%s %d snaplen %d on-alert %t", o.Kind, o.CaptureIndex, o.CaptureProfile.Snaplen, o.CaptureProfile.OnAlert)
+	case OpSetIPv6:
+		i := o.Interface
+		return fmt.Sprintf("%s %s auto %t address %t pd %t from %q %s", o.Kind, i.Name, i.V6Auto, i.V6Address, i.V6PD, i.V6From, i.V6Suffix)
 	case OpUnnumbered:
 		return fmt.Sprintf("%s %s from %q", o.Kind, o.Interface.Name, o.Interface.Unnumbered)
 	case OpSetURPF:
@@ -350,6 +354,16 @@ func (o Op) String() string {
 		return s
 	}
 	return fmt.Sprintf("%s %s", o.Kind, o.Interface.Name)
+}
+
+// v6Differs reports whether SetIPv6 is needed: the clients or the delegated address differ, or
+// VPP's router discovery is in an unknown state on an interface that may use it.
+func v6Differs(cur, want Interface) bool {
+	if cur.V6AutoUnknown {
+		return true
+	}
+	return cur.V6Auto != want.V6Auto || cur.V6Address != want.V6Address || cur.V6PD != want.V6PD ||
+		cur.V6From != want.V6From || cur.V6Suffix != want.V6Suffix
 }
 
 // attrsDiffer reports whether SetInterface is needed.
@@ -563,7 +577,13 @@ func Diff(cur, want *State) []Op {
 		if c.DHCP && keep && w.DHCP {
 			continue
 		}
+		// IPv6 addresses VPP's own clients put there are theirs (ADR-0079 §3): turning a
+		// client off removes them.
+		learnsV6 := keep && w.Table == c.Table && (c.V6Auto || c.V6AutoUnknown || c.V6Address || c.V6PD || c.V6From != "" || w.V6Auto || w.V6From != "")
 		for _, a := range c.Addresses {
+			if learnsV6 && a.Addr().Is6() && !slices.Contains(w.Addresses, a) {
+				continue
+			}
 			if gone(n) || w.Table != c.Table || w.DHCP || !slices.Contains(w.Addresses, a) {
 				add(Op{Kind: OpDelAddress, Interface: c, Address: a})
 			}
@@ -659,6 +679,17 @@ func Diff(cur, want *State) []Op {
 		c, exists := cur.Interfaces[n]
 		if w.Unnumbered != "" && (!exists || recreate[n] || c.Unnumbered != w.Unnumbered || recreate[w.Unnumbered]) {
 			add(Op{Kind: OpUnnumbered, Interface: w})
+		}
+	}
+	// 9-ipv6. IPv6 from the ISP and delegated prefixes (ADR-0079).
+	for _, n := range wantOrder {
+		w := want.Interfaces[n]
+		c, exists := cur.Interfaces[n]
+		if !exists || recreate[n] {
+			c = Interface{}
+		}
+		if v6Differs(c, w) {
+			add(Op{Kind: OpSetIPv6, Interface: w})
 		}
 	}
 	// 9-mss. TCP MSS clamping on tunnels.

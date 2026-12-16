@@ -177,12 +177,33 @@ export function Interfaces() {
       id: 'addresses',
       header: t('network.addresses'),
       accessor: (r) => (r.item.addresses ?? []).join(', '),
-      cell: (r) =>
-        r.item.dhcp_client ? (
-          <Badge>DHCP</Badge>
-        ) : (
-          <span className="mono">{(r.item.addresses ?? []).join(', ') || '—'}</span>
-        ),
+      cell: (r) => (
+        <>
+          {r.item.dhcp_client ? (
+            <Badge>DHCP</Badge>
+          ) : (
+            <span className="mono">
+              {(r.item.addresses ?? []).join(', ') ||
+                (r.item.ipv6_client || r.item.ipv6_delegated ? '' : '—')}
+            </span>
+          )}{' '}
+          {r.item.ipv6_client && (
+            <Badge>
+              {r.item.ipv6_client.prefix_delegation
+                ? t('network.v6.badgePD')
+                : t('network.v6.badgeClient')}
+            </Badge>
+          )}
+          {r.item.ipv6_delegated && (
+            <Badge>
+              {t('network.v6.badgeDelegated', {
+                from: r.item.ipv6_delegated.from,
+                id: (r.item.ipv6_delegated.subnet_id ?? 0).toString(16),
+              })}
+            </Badge>
+          )}
+        </>
+      ),
     },
     { id: 'vrf', header: 'VRF', accessor: (r) => r.item.vrf ?? '' },
     { id: 'mtu', header: 'MTU', accessor: (r) => r.item.mtu ?? 1500, numeric: true },
@@ -297,6 +318,9 @@ export function Interfaces() {
         <EditInterface
           row={editing}
           vrfs={(net.vrfs ?? []).map((v) => v.name)}
+          pdSources={rows
+            .filter((r) => r.item.ipv6_client?.prefix_delegation && r.name !== editing.name)
+            .map((r) => r.name)}
           onClose={() => setEditing(null)}
         />
       )}
@@ -325,8 +349,37 @@ export function Interfaces() {
   )
 }
 
-function EditInterface({ row, vrfs, onClose }: { row: Row; vrfs: string[]; onClose: () => void }) {
+type V6Mode = '' | 'client' | 'delegated'
+
+function EditInterface({
+  row,
+  vrfs,
+  pdSources,
+  onClose,
+}: {
+  row: Row
+  vrfs: string[]
+  pdSources: string[]
+  onClose: () => void
+}) {
   const it = row.item
+  const [v6, setV6] = useState<V6Mode>(
+    it.ipv6_client ? 'client' : it.ipv6_delegated ? 'delegated' : '',
+  )
+  const [v6Addr, setV6Addr] = useState(it.ipv6_client ? !!it.ipv6_client.dhcpv6_address : true)
+  const [v6PD, setV6PD] = useState(it.ipv6_client ? !!it.ipv6_client.prefix_delegation : true)
+  const [v6From, setV6From] = useState(it.ipv6_delegated?.from ?? pdSources[0] ?? '')
+  const [v6Subnet, setV6Subnet] = useState((it.ipv6_delegated?.subnet_id ?? 1).toString(16))
+  const subnetNum = /^[0-9a-fA-F]{1,4}$/.test(v6Subnet) ? parseInt(v6Subnet, 16) : NaN
+  const subnetBad = v6 === 'delegated' && Number.isNaN(subnetNum)
+  // The ISP client runs on the default VRF's ports; bridges only take a delegated prefix.
+  const v6Modes: { value: V6Mode; label: string }[] = [
+    { value: '', label: t('network.v6.none') },
+    ...(row.kind !== 'bridges'
+      ? [{ value: 'client' as V6Mode, label: t('network.v6.client') }]
+      : []),
+    { value: 'delegated', label: t('network.v6.delegated') },
+  ]
   const [description, setDescription] = useState(it.description ?? '')
   const [addresses, setAddresses] = useState((it.addresses ?? []).join('\n'))
   const [mtu, setMtu] = useState(it.mtu ? String(it.mtu) : '')
@@ -346,6 +399,11 @@ function EditInterface({ row, vrfs, onClose }: { row: Row; vrfs: string[]; onClo
       vrf: vrf || undefined,
       disabled: disabled || undefined,
       dhcp_client: dhcp || undefined,
+      ipv6_client:
+        v6 === 'client'
+          ? compact({ dhcpv6_address: v6Addr || undefined, prefix_delegation: v6PD || undefined })
+          : undefined,
+      ipv6_delegated: v6 === 'delegated' ? { from: v6From, subnet_id: subnetNum } : undefined,
     })
     save([
       { op: 'test', path: ptr('network', row.kind, row.index, 'name'), value: row.name },
@@ -364,7 +422,11 @@ function EditInterface({ row, vrfs, onClose }: { row: Row; vrfs: string[]; onClo
           <Button variant="ghost" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" onClick={submit} disabled={busy || mtuBad}>
+          <Button
+            variant="primary"
+            onClick={submit}
+            disabled={busy || mtuBad || subnetBad || (v6 === 'delegated' && !v6From)}
+          >
             {t('network.saveToCandidate')}
           </Button>
         </>
@@ -412,6 +474,68 @@ function EditInterface({ row, vrfs, onClose }: { row: Row; vrfs: string[]; onClo
             ]}
           />
         </div>
+        {!it.management && (
+          <fieldset className="gc-fieldset">
+            <legend>IPv6</legend>
+            <Select
+              label={t('network.v6.mode')}
+              value={v6}
+              onChange={(e) => setV6(e.target.value as V6Mode)}
+              options={v6Modes}
+              hint={v6 === 'client' && vrf ? t('network.v6.vrf') : undefined}
+            />
+            {v6 === 'client' && (
+              <>
+                <p className="gc-muted">{t('network.v6.clientHint')}</p>
+                <Checkbox
+                  label={t('network.v6.address')}
+                  checked={v6Addr}
+                  onChange={(e) => setV6Addr(e.target.checked)}
+                />
+                <Checkbox
+                  label={t('network.v6.pd')}
+                  checked={v6PD}
+                  onChange={(e) => setV6PD(e.target.checked)}
+                />
+              </>
+            )}
+            {v6 === 'delegated' &&
+              (pdSources.length === 0 && !it.ipv6_delegated ? (
+                <Alert tone="info">{t('network.v6.noSource')}</Alert>
+              ) : (
+                <>
+                  <div className="gc-form__row">
+                    <Select
+                      label={t('network.v6.from')}
+                      value={v6From}
+                      onChange={(e) => setV6From(e.target.value)}
+                      options={[
+                        ...new Set([
+                          ...pdSources,
+                          ...(it.ipv6_delegated ? [it.ipv6_delegated.from] : []),
+                        ]),
+                      ].map((n) => ({
+                        value: n,
+                        label: n,
+                      }))}
+                    />
+                    <Input
+                      label={t('network.v6.subnet')}
+                      value={v6Subnet}
+                      onChange={(e) => setV6Subnet(e.target.value.trim())}
+                      className="mono"
+                      error={subnetBad ? t('network.v6.subnetBad') : undefined}
+                    />
+                  </div>
+                  <p className="gc-muted">
+                    {t('network.v6.delegatedHint', {
+                      example: `<prefix>:${Number.isNaN(subnetNum) ? '…' : subnetNum.toString(16)}::1/64`,
+                    })}
+                  </p>
+                </>
+              ))}
+          </fieldset>
+        )}
         <Checkbox
           label={t('network.adminDown')}
           checked={disabled}
