@@ -44,6 +44,22 @@ func TestCompileRA(t *testing.T) {
 		t.Fatalf("RA changes VPP: %v", ops)
 	}
 
+	// DHCPv6 (ADR-0078): mode dhcpv6 sets M and O and clears SLAAC; a DHCPv6 subnet under slaac
+	// sets O only.
+	m := demoConfig()
+	m.Network.RouterAdverts = []appconfig.RouterAdvert{{Interface: "eth1", Mode: appconfig.RADHCPv6}}
+	m.Network.DHCP.Server6 = &appconfig.DHCPServer6{Subnets: []appconfig.DHCPSubnet6{{Interface: "eth1", Subnet: "2001:db8:1::/64",
+		Pools: []string{"2001:db8:1::100-2001:db8:1::1ff"}}}}
+	sm, probs := Compile(m, ports)
+	if probs.HasErrors() || len(sm.RA) != 1 || !sm.RA[0].Managed || !sm.RA[0].OtherConfig || sm.RA[0].Prefixes[0].Autonomous {
+		t.Fatalf("dhcpv6 RA: %+v %v", sm.RA, probs)
+	}
+	m.Network.RouterAdverts[0].Mode = appconfig.RASLAAC
+	sm, _ = Compile(m, ports)
+	if sm.RA[0].Managed || !sm.RA[0].OtherConfig || !sm.RA[0].Prefixes[0].Autonomous {
+		t.Fatalf("slaac with DHCPv6: %+v", sm.RA)
+	}
+
 	// A disabled interface advertises nothing.
 	cfg.Network.Interfaces[1].Disabled = true
 	st, _ = Compile(cfg, ports)

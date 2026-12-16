@@ -27,7 +27,7 @@ EOF
 # data-plane networks, so they run in the data-plane namespace where those addresses are; routes
 # FRR installs there reach VPP through linux-cp. The agent writes their configuration and starts
 # them only when Network > DHCP, DNS resolver or Routing is configured.
-for u in kea-dhcp4-server unbound frr; do
+for u in kea-dhcp4-server kea-dhcp6-server unbound frr; do
   mkdir -p /etc/systemd/system/$u.service.d
   cat > /etc/systemd/system/$u.service.d/10-gencore-netns.conf <<'UNIT'
 [Unit]
@@ -116,12 +116,14 @@ UNIT
 disable strongswan
 # FRR starts only the daemons /etc/frr/daemons enables: BGP, OSPF and BFD.
 sed -i -e 's/^bgpd=no/bgpd=yes/' -e 's/^ospfd=no/ospfd=yes/' -e 's/^bfdd=no/bfdd=yes/' /etc/frr/daemons
-# Debian's AppArmor profile confines kea-dhcp4; the agent checks a rendered configuration
-# (kea-dhcp4 -t) in its staging directory before applying it.
+# Debian's AppArmor profiles confine kea-dhcp4 and kea-dhcp6; the agent checks a rendered
+# configuration (kea-dhcp4 -t, kea-dhcp6 -t) in its staging directory before applying it.
 if [ -d /etc/apparmor.d/local ]; then
-  printf '# Gencore: let the agent validate rendered configurations (kea-dhcp4 -t)\n/tmp/gencore-render-*/** r,\n' \
-    > /etc/apparmor.d/local/usr.sbin.kea-dhcp4
-  [ $offline = 1 ] || apparmor_parser -r /etc/apparmor.d/usr.sbin.kea-dhcp4 2>/dev/null || true
+  for d in kea-dhcp4 kea-dhcp6; do
+    printf '# Gencore: let the agent validate rendered configurations (%s -t)\n/tmp/gencore-render-*/** r,\n' $d \
+      > /etc/apparmor.d/local/usr.sbin.$d
+    [ $offline = 1 ] || apparmor_parser -r /etc/apparmor.d/usr.sbin.$d 2>/dev/null || true
+  done
 fi
 
 # --- the agent's units ----------------------------------------------------------------------

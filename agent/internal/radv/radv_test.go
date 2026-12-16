@@ -36,6 +36,16 @@ func TestMarshal(t *testing.T) {
 	if len(b)%8 != 0 {
 		t.Fatalf("length %d", len(b))
 	}
+	// Managed sets M and O; OtherConfig alone sets O; the preference bits stay.
+	m := it
+	m.Managed = true
+	if f := m.Marshal(mac, false, nil)[5]; f != 0xc8 {
+		t.Fatalf("managed flags %#x", f)
+	}
+	m.Managed, m.OtherConfig = false, true
+	if f := m.Marshal(mac, false, nil)[5]; f != 0x48 {
+		t.Fatalf("other-config flags %#x", f)
+	}
 
 	// Ceasing: router lifetime 0, prefixes deprecated, DNS lifetimes 0; withdrawn prefixes have
 	// zero lifetimes.

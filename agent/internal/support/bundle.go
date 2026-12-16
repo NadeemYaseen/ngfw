@@ -218,6 +218,7 @@ func EngineFiles(root string) []Item {
 	return []Item{
 		FileItem("engines/frr.conf", filepath.Join(root, "etc/frr/frr.conf"), RedactFRR),
 		FileItem("engines/kea-dhcp4.conf", filepath.Join(root, "etc/kea/kea-dhcp4.conf"), nil),
+		FileItem("engines/kea-dhcp6.conf", filepath.Join(root, "etc/kea/kea-dhcp6.conf"), nil),
 		FileItem("engines/unbound.conf", filepath.Join(root, "etc/unbound/unbound.conf"), nil),
 	}
 }
@@ -256,7 +257,7 @@ func AgentRuntime() []Item {
 func Commands(run Runner) []Item {
 	return []Item{
 		CommandItem("logs/gencore-agent.log", run, "journalctl", "-u", "gencore-agent", "-n", "5000", "--no-pager", "-o", "short-iso"),
-		CommandItem("logs/engines.log", run, "journalctl", "-u", "frr", "-u", "kea-dhcp4-server", "-u", "unbound", "-u", "strongswan", "-u", "suricata", "-n", "5000", "--no-pager", "-o", "short-iso"),
+		CommandItem("logs/engines.log", run, "journalctl", "-u", "frr", "-u", "kea-dhcp4-server", "-u", "kea-dhcp6-server", "-u", "unbound", "-u", "strongswan", "-u", "suricata", "-n", "5000", "--no-pager", "-o", "short-iso"),
 		CommandItem("vpp/show-version.txt", run, "vppctl", "show", "version", "verbose"),
 		CommandItem("vpp/show-interface.txt", run, "vppctl", "show", "interface"),
 		CommandItem("vpp/show-hardware.txt", run, "vppctl", "show", "hardware-interfaces"),

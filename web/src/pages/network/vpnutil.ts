@@ -108,3 +108,63 @@ export function poolGateway(pool: string): string | null {
   const n = v4(net.split('/')[0])
   return n === null ? null : str4(n + 1)
 }
+
+/** IPv6 address to a 128-bit number; null if it is not one (no embedded IPv4 form). */
+export function v6(a: string): bigint | null {
+  const s = a.split('%')[0].toLowerCase()
+  if (!/^[0-9a-f:]+$/.test(s) || (s.match(/::/g) ?? []).length > 1) return null
+  const [head, tail] = s.includes('::') ? s.split('::') : [s, null]
+  const h = head ? head.split(':') : []
+  const tl = tail ? tail.split(':') : []
+  const fill = 8 - h.length - tl.length
+  if (tail === null ? h.length !== 8 : fill < 1) return null
+  const groups = [...h, ...Array<string>(tail === null ? 0 : fill).fill('0'), ...tl]
+  let n = 0n
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null
+    n = (n << 16n) | BigInt(parseInt(g, 16))
+  }
+  return n
+}
+
+/** A 128-bit number as a compressed IPv6 address (RFC 5952). */
+export function str6(n: bigint): string {
+  const g = Array.from({ length: 8 }, (_, i) => Number((n >> BigInt(112 - 16 * i)) & 0xffffn))
+  let best = -1
+  let len = 1
+  for (let i = 0; i < 8; i++) {
+    let j = i
+    while (j < 8 && g[j] === 0) j++
+    if (j - i > len) {
+      best = i
+      len = j - i
+    }
+    i = j
+  }
+  const hex = g.map((x) => x.toString(16))
+  if (best < 0) return hex.join(':')
+  return `${hex.slice(0, best).join(':')}::${hex.slice(best + len).join(':')}`
+}
+
+function mask6(bits: number): bigint {
+  return bits === 0 ? 0n : ((1n << 128n) - 1n) ^ ((1n << BigInt(128 - bits)) - 1n)
+}
+
+/** The network of an IPv6 address/prefix ("2001:db8::1/64" → "2001:db8::/64"). */
+export function network6(cidr: string): string | null {
+  const [a, b] = cidr.split('/')
+  const n = v6(a)
+  const bits = Number(b)
+  if (n === null || !Number.isInteger(bits) || bits < 0 || bits > 128) return null
+  return `${str6(n & mask6(bits))}/${bits}`
+}
+
+/** Whether an IPv6 address is inside an IPv6 prefix. */
+export function inPrefix6(addr: string, cidr: string): boolean {
+  const [p, b] = cidr.split('/')
+  const a = v6(addr)
+  const n = v6(p)
+  const bits = Number(b)
+  if (a === null || n === null || !Number.isInteger(bits) || bits < 0 || bits > 128) return false
+  return (a & mask6(bits)) === (n & mask6(bits))
+}

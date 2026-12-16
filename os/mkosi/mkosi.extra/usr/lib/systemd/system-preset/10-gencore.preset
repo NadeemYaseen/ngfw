@@ -3,6 +3,7 @@
 # listed here but disables nothing, and Debian's default enables everything.
 # Started by the agent when configured (as install.sh leaves them):
 disable kea-dhcp4-server.service
+disable kea-dhcp6-server.service
 disable unbound.service
 disable unbound-resolvconf.service
 disable frr.service

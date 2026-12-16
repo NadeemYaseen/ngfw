@@ -43,6 +43,10 @@
         { "interface": "bond0.10", "subnet": "10.20.10.0/24", "pools": ["10.20.10.100-10.20.10.200"], "gateway": "10.20.10.1", "lease_time": "12h",
           "reservations": [{ "mac": "52:54:00:12:34:56", "address": "10.20.10.50", "hostname": "printer" }] }
       ] },
+      "server6": { "subnets": [
+        { "interface": "bond0.10", "subnet": "2001:db8:10::/64", "pools": ["2001:db8:10::1000-2001:db8:10::1fff"], "search_domains": ["corp.example"],
+          "reservations": [{ "duid": "00:01:00:01:2c:5a:3b:11:52:54:00:12:34:56", "address": "2001:db8:10::50", "hostname": "printer" }] }
+      ] },
       "relay": { "interfaces": ["bond0.20"], "servers": ["10.10.0.67"] }
     },
     "router_advertisements": [{ "interface": "bond0.10", "search_domains": ["corp.example"] }],

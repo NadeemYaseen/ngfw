@@ -48,8 +48,12 @@ type Subnet struct {
 
 // KeaOptions configures the lease source.
 type KeaOptions struct {
-	// Socket is Kea's control socket (default /run/kea/kea4-ctrl-socket, as rendered).
+	// Socket is Kea's control socket (default /run/kea/kea4-ctrl-socket, or
+	// /run/kea/kea6-ctrl-socket with V6, as rendered).
 	Socket string
+	// V6 reads the DHCPv6 server's leases (lease6-get-all, ADR-0078); Subnets then maps the ids
+	// of network.dhcp.server6 (SubnetsFromConfig6). Only Leases supports it.
+	V6 bool
 	// Interval between polls (default 30 s).
 	Interval time.Duration
 	// Refresh re-emits every lease this often so the latest row stays current (default 1 h).
@@ -77,6 +81,9 @@ type KeaLeases struct {
 func NewKeaLeases(opts KeaOptions) *KeaLeases {
 	if opts.Socket == "" {
 		opts.Socket = "/run/kea/kea4-ctrl-socket"
+		if opts.V6 {
+			opts.Socket = "/run/kea/kea6-ctrl-socket"
+		}
 	}
 	if opts.Interval <= 0 {
 		opts.Interval = 30 * time.Second
@@ -128,10 +135,12 @@ func (k *KeaLeases) Run(ctx context.Context, p *telemetry.Pipeline) error {
 	}
 }
 
-// lease is one entry of lease4-get-all.
+// lease is one entry of lease4-get-all or lease6-get-all.
 type lease struct {
 	IP       string `json:"ip-address"`
 	HW       string `json:"hw-address"`
+	DUID     string `json:"duid"` // v6
+	Type     string `json:"type"` // v6: IA_NA, IA_TA or IA_PD
 	Hostname string `json:"hostname"`
 	ValidLft int64  `json:"valid-lft"`
 	CLTT     int64  `json:"cltt"`
@@ -160,7 +169,11 @@ func (k *KeaLeases) fetch(ctx context.Context) ([]lease, error) {
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)
 	}
-	if _, err := conn.Write([]byte(`{"command":"lease4-get-all"}`)); err != nil {
+	cmd := `{"command":"lease4-get-all"}`
+	if k.opts.V6 {
+		cmd = `{"command":"lease6-get-all"}`
+	}
+	if _, err := conn.Write([]byte(cmd)); err != nil {
 		return nil, fmt.Errorf("send: %w", err)
 	}
 	dec := json.NewDecoder(conn)
@@ -279,10 +292,37 @@ func SubnetsFromConfig(cfg *appconfig.Config) map[int]Subnet {
 	return out
 }
 
-// Lease is one active DHCPv4 lease, for Network › DHCP.
+// SubnetsFromConfig6 is SubnetsFromConfig for network.dhcp.server6.
+func SubnetsFromConfig6(cfg *appconfig.Config) map[int]Subnet {
+	out := map[int]Subnet{}
+	if cfg == nil || cfg.Network.DHCP.Server6 == nil {
+		return out
+	}
+	zoneOf := map[string]string{}
+	if cfg.Policy != nil {
+		for _, z := range cfg.Policy.Zones {
+			for _, i := range z.Interfaces {
+				zoneOf[i] = z.Name
+			}
+		}
+	}
+	vlanOf := map[string]uint16{}
+	for _, v := range cfg.Network.VLANs {
+		vlanOf[v.Name] = uint16(v.ID)
+	}
+	for i, s := range cfg.Network.DHCP.Server6.Subnets {
+		out[i+1] = Subnet{Interface: s.Interface, Zone: zoneOf[s.Interface], VLAN: vlanOf[s.Interface]}
+	}
+	return out
+}
+
+// Lease is one active DHCP lease (v4 or v6), for Network › DHCP.
 type Lease struct {
-	IP        string    `json:"ip"`
-	MAC       string    `json:"mac"`
+	IP string `json:"ip"`
+	// MAC is empty for a DHCPv6 lease whose client's hardware address Kea could not learn.
+	MAC string `json:"mac"`
+	// DUID identifies a DHCPv6 client (reservations use it).
+	DUID      string    `json:"duid,omitempty"`
 	Hostname  string    `json:"hostname,omitempty"`
 	Interface string    `json:"interface,omitempty"`
 	Zone      string    `json:"zone,omitempty"`
@@ -309,12 +349,26 @@ func (k *KeaLeases) Leases(ctx context.Context) ([]Lease, error) {
 		if err != nil {
 			continue
 		}
-		mac, err := net.ParseMAC(l.HW)
-		if err != nil {
-			continue
+		var hw, duid string
+		if k.opts.V6 {
+			if (l.Type != "" && l.Type != "IA_NA") || !a.Is6() {
+				continue
+			}
+			if d, ok := appconfig.NormDUID(l.DUID); ok {
+				duid = d
+			}
+			if mac, err := net.ParseMAC(l.HW); err == nil && len(mac) == 6 {
+				hw = mac.String()
+			}
+		} else {
+			mac, err := net.ParseMAC(l.HW)
+			if err != nil {
+				continue
+			}
+			hw = mac.String()
 		}
 		sn := subnets[l.SubnetID]
-		out = append(out, Lease{IP: a.String(), MAC: mac.String(), Hostname: strings.TrimSuffix(clip(l.Hostname, 253), "."),
+		out = append(out, Lease{IP: a.String(), MAC: hw, DUID: duid, Hostname: strings.TrimSuffix(clip(l.Hostname, 253), "."),
 			Interface: sn.Interface, Zone: sn.Zone, Expires: time.Unix(l.CLTT+l.ValidLft, 0).UTC()})
 	}
 	sort.Slice(out, func(i, j int) bool {

@@ -147,6 +147,32 @@ func TestSubnetsFromConfig(t *testing.T) {
 
 // TestLeases: active leases only (not reclaimed or malformed), sorted by address numerically,
 // with the subnet's interface and zone and the expiry time.
+func TestLeases6(t *testing.T) {
+	var cmd string
+	k := NewKeaLeases(KeaOptions{V6: true,
+		Logger:  slog.New(slog.DiscardHandler),
+		Subnets: func() map[int]Subnet { return map[int]Subnet{1: {Interface: "bond0.10", Zone: "lan"}} },
+		Dial: fakeKea(t, func(c string) string {
+			cmd = c
+			return `{"result":0,"arguments":{"leases":[
+			{"ip-address":"2001:db8:10::1001","duid":"00:01:00:01:2c:5a:3b:11:52:54:00:12:34:56","hw-address":"52:54:00:12:34:56","hostname":"pc.","valid-lft":43200,"cltt":1763290000,"subnet-id":1,"state":0,"type":"IA_NA"},
+			{"ip-address":"2001:db8:10::1000","duid":"00:03:00:01:52:54:00:aa:bb:cc","valid-lft":43200,"cltt":1763290000,"subnet-id":1,"state":0,"type":"IA_NA"},
+			{"ip-address":"2001:db8:99::","duid":"00:03:00:01:52:54:00:aa:bb:cc","prefix-len":56,"valid-lft":43200,"cltt":1763290000,"subnet-id":1,"state":0,"type":"IA_PD"},
+			{"ip-address":"2001:db8:10::1002","duid":"00:03:00:01:52:54:00:aa:bb:dd","valid-lft":43200,"cltt":1763290000,"subnet-id":1,"state":2,"type":"IA_NA"}]}}`
+		}),
+	})
+	ls, err := k.Leases(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(cmd, "lease6-get-all") || len(ls) != 2 || ls[0].IP != "2001:db8:10::1000" || ls[0].MAC != "" || ls[0].DUID != "00:03:00:01:52:54:00:aa:bb:cc" {
+		t.Fatalf("v6 leases (%s): %+v", cmd, ls)
+	}
+	if l := ls[1]; l.MAC != "52:54:00:12:34:56" || l.Hostname != "pc" || l.Interface != "bond0.10" || l.Zone != "lan" {
+		t.Fatalf("lease: %+v", l)
+	}
+}
+
 func TestLeases(t *testing.T) {
 	k := NewKeaLeases(KeaOptions{
 		Logger:  slog.New(slog.DiscardHandler),

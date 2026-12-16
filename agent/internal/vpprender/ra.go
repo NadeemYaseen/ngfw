@@ -19,6 +19,12 @@ func compileRA(cfg *appconfig.Config, st *State) {
 			resolver[n] = true
 		}
 	}
+	dhcp6On := map[string]bool{}
+	if s := cfg.Network.DHCP.Server6; s != nil {
+		for _, sn := range s.Subnets {
+			dhcp6On[sn.Interface] = true
+		}
+	}
 	for _, ra := range cfg.Network.RouterAdverts {
 		i, ok := st.Interfaces[ra.Interface]
 		if !ok || !i.LCP || !i.Up || st.Down[ra.Interface] {
@@ -37,7 +43,11 @@ func compileRA(cfg *appconfig.Config, st *State) {
 		if i.MTU != 0 && i.MTU != 1500 {
 			it.MTU = i.MTU
 		}
-		slaac := ra.Mode != appconfig.RARouterOnly
+		slaac := ra.Mode != appconfig.RARouterOnly && ra.Mode != appconfig.RADHCPv6
+		// Managed modes send clients to the DHCPv6 server for addresses; a DHCPv6 subnet on the
+		// interface also answers stateless requests (DNS, domains): O flag (ADR-0078).
+		it.Managed = ra.Mode == appconfig.RADHCPv6 || ra.Mode == appconfig.RAAssisted
+		it.OtherConfig = dhcp6On[ra.Interface]
 		add := func(p netip.Prefix) {
 			p = p.Masked()
 			if !slices.ContainsFunc(it.Prefixes, func(x radv.Prefix) bool { return x.Prefix == p }) {

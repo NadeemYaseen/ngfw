@@ -561,8 +561,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 			return vpprender.CaptureProfileIndex(c)
 		},
 		Logins: logins.Logins,
-		DHCPLeases: identity.NewKeaLeases(identity.KeaOptions{Logger: log,
-			Subnets: func() map[int]identity.Subnet { c, _ := store.Running(); return identity.SubnetsFromConfig(c) }}).Leases,
+		DHCPLeases: dhcpLeases(log, store),
 		Rulesets:   rulesets,
 		Central:    link,
 		EngineRoot: cfg.Renderers.Root,
@@ -1465,17 +1464,19 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 	// Kea (_kea) and Unbound (unbound) keep their state in their packages' directories, which
 	// Debian's AppArmor profiles allow.
 	kea := render.Kea{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns}
+	kea6 := render.Kea6{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns}
 	unbound := render.Unbound{RPZDir: "/var/lib/unbound/rpz"}
 	return render.New(render.Options{
 		Engines: []render.Engine{
 			// First: a service that is added is reachable when it starts, one that is removed is
 			// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
 			// listed here; one that is not is unreachable.
-			render.DPFilter{Services: []render.Exposer{frr, kea, unbound, render.StrongSwan{}}, IPFIXInterface: vpprender.ExportHostIf},
+			render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}}, IPFIXInterface: vpprender.ExportHostIf},
 			// The host's own services (ADR-0070).
 			render.MgmtFilter{Off: cfg.API.HostFilter == "off", APIPort: apiPort, SSHPorts: sshPorts},
 			frr,
 			kea,
+			kea6,
 			unbound,
 			// The appliance's own time servers (ENG-06, ADR-0076).
 			render.Timesyncd{},
@@ -2453,7 +2454,7 @@ func (d diagnosticsSource) Capture(ctx context.Context, c api.CaptureRequest) ([
 }
 
 // netnsServices run in the data-plane namespace and bind its interfaces.
-var netnsServices = []string{"kea-dhcp4-server.service", "unbound.service", "frr.service"}
+var netnsServices = []string{"kea-dhcp4-server.service", "kea-dhcp6-server.service", "unbound.service", "frr.service"}
 
 func restartNetnsServices(log *slog.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -2589,10 +2590,28 @@ func radiusSettings(store *configstore.Store, sec *secrets.Store, log *slog.Logg
 	return out
 }
 
+// dhcpLeases lists the leases of both DHCP servers (Kea v4 and v6); an error only when neither
+// runs.
+func dhcpLeases(log *slog.Logger, store *configstore.Store) func(context.Context) ([]identity.Lease, error) {
+	v4 := identity.NewKeaLeases(identity.KeaOptions{Logger: log,
+		Subnets: func() map[int]identity.Subnet { c, _ := store.Running(); return identity.SubnetsFromConfig(c) }})
+	v6 := identity.NewKeaLeases(identity.KeaOptions{Logger: log, V6: true,
+		Subnets: func() map[int]identity.Subnet { c, _ := store.Running(); return identity.SubnetsFromConfig6(c) }})
+	return func(ctx context.Context) ([]identity.Lease, error) {
+		a, err4 := v4.Leases(ctx)
+		b, err6 := v6.Leases(ctx)
+		if err4 != nil && err6 != nil {
+			return nil, err4
+		}
+		return append(a, b...), nil
+	}
+}
+
 // deviceTracker binds MAC addresses to the addresses their devices hold (FW-13, ADR-0072), from
-// VPP's neighbor table and Kea's DHCPv4 leases.
+// VPP's neighbor table and Kea's DHCPv4 and DHCPv6 leases.
 func deviceTracker(log *slog.Logger, current *atomic.Pointer[vpprender.GoVPP]) *macmap.Tracker {
 	kea := identity.NewKeaLeases(identity.KeaOptions{Logger: log})
+	kea6 := identity.NewKeaLeases(identity.KeaOptions{Logger: log, V6: true})
 	return macmap.New(macmap.Options{Logger: log,
 		Neighbors: func(ctx context.Context) ([]macmap.Binding, error) {
 			g := current.Load()
@@ -2611,11 +2630,17 @@ func deviceTracker(log *slog.Logger, current *atomic.Pointer[vpprender.GoVPP]) *
 		},
 		Leases: func(ctx context.Context) ([]macmap.Binding, error) {
 			ls, err := kea.Leases(ctx)
-			if err != nil {
+			// DHCPv6 leases bind a MAC when Kea learned the client's (ADR-0078).
+			l6, err6 := kea6.Leases(ctx)
+			if err != nil && err6 != nil {
 				return nil, err
 			}
+			ls = append(ls, l6...)
 			out := make([]macmap.Binding, 0, len(ls))
 			for _, l := range ls {
+				if l.MAC == "" {
+					continue
+				}
 				if a, err := netip.ParseAddr(l.IP); err == nil {
 					out = append(out, macmap.Binding{MAC: l.MAC, Addr: a, Until: l.Expires})
 				}

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../../api/client'
 import { compact, ptr, splitList } from '../../api/appconfig'
-import type { DHCPReservation, DHCPSubnet } from '../../api/appconfig'
+import type { DHCP6Reservation, DHCPReservation, DHCPSubnet } from '../../api/appconfig'
 import { useWorkingConfig } from '../../api/hooks'
 import {
   Alert,
@@ -18,7 +18,10 @@ import {
 import type { Column } from '../../design/components'
 import { formatDateTime } from '../system/util'
 import { t } from '../../i18n'
+import { Dhcp6Card } from './Dhcp6'
+import type { Row6 } from './Dhcp6'
 import { RouterAdvertsCard } from './RouterAdverts'
+import { inPrefix6, v6 } from './vpnutil'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
 
 interface Row {
@@ -49,6 +52,10 @@ export function Dhcp() {
   const problems = working.data?.problems ?? []
   const server = net.dhcp?.server
   const rows: Row[] = (server?.subnets ?? []).map((subnet, index) => ({ index, subnet }))
+  const rows6: Row6[] = (net.dhcp?.server6?.subnets ?? []).map((subnet, index) => ({
+    index,
+    subnet,
+  }))
   const del = useSave()
   const ifaces = [
     ...(net.interfaces ?? []),
@@ -175,8 +182,9 @@ export function Dhcp() {
           emptyMessage={t('dhcp.none')}
         />
       </Card>
-      {rows.length > 0 && <LeasesCard subnets={rows} />}
+      {(rows.length > 0 || rows6.length > 0) && <LeasesCard subnets={rows} subnets6={rows6} />}
       <RouterAdvertsCard />
+      <Dhcp6Card />
       {net.dhcp?.relay && (
         <Card title={t('dhcp.relay')}>
           <p className="mono">
@@ -339,6 +347,7 @@ function SubnetDialog({
 interface Lease {
   ip: string
   mac: string
+  duid?: string
   hostname?: string
   interface?: string
   zone?: string
@@ -362,8 +371,17 @@ function inSubnet(ip: string, cidr: string): boolean {
   return (a & mask) >>> 0 === (n & mask) >>> 0
 }
 
-/** Active leases of the DHCP server, each of which can be made a fixed reservation. */
-function LeasesCard({ subnets }: { subnets: Row[] }) {
+/** Sort key: IPv4 leases first by address, then IPv6 by address. */
+function leaseKey(ip: string): string {
+  const a = ip4(ip)
+  if (a !== null) return `4${a.toString(16).padStart(8, '0')}`
+  const b = v6(ip)
+  return `6${(b ?? 0n).toString(16).padStart(32, '0')}`
+}
+
+/** Active leases of the DHCP servers, each of which can be made a fixed reservation (by MAC
+ *  for DHCPv4, by DUID for DHCPv6). */
+function LeasesCard({ subnets, subnets6 }: { subnets: Row[]; subnets6: Row6[] }) {
   const canEdit = useCanEdit()
   const save = useSave()
   const q = useQuery({
@@ -375,7 +393,34 @@ function LeasesCard({ subnets }: { subnets: Row[] }) {
   const reservedMACs = new Set(
     subnets.flatMap((r) => (r.subnet.reservations ?? []).map((x) => x.mac.toLowerCase())),
   )
+  const reservedDUIDs = new Set(
+    subnets6.flatMap((r) => (r.subnet.reservations ?? []).map((x) => x.duid.toLowerCase())),
+  )
+  const isV6 = (l: Lease) => l.ip.includes(':')
+  const row6Of = (l: Lease) => subnets6.find((r) => inPrefix6(l.ip, r.subnet.subnet))
+  const reserved = (l: Lease) =>
+    isV6(l)
+      ? !!l.duid && reservedDUIDs.has(l.duid.toLowerCase())
+      : reservedMACs.has(l.mac.toLowerCase())
+  const reservable = (l: Lease) =>
+    isV6(l) ? !!l.duid && !!row6Of(l) : subnets.some((r) => inSubnet(l.ip, r.subnet.subnet))
+  const reserve6 = (l: Lease) => {
+    const row = row6Of(l)
+    if (!row || !l.duid) return
+    const res: DHCP6Reservation = compact({
+      duid: l.duid,
+      address: l.ip,
+      hostname: l.hostname || undefined,
+    })
+    const path = ptr('network', 'dhcp', 'server6', 'subnets', row.index, 'reservations')
+    save.save([
+      row.subnet.reservations
+        ? { op: 'add', path: `${path}/-`, value: res }
+        : { op: 'add', path, value: [res] },
+    ])
+  }
   const reserve = (l: Lease) => {
+    if (isV6(l)) return reserve6(l)
     const row = subnets.find((r) => inSubnet(l.ip, r.subnet.subnet))
     if (!row) return
     const res: DHCPReservation = compact({
@@ -394,15 +439,21 @@ function LeasesCard({ subnets }: { subnets: Row[] }) {
     {
       id: 'ip',
       header: t('dhcp.address'),
-      accessor: (l) => ip4(l.ip) ?? 0,
+      accessor: (l) => leaseKey(l.ip),
       sortable: true,
       cell: (l) => <span className="mono">{l.ip}</span>,
     },
     {
       id: 'mac',
-      header: 'MAC',
-      accessor: (l) => l.mac,
-      cell: (l) => <span className="mono">{l.mac}</span>,
+      header: subnets6.length > 0 ? t('dhcp.clientId') : 'MAC',
+      accessor: (l) => l.mac || l.duid || '',
+      cell: (l) => (
+        <span className="mono">
+          {l.mac}
+          {l.mac && l.duid && <br />}
+          {l.duid && <span className="gc-muted">{l.duid}</span>}
+        </span>
+      ),
     },
     { id: 'host', header: t('dhcp.hostname'), accessor: (l) => l.hostname ?? '', sortable: true },
     { id: 'if', header: t('dataplane.interface'), accessor: (l) => l.interface ?? '' },
@@ -418,11 +469,11 @@ function LeasesCard({ subnets }: { subnets: Row[] }) {
       header: t('table.action'),
       accessor: () => '',
       cell: (l) =>
-        reservedMACs.has(l.mac.toLowerCase()) ? (
+        reserved(l) ? (
           <Badge tone="info">{t('dhcp.reserved')}</Badge>
         ) : (
           canEdit &&
-          subnets.some((r) => inSubnet(l.ip, r.subnet.subnet)) && (
+          reservable(l) && (
             <Button
               size="sm"
               onClick={() => reserve(l)}

@@ -233,10 +233,11 @@ function RADialog({
             label={t('ra.mode')}
             value={mode}
             onChange={(e) => setMode(e.target.value)}
-            options={(['slaac', 'router-only'] as const).map((m) => ({
+            options={(['slaac', 'router-only', 'dhcpv6', 'assisted'] as const).map((m) => ({
               value: m,
               label: t(`ra.mode.${m}`),
             }))}
+            hint={t('ra.modeHint')}
           />
         </div>
         <Textarea

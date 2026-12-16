@@ -50,7 +50,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | pppd (Debian `ppp`) | 2.5.x | BSD-style and GPL-2.0-or-later (per file; the PPPoE plugin is GPL) | separate process in the data-plane namespace for the PPPoE WAN client (DP-13, ADR-0051); configured by the agent through its options file and ip-up/ip-down hooks; never linked | approved (process boundary) |
 | rp-pppoe `pppoe-server` (Debian `pppoe`) | 4.x | GPL-2.0-or-later | test tooling only: the PPPoE access concentrator in the lab and the dev VPP container | approved (not shipped) |
 | nftables `nft` (Debian `nftables`) | 1.1.x (Debian's) | GPL-2.0-only | separate process: the agent runs `nft -c -f` / `nft -f` to load the data-plane namespace filter (ADR-0068); never linked (libnftables not used) | approved (process boundary) |
-| Kea DHCP | 2.6+ | MPL-2.0 | separate process, hook/REST API | approved |
+| Kea DHCP | 2.6+ | MPL-2.0 | separate process, hook/REST API; DHCPv4 (`kea-dhcp4-server`) and since ADR-0078 DHCPv6 (`kea-dhcp6-server`), both with the `lease_cmds` hook | approved |
+| dhcpcd (Debian `dhcpcd-base`) | 10.x | BSD-2-Clause | test tooling only: the DHCPv6 client of the live test in the dev VPP container (ADR-0078) | approved (not shipped) |
 | Unbound | 1.2x | BSD-3-Clause | separate process; RPZ for DNS filtering | approved |
 | chrony | 4.x | GPL-2.0 | separate process | approved |
 | ET Open rules | daily | BSD (most), GPL-2.0 (some SIDs) | data, redistributed with headers intact | approved; verify per release (task IDS-07) |

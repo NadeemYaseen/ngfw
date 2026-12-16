@@ -9,6 +9,10 @@
   needed. It provides an address pool, DNS servers, a full or split tunnel, users with
   generated passwords, a CA certificate to download, and connected users with Disconnect. IKE
   now runs in strongSwan, and the data plane still carries the encrypted traffic.
+- **DHCPv6 server** (Network › DHCP › DHCPv6 server): IPv6 addresses handed out and recorded by
+  the firewall, fixed IPv6 addresses by client DUID, and DNS settings for clients that ask
+  DHCPv6. The router advertisement mode chooses how clients get addresses: SLAAC (as before),
+  DHCPv6 only, or both. IPv6 leases appear under Active leases beside the IPv4 ones.
 - **IPsec site-to-site:** elliptic-curve groups and PFS are accepted, the peer may be given as
   a DNS name, and the appliance answers a peer that connects first as well as connecting
   itself. Connections from 0.0.2 keep their configuration: when the upgraded appliance

@@ -81,6 +81,7 @@ func Validate(c *Config) Problems {
 	v.multiWAN()
 	v.routing()
 	v.dhcp()
+	v.dhcp6()
 	v.routerAdverts()
 	v.lldp()
 	v.dns()
@@ -886,7 +887,15 @@ func (v *validator) routerAdverts() {
 				adv = append(adv, pfx.Masked())
 			}
 		}
-		if ra.Mode != RARouterOnly && len(adv) > 0 && !slices.ContainsFunc(adv, func(x netip.Prefix) bool { return x.Bits() == 64 }) {
+		switch ra.Mode {
+		case "", RASLAAC, RARouterOnly, RADHCPv6, RAAssisted:
+		default:
+			v.err(p+"/mode", "ra.mode", "mode %q is not slaac, router-only, dhcpv6 or assisted", ra.Mode)
+		}
+		if (ra.Mode == RADHCPv6 || ra.Mode == RAAssisted) && !v.servesDHCP6(ra.Interface) {
+			v.err(p+"/mode", "ra.no_dhcp6", "mode %s needs a DHCPv6 subnet on interface %q (network.dhcp.server6)", ra.Mode, ra.Interface)
+		}
+		if (ra.Mode == "" || ra.Mode == RASLAAC || ra.Mode == RAAssisted) && len(adv) > 0 && !slices.ContainsFunc(adv, func(x netip.Prefix) bool { return x.Bits() == 64 }) {
 			v.err(p+"/mode", "ra.slaac_64", "SLAAC needs a /64 prefix; interface %q advertises none (use mode router-only, or a /64)", ra.Interface)
 		}
 		for k, s := range ra.DNS {
@@ -1008,6 +1017,141 @@ func (v *validator) dhcp() {
 			}
 		}
 	}
+}
+
+// servesDHCP6 says whether network.dhcp.server6 has a subnet on the interface.
+func (v *validator) servesDHCP6(iface string) bool {
+	s := v.c.Network.DHCP.Server6
+	return s != nil && slices.ContainsFunc(s.Subnets, func(sn DHCPSubnet6) bool { return sn.Interface == iface })
+}
+
+// dhcp6 checks the DHCPv6 server (ADR-0078).
+func (v *validator) dhcp6() {
+	s := v.c.Network.DHCP.Server6
+	if s == nil {
+		return
+	}
+	if len(s.Subnets) == 0 {
+		v.err(ptr("network", "dhcp", "server6", "subnets"), "dhcp6.no_subnets", "server6 needs at least one subnet")
+	}
+	seen := map[netip.Prefix]int{}
+	seenIf := map[string]int{}
+	for i, sn := range s.Subnets {
+		p := ptr("network", "dhcp", "server6", "subnets", i)
+		pfx, err := netip.ParsePrefix(sn.Subnet)
+		if err != nil || !pfx.Addr().Is6() || pfx.Addr().Is4In6() || pfx.Addr().IsLinkLocalUnicast() {
+			v.err(p+"/subnet", "dhcp6.subnet", "%q is not a global IPv6 prefix", sn.Subnet)
+			continue
+		}
+		pfx = pfx.Masked()
+		if j, dup := seen[pfx]; dup {
+			v.err(p+"/subnet", "dhcp6.subnet_duplicate", "subnet %s already served at index %d", pfx, j)
+		}
+		seen[pfx] = i
+		if j, dup := seenIf[sn.Interface]; dup {
+			v.err(p+"/interface", "dhcp6.interface_duplicate", "interface %q already has a DHCPv6 subnet at index %d", sn.Interface, j)
+		}
+		seenIf[sn.Interface] = i
+		if it, ok := v.requireDataIface(p+"/interface", sn.Interface, "dhcp6.interface"); ok {
+			if !slices.ContainsFunc(it.ip.Addresses, func(a string) bool {
+				ap, err := netip.ParsePrefix(a)
+				return err == nil && ap.Addr().Is6() && pfx.Contains(ap.Addr())
+			}) {
+				v.err(p+"/interface", "dhcp6.interface_subnet", "interface %q has no address in %s", sn.Interface, pfx)
+			}
+		}
+		if len(sn.Pools) == 0 {
+			v.err(p+"/pools", "dhcp6.no_pools", "subnet needs at least one pool")
+		}
+		for k, pool := range sn.Pools {
+			lo, hi, err := parseRange6(pool)
+			if err != nil {
+				v.err(p+ptr("pools", k), "dhcp6.pool", "%q: %v", pool, err)
+				continue
+			}
+			if !pfx.Contains(lo) || !pfx.Contains(hi) {
+				v.err(p+ptr("pools", k), "dhcp6.pool_outside", "pool %q is not inside %s", pool, pfx)
+			}
+		}
+		for k, d := range sn.DNS {
+			if a, err := netip.ParseAddr(d); err != nil || !a.Is6() || a.Is4In6() {
+				v.err(p+ptr("dns", k), "dhcp6.dns", "%q is not an IPv6 address", d)
+			}
+		}
+		for k, d := range sn.SearchDomains {
+			if !validFQDN(d) {
+				v.err(p+ptr("search_domains", k), "dhcp6.domain", "%q is not a valid DNS name", d)
+			}
+		}
+		if sn.LeaseTime != 0 && (sn.LeaseTime.Std() < 10*time.Minute || sn.LeaseTime.Std() > 30*24*time.Hour) {
+			v.err(p+"/lease_time", "dhcp6.lease_time", "lease_time must be between 10m and 720h")
+		}
+		seenDUID := map[string]int{}
+		for k, r := range sn.Reservations {
+			rp := p + ptr("reservations", k)
+			duid, ok := normDUID(r.DUID)
+			if !ok {
+				v.err(rp+"/duid", "dhcp6.reservation_duid", "%q is not a DUID (2 to 130 hex bytes)", r.DUID)
+			} else {
+				if j, dup := seenDUID[duid]; dup {
+					v.err(rp+"/duid", "dhcp6.reservation_duplicate", "DUID already reserved at index %d", j)
+				}
+				seenDUID[duid] = k
+			}
+			if a, err := netip.ParseAddr(r.Address); err != nil || !a.Is6() || !pfx.Contains(a) {
+				v.err(rp+"/address", "dhcp6.reservation_addr", "address %q must be inside %s", r.Address, pfx)
+			}
+			if r.Hostname != "" && !validFQDN(r.Hostname) {
+				v.err(rp+"/hostname", "dhcp6.reservation_hostname", "%q is not a valid host name", r.Hostname)
+			}
+		}
+	}
+	if r := v.c.Network.DHCP.Relay; r != nil {
+		for i, name := range r.Interfaces {
+			if v.servesDHCP6(name) {
+				v.err(ptr("network", "dhcp", "relay", "interfaces", i), "dhcp.relay_and_server", "interface %q cannot both serve DHCPv6 and relay DHCP", name)
+			}
+		}
+	}
+}
+
+// parseRange6 parses "a::1-a::2" (IPv6, start <= end).
+func parseRange6(s string) (lo, hi netip.Addr, err error) {
+	a, b, ok := strings.Cut(s, "-")
+	if !ok {
+		return lo, hi, fmt.Errorf("range must be start-end")
+	}
+	lo, err1 := netip.ParseAddr(strings.TrimSpace(a))
+	hi, err2 := netip.ParseAddr(strings.TrimSpace(b))
+	if err1 != nil || err2 != nil || !lo.Is6() || !hi.Is6() || lo.Is4In6() || hi.Is4In6() {
+		return lo, hi, fmt.Errorf("start and end must be IPv6 addresses")
+	}
+	if hi.Less(lo) {
+		return lo, hi, fmt.Errorf("end is before start")
+	}
+	return lo, hi, nil
+}
+
+// NormDUID returns a DUID as lower-case colon-separated hex ("00:01:…"), or false.
+func NormDUID(s string) (string, bool) { return normDUID(s) }
+
+func normDUID(s string) (string, bool) {
+	h := strings.ToLower(strings.NewReplacer(":", "", "-", "", " ", "").Replace(s))
+	if len(h) < 4 || len(h) > 260 || len(h)%2 != 0 {
+		return "", false
+	}
+	var b strings.Builder
+	for i := 0; i < len(h); i += 2 {
+		c := h[i : i+2]
+		if strings.Trim(c, "0123456789abcdef") != "" {
+			return "", false
+		}
+		if i > 0 {
+			b.WriteByte(':')
+		}
+		b.WriteString(c)
+	}
+	return b.String(), true
 }
 
 func (v *validator) dns() {

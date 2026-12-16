@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gencore/ngfw/pkg/policy"
 )
@@ -460,6 +462,47 @@ func TestRouterAdverts(t *testing.T) {
 	c.Network.RouterAdverts = []RouterAdvert{{Interface: "bond0.10", Mode: RARouterOnly, Prefixes: []string{"2001:db8:10::/80"}, DNS: []string{"2001:db8:10::53"}}}
 	if ps := Validate(c); ps.HasErrors() {
 		t.Fatal(ps.Errors())
+	}
+}
+
+func TestDHCP6(t *testing.T) {
+	good := DHCPSubnet6{Interface: "bond0.10", Subnet: "2001:db8:10::/64", Pools: []string{"2001:db8:10::100-2001:db8:10::1ff"},
+		DNS: []string{"2001:db8:10::53"}, SearchDomains: []string{"lan.example"},
+		Reservations: []DHCP6Reservation{{DUID: "00:01:00:01:2C:5A:3B:11:52:54:00:12:34:56", Address: "2001:db8:10::10"}}}
+	c := load(t)
+	c.Network.DHCP.Server6 = &DHCPServer6{Subnets: []DHCPSubnet6{good}}
+	c.Network.RouterAdverts = []RouterAdvert{{Interface: "bond0.10", Mode: RADHCPv6}}
+	if ps := Validate(c); ps.HasErrors() {
+		t.Fatal(ps.Errors())
+	}
+	bad := func(edit func(*DHCPSubnet6), code, path string) {
+		t.Helper()
+		c := load(t)
+		sn := good
+		sn.Reservations = slices.Clone(good.Reservations)
+		edit(&sn)
+		c.Network.DHCP.Server6 = &DHCPServer6{Subnets: []DHCPSubnet6{sn}}
+		mustHave(t, Validate(c), code, "/network/dhcp/server6/subnets/0"+path)
+	}
+	bad(func(s *DHCPSubnet6) { s.Subnet = "10.0.0.0/24" }, "dhcp6.subnet", "/subnet")
+	bad(func(s *DHCPSubnet6) { s.Subnet = "2001:db8:99::/64" }, "dhcp6.interface_subnet", "/interface")
+	bad(func(s *DHCPSubnet6) { s.Pools = []string{"2001:db8:10::1ff-2001:db8:10::100"} }, "dhcp6.pool", "/pools/0")
+	bad(func(s *DHCPSubnet6) { s.Pools = []string{"2001:db8:11::1-2001:db8:11::2"} }, "dhcp6.pool_outside", "/pools/0")
+	bad(func(s *DHCPSubnet6) { s.DNS = []string{"10.0.0.1"} }, "dhcp6.dns", "/dns/0")
+	bad(func(s *DHCPSubnet6) { s.Reservations[0].DUID = "zz" }, "dhcp6.reservation_duid", "/reservations/0/duid")
+	bad(func(s *DHCPSubnet6) { s.Reservations[0].Address = "2001:db8:11::1" }, "dhcp6.reservation_addr", "/reservations/0/address")
+	bad(func(s *DHCPSubnet6) { s.LeaseTime = Duration(time.Minute) }, "dhcp6.lease_time", "/lease_time")
+
+	// Managed modes need a DHCPv6 subnet on the interface.
+	c = load(t)
+	c.Network.DHCP.Server6 = nil
+	c.Network.RouterAdverts = []RouterAdvert{{Interface: "bond0.10", Mode: RAAssisted}}
+	mustHave(t, Validate(c), "ra.no_dhcp6", "/network/router_advertisements/0/mode")
+	c.Network.RouterAdverts[0].Mode = "managed"
+	mustHave(t, Validate(c), "ra.mode", "/network/router_advertisements/0/mode")
+
+	if d, ok := NormDUID("00-01-00-01-AB"); !ok || d != "00:01:00:01:ab" {
+		t.Fatalf("NormDUID = %q %v", d, ok)
 	}
 }
 

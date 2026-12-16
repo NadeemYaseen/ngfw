@@ -526,12 +526,35 @@
         "server": {
           "$ref": "#/$defs/DHCPServer"
         },
+        "server6": {
+          "$ref": "#/$defs/DHCPServer6"
+        },
         "relay": {
           "$ref": "#/$defs/DHCPRelay"
         }
       },
       "additionalProperties": false,
       "type": "object"
+    },
+    "DHCP6Reservation": {
+      "properties": {
+        "duid": {
+          "type": "string",
+          "description": "Client DUID as hex bytes, e.g. 00:01:00:01:2c:..."
+        },
+        "address": {
+          "type": "string"
+        },
+        "hostname": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "duid",
+        "address"
+      ]
     },
     "DHCPRelay": {
       "properties": {
@@ -592,6 +615,22 @@
         "subnets"
       ]
     },
+    "DHCPServer6": {
+      "properties": {
+        "subnets": {
+          "items": {
+            "$ref": "#/$defs/DHCPSubnet6"
+          },
+          "type": "array",
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "subnets"
+      ]
+    },
     "DHCPSubnet": {
       "properties": {
         "interface": {
@@ -631,6 +670,58 @@
         "reservations": {
           "items": {
             "$ref": "#/$defs/DHCPReservation"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "interface",
+        "subnet",
+        "pools"
+      ]
+    },
+    "DHCPSubnet6": {
+      "properties": {
+        "interface": {
+          "type": "string",
+          "description": "Interface that has an address in subnet"
+        },
+        "subnet": {
+          "type": "string",
+          "description": "IPv6 prefix, usually the interface's /64"
+        },
+        "pools": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Ranges \"a::100-a::1ff\" inside subnet"
+        },
+        "dns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 3,
+          "description": "IPv6 DNS servers offered; default = this appliance if the resolver listens on the interface"
+        },
+        "search_domains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 4
+        },
+        "lease_time": {
+          "$ref": "#/$defs/Duration",
+          "description": "Valid lifetime, e.g. 12h (preferred: 5/8 of it)"
+        },
+        "reservations": {
+          "items": {
+            "$ref": "#/$defs/DHCP6Reservation"
           },
           "type": "array"
         }
@@ -1854,9 +1945,11 @@
           "type": "string",
           "enum": [
             "slaac",
-            "router-only"
+            "router-only",
+            "dhcpv6",
+            "assisted"
           ],
-          "description": "slaac: clients form their own addresses in the interface's /64 prefixes; router-only: clients keep static addresses and learn the router",
+          "description": "slaac: clients form their own addresses in the interface's /64 prefixes; router-only: clients keep static addresses and learn the router; dhcpv6: addresses from the DHCPv6 server only; assisted: SLAAC and DHCPv6 addresses",
           "default": "slaac"
         },
         "prefixes": {

@@ -227,6 +227,40 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-16 — DP-06: DHCPv6 server; 0.0.3 candidate on the lab (Claude)
+
+- **0.0.3 lab candidate** `gencore-ngfw-v0.0.2-64-g6549165.tar.gz` (VPP from CI run
+  49654584158, gencore plugins built locally against it) is on the lab host. The QA-04 upgrade
+  test from 0.0.2 was running at the time of this entry. A first attempt stopped while
+  installing 0.0.2 itself, so the lab scripts were fixed (no product change):
+  - `fresh-install.sh` unpacked the bundle in `/tmp`, which Debian 13 empties at the reboot,
+    so the repair run after the reboot found no bundle. It now unpacks in the home directory,
+    as the guide does.
+  - `upgrade-test.sh` skips the repair run for the previous release (`LAB_REPAIR_RUN=0`).
+    0.0.2 fails it by the CPU-count defect that this release fixes.
+- **ADR-0078: DHCPv6 server.**
+  - Kea `kea-dhcp6` runs in the data-plane namespace (its own unit, off unless
+    `network.dhcp.server6` has subnets), and UDP 547 is exposed on the served interfaces.
+  - Subnets per interface carry pools, DNS (the interface address by default when the resolver
+    listens there), search domains, the lease time, and reservations by DUID.
+  - New router advertisement modes `dhcpv6` (M flag, no A flag) and `assisted` (M and A). The
+    O flag is set whenever the interface has a DHCPv6 subnet.
+  - Kea's socket retries are rendered because a linux-cp device's link-local address is
+    tentative at first; without them Kea gives up on the interface for good (found live).
+  - Lease files must be under `/var/lib/kea` (Kea 2.6).
+  - `lease_cmds` lets the agent list v6 leases: Network › DHCP shows them with DUID and MAC and
+    can reserve by DUID. Leases with a MAC feed the device tracker (FW-13).
+  - The UI has a DHCPv6 card (subnet and pool filled in from the interface's prefix) and the
+    two new RA modes, with Android's lack of DHCPv6 noted.
+  - Tests: TestLiveDHCP6 runs Kea, gets an address and receives DNS and the search list
+    through VPP under a deny-by-default zone policy. Unit, validation and UI tests were added.
+    The dev image gains kea-dhcp6-server and dhcpcd (test-only, registered).
+- **Next:**
+  - finish the 0.0.3 lab run: the upgrade test, fresh install with feature checks, EAP under
+    the charon sandbox, and FW-13/SEC-04/DP-18 by hand;
+  - DP-06 rest: IPv6 on the WAN (RA/SLAAC default route, DHCPv6 IA_NA) and prefix
+    delegation, in a new ADR (0079).
+
 ### 2026-12-15 (later) — DP-19: IPsec remote access, IKE in strongSwan (Claude)
 
 - **ADR-0077:** strongSwan (charon-systemd 6.0.1, Debian) negotiates every IKEv2 SA in the

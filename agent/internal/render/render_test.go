@@ -69,7 +69,7 @@ func TestGoldenExample(t *testing.T) {
 	for _, tc := range []struct {
 		e    Engine
 		file string
-	}{{Kea{}, "kea-dhcp4.conf"}, {Unbound{}, "unbound.conf"}, {FRR{}, "frr.conf"}} {
+	}{{Kea{}, "kea-dhcp4.conf"}, {Kea6{}, "kea-dhcp6.conf"}, {Unbound{}, "unbound.conf"}, {FRR{}, "frr.conf"}} {
 		out, err := tc.e.Render(c)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.e.Name(), err)

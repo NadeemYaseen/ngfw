@@ -203,7 +203,7 @@ type RouterAdvert struct {
 	Interface string `json:"interface" jsonschema:"required,description=Interface with an IPv6 address"`
 	// Mode: slaac lets clients form addresses in the interface's /64 prefixes; router-only
 	// announces the router and on-link prefixes for clients with static addresses.
-	Mode RAMode `json:"mode,omitempty" jsonschema:"enum=slaac,enum=router-only,default=slaac,description=slaac: clients form their own addresses in the interface's /64 prefixes; router-only: clients keep static addresses and learn the router"`
+	Mode RAMode `json:"mode,omitempty" jsonschema:"enum=slaac,enum=router-only,enum=dhcpv6,enum=assisted,default=slaac,description=slaac: clients form their own addresses in the interface's /64 prefixes; router-only: clients keep static addresses and learn the router; dhcpv6: addresses from the DHCPv6 server only; assisted: SLAAC and DHCPv6 addresses"`
 	// Prefixes advertised; empty = the interface's IPv6 prefixes.
 	Prefixes []string `json:"prefixes,omitempty" jsonschema:"description=IPv6 prefixes to advertise (each inside an interface address's prefix); default = the interface's prefixes"`
 	// DNS servers (RDNSS); empty = the interface's IPv6 address when the resolver listens there.
@@ -222,6 +222,11 @@ type RAMode string
 const (
 	RASLAAC      RAMode = "slaac"
 	RARouterOnly RAMode = "router-only"
+	// RADHCPv6 sets the managed flag and clears the prefixes' autonomous flag: addresses come
+	// from network.dhcp.server6 only (ADR-0078).
+	RADHCPv6 RAMode = "dhcpv6"
+	// RAAssisted sets the managed flag and keeps SLAAC: clients may hold both kinds.
+	RAAssisted RAMode = "assisted"
 )
 
 // RAPref is the default router preference (RFC 4191).
@@ -469,7 +474,34 @@ type OSPFArea struct {
 // DHCP holds server and relay configuration (rendered to Kea).
 type DHCP struct {
 	Server *DHCPServer `json:"server,omitempty"`
-	Relay  *DHCPRelay  `json:"relay,omitempty"`
+	// Server6 serves DHCPv6 (DP-06, ADR-0078): addresses for router advertisements in mode
+	// dhcpv6 or assisted, and DNS and domain options to every client of the interface.
+	Server6 *DHCPServer6 `json:"server6,omitempty"`
+	Relay   *DHCPRelay   `json:"relay,omitempty"`
+}
+
+// DHCPServer6 serves DHCPv6 on the listed subnets.
+type DHCPServer6 struct {
+	Subnets []DHCPSubnet6 `json:"subnets" jsonschema:"required,minItems=1"`
+}
+
+// DHCPSubnet6 is one IPv6 subnet served by DHCPv6.
+type DHCPSubnet6 struct {
+	Interface string   `json:"interface" jsonschema:"required,description=Interface that has an address in subnet"`
+	Subnet    string   `json:"subnet" jsonschema:"required,description=IPv6 prefix\\, usually the interface's /64"`
+	Pools     []string `json:"pools" jsonschema:"required,minItems=1,description=Ranges \"a::100-a::1ff\" inside subnet"`
+	DNS       []string `json:"dns,omitempty" jsonschema:"maxItems=3,description=IPv6 DNS servers offered; default = this appliance if the resolver listens on the interface"`
+	// SearchDomains are offered as the domain search list (option 24).
+	SearchDomains []string           `json:"search_domains,omitempty" jsonschema:"maxItems=4"`
+	LeaseTime     Duration           `json:"lease_time,omitempty" jsonschema:"description=Valid lifetime\\, e.g. 12h (preferred: 5/8 of it)"`
+	Reservations  []DHCP6Reservation `json:"reservations,omitempty"`
+}
+
+// DHCP6Reservation pins an IPv6 address to a client by its DUID (DHCPv6 has no MAC).
+type DHCP6Reservation struct {
+	DUID     string `json:"duid" jsonschema:"required,description=Client DUID as hex bytes\\, e.g. 00:01:00:01:2c:..."`
+	Address  string `json:"address" jsonschema:"required"`
+	Hostname string `json:"hostname,omitempty"`
 }
 
 // DHCPServer serves IPv4 leases on the listed subnets.

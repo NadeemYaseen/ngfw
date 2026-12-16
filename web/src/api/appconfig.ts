@@ -57,6 +57,23 @@ export interface DHCPReservation {
   hostname?: string
 }
 
+/** network.dhcp.server6: DHCPv6 (DP-06, ADR-0078). Clients are pinned by DUID, not MAC. */
+export interface DHCP6Reservation {
+  duid: string
+  address: string
+  hostname?: string
+}
+
+export interface DHCPSubnet6 {
+  interface: string
+  subnet: string
+  pools: string[]
+  dns?: string[]
+  search_domains?: string[]
+  lease_time?: string
+  reservations?: DHCP6Reservation[]
+}
+
 export interface DHCPSubnet {
   interface: string
   subnet: string
@@ -173,7 +190,7 @@ export interface WANLink {
  *  listens on the interface. */
 export interface RouterAdvert {
   interface: string
-  mode?: 'slaac' | 'router-only'
+  mode?: 'slaac' | 'router-only' | 'dhcpv6' | 'assisted'
   prefixes?: string[]
   dns?: string[]
   search_domains?: string[]
@@ -195,7 +212,11 @@ export interface Network {
   vrfs?: VRF[]
   static_routes?: StaticRoute[]
   routing?: Routing
-  dhcp?: { server?: { subnets: DHCPSubnet[] }; relay?: { interfaces: string[]; servers: string[] } }
+  dhcp?: {
+    server?: { subnets: DHCPSubnet[] }
+    server6?: { subnets: DHCPSubnet6[] }
+    relay?: { interfaces: string[]; servers: string[] }
+  }
   dns?: { resolver?: Resolver }
 }
 

@@ -128,6 +128,10 @@
   font-size: var(--text-sm);
 }
 
+.gc-muted {
+  color: var(--color-text-muted);
+}
+
 @media (max-width: 900px) {
   .gc-shell {
     grid-template-columns: 1fr;

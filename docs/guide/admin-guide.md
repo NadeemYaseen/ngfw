@@ -622,8 +622,23 @@ link after a recovery, and policy routes do not apply; the Multi-WAN card says s
   The firewall then announces itself as the IPv6 router: clients form their own addresses in
   the prefix (SLAAC) and learn the DNS servers (by default the firewall, when the DNS resolver
   listens on the interface). *Router only* suits networks whose devices have static IPv6
-  addresses. There is no DHCPv6 server yet: Windows, macOS, iOS, Android and Linux all work with
-  SLAAC. Removing an interface tells its clients at once that the router is gone.
+  addresses. Windows, macOS, iOS, Android and Linux all work with SLAAC. Removing an interface
+  tells its clients at once that the router is gone.
+- **Network › DHCP › DHCPv6 server**: for IPv6 addresses handed out and recorded by the
+  firewall, or fixed IPv6 addresses, add a DHCPv6 subnet on the interface (the subnet and a pool
+  are filled in from its address) and set the interface's router advertisement mode:
+
+  | Mode | Clients' IPv6 addresses |
+  | --- | --- |
+  | Addresses by SLAAC | chosen by the clients in the prefix |
+  | Addresses by DHCPv6 (managed) | from the DHCPv6 pool only |
+  | SLAAC and DHCPv6 | both |
+  | Router only | static, set on each device |
+
+  Android does not take addresses from DHCPv6: where Android devices connect, use *SLAAC and
+  DHCPv6*. In every mode, clients may ask the DHCPv6 server for the DNS servers and search
+  domains. A fixed address is given by the client's DUID, a DHCPv6 client identifier; the
+  Active leases table shows it, and **Reserve** turns an IPv6 lease into a reservation.
 - **Network › DNS resolver**: the firewall can answer DNS queries for the LAN and block domains
   with response-policy (RPZ) lists.
 

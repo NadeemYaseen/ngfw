@@ -32,6 +32,9 @@ type Interface struct {
 	Preference string
 	// Interval is MaxRtrAdvInterval (default 600 s).
 	Interval time.Duration
+	// Managed (M flag) sends clients to DHCPv6 for addresses; OtherConfig (O flag) for other
+	// settings such as DNS (RFC 4861 §4.2, ADR-0078).
+	Managed, OtherConfig bool
 }
 
 // Prefix is an advertised prefix; Autonomous lets clients form addresses in it (SLAAC).
@@ -87,6 +90,12 @@ func (it Interface) Marshal(mac net.HardwareAddr, ceasing bool, withdrawn []Pref
 		b[5] = 0x01 << 3
 	case "low":
 		b[5] = 0x03 << 3
+	}
+	if it.Managed {
+		b[5] |= 0x80
+	}
+	if it.OtherConfig || it.Managed {
+		b[5] |= 0x40
 	}
 	if !ceasing {
 		binary.BigEndian.PutUint16(b[6:], uint16(it.routerLifetime()/time.Second))
