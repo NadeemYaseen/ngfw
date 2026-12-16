@@ -132,7 +132,9 @@ for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service
 done
 # capd may write only its captures directory (ADR-0069). The unit names the installer's data_dir;
 # an existing configuration with another one gets a drop-in for it (upgrades keep agent.json).
-dd=$(sed -n 's/.*"data_dir": *"\([^"]*\)".*/\1/p' /etc/gencore/agent.json 2>/dev/null | head -1)
+# A fresh installation has no agent.json yet at this point (install.sh writes it later).
+dd=
+[ -r /etc/gencore/agent.json ] && dd=$(sed -n 's/.*"data_dir": *"\([^"]*\)".*/\1/p' /etc/gencore/agent.json | head -1)
 rm -f /etc/systemd/system/gencore-capd.service.d/10-data-dir.conf
 if [ -n "$dd" ] && [ "$dd" != /var/lib/gencore-agent ]; then
   case "$dd" in
