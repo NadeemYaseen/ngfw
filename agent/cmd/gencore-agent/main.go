@@ -367,6 +367,8 @@ func run(args []string, stdout, stderr *os.File) int {
 	if dpLink != nil {
 		wanStatus = dpLink.wan.Status
 	}
+	// SNMP's interface tables from VPP's counters (ENG-06, ADR-0080).
+	startSNMP(ctx, cfg, log, store, dpLink, stats)
 	notifier := setupNotifier(cfg, log, store, checks, firewallFor(dpLink, stats), wanStatus)
 	go notifier.Run(ctx)
 
@@ -1483,6 +1485,8 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 			unbound,
 			// The appliance's own time servers (ENG-06, ADR-0076).
 			render.Timesyncd{},
+			// Read-only SNMP in the host's namespace; IF-MIB comes from the agent (ADR-0080).
+			render.SNMPD{Product: "Gencore NGFW " + version.Version, EngineSeed: machineID()},
 			// pppd dials on the control tap the VPP renderer creates (ADR-0051).
 			render.PPPoE{Device: vpprender.PPPoEHostIf},
 			// IKE in strongSwan, ESP in VPP (ADR-0077): charon runs while IPsec is configured; the

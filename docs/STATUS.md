@@ -227,6 +227,44 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-16 (evening) — ENG-06 done: SNMP; fresh-install defect found and fixed (Claude)
+
+- **Fresh-install blocker in the 0.0.3 candidate (fixed, 0608452).** The lab's fresh install
+  of the candidate stopped right after binding the data ports, with no message. `static-setup.sh`
+  read `data_dir` from an `agent.json` that a fresh installation does not have yet: sed failed
+  under `pipefail` with its error discarded. It came in with 3e389a1 (capd sandbox). Upgrades
+  were unaffected, which is why QA-04 passed. The candidate must be rebuilt.
+- **Lab results for the candidate:** all 7 feature checks passed (bandwidth limit, shaping,
+  deny log, hairpin NAT, capture, alert blocking, inline IPS with VPP's main thread 11 % busy).
+  QA-04 passed earlier.
+- **ADR-0080: SNMP (ENG-06 done).**
+  - net-snmp's `snmpd` runs in the host's namespace with the agent's file only (installer and
+    image drop-in): a runtime persistent directory, a restart instead of a reload, and no MIB
+    loading.
+  - `system.snmp`: v3 authPriv users (SHA/SHA-256/SHA-512 + AES-128) and v2c communities
+    limited to their sources, all secrets. One view that hides the process table. A management
+    filter rule for UDP 161.
+  - **Our own AgentX subagent** (`agent/internal/snmp`, RFC 2741 read-only).
+    `posteo/go-agentx` is LGPL-3.0 and Go links statically; it is registered as rejected.
+  - The subagent serves ifTable and ifXTable:
+    - VPP's interfaces by configuration name (bond members by port name) with VPP's counters;
+    - the host's interfaces from sysfs;
+    - ifIndex kept in `snmp-ifindex.json`.
+  - VPP does not count unicast, multicast and broadcast separately: the unicast columns carry
+    every packet and the others are not served. Discards are resource drops only.
+  - UI: System › SNMP.
+  - Tests:
+    - TestLiveSNMP: real snmpd in the dev container, snmpwalk and snmpget over v2c and v3, a
+      counter moving with traffic, a wrong v3 password refused, the process table hidden,
+      writes refused;
+    - TestSession (fake master: reconnect, GetBulk), TestTree, TestIndexStore and the row
+      builders;
+    - render golden and refusal tests; UI tests.
+- **Next:**
+  - rebuild the 0.0.3 candidate; fresh-install it with the repair run, then the feature checks;
+  - EAP under the charon sandbox; FW-13, SEC-04 and DP-18 by hand;
+  - the remaining M1 items (OS-01..05, AGT-08, UI-03/04, FW-02, FW-07, DOC-01, SEC-02).
+
 ### 2026-12-16 (later) — DP-06 done: IPv6 from the ISP and prefix delegation (Claude)
 
 - **ADR-0079.** The WAN takes IPv6 from the ISP with VPP's own control planes; Linux clients in

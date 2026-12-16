@@ -126,6 +126,26 @@ if [ -d /etc/apparmor.d/local ]; then
   done
 fi
 
+# Read-only SNMP (ADR-0080): snmpd in the host's namespace with the agent's file only; IF-MIB
+# comes from the agent over AgentX. net-snmp's own store (v3 users) lives only while the unit
+# runs, so users removed from the configuration do not come back. A changed file restarts the
+# unit: a reload would run as Debian-snmp, which cannot re-create the AgentX socket.
+mkdir -p /etc/systemd/system/snmpd.service.d /etc/gencore/snmp
+cat > /etc/systemd/system/snmpd.service.d/10-gencore.conf <<'UNIT'
+[Unit]
+ConditionPathExists=/etc/gencore/snmp/snmpd.conf
+
+[Service]
+Environment=SNMP_PERSISTENT_DIR=/run/gencore-snmp/persist MIBS=
+RuntimeDirectory=gencore-snmp
+RuntimeDirectoryMode=0755
+ExecStartPre=/usr/bin/install -d -o Debian-snmp -g Debian-snmp -m 0700 /run/gencore-snmp/persist
+ExecStart=
+ExecStart=/usr/sbin/snmpd -LOw -u Debian-snmp -g Debian-snmp -I -smux,mteTrigger,mteTriggerConf,ifTable,ifXTable,interfaces -f -C -c /etc/gencore/snmp/snmpd.conf
+ExecReload=
+UNIT
+disable snmpd
+
 # --- the agent's units ----------------------------------------------------------------------
 for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer gencore-dp-filter.service gencore-mgmt-filter.service; do
   install -m 0644 "$src/units/$u" /etc/systemd/system/$u

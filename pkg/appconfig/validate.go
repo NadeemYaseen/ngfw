@@ -140,6 +140,7 @@ func (v *validator) header() {
 
 func (v *validator) system() {
 	v.notifications()
+	v.snmp()
 	s := &v.c.System
 	p := ptr("system")
 	if !reHostname.MatchString(s.Hostname) {
@@ -1815,6 +1816,64 @@ func (v *validator) notifications() {
 	}
 	if e.Username != "" && e.Password == "" {
 		v.warn(p+"/email/password", "sys.notify_password", "username without password: the server must accept the login without one")
+	}
+}
+
+// SNMPAuths are the SNMPv3 authentication protocols (ADR-0080).
+var SNMPAuths = []string{"sha", "sha256", "sha512"}
+
+var reSNMPUser = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,32}$`)
+
+// snmp checks system.snmp (ADR-0080). Secret values are checked when rendered.
+func (v *validator) snmp() {
+	s := v.c.System.SNMP
+	if s == nil {
+		return
+	}
+	p := ptr("system", "snmp")
+	for k, f := range map[string]string{"location": s.Location, "contact": s.Contact} {
+		if len(f) > 255 || strings.ContainsFunc(f, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '"' || r == '\\' }) {
+			v.err(p+"/"+k, "snmp.text", "%s may not be longer than 255 characters or contain quotes, backslashes or control characters", k)
+		}
+	}
+	for i, c := range s.Communities {
+		cp := p + ptr("communities", i)
+		if !reSecretRef.MatchString(c.Community) {
+			v.err(cp+"/community", "sys.secret_ref", "community must be a secret:// reference")
+		}
+		if len(c.Sources) == 0 {
+			v.err(cp+"/sources", "snmp.sources", "a community needs the networks of the monitoring systems: it is sent in clear text")
+		}
+		for j, src := range c.Sources {
+			if _, err := ParseAddrOrPrefix(src); err != nil {
+				v.err(cp+ptr("sources", j), "snmp.source", "%q is not an address or network", src)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for i, u := range s.Users {
+		up := p + ptr("users", i)
+		if !reSNMPUser.MatchString(u.Name) {
+			v.err(up+"/name", "snmp.user", "user name %q: 1 to 32 letters, digits, dot, dash or underscore", u.Name)
+		}
+		if seen[u.Name] {
+			v.err(up+"/name", "snmp.user_duplicate", "user %q appears twice", u.Name)
+		}
+		seen[u.Name] = true
+		if u.Auth != "" && !slices.Contains(SNMPAuths, u.Auth) {
+			v.err(up+"/auth", "snmp.auth", "auth must be sha, sha256 or sha512")
+		}
+		for f, ref := range map[string]string{"auth_password": u.AuthPassword, "privacy_password": u.PrivacyPassword} {
+			if !reSecretRef.MatchString(ref) {
+				v.err(up+"/"+f, "sys.secret_ref", "%s must be a secret:// reference", f)
+			}
+		}
+	}
+	if s.Enabled && len(s.Communities) == 0 && len(s.Users) == 0 {
+		v.warn(p, "snmp.no_access", "SNMP is on but has no community or user: nobody can query it")
+	}
+	if s.Enabled && len(s.Users) > 0 && len(v.c.System.API.AllowedCIDRs) == 0 {
+		v.warn(p+"/users", "snmp.v3_open", "SNMPv3 is reachable from every address: system.api.allowed_cidrs is empty")
 	}
 }
 

@@ -72,7 +72,35 @@ type System struct {
 	Logging    Logging     `json:"logging"`
 	// Notifications mail the administrators about health, VPN and critical IDS events (AGT-12).
 	Notifications     Notifications `json:"notifications,omitzero"`
+	// SNMP is read-only SNMP monitoring (ENG-06, ADR-0080).
+	SNMP              *SNMP         `json:"snmp,omitempty"`
 	HWProfileOverride string        `json:"hw_profile_override,omitempty" jsonschema:"enum=,enum=EDGE-8,enum=ENT-24,enum=DC-64,enum=VIRT,description=Force a hardware profile instead of auto-detection"`
+}
+
+// SNMP is the appliance's read-only SNMP agent (ADR-0080): net-snmp in the host's namespace,
+// reached through the management filter, with IF-MIB served from the data plane's counters.
+type SNMP struct {
+	Enabled  bool   `json:"enabled,omitempty"`
+	Location string `json:"location,omitempty" jsonschema:"maxLength=255,description=sysLocation"`
+	Contact  string `json:"contact,omitempty" jsonschema:"maxLength=255,description=sysContact"`
+	// Communities are SNMPv2c read-only communities, each limited to source networks.
+	Communities []SNMPCommunity `json:"communities,omitempty"`
+	// Users are SNMPv3 users with authentication and privacy (authPriv).
+	Users []SNMPUser `json:"users,omitempty"`
+}
+
+// SNMPCommunity is an SNMPv2c read-only community.
+type SNMPCommunity struct {
+	Community string   `json:"community" jsonschema:"required,description=secret:// reference to the community string"`
+	Sources   []string `json:"sources" jsonschema:"required,minItems=1,description=Networks or addresses of the monitoring systems allowed to use the community"`
+}
+
+// SNMPUser is an SNMPv3 user (USM, authPriv with AES-128).
+type SNMPUser struct {
+	Name            string `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,32}$"`
+	Auth            string `json:"auth,omitempty" jsonschema:"enum=sha,enum=sha256,enum=sha512,default=sha256"`
+	AuthPassword    string `json:"auth_password" jsonschema:"required,description=secret:// reference; 8 characters or more"`
+	PrivacyPassword string `json:"privacy_password" jsonschema:"required,description=secret:// reference (AES-128); 8 characters or more"`
 }
 
 // Notifications configures e-mail notifications of the appliance (AGT-12, ADR-0044).

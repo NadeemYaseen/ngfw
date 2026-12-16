@@ -565,3 +565,41 @@ func TestLLDP(t *testing.T) {
 	cfg.Network.LLDP = &LLDP{}
 	mustHave(t, Validate(cfg), "lldp.no_interfaces", "/network/lldp/interfaces")
 }
+
+func TestSNMP(t *testing.T) {
+	good := func() *SNMP {
+		return &SNMP{Enabled: true, Location: "Rack 4, Karachi DC", Contact: "noc@example.com",
+			Communities: []SNMPCommunity{{Community: "secret://snmp-ro", Sources: []string{"10.10.0.0/24", "2001:db8::5"}}},
+			Users:       []SNMPUser{{Name: "librenms", Auth: "sha256", AuthPassword: "secret://snmp-auth", PrivacyPassword: "secret://snmp-priv"}}}
+	}
+	c := load(t)
+	c.System.SNMP = good()
+	c.System.API.AllowedCIDRs = []string{"10.10.0.0/24"}
+	for _, p := range Validate(c) {
+		if strings.HasPrefix(p.Path, "/system/snmp") || p.Severity == SeverityError {
+			t.Fatal(p)
+		}
+	}
+	bad := func(edit func(*SNMP), code, path string) {
+		t.Helper()
+		c := load(t)
+		s := good()
+		edit(s)
+		c.System.SNMP = s
+		mustHave(t, Validate(c), code, "/system/snmp"+path)
+	}
+	bad(func(s *SNMP) { s.Location = `Rack "4"` }, "snmp.text", "/location")
+	bad(func(s *SNMP) { s.Contact = "a\nb" }, "snmp.text", "/contact")
+	bad(func(s *SNMP) { s.Communities[0].Community = "public" }, "sys.secret_ref", "/communities/0/community")
+	bad(func(s *SNMP) { s.Communities[0].Sources = nil }, "snmp.sources", "/communities/0/sources")
+	bad(func(s *SNMP) { s.Communities[0].Sources = []string{"everyone"} }, "snmp.source", "/communities/0/sources/0")
+	bad(func(s *SNMP) { s.Users[0].Name = "has space" }, "snmp.user", "/users/0/name")
+	bad(func(s *SNMP) { s.Users = append(s.Users, s.Users[0]) }, "snmp.user_duplicate", "/users/1/name")
+	bad(func(s *SNMP) { s.Users[0].Auth = "md5" }, "snmp.auth", "/users/0/auth")
+	bad(func(s *SNMP) { s.Users[0].PrivacyPassword = "plaintext" }, "sys.secret_ref", "/users/0/privacy_password")
+	bad(func(s *SNMP) { s.Communities, s.Users = nil, nil }, "snmp.no_access", "")
+	c = load(t)
+	c.System.SNMP = good()
+	c.System.API.AllowedCIDRs = nil
+	mustHave(t, Validate(c), "snmp.v3_open", "/system/snmp/users")
+}

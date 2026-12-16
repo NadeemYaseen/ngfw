@@ -257,7 +257,7 @@ func AgentRuntime() []Item {
 func Commands(run Runner) []Item {
 	return []Item{
 		CommandItem("logs/gencore-agent.log", run, "journalctl", "-u", "gencore-agent", "-n", "5000", "--no-pager", "-o", "short-iso"),
-		CommandItem("logs/engines.log", run, "journalctl", "-u", "frr", "-u", "kea-dhcp4-server", "-u", "kea-dhcp6-server", "-u", "unbound", "-u", "strongswan", "-u", "suricata", "-n", "5000", "--no-pager", "-o", "short-iso"),
+		CommandItem("logs/engines.log", run, "journalctl", "-u", "frr", "-u", "kea-dhcp4-server", "-u", "kea-dhcp6-server", "-u", "unbound", "-u", "strongswan", "-u", "suricata", "-u", "snmpd", "-n", "5000", "--no-pager", "-o", "short-iso"),
 		CommandItem("vpp/show-version.txt", run, "vppctl", "show", "version", "verbose"),
 		CommandItem("vpp/show-interface.txt", run, "vppctl", "show", "interface"),
 		CommandItem("vpp/show-hardware.txt", run, "vppctl", "show", "hardware-interfaces"),

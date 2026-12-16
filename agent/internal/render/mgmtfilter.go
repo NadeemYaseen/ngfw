@@ -66,6 +66,9 @@ func (f MgmtFilter) Render(c *Context) (*Output, error) {
 	if len(f.SSHPorts) > 0 {
 		exps = append(exps, Exposure{Service: "ssh", Proto: ProtoTCP, Ports: f.SSHPorts, Sources: managers})
 	}
+	if e, ok := SNMPExposure(c.Config.System.SNMP, managers); ok {
+		exps = append(exps, e)
+	}
 	for _, h := range api.HostServices {
 		e := Exposure{Service: "host-" + h.Name, Proto: Proto(h.Protocol), Sources: managers}
 		if len(h.Sources) > 0 {

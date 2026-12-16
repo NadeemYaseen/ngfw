@@ -10450,6 +10450,91 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "SNMP": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "sysLocation"
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "sysContact"
+          },
+          "communities": {
+            "items": {
+              "$ref": "#/components/schemas/SNMPCommunity"
+            },
+            "type": "array"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/SNMPUser"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SNMPCommunity": {
+        "properties": {
+          "community": {
+            "type": "string",
+            "description": "secret:// reference to the community string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Networks or addresses of the monitoring systems allowed to use the community"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "community",
+          "sources"
+        ]
+      },
+      "SNMPUser": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,32}$"
+          },
+          "auth": {
+            "type": "string",
+            "enum": [
+              "sha",
+              "sha256",
+              "sha512"
+            ],
+            "default": "sha256"
+          },
+          "auth_password": {
+            "type": "string",
+            "description": "secret:// reference; 8 characters or more"
+          },
+          "privacy_password": {
+            "type": "string",
+            "description": "secret:// reference (AES-128); 8 characters or more"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "auth_password",
+          "privacy_password"
+        ]
+      },
       "Schedule": {
         "properties": {
           "name": {
@@ -11163,6 +11248,9 @@
           },
           "notifications": {
             "$ref": "#/components/schemas/Notifications"
+          },
+          "snmp": {
+            "$ref": "#/components/schemas/SNMP"
           },
           "hw_profile_override": {
             "type": "string",

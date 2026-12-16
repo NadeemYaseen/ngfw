@@ -1405,6 +1405,24 @@ The **Resources** card shows uptime, load, memory and free disk space. The data 
 CPU cores continuously, so the load always includes them (a 4-core appliance with 2 data-plane
 workers shows a load of about 2 when idle), and VPP's reserved memory (hugepages) counts as used.
 
+**Monitoring systems (SNMP).** For LibreNMS, Zabbix, PRTG or another SNMP monitoring system, turn
+on **System › SNMP**:
+
+- **SNMPv3 users** (recommended): a user name, an authentication password and a privacy
+  password, each of 8 characters or more. Use authentication SHA-256 and privacy AES (AES-128)
+  in the monitoring system. Users are reachable from the management networks under
+  **System › Management access** (from every address when that list is empty).
+- **SNMPv2c communities**: a community string with the addresses of the monitoring systems.
+  The community travels in clear text, so each one answers only its listed sources.
+
+SNMP is read-only and listens on UDP 161 of the management address. The interface tables
+(IF-MIB) show the data ports, VLANs, bonds and tunnels under their names here, with the data
+plane's real traffic counters (64-bit counters included), and the management port. An
+interface keeps its index across reboots and updates, so graphs stay attached to it. CPU,
+memory, disk and load come from the system's standard tables. There are no traps yet. Every
+packet is counted as unicast, and policy drops are not interface discards: the firewall's logs
+show those.
+
 ### 10.2 E-mail notifications
 
 **System › Notifications** makes the appliance mail you when something needs attention:

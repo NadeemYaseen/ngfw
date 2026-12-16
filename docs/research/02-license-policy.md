@@ -52,6 +52,9 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | nftables `nft` (Debian `nftables`) | 1.1.x (Debian's) | GPL-2.0-only | separate process: the agent runs `nft -c -f` / `nft -f` to load the data-plane namespace filter (ADR-0068); never linked (libnftables not used) | approved (process boundary) |
 | Kea DHCP | 2.6+ | MPL-2.0 | separate process, hook/REST API; DHCPv4 (`kea-dhcp4-server`) and since ADR-0078 DHCPv6 (`kea-dhcp6-server`), both with the `lease_cmds` hook | approved |
 | dhcpcd (Debian `dhcpcd-base`) | 10.x | BSD-2-Clause | test tooling only: the DHCPv6 client of the live test in the dev VPP container (ADR-0078) | approved (not shipped) |
+| net-snmp `snmpd` (Debian `snmpd`) | 5.9.x (Debian's) | BSD-style (net-snmp's COPYING: CMU/UCD, Networks Associates, Sun, Sparta, Cisco, Fabasoft parts; all BSD-like) | separate process in the host's namespace for read-only SNMP (ENG-06, ADR-0080); the agent writes its configuration and talks to it over AgentX (our own RFC 2741 implementation, nothing linked) | approved |
+| net-snmp client tools (Debian `snmp`) | 5.9.x | BSD-style | test tooling only: snmpwalk/snmpget in the live SNMP test in the dev VPP container | approved (not shipped) |
+| go-agentx (`github.com/posteo/go-agentx`) | — | LGPL-3.0 with a static-linking exception | evaluated for the AgentX subagent and **not used**: LGPL with static linking is outside this policy; the subagent is our own (ADR-0080) | rejected |
 | Unbound | 1.2x | BSD-3-Clause | separate process; RPZ for DNS filtering | approved |
 | chrony | 4.x | GPL-2.0 | separate process | approved |
 | ET Open rules | daily | BSD (most), GPL-2.0 (some SIDs) | data, redistributed with headers intact | approved; verify per release (task IDS-07) |

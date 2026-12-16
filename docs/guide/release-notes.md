@@ -13,6 +13,12 @@
   the firewall, fixed IPv6 addresses by client DUID, and DNS settings for clients that ask
   DHCPv6. The router advertisement mode chooses how clients get addresses: SLAAC (as before),
   DHCPv6 only, or both. IPv6 leases appear under Active leases beside the IPv4 ones.
+- **SNMP monitoring** (System › SNMP): read-only SNMPv3 users (SHA-256/AES) and SNMPv2c
+  communities limited to the monitoring systems' addresses. The interface tables show the data
+  ports with the data plane's real counters and an index that does not change. The appliance
+  installs `snmpd`; it runs only when SNMP is turned on.
+- **Fixed: a fresh installation stopped after binding the data ports, without a message.**
+  Upgrades were not affected.
 - **IPv6 from the ISP and prefix delegation** (Network › Interfaces › Edit › IPv6): the WAN
   takes its IPv6 address and default route from the ISP (router advertisements, DHCPv6), and
   requests a delegated prefix. LANs, VLANs and bridges are numbered from it by a subnet ID and
