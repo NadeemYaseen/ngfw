@@ -28,6 +28,9 @@
   a DNS name, and the appliance answers a peer that connects first as well as connecting
   itself. Connections from 0.0.2 keep their configuration: when the upgraded appliance
   starts, the old tunnel is replaced by the new one and the connection is negotiated again.
+- **Security note (SEC-08), IPv6 from the ISP:** the ISP's router advertisements and DHCPv6
+  replies are parsed by the data plane (VPP), which runs as root, and those parsers are not
+  fuzzed upstream as far as we know. Only the WAN link carries them.
 - **Security note (SEC-08):** strongSwan's IKE daemon runs sandboxed: three network
   capabilities, a read-only system, and a system-call filter. EAP has no lockout after wrong
   passwords, so use the generated passwords. Connected remote-access users appear in the identity list, so user rules apply
