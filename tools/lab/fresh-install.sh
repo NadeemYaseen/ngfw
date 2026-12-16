@@ -77,15 +77,17 @@ on "! grep -q iommu /proc/cmdline" || { echo "the appliance has IOMMU kernel arg
 log "copying the bundle and checking it (guide 3.2)"
 name=$(basename "$bundle" .tar.gz)
 # shellcheck disable=SC2086
-scp -q $SSH_OPTS "$bundle" "$conf" "gencore@$ip:/tmp/"
-on "cd /tmp && tar xzf $name.tar.gz && cd $name && sha256sum -c SHA256SUMS --quiet && cp /tmp/$(basename "$conf") install.conf"
+# Into the home directory, as the guide does: Debian 13's /tmp is a tmpfs, emptied by the reboot
+# the installer asks for, and the repair run after it needs the bundle.
+scp -q $SSH_OPTS "$bundle" "$conf" "gencore@$ip:"
+on "rm -rf $name && tar xzf $name.tar.gz && cd $name && sha256sum -c SHA256SUMS --quiet && cp ../$(basename "$conf") install.conf"
 
 # Installers up to 0.0.1 did not wait for Debian's automatic updates, which start shortly after
 # the first boot, also while the installer runs, and hold the apt and dpkg locks. 0.0.2 and later
 # wait themselves, and are left to do so. For an older installer, do what an administrator would:
 # stop the timers for the install (they start again at the next boot), wait for a run already
 # going, and let dpkg wait for its lock.
-if ! on "grep -q 90gencore-lock-timeout /tmp/$name/install.sh"; then
+if ! on "grep -q 90gencore-lock-timeout $name/install.sh"; then
   log "installer without its own wait for Debian's automatic updates: pausing them"
   on "echo 'DPkg::Lock::Timeout \"600\";' | sudo tee /etc/apt/apt.conf.d/90lab-lock-timeout >/dev/null; sudo systemctl stop apt-daily.timer apt-daily-upgrade.timer"
   for _ in $(seq 120); do
@@ -96,12 +98,12 @@ fi
 log "running the installer (guide 3.4)"
 # The full output is kept: a failing installer's last lines say why.
 ilog=$(mktemp /tmp/fresh-installer.XXXXXX.log)
-if ! on "cd /tmp/$name && sudo ./install.sh install.conf" >"$ilog" 2>&1; then
+if ! on "cd $name && sudo ./install.sh install.conf" >"$ilog" 2>&1; then
   # Installers up to 0.0.1 checked VPP's ports before DPDK had created them; they can be run
   # again. Only that known race is retried, so a new failure still fails the test.
   if grep -q "VPP has no port" "$ilog" && on "sudo vppctl show interface" | grep -q '^lan '; then
     log "known race of installers up to 0.0.1 (VPP's ports checked too early): running the installer again"
-    on "cd /tmp/$name && sudo ./install.sh install.conf" >>"$ilog" 2>&1 || { tail -30 "$ilog" | sed 's/^/    /'; exit 1; }
+    on "cd $name && sudo ./install.sh install.conf" >>"$ilog" 2>&1 || { tail -30 "$ilog" | sed 's/^/    /'; exit 1; }
   else
     tail -30 "$ilog" | sed 's/^/    /'
     echo "the installer failed (full output: $ilog)" >&2
@@ -117,12 +119,16 @@ fi
 # Customers run the installer again after the reboot it asks for (to repair, or because it
 # stopped for the reboot). It must work with the reboot's settings active: isolated CPUs hide
 # the data plane's cores from the shell (0.0.2 counted 2 of 4 CPUs and refused to run).
-log "running the installer again after the reboot (repair run)"
-on "cd /tmp/$name && sudo ./install.sh install.conf" >>"$ilog.rerun" 2>&1 || {
-  tail -30 "$ilog.rerun" | sed 's/^/    /'
-  echo "the installer failed when run again after the reboot (full output: $ilog.rerun)" >&2
-  exit 1
-}
+# LAB_REPAIR_RUN=0 skips it for a release from before the check (0.0.2 and older, whose repair
+# run is the known defect fixed in 0.0.3).
+if [ "${LAB_REPAIR_RUN:-1}" = 1 ]; then
+  log "running the installer again after the reboot (repair run)"
+  on "cd $name && sudo ./install.sh install.conf" >>"$ilog.rerun" 2>&1 || {
+    tail -30 "$ilog.rerun" | sed 's/^/    /'
+    echo "the installer failed when run again after the reboot (full output: $ilog.rerun)" >&2
+    exit 1
+  }
+fi
 
 log "waiting for the appliance to be ready"
 for i in $(seq 1 90); do

@@ -90,8 +90,11 @@ log "1. fresh install of $(basename "$prev")"
 # The previous release's own defects are not this release's: a failed smoke test of it is
 # reported and the test goes on (the upgraded appliance's smoke test, step 6, must pass). A
 # failed installation stops the test.
+# The repair run after the reboot is checked for the release under test (fresh-install.sh);
+# releases up to 0.0.2 fail it by a defect fixed in 0.0.3 (installer counted only the shell's
+# CPUs), which is not what this test is about.
 rc=0
-"$here/fresh-install.sh" "$prev" "$conf" || rc=$?
+LAB_REPAIR_RUN=0 "$here/fresh-install.sh" "$prev" "$conf" || rc=$?
 case $rc in
   0) ;;
   2) log "WARNING: the smoke test of $(basename "$prev") failed (above); its defects are recorded, the upgrade test goes on"
