@@ -73,8 +73,18 @@ type System struct {
 	// Notifications mail the administrators about health, VPN and critical IDS events (AGT-12).
 	Notifications Notifications `json:"notifications,omitzero"`
 	// SNMP is read-only SNMP monitoring (ENG-06, ADR-0080).
-	SNMP              *SNMP  `json:"snmp,omitempty"`
-	HWProfileOverride string `json:"hw_profile_override,omitempty" jsonschema:"enum=,enum=EDGE-8,enum=ENT-24,enum=DC-64,enum=VIRT,description=Force a hardware profile instead of auto-detection"`
+	SNMP *SNMP `json:"snmp,omitempty"`
+	// Updates is the update server of an appliance not managed by Central (ADR-0085).
+	Updates           *UpdateServer `json:"updates,omitempty"`
+	HWProfileOverride string        `json:"hw_profile_override,omitempty" jsonschema:"enum=,enum=EDGE-8,enum=ENT-24,enum=DC-64,enum=VIRT,description=Force a hardware profile instead of auto-detection"`
+}
+
+// UpdateServer is where an appliance not managed by Central looks for signed updates
+// (ADR-0085): a mirror of Gencore's TUF repository. GeoIP data installs by itself; GencoreOS
+// releases wait for an administrator.
+type UpdateServer struct {
+	Server  string `json:"server,omitempty" jsonschema:"description=Base URL of the update mirror (https://; http:// only for a private address); empty: no checks"`
+	Channel string `json:"channel,omitempty" jsonschema:"enum=,enum=stable,enum=beta,default=stable"`
 }
 
 // SNMP is the appliance's read-only SNMP agent (ADR-0080): net-snmp in the host's namespace,

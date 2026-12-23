@@ -139,9 +139,19 @@ type UpdatesSource interface {
 	Reboot(ctx context.Context) error
 }
 
-// Updates is the updater, or (Source nil) the reason updates are off on this appliance.
+// MirrorSource is the update server checks of an appliance Central does not manage
+// (ADR-0085); *updater.Mirror implements it.
+type MirrorSource interface {
+	Status() updater.MirrorStatus
+	Check(ctx context.Context) updater.MirrorStatus
+	Install(target string) error
+}
+
+// Updates is the updater, or (Source nil) the reason updates are off on this appliance. Mirror
+// is set when the updates come from the configured update server rather than Central.
 type Updates struct {
 	Source UpdatesSource
+	Mirror MirrorSource
 	Off    string
 }
 

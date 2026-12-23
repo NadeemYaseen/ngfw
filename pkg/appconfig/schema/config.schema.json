@@ -2645,6 +2645,9 @@
         "snmp": {
           "$ref": "#/$defs/SNMP"
         },
+        "updates": {
+          "$ref": "#/$defs/UpdateServer"
+        },
         "hw_profile_override": {
           "type": "string",
           "enum": [
@@ -2674,6 +2677,25 @@
         },
         "retention": {
           "$ref": "#/$defs/Retention"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "UpdateServer": {
+      "properties": {
+        "server": {
+          "type": "string",
+          "description": "Base URL of the update mirror (https://; http:// only for a private address); empty: no checks"
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "",
+            "stable",
+            "beta"
+          ],
+          "default": "stable"
         }
       },
       "additionalProperties": false,

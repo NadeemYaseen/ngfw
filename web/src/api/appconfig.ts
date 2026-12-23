@@ -217,6 +217,12 @@ export interface RouterAdvert {
 }
 
 /** A remote syslog/SIEM destination (system.logging.remote). */
+/** system.updates: the update mirror of an appliance Central does not manage (ADR-0085). */
+export interface UpdateServer {
+  server?: string
+  channel?: '' | 'stable' | 'beta'
+}
+
 export interface SyslogTarget {
   /** host:port */
   address: string
@@ -383,7 +389,12 @@ export interface CaptureProfile {
 
 export interface ApplianceConfig {
   schema_version: number
-  system: { hostname: string; logging?: { remote?: SyslogTarget[] }; [k: string]: unknown }
+  system: {
+    hostname: string
+    logging?: { remote?: SyslogTarget[] }
+    updates?: UpdateServer
+    [k: string]: unknown
+  }
   network: Network
   policy?: Policy
   vpn?: {

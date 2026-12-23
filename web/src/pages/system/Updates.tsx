@@ -8,6 +8,7 @@ import type { BadgeTone, Column } from '../../design/components'
 import { formatBytes, t } from '../../i18n'
 import type { MessageKey } from '../../i18n'
 import { OsUpdate } from './OsUpdate'
+import { UpdateServer } from './UpdateServer'
 import { errorMessage, formatDateTime } from './util'
 
 const STATES = ['downloading', 'installing', 'installed', 'failed', 'rejected']
@@ -73,7 +74,7 @@ const historyColumns: Column<UpdateResult>[] = [
   { id: 'attempts', header: t('updates.attempts'), accessor: (r) => r.attempts, numeric: true },
 ]
 
-/** Software updates delivered by Central rollouts (AGT-08, ADR-0022). */
+/** Software updates from Central rollouts or the update server (AGT-08, ADR-0022, ADR-0085). */
 export function Updates() {
   const { can } = useAuth()
   const [confirm, setConfirm] = useState(false)
@@ -155,6 +156,7 @@ export function Updates() {
           </Card>
         </div>
       )}
+      {info?.mirror && <UpdateServer mirror={info.mirror} />}
       {st && (
         <Card title={t('updates.installed')} flush>
           <DataTable

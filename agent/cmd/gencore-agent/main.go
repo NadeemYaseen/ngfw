@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"maps"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -415,7 +416,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		link = cc
 		checks.Register("central", cc.Health)
 		cc.SetApplier(storeApplier{store})
-		u, off := setupUpdater(cfg, log, cc)
+		u, off := setupUpdater(cfg, log, centralSource(cc))
 		if u != nil {
 			cc.SetUpdater(u)
 			updates = api.Updates{Source: u}
@@ -439,6 +440,18 @@ func run(args []string, stdout, stderr *os.File) int {
 		}()
 	} else if !errors.Is(err, central.ErrNotEnrolled) {
 		log.Error("Central enrolment state unreadable; device channel disabled", "err", err)
+	} else {
+		// Not managed by Central: the update server of the configuration (ADR-0085).
+		settings := mirrorSettings(store)
+		if u, off := setupUpdater(cfg, log, updateSource{urls: updater.URLs(settings)}); u != nil {
+			mirror := &updater.Mirror{U: u, Settings: settings, Log: log}
+			updates = api.Updates{Source: u, Mirror: mirror}
+			tufUpdater = u
+			components++
+			go func() { errCh <- wrap("update server checks", mirror.Run(ctx)) }()
+		} else {
+			updates = api.Updates{Off: off}
+		}
 	}
 
 	// GencoreOS (ADR-0081): a rolled-back update goes out of the updater's record; uploads from
@@ -2036,13 +2049,38 @@ func geoEnricher(cfg agentcfg.Config, log *slog.Logger) func(netip.Addr) (string
 // setupUpdater builds the TUF updater for an enrolled device (AGT-08, ADR-0022 §6). Without the
 // image's seed root it stays off: there is nothing to verify updates against. When it is off,
 // the second result says why (shown on the appliance's updates page).
-func setupUpdater(cfg agentcfg.Config, log *slog.Logger, cc *central.Client) (*updater.Updater, string) {
+// updateSource is where the updater fetches from: Central's device channel, or an update
+// server from the configuration (ADR-0085).
+type updateSource struct {
+	metaURL, targetsURL string
+	urls                func() (string, string)
+	http                *http.Client
+	report              func(context.Context, enroll.UpdateStatus) error
+}
+
+func centralSource(cc *central.Client) updateSource {
+	m, t := cc.TUFURLs()
+	return updateSource{metaURL: m, targetsURL: t, http: cc.TransferClient(), report: cc.ReportUpdate}
+}
+
+// mirrorSettings reads system.updates of the running configuration.
+func mirrorSettings(store *configstore.Store) func() (string, string) {
+	return func() (string, string) {
+		c, _ := store.Running()
+		if u := c.System.Updates; u != nil {
+			return u.Server, u.Channel
+		}
+		return "", ""
+	}
+}
+
+func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource) (*updater.Updater, string) {
 	uc := cfg.Updates
 	if uc.Disabled {
 		return nil, "updates are disabled in the agent configuration (updates.disabled)"
 	}
 	if _, err := os.Stat(uc.SeedRoot); err != nil {
-		log.Info("no TUF seed root; updates from Central are disabled", "seed_root", uc.SeedRoot)
+		log.Info("no TUF seed root; signed updates are disabled", "seed_root", uc.SeedRoot)
 		return nil, "no trusted update root at " + uc.SeedRoot + " (GencoreOS images ship it); updates cannot be verified"
 	}
 	installers := map[string]updater.Installer{
@@ -2059,11 +2097,10 @@ func setupUpdater(cfg agentcfg.Config, log *slog.Logger, cc *central.Client) (*u
 	} else {
 		log.Info("RAUC not available; GencoreOS bundles will be refused", "rauc", uc.RAUCCommand, "compatible", compatible)
 	}
-	metaURL, targetsURL := cc.TUFURLs()
 	u, err := updater.New(updater.Options{
-		Dir: filepath.Join(cfg.DataDir, "updater"), SeedRoot: uc.SeedRoot, MetadataURL: metaURL, TargetsURL: targetsURL,
-		HTTP: cc.TransferClient(), AgentVersion: version.Version, Compatible: compatible, Installers: installers,
-		Report: cc.ReportUpdate, RebootCommand: uc.RebootCommand, Log: log,
+		Dir: filepath.Join(cfg.DataDir, "updater"), SeedRoot: uc.SeedRoot, MetadataURL: src.metaURL, TargetsURL: src.targetsURL, URLs: src.urls,
+		HTTP: src.http, AgentVersion: version.Version, Compatible: compatible, Installers: installers,
+		Report: src.report, RebootCommand: uc.RebootCommand, Log: log,
 	})
 	if err != nil {
 		log.Error("updater disabled", "err", err)

@@ -143,3 +143,65 @@ func TestOSUpdateEndpoints(t *testing.T) {
 		t.Fatalf("reboots %d", f.reboots)
 	}
 }
+
+type fakeMirror struct {
+	st        updater.MirrorStatus
+	checks    int
+	installed []string
+}
+
+func (f *fakeMirror) Status() updater.MirrorStatus { return f.st }
+func (f *fakeMirror) Check(context.Context) updater.MirrorStatus {
+	f.checks++
+	return f.st
+}
+func (f *fakeMirror) Install(target string) error {
+	for _, a := range f.st.Available {
+		if a.Target == target {
+			f.installed = append(f.installed, target)
+			return nil
+		}
+	}
+	return updater.ErrNotAvailable
+}
+
+// ADR-0085: the update server's state, check now and install, admin only.
+func TestMirrorUpdateEndpoints(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	admin := env.login("admin", adminPW)
+	f := &fakeUpdates{st: updater.Status{History: []updater.OfferResult{}}}
+
+	// Central manages the updates: no mirror actions.
+	env.srv.opts.Updates = Updates{Source: f}
+	if body := admin.expect(http.MethodPost, "/api/v1/system/updates/check", nil, 409); errCode(t, body) != "updates.central" {
+		t.Fatalf("central: %s", body)
+	}
+
+	m := &fakeMirror{st: updater.MirrorStatus{Channel: "stable", Available: []updater.Available{}}}
+	env.srv.opts.Updates = Updates{Source: f, Mirror: m}
+	if body := admin.expect(http.MethodPost, "/api/v1/system/updates/check", nil, 409); errCode(t, body) != "updates.no_server" {
+		t.Fatalf("no server: %s", body)
+	}
+	m.st = updater.MirrorStatus{Server: "https://updates.example.com", Channel: "stable", CheckedAt: time.Now(),
+		Available: []updater.Available{{Target: "os/edge/gencoreos-2027.1.0.raucb", Class: "os", Version: "2027.1.0", Reboot: true}}}
+	aud.expect(http.MethodPost, "/api/v1/system/updates/check", nil, 403)
+	st := decode[updater.MirrorStatus](t, admin.expect(http.MethodPost, "/api/v1/system/updates/check", nil, 200))
+	if len(st.Available) != 1 || m.checks != 2 {
+		t.Fatalf("check: %+v (%d)", st, m.checks)
+	}
+	info := decode[UpdatesInfo](t, aud.expect(http.MethodGet, "/api/v1/system/updates", nil, 200))
+	if info.Mirror == nil || info.Mirror.Server != "https://updates.example.com" {
+		t.Fatalf("info: %+v", info)
+	}
+
+	body := []byte(`{"target":"os/edge/gencoreos-2027.1.0.raucb"}`)
+	env.login("op", opPW).expect(http.MethodPost, "/api/v1/system/updates/install", body, 403)
+	admin.expect(http.MethodPost, "/api/v1/system/updates/install", body, 202)
+	if len(m.installed) != 1 {
+		t.Fatalf("installed %v", m.installed)
+	}
+	if b := admin.expect(http.MethodPost, "/api/v1/system/updates/install", []byte(`{"target":"os/x.raucb"}`), 409); errCode(t, b) != "updates.not_available" {
+		t.Fatalf("unknown target: %s", b)
+	}
+}

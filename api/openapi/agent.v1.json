@@ -4839,7 +4839,7 @@
       "get": {
         "operationId": "system.updates",
         "summary": "Software updates: installed versions, the update being applied, recent outcomes and a pending reboot",
-        "description": "Updates arrive as offers from Gencore Central rollouts and are verified against the appliance's TUF root (ADR-0022). enabled=false with a reason when the appliance is not enrolled or has no trusted root.",
+        "description": "Updates arrive as offers from Gencore Central rollouts or, on an appliance Central does not manage, from the update server in system.updates (mirror: ADR-0085); both are verified against the appliance's TUF root (ADR-0022). enabled=false with a reason when there is no trusted root or updates are disabled.",
         "tags": [
           "system"
         ],
@@ -4868,6 +4868,103 @@
           }
         },
         "x-gencore-permission": "system:read"
+      }
+    },
+    "/api/v1/system/updates/check": {
+      "post": {
+        "operationId": "system.updates_check",
+        "summary": "Check the update server now",
+        "description": "Refreshes the signed metadata from system.updates.server and lists what this appliance can install; data updates (GeoIP) start installing by themselves (ADR-0085). 409 when Central manages the appliance's updates. Admin only.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MirrorStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/system/updates/install": {
+      "post": {
+        "operationId": "system.updates_install",
+        "summary": "Install an update the update server offers",
+        "description": "The target must be in the last check's available list. It is downloaded, verified and installed in the background (GET /api/v1/system/updates); a GencoreOS release then waits for the reboot (POST /api/v1/system/updates/reboot) and is kept only if the agent becomes ready on it (ADR-0081). Admin session only.",
+        "tags": [
+          "system"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInstallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
       }
     },
     "/api/v1/system/updates/reboot": {
@@ -5881,6 +5978,32 @@
           },
           "error": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Available": {
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "length": {
+            "type": "integer",
+            "description": "Artefact size in bytes"
+          },
+          "reboot": {
+            "type": "boolean",
+            "description": "Installing it needs a reboot"
+          },
+          "auto": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -9172,6 +9295,33 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "MirrorStatus": {
+        "properties": {
+          "server": {
+            "type": "string",
+            "description": "system.updates.server; empty when none is set"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "type": "string",
+            "description": "Why the last check failed"
+          },
+          "available": {
+            "items": {
+              "$ref": "#/components/schemas/Available"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "MultiWAN": {
         "properties": {
           "links": {
@@ -11569,6 +11719,9 @@
           "snmp": {
             "$ref": "#/components/schemas/SNMP"
           },
+          "updates": {
+            "$ref": "#/components/schemas/UpdateServer"
+          },
           "hw_profile_override": {
             "type": "string",
             "enum": [
@@ -11728,6 +11881,38 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "UpdateInstallRequest": {
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "A target from mirror.available"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target"
+        ]
+      },
+      "UpdateServer": {
+        "properties": {
+          "server": {
+            "type": "string",
+            "description": "Base URL of the update mirror (https://; http:// only for a private address); empty: no checks"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "",
+              "stable",
+              "beta"
+            ],
+            "default": "stable"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "UpdatesInfo": {
         "properties": {
           "enabled": {
@@ -11738,6 +11923,9 @@
           },
           "status": {
             "$ref": "#/components/schemas/Status"
+          },
+          "mirror": {
+            "$ref": "#/components/schemas/MirrorStatus"
           }
         },
         "additionalProperties": false,

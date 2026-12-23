@@ -81,7 +81,7 @@ func readPassword(r io.Reader) (string, error) {
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: gencore-central serve|migrate|create-token|create-user|init-ca|init-release|openapi|version")
+		fmt.Fprintln(stderr, "usage: gencore-central serve|migrate|create-token|create-user|init-ca|init-release|export-mirror|openapi|version")
 		return 2
 	}
 	log := newLogger(stderr)
@@ -131,6 +131,29 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			_, _ = s.AppendAudit(ctx, store.AuditEntry{Actor: "cli", Method: "local", Action: "releases.init", Result: "success"})
 			_, err = stdout.Write(append(b, '\n'))
 			return err
+		})
+	case "export-mirror":
+		// Writes the release repository as a static TUF mirror for appliances without Central
+		// (ADR-0085); run it hourly (timestamps expire after a day).
+		fs := flag.NewFlagSet("export-mirror", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		dir := fs.String("dir", "", "mirror directory, served as <server>/metadata and <server>/targets")
+		copyTargets := fs.Bool("copy", false, "copy artefacts instead of hard-linking Central's blobs")
+		if err := fs.Parse(args[1:]); err != nil {
+			return 2
+		}
+		relDir := os.Getenv("GENCORE_CENTRAL_RELEASE_DIR")
+		if *dir == "" || relDir == "" {
+			fmt.Fprintln(stderr, "export-mirror: -dir and GENCORE_CENTRAL_RELEASE_DIR are required")
+			return 2
+		}
+		err = withDB(ctx, log, func(s *store.Store) error {
+			rep, err := (&release.Service{St: s, Dir: relDir, Log: log}).ExportMirror(ctx, *dir, *copyTargets)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "mirror %s: %d targets, %d metadata files written, %d old targets removed\n", *dir, rep.Targets, rep.Metadata, rep.Removed)
+			return nil
 		})
 	case "migrate":
 		err = withDB(ctx, log, func(*store.Store) error { return nil })

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -256,6 +257,18 @@ func (v *validator) system() {
 		case "", "rfc5424", "cef", "json":
 		default:
 			v.err(tp+"/format", "sys.syslog_format", "unknown format %q", t.Format)
+		}
+	}
+	if u := s.Updates; u != nil {
+		if u.Server != "" {
+			if err := updateServerError(u.Server); err != "" {
+				v.err(p+"/updates/server", "sys.update_server", "%s", err)
+			}
+		}
+		switch u.Channel {
+		case "", "stable", "beta":
+		default:
+			v.err(p+"/updates/channel", "sys.update_channel", "unknown channel %q (stable or beta)", u.Channel)
 		}
 	}
 	switch s.HWProfileOverride {
@@ -1939,4 +1952,27 @@ func ParseAddrOrPrefix(s string) (netip.Prefix, error) {
 		return netip.Prefix{}, err
 	}
 	return netip.PrefixFrom(a, a.BitLen()), nil
+}
+
+// updateServerError checks an update server URL (ADR-0085): HTTPS, or HTTP to a private
+// address (an isolated site's own mirror); no credentials, query or fragment. TUF verifies the
+// content either way; TLS keeps what is installed private on the Internet.
+func updateServerError(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Opaque != "" {
+		return fmt.Sprintf("%q is not a URL like https://updates.example.com/gencore", raw)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "the update server URL takes no user, query or fragment"
+	}
+	switch u.Scheme {
+	case "https":
+		return ""
+	case "http":
+		if a, err := netip.ParseAddr(u.Hostname()); err == nil && (a.IsPrivate() || a.IsLoopback()) {
+			return ""
+		}
+		return "http:// is allowed only for a private address; use https://"
+	}
+	return fmt.Sprintf("scheme %q: use https://", u.Scheme)
 }

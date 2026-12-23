@@ -1604,6 +1604,34 @@ returns to the previous release by itself. It also returns if the release fails 
 times. The page then says that the update was rolled back. The configuration, accounts and
 history are shared by both slots and stay as they were.
 
+**Updates from an update server.** An image-installed appliance that Gencore Central does not
+manage can fetch updates by itself. Set it up in **System › Updates › Update server › Edit**:
+- **Server:** the address Gencore gives you, or your own mirror.
+  - It must start with `https://`. `http://` is accepted only for a private address on an
+    isolated site.
+- **Channel:** *Stable*, or *Beta* to receive beta releases too.
+
+Then **Commit** the change. After that, the appliance:
+- checks the server 5 minutes after it starts, then every 6 hours; **Check now** checks at once;
+- installs **GeoIP data** by itself;
+- lists a newer **GencoreOS** release under *Available updates*. Nothing is installed until you
+  click **Install**. Then click **Reboot now** in a maintenance window, as with an uploaded
+  file.
+
+Everything from the server is checked against the appliance's own signed update root, so a
+server or mirror cannot change what is installed. When the appliance is enrolled in Central,
+Central's rollouts decide instead and this setting is not used.
+
+**Running your own mirror** (sites without Internet access): Gencore Central writes one with
+`gencore-central export-mirror -dir /srv/gencore-mirror` (with `GENCORE_CENTRAL_RELEASE_DIR`
+and the database settings of the service).
+- Serve the directory with any web server, and set **Server** to its URL, for example
+  `https://mirror.example.com/gencore-mirror`.
+- Run the export **every hour** from a timer: the signed index expires after a day, and
+  appliances refuse an expired one.
+- Add `-copy` when the web server cannot read Central's files; the release files are then
+  copied instead of linked.
+
 ### 10.6 Support bundle
 
 **System › Support bundle** downloads a file with versions, health, logs, the configuration

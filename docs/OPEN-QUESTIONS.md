@@ -26,6 +26,14 @@ resolved, so the list has gaps.
     offline release key with `docs/security/release-key-ceremony.md` (about 30 minutes, no
     purchase: a live USB laptop and two USB drives). Until then bundles are unsigned and
     customers check them only by SHA-256. Wanted before 0.0.3 is delivered.
+21. **Public update server** (ADR-0085): appliances without Central can fetch signed updates
+    from a mirror. A public Gencore mirror needs:
+    - hosting: any static HTTPS host, such as object storage with a CDN;
+    - an hourly `gencore-central export-mirror` from Gencore's release Central;
+    - a published URL for customers to enter.
+
+    Until then, sites use their own Central's export or upload GencoreOS bundles by hand.
+    Not needed for the current customer, whose appliance runs the software edition on VMware.
 
 ## Resolved
 

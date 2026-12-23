@@ -31,6 +31,18 @@
   - prepend the AS path or set a MED towards the backup link.
 
   Neighbors can now be edited.
+- **Updates from an update server** (System › Updates › Update server): an image-installed
+  appliance that Central does not manage checks a Gencore or local mirror every 6 hours.
+  - GeoIP data installs by itself.
+  - A new GencoreOS release waits for **Install** and a reboot.
+  - Everything is verified against the appliance's own signed update root.
+  - `gencore-central export-mirror` writes a mirror for sites without Internet access.
+- **Firewall rules: drag to reorder, and edit several at once** (Policy › Firewall rules): tick
+  rules, then enable, disable, tag or delete them together.
+- **The CPU layout follows the server's size** (System › Hardware): on a first install, servers
+  with 16 or more CPUs get more data-plane workers (about 40% of the physical cores on the
+  ports' NUMA node, at most 16). Small servers and VMs keep 2 to 4, and upgrades keep the
+  existing layout. System › Hardware now shows the layout in effect.
 - **Forms instead of JSON** for VRFs (Network › Static routes), the DHCP relay
   (Network › DHCP) and remote syslog/SIEM destinations (System › Remote logging).
 - **SNMP monitoring** (System › SNMP): read-only SNMPv3 users (SHA-256/AES) and SNMPv2c

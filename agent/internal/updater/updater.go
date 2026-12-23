@@ -61,8 +61,10 @@ type Options struct {
 	// SeedRoot is the root.json shipped in the image; used until the TUF chain replaces it.
 	SeedRoot string
 	// MetadataURL and TargetsURL are the repository locations (Central's device channel or a
-	// mirror); HTTP is the client (the device-certificate client for Central).
+	// mirror); HTTP is the client (the device-certificate client for Central). URLs, when set,
+	// is asked instead on every use: the mirror can change with the configuration (ADR-0085).
 	MetadataURL, TargetsURL string
+	URLs                    func() (metadata, targets string)
 	HTTP                    *http.Client
 	// AgentVersion is this build's version; Compatible is the device's RAUC compatible string.
 	AgentVersion, Compatible string
@@ -121,8 +123,8 @@ type Updater struct {
 
 // New loads state and the trusted root.
 func New(o Options) (*Updater, error) {
-	if o.Dir == "" || o.MetadataURL == "" || o.TargetsURL == "" {
-		return nil, errors.New("updater: Dir, MetadataURL and TargetsURL are required")
+	if o.Dir == "" || o.URLs == nil && (o.MetadataURL == "" || o.TargetsURL == "") {
+		return nil, errors.New("updater: Dir, and MetadataURL and TargetsURL or URLs, are required")
 	}
 	if o.SeedRoot == "" {
 		o.SeedRoot = DefaultSeedRoot
@@ -412,16 +414,32 @@ func (u *Updater) maybeReboot(ctx context.Context, o enroll.UpdateOffer) string 
 	return "rebooting"
 }
 
-func (u *Updater) resolve(ctx context.Context, target string) (*metadata.TargetFiles, error) {
+// urls are the repository's metadata and targets locations; "" when no source is set.
+func (u *Updater) urls() (string, string) {
+	if u.o.URLs != nil {
+		return u.o.URLs()
+	}
+	return u.o.MetadataURL, u.o.TargetsURL
+}
+
+// errNoSource: no repository is configured (a mirror-mode appliance without an update server).
+var errNoSource = errors.New("no update server is configured")
+
+// client refreshes TUF metadata against the trusted root and returns the go-tuf client.
+func (u *Updater) client(ctx context.Context) (*updater.Updater, error) {
+	metaURL, targetsURL := u.urls()
+	if metaURL == "" || targetsURL == "" {
+		return nil, errNoSource
+	}
 	root, err := u.trustedRoot()
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := config.New(u.o.MetadataURL, root)
+	cfg, err := config.New(metaURL, root)
 	if err != nil {
 		return nil, err
 	}
-	cfg.RemoteTargetsURL = u.o.TargetsURL
+	cfg.RemoteTargetsURL = targetsURL
 	cfg.LocalMetadataDir = filepath.Join(u.o.Dir, "metadata")
 	cfg.LocalTargetsDir = filepath.Join(u.o.Dir, "downloads")
 	cfg.PrefixTargetsWithHash = true
@@ -434,6 +452,14 @@ func (u *Updater) resolve(ctx context.Context, target string) (*metadata.TargetF
 		up.UnsafeSetRefTime(u.o.Now())
 	}
 	if err := up.Refresh(); err != nil {
+		return nil, err
+	}
+	return up, nil
+}
+
+func (u *Updater) resolve(ctx context.Context, target string) (*metadata.TargetFiles, error) {
+	up, err := u.client(ctx)
+	if err != nil {
 		return nil, err
 	}
 	tf, err := up.GetTargetInfo(target)
@@ -453,7 +479,8 @@ func (u *Updater) download(ctx context.Context, t Target) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, transferTime(t.Length))
 	defer cancel()
 	dir, name := path.Split(t.Path)
-	url := strings.TrimRight(u.o.TargetsURL, "/") + "/" + dir + t.SHA256 + "." + name
+	_, targetsURL := u.urls()
+	url := strings.TrimRight(targetsURL, "/") + "/" + dir + t.SHA256 + "." + name
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err

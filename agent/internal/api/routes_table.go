@@ -11,6 +11,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
+	"github.com/gencore/ngfw/agent/internal/updater"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -189,12 +190,20 @@ func (s *Server) routeTable() []Route {
 			Request:     OverrideRequest{}, Response: CentralInfo{}, Handler: s.handleSetOverride},
 		{Method: http.MethodGet, Path: "/api/v1/system/updates", OperationID: "system.updates", Tag: tagSystem, Permission: PermSystemRead,
 			Summary:     "Software updates: installed versions, the update being applied, recent outcomes and a pending reboot",
-			Description: "Updates arrive as offers from Gencore Central rollouts and are verified against the appliance's TUF root (ADR-0022). enabled=false with a reason when the appliance is not enrolled or has no trusted root.",
+			Description: "Updates arrive as offers from Gencore Central rollouts or, on an appliance Central does not manage, from the update server in system.updates (mirror: ADR-0085); both are verified against the appliance's TUF root (ADR-0022). enabled=false with a reason when there is no trusted root or updates are disabled.",
 			Response:    UpdatesInfo{}, Handler: s.handleUpdates},
 		{Method: http.MethodPost, Path: "/api/v1/system/updates/reboot", OperationID: "system.updates_reboot", Tag: tagSystem, Permission: PermSystemReset, SessionOnly: true, Audit: true,
 			Summary:     "Reboot to finish an installed update",
 			Description: "Only while an installed update waits for a reboot and no update is being applied (409 otherwise). Admin session only.",
 			Status:      http.StatusAccepted, Handler: s.handleUpdatesReboot},
+		{Method: http.MethodPost, Path: "/api/v1/system/updates/check", OperationID: "system.updates_check", Tag: tagSystem, Permission: PermSystemReset, Audit: true,
+			Summary:     "Check the update server now",
+			Description: "Refreshes the signed metadata from system.updates.server and lists what this appliance can install; data updates (GeoIP) start installing by themselves (ADR-0085). 409 when Central manages the appliance's updates. Admin only.",
+			Response:    updater.MirrorStatus{}, Timeout: 2 * time.Minute, Handler: s.handleUpdatesCheck},
+		{Method: http.MethodPost, Path: "/api/v1/system/updates/install", OperationID: "system.updates_install", Tag: tagSystem, Permission: PermSystemReset, SessionOnly: true, Audit: true,
+			Summary:     "Install an update the update server offers",
+			Description: "The target must be in the last check's available list. It is downloaded, verified and installed in the background (GET /api/v1/system/updates); a GencoreOS release then waits for the reboot (POST /api/v1/system/updates/reboot) and is kept only if the agent becomes ready on it (ADR-0081). Admin session only.",
+			Request:     UpdateInstallRequest{}, Status: http.StatusAccepted, Handler: s.handleUpdatesInstall},
 		{Method: http.MethodGet, Path: "/api/v1/system/os", OperationID: "system.os", Tag: tagSystem, Permission: PermSystemRead,
 			Summary:     "GencoreOS slots: the booted slot, each slot's release, an update being installed or waiting for its reboot, and what became of the last one",
 			Description: "available=false on the software edition (Gencore NGFW installed on the customer's Debian), which is updated with the release bundle's installer (ADR-0081).",

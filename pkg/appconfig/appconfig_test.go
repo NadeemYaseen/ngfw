@@ -641,3 +641,24 @@ func TestBGPNeighborPolicy(t *testing.T) {
 		}
 	}
 }
+
+// ADR-0085: the update server is HTTPS, or HTTP to a private address.
+func TestUpdateServer(t *testing.T) {
+	for _, ok := range []string{"https://updates.example.com/gencore", "http://10.0.0.5/mirror", "http://[fd00::5]/"} {
+		c := load(t)
+		c.System.Updates = &UpdateServer{Server: ok, Channel: "beta"}
+		for _, p := range Validate(c) {
+			if strings.HasPrefix(p.Path, "/system/updates") {
+				t.Fatalf("%s: %v", ok, p)
+			}
+		}
+	}
+	for _, bad := range []string{"http://updates.example.com/", "ftp://10.0.0.5/", "https://user:pw@example.com/", "https://example.com/?x=1", "updates.example.com"} {
+		c := load(t)
+		c.System.Updates = &UpdateServer{Server: bad}
+		mustHave(t, Validate(c), "sys.update_server", "/system/updates/server")
+	}
+	c := load(t)
+	c.System.Updates = &UpdateServer{Channel: "nightly"}
+	mustHave(t, Validate(c), "sys.update_channel", "/system/updates/channel")
+}

@@ -47,6 +47,7 @@ import type {
   SetupStatus,
   Snapshot,
   UpdatesInfo,
+  MirrorStatus,
   UserInfo,
   ValidateResponse,
   VersionList,
@@ -151,6 +152,9 @@ export const system = {
     }),
   updates: () => api<UpdatesInfo>(`${base}/system/updates`),
   rebootForUpdate: () => api<void>(`${base}/system/updates/reboot`, { method: 'POST' }),
+  checkUpdates: () => api<MirrorStatus>(`${base}/system/updates/check`, { method: 'POST' }),
+  installUpdate: (target: string) =>
+    api<void>(`${base}/system/updates/install`, { method: 'POST', body: { target } }),
   /** GencoreOS slots and local updates (ADR-0081). */
   os: () => api<OSStatus>(`${base}/system/os`),
   osInstall: (bundle: Blob) =>

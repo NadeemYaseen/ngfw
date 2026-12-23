@@ -8,6 +8,7 @@ import type { UpdatesInfo } from '../../api/types'
 import { AuthProvider } from '../../auth/AuthProvider'
 import { ThemeProvider } from '../../design/theme/ThemeProvider'
 import { adminSession, json, mockApi, problem } from '../../test/mockApi'
+import { updateServerError } from './updatesutil'
 
 vi.mock('../../design/charts/EChart', () => ({
   EChart: ({ ariaLabel }: { ariaLabel: string }) => <div role="img" aria-label={ariaLabel} />,
@@ -174,5 +175,64 @@ describe('System › Updates', () => {
     renderAt('/system/updates')
     expect(await screen.findByText(/takes effect after the next reboot/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reboot now' })).not.toBeInTheDocument()
+  })
+
+  it('checks the update server and installs a release the operator picks (ADR-0085)', async () => {
+    const mirror = {
+      server: 'https://updates.example.com/gencore',
+      channel: 'stable',
+      checked_at: '2026-12-23T09:00:00Z',
+      available: [
+        {
+          target: 'geoip/country-2026.12.1.mmdb',
+          class: 'geoip',
+          version: '2026.12.1',
+          length: 8 << 20,
+          reboot: false,
+          auto: true,
+        },
+        {
+          target: 'os/edge/gencoreos-2027.1.0.raucb',
+          class: 'os',
+          version: '2027.1.0',
+          length: 400 << 20,
+          reboot: true,
+          auto: false,
+        },
+      ],
+    }
+    const { calls } = mockApi({
+      ...session(),
+      'GET /api/v1/system/updates': () => json({ ...status(), mirror }),
+      'POST /api/v1/system/updates/check': () => json(mirror),
+      'POST /api/v1/system/updates/install': () => new Response(null, { status: 202 }),
+    })
+    const user = userEvent.setup()
+    renderAt('/system/updates')
+    const table = await screen.findByRole('table', { name: 'Available updates' })
+    expect(within(table).getByText('Installs automatically')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Check now' }))
+    await user.click(within(table).getByRole('button', { name: 'Install os 2027.1.0' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText(/starts with the next reboot/)).toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: 'Install' }))
+    await screen.findByRole('table', { name: 'Available updates' })
+    const posts = calls.filter((c) => c.method === 'POST').map((c) => c.path)
+    expect(posts).toEqual(['/api/v1/system/updates/check', '/api/v1/system/updates/install'])
+    const install = calls.find((c) => c.path === '/api/v1/system/updates/install')
+    expect(install?.body).toEqual({
+      target: 'os/edge/gencoreos-2027.1.0.raucb',
+    })
+  })
+})
+
+describe('updateServerError', () => {
+  it('takes https, or http to a private address', () => {
+    expect(updateServerError('https://updates.example.com/gencore')).toBeUndefined()
+    expect(updateServerError('http://10.0.0.5/mirror')).toBeUndefined()
+    expect(updateServerError('http://[fd00::5]/')).toBeUndefined()
+    expect(updateServerError('http://updates.example.com/')).toMatch(/https/)
+    expect(updateServerError('https://u:p@example.com/')).toMatch(/no user/)
+    expect(updateServerError('updates.example.com')).toMatch(/Not a URL/)
   })
 })

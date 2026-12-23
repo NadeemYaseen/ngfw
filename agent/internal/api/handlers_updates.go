@@ -18,6 +18,13 @@ type UpdatesInfo struct {
 	// Reason says why updates are off (not enrolled, no trusted root, disabled).
 	Reason string          `json:"reason,omitempty"`
 	Status *updater.Status `json:"status,omitempty"`
+	// Mirror is the update server's state; absent when Central manages the updates.
+	Mirror *updater.MirrorStatus `json:"mirror,omitempty"`
+}
+
+// UpdateInstallRequest names an available target (ADR-0085).
+type UpdateInstallRequest struct {
+	Target string `json:"target" jsonschema:"required,description=A target from mirror.available"`
 }
 
 func (s *Server) handleUpdates(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
@@ -30,7 +37,55 @@ func (s *Server) handleUpdates(_ http.ResponseWriter, _ *http.Request, _ *Princi
 		return UpdatesInfo{Reason: reason}, nil
 	}
 	st := u.Source.Status()
-	return UpdatesInfo{Enabled: true, Status: &st}, nil
+	info := UpdatesInfo{Enabled: true, Status: &st}
+	if u.Mirror != nil {
+		m := u.Mirror.Status()
+		info.Mirror = &m
+	}
+	return info, nil
+}
+
+func (s *Server) mirror() (MirrorSource, error) {
+	if s.opts.Updates.Mirror == nil {
+		if s.opts.Updates.Source != nil {
+			return nil, errf(http.StatusConflict, "updates.central", "Gencore Central manages this appliance's updates")
+		}
+		return nil, errf(http.StatusConflict, "updates.unavailable", "updates are off on this appliance")
+	}
+	return s.opts.Updates.Mirror, nil
+}
+
+func (s *Server) handleUpdatesCheck(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	m, err := s.mirror()
+	if err != nil {
+		return nil, err
+	}
+	st := m.Check(r.Context())
+	if st.Server == "" {
+		return nil, errf(http.StatusConflict, "updates.no_server", "no update server is set (system.updates.server)")
+	}
+	return st, nil
+}
+
+func (s *Server) handleUpdatesInstall(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	m, err := s.mirror()
+	if err != nil {
+		return nil, err
+	}
+	var req UpdateInstallRequest
+	if err := decodeJSON(r, &req, false); err != nil {
+		return nil, err
+	}
+	err = m.Install(req.Target)
+	switch {
+	case errors.Is(err, updater.ErrNotAvailable):
+		return nil, errf(http.StatusConflict, "updates.not_available", "%v", err)
+	case errors.Is(err, updater.ErrBusy):
+		return nil, errf(http.StatusConflict, "updates.busy", "%v", err)
+	case err != nil:
+		return nil, errf(http.StatusConflict, "updates.unavailable", "%v", err)
+	}
+	return nil, nil
 }
 
 func (s *Server) handleUpdatesReboot(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {

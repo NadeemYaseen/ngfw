@@ -554,9 +554,30 @@ export interface UpdateResult {
   at: string
 }
 
+/** A target the update server offers (ADR-0085). */
+export interface AvailableUpdate {
+  target: string
+  class: string
+  version: string
+  length: number
+  reboot: boolean
+  /** Installed without an operator (data such as GeoIP). */
+  auto: boolean
+}
+
+export interface MirrorStatus {
+  server: string
+  channel: string
+  checked_at?: string
+  error?: string
+  available: AvailableUpdate[] | null
+}
+
 export interface UpdatesInfo {
   enabled: boolean
   reason?: string
+  /** The update server's state; absent when Central manages the updates. */
+  mirror?: MirrorStatus
   status?: {
     compatible: string
     agent_version: string
