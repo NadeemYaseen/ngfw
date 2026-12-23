@@ -28,6 +28,8 @@ var (
 	rePPPoEText = regexp.MustCompile(`^[^"\\\x00-\x1f\x7f]{0,128}$`)
 	// rePPPoEServerWord is a PPPoE server's service or access concentrator name.
 	rePPPoEServerWord = regexp.MustCompile(`^[A-Za-z0-9._-]{0,64}$`)
+	// rePPPoENotice is the notice page's message: printable, with line breaks.
+	rePPPoENotice = regexp.MustCompile(`^[^\x00-\x09\x0b-\x1f\x7f]{0,500}$`)
 	reName            = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
 	reWANName         = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,31}$`)
 	reDottedQuad      = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
@@ -227,6 +229,39 @@ func (v *validator) pppoeServer() {
 			v.err(p+"/"+f.field, "net.pppoe_text", "%s is at most 64 letters, digits, '.', '_' or '-'", f.field)
 		}
 	}
+	var notice netip.Addr
+	if s.NoticeAddress != "" {
+		a, err := netip.ParseAddr(s.NoticeAddress)
+		switch {
+		case err != nil || !a.Is4():
+			v.err(p+"/notice_address", "net.pppoe_notice", "%q is not an IPv4 address", s.NoticeAddress)
+		case s.NoticeAddress == s.Address:
+			v.err(p+"/notice_address", "net.pppoe_notice", "the notice address must differ from the server's address")
+		default:
+			notice = a
+		}
+	}
+	if !rePPPoENotice.MatchString(s.NoticeMessage) {
+		v.err(p+"/notice_message", "net.pppoe_notice", "the notice message is at most 500 characters, without control characters other than line breaks")
+	}
+	if s.InterimMinutes < 0 || s.InterimMinutes > 60 {
+		v.err(p+"/interim_minutes", "net.pppoe_interim", "interim_minutes is 1..60")
+	}
+	for k, a := range s.AccountingServers {
+		ap := p + ptr("accounting_servers", k)
+		if ip, err := netip.ParseAddr(a.Address); err != nil || ip.Zone() != "" {
+			v.err(ap+"/address", "net.pppoe_acct_server", "%q is not an IP address", a.Address)
+		}
+		if a.Port < 0 || a.Port > 65535 {
+			v.err(ap+"/port", "net.pppoe_acct_server", "port %d out of range", a.Port)
+		}
+		if !strings.HasPrefix(a.Secret, "secret://") {
+			v.err(ap+"/secret", "net.pppoe_acct_server", "the secret must be a secret:// reference")
+		}
+	}
+	if len(s.AccountingServers) > 2 {
+		v.err(p+"/accounting_servers", "net.pppoe_acct_server", "at most 2 accounting servers")
+	}
 	for k, a := range s.Auth {
 		switch a {
 		case PPPoEAuthPAP, PPPoEAuthCHAP, PPPoEAuthMSCHAPv2:
@@ -310,6 +345,29 @@ func (v *validator) pppoeServer() {
 		}
 		if len(pr.DNS) > 2 {
 			v.err(pp+"/dns", "net.pppoe_dns", "at most 2 DNS servers")
+		}
+		if notice.IsValid() && pool.Contains(notice) {
+			v.err(pp+"/pool", "net.pppoe_pool", "the pool %s holds the notice address %s", pool, notice)
+		}
+		// Without DNS of its own the profile's users ask the server address, which the
+		// resolver answers only on its listen interfaces.
+		if r := v.c.Network.DNS.Resolver; len(pr.DNS) == 0 && (r == nil || !slices.Contains(r.ListenInterfaces, s.Name)) {
+			v.warn(pp+"/dns", "net.pppoe_dns_unserved", "users of profile %q get %s as DNS, but the DNS resolver does not listen on %q: add it to network.dns.resolver.listen_interfaces or give the profile DNS servers", pr.Name, s.Address, s.Name)
+		}
+	}
+	// Quotas and the profile a user moves to when one is reached (ADR-0093 §1).
+	for k, pr := range s.Profiles {
+		if pr.OverQuotaProfile == "" {
+			continue
+		}
+		pp := p + ptr("profiles", k)
+		switch _, ok := pools[pr.OverQuotaProfile]; {
+		case !ok:
+			v.err(pp+"/over_quota_profile", "net.pppoe_over_quota", "profile %q is not defined", pr.OverQuotaProfile)
+		case pr.OverQuotaProfile == pr.Name:
+			v.err(pp+"/over_quota_profile", "net.pppoe_over_quota", "a profile cannot be its own over-quota profile")
+		case !pr.Quota.Limited():
+			v.err(pp+"/over_quota_profile", "net.pppoe_over_quota", "profile %q has no quota to reach", pr.Name)
 		}
 	}
 	if _, ok := pools[s.DefaultProfile]; !ok {
@@ -576,6 +634,9 @@ func (v *validator) collectTunnels() {
 		var addrs []string
 		if a, err := netip.ParseAddr(s.Address); err == nil && a.Is4() {
 			addrs = []string{netip.PrefixFrom(a, 32).String()}
+		}
+		if a, err := netip.ParseAddr(s.NoticeAddress); err == nil && a.Is4() && s.NoticeAddress != s.Address {
+			addrs = append(addrs, netip.PrefixFrom(a, 32).String())
 		}
 		v.addIface("PPPoE server", ptr("network", "pppoe_server"), s.Name, &IPConfig{Addresses: addrs, Disabled: s.Disabled, MTU: s.SessionMTU()})
 	}

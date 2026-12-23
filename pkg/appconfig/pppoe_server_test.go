@@ -88,3 +88,61 @@ func TestPoolUsable(t *testing.T) {
 		}
 	}
 }
+
+func TestPPPoEServerQuotaAndNotice(t *testing.T) {
+	c := pppoeServerConfig(t)
+	s := c.Network.PPPoEServer
+	s.NoticeAddress = "100.64.255.2"
+	s.NoticeMessage = "Call 555-0100 to renew.\nThank you."
+	s.AccountingServers = []AccountingServer{{Address: "192.0.2.10", Secret: "secret://acct"}}
+	s.Profiles[0].Quota = &PPPoEQuota{MonthlyMB: 50000, DailyMinutes: 600}
+	s.Profiles[0].OverQuotaProfile = s.Profiles[1].Name
+	if ps := Validate(c); ps.HasErrors() {
+		t.Fatal(ps)
+	}
+
+	s.NoticeAddress = s.Address
+	s.NoticeMessage = "bad\x01"
+	s.InterimMinutes = 90
+	s.AccountingServers = append(s.AccountingServers, AccountingServer{Address: "nope", Port: 70000, Secret: "plain"}, AccountingServer{Address: "192.0.2.11", Secret: "secret://b"})
+	s.Profiles[1].OverQuotaProfile = s.Profiles[1].Name
+	s.Profiles[0].OverQuotaProfile = "gold"
+	ps := Validate(c)
+	mustHave(t, ps, "net.pppoe_notice", "/network/pppoe_server/notice_address")
+	mustHave(t, ps, "net.pppoe_notice", "/network/pppoe_server/notice_message")
+	mustHave(t, ps, "net.pppoe_interim", "/network/pppoe_server/interim_minutes")
+	mustHave(t, ps, "net.pppoe_acct_server", "/network/pppoe_server/accounting_servers/1/address")
+	mustHave(t, ps, "net.pppoe_acct_server", "/network/pppoe_server/accounting_servers/1/port")
+	mustHave(t, ps, "net.pppoe_acct_server", "/network/pppoe_server/accounting_servers/1/secret")
+	mustHave(t, ps, "net.pppoe_acct_server", "/network/pppoe_server/accounting_servers")
+	mustHave(t, ps, "net.pppoe_over_quota", "/network/pppoe_server/profiles/0/over_quota_profile")
+	mustHave(t, ps, "net.pppoe_over_quota", "/network/pppoe_server/profiles/1/over_quota_profile")
+
+	c = pppoeServerConfig(t)
+	c.Network.PPPoEServer.NoticeAddress = "100.64.0.9" // inside the home pool
+	mustHave(t, Validate(c), "net.pppoe_pool", "/network/pppoe_server/profiles/0/pool")
+}
+
+func TestPPPoEServerDNSUnserved(t *testing.T) {
+	c := pppoeServerConfig(t)
+	warned := func() []string {
+		var out []string
+		for _, p := range Validate(c) {
+			if p.Code == "net.pppoe_dns_unserved" {
+				out = append(out, p.Path)
+			}
+		}
+		return out
+	}
+	// home has no DNS of its own: its users ask the server address. business names 9.9.9.9.
+	if w := warned(); len(w) != 1 || w[0] != "/network/pppoe_server/profiles/0/dns" {
+		t.Fatalf("warnings %v", w)
+	}
+	if c.Network.DNS.Resolver == nil {
+		c.Network.DNS.Resolver = &Resolver{}
+	}
+	c.Network.DNS.Resolver.ListenInterfaces = append(c.Network.DNS.Resolver.ListenInterfaces, "subs")
+	if w := warned(); len(w) != 0 {
+		t.Fatalf("resolver on subs, still warned %v", w)
+	}
+}

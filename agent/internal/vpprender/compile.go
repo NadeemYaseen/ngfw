@@ -275,13 +275,17 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	if o.Logins != nil {
 		logins = o.Logins()
 	}
-	probs = append(probs, compileQoS(cfg, st, logins)...)
+	var subscribers []PPPoEServerSession
+	if o.PPPoEServer != nil {
+		subscribers = o.PPPoEServer()
+	}
+	probs = append(probs, compileQoS(cfg, st, logins, subscribers)...)
 	compileCapture(cfg, st)
 	probs = append(probs, compileURLDB(st, o.URLDB)...)
 	compileBypass(cfg, st)
 	probs = append(probs, compileShapers(cfg, st)...)
 	probs = append(probs, priorityWarnings(cfg, st)...)
-	compilePPPoEServerSessions(cfg, st, o.PPPoEServer)
+	compilePPPoEServerSessions(cfg, st, subscribers)
 	return st, probs
 }
 

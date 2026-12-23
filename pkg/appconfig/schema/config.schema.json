@@ -58,6 +58,30 @@
         "end"
       ]
     },
+    "AccountingServer": {
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "IP address"
+        },
+        "port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1,
+          "description": "Default 1813"
+        },
+        "secret": {
+          "type": "string",
+          "description": "secret:// reference to the shared secret"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "address",
+        "secret"
+      ]
+    },
     "AddressObject": {
       "properties": {
         "name": {
@@ -1720,7 +1744,7 @@
             "type": "string"
           },
           "type": "array",
-          "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down); empty = all"
+          "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down), subscribers (PPPoE users reach a quota or enter notice mode); empty = all"
         },
         "ids_severity": {
           "type": "integer",
@@ -1858,6 +1882,13 @@
           "type": "integer",
           "description": "Upload limit per session in kbit/s; 0: none"
         },
+        "quota": {
+          "$ref": "#/$defs/PPPoEQuota"
+        },
+        "over_quota_profile": {
+          "type": "string",
+          "description": "Profile a user moves to when a quota is reached; empty: block"
+        },
         "description": {
           "type": "string"
         }
@@ -1868,6 +1899,28 @@
         "name",
         "pool"
       ]
+    },
+    "PPPoEQuota": {
+      "properties": {
+        "daily_mb": {
+          "type": "integer",
+          "description": "Traffic per day (both directions), MB"
+        },
+        "monthly_mb": {
+          "type": "integer",
+          "description": "Traffic per month (both directions), MB"
+        },
+        "daily_minutes": {
+          "type": "integer",
+          "description": "Online minutes per day"
+        },
+        "monthly_minutes": {
+          "type": "integer",
+          "description": "Online minutes per month"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
     },
     "PPPoEServer": {
       "properties": {
@@ -1935,6 +1988,29 @@
         },
         "default_profile": {
           "type": "string"
+        },
+        "notice_address": {
+          "type": "string",
+          "description": "IPv4 address of the notice page for expired and over-quota users; empty: refuse them"
+        },
+        "notice_message": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Text on the notice page, e.g. how to renew"
+        },
+        "interim_minutes": {
+          "type": "integer",
+          "maximum": 60,
+          "minimum": 1,
+          "description": "Accounting interim records every N minutes; default 5"
+        },
+        "accounting_servers": {
+          "items": {
+            "$ref": "#/$defs/AccountingServer"
+          },
+          "type": "array",
+          "maxItems": 2,
+          "description": "External RADIUS accounting servers"
         }
       },
       "additionalProperties": false,

@@ -3,7 +3,7 @@
 Every service that receives traffic from users, devices or the Internet passes this checklist
 before it ships, and again when what it parses or who can reach it changes. The release process
 (09-release-process, step 2) checks the table below. Services still to come must pass it before
-they ship: PPPoE server (DP-17), captive portal (FW-15) and OpenVPN (DP-20).
+they ship: captive portal (FW-15) and OpenVPN (DP-20).
 
 ## The checklist
 
@@ -38,6 +38,9 @@ they ship: PPPoE server (DP-17), captive portal (FW-15) and OpenVPN (DP-20).
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Management API (agent, 443) | ✓ agent TB1 | management network only (the data networks are in another namespace); host filter with `allowed_cidrs` for the API and SSH (ADR-0070) | ✗ agent root (ADR-0069 steps A, B) | ✓ login rate limit per source, lockout, upload caps | ✓ authn, config store, backup | ✓ | ✓ audit log | ✓ authz matrix tests |
 | RADIUS accounting (agent, UDP 1813) | ✓ agent TB6 | ✓ from its clients only | ✗ agent root (steps A, B) | ✓ shared secret first; 262,144 logins, refusals logged | ✓ `FuzzHandle` (signed inputs) | ✓ control characters stripped; constant-time authenticator | ✓ logins in the identity list; refusals at debug | ✓ unknown client, wrong secret, malformed |
+| PPPoE server (rp-pppoe `pppoe-server`, `pppd`; DP-17) | ✓ agent TB7 | ✓ discovery only on the served interfaces (pppoe control plane per interface, patch 0009) | ✗ root: pppd needs CAP_NET_ADMIN and the ppp device; plan: the ADR-0069 profile with only those | ✓ `max_sessions` (default 1000); dead sessions end after 30 s of LCP echo | ✗ third-party parsers, not known to be fuzzed upstream (unverified); plan: a libFuzzer target for the discovery decoder (SEC-03) | – pppd passes the user name to RADIUS only | ✓ pppd log in the journal; logins and refusals in the agent log and the login table | ✓ `TestLivePPPoEServer` (wrong password, disabled user) |
+| PPPoE RADIUS (agent, 127.0.0.1:18120 and 18130 in the namespace) | ✓ agent TB7 | ✓ loopback only; a per-install secret | ✗ agent root (steps A, B) | ✓ fixed-size packets (4096 bytes); one request at a time per socket | ✓ `FuzzHandle` | ✓ constant-time PAP, CHAP, MS-CHAPv2 and authenticator checks | ✓ logins and refusals (with the reason) logged | ✓ wrong password, unknown user, method not allowed (unit tests) |
+| PPPoE notice page (agent, DNS 53 and HTTP 80 on the notice address; DP-21) | ✓ agent TB7 | ✓ the server's anchor only (declared exposure); notice sessions reach nothing else | ✗ agent root (steps A, B) | ✓ DNS stateless; HTTP 64 connections, 8 KB headers, 5 s header and 10 s write and idle timeouts | ✓ `FuzzDNSAnswer`; HTTP is the Go standard library | ✓ the operator's message is HTML-escaped; nothing from the wire is logged or echoed | – no logins: sessions are logged by the PPPoE RADIUS | ✓ malformed and non-A queries (`TestDNSAnswer`) |
 | IPFIX collector (agent, UDP 4739) | ✓ agent TB4 | ✓ internal link from VPP only | ✗ agent root (steps A, B) | ✓ bounded decoder | ✓ ipfix | ✓ | – internal | ✓ |
 | capd (packets in captures) | ✓ ADR-0060 | – no listener | ✓ full profile, no network | ✓ daily and disk limits | ✓ `FuzzFlowOf` | – | ✓ | – |
 | DNS resolver (Unbound) | ✓ agent TB6 | ✓ listen interfaces; Unbound's access-control | ✓ `unbound` user, AppArmor (Debian) | ✓ Unbound's limits; no per-client rate limit: LAN only, not an open resolver | upstream (OSS-Fuzz) | – | Unbound log | ✓ access-control golden test |

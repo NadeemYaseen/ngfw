@@ -168,3 +168,19 @@ func TestNetworkEvents(t *testing.T) {
 		t.Fatalf("network events mailed although not selected: %+v", h.mails[2:])
 	}
 }
+
+func TestSubscriberEvents(t *testing.T) {
+	h := newHarness()
+	h.n.Subscriber(`user "alice" reached the daily traffic quota of profile "home"; moved to "slow"`)
+	h.n.Flush(context.Background())
+	if len(h.mails) != 1 || !strings.Contains(h.mails[0].Body, `SUBSCRIBER user "alice" reached the daily traffic quota`) {
+		t.Fatalf("mails: %+v", h.mails)
+	}
+	h.cfg.Events = []string{"health"}
+	h.n.Subscriber("not wanted")
+	h.now = h.now.Add(2 * time.Hour)
+	h.n.Flush(context.Background())
+	if len(h.mails) != 1 {
+		t.Fatalf("subscriber events mailed although not selected: %+v", h.mails[1:])
+	}
+}

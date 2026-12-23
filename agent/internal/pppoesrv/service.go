@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -57,9 +58,13 @@ type Session struct {
 	User      string     `json:"user"`
 	MAC       string     `json:"mac"`
 	Address   netip.Addr `json:"address"`
-	Profile   string     `json:"profile"`
-	ID        uint16     `json:"session_id"`
-	Since     time.Time  `json:"since"`
+	// Profile is the user's profile now: another one when over quota (ADR-0093 §3).
+	Profile string    `json:"profile"`
+	ID      uint16    `json:"session_id"`
+	Since   time.Time `json:"since"`
+	// Notice is why the session is in notice mode (ADR-0093 §4): expired, quota-daily,
+	// quota-monthly; empty: normal service.
+	Notice string `json:"notice,omitempty"`
 
 	device  string
 	ifindex int
@@ -86,6 +91,13 @@ type Options struct {
 	// SecretFile keeps the RADIUS secret across agent restarts (a new secret would re-render
 	// pppd's files and restart the server, ending every session). Empty: a secret per start.
 	SecretFile string
+	// StateDir keeps usage and accounting records (ADR-0093); empty: in memory only.
+	StateDir string
+	// Counters returns the byte counters of the sessions' VPP interfaces, by PPPoE session ID;
+	// nil: no usage is counted.
+	Counters func() map[uint16]Counters
+	// Notify reports subscriber events to the operator (quota reached, notice mode).
+	Notify func(line string)
 }
 
 // Service holds the server's state.
@@ -101,6 +113,21 @@ type Service struct {
 	last     map[string]netip.Addr // a user's last address, to give it again
 	granted  map[string]string     // user → fingerprint of the password they were admitted with
 	errs     map[string]string
+	// mode is what a user's last login was given: "" (service) or the notice reason; their
+	// session must be redialled when what they should have differs.
+	mode map[string]string
+	// causes are why the agent ended a pppd (by PID), for the stop records.
+	causes map[int]string
+
+	usage    map[string]*Usage // by lower-case user
+	acct     map[string]*sessionAcct
+	counted  bool // the first count after start takes the counters as they are
+	saved    time.Time
+	standing map[string]string // a user's last reported standing, for notifications
+	loc      *time.Location
+	locName  string
+	acctQ    chan acctRequest
+	notice   noticeState
 }
 
 // New returns a service with a fresh RADIUS secret.
@@ -127,6 +154,9 @@ func New(o Options) *Service {
 		sv.Log = slog.Default()
 	}
 	sv.sessions, sv.held, sv.last, sv.granted = map[string]Session{}, map[netip.Addr]hold{}, map[string]netip.Addr{}, map[string]string{}
+	sv.mode, sv.causes, sv.acct, sv.standing = map[string]string{}, map[int]string{}, map[string]*sessionAcct{}, map[string]string{}
+	sv.usage = sv.loadUsage()
+	sv.acctQ = make(chan acctRequest, 1024)
 	return sv
 }
 
@@ -160,10 +190,16 @@ func (s *Service) server() (*appconfig.Config, *appconfig.PPPoEServer) {
 	return cfg, cfg.Network.PPPoEServer
 }
 
-// admitted returns the directory user name may dial in as now.
-func admitted(cfg *appconfig.Config, srv *appconfig.PPPoEServer, name string, now time.Time) (appconfig.NetworkUser, bool) {
-	for _, u := range cfg.DirectoryUsers(appconfig.ServicePPPoE, srv.DirectoryGroups, now) {
-		if strings.EqualFold(u.Name, name) {
+// member returns the directory user name, if they may use the PPPoE server at all: enabled,
+// allowed PPPoE and in an admitted group. Expiry is not checked here: an expired user gets
+// notice mode, or is refused, by their standing (ADR-0093 §4).
+func member(cfg *appconfig.Config, srv *appconfig.PPPoEServer, name string) (appconfig.NetworkUser, bool) {
+	if cfg == nil || cfg.Identity == nil {
+		return appconfig.NetworkUser{}, false
+	}
+	for _, u := range cfg.Identity.Users {
+		// The zero time: Admitted's expiry check never fires.
+		if strings.EqualFold(u.Name, name) && u.Admitted(appconfig.ServicePPPoE, srv.DirectoryGroups, time.Time{}) {
 			return u, true
 		}
 	}
@@ -246,7 +282,7 @@ func (s *Service) validAcct(b []byte) bool {
 	c := slices.Clone(b[:n])
 	got := slices.Clone(c[4:20])
 	clear(c[4:20])
-	return bytes.Equal(got, (&packet{}).sign(c, s.secret))
+	return subtle.ConstantTimeCompare(got, (&packet{}).sign(c, s.secret)) == 1
 }
 
 func (p *packet) sign(b, secret []byte) []byte {
@@ -275,7 +311,7 @@ func (s *Service) access(req *packet) *packet {
 	if srv == nil {
 		return reject("no PPPoE server configured")
 	}
-	u, ok := admitted(cfg, srv, user, now)
+	u, ok := member(cfg, srv, user)
 	if !ok {
 		return reject("not an admitted network user")
 	}
@@ -289,7 +325,7 @@ func (s *Service) access(req *packet) *packet {
 	case hasAttr(req, 0, attrUserPassword):
 		enc, _ := req.get(0, attrUserPassword)
 		got, ok := papPassword(enc, req.auth, s.secret)
-		if !allow(appconfig.PPPoEAuthPAP) || !ok || got != pw {
+		if !allow(appconfig.PPPoEAuthPAP) || !ok || subtle.ConstantTimeCompare([]byte(got), []byte(pw)) != 1 {
 			return reject("wrong password (PAP)")
 		}
 	case hasAttr(req, 0, attrCHAPPassword):
@@ -312,13 +348,24 @@ func (s *Service) access(req *packet) *packet {
 		return reject("no profile")
 	}
 	s.mu.Lock()
+	st := s.standingOf(cfg, srv, u, now)
+	notice := ""
+	if st.notice != "" {
+		if srv.NoticeAddress == "" {
+			s.mu.Unlock()
+			return reject(noticeText[st.notice])
+		}
+		notice = st.notice
+	}
 	addr, err := s.allocate(cfg, u, profile, now)
 	if err == nil {
 		key := strings.ToLower(u.Name)
 		s.held[addr] = hold{user: key, until: now.Add(holdFor)}
 		s.last[key] = addr
 		s.granted[key] = fingerprint(pw)
+		s.mode[key] = notice
 	}
+	timeout := st.timeLeft
 	s.mu.Unlock()
 	if err != nil {
 		return reject(err.Error())
@@ -328,18 +375,28 @@ func (s *Service) access(req *packet) *packet {
 	if len(dns) == 0 {
 		dns = []string{srv.Address}
 	}
+	if notice != "" {
+		dns = []string{srv.NoticeAddress} // every name leads to the notice page (ADR-0093 §4)
+	}
 	for k, d := range dns {
 		if a, err := netip.ParseAddr(d); err == nil && a.Is4() && k < 2 {
 			b := a.As4()
 			accept.addVendor(vendorMicrosoft, []byte{msPrimaryDNSServer, msSecondaryDNSServer}[k], b[:])
 		}
 	}
-	if u.Expires != "" {
-		if t, err := time.Parse(time.RFC3339, u.Expires); err == nil {
-			accept.addUint32(attrSessionTimeout, uint32(max(1, t.Sub(now)/time.Second)))
+	// The session ends by itself when the user expires or their time quota runs out; the
+	// agent's checks remain the authority (ADR-0093 §8).
+	if notice == "" {
+		if u.Expires != "" {
+			if t, err := time.Parse(time.RFC3339, u.Expires); err == nil && (timeout == 0 || t.Sub(now) < timeout) {
+				timeout = t.Sub(now)
+			}
+		}
+		if timeout > 0 {
+			accept.addUint32(attrSessionTimeout, uint32(max(1, timeout/time.Second)))
 		}
 	}
-	s.Log.Info("PPPoE login", "user", u.Name, "mac", string(mac), "address", addr, "profile", profile.Name)
+	s.Log.Info("PPPoE login", "user", u.Name, "mac", string(mac), "address", addr, "profile", st.profile.Name, "notice", notice)
 	return accept
 }
 
@@ -442,6 +499,10 @@ func parseSession(name string, b []byte) (Session, error) {
 func (s *Service) Refresh() bool {
 	now := s.Now()
 	cfg, srv := s.server()
+	var counters map[uint16]Counters
+	if s.Counters != nil {
+		counters = s.Counters()
+	}
 	files, _ := filepath.Glob(filepath.Join(s.Dir, "*.session"))
 	var found []Session
 	errs := map[string]string{}
@@ -496,22 +557,21 @@ func (s *Service) Refresh() bool {
 			reason = "its address is in use by a newer session"
 		}
 		if reason != "" {
-			s.Log.Info("ending PPPoE session", "user", x.User, "address", x.Address, "reason", reason)
-			_ = s.Kill(x.pid)
+			s.end(x, reason, causeFor(reason))
 			continue
 		}
-		if u, ok := admitted(cfg, srv, x.User, now); ok {
-			if p, ok := srv.Profile(u); ok {
-				x.Profile = p.Name
-			}
+		if u, ok := member(cfg, srv, x.User); ok {
+			st := s.standingOf(cfg, srv, u, now)
+			x.Profile, x.Notice = st.profile.Name, s.mode[strings.ToLower(u.Name)]
 		}
 		byUser[strings.ToLower(x.User)], byAddr[x.Address] = true, true
 		next[x.Interface] = x
 		delete(s.held, x.Address)
 	}
 	s.errs = errs
+	s.account(cfg, srv, next, counters, now)
 	changed := !maps.EqualFunc(s.sessions, next, func(a, b Session) bool {
-		return a.ID == b.ID && a.MAC == b.MAC && a.Address == b.Address && a.User == b.User && a.Profile == b.Profile
+		return a.ID == b.ID && a.MAC == b.MAC && a.Address == b.Address && a.User == b.User && a.Profile == b.Profile && a.Notice == b.Notice
 	})
 	if changed {
 		s.sessions = next
@@ -522,9 +582,21 @@ func (s *Service) Refresh() bool {
 
 // revoked says why a session's user may no longer hold it ("" = they may).
 func (s *Service) revoked(cfg *appconfig.Config, srv *appconfig.PPPoEServer, x Session, now time.Time) string {
-	u, ok := admitted(cfg, srv, x.User, now)
+	u, ok := member(cfg, srv, x.User)
 	if !ok {
-		return "the user is disabled, expired, deleted or no longer admitted"
+		return "the user is disabled, deleted or no longer admitted"
+	}
+	// The service the user should have now against what their login gave (ADR-0093 §4).
+	key := strings.ToLower(u.Name)
+	if want := s.standingOf(cfg, srv, u, now).notice; want != s.mode[key] {
+		switch {
+		case want != "" && srv.NoticeAddress == "":
+			return noticeText[want]
+		case want != "":
+			return noticeText[want] + ": redial into notice mode"
+		default:
+			return "the reason for notice mode is gone: redial into service"
+		}
 	}
 	if pw, err := s.Secret(u.Password); err != nil {
 		return "the user has no password"
@@ -588,5 +660,8 @@ func (s *Service) Disconnect(iface string) error {
 		return ErrNoSession
 	}
 	s.Log.Info("disconnecting PPPoE session", "user", x.User, "address", x.Address)
+	s.mu.Lock()
+	s.causes[x.pid] = causeAdmin
+	s.mu.Unlock()
 	return s.Kill(x.pid)
 }

@@ -9,6 +9,15 @@
   from their profile's pool, with the profile's DNS servers and rate limits. Users keep their
   address between sessions or have a static one. Active sessions can be disconnected; disabling
   or expiring a user ends their session within seconds.
+- **Subscriber quotas, notice page and accounting** for the PPPoE server (guide 6.1): a profile
+  can limit traffic and online time per day and per month. A user who reaches a limit moves to
+  a slower profile in their running session, or is blocked. Blocked and expired users can get a
+  notice page that says why (every web address they type leads to it) instead of being refused.
+  Each session's start, updates and end are recorded with its traffic and kept 13 months,
+  exportable as CSV, and can also be sent to your own RADIUS accounting server. The
+  **Subscribers** mail notification reports users who reach a quota.
+- **Fixed:** removing the PPPoE server and then setting up a PPPoE connection or server again
+  could hang the data plane.
 - **Web categories** (Policy › Objects, guide 7.2): block or allow sites by category, such as
   gambling, adult, social networks or VPN services: 59 categories from the Université Toulouse
   Capitole lists, kept current daily. Sites are recognised by the name the browser connects to

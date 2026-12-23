@@ -157,9 +157,9 @@ func qosOf(r policy.Rule, profiles map[string]policy.BandwidthProfile, captures 
 // compileQoS fills st.QoS from the allow rules with a bandwidth limit or DSCP (ADR-0057). It
 // runs after the firewall (ACLs, ACLOrigins, SegmentOrigins) and compileDPI. logins maps
 // logged-in addresses to user names (ADR-0050), for per-user profiles.
-func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) appconfig.Problems {
+func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string, subscribers []PPPoEServerSession) appconfig.Problems {
 	st.QoS = newQoS()
-	st.QueueTargets = append(st.QueueTargets, pppoeProfileQueues(cfg)...)
+	st.QueueTargets = append(st.QueueTargets, pppoeProfileQueues(cfg, subscribers)...)
 	if cfg.Policy == nil && len(st.QueueTargets) == 0 {
 		return nil
 	}

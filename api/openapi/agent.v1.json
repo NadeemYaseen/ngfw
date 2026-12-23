@@ -3556,6 +3556,88 @@
         "x-gencore-permission": "config:read"
       }
     },
+    "/api/v1/network/pppoe-server/accounting": {
+      "get": {
+        "operationId": "network.pppoe_server_accounting",
+        "summary": "Accounting records of the PPPoE server: each session's start, interim updates and stop",
+        "description": "Records are kept 13 months. format=csv downloads them as CSV (text/csv) instead of JSON.",
+        "tags": [
+          "network"
+        ],
+        "parameters": [
+          {
+            "description": "Start, RFC 3339 (default: 31 days ago)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End, RFC 3339 (default: now); at most 400 days after from",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One user's records (case-insensitive)",
+            "in": "query",
+            "name": "user",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "json (default) or csv",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PPPoEAccountingList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
     "/api/v1/network/pppoe-server/sessions/{interface}/disconnect": {
       "post": {
         "operationId": "network.pppoe_server_disconnect",
@@ -3602,6 +3684,41 @@
         },
         "x-gencore-permission": "config:write",
         "x-gencore-audited": true
+      }
+    },
+    "/api/v1/network/pppoe-server/usage": {
+      "get": {
+        "operationId": "network.pppoe_server_usage",
+        "summary": "Each subscriber's traffic and online time today and this month, against their profile's quota",
+        "description": "Counted from the sessions' data-plane interfaces every 10 s, in the appliance's time zone (ADR-0093). Traffic in notice mode does not count.",
+        "tags": [
+          "network"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PPPoEUsageList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
       }
     },
     "/api/v1/network/shapers": {
@@ -5588,6 +5705,30 @@
         "required": [
           "start",
           "end"
+        ]
+      },
+      "AccountingServer": {
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "IP address"
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 1,
+            "description": "Default 1813"
+          },
+          "secret": {
+            "type": "string",
+            "description": "secret:// reference to the shared secret"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "address",
+          "secret"
         ]
       },
       "Addr": {
@@ -10057,7 +10198,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down); empty = all"
+            "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down), subscribers (PPPoE users reach a quota or enter notice mode); empty = all"
           },
           "ids_severity": {
             "type": "integer",
@@ -10334,6 +10475,70 @@
           "password"
         ]
       },
+      "PPPoEAccountingList": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/PPPoEAccountingRecord"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "PPPoEAccountingRecord": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "start",
+              "interim",
+              "stop"
+            ]
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "notice": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "seconds": {
+            "type": "integer"
+          },
+          "in_bytes": {
+            "type": "integer"
+          },
+          "out_bytes": {
+            "type": "integer"
+          },
+          "cause": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "PPPoEInterface": {
         "properties": {
           "name": {
@@ -10386,6 +10591,13 @@
             "type": "integer",
             "description": "Upload limit per session in kbit/s; 0: none"
           },
+          "quota": {
+            "$ref": "#/components/schemas/PPPoEQuota"
+          },
+          "over_quota_profile": {
+            "type": "string",
+            "description": "Profile a user moves to when a quota is reached; empty: block"
+          },
           "description": {
             "type": "string"
           }
@@ -10396,6 +10608,28 @@
           "name",
           "pool"
         ]
+      },
+      "PPPoEQuota": {
+        "properties": {
+          "daily_mb": {
+            "type": "integer",
+            "description": "Traffic per day (both directions), MB"
+          },
+          "monthly_mb": {
+            "type": "integer",
+            "description": "Traffic per month (both directions), MB"
+          },
+          "daily_minutes": {
+            "type": "integer",
+            "description": "Online minutes per day"
+          },
+          "monthly_minutes": {
+            "type": "integer",
+            "description": "Online minutes per month"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "PPPoEServer": {
         "properties": {
@@ -10463,6 +10697,29 @@
           },
           "default_profile": {
             "type": "string"
+          },
+          "notice_address": {
+            "type": "string",
+            "description": "IPv4 address of the notice page for expired and over-quota users; empty: refuse them"
+          },
+          "notice_message": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Text on the notice page, e.g. how to renew"
+          },
+          "interim_minutes": {
+            "type": "integer",
+            "maximum": 60,
+            "minimum": 1,
+            "description": "Accounting interim records every N minutes; default 5"
+          },
+          "accounting_servers": {
+            "items": {
+              "$ref": "#/components/schemas/AccountingServer"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "description": "External RADIUS accounting servers"
           }
         },
         "additionalProperties": false,
@@ -10499,6 +10756,14 @@
           "since": {
             "type": "string",
             "format": "date-time"
+          },
+          "notice": {
+            "type": "string",
+            "enum": [
+              "expired",
+              "quota-daily",
+              "quota-monthly"
+            ]
           }
         },
         "additionalProperties": false,
@@ -10535,6 +10800,74 @@
           "interfaces": {
             "items": {
               "$ref": "#/components/schemas/PPPoEInterface"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "PPPoEUsage": {
+        "properties": {
+          "user": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "current": {
+            "type": "string"
+          },
+          "notice": {
+            "type": "string",
+            "enum": [
+              "expired",
+              "quota-daily",
+              "quota-monthly"
+            ]
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "daily_mb": {
+            "type": "integer"
+          },
+          "monthly_mb": {
+            "type": "integer"
+          },
+          "daily_minutes": {
+            "type": "integer"
+          },
+          "monthly_minutes": {
+            "type": "integer"
+          },
+          "day": {
+            "type": "string"
+          },
+          "day_bytes": {
+            "type": "integer"
+          },
+          "day_seconds": {
+            "type": "integer"
+          },
+          "month": {
+            "type": "string"
+          },
+          "month_bytes": {
+            "type": "integer"
+          },
+          "month_seconds": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "PPPoEUsageList": {
+        "properties": {
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/PPPoEUsage"
             },
             "type": "array"
           }

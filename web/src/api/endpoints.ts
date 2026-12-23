@@ -292,6 +292,12 @@ export const secrets = {
     api<void>(`${base}/vpn/ipsec/clients/${encodeURIComponent(user)}/disconnect`, {
       method: 'POST',
     }),
+  /** GET /network/pppoe-server/accounting?format=csv: the records of a period as CSV. */
+  pppoeServerAccountingCSV: async (from: string, to: string) => {
+    const q = new URLSearchParams({ from, to, format: 'csv' })
+    const res = await request(`${base}/network/pppoe-server/accounting?${q.toString()}`)
+    return { blob: await res.blob(), name: attachmentName(res, 'pppoe-accounting.csv') }
+  },
   pppoeServerDisconnect: (iface: string) =>
     api<void>(`${base}/network/pppoe-server/sessions/${encodeURIComponent(iface)}/disconnect`, {
       method: 'POST',

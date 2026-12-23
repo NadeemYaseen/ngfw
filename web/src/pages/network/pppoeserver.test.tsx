@@ -81,6 +81,24 @@ function routes(config: object) {
           },
         ],
       }),
+    'GET /api/v1/network/pppoe-server/usage': () =>
+      json({
+        users: [
+          {
+            user: 'alice',
+            profile: 'home',
+            current: 'slow',
+            online: true,
+            daily_mb: 2000,
+            day: '2026-12-23',
+            day_bytes: 2_500_000_000,
+            day_seconds: 3600,
+            month: '2026-12',
+            month_bytes: 12_000_000_000,
+            month_seconds: 7200,
+          },
+        ],
+      }),
     'POST /api/v1/network/pppoe-server/sessions/ppp0/disconnect': () =>
       new Response(null, { status: 204 }),
     'PATCH /api/v1/config/candidate': ({ body }) => {
@@ -171,6 +189,82 @@ describe('PPPoE server', () => {
         op: 'add',
         path: '/network/pppoe_server/profiles/-',
         value: { name: 'biz', pool: '100.65.0.0/24', upload_kbps: 5000 },
+      },
+    ])
+  })
+
+  it('sets a quota with a slower profile and shows usage', async () => {
+    const quota = {
+      ...server,
+      profiles: [
+        { ...server.profiles[0], quota: { daily_mb: 2000 }, over_quota_profile: 'slow' },
+        { name: 'slow', pool: '100.65.0.0/24', download_kbps: 1000 },
+      ],
+    }
+    const cfg = { ...base, network: { ...base.network, pppoe_server: quota } }
+    const { patches } = routes(cfg)
+    const user = userEvent.setup()
+    renderAt('/network')
+    const usage = await screen.findByRole('table', { name: 'Subscriber usage' })
+    expect(await within(usage).findByText('home → slow')).toBeInTheDocument()
+    expect(within(usage).getByText('2500 / 2000')).toBeInTheDocument()
+    expect(within(usage).getByText('12000')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Edit slow' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Monthly traffic, MB'), '50000')
+    await user.selectOptions(within(dialog).getByLabelText(/^When a quota is reached/), 'home')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      { op: 'test', path: '/network/pppoe_server/profiles/1/name', value: 'slow' },
+      {
+        op: 'replace',
+        path: '/network/pppoe_server/profiles/1',
+        value: {
+          name: 'slow',
+          pool: '100.65.0.0/24',
+          download_kbps: 1000,
+          quota: { monthly_mb: 50000 },
+          over_quota_profile: 'home',
+        },
+      },
+    ])
+  })
+
+  it('sets the notice page and an accounting server', async () => {
+    const cfg = { ...base, network: { ...base.network, pppoe_server: server } }
+    const { patches } = routes(cfg)
+    const user = userEvent.setup()
+    renderAt('/network')
+    await user.click(await screen.findByRole('button', { name: 'Server settings' }))
+    const dialog = screen.getByRole('dialog')
+    const save = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    // Inside a pool: refused.
+    await user.type(within(dialog).getByLabelText(/^Notice page address/), '100.64.0.5')
+    expect(save).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText(/^Notice page address/))
+    await user.type(within(dialog).getByLabelText(/^Notice page address/), '100.64.255.2')
+    await user.type(within(dialog).getByLabelText(/^Notice page message/), 'Call 0800 to renew')
+    await user.click(within(dialog).getByRole('button', { name: 'Add accounting server' }))
+    await user.type(within(dialog).getByLabelText('Accounting server 1'), '192.0.2.10')
+    await user.type(within(dialog).getByLabelText(/^Shared secret/), 'plain')
+    expect(save).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText(/^Shared secret/))
+    await user.type(within(dialog).getByLabelText(/^Shared secret/), 'secret://acct')
+    await user.click(save)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      { op: 'test', path: '/network/pppoe_server/name', value: 'subs' },
+      {
+        op: 'replace',
+        path: '/network/pppoe_server',
+        value: {
+          ...server,
+          notice_address: '100.64.255.2',
+          notice_message: 'Call 0800 to renew',
+          accounting_servers: [{ address: '192.0.2.10', secret: 'secret://acct' }],
+        },
       },
     ])
   })

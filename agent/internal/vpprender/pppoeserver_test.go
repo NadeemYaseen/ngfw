@@ -170,3 +170,41 @@ func TestPPPoEServerProfileRates(t *testing.T) {
 		t.Fatal("a profile without rates has a queue")
 	}
 }
+
+// TestPPPoEServerNoticeAndMoved: a session in notice mode is bound to the notice ACLs and has no
+// zone or features; a moved session joins its new profile's queue (ADR-0093).
+func TestPPPoEServerNoticeAndMoved(t *testing.T) {
+	c := serverConfig()
+	s := c.Network.PPPoEServer
+	s.NoticeAddress = "100.64.255.2"
+	s.Profiles[0].Quota = &appconfig.PPPoEQuota{DailyMB: 100}
+	s.Profiles[0].OverQuotaProfile = "biz"
+	s.Profiles[0].DownloadKbps = 20000
+	st, probs := CompileWith(c, fwPorts, CompileOptions{PPPoEServer: serverSessions(
+		PPPoEServerSession{ID: 3, MAC: "02:00:00:00:00:aa", Address: netip.MustParseAddr("100.64.0.9"), Profile: "biz"},
+		PPPoEServerSession{ID: 4, MAC: "02:00:00:00:00:bb", Address: netip.MustParseAddr("100.64.0.10"), Profile: "home", Notice: true})})
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	if a := st.Interfaces["subs"].Addresses; len(a) != 2 || a[1] != netip.MustParsePrefix("100.64.255.2/32") {
+		t.Fatalf("anchor addresses %v", a)
+	}
+	n := st.Interfaces["subs:4"]
+	if n.InACL != noticeTag("subs", false) || n.OutACL != noticeTag("subs", true) || st.Zones["subs:4"] != "" || st.DPI["subs:4"] {
+		t.Fatalf("notice session %+v zone %q", n, st.Zones["subs:4"])
+	}
+	if in := st.ACLs[n.InACL]; len(in) != 5 || in[4].Action != ACLDeny || in[2].DstPort != (PortRange{80, 80}) {
+		t.Fatalf("notice ACL %+v", in)
+	}
+	if st.Interfaces["subs:3"].InACL != st.Interfaces["subs"].InACL {
+		t.Fatal("a moved session left the anchor's ACLs")
+	}
+	// The moved session's /32 is in biz's queue (unlimited: biz has no rates), over home's pool.
+	biz, ok := st.QoS.QueueClass["pppoe:biz"]
+	if !ok || st.QoS.Queues[netip.MustParsePrefix("100.64.0.9/32")] != biz {
+		t.Fatalf("moved session's queue: %v %v", st.QoS.QueueClass, st.QoS.Queues)
+	}
+	if st.QoS.Queues[netip.MustParsePrefix("100.64.0.0/20")] != st.QoS.QueueClass["pppoe:home"] {
+		t.Fatalf("home pool queue: %v", st.QoS.Queues)
+	}
+}

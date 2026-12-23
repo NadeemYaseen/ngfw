@@ -124,8 +124,18 @@ func (p *packet) addAddr(typ byte, a netip.Addr) {
 // reply encodes a response to req, signed with the Response Authenticator
 // MD5(code, id, length, request authenticator, attributes, secret).
 func (p *packet) reply(req *packet, secret []byte) []byte {
-	b := []byte{p.code, req.id, 0, 0}
-	b = append(b, req.auth[:]...)
+	b := (&packet{code: p.code, id: req.id, auth: req.auth, attrs: p.attrs}).encode()
+	h := md5.New() //nolint:gosec // RFC 2865
+	h.Write(b)
+	h.Write(secret)
+	copy(b[4:20], h.Sum(nil))
+	return b
+}
+
+// encode encodes the packet with its authenticator field as is (zero for a new request).
+func (p *packet) encode() []byte {
+	b := []byte{p.code, p.id, 0, 0}
+	b = append(b, p.auth[:]...)
 	for _, a := range p.attrs {
 		v := a.value
 		if len(v) > 247 {
@@ -141,10 +151,6 @@ func (p *packet) reply(req *packet, secret []byte) []byte {
 		b = append(b, v...)
 	}
 	binary.BigEndian.PutUint16(b[2:4], uint16(len(b)))
-	h := md5.New() //nolint:gosec // RFC 2865
-	h.Write(b)
-	h.Write(secret)
-	copy(b[4:20], h.Sum(nil))
 	return b
 }
 

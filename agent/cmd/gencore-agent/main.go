@@ -238,6 +238,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		log.Error("cannot set up the PPPoE server", "err", err)
 		return exitStartup
 	}
+	pppoeSrv.stats = stats
 	if cfg.Renderers.Enabled {
 		ids.gsteer = gsteerOn
 		pipeline, err = newRenderPipeline(cfg, log, ids, pppoeSrv)
@@ -419,6 +420,8 @@ func run(args []string, stdout, stderr *os.File) int {
 	// SNMP's interface tables from VPP's counters (ENG-06, ADR-0080).
 	startSNMP(ctx, cfg, log, store, dpLink, stats)
 	notifier := setupNotifier(cfg, log, store, checks, firewallFor(dpLink, stats), wanStatus)
+	subscriberEvent := notifier.Subscriber
+	pppoeSrv.notify.Store(&subscriberEvent)
 	go notifier.Run(ctx)
 
 	if !cfg.Telemetry.Disabled {
@@ -1179,6 +1182,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			cancel()
 		}
 	}()
+	pppoeSrv.current = current
 	go pppoeSrv.run(context.Background(), log, r, logins, bus)
 	go func() {
 		// PPPoE (ADR-0051): register a session in VPP as soon as pppd has it, and remove it when

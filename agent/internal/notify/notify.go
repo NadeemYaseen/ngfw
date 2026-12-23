@@ -124,6 +124,18 @@ func (n *Notifier) IDSAlert(severity int, signature, src, dst string) {
 	n.mu.Unlock()
 }
 
+// Subscriber records a PPPoE subscriber event (ADR-0093 §7): a quota reached, a user moved to
+// a slower profile or into notice mode. It is mailed in the next batch.
+func (n *Notifier) Subscriber(line string) {
+	cfg, _ := n.o.Config()
+	if !n.wants(cfg, "subscribers") {
+		return
+	}
+	n.mu.Lock()
+	n.pending = append(n.pending, "SUBSCRIBER "+line)
+	n.mu.Unlock()
+}
+
 // PollOnce observes health and tunnels once; a change is reported after it is seen twice in a row.
 func (n *Notifier) PollOnce(ctx context.Context) {
 	cfg, _ := n.o.Config()

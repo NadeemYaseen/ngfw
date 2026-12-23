@@ -227,6 +227,49 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-23 (night) — DP-21 ISP subscriber management; a PPPoE data-plane hang fixed (Claude)
+
+- **DP-21 done (ADR-0093, with an as-built addendum)**, on the DP-17 PPPoE server:
+  - Profiles take quotas: daily and monthly traffic (MB) and online minutes. A user who reaches
+    one moves live to `over_quota_profile` (their /32 joins its queue; session and connections
+    stay) or is blocked.
+  - Notice mode, when `notice_address` is set: expired and blocked users are admitted with the
+    notice address as DNS and only DNS, HTTP and ICMP to it allowed. The agent answers every name
+    with it and serves a page with the reason and the operator's message
+    (`agent/internal/pppoesrv/notice.go`). Without it they are refused as before.
+  - Usage comes from the sessions' VPP interface counters, persisted in `usage.json`.
+    Session-Timeout carries the time quota or expiry left.
+  - Accounting: start, interim and stop records with causes, in monthly JSONL files kept 13
+    months; `GET /network/pppoe-server/usage` and `/accounting` (JSON or CSV); optional external
+    RFC 2866 accounting servers.
+  - The `subscribers` mail event and bus event. UI: quota fields and the over-quota choice per
+    profile, notice and accounting settings, a usage card with CSV export.
+- **Fixed (DP-17, commit 3790fe7):** a server session kept its unnumbered link to the anchor
+  after deletion, because the pppoe plugin reuses session interfaces without VPP's cleanup. A
+  later PPPoE session then put its address on another interface's list. After that,
+  `ip_interface_address_add` looped forever and hung VPP's main thread (gdb backtrace on the dev
+  VPP). The "stale address" in the previous entry was this bug. The renderer now emits
+  `clear-unnumbered` before any interface goes. The live tests pass in every order on one VPP,
+  and their listener loops no longer outlive them.
+- **Release-gate items for DP-17 and DP-21 (SEC-08 checklist):**
+  - Rows for the PPPoE server, its RADIUS and the notice page, plus threat-model boundary TB7.
+  - Fuzz targets `FuzzHandle` (pppoesrv RADIUS) and `FuzzDNSAnswer`; the fuzz job's timeout is
+    now 150 min (20 targets).
+  - PAP and accounting-authenticator comparisons are now constant-time; the notice HTTP server
+    is limited to 64 connections, 8 KB headers and timeouts.
+  - Two gaps the live test could not show (it runs without the namespace filter):
+    - the notice page's DNS and HTTP are now declared exposures on the anchor;
+    - a resolver listening on the server's interface now binds the server address and admits
+      the pools (it would have failed to render).
+  - A validation warning (`net.pppoe_dns_unserved`) flags a profile whose users get the server
+    address as DNS while the resolver does not listen there.
+  - Still ✗ in the checklist: pppd runs as root, and rp-pppoe's parsers are not fuzzed by us.
+- **Tests:** `TestLivePPPoEServer` (now with the quota move, notice-mode DNS and page, internet
+  blocked, and records), `TestLivePPPoE` and `TestLiveFirewall` pass. Go unit tests (race-clean
+  pppoesrv), lint and vitest pass (181 tests).
+- **Next:** dataplane CI for patch 0009 and gdpi 0.12.0; lab check of DP-17 and DP-21 with
+  Windows and MikroTik clients; then DP-16 rest, DPI-09 rest, QA-02, UI-10.
+
 ### 2026-12-23 (evening) — DP-17 PPPoE server built (Claude)
 
 - **ADR-0092 (with an as-built addendum):** subscribers dial in over PPPoE.

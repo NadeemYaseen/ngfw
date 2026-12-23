@@ -151,7 +151,7 @@ type SNMPUser struct {
 type Notifications struct {
 	Email *EmailNotifications `json:"email,omitempty"`
 	// Events selects what is mailed; empty means all of them.
-	Events []string `json:"events,omitempty" jsonschema:"description=health (readiness checks fail or recover)\\, vpn (IPsec connections go down or up)\\, ids (critical IDS alerts)\\, network (a data port loses its link\\, or a BGP session or a multi-WAN link goes down); empty = all"`
+	Events []string `json:"events,omitempty" jsonschema:"description=health (readiness checks fail or recover)\\, vpn (IPsec connections go down or up)\\, ids (critical IDS alerts)\\, network (a data port loses its link\\, or a BGP session or a multi-WAN link goes down)\\, subscribers (PPPoE users reach a quota or enter notice mode); empty = all"`
 	// IDSSeverity mails IDS alerts of this Suricata severity or more severe (1 = critical only).
 	IDSSeverity int `json:"ids_severity,omitempty" jsonschema:"minimum=1,maximum=3,default=1"`
 }
@@ -168,7 +168,7 @@ type EmailNotifications struct {
 }
 
 // NotificationEvents are the kinds of notification.
-var NotificationEvents = []string{"health", "vpn", "ids", "network"}
+var NotificationEvents = []string{"health", "vpn", "ids", "network", "subscribers"}
 
 // NTP configures time synchronisation (chrony).
 type NTP struct {
@@ -517,6 +517,45 @@ type PPPoEServer struct {
 	// without pppoe_profile.
 	Profiles       []PPPoEProfile `json:"profiles" jsonschema:"required,minItems=1"`
 	DefaultProfile string         `json:"default_profile" jsonschema:"required"`
+	// NoticeAddress, when set, admits expired and blocked users into notice mode: DNS and HTTP
+	// lead to a page that says why (ADR-0093 §4). It is the appliance's second address on the
+	// sessions, outside every pool.
+	NoticeAddress string `json:"notice_address,omitempty" jsonschema:"description=IPv4 address of the notice page for expired and over-quota users; empty: refuse them"`
+	// NoticeMessage is shown on the notice page (e.g. how to renew).
+	NoticeMessage string `json:"notice_message,omitempty" jsonschema:"maxLength=500,description=Text on the notice page\\, e.g. how to renew"`
+	// InterimMinutes is the accounting interim interval (default 5).
+	InterimMinutes int `json:"interim_minutes,omitempty" jsonschema:"minimum=1,maximum=60,description=Accounting interim records every N minutes; default 5"`
+	// AccountingServers receive RADIUS accounting of every session (ADR-0093 §6).
+	AccountingServers []AccountingServer `json:"accounting_servers,omitempty" jsonschema:"maxItems=2,description=External RADIUS accounting servers"`
+}
+
+// AccountingServer is an external RADIUS accounting server (RFC 2866).
+type AccountingServer struct {
+	Address string `json:"address" jsonschema:"required,description=IP address"`
+	Port    int    `json:"port,omitempty" jsonschema:"minimum=1,maximum=65535,description=Default 1813"`
+	// Secret is a secret:// reference to the shared secret.
+	Secret string `json:"secret" jsonschema:"required,description=secret:// reference to the shared secret"`
+}
+
+// PPPoEQuota limits a profile's users per day and month (ADR-0093 §1); 0: no limit.
+type PPPoEQuota struct {
+	DailyMB        uint64 `json:"daily_mb,omitempty" jsonschema:"description=Traffic per day (both directions)\\, MB"`
+	MonthlyMB      uint64 `json:"monthly_mb,omitempty" jsonschema:"description=Traffic per month (both directions)\\, MB"`
+	DailyMinutes   uint32 `json:"daily_minutes,omitempty" jsonschema:"description=Online minutes per day"`
+	MonthlyMinutes uint32 `json:"monthly_minutes,omitempty" jsonschema:"description=Online minutes per month"`
+}
+
+// Limited says whether any quota is set.
+func (q *PPPoEQuota) Limited() bool {
+	return q != nil && (q.DailyMB > 0 || q.MonthlyMB > 0 || q.DailyMinutes > 0 || q.MonthlyMinutes > 0)
+}
+
+// Interim is the accounting interim interval.
+func (s *PPPoEServer) Interim() time.Duration {
+	if s.InterimMinutes > 0 {
+		return time.Duration(s.InterimMinutes) * time.Minute
+	}
+	return 5 * time.Minute
 }
 
 // PPPoEProfile is what a PPPoE session gets: an address from the pool, DNS servers and rates.
@@ -529,7 +568,11 @@ type PPPoEProfile struct {
 	// DownloadKbps and UploadKbps limit each session (0: unlimited), as a queue (DP-16).
 	DownloadKbps uint32 `json:"download_kbps,omitempty" jsonschema:"description=Download limit per session in kbit/s; 0: none"`
 	UploadKbps   uint32 `json:"upload_kbps,omitempty" jsonschema:"description=Upload limit per session in kbit/s; 0: none"`
-	Description  string `json:"description,omitempty"`
+	// Quota and OverQuotaProfile (ADR-0093 §1): when a quota is reached the user moves to
+	// OverQuotaProfile; empty: they are blocked (notice mode, or refused) until it resets.
+	Quota            *PPPoEQuota `json:"quota,omitempty"`
+	OverQuotaProfile string      `json:"over_quota_profile,omitempty" jsonschema:"description=Profile a user moves to when a quota is reached; empty: block"`
+	Description      string      `json:"description,omitempty"`
 }
 
 // PPPoE authentication methods.

@@ -24,7 +24,7 @@ export interface NotificationsConfig {
   ids_severity?: number
 }
 
-const EVENTS = ['health', 'vpn', 'network', 'ids'] as const
+const EVENTS = ['health', 'vpn', 'network', 'ids', 'subscribers'] as const
 const PASSWORD_SECRET = 'smtp-password'
 
 /** System › Notifications: e-mail about problems that need attention. */

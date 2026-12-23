@@ -110,9 +110,17 @@ func (FRR) Exposures(c *Context) []Exposure {
 }
 
 // agentExposures are the agent's own listeners in the namespace: RADIUS accounting from its
-// clients (ADR-0050) and the IPFIX collector on the internal link from VPP (ADR-0029).
+// clients (ADR-0050), the IPFIX collector on the internal link from VPP (ADR-0029) and the
+// PPPoE notice page on the server's anchor (ADR-0093 §4). The notice sessions' ACL already
+// lets them reach only the notice address; the anchor carries no other traffic to these ports
+// unless the resolver listens there too.
 func agentExposures(cfg *appconfig.Config, ipfixIf string) []Exposure {
 	out := []Exposure{{Service: "ipfix", Proto: ProtoUDP, Ports: []uint16{4739}, Interfaces: []string{ipfixIf}}}
+	if s := cfg.Network.PPPoEServer; s != nil && !s.Disabled && s.NoticeAddress != "" {
+		out = append(out,
+			Exposure{Service: "pppoe-notice-dns", Proto: ProtoTCPUDP, Ports: []uint16{53}, Interfaces: []string{s.Name}},
+			Exposure{Service: "pppoe-notice-http", Proto: ProtoTCP, Ports: []uint16{80}, Interfaces: []string{s.Name}})
+	}
 	if cfg.Identity != nil && cfg.Identity.RADIUSAccounting != nil {
 		ra := cfg.Identity.RADIUSAccounting
 		port := ra.Port

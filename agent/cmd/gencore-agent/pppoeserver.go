@@ -18,6 +18,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/agent/internal/secrets"
+	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/agent/internal/vpprender"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
@@ -32,6 +33,13 @@ type pppoeServerLink struct {
 	// created counts control taps VPP created; started is the count pppoe-server last started
 	// with. pppoe-server binds the tap at start, so a new tap needs a restart.
 	created, started atomic.Uint64
+	// stats and current give the sessions' byte counters (ADR-0093 §2); set before run.
+	stats   *vppconn.Stats
+	current *atomic.Pointer[vpprender.GoVPP]
+	// notify mails subscriber events once the notifier exists; bus carries them too (set by
+	// run before anything reports).
+	notify atomic.Pointer[func(string)]
+	bus    *events.Bus
 }
 
 func newPPPoEServerLink(cfg agentcfg.Config, log *slog.Logger) (*pppoeServerLink, error) {
@@ -51,9 +59,43 @@ func newPPPoEServerLink(cfg agentcfg.Config, log *slog.Logger) (*pppoeServerLink
 		Netns:      netnsPath(cfg),
 		Probe:      pppoe.NetnsProbe{Path: netnsPath(cfg)},
 		SecretFile: filepath.Join(cfg.DataDir, "pppoe-server", "radius.secret"),
-		Log:        log.With("component", "pppoe-server"),
+		StateDir:   filepath.Join(cfg.DataDir, "pppoe-server"),
+		Counters:   l.counters,
+		Notify: func(line string) {
+			if f := l.notify.Load(); f != nil {
+				(*f)(line)
+			}
+			if l.bus != nil {
+				l.bus.Publish("subscribers", map[string]string{"message": line})
+			}
+		},
+		Log: log.With("component", "pppoe-server"),
 	})
 	return l, nil
+}
+
+// counters reads the sessions' VPP counters; nil while VPP or its stats are unavailable.
+func (l *pppoeServerLink) counters() map[uint16]pppoesrv.Counters {
+	if l.stats == nil || l.current == nil {
+		return nil
+	}
+	g := l.current.Load()
+	if g == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cs, err := l.stats.InterfaceCounters(ctx)
+	if err != nil {
+		return nil
+	}
+	out := map[uint16]pppoesrv.Counters{}
+	for _, c := range cs {
+		if _, id, ok := vpprender.ParseSessionInterface(g.Name(c.Index)); ok {
+			out[id] = pppoesrv.Counters{In: c.RxBytes, Out: c.TxBytes}
+		}
+	}
+	return out
 }
 
 // engine is the render engine for the pipeline.
@@ -68,7 +110,7 @@ func (l *pppoeServerLink) engine() render.PPPoEServer {
 func (l *pppoeServerLink) sessions() []vpprender.PPPoEServerSession {
 	var out []vpprender.PPPoEServerSession
 	for _, s := range l.svc.Sessions() {
-		out = append(out, vpprender.PPPoEServerSession{ID: s.ID, MAC: s.MAC, Address: s.Address})
+		out = append(out, vpprender.PPPoEServerSession{ID: s.ID, MAC: s.MAC, Address: s.Address, Profile: s.Profile, Notice: s.Notice != ""})
 	}
 	return out
 }
@@ -96,6 +138,9 @@ func (l *pppoeServerLink) tapCreated(log *slog.Logger, renderers bool) {
 // two seconds; revocations (user disabled, expired, password changed) end sessions at the same
 // pace.
 func (l *pppoeServerLink) run(ctx context.Context, log *slog.Logger, r *vpprender.Renderer, logins *radius.Table, bus *events.Bus) {
+	l.bus = bus
+	go l.svc.ServeNotice(ctx)
+	go l.svc.SendAccounting(ctx)
 	go func() {
 		backoff := time.Second
 		for ctx.Err() == nil {
@@ -129,7 +174,9 @@ func (l *pppoeServerLink) run(ctx context.Context, log *slog.Logger, r *vpprende
 		live := l.svc.Sessions()
 		m := map[netip.Addr]string{}
 		for _, s := range live {
-			m[s.Address] = s.User
+			if s.Notice == "" { // a session in notice mode reaches only the notice page
+				m[s.Address] = s.User
+			}
 		}
 		logins.SyncSource("pppoe", m)
 		rctx, cancel := context.WithTimeout(ctx, 50*time.Second)
@@ -161,10 +208,46 @@ func (l *pppoeServerLink) Status() api.PPPoEServerStatus {
 	}
 	for _, s := range l.svc.Sessions() {
 		st.Sessions = append(st.Sessions, api.PPPoEServerSession{Interface: s.Interface, User: s.User, MAC: s.MAC, Address: s.Address.String(),
-			Profile: s.Profile, SessionID: s.ID, Since: s.Since})
+			Profile: s.Profile, SessionID: s.ID, Since: s.Since, Notice: s.Notice})
 	}
 	sort.Slice(st.Sessions, func(i, j int) bool { return st.Sessions[i].User < st.Sessions[j].User })
 	return st
+}
+
+// Usage implements api.PPPoEServerControl.
+func (l *pppoeServerLink) Usage() []api.PPPoEUsage {
+	out := []api.PPPoEUsage{}
+	for _, u := range l.svc.UsageReport() {
+		r := api.PPPoEUsage{User: u.User, Profile: u.Profile, Current: u.Current, Notice: u.Notice, Online: u.Online,
+			Day: u.Day, DayBytes: u.DayBytes, DaySeconds: u.DaySeconds, Month: u.Month, MonthBytes: u.MonthBytes, MonthSeconds: u.MonthSeconds}
+		if q := u.Quota; q != nil {
+			r.DailyMB, r.MonthlyMB, r.DailyMinutes, r.MonthlyMinutes = q.DailyMB, q.MonthlyMB, q.DailyMinutes, q.MonthlyMinutes
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// Accounting implements api.PPPoEServerControl.
+func (l *pppoeServerLink) Accounting(from, to time.Time, user string) ([]api.PPPoEAccountingRecord, error) {
+	rs, err := l.svc.Records(from, to, user)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.PPPoEAccountingRecord, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, api.PPPoEAccountingRecord(r))
+	}
+	return out, nil
+}
+
+// AccountingCSV implements api.PPPoEServerControl.
+func (l *pppoeServerLink) AccountingCSV(from, to time.Time, user string) ([]byte, error) {
+	rs, err := l.svc.Records(from, to, user)
+	if err != nil {
+		return nil, err
+	}
+	return pppoesrv.CSV(rs), nil
 }
 
 // Disconnect implements api.PPPoEServerControl.

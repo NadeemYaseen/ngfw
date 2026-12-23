@@ -54,12 +54,53 @@ type PPPoEServerSession struct {
 	ID      uint16
 	MAC     string
 	Address netip.Addr
+	// Profile is the user's profile now (another when over quota, ADR-0093 §3); Notice puts the
+	// session in notice mode (§4).
+	Profile string
+	Notice  bool
+}
+
+// noticeTag names the ACL pair of sessions in notice mode.
+func noticeTag(server string, out bool) string {
+	if out {
+		return outTag(server + "!notice")
+	}
+	return inTag(server + "!notice")
+}
+
+// noticeACLs let a session in notice mode reach only the notice address: DNS, HTTP and ICMP
+// (ADR-0093 §4). Stateless: what comes back is from the notice address.
+func noticeACLs(notice netip.Addr) (in, out []ACLRule) {
+	n, any, all := netip.PrefixFrom(notice, 32), netip.MustParsePrefix("0.0.0.0/0"), AnyPort
+	in = []ACLRule{
+		{Action: ACLPermit, Src: any, Dst: n, Proto: 17, SrcPort: all, DstPort: PortRange{53, 53}},
+		{Action: ACLPermit, Src: any, Dst: n, Proto: 6, SrcPort: all, DstPort: PortRange{53, 53}},
+		{Action: ACLPermit, Src: any, Dst: n, Proto: 6, SrcPort: all, DstPort: PortRange{80, 80}},
+		{Action: ACLPermit, Src: any, Dst: n, Proto: 1, SrcPort: PortRange{0, 255}, DstPort: PortRange{0, 255}},
+		{Action: ACLDeny, Src: any, Dst: any, SrcPort: all, DstPort: all},
+	}
+	out = []ACLRule{
+		{Action: ACLPermit, Src: n, Dst: any, SrcPort: all, DstPort: all},
+		{Action: ACLDeny, Src: any, Dst: any, SrcPort: all, DstPort: all},
+	}
+	return in, out
 }
 
 // SessionInterface names a server session's VPP interface, <server>:<session id>: a name the
 // configuration cannot give an interface.
 func SessionInterface(server string, id uint16) string {
 	return server + sessionNameSuffix + strconv.Itoa(int(id))
+}
+
+// ParseSessionInterface splits a server session's interface name into the server and the
+// PPPoE session ID.
+func ParseSessionInterface(name string) (server string, id uint16, ok bool) {
+	server, n, found := strings.Cut(name, sessionNameSuffix)
+	v, err := strconv.ParseUint(n, 10, 16)
+	if !found || err != nil || v == 0 || server == "" {
+		return "", 0, false
+	}
+	return server, uint16(v), true
 }
 
 // isServerSession says whether an owned interface name is a PPPoE server session's.
@@ -93,8 +134,14 @@ func compilePPPoEServer(cfg *appconfig.Config, st *State) appconfig.Problems {
 	}
 	slices.Sort(ctl.Interfaces)
 	mtu := uint32(s.SessionMTU())
-	st.Interfaces[s.Name] = Interface{Name: s.Name, Kind: KindLoopback, Up: true, MTU: mtu, LCP: true,
-		Addresses: []netip.Prefix{netip.PrefixFrom(addr, 32)}}
+	addrs := []netip.Prefix{netip.PrefixFrom(addr, 32)}
+	if n, err := netip.ParseAddr(s.NoticeAddress); err == nil && n.Is4() && n != addr {
+		// The notice page's address (ADR-0093 §4), and the ACLs of sessions in notice mode.
+		addrs = append(addrs, netip.PrefixFrom(n, 32))
+		in, out := noticeACLs(n)
+		st.ACLs[noticeTag(s.Name, false)], st.ACLs[noticeTag(s.Name, true)] = in, out
+	}
+	st.Interfaces[s.Name] = Interface{Name: s.Name, Kind: KindLoopback, Up: true, MTU: mtu, LCP: true, Addresses: addrs}
 	for _, p := range s.Profiles {
 		pool, err := netip.ParsePrefix(p.Pool)
 		if err != nil {
@@ -111,16 +158,16 @@ func compilePPPoEServer(cfg *appconfig.Config, st *State) appconfig.Problems {
 
 // compilePPPoEServerSessions adds the live sessions, last: each takes the anchor's ACLs, zone
 // and features (ADR-0092 §5), so a subscriber costs no ACL of its own.
-func compilePPPoEServerSessions(cfg *appconfig.Config, st *State, sessions func() []PPPoEServerSession) {
+func compilePPPoEServerSessions(cfg *appconfig.Config, st *State, sessions []PPPoEServerSession) {
 	s := cfg.Network.PPPoEServer
-	if s == nil || s.Disabled || sessions == nil {
+	if s == nil || s.Disabled {
 		return
 	}
 	anchor, ok := st.Interfaces[s.Name]
 	if !ok {
 		return
 	}
-	for _, x := range sessions() {
+	for _, x := range sessions {
 		if x.ID == 0 || !x.Address.Is4() || x.MAC == "" {
 			continue
 		}
@@ -128,6 +175,15 @@ func compilePPPoEServerSessions(cfg *appconfig.Config, st *State, sessions func(
 		st.Interfaces[n] = Interface{Name: n, Kind: KindPPPoE, Up: true, MTU: anchor.MTU, MSS: uint16(anchor.MTU) - pppoeMSSGap,
 			PPPoEID: x.ID, PeerMAC: strings.ToLower(x.MAC), Peer: x.Address, Unnumbered: s.Name, Punt: s.Name,
 			InACL: anchor.InACL, OutACL: anchor.OutACL, Table: anchor.Table}
+		if x.Notice {
+			// Notice mode: only the notice page; no zone, features or queue of the anchor.
+			if _, ok := st.ACLs[noticeTag(s.Name, false)]; ok {
+				i := st.Interfaces[n]
+				i.InACL, i.OutACL = noticeTag(s.Name, false), noticeTag(s.Name, true)
+				st.Interfaces[n] = i
+				continue
+			}
+		}
 		inherit(st, s.Name, n)
 	}
 }

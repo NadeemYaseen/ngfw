@@ -47,24 +47,38 @@ type QueueTarget struct {
 
 // pppoeProfileQueues are the PPPoE server profiles with rates, as queues over their pools: each
 // subscriber address gets the profile's rates (per client). A policy queue on a narrower prefix
-// (a subscriber's address) wins, by longest prefix.
-func pppoeProfileQueues(cfg *appconfig.Config) []QueueTarget {
+// (a subscriber's address) wins, by longest prefix. A subscriber moved to another profile
+// (over quota, ADR-0093 §3) is a user entry of that profile's queue, which overrides the pool;
+// so a profile users move to has a queue even without rates (then unlimited).
+func pppoeProfileQueues(cfg *appconfig.Config, subscribers []PPPoEServerSession) []QueueTarget {
 	s := cfg.Network.PPPoEServer
 	if s == nil || s.Disabled {
 		return nil
 	}
+	target := map[string]bool{}
+	for _, p := range s.Profiles {
+		if p.OverQuotaProfile != "" {
+			target[p.OverQuotaProfile] = true
+		}
+	}
 	var out []QueueTarget
 	for _, p := range s.Profiles {
 		pool, err := netip.ParsePrefix(p.Pool)
-		if err != nil || (p.DownloadKbps == 0 && p.UploadKbps == 0) {
+		if err != nil || (p.DownloadKbps == 0 && p.UploadKbps == 0 && !target[p.Name]) {
 			continue
+		}
+		var moved []netip.Prefix
+		for _, x := range subscribers {
+			if x.Profile == p.Name && x.Address.Is4() && !pool.Contains(x.Address) {
+				moved = append(moved, netip.PrefixFrom(x.Address, 32))
+			}
 		}
 		c := QoSClass{Name: "pppoe " + p.Name, Per: QoSPerClient, DSCP: NoDSCP, Priority: NoPriority, Capture: NoCapture,
 			UpKbps: p.UploadKbps, DownKbps: p.DownloadKbps}
 		if len(c.Name) > 63 {
 			c.Name = c.Name[:63]
 		}
-		out = append(out, QueueTarget{Name: "pppoe:" + p.Name, Static: []netip.Prefix{pool.Masked()}, Class: &c})
+		out = append(out, QueueTarget{Name: "pppoe:" + p.Name, Static: []netip.Prefix{pool.Masked()}, Users: moved, Class: &c})
 	}
 	return out
 }

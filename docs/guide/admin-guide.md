@@ -675,8 +675,35 @@ is free.
 **PPPoE sessions** lists who is dialled in, with their address, client MAC, profile and since
 when. **Disconnect** ends a session; the user can dial in again, so disable the user to keep them
 out. Disabling, expiring or deleting a user, or changing their password, ends their session
-within seconds. A user who dials in again ends their previous session. A session whose client
-stops answering ends after 30 seconds.
+within seconds (an expired user with a notice page set redials into it, see below). A user who
+dials in again ends their previous session. A session whose client stops answering ends after
+30 seconds.
+
+**Quotas.** A profile can limit its users' **daily and monthly traffic** (in MB of 1,000,000
+bytes, download and upload together) and **daily and monthly online minutes**. Days and months
+follow the appliance's time zone (`TIMEZONE` at install, `system.timezone`). **When a quota is reached** the user either
+moves to another, usually slower, profile without losing their session or connections, or is
+**blocked**. Both last until the day or month the quota counts ends; then the user is back on
+their own profile. **Subscriber usage** on Network › Interfaces shows each user's traffic and
+minutes today and this month against their quota, and whether they are online.
+
+**Notice page.** Set a **Notice page address** in the server settings (an address outside the
+pools, for example `100.64.255.2`) and a **message**, such as how to renew. Users who are expired,
+or blocked by a quota, can then still dial in, but reach only this page: every name they look up
+leads to it, so the first web page they open (and the "sign in to network" prompt of phones and
+laptops) explains why they have no service, with your message. Secure (https) sites show a
+browser error instead; open any plain http site. Without a notice page address these users are
+refused at login. When the reason is gone (a new day or month, a new expiry date, another
+profile), the session ends and the router dials back into normal service.
+
+**Accounting.** Every session writes a record when it starts, every 5 minutes while it lasts
+(**Accounting interim**), and when it ends, with the user, address, MAC, profile, duration,
+traffic and why it ended. Records are kept 13 months; **Export accounting (CSV)** downloads the
+current and the previous month, and the API (`GET /api/v1/network/pppoe-server/accounting`) takes
+any period. To also send them to your billing system, add up to two **accounting servers**
+(standard RADIUS accounting, port 1813 by default) with the shared secret as a secret reference.
+Turn on **Subscribers** in System › Notifications to be mailed when a user reaches a quota or is
+blocked.
 
 Changing the server settings restarts the server and ends every session (subscribers redial);
 editing users and profiles does not. Not yet supported: IPv6 for subscribers, compression and

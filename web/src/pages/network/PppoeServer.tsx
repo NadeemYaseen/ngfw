@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api } from '../../api/client'
+import { api, saveBlob } from '../../api/client'
 import { compact, ptr } from '../../api/appconfig'
 import type {
+  AccountingServer,
   ApplianceConfig,
   Network,
   PatchOp,
   PPPoEProfile,
+  PPPoEQuota,
   PPPoEServer,
 } from '../../api/appconfig'
 import { secrets } from '../../api/endpoints'
@@ -40,8 +42,47 @@ interface ServerStatus {
     profile: string
     session_id: number
     since: string
+    notice?: Notice
   }>
   errors?: Record<string, string>
+}
+
+type Notice = 'expired' | 'quota-daily' | 'quota-monthly'
+
+/** GET /api/v1/network/pppoe-server/usage (ADR-0093). */
+export interface UsageRow {
+  user: string
+  profile: string
+  current: string
+  notice?: Notice
+  online: boolean
+  daily_mb?: number
+  monthly_mb?: number
+  daily_minutes?: number
+  monthly_minutes?: number
+  day: string
+  day_bytes: number
+  day_seconds: number
+  month: string
+  month_bytes: number
+  month_seconds: number
+}
+
+const NOTICE_LABEL = {
+  expired: 'pppoes.noticeExpired',
+  'quota-daily': 'pppoes.noticeDaily',
+  'quota-monthly': 'pppoes.noticeMonthly',
+} as const
+
+/** Megabytes of 10^6 bytes, as the quotas count. */
+function mb(bytes: number): string {
+  const v = bytes / 1e6
+  return v >= 100 ? String(Math.round(v)) : v.toFixed(1)
+}
+
+/** "used / limit" of a quota, or just the use. */
+function used(n: string, limit?: number): string {
+  return limit ? `${n} / ${limit}` : n
 }
 
 const NAME = /^[a-zA-Z][a-zA-Z0-9_-]{0,11}$/
@@ -223,7 +264,17 @@ export function PPPoEServerCard({
       accessor: (r) => r.mac,
       cell: (r) => <span className="mono">{r.mac}</span>,
     },
-    { id: 'profile', header: t('pppoes.profile'), accessor: (r) => r.profile },
+    {
+      id: 'profile',
+      header: t('pppoes.profile'),
+      accessor: (r) => r.profile,
+      cell: (r) => (
+        <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+          <span>{r.profile}</span>
+          {r.notice && <Badge tone="warning">{t(NOTICE_LABEL[r.notice])}</Badge>}
+        </span>
+      ),
+    },
     {
       id: 'since',
       header: t('pppoes.since'),
@@ -321,6 +372,7 @@ export function PPPoEServerCard({
           />
         )}
       </Card>
+      {srv.profiles.some((p) => p.quota) && <UsageCard />}
       <Card
         title={t('pppoes.sessions', { n: String(live.data?.sessions.length ?? 0) })}
         subtitle={t('pppoes.sessionsSub')}
@@ -336,6 +388,95 @@ export function PPPoEServerCard({
         />
       </Card>
     </>
+  )
+}
+
+/** Each subscriber's usage against the quota, with the accounting export (ADR-0093). */
+function UsageCard() {
+  const [exportErr, setExportErr] = useState<string | null>(null)
+  const usage = useQuery({
+    queryKey: ['network', 'pppoe-server', 'usage'],
+    queryFn: () => api<{ users: UsageRow[] }>('/api/v1/network/pppoe-server/usage'),
+    refetchInterval: 30_000,
+    retry: false,
+  })
+  const exportCSV = async () => {
+    setExportErr(null)
+    const to = new Date()
+    const from = new Date(to.getFullYear(), to.getMonth() - 1, 1)
+    try {
+      const { blob, name } = await secrets.pppoeServerAccountingCSV(
+        from.toISOString(),
+        to.toISOString(),
+      )
+      saveBlob(blob, name)
+    } catch (e) {
+      setExportErr(errorMessage(e))
+    }
+  }
+  const cols: Column<UsageRow>[] = [
+    { id: 'user', header: t('pppoes.user'), accessor: (r) => r.user },
+    {
+      id: 'profile',
+      header: t('pppoes.profile'),
+      accessor: (r) => r.current,
+      cell: (r) => (
+        <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+          <span>
+            {r.current === r.profile
+              ? r.profile
+              : t('pppoes.movedTo', { from: r.profile, to: r.current })}
+          </span>
+          {r.notice && <Badge tone="warning">{t(NOTICE_LABEL[r.notice])}</Badge>}
+          {r.online && <Badge tone="success">{t('pppoes.online')}</Badge>}
+        </span>
+      ),
+    },
+    {
+      id: 'day',
+      header: t('pppoes.todayMB'),
+      accessor: (r) => r.day_bytes,
+      cell: (r) => used(mb(r.day_bytes), r.daily_mb),
+    },
+    {
+      id: 'month',
+      header: t('pppoes.monthMB'),
+      accessor: (r) => r.month_bytes,
+      cell: (r) => used(mb(r.month_bytes), r.monthly_mb),
+    },
+    {
+      id: 'dayMin',
+      header: t('pppoes.todayMin'),
+      accessor: (r) => r.day_seconds,
+      cell: (r) => used(String(Math.floor(r.day_seconds / 60)), r.daily_minutes),
+    },
+    {
+      id: 'monthMin',
+      header: t('pppoes.monthMin'),
+      accessor: (r) => r.month_seconds,
+      cell: (r) => used(String(Math.floor(r.month_seconds / 60)), r.monthly_minutes),
+    },
+  ]
+  return (
+    <Card
+      title={t('pppoes.usage')}
+      subtitle={t('pppoes.usageSub')}
+      actions={
+        <Button size="sm" onClick={() => void exportCSV()}>
+          {t('pppoes.exportCsv')}
+        </Button>
+      }
+    >
+      {exportErr && <Alert tone="danger">{exportErr}</Alert>}
+      <DataTable
+        columns={cols}
+        rows={usage.data?.users ?? []}
+        rowKey={(r) => r.user}
+        caption={t('pppoes.usage')}
+        loading={usage.isLoading}
+        emptyMessage={t('pppoes.noUsage')}
+      />
+    </Card>
   )
 }
 
@@ -364,6 +505,10 @@ function ServerDialog({
   const [def, setDef] = useState(srv?.default_profile ?? 'default')
   const [pool, setPool] = useState('')
   const [disabled, setDisabled] = useState(!!srv?.disabled)
+  const [notice, setNotice] = useState(srv?.notice_address ?? '')
+  const [noticeMsg, setNoticeMsg] = useState(srv?.notice_message ?? '')
+  const [interim, setInterim] = useState(srv?.interim_minutes ? String(srv.interim_minutes) : '')
+  const [acct, setAcct] = useState<AccountingServer[]>(srv?.accounting_servers ?? [])
   const { save, busy, error } = useSave(onClose)
 
   const nameBad = !NAME.test(name)
@@ -376,7 +521,25 @@ function ServerDialog({
   // A new server starts with its default profile: a name and a pool.
   const poolBad = !srv && (!poolOk(pool) || (!addrBad && inPrefix(address, pool)))
   const defBad = !PROFILE.test(def)
+  const noticeBad =
+    notice !== '' &&
+    (v4(notice) === null ||
+      notice === address ||
+      (srv?.profiles ?? [{ pool }]).some((p) => poolOk(p.pool) && inPrefix(notice, p.pool)))
+  const interimN = Number(interim)
+  const interimBad =
+    interim !== '' && (!Number.isInteger(interimN) || interimN < 1 || interimN > 60)
+  const acctBad = (a: AccountingServer) =>
+    v4(a.address) === null ||
+    !a.secret.startsWith('secret://') ||
+    (a.port !== undefined && (!Number.isInteger(a.port) || a.port < 1 || a.port > 65535))
+  const setAcctAt = (i: number, a: Partial<AccountingServer>) =>
+    setAcct(acct.map((x, j) => (j === i ? { ...x, ...a } : x)))
   const invalid =
+    noticeBad ||
+    interimBad ||
+    noticeMsg.length > 500 ||
+    acct.some(acctBad) ||
     nameBad ||
     dup ||
     addrBad ||
@@ -407,6 +570,10 @@ function ServerDialog({
       directory_groups: groups,
       profiles: srv?.profiles ?? [{ name: def, pool }],
       default_profile: def,
+      notice_address: notice || undefined,
+      notice_message: noticeMsg.trim() || undefined,
+      interim_minutes: interim ? interimN : undefined,
+      accounting_servers: acct.length ? acct : undefined,
     })
     save(
       srv
@@ -539,6 +706,77 @@ function ServerDialog({
             error={maxBad ? t('pppoes.maxBad') : undefined}
           />
         </div>
+        <div className="gc-form__row">
+          <Input
+            label={t('pppoes.noticeAddress')}
+            hint={t('pppoes.noticeAddressHint')}
+            value={notice}
+            placeholder="100.64.255.2"
+            onChange={(e) => setNotice(e.target.value.trim())}
+            error={noticeBad ? t('pppoes.noticeAddressBad') : undefined}
+          />
+          <Input
+            label={t('pppoes.interim')}
+            hint={t('pppoes.interimHint')}
+            inputMode="numeric"
+            value={interim}
+            placeholder="5"
+            onChange={(e) => setInterim(e.target.value.trim())}
+            error={interimBad ? t('pppoes.interimBad') : undefined}
+          />
+        </div>
+        <Input
+          label={t('pppoes.noticeMessage')}
+          hint={t('pppoes.noticeMessageHint')}
+          value={noticeMsg}
+          maxLength={500}
+          onChange={(e) => setNoticeMsg(e.target.value)}
+        />
+        {acct.map((a, i) => (
+          <div className="gc-form__row" key={i}>
+            <Input
+              label={t('pppoes.acctServer', { n: String(i + 1) })}
+              value={a.address}
+              placeholder="192.0.2.10"
+              onChange={(e) => setAcctAt(i, { address: e.target.value.trim() })}
+              error={a.address && v4(a.address) === null ? t('pppoes.addressBad') : undefined}
+            />
+            <Input
+              label={t('pppoes.acctPort')}
+              inputMode="numeric"
+              value={a.port ? String(a.port) : ''}
+              placeholder="1813"
+              onChange={(e) =>
+                setAcctAt(i, { port: e.target.value ? Number(e.target.value) : undefined })
+              }
+            />
+            <Input
+              label={t('pppoes.acctSecret')}
+              hint={t('pppoes.acctSecretHint')}
+              value={a.secret}
+              placeholder="secret://radius-acct"
+              onChange={(e) => setAcctAt(i, { secret: e.target.value.trim() })}
+              error={
+                a.secret && !a.secret.startsWith('secret://')
+                  ? t('pppoes.acctSecretBad')
+                  : undefined
+              }
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setAcct(acct.filter((_, j) => j !== i))}
+              aria-label={t('pppoes.acctRemove', { n: String(i + 1) })}
+            >
+              {t('common.delete')}
+            </Button>
+          </div>
+        ))}
+        {acct.length < 2 && (
+          <Button size="sm" onClick={() => setAcct([...acct, { address: '', secret: '' }])}>
+            {t('pppoes.acctAdd')}
+          </Button>
+        )}
         <Checkbox
           label={t('pppoes.disable')}
           checked={disabled}
@@ -566,6 +804,13 @@ function ProfileDialog({
   const [down, setDown] = useState(p?.download_kbps ? String(p.download_kbps) : '')
   const [up, setUp] = useState(p?.upload_kbps ? String(p.upload_kbps) : '')
   const [description, setDescription] = useState(p?.description ?? '')
+  const q = p?.quota
+  const num = (n?: number) => (n ? String(n) : '')
+  const [dayMB, setDayMB] = useState(num(q?.daily_mb))
+  const [monthMB, setMonthMB] = useState(num(q?.monthly_mb))
+  const [dayMin, setDayMin] = useState(num(q?.daily_minutes))
+  const [monthMin, setMonthMin] = useState(num(q?.monthly_minutes))
+  const [over, setOver] = useState(p?.over_quota_profile ?? '')
   const { save, busy, error } = useSave(onClose)
 
   const nameBad = !PROFILE.test(name)
@@ -577,7 +822,17 @@ function ProfileDialog({
     .filter(Boolean)
   const dnsBad = dnsList.length > 2 || dnsList.some((d) => v4(d) === null)
   const rateBad = (v: string) => v !== '' && !(Number.isInteger(Number(v)) && Number(v) > 0)
-  const invalid = nameBad || dup || poolBad || dnsBad || rateBad(down) || rateBad(up)
+  const quotaBad = [dayMB, monthMB, dayMin, monthMin].some(rateBad)
+  const invalid = nameBad || dup || poolBad || dnsBad || rateBad(down) || rateBad(up) || quotaBad
+  const quota: PPPoEQuota | undefined =
+    dayMB || monthMB || dayMin || monthMin
+      ? compact({
+          daily_mb: dayMB ? Number(dayMB) : undefined,
+          monthly_mb: monthMB ? Number(monthMB) : undefined,
+          daily_minutes: dayMin ? Number(dayMin) : undefined,
+          monthly_minutes: monthMin ? Number(monthMin) : undefined,
+        })
+      : undefined
 
   const submit = () => {
     const value: PPPoEProfile = compact({
@@ -587,6 +842,8 @@ function ProfileDialog({
       download_kbps: down ? Number(down) : undefined,
       upload_kbps: up ? Number(up) : undefined,
       description: description.trim() || undefined,
+      quota,
+      over_quota_profile: quota && over ? over : undefined,
     })
     const ops: PatchOp[] = current
       ? [
@@ -682,6 +939,53 @@ function ProfileDialog({
           onChange={(e) => setDescription(e.target.value)}
           maxLength={128}
         />
+        <p className="gc-note">{t('pppoes.quotaNote')}</p>
+        <div className="gc-form__row">
+          <Input
+            label={t('pppoes.dailyMB')}
+            inputMode="numeric"
+            value={dayMB}
+            onChange={(e) => setDayMB(e.target.value.trim())}
+            error={rateBad(dayMB) ? t('pppoes.rateBad') : undefined}
+          />
+          <Input
+            label={t('pppoes.monthlyMB')}
+            inputMode="numeric"
+            value={monthMB}
+            onChange={(e) => setMonthMB(e.target.value.trim())}
+            error={rateBad(monthMB) ? t('pppoes.rateBad') : undefined}
+          />
+        </div>
+        <div className="gc-form__row">
+          <Input
+            label={t('pppoes.dailyMinutes')}
+            inputMode="numeric"
+            value={dayMin}
+            onChange={(e) => setDayMin(e.target.value.trim())}
+            error={rateBad(dayMin) ? t('pppoes.rateBad') : undefined}
+          />
+          <Input
+            label={t('pppoes.monthlyMinutes')}
+            inputMode="numeric"
+            value={monthMin}
+            onChange={(e) => setMonthMin(e.target.value.trim())}
+            error={rateBad(monthMin) ? t('pppoes.rateBad') : undefined}
+          />
+        </div>
+        {quota && (
+          <Select
+            label={t('pppoes.overQuota')}
+            hint={t('pppoes.overQuotaHint')}
+            value={over}
+            onChange={(e) => setOver(e.target.value)}
+            options={[
+              { value: '', label: t('pppoes.overQuotaBlock') },
+              ...srv.profiles
+                .filter((x) => x.name !== name)
+                .map((x) => ({ value: x.name, label: x.name })),
+            ]}
+          />
+        )}
       </div>
     </Dialog>
   )

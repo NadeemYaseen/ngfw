@@ -153,3 +153,34 @@ ip netns exec ` + dp + ` nft -f ` + file); err != nil {
 		t.Errorf("drops not counted: %s", o)
 	}
 }
+
+// TestPPPoEServerExposure: subscribers reach the notice page and, when the resolver listens on
+// the server's anchor, its DNS from their pools (ADR-0092, ADR-0093).
+func TestPPPoEServerExposure(t *testing.T) {
+	cfg := example(t)
+	cfg.Network.PPPoEServer = &appconfig.PPPoEServer{Name: "subs", Interfaces: []string{"bond0.20"}, Address: "100.64.255.1", NoticeAddress: "100.64.255.2",
+		DirectoryGroups: []string{"*"}, DefaultProfile: "home", Profiles: []appconfig.PPPoEProfile{{Name: "home", Pool: "100.64.0.0/20"}}}
+	cfg.Network.DNS.Resolver.ListenInterfaces = append(cfg.Network.DNS.Resolver.ListenInterfaces, "subs")
+	ctx := &Context{Config: cfg, Net: NewNetInfo(cfg)}
+	out, err := dpFilter().Render(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out.Files[0].Content)
+	for _, want := range []string{
+		`iifname { "subs" } meta l4proto { tcp, udp } th dport { 53 } accept comment "pppoe-notice-dns"`,
+		`iifname { "subs" } tcp dport { 80 } accept comment "pppoe-notice-http"`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %q in\n%s", want, s)
+		}
+	}
+	u, err := Unbound{}.Render(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := string(u.Files[0].Content)
+	if !strings.Contains(conf, "interface: 100.64.255.1\n") || !strings.Contains(conf, "access-control: 100.64.0.0/20 allow") || strings.Contains(conf, "100.64.255.2") {
+		t.Errorf("resolver on the anchor:\n%s", conf)
+	}
+}

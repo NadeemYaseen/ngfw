@@ -185,6 +185,30 @@ export interface PPPoEServer {
   directory_groups: string[]
   profiles: PPPoEProfile[]
   default_profile: string
+  /** IPv4 address of the notice page for expired and over-quota users (ADR-0093);
+   *  empty: they are refused */
+  notice_address?: string
+  notice_message?: string
+  /** accounting interim records every N minutes, 1..60, default 5 */
+  interim_minutes?: number
+  /** external RADIUS accounting servers (RFC 2866), at most two */
+  accounting_servers?: AccountingServer[]
+}
+
+export interface AccountingServer {
+  address: string
+  /** default 1813 */
+  port?: number
+  /** secret:// reference */
+  secret: string
+}
+
+/** A profile's quota; megabytes are 10^6 bytes, both directions; 0 or absent: no limit. */
+export interface PPPoEQuota {
+  daily_mb?: number
+  monthly_mb?: number
+  daily_minutes?: number
+  monthly_minutes?: number
 }
 
 export interface PPPoEProfile {
@@ -196,6 +220,9 @@ export interface PPPoEProfile {
   download_kbps?: number
   upload_kbps?: number
   description?: string
+  quota?: PPPoEQuota
+  /** profile a user moves to when a quota is reached; empty: blocked (notice mode) */
+  over_quota_profile?: string
 }
 
 /** network.shapers[]: upload and download shaped below the line rate, with priority classes

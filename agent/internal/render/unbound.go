@@ -83,6 +83,15 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 				aclOrder = append(aclOrder, m)
 			}
 		}
+		// The PPPoE server's subscribers come from its pools, not the anchor's /32.
+		if s := c.Config.Network.PPPoEServer; s != nil && s.Name == iface {
+			for _, pr := range s.Profiles {
+				if m, err := netip.ParsePrefix(pr.Pool); err == nil && !acl[m.Masked()] {
+					acl[m.Masked()] = true
+					aclOrder = append(aclOrder, m.Masked())
+				}
+			}
+		}
 	}
 	for _, a := range listenOrder {
 		w("  interface: %s", a)

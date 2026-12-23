@@ -16,6 +16,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/pppoesrv"
 	"github.com/gencore/ngfw/agent/internal/render"
+	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
 )
@@ -25,7 +26,10 @@ import (
 // agent's RADIUS service in the container's data-plane namespace, and the sessions in VPP.
 // Subscribers dial from test host h1 behind eth1 with pppd (CHAP, then MS-CHAPv2), reach h2
 // behind eth2 masqueraded, reach the appliance and are reached by it; then an operator
-// disconnect and a disabled user end sessions. It needs GENCORE_VPP_SOCKET and
+// disconnect and a disabled user end sessions. Then subscriber management (DP-21, ADR-0093):
+// traffic over a daily quota moves alice to a slower profile in her session; without the
+// slower profile she redials into notice mode, where every name resolves to the notice page and
+// nothing else is reached; accounting records the sessions. It needs GENCORE_VPP_SOCKET and
 // GENCORE_VPP_CONTAINER and a VPP whose pppoe plugin carries patches 0002 and 0009
 // (GC_VPP_PLUGIN_OVERRIDES before the CI build has them).
 func TestLivePPPoEServer(t *testing.T) {
@@ -92,8 +96,25 @@ func TestLivePPPoEServer(t *testing.T) {
 	}
 	passwords := map[string]string{"secret://u-alice": "alice's pw", "secret://u-bob": "b0b"}
 
+	// The sessions' counters, as the agent reads them (ADR-0093 §2).
+	stats := vppconn.NewStats(filepath.Join(filepath.Dir(os.Getenv("GENCORE_VPP_SOCKET")), "stats.sock"))
+	t.Cleanup(stats.Close)
+	counters := func() map[uint16]pppoesrv.Counters {
+		cs, err := stats.InterfaceCounters(ctx)
+		if err != nil {
+			return nil
+		}
+		out := map[uint16]pppoesrv.Counters{}
+		for _, c := range cs {
+			if _, id, ok := ParseSessionInterface(vpp.Name(c.Index)); ok {
+				out[id] = pppoesrv.Counters{In: c.RxBytes, Out: c.TxBytes}
+			}
+		}
+		return out
+	}
+
 	// The agent's RADIUS service, in the container's data-plane namespace.
-	svc := pppoesrv.New(pppoesrv.Options{Config: running,
+	svc := pppoesrv.New(pppoesrv.Options{Config: running, Counters: counters, StateDir: t.TempDir(),
 		Secret: func(ref string) (string, error) { return passwords[ref], nil },
 		Netns:  root + "/run/netns/dataplane", Dir: root + pppoesrv.DefaultDir,
 		Probe: pppoe.NetnsProbe{Path: root + "/run/netns/dataplane"},
@@ -103,11 +124,12 @@ func TestLivePPPoEServer(t *testing.T) {
 	t.Cleanup(stop)
 	served := make(chan error, 1)
 	go func() { served <- svc.Serve(sctx) }()
+	go svc.ServeNotice(sctx)
 
 	sessions := func() []PPPoEServerSession {
 		var out []PPPoEServerSession
 		for _, s := range svc.Sessions() {
-			out = append(out, PPPoEServerSession{ID: s.ID, MAC: s.MAC, Address: s.Address})
+			out = append(out, PPPoEServerSession{ID: s.ID, MAC: s.MAC, Address: s.Address, Profile: s.Profile, Notice: s.Notice != ""})
 		}
 		return out
 	}
@@ -287,5 +309,101 @@ func TestLivePPPoEServer(t *testing.T) {
 	}
 	if l, _ := sh("cat /tmp/pppd-sub.log"); !strings.Contains(l, "failed") {
 		t.Logf("client log:\n%s", l)
+	}
+
+	// Subscriber management (DP-21): a 1 MB daily quota on home, over it the slow profile.
+	must("pkill -x pppd; true")
+	wait("before quotas", func(m map[string]pppoesrv.Session) bool { return len(m) == 0 })
+	setServer := func(f func(*appconfig.PPPoEServer)) {
+		t.Helper()
+		mu.Lock()
+		next := *cfg
+		srv := *cfg.Network.PPPoEServer
+		srv.Profiles = append([]appconfig.PPPoEProfile(nil), srv.Profiles...)
+		f(&srv)
+		next.Network.PPPoEServer = &srv
+		cfg = &next
+		mu.Unlock()
+		if err := r.Apply(ctx, running(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setServer(func(s *appconfig.PPPoEServer) {
+		s.NoticeAddress, s.NoticeMessage = "100.64.255.2", "Renew at the Gencore shop"
+		s.Profiles[0].Quota, s.Profiles[0].OverQuotaProfile = &appconfig.PPPoEQuota{DailyMB: 1}, "slow"
+		s.Profiles = append(s.Profiles, appconfig.PPPoEProfile{Name: "slow", Pool: "100.65.0.0/24", DownloadKbps: 2000, UploadKbps: 2000})
+	})
+	time.Sleep(time.Second)
+	dial("alice", "alice's pw", "refuse-pap")
+	s, _ = one(wait("quota dial", func(m map[string]pppoesrv.Session) bool { return len(m) == 1 }))
+	if s.Profile != "home" || s.Notice != "" {
+		t.Fatalf("before the quota: %+v", s)
+	}
+	// About 1.7 MB through the session.
+	must("ip netns exec h1 ping -q -c 600 -i 0.005 -s 1400 10.0.2.2 >/dev/null")
+	s, _ = one(wait("moved to slow", func(m map[string]pppoesrv.Session) bool {
+		x, _ := one(m)
+		return x.Profile == "slow"
+	}))
+	if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {
+		t.Fatalf("VPP drifted after the move: %v\n%s", err, plan(ops))
+	}
+	if !pingFrom("h1", "10.0.2.2") {
+		t.Error("the moved subscriber lost the internet")
+	}
+	u := svc.UsageReport()
+	t.Logf("usage after the move: %+v", u)
+	if len(u) == 0 || u[0].User != "alice" || u[0].DayBytes < 1_000_000 || u[0].Current != "slow" {
+		t.Errorf("usage %+v", u)
+	}
+
+	// Without the slower profile, alice must redial into notice mode.
+	setServer(func(s *appconfig.PPPoEServer) { s.Profiles[0].OverQuotaProfile = "" })
+	wait("ended for notice mode", func(m map[string]pppoesrv.Session) bool { return len(m) == 0 })
+	must("pkill -x pppd; true")
+	time.Sleep(time.Second)
+	dial("alice", "alice's pw", "refuse-pap")
+	s, _ = one(wait("notice dial", func(m map[string]pppoesrv.Session) bool {
+		x, _ := one(m)
+		return x.Notice != ""
+	}))
+	if s.Notice != pppoesrv.NoticeQuotaDaily {
+		t.Fatalf("notice session %+v", s)
+	}
+	if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {
+		t.Fatalf("VPP drifted in notice mode: %v\n%s", err, plan(ops))
+	}
+	if pingFrom("h1", "10.0.2.2") || tcp("h1", "10.0.2.2", "5001") {
+		t.Error("a subscriber in notice mode reached the internet")
+	}
+	// Any name resolves to the notice address, whose page says why (h1's resolver: the notice address).
+	must("mkdir -p /etc/netns/h1 && echo 'nameserver 100.64.255.2' > /etc/netns/h1/resolv.conf")
+	t.Cleanup(func() { _ = exec.Command("docker", "exec", ctr, "rm", "-f", "/etc/netns/h1/resolv.conf").Run() })
+	var page string
+	for range 10 { // the notice server binds once the address reached the namespace
+		if page, err = sh("ip netns exec h1 curl -s -m 3 http://www.example.com/"); err == nil && strings.Contains(page, "Renew") {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	if !strings.Contains(page, "used today") || !strings.Contains(page, "Renew at the Gencore shop") {
+		dump, _ := sh("ip -n dataplane -4 addr show subs; ip netns exec dataplane ss -lntup")
+		t.Errorf("notice page: %v %q\n%s", err, page, dump)
+	}
+
+	// The accounting records of alice's quota sessions.
+	must("pkill -x pppd; true")
+	wait("notice session ended", func(m map[string]pppoesrv.Session) bool { return len(m) == 0 })
+	rs, err := svc.Records(time.Now().Add(-time.Hour), time.Now().Add(time.Minute), "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, x := range rs {
+		kinds = append(kinds, x.Type+":"+x.Cause)
+	}
+	t.Logf("records %v", kinds)
+	if j := strings.Join(kinds, " "); !strings.Contains(j, "stop:quota") || !strings.HasSuffix(j, "start: stop:user-request") {
+		t.Errorf("records %v", kinds)
 	}
 }

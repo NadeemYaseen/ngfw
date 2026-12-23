@@ -50,6 +50,13 @@ func NewNetInfo(cfg *appconfig.Config) *NetInfo {
 			add(ra.Interface, appconfig.IPConfig{Addresses: []string{netip.PrefixFrom(p.Addr().Next(), p.Bits()).String()}})
 		}
 	}
+	// The PPPoE server's anchor holds the server address (DP-17, ADR-0092). Not the notice
+	// address: the agent's notice DNS owns port 53 there (ADR-0093 §4).
+	if s := cfg.Network.PPPoEServer; s != nil && !s.Disabled {
+		if a, err := netip.ParseAddr(s.Address); err == nil && a.Is4() {
+			add(s.Name, appconfig.IPConfig{Addresses: []string{netip.PrefixFrom(a, 32).String()}})
+		}
+	}
 	return n
 }
 
