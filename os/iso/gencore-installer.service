@@ -1,0 +1,18 @@
+# GencoreOS installer on the console (ADR-0086): VGA or serial, whichever is the last console= on
+# the kernel command line.
+[Unit]
+Description=GencoreOS installer
+DefaultDependencies=no
+After=basic.target systemd-udev-trigger.service systemd-udevd.service
+Wants=systemd-udev-trigger.service systemd-udevd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/gencore-installer
+StandardInput=tty-force
+StandardOutput=inherit
+StandardError=inherit
+TTYPath=/dev/console
+TTYReset=yes
+TTYVHangup=yes
+Environment=TERM=linux

@@ -28,6 +28,9 @@ touch /etc/selftest && r "ok /etc writable" || r "FAIL /etc not writable"
 touch /var/selftest && r "ok /var writable" || r "FAIL /var not writable"
 r "machine-id $(cat /etc/machine-id)"
 lsblk -no NAME,PARTLABEL,SIZE,FSTYPE | sed 's/^/SELFTEST disk /'
+# The management port's static configuration (ISO installer answers, ADR-0086).
+[ -f /etc/systemd/network/05-gencore-mgmt.network ] && sed -n 's/^Address=/SELFTEST mgmt static /p' /etc/systemd/network/05-gencore-mgmt.network
+ip -4 -o addr show scope global 2>/dev/null | awk '{print "SELFTEST addr " $2 " " $4}'
 if [ -e /usr/lib/systemd/system/gencore-firstboot.service ]; then
   # Product image (ADR-0063): first boot configured the machine and started the data plane.
   r "firstboot $(systemctl is-active gencore-firstboot) done=$([ -e /var/lib/gencore-os/firstboot.done ] && echo yes || echo no)"

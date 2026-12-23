@@ -9,5 +9,9 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       qemu-system-x86 ovmf python3 kmod cpio \
       grub-efi-amd64-bin grub-common rauc squashfs-tools qemu-utils fdisk openssl \
     && rm -rf /var/lib/apt/lists/*
+# The installer ISO (os/make-iso.sh, ADR-0086): xorriso writes the hybrid ISO, pigz compresses the
+# disk image. Build tools only; neither is in the image.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xorriso pigz \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /src/os/mkosi
 ENTRYPOINT ["mkosi"]

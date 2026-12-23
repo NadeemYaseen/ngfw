@@ -1,0 +1,24 @@
+# Unattended GencoreOS installation (ADR-0086): put this file on the media as gencore/auto.conf
+# (os/make-iso.sh --answers <file>). The installer then asks nothing. Keys left out take the
+# interactive defaults; the ports default to first boot's PCI order (management, WAN, LAN).
+# Values are KEY=value, or quoted with '...' or "..." (no $ expansion).
+
+# The disk: a device such as /dev/sda or /dev/nvme0n1, or first (the first disk of 16 GB or
+# more). ALL DATA ON IT IS ERASED.
+INSTALL_DISK=first
+# After the installation: reboot (default) or poweroff.
+INSTALL_DONE=reboot
+
+HOSTNAME_FW=gencore
+# Management port (stays with Linux: web UI, SSH): dhcp, or address/prefix with a gateway.
+#MGMT_PCI=0000:02:00.0
+MGMT_ADDRESS=dhcp
+#MGMT_GATEWAY=
+#WAN_PCI=0000:03:00.0
+WAN_ADDRESS=dhcp
+#WAN_GATEWAY=
+#LAN_PCI=0000:04:00.0
+LAN_ADDRESS=192.168.1.1/24
+DNS_SERVERS="1.1.1.1 9.9.9.9"
+# The web UI's admin password (12+ characters). Left out: the web UI asks on the first visit.
+#ADMIN_PASSWORD='...'

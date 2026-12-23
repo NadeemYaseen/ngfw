@@ -1,0 +1,7 @@
+# GencoreOS installer (ADR-0086): the media's GRUB starts the image's initrd with
+# rd.systemd.unit=gencore-installer.target, so it runs the installer instead of looking for a root.
+[Unit]
+Description=GencoreOS installer
+Requires=basic.target gencore-installer.service
+After=basic.target
+AllowIsolate=yes

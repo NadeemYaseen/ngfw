@@ -70,6 +70,20 @@ for pci in $data; do
   printf '# Gencore data port (first boot): owned by VPP.\n[Match]\nPath=pci-%s\n\n[Link]\nUnmanaged=yes\n' "$pci" \
     > "/etc/systemd/network/10-gencore-data-$pci.network"
 done
+# A static management address from the answers (the ISO installer, ADR-0086): a configuration of
+# its own, before the image's DHCP default (90-gencore-default.network).
+mgmt_pci=$(. "$conf"; echo "${MGMT_PCI:-}")
+mgmt_addr=$(. "$conf"; echo "${MGMT_ADDRESS:-dhcp}")
+if [ -n "$mgmt_pci" ] && [ "$mgmt_addr" != dhcp ]; then
+  {
+    echo "# Gencore management port (first boot, from the installer's answers)."
+    printf '[Match]\nPath=pci-%s\n\n[Network]\nAddress=%s\n' "$mgmt_pci" "$mgmt_addr"
+    gw=$(. "$conf"; echo "${MGMT_GATEWAY:-}")
+    [ -n "$gw" ] && echo "Gateway=$gw"
+    for d in $(. "$conf"; echo "${DNS_SERVERS:-}"); do echo "DNS=$d"; done
+  } > /etc/systemd/network/05-gencore-mgmt.network
+  log "management port $mgmt_pci: $mgmt_addr${gw:+ via $gw}"
+fi
 networkctl reload 2>/dev/null || true
 for pci in $data; do
   n=${ifname[$pci]:-}

@@ -14,13 +14,16 @@
 # --ab: updates and rollbacks (ADR-0081): install the bundle into slot B and boot it; leave B
 # unmarked and run the boot deadline, which must return to A; install again and break B, which
 # GRUB must give up after three attempts.
+# --iso: install from the installer ISO (os/make-iso.sh with --answers, unattended, and
+# INSTALL_DONE=poweroff) onto an empty 16 GB disk of the --product VM, then run the --product
+# boots from that disk: test-image.sh --iso <gencoreos-<version>.iso> [work dir]
 # --vmware: the OVA's hardware (paravirtual SCSI disk, VMXNET3 NICs) instead of virtio.
 # Runs QEMU from the build container (gencore-os-build), with KVM when /dev/kvm exists.
 set -euo pipefail
 mode=dev
 vmware=0
 case "${1:-}" in --vmware) vmware=1; shift ;; esac
-case "${1:-}" in --product) mode=product; shift ;; --ab) mode=ab; shift ;; esac
+case "${1:-}" in --product) mode=product; shift ;; --ab) mode=ab; shift ;; --iso) mode=iso; shift ;; esac
 vm="-m 2048 -smp 2 -nic user,model=virtio-net-pci"
 disk="-drive file=/w/disk.raw,format=raw,if=virtio"
 nic() { echo "-device pcie-root-port,id=rp$1,chassis=$1 -netdev user,id=n$1 -device virtio-net-pci,netdev=n$1,bus=rp$1,iommu_platform=on,ats=on"; }
@@ -31,7 +34,7 @@ if [ $vmware = 1 ]; then
   nic() { echo "-device pcie-root-port,id=rp$1,chassis=$1 -netdev user,id=n$1 -device vmxnet3,netdev=n$1,bus=rp$1"; }
   [ $mode = dev ] && vm="-m 2048 -smp 2 $(nic 1)"
 fi
-if [ $mode = product ]; then
+if [ $mode = product ] || [ $mode = iso ]; then
   # As the lab's appliance VM (tools/lab/domains/appliance.xml.tmpl): an Intel vIOMMU, and NICs
   # on PCIe root ports that translate their DMA through it (iommu_platform, ats), or DPDK's
   # virtio driver hangs.
@@ -44,7 +47,13 @@ if [ $mode = ab ]; then bundle=$(realpath "${2:?--ab needs the bundle}"); shift;
 work=$(realpath "${2:-$(dirname "$img")/test}")
 mkdir -p "$work"
 rm -f "$work"/boot*.log
-cp --sparse=always "$img" "$work/disk.raw"
+if [ $mode = iso ]; then
+  # An empty disk; the ISO is the CD.
+  rm -f "$work/disk.raw"
+  cp "$img" "$work/install.iso"
+else
+  cp --sparse=always "$img" "$work/disk.raw"
+fi
 truncate -s 16G "$work/disk.raw"
 rm -f "$work/vars.fd"
 kvm=(); [ -e /dev/kvm ] && kvm=(--device /dev/kvm)
@@ -123,6 +132,23 @@ if [ $mode = ab ]; then
   exit 0
 fi
 
+if [ $mode = iso ]; then
+  echo "== install from the ISO (unattended)"
+  extra="-drive file=/w/install.iso,media=cdrom,readonly=on"
+  power_on install
+  extra=
+  if grep -q '^INSTALLER done' "$work/install.log"; then
+    echo "  ok   installed ($(grep -o 'written and verified in [0-9a-z]*' "$work/install.log"))"
+  else
+    echo "install: no INSTALLER done; console log $work/install.log" >&2
+    tail -30 "$work/install.log" >&2
+    exit 1
+  fi
+  check install "Unattended installation" "answers from gencore/auto.conf"
+  check install "answers written for first boot" "answers left on the new ESP"
+  mode=product
+  iso=1
+fi
 echo "== boot 1"
 if [ $mode = product ]; then boot boot1 1; else boot boot1; fi
 check boot1 "SELFTEST ok /usr read-only" "root read-only"
@@ -144,6 +170,10 @@ if [ $mode = product ]; then
   check boot1 "SELFTEST cmdline .*isolcpus=" "isolation arguments applied by GRUB"
   check boot1 "SELFTEST cmdline .*intel_iommu=on iommu=pt" "IOMMU on from the slot's command line"
   check boot1 "SELFTEST boot-good by agent yes" "agent marked the slot good"
+fi
+if [ "${iso:-0}" = 1 ]; then
+  check boot1 "SELFTEST mgmt static 10.0.2.15/24" "static management address from the installer"
+  check boot1 "SELFTEST addr .* 10.0.2.15/24" "management port configured with it"
 fi
 id1=$(sed -n 's/^SELFTEST machine-id //p' "$work/boot1.log")
 echo "== boot 2"; boot boot2
