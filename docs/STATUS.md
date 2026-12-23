@@ -227,6 +227,55 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-23 (later) — OS-04 ISO installer, ClickHouse in the image, ENG-05 threat feeds (Claude)
+
+- **Commits before this entry** (none pushed yet):
+  - UI-04 drag-and-drop and bulk edit (8c7de36);
+  - OS-05 / ADR-0084: one hardware plan (7f87faf);
+  - AGT-08 / ADR-0085: update server mode (bd172cb);
+  - FW-07: packet crafter, TCP state only from a SYN (a4e6e39).
+- **Lab:** the fresh install of candidate `v0.0.2-83-gbd172cb` passed (installer, smoke test,
+  CPU isolation checks).
+- **OS-04 done (ADR-0086):** an ISO/USB installer.
+  - `gencore-installer` (static Go) runs in the image's own initrd, booted from a UEFI hybrid
+    ISO made with xorriso by `os/make-iso.sh`.
+  - It asks for the disk, host name, ports and addresses, and admin password; the operator
+    types `erase` to confirm. Alternatively it reads `gencore/auto.conf`, whose other
+    install.conf keys it passes to first boot.
+  - It writes the gzip image, skipping zero runs and checking the SHA-256, then leaves the
+    answers on the new ESP.
+  - First boot gives a static management address its own networkd file.
+  - `os/test-image.sh --iso` installs unattended in QEMU and then runs the product boots.
+- **Found by the ISO test, an old installer race:** `vppctl show interface | grep -q` under
+  `pipefail` failed when grep closed the pipe early, so the installer said "VPP has no port"
+  although VPP had it. This was the lab's "repair run". Fixed in install.sh.
+- **ADR-0087: ClickHouse in the image.**
+  - The packages are pinned by SHA-256 in `os/VERSIONS`, taken from the repository's signed
+    index, and fetched and checked by `os/fetch-clickhouse.sh`.
+  - The image ships it disabled. First boot enables it from the hardware plan
+    (`CLICKHOUSE_DEFAULT`: 16 GB or more, or the enterprise or datacenter tier) or from the
+    answers.
+  - Its state directories come from tmpfiles.
+  - System user and group IDs are now pinned (`/usr/lib/gencore-os/ids`, checked by the
+    build). Adding ClickHouse renumbered eight IDs; the baseline was set now, because no
+    customer runs the image.
+- **OS-02 done:** the image applies the plan's tuning; irqbalance is not in the image.
+- **OS-01:** the console login prompt shows the web UI address on every boot (agetty
+  `\4{interface}`).
+- **ENG-05 (appliance side) / ADR-0088: threat-intelligence IP feeds.**
+  - Address objects of type `feed` name IP feeds.
+  - The agent fetches the feeds with conditional requests and size bounds, keeps the last
+    good list, and never blocks its own addresses or the block exceptions. A changed list
+    recompiles the firewall without a commit.
+  - Feeds without a URL come from the TUF `feeds` class. `gencore-release feeds` publishes
+    them with the same parser (`pkg/feedlist`).
+  - UI: Policy › Objects › Threat feeds, with the abuse.ch Feodo preset. Guide 7.2.
+- **Next:**
+  - push;
+  - the 0.0.3 candidate (owner);
+  - M2: DPI-09 URL categories (UT1, CC BY-SA), on ENG-04 and the feeds pipeline;
+  - IDS-04, IDS-07 and IDS-08; DP-16 queues; AGT-13 network user directory (ADR first).
+
 ### 2026-12-23 — OS-03 done: A/B updates with GRUB and RAUC; VM exports; updates from the web UI (Claude)
 
 - **0.0.3 candidate `v0.0.2-70-g9eaf646`:** lab fresh install passed (installer, its reboot,

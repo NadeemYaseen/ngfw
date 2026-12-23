@@ -260,3 +260,13 @@ func overlapFree(a, b []int) bool {
 	}
 	return true
 }
+
+func TestRunClickHouse(t *testing.T) {
+	small, large := Inventory{MemoryMB: 8000}, Inventory{MemoryMB: 16000}
+	if RunClickHouse(small, TierEdge) || RunClickHouse(small, TierVirtual) {
+		t.Fatal("ClickHouse on an 8 GB edge/virtual machine")
+	}
+	if !RunClickHouse(large, TierVirtual) || !RunClickHouse(small, TierEnterprise) || !RunClickHouse(small, TierDatacenter) {
+		t.Fatal("ClickHouse off where memory or the tier allow it")
+	}
+}

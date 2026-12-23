@@ -1,0 +1,12 @@
+# Third-party packages the GencoreOS image takes from outside Debian (OS-01). Change only with a
+# rebuilt image passing os/test-image.sh --product.
+#
+# ClickHouse (ADR-0087): the release the Gencore schema is tested with (also CI's and
+# tools/ch-validate.sh's server, and install.sh's online install). Checksums from the LTS
+# repository's Packages index, whose InRelease signature was checked against ClickHouse's
+# repository key (885E2BDCF96B0B45ABF058453E4AD4719DDE9A38) on 2026-12-23.
+CLICKHOUSE_VERSION=25.8.33.6
+CLICKHOUSE_POOL=https://packages.clickhouse.com/deb/pool/main/c/clickhouse
+CLICKHOUSE_SHA256_clickhouse_common_static=408699f29c30bb2c2f1478e7dc9d3df745db220d1c4df29209d5691f7bdf396a
+CLICKHOUSE_SHA256_clickhouse_server=0b759b5e053b5bc220250e9f5abdd654a96ee54b062d2261931f83c537d17275
+CLICKHOUSE_SHA256_clickhouse_client=a8bd051d24744ca82dc748bc9c03ade596700ed860e6e3092d7984a4f6ed6cab

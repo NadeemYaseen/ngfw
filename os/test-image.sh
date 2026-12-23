@@ -14,9 +14,10 @@
 # --ab: updates and rollbacks (ADR-0081): install the bundle into slot B and boot it; leave B
 # unmarked and run the boot deadline, which must return to A; install again and break B, which
 # GRUB must give up after three attempts.
-# --iso: install from the installer ISO (os/make-iso.sh with --answers, unattended, and
-# INSTALL_DONE=poweroff) onto an empty 16 GB disk of the --product VM, then run the --product
-# boots from that disk: test-image.sh --iso <gencoreos-<version>.iso> [work dir]
+# --iso: install from the installer ISO (os/make-iso.sh with --answers, unattended, with
+# INSTALL_DONE=poweroff, a static MGMT_ADDRESS=10.0.2.15/24 and CLICKHOUSE=local) onto an empty
+# 16 GB disk of the --product VM (8 GB of memory), then run the --product boots from that disk:
+# test-image.sh --iso <gencoreos-<version>.iso> [work dir]
 # --vmware: the OVA's hardware (paravirtual SCSI disk, VMXNET3 NICs) instead of virtio.
 # Runs QEMU from the build container (gencore-os-build), with KVM when /dev/kvm exists.
 set -euo pipefail
@@ -40,6 +41,8 @@ if [ $mode = product ] || [ $mode = iso ]; then
   # virtio driver hangs.
   vm="-m 5120 -smp 4 -machine kernel-irqchip=split -device intel-iommu,intremap=on,caching-mode=on,aw-bits=48"
   for i in 1 2 3; do vm="$vm $(nic $i)"; done
+  # --iso: room for the ClickHouse the test's answers ask for (ADR-0087).
+  [ $mode = iso ] && vm=${vm/-m 5120/-m 8192}
 fi
 img=$(realpath "${1:?usage: test-image.sh [--product|--ab] <gencoreos-ab.raw> [bundle] [work dir]}")
 bundle=
@@ -174,6 +177,9 @@ fi
 if [ "${iso:-0}" = 1 ]; then
   check boot1 "SELFTEST mgmt static 10.0.2.15/24" "static management address from the installer"
   check boot1 "SELFTEST addr .* 10.0.2.15/24" "management port configured with it"
+  # The test ISO's answers set CLICKHOUSE=local (os/make-iso.sh --answers).
+  check boot1 "SELFTEST clickhouse enabled active tables=[1-9]" "ClickHouse from the image, with the Gencore schema"
+  check boot1 "SELFTEST clickhouse owner clickhouse" "ClickHouse's data directory on /var"
 fi
 id1=$(sed -n 's/^SELFTEST machine-id //p' "$work/boot1.log")
 echo "== boot 2"; boot boot2
@@ -185,5 +191,6 @@ check boot2 "SELFTEST grubenv .*A_TRY=0" "slot A's attempts reset by mark-good"
 if [ $mode = product ]; then
   check boot2 "SELFTEST firstboot inactive done=yes" "first boot not run again"
   check boot2 'SELFTEST readyz .*"status":"ready"' "agent ready after a reboot"
+  check boot2 'SELFTEST issue file: *Gencore web UI: https://\\4{' "web UI address on the login prompt after a reboot"
 fi
 [ "$fails" = 0 ] && echo "image test passed" || { echo "image test: $fails failure(s)"; exit 1; }

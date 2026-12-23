@@ -24,7 +24,15 @@ type Answers struct {
 	DMZPCI, DMZAddress                string
 	Password                          string // empty: the web UI asks for it
 	Done                              string // reboot or poweroff
+	// Extra are auto.conf's other install.conf keys (CLICKHOUSE, TIMEZONE, IPS_MODE, ...),
+	// passed to first boot as given; install.sh validates them.
+	Extra map[string]string
 }
+
+// asked are the keys the installer itself handles.
+var asked = map[string]bool{"INSTALL_DISK": true, "INSTALL_DONE": true, "HOSTNAME_FW": true, "DNS_SERVERS": true,
+	"MGMT_PCI": true, "MGMT_ADDRESS": true, "MGMT_GATEWAY": true, "WAN_PCI": true, "WAN_ADDRESS": true, "WAN_GATEWAY": true,
+	"LAN_PCI": true, "LAN_ADDRESS": true, "DMZ_PCI": true, "DMZ_ADDRESS": true, "ADMIN_PASSWORD": true}
 
 // MinPassword is the admin password's minimum length (as install.sh and the agent).
 const MinPassword = 12
@@ -127,6 +135,14 @@ func (a *Answers) FromConf(c map[string]string) {
 	set(&a.Password, "ADMIN_PASSWORD")
 	if v, ok := c["DNS_SERVERS"]; ok {
 		a.DNS = strings.Fields(v)
+	}
+	for k, v := range c {
+		if !asked[k] {
+			if a.Extra == nil {
+				a.Extra = map[string]string{}
+			}
+			a.Extra[k] = v
+		}
 	}
 }
 
@@ -295,6 +311,9 @@ func (a *Answers) InstallConf(version string) string {
 		"LAN_PCI": a.LANPCI, "LAN_ADDRESS": a.LANAddress,
 		"DMZ_PCI": a.DMZPCI, "DMZ_ADDRESS": a.DMZAddress,
 		"ADMIN_PASSWORD": a.Password,
+	}
+	for k, v := range a.Extra {
+		kv[k] = v
 	}
 	keys := make([]string, 0, len(kv))
 	for k, v := range kv {

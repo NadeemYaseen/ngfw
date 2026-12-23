@@ -38,7 +38,9 @@ while [ $# -gt 0 ]; do
       mv "$out/bundle/$name" "$out/bundle.tmp" && rmdir "$out/bundle" && mv "$out/bundle.tmp" "$out/bundle"
       (cd "$out/bundle" && sha256sum -c SHA256SUMS --quiet)
       version=${name#gencore-ngfw-v}
-      bundle=(-v "$out/bundle:/bundle:ro")
+      # The product's ClickHouse, pinned and checked (ADR-0087).
+      "$here/fetch-clickhouse.sh" "$out/cache/clickhouse"
+      bundle=(-v "$out/bundle:/bundle:ro" -v "$out/cache/clickhouse:/clickhouse:ro")
       shift 2
       set -- --profile product "$@"
       ;;

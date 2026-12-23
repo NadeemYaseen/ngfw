@@ -99,10 +99,11 @@ log "running the installer (guide 3.4)"
 # The full output is kept: a failing installer's last lines say why.
 ilog=$(mktemp /tmp/fresh-installer.XXXXXX.log)
 if ! on "cd $name && sudo ./install.sh install.conf" >"$ilog" 2>&1; then
-  # Installers up to 0.0.1 checked VPP's ports before DPDK had created them; they can be run
-  # again. Only that known race is retried, so a new failure still fails the test.
+  # Installers up to 0.0.2 could report a port VPP had: `vppctl | grep -q` under pipefail failed
+  # when vppctl wrote into the pipe grep had closed (fixed 2026-12-23). Only that known race is
+  # retried for older bundles; with a current bundle it no longer occurs, so it is logged.
   if grep -q "VPP has no port" "$ilog" && on "sudo vppctl show interface" | grep -q '^lan '; then
-    log "known race of installers up to 0.0.1 (VPP's ports checked too early): running the installer again"
+    log "known race of installers up to 0.0.2 (VPP port check under pipefail): running the installer again"
     on "cd $name && sudo ./install.sh install.conf" >>"$ilog" 2>&1 || { tail -30 "$ilog" | sed 's/^/    /'; exit 1; }
   else
     tail -30 "$ilog" | sed 's/^/    /'

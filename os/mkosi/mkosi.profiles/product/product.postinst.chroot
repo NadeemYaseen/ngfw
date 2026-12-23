@@ -10,3 +10,17 @@ set -e
 grep -E '^(enable|disable) ' /usr/lib/systemd/system-preset/10-gencore.preset | while read -r verb unit; do
   systemctl "$verb" "$unit"
 done
+
+# System users and groups keep their IDs across releases: their files on the data partition
+# outlive the slot (ADR-0087). A package that adds one adds it to /usr/lib/gencore-os/ids
+# (os/mkosi/mkosi.profiles/product/extra) with a new ID, never one an earlier release used.
+ids=/usr/lib/gencore-os/ids
+have=$( { awk -F: '$3 < 1000 || $3 == 65534 {print "user " $1 " " $3}' /etc/passwd
+          awk -F: '$3 < 1000 || $3 == 65534 {print "group " $1 " " $3}' /etc/group; } | sort)
+want=$(grep -v '^#' "$ids" | sed '/^$/d' | sort)
+if [ "$have" != "$want" ]; then
+  echo "GencoreOS: system user/group IDs differ from $ids (ADR-0087):" >&2
+  echo "$want" >/tmp/ids.want && echo "$have" >/tmp/ids.have
+  diff /tmp/ids.want /tmp/ids.have >&2 || true
+  exit 1
+fi

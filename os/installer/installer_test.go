@@ -85,6 +85,8 @@ HOSTNAME_FW=fw1   # comment
 MGMT_ADDRESS=10.0.2.15/24
 MGMT_GATEWAY="10.0.2.2"
 ADMIN_PASSWORD='p@ss "w0rd" $HOME!'
+CLICKHOUSE=local
+TIMEZONE=Europe/Berlin
 `
 	// Concatenated quotes are refused rather than half-read.
 	if _, err := Conf(strings.NewReader("A='it''s'\n")); err == nil {
@@ -115,8 +117,8 @@ ADMIN_PASSWORD='p@ss "w0rd" $HOME!'
 		t.Fatal(err)
 	}
 	if _, err := exec.LookPath("bash"); err == nil {
-		out, err := exec.Command("bash", "-c", `. "$1"; printf '%s|%s|%s|%s' "$ADMIN_PASSWORD" "$MGMT_ADDRESS" "$LAN_PCI" "$DNS_SERVERS"`, "x", f).Output()
-		if err != nil || string(out) != `p@ss "w0rd" $HOME!|10.0.2.15/24|0000:05:00.0|1.1.1.1 9.9.9.9` {
+		out, err := exec.Command("bash", "-c", `. "$1"; printf '%s|%s|%s|%s|%s|%s' "$ADMIN_PASSWORD" "$MGMT_ADDRESS" "$LAN_PCI" "$DNS_SERVERS" "$CLICKHOUSE" "$TIMEZONE"`, "x", f).Output()
+		if err != nil || string(out) != `p@ss "w0rd" $HOME!|10.0.2.15/24|0000:05:00.0|1.1.1.1 9.9.9.9|local|Europe/Berlin` {
 			t.Fatalf("sourced: %q %v", out, err)
 		}
 	}

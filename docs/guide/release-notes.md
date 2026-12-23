@@ -4,6 +4,17 @@
 
 ### What is new and fixed
 
+- **Threat feeds** (Policy › Objects › Threat feeds, guide 7.2): block known-malicious
+  addresses, such as abuse.ch's botnet C2 list, through address objects of type *Threat feed*.
+  Lists are kept current without a commit, and a failed download keeps the last good list.
+- **Connection history on GencoreOS appliances:** the image now includes ClickHouse. It runs
+  on appliances with 16 GB of memory or more, or when the answers ask for it.
+- **Fixed:** the installer could stop with "VPP has no port 'lan'" although VPP had the port
+  (a race in its check). Rerunning the installer was the workaround.
+- **Fixed:** the web UI's address on the console login prompt now survives a restart.
+- **Installer ISO for physical servers** (guide section 3.7): boot from a CD, virtual media or a
+  USB stick; the installer asks for the disk, ports, addresses and admin password, or takes them
+  from an answers file for unattended installs. Tested in QEMU, not yet on physical servers.
 - **IPsec remote access with the built-in VPN clients** (Network › VPN › IPsec remote access):
   Windows, macOS, iOS and Android connect by IKEv2 with a user name and password, no app
   needed. It provides an address pool, DNS servers, a full or split tunnel, users with

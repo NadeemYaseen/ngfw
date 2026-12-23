@@ -48,6 +48,13 @@ if [ -e /usr/lib/systemd/system/gencore-firstboot.service ]; then
     cat /etc/vpp/startup.conf | sed 's/^/SELFTEST startup| /'
   fi
   r "units vpp=$(systemctl is-active vpp) agent=$(systemctl is-active gencore-agent) capd=$(systemctl is-active gencore-capd)"
+  # ClickHouse (ADR-0087): enabled by first boot when the plan or the answers ask for it.
+  if command -v clickhouse-server >/dev/null; then
+    ch=$(systemctl is-enabled clickhouse-server 2>/dev/null)
+    tables=$(curl -sf 'http://127.0.0.1:8123/?query=SELECT+count()+FROM+system.tables+WHERE+database%3D%27gencore%27' 2>/dev/null)
+    r "clickhouse $ch $(systemctl is-active clickhouse-server) tables=${tables:-none}"
+    stat -c '%U' /var/lib/clickhouse 2>/dev/null | sed 's/^/SELFTEST clickhouse owner /'
+  fi
   # VPP restarts when the agent applies the machine's layout after first boot: wait for its
   # CLI and the ports rather than asking once.
   for _ in $(seq 45); do
@@ -65,6 +72,7 @@ if [ -e /usr/lib/systemd/system/gencore-firstboot.service ]; then
   r "answers on ESP: $(ls /efi/gencore/ /boot/gencore/ 2>/dev/null | tr '\n' ' ')"
   r "cmdline file: $(cat /efi/gencore/cmdline /boot/gencore/cmdline 2>/dev/null)"
   r "issue: $(cat /run/issue.d/50-gencore.issue 2>/dev/null | tr -s '\n ' ' ')"
+  r "issue file: $(cat /etc/issue.d/50-gencore.issue 2>/dev/null | tr -s '\n ' ' ')"
   r "hugepages $(cat /proc/sys/vm/nr_hugepages)"
 fi
 if [ -n "$slot" ]; then

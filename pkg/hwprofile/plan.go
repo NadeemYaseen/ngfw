@@ -58,6 +58,12 @@ const maxDefaultWorkers = 16
 // small tier (the installer warns at the same point).
 const minClickHouseMB = 15000
 
+// RunClickHouse reports whether a local ClickHouse fits on the machine: the tier's flag, or
+// enough memory (ADR-0084; first boot's default, ADR-0087).
+func RunClickHouse(inv Inventory, t Tier) bool {
+	return defaultsOf(t).clickhouse || inv.MemoryMB >= minClickHouseMB
+}
+
 // TierWorkers is the worker count a tier places when the operator sets none: DefaultWorkers on
 // edge and virtual, a share of the ports' node's physical cores on the larger tiers.
 func TierWorkers(inv Inventory, tier Tier, ports []string) int {
@@ -119,7 +125,6 @@ func MakePlan(inv Inventory, tier Tier, ports []string, workers []int) (Plan, er
 	if tier == "" {
 		tier = ChooseTier(inv)
 	}
-	d := defaultsOf(tier)
 	count := 0
 	if len(workers) == 0 {
 		count = TierWorkers(inv, tier, ports)
@@ -131,7 +136,7 @@ func MakePlan(inv Inventory, tier Tier, ports []string, workers []int) (Plan, er
 	p := Plan{Tier: tier, MainCore: l.MainCore, VPPWorkers: l.Workers, ServiceCores: l.Housekeeping,
 		SuricataWorkers: l.Housekeeping, SuricataShared: true, Isolate: l.Isolate, KernelArgs: l.KernelArgs,
 		NUMANode: l.NUMANode, Warnings: l.Warnings}
-	p.RunClickHouse = d.clickhouse || inv.MemoryMB >= minClickHouseMB
+	p.RunClickHouse = RunClickHouse(inv, tier)
 
 	p.HugepageSizeKB = 2048
 	p.HugepageMB = HugepagesMB(inv.MemoryMB)

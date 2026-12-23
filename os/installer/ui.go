@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -226,6 +227,14 @@ func (a *Answers) Summary() string {
 		pw = "not set: the web UI asks for it"
 	}
 	fmt.Fprintf(&b, "  password    %s\n", pw)
+	if len(a.Extra) > 0 {
+		keys := make([]string, 0, len(a.Extra))
+		for k := range a.Extra {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		fmt.Fprintf(&b, "  also        %s (for first boot)\n", strings.Join(keys, " "))
+	}
 	return b.String()
 }
 

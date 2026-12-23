@@ -10,6 +10,9 @@ disable frr.service
 disable strongswan.service
 disable gencore-pppoe.service
 disable snmpd.service
+# First boot enables it when the hardware plan or the answers ask for a local one (ADR-0087).
+disable clickhouse-server.service
+disable clickhouse-keeper.service
 # First boot configures the machine (ADR-0063), then enables these:
 enable gencore-firstboot.service
 disable vpp.service

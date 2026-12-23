@@ -96,6 +96,8 @@ DNS_SERVERS=${DNS_SERVERS:-}
 NTP_SERVERS=${NTP_SERVERS:-pool.ntp.org}
 MGMT_LISTEN=${MGMT_LISTEN:-:443}
 MGMT_FILTER=${MGMT_FILTER:-on}
+# First boot without CLICKHOUSE in the answers takes the hardware plan's choice (ADR-0087).
+clickhouse_given=${CLICKHOUSE:+1}
 CLICKHOUSE=${CLICKHOUSE:-local}
 CLICKHOUSE_MEMORY_RATIO=${CLICKHOUSE_MEMORY_RATIO:-0.25}
 IPS_MODE=${IPS_MODE:-ids}
@@ -131,7 +133,7 @@ Set LAN_PCI and WAN_PCI in $conf to two ports without an address (not the manage
   if [ -d "/sys/bus/pci/devices/$pci/net" ]; then
     for nic in /sys/bus/pci/devices/"$pci"/net/*; do
       n=$(basename "$nic")
-      if ip -4 addr show dev "$n" | grep -q inet || ip route | grep -q "dev $n"; then
+      if grep -q inet <<<"$(ip -4 addr show dev "$n")" || grep -q "dev $n" <<<"$(ip route)"; then
         die "$pci is $n, which has an address or a route: is it the management NIC? Data ports must be unused by Linux"
       fi
     done
@@ -143,7 +145,7 @@ ncpu=$(nproc --all)
 memmb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
 [ "$ncpu" -ge 4 ] || die "at least 4 CPU cores are needed (found $ncpu)"
 [ "$memmb" -ge 7000 ] || warn "8 GB of RAM or more is recommended (found ${memmb} MB)"
-if [ "$CLICKHOUSE" = local ] && [ "$memmb" -lt 15000 ]; then
+if [ "$CLICKHOUSE" = local ] && [ "$memmb" -lt 15000 ] && { [ "$firstboot" = 0 ] || [ -n "$clickhouse_given" ]; }; then
   warn "a local ClickHouse with Suricata needs 16 GB or more; found ${memmb} MB"
 fi
 agent_bin=$here/bin/gencore-agent
@@ -280,8 +282,12 @@ layout=$("$agent_bin" hwlayout -ports "$LAN_PCI,$WAN_PCI${DMZ_PCI:+,$DMZ_PCI}" $
 VPP_MAIN=0 ISOLATE=0 NUMA_NODE=0 NUMA_NODES=1 KERNEL_ARGS=
 while IFS='=' read -r k v; do
   v=${v#\'}; v=${v%\'}
-  case "$k" in VPP_MAIN | VPP_WORKERS | HOUSEKEEPING | ISOLATE | NUMA_NODE | NUMA_NODES | KERNEL_ARGS | HUGEPAGES_DEFAULT) printf -v "$k" '%s' "$v" ;; esac
+  case "$k" in VPP_MAIN | VPP_WORKERS | HOUSEKEEPING | ISOLATE | NUMA_NODE | NUMA_NODES | KERNEL_ARGS | HUGEPAGES_DEFAULT | CLICKHOUSE_DEFAULT) printf -v "$k" '%s' "$v" ;; esac
 done <<<"$layout"
+if [ "$firstboot" = 1 ] && [ -z "$clickhouse_given" ]; then
+  CLICKHOUSE=${CLICKHOUSE_DEFAULT:-none}
+  [ "$CLICKHOUSE" = local ] || log "no local ClickHouse: ${memmb} MB of memory (15000 or more, or CLICKHOUSE=local in the answers, runs it)"
+fi
 [ "$CPU_ISOLATION" = off ] && ISOLATE=0 KERNEL_ARGS=
 log "data plane: main thread CPU $VPP_MAIN, workers CPUs $VPP_WORKERS (NUMA node $NUMA_NODE of $NUMA_NODES), isolated: $([ "$ISOLATE" = 1 ] && echo yes || echo no)"
 
@@ -499,9 +505,12 @@ for _ in $(seq 60); do vppctl show version >/dev/null 2>&1 && break; sleep 1; do
 vppctl show version >/dev/null 2>&1 || die "VPP did not start: journalctl -u vpp, /var/log/vpp/vpp.log"
 # VPP's CLI answers before DPDK has created the ports (on a VM with a vIOMMU, about a second
 # later): wait for them.
+# The CLI's whole output first: with pipefail, `vppctl | grep -q` fails when grep exits at the
+# first match and vppctl then writes into the closed pipe.
+vpp_has_port() { local out; out=$(vppctl show interface 2>/dev/null) && grep -q "^$1 " <<<"$out"; }
 for name in lan wan ${DMZ_PCI:+dmz}; do
-  for _ in $(seq 60); do vppctl show interface | grep -q "^$name " && break; sleep 1; done
-  vppctl show interface | grep -q "^$name " || die "VPP has no port '$name': check the PCI address and the IOMMU (dmesg | grep -i vfio)"
+  for _ in $(seq 60); do vpp_has_port "$name" && break; sleep 1; done
+  vpp_has_port "$name" || die "VPP has no port '$name': check the PCI address and the IOMMU (dmesg | grep -i vfio)"
 done
 log "VPP $(vppctl show version | awk '{print $2}') owns the data ports (workers $VPP_WORKERS)"
 

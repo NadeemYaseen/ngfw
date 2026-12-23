@@ -28,13 +28,17 @@ func TestHWLayoutSubcommand(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
-	for _, k := range []string{"VPP_MAIN=", "VPP_WORKERS=", "ISOLATE=", "HUGEPAGES_DEFAULT="} {
+	for _, k := range []string{"VPP_MAIN=", "VPP_WORKERS=", "ISOLATE=", "HUGEPAGES_DEFAULT=", "CLICKHOUSE_DEFAULT="} {
 		if !strings.Contains(out, k) {
 			t.Fatalf("%s missing:\n%s", k, out)
 		}
 	}
 	if !strings.Contains(out, "HUGEPAGES_DEFAULT=512\n") && !strings.Contains(out, "HUGEPAGES_DEFAULT=1024\n") {
 		t.Fatalf("hugepages:\n%s", out)
+	}
+	// Enterprise always runs a local ClickHouse (ADR-0084); an operator's worker list keeps the tier.
+	if code, out, errs := run("-tier", "enterprise", "-workers", "1"); code != exitOK || !strings.Contains(out, "CLICKHOUSE_DEFAULT=local\n") {
+		t.Fatalf("enterprise: %d %s %s", code, out, errs)
 	}
 	if code, _, errs := run("-tier", "huge"); code != exitConfig || !strings.Contains(errs, "unknown tier") {
 		t.Fatalf("unknown tier accepted: %d %s", code, errs)

@@ -393,11 +393,76 @@ On the first start the appliance configures itself:
 3. The console then shows the web address. Open it, set the admin password (section 4.1), and
    change the addresses under **Network › Interfaces**.
 
+The connection history (ClickHouse, section 9) runs on appliances with 16 GB of memory or more.
+With less, it stays off so that the data plane and Suricata keep their memory. Give the VM 16 GB,
+or set `CLICKHOUSE=local` in the answers to run it anyway.
+
 To give the answers in advance (addresses, admin password), put an `install.conf` (section 3.3)
 in the folder `gencore/` of the disk's first partition before the first start.
 
 The image is new in this release. It has been tested on KVM, and on VMware's virtual hardware
 (paravirtual SCSI, VMXNET3) as QEMU emulates it. It has not yet been tested on VMware ESXi itself.
+
+### 3.7 Alternative: install GencoreOS on a server from the ISO or a USB stick
+
+For a physical server (or a VM that should not be imported), boot the **installer ISO**,
+`gencoreos-<version>.iso`. It installs the same appliance as section 3.6.
+
+**Requirements:**
+
+- UEFI firmware (the installer does not start in legacy BIOS mode).
+- A disk of 16 GB or more. **The installer erases it.**
+- Three Ethernet ports or more.
+
+**Prepare the media:**
+
+- **CD or virtual media** (iDRAC, iLO, IPMI, VMware): attach the ISO.
+- **USB stick:** write the ISO to the whole stick, not to a partition. On Linux:
+  `dd if=gencoreos-<version>.iso of=/dev/sdX bs=4M conv=fsync`. On Windows use a tool that
+  writes raw images, such as Rufus in *DD image* mode.
+
+**Install:**
+
+1. Start the server from the media. The menu offers the screen console (default) and the serial
+   console (115200 baud) for servers without a screen.
+2. The installer asks:
+   - the disk (the installation media itself is never offered);
+   - the host name;
+   - the ports, listed in PCI order with their vendor: **management** (web UI and SSH; DHCP or a
+     fixed address with its gateway), **WAN** (DHCP or the ISP's address and gateway) and
+     **LAN** (the firewall's address on the inside network);
+   - the DNS servers;
+   - the admin password, twice. Leave it empty to set it in the web UI on the first visit
+     (section 4.1).
+3. It shows a summary. Type `erase` to install; anything else goes back to the questions.
+4. It writes and checks the system. This takes a few minutes. If the media is damaged, the
+   installer says so and the disk is not left bootable.
+5. Remove the media and press Enter. The server starts GencoreOS. First boot configures the
+   ports with your answers and restarts once for its CPU layout, as in section 3.6.
+
+**Unattended installation:** the installer asks nothing when the media carries an answers file,
+`gencore/auto.conf` (your Gencore contact builds such an ISO; `os/iso/auto.conf.example` lists
+the keys):
+
+```sh
+INSTALL_DISK=first          # or a device: /dev/sda, /dev/nvme0n1
+INSTALL_DONE=reboot         # or poweroff
+HOSTNAME_FW=fw-branch1
+MGMT_ADDRESS=10.0.0.5/24
+MGMT_GATEWAY=10.0.0.1
+WAN_ADDRESS=dhcp
+LAN_ADDRESS=192.168.1.1/24
+DNS_SERVERS="1.1.1.1 9.9.9.9"
+```
+
+Other keys of `install.conf` (section 3.3), such as `TIMEZONE`, `NTP_SERVERS`, `IPS_MODE` or
+`CLICKHOUSE`, are passed to the first start as given.
+Ports not named (`MGMT_PCI`, `WAN_PCI`, `LAN_PCI`) take the PCI order: management, WAN, LAN.
+`INSTALL_DISK=first` takes the first disk of 16 GB or more in name order; be sure which disk
+that is on a server with several disks.
+
+The installer is new in this release. It has been tested in QEMU (UEFI, virtio). It has not yet
+been tested on physical servers.
 
 ## 4. First login and securing access
 
@@ -934,6 +999,24 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
     use it to limit or block devices, and rules for users (7.3) for access that must be earned;
   - connections already open when the device moves continue until they go idle, as with any
     rule change.
+- **Threat feeds**: lists of malicious addresses that the appliance downloads and keeps
+  current, such as botnet command-and-control servers. Feeds are set up in two steps:
+  1. On the **Threat feeds** tab, add the feed. *Add threat feed* offers abuse.ch's botnet C2
+     list (Feodo Tracker, free to use). Any `https://` list with one address or network per
+     line also works. The appliance fetches it hourly, or at the interval you set.
+  2. Create an address object of type *Threat feed* that names the feed, and use it in a deny
+     rule. A rule from **any** to the object stops infected machines reaching their
+     controllers; a rule from the object to **any** keeps the listed addresses out.
+
+  How the appliance handles feeds:
+  - It applies each change to the list without a commit.
+  - If a download fails, the feed keeps its last good list, and the tab shows the error.
+  - The appliance's own addresses and the networks under **Block exceptions** are never
+    blocked by a feed.
+  - Each listed network takes a firewall entry, like country objects. Lists of more than
+    200 000 networks are refused.
+  - A feed without an address takes its list from Gencore's signed updates (Central or the
+    update server, 10.5), for appliances without Internet access.
 - **Services**: protocol and ports (`https` = TCP 443, `rdp` = TCP 3389).
 - **Applications**: groups of applications recognised in the traffic, by name (YouTube, NetFlix,
   TLS.Github) or by category (Streaming, SocialNetwork).

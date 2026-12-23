@@ -111,9 +111,18 @@ install -d "$state"
   echo "ports=${ports[*]}"
 } > "$state/machine"
 touch "$state/firstboot.done"
-mgmt=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}' | head -1 || true)
+route=$(ip -4 route get 1.1.1.1 2>/dev/null | head -1 || true)
+mgmt=$(awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}' <<<"$route")
+mgmt_if=$(awk '{for (i=1;i<NF;i++) if ($i=="dev") print $(i+1)}' <<<"$route")
 port=$(. /etc/gencore/install.conf; p=${MGMT_LISTEN:-:443}; echo "${p##*:}")
-issue "web UI at https://${mgmt:-<management address>}:$port/ (user admin)"
+if [ "$port" = 443 ]; then port=; else port=:$port; fi
+issue "web UI at https://${mgmt:-<management address>}$port/ (user admin)"
+# On every boot: agetty shows the management port's current address (\4{interface}).
+if [ -n "$mgmt_if" ]; then
+  install -d /etc/issue.d
+  printf '\n  Gencore web UI: https://\\4{%s}%s/ (user admin)\n\n' "$mgmt_if" "$port" > /etc/issue.d/50-gencore.issue
+  rm -f /run/issue.d/50-gencore.issue
+fi
 log "done"
 # The machine's kernel arguments (CPU isolation) changed: they apply from the next boot (GRUB reads
 # them from the ESP, ADR-0081 §4). GRUB counts this boot as an attempt; the slot has three.

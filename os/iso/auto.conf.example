@@ -22,3 +22,10 @@ LAN_ADDRESS=192.168.1.1/24
 DNS_SERVERS="1.1.1.1 9.9.9.9"
 # The web UI's admin password (12+ characters). Left out: the web UI asks on the first visit.
 #ADMIN_PASSWORD='...'
+
+# Any other key of the bundle installer's install.conf is passed to first boot as given, for
+# example:
+#CLICKHOUSE=local            # local, none or a URL (default: local with 16 GB or more)
+#TIMEZONE=Europe/Berlin
+#NTP_SERVERS="0.pool.ntp.org 1.pool.ntp.org"
+#IPS_MODE=ids
