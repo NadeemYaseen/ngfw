@@ -563,6 +563,12 @@ func gdpiRecState(session uint64, src, dst string, sport, dport uint16, app, cat
 
 func TestGdpiContextRecordCarriesApp(t *testing.T) {
 	c, p, tbl, sink := setup(t)
+	c.opts.WebCategories = func(host string) []string {
+		if host == "www.youtube.com" {
+			return []string{"audio-video"}
+		}
+		return nil
+	}
 	var b msgBuilder
 	b.template(256, flowTemplate)
 	b.template(256+1, gdpiTemplate)
@@ -580,6 +586,9 @@ func TestGdpiContextRecordCarriesApp(t *testing.T) {
 	for _, r := range rows {
 		if r.App != "TLS.YouTube" || r.AppCategory != "Media" || r.SNI != "www.youtube.com" || r.AppConfidence != 100 {
 			t.Fatalf("app fields = %+v", r)
+		}
+		if strings.Join(r.WebCategories, ",") != "audio-video" { // the site's URL categories (TEL-14)
+			t.Fatalf("web categories = %v", r.WebCategories)
 		}
 		if r.SessionID != 1<<56|7 || r.Verdict != "allow" {
 			t.Fatalf("context = %+v", r)

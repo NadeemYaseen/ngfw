@@ -44,6 +44,7 @@ import type {
   RulesetsInfo,
   ThreatFeedsInfo,
   URLCategoriesInfo,
+  WebActivity,
   Session,
   SessionInfo,
   SetupStatus,
@@ -236,6 +237,10 @@ export const analytics = {
   client: (ip: string, window: string) =>
     api<AnalyticsClientDetail>(`${base}/analytics/clients/${encodeURIComponent(ip)}`, {
       query: { window },
+    }),
+  clientWeb: (ip: string, window: string, q: string, category: string) =>
+    api<WebActivity>(`${base}/analytics/clients/${encodeURIComponent(ip)}/web`, {
+      query: { window, q: q || undefined, category: category || undefined },
     }),
 }
 

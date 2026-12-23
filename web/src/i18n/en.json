@@ -2101,5 +2101,17 @@
   "policy.noWebCategories": "No app object names a web category yet. Edit an app object under App objects and tick the categories to block or allow.",
   "policy.webDomains": "Domains",
   "policy.webDatabase": "In use by the data plane: {domains} domains in {n} categories, built {when}.",
-  "policy.webAttribution": "URL categories: Université Toulouse Capitole blacklists (UT1), CC BY-SA 4.0"
+  "policy.webAttribution": "URL categories: Université Toulouse Capitole blacklists (UT1), CC BY-SA 4.0",
+  "clientWeb.title": "Web activity",
+  "clientWeb.subtitle": "Sites this client visited, by the name its browser connected to, newest first. Full addresses (URLs) are not visible for HTTPS.",
+  "clientWeb.site": "Site",
+  "clientWeb.first": "First visit",
+  "clientWeb.last": "Last visit",
+  "clientWeb.volume": "Volume",
+  "clientWeb.connections": "Connections",
+  "clientWeb.blocked": "{n} blocked",
+  "clientWeb.search": "Site name contains",
+  "clientWeb.allCategories": "All categories",
+  "clientWeb.none": "No visited sites in this period.",
+  "clientWeb.detailWindow": "Web activity covers the last 30 days: connection records are kept that long."
 }

@@ -8,6 +8,8 @@
   gambling, adult, social networks or VPN services: 59 categories from the Université Toulouse
   Capitole lists, kept current daily. Sites are recognised by the name the browser connects to
   (TLS, QUIC and HTTP).
+- **Web activity per client** (Clients › a client, guide 9.4): the sites a client visited over
+  the last 30 days, with their web categories, volume and blocked connections.
 - **Threat feeds** (Policy › Objects › Threat feeds, guide 7.2): block known-malicious
   addresses, such as abuse.ch's botnet C2 list, through address objects of type *Threat feed*.
   Lists are kept current without a commit, and a failed download keeps the last good list.

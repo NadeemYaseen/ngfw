@@ -657,6 +657,26 @@ export interface ThreatFeedsInfo {
   note?: string
 }
 
+/** One site a client visited (GET /analytics/clients/{ip}/web, TEL-14). */
+export interface WebSite {
+  site: string
+  hosts: string[]
+  categories: string[]
+  first: number
+  last: number
+  bytes: number
+  flows: number
+  blocked: number
+}
+
+export interface WebActivity {
+  ip: string
+  window: string
+  sites: WebSite[]
+  categories: Array<{ category: string; bytes: number; flows: number; blocked: number }>
+  detail_window?: string
+}
+
 /** A URL category the UI offers (UT1, ADR-0089). */
 export interface URLCatalogEntry {
   name: string

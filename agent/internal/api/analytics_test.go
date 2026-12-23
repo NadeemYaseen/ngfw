@@ -64,6 +64,14 @@ func (f *fakeAnalytics) ClientDetail(_ context.Context, ip, window string) (*ana
 	return &analytics.ClientDetail{IP: ip, Window: window, BytesUp: 10}, f.err
 }
 
+func (f *fakeAnalytics) ClientWeb(_ context.Context, ip, window, text, category string, limit int) (*analytics.WebActivity, error) {
+	f.window = window
+	if category == "Bad" {
+		return nil, analytics.ErrBadFilter
+	}
+	return &analytics.WebActivity{IP: ip, Window: window, Sites: []analytics.WebSite{{Site: text, Categories: []string{category}}}}, f.err
+}
+
 func (f *fakeAnalytics) Dashboard(_ context.Context, window string) (*analytics.Dashboard, error) {
 	f.window = window
 	if f.err != nil {
@@ -143,6 +151,20 @@ func TestClientDetailEndpoint(t *testing.T) {
 	}
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/clients/bad", nil, 400); errCode(t, body) != "request.bad_query" {
 		t.Fatalf("bad ip: %s", body)
+	}
+}
+
+func TestClientWebEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	fa := &fakeAnalytics{}
+	env.srv.opts.Analytics = fa
+	w := decode[analytics.WebActivity](t, aud.expect(http.MethodGet, "/api/v1/analytics/clients/10.0.0.5/web?window=30d&q=casino&category=gambling", nil, 200))
+	if w.IP != "10.0.0.5" || fa.window != "30d" || w.Sites[0].Site != "casino" || w.Sites[0].Categories[0] != "gambling" {
+		t.Fatalf("web = %+v", w)
+	}
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/clients/10.0.0.5/web?category=Bad", nil, 400); errCode(t, body) != "request.bad_query" {
+		t.Fatalf("bad category: %s", body)
 	}
 }
 

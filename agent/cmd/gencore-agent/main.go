@@ -1713,6 +1713,8 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 			}
 			opts.Observed = dp.r.Observed
 			opts.Zone = dp.r.Zone
+			// The URL categories of each flow's site (TEL-14, ADR-0089).
+			opts.WebCategories = dp.urlcats.Categories
 			opts.Rule = dp.r.MatchRule
 			// Denied attempts name the ACL entry that denied them (ADR-0056).
 			opts.DenyRule = func(acl, entry uint32) string {

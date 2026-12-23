@@ -323,6 +323,13 @@ func (s *Server) handleClientDetail(_ http.ResponseWriter, r *http.Request, _ *P
 	})
 }
 
+// handleClientWeb is one client's web activity (TEL-14): sites by name with URL categories.
+func (s *Server) handleClientWeb(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		return s.opts.Analytics.ClientWeb(r.Context(), r.PathValue("ip"), f.Window, f.Text, r.URL.Query().Get("category"), f.Limit)
+	})
+}
+
 func limitOr(n int) int {
 	switch {
 	case n <= 0:

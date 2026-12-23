@@ -550,9 +550,41 @@ describe('Client detail', () => {
         }),
       'POST /api/v1/security/blocks/block': () => new Response(null, { status: 204 }),
       'GET /api/v1/analytics/sessions': () => json({ sessions: [session] }),
+      'GET /api/v1/analytics/clients/10.0.0.5/web': ({ url }) =>
+        json({
+          ip: '10.0.0.5',
+          window: '6h',
+          sites: [
+            {
+              site: 'casino.example',
+              hosts: ['www.casino.example'],
+              categories: url.searchParams.get('category') === 'news' ? [] : ['gambling'],
+              first: 1766480000000,
+              last: 1766490000000,
+              bytes: 2048,
+              flows: 4,
+              blocked: 4,
+            },
+          ],
+          categories: [{ category: 'gambling', bytes: 2048, flows: 4, blocked: 4 }],
+        }),
     })
     const user = userEvent.setup()
     renderAt('/clients/10.0.0.5?window=6h')
+    // Web activity: sites with their URL categories and blocked connections (TEL-14).
+    const web = await screen.findByRole('table', { name: 'Web activity' })
+    expect(await within(web).findByText('casino.example')).toBeInTheDocument()
+    expect(within(web).getByText('gambling')).toBeInTheDocument()
+    expect(within(web).getByText('4 blocked')).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Web categories'), 'gambling')
+    await waitFor(() =>
+      expect(
+        calls
+          .filter((c) => c.path === '/api/v1/analytics/clients/10.0.0.5/web')
+          .at(-1)
+          ?.query.get('category'),
+      ).toBe('gambling'),
+    )
     const dests = await screen.findByRole('table', { name: 'Top destinations' })
     expect(await within(dests).findByText('www.youtube.com')).toBeInTheDocument()
     expect(within(dests).getByText('US')).toBeInTheDocument()

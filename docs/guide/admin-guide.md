@@ -1450,9 +1450,14 @@ for. Live rates need the data plane with DPI.
   sessions are kept);
 - its applications and destinations (with the TLS server name);
 - the risks nDPI flagged (for example `NUMERIC_IP_HOST` or `POSSIBLE_EXPLOIT`);
-- its alerts.
+- its alerts;
+- its **web activity**: the sites it visited, newest first, with their web categories (7.2),
+  first and last visit, volume, and how many connections the policy blocked. Search by name or
+  pick a category. Sites are known by the name the browser connected to: for HTTPS the page
+  addresses (URLs) are not visible. Categories are recorded for sites visited while an
+  application group names web categories.
 
-For periods longer than 30 days, destinations, risks and fingerprints cover the last 30 days
+For periods longer than 30 days, destinations, risks, fingerprints and web activity cover the last 30 days
 (connection details are kept that long); the traffic figures cover the whole period.
 
 **Block** on a client's page cuts it off at once: every connection of the address through the

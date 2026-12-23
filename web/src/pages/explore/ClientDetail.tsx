@@ -25,6 +25,7 @@ import {
   ClientWindowSelect,
 } from './ClientSections'
 import { formatDateTimeMs } from './common'
+import { ClientWeb } from './ClientWeb'
 
 type Dest = AnalyticsClientDetail['destinations'][number]
 type App = AnalyticsClientDetail['apps'][number]
@@ -238,6 +239,7 @@ export function ClientDetail() {
         <ClientSessions ip={ip} window={window} />
         <ClientMonthly months={d?.monthly ?? []} />
       </div>
+      <ClientWeb ip={ip} window={window} />
       {d?.detail_window && (
         <p className="gc-note">
           {t('clientDetail.detailWindow', {

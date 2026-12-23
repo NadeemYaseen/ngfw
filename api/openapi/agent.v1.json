@@ -372,6 +372,94 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/analytics/clients/{ip}/web": {
+      "get": {
+        "operationId": "analytics.client_web",
+        "summary": "One client's web activity: the sites it visited, with URL categories",
+        "description": "Sites by registrable domain from the client's connections with a site name (TLS/QUIC server name, HTTP host), newest first: names seen, URL categories (ADR-0089), first and last visit, volume, connections and how many the policy blocked; and the client's traffic per URL category. Covers at most the 30 days connection records are kept (TEL-14).",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "Client address (IPv4 or IPv6)",
+            "in": "path",
+            "name": "ip",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "15m, 1h, 6h, 24h (default), 7d or 30d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive substring of the site name",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only sites in this URL category",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most sites returned (default 200, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebActivity"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/analytics/dashboard": {
       "get": {
         "operationId": "analytics.dashboard",
@@ -12734,6 +12822,91 @@
           "latest_handshake_seconds": {
             "type": "integer",
             "description": "Seconds since the last handshake; absent when unknown or never"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebActivity": {
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "window": {
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/WebSite"
+            },
+            "type": "array"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/WebCategoryTotal"
+            },
+            "type": "array"
+          },
+          "detail_window": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebCategoryTotal": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "flows": {
+            "type": "number"
+          },
+          "blocked": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebSite": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "description": "Registrable domain (e.g. example.co.uk)"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Up to five names seen under it"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "URL categories (ADR-0089)"
+          },
+          "first": {
+            "type": "integer"
+          },
+          "last": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "flows": {
+            "type": "number"
+          },
+          "blocked": {
+            "type": "number",
+            "description": "Connections the policy blocked"
           }
         },
         "additionalProperties": false,

@@ -289,12 +289,16 @@ the rest need the lab appliance after the re-soak.
   IPS, QoS and WAN-route lookups found the wrong entry. gdpi now judges a TCP flow as its SYN.
   The whole live suite passes. TestLivePPPoE failed once on a redial late in the suite, then
   passed twice alone: flaky, watch it.
+- **TEL-14 stage 1: web activity per client.** Flow records get `web_categories` from the
+  database, mapped in the agent (ClickHouse migration 007). `GET /analytics/clients/{ip}/web`
+  groups sites by registrable domain; its queries were checked against ClickHouse 25.8. The
+  client page has a Web activity card.
 - **Next:**
   - push;
   - rerun dataplane CI (gdpi changed);
   - the 0.0.3 candidate (owner), with a lab check of app rules and web categories against real
     sites;
-  - DPI-09 rest: categories on flow records (TEL-14), DNS enforcement (ENG-04 views);
+  - DPI-09 rest: DNS enforcement (ENG-04 views), offline distribution;
   - IDS-04, IDS-07 and IDS-08; DP-16 queues; AGT-13 network user directory (ADR first).
 
 ### 2026-12-23 — OS-03 done: A/B updates with GRUB and RAUC; VM exports; updates from the web UI (Claude)

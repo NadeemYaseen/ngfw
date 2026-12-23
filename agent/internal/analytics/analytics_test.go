@@ -39,6 +39,10 @@ func (f *fakeCH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	query := q.Get("query")
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case strings.Contains(query, "AS site"):
+		_, _ = w.Write([]byte(`{"data":[{"site":"casino.example","hosts":["www.casino.example"],"categories":["gambling"],"first":1000,"last":2000,"bytes":500,"flows":3,"blocked":3}]}`))
+	case strings.Contains(query, "ARRAY JOIN web_categories"):
+		_, _ = w.Write([]byte(`{"data":[{"category":"gambling","bytes":500,"flows":3,"blocked":3}]}`))
 	case strings.Contains(query, "AS zone"):
 		_, _ = w.Write([]byte(`{"data":[{"t":1000,"zone":"lan","bps":800},{"t":1000,"zone":"wan","bps":200},{"t":2000,"zone":"lan","bps":900},{"t":2000,"zone":"wan","bps":100}]}`))
 	case strings.Contains(query, "FROM app_stats_1m") && strings.Contains(query, "AS label"):
@@ -113,5 +117,24 @@ func TestWindowsAndErrors(t *testing.T) {
 	}
 	if _, err := New(Config{URL: "clickhouse:8123"}); err == nil {
 		t.Fatal("bad url accepted")
+	}
+}
+
+func TestClientWeb(t *testing.T) {
+	ch := &fakeCH{}
+	c := client(t, ch)
+	w, err := c.ClientWeb(context.Background(), "10.20.0.7", "365d", "Casino", "gambling", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Sites) != 1 || w.Sites[0].Site != "casino.example" || w.Sites[0].Blocked != 3 || w.Categories[0].Category != "gambling" {
+		t.Fatalf("web = %+v", w)
+	}
+	// Flows are kept 30 days: a longer window is cut, and said so. Caller text is bound.
+	if w.DetailWindow != "30d" || ch.params[0]["minutes"] != "43200" || ch.params[0]["text"] != "casino" || ch.params[0]["category"] != "gambling" {
+		t.Fatalf("params = %v detail %q", ch.params[0], w.DetailWindow)
+	}
+	if _, err := c.ClientWeb(context.Background(), "10.20.0.7", "24h", "", "x'); DROP", 0); !errors.Is(err, ErrBadFilter) {
+		t.Fatalf("bad category: %v", err)
 	}
 }

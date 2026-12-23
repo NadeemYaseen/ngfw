@@ -50,6 +50,7 @@ type FlowRow struct {
 	AppCategory   string   `json:"app_category"`
 	AppConfidence uint8    `json:"app_confidence"`
 	SNI           string   `json:"sni"`
+	WebCategories []string `json:"web_categories"`
 	JA4           string   `json:"ja4"`
 	DPIRisks      []string `json:"dpi_risks"`
 	SrcCountry    string   `json:"src_country"`
@@ -125,6 +126,9 @@ type Options struct {
 	Policy telemetry.Policy
 	// Geo enriches public addresses with country and ASN (TEL-08); nil disables it.
 	Geo func(netip.Addr) (country string, asn uint32)
+	// WebCategories returns the URL categories of a site name (TEL-14, ADR-0089); nil leaves
+	// web_categories empty.
+	WebCategories func(host string) []string
 	// Netns binds Listen inside this network namespace (e.g. /run/netns/dataplane); empty = the
 	// agent's own namespace.
 	Netns string
@@ -460,7 +464,14 @@ func (c *Collector) denyRow(r *Record, exporter, deviceID string) FlowRow {
 
 func (c *Collector) row(r *Record, exporter, deviceID string) FlowRow {
 	row := c.baseRow(r, exporter, deviceID)
-	return c.join(r, row)
+	row = c.join(r, row)
+	if row.SNI != "" && c.opts.WebCategories != nil {
+		row.WebCategories = c.opts.WebCategories(row.SNI)
+	}
+	if row.WebCategories == nil {
+		row.WebCategories = []string{}
+	}
+	return row
 }
 
 // baseRow maps the record's own fields.
