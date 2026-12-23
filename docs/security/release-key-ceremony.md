@@ -79,10 +79,60 @@ From the transfer drive, on a normal computer:
   signed by that key. Create a new key; the next release removes the old key and is checked by
   hand by each customer (guide 3.2).
 
+## 5. GencoreOS update authority (appliance image, ADR-0081)
+
+Appliances installed from the GencoreOS image (OVA, QCOW2) check update bundles with RAUC,
+which uses X.509 signatures (CMS), not the SSH key above. The same people, offline computer
+and drives hold a second key pair: an **update authority** (a certificate authority, valid
+10 years) and a **signing certificate** it issues (valid 2 years). The images trust the
+authority, so the signing certificate can be replaced without a new image.
+
+Create them once, on the offline computer:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -days 3650 \
+  -keyout gencoreos-ca.key -out gencoreos-ca.pem -subj "/O=Gencore/CN=GencoreOS update authority 2026" \
+  -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 \
+  -keyout gencoreos-signing.key -out signing.csr -subj "/O=Gencore/CN=GencoreOS bundle signing 2026"
+printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n' > ext
+openssl x509 -req -in signing.csr -CA gencoreos-ca.pem -CAkey gencoreos-ca.key -CAcreateserial \
+  -days 730 -extfile ext -out gencoreos-signing.pem
+openssl x509 -noout -fingerprint -sha256 -in gencoreos-ca.pem      # into the ceremony log
+cp gencoreos-ca.* gencoreos-signing.* /media/A/ ; cp gencoreos-ca.* gencoreos-signing.* /media/B/
+cp gencoreos-ca.pem /media/transfer/
+```
+
+Both private keys are encrypted with the passphrase that `openssl` asks for. The authority's
+key is used again only to issue the next signing certificate.
+
+**Publish:** commit `gencoreos-ca.pem` as `os/release/rauc-keyring.pem` (signed commit). Customer
+images are built with it: `os/build-image.sh <out> --bundle <release bundle> --keyring
+os/release/rauc-keyring.pem`. Such a build writes `gencoreos-X.Y.Z.unsigned.raucb`.
+
+**Sign each image release:** copy the unsigned bundle, `tools/release/sign-os-bundle.sh` and
+`os/release/rauc-keyring.pem` to the transfer drive. On the offline computer (with Debian's
+`rauc` package installed from the transfer drive), with drive A:
+
+```sh
+KEYRING=/media/transfer/rauc-keyring.pem /media/transfer/sign-os-bundle.sh \
+  /media/A/gencoreos-signing.pem /media/A/gencoreos-signing.key /media/transfer/gencoreos-X.Y.Z.unsigned.raucb
+```
+
+It writes `gencoreos-X.Y.Z.raucb`, checks it against the published authority and prints both
+SHA-256 sums for the log. Deliver the signed bundle; appliances refuse the unsigned one.
+
+**Rotation:** issue a new signing certificate from the authority before the old one expires
+(bundles are checked at their signing time, so delivered bundles stay valid). A new
+authority is published like a new SSH key (part 4): a release signed under the old authority
+carries an image whose keyring holds both.
+
 ## Ceremony log
 
 Keep a dated log, signed by the key holder and the witness:
 - the date, place and people;
 - the fingerprint of each key created;
 - where drives A and B are stored;
-- for each release signed, the version and the SHA-256 of the bundle and of its `.sig`.
+- for each release signed, the version and the SHA-256 of the bundle and of its `.sig`;
+- the fingerprint of the GencoreOS update authority, and for each image release the SHA-256 of
+  the unsigned and the signed `.raucb`.

@@ -8,12 +8,15 @@
 # and mkosi's disk gencoreos.raw (for the root hash). Writes:
 #   gencoreos-ab.raw            the disk: ESP, slot A, empty slot B (data partition on first boot)
 #   gencoreos-<version>.raucb   the update bundle: slot A's three partitions, signed
+#                               (.unsigned.raucb with BUNDLE_SUFFIX: to be re-signed offline)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: assemble.sh <out dir> <version> <cert> <key>}
 version=${2:?version}
 cert=${3:?signing certificate}
 key=${4:?signing key}
+# BUNDLE_SUFFIX=.unsigned: signed with the development key only, to be re-signed offline.
+raucb=$out/gencoreos-$version${BUNDLE_SUFFIX:-}.raucb
 work=$out/assemble
 rm -rf "$work"
 mkdir -p "$work"
@@ -122,8 +125,8 @@ filename=verity.img
 [image.boot]
 filename=boot.img
 EOF
-rm -f "$out/gencoreos-$version.raucb"
-rauc bundle --cert="$cert" --key="$key" "$bundle" "$out/gencoreos-$version.raucb" >/dev/null
-rauc info --no-verify "$out/gencoreos-$version.raucb" 2>/dev/null | grep -E "Compatible|Version|Bundle Format" | sed 's/^/  /' || true
+rm -f "$raucb"
+rauc bundle --cert="$cert" --key="$key" "$bundle" "$raucb" >/dev/null
+rauc info --no-verify "$raucb" 2>/dev/null | grep -E "Compatible|Version|Bundle Format" | sed 's/^/  /' || true
 rm -rf "$bundle"
-ls -la "$out/gencoreos-ab.raw" "$out/gencoreos-$version.raucb"
+ls -la "$out/gencoreos-ab.raw" "$raucb"

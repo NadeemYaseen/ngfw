@@ -6,9 +6,14 @@
 #
 # --bundle: the image carries that release's packages, agent and units (profile product).
 # --rauc <dir>: the update signing material: ca.cert.pem (the keyring the image trusts),
-#   signing.cert.pem and signing.key.pem (signed by that authority). Without it, a development
-#   authority is made in <output dir>/rauc-dev (kept between builds, never in the repository),
-#   and the version is marked -dev: such images and bundles must not reach a customer.
+#   signing.cert.pem and signing.key.pem (signed by that authority).
+# --keyring <file>: a customer build: the image trusts only this authority (the release
+#   authority, os/release/rauc-keyring.pem). The bundle is written as
+#   gencoreos-<version>.unsigned.raucb, signed later on the offline machine
+#   (tools/release/sign-os-bundle.sh, docs/security/release-key-ceremony.md).
+# Without either, a development authority is made in <output dir>/rauc-dev (kept between builds,
+#   never in the repository), and the version is marked -dev: such images and bundles must not
+#   reach a customer.
 #
 # The container (os/Dockerfile.build) is built on first use; mkosi's package cache stays in
 # <output dir>/cache. Output in <output dir>:
@@ -23,6 +28,7 @@ shift
 bundle=()
 version=$(git -C "$here" describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
 keys=
+keyring=
 while [ $# -gt 0 ]; do
   case "$1" in
     --bundle)
@@ -37,6 +43,7 @@ while [ $# -gt 0 ]; do
       set -- --profile product "$@"
       ;;
     --rauc) keys=$(cd "${2:?--rauc needs a directory}" && pwd); shift 2 ;;
+    --keyring) keyring=$(realpath "${2:?--keyring needs a file}"); shift 2 ;;
     *) break ;;
   esac
 done
@@ -44,7 +51,7 @@ docker image inspect gencore-os-build >/dev/null 2>&1 || docker build -q -t genc
 
 if [ -z "$keys" ]; then
   keys=$out/rauc-dev
-  version=$version-dev
+  [ -n "$keyring" ] || version=$version-dev
   if [ ! -s "$keys/signing.key.pem" ]; then
     mkdir -p "$keys"
     docker run --rm -v "$keys:/k" --entrypoint sh gencore-os-build -c '
@@ -67,10 +74,12 @@ for f in ca.cert.pem signing.cert.pem signing.key.pem; do
   [ -s "$keys/$f" ] || { echo "$keys/$f missing" >&2; exit 1; }
 done
 
+trusted=${keyring:-$keys/ca.cert.pem}
 mkdir -p "$out/cache"
 docker run --rm --privileged -v "$here/..:/src" "${bundle[@]}" -v "$out:/out" -v "$out/cache:/cache" \
-  -v "$keys/ca.cert.pem:/keys/ca.cert.pem:ro" gencore-os-build \
+  -v "$trusted:/keys/ca.cert.pem:ro" gencore-os-build \
   "$@" --extra-tree=/keys/ca.cert.pem:/etc/rauc/keyring.pem \
   --output-directory /out --cache-directory /cache -f build
-docker run --rm -v "$here/..:/src:ro" -v "$out:/out" -v "$keys:/keys:ro" --entrypoint /src/os/image/assemble.sh \
+docker run --rm -v "$here/..:/src:ro" -v "$out:/out" -v "$keys:/keys:ro" \
+  -e BUNDLE_SUFFIX="${keyring:+.unsigned}" --entrypoint /src/os/image/assemble.sh \
   gencore-os-build /out "$version" /keys/signing.cert.pem /keys/signing.key.pem
