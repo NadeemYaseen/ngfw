@@ -265,6 +265,29 @@ describe('Network pages', () => {
     ])
   })
 
+  it('turns on the DHCP relay with checked servers', async () => {
+    const { patches } = routes()
+    const user = userEvent.setup()
+    renderAt('/network/dhcp')
+    await user.click(await screen.findByLabelText('Relay DHCP requests'))
+    await user.click(screen.getByRole('checkbox', { name: 'bond0.10' }))
+    const servers = screen.getByLabelText('DHCP servers')
+    await user.type(servers, 'dhcp1')
+    expect(screen.getByText('dhcp1 is not an IPv4 address.')).toBeInTheDocument()
+    await user.clear(servers)
+    await user.type(servers, '10.0.0.5{enter}10.0.0.6')
+    const card = screen.getByText('Relay DHCP requests').closest('section') ?? document.body
+    await user.click(within(card as HTMLElement).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0].ops).toEqual([
+      {
+        op: 'add',
+        path: '/network/dhcp/relay',
+        value: { interfaces: ['bond0.10'], servers: ['10.0.0.5', '10.0.0.6'] },
+      },
+    ])
+  })
+
   it('saves the DNS resolver form', async () => {
     const { patches } = routes()
     const user = userEvent.setup()

@@ -202,6 +202,22 @@ export interface RouterAdvert {
   interval?: string
 }
 
+/** A remote syslog/SIEM destination (system.logging.remote). */
+export interface SyslogTarget {
+  /** host:port */
+  address: string
+  protocol?: 'udp' | 'tcp' | 'tls'
+  format?: 'rfc5424' | 'cef' | 'json'
+  /** Also forward every NAT session create/delete (ADR-0039; high volume). */
+  nat_events?: boolean
+}
+
+/** DHCP relay: requests on these interfaces go to central DHCP servers. */
+export interface DHCPRelay {
+  interfaces: string[]
+  servers: string[]
+}
+
 export interface Network {
   interfaces?: PhysInterface[]
   vlans?: VLAN[]
@@ -219,7 +235,7 @@ export interface Network {
   dhcp?: {
     server?: { subnets: DHCPSubnet[] }
     server6?: { subnets: DHCPSubnet6[] }
-    relay?: { interfaces: string[]; servers: string[] }
+    relay?: DHCPRelay
   }
   dns?: { resolver?: Resolver }
 }
@@ -347,7 +363,7 @@ export interface CaptureProfile {
 
 export interface ApplianceConfig {
   schema_version: number
-  system: { hostname: string; [k: string]: unknown }
+  system: { hostname: string; logging?: { remote?: SyslogTarget[] }; [k: string]: unknown }
   network: Network
   policy?: Policy
   vpn?: {

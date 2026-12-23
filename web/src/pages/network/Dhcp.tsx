@@ -22,6 +22,7 @@ import { Dhcp6Card } from './Dhcp6'
 import type { Row6 } from './Dhcp6'
 import { RouterAdvertsCard } from './RouterAdverts'
 import { inPrefix6, v6 } from './vpnutil'
+import { DhcpRelayCard } from './DhcpRelay'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
 
 interface Row {
@@ -185,14 +186,7 @@ export function Dhcp() {
       {(rows.length > 0 || rows6.length > 0) && <LeasesCard subnets={rows} subnets6={rows6} />}
       <RouterAdvertsCard />
       <Dhcp6Card />
-      {net.dhcp?.relay && (
-        <Card title={t('dhcp.relay')}>
-          <p className="mono">
-            {net.dhcp.relay.interfaces.join(', ')} → {net.dhcp.relay.servers.join(', ')}
-          </p>
-          <p className="gc-note">{t('dhcp.relayNote')}</p>
-        </Card>
-      )}
+      <DhcpRelayCard net={net} problems={working.data?.problems ?? []} />
       {editing && (
         <SubnetDialog
           row={editing === 'new' ? null : editing}

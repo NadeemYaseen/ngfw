@@ -1396,9 +1396,9 @@ Notes:
 - Every NAT log search is recorded in the **audit log** with the person and the time. The NAT log
   is personal data: give the *operator* or *auditor* role only to people who handle such
   requests.
-- To send the NAT log to your SIEM or log archive as well, set `"nat_events": true` on that
-  target under `system.logging.remote` in **Network › Advanced** (one message per translation
-  created or removed; high volume).
+- To send the NAT log to your SIEM or log archive as well, tick *Also forward the NAT log* on
+  that destination in **System › Remote logging** (10.4). It sends one message per translation
+  created or removed, which is a high volume.
 
 ### 9.7 Retention
 
@@ -1491,6 +1491,14 @@ The connection history (ClickHouse) is not in this backup. If you need to keep i
 The log is tamper-evident (each entry is chained to the previous one).
 
 ![Audit log](img/18-audit.png)
+
+**System › Remote logging** sends the appliance's events to syslog servers or a SIEM: firewall
+events, intrusion alerts, system messages and the audit log.
+- **Destination:** each one is `host:port`. Write an IPv6 address in brackets, for example
+  `[2001:db8::1]:514`.
+- **Transport:** UDP (port 514) can lose messages and is not encrypted. TCP (514) is reliable.
+  TLS (6514) is reliable and encrypted; use it across untrusted networks.
+- **Format:** Syslog (RFC 5424), CEF for SIEMs such as ArcSight, or JSON.
 
 ### 10.5 Updating
 

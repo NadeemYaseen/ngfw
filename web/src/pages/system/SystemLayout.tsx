@@ -14,6 +14,7 @@ const SECTIONS: Array<{ to: string; key: MessageKey; perm?: string; end?: boolea
   { to: '/system/notifications', key: 'system.notifications', perm: 'config:read' },
   { to: '/system/management', key: 'system.management', perm: 'config:read' },
   { to: '/system/snmp', key: 'system.snmp', perm: 'config:read' },
+  { to: '/system/logging', key: 'system.logging', perm: 'config:read' },
   { to: '/system/account', key: 'system.account' },
   { to: '/system/hardware', key: 'system.hardware' },
   { to: '/system/central', key: 'system.central' },
