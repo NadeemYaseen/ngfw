@@ -37,6 +37,13 @@ type IKEConn struct {
 	// LocalID and RemoteID are identities in strongSwan syntax; empty: the address.
 	LocalID, RemoteID string
 	PSK               []byte
+	// Cert: X.509 authentication (ADR-0083). LocalCerts and LocalKey come from an imported bundle
+	// (leaf first); both empty: the appliance's VPN CA issues the certificate for the local
+	// identity. PeerCAs are the authorities the peer's certificate must chain to.
+	Cert       bool
+	LocalCerts []string
+	LocalKey   string
+	PeerCAs    []string
 	// LocalTS and RemoteTS are the traffic selectors; empty: everything of the family.
 	LocalTS, RemoteTS []netip.Prefix
 	IKEProposal       string
@@ -145,14 +152,24 @@ func compileIPsec(cfg *appconfig.Config, st *State, secret SecretFunc) appconfig
 			fail("remote_id", "a peer accepted from any address needs its identity (remote_id)")
 			continue
 		}
-		psk, err := resolveSecret(secret, c.PSK)
-		if err != nil {
-			fail("psk", "%v", err)
-			continue
-		}
-		if len(psk) < 16 {
-			fail("psk", "a pre-shared key of at least 16 characters is required (certificates are not supported yet)")
-			continue
+		conn := IKEConn{Name: c.Name, Interface: c.Interface, Local: local, Remote: remote,
+			LocalID: c.LocalID, RemoteID: c.RemoteID}
+		if c.Auth == "certificate" {
+			if err := certAuth(&conn, c, secret); err != nil {
+				fail(err.field, "%s", err.msg)
+				continue
+			}
+		} else {
+			psk, err := resolveSecret(secret, c.PSK)
+			if err != nil {
+				fail("psk", "%v", err)
+				continue
+			}
+			if len(psk) < 16 {
+				fail("psk", "a pre-shared key of at least 16 characters is required, or auth: certificate")
+				continue
+			}
+			conn.PSK = []byte(psk)
 		}
 		for _, id := range []struct{ field, v string }{{"local_id", c.LocalID}, {"remote_id", c.RemoteID}} {
 			if id.v != "" && !reIKEIdentity.MatchString(id.v) {
@@ -183,8 +200,8 @@ func compileIPsec(cfg *appconfig.Config, st *State, secret SecretFunc) appconfig
 			fail("local_addr", "%s is not an address of a data-plane interface", local)
 			continue
 		}
-		st.IPsec.Conns = append(st.IPsec.Conns, IKEConn{Name: c.Name, Interface: c.Interface, Local: local, Remote: remote,
-			LocalID: c.LocalID, RemoteID: c.RemoteID, PSK: []byte(psk), LocalTS: lts, RemoteTS: rts, IKEProposal: ikeP, ESPProposal: espP})
+		conn.LocalTS, conn.RemoteTS, conn.IKEProposal, conn.ESPProposal = lts, rts, ikeP, espP
+		st.IPsec.Conns = append(st.IPsec.Conns, conn)
 		// Up is the SA copier's to set (attrsDiffer ignores it for point-to-point tunnels).
 		st.Interfaces[c.Interface] = Interface{Name: c.Interface, Kind: KindIPsec, MTU: defaultIPsecMTU, Unnumbered: unnumbered}
 		for _, p := range rts {

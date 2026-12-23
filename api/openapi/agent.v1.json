@@ -8214,9 +8214,25 @@
           "remote_id": {
             "type": "string"
           },
+          "auth": {
+            "type": "string",
+            "enum": [
+              "psk",
+              "certificate"
+            ],
+            "default": "psk"
+          },
           "psk": {
             "type": "string",
             "description": "secret:// reference"
+          },
+          "certificate": {
+            "type": "string",
+            "description": "secret:// reference to a PEM bundle (certificate, intermediates, key); empty: issued by the appliance's VPN CA"
+          },
+          "peer_ca": {
+            "type": "string",
+            "description": "PEM certificate(s) of the authority that issued the peer's certificate (auth=certificate)"
           },
           "local_ts": {
             "items": {

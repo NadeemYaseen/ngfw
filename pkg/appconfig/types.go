@@ -660,13 +660,21 @@ type VPNUser struct {
 // IPsecConnection is a site-to-site IKEv2 connection: strongSwan negotiates, VPP carries the
 // traffic through the connection's tunnel interface (ADR-0042, ADR-0077).
 type IPsecConnection struct {
-	Name        string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
-	Disabled    bool     `json:"disabled,omitempty"`
-	LocalAddr   string   `json:"local_addr,omitempty"`
-	RemoteAddr  string   `json:"remote_addr" jsonschema:"required,description=Peer IP or FQDN; %any for road warriors"`
-	LocalID     string   `json:"local_id,omitempty"`
-	RemoteID    string   `json:"remote_id,omitempty"`
-	PSK         string   `json:"psk,omitempty" jsonschema:"description=secret:// reference"`
+	Name       string `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
+	Disabled   bool   `json:"disabled,omitempty"`
+	LocalAddr  string `json:"local_addr,omitempty"`
+	RemoteAddr string `json:"remote_addr" jsonschema:"required,description=Peer IP or FQDN; %any for road warriors"`
+	LocalID    string `json:"local_id,omitempty"`
+	RemoteID   string `json:"remote_id,omitempty"`
+	// Auth is how both sides prove who they are: a pre-shared key (default) or X.509
+	// certificates (ADR-0083).
+	Auth string `json:"auth,omitempty" jsonschema:"enum=psk,enum=certificate,default=psk"`
+	PSK  string `json:"psk,omitempty" jsonschema:"description=secret:// reference"`
+	// Certificate is an imported PEM bundle (certificate, intermediates, private key) as a
+	// secret:// reference; empty with auth=certificate: issued by the appliance's VPN CA.
+	Certificate string `json:"certificate,omitempty" jsonschema:"description=secret:// reference to a PEM bundle (certificate\\, intermediates\\, key); empty: issued by the appliance's VPN CA"`
+	// PeerCA is the PEM certificate(s) of the authority that issued the peer's certificate.
+	PeerCA      string   `json:"peer_ca,omitempty" jsonschema:"description=PEM certificate(s) of the authority that issued the peer's certificate (auth=certificate)"`
 	LocalTS     []string `json:"local_ts,omitempty" jsonschema:"description=Local traffic selectors (CIDR)"`
 	RemoteTS    []string `json:"remote_ts,omitempty"`
 	IKEProposal string   `json:"ike_proposal,omitempty" jsonschema:"default=aes256gcm16-prfsha384-modp3072"`

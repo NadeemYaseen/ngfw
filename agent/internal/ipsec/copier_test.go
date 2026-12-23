@@ -6,10 +6,12 @@ import (
 	"encoding/pem"
 	"errors"
 	"net/netip"
+	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/gencore/ngfw/agent/internal/vpprender"
+	"github.com/strongswan/govici/vici"
 )
 
 // fakeDP is VPP as the copier sees it.
@@ -322,5 +324,70 @@ func TestServerCredentials(t *testing.T) {
 func TestPrintable(t *testing.T) {
 	if got := printable(" alice\x1b[2J\x00\n "); got != "alice[2J" {
 		t.Fatalf("printable = %q", got)
+	}
+}
+
+// ADR-0083: the VPN CA issues a site certificate for the local identity, usable both ways.
+func TestSiteCredentials(t *testing.T) {
+	store := memStore{}
+	caPEM, _ := CACert(store)
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM([]byte(caPEM))
+	parse := func(c *Credentials) *x509.Certificate {
+		b, _ := pem.Decode([]byte(c.CertPEM))
+		cert, err := x509.ParseCertificate(b.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cert
+	}
+	cred, err := SiteCredentials(store, "branch", "203.0.113.2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := parse(cred)
+	if len(cert.IPAddresses) != 1 || cert.IPAddresses[0].String() != "203.0.113.2" {
+		t.Fatalf("IP SAN = %v", cert.IPAddresses)
+	}
+	for _, eku := range []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth} {
+		if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{eku}}); err != nil {
+			t.Fatalf("site certificate does not verify for %v: %v", eku, err)
+		}
+	}
+	if again, _ := SiteCredentials(store, "branch", "203.0.113.2"); again.CertPEM != cred.CertPEM {
+		t.Fatal("reissued without a reason")
+	}
+	fqdn, _ := SiteCredentials(store, "branch", "hq.example.com")
+	if c := parse(fqdn); len(c.DNSNames) != 1 || c.DNSNames[0] != "hq.example.com" {
+		t.Fatalf("DNS SAN = %v", c.DNSNames)
+	}
+	mail, _ := SiteCredentials(store, "other", "vpn@example.com")
+	if c := parse(mail); len(c.EmailAddresses) != 1 {
+		t.Fatalf("e-mail SAN = %v", c.EmailAddresses)
+	}
+	if _, err := SiteCredentials(store, "dn", "C=DE, O=Gencore, CN=hq"); err == nil {
+		t.Fatal("a distinguished name was issued")
+	}
+	if store["ipsec-s2s-branch.key"] == "" || store["ipsec-s2s-other.crt"] == "" {
+		t.Fatal("credentials not kept per connection")
+	}
+}
+
+func TestS2SConnCertificate(t *testing.T) {
+	conn := vpprender.IKEConn{Name: "branch", Local: netip.MustParseAddr("203.0.113.2"), Remote: "branch.example.com",
+		RemoteID: "branch.example.com", Cert: true, PeerCAs: []string{"CA-PEM"}, IKEProposal: "aes256gcm16-prfsha384-ecp384", ESPProposal: "aes256gcm16"}
+	m := s2sConn(conn, "LEAF-PEM")
+	local, _ := m.Get("local").(*vici.Message)
+	remote, _ := m.Get("remote").(*vici.Message)
+	if local.Get("auth") != "pubkey" || !reflect.DeepEqual(local.Get("certs"), []string{"LEAF-PEM"}) || local.Get("id") != "203.0.113.2" {
+		t.Fatalf("local = %v %v %v", local.Get("auth"), local.Get("certs"), local.Get("id"))
+	}
+	if remote.Get("auth") != "pubkey" || !reflect.DeepEqual(remote.Get("cacerts"), []string{"CA-PEM"}) || remote.Get("id") != "branch.example.com" {
+		t.Fatalf("remote = %v %v %v", remote.Get("auth"), remote.Get("cacerts"), remote.Get("id"))
+	}
+	conn.Cert = false
+	m = s2sConn(conn, "")
+	if l, _ := m.Get("local").(*vici.Message); l.Get("auth") != "psk" || l.Get("certs") != nil {
+		t.Fatal("PSK connection with certificates")
 	}
 }

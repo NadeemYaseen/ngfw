@@ -104,6 +104,7 @@ function setup(
     'PUT /api/v1/secrets/wg0-laptop-psk': () => json({ id: 'wg0-laptop-psk', referenced_by: [] }),
     'PUT /api/v1/secrets/ipsec-branch-psk': () =>
       json({ id: 'ipsec-branch-psk', referenced_by: [] }),
+    'PUT /api/v1/secrets/ipsec-hq-cert': () => json({ id: 'ipsec-hq-cert', referenced_by: [] }),
     'GET /api/v1/vpn/status': () =>
       json({
         ipsec: [],
@@ -308,5 +309,49 @@ describe('VPN', () => {
     })
     // The vpn zone exists (the WireGuard tunnel's): the IPsec interface joins it.
     expect(ops[1]).toMatchObject({ path: '/policy/zones/2/interfaces/-', value: 'ipsec0' })
+  })
+
+  it('adds a connection with certificates: peer CA, identity, imported bundle (ADR-0083)', async () => {
+    const { calls } = setup(true)
+    const user = userEvent.setup()
+    renderAt('/network/vpn')
+    await user.click(await screen.findByRole('button', { name: 'Add IPsec connection' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'hq')
+    await user.type(within(dialog).getByLabelText('Peer address'), 'hq.example.com')
+    await user.selectOptions(within(dialog).getByLabelText('Authentication'), 'certificate')
+    expect(within(dialog).queryByLabelText('Pre-shared key')).not.toBeInTheDocument()
+    const save = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    const ca = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----'
+    await user.type(within(dialog).getByLabelText("Peer's CA certificate"), ca)
+    // A peer by host name: its identity is required.
+    expect(within(dialog).getByText(/needs its identity/)).toBeInTheDocument()
+    expect(save).toBeDisabled()
+    await user.type(within(dialog).getByLabelText('Peer identity'), 'hq.example.com')
+    expect(save).toBeEnabled()
+    await user.selectOptions(
+      within(dialog).getByLabelText("This appliance's certificate"),
+      'import',
+    )
+    expect(save).toBeDisabled()
+    const bundle = ca + '\n-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----'
+    await user.type(within(dialog).getByLabelText('Certificate bundle'), bundle)
+    await user.click(save)
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    const put = calls.find((c) => c.method === 'PUT' && c.path === '/api/v1/secrets/ipsec-hq-cert')
+    expect((put?.body as { value: string }).value).toBe(bundle)
+    expect(calls.some((c) => c.path.endsWith('-psk'))).toBe(false)
+    const ops = calls.find((c) => c.method === 'PATCH')!.body as Array<{ value: unknown }>
+    expect(ops[0].value).toEqual([
+      {
+        name: 'hq',
+        remote_addr: 'hq.example.com',
+        auth: 'certificate',
+        certificate: 'secret://ipsec-hq-cert',
+        peer_ca: ca + '\n',
+        remote_id: 'hq.example.com',
+        interface: 'ipsec0',
+      },
+    ])
   })
 })

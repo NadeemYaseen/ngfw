@@ -21,6 +21,10 @@
     configuration as it was.
   - Tested on KVM and on VMware's virtual devices as QEMU emulates them; not yet on ESXi
     itself.
+- **IPsec site-to-site with certificates** (Network › VPN):
+  - the other firewall is accepted by its certificate and identity, with no shared key;
+  - the appliance's own certificate is issued by its VPN CA, or imported from your PKI;
+  - two Gencore appliances trust each other's VPN CA.
 - **BGP with two ISPs and provider networks** (Network › Dynamic routing):
   - accept only listed prefixes from a neighbor;
   - set a local preference for the primary link;

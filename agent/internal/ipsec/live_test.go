@@ -2,7 +2,15 @@ package ipsec
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
+	"math/big"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,7 +99,7 @@ func TestLiveIPsec(t *testing.T) {
 	}
 	appConf := strings.Replace(string(conf), "unix:///run/charon.vici", "unix:///run/vpp/charon.vici", 1)
 	// No journal in the container: log to a file.
-	appConf = strings.Replace(appConf, "  journal {", "  filelog {\n    app {\n      path = /srv/gc-ipsec/app/charon.log\n      default = 1\n      ike = 2\n      knl = 2\n    }\n  }\n  journal {", 1)
+	appConf = strings.Replace(appConf, "  journal {", "  filelog {\n    app {\n      path = /srv/gc-ipsec/app/charon.log\n      flush_line = yes\n      default = 1\n      ike = 2\n      knl = 2\n    }\n  }\n  journal {", 1)
 	must("charon config", "mkdir -p /srv/gc-ipsec/app /srv/gc-ipsec/peer && cat > /srv/gc-ipsec/app/strongswan.conf <<'EOF'\n"+appConf+"\nEOF")
 	must("charon", `rm -f /run/vpp/charon.vici /srv/gc-ipsec/app/charon.log /srv/gc-ipsec/peer/charon.log; (ip netns exec dataplane env STRONGSWAN_CONF=/srv/gc-ipsec/app/strongswan.conf /usr/sbin/charon-systemd >/srv/gc-ipsec/app/log 2>&1 &)
 		for i in $(seq 50); do [ -S /run/vpp/charon.vici ] && break; sleep 0.1; done; [ -S /run/vpp/charon.vici ]`)
@@ -441,6 +449,59 @@ secrets {
 		return len(rs) == 0
 	})
 
+	// Certificates (ADR-0083): the branch switches from its PSK to X.509 on both sides. The
+	// appliance's certificate comes from its VPN CA (the peer trusts that CA already); the peer's
+	// from a CA of its own, which the appliance gets as peer_ca.
+	peerCA, peerCert, peerKey := peerPKI(t, "10.0.3.2")
+	cert := strings.Replace(swanctl, `    local {
+      auth = psk
+      id = 10.0.3.2
+    }
+    remote {
+      auth = psk
+      id = 10.0.2.1
+    }`, `    local {
+      auth = pubkey
+      certs = peer.pem
+      id = 10.0.3.2
+    }
+    remote {
+      auth = pubkey
+      id = 10.0.2.1
+    }`, 1)
+	if cert == swanctl {
+		t.Fatal("peer configuration not switched to certificates")
+	}
+	must("peer certificate", "mkdir -p /srv/gc-ipsec/peer/x509 /srv/gc-ipsec/peer/private && cd /srv/gc-ipsec/peer && cat > x509/peer.pem <<'EOF'\n"+peerCert+"EOF\ncat > private/peer.key <<'EOF'\n"+peerKey+"EOF\ncat > swanctl.conf <<'EOF'\n"+cert+"\nEOF\nswanctl --load-all --noprompt --uri unix:///srv/gc-ipsec/peer/vici --file /srv/gc-ipsec/peer/swanctl.conf")
+	cfg.VPN.IPsec[0].Auth, cfg.VPN.IPsec[0].PSK, cfg.VPN.IPsec[0].PeerCA = "certificate", "", peerCA
+	if err := r.Apply(ctx, cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	// The PSK SA goes; the agent loads the new connection and initiates it.
+	_, _ = peer("--terminate --ike branch --timeout 5")
+	waitFor("site-to-site tunnel with certificates not established", func() bool {
+		out, _ := sh("swanctl --list-sas --ike " + connName("branch") + " --uri unix:///run/vpp/charon.vici")
+		return strings.Contains(out, "ESTABLISHED") && strings.Contains(out, "INSTALLED") && ping("h1", "10.0.1.2", "192.168.60.1")
+	})
+	if log, _ := sh("grep -c \"authentication of '10.0.3.2' with ECDSA_WITH_SHA256_DER successful\" /srv/gc-ipsec/app/charon.log"); log == "0" || log == "" {
+		t.Fatalf("the peer was not authenticated by its certificate:\n%s", diag())
+	}
+	if store["ipsec-s2s-branch.crt"] == "" {
+		t.Fatal("no site certificate issued")
+	}
+	// A peer CA that did not issue the peer's certificate: the appliance refuses the peer.
+	otherCA, _, _ := peerPKI(t, "10.0.3.2")
+	cfg.VPN.IPsec[0].PeerCA = otherCA
+	if err := r.Apply(ctx, cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = peer("--terminate --ike branch --timeout 5")
+	_, _ = sh("swanctl --terminate --ike " + connName("branch") + " --force --timeout 5 --uri unix:///run/vpp/charon.vici")
+	time.Sleep(3 * time.Second)
+	if out, err := peer("--initiate --child net --timeout 10"); err == nil {
+		t.Fatalf("a peer with a certificate from another CA was let in:\n%s", out)
+	}
+
 	// Removing the configuration unloads charon's connections and deletes every SA.
 	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
 		t.Fatal(err)
@@ -450,4 +511,29 @@ secrets {
 		out, _ := sh("swanctl --list-conns --uri unix:///run/vpp/charon.vici 2>/dev/null | grep -c '^gc-'")
 		return len(sas) == 0 && strings.TrimSpace(out) == "0"
 	})
+}
+
+// peerPKI makes a CA and a certificate issued by it for id (an IP address), as the peer's own
+// PKI: the CA's certificate, the peer's certificate and key (PEM).
+func peerPKI(t *testing.T, id string) (caPEM, certPEM, keyPEM string) {
+	t.Helper()
+	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	start := time.Now().Add(-time.Hour)
+	caT := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "branch CA"}, NotBefore: start,
+		NotAfter: start.Add(48 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	caDER, err := x509.CreateCertificate(rand.Reader, caT, caT, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, _ := x509.ParseCertificate(caDER)
+	leafT := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: id}, NotBefore: start,
+		NotAfter: start.Add(48 * time.Hour), IPAddresses: []net.IP{net.ParseIP(id)}, KeyUsage: x509.KeyUsageDigitalSignature}
+	der, err := x509.CreateCertificate(rand.Reader, leafT, ca, &key.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, _ := x509.MarshalPKCS8PrivateKey(key)
+	enc := func(typ string, b []byte) string { return string(pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: b})) }
+	return enc("CERTIFICATE", caDER), enc("CERTIFICATE", der), enc("PRIVATE KEY", k)
 }

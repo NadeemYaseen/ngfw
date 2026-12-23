@@ -20,6 +20,7 @@ import { problemsUnder, RowProblems, useSave } from './shared'
 import {
   allowsZone,
   defaultPool,
+  downloadCert,
   freeIPsecInterface,
   inPrefix,
   internetZones,
@@ -63,15 +64,6 @@ function list(s: string): string[] {
     .filter(Boolean)
 }
 
-function download(name: string, text: string) {
-  const blob = new Blob([text], { type: 'application/x-x509-ca-cert' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = name
-  a.click()
-  URL.revokeObjectURL(a.href)
-}
-
 function formatAge(secs: number): string {
   if (secs < 60) return `${Math.max(0, Math.round(secs))} s`
   if (secs < 3600) return `${Math.round(secs / 60)} min`
@@ -104,7 +96,7 @@ export function RemoteAccessCard({
   const downloadCA = async () => {
     setBusyErr(null)
     try {
-      download('gencore-vpn-ca.crt', (await secrets.ipsecCA()).pem)
+      downloadCert('gencore-vpn-ca.crt', (await secrets.ipsecCA()).pem)
     } catch (e) {
       setBusyErr(errorMessage(e))
     }

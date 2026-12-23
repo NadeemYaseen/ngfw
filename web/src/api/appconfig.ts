@@ -328,8 +328,14 @@ export interface IPsecConnection {
   remote_addr: string
   local_id?: string
   remote_id?: string
+  /** psk (default) or certificate (ADR-0083) */
+  auth?: 'psk' | 'certificate'
   /** secret:// reference */
   psk?: string
+  /** secret:// reference to an imported PEM bundle; empty: issued by the appliance's VPN CA */
+  certificate?: string
+  /** PEM certificate(s) of the authority that issued the peer's certificate */
+  peer_ca?: string
   local_ts?: string[]
   remote_ts?: string[]
   ike_proposal?: string

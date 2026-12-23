@@ -72,15 +72,24 @@ func msg(kv ...any) *vici.Message {
 	return m
 }
 
-// Credentials are the server certificate and key for remote access (PEM).
+// Credentials are a certificate and its key (PEM): the remote-access server's, or a
+// site-to-site connection's issued by the VPN CA (ADR-0083).
 type Credentials struct {
 	CertPEM, KeyPEM string
+}
+
+// Creds are what charon needs besides the plan: the remote-access server certificate and the
+// issued certificates of site-to-site connections, by connection name.
+type Creds struct {
+	Server *Credentials
+	Sites  map[string]*Credentials
 }
 
 // Load makes charon's connections, pools and secrets those of plan: what is new or changed is
 // loaded (charon replaces a connection of the same name in place), the agent's leftovers are
 // unloaded.
-func (c *Charon) Load(ctx context.Context, plan vpprender.IPsecPlan, cred *Credentials) error {
+func (c *Charon) Load(ctx context.Context, plan vpprender.IPsecPlan, creds Creds) error {
+	cred := creds.Server
 	var errs []error
 	wantConns := map[string]bool{}
 	wantShared := map[string]bool{}
@@ -88,7 +97,32 @@ func (c *Charon) Load(ctx context.Context, plan vpprender.IPsecPlan, cred *Crede
 	for _, conn := range plan.Conns {
 		name := connName(conn.Name)
 		wantConns[name] = true
-		if _, err := c.call(ctx, "load-conn", msg(name, s2sConn(conn))); err != nil {
+		if conn.Cert {
+			// ADR-0083: the key, the intermediates, then the connection naming its leaf.
+			certs, key := conn.LocalCerts, conn.LocalKey
+			if len(certs) == 0 {
+				site := creds.Sites[conn.Name]
+				if site == nil {
+					errs = append(errs, fmt.Errorf("ipsec %s: no certificate issued", conn.Name))
+					continue
+				}
+				certs, key = []string{site.CertPEM}, site.KeyPEM
+			}
+			if _, err := c.call(ctx, "load-key", msg("type", "any", "data", key)); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			for _, inter := range certs[1:] {
+				if _, err := c.call(ctx, "load-cert", msg("type", "X509", "flag", "CA", "data", inter)); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			if _, err := c.call(ctx, "load-conn", msg(name, s2sConn(conn, certs[0]))); err != nil {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		if _, err := c.call(ctx, "load-conn", msg(name, s2sConn(conn, ""))); err != nil {
 			errs = append(errs, err)
 		}
 		id := "gc-psk-" + conn.Name
@@ -216,7 +250,8 @@ func isIP(s string) bool { _, err := netip.ParseAddr(s); return err == nil }
 
 // s2sConn is a site-to-site connection: route-based (policies = no, the SA copier protects the
 // interface), started at once and restarted when the peer goes away (ADR-0077 §4).
-func s2sConn(c vpprender.IKEConn) *vici.Message {
+// With certificate authentication (ADR-0083) leaf is the appliance's certificate (PEM).
+func s2sConn(c vpprender.IKEConn, leaf string) *vici.Message {
 	local := c.LocalID
 	if local == "" {
 		local = c.Local.String()
@@ -236,6 +271,11 @@ func s2sConn(c vpprender.IKEConn) *vici.Message {
 		"close_action", start,
 		"rekey_time", "1h",
 	)
+	localAuth, remoteAuth := msg("auth", "psk", "id", local), msg("auth", "psk", "id", remoteID(c))
+	if c.Cert {
+		localAuth = msg("auth", "pubkey", "certs", []string{leaf}, "id", local)
+		remoteAuth = msg("auth", "pubkey", "cacerts", c.PeerCAs, "id", remoteID(c))
+	}
 	return msg(
 		"version", "2",
 		"local_addrs", []string{c.Local.String()},
@@ -244,8 +284,8 @@ func s2sConn(c vpprender.IKEConn) *vici.Message {
 		"rekey_time", "4h",
 		"dpd_delay", "10s",
 		"keyingtries", "0",
-		"local", msg("auth", "psk", "id", local),
-		"remote", msg("auth", "psk", "id", remoteID(c)),
+		"local", localAuth,
+		"remote", remoteAuth,
 		"children", msg("net", child),
 	)
 }

@@ -1465,8 +1465,34 @@ func (v *validator) vpn() {
 		if c.PSK != "" && !reSecretRef.MatchString(c.PSK) {
 			v.err(p+"/psk", "sys.secret_ref", "psk must be a secret:// reference")
 		}
-		if c.PSK == "" {
-			v.warn(p, "vpn.no_psk", "connection %q has no PSK; certificate authentication is configured via secrets (ENG-03)", c.Name)
+		if c.Certificate != "" && !reSecretRef.MatchString(c.Certificate) {
+			v.err(p+"/certificate", "sys.secret_ref", "certificate must be a secret:// reference")
+		}
+		switch c.Auth {
+		case "", "psk":
+			if c.PSK == "" && c.Disabled {
+				v.warn(p+"/psk", "vpn.no_psk", "connection %q has no pre-shared key: set one, or auth: certificate, before enabling it", c.Name)
+			} else if c.PSK == "" {
+				v.err(p+"/psk", "vpn.no_psk", "connection %q needs a pre-shared key, or auth: certificate", c.Name)
+			}
+			if c.Certificate != "" || c.PeerCA != "" {
+				v.err(p+"/auth", "vpn.auth", "certificate and peer_ca need auth: certificate")
+			}
+		case "certificate":
+			// ADR-0083: the peer is pinned by its identity, not only by the CA.
+			if c.PeerCA == "" {
+				v.err(p+"/peer_ca", "vpn.peer_ca", "auth: certificate needs the peer's CA certificate (peer_ca)")
+			} else if !strings.Contains(c.PeerCA, "-----BEGIN CERTIFICATE-----") {
+				v.err(p+"/peer_ca", "vpn.peer_ca", "peer_ca must be one or more PEM certificates")
+			}
+			if _, err := netip.ParseAddr(c.RemoteAddr); err != nil && c.RemoteID == "" {
+				v.err(p+"/remote_id", "vpn.remote_id", "a peer given by host name or %%any needs remote_id: the identity its certificate must carry")
+			}
+			if c.PSK != "" {
+				v.err(p+"/psk", "vpn.auth", "a pre-shared key is not used with auth: certificate")
+			}
+		default:
+			v.err(p+"/auth", "vpn.auth", "auth must be psk or certificate")
 		}
 		for k, ts := range c.LocalTS {
 			if _, err := netip.ParsePrefix(ts); err != nil {

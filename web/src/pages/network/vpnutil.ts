@@ -168,3 +168,18 @@ export function inPrefix6(addr: string, cidr: string): boolean {
   if (a === null || n === null || !Number.isInteger(bits) || bits < 0 || bits > 128) return false
   return (a & mask6(bits)) === (n & mask6(bits))
 }
+
+/** Saves a certificate (PEM) as a file in the browser. */
+export function downloadCert(name: string, text: string) {
+  const blob = new Blob([text], { type: 'application/x-x509-ca-cert' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
+/** The peer address is an IP address (not a host name or %any). */
+export function isIPAddress(s: string): boolean {
+  return /^(\d{1,3}\.){3}\d{1,3}$/.test(s) || (s.includes(':') && /^[0-9a-fA-F:.]+$/.test(s))
+}

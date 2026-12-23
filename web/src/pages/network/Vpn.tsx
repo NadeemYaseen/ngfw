@@ -33,9 +33,11 @@ import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
 import { RemoteAccessCard } from './IPsecRemoteAccess'
 import {
   allowsZone,
+  downloadCert,
   freeIPsecInterface,
   inPrefix,
   internetZones,
+  isIPAddress,
   networkOf,
   str4,
   v4,
@@ -942,6 +944,12 @@ function IPsecDialog({ cfg, onClose }: { cfg: ApplianceConfig; onClose: () => vo
   const [local, setLocal] = useState('')
   const [remote, setRemote] = useState('')
   const [psk, setPsk] = useState(randomPSK())
+  const [auth, setAuth] = useState<'psk' | 'certificate'>('psk')
+  const [peerCA, setPeerCA] = useState('')
+  const [remoteId, setRemoteId] = useState('')
+  const [localId, setLocalId] = useState('')
+  const [ownCert, setOwnCert] = useState<'issued' | 'import'>('issued')
+  const [bundle, setBundle] = useState('')
   const [ike, setIke] = useState('')
   const [esp, setEsp] = useState('')
   const zones = cfg.policy?.zones ?? []
@@ -951,17 +959,41 @@ function IPsecDialog({ cfg, onClose }: { cfg: ApplianceConfig; onClose: () => vo
   const { save, error } = useSave(onClose)
   const nameOk = /^[a-zA-Z0-9_-]{1,32}$/.test(name)
   const pskOk = psk.length >= 16
+  const cert = auth === 'certificate'
+  const peerCAOk = peerCA.includes('-----BEGIN CERTIFICATE-----')
+  // A peer named by host name or %any is pinned by the identity its certificate carries.
+  const remoteIdNeeded = cert && !!peer.trim() && !isIPAddress(peer.trim()) && !remoteId.trim()
+  const bundleOk =
+    ownCert === 'issued' ||
+    (bundle.includes('-----BEGIN CERTIFICATE-----') &&
+      /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(bundle))
+  const authOk = cert ? peerCAOk && !remoteIdNeeded && bundleOk : pskOk
 
   const submit = async () => {
     setBusy(true)
     setErr(null)
     try {
-      const pskId = `ipsec-${name}-psk`
-      await secrets.set(pskId, psk)
+      let pskRef: string | undefined
+      let certRef: string | undefined
+      if (!cert) {
+        const pskId = `ipsec-${name}-psk`
+        await secrets.set(pskId, psk)
+        pskRef = `secret://${pskId}`
+      } else if (ownCert === 'import') {
+        // The private key goes to the secret store with its certificate (ADR-0083).
+        const certId = `ipsec-${name}-cert`
+        await secrets.set(certId, bundle)
+        certRef = `secret://${certId}`
+      }
       const conn: IPsecConnection = compact({
         name,
         remote_addr: peer.trim(),
-        psk: `secret://${pskId}`,
+        auth: cert ? 'certificate' : undefined,
+        psk: pskRef,
+        certificate: certRef,
+        peer_ca: cert ? peerCA.trim() + '\n' : undefined,
+        local_id: cert ? localId.trim() || undefined : undefined,
+        remote_id: cert ? remoteId.trim() || undefined : undefined,
         local_ts: local.trim() ? [local.trim()] : undefined,
         remote_ts: remote.trim() ? [remote.trim()] : undefined,
         ike_proposal: ike.trim() || undefined,
@@ -1007,7 +1039,7 @@ function IPsecDialog({ cfg, onClose }: { cfg: ApplianceConfig; onClose: () => vo
           <Button
             variant="primary"
             onClick={submit}
-            disabled={busy || !nameOk || !peer.trim() || !pskOk}
+            disabled={busy || !nameOk || !peer.trim() || !authOk}
           >
             {t('network.saveToCandidate')}
           </Button>
@@ -1045,14 +1077,91 @@ function IPsecDialog({ cfg, onClose }: { cfg: ApplianceConfig; onClose: () => vo
             placeholder="192.168.60.0/24"
           />
         </div>
-        <Input
-          label={t('vpn.psk')}
-          value={psk}
-          onChange={(e) => setPsk(e.target.value)}
-          hint={t('vpn.pskHint')}
-          error={!pskOk ? t('vpn.pskShort') : undefined}
-          className="mono"
+        <Select
+          label={t('vpn.auth')}
+          value={auth}
+          onChange={(e) => setAuth(e.target.value as 'psk' | 'certificate')}
+          options={[
+            { value: 'psk', label: t('vpn.authPsk') },
+            { value: 'certificate', label: t('vpn.authCert') },
+          ]}
         />
+        {!cert && (
+          <Input
+            label={t('vpn.psk')}
+            value={psk}
+            onChange={(e) => setPsk(e.target.value)}
+            hint={t('vpn.pskHint')}
+            error={!pskOk ? t('vpn.pskShort') : undefined}
+            className="mono"
+          />
+        )}
+        {cert && (
+          <>
+            <Textarea
+              label={t('vpn.peerCA')}
+              hint={t('vpn.peerCAHint')}
+              value={peerCA}
+              onChange={(e) => setPeerCA(e.target.value)}
+              rows={4}
+              className="mono"
+              placeholder="-----BEGIN CERTIFICATE-----"
+              error={peerCA && !peerCAOk ? t('vpn.pemNeeded') : undefined}
+            />
+            <div className="gc-form__row">
+              <Input
+                label={t('vpn.remoteId')}
+                hint={t('vpn.remoteIdHint')}
+                value={remoteId}
+                onChange={(e) => setRemoteId(e.target.value)}
+                error={remoteIdNeeded ? t('vpn.remoteIdNeeded') : undefined}
+              />
+              <Input
+                label={t('vpn.localId')}
+                hint={t('vpn.localIdHint')}
+                value={localId}
+                onChange={(e) => setLocalId(e.target.value)}
+              />
+            </div>
+            <Select
+              label={t('vpn.ownCert')}
+              value={ownCert}
+              onChange={(e) => setOwnCert(e.target.value as 'issued' | 'import')}
+              options={[
+                { value: 'issued', label: t('vpn.ownCertIssued') },
+                { value: 'import', label: t('vpn.ownCertImport') },
+              ]}
+            />
+            {ownCert === 'issued' ? (
+              <p className="gc-note">
+                {t('vpn.ownCertIssuedNote')}{' '}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={async () => {
+                    try {
+                      downloadCert('gencore-vpn-ca.crt', (await secrets.ipsecCA()).pem)
+                    } catch (e) {
+                      setErr(errorMessage(e))
+                    }
+                  }}
+                >
+                  {t('vpn.ra.downloadCA')}
+                </Button>
+              </p>
+            ) : (
+              <Textarea
+                label={t('vpn.bundle')}
+                hint={t('vpn.bundleHint')}
+                value={bundle}
+                onChange={(e) => setBundle(e.target.value)}
+                rows={5}
+                className="mono"
+                error={bundle && !bundleOk ? t('vpn.bundleNeeded') : undefined}
+              />
+            )}
+          </>
+        )}
         {cfg.policy && (
           <Select
             label={t('vpn.zone')}

@@ -808,9 +808,24 @@ groups (ECP-256, ECP-384, Curve25519) and PFS are accepted. MODP-1024 and smalle
 refused as weak. ESP is limited to what the data plane carries: AES-GCM, AES-CBC or AES-CTR
 with SHA-1/SHA-2, and ChaCha20-Poly1305.
 
+**Certificates instead of a pre-shared key.** Choose *Certificates* under **Authentication**:
+
+- **Peer's CA certificate:** paste the certificate (PEM) of the authority that issued the
+  other firewall's certificate. Only a certificate from that authority is accepted.
+- **Peer identity:** what the other side's certificate names, for example its DNS name. It
+  defaults to its address, and it is required when the peer is given by DNS name.
+- **This appliance's certificate:** by default, the appliance's own VPN CA issues it for its
+  address (or the *Own identity* you enter). Give the other side that CA with **Download CA
+  certificate**. To use your organisation's PKI instead, choose *Import* and paste the
+  certificate, its intermediates and its private key (PEM, without a passphrase). The bundle
+  is kept in the secret store.
+- **Between two Gencore appliances,** paste each one's downloaded VPN CA into the other's
+  *Peer's CA certificate*. No shared secret is needed.
+- **Revocation lists (CRL, OCSP) are not checked yet.** To shut out a peer, replace or remove
+  its CA certificate, or delete the connection.
+
 Current IPsec site-to-site limits:
 
-- pre-shared keys only (certificates come later);
 - one network per side in the page (for more, use "all" on both sides and add static routes
   through the tunnel).
 
@@ -1637,7 +1652,8 @@ Known limits of this release, with work planned:
   is filled in from the session history, so it appears about two minutes after the connection.
 - **IPv4 only** for application identification, application blocking and attack inspection.
   IPv6 traffic is routed and filtered by the firewall rules but not inspected.
-- **VPN**: IPsec site-to-site with pre-shared keys (see 6.4 for its limits). IPsec remote access
+- **VPN**: IPsec site-to-site with pre-shared keys or certificates, without revocation checks
+  (see 6.4 for its limits). IPsec remote access
   authenticates users by password (EAP-MSCHAPv2) against the users on the VPN page; RADIUS and
   certificates come later. WireGuard peers are entered as IP addresses, not DNS names.
 - **Bonds** (LACP, active-backup, static) are tested with the data plane but not yet against a

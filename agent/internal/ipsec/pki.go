@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -142,6 +144,81 @@ func ServerCredentials(store SecretStore, name string) (*Credentials, error) {
 		return nil, err
 	}
 	return cred, nil
+}
+
+// SiteCredentials returns the certificate the VPN CA issues for a site-to-site connection's
+// local identity (ADR-0083), renewed like the server certificate. identity is an IP address, a
+// host name or user@domain; a distinguished name needs an imported certificate.
+func SiteCredentials(store SecretStore, conn, identity string) (*Credentials, error) {
+	pkiMu.Lock()
+	defer pkiMu.Unlock()
+	caKey, ca, err := ensureCA(store)
+	if err != nil {
+		return nil, fmt.Errorf("ipsec CA: %w", err)
+	}
+	keyID, crtID := "ipsec-s2s-"+conn+".key", "ipsec-s2s-"+conn+".crt"
+	keyPEM, kerr := store.Get(keyID)
+	certPEM, cerr := store.Get(crtID)
+	if kerr == nil && cerr == nil {
+		if _, cert, err := parsePair(keyPEM, certPEM); err == nil && cert.CheckSignatureFrom(ca) == nil &&
+			time.Until(cert.NotAfter) > renewBefore && certHasIdentity(cert, identity) {
+			return &Credentials{CertPEM: certPEM, KeyPEM: keyPEM}, nil
+		}
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: serial(),
+		Subject:      pkix.Name{CommonName: identity, Organization: []string{"Gencore"}},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(serverLifetime),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		// Both ends of a site-to-site tunnel act as initiator and responder.
+		ExtKeyUsage:        []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		UnknownExtKeyUsage: []asn1.ObjectIdentifier{oidIKEIntermediate},
+	}
+	switch {
+	case net.ParseIP(identity) != nil:
+		tmpl.IPAddresses = []net.IP{net.ParseIP(identity)}
+	case strings.Contains(identity, "="):
+		return nil, fmt.Errorf("identity %q is a distinguished name: import a certificate for it", identity)
+	case strings.Contains(identity, "@"):
+		tmpl.EmailAddresses = []string{identity}
+	default:
+		tmpl.DNSNames = []string{identity}
+	}
+	key, err := rsa.GenerateKey(rand.Reader, rsaBits)
+	if err != nil {
+		return nil, err
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
+	if err != nil {
+		return nil, err
+	}
+	cred := &Credentials{
+		CertPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		KeyPEM:  string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mustPKCS8(key)})),
+	}
+	if err := store.Set(keyID, cred.KeyPEM); err != nil {
+		return nil, err
+	}
+	if err := store.Set(crtID, cred.CertPEM); err != nil {
+		return nil, err
+	}
+	return cred, nil
+}
+
+func certHasIdentity(c *x509.Certificate, id string) bool {
+	if ip := net.ParseIP(id); ip != nil {
+		for _, a := range c.IPAddresses {
+			if a.Equal(ip) {
+				return true
+			}
+		}
+		return false
+	}
+	if strings.Contains(id, "@") {
+		return slices.Contains(c.EmailAddresses, id)
+	}
+	return slices.Contains(c.DNSNames, id)
 }
 
 func parsePair(keyPEM, certPEM string) (*rsa.PrivateKey, *x509.Certificate, error) {

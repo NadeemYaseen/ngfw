@@ -199,16 +199,39 @@ func (s *Service) pass(ctx context.Context, log *slog.Logger, plan vpprender.IPs
 		load := s.loaded == nil || !reflect.DeepEqual(*s.loaded, plan)
 		s.mu.Unlock()
 		if load {
-			var cred *Credentials
+			var creds Creds
 			if ra := plan.RemoteAccess; ra != nil && s.o.Secrets == nil {
 				problems = append(problems, "remote access certificate: no secret store")
 			} else if ra != nil {
 				var err error
-				if cred, err = ServerCredentials(s.o.Secrets, ra.ServerName); err != nil {
+				if creds.Server, err = ServerCredentials(s.o.Secrets, ra.ServerName); err != nil {
 					problems = append(problems, "remote access certificate: "+err.Error())
 				}
 			}
-			if err := c.Load(ctx, plan, cred); err != nil {
+			// Site certificates from the VPN CA, for connections that import none (ADR-0083).
+			for _, conn := range plan.Conns {
+				if !conn.Cert || len(conn.LocalCerts) > 0 {
+					continue
+				}
+				if s.o.Secrets == nil {
+					problems = append(problems, "ipsec "+conn.Name+" certificate: no secret store")
+					continue
+				}
+				id := conn.LocalID
+				if id == "" {
+					id = conn.Local.String()
+				}
+				cred, err := SiteCredentials(s.o.Secrets, conn.Name, id)
+				if err != nil {
+					problems = append(problems, "ipsec "+conn.Name+" certificate: "+err.Error())
+					continue
+				}
+				if creds.Sites == nil {
+					creds.Sites = map[string]*Credentials{}
+				}
+				creds.Sites[conn.Name] = cred
+			}
+			if err := c.Load(ctx, plan, creds); err != nil {
 				log.Warn("loading the IPsec configuration into strongSwan", "err", err)
 				problems = append(problems, err.Error())
 			} else {
