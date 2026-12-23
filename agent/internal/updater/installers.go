@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/osslot"
+	"github.com/gencore/ngfw/pkg/feedlist"
 	"github.com/gencore/ngfw/pkg/geoip"
 )
 
@@ -162,4 +163,40 @@ func copyAtomic(src, dst string) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), dst)
+}
+
+// Feeds installs threat-intelligence IP feeds from the update repository (ADR-0088 §3):
+// targets feeds/<name>.txt, checked with the appliance's own parser before they replace the copy
+// in Dir.
+type Feeds struct {
+	// Dir is the threat feed manager's update directory (<data_dir>/feeds/update).
+	Dir string
+	// OnInstalled is called with the feed's name after its copy was replaced.
+	OnInstalled func(name string)
+}
+
+// Install implements Installer.
+func (f Feeds) Install(_ context.Context, file string, t Target) (bool, error) {
+	base := path.Base(t.Path)
+	name, ok := strings.CutSuffix(base, ".txt")
+	if !ok || name == "" || strings.ContainsAny(name, "/\\") || strings.HasPrefix(name, ".") {
+		return false, fmt.Errorf("feed target %q is not <name>.txt", t.Path)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return false, err
+	}
+	if _, err := feedlist.Parse(b); err != nil {
+		return false, fmt.Errorf("feed %s does not parse: %w", name, err)
+	}
+	if err := os.MkdirAll(f.Dir, 0o750); err != nil {
+		return false, err
+	}
+	if err := copyAtomic(file, filepath.Join(f.Dir, base)); err != nil {
+		return false, err
+	}
+	if f.OnInstalled != nil {
+		f.OnInstalled(name)
+	}
+	return false, nil
 }

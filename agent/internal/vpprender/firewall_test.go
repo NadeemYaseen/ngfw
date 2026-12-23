@@ -531,6 +531,44 @@ func TestGeoObjects(t *testing.T) {
 	}
 }
 
+// TestFeedObjects: a feed address object blocks the feed's networks; an empty feed matches
+// nothing and is reported (ADR-0088).
+func TestFeedObjects(t *testing.T) {
+	cfg := fwConfig()
+	cfg.Policy.AddressObjects = append(cfg.Policy.AddressObjects, policy.AddressObject{Name: "c2", Type: policy.AddressFeed, Values: []string{"feodo"}})
+	cfg.Policy.Rules = append([]policy.Rule{{ID: "feed", Name: "block c2", Enabled: true, From: []string{"wan"}, To: []string{"any"},
+		Src: []string{"c2"}, Action: policy.ActionDeny}}, cfg.Policy.Rules...)
+	st, probs := CompileWith(cfg, fwPorts, CompileOptions{})
+	if probs.HasErrors() || !strings.Contains(probs.Error(), "has no list yet") {
+		t.Fatalf("without a list: %v", probs)
+	}
+	for k, o := range st.ACLOrigins[inTag("eth2")] {
+		if o == "feed" {
+			t.Fatalf("an empty feed produced entry %+v", st.ACLs[inTag("eth2")][k])
+		}
+	}
+	feed := func(name string) []netip.Prefix {
+		if name == "feodo" {
+			return []netip.Prefix{netip.MustParsePrefix("198.51.100.0/28"), netip.MustParsePrefix("203.0.113.7/32")}
+		}
+		return nil
+	}
+	st, probs = CompileWith(cfg, fwPorts, CompileOptions{Feed: feed})
+	if probs.HasErrors() || strings.Contains(probs.Error(), "has no list yet") {
+		t.Fatal(probs)
+	}
+	sim := &aclSim{st: st, sessions: map[string]bool{}}
+	in := func(src string) bool {
+		return sim.send("eth2", pkt{netip.MustParseAddr(src), netip.MustParseAddr("10.20.0.10"), protoTCP, 40000, 443})
+	}
+	if in("198.51.100.9") || in("203.0.113.7") {
+		t.Error("traffic from a feed's network passed")
+	}
+	if !in("198.51.100.20") {
+		t.Error("publish web from elsewhere refused")
+	}
+}
+
 // TestLearnedRoutesJoinZones: a BGP-learned prefix via the WAN interface joins the wan zone, so
 // a lan→wan rule reaches it; a zone that learns more than maxLearnedPerZone prefixes owns the
 // remainder of the address space instead (ADR-0048).

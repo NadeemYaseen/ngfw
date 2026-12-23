@@ -4022,6 +4022,41 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/security/threat-feeds": {
+      "get": {
+        "operationId": "security.threat_feeds",
+        "summary": "Threat-intelligence IP feeds and their state",
+        "description": "Per IP feed (security.feeds of type ip): where its list comes from, the networks in use, when it last changed and was checked, and the last error. A failing feed keeps its last good list (ADR-0088).",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreatFeedsInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/system/backup": {
       "post": {
         "operationId": "system.backup",
@@ -5372,7 +5407,8 @@
               "fqdn",
               "geo",
               "group",
-              "mac"
+              "mac",
+              "feed"
             ]
           },
           "values": {
@@ -5380,7 +5416,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "Prefixes, ranges, FQDNs, country codes or MAC addresses depending on type"
+            "description": "Prefixes, ranges, FQDNs, country codes, MAC addresses or IP feed names depending on type"
           },
           "members": {
             "items": {
@@ -11775,6 +11811,59 @@
           },
           "retention": {
             "$ref": "#/components/schemas/Retention"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ThreatFeed": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "url",
+              "update"
+            ],
+            "description": "url: fetched by the appliance; update: from the signed update repository (Gencore Central or the update server)"
+          },
+          "networks": {
+            "type": "integer",
+            "description": "Networks in the list in use (merged)"
+          },
+          "updated": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the list last changed"
+          },
+          "checked": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last successful fetch or installation"
+          },
+          "error": {
+            "type": "string",
+            "description": "The last failure; the last good list stays in use"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ThreatFeedsInfo": {
+        "properties": {
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/ThreatFeed"
+            },
+            "type": "array"
+          },
+          "note": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

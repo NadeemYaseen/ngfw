@@ -531,6 +531,43 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('adds the abuse.ch botnet C2 feed on the Threat feeds tab', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('tab', { name: 'Threat feeds' }))
+    await user.click(await screen.findByRole('button', { name: 'Add threat feed' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('feodo')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/security',
+        value: {
+          feeds: [
+            {
+              name: 'feodo',
+              type: 'ip',
+              url: 'https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt',
+            },
+          ],
+        },
+      },
+    ])
+  })
+
+  it('asks for a threat feed before a feed object', async () => {
+    setup()
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('button', { name: 'Add address' }))
+    const dialog = screen.getByRole('dialog')
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'feed')
+    expect(within(dialog).getByText(/No IP feed is configured yet/)).toBeInTheDocument()
+  })
+
   it('adds a weekly schedule on the Schedules tab', async () => {
     const patches = setup()
     const user = userEvent.setup()

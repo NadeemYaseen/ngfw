@@ -42,6 +42,7 @@ import type {
   Role,
   RuleHitsInfo,
   RulesetsInfo,
+  ThreatFeedsInfo,
   Session,
   SessionInfo,
   SetupStatus,
@@ -299,6 +300,7 @@ export const firewall = {
   denyLog: () => api<DenyLogStatus>(`${base}/firewall/deny-log`),
   bandwidth: () => api<BandwidthStatus>(`${base}/firewall/bandwidth`),
   rulesets: () => api<RulesetsInfo>(`${base}/security/rulesets`),
+  threatFeeds: () => api<ThreatFeedsInfo>(`${base}/security/threat-feeds`),
   blocks: () => api<BlocksInfo>(`${base}/security/blocks`),
   unblock: (addr: string) =>
     api<void>(`${base}/security/blocks/unblock`, { method: 'POST', body: { addr } }),

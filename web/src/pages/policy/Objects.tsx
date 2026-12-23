@@ -28,6 +28,7 @@ import {
 } from '../../design/components'
 import type { Column } from '../../design/components'
 import { formatNumber, t } from '../../i18n'
+import { ThreatFeeds } from './ThreatFeeds'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
 import { NAME_RE, usePolicy } from './common'
 
@@ -58,7 +59,30 @@ export function Objects() {
         {
           id: 'addr',
           label: t('policy.addressObjects'),
-          content: <AddressObjects policy={data.policy} problems={data.problems} />,
+          content: (
+            <AddressObjects
+              policy={data.policy}
+              problems={data.problems}
+              feeds={(data.config.security?.feeds ?? [])
+                .filter((f) => f.type === 'ip')
+                .map((f) => f.name)}
+            />
+          ),
+        },
+        {
+          id: 'feeds',
+          label: t('policy.threatFeeds'),
+          content: (
+            <ThreatFeeds
+              config={data.config}
+              problems={data.problems}
+              usedBy={(feed) =>
+                (data.policy.address_objects ?? [])
+                  .filter((o) => o.type === 'feed' && o.values?.includes(feed))
+                  .map((o) => o.name)
+              }
+            />
+          ),
         },
         {
           id: 'svc',
@@ -95,10 +119,20 @@ const ADDRESS_TYPES: Array<{ value: AddressType; label: string }> = [
   { value: 'fqdn', label: t('policy.addr.fqdn') },
   { value: 'geo', label: t('policy.addr.geo') },
   { value: 'mac', label: t('policy.addr.mac') },
+  { value: 'feed', label: t('policy.addr.feed') },
   { value: 'group', label: t('policy.addr.group') },
 ]
 
-function AddressObjects({ policy, problems }: { policy: Policy; problems: Problems }) {
+function AddressObjects({
+  policy,
+  problems,
+  feeds,
+}: {
+  policy: Policy
+  problems: Problems
+  /** The IP feeds an object of type feed can name (security.feeds, ADR-0088). */
+  feeds: string[]
+}) {
   const canEdit = useCanEdit()
   const [editing, setEditing] = useState<{ index: number; obj: AddressObject } | 'new' | null>(null)
   const del = useSave()
@@ -205,6 +239,7 @@ function AddressObjects({ policy, problems }: { policy: Policy; problems: Proble
         <AddressDialog
           current={editing === 'new' ? null : editing}
           names={list.map((o) => o.name)}
+          feeds={feeds}
           hasList={list.length > 0 || !!policy.address_objects}
           onClose={() => setEditing(null)}
         />
@@ -216,11 +251,13 @@ function AddressObjects({ policy, problems }: { policy: Policy; problems: Proble
 function AddressDialog({
   current,
   names,
+  feeds,
   hasList,
   onClose,
 }: {
   current: { index: number; obj: AddressObject } | null
   names: string[]
+  feeds: string[]
   hasList: boolean
   onClose: () => void
 }) {
@@ -306,6 +343,17 @@ function AddressDialog({
             value={members}
             onChange={setMembers}
           />
+        ) : type === 'feed' ? (
+          feeds.length === 0 ? (
+            <Alert tone="info">{t('policy.addrHint.feedNone')}</Alert>
+          ) : (
+            <CheckList
+              label={t('policy.addrHint.feed')}
+              options={feeds.map((n) => ({ value: n }))}
+              value={splitList(values)}
+              onChange={(v) => setValues(v.join('\n'))}
+            />
+          )
         ) : (
           <Textarea
             label={t('policy.values')}

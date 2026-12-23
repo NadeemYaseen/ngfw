@@ -35,3 +35,27 @@ func (s *Server) handleRulesets(_ http.ResponseWriter, _ *http.Request, _ *Princ
 	}
 	return RulesetsInfo{Feeds: s.opts.Rulesets.Rulesets()}, nil
 }
+
+// ThreatFeed is the state of one IP feed (security.feeds of type ip, ADR-0088).
+type ThreatFeed struct {
+	Name     string    `json:"name"`
+	URL      string    `json:"url,omitempty"`
+	Source   string    `json:"source" jsonschema:"enum=url,enum=update,description=url: fetched by the appliance; update: from the signed update repository (Gencore Central or the update server)"`
+	Networks int       `json:"networks" jsonschema:"description=Networks in the list in use (merged)"`
+	Updated  time.Time `json:"updated,omitzero" jsonschema:"description=When the list last changed"`
+	Checked  time.Time `json:"checked,omitzero" jsonschema:"description=Last successful fetch or installation"`
+	Error    string    `json:"error,omitempty" jsonschema:"description=The last failure; the last good list stays in use"`
+}
+
+// ThreatFeedsInfo lists the IP feeds.
+type ThreatFeedsInfo struct {
+	Feeds []ThreatFeed `json:"feeds"`
+	Note  string       `json:"note,omitempty"`
+}
+
+func (s *Server) handleThreatFeeds(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
+	if s.opts.ThreatFeeds == nil {
+		return ThreatFeedsInfo{Feeds: []ThreatFeed{}, Note: "The data plane is off: IP feeds are not used."}, nil
+	}
+	return ThreatFeedsInfo{Feeds: s.opts.ThreatFeeds()}, nil
+}

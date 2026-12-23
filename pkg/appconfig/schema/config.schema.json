@@ -75,7 +75,8 @@
             "fqdn",
             "geo",
             "group",
-            "mac"
+            "mac",
+            "feed"
           ]
         },
         "values": {
@@ -83,7 +84,7 @@
             "type": "string"
           },
           "type": "array",
-          "description": "Prefixes, ranges, FQDNs, country codes or MAC addresses depending on type"
+          "description": "Prefixes, ranges, FQDNs, country codes, MAC addresses or IP feed names depending on type"
         },
         "members": {
           "items": {

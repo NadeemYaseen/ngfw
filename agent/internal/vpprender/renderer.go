@@ -64,6 +64,8 @@ type Options struct {
 	WANHealth func(link string) bool
 	// Geo returns the prefixes of a country (country address objects, FW-04); nil: no GeoIP data.
 	Geo func(cc string) []netip.Prefix
+	// Feed returns the current networks of an IP feed (feed address objects, ADR-0088).
+	Feed func(name string) []netip.Prefix
 	// Learned returns the routes FRR learned (ADR-0048); nil: none.
 	Learned func() []LearnedRoute
 	// Users resolves rule users to addresses (ADR-0050); nil: nobody is logged in.
@@ -180,6 +182,13 @@ func (r *Renderer) SetRunning(cfg *appconfig.Config) {
 	r.mu.Lock()
 	r.running = cfg
 	r.mu.Unlock()
+}
+
+// RunningConfig returns the running document the renderer holds (nil before the first one).
+func (r *Renderer) RunningConfig() *appconfig.Config {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.running
 }
 
 // Observed reports whether flowprobe observes an interface, so the collector can drop the second
@@ -449,7 +458,7 @@ func (r *Renderer) objectValues(t policy.AddressType) []string {
 }
 
 func (r *Renderer) compileOptions() CompileOptions {
-	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Users: r.opts.Users, PPPoE: r.opts.PPPoE, Logins: r.opts.Logins,
+	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Feed: r.opts.Feed, Users: r.opts.Users, PPPoE: r.opts.PPPoE, Logins: r.opts.Logins,
 		WANHealth: r.opts.WANHealth}
 	if p := r.v6dyn.Load(); p != nil {
 		o.V6Dynamic = *p

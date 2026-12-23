@@ -71,6 +71,9 @@ type CompileOptions struct {
 	// Geo returns the prefixes of a country (ISO 3166-1 alpha-2) from the GeoIP data; nil means
 	// no data, and country objects are refused.
 	Geo func(cc string) []netip.Prefix
+	// Feed returns the current networks of a threat-intelligence IP feed (feed address objects,
+	// ADR-0088); nil or an empty result: no list yet.
+	Feed func(name string) []netip.Prefix
 	// PPPoE returns the session pppd holds for a PPPoE interface (ADR-0051); nil: none.
 	PPPoE func(name string) (PPPoESession, bool)
 	// Logins returns the logged-in addresses and their users (ADR-0050), for per-user

@@ -80,7 +80,8 @@ type fwCompiler struct {
 	// mac returns a device's current addresses (FW-13); nil leaves MAC objects empty.
 	mac func(string) []netip.Addr
 	// geo returns a country's prefixes (FW-04); nil: no GeoIP data, country objects refused.
-	geo func(string) []netip.Prefix
+	geo  func(string) []netip.Prefix
+	feed func(string) []netip.Prefix
 }
 
 // compileFirewall adds the ACLs for cfg.Policy to st (ADR-0027). No policy means no ACLs:
@@ -92,7 +93,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 	}
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, downOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
-		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: o.FQDN, mac: o.MAC, geo: o.Geo,
+		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: o.FQDN, mac: o.MAC, geo: o.Geo, feed: o.Feed,
 		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: o.Learned, users: o.Users, identity: cfg.Identity != nil && cfg.Identity.RADIUSAccounting != nil}
 	for i, p := range cfg.Security.IPSProfiles {
 		c.ipsMode[p.Name] = p.Mode
@@ -339,6 +340,9 @@ func (c *fwCompiler) checkUnsupported() {
 					case policy.AddressMAC:
 						c.probs = append(c.probs, warning(path+"/"+field.name, "dataplane.mac_unseen",
 							"rule %q: device object %q names a device not seen on the network now; the rule matches it once it is", r.Name, n))
+					case policy.AddressFeed:
+						c.probs = append(c.probs, warning(path+"/"+field.name, "dataplane.feed_empty",
+							"rule %q: feed object %q has no list yet (see Policy › Threat feeds); the rule matches nothing for it until the feed is fetched", r.Name, n))
 					}
 				}
 			}
@@ -424,6 +428,13 @@ func (c *fwCompiler) resolve(names []string, skipMAC bool) []netip.Prefix {
 			}
 			for _, v := range a.Values {
 				out = append(out, c.geo(strings.ToUpper(strings.TrimSpace(v)))...)
+			}
+		case policy.AddressFeed:
+			if c.feed == nil {
+				return
+			}
+			for _, v := range a.Values {
+				out = append(out, c.feed(strings.TrimSpace(v))...)
 			}
 		case policy.AddressFQDN:
 			if c.fqdn == nil {
@@ -790,6 +801,12 @@ func (c *fwCompiler) unresolved(name string, depth int) policy.AddressType {
 	case policy.AddressMAC:
 		for _, v := range a.Values {
 			if c.mac == nil || len(c.mac(v)) == 0 {
+				return a.Type
+			}
+		}
+	case policy.AddressFeed:
+		for _, v := range a.Values {
+			if c.feed == nil || len(c.feed(strings.TrimSpace(v))) == 0 {
 				return a.Type
 			}
 		}

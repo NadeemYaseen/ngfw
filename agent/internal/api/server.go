@@ -129,6 +129,8 @@ type Options struct {
 	Notifier NotificationTester
 	// Rulesets is the ruleset manager's state (IDS-06); nil when the engine renderers are off.
 	Rulesets RulesetSource
+	// ThreatFeeds reports the IP feeds (ADR-0088); nil: the data plane is off.
+	ThreatFeeds func() []ThreatFeed
 	// Central is the device channel when the appliance is enrolled (nil = not enrolled).
 	Central CentralLink
 }

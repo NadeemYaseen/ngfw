@@ -641,6 +641,22 @@ export interface Ruleset {
   error?: string
 }
 
+/** One threat-intelligence IP feed (GET /security/threat-feeds, ADR-0088). */
+export interface ThreatFeed {
+  name: string
+  url?: string
+  source: 'url' | 'update'
+  networks: number
+  updated?: string
+  checked?: string
+  error?: string
+}
+
+export interface ThreatFeedsInfo {
+  feeds: ThreatFeed[]
+  note?: string
+}
+
 export interface RulesetsInfo {
   feeds: Ruleset[]
   note?: string

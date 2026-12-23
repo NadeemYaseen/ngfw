@@ -662,3 +662,30 @@ func TestUpdateServer(t *testing.T) {
 	c.System.Updates = &UpdateServer{Channel: "nightly"}
 	mustHave(t, Validate(c), "sys.update_channel", "/system/updates/channel")
 }
+
+func TestFeedObjectsValidate(t *testing.T) {
+	c := load(t)
+	if c.Policy == nil {
+		t.Skip("example has no policy")
+	}
+	c.Security.Feeds = append(c.Security.Feeds,
+		Feed{Name: "feodo", Type: "ip", URL: "https://feodotracker.abuse.ch/downloads/ipblocklist.txt"},
+		Feed{Name: "bad name", Type: "ip", URL: "https://example.com/x"},
+		Feed{Name: "sites", Type: "domain", URL: "https://example.com/d"})
+	c.Policy.AddressObjects = append(c.Policy.AddressObjects,
+		policy.AddressObject{Name: "c2", Type: policy.AddressFeed, Values: []string{"feodo"}},
+		policy.AddressObject{Name: "missing", Type: policy.AddressFeed, Values: []string{"nope"}},
+		policy.AddressObject{Name: "wrongtype", Type: policy.AddressFeed, Values: []string{"sites"}})
+	probs := Validate(c)
+	n := len(c.Security.Feeds)
+	mustHave(t, probs, "sec.feed_name", fmt.Sprintf("/security/feeds/%d/name", n-2))
+	mustHave(t, probs, "sec.feed_unused", fmt.Sprintf("/security/feeds/%d/type", n-1))
+	m := len(c.Policy.AddressObjects)
+	mustHave(t, probs, "sec.feed_unknown", fmt.Sprintf("/policy/address_objects/%d/values/0", m-2))
+	mustHave(t, probs, "sec.feed_not_ip", fmt.Sprintf("/policy/address_objects/%d/values/0", m-1))
+	for _, p := range probs {
+		if p.Path == fmt.Sprintf("/policy/address_objects/%d/values/0", m-3) {
+			t.Fatalf("valid feed object reported: %v", p)
+		}
+	}
+}

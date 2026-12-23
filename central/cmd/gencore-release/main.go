@@ -11,6 +11,11 @@
 //	gencore-release rotate-online --repo DIR --online-key new-key.json
 //	gencore-release publish  --repo DIR --central https://central:8080   (token: GENCORE_RELEASE_TOKEN or --token-file)
 //	gencore-release list     --repo DIR
+//	gencore-release feeds    --repo DIR --feed feodo=https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt [--feed ...]
+//
+// feeds runs on the host that holds the feeds delegation's key, from a timer (hourly), followed
+// by publish: it signs each threat feed's normalised list as feeds/<name>.txt when it changed
+// (ADR-0088 §3).
 package main
 
 import (
@@ -38,7 +43,7 @@ import (
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-const usage = "usage: gencore-release init|add|remove|resign|rotate-online|publish|list [flags] (-h for flags)"
+const usage = "usage: gencore-release init|add|remove|resign|rotate-online|publish|list|feeds [flags] (-h for flags)"
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -126,6 +131,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
 		defer cancel()
 		err = publish(ctx, &client{base: strings.TrimRight(*centralURL, "/"), token: token, http: &http.Client{}}, *repoDir, stdout)
+	case "feeds":
+		var feeds feedFlag
+		fs.Var(&feeds, "feed", "name=https://url of a threat feed (repeatable)")
+		if fs.Parse(args[1:]) != nil {
+			return 2
+		}
+		err = refreshFeeds(context.Background(), *repoDir, feeds, &http.Client{Timeout: 3 * time.Minute}, time.Now(), 3*24*time.Hour, stdout)
 	case "list":
 		if fs.Parse(args[1:]) != nil {
 			return 2

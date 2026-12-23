@@ -73,6 +73,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
+	"github.com/gencore/ngfw/agent/internal/threatfeed"
 	"github.com/gencore/ngfw/agent/internal/updater"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
@@ -416,7 +417,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		link = cc
 		checks.Register("central", cc.Health)
 		cc.SetApplier(storeApplier{store})
-		u, off := setupUpdater(cfg, log, centralSource(cc))
+		u, off := setupUpdater(cfg, log, centralSource(cc), dpLink)
 		if u != nil {
 			cc.SetUpdater(u)
 			updates = api.Updates{Source: u}
@@ -443,7 +444,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	} else {
 		// Not managed by Central: the update server of the configuration (ADR-0085).
 		settings := mirrorSettings(store)
-		if u, off := setupUpdater(cfg, log, updateSource{urls: updater.URLs(settings)}); u != nil {
+		if u, off := setupUpdater(cfg, log, updateSource{urls: updater.URLs(settings)}, dpLink); u != nil {
 			mirror := &updater.Mirror{U: u, Settings: settings, Log: log}
 			updates = api.Updates{Source: u, Mirror: mirror}
 			tufUpdater = u
@@ -468,7 +469,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -548,7 +549,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -617,12 +618,13 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 			}
 			return vpprender.CaptureProfileIndex(c)
 		},
-		Logins:     logins.Logins,
-		DHCPLeases: dhcpLeases(log, store),
-		Rulesets:   rulesets,
-		Central:    link,
-		EngineRoot: cfg.Renderers.Root,
-		Runner:     render.ExecRunner{},
+		Logins:      logins.Logins,
+		DHCPLeases:  dhcpLeases(log, store),
+		Rulesets:    rulesets,
+		ThreatFeeds: threatFeeds,
+		Central:     link,
+		EngineRoot:  cfg.Renderers.Root,
+		Runner:      render.ExecRunner{},
 	})
 	if err != nil {
 		return nil, err
@@ -976,6 +978,7 @@ type dataplaneLink struct {
 	r       *vpprender.Renderer
 	wan     *wanmon.Monitor
 	ipsec   *ipsec.Service
+	feeds   *threatfeed.Manager
 	current *atomic.Pointer[vpprender.GoVPP]
 	netns   string // path the agent opens
 	flows   bool
@@ -1002,16 +1005,42 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	if h := geoHolder(cfg, log); h != nil {
 		countries = h.CountryPrefixes
 	}
+	// Threat-intelligence IP feeds (ENG-05, ADR-0088): feed address objects; a changed list
+	// recompiles the firewall.
+	var r *vpprender.Renderer
+	feeds := threatfeed.New(threatfeed.Options{Dir: filepath.Join(cfg.DataDir, "feeds"), Logger: log,
+		Config: func() *appconfig.Config {
+			if r == nil {
+				return nil
+			}
+			return r.RunningConfig()
+		},
+		Own: func(ctx context.Context) ([]netip.Addr, error) {
+			g := current.Load()
+			if g == nil {
+				return nil, vpprender.ErrUnavailable
+			}
+			return g.OwnAddresses(ctx)
+		},
+		OnChange: func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			if ops, err := r.Resync(ctx); err != nil {
+				log.Warn("applying changed threat feeds failed", "err", err)
+			} else {
+				log.Info("threat feeds changed; firewall updated", "operations", len(ops))
+			}
+		},
+	})
 	// Routes FRR learned (BGP, OSPF) place their prefixes in zones (ADR-0048).
 	routes := learned.New(cfg.Dataplane.Netns)
 	devices := deviceTracker(log, current)
 	// Multi-WAN links' health (DP-18, ADR-0073 §2): probed through each link; a change re-renders
 	// the links.
-	var r *vpprender.Renderer
 	wan := wanMonitor(cfg, log, bus, current, func() *vpprender.Renderer { return r })
 	r = vpprender.New(vpprender.Options{
 		WANHealth: wan.Healthy,
-		Ports:     ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, MAC: devices.Lookup, Geo: countries,
+		Ports:     ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, MAC: devices.Lookup, Geo: countries, Feed: feeds.Networks,
 		Learned: routes.Routes, Users: logins.Addresses,
 		// Per-user bandwidth budgets follow the logins (ADR-0057).
 		Logins: func() map[netip.Addr]string {
@@ -1278,7 +1307,8 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		}
 		return nil
 	})
-	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+	go feeds.Run(context.Background())
+	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, feeds: feeds, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
 }
 
 // wanMonitor probes the multi-WAN links the renderer last applied (ADR-0073 §2). A link going
@@ -1476,6 +1506,21 @@ func (c inspectionCollector) Collect(ch chan<- prometheus.Metric) {
 }
 
 // rulesetsFor adapts the ruleset manager to the API (nil keeps the interface nil).
+// threatFeedsFor reports the IP feeds (ADR-0088); nil without a data plane.
+func threatFeedsFor(dp *dataplaneLink) func() []api.ThreatFeed {
+	if dp == nil || dp.feeds == nil {
+		return nil
+	}
+	return func() []api.ThreatFeed {
+		st := dp.feeds.Status()
+		out := make([]api.ThreatFeed, len(st))
+		for i, f := range st {
+			out[i] = api.ThreatFeed{Name: f.Name, URL: f.URL, Source: f.Source, Networks: f.Networks, Updated: f.Updated, Checked: f.Checked, Error: f.Error}
+		}
+		return out
+	}
+}
+
 func rulesetsFor(m *rules.Manager) api.RulesetSource {
 	if m == nil {
 		return nil
@@ -2074,7 +2119,7 @@ func mirrorSettings(store *configstore.Store) func() (string, string) {
 	}
 }
 
-func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource) (*updater.Updater, string) {
+func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource, dp *dataplaneLink) (*updater.Updater, string) {
 	uc := cfg.Updates
 	if uc.Disabled {
 		return nil, "updates are disabled in the agent configuration (updates.disabled)"
@@ -2086,6 +2131,12 @@ func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource) (*upd
 	installers := map[string]updater.Installer{
 		tufrepo.ClassGeoIP: updater.GeoIP{Country: cfg.Telemetry.GeoIPCountryFile, ASN: cfg.Telemetry.GeoIPASNFile},
 	}
+	// IP feeds without a URL come from the update repository (ADR-0088 §3).
+	feedsInst := updater.Feeds{Dir: filepath.Join(cfg.DataDir, "feeds", "update")}
+	if dp != nil && dp.feeds != nil {
+		feedsInst.OnInstalled = func(name string) { dp.feeds.Installed(name) }
+	}
+	installers[tufrepo.ClassFeeds] = feedsInst
 	compatible := uc.Compatible
 	if compatible == "" {
 		if c, err := updater.ReadCompatible(uc.RAUCSystemConf); err == nil {

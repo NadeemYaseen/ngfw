@@ -79,14 +79,15 @@ const (
 	AddressGeo    AddressType = "geo"    // ISO 3166-1 alpha-2 country codes
 	AddressGroup  AddressType = "group"  // members reference other address objects
 	AddressMAC    AddressType = "mac"    // devices by MAC address, resolved to their current addresses (FW-13)
+	AddressFeed   AddressType = "feed"   // the current networks of threat-intelligence IP feeds (security.feeds, ADR-0088)
 )
 
 // AddressObject is a named set of addresses.
 type AddressObject struct {
 	Name        string      `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,64}$"`
 	Description string      `json:"description,omitempty"`
-	Type        AddressType `json:"type" jsonschema:"required,enum=prefix,enum=range,enum=fqdn,enum=geo,enum=group,enum=mac"`
-	Values      []string    `json:"values,omitempty" jsonschema:"description=Prefixes\\, ranges\\, FQDNs\\, country codes or MAC addresses depending on type"`
+	Type        AddressType `json:"type" jsonschema:"required,enum=prefix,enum=range,enum=fqdn,enum=geo,enum=group,enum=mac,enum=feed"`
+	Values      []string    `json:"values,omitempty" jsonschema:"description=Prefixes\\, ranges\\, FQDNs\\, country codes\\, MAC addresses or IP feed names depending on type"`
 	Members     []string    `json:"members,omitempty" jsonschema:"description=Names of member address objects (type=group)"`
 }
 

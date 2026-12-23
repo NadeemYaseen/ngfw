@@ -38,6 +38,7 @@ var (
 	uuidRe     = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	hhmmRe     = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 	countryRe  = regexp.MustCompile(`^[A-Z]{2}$`)
+	feedNameRe = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 	fqdnRe     = regexp.MustCompile(`^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$`)
 	weekdays   = map[Weekday]bool{"mon": true, "tue": true, "wed": true, "thu": true, "fri": true, "sat": true, "sun": true}
 )
@@ -179,6 +180,15 @@ func (v *validator) collectAddresses() {
 			for _, s := range a.Values {
 				if hw, err := net.ParseMAC(s); err != nil || len(hw) != 6 || hw[0]&1 == 1 || bytes.Equal(hw, make(net.HardwareAddr, 6)) {
 					v.errf("address object %q: %q is not a device's MAC address (six bytes, unicast, for example 3c:22:fb:12:34:56)", a.Name, s)
+				}
+			}
+		case AddressFeed:
+			// The feeds themselves are in the appliance configuration (security.feeds), which
+			// checks the names (pkg/appconfig).
+			v.requireValues(a, where)
+			for _, s := range a.Values {
+				if !feedNameRe.MatchString(s) {
+					v.errf("address object %q: invalid feed name %q", a.Name, s)
 				}
 			}
 		case AddressGroup:
@@ -705,6 +715,8 @@ func (v *validator) clientAddrKind(name string, depth int) string {
 		return "is a country; queues take client addresses"
 	case AddressFQDN:
 		return "is an FQDN; queues take client addresses"
+	case AddressFeed:
+		return "is a threat feed; queues take client addresses"
 	case AddressGroup:
 		for _, m := range a.Members {
 			if t := v.clientAddrKind(m, depth+1); t != "" {

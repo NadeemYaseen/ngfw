@@ -27,6 +27,7 @@ export const keys = {
   bandwidth: ['firewall', 'bandwidth'] as const,
   blocks: ['security', 'blocks'] as const,
   rulesets: ['security', 'rulesets'] as const,
+  threatFeeds: ['security', 'threat-feeds'] as const,
 }
 
 export const useConfigStatus = () =>
@@ -232,6 +233,15 @@ export function useUnblockUser() {
 }
 
 /** Managed rule feeds and their state (ADR-0037); refreshed every 15 s. */
+export const useThreatFeeds = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.threatFeeds,
+    queryFn: firewall.threatFeeds,
+    enabled,
+    retry: false,
+    refetchInterval: 30_000,
+  })
+
 export const useRulesets = (enabled: boolean) =>
   useQuery({
     queryKey: keys.rulesets,

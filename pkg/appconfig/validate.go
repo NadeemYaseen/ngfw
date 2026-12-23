@@ -22,6 +22,7 @@ var (
 	reIfName    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$`)
 	reUser      = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 	reSecretRef = regexp.MustCompile(`^secret://[a-zA-Z0-9_.-]{1,64}$`)
+	feedNameRe  = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 	rePPPoEName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,11}$`)
 	// rePPPoEText is what pppd's option files can carry in a quoted word.
 	rePPPoEText  = regexp.MustCompile(`^[^"\\\x00-\x1f\x7f]{0,128}$`)
@@ -1686,6 +1687,38 @@ func (v *validator) security() {
 		}
 		if f.Interval != 0 && f.Interval.Std() < 5*time.Minute {
 			v.err(fp+"/interval", "sec.feed_interval", "interval must be >= 5m")
+		}
+		switch f.Type {
+		case "ip":
+			// The name is a file name on the appliance and in the update repository (ADR-0088).
+			if !feedNameRe.MatchString(f.Name) {
+				v.err(fp+"/name", "sec.feed_name", "IP feed name %q: letters, digits, '.', '_' and '-', up to 64", f.Name)
+			}
+		case "domain", "url":
+			if !f.Disabled {
+				v.warn(fp+"/type", "sec.feed_unused", "feed %q: %s feeds are not used yet (URL categories, DPI-09); IP feeds are used through address objects of type feed", f.Name, f.Type)
+			}
+		}
+	}
+	// Address objects of type feed name IP feeds (ADR-0088).
+	if v.c.Policy != nil {
+		types := map[string]string{}
+		for _, f := range v.c.Security.Feeds {
+			types[f.Name] = f.Type
+		}
+		for i, a := range v.c.Policy.AddressObjects {
+			if a.Type != policy.AddressFeed {
+				continue
+			}
+			for j, n := range a.Values {
+				fp := ptr("policy", "address_objects", i, "values", j)
+				switch t, ok := types[n]; {
+				case !ok:
+					v.err(fp, "sec.feed_unknown", "address object %q: no feed %q in security.feeds", a.Name, n)
+				case t != "ip":
+					v.err(fp, "sec.feed_not_ip", "address object %q: feed %q is a %s feed; address objects take IP feeds", a.Name, n, t)
+				}
+			}
 		}
 	}
 	seen = map[string]int{}
