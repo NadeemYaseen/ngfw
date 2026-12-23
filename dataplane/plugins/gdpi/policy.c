@@ -43,11 +43,16 @@ gdpi_app_rule_free (gdpi_app_rule_t *r)
   vec_free (r->protos);
   vec_free (r->pairs);
   vec_free (r->cats);
+  u8 **w;
+  vec_foreach (w, r->webs)
+    vec_free (*w);
+  vec_free (r->webs);
   clib_memset (r, 0, sizeof (*r));
 }
 
 /* nDPI names are resolved once, here: "YouTube" (master or app), "TLS.YouTube" (both),
- * "cat:Streaming" (category). */
+ * "cat:Streaming" (category). "web:gambling" names a URL category (ADR-0089), resolved against
+ * the loaded database now and whenever another is loaded. */
 static clib_error_t *
 gdpi_resolve (struct ndpi_detection_module_struct *nd, gdpi_app_rule_t *r, const char *apps)
 {
@@ -63,6 +68,19 @@ gdpi_resolve (struct ndpi_detection_module_struct *nd, gdpi_app_rule_t *r, const
 	*--end = 0;
       if (!*tok)
 	continue;
+      if (strncmp (tok, "web:", 4) == 0)
+	{
+	  u32 n = strlen (tok + 4);
+	  if (n == 0 || n >= GDPI_URL_NAME_LEN)
+	    {
+	      err = clib_error_return (0, "invalid URL category '%s'", tok + 4);
+	      break;
+	    }
+	  u8 *w = 0;
+	  vec_add (w, tok + 4, n);
+	  vec_add1 (r->webs, w);
+	  continue;
+	}
       if (strncmp (tok, "cat:", 4) == 0)
 	{
 	  int id = ndpi_get_category_id (nd, tok + 4);
@@ -123,7 +141,7 @@ gdpi_app_rule_set (gdpi_main_t *gm, u32 index, int is_add, int deny, const char 
       gdpi_app_rule_free (&r);
       return -1;
     }
-  if (!vec_len (r.protos) && !vec_len (r.pairs) && !vec_len (r.cats))
+  if (!vec_len (r.protos) && !vec_len (r.pairs) && !vec_len (r.cats) && !vec_len (r.webs))
     {
       gdpi_app_rule_free (&r);
       *err = clib_error_return (0, "rule %u names no application or category", index);
@@ -131,6 +149,7 @@ gdpi_app_rule_set (gdpi_main_t *gm, u32 index, int is_add, int deny, const char 
     }
   r.rule_id = format (0, "%s", rule_id);
   r.apps = format (0, "%s", apps);
+  gdpi_url_rule_resolve (gm, &r);
   vec_validate (gm->app_rules, index);
   gdpi_app_rule_t *old = vec_elt_at_index (gm->app_rules, index);
   u64 blocked = old->in_use ? old->blocked : 0; /* a replaced rule keeps its counter */
@@ -445,7 +464,7 @@ gdpi_app_matches (gdpi_app_rule_t *r, gdpi_flow_t *f)
   vec_foreach (p, r->cats)
     if (*p == f->category)
       return 1;
-  return 0;
+  return (r->web_mask & f->web_mask) != 0;
 }
 
 /* The deciding rule of an app walk gives the flow its QoS class (ADR-0057 §3), when QoS is

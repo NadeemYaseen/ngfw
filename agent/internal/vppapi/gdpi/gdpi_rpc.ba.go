@@ -42,6 +42,8 @@ type RPCService interface {
 	GdpiQosUsersSet(ctx context.Context, in *GdpiQosUsersSet) (*GdpiQosUsersSetReply, error)
 	GdpiQueueDump(ctx context.Context, in *GdpiQueueDump) (RPCService_GdpiQueueDumpClient, error)
 	GdpiQueueTableSet(ctx context.Context, in *GdpiQueueTableSet) (*GdpiQueueTableSetReply, error)
+	GdpiURLDbGet(ctx context.Context, in *GdpiURLDbGet) (*GdpiURLDbGetReply, error)
+	GdpiURLDbLoad(ctx context.Context, in *GdpiURLDbLoad) (*GdpiURLDbLoadReply, error)
 	GdpiWanLinkDump(ctx context.Context, in *GdpiWanLinkDump) (RPCService_GdpiWanLinkDumpClient, error)
 	GdpiWanLinksSet(ctx context.Context, in *GdpiWanLinksSet) (*GdpiWanLinksSetReply, error)
 	GdpiWanRouteGet(ctx context.Context, in *GdpiWanRouteGet) (*GdpiWanRouteGetReply, error)
@@ -752,6 +754,24 @@ func (c *serviceClient_GdpiQueueDumpClient) Recv() (*GdpiQueueDetails, error) {
 
 func (c *serviceClient) GdpiQueueTableSet(ctx context.Context, in *GdpiQueueTableSet) (*GdpiQueueTableSetReply, error) {
 	out := new(GdpiQueueTableSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiURLDbGet(ctx context.Context, in *GdpiURLDbGet) (*GdpiURLDbGetReply, error) {
+	out := new(GdpiURLDbGetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiURLDbLoad(ctx context.Context, in *GdpiURLDbLoad) (*GdpiURLDbLoadReply, error) {
+	out := new(GdpiURLDbLoadReply)
 	err := c.conn.Invoke(ctx, in, out)
 	if err != nil {
 		return nil, err

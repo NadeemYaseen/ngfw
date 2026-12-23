@@ -657,6 +657,31 @@ export interface ThreatFeedsInfo {
   note?: string
 }
 
+/** A URL category the UI offers (UT1, ADR-0089). */
+export interface URLCatalogEntry {
+  name: string
+  description: string
+  security?: boolean
+}
+
+/** The state of one URL category list in use. */
+export interface URLCategory {
+  name: string
+  domains: number
+  updated?: string
+  checked?: string
+  error?: string
+}
+
+/** GET /security/url-categories. */
+export interface URLCategoriesInfo {
+  catalog: URLCatalogEntry[]
+  attribution: string
+  in_use: URLCategory[]
+  database: { domains: number; categories: string[]; built?: string; bytes: number; error?: string }
+  note?: string
+}
+
 export interface RulesetsInfo {
   feeds: Ruleset[]
   note?: string

@@ -1670,6 +1670,12 @@ func (v *validator) security() {
 	if d := v.c.Security.CaptureDiskPercent; d != 0 && (d < 1 || d > 80) {
 		v.err(ptr("security", "capture_disk_percent"), "sec.capture_disk_percent", "capture_disk_percent out of range 1..80")
 	}
+	if u := v.c.Security.URLCategories; u.Source != "" && (!strings.HasPrefix(u.Source, "https://") || !strings.HasSuffix(u.Source, "/")) {
+		v.err(ptr("security", "url_categories", "source"), "sec.urlcat_source", "url_categories source must be an https:// URL ending in '/'")
+	}
+	if u := v.c.Security.URLCategories; u.Interval != 0 && u.Interval.Std() < time.Hour {
+		v.err(ptr("security", "url_categories", "interval"), "sec.urlcat_interval", "url_categories interval must be >= 1h")
+	}
 	seen = map[string]int{}
 	for i, f := range v.c.Security.Feeds {
 		fp := ptr("security", "feeds", i)

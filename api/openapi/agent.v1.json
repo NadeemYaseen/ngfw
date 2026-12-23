@@ -4057,6 +4057,41 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/security/url-categories": {
+      "get": {
+        "operationId": "security.url_categories",
+        "summary": "URL categories: those offered, those in use, and the database",
+        "description": "The UT1 categories app objects can name (web_categories), the state of each list in use (domains, when it last changed and was checked, the last error; a failing list keeps its last good copy), and the database the data plane loaded (ADR-0089).",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/URLCategoriesInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/system/backup": {
       "post": {
         "operationId": "system.backup",
@@ -5870,6 +5905,13 @@
             },
             "type": "array",
             "description": "DPI categories (e.g. Streaming, SocialNetwork)"
+          },
+          "web_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "URL categories (UT1 list names, e.g. gambling, adult)"
           }
         },
         "additionalProperties": false,
@@ -6981,6 +7023,21 @@
               "$ref": "#/components/schemas/CapturedSession"
             },
             "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CatalogEntry": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "security": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -11111,6 +11168,9 @@
             },
             "type": "array"
           },
+          "url_categories": {
+            "$ref": "#/components/schemas/URLCategories"
+          },
           "dpi": {
             "$ref": "#/components/schemas/DPI"
           },
@@ -11951,6 +12011,99 @@
           },
           "window_packets": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "URLCategories": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "Base URL of the category archives (\u003csource\u003e\u003ccategory\u003e.tar.gz); empty = Université Toulouse Capitole (UT1)"
+          },
+          "interval": {
+            "$ref": "#/components/schemas/Duration",
+            "description": "Refresh interval (e.g. 24h); minimum 1h"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "URLCategoriesInfo": {
+        "properties": {
+          "catalog": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            },
+            "type": "array"
+          },
+          "attribution": {
+            "type": "string"
+          },
+          "in_use": {
+            "items": {
+              "$ref": "#/components/schemas/URLCategory"
+            },
+            "type": "array"
+          },
+          "database": {
+            "$ref": "#/components/schemas/URLCategoryDB"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "URLCategory": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "domains": {
+            "type": "integer",
+            "description": "Domains in the list in use"
+          },
+          "updated": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the list last changed"
+          },
+          "checked": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last successful fetch or check"
+          },
+          "error": {
+            "type": "string",
+            "description": "The last failure; the last good list stays in use"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "URLCategoryDB": {
+        "properties": {
+          "domains": {
+            "type": "integer"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "built": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

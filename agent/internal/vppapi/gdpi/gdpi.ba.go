@@ -7,7 +7,7 @@
 //
 // Contents:
 // -  6 structs
-// - 66 messages
+// - 70 messages
 package gdpi
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.10.0"
-	VersionCrc = 0xb58a8770
+	APIVersion = "0.11.0"
+	VersionCrc = 0x87c6dc2f
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -2580,6 +2580,159 @@ func (m *GdpiQueueTableSetReply) Unmarshal(b []byte) error {
 	return nil
 }
 
+// GdpiURLDbGet defines message 'gdpi_url_db_get'.
+type GdpiURLDbGet struct{}
+
+func (m *GdpiURLDbGet) Reset()               { *m = GdpiURLDbGet{} }
+func (*GdpiURLDbGet) GetMessageName() string { return "gdpi_url_db_get" }
+func (*GdpiURLDbGet) GetCrcString() string   { return "51077d14" }
+func (*GdpiURLDbGet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiURLDbGet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiURLDbGet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiURLDbGet) Unmarshal(b []byte) error {
+	return nil
+}
+
+// The loaded database: loaded=0 when none.
+// GdpiURLDbGetReply defines message 'gdpi_url_db_get_reply'.
+type GdpiURLDbGetReply struct {
+	Retval      int32  `binapi:"i32,name=retval" json:"retval,omitempty"`
+	Loaded      bool   `binapi:"bool,name=loaded" json:"loaded,omitempty"`
+	ID          uint64 `binapi:"u64,name=id" json:"id,omitempty"`
+	NEntries    uint64 `binapi:"u64,name=n_entries" json:"n_entries,omitempty"`
+	NCategories uint32 `binapi:"u32,name=n_categories" json:"n_categories,omitempty"`
+}
+
+func (m *GdpiURLDbGetReply) Reset()               { *m = GdpiURLDbGetReply{} }
+func (*GdpiURLDbGetReply) GetMessageName() string { return "gdpi_url_db_get_reply" }
+func (*GdpiURLDbGetReply) GetCrcString() string   { return "f693ed15" }
+func (*GdpiURLDbGetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiURLDbGetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	size += 1 // m.Loaded
+	size += 8 // m.ID
+	size += 8 // m.NEntries
+	size += 4 // m.NCategories
+	return size
+}
+func (m *GdpiURLDbGetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	buf.EncodeBool(m.Loaded)
+	buf.EncodeUint64(m.ID)
+	buf.EncodeUint64(m.NEntries)
+	buf.EncodeUint32(m.NCategories)
+	return buf.Bytes(), nil
+}
+func (m *GdpiURLDbGetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	m.Loaded = buf.DecodeBool()
+	m.ID = buf.DecodeUint64()
+	m.NEntries = buf.DecodeUint64()
+	m.NCategories = buf.DecodeUint32()
+	return nil
+}
+
+// Map the URL category database at path (ADR-0089; layout in the agent's pkg/urlcat)
+//
+//	and use it for new classifications; "" unloads. id is the agent's name for this build, read
+//	back by gdpi_url_db_get. The file is read and checked before it replaces the loaded one;
+//	on an error the loaded database stays.
+//
+// GdpiURLDbLoad defines message 'gdpi_url_db_load'.
+type GdpiURLDbLoad struct {
+	ID   uint64 `binapi:"u64,name=id" json:"id,omitempty"`
+	Path string `binapi:"string[],name=path" json:"path,omitempty"`
+}
+
+func (m *GdpiURLDbLoad) Reset()               { *m = GdpiURLDbLoad{} }
+func (*GdpiURLDbLoad) GetMessageName() string { return "gdpi_url_db_load" }
+func (*GdpiURLDbLoad) GetCrcString() string   { return "45f3ba8b" }
+func (*GdpiURLDbLoad) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiURLDbLoad) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 8               // m.ID
+	size += 4 + len(m.Path) // m.Path
+	return size
+}
+func (m *GdpiURLDbLoad) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint64(m.ID)
+	buf.EncodeString(m.Path, 0)
+	return buf.Bytes(), nil
+}
+func (m *GdpiURLDbLoad) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.ID = buf.DecodeUint64()
+	m.Path = buf.DecodeString(0)
+	return nil
+}
+
+// GdpiURLDbLoadReply defines message 'gdpi_url_db_load_reply'.
+type GdpiURLDbLoadReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiURLDbLoadReply) Reset()               { *m = GdpiURLDbLoadReply{} }
+func (*GdpiURLDbLoadReply) GetMessageName() string { return "gdpi_url_db_load_reply" }
+func (*GdpiURLDbLoadReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiURLDbLoadReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiURLDbLoadReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiURLDbLoadReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiURLDbLoadReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
 // A link as gdpi holds it, with the connections pinned to it since it was added.
 // GdpiWanLinkDetails defines message 'gdpi_wan_link_details'.
 type GdpiWanLinkDetails struct {
@@ -3013,6 +3166,10 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiQueueDump)(nil), "gdpi_queue_dump_51077d14")
 	api.RegisterMessage((*GdpiQueueTableSet)(nil), "gdpi_queue_table_set_856738d3")
 	api.RegisterMessage((*GdpiQueueTableSetReply)(nil), "gdpi_queue_table_set_reply_e8d4e804")
+	api.RegisterMessage((*GdpiURLDbGet)(nil), "gdpi_url_db_get_51077d14")
+	api.RegisterMessage((*GdpiURLDbGetReply)(nil), "gdpi_url_db_get_reply_f693ed15")
+	api.RegisterMessage((*GdpiURLDbLoad)(nil), "gdpi_url_db_load_45f3ba8b")
+	api.RegisterMessage((*GdpiURLDbLoadReply)(nil), "gdpi_url_db_load_reply_e8d4e804")
 	api.RegisterMessage((*GdpiWanLinkDetails)(nil), "gdpi_wan_link_details_24cb4282")
 	api.RegisterMessage((*GdpiWanLinkDump)(nil), "gdpi_wan_link_dump_51077d14")
 	api.RegisterMessage((*GdpiWanLinksSet)(nil), "gdpi_wan_links_set_b0fac9eb")
@@ -3084,6 +3241,10 @@ func AllMessages() []api.Message {
 		(*GdpiQueueDump)(nil),
 		(*GdpiQueueTableSet)(nil),
 		(*GdpiQueueTableSetReply)(nil),
+		(*GdpiURLDbGet)(nil),
+		(*GdpiURLDbGetReply)(nil),
+		(*GdpiURLDbLoad)(nil),
+		(*GdpiURLDbLoadReply)(nil),
 		(*GdpiWanLinkDetails)(nil),
 		(*GdpiWanLinkDump)(nil),
 		(*GdpiWanLinksSet)(nil),

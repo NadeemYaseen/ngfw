@@ -1,0 +1,159 @@
+package urlcat
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/policy"
+	"github.com/gencore/ngfw/pkg/urlcat"
+)
+
+func archive(name, domains string) []byte {
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	tw := tar.NewWriter(gz)
+	_ = tw.WriteHeader(&tar.Header{Name: name + "/domains", Mode: 0o644, Size: int64(len(domains)), Typeflag: tar.TypeReg})
+	_, _ = tw.Write([]byte(domains))
+	_ = tw.Close()
+	_ = gz.Close()
+	return b.Bytes()
+}
+
+type ut1 struct {
+	mu       sync.Mutex
+	lists    map[string][]byte
+	modified map[string]string
+	gets     map[string]int
+}
+
+func (u *ut1) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	name := r.URL.Path[len("/ut1/") : len(r.URL.Path)-len(".tar.gz")]
+	u.gets[name]++
+	body, ok := u.lists[name]
+	if !ok {
+		http.Error(w, "gone", http.StatusBadGateway)
+		return
+	}
+	if r.Header.Get("If-Modified-Since") == u.modified[name] {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Last-Modified", u.modified[name])
+	_, _ = w.Write(body)
+}
+
+func config(source string, cats ...string) *appconfig.Config {
+	return &appconfig.Config{
+		Security: appconfig.Security{URLCategories: appconfig.URLCategories{Source: source}},
+		Policy:   &policy.Policy{AppObjects: []policy.AppObject{{Name: "web", WebCategories: cats}}},
+	}
+}
+
+func lookup(t *testing.T, path, host string) []string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := urlcat.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db.Categories(db.Lookup(host))
+}
+
+func TestManager(t *testing.T) {
+	u := &ut1{
+		lists:    map[string][]byte{"gambling": archive("gambling", "casino.example\n"), "adult": archive("adult", "x.example\ncasino.example\n")},
+		modified: map[string]string{"gambling": "Mon, 21 Dec 2026 10:00:00 GMT", "adult": "Mon, 21 Dec 2026 10:00:00 GMT"},
+		gets:     map[string]int{},
+	}
+	srv := httptest.NewTLSServer(u)
+	defer srv.Close()
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	cfg := config(srv.URL+"/ut1/", "gambling", "adult", "gambling")
+	changes := 0
+	newM := func() *Manager {
+		return New(Options{Dir: dir, Client: srv.Client(), Now: func() time.Time { return now }, Config: func() *appconfig.Config { return cfg }, OnChange: func() { changes++ }})
+	}
+	m := newM()
+	step := func() {
+		m.Set(cfg)
+		m.refreshDue(context.Background())
+		if m.rebuildIfDirty() && m.o.OnChange != nil {
+			m.o.OnChange()
+		}
+	}
+	if p, id := m.Current(); p != "" || id != 0 {
+		t.Fatal("a database before any download")
+	}
+	step()
+	path, id := m.Current()
+	if id == 0 || changes != 1 {
+		t.Fatalf("not built: %q %x %d", path, id, changes)
+	}
+	if got := lookup(t, path, "www.casino.example"); !slices.Equal(got, []string{"adult", "gambling"}) {
+		t.Fatalf("lookup: %v", got)
+	}
+	// Not due: nothing fetched; due and unchanged: a conditional request, no rebuild.
+	step()
+	now = now.Add(25 * time.Hour)
+	step()
+	if u.gets["gambling"] != 2 || changes != 1 {
+		t.Fatalf("gets %v changes %d", u.gets, changes)
+	}
+	// A failing source keeps the last good list and says so.
+	u.mu.Lock()
+	delete(u.lists, "adult")
+	u.mu.Unlock()
+	now = now.Add(25 * time.Hour)
+	step()
+	st, db := m.Status()
+	if st[0].Name != "adult" || st[0].Error == "" || st[0].Domains != 2 || db.Domains != 2 || changes != 1 {
+		t.Fatalf("failure: %+v %+v", st, db)
+	}
+	// A changed list rebuilds.
+	u.mu.Lock()
+	u.lists["gambling"], u.modified["gambling"] = archive("gambling", "casino.example\nbets.example\n"), "Wed, 23 Dec 2026 10:00:00 GMT"
+	u.mu.Unlock()
+	now = now.Add(25 * time.Hour)
+	step()
+	if _, id2 := m.Current(); id2 == id || changes != 2 || !slices.Equal(lookup(t, path, "bets.example"), []string{"gambling"}) {
+		t.Fatalf("not rebuilt: %x %d", id2, changes)
+	}
+	// A restarted agent uses what is on disk without rebuilding or fetching early.
+	_, id = m.Current()
+	m = newM()
+	before := u.gets["gambling"]
+	step()
+	if _, id2 := m.Current(); id2 != id || changes != 2 || u.gets["gambling"] != before {
+		t.Fatalf("restart: id %x/%x changes %d gets %d/%d", id, id2, changes, u.gets["gambling"], before)
+	}
+	// Category no longer named: rebuilt without it; none at all: no database.
+	cfg = config(srv.URL+"/ut1/", "gambling")
+	step()
+	if got := lookup(t, path, "x.example"); got != nil || changes != 3 {
+		t.Fatalf("adult still in: %v", got)
+	}
+	cfg = config(srv.URL + "/ut1/")
+	step()
+	if p, id := m.Current(); p != "" || id != 0 || changes != 4 {
+		t.Fatalf("no categories: %q %x", p, id)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("database left")
+	}
+}

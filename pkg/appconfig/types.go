@@ -730,7 +730,10 @@ type Security struct {
 	// (ADR-0060 §6).
 	CaptureDiskPercent int    `json:"capture_disk_percent,omitempty" jsonschema:"minimum=1,maximum=80,default=20"`
 	Feeds              []Feed `json:"feeds,omitempty"`
-	DPI                DPI    `json:"dpi"`
+	// URLCategories is where the URL category lists come from (ADR-0089). The agent fetches
+	// the categories that app objects name.
+	URLCategories URLCategories `json:"url_categories,omitzero"`
+	DPI           DPI           `json:"dpi"`
 	// ControlPlane limits the traffic the data plane hands to the appliance's own services (DNS,
 	// DHCP, routing protocols, VPN key exchange): control-plane policing (FW-06, ADR-0041).
 	ControlPlane ControlPlane `json:"control_plane,omitzero"`
@@ -811,6 +814,18 @@ type Feed struct {
 	Interval Duration `json:"interval,omitempty" jsonschema:"description=Refresh interval (e.g. 1h)"`
 	Disabled bool     `json:"disabled,omitempty"`
 }
+
+// URLCategories configures the URL category lists (ADR-0089).
+type URLCategories struct {
+	// Source is the base URL of the lists: <source><category>.tar.gz, UT1's layout. Empty
+	// means UT1 (DefaultURLCategorySource); a mirror on the local network works the same way.
+	Source string `json:"source,omitempty" jsonschema:"description=Base URL of the category archives (<source><category>.tar.gz); empty = Université Toulouse Capitole (UT1)"`
+	// Interval between refreshes; 0 means 24h. UT1 changes daily.
+	Interval Duration `json:"interval,omitempty" jsonschema:"description=Refresh interval (e.g. 24h); minimum 1h"`
+}
+
+// DefaultURLCategorySource is UT1's download directory (CC BY-SA 4.0, ADR-0089).
+const DefaultURLCategorySource = "https://dsi.ut-capitole.fr/blacklists/download/"
 
 // DPI holds deep-packet-inspection settings.
 type DPI struct {

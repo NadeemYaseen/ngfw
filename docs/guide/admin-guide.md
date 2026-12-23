@@ -1019,7 +1019,35 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
     update server, 10.5), for appliances without Internet access.
 - **Services**: protocol and ports (`https` = TCP 443, `rdp` = TCP 3389).
 - **Applications**: groups of applications recognised in the traffic, by name (YouTube, NetFlix,
-  TLS.Github) or by category (Streaming, SocialNetwork).
+  TLS.Github) or by category (Streaming, SocialNetwork), and of **web categories**: kinds of
+  sites, such as gambling, adult or social networks.
+- **Web categories**: block or allow sites by category (59 categories: gambling, adult, social
+  networks, VPN services, malware and others). To block gambling sites:
+  1. On the **Applications** tab, add an application group (for example `betting`) and tick
+     **gambling** under *Web categories*.
+  2. Add a deny rule from your LAN zone to the Internet zone with that group under
+     *Applications*, above the rule that allows LAN traffic out. Commit.
+
+  How web categories work:
+  - The lists are the Université Toulouse Capitole blacklists (UT1, CC BY-SA 4.0), used by
+    many firewalls. The appliance downloads the categories your groups name, once a day, and
+    keeps the last good list when a download fails. The **Web categories** tab shows each list,
+    its number of domains and its state.
+  - A site is recognised by the name the browser connects to: the TLS or QUIC server name, or
+    the HTTP host. A listed domain covers its subdomains. Connections to a plain IP address have
+    no category.
+  - A blocked HTTPS site fails as a dropped connection, not a block page.
+  - The first packets of each connection pass while the appliance reads the name, as for
+    applications.
+  - Browsers that hide the server name (Encrypted Client Hello) and use their own DNS
+    provider are not recognised. To narrow this, block the **doh** category (DNS-over-HTTPS
+    providers).
+  - The lists are good, but not a commercial vendor's: check that the sites you care about are
+    categorised as you expect.
+  - After the first commit that names a category, the rule matches nothing until its list is
+    downloaded, usually within a minute. Commit shows a warning meanwhile.
+  - For an appliance without Internet access, `security.url_categories.source` can name a
+    mirror of the UT1 download directory on your network (HTTPS).
 - **Bandwidth**: download and upload limits that allow rules use (7.3, *Limiting bandwidth*).
 
 An object that a rule uses cannot be deleted.

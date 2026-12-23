@@ -85,6 +85,7 @@ gdpi_finish (gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol p, u8 gave_up)
       char *host = ndpi_get_flow_name (f->nf);
       if (host && host[0])
 	{
+	  f->web_mask = gdpi_url_lookup (&gdpi_main, host); /* the whole name, before truncation */
 	  strncpy (f->host, host, GDPI_HOST_LEN - 1);
 	  f->host[GDPI_HOST_LEN - 1] = 0;
 	}

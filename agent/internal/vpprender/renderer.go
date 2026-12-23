@@ -66,6 +66,8 @@ type Options struct {
 	Geo func(cc string) []netip.Prefix
 	// Feed returns the current networks of an IP feed (feed address objects, ADR-0088).
 	Feed func(name string) []netip.Prefix
+	// URLDB returns the URL category database to load (ADR-0089): path and build id, 0 = none.
+	URLDB func() (path string, id uint64)
 	// Learned returns the routes FRR learned (ADR-0048); nil: none.
 	Learned func() []LearnedRoute
 	// Users resolves rule users to addresses (ADR-0050); nil: nobody is logged in.
@@ -458,7 +460,7 @@ func (r *Renderer) objectValues(t policy.AddressType) []string {
 }
 
 func (r *Renderer) compileOptions() CompileOptions {
-	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Feed: r.opts.Feed, Users: r.opts.Users, PPPoE: r.opts.PPPoE, Logins: r.opts.Logins,
+	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Feed: r.opts.Feed, URLDB: r.opts.URLDB, Users: r.opts.Users, PPPoE: r.opts.PPPoE, Logins: r.opts.Logins,
 		WANHealth: r.opts.WANHealth}
 	if p := r.v6dyn.Load(); p != nil {
 		o.V6Dynamic = *p

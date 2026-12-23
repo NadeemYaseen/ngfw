@@ -73,6 +73,7 @@ const (
 	OpSetWANRoutes      OpKind = "set-wan-routes"
 	OpSetShaper         OpKind = "set-shaper"
 	OpCaptureOn         OpKind = "capture-enable"
+	OpLoadURLDB         OpKind = "load-url-db"
 	OpSetCaptureProfile OpKind = "set-capture-profile"
 	OpDelCaptureProfile OpKind = "del-capture-profile"
 	OpDelShaper         OpKind = "del-shaper"
@@ -151,6 +152,7 @@ type Op struct {
 	// Capture holds the sizes of OpCaptureOn (with On); CaptureIndex and CaptureProfile the
 	// profile of OpSetCaptureProfile and OpDelCaptureProfile (ADR-0060).
 	Capture        Capture
+	URLDB          URLDB // OpLoadURLDB: Path "" unloads (ADR-0089)
 	CaptureIndex   uint8
 	CaptureProfile CaptureProfile
 }
@@ -269,6 +271,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s %d", o.Kind, o.Interface.Name, o.Interface.MSS)
 	case OpSetShaper, OpDelShaper:
 		return fmt.Sprintf("%s %s %d kbit/s overhead %d", o.Kind, o.ShaperKey, o.Shaper.Kbps, o.Shaper.Overhead)
+	case OpLoadURLDB:
+		return fmt.Sprintf("%s %q id %x", o.Kind, o.URLDB.Path, o.URLDB.ID)
 	case OpCaptureOn:
 		return fmt.Sprintf("%s %t ring %d MB window %d MB", o.Kind, o.On, o.Capture.RingMB, o.Capture.WindowMB)
 	case OpSetCaptureProfile, OpDelCaptureProfile:
@@ -767,7 +771,11 @@ func Diff(cur, want *State) []Op {
 			}
 		}
 	}
-	// 9d. Application rules, then the policies that refer to them and to the 5b ACLs.
+	// 9d. Application rules, then the policies that refer to them and to the 5b ACLs. The URL
+	// category database first: gdpi resolves the rules' categories against it (ADR-0089).
+	if !cur.NoDPI && !cur.NoURLDB && cur.URLDB.ID != want.URLDB.ID {
+		add(Op{Kind: OpLoadURLDB, URLDB: want.URLDB})
+	}
 	if !cur.NoDPI {
 		for _, i := range sortedAppRules(want.AppRules) {
 			if c, ok := cur.AppRules[i]; !ok || c != want.AppRules[i] {

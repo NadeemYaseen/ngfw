@@ -505,7 +505,7 @@
   "policy.appNamesHint": "Comma-separated, e.g. YouTube, NetFlix, TLS.Github. Matched once the data plane classifies the flow.",
   "policy.appCategories": "Categories",
   "policy.appCategoriesHint": "Comma-separated nDPI categories, e.g. Streaming, SocialNetwork.",
-  "policy.appNeedsOne": "Name at least one application or category.",
+  "policy.appNeedsOne": "Name at least one application, category or web category.",
   "policy.appComma": "Names cannot contain commas inside an entry.",
   "policy.values": "Values",
   "policy.members": "Members",
@@ -523,8 +523,8 @@
   "policy.addrHint.fqdn": "One host name per line; resolved periodically.",
   "policy.addrHint.geo": "One ISO country code per line, e.g. PK.",
   "policy.addrHint.mac": "One MAC address per line, e.g. 3c:22:fb:12:34:56 (Clients shows each device's). Follows the device's current address on networks attached to the appliance; a device chooses its MAC, so this identifies a device but does not authenticate it.",
-  "policy.addrHint.feed": "IP feeds whose networks this object holds (Objects \u203a Threat feeds). The list follows each feed's updates without a commit.",
-  "policy.addrHint.feedNone": "No IP feed is configured yet: add one under Objects \u203a Threat feeds first.",
+  "policy.addrHint.feed": "IP feeds whose networks this object holds (Objects › Threat feeds). The list follows each feed's updates without a commit.",
+  "policy.addrHint.feedNone": "No IP feed is configured yet: add one under Objects › Threat feeds first.",
   "policy.addrHint.group": "",
   "policy.protocol": "Protocol",
   "policy.ports": "Destination ports",
@@ -2094,5 +2094,12 @@
   "policy.tag": "Tag",
   "policy.tagHint": "Up to 32 letters, digits, ., _, : or -.",
   "policy.dragHint": "Drag to move",
-  "policy.dragNote": "Drag a rule to move it, or use the arrows. Rules are checked from the top; the first match decides."
+  "policy.dragNote": "Drag a rule to move it, or use the arrows. Rules are checked from the top; the first match decides.",
+  "policy.webCategories": "Web categories",
+  "policy.webCategoriesSub": "Site categories from the Université Toulouse Capitole lists (UT1), matched by the name of the site a connection goes to (TLS and QUIC server name, HTTP host). The appliance downloads the categories that app objects name, daily, and keeps the last good list when a download fails. Use them in app objects, then in deny or allow rules.",
+  "policy.webCategoriesHint": "Matched by the site's name, including its subdomains. Rules with this object judge a connection once its first packets show the name; connections without a name (plain IP) have no web category.",
+  "policy.noWebCategories": "No app object names a web category yet. Edit an app object under App objects and tick the categories to block or allow.",
+  "policy.webDomains": "Domains",
+  "policy.webDatabase": "In use by the data plane: {domains} domains in {n} categories, built {when}.",
+  "policy.webAttribution": "URL categories: Université Toulouse Capitole blacklists (UT1), CC BY-SA 4.0"
 }

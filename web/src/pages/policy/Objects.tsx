@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
-import { useBandwidth } from '../../api/hooks'
+import { useBandwidth, useURLCategories } from '../../api/hooks'
 import type { BandwidthClass } from '../../api/types'
 import { useAuth } from '../../auth/AuthProvider'
 import type {
@@ -29,6 +29,7 @@ import {
 import type { Column } from '../../design/components'
 import { formatNumber, t } from '../../i18n'
 import { ThreatFeeds } from './ThreatFeeds'
+import { WebCategories } from './WebCategories'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
 import { NAME_RE, usePolicy } from './common'
 
@@ -93,6 +94,11 @@ export function Objects() {
           id: 'app',
           label: t('policy.appObjects'),
           content: <AppObjects policy={data.policy} problems={data.problems} />,
+        },
+        {
+          id: 'web',
+          label: t('policy.webCategories'),
+          content: <WebCategories policy={data.policy} />,
         },
         {
           id: 'sched',
@@ -655,6 +661,12 @@ function AppObjects({ policy, problems }: { policy: Policy; problems: Problems }
       accessor: (r) => (r.obj.categories ?? []).join(', '),
     },
     {
+      id: 'web',
+      header: t('policy.webCategories'),
+      accessor: (r) => (r.obj.web_categories ?? []).join(', '),
+      cell: (r) => <span className="mono">{(r.obj.web_categories ?? []).join(', ')}</span>,
+    },
+    {
       id: 'refs',
       header: t('policy.usedBy'),
       accessor: (r) => references(policy, r.obj.name, 'app'),
@@ -757,12 +769,25 @@ function AppDialog({
   const [name, setName] = useState(o?.name ?? '')
   const [apps, setApps] = useState((o?.apps ?? []).join(', '))
   const [cats, setCats] = useState((o?.categories ?? []).join(', '))
+  const [web, setWeb] = useState<string[]>(o?.web_categories ?? [])
   const [description, setDescription] = useState(o?.description ?? '')
   const { save, busy, error } = useSave(onClose)
+  const catalog = useURLCategories(useAuth().can('analytics:read')).data?.catalog ?? []
+  const webOptions = [
+    ...catalog.map((e) => ({
+      value: e.name,
+      label: (
+        <>
+          <span className="mono">{e.name}</span> — {e.description}
+        </>
+      ),
+    })),
+    ...web.filter((w) => !catalog.some((e) => e.name === w)).map((w) => ({ value: w })),
+  ]
   const dup = !current && names.includes(name)
   const appList = splitList(apps)
   const catList = splitList(cats)
-  const empty = appList.length === 0 && catList.length === 0
+  const empty = appList.length === 0 && catList.length === 0 && web.length === 0
   const ok = NAME_RE.test(name) && !dup && !empty
 
   const submit = () => {
@@ -770,6 +795,7 @@ function AppDialog({
       name,
       apps: appList.length ? appList : undefined,
       categories: catList.length ? catList : undefined,
+      web_categories: web.length ? [...web].sort() : undefined,
       description: description.trim() || undefined,
     })
     if (current) {
@@ -830,6 +856,13 @@ function AppDialog({
           onChange={(e) => setCats(e.target.value)}
           placeholder="Streaming"
           hint={t('policy.appCategoriesHint')}
+        />
+        <CheckList
+          label={t('policy.webCategories')}
+          options={webOptions}
+          value={web}
+          onChange={setWeb}
+          hint={t('policy.webCategoriesHint')}
         />
         <Input
           label={t('network.description')}

@@ -131,6 +131,9 @@ type Options struct {
 	Rulesets RulesetSource
 	// ThreatFeeds reports the IP feeds (ADR-0088); nil: the data plane is off.
 	ThreatFeeds func() []ThreatFeed
+	// URLCategories reports the URL category lists in use (ADR-0089); nil: the data plane is
+	// off.
+	URLCategories URLCategorySource
 	// Central is the device channel when the appliance is enrolled (nil = not enrolled).
 	Central CentralLink
 }

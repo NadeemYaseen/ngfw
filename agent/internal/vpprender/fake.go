@@ -434,6 +434,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del deny log %s: none", op.AppKey.Interface)
 		}
 		delete(st.DenyLog.Points, op.AppKey)
+	case OpLoadURLDB:
+		if st.NoDPI || st.NoURLDB {
+			return fmt.Errorf("fake: gdpi has no URL category messages")
+		}
+		st.URLDB = URLDB{ID: op.URLDB.ID}
 	case OpCaptureOn:
 		if st.NoDPI || st.NoCapture {
 			return fmt.Errorf("capture: no gdpi capture")

@@ -270,10 +270,31 @@ the rest need the lab appliance after the re-soak.
   - Feeds without a URL come from the TUF `feeds` class. `gencore-release feeds` publishes
     them with the same parser (`pkg/feedlist`).
   - UI: Policy › Objects › Threat feeds, with the abuse.ch Feodo preset. Guide 7.2.
+- **ISO and ClickHouse image test passed** (`os/test-image.sh --iso`): install, first boot,
+  ClickHouse with the Gencore schema, static management address, reboot. The ClickHouse schema
+  was missing from the image at first; the product profile now carries it.
+- **Commits:** ENG-05 (f112369); the OS work, ClickHouse in the image and the installer fixes
+  (7c1c42f).
+- **DPI-09 stage 1 / ADR-0089: web categories.**
+  - App objects name UT1 categories (`web_categories`). The agent fetches the named lists
+    daily and builds one hashed database (`pkg/urlcat`, `agent/internal/urlcat`).
+  - gdpi maps the database: it loads off the barrier and swaps under it. It matches TLS/QUIC
+    SNI and HTTP Host, with parent domains, when classification ends. Binary API 0.11.0:
+    `gdpi_url_db_load` and `gdpi_url_db_get`; CLI `gdpi url-db`.
+  - The API and the UI tab Policy › Objects › Web categories; guide 7.2.
+  - `TestLiveURLCategories` passes (real TLS through the dev VPP).
+- **Regression found and fixed (unreleased; from FW-07, a4e6e39):** policy ACLs now permit TCP
+  state only from a SYN, but gdpi judged a classified flow by a tuple without TCP flags. Every
+  TCP flow in a policy with app rules then matched the "deny TCP" entry and was blocked, and
+  IPS, QoS and WAN-route lookups found the wrong entry. gdpi now judges a TCP flow as its SYN.
+  The whole live suite passes. TestLivePPPoE failed once on a redial late in the suite, then
+  passed twice alone: flaky, watch it.
 - **Next:**
   - push;
-  - the 0.0.3 candidate (owner);
-  - M2: DPI-09 URL categories (UT1, CC BY-SA), on ENG-04 and the feeds pipeline;
+  - rerun dataplane CI (gdpi changed);
+  - the 0.0.3 candidate (owner), with a lab check of app rules and web categories against real
+    sites;
+  - DPI-09 rest: categories on flow records (TEL-14), DNS enforcement (ENG-04 views);
   - IDS-04, IDS-07 and IDS-08; DP-16 queues; AGT-13 network user directory (ADR first).
 
 ### 2026-12-23 — OS-03 done: A/B updates with GRUB and RAUC; VM exports; updates from the web UI (Claude)

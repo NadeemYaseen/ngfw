@@ -122,12 +122,19 @@ type PortRange struct {
 	End   uint16 `json:"end"`
 }
 
+// MaxWebCategories is the most distinct URL categories app objects may name: the data plane
+// keeps a flow's categories in a 64-bit mask (ADR-0089).
+const MaxWebCategories = 64
+
 // AppObject names applications and categories as classified by the DPI engine.
 type AppObject struct {
 	Name        string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,64}$"`
 	Description string   `json:"description,omitempty"`
 	Apps        []string `json:"apps,omitempty" jsonschema:"description=DPI application names (nDPI protocol names\\, e.g. TLS.YouTube)"`
 	Categories  []string `json:"categories,omitempty" jsonschema:"description=DPI categories (e.g. Streaming\\, SocialNetwork)"`
+	// WebCategories are URL categories of the site a flow goes to (ADR-0089): UT1 list names
+	// such as gambling or adult, looked up by the flow's TLS/QUIC server name or HTTP host.
+	WebCategories []string `json:"web_categories,omitempty" jsonschema:"description=URL categories (UT1 list names\\, e.g. gambling\\, adult)"`
 }
 
 // Weekday is a three-letter lowercase weekday abbreviation (mon..sun).

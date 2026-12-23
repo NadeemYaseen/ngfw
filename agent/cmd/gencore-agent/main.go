@@ -75,6 +75,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/agent/internal/threatfeed"
 	"github.com/gencore/ngfw/agent/internal/updater"
+	"github.com/gencore/ngfw/agent/internal/urlcat"
 	"github.com/gencore/ngfw/agent/internal/version"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/agent/internal/vppmetrics"
@@ -469,7 +470,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -549,7 +550,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -618,13 +619,14 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 			}
 			return vpprender.CaptureProfileIndex(c)
 		},
-		Logins:      logins.Logins,
-		DHCPLeases:  dhcpLeases(log, store),
-		Rulesets:    rulesets,
-		ThreatFeeds: threatFeeds,
-		Central:     link,
-		EngineRoot:  cfg.Renderers.Root,
-		Runner:      render.ExecRunner{},
+		Logins:        logins.Logins,
+		DHCPLeases:    dhcpLeases(log, store),
+		Rulesets:      rulesets,
+		ThreatFeeds:   threatFeeds,
+		URLCategories: urlCategories,
+		Central:       link,
+		EngineRoot:    cfg.Renderers.Root,
+		Runner:        render.ExecRunner{},
 	})
 	if err != nil {
 		return nil, err
@@ -979,6 +981,7 @@ type dataplaneLink struct {
 	wan     *wanmon.Monitor
 	ipsec   *ipsec.Service
 	feeds   *threatfeed.Manager
+	urlcats *urlcat.Manager
 	current *atomic.Pointer[vpprender.GoVPP]
 	netns   string // path the agent opens
 	flows   bool
@@ -1032,6 +1035,23 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			}
 		},
 	})
+	// URL categories (DPI-09, ADR-0089): the lists app objects name, built into the database
+	// gdpi maps; a new build is loaded by a resync.
+	urlcats := urlcat.New(urlcat.Options{Dir: filepath.Join(cfg.DataDir, "urlcat"), Logger: log,
+		Config: func() *appconfig.Config {
+			if r == nil {
+				return nil
+			}
+			return r.RunningConfig()
+		},
+		OnChange: func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			if _, err := r.Resync(ctx); err != nil {
+				log.Warn("loading the new URL category database failed", "err", err)
+			}
+		},
+	})
 	// Routes FRR learned (BGP, OSPF) place their prefixes in zones (ADR-0048).
 	routes := learned.New(cfg.Dataplane.Netns)
 	devices := deviceTracker(log, current)
@@ -1040,7 +1060,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	wan := wanMonitor(cfg, log, bus, current, func() *vpprender.Renderer { return r })
 	r = vpprender.New(vpprender.Options{
 		WANHealth: wan.Healthy,
-		Ports:     ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, MAC: devices.Lookup, Geo: countries, Feed: feeds.Networks,
+		Ports:     ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, MAC: devices.Lookup, Geo: countries, Feed: feeds.Networks, URLDB: urlcats.Current,
 		Learned: routes.Routes, Users: logins.Addresses,
 		// Per-user bandwidth budgets follow the logins (ADR-0057).
 		Logins: func() map[netip.Addr]string {
@@ -1308,7 +1328,8 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		return nil
 	})
 	go feeds.Run(context.Background())
-	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, feeds: feeds, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+	go urlcats.Run(context.Background())
+	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
 }
 
 // wanMonitor probes the multi-WAN links the renderer last applied (ADR-0073 §2). A link going
@@ -1518,6 +1539,21 @@ func threatFeedsFor(dp *dataplaneLink) func() []api.ThreatFeed {
 			out[i] = api.ThreatFeed{Name: f.Name, URL: f.URL, Source: f.Source, Networks: f.Networks, Updated: f.Updated, Checked: f.Checked, Error: f.Error}
 		}
 		return out
+	}
+}
+
+// urlCategoriesFor reports the URL category lists (ADR-0089); nil without a data plane.
+func urlCategoriesFor(dp *dataplaneLink) api.URLCategorySource {
+	if dp == nil || dp.urlcats == nil {
+		return nil
+	}
+	return func() ([]api.URLCategory, api.URLCategoryDB) {
+		st, db := dp.urlcats.Status()
+		out := make([]api.URLCategory, len(st))
+		for i, c := range st {
+			out[i] = api.URLCategory{Name: c.Name, Domains: c.Domains, Updated: c.Updated, Checked: c.Checked, Error: c.Error}
+		}
+		return out, api.URLCategoryDB{Domains: db.Domains, Categories: db.Categories, Built: db.Built, Bytes: db.Bytes, Error: db.Error}
 	}
 }
 

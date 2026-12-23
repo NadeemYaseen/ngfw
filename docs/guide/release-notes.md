@@ -4,6 +4,10 @@
 
 ### What is new and fixed
 
+- **Web categories** (Policy › Objects, guide 7.2): block or allow sites by category, such as
+  gambling, adult, social networks or VPN services: 59 categories from the Université Toulouse
+  Capitole lists, kept current daily. Sites are recognised by the name the browser connects to
+  (TLS, QUIC and HTTP).
 - **Threat feeds** (Policy › Objects › Threat feeds, guide 7.2): block known-malicious
   addresses, such as abuse.ch's botnet C2 list, through address objects of type *Threat feed*.
   Lists are kept current without a commit, and a failed download keeps the last good list.

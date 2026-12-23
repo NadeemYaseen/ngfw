@@ -195,6 +195,13 @@
           },
           "type": "array",
           "description": "DPI categories (e.g. Streaming, SocialNetwork)"
+        },
+        "web_categories": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "URL categories (UT1 list names, e.g. gambling, adult)"
         }
       },
       "additionalProperties": false,
@@ -2403,6 +2410,9 @@
           },
           "type": "array"
         },
+        "url_categories": {
+          "$ref": "#/$defs/URLCategories"
+        },
         "dpi": {
           "$ref": "#/$defs/DPI"
         },
@@ -2678,6 +2688,20 @@
         },
         "retention": {
           "$ref": "#/$defs/Retention"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "URLCategories": {
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "Base URL of the category archives (\u003csource\u003e\u003ccategory\u003e.tar.gz); empty = Université Toulouse Capitole (UT1)"
+        },
+        "interval": {
+          "$ref": "#/$defs/Duration",
+          "description": "Refresh interval (e.g. 24h); minimum 1h"
         }
       },
       "additionalProperties": false,

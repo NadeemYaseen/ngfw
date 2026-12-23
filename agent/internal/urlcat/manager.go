@@ -1,0 +1,463 @@
+// Package urlcat keeps the URL category lists that app objects name (DPI-09, ADR-0089): each a
+// UT1 archive fetched from security.url_categories.source with a conditional request, kept as
+// the last good copy in <data_dir>/urlcat, and built into one database that gdpi maps
+// (pkg/urlcat has the layout).
+package urlcat
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/urlcat"
+)
+
+// DefaultInterval is the refresh interval when none is configured: UT1 changes daily.
+const DefaultInterval = 24 * time.Hour
+
+// DBName is the database file in Dir.
+const DBName = "url-categories.db"
+
+// Status is one category's state for the API and the UI.
+type Status struct {
+	Name    string    `json:"name"`
+	Domains int       `json:"domains"`
+	Updated time.Time `json:"updated,omitzero"` // when the list last changed
+	Checked time.Time `json:"checked,omitzero"` // last successful fetch or check
+	Error   string    `json:"error,omitempty"`  // the last failure; the last good list stays in use
+}
+
+// DBStatus describes the built database.
+type DBStatus struct {
+	Domains    int       `json:"domains"`
+	Categories []string  `json:"categories"`
+	Built      time.Time `json:"built,omitzero"`
+	Bytes      int64     `json:"bytes"`
+	Error      string    `json:"error,omitempty"`
+}
+
+type category struct {
+	name     string
+	modified string // Last-Modified of the cached archive
+	domains  int
+	updated  time.Time
+	checked  time.Time
+	err      string
+	next     time.Time
+	have     bool // a cached archive exists
+}
+
+// meta is kept beside each cached archive.
+type meta struct {
+	Source   string    `json:"source"`
+	Modified string    `json:"modified,omitempty"`
+	Domains  int       `json:"domains"`
+	Updated  time.Time `json:"updated"`
+	Checked  time.Time `json:"checked"`
+}
+
+// dbMeta is kept beside the database: what it was built from.
+type dbMeta struct {
+	ID         uint64            `json:"id"`
+	Categories []string          `json:"categories"`
+	Modified   map[string]string `json:"modified"` // per category: the archive it was built from
+	Domains    int               `json:"domains"`
+	Built      time.Time         `json:"built"`
+}
+
+// Options configure a Manager.
+type Options struct {
+	Dir    string // <data_dir>/urlcat
+	Client *http.Client
+	Logger *slog.Logger
+	Now    func() time.Time
+	// Config returns the running configuration: the categories its app objects name, and
+	// security.url_categories.
+	Config func() *appconfig.Config
+	// OnChange is called (without locks held) when a new database was built, to load it.
+	OnChange func()
+}
+
+// Manager keeps the URL category lists and the database.
+type Manager struct {
+	o       Options
+	mu      sync.Mutex
+	source  string
+	every   time.Duration
+	cats    map[string]*category
+	db      dbMeta
+	dbErr   string
+	dirty   bool // the database does not match the categories and their archives
+	trigger chan struct{}
+}
+
+// New creates a manager and reads the state left by the previous run.
+func New(o Options) *Manager {
+	if o.Client == nil {
+		o.Client = &http.Client{Timeout: 10 * time.Minute}
+	}
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	o.Logger = o.Logger.With("component", "urlcat")
+	m := &Manager{o: o, cats: map[string]*category{}, trigger: make(chan struct{}, 1)}
+	if b, err := os.ReadFile(filepath.Join(o.Dir, DBName+".json")); err == nil {
+		_ = json.Unmarshal(b, &m.db)
+	}
+	if _, err := os.Stat(m.dbPath()); err != nil {
+		m.db = dbMeta{}
+	}
+	return m
+}
+
+func (m *Manager) dbPath() string              { return filepath.Join(m.o.Dir, DBName) }
+func (m *Manager) archivePath(n string) string { return filepath.Join(m.o.Dir, n+".tar.gz") }
+func (m *Manager) metaPath(n string) string    { return filepath.Join(m.o.Dir, n+".json") }
+
+// Wanted returns the categories the configuration's app objects name, sorted.
+func Wanted(cfg *appconfig.Config) []string {
+	var out []string
+	if cfg == nil || cfg.Policy == nil {
+		return nil
+	}
+	for _, a := range cfg.Policy.AppObjects {
+		out = append(out, a.WebCategories...)
+	}
+	slices.Sort(out)
+	out = slices.Compact(out)
+	if len(out) > urlcat.MaxCats {
+		out = out[:urlcat.MaxCats] // validation refuses more
+	}
+	return out
+}
+
+// Set takes a configuration: new categories load their cached archive's state, removed ones
+// are forgotten. A changed set of categories rebuilds the database.
+func (m *Manager) Set(cfg *appconfig.Config) {
+	want := Wanted(cfg)
+	source, every := appconfig.DefaultURLCategorySource, DefaultInterval
+	if cfg != nil {
+		if s := cfg.Security.URLCategories.Source; s != "" {
+			source = s
+		}
+		if d := cfg.Security.URLCategories.Interval.Std(); d >= time.Hour {
+			every = d
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if source != m.source {
+		// Another source: its archives are other files, fetch them again.
+		for _, c := range m.cats {
+			c.next = time.Time{}
+		}
+	}
+	m.source, m.every = source, every
+	for n := range m.cats {
+		if !slices.Contains(want, n) {
+			delete(m.cats, n)
+		}
+	}
+	for _, n := range want {
+		if m.cats[n] == nil {
+			c := &category{name: n}
+			var md meta
+			if b, err := os.ReadFile(m.metaPath(n)); err == nil && json.Unmarshal(b, &md) == nil {
+				if _, err := os.Stat(m.archivePath(n)); err == nil {
+					c.have, c.domains, c.updated, c.checked = true, md.Domains, md.Updated, md.Checked
+					if md.Source == source {
+						c.modified = md.Modified
+						c.next = md.Checked.Add(every)
+					}
+				}
+			}
+			m.cats[n] = c
+		}
+	}
+	if !slices.Equal(m.db.Categories, m.built()) {
+		m.dirty = true
+	}
+	for _, n := range m.db.Categories {
+		if c := m.cats[n]; c != nil && c.modified != m.db.Modified[n] {
+			m.dirty = true // an archive newer than the database (stopped before it was built)
+		}
+	}
+}
+
+// built lists the categories that have an archive, sorted: what the database should hold.
+func (m *Manager) built() []string {
+	var out []string
+	for n, c := range m.cats {
+		if c.have {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Current returns the database to load: its path and build id; 0 when there is none (no
+// category has a list yet).
+func (m *Manager) Current() (string, uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.db.ID == 0 || len(m.db.Categories) == 0 {
+		return "", 0
+	}
+	return m.dbPath(), m.db.ID
+}
+
+// Status lists the categories in use, by name, and the database.
+func (m *Manager) Status() ([]Status, DBStatus) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Status, 0, len(m.cats))
+	for _, c := range m.cats {
+		out = append(out, Status{Name: c.name, Domains: c.domains, Updated: c.updated, Checked: c.checked, Error: c.err})
+	}
+	slices.SortFunc(out, func(a, b Status) int { return strings.Compare(a.Name, b.Name) })
+	db := DBStatus{Domains: m.db.Domains, Categories: slices.Clone(m.db.Categories), Built: m.db.Built, Error: m.dbErr}
+	if st, err := os.Stat(m.dbPath()); err == nil && m.db.ID != 0 {
+		db.Bytes = st.Size()
+	}
+	return out, db
+}
+
+// Refresh asks Run to look at the configuration and the lists now.
+func (m *Manager) Refresh() {
+	select {
+	case m.trigger <- struct{}{}:
+	default:
+	}
+}
+
+// Run fetches the lists when they are due and rebuilds the database until ctx ends.
+func (m *Manager) Run(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		// No configuration applied yet (the agent is starting): nothing is known to be unused.
+		if cfg := m.config(); cfg != nil {
+			m.Set(cfg)
+			m.refreshDue(ctx)
+			if m.rebuildIfDirty() && m.o.OnChange != nil {
+				m.o.OnChange()
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-m.trigger:
+		}
+	}
+}
+
+func (m *Manager) config() *appconfig.Config {
+	if m.o.Config == nil {
+		return nil
+	}
+	return m.o.Config()
+}
+
+func (m *Manager) refreshDue(ctx context.Context) {
+	now := m.o.Now()
+	var due []string
+	m.mu.Lock()
+	for n, c := range m.cats {
+		if !now.Before(c.next) {
+			due = append(due, n)
+		}
+	}
+	m.mu.Unlock()
+	slices.Sort(due)
+	for _, n := range due {
+		if ctx.Err() != nil {
+			return
+		}
+		m.fetch(ctx, n)
+	}
+}
+
+// fetch downloads one category's archive with a conditional request. A failure keeps the last
+// good copy and retries after an hour.
+func (m *Manager) fetch(ctx context.Context, name string) {
+	m.mu.Lock()
+	c := m.cats[name]
+	if c == nil {
+		m.mu.Unlock()
+		return
+	}
+	source, every, modified := m.source, m.every, c.modified
+	m.mu.Unlock()
+
+	body, newModified, notModified, err := m.download(ctx, source+name+".tar.gz", modified)
+	var domains int
+	if err == nil && !notModified {
+		err = urlcat.ScanUT1(bytes.NewReader(body), func(string) { domains++ })
+		if err == nil && domains == 0 {
+			err = fmt.Errorf("the list has no domains")
+		}
+		if err == nil {
+			err = writeAtomic(m.archivePath(name), body)
+		}
+	}
+	now := m.o.Now()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cats[name] != c || m.source != source {
+		return // the configuration changed meanwhile
+	}
+	if err != nil {
+		c.err = err.Error()
+		c.next = now.Add(time.Hour)
+		m.o.Logger.Warn("URL category list not updated; the last good list stays in use", "category", name, "err", err)
+		return
+	}
+	c.err, c.checked, c.next = "", now, now.Add(every)
+	if !notModified {
+		c.have, c.modified, c.domains, c.updated = true, newModified, domains, now
+		m.dirty = true
+		m.o.Logger.Info("URL category list updated", "category", name, "domains", domains)
+	}
+	mb, _ := json.Marshal(meta{Source: source, Modified: c.modified, Domains: c.domains, Updated: c.updated, Checked: c.checked})
+	_ = writeAtomic(m.metaPath(name), mb)
+}
+
+func (m *Manager) download(ctx context.Context, url, modified string) (body []byte, newModified string, notModified bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, "", false, err
+	}
+	req.Header.Set("User-Agent", "gencore-ngfw")
+	if modified != "" {
+		req.Header.Set("If-Modified-Since", modified)
+	}
+	resp, err := m.o.Client.Do(req)
+	if err != nil {
+		return nil, "", false, err
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotModified && modified != "":
+		return nil, modified, true, nil
+	case resp.StatusCode != http.StatusOK:
+		return nil, "", false, fmt.Errorf("HTTP %s", resp.Status)
+	}
+	body, err = io.ReadAll(io.LimitReader(resp.Body, urlcat.MaxArchive+1))
+	if err != nil {
+		return nil, "", false, err
+	}
+	if len(body) > urlcat.MaxArchive {
+		return nil, "", false, fmt.Errorf("the archive is larger than %d MiB", urlcat.MaxArchive>>20)
+	}
+	return body, resp.Header.Get("Last-Modified"), false, nil
+}
+
+// rebuildIfDirty builds the database from the cached archives when the categories or an
+// archive changed, and reports whether a new one is in place. One category's broken archive is
+// left out (and reported); the others still build.
+func (m *Manager) rebuildIfDirty() bool {
+	m.mu.Lock()
+	if !m.dirty {
+		m.mu.Unlock()
+		return false
+	}
+	m.dirty = false
+	names := m.built()
+	mods := map[string]string{}
+	for _, n := range names {
+		mods[n] = m.cats[n].modified
+	}
+	m.mu.Unlock()
+
+	var b urlcat.Builder
+	var used, bad []string
+	for _, n := range names {
+		err := b.AddList(n, func(add func(string)) error {
+			f, err := os.Open(m.archivePath(n))
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			return urlcat.ScanUT1(f, add)
+		})
+		if err != nil {
+			bad = append(bad, n+": "+err.Error())
+			continue
+		}
+		used = append(used, n)
+	}
+	var out dbMeta
+	err := func() error {
+		if len(used) == 0 {
+			return os.Remove(m.dbPath())
+		}
+		tmp, err := os.CreateTemp(m.o.Dir, DBName+".*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(tmp.Name())
+		h := sha256.New()
+		n, err := b.Write(io.MultiWriter(tmp, h))
+		if err == nil {
+			err = tmp.Sync()
+		}
+		if cerr := tmp.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return err
+		}
+		// The new file replaces the old one; gdpi keeps its mapping of the old one until it loads
+		// the new one.
+		if err := os.Rename(tmp.Name(), m.dbPath()); err != nil {
+			return err
+		}
+		out = dbMeta{ID: binary.BigEndian.Uint64(h.Sum(nil)) | 1, Categories: used, Modified: mods, Domains: n, Built: m.o.Now()}
+		return nil
+	}()
+	if err != nil && !os.IsNotExist(err) {
+		m.mu.Lock()
+		m.dbErr = err.Error()
+		m.mu.Unlock()
+		m.o.Logger.Warn("URL category database not built", "err", err)
+		return false
+	}
+	mb, _ := json.Marshal(out)
+	_ = writeAtomic(filepath.Join(m.o.Dir, DBName+".json"), mb)
+	m.mu.Lock()
+	m.db, m.dbErr = out, strings.Join(bad, "; ")
+	m.mu.Unlock()
+	m.o.Logger.Info("URL category database built", "categories", used, "domains", out.Domains)
+	return true
+}
+
+func writeAtomic(path string, b []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o640); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}

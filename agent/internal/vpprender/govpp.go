@@ -506,6 +506,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		if err := g.dumpCapture(ctx, st); err != nil {
 			return nil, err
 		}
+		if err := g.dumpURLDB(ctx, st); err != nil {
+			return nil, err
+		}
 		if err := g.dumpWAN(ctx, st); err != nil {
 			return nil, err
 		}
@@ -793,6 +796,8 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return g.setShaper(ctx, op.ShaperKey, op.Shaper, op.Kind == OpDelShaper)
 	case OpCaptureOn, OpSetCaptureProfile, OpDelCaptureProfile:
 		return g.execCapture(ctx, op)
+	case OpLoadURLDB:
+		return g.execURLDB(ctx, op)
 	case OpSetQoSClass, OpDelQoSClass:
 		c := op.QoSClass
 		req := &gdpi.GdpiQosClassSet{Index: uint32(op.QoSIndex), IsAdd: op.Kind == OpSetQoSClass, Per: c.Per, Dscp: c.DSCP, Priority: c.Priority, Capture: c.Capture,

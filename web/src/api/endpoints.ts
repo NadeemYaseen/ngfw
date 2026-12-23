@@ -43,6 +43,7 @@ import type {
   RuleHitsInfo,
   RulesetsInfo,
   ThreatFeedsInfo,
+  URLCategoriesInfo,
   Session,
   SessionInfo,
   SetupStatus,
@@ -301,6 +302,7 @@ export const firewall = {
   bandwidth: () => api<BandwidthStatus>(`${base}/firewall/bandwidth`),
   rulesets: () => api<RulesetsInfo>(`${base}/security/rulesets`),
   threatFeeds: () => api<ThreatFeedsInfo>(`${base}/security/threat-feeds`),
+  urlCategories: () => api<URLCategoriesInfo>(`${base}/security/url-categories`),
   blocks: () => api<BlocksInfo>(`${base}/security/blocks`),
   unblock: (addr: string) =>
     api<void>(`${base}/security/blocks/unblock`, { method: 'POST', body: { addr } }),

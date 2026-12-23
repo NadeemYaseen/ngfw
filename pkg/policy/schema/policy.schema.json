@@ -85,6 +85,13 @@
           },
           "type": "array",
           "description": "DPI categories (e.g. Streaming, SocialNetwork)"
+        },
+        "web_categories": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "URL categories (UT1 list names, e.g. gambling, adult)"
         }
       },
       "additionalProperties": false,

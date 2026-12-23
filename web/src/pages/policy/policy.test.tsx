@@ -209,6 +209,28 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
           },
         ],
       }),
+    'GET /api/v1/security/url-categories': () =>
+      json({
+        catalog: [
+          { name: 'adult', description: 'Adult and pornographic sites' },
+          { name: 'gambling', description: 'Gambling and betting' },
+        ],
+        attribution: 'URL categories: UT1, CC BY-SA 4.0',
+        in_use: [
+          {
+            name: 'gambling',
+            domains: 95180,
+            checked: '2026-12-23T10:00:00Z',
+            updated: '2026-12-23T10:00:00Z',
+          },
+        ],
+        database: {
+          domains: 95180,
+          categories: ['gambling'],
+          built: '2026-12-23T10:00:00Z',
+          bytes: 1524952,
+        },
+      }),
     'PUT /api/v1/secrets/radius-10-1-0-5': () => json({ id: 'radius-10-1-0-5', referenced_by: [] }),
     'GET /api/v1/identity/logins': () =>
       json({
@@ -429,6 +451,40 @@ describe('Policy pages', () => {
       { op: 'test', path: '/policy/address_objects/1/name', value: 'unused' },
       { op: 'remove', path: '/policy/address_objects/1' },
     ])
+  })
+
+  it('blocks a web category through an application group', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('tab', { name: 'Applications' }))
+    await user.click(await screen.findByRole('button', { name: 'Add application group' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'betting')
+    await user.click(await within(dialog).findByRole('checkbox', { name: /gambling/ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/policy/app_objects',
+        value: [{ name: 'betting', web_categories: ['gambling'] }],
+      },
+    ])
+  })
+
+  it('shows the web categories in use with their lists', async () => {
+    setup(true, true, {
+      policy: { ...policy, app_objects: [{ name: 'betting', web_categories: ['gambling'] }] },
+    })
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('tab', { name: 'Web categories' }))
+    const table = await screen.findByRole('table', { name: 'Web categories' })
+    expect(await within(table).findByText('Gambling and betting')).toBeInTheDocument()
+    expect(within(table).getByText('95,180')).toBeInTheDocument()
+    expect(within(table).getByText('betting')).toBeInTheDocument()
+    expect(screen.getByText(/UT1, CC BY-SA 4.0/)).toBeInTheDocument()
   })
 
   it('adds an application group on the Applications tab', async () => {

@@ -54,6 +54,9 @@ func CompileWithSecrets(cfg *appconfig.Config, ports map[string]Port, secret Sec
 // CompileOptions are the outside inputs of a compile.
 type CompileOptions struct {
 	Secret SecretFunc
+	// URLDB returns the URL category database to load (path, build id; id 0 = none yet),
+	// ADR-0089.
+	URLDB func() (path string, id uint64)
 	// Now is the time schedules are evaluated at (time-based rules); zero means time.Now.
 	Now time.Time
 	// Users returns the addresses where any of the named users or groups is logged in (rules
@@ -271,6 +274,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	}
 	probs = append(probs, compileQoS(cfg, st, logins)...)
 	compileCapture(cfg, st)
+	probs = append(probs, compileURLDB(st, o.URLDB)...)
 	probs = append(probs, compileShapers(cfg, st)...)
 	probs = append(probs, priorityWarnings(cfg, st)...)
 	return st, probs

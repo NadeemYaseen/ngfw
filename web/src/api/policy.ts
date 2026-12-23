@@ -46,6 +46,8 @@ export interface AppObject {
   description?: string
   apps?: string[]
   categories?: string[]
+  /** URL categories (UT1 list names, ADR-0089). */
+  web_categories?: string[]
 }
 
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'

@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.10.0";
+option version = "0.11.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
 
@@ -560,4 +560,33 @@ define gdpi_wan_link_details
   u8 slot;
   vl_api_gdpi_wan_link_t link;
   u64 flows;
+};
+
+/** \brief Map the URL category database at path (ADR-0089; layout in the agent's pkg/urlcat)
+    and use it for new classifications; "" unloads. id is the agent's name for this build, read
+    back by gdpi_url_db_get. The file is read and checked before it replaces the loaded one;
+    on an error the loaded database stays. */
+autoreply define gdpi_url_db_load
+{
+  u32 client_index;
+  u32 context;
+  u64 id;
+  string path[];
+};
+
+define gdpi_url_db_get
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** \brief The loaded database: loaded=0 when none. */
+define gdpi_url_db_get_reply
+{
+  u32 context;
+  i32 retval;
+  bool loaded;
+  u64 id;
+  u64 n_entries;
+  u32 n_categories;
 };

@@ -59,7 +59,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | chrony | 4.x | GPL-2.0 | separate process | approved |
 | ET Open rules | daily | BSD (most), GPL-2.0 (some SIDs) | data, redistributed with headers intact | approved; verify per release (task IDS-07) |
 | abuse.ch feeds (URLhaus, ThreatFox, SSLBL, Feodo, MalwareBazaar) | live | CC0-1.0 | data | approved |
-| UT1 URL blacklists | live | CC-BY-SA-4.0 | separate data files with attribution | approved with constraint |
+| UT1 URL blacklists | live, fetched by the appliance (ADR-0089) | CC-BY-SA-4.0 | separate data files with attribution: the lists and the database built from them stay data, never code; the UI and API show the attribution | approved with constraint; in use (DPI-09) |
 | Spamhaus DROP/EDROP | live | **custom terms; commercial use needs confirmation** | — | **blocked until verified** |
 
 ### Management / agent

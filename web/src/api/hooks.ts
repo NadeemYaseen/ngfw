@@ -28,6 +28,7 @@ export const keys = {
   blocks: ['security', 'blocks'] as const,
   rulesets: ['security', 'rulesets'] as const,
   threatFeeds: ['security', 'threat-feeds'] as const,
+  urlCategories: ['security', 'url-categories'] as const,
 }
 
 export const useConfigStatus = () =>
@@ -232,7 +233,17 @@ export function useUnblockUser() {
   })
 }
 
-/** Managed rule feeds and their state (ADR-0037); refreshed every 15 s. */
+/** URL categories offered and in use (ADR-0089); refreshed every 30 s. */
+export const useURLCategories = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.urlCategories,
+    queryFn: firewall.urlCategories,
+    enabled,
+    retry: false,
+    refetchInterval: 30_000,
+  })
+
+/** Threat-intelligence IP feeds and their state (ADR-0088); refreshed every 30 s. */
 export const useThreatFeeds = (enabled: boolean) =>
   useQuery({
     queryKey: keys.threatFeeds,

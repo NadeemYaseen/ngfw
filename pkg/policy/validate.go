@@ -39,8 +39,10 @@ var (
 	hhmmRe     = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 	countryRe  = regexp.MustCompile(`^[A-Z]{2}$`)
 	feedNameRe = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
-	fqdnRe     = regexp.MustCompile(`^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$`)
-	weekdays   = map[Weekday]bool{"mon": true, "tue": true, "wed": true, "thu": true, "fri": true, "sat": true, "sun": true}
+	// webCategoryRe is a URL category name (ADR-0089), as UT1 names its lists; pkg/urlcat.NameRe.
+	webCategoryRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,30}$`)
+	fqdnRe        = regexp.MustCompile(`^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$`)
+	weekdays      = map[Weekday]bool{"mon": true, "tue": true, "wed": true, "thu": true, "fri": true, "sat": true, "sun": true}
 )
 
 type validator struct {
@@ -50,6 +52,7 @@ type validator struct {
 	addrs    map[string]*AddressObject
 	svcs     map[string]*ServiceObject
 	apps     map[string]bool
+	webCats  map[string]bool
 	scheds   map[string]bool
 	bw       map[string]bool
 }
@@ -65,19 +68,23 @@ func Validate(p *Policy) error {
 		return &ValidationError{Problems: []string{"policy is nil"}}
 	}
 	v := &validator{
-		p:      p,
-		zones:  map[string]bool{},
-		addrs:  map[string]*AddressObject{},
-		svcs:   map[string]*ServiceObject{},
-		apps:   map[string]bool{},
-		scheds: map[string]bool{},
-		bw:     map[string]bool{},
+		p:       p,
+		zones:   map[string]bool{},
+		addrs:   map[string]*AddressObject{},
+		svcs:    map[string]*ServiceObject{},
+		apps:    map[string]bool{},
+		webCats: map[string]bool{},
+		scheds:  map[string]bool{},
+		bw:      map[string]bool{},
 	}
 	v.header()
 	v.collectZones()
 	v.collectAddresses()
 	v.collectServices()
 	v.collectApps()
+	if len(v.webCats) > MaxWebCategories {
+		v.errf("app objects name %d web categories; at most %d can be used", len(v.webCats), MaxWebCategories)
+	}
 	v.collectSchedules()
 	v.collectBandwidth()
 	v.checkAddressGroups()
@@ -295,8 +302,14 @@ func (v *validator) collectApps() {
 			v.errf("%s: duplicate app object name %q", where, a.Name)
 		}
 		v.apps[a.Name] = true
-		if len(a.Apps) == 0 && len(a.Categories) == 0 {
-			v.errf("app object %q: must list at least one app or category", a.Name)
+		if len(a.Apps) == 0 && len(a.Categories) == 0 && len(a.WebCategories) == 0 {
+			v.errf("app object %q: must list at least one app, category or web category", a.Name)
+		}
+		for _, w := range a.WebCategories {
+			if !webCategoryRe.MatchString(w) {
+				v.errf("app object %q: invalid web category %q", a.Name, w)
+			}
+			v.webCats[w] = true
 		}
 	}
 }

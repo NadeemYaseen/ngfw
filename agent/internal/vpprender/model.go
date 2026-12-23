@@ -287,6 +287,10 @@ type State struct {
 	// messages.
 	Capture   Capture
 	NoCapture bool
+	// URLDB is gdpi's URL category database (ADR-0089); NoURLDB is read back: gdpi has no URL
+	// category messages.
+	URLDB   URLDB
+	NoURLDB bool
 	// NoSteer is read back: VPP has no gsteer plugin. Copy-mode interfaces then use the SPAN
 	// mirror, and inline mode cannot be programmed.
 	NoSteer bool
@@ -598,6 +602,7 @@ func (s *State) Clone() *State {
 	c.DenyLog, c.NoGFW = s.DenyLog.clone(), s.NoGFW
 	c.Shapers, c.NoShape = cloneShapers(s.Shapers), s.NoShape
 	c.Capture, c.NoCapture = s.Capture.clone(), s.NoCapture
+	c.URLDB, c.NoURLDB = s.URLDB, s.NoURLDB
 	c.IDS.Enabled = s.IDS.Enabled
 	for k := range s.IDS.Mirror {
 		c.IDS.Mirror[k] = true

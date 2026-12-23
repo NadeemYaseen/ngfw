@@ -41,6 +41,9 @@ func (c *fwCompiler) appRules() (index map[string]uint32, rules map[uint32]AppRu
 			for _, cat := range a.Categories {
 				names = append(names, "cat:"+cat)
 			}
+			for _, w := range a.WebCategories {
+				names = append(names, "web:"+w)
+			}
 		}
 		for i := range names {
 			names[i] = strings.TrimSpace(names[i])

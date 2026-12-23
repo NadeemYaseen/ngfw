@@ -784,11 +784,47 @@ vl_api_gdpi_wan_link_dump_t_handler (vl_api_gdpi_wan_link_dump_t *mp)
     }
 }
 
+/* URL categories (ADR-0089). Thread-safe: the load maps and checks the file without the
+ * barrier and takes it only for the swap. */
+static void
+vl_api_gdpi_url_db_load_t_handler (vl_api_gdpi_url_db_load_t *mp)
+{
+  vl_api_gdpi_url_db_load_reply_t *rmp;
+  clib_error_t *err = 0;
+  int rv = 0;
+  char *path = vl_api_from_api_to_new_c_string (&mp->path);
+  if (gdpi_url_db_load (&gdpi_main, path ? path : "", clib_net_to_host_u64 (mp->id), &err))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  vec_free (path);
+  REPLY_MACRO (VL_API_GDPI_URL_DB_LOAD_REPLY);
+}
+
+static void
+vl_api_gdpi_url_db_get_t_handler (vl_api_gdpi_url_db_get_t *mp)
+{
+  vl_api_gdpi_url_db_get_reply_t *rmp;
+  int rv = 0;
+  gdpi_url_db_t *db = gdpi_main.url_db;
+  REPLY_MACRO2 (VL_API_GDPI_URL_DB_GET_REPLY, ({
+		  rmp->loaded = db != 0;
+		  if (db)
+		    {
+		      rmp->id = clib_host_to_net_u64 (db->id);
+		      rmp->n_entries = clib_host_to_net_u64 (db->n_entries);
+		      rmp->n_categories = htonl (db->n_cats);
+		    }
+		}));
+}
+
 #include <gdpi/gdpi.api.c>
 
 clib_error_t *
 gdpi_api_hookup (vlib_main_t *vm)
 {
   gdpi_main.msg_id_base = setup_message_id_table ();
+  vl_api_set_msg_thread_safe (vlibapi_get_main (), gdpi_main.msg_id_base + VL_API_GDPI_URL_DB_LOAD, 1);
   return 0;
 }

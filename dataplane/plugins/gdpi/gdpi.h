@@ -121,6 +121,7 @@ typedef struct
   u32 wan_gen;	   /* gdpi_main_t.wan_gen when wan_link was checked */
   struct ndpi_flow_struct *nf; /* nDPI state while classifying; NULL when done */
   char host[GDPI_HOST_LEN]; /* SNI / HTTP host / DNS query, NUL-terminated */
+  u64 web_mask; /* URL categories of its host (ADR-0089), set when classification ends */
 } gdpi_flow_t;
 
 /* A client's live counters on one thread (ADR-0064 §2). The table never grows, so the main
@@ -251,7 +252,32 @@ typedef struct
   u16 *pairs;  /* master, application pairs ("TLS.YouTube") */
   u16 *cats;   /* nDPI categories */
   u64 blocked; /* flows blocked by this rule (updated atomically by workers) */
+  u8 **webs;    /* URL categories ("web:<name>", ADR-0089), names */
+  u64 web_mask; /* ... their bits in the loaded database */
 } gdpi_app_rule_t;
+
+/* URL categories (ADR-0089): a mapped database file, layout in pkg/urlcat. */
+#define GDPI_URL_MAX_CATS 64
+#define GDPI_URL_NAME_LEN 32
+
+typedef struct
+{
+  u64 hash; /* FNV-1a 64 of the domain */
+  u64 mask; /* its categories */
+} gdpi_url_entry_t;
+
+typedef struct
+{
+  void *map;
+  uword map_size;
+  gdpi_url_entry_t *entries; /* in map, sorted by hash */
+  u64 n_entries;
+  u32 n_cats;
+  char names[GDPI_URL_MAX_CATS][GDPI_URL_NAME_LEN];
+  u8 *path;
+  u64 id; /* the agent's identifier of this build */
+  f64 loaded_at;
+} gdpi_url_db_t;
 
 typedef struct
 {
@@ -342,6 +368,8 @@ typedef struct
   gdpi_wan_route_t *wan_routes;	  /* by route ACL entry */
   u8 *wan_route_links; /* by route ACL entry: slot | GDPI_WAN_NO_FALLBACK, or NONE (derived) */
 
+  /* URL categories (ADR-0089): swapped on the main thread under the barrier. */
+  gdpi_url_db_t *url_db;
   vlib_main_t *vlib_main;
   vnet_main_t *vnet_main;
   u16 msg_id_base;
@@ -434,6 +462,12 @@ void gdpi_addr_block (gdpi_main_t *gm, ip4_address_t addr, int is_add);
 
 int gdpi_point_set (gdpi_ips_t **v, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
 		    clib_error_t **err);
+
+/* urlcat.c (ADR-0089). */
+u64 gdpi_url_lookup (gdpi_main_t *gm, const char *host);
+int gdpi_url_db_load (gdpi_main_t *gm, const char *path, u64 id, clib_error_t **err);
+void gdpi_url_rule_resolve (gdpi_main_t *gm, gdpi_app_rule_t *r);
+void gdpi_show_url_db (vlib_main_t *vm, gdpi_main_t *gm);
 
 /* qos.c (ADR-0057). */
 int gdpi_qos_class_set (gdpi_main_t *gm, u32 index, int is_add, u8 per, u8 dscp, u8 priority,
