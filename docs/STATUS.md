@@ -293,6 +293,8 @@ the rest need the lab appliance after the re-soak.
   database, mapped in the agent (ClickHouse migration 007). `GET /analytics/clients/{ip}/web`
   groups sites by registrable domain; its queries were checked against ClickHouse 25.8. The
   client page has a Web activity card.
+- **IDS-07 done: rule licence record.** Each ruleset install writes `NOTICE` and `licenses/`
+  in the rules directory. The feed status counts GPL-2.0 rules.
 - **Next:**
   - push;
   - rerun dataplane CI (gdpi changed);

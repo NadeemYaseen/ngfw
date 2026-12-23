@@ -2113,5 +2113,6 @@
   "clientWeb.search": "Site name contains",
   "clientWeb.allCategories": "All categories",
   "clientWeb.none": "No visited sites in this period.",
-  "clientWeb.detailWindow": "Web activity covers the last 30 days: connection records are kept that long."
+  "clientWeb.detailWindow": "Web activity covers the last 30 days: connection records are kept that long.",
+  "policy.feedGPL": "({n} rules under GPL-2.0; licences in the rules folder's NOTICE)"
 }

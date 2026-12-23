@@ -430,3 +430,38 @@ alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"ET HUNTING curl to Dotted Qu
 		t.Fatalf("a drop by SID not applied to a noalert rule:\n%s", rules[0])
 	}
 }
+
+// The licence record (IDS-07): GPL-derived rules counted and listed, licence files kept.
+func TestLicenseNotice(t *testing.T) {
+	body := tarball(t, map[string]string{
+		"rules/emerging-attack_response.rules": `alert ip any any -> any any (msg:"GPL ATTACK_RESPONSE id check returned root"; content:"uid=0|28|root|29|"; classtype:bad-unknown; sid:2100498; rev:8;)
+alert ip any any -> any any (msg:"GPL ATTACK_RESPONSE id check 2"; content:"x"; classtype:bad-unknown; sid:2100499; rev:1;)
+alert http any any -> any any (msg:"ET ATTACK_RESPONSE something"; content:"y"; classtype:bad-unknown; sid:2012345; rev:2;)
+`,
+		"rules/LICENSE":     "BSD terms",
+		"rules/gpl-2.0.txt": "GNU GPL v2",
+		"rules/README":      "not a licence",
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	defer srv.Close()
+	dir := t.TempDir()
+	yaml := filepath.Join(dir, "suricata.yaml")
+	_ = os.WriteFile(yaml, []byte("%YAML 1.1\n"), 0o644)
+	m := New(Options{RulesDir: filepath.Join(dir, "rules"), CacheDir: filepath.Join(dir, "cache"), SuricataConfig: yaml,
+		Classification: filepath.Join(dir, "none"), Runner: &recRunner{}, Logger: slog.New(slog.DiscardHandler)})
+	ctx := context.Background()
+	_ = m.Apply(ctx, cfgWith(srv.URL, appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	m.Refresh(ctx)
+	st := m.Status()
+	if len(st) != 1 || st[0].Rules != 3 || st[0].GPLRules != 2 || strings.Join(st[0].Licenses, ",") != "LICENSE,gpl-2.0.txt" {
+		t.Fatalf("status: %+v", st)
+	}
+	notice, err := os.ReadFile(filepath.Join(dir, "rules", "NOTICE"))
+	if err != nil || !strings.Contains(string(notice), "2 derived from the Snort GPL rules, under GPL-2.0 (SIDs 2100498-2100499)") ||
+		!strings.Contains(string(notice), "licenses/et-open-gpl-2.0.txt") {
+		t.Fatalf("NOTICE: %v\n%s", err, notice)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "rules", "licenses", "et-open-LICENSE")); string(b) != "BSD terms" {
+		t.Fatalf("licence text: %q", b)
+	}
+}

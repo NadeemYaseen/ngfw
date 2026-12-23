@@ -88,6 +88,7 @@ export function RuleFeeds({
           <span title={new Date(s.last_success).toLocaleString()}>
             <Badge tone="success">{t('policy.feedOk')}</Badge>
             {s.skipped > 0 && ` ${t('policy.feedSkipped', { n: formatNumber(s.skipped) })}`}
+            {s.gpl_rules > 0 && ` ${t('policy.feedGPL', { n: formatNumber(s.gpl_rules) })}`}
           </span>
         )
       },

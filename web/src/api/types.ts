@@ -638,6 +638,10 @@ export interface Ruleset {
   rules: number
   drops: number
   skipped: number
+  /** Installed rules under GPL-2.0, derived from the Snort GPL rules (IDS-07). */
+  gpl_rules: number
+  /** Licence files shipped with the feed, kept beside the installed rules. */
+  licenses: string[] | null
   error?: string
 }
 

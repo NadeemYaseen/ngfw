@@ -20,6 +20,8 @@ type Ruleset struct {
 	Rules       int       `json:"rules" jsonschema:"description=Rules of this feed in the installed ruleset (after the category filter)"`
 	Drops       int       `json:"drops" jsonschema:"description=Rules of this feed turned from alert into drop by drop_on_severity"`
 	Skipped     int       `json:"skipped" jsonschema:"description=Rules this Suricata cannot load (newer keywords\\, unknown variables)\\, left out"`
+	GPLRules    int       `json:"gpl_rules" jsonschema:"description=Installed rules under GPL-2.0 (derived from the Snort GPL rules; IDS-07)"`
+	Licenses    []string  `json:"licenses" jsonschema:"description=Licence files shipped with the feed\\, kept beside the installed rules"`
 	Error       string    `json:"error,omitempty"`
 }
 

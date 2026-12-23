@@ -1256,7 +1256,11 @@ traffic.
   - suppress noisy rules.
 - **Rule feeds.** The rule sets the appliance downloads daily. **Add rule feed** offers ET Open,
   the free ruleset of about 53,000 rules. The table shows how many rules were installed and how
-  many were turned into drops.
+  many were turned into drops. Most ET Open rules are under the BSD licence; about 2,000 are
+  derived from the old Snort GPL rules and stay under GPL-2.0, and the table shows how many. The
+  appliance records each feed's rules and licences in
+  `/var/lib/gencore/suricata/rules/NOTICE`, with the licence texts the feed ships in
+  `licenses/` beside it.
 - **When inspection fails.**
   - If Suricata stops, traffic of Prevent rules passes uninspected (*fail-open*, the default)
     or is blocked (*fail-closed*).

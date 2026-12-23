@@ -57,7 +57,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | go-agentx (`github.com/posteo/go-agentx`) | — | LGPL-3.0 with a static-linking exception | evaluated for the AgentX subagent and **not used**: LGPL with static linking is outside this policy; the subagent is our own (ADR-0080) | rejected |
 | Unbound | 1.2x | BSD-3-Clause | separate process; RPZ for DNS filtering | approved |
 | chrony | 4.x | GPL-2.0 | separate process | approved |
-| ET Open rules | daily | BSD (most), GPL-2.0 (some SIDs) | data, redistributed with headers intact | approved; verify per release (task IDS-07) |
+| ET Open rules | daily | BSD (most), GPL-2.0 (some SIDs) | data, redistributed with headers intact | approved; checked on every install: the agent writes NOTICE with the GPL-2.0 SIDs and keeps the feed's licence files (IDS-07, done 2026-12-23) |
 | abuse.ch feeds (URLhaus, ThreatFox, SSLBL, Feodo, MalwareBazaar) | live | CC0-1.0 | data | approved |
 | UT1 URL blacklists | live, fetched by the appliance (ADR-0089) | CC-BY-SA-4.0 | separate data files with attribution: the lists and the database built from them stay data, never code; the UI and API show the attribution | approved with constraint; in use (DPI-09) |
 | Spamhaus DROP/EDROP | live | **custom terms; commercial use needs confirmation** | — | **blocked until verified** |

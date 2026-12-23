@@ -86,8 +86,14 @@ type FeedStatus struct {
 	Drops       int       `json:"drops" jsonschema:"description=Rules of this feed turned from alert into drop by drop_on_severity"`
 	// Skipped are rules this Suricata cannot load (newer keywords, unknown variables), left out
 	// of the installed ruleset.
-	Skipped int    `json:"skipped"`
-	Error   string `json:"error,omitempty"`
+	Skipped int `json:"skipped"`
+	// GPLRules are installed rules derived from the Snort GPL set (IDS-07): Emerging Threats
+	// marks them "GPL " in the message and numbers them 2100000-2103999. They stay under GPL-2.0;
+	// NOTICE in the rules directory lists them.
+	GPLRules int `json:"gpl_rules" jsonschema:"description=Installed rules under GPL-2.0 (Snort GPL derived)"`
+	// Licenses are the licence files the feed's archive carries, kept in the rules directory.
+	Licenses []string `json:"licenses" jsonschema:"description=Licence files shipped with the feed"`
+	Error    string   `json:"error,omitempty"`
 }
 
 // selection is what the IPS profiles in use ask of the ruleset.
@@ -366,6 +372,56 @@ type category struct {
 	Lines []string
 }
 
+// licenseFile is a licence text shipped in a feed's archive (IDS-07).
+type licenseFile struct {
+	Name string
+	Text []byte
+}
+
+// reLicenseName matches the licence files of rule archives (ET Open: LICENSE, BSD-License.txt,
+// gpl-2.0.txt).
+var reLicenseName = regexp.MustCompile(`(?i)^(licen[cs]e|copying|notice|.*bsd.*|gpl.*)(\.txt)?$`)
+
+// licenses reads the licence files of a .tar.gz feed; nil for a plain rules file.
+func licenses(body []byte) []licenseFile {
+	if len(body) < 2 || body[0] != 0x1f || body[1] != 0x8b {
+		return nil
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return nil
+	}
+	tr := tar.NewReader(zr)
+	var out []licenseFile
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			break
+		}
+		base := filepath.Base(h.Name)
+		if h.Typeflag != tar.TypeReg || !reLicenseName.MatchString(base) || h.Size > 1<<20 {
+			continue
+		}
+		b, err := io.ReadAll(tr)
+		if err != nil {
+			break
+		}
+		out = append(out, licenseFile{Name: base, Text: b})
+	}
+	slices.SortFunc(out, func(a, b licenseFile) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// reGPLMsg finds Emerging Threats' marker of a rule derived from the Snort GPL set.
+var reGPLMsg = regexp.MustCompile(`[(;]\s*msg\s*:\s*"GPL\s`)
+
+// gplRule reports whether a rule is derived from the Snort GPL rules (GPL-2.0): ET names them
+// "GPL ..." and numbers them 2100000-2103999.
+func gplRule(rule string) bool {
+	id := sid(rule)
+	return reGPLMsg.MatchString(rule) || id >= 2100000 && id <= 2103999
+}
+
 // parseFeed reads a tar.gz of *.rules files or a plain rules file.
 func parseFeed(name string, body []byte) ([]category, error) {
 	if len(body) < 2 || body[0] != 0x1f || body[1] != 0x8b {
@@ -402,6 +458,30 @@ func parseFeed(name string, body []byte) ([]category, error) {
 	}
 	slices.SortFunc(out, func(a, b category) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
+}
+
+// sidRanges writes SIDs as sorted ranges: "2100001-2100003, 2100010".
+func sidRanges(ids []uint32) string {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	var b strings.Builder
+	for i := 0; i < len(ids); {
+		j := i
+		for j+1 < len(ids) && ids[j+1] == ids[j]+1 {
+			j++
+		}
+		if b.Len() > 0 {
+			b.WriteString(", ")
+		}
+		if j > i {
+			fmt.Fprintf(&b, "%d-%d", ids[i], ids[j])
+		} else {
+			fmt.Fprintf(&b, "%d", ids[i])
+		}
+		i = j + 1
+	}
+	return b.String()
 }
 
 func utf8Rules(b []byte) bool {
@@ -526,8 +606,9 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 	h := sha256.New()
 	fmt.Fprintf(h, "%+v|", sel)
 	type parsed struct {
-		name string
-		cats []category
+		name, url string
+		cats      []category
+		lic       []licenseFile
 	}
 	var all []parsed
 	for _, f := range feeds {
@@ -541,7 +622,7 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 		}
 		fmt.Fprintf(h, "%s:", f.Name)
 		h.Write(body)
-		all = append(all, parsed{f.Name, cats})
+		all = append(all, parsed{f.Name, f.URL, cats, licenses(body)})
 	}
 	key := hex.EncodeToString(h.Sum(nil))
 	m.mu.Lock()
@@ -625,11 +706,48 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 		m.mu.Unlock()
 		return err
 	}
+	// The licence record (IDS-07): what each feed's installed rules are under, and its licence
+	// texts beside them.
+	gpl := map[string][]uint32{}
+	for i, r := range body {
+		if gplRule(r) {
+			gpl[owner[i]] = append(gpl[owner[i]], sid(r))
+		}
+	}
+	var notice strings.Builder
+	notice.WriteString("Third-party rules in " + FileName + ", installed by gencore-agent from security.feeds.\n" +
+		"They are data under their publishers' licences, loaded by Suricata (GPL-2.0, a separate process).\n" +
+		"Licence texts shipped with each feed are in licenses/.\n")
+	licDir := filepath.Join(m.opts.RulesDir, "licenses")
+	_ = os.RemoveAll(licDir)
+	_ = os.MkdirAll(licDir, 0o755)
+	licNames := map[string][]string{}
+	for _, p := range all {
+		fmt.Fprintf(&notice, "\n%s (%s): %d rules installed", p.name, p.url, counts[p.name][0]-skipped[p.name])
+		if ids := gpl[p.name]; len(ids) > 0 {
+			fmt.Fprintf(&notice, "; %d derived from the Snort GPL rules, under GPL-2.0 (SIDs %s)", len(ids), sidRanges(ids))
+		}
+		notice.WriteString("\n")
+		for _, l := range p.lic {
+			n := p.name + "-" + l.Name
+			if err := os.WriteFile(filepath.Join(licDir, n), l.Text, 0o644); err == nil {
+				licNames[p.name] = append(licNames[p.name], l.Name)
+				fmt.Fprintf(&notice, "  licence: licenses/%s\n", n)
+			}
+		}
+		if len(p.lic) == 0 {
+			notice.WriteString("  no licence file in the download: check the publisher's terms\n")
+		}
+	}
+	if err := writeAtomic(filepath.Join(m.opts.RulesDir, "NOTICE"), []byte(notice.String()), 0o644); err != nil {
+		m.log.Warn("ruleset NOTICE not written", "err", err)
+	}
 	m.mu.Lock()
 	m.built = key
 	for name, c := range counts {
 		if st := m.status[name]; st != nil {
 			st.Rules, st.Drops, st.Skipped = c[0]-skipped[name], c[1], skipped[name]
+			st.GPLRules, st.Licenses = len(gpl[name]), licNames[name]
 			if st.LastSuccess.Equal(st.LastAttempt) {
 				st.Error = "" // installed: an older build or fetch error no longer applies
 			}
