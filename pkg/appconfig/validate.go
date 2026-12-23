@@ -57,6 +57,10 @@ type connected struct {
 	path   string
 }
 
+// reBypassApp is an nDPI application ("YouTube"), master.application ("TLS.YouTube") or
+// category ("cat:Streaming"); gdpi resolves the names when they are applied.
+var reBypassApp = regexp.MustCompile(`^(cat:)?[A-Za-z0-9_][A-Za-z0-9_ -]{0,47}(\.[A-Za-z0-9_][A-Za-z0-9_ -]{0,47})?$`)
+
 func (v *validator) err(path, code, format string, args ...any) {
 	v.problems = append(v.problems, Problem{Path: path, Code: code, Message: fmt.Sprintf(format, args...), Severity: SeverityError})
 }
@@ -1635,6 +1639,20 @@ func (v *validator) security() {
 		}
 		if b.OnSeverity == 0 && (len(b.Categories) > 0 || (b.Address != "" && b.Address != "none") || b.AddressMinutes != 0) {
 			v.warn(pp+"/block", "sec.block_off", "blocking settings have no effect while block.on_severity is 0")
+		}
+		if p.BypassAfterMB < 0 || p.BypassAfterMB > MaxBypassMB {
+			v.err(pp+"/bypass_after_mb", "sec.bypass_mb", "bypass_after_mb out of range 0..%d", MaxBypassMB)
+		}
+		if len(p.BypassApps) > 64 {
+			v.err(pp+"/bypass_apps", "sec.bypass_apps", "at most 64 bypass applications")
+		}
+		for j, a := range p.BypassApps {
+			if !reBypassApp.MatchString(a) || strings.Contains(a, ",") {
+				v.err(fmt.Sprintf("%s/bypass_apps/%d", pp, j), "sec.bypass_app", "invalid application name %q (an nDPI name such as YouTube, TLS.Netflix or cat:Streaming)", a)
+			}
+		}
+		if (p.BypassAfterMB > 0 || len(p.BypassApps) > 0) && v.c.Security.DPI.Disabled {
+			v.warn(pp, "sec.bypass_no_dpi", "flow bypass needs DPI (security.dpi), which is disabled: flows are inspected in full")
 		}
 	}
 	if n := len(v.c.Security.IPSProfiles); n > MaxIPSProfiles {

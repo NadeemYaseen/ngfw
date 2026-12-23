@@ -1100,6 +1100,20 @@
         },
         "block": {
           "$ref": "#/$defs/AlertBlock"
+        },
+        "bypass_after_mb": {
+          "type": "integer",
+          "maximum": 100000,
+          "minimum": 0,
+          "description": "Stop inspecting a flow once it carried this many MiB (both directions); 0 = never"
+        },
+        "bypass_apps": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 64,
+          "description": "Stop inspecting flows DPI identifies as these applications (nDPI names as in app objects, e.g. YouTube, TLS.Netflix, cat:Streaming)"
         }
       },
       "additionalProperties": false,

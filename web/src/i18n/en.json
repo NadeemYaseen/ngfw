@@ -2114,5 +2114,15 @@
   "clientWeb.allCategories": "All categories",
   "clientWeb.none": "No visited sites in this period.",
   "clientWeb.detailWindow": "Web activity covers the last 30 days: connection records are kept that long.",
-  "policy.feedGPL": "({n} rules under GPL-2.0; licences in the rules folder's NOTICE)"
+  "policy.feedGPL": "({n} rules under GPL-2.0; licences in the rules folder's NOTICE)",
+  "policy.ipsBypassMB": "Stop inspecting a connection after (MiB)",
+  "policy.ipsBypassNever": "never",
+  "policy.ipsBypassMBHint": "Large downloads, video and backups then pass without Suricata: much more capacity, but the rest of those connections is not inspected. Suricata itself reads only the first 1 MiB of each TCP direction. Empty: inspect everything.",
+  "policy.ipsBypassMBBad": "A number of MiB from 1 to 100000, or empty.",
+  "policy.ipsBypassApps": "Do not inspect these applications",
+  "policy.ipsBypassAppsHint": "Applications you trust, as in application objects (YouTube, TLS.Netflix, cat:Streaming): once DPI identifies a connection as one of them, Suricata no longer sees it.",
+  "policy.ipsBypassColumn": "Bypass",
+  "policy.ipsBypassAfter": "after {n} MiB",
+  "threats.bypassed": "Not inspected ({profile})",
+  "threats.bypassedFlows": "{size} connections by size, {app} by application"
 }

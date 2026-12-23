@@ -291,6 +291,10 @@ type State struct {
 	// category messages.
 	URLDB   URLDB
 	NoURLDB bool
+	// Bypass is gdpi's IPS flow bypass by IPS profile index (ADR-0090); NoBypass is read back:
+	// gdpi has no bypass messages.
+	Bypass   map[uint8]IPSBypass
+	NoBypass bool
 	// NoSteer is read back: VPP has no gsteer plugin. Copy-mode interfaces then use the SPAN
 	// mirror, and inline mode cannot be programmed.
 	NoSteer bool
@@ -558,7 +562,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}, V6Dynamic: map[string][]netip.Prefix{},
+		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, Bypass: map[uint8]IPSBypass{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}, V6Dynamic: map[string][]netip.Prefix{},
 		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}, WAN: newWAN()}
 }
 
@@ -603,6 +607,7 @@ func (s *State) Clone() *State {
 	c.Shapers, c.NoShape = cloneShapers(s.Shapers), s.NoShape
 	c.Capture, c.NoCapture = s.Capture.clone(), s.NoCapture
 	c.URLDB, c.NoURLDB = s.URLDB, s.NoURLDB
+	c.Bypass, c.NoBypass = maps.Clone(s.Bypass), s.NoBypass
 	c.IDS.Enabled = s.IDS.Enabled
 	for k := range s.IDS.Mirror {
 		c.IDS.Mirror[k] = true

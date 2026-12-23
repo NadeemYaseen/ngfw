@@ -953,6 +953,18 @@ func (f firewallSource) Inspection(ctx context.Context) (api.Inspection, error) 
 		m := st.Interfaces[n]
 		out.Interfaces = append(out.Interfaces, api.InspectedInterface{Name: n, Mode: m.Base().String(), PerRule: m.PerRule()})
 	}
+	out.Bypass = []api.InspectionBypass{}
+	bc, err := g.BypassCounts(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, b := range bc {
+		name := f.dp.r.IPSProfileName(b.Profile)
+		if name == "" {
+			name = fmt.Sprintf("#%d", b.Profile)
+		}
+		out.Bypass = append(out.Bypass, api.InspectionBypass{Profile: name, AfterMB: b.IPSBypass.Bytes >> 20, Apps: b.IPSBypass.Apps, BySize: b.BySize, ByApp: b.ByApp})
+	}
 	return out, nil
 }
 

@@ -770,7 +770,14 @@ type IPSProfile struct {
 	// Block is alert-driven blocking (ADR-0054): in ids mode, an alert on a flow of this profile
 	// blocks the rest of the flow, and optionally an address, in the data plane.
 	Block AlertBlock `json:"block,omitzero"`
+	// Flow bypass (ADR-0090): flows of this profile stop being sent to Suricata once they
+	// carried BypassAfterMB MiB, or were identified as one of BypassApps. Off by default.
+	BypassAfterMB int      `json:"bypass_after_mb,omitempty" jsonschema:"minimum=0,maximum=100000,description=Stop inspecting a flow once it carried this many MiB (both directions); 0 = never"`
+	BypassApps    []string `json:"bypass_apps,omitempty" jsonschema:"maxItems=64,description=Stop inspecting flows DPI identifies as these applications (nDPI names as in app objects\\, e.g. YouTube\\, TLS.Netflix\\, cat:Streaming)"`
 }
+
+// MaxBypassMB is the largest IPS bypass threshold in MiB (ADR-0090).
+const MaxBypassMB = 100000
 
 // AlertBlock is a profile's alert-driven blocking (ADR-0054).
 type AlertBlock struct {

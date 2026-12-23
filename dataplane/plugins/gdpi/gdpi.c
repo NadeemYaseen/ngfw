@@ -184,6 +184,41 @@ VLIB_CLI_COMMAND (gdpi_enable_command, static) = {
   .function = gdpi_enable_command_fn,
 };
 
+static clib_error_t *
+gdpi_ips_bypass_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
+{
+  u32 profile = ~0;
+  u64 bytes = 0;
+  u8 *apps = 0;
+  clib_error_t *err = 0;
+  while (unformat_check_input (input) != UNFORMAT_END_OF_INPUT)
+    {
+      if (unformat (input, "profile %u", &profile))
+	;
+      else if (unformat (input, "bytes %llu", &bytes))
+	;
+      else if (unformat (input, "apps %s", &apps))
+	;
+      else
+	{
+	  vec_free (apps);
+	  return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
+	}
+    }
+  if (profile == ~0)
+    return clib_error_return (0, "usage: gdpi ips-bypass profile <n> [bytes <n>] [apps <a,b>]");
+  vec_add1 (apps, 0);
+  gdpi_ips_bypass_set (&gdpi_main, profile, bytes, (char *) apps, &err);
+  vec_free (apps);
+  return err;
+}
+
+VLIB_CLI_COMMAND (gdpi_ips_bypass_command, static) = {
+  .path = "gdpi ips-bypass",
+  .short_help = "gdpi ips-bypass profile <n> [bytes <n>] [apps <name,name>] (ADR-0090)",
+  .function = gdpi_ips_bypass_command_fn,
+};
+
 static u8 *
 format_gdpi_app (u8 *s, va_list *args)
 {
@@ -301,13 +336,16 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 			       f->host[0] ? " host " : "", f->host, f->packets[0], f->packets[1],
 			       f->bytes[0], f->bytes[1]);
 	      if (verbose && f->done)
-		vlib_cli_output (vm, "      category %s, risk 0x%llx%s, web categories 0x%llx%s",
+		vlib_cli_output (vm, "      category %s, risk 0x%llx%s, web categories 0x%llx%s%s",
 				 ndpi_category_get_name (ndpi, f->category), f->risk,
 				 f->gave_up ? ", gave up" : "", f->web_mask,
 				 f->blocked == GDPI_BLOCK_APP	? ", blocked by an app rule" :
 				 f->blocked == GDPI_BLOCK_ALERT ? ", blocked by an alert" :
 				 f->blocked == GDPI_BLOCK_ADDR	? ", blocked address" :
-								  "");
+								  "",
+				 f->ips_bypass == GDPI_BYPASS_SIZE ? ", IPS bypassed (size)" :
+				 f->ips_bypass == GDPI_BYPASS_APP  ? ", IPS bypassed (application)" :
+								     "");
 	    }
 	}
       return 0;
@@ -363,6 +401,21 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 		   "  blocked by alerts (ADR-0054): %llu flows by alert, %llu by address; "
 		   "%u blocked addresses",
 		   alert_blocked, addr_blocked, hash_elts (gm->blocked_addrs));
+  if (gm->bypass_any)
+    {
+      vlib_cli_output (vm, "  IPS bypass (ADR-0090):");
+      for (u32 i = 0; i < GDPI_IPS_MAX_PROFILES; i++)
+	{
+	  gdpi_ips_bypass_t *b = &gm->bypass[i];
+	  u64 n[2] = { 0, 0 };
+	  vec_foreach (pt, gm->per_thread)
+	    n[0] += pt->bypassed[0][i], n[1] += pt->bypassed[1][i];
+	  if (!b->bytes && !b->apps.in_use && !n[0] && !n[1])
+	    continue;
+	  vlib_cli_output (vm, "    profile %u: after %llu bytes, apps '%v'; %llu flows by size, %llu by application",
+			   i, b->bytes, b->apps.apps, n[0], n[1]);
+	}
+    }
   if (hash_elts (gm->blocked_addrs))
     {
       hash_pair_t *hp;

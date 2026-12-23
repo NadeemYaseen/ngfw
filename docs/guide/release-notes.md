@@ -8,6 +8,9 @@
   gambling, adult, social networks or VPN services: 59 categories from the Université Toulouse
   Capitole lists, kept current daily. Sites are recognised by the name the browser connects to
   (TLS, QUIC and HTTP).
+- **IPS bypass for large and trusted connections** (guide 8.1): an IPS profile can stop
+  inspecting a connection after a number of MiB, or once DPI identifies a trusted application.
+  Both are off by default.
 - **Rule licences recorded** (guide 8.1): each rule feed shows how many of its rules are under
   GPL-2.0; the appliance keeps a NOTICE and the feed's licence texts beside the installed rules.
 - **Web activity per client** (Clients › a client, guide 9.4): the sites a client visited over

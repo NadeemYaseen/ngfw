@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link } from 'react-router'
 import { downloadCapture, matchAlert, useCaptures } from '../../api/captures'
 import { analytics } from '../../api/endpoints'
@@ -269,6 +269,19 @@ function InspectionCard() {
             <dd>{formatNumber(c.dropped)}</dd>
           </>
         )}
+        {(d.bypass ?? [])
+          .filter((x) => x.by_size + x.by_app > 0)
+          .map((x) => (
+            <Fragment key={x.profile}>
+              <dt>{t('threats.bypassed', { profile: x.profile })}</dt>
+              <dd>
+                {t('threats.bypassedFlows', {
+                  size: formatNumber(x.by_size),
+                  app: formatNumber(x.by_app),
+                })}
+              </dd>
+            </Fragment>
+          ))}
         {c.bypass_unhealthy + c.released_unhealthy + c.overflow + c.gso > 0 && (
           <>
             <dt>{t('threats.uninspected')}</dt>

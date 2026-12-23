@@ -104,6 +104,17 @@ export function Profiles() {
       accessor: (r) => blockSummary(r.p.block) || '—',
     },
     {
+      id: 'bypass',
+      header: t('policy.ipsBypassColumn'),
+      accessor: (r) =>
+        [
+          r.p.bypass_after_mb ? t('policy.ipsBypassAfter', { n: r.p.bypass_after_mb }) : '',
+          ...(r.p.bypass_apps ?? []),
+        ]
+          .filter(Boolean)
+          .join(', ') || '—',
+    },
+    {
       id: 'refs',
       header: t('policy.usedBy'),
       accessor: (r) => usedBy(policy, r.p.name),
@@ -273,6 +284,10 @@ function ProfileDialog({
     p?.block?.address || 'none',
   )
   const [blockMin, setBlockMin] = useState(String(p?.block?.address_minutes || 60))
+  // Flow bypass (ADR-0090): off unless set.
+  const [bypassMB, setBypassMB] = useState(p?.bypass_after_mb ? String(p.bypass_after_mb) : '')
+  const [bypassApps, setBypassApps] = useState((p?.bypass_apps ?? []).join(', '))
+  const bypassMBOk = bypassMB === '' || (/^\d{1,6}$/.test(bypassMB) && +bypassMB <= 100000)
   const minutesOk = /^\d{1,5}$/.test(blockMin) && +blockMin >= 1 && +blockMin <= 10080
   const { save, busy, error } = useSave(onClose)
   const dup = !current && names.includes(name)
@@ -282,7 +297,8 @@ function ProfileDialog({
     !dup &&
     sids !== null &&
     OVERRIDES.every(([k]) => parsed[k] !== null) &&
-    (blockSev === 0 || blockAddr === 'none' || minutesOk)
+    (blockSev === 0 || blockAddr === 'none' || minutesOk) &&
+    bypassMBOk
 
   const blockPolicy = (): AlertBlock => {
     const catList = splitList(blockCats)
@@ -303,6 +319,8 @@ function ProfileDialog({
       drop_on_severity: mode === 'ips' && severity > 0 ? severity : undefined,
       suppress: sids && sids.length ? sids : undefined,
       block: blockSev > 0 ? blockPolicy() : undefined,
+      bypass_after_mb: bypassMB !== '' && +bypassMB > 0 ? +bypassMB : undefined,
+      bypass_apps: splitList(bypassApps).length ? splitList(bypassApps) : undefined,
       ...Object.fromEntries(
         OVERRIDES.filter(([k]) => (k !== 'drop_sids' || mode === 'ips') && parsed[k]?.length).map(
           ([k]) => [k, parsed[k]],
@@ -438,6 +456,22 @@ function ProfileDialog({
             )}
           </>
         )}
+        <Input
+          label={t('policy.ipsBypassMB')}
+          value={bypassMB}
+          inputMode="numeric"
+          placeholder={t('policy.ipsBypassNever')}
+          onChange={(e) => setBypassMB(e.target.value.trim())}
+          hint={t('policy.ipsBypassMBHint')}
+          error={bypassMBOk ? undefined : t('policy.ipsBypassMBBad')}
+        />
+        <Input
+          label={t('policy.ipsBypassApps')}
+          value={bypassApps}
+          onChange={(e) => setBypassApps(e.target.value)}
+          placeholder="YouTube, Netflix, cat:SoftwareUpdate"
+          hint={t('policy.ipsBypassAppsHint')}
+        />
       </div>
     </Dialog>
   )

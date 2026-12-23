@@ -8431,6 +8431,20 @@
           },
           "block": {
             "$ref": "#/components/schemas/AlertBlock"
+          },
+          "bypass_after_mb": {
+            "type": "integer",
+            "maximum": 100000,
+            "minimum": 0,
+            "description": "Stop inspecting a flow once it carried this many MiB (both directions); 0 = never"
+          },
+          "bypass_apps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "description": "Stop inspecting flows DPI identifies as these applications (nDPI names as in app objects, e.g. YouTube, TLS.Netflix, cat:Streaming)"
           }
         },
         "additionalProperties": false,
@@ -8738,9 +8752,40 @@
           "counters": {
             "$ref": "#/components/schemas/InspectionCounters"
           },
+          "bypass": {
+            "items": {
+              "$ref": "#/components/schemas/InspectionBypass"
+            },
+            "type": "array"
+          },
           "at": {
             "type": "string",
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "InspectionBypass": {
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "after_mb": {
+            "type": "integer",
+            "description": "Flows stop being inspected after this many MiB; 0 never"
+          },
+          "apps": {
+            "type": "string",
+            "description": "Applications not inspected once identified (comma-separated nDPI names)"
+          },
+          "by_size": {
+            "type": "integer",
+            "description": "Flows bypassed for their size"
+          },
+          "by_app": {
+            "type": "integer",
+            "description": "Flows bypassed for their application"
           }
         },
         "additionalProperties": false,

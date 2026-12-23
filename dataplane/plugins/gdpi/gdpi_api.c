@@ -819,6 +819,56 @@ vl_api_gdpi_url_db_get_t_handler (vl_api_gdpi_url_db_get_t *mp)
 		}));
 }
 
+static void
+vl_api_gdpi_ips_bypass_set_t_handler (vl_api_gdpi_ips_bypass_set_t *mp)
+{
+  vl_api_gdpi_ips_bypass_set_reply_t *rmp;
+  clib_error_t *err = 0;
+  int rv = 0;
+  char *apps = vl_api_from_api_to_new_c_string (&mp->apps);
+  if (gdpi_ips_bypass_set (&gdpi_main, mp->profile, clib_net_to_host_u64 (mp->bytes),
+			   apps ? apps : "", &err))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  vec_free (apps);
+  REPLY_MACRO (VL_API_GDPI_IPS_BYPASS_SET_REPLY);
+}
+
+static void
+vl_api_gdpi_ips_bypass_dump_t_handler (vl_api_gdpi_ips_bypass_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  gdpi_main_t *gm = &gdpi_main;
+  for (u32 i = 0; i < GDPI_IPS_MAX_PROFILES; i++)
+    {
+      gdpi_ips_bypass_t *b = &gm->bypass[i];
+      u64 n[2] = { 0, 0 };
+      gdpi_per_thread_t *pt;
+      vec_foreach (pt, gm->per_thread)
+	{
+	  n[0] += __atomic_load_n (&pt->bypassed[0][i], __ATOMIC_RELAXED);
+	  n[1] += __atomic_load_n (&pt->bypassed[1][i], __ATOMIC_RELAXED);
+	}
+      if (!b->bytes && !b->apps.in_use && !n[0] && !n[1])
+	continue;
+      u32 len = vec_len (b->apps.apps);
+      vl_api_gdpi_ips_bypass_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp) + len);
+      clib_memset (rmp, 0, sizeof (*rmp) + len);
+      rmp->_vl_msg_id = htons (VL_API_GDPI_IPS_BYPASS_DETAILS + gm->msg_id_base);
+      rmp->context = mp->context;
+      rmp->profile = i;
+      rmp->bytes = clib_host_to_net_u64 (b->bytes);
+      rmp->bypassed_size = clib_host_to_net_u64 (n[0]);
+      rmp->bypassed_app = clib_host_to_net_u64 (n[1]);
+      vl_api_vec_to_api_string (b->apps.apps, &rmp->apps);
+      vl_api_send_msg (reg, (u8 *) rmp);
+    }
+}
+
 #include <gdpi/gdpi.api.c>
 
 clib_error_t *

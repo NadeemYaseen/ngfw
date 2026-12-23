@@ -197,7 +197,19 @@ type Inspection struct {
 	TimeoutMs  uint32               `json:"timeout_ms" jsonschema:"description=Verdict timeout: an original whose copy Suricata did not pass in time is dropped"`
 	Interfaces []InspectedInterface `json:"interfaces"`
 	Counters   InspectionCounters   `json:"counters"`
-	At         time.Time            `json:"at"`
+	// Bypass is the flow bypass of each IPS profile that has one or bypassed flows (ADR-0090).
+	Bypass []InspectionBypass `json:"bypass"`
+	At     time.Time          `json:"at"`
+}
+
+// InspectionBypass is one IPS profile's flow bypass: its policy as the data plane has it, and
+// the flows it stopped inspecting since VPP started.
+type InspectionBypass struct {
+	Profile string `json:"profile"`
+	AfterMB uint64 `json:"after_mb" jsonschema:"description=Flows stop being inspected after this many MiB; 0 never"`
+	Apps    string `json:"apps,omitempty" jsonschema:"description=Applications not inspected once identified (comma-separated nDPI names)"`
+	BySize  uint64 `json:"by_size" jsonschema:"description=Flows bypassed for their size"`
+	ByApp   uint64 `json:"by_app" jsonschema:"description=Flows bypassed for their application"`
 }
 
 // InspectedInterface is one interface gsteer inspects.

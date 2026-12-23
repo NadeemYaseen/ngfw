@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.11.0";
+option version = "0.12.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
 
@@ -589,4 +589,36 @@ define gdpi_url_db_get_reply
   u64 id;
   u64 n_entries;
   u32 n_categories;
+};
+
+/** \brief The IPS flow bypass of one IPS profile (ADR-0090): a flow its rule inspects is no
+    longer sent to Suricata once it carried bytes (0 never) or was classified as one of apps
+    (nDPI names as in gdpi_app_rule_set; URL categories not allowed). bytes 0 and apps ""
+    clear it.
+    @param profile - the profile's position in the agent's list (0..63) */
+autoreply define gdpi_ips_bypass_set
+{
+  u32 client_index;
+  u32 context;
+  u8 profile;
+  u64 bytes;
+  string apps[];
+};
+
+define gdpi_ips_bypass_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** \brief One profile with a bypass policy or bypassed flows: flows bypassed by size and by
+    application since VPP started. */
+define gdpi_ips_bypass_details
+{
+  u32 context;
+  u8 profile;
+  u64 bytes;
+  u64 bypassed_size;
+  u64 bypassed_app;
+  string apps[];
 };

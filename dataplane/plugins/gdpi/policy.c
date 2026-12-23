@@ -467,6 +467,61 @@ gdpi_app_matches (gdpi_app_rule_t *r, gdpi_flow_t *f)
   return (r->web_mask & f->web_mask) != 0;
 }
 
+int
+gdpi_app_rule_matches (gdpi_app_rule_t *r, gdpi_flow_t *f)
+{
+  return gdpi_app_matches (r, f);
+}
+
+/* The bypass policy of one IPS profile (ADR-0090): bytes 0 and no apps clears it. Main thread,
+ * under the barrier. Flows already bypassed stay bypassed; the others check the new
+ * applications again. */
+int
+gdpi_ips_bypass_set (gdpi_main_t *gm, u32 profile, u64 bytes, const char *apps,
+		     clib_error_t **err)
+{
+  if (profile >= GDPI_IPS_MAX_PROFILES)
+    {
+      *err = clib_error_return (0, "IPS profile %u out of range", profile);
+      return -1;
+    }
+  if ((*err = gdpi_init_tables (gm)))
+    return -1;
+  gdpi_app_rule_t r = { 0 };
+  if (apps && *apps)
+    {
+      if ((*err = gdpi_resolve (gm->per_thread[0].ndpi, &r, apps)))
+	{
+	  gdpi_app_rule_free (&r);
+	  return -1;
+	}
+      if (vec_len (r.webs))
+	{
+	  gdpi_app_rule_free (&r);
+	  *err = clib_error_return (0, "bypass applications cannot name URL categories");
+	  return -1;
+	}
+      r.in_use = vec_len (r.protos) || vec_len (r.pairs) || vec_len (r.cats);
+      r.apps = format (0, "%s", apps);
+    }
+  gdpi_ips_bypass_t *b = &gm->bypass[profile];
+  gdpi_app_rule_free (&b->apps);
+  b->apps = r;
+  b->bytes = bytes;
+  gm->bypass_any = 0;
+  for (u32 i = 0; i < GDPI_IPS_MAX_PROFILES; i++)
+    if (gm->bypass[i].bytes || gm->bypass[i].apps.in_use)
+      gm->bypass_any = 1;
+  gdpi_per_thread_t *pt;
+  vec_foreach (pt, gm->per_thread)
+    {
+      gdpi_flow_t *f;
+      pool_foreach (f, pt->flows)
+	f->bypass_checked = 0;
+    }
+  return 0;
+}
+
 /* The deciding rule of an app walk gives the flow its QoS class (ADR-0057 §3), when QoS is
  * on where the flow was first seen. */
 static_always_inline void

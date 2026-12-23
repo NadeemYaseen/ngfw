@@ -253,10 +253,14 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 
       gdpi_addr_check (gm, pt, f);
       if (f->ips_mode != GDPI_IPS_UNDECIDED)
-	b0->flags |= GDPI_BUFFER_F_IPS_DECIDED |
-		     (f->ips_mode == 2 ? GDPI_BUFFER_F_IPS_INLINE :
-		      f->ips_mode == 1 ? GDPI_BUFFER_F_IPS_COPY :
-					 0);
+	{
+	  u8 mode = f->ips_mode;
+	  if (mode && (f->ips_bypass || gm->bypass_any))
+	    mode = gdpi_ips_bypass (gm, pt, f);
+	  b0->flags |= GDPI_BUFFER_F_IPS_DECIDED | (mode == 2 ? GDPI_BUFFER_F_IPS_INLINE :
+						    mode == 1 ? GDPI_BUFFER_F_IPS_COPY :
+								0);
+	}
       u8 dir = !(ip->src_address.as_u32 == f->addr[0].as_u32 && sport == f->port[0]);
       u16 len = clib_net_to_host_u16 (ip->length);
       f->packets[dir]++;

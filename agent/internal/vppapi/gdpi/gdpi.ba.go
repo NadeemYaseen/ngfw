@@ -7,7 +7,7 @@
 //
 // Contents:
 // -  6 structs
-// - 70 messages
+// - 74 messages
 package gdpi
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.11.0"
-	VersionCrc = 0x87c6dc2f
+	APIVersion = "0.12.0"
+	VersionCrc = 0xea803d9f
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -1321,6 +1321,167 @@ func (m *GdpiInterfaceDump) Marshal(b []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 func (m *GdpiInterfaceDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// One profile with a bypass policy or bypassed flows: flows bypassed by size and by
+//
+//	application since VPP started.
+//
+// GdpiIpsBypassDetails defines message 'gdpi_ips_bypass_details'.
+type GdpiIpsBypassDetails struct {
+	Profile      uint8  `binapi:"u8,name=profile" json:"profile,omitempty"`
+	Bytes        uint64 `binapi:"u64,name=bytes" json:"bytes,omitempty"`
+	BypassedSize uint64 `binapi:"u64,name=bypassed_size" json:"bypassed_size,omitempty"`
+	BypassedApp  uint64 `binapi:"u64,name=bypassed_app" json:"bypassed_app,omitempty"`
+	Apps         string `binapi:"string[],name=apps" json:"apps,omitempty"`
+}
+
+func (m *GdpiIpsBypassDetails) Reset()               { *m = GdpiIpsBypassDetails{} }
+func (*GdpiIpsBypassDetails) GetMessageName() string { return "gdpi_ips_bypass_details" }
+func (*GdpiIpsBypassDetails) GetCrcString() string   { return "aa4d9f2d" }
+func (*GdpiIpsBypassDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiIpsBypassDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1               // m.Profile
+	size += 8               // m.Bytes
+	size += 8               // m.BypassedSize
+	size += 8               // m.BypassedApp
+	size += 4 + len(m.Apps) // m.Apps
+	return size
+}
+func (m *GdpiIpsBypassDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(m.Profile)
+	buf.EncodeUint64(m.Bytes)
+	buf.EncodeUint64(m.BypassedSize)
+	buf.EncodeUint64(m.BypassedApp)
+	buf.EncodeString(m.Apps, 0)
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsBypassDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Profile = buf.DecodeUint8()
+	m.Bytes = buf.DecodeUint64()
+	m.BypassedSize = buf.DecodeUint64()
+	m.BypassedApp = buf.DecodeUint64()
+	m.Apps = buf.DecodeString(0)
+	return nil
+}
+
+// GdpiIpsBypassDump defines message 'gdpi_ips_bypass_dump'.
+type GdpiIpsBypassDump struct{}
+
+func (m *GdpiIpsBypassDump) Reset()               { *m = GdpiIpsBypassDump{} }
+func (*GdpiIpsBypassDump) GetMessageName() string { return "gdpi_ips_bypass_dump" }
+func (*GdpiIpsBypassDump) GetCrcString() string   { return "51077d14" }
+func (*GdpiIpsBypassDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiIpsBypassDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiIpsBypassDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsBypassDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// The IPS flow bypass of one IPS profile (ADR-0090): a flow its rule inspects is no
+//
+//	longer sent to Suricata once it carried bytes (0 never) or was classified as one of apps
+//	(nDPI names as in gdpi_app_rule_set; URL categories not allowed). bytes 0 and apps ""
+//	clear it.
+//	- profile - the profile's position in the agent's list (0..63)
+//
+// GdpiIpsBypassSet defines message 'gdpi_ips_bypass_set'.
+type GdpiIpsBypassSet struct {
+	Profile uint8  `binapi:"u8,name=profile" json:"profile,omitempty"`
+	Bytes   uint64 `binapi:"u64,name=bytes" json:"bytes,omitempty"`
+	Apps    string `binapi:"string[],name=apps" json:"apps,omitempty"`
+}
+
+func (m *GdpiIpsBypassSet) Reset()               { *m = GdpiIpsBypassSet{} }
+func (*GdpiIpsBypassSet) GetMessageName() string { return "gdpi_ips_bypass_set" }
+func (*GdpiIpsBypassSet) GetCrcString() string   { return "2ce66dbe" }
+func (*GdpiIpsBypassSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiIpsBypassSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1               // m.Profile
+	size += 8               // m.Bytes
+	size += 4 + len(m.Apps) // m.Apps
+	return size
+}
+func (m *GdpiIpsBypassSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(m.Profile)
+	buf.EncodeUint64(m.Bytes)
+	buf.EncodeString(m.Apps, 0)
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsBypassSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Profile = buf.DecodeUint8()
+	m.Bytes = buf.DecodeUint64()
+	m.Apps = buf.DecodeString(0)
+	return nil
+}
+
+// GdpiIpsBypassSetReply defines message 'gdpi_ips_bypass_set_reply'.
+type GdpiIpsBypassSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiIpsBypassSetReply) Reset()               { *m = GdpiIpsBypassSetReply{} }
+func (*GdpiIpsBypassSetReply) GetMessageName() string { return "gdpi_ips_bypass_set_reply" }
+func (*GdpiIpsBypassSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiIpsBypassSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiIpsBypassSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiIpsBypassSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiIpsBypassSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
 	return nil
 }
 
@@ -3138,6 +3299,10 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiFlowBlockReply)(nil), "gdpi_flow_block_reply_939ad302")
 	api.RegisterMessage((*GdpiInterfaceDetails)(nil), "gdpi_interface_details_0b45011c")
 	api.RegisterMessage((*GdpiInterfaceDump)(nil), "gdpi_interface_dump_51077d14")
+	api.RegisterMessage((*GdpiIpsBypassDetails)(nil), "gdpi_ips_bypass_details_aa4d9f2d")
+	api.RegisterMessage((*GdpiIpsBypassDump)(nil), "gdpi_ips_bypass_dump_51077d14")
+	api.RegisterMessage((*GdpiIpsBypassSet)(nil), "gdpi_ips_bypass_set_2ce66dbe")
+	api.RegisterMessage((*GdpiIpsBypassSetReply)(nil), "gdpi_ips_bypass_set_reply_e8d4e804")
 	api.RegisterMessage((*GdpiIpsPolicyDetails)(nil), "gdpi_ips_policy_details_4713a331")
 	api.RegisterMessage((*GdpiIpsPolicyDump)(nil), "gdpi_ips_policy_dump_51077d14")
 	api.RegisterMessage((*GdpiIpsPolicySet)(nil), "gdpi_ips_policy_set_8a05b30f")
@@ -3213,6 +3378,10 @@ func AllMessages() []api.Message {
 		(*GdpiFlowBlockReply)(nil),
 		(*GdpiInterfaceDetails)(nil),
 		(*GdpiInterfaceDump)(nil),
+		(*GdpiIpsBypassDetails)(nil),
+		(*GdpiIpsBypassDump)(nil),
+		(*GdpiIpsBypassSet)(nil),
+		(*GdpiIpsBypassSetReply)(nil),
 		(*GdpiIpsPolicyDetails)(nil),
 		(*GdpiIpsPolicyDump)(nil),
 		(*GdpiIpsPolicySet)(nil),

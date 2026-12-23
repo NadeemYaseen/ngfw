@@ -434,6 +434,15 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del deny log %s: none", op.AppKey.Interface)
 		}
 		delete(st.DenyLog.Points, op.AppKey)
+	case OpSetIPSBypass:
+		if st.NoDPI || st.NoBypass {
+			return fmt.Errorf("fake: gdpi has no bypass messages")
+		}
+		if op.Bypass == (IPSBypass{}) {
+			delete(st.Bypass, op.Profile)
+		} else {
+			st.Bypass[op.Profile] = op.Bypass
+		}
 	case OpLoadURLDB:
 		if st.NoDPI || st.NoURLDB {
 			return fmt.Errorf("fake: gdpi has no URL category messages")

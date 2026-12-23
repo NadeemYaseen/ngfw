@@ -693,6 +693,16 @@ describe('Policy pages', () => {
     await user.clear(sids)
     await user.type(sids, '2210044, 2013028, 2210044')
     await user.type(within(dialog).getByLabelText('Drop rules (SIDs)'), '2010935')
+    // Flow bypass (ADR-0090): a bad size blocks saving.
+    const mb = within(dialog).getByLabelText('Stop inspecting a connection after (MiB)')
+    await user.type(mb, '200000')
+    expect(saveBtn).toBeDisabled()
+    await user.clear(mb)
+    await user.type(mb, '50')
+    await user.type(
+      within(dialog).getByLabelText('Do not inspect these applications'),
+      'YouTube, cat:Streaming',
+    )
     await user.click(saveBtn)
     await waitFor(() => expect(patches).toHaveLength(1))
     expect(patches[0]).toEqual([
@@ -701,7 +711,14 @@ describe('Policy pages', () => {
         path: '/security',
         value: {
           ips_profiles: [
-            { name: 'protect', mode: 'ips', suppress: [2210044, 2013028], drop_sids: [2010935] },
+            {
+              name: 'protect',
+              mode: 'ips',
+              suppress: [2210044, 2013028],
+              drop_sids: [2010935],
+              bypass_after_mb: 50,
+              bypass_apps: ['YouTube', 'cat:Streaming'],
+            },
           ],
         },
       },

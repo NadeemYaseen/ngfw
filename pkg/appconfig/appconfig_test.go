@@ -689,3 +689,19 @@ func TestFeedObjectsValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestIPSBypassValidation(t *testing.T) {
+	c := load(t)
+	c.Security.IPSProfiles[0].BypassAfterMB = MaxBypassMB + 1
+	c.Security.IPSProfiles[1].BypassApps = []string{"YouTube", "TLS.Netflix", "cat:Streaming", "web:gambling", "a,b"}
+	ps := Validate(c)
+	mustHave(t, ps, "sec.bypass_mb", "/security/ips_profiles/0/bypass_after_mb")
+	mustHave(t, ps, "sec.bypass_app", "/security/ips_profiles/1/bypass_apps/3")
+	mustHave(t, ps, "sec.bypass_app", "/security/ips_profiles/1/bypass_apps/4")
+	for _, p := range ps {
+		if p.Code == "sec.bypass_app" && (p.Path == "/security/ips_profiles/1/bypass_apps/0" || p.Path == "/security/ips_profiles/1/bypass_apps/1" ||
+			p.Path == "/security/ips_profiles/1/bypass_apps/2") {
+			t.Errorf("valid name refused: %+v", p)
+		}
+	}
+}

@@ -74,6 +74,7 @@ const (
 	OpSetShaper         OpKind = "set-shaper"
 	OpCaptureOn         OpKind = "capture-enable"
 	OpLoadURLDB         OpKind = "load-url-db"
+	OpSetIPSBypass      OpKind = "set-ips-bypass"
 	OpSetCaptureProfile OpKind = "set-capture-profile"
 	OpDelCaptureProfile OpKind = "del-capture-profile"
 	OpDelShaper         OpKind = "del-shaper"
@@ -152,7 +153,9 @@ type Op struct {
 	// Capture holds the sizes of OpCaptureOn (with On); CaptureIndex and CaptureProfile the
 	// profile of OpSetCaptureProfile and OpDelCaptureProfile (ADR-0060).
 	Capture        Capture
-	URLDB          URLDB // OpLoadURLDB: Path "" unloads (ADR-0089)
+	URLDB          URLDB     // OpLoadURLDB: Path "" unloads (ADR-0089)
+	Profile        uint8     // OpSetIPSBypass: the IPS profile index (ADR-0090)
+	Bypass         IPSBypass // OpSetIPSBypass: zero clears
 	CaptureIndex   uint8
 	CaptureProfile CaptureProfile
 }
@@ -273,6 +276,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s %d kbit/s overhead %d", o.Kind, o.ShaperKey, o.Shaper.Kbps, o.Shaper.Overhead)
 	case OpLoadURLDB:
 		return fmt.Sprintf("%s %q id %x", o.Kind, o.URLDB.Path, o.URLDB.ID)
+	case OpSetIPSBypass:
+		return fmt.Sprintf("%s profile %d bytes %d apps %q", o.Kind, o.Profile, o.Bypass.Bytes, o.Bypass.Apps)
 	case OpCaptureOn:
 		return fmt.Sprintf("%s %t ring %d MB window %d MB", o.Kind, o.On, o.Capture.RingMB, o.Capture.WindowMB)
 	case OpSetCaptureProfile, OpDelCaptureProfile:
@@ -788,7 +793,9 @@ func Diff(cur, want *State) []Op {
 			}
 		}
 	}
-	// 9d'. Per-rule inspection policies, once their ACLs and gdpi are there (ADR-0038).
+	// 9d'. IPS flow bypass by profile (ADR-0090), then the per-rule inspection policies, once
+	// their ACLs and gdpi are there (ADR-0038).
+	diffBypass(cur, want, add)
 	for _, k := range sortedAppKeys(want.IPSPolicy) {
 		if c, ok := cur.IPSPolicy[k]; !ok || recreate[k.Interface] || !ipsPolicyEqual(c, want.IPSPolicy[k]) {
 			add(Op{Kind: OpSetIPSPolicy, AppKey: k, IPSPolicy: want.IPSPolicy[k], Interface: want.Interfaces[k.Interface]})

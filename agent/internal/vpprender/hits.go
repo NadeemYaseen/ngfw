@@ -48,6 +48,8 @@ type appliedRules struct {
 	queues     map[netip.Prefix]uint16
 	queueNames map[uint16]string
 	queueLens  []int // prefix lengths in the table, longest first
+	// The IPS profile names by index (ADR-0054, ADR-0090).
+	profiles []string
 }
 
 func newAppliedRules(cfg *appconfig.Config, st *State) *appliedRules {
@@ -81,7 +83,20 @@ func newAppliedRules(cfg *appconfig.Config, st *State) *appliedRules {
 			a.inACL[n] = i.InACL
 		}
 	}
+	if cfg != nil {
+		for _, p := range cfg.Security.IPSProfiles {
+			a.profiles = append(a.profiles, p.Name)
+		}
+	}
 	return a
+}
+
+// IPSProfileName returns the name of the IPS profile at index i as last applied; "" unknown.
+func (r *Renderer) IPSProfileName(i uint8) string {
+	if a := r.origins.Load(); a != nil && int(i) < len(a.profiles) {
+		return a.profiles[i]
+	}
+	return ""
 }
 
 // MatchRule returns the policy rule whose ACL entry a new connection matches first at the input

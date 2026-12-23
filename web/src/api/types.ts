@@ -781,6 +781,14 @@ export interface Inspection {
   /** per_rule: only traffic of rules with an IPS profile is inspected (ADR-0038). */
   interfaces: Array<{ name: string; mode: 'copy' | 'inline'; per_rule?: boolean }>
   counters: InspectionCounters
+  /** Flow bypass per IPS profile (ADR-0090): policy and flows bypassed since VPP started. */
+  bypass?: Array<{
+    profile: string
+    after_mb: number
+    apps?: string
+    by_size: number
+    by_app: number
+  }> | null
   at: string
 }
 

@@ -276,6 +276,10 @@ export interface IPSProfile {
   alert_sids?: number[]
   /** Alert-driven blocking (ADR-0054): an alert blocks the rest of its flow in the data plane. */
   block?: AlertBlock
+  /** Flow bypass (ADR-0090): stop inspecting a flow after this many MiB; absent = never. */
+  bypass_after_mb?: number
+  /** ... or once DPI identifies it as one of these applications (nDPI names). */
+  bypass_apps?: string[]
 }
 
 /** ips_profiles[].block: which alerts block their flow, and which address they also block. */

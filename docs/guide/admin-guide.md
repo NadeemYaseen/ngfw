@@ -1253,7 +1253,16 @@ traffic.
     Rules that only mark a connection for other rules (marked "noalert") are left as they are;
     to drop one of them, name it by its SID;
   - disable or force individual rules by their signature ID (SID);
-  - suppress noisy rules.
+  - suppress noisy rules;
+  - **stop inspecting large or trusted connections** (*bypass*). Set *Stop inspecting a
+    connection after (MiB)*: a connection that has carried that much is no longer sent to Suricata.
+    Set *Do not inspect these applications* to the applications you trust (for example
+    `YouTube`, `Netflix`, `cat:SoftwareUpdate`): once DPI identifies a connection as one of them,
+    it is no longer sent either. Most of a busy link's volume is in a few large downloads,
+    videos and backups, so this frees most of the inspection capacity. The cost is that the rest
+    of those connections is not inspected. Suricata reads only the first 1 MiB of each TCP
+    direction for most rules anyway, so a threshold of a few MiB loses little. Both are off by
+    default and need DPI. **Threats** shows how many connections were bypassed per profile.
 - **Rule feeds.** The rule sets the appliance downloads daily. **Add rule feed** offers ET Open,
   the free ruleset of about 53,000 rules. The table shows how many rules were installed and how
   many were turned into drops. Most ET Open rules are under the BSD licence; about 2,000 are

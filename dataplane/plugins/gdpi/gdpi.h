@@ -48,6 +48,10 @@
 #define GDPI_IPS_UNDECIDED	  0xff /* no IPS policy where the flow was first seen */
 /* The IPS profile of a flow (ADR-0054): its position in the agent's profile list, at most 64. */
 #define GDPI_PROFILE_NONE 0xff
+/* IPS flow bypass (ADR-0090): by IPS profile, the same 0..63 index as alert blocking. */
+#define GDPI_IPS_MAX_PROFILES 64
+#define GDPI_BYPASS_SIZE      1 /* the flow carried the profile's byte threshold */
+#define GDPI_BYPASS_APP	      2 /* the flow was classified as one of the profile's applications */
 #define GDPI_MAX_PROFILES 64
 /* Why a flow's packets are dropped (gdpi_flow_t.blocked). */
 #define GDPI_BLOCK_APP	 1 /* application control (ADR-0034) */
@@ -122,6 +126,8 @@ typedef struct
   struct ndpi_flow_struct *nf; /* nDPI state while classifying; NULL when done */
   char host[GDPI_HOST_LEN]; /* SNI / HTTP host / DNS query, NUL-terminated */
   u64 web_mask; /* URL categories of its host (ADR-0089), set when classification ends */
+  u8 ips_bypass;     /* GDPI_BYPASS_*: no longer sent to Suricata (ADR-0090); 0 not bypassed */
+  u8 bypass_checked; /* the profile's bypass applications were checked after classification */
 } gdpi_flow_t;
 
 /* A client's live counters on one thread (ADR-0064 §2). The table never grows, so the main
@@ -163,6 +169,7 @@ typedef struct
   struct ndpi_detection_module_struct *ndpi;
   u64 created, classified, gave_up, expired, table_full, exported, blocked;
   u64 alert_blocked, addr_blocked; /* flows blocked by an alert, by a blocked address */
+  u64 bypassed[2][GDPI_IPS_MAX_PROFILES]; /* flows bypassed by size, by application (ADR-0090) */
   u64 next_session;
   /* Tokens this thread leased from each budget, by bucket * 2 + direction (ADR-0057 §4). */
   f64 *qos_lease;
@@ -256,6 +263,13 @@ typedef struct
   u64 web_mask; /* ... their bits in the loaded database */
 } gdpi_app_rule_t;
 
+/* The bypass policy of one IPS profile (ADR-0090). */
+typedef struct
+{
+  u64 bytes;	       /* bypass a flow once it carried this many bytes; 0 never */
+  gdpi_app_rule_t apps; /* bypass flows classified as these; in_use 0 = none */
+} gdpi_ips_bypass_t;
+
 /* URL categories (ADR-0089): a mapped database file, layout in pkg/urlcat. */
 #define GDPI_URL_MAX_CATS 64
 #define GDPI_URL_NAME_LEN 32
@@ -317,6 +331,8 @@ typedef struct
   u16 n_workers, first_worker;
   u32 hq_index[2];
   gdpi_app_rule_t *app_rules; /* by rule index */
+  gdpi_ips_bypass_t bypass[GDPI_IPS_MAX_PROFILES]; /* IPS flow bypass by profile (ADR-0090) */
+  u8 bypass_any;				   /* some profile has a bypass policy */
   gdpi_seg_t **policy[2];     /* [input, output] by sw_if_index: segment vector */
   gdpi_ips_t *ips[2];	      /* [input, output] by sw_if_index; acl_index ~0 = none */
   /* Blocked addresses (ADR-0054): IPv4 address (network order) -> 1. Changed only on the main
@@ -448,6 +464,9 @@ clib_error_t *gdpi_api_hookup (vlib_main_t *vm);
 void gdpi_export_update (gdpi_main_t *gm);
 void gdpi_export_flow (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f);
 void gdpi_export_flush (vlib_main_t *vm);
+int gdpi_ips_bypass_set (gdpi_main_t *gm, u32 profile, u64 bytes, const char *apps,
+			 clib_error_t **err);
+int gdpi_app_rule_matches (gdpi_app_rule_t *r, gdpi_flow_t *f);
 int gdpi_app_rule_set (gdpi_main_t *gm, u32 index, int is_add, int deny, const char *rule_id,
 		       const char *apps, clib_error_t **err);
 int gdpi_app_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, gdpi_seg_t *segs,
@@ -571,6 +590,32 @@ gdpi_addr_check (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
     }
   else if (!hit && f->blocked == GDPI_BLOCK_ADDR)
     f->blocked = 0;
+}
+
+/* IPS flow bypass (ADR-0090): the inspection mode of this packet of a flow its rule inspects
+ * (copy or inline). Once the flow carried its profile's byte threshold, or finished
+ * classification as one of the profile's applications, it is bypassed for good: 0 (decided,
+ * not inspected). Worker context. */
+static_always_inline u8
+gdpi_ips_bypass (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
+{
+  if (f->ips_bypass)
+    return 0;
+  if (f->ips_profile >= GDPI_IPS_MAX_PROFILES)
+    return f->ips_mode;
+  gdpi_ips_bypass_t *b = &gm->bypass[f->ips_profile];
+  if (b->bytes && f->bytes[0] + f->bytes[1] >= b->bytes)
+    f->ips_bypass = GDPI_BYPASS_SIZE;
+  else if (f->done && !f->bypass_checked)
+    {
+      f->bypass_checked = 1;
+      if (b->apps.in_use && gdpi_app_rule_matches (&b->apps, f))
+	f->ips_bypass = GDPI_BYPASS_APP;
+    }
+  if (!f->ips_bypass)
+    return f->ips_mode;
+  pt->bypassed[f->ips_bypass - 1][f->ips_profile]++;
+  return 0;
 }
 
 #endif /* included_gdpi_h */

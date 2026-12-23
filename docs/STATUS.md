@@ -293,6 +293,10 @@ the rest need the lab appliance after the re-soak.
   database, mapped in the agent (ClickHouse migration 007). `GET /analytics/clients/{ip}/web`
   groups sites by registrable domain; its queries were checked against ClickHouse 25.8. The
   client page has a Web activity card.
+- **IDS-04 done: IPS flow bypass (ADR-0090).** IPS profiles have `bypass_after_mb` and
+  `bypass_apps`. gdpi 0.12.0 stops marking such flows for gsteer. The live suite passes on the
+  dev VPP, PPPoE included this time. Dataplane CI needs a rerun: gdpi changed.
+- **IDS-08 was already done** (per-rule IPS profiles). Its row was stale and is now marked done.
 - **IDS-07 done: rule licence record.** Each ruleset install writes `NOTICE` and `licenses/`
   in the rules directory. The feed status counts GPL-2.0 rules.
 - **Next:**
@@ -301,7 +305,7 @@ the rest need the lab appliance after the re-soak.
   - the 0.0.3 candidate (owner), with a lab check of app rules and web categories against real
     sites;
   - DPI-09 rest: DNS enforcement (ENG-04 views), offline distribution;
-  - IDS-04, IDS-07 and IDS-08; DP-16 queues; AGT-13 network user directory (ADR first).
+  - DP-16 queues; AGT-13 network user directory (ADR first).
 
 ### 2026-12-23 — OS-03 done: A/B updates with GRUB and RAUC; VM exports; updates from the web UI (Claude)
 
