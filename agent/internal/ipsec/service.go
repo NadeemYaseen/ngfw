@@ -1,12 +1,14 @@
 package ipsec
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
 	"net/netip"
 	"reflect"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -197,6 +199,11 @@ func (s *Service) pass(ctx context.Context, log *slog.Logger, plan vpprender.IPs
 	if c != nil {
 		s.mu.Lock()
 		load := s.loaded == nil || !reflect.DeepEqual(*s.loaded, plan)
+		var before *vpprender.IPsecPlan
+		if s.loaded != nil {
+			p := *s.loaded
+			before = &p
+		}
 		s.mu.Unlock()
 		if load {
 			var creds Creds
@@ -246,6 +253,14 @@ func (s *Service) pass(ctx context.Context, log *slog.Logger, plan vpprender.IPs
 		children, err = c.Children(ctx)
 		if err == nil {
 			s.reinitiate(ctx, log, c, plan, children)
+			if cut := revoked(before, plan, children); len(cut) > 0 {
+				for _, u := range cut {
+					if terr := c.Terminate(ctx, u); terr == nil {
+						log.Info("remote-access user disconnected: no longer admitted or password changed", "user", u)
+					}
+				}
+				children, err = c.Children(ctx)
+			}
 		}
 		if err != nil {
 			// The session is gone (charon restarted): reconnect and reload next pass.
@@ -386,4 +401,37 @@ func (s *Service) session() (*Charon, error) {
 		return nil, errors.New("strongSwan (charon) is not running")
 	}
 	return s.charon, nil
+}
+
+// revoked returns the connected remote-access users who may no longer connect with the
+// credentials they used (ADR-0091): no longer in the plan (deleted, disabled, expired, left the
+// admitted groups) or whose password changed since the last load.
+func revoked(before *vpprender.IPsecPlan, plan vpprender.IPsecPlan, children []Child) []string {
+	now := map[string][]byte{}
+	if ra := plan.RemoteAccess; ra != nil {
+		for _, u := range ra.Users {
+			now[strings.ToLower(u.Name)] = u.Password
+		}
+	}
+	old := map[string][]byte{}
+	if before != nil && before.RemoteAccess != nil {
+		for _, u := range before.RemoteAccess.Users {
+			old[strings.ToLower(u.Name)] = u.Password
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, ch := range children {
+		k := strings.ToLower(ch.User)
+		if ch.Conn != raConn || ch.User == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		pw, ok := now[k]
+		if pw0, was := old[k]; !ok || (was && !bytes.Equal(pw0, pw)) {
+			out = append(out, ch.User)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

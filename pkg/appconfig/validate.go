@@ -101,8 +101,9 @@ func Validate(c *Config) Problems {
 	return v.problems
 }
 
-// identity checks the RADIUS accounting receiver (ADR-0050).
+// identity checks the RADIUS accounting receiver (ADR-0050) and the user directory (ADR-0091).
 func (v *validator) identity() {
+	v.directory()
 	if v.c.Identity == nil || v.c.Identity.RADIUSAccounting == nil {
 		return
 	}
@@ -125,6 +126,80 @@ func (v *validator) identity() {
 	}
 	if r.SessionTimeout != 0 && r.SessionTimeout.Std() < time.Minute {
 		v.err(p+"/session_timeout", "identity.session_timeout", "session_timeout must be at least 1m")
+	}
+}
+
+var (
+	reNetUser  = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,64}$`)
+	reNetGroup = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+)
+
+// MaxNetworkUsers bounds the directory: every user is a secret and a line in each daemon's
+// secrets (ADR-0091).
+const MaxNetworkUsers = 10000
+
+// directory checks identity.users and identity.groups (ADR-0091).
+func (v *validator) directory() {
+	if v.c.Identity == nil {
+		return
+	}
+	groups := map[string]int{}
+	for i, g := range v.c.Identity.Groups {
+		gp := ptr("identity", "groups", i)
+		if !reNetGroup.MatchString(g.Name) {
+			v.err(gp+"/name", "identity.group_name", "invalid group name %q", g.Name)
+		}
+		if j, dup := groups[strings.ToLower(g.Name)]; dup {
+			v.err(gp+"/name", "identity.group_duplicate", "group %q already defined at index %d", g.Name, j)
+		}
+		groups[strings.ToLower(g.Name)] = i
+	}
+	if n := len(v.c.Identity.Users); n > MaxNetworkUsers {
+		v.err(ptr("identity", "users"), "identity.users_max", "at most %d network users (%d defined)", MaxNetworkUsers, n)
+	}
+	users := map[string]int{}
+	for i, u := range v.c.Identity.Users {
+		up := ptr("identity", "users", i)
+		if !reNetUser.MatchString(u.Name) {
+			v.err(up+"/name", "identity.user_name", "invalid user name %q", u.Name)
+		}
+		if j, dup := users[strings.ToLower(u.Name)]; dup {
+			v.err(up+"/name", "identity.user_duplicate", "user %q already defined at index %d", u.Name, j)
+		}
+		users[strings.ToLower(u.Name)] = i
+		if !reSecretRef.MatchString(u.Password) {
+			v.err(up+"/password", "sys.secret_ref", "password must be a secret:// reference (set it with the secret API)")
+		}
+		for k, g := range u.Groups {
+			if _, ok := groups[strings.ToLower(g)]; !ok {
+				v.err(up+ptr("groups", k), "identity.user_group", "group %q is not in identity.groups", g)
+			}
+		}
+		for k, s := range u.Services {
+			switch s {
+			case ServiceVPN, ServicePPPoE, ServicePortal:
+			default:
+				v.err(up+ptr("services", k), "identity.user_service", "service must be vpn, pppoe or portal, not %q", s)
+			}
+		}
+		if u.Expires != "" {
+			if _, err := time.Parse(time.RFC3339, u.Expires); err != nil {
+				v.err(up+"/expires", "identity.user_expires", "expires must be an RFC 3339 time such as 2027-01-31T23:59:59Z")
+			}
+		}
+	}
+}
+
+// directoryGroups checks a consumer's directory_groups (ADR-0091): "*" or groups that exist.
+func (v *validator) directoryGroups(p string, gs []string) {
+	for k, g := range gs {
+		if g == "*" {
+			continue
+		}
+		ok := v.c.Identity != nil && slices.ContainsFunc(v.c.Identity.Groups, func(x NetworkGroup) bool { return strings.EqualFold(x.Name, g) })
+		if !ok {
+			v.err(p+ptr("directory_groups", k), "identity.consumer_group", "group %q is not in identity.groups", g)
+		}
 	}
 }
 
@@ -1435,9 +1510,10 @@ func (v *validator) remoteAccess() {
 			v.err(p+ptr("networks", k), "vpn.ts", "%q is not an IPv4 prefix", n)
 		}
 	}
-	if len(ra.Users) == 0 {
-		v.err(p+"/users", "vpn.ra_no_users", "add at least one user")
+	if len(ra.Users) == 0 && len(ra.DirectoryGroups) == 0 {
+		v.err(p+"/users", "vpn.ra_no_users", "add at least one user, or admit directory groups")
 	}
+	v.directoryGroups(p, ra.DirectoryGroups)
 	names := map[string]int{}
 	for k, u := range ra.Users {
 		up := p + ptr("users", k)
@@ -1448,6 +1524,9 @@ func (v *validator) remoteAccess() {
 			v.err(up+"/name", "vpn.ra_user_duplicate", "user %q already defined at index %d", u.Name, j)
 		}
 		names[strings.ToLower(u.Name)] = k
+		if v.c.Identity != nil && slices.ContainsFunc(v.c.Identity.Users, func(d NetworkUser) bool { return strings.EqualFold(d.Name, u.Name) }) {
+			v.err(up+"/name", "vpn.ra_user_directory", "user %q is also a directory user (identity.users): keep one", u.Name)
+		}
 		if !reSecretRef.MatchString(u.Password) {
 			v.err(up+"/password", "sys.secret_ref", "password must be a secret:// reference")
 		}

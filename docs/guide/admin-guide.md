@@ -934,6 +934,11 @@ Connected users show their tunnel address, where they connect from, and since wh
 user cannot connect. Disconnect closes the user's current session, and the client may connect
 again.
 
+Instead of keeping users on the VPN card, you can admit **network users** (Policy › Users, 7.3)
+by group. Under **Network user groups**, tick the groups whose users may connect, or *All network
+users*. They connect with their own user name and password. A network user who is disabled,
+expires, leaves the group or gets a new password is disconnected within seconds.
+
 The four built-in clients are tested against the appliance's settings with strongSwan as the
 client. The native clients themselves are still to be confirmed on the test lab (unverified).
 
@@ -1100,6 +1105,21 @@ point the controller's RADIUS accounting at the appliance's LAN address, UDP por
 the same secret. Logged-in users appear on that page with their groups (the Class or Filter-Id
 attribute your controller sends). Then give a rule **Users or groups**, for example *staff*. A
 login ends at the controller's Stop message, or 12 hours after its last update.
+
+**Network users.** **Policy › Users › Network users** is the appliance's own list of people who
+connect by VPN, and later by PPPoE or a portal, with one password for every method. They cannot
+sign in to this management interface. For each user you set:
+- a **password**, typed or generated. It is kept in the appliance's secret store, never in the
+  configuration or in backups without secrets;
+- **groups**, defined under **User groups**;
+- the **services** they may use (none ticked: all);
+- an optional **expiry**: after it the user cannot connect and is disconnected, with no commit
+  needed;
+- **Disable**, which disconnects the user at once.
+
+While users are connected, they appear under *Logged in now* with their groups, so a rule's
+**Users or groups** applies to them like to users reported by RADIUS. The IPsec remote access
+admits network users by group (6.4).
 
 **Blocking an application.** Create an application group (for example *streaming* with NetFlix
 and YouTube), then a rule *from lan to wan*, *Applications: streaming*, *deny*, and move it

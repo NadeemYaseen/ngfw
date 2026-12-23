@@ -1240,7 +1240,14 @@
             "$ref": "#/$defs/VPNUser"
           },
           "type": "array",
-          "minItems": 1
+          "description": "Users of this connection only; directory users come with directory_groups"
+        },
+        "directory_groups": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Directory groups whose users may connect; * = every directory user"
         },
         "ike_proposal": {
           "type": "string",
@@ -1256,8 +1263,7 @@
       "required": [
         "interface",
         "server_name",
-        "pool",
-        "users"
+        "pool"
       ]
     },
     "IPv6Client": {
@@ -1297,6 +1303,19 @@
       "properties": {
         "radius_accounting": {
           "$ref": "#/$defs/RADIUSAccounting"
+        },
+        "users": {
+          "items": {
+            "$ref": "#/$defs/NetworkUser"
+          },
+          "type": "array",
+          "description": "Network users (VPN, PPPoE, portal): not administrators"
+        },
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/NetworkGroup"
+          },
+          "type": "array"
         }
       },
       "additionalProperties": false,
@@ -1619,6 +1638,65 @@
       },
       "additionalProperties": false,
       "type": "object"
+    },
+    "NetworkGroup": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "NetworkUser": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._@-]{1,64}$"
+        },
+        "password": {
+          "type": "string",
+          "description": "secret:// reference"
+        },
+        "groups": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Names from identity.groups"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "expires": {
+          "type": "string",
+          "format": "date-time",
+          "description": "RFC 3339 time after which the user cannot connect"
+        },
+        "services": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Methods the user may use: vpn, pppoe, portal; empty means all"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "password"
+      ]
     },
     "Notifications": {
       "properties": {

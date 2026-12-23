@@ -114,7 +114,7 @@ func TestLiveIPsec(t *testing.T) {
 		t.Fatal(err)
 	}
 	secrets := map[string]string{"secret://branch": "a-long-pre-shared-key-for-the-branch", "secret://alice": "Alice-Passw0rd",
-		"secret://bob": "Bob-Passw0rd", "secret://carol": "Carol-Passw0rd"}
+		"secret://bob": "Bob-Passw0rd", "secret://carol": "Carol-Passw0rd", "secret://nu-dora": "Dora-Passw0rd"}
 	r := vpprender.New(vpprender.Options{Ports: map[string]vpprender.Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}},
 		Secret:    func(ref string) (string, error) { return secrets[ref], nil },
 		Dataplane: func() (vpprender.Dataplane, error) { return vpp, nil },
@@ -133,7 +133,11 @@ func TestLiveIPsec(t *testing.T) {
 		IKEProposal: "aes256gcm16-prfsha384-ecp384", ESPProposal: "aes256gcm16-ecp384"}}
 	cfg.VPN.IPsecRemoteAccess = &appconfig.IPsecRemoteAccess{Interface: "ipsec9", ServerName: "vpn.test", Pool: "10.97.0.0/24",
 		DNS: []string{"10.0.1.1"}, Users: []appconfig.VPNUser{{Name: "alice", Password: "secret://alice"},
-			{Name: "bob", Password: "secret://bob", Disabled: true}, {Name: "carol", Password: "secret://carol"}}}
+			{Name: "bob", Password: "secret://bob", Disabled: true}, {Name: "carol", Password: "secret://carol"}},
+		DirectoryGroups: []string{"staff"}}
+	// dora is a network user of the directory (ADR-0091), admitted by her group.
+	cfg.Identity = &appconfig.Identity{Groups: []appconfig.NetworkGroup{{Name: "staff"}},
+		Users: []appconfig.NetworkUser{{Name: "dora", Password: "secret://nu-dora", Groups: []string{"staff"}}}}
 	cfg.Policy = &policy.Policy{SchemaVersion: 1,
 		Zones: []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2"}},
 			{Name: "vpn", Interfaces: []string{"ipsec0", "ipsec9"}}},
@@ -279,6 +283,28 @@ func TestLiveIPsec(t *testing.T) {
     }
   }
 
+  dora {
+    version = 2
+    remote_addrs = 10.0.2.1
+    vips = 0.0.0.0
+    encap = yes
+    proposals = aes256-sha256-modp2048
+    local {
+      auth = eap-mschapv2
+      eap_id = dora
+    }
+    remote {
+      auth = pubkey
+      id = vpn.test
+    }
+    children {
+      dora {
+        remote_ts = 0.0.0.0/0
+        esp_proposals = aes256-sha256
+      }
+    }
+  }
+
   mallory {
     version = 2
     remote_addrs = 10.0.2.1
@@ -318,6 +344,10 @@ secrets {
   eap-carol {
     id = carol
     secret = "not-carols-password"
+  }
+  eap-dora {
+    id = dora
+    secret = "Dora-Passw0rd"
   }
   eap-mallory {
     id = mallory
@@ -448,6 +478,39 @@ secrets {
 		rs, _ := vpp.IPsecHostRoutes(ctx)
 		return len(rs) == 0
 	})
+
+	// A directory user (ADR-0091) connects with her directory password; disabling her ends the
+	// session within 5 s and refuses her afterwards.
+	if out, err := peer("--initiate --timeout 15 --child dora"); err != nil {
+		t.Fatalf("directory user: %v\n%s\n%s", err, out, diag())
+	}
+	connected := func(user string) bool {
+		for _, c := range svc.Status().Children {
+			if c.Conn == raConn && c.State == "INSTALLED" && c.User == user {
+				return true
+			}
+		}
+		return false
+	}
+	waitFor("the directory user is not connected", func() bool { return connected("dora") })
+	cfg.Identity.Users[0].Disabled = true
+	disabledAt := time.Now()
+	if err := r.Apply(ctx, cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("the disabled directory user is still connected", func() bool { return !connected("dora") })
+	if d := time.Since(disabledAt); d > 5*time.Second {
+		t.Errorf("disabling took %s to disconnect (want 5 s at most)", d)
+	} else {
+		t.Logf("disabled user disconnected in %s", d.Round(10*time.Millisecond))
+	}
+	if out, err := peer("--initiate --timeout 10 --child dora"); err == nil {
+		t.Fatalf("a disabled directory user was let in:\n%s", out)
+	}
+	cfg.Identity.Users[0].Disabled = false
+	if err := r.Apply(ctx, cfg, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	// Certificates (ADR-0083): the branch switches from its PSK to X.509 on both sides. The
 	// appliance's certificate comes from its VPN CA (the peer trusts that CA already); the peer's

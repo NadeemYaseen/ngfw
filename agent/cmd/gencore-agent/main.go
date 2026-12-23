@@ -318,6 +318,22 @@ func run(args []string, stdout, stderr *os.File) int {
 	runningCfg, running := store.Running()
 	log.Info("configuration loaded", "version", running.N, "kind", running.Kind, "hash", running.Hash[:12])
 	checks.Register("config", store.Health)
+	// Sessions of directory users carry their groups into the login table (ADR-0091).
+	logins.SetDirectory(func(user string) []string {
+		c, _ := store.Running()
+		if c == nil || c.Identity == nil {
+			return nil
+		}
+		for _, u := range c.Identity.Users {
+			if strings.EqualFold(u.Name, user) {
+				return slices.Clone(u.Groups)
+			}
+		}
+		return nil
+	})
+	if dpLink != nil {
+		go watchUserExpiry(ctx, func() *appconfig.Config { c, _ := store.Running(); return c }, dpLink, log)
+	}
 	if vppRender != nil {
 		vppRender.SetRunning(runningCfg) // reconciled by the VPP connect hook
 		go vppRender.RunDriftCheck(ctx, cfg.Dataplane.DriftInterval.Std())
@@ -2891,3 +2907,41 @@ func dataPortPCIs(cfg agentcfg.Config) []string {
 	sort.Strings(out)
 	return out
 }
+
+// watchUserExpiry cuts off directory users whose expiry passed (ADR-0091): once a minute, if a
+// user expired since the last look, the data plane is reconciled from the running document so
+// the consumers' user lists drop them, and the IPsec service ends their sessions.
+func watchUserExpiry(ctx context.Context, running func() *appconfig.Config, dp *dataplaneLink, log *slog.Logger) {
+	last := time.Now()
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		now := time.Now()
+		c := running()
+		expired := 0
+		if c != nil && c.Identity != nil {
+			for _, u := range c.Identity.Users {
+				if !u.ExpiredAt(last) && u.ExpiredAt(now) {
+					expired++
+				}
+			}
+		}
+		last = now
+		if expired == 0 {
+			continue
+		}
+		log.Info("network users expired: updating their access", "users", expired)
+		if _, err := dp.r.Resync(ctx); err != nil {
+			log.Warn("reconcile after user expiry", "err", err)
+		}
+		if dp.ipsec != nil {
+			dp.ipsec.Kick()
+		}
+	}
+}
+

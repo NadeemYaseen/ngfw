@@ -63,6 +63,16 @@ type Table struct {
 	version uint64
 	// refused counts Starts not recorded because the table was full (MaxLogins).
 	refused uint64
+	// groupsOf gives the directory groups of a user of the agent's own sources (ADR-0091).
+	groupsOf func(user string) []string
+}
+
+// SetDirectory sets how SyncSource finds the groups of a user (the network user directory,
+// ADR-0091); nil: none.
+func (t *Table) SetDirectory(groupsOf func(user string) []string) {
+	t.mu.Lock()
+	t.groupsOf = groupsOf
+	t.mu.Unlock()
 }
 
 // MaxLogins bounds the table (SEC-08): a client that holds the shared secret, or a broken one,
@@ -248,12 +258,19 @@ func (t *Table) removeSource(src string) {
 // ones are.
 func (t *Table) SyncSource(source string, want map[netip.Addr]string) {
 	now := t.now()
+	t.mu.Lock()
+	groupsOf := t.groupsOf
+	t.mu.Unlock()
 	for ip, user := range want {
 		user = printable([]byte(user))
 		if !ip.IsValid() || user == "" {
 			continue
 		}
-		t.set(Login{IP: ip.Unmap(), User: user, Source: source, Since: now, Expires: now.Add(t.timeout)})
+		var groups []string
+		if groupsOf != nil {
+			groups = groupsOf(user)
+		}
+		t.set(Login{IP: ip.Unmap(), User: user, Groups: groups, Source: source, Since: now, Expires: now.Add(t.timeout)})
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()

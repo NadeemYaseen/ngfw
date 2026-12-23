@@ -8,6 +8,9 @@
   gambling, adult, social networks or VPN services: 59 categories from the Université Toulouse
   Capitole lists, kept current daily. Sites are recognised by the name the browser connects to
   (TLS, QUIC and HTTP).
+- **Network users** (guide 7.3): one list of people who connect by VPN (and, with the PPPoE
+  server, by PPPoE), with groups, services, expiry and one password each. Disabling or expiring
+  a user disconnects them within seconds. The IPsec remote access admits them by group.
 - **IPS bypass for large and trusted connections** (guide 8.1): an IPS profile can stop
   inspecting a connection after a number of MiB, or once DPI identifies a trusted application.
   Both are off by default.

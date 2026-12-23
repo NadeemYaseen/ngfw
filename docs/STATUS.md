@@ -293,6 +293,11 @@ the rest need the lab appliance after the re-soak.
   database, mapped in the agent (ClickHouse migration 007). `GET /analytics/clients/{ip}/web`
   groups sites by registrable domain; its queries were checked against ClickHouse 25.8. The
   client page has a Web activity card.
+- **AGT-13 stage 1: network user directory (ADR-0091).** `identity.users` and `identity.groups`
+  are in place, with passwords in the secret store. IPsec remote access admits users by
+  `directory_groups`. Revoked users are disconnected: 0.4 s in the live IPsec test. User expiry
+  is checked every minute, and the login table carries the users' groups. The UI is under
+  Policy › Users. The PPPoE half comes with DP-17.
 - **IDS-04 done: IPS flow bypass (ADR-0090).** IPS profiles have `bypass_after_mb` and
   `bypass_apps`. gdpi 0.12.0 stops marking such flows for gsteer. The live suite passes on the
   dev VPP, PPPoE included this time. Dataplane CI needs a rerun: gdpi changed.
@@ -305,7 +310,7 @@ the rest need the lab appliance after the re-soak.
   - the 0.0.3 candidate (owner), with a lab check of app rules and web categories against real
     sites;
   - DPI-09 rest: DNS enforcement (ENG-04 views), offline distribution;
-  - DP-16 queues; AGT-13 network user directory (ADR first).
+  - DP-17 PPPoE server (spike first), then DP-21; DP-16 PPPoE profile targets.
 
 ### 2026-12-23 — OS-03 done: A/B updates with GRUB and RAUC; VM exports; updates from the web UI (Claude)
 

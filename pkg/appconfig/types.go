@@ -28,7 +28,37 @@ type Config struct {
 // with users (ADR-0050).
 type Identity struct {
 	RADIUSAccounting *RADIUSAccounting `json:"radius_accounting,omitempty"`
+	// Users and Groups are the network user directory (ADR-0091): people who connect by VPN,
+	// PPPoE or a portal; not administrators of the appliance.
+	Users  []NetworkUser  `json:"users,omitempty" jsonschema:"description=Network users (VPN\\, PPPoE\\, portal): not administrators"`
+	Groups []NetworkGroup `json:"groups,omitempty"`
 }
+
+// NetworkUser is one user of the directory (ADR-0091).
+type NetworkUser struct {
+	Name string `json:"name" jsonschema:"required,pattern=^[A-Za-z0-9._@-]{1\\,64}$"`
+	// Password is a secret:// reference: CHAP and MS-CHAPv2 need the clear text, so it is kept
+	// in the secret store, never in the configuration.
+	Password    string   `json:"password" jsonschema:"required,description=secret:// reference"`
+	Groups      []string `json:"groups,omitempty" jsonschema:"description=Names from identity.groups"`
+	Disabled    bool     `json:"disabled,omitempty"`
+	Expires     string   `json:"expires,omitempty" jsonschema:"format=date-time,description=RFC 3339 time after which the user cannot connect"`
+	Services    []string `json:"services,omitempty" jsonschema:"description=Methods the user may use: vpn\\, pppoe\\, portal; empty means all"`
+	Description string   `json:"description,omitempty"`
+}
+
+// NetworkGroup is a group of network users; firewall rules and queues can name it.
+type NetworkGroup struct {
+	Name        string `json:"name" jsonschema:"required,pattern=^[A-Za-z0-9._-]{1\\,64}$"`
+	Description string `json:"description,omitempty"`
+}
+
+// Network user services (ADR-0091).
+const (
+	ServiceVPN    = "vpn"
+	ServicePPPoE  = "pppoe"
+	ServicePortal = "portal"
+)
 
 // RADIUSAccounting receives RADIUS accounting (RFC 2866) from Wi-Fi controllers, VPN gateways
 // and 802.1X switches: Start and Interim-Update say a user is at an address, Stop ends it.
@@ -654,10 +684,13 @@ type IPsecRemoteAccess struct {
 	Pool       string   `json:"pool" jsonschema:"required,description=IPv4 prefix the client addresses are taken from"`
 	DNS        []string `json:"dns,omitempty" jsonschema:"maxItems=2,description=DNS servers given to the clients"`
 	// Networks are what the clients reach through the tunnel; empty: all their traffic.
-	Networks    []string  `json:"networks,omitempty" jsonschema:"description=Networks reached through the tunnel (split tunnel); empty: all traffic"`
-	Users       []VPNUser `json:"users" jsonschema:"required,minItems=1"`
-	IKEProposal string    `json:"ike_proposal,omitempty" jsonschema:"description=IKE proposals (strongSwan syntax); default: proposals the built-in clients accept"`
-	ESPProposal string    `json:"esp_proposal,omitempty" jsonschema:"description=ESP proposals (strongSwan syntax)"`
+	Networks []string  `json:"networks,omitempty" jsonschema:"description=Networks reached through the tunnel (split tunnel); empty: all traffic"`
+	Users    []VPNUser `json:"users,omitempty" jsonschema:"description=Users of this connection only; directory users come with directory_groups"`
+	// DirectoryGroups admits the directory users (identity.users, ADR-0091) of these groups;
+	// "*" admits every directory user allowed the vpn service.
+	DirectoryGroups []string `json:"directory_groups,omitempty" jsonschema:"description=Directory groups whose users may connect; * = every directory user"`
+	IKEProposal     string   `json:"ike_proposal,omitempty" jsonschema:"description=IKE proposals (strongSwan syntax); default: proposals the built-in clients accept"`
+	ESPProposal     string   `json:"esp_proposal,omitempty" jsonschema:"description=ESP proposals (strongSwan syntax)"`
 }
 
 // VPNUser is a remote-access user (EAP-MSCHAPv2).

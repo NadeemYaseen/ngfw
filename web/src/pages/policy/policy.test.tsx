@@ -232,6 +232,7 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
         },
       }),
     'PUT /api/v1/secrets/radius-10-1-0-5': () => json({ id: 'radius-10-1-0-5', referenced_by: [] }),
+    'PUT /api/v1/secrets/nu-bob': () => json({ id: 'nu-bob', referenced_by: [] }),
     'GET /api/v1/identity/logins': () =>
       json({
         logins: [
@@ -562,6 +563,40 @@ describe('Policy pages', () => {
             clients: [{ address: '10.1.0.5', secret: 'secret://radius-10-1-0-5' }],
           },
         },
+      },
+    ])
+  })
+
+  it('adds a network user with a group, the password in the secret store', async () => {
+    const patches = setup(true, true, {
+      identity: {
+        groups: [{ name: 'staff' }],
+        users: [{ name: 'alice', password: 'secret://nu-alice', groups: ['staff'] }],
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/policy/users')
+    const users = await screen.findByRole('table', { name: 'Network users' })
+    expect(within(users).getByText('alice')).toBeInTheDocument()
+    // The group is used: it cannot be deleted.
+    const groups = screen.getByRole('table', { name: 'User groups' })
+    expect(within(groups).getByRole('button', { name: 'Delete staff' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Add network user' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('User name'), 'bob')
+    await user.type(within(dialog).getByLabelText(/^Password/), 'short')
+    const saveBtn = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    expect(saveBtn).toBeDisabled()
+    await user.type(within(dialog).getByLabelText(/^Password/), '-but-long-now')
+    await user.click(within(dialog).getByRole('checkbox', { name: 'staff' }))
+    await user.click(within(dialog).getByRole('checkbox', { name: 'PPPoE' }))
+    await user.click(saveBtn)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/identity/users/-',
+        value: { name: 'bob', password: 'secret://nu-bob', groups: ['staff'], services: ['pppoe'] },
       },
     ])
   })

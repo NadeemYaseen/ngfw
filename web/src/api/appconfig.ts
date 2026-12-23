@@ -375,9 +375,45 @@ export interface IPsecRemoteAccess {
   dns?: string[]
   /** Split tunnel; empty: all traffic. */
   networks?: string[]
-  users: VPNUser[]
+  /** Users of this connection only; directory users come with directory_groups. */
+  users?: VPNUser[]
+  /** Directory groups whose users may connect (ADR-0091); '*' = every directory user. */
+  directory_groups?: string[]
   ike_proposal?: string
   esp_proposal?: string
+}
+
+/** identity.users[]: the network user directory (ADR-0091). Not administrators. */
+export interface NetworkUser {
+  name: string
+  /** secret:// reference; the value is set with the secret API. */
+  password: string
+  groups?: string[]
+  disabled?: boolean
+  /** RFC 3339 time after which the user cannot connect. */
+  expires?: string
+  /** vpn, pppoe, portal; empty = all. */
+  services?: string[]
+  description?: string
+}
+
+export interface NetworkGroup {
+  name: string
+  description?: string
+}
+
+/** The secret id holding a network user's password: the configuration keeps only the reference. */
+export function networkUserSecretId(name: string): string {
+  const lower = name.toLowerCase()
+  const clean = lower.replace(/[^a-z0-9_.-]/g, '_').slice(0, 40)
+  if (clean === lower) return `nu-${clean}`
+  // Characters changed or the name was cut: a hash keeps different names apart.
+  let h = 0x811c9dc5
+  for (let i = 0; i < lower.length; i++) {
+    h ^= lower.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return `nu-${clean}-${h.toString(16).padStart(8, '0')}`
 }
 
 /** security.capture_profiles[] (CAP-01, ADR-0060). */
@@ -420,6 +456,12 @@ export interface ApplianceConfig {
     capture_disk_percent?: number
     /** Control-plane policing (ADR-0041); on by default at 10000 pps. */
     control_plane?: { disabled?: boolean; rate_pps?: number }
+    [k: string]: unknown
+  }
+  /** Identity sources and the network user directory (ADR-0050, ADR-0091). */
+  identity?: {
+    users?: NetworkUser[]
+    groups?: NetworkGroup[]
     [k: string]: unknown
   }
   [k: string]: unknown

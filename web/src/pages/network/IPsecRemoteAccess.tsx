@@ -8,6 +8,7 @@ import {
   Badge,
   Button,
   Card,
+  CheckList,
   DataTable,
   Dialog,
   Input,
@@ -88,6 +89,7 @@ export function RemoteAccessCard({
   const ra = cfg.vpn?.ipsec_remote_access
   const [editing, setEditing] = useState(false)
   const [addingUser, setAddingUser] = useState(false)
+  const [groupsOpen, setGroupsOpen] = useState(false)
   const [password, setPassword] = useState<VPNUser | null>(null)
   const [busyErr, setBusyErr] = useState<string | null>(null)
   const op = useSave()
@@ -131,7 +133,7 @@ export function RemoteAccessCard({
 
   const connected = new Map<string, RAClient[]>()
   for (const c of clients) connected.set(c.user, [...(connected.get(c.user) ?? []), c])
-  const rows = ra.users.map((u, index) => ({ u, index }))
+  const rows = (ra.users ?? []).map((u, index) => ({ u, index }))
   const userOps = (index: number, u: VPNUser): PatchOp[] => [
     { op: 'test', path: ptr('vpn', 'ipsec_remote_access', 'users', index, 'name'), value: u.name },
   ]
@@ -232,8 +234,12 @@ export function RemoteAccessCard({
             <Button
               size="sm"
               variant="danger"
-              disabled={ra.users.length === 1}
-              title={ra.users.length === 1 ? t('vpn.ra.lastUser') : undefined}
+              disabled={(ra.users ?? []).length === 1 && !ra.directory_groups?.length}
+              title={
+                (ra.users ?? []).length === 1 && !ra.directory_groups?.length
+                  ? t('vpn.ra.lastUser')
+                  : undefined
+              }
               aria-label={t('network.deleteNamed', { name: r.u.name })}
               onClick={() =>
                 op.save([
@@ -348,6 +354,19 @@ export function RemoteAccessCard({
         <dd className="mono">
           {ra.networks?.length ? ra.networks.join(', ') : t('vpn.ra.allTraffic')}
         </dd>
+        <dt>{t('vpn.ra.directoryGroups')}</dt>
+        <dd>
+          {ra.directory_groups?.length
+            ? ra.directory_groups
+                .map((g) => (g === '*' ? t('vpn.ra.allDirectoryUsers') : g))
+                .join(', ')
+            : '—'}{' '}
+          {canEdit && (
+            <Button size="sm" variant="ghost" onClick={() => setGroupsOpen(true)}>
+              {t('common.edit')}
+            </Button>
+          )}
+        </dd>
         {ra.disabled && (
           <>
             <dt>{t('vpn.state')}</dt>
@@ -364,6 +383,9 @@ export function RemoteAccessCard({
         caption={t('vpn.ra.users')}
         emptyMessage={t('vpn.ra.noUsers')}
       />
+      {groupsOpen && (
+        <DirectoryGroupsDialog cfg={cfg} ra={ra} onClose={() => setGroupsOpen(false)} />
+      )}
       {canEdit && (
         <Button size="sm" onClick={() => setAddingUser(true)}>
           {t('vpn.ra.addUser')}
@@ -427,7 +449,7 @@ function UserDialog({
   const { save, error } = useSave()
   const nameOk = /^[A-Za-z0-9._@-]{1,64}$/.test(name)
   // Two names may map to one secret id (bob@x, bob_x): each user needs a password of its own.
-  const taken = ra.users.some(
+  const taken = (ra.users ?? []).some(
     (u) => u.name === name || u.password === `secret://${userSecretId(name)}`,
   )
   const submit = async () => {
@@ -437,7 +459,12 @@ function UserDialog({
       const pw = randomPassword()
       const id = userSecretId(name)
       await secrets.set(id, pw)
-      save([{ op: 'add', path: `${RA}/users/-`, value: { name, password: `secret://${id}` } }])
+      const user = { name, password: `secret://${id}` }
+      save([
+        ra.users
+          ? { op: 'add', path: `${RA}/users/-`, value: user }
+          : { op: 'add', path: `${RA}/users`, value: [user] },
+      ])
       onAdded({ name, password: pw })
     } catch (e) {
       setErr(errorMessage(e))
@@ -656,6 +683,65 @@ function SetupDialog({
             <p className="gc-note">{t('vpn.ra.setupNote', { iface })}</p>
           </>
         )}
+      </div>
+    </Dialog>
+  )
+}
+
+/** Which directory groups may connect (ADR-0091). */
+function DirectoryGroupsDialog({
+  cfg,
+  ra,
+  onClose,
+}: {
+  cfg: ApplianceConfig
+  ra: IPsecRemoteAccess
+  onClose: () => void
+}) {
+  const groups = cfg.identity?.groups ?? []
+  const [value, setValue] = useState<string[]>(ra.directory_groups ?? [])
+  const { save, busy, error } = useSave(onClose)
+  const noUsers = !(ra.users ?? []).length && value.length === 0
+  const submit = () =>
+    save([
+      value.length
+        ? { op: ra.directory_groups ? 'replace' : 'add', path: `${RA}/directory_groups`, value }
+        : { op: 'remove', path: `${RA}/directory_groups` },
+    ])
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('vpn.ra.directoryGroups')}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            onClick={submit}
+            disabled={busy || noUsers || (!ra.directory_groups && value.length === 0)}
+          >
+            {t('network.saveToCandidate')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        {noUsers && <Alert tone="warning">{t('vpn.ra.needUsers')}</Alert>}
+        <CheckList
+          label={t('vpn.ra.directoryGroups')}
+          hint={t('vpn.ra.directoryGroupsHint')}
+          options={[
+            { value: '*', label: t('vpn.ra.allDirectoryUsers') },
+            ...groups.map((g) => ({ value: g.name, label: g.name })),
+          ]}
+          value={value}
+          onChange={setValue}
+        />
       </div>
     </Dialog>
   )

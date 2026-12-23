@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
+	"time"
 )
 
 // IPsec (ADR-0077): strongSwan negotiates every IKEv2 SA and VPP carries the ESP. The renderer
@@ -280,6 +281,16 @@ func compileRemoteAccess(cfg *appconfig.Config, st *State, secret SecretFunc) ap
 		pw, err := resolveSecret(secret, u.Password)
 		if err != nil {
 			fail(fmt.Sprintf("users/%d/password", k), "user %s: %v", u.Name, err)
+			continue
+		}
+		plan.Users = append(plan.Users, RAUser{Name: u.Name, Password: []byte(pw)})
+	}
+	// Directory users of the admitted groups (ADR-0091): enabled, not expired, allowed vpn.
+	for _, u := range cfg.DirectoryUsers(appconfig.ServiceVPN, ra.DirectoryGroups, time.Now()) {
+		pw, err := resolveSecret(secret, u.Password)
+		if err != nil {
+			probs = append(probs, warning("/identity/users", "vpn.ra_directory_password",
+				"directory user %s cannot connect by VPN: %v (set the password)", u.Name, err))
 			continue
 		}
 		plan.Users = append(plan.Users, RAUser{Name: u.Name, Password: []byte(pw)})

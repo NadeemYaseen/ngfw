@@ -9,6 +9,8 @@ import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { CandidateBanner, useCanEdit, useSave } from '../network/shared'
 import { errorMessage, formatDateTime } from '../system/util'
+import type { ApplianceConfig } from '../../api/appconfig'
+import { NetworkUsers } from './NetworkUsers'
 
 /** identity.radius_accounting (ADR-0050). */
 interface RADIUSClient {
@@ -128,6 +130,13 @@ export function Users() {
     <div className="gc-stack">
       {working.data && <CandidateBanner working={working.data} />}
       {del.error && <Alert tone="danger">{del.error}</Alert>}
+      {working.data && (
+        <NetworkUsers
+          cfg={working.data.config as ApplianceConfig}
+          canEdit={canEdit}
+          problems={working.data.problems}
+        />
+      )}
       <Card
         title={t('users.sources')}
         subtitle={t('users.sourcesSub', { port: ra?.port ?? 1813 })}

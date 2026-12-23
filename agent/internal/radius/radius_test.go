@@ -240,3 +240,21 @@ func TestSyncSource(t *testing.T) {
 		t.Fatalf("bob still logged in: %q", u)
 	}
 }
+
+// Logins of the agent's own sources carry the user's directory groups (ADR-0091).
+func TestSyncSourceDirectoryGroups(t *testing.T) {
+	tab := NewTable(time.Hour, nil)
+	tab.SetDirectory(func(user string) []string {
+		if user == "alice" {
+			return []string{"staff"}
+		}
+		return nil
+	})
+	a, b := netip.MustParseAddr("10.97.0.2"), netip.MustParseAddr("10.97.0.3")
+	tab.SyncSource("ipsec", map[netip.Addr]string{a: "alice", b: "bob"})
+	for _, l := range tab.Logins() {
+		if (l.User == "alice") != (len(l.Groups) == 1 && l.Groups[0] == "staff") {
+			t.Fatalf("login %+v", l)
+		}
+	}
+}

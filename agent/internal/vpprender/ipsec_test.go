@@ -216,3 +216,31 @@ func TestIPsecProblems(t *testing.T) {
 		}
 	}
 }
+
+// Directory users of the admitted groups join the remote-access users (ADR-0091); disabled,
+// expired, pppoe-only and unadmitted ones do not; a missing password is a warning.
+func TestRemoteAccessDirectoryUsers(t *testing.T) {
+	cfg := ipsecConfig()
+	cfg.Identity = &appconfig.Identity{
+		Groups: []appconfig.NetworkGroup{{Name: "staff"}, {Name: "guests"}},
+		Users: []appconfig.NetworkUser{
+			{Name: "alice", Password: "secret://branch-psk", Groups: []string{"staff"}},
+			{Name: "bob", Password: "secret://branch-psk", Groups: []string{"staff"}, Disabled: true},
+			{Name: "carol", Password: "secret://branch-psk", Groups: []string{"staff"}, Expires: "2020-01-01T00:00:00Z"},
+			{Name: "dave", Password: "secret://branch-psk", Groups: []string{"staff"}, Services: []string{appconfig.ServicePPPoE}},
+			{Name: "erin", Password: "secret://branch-psk", Groups: []string{"guests"}},
+			{Name: "frank", Password: "secret://unset", Groups: []string{"staff"}},
+		},
+	}
+	cfg.VPN.IPsecRemoteAccess = &appconfig.IPsecRemoteAccess{Interface: "ipsec9", ServerName: "vpn.example.com", Pool: "10.97.0.0/24",
+		DirectoryGroups: []string{"staff"}}
+	cfg.Policy.Zones = append(cfg.Policy.Zones, policy.Zone{Name: "remote", Interfaces: []string{"ipsec9"}})
+	st, probs := CompileWithSecrets(cfg, fwPorts, ipsecSecrets)
+	if probs.HasErrors() || !hasCode(probs, "vpn.ra_directory_password") {
+		t.Fatal(probs)
+	}
+	ra := st.IPsec.RemoteAccess
+	if ra == nil || len(ra.Users) != 1 || ra.Users[0].Name != "alice" || string(ra.Users[0].Password) != "a-long-pre-shared-key-1234" {
+		t.Fatalf("remote access users = %+v", ra)
+	}
+}
