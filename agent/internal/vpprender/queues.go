@@ -40,6 +40,33 @@ type QueueTarget struct {
 	Static  []netip.Prefix
 	Devices []netip.Prefix
 	Users   []netip.Prefix
+	// Class, when set, is the queue's class (a PPPoE server profile's rates, ADR-0092 §6);
+	// otherwise it is the policy queue Name's.
+	Class *QoSClass
+}
+
+// pppoeProfileQueues are the PPPoE server profiles with rates, as queues over their pools: each
+// subscriber address gets the profile's rates (per client). A policy queue on a narrower prefix
+// (a subscriber's address) wins, by longest prefix.
+func pppoeProfileQueues(cfg *appconfig.Config) []QueueTarget {
+	s := cfg.Network.PPPoEServer
+	if s == nil || s.Disabled {
+		return nil
+	}
+	var out []QueueTarget
+	for _, p := range s.Profiles {
+		pool, err := netip.ParsePrefix(p.Pool)
+		if err != nil || (p.DownloadKbps == 0 && p.UploadKbps == 0) {
+			continue
+		}
+		c := QoSClass{Name: "pppoe " + p.Name, Per: QoSPerClient, DSCP: NoDSCP, Priority: NoPriority, Capture: NoCapture,
+			UpKbps: p.UploadKbps, DownKbps: p.DownloadKbps}
+		if len(c.Name) > 63 {
+			c.Name = c.Name[:63]
+		}
+		out = append(out, QueueTarget{Name: "pppoe:" + p.Name, Static: []netip.Prefix{pool.Masked()}, Class: &c})
+	}
+	return out
 }
 
 // compileQueues expands the enabled queues' targets into st.QueueTargets (in policy order).
@@ -104,8 +131,15 @@ func queueTable(cfg *appconfig.Config, targets []QueueTarget) (map[netip.Prefix]
 	table := map[netip.Prefix]int{}
 	var probs appconfig.Problems
 	pathOf := map[string]string{}
-	for k, q := range cfg.Policy.Queues {
-		pathOf[q.Name] = fmt.Sprintf("/policy/queues/%d", k)
+	if cfg.Policy != nil {
+		for k, q := range cfg.Policy.Queues {
+			pathOf[q.Name] = fmt.Sprintf("/policy/queues/%d", k)
+		}
+	}
+	if s := cfg.Network.PPPoEServer; s != nil {
+		for k, p := range s.Profiles {
+			pathOf["pppoe:"+p.Name] = fmt.Sprintf("/network/pppoe_server/profiles/%d", k)
+		}
 	}
 	for i, t := range targets {
 		for _, p := range t.Static {

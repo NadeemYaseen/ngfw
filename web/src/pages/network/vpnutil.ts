@@ -183,3 +183,13 @@ export function downloadCert(name: string, text: string) {
 export function isIPAddress(s: string): boolean {
   return /^(\d{1,3}\.){3}\d{1,3}$/.test(s) || (s.includes(':') && /^[0-9a-fA-F:.]+$/.test(s))
 }
+
+/** An IPv4 pool the server can give addresses from: a /16 to /30 network. */
+export function poolOk(pool: string): boolean {
+  const [a, b] = pool.split('/')
+  const bits = Number(b)
+  const n = v4(a ?? '')
+  if (n === null || !Number.isInteger(bits) || bits < 16 || bits > 30) return false
+  const mask = (0xffffffff << (32 - bits)) >>> 0
+  return (n & mask) >>> 0 === n
+}

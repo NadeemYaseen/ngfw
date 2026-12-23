@@ -1,0 +1,542 @@
+From acd607aef6aed5d8f92f6393dfe9b1ebd59c4e41 Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Wed, 23 Dec 2026 19:07:19 +0000
+Subject: [PATCH] pppoe: control plane per interface
+
+Type: improvement
+
+The plugin had one control plane for the whole router. Without a
+control-plane uplink it took PPPoE discovery from every interface, so a
+router serving PPPoE on its LAN also answered on its WAN; with an uplink
+(a PPPoE client) it took discovery only from the uplink, so a router
+could not be a PPPoE client and an access concentrator at once.
+
+A new message, pppoe_cp_add_del_interface (CLI 'set pppoe cp interface
+<cp> <interface> [mac <cp-mac>] [del]'), serves an interface's PPPoE
+frames by a control plane of its own:
+
+- frames received on the interface go to that control plane, with
+  unicast destinations rewritten to the control plane's MAC address
+  (a tap's host side), so one control plane serves interfaces with
+  different MAC addresses: pppoe-server and the kernel's PPPoE sockets
+  take only frames addressed to their own interface;
+- frames the control plane sends go only to clients learned on its own
+  interfaces, and the default control plane cannot reach those clients.
+
+pppoe_cp_interface_dump reads the mappings back ('show pppoe
+control-plane'). Deleting an interface removes its mapping.
+
+Change-Id: I9a7c2e4b6d8f0a1c3e5b7d9f1a3c5e7b9d1f3a5c
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/plugins/pppoe/pppoe.api       |  50 +++++++++-
+ src/plugins/pppoe/pppoe.h         |  29 ++++++
+ src/plugins/pppoe/pppoe_api.c     |  45 +++++++++
+ src/plugins/pppoe/pppoe_cp.c      | 149 ++++++++++++++++++++++++++++++
+ src/plugins/pppoe/pppoe_cp_node.c |  38 ++++++--
+ src/plugins/pppoe/pppoe_error.def |   1 +
+ src/plugins/pppoe/pppoe_test.c    |  51 ++++++++++
+ 7 files changed, 355 insertions(+), 8 deletions(-)
+
+diff --git a/src/plugins/pppoe/pppoe.api b/src/plugins/pppoe/pppoe.api
+index 01d6848..22e7bf5 100644
+--- a/src/plugins/pppoe/pppoe.api
++++ b/src/plugins/pppoe/pppoe.api
+@@ -13,7 +13,7 @@
+  * limitations under the License.
+  */
+ 
+-option version = "2.1.0";
++option version = "2.2.0";
+ import "vnet/interface_types.api";
+ import "vnet/ethernet/ethernet_types.api";
+ import "vnet/ip/ip_types.api";
+@@ -126,6 +126,54 @@ autoreply define pppoe_cp_set_uplink
+   bool is_add;
+ };
+ 
++/** \brief Serve the PPPoE control frames of an interface by a control plane
++    of its own (an access concentrator on that interface), not by the default
++    control plane. Frames the control plane sends go only to clients learned
++    on its interfaces, and unicast frames it receives are addressed to
++    cp_mac, so one control plane can serve interfaces with different MAC
++    addresses.
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++    @param is_add - add (1) or remove (0) the interface
++    @param cp_sw_if_index - the control plane interface (a tap)
++    @param sw_if_index - the interface it serves (interface or sub-interface)
++    @param cp_mac - the control plane's own address (a tap's host side);
++                    all zero: the control plane interface's address
++*/
++autoreply define pppoe_cp_add_del_interface
++{
++  u32 client_index;
++  u32 context;
++  bool is_add;
++  vl_api_interface_index_t cp_sw_if_index;
++  vl_api_interface_index_t sw_if_index;
++  vl_api_mac_address_t cp_mac;
++};
++
++/** \brief Dump the interfaces served by control planes of their own
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++*/
++define pppoe_cp_interface_dump
++{
++  u32 client_index;
++  u32 context;
++};
++
++/** \brief An interface served by a control plane of its own
++    @param context - sender context, to match reply w/ request
++    @param cp_sw_if_index - the control plane interface
++    @param sw_if_index - the interface it serves
++    @param cp_mac - the address frames to the control plane are sent to
++*/
++define pppoe_cp_interface_details
++{
++  u32 context;
++  vl_api_interface_index_t cp_sw_if_index;
++  vl_api_interface_index_t sw_if_index;
++  vl_api_mac_address_t cp_mac;
++};
++
+ /*
+  * Local Variables:
+  * eval: (c-set-style "gnu")
+diff --git a/src/plugins/pppoe/pppoe.h b/src/plugins/pppoe/pppoe.h
+index 19258cc..8c95390 100644
+--- a/src/plugins/pppoe/pppoe.h
++++ b/src/plugins/pppoe/pppoe.h
+@@ -12,6 +12,7 @@
+ #include <vnet/vnet.h>
+ #include <vnet/ip/ip.h>
+ #include <vnet/ethernet/ethernet.h>
++#include <vnet/ethernet/mac_address.h>
+ #include <vnet/ip/ip4_packet.h>
+ #include <vnet/ip/ip6_packet.h>
+ #include <vnet/dpo/dpo.h>
+@@ -156,6 +157,15 @@ typedef struct
+      is not learned yet, such as a client's PADI broadcast (~0: none) */
+   u32 cp_uplink_if_index;
+ 
++  /* control plane of each receiving interface, for interfaces served by a
++     control plane of their own (~0: the default control plane) */
++  u32 *cp_by_sw_if_index;
++
++  /* number of interfaces each such control plane serves, and the address
++     frames to it are sent to, by its sw_if_index */
++  u32 *cp_n_interfaces;
++  mac_address_t *cp_macs;
++
+   /* API message ID base */
+   u16 msg_id_base;
+ 
+@@ -194,6 +204,25 @@ typedef struct
+ 
+ int pppoe_add_del_cp (u32 cp_if_index, u8 is_add);
+ int pppoe_set_cp_uplink (u32 uplink_if_index, u8 is_add);
++int pppoe_cp_add_del_interface (u32 cp_if_index, u32 sw_if_index,
++				const mac_address_t *cp_mac, u8 is_add);
++
++/* the control plane serving frames received on sw_if_index (~0: default) */
++always_inline u32
++pppoe_cp_of (pppoe_main_t *pem, u32 sw_if_index)
++{
++  if (sw_if_index >= vec_len (pem->cp_by_sw_if_index))
++    return ~0;
++  return pem->cp_by_sw_if_index[sw_if_index];
++}
++
++/* whether sw_if_index is a control plane serving interfaces of its own */
++always_inline int
++pppoe_is_interface_cp (pppoe_main_t *pem, u32 sw_if_index)
++{
++  return sw_if_index < vec_len (pem->cp_n_interfaces) &&
++	 pem->cp_n_interfaces[sw_if_index] > 0;
++}
+ 
+ always_inline u64
+ pppoe_make_key (u8 * mac_address, u16 session_id)
+diff --git a/src/plugins/pppoe/pppoe_api.c b/src/plugins/pppoe/pppoe_api.c
+index 62dc7e5..4331d78 100644
+--- a/src/plugins/pppoe/pppoe_api.c
++++ b/src/plugins/pppoe/pppoe_api.c
+@@ -11,6 +11,7 @@
+ #include <vnet/feature/feature.h>
+ #include <vnet/fib/fib_table.h>
+ #include <vnet/ip/ip_types_api.h>
++#include <vnet/ethernet/ethernet_types_api.h>
+ #include <vppinfra/byte_order.h>
+ #include <vlibmemory/api.h>
+ 
+@@ -149,6 +150,50 @@ vl_api_pppoe_cp_set_uplink_t_handler (vl_api_pppoe_cp_set_uplink_t *mp)
+   REPLY_MACRO (VL_API_PPPOE_CP_SET_UPLINK_REPLY);
+ }
+ 
++static void
++vl_api_pppoe_cp_add_del_interface_t_handler (
++  vl_api_pppoe_cp_add_del_interface_t *mp)
++{
++  vl_api_pppoe_cp_add_del_interface_reply_t *rmp;
++  pppoe_main_t *pem = &pppoe_main;
++  mac_address_t mac;
++  int rv;
++
++  mac_address_decode (mp->cp_mac, &mac);
++  rv = pppoe_cp_add_del_interface (ntohl (mp->cp_sw_if_index),
++				   ntohl (mp->sw_if_index), &mac, mp->is_add);
++
++  REPLY_MACRO (VL_API_PPPOE_CP_ADD_DEL_INTERFACE_REPLY);
++}
++
++static void
++vl_api_pppoe_cp_interface_dump_t_handler (vl_api_pppoe_cp_interface_dump_t *mp)
++{
++  pppoe_main_t *pem = &pppoe_main;
++  vl_api_registration_t *reg;
++  vl_api_pppoe_cp_interface_details_t *rmp;
++  u32 i;
++
++  reg = vl_api_client_index_to_registration (mp->client_index);
++  if (!reg)
++    return;
++  vec_foreach_index (i, pem->cp_by_sw_if_index)
++    {
++      if (pem->cp_by_sw_if_index[i] == ~0)
++	continue;
++      rmp = vl_msg_api_alloc (sizeof (*rmp));
++      clib_memset (rmp, 0, sizeof (*rmp));
++      rmp->_vl_msg_id =
++	ntohs (VL_API_PPPOE_CP_INTERFACE_DETAILS + pem->msg_id_base);
++      rmp->context = mp->context;
++      rmp->cp_sw_if_index = htonl (pem->cp_by_sw_if_index[i]);
++      rmp->sw_if_index = htonl (i);
++      mac_address_encode (&pem->cp_macs[pem->cp_by_sw_if_index[i]],
++			  rmp->cp_mac);
++      vl_api_send_msg (reg, (u8 *) rmp);
++    }
++}
++
+ #include <pppoe/pppoe.api.c>
+ static clib_error_t *
+ pppoe_api_hookup (vlib_main_t * vm)
+diff --git a/src/plugins/pppoe/pppoe_cp.c b/src/plugins/pppoe/pppoe_cp.c
+index 94c449c..2d0d1b0 100644
+--- a/src/plugins/pppoe/pppoe_cp.c
++++ b/src/plugins/pppoe/pppoe_cp.c
+@@ -90,6 +90,155 @@ VLIB_CLI_COMMAND (create_pppoe_cp_cmd, static) = {
+   .function = pppoe_add_del_cp_command_fn,
+ };
+ 
++int
++pppoe_cp_add_del_interface (u32 cp_if_index, u32 sw_if_index,
++			    const mac_address_t *cp_mac, u8 is_add)
++{
++  pppoe_main_t *pem = &pppoe_main;
++  vnet_main_t *vnm = pem->vnet_main;
++  u32 cur;
++
++  if (!vnet_sw_interface_is_api_valid (vnm, cp_if_index) ||
++      !vnet_sw_interface_is_api_valid (vnm, sw_if_index) ||
++      cp_if_index == sw_if_index)
++    return VNET_API_ERROR_INVALID_SW_IF_INDEX;
++  /* the default control plane and the interfaces of a control plane are
++     not control planes of their own */
++  if (cp_if_index == pem->cp_if_index ||
++      pppoe_cp_of (pem, cp_if_index) != ~0 ||
++      pppoe_is_interface_cp (pem, sw_if_index) ||
++      sw_if_index == pem->cp_if_index)
++    return VNET_API_ERROR_INVALID_INTERFACE;
++
++  cur = pppoe_cp_of (pem, sw_if_index);
++  if (is_add)
++    {
++      if (cur != ~0 && cur != cp_if_index)
++	return VNET_API_ERROR_VALUE_EXIST;
++      vec_validate (pem->cp_macs, cp_if_index);
++      if (cp_mac && !mac_address_is_zero (cp_mac))
++	mac_address_copy (&pem->cp_macs[cp_if_index], cp_mac);
++      else
++	mac_address_from_bytes (
++	  &pem->cp_macs[cp_if_index],
++	  vnet_get_sup_hw_interface (vnm, cp_if_index)->hw_address);
++      if (cur == cp_if_index)
++	return 0;
++      vec_validate_init_empty (pem->cp_by_sw_if_index, sw_if_index, ~0);
++      vec_validate_init_empty (pem->cp_n_interfaces, cp_if_index, 0);
++      pem->cp_by_sw_if_index[sw_if_index] = cp_if_index;
++      if (pem->cp_n_interfaces[cp_if_index]++ == 0)
++	vnet_feature_enable_disable ("device-input", "pppoe-input",
++				     cp_if_index, 1, 0, 0);
++      return 0;
++    }
++
++  if (cur != cp_if_index)
++    return VNET_API_ERROR_NO_SUCH_ENTRY;
++  pem->cp_by_sw_if_index[sw_if_index] = ~0;
++  if (--pem->cp_n_interfaces[cp_if_index] == 0)
++    vnet_feature_enable_disable ("device-input", "pppoe-input", cp_if_index,
++				 0, 0, 0);
++  return 0;
++}
++
++/* Forget the control planes of a deleted interface, or of a deleted
++   control plane interface. */
++static clib_error_t *
++pppoe_cp_sw_interface_add_del (vnet_main_t *vnm, u32 sw_if_index, u32 is_add)
++{
++  pppoe_main_t *pem = &pppoe_main;
++  u32 i, cp;
++
++  if (is_add)
++    return 0;
++  cp = pppoe_cp_of (pem, sw_if_index);
++  if (cp != ~0)
++    pppoe_cp_add_del_interface (cp, sw_if_index, 0, 0);
++  if (pppoe_is_interface_cp (pem, sw_if_index))
++    {
++      vec_foreach_index (i, pem->cp_by_sw_if_index)
++	if (pem->cp_by_sw_if_index[i] == sw_if_index)
++	  pem->cp_by_sw_if_index[i] = ~0;
++      pem->cp_n_interfaces[sw_if_index] = 0;
++    }
++  if (pem->cp_uplink_if_index == sw_if_index)
++    pem->cp_uplink_if_index = ~0;
++  return 0;
++}
++
++VNET_SW_INTERFACE_ADD_DEL_FUNCTION (pppoe_cp_sw_interface_add_del);
++
++static clib_error_t *
++pppoe_cp_interface_command_fn (vlib_main_t *vm, unformat_input_t *input,
++			       vlib_cli_command_t *cmd)
++{
++  vnet_main_t *vnm = vnet_get_main ();
++  u32 cp = ~0, sw_if_index = ~0;
++  mac_address_t mac = ZERO_MAC_ADDRESS;
++  u8 is_add = 1;
++  int rv;
++
++  while (unformat_check_input (input) != UNFORMAT_END_OF_INPUT)
++    {
++      if (unformat (input, "del"))
++	is_add = 0;
++      else if (unformat (input, "mac %U", unformat_mac_address_t, &mac))
++	;
++      else if (cp == ~0 &&
++	       unformat (input, "%U", unformat_vnet_sw_interface, vnm, &cp))
++	;
++      else if (unformat (input, "%U", unformat_vnet_sw_interface, vnm,
++			 &sw_if_index))
++	;
++      else
++	return clib_error_return (0, "parse error: '%U'",
++				  format_unformat_error, input);
++    }
++  if (cp == ~0 || sw_if_index == ~0)
++    return clib_error_return (0, "control plane and interface required");
++  rv = pppoe_cp_add_del_interface (cp, sw_if_index, &mac, is_add);
++  if (rv)
++    return clib_error_return (0, "failed: %U", format_vnet_api_errno, rv);
++  return 0;
++}
++
++VLIB_CLI_COMMAND (set_pppoe_cp_interface_cmd, static) = {
++  .path = "set pppoe cp interface",
++  .short_help =
++    "set pppoe cp interface <control-plane> <interface> [mac <cp-mac>] [del]",
++  .function = pppoe_cp_interface_command_fn,
++};
++
++static clib_error_t *
++show_pppoe_cp_command_fn (vlib_main_t *vm, unformat_input_t *input,
++			  vlib_cli_command_t *cmd)
++{
++  pppoe_main_t *pem = &pppoe_main;
++  vnet_main_t *vnm = vnet_get_main ();
++  u32 i;
++
++  if (pem->cp_if_index != ~0)
++    vlib_cli_output (vm, "default control plane %U uplink %U",
++		     format_vnet_sw_if_index_name, vnm, pem->cp_if_index,
++		     format_vnet_sw_if_index_name, vnm,
++		     pem->cp_uplink_if_index);
++  vec_foreach_index (i, pem->cp_by_sw_if_index)
++    if (pem->cp_by_sw_if_index[i] != ~0)
++      vlib_cli_output (vm, "%U served by control plane %U (%U)",
++		       format_vnet_sw_if_index_name, vnm, i,
++		       format_vnet_sw_if_index_name, vnm,
++		       pem->cp_by_sw_if_index[i], format_mac_address_t,
++		       &pem->cp_macs[pem->cp_by_sw_if_index[i]]);
++  return 0;
++}
++
++VLIB_CLI_COMMAND (show_pppoe_cp_cmd, static) = {
++  .path = "show pppoe control-plane",
++  .short_help = "show pppoe control-plane",
++  .function = show_pppoe_cp_command_fn,
++};
++
+ int
+ pppoe_set_cp_uplink (u32 uplink_if_index, u8 is_add)
+ {
+diff --git a/src/plugins/pppoe/pppoe_cp_node.c b/src/plugins/pppoe/pppoe_cp_node.c
+index a09e9c6..d792783 100644
+--- a/src/plugins/pppoe/pppoe_cp_node.c
++++ b/src/plugins/pppoe/pppoe_cp_node.c
+@@ -95,7 +95,7 @@ VLIB_NODE_FN (pppoe_cp_dispatch_node) (vlib_main_t * vm,
+ 	  u32 bucket0;
+ 	  u32 next0;
+           u32 error0 = 0;
+-	  u32 rx_sw_if_index0=~0, tx_sw_if_index0=~0, len0;
++	  u32 rx_sw_if_index0=~0, tx_sw_if_index0=~0, cp0 = ~0, len0;
+ 	  vnet_hw_interface_t *hi;
+ 	  vnet_sw_interface_t *si;
+ 
+@@ -121,7 +121,8 @@ VLIB_NODE_FN (pppoe_cp_dispatch_node) (vlib_main_t * vm,
+           vlib_buffer_reset(b0);
+           h0 = vlib_buffer_get_current (b0);
+ 
+-          if(rx_sw_if_index0 == pem->cp_if_index)
++          if(rx_sw_if_index0 == pem->cp_if_index ||
++             pppoe_is_interface_cp (pem, rx_sw_if_index0))
+             {
+     	      pppoe_lookup_1 (&pem->link_table, &cached_key, &cached_result,
+     			      h0->dst_address, 0,
+@@ -130,7 +131,7 @@ VLIB_NODE_FN (pppoe_cp_dispatch_node) (vlib_main_t * vm,
+ 
+               /* A destination not learned yet (a client's PADI broadcast)
+                  leaves through the configured uplink. */
+-              if (tx_sw_if_index0 == ~0)
++              if (tx_sw_if_index0 == ~0 && rx_sw_if_index0 == pem->cp_if_index)
+                 tx_sw_if_index0 = pem->cp_uplink_if_index;
+ 
+               if (PREDICT_FALSE (tx_sw_if_index0 == ~0))
+@@ -140,6 +141,18 @@ VLIB_NODE_FN (pppoe_cp_dispatch_node) (vlib_main_t * vm,
+     	          goto trace00;
+     	        }
+ 
++              /* A control plane talks only to the interfaces it serves: an
++                 interface's own control plane to the interfaces mapped to it,
++                 the default one to the others. */
++              if (PREDICT_FALSE (pppoe_cp_of (pem, tx_sw_if_index0) !=
++                                 (rx_sw_if_index0 == pem->cp_if_index ?
++                                  ~0 : rx_sw_if_index0)))
++    	        {
++    	          error0 = PPPOE_ERROR_NOT_SERVED;
++    	          next0 = PPPOE_INPUT_NEXT_DROP;
++    	          goto trace00;
++    	        }
++
+               next0 = PPPOE_CP_NEXT_INTERFACE;
+               vnet_buffer(b0)->sw_if_index[VLIB_TX] = tx_sw_if_index0;
+ 
+@@ -166,9 +179,10 @@ VLIB_NODE_FN (pppoe_cp_dispatch_node) (vlib_main_t * vm,
+               hi = vnet_get_hw_interface (vnm, si->hw_if_index);
+               clib_memcpy_fast (vlib_buffer_get_current (b0)+6, hi->hw_address, 6);
+             }
+-          else if (PREDICT_FALSE (pem->cp_if_index == ~0 ||
+-                                  (pem->cp_uplink_if_index != ~0 &&
+-                                   rx_sw_if_index0 != pem->cp_uplink_if_index)))
++          else if (PREDICT_FALSE ((cp0 = pppoe_cp_of (pem, rx_sw_if_index0)) == ~0 &&
++                                  (pem->cp_if_index == ~0 ||
++                                   (pem->cp_uplink_if_index != ~0 &&
++                                    rx_sw_if_index0 != pem->cp_uplink_if_index))))
+             {
+               /* No control plane, or a client's control plane, which
+                  talks only to the access concentrator on its uplink. */
+@@ -198,8 +212,18 @@ VLIB_NODE_FN (pppoe_cp_dispatch_node) (vlib_main_t * vm,
+ 				   &key0, &cached_key,
+     			           &bucket0, &result0);
+ 
++              if (cp0 == ~0)
++                cp0 = pem->cp_if_index;
++              else if (!ethernet_address_cast (h0->dst_address))
++                {
++                  /* An interface's own control plane serves several
++                     interfaces with one MAC address: unicast frames are
++                     addressed to it. */
++                  mac_address_to_bytes (&pem->cp_macs[cp0], h0->dst_address);
++                }
++
+               next0 = PPPOE_CP_NEXT_INTERFACE;
+-              vnet_buffer(b0)->sw_if_index[VLIB_TX] = pem->cp_if_index;
++              vnet_buffer(b0)->sw_if_index[VLIB_TX] = cp0;
+             }
+ 
+ 	  len0 = vlib_buffer_length_in_chain (vm, b0);
+diff --git a/src/plugins/pppoe/pppoe_error.def b/src/plugins/pppoe/pppoe_error.def
+index 6a082bb..1f4c45c 100644
+--- a/src/plugins/pppoe/pppoe_error.def
++++ b/src/plugins/pppoe/pppoe_error.def
+@@ -17,3 +17,4 @@ pppoe_error (CONTROL_PLANE, "control plane packet")
+ pppoe_error (NO_SUCH_SESSION, "no such sessions")
+ pppoe_error (BAD_VER_TYPE, "bad version and type in pppoe header")
+ pppoe_error (NO_CONTROL_PLANE, "no control plane for this interface")
++pppoe_error (NOT_SERVED, "destination not served by this control plane")
+diff --git a/src/plugins/pppoe/pppoe_test.c b/src/plugins/pppoe/pppoe_test.c
+index 1daed04..440436b 100644
+--- a/src/plugins/pppoe/pppoe_test.c
++++ b/src/plugins/pppoe/pppoe_test.c
+@@ -298,4 +298,55 @@ api_pppoe_cp_set_uplink (vat_main_t *vam)
+   return ret;
+ }
+ 
++static int
++api_pppoe_cp_add_del_interface (vat_main_t *vam)
++{
++  unformat_input_t *line_input = vam->input;
++  vl_api_pppoe_cp_add_del_interface_t *mp;
++  u8 is_add = 1;
++  u32 cp = ~0, sw_if_index = ~0;
++  int ret;
++
++  while (unformat_check_input (line_input) != UNFORMAT_END_OF_INPUT)
++    {
++      if (unformat (line_input, "del"))
++	is_add = 0;
++      else if (unformat (line_input, "cp %d", &cp))
++	;
++      else if (unformat (line_input, "sw_if_index %d", &sw_if_index))
++	;
++      else
++	break;
++    }
++
++  M (PPPOE_CP_ADD_DEL_INTERFACE, mp);
++  mp->is_add = is_add;
++  mp->cp_sw_if_index = htonl (cp);
++  mp->sw_if_index = htonl (sw_if_index);
++  S (mp);
++  W (ret);
++  return ret;
++}
++
++static void
++vl_api_pppoe_cp_interface_details_t_handler (
++  vl_api_pppoe_cp_interface_details_t *mp)
++{
++  vat_main_t *vam = &vat_main;
++  print (vam->ofp, "%u served by control plane %u", ntohl (mp->sw_if_index),
++	 ntohl (mp->cp_sw_if_index));
++}
++
++static int
++api_pppoe_cp_interface_dump (vat_main_t *vam)
++{
++  vl_api_pppoe_cp_interface_dump_t *mp;
++  int ret;
++
++  M (PPPOE_CP_INTERFACE_DUMP, mp);
++  S (mp);
++  W (ret);
++  return ret;
++}
++
+ #include <pppoe/pppoe.api_test.c>
+-- 
+2.43.0
+

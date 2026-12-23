@@ -9,6 +9,7 @@ disable unbound-resolvconf.service
 disable frr.service
 disable strongswan.service
 disable gencore-pppoe.service
+disable gencore-pppoe-server.service
 disable snmpd.service
 # First boot enables it when the hardware plan or the answers ask for a local one (ADR-0087).
 disable clickhouse-server.service

@@ -61,6 +61,9 @@ const (
 	// KindPPPoE is the session interface of a PPPoE client (DP-13, ADR-0051); Parent is the
 	// interface the session runs over. It exists while pppd holds a session.
 	KindPPPoE Kind = "pppoe"
+	// KindLoopback is a loopback: the PPPoE server's anchor (ADR-0092 §4), which holds the
+	// server's address and a linux-cp TUN pair; its sessions are unnumbered to it.
+	KindLoopback Kind = "loopback"
 )
 
 // Interface is the desired or observed state of one owned VPP interface.
@@ -122,6 +125,9 @@ type Interface struct {
 	PPPoEID uint16
 	PeerMAC string
 	Peer    netip.Addr
+	// Punt sends IPv4 traffic for the appliance that arrives here to the linux-cp host side of
+	// the named interface (PPPoE server sessions, which have no pair of their own, ADR-0092 §4).
+	Punt string
 }
 
 // identity is what cannot change in place; a difference means delete and re-create.
@@ -304,6 +310,8 @@ type State struct {
 	AppPolicy map[AppPolicyKey][]AppSegment
 	// PPPoE is the PPPoE control plane (ADR-0051); nil: none.
 	PPPoE *PPPoEControl
+	// PPPoEServer is the PPPoE server's control plane (ADR-0092); nil: none.
+	PPPoEServer *PPPoEServerControl
 	// Down are configured interfaces that have no VPP interface now: a PPPoE interface without
 	// a session. Compile-only: what refers to them is skipped rather than refused, since the
 	// session can come at any time.
@@ -629,6 +637,11 @@ func (s *State) Clone() *State {
 	if s.PPPoE != nil {
 		p := *s.PPPoE
 		c.PPPoE = &p
+	}
+	if s.PPPoEServer != nil {
+		p := *s.PPPoEServer
+		p.Interfaces = slices.Clone(p.Interfaces)
+		c.PPPoEServer = &p
 	}
 	for k := range s.Down {
 		c.Down[k] = true

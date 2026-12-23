@@ -86,6 +86,10 @@ const (
 	OpDelTable          OpKind = "del-table"
 	OpAddPPPoECP        OpKind = "add-pppoe-control"
 	OpDelPPPoECP        OpKind = "del-pppoe-control"
+	OpAddPPPoESrvCP     OpKind = "add-pppoe-server-control"
+	OpDelPPPoESrvCP     OpKind = "del-pppoe-server-control"
+	OpSetPPPoESrvCP     OpKind = "set-pppoe-server-interfaces"
+	OpSetPunt           OpKind = "set-punt-redirect"
 )
 
 // Op is one change. Interface holds the full desired (or, for deletes, observed) interface.
@@ -145,6 +149,9 @@ type Op struct {
 	LLDPPort LLDPPort
 	// IKE is the legacy profile of OpDelIKE.
 	IKE IKEProfile
+	// PPPoEServer is the server control plane of OpAddPPPoESrvCP, OpSetPPPoESrvCP (its new
+	// interfaces) and OpDelPPPoESrvCP.
+	PPPoEServer PPPoEServerControl
 	// PPPoE is the control plane of OpAddPPPoECP and OpDelPPPoECP.
 	PPPoE PPPoEControl
 	// ShaperKey and Shaper are the direction and rate of OpSetShaper and OpDelShaper (ADR-0059).
@@ -255,6 +262,10 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s", o.Kind, o.NAT)
 	case OpEnableNAT, OpAddExport, OpDelExport:
 		return string(o.Kind)
+	case OpAddPPPoESrvCP, OpSetPPPoESrvCP, OpDelPPPoESrvCP:
+		return fmt.Sprintf("%s on %s", o.Kind, strings.Join(o.PPPoEServer.Interfaces, ","))
+	case OpSetPunt:
+		return fmt.Sprintf("%s %s via %q", o.Kind, o.Interface.Name, o.Interface.Punt)
 	case OpAddPPPoECP, OpDelPPPoECP:
 		return fmt.Sprintf("%s uplink %s", o.Kind, o.PPPoE.Source)
 	case OpNATLogging, OpNATForward:
@@ -403,7 +414,7 @@ func Diff(cur, want *State) []Op {
 	for changed := true; changed; {
 		changed = false
 		for n, c := range cur.Interfaces {
-			if (c.Kind != KindVLAN && c.Kind != KindPPPoE) || recreate[n] {
+			if (c.Kind != KindVLAN && c.Kind != KindPPPoE) || c.Parent == "" || recreate[n] {
 				continue
 			}
 			if _, keep := want.Interfaces[c.Parent]; !keep || recreate[c.Parent] {
@@ -604,6 +615,12 @@ func Diff(cur, want *State) []Op {
 	if cpChanged {
 		add(Op{Kind: OpDelPPPoECP, PPPoE: *cur.PPPoE})
 	}
+	// 3c. The PPPoE server's control plane when the server goes. An interface it serves may go
+	// on its own: the plugin forgets its mapping, and 7c sets the list again.
+	srvGone := cur.PPPoEServer != nil && want.PPPoEServer == nil
+	if srvGone {
+		add(Op{Kind: OpDelPPPoESrvCP, PPPoEServer: *cur.PPPoEServer})
+	}
 	// 4. Interfaces, children first; their ACLs are unbound first.
 	for k := len(curOrder) - 1; k >= 0; k-- {
 		if n := curOrder[k]; gone(n) {
@@ -659,6 +676,16 @@ func Diff(cur, want *State) []Op {
 	if want.PPPoE != nil && (cur.PPPoE == nil || cpChanged) {
 		add(Op{Kind: OpAddPPPoECP, PPPoE: *want.PPPoE})
 	}
+	// 7c. The PPPoE server's control plane once its interfaces exist; a changed list is set in
+	// place, so sessions on the interfaces that stay keep running.
+	if w := want.PPPoEServer; w != nil {
+		switch {
+		case cur.PPPoEServer == nil:
+			add(Op{Kind: OpAddPPPoESrvCP, PPPoEServer: *w})
+		case !slices.Equal(cur.PPPoEServer.Interfaces, w.Interfaces):
+			add(Op{Kind: OpSetPPPoESrvCP, PPPoEServer: *w})
+		}
+	}
 	// 8. linux-cp pairs, before addresses: linux-cp copies to the host only the addresses added
 	// after the pair exists, and FRR, Kea and Unbound need them there.
 	for _, n := range wantOrder {
@@ -688,6 +715,15 @@ func Diff(cur, want *State) []Op {
 		c, exists := cur.Interfaces[n]
 		if w.Unnumbered != "" && (!exists || recreate[n] || c.Unnumbered != w.Unnumbered || recreate[w.Unnumbered]) {
 			add(Op{Kind: OpUnnumbered, Interface: w})
+		}
+	}
+	// 9-punt. Traffic for the appliance arriving on a PPPoE server session goes to the anchor's
+	// host side, once the anchor's pair exists (ADR-0092 §4).
+	for _, n := range wantOrder {
+		w := want.Interfaces[n]
+		c, exists := cur.Interfaces[n]
+		if w.Punt != "" && (!exists || recreate[n] || c.Punt != w.Punt || recreate[w.Punt]) {
+			add(Op{Kind: OpSetPunt, Interface: w})
 		}
 	}
 	// 9-ipv6. IPv6 from the ISP and delegated prefixes (ADR-0079).

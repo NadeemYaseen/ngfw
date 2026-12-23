@@ -34,7 +34,7 @@ echo "building the web UI and the agent"
 (cd "$repo" && go run ./tools/notices -out "$b/THIRD-PARTY-NOTICES.txt")
 cp "$repo"/central/migrations/clickhouse/*.sql "$b"/clickhouse/schema/
 cp "$repo"/tools/install/install.sh "$repo"/tools/install/install.conf.example "$b"/
-cp "$repo"/engines/pppoe/pppoe-hook "$b"/
+cp "$repo"/engines/pppoe/pppoe-hook "$repo"/engines/pppoe/pppoe-server-hook "$repo"/engines/pppoe/radius-dictionary "$b"/
 cp "$repo"/engines/strongswan/gencore.conf "$b"/strongswan-gencore.conf
 cp "$repo"/tools/install/gencore-rollback "$repo"/tools/install/gencore-upgrade "$b"/
 cp "$repo"/os/release/release-signers "$b"/release-signers

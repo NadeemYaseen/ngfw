@@ -115,6 +115,8 @@ type Options struct {
 	Routing func(ctx context.Context) (*routestate.Status, error)
 	// PPPoE reports the PPPoE WAN client (ADR-0051); nil: unavailable.
 	PPPoE func() PPPoEStatus
+	// PPPoEServer is the PPPoE server's live side (ADR-0092); nil: unavailable.
+	PPPoEServer PPPoEServerControl
 	// WANLinks reports the multi-WAN links (ADR-0073); nil: unavailable.
 	WANLinks func() WANLinksStatus
 	// IPsec manages strongSwan's remote-access CA and clients (ADR-0077); nil: unavailable.

@@ -79,6 +79,8 @@ type CompileOptions struct {
 	Feed func(name string) []netip.Prefix
 	// PPPoE returns the session pppd holds for a PPPoE interface (ADR-0051); nil: none.
 	PPPoE func(name string) (PPPoESession, bool)
+	// PPPoEServer returns the PPPoE server's live sessions (ADR-0092); nil: none.
+	PPPoEServer func() []PPPoEServerSession
 	// Logins returns the logged-in addresses and their users (ADR-0050), for per-user
 	// bandwidth limits (ADR-0057); nil: nobody is logged in.
 	Logins func() map[netip.Addr]string
@@ -195,6 +197,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	}
 	probs = append(probs, compileBridges(cfg, st, base)...)
 	probs = append(probs, compilePPPoE(cfg, st, o.PPPoE)...)
+	probs = append(probs, compilePPPoEServer(cfg, st)...)
 	probs = append(probs, compileWireGuard(cfg, st, secret)...)
 	probs = append(probs, compileIPsec(cfg, st, secret)...)
 	for n, i := range st.Interfaces {
@@ -278,6 +281,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	compileBypass(cfg, st)
 	probs = append(probs, compileShapers(cfg, st)...)
 	probs = append(probs, priorityWarnings(cfg, st)...)
+	compilePPPoEServerSessions(cfg, st, o.PPPoEServer)
 	return st, probs
 }
 

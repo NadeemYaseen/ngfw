@@ -3522,6 +3522,88 @@
         "x-gencore-permission": "config:read"
       }
     },
+    "/api/v1/network/pppoe-server": {
+      "get": {
+        "operationId": "network.pppoe_server",
+        "summary": "Live sessions of the PPPoE server: user, client MAC, address and profile",
+        "tags": [
+          "network"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PPPoEServerStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
+    "/api/v1/network/pppoe-server/sessions/{interface}/disconnect": {
+      "post": {
+        "operationId": "network.pppoe_server_disconnect",
+        "summary": "End a PPPoE server session (the user may dial in again; disable the user to keep them out)",
+        "tags": [
+          "network"
+        ],
+        "parameters": [
+          {
+            "description": "The session's ppp interface, as the sessions list gives it",
+            "in": "path",
+            "name": "interface",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/network/shapers": {
       "get": {
         "operationId": "network.shapers",
@@ -9820,6 +9902,10 @@
             "type": "array",
             "description": "PPPoE client interfaces: the appliance dials an ISP (DP-13, ADR-0051); at most one"
           },
+          "pppoe_server": {
+            "$ref": "#/components/schemas/PPPoEServer",
+            "description": "PPPoE server: clients on LAN interfaces dial in with network users (DP-17, ADR-0092)"
+          },
           "shapers": {
             "items": {
               "$ref": "#/components/schemas/Shaper"
@@ -9917,6 +10003,14 @@
           },
           "description": {
             "type": "string"
+          },
+          "pppoe_profile": {
+            "type": "string",
+            "description": "PPPoE server profile; default the server's default profile"
+          },
+          "pppoe_address": {
+            "type": "string",
+            "description": "Static IPv4 address of the user's PPPoE session"
           }
         },
         "additionalProperties": false,
@@ -10261,6 +10355,176 @@
           },
           "error": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "PPPoEProfile": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          },
+          "pool": {
+            "type": "string",
+            "description": "IPv4 prefix the sessions' addresses come from"
+          },
+          "dns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "description": "DNS servers for clients; default the server's address"
+          },
+          "download_kbps": {
+            "type": "integer",
+            "description": "Download limit per session in kbit/s; 0: none"
+          },
+          "upload_kbps": {
+            "type": "integer",
+            "description": "Upload limit per session in kbit/s; 0: none"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "pool"
+        ]
+      },
+      "PPPoEServer": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Interface name of the server's sessions: zones name it"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "interfaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Interfaces and VLANs clients dial in on"
+          },
+          "address": {
+            "type": "string",
+            "description": "The appliance's IPv4 address on the sessions"
+          },
+          "service_name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{0,64}$",
+            "description": "Service name offered; empty: answer any"
+          },
+          "ac_name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{0,64}$"
+          },
+          "auth": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Authentication methods: pap, chap, mschapv2; default chap and mschapv2"
+          },
+          "mtu": {
+            "type": "integer",
+            "maximum": 1492,
+            "minimum": 1280,
+            "description": "Session MTU; default 1492"
+          },
+          "max_sessions": {
+            "type": "integer",
+            "maximum": 8000,
+            "minimum": 1,
+            "description": "Concurrent sessions; default 1000"
+          },
+          "directory_groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Network user groups admitted (* = all network users)"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/PPPoEProfile"
+            },
+            "type": "array",
+            "minItems": 1
+          },
+          "default_profile": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "interfaces",
+          "address",
+          "directory_groups",
+          "profiles",
+          "default_profile"
+        ]
+      },
+      "PPPoEServerSession": {
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "integer"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "PPPoEServerStatus": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "disabled",
+              "off"
+            ]
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/PPPoEServerSession"
+            },
+            "type": "array"
+          },
+          "errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "additionalProperties": false,

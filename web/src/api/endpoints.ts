@@ -292,6 +292,10 @@ export const secrets = {
     api<void>(`${base}/vpn/ipsec/clients/${encodeURIComponent(user)}/disconnect`, {
       method: 'POST',
     }),
+  pppoeServerDisconnect: (iface: string) =>
+    api<void>(`${base}/network/pppoe-server/sessions/${encodeURIComponent(iface)}/disconnect`, {
+      method: 'POST',
+    }),
   wireguardKeyPair: () =>
     api<{ private_key: string; public_key: string; preshared_key: string }>(
       `${base}/vpn/wireguard/keypair`,

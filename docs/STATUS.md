@@ -227,6 +227,39 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-23 (evening) — DP-17 PPPoE server built (Claude)
+
+- **ADR-0092 (with an as-built addendum):** subscribers dial in over PPPoE.
+  - VPP patch 0009 adds a pppoe control plane per interface: pppoe-server's tap serves the
+    chosen ports, and the WAN client keeps the default control plane.
+  - The server has an anchor: a loopback with a linux-cp TUN pair that holds the server's
+    address, with the pools routed to it. Sessions are unnumbered to the anchor, bound to its
+    ACLs, and carry its zone, DPI, flows, IPS and app policy. Traffic for the appliance is punted
+    to the anchor's host side.
+  - The agent is the RADIUS server for pppd (`agent/internal/pppoesrv`): PAP, CHAP and
+    MS-CHAPv2 (RFC 2759 vectors), sticky and static addresses. Revocation (user disabled,
+    expired or deleted, password changed) and "newest session wins" end sessions within 2 s.
+    Logins go into the login table as source `pppoe`.
+  - The `pppoe-server` engine and the `gencore-pppoe-server` unit are added, with the hooks and
+    the RADIUS dictionary in the bundle and image. rp-pppoe is now shipped as a separate
+    process (license register updated).
+  - Profile rates become per-client queues over the pools.
+  - API: `GET /network/pppoe-server` and the session disconnect. UI: a PPPoE server card on
+    Network › Interfaces with profiles and sessions, plus the PPPoE profile and static address
+    in the network user dialog.
+- **Tests:**
+  - `TestLivePPPoEServer` passes on the dev VPP, with the patched pppoe plugin as an override.
+  - `TestLivePPPoE` and `TestLiveFirewall` still pass beside it.
+  - Go unit tests, lint and vitest pass (179 tests).
+- **Found while testing:**
+  - The RADIUS secret must be the hex text that pppd reads; replies were refused.
+  - The appliance needs the pools in the namespace kernel; the DP-14 mirror covers this.
+- **Dev VPP:** an interrupted test run left a stale address in VPP. The dev VPP was restarted.
+- **Next:**
+  - The dataplane CI must build patch 0009 (and gdpi 0.12.0).
+  - Lab check of DP-17 with Windows and MikroTik clients and the rate.
+  - Then DP-21 ISP management, on DP-17.
+
 ### 2026-12-23 (later) — OS-04 ISO installer, ClickHouse in the image, ENG-05 threat feeds (Claude)
 
 - **Commits before this entry** (none pushed yet):

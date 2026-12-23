@@ -25,10 +25,12 @@ var (
 	feedNameRe  = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 	rePPPoEName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,11}$`)
 	// rePPPoEText is what pppd's option files can carry in a quoted word.
-	rePPPoEText  = regexp.MustCompile(`^[^"\\\x00-\x1f\x7f]{0,128}$`)
-	reName       = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
-	reWANName    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,31}$`)
-	reDottedQuad = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
+	rePPPoEText = regexp.MustCompile(`^[^"\\\x00-\x1f\x7f]{0,128}$`)
+	// rePPPoEServerWord is a PPPoE server's service or access concentrator name.
+	rePPPoEServerWord = regexp.MustCompile(`^[A-Za-z0-9._-]{0,64}$`)
+	reName            = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
+	reWANName         = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,31}$`)
+	reDottedQuad      = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
 )
 
 // l3iface is any interface kind that can carry addresses.
@@ -188,6 +190,176 @@ func (v *validator) directory() {
 			}
 		}
 	}
+}
+
+// pppoeServer checks network.pppoe_server and the users' PPPoE fields (DP-17, ADR-0092).
+func (v *validator) pppoeServer() {
+	s := v.c.Network.PPPoEServer
+	var users []NetworkUser
+	if v.c.Identity != nil {
+		users = v.c.Identity.Users
+	}
+	if s == nil {
+		for i, u := range users {
+			if u.PPPoEProfile != "" || u.PPPoEAddress != "" {
+				v.err(ptr("identity", "users", i, "pppoe_profile"), "identity.user_no_pppoe_server", "user %s has PPPoE settings but no PPPoE server is configured", u.Name)
+			}
+		}
+		return
+	}
+	p := ptr("network", "pppoe_server")
+	if !rePPPoEName.MatchString(s.Name) {
+		v.err(p+"/name", "net.pppoe_name", "PPPoE server name %q is invalid (a letter, then up to 11 letters, digits, _ or -)", s.Name)
+	}
+	local, err := netip.ParseAddr(s.Address)
+	if err != nil || !local.Is4() {
+		v.err(p+"/address", "net.pppoe_server_address", "%q is not an IPv4 address", s.Address)
+	}
+	if s.MTU != 0 && (s.MTU < 1280 || s.MTU > PPPoEMTU) {
+		v.err(p+"/mtu", "net.pppoe_mtu", "PPPoE MTU %d out of range 1280..%d", s.MTU, PPPoEMTU)
+	}
+	if s.MaxSessions < 0 || s.MaxSessions > 8000 {
+		v.err(p+"/max_sessions", "net.pppoe_server_sessions", "max_sessions is 1..8000")
+	}
+	// pppoe-server takes them as command-line words.
+	for _, f := range []struct{ field, val string }{{"service_name", s.ServiceName}, {"ac_name", s.ACName}} {
+		if !rePPPoEServerWord.MatchString(f.val) {
+			v.err(p+"/"+f.field, "net.pppoe_text", "%s is at most 64 letters, digits, '.', '_' or '-'", f.field)
+		}
+	}
+	for k, a := range s.Auth {
+		switch a {
+		case PPPoEAuthPAP, PPPoEAuthCHAP, PPPoEAuthMSCHAPv2:
+		default:
+			v.err(p+ptr("auth", k), "net.pppoe_auth", "authentication must be pap, chap or mschapv2, not %q", a)
+		}
+	}
+	client := map[string]bool{}
+	for _, c := range v.c.Network.PPPoE {
+		client[c.Source] = true
+	}
+	seen := map[string]bool{}
+	for k, n := range s.Interfaces {
+		ip := p + ptr("interfaces", k)
+		it, ok := v.ifaces[n]
+		switch {
+		case !ok:
+			v.err(ip, "net.pppoe_server_if", "interface %q does not exist", n)
+		case it.kind != "interface" && it.kind != "vlan" && it.kind != "bond":
+			v.err(ip, "net.pppoe_server_if", "%q is a %s; the server runs on interfaces, VLANs and bonds", n, it.kind)
+		case v.members[n] != "":
+			v.err(ip, "net.pppoe_server_if", "%q is a member of %s", n, v.members[n])
+		case it.ip.Management:
+			v.err(ip, "net.pppoe_server_if", "%q is a management interface", n)
+		case client[n]:
+			v.err(ip, "net.pppoe_server_if", "%q carries the PPPoE client", n)
+		case seen[n]:
+			v.err(ip, "net.pppoe_server_if", "%q is listed twice", n)
+		}
+		seen[n] = true
+	}
+	if len(s.DirectoryGroups) == 0 {
+		v.err(p+"/directory_groups", "net.pppoe_server_groups", "admit at least one network user group (* = all)")
+	}
+	v.directoryGroups(p, s.DirectoryGroups)
+	if len(s.Profiles) == 0 {
+		v.err(p+"/profiles", "net.pppoe_profiles", "add at least one profile")
+	}
+	pools := map[string]netip.Prefix{}
+	for k, pr := range s.Profiles {
+		pp := p + ptr("profiles", k)
+		if !reNetGroup.MatchString(pr.Name) {
+			v.err(pp+"/name", "net.pppoe_profile_name", "invalid profile name %q", pr.Name)
+		}
+		if _, dup := pools[pr.Name]; dup {
+			v.err(pp+"/name", "net.pppoe_profile_duplicate", "profile %q is defined twice", pr.Name)
+		}
+		pool, err := netip.ParsePrefix(pr.Pool)
+		switch {
+		case err != nil || !pool.Addr().Is4():
+			v.err(pp+"/pool", "net.pppoe_pool", "%q is not an IPv4 prefix", pr.Pool)
+			continue
+		case pool.Bits() < 16 || pool.Bits() > 30:
+			v.err(pp+"/pool", "net.pppoe_pool", "a pool is a /16 to /30")
+			continue
+		}
+		pool = pool.Masked()
+		pools[pr.Name] = pool
+		if local.IsValid() && pool.Contains(local) {
+			v.err(pp+"/pool", "net.pppoe_pool", "the pool %s holds the server's address %s", pool, local)
+		}
+		for name, other := range pools {
+			if name != pr.Name && other.Overlaps(pool) {
+				v.err(pp+"/pool", "net.pppoe_pool_overlap", "the pool %s overlaps profile %s's %s", pool, name, other)
+			}
+		}
+		for name, i := range v.ifaces {
+			if i.ip == nil || name == s.Name {
+				continue
+			}
+			for _, a := range i.ip.Addresses {
+				if q, err := netip.ParsePrefix(a); err == nil && q.Masked().Overlaps(pool) {
+					v.err(pp+"/pool", "net.pppoe_pool_overlap", "the pool %s overlaps %s on %s", pool, q.Masked(), name)
+				}
+			}
+		}
+		for j, d := range pr.DNS {
+			if a, err := netip.ParseAddr(d); err != nil || !a.Is4() {
+				v.err(pp+ptr("dns", j), "net.pppoe_dns", "%q is not an IPv4 address", d)
+			}
+		}
+		if len(pr.DNS) > 2 {
+			v.err(pp+"/dns", "net.pppoe_dns", "at most 2 DNS servers")
+		}
+	}
+	if _, ok := pools[s.DefaultProfile]; !ok {
+		v.err(p+"/default_profile", "net.pppoe_default_profile", "profile %q is not defined", s.DefaultProfile)
+	}
+	statics := map[netip.Addr]string{}
+	for i, u := range users {
+		up := ptr("identity", "users", i)
+		profile := s.DefaultProfile
+		if u.PPPoEProfile != "" {
+			profile = u.PPPoEProfile
+			if _, ok := pools[profile]; !ok {
+				v.err(up+"/pppoe_profile", "identity.user_pppoe_profile", "user %s: PPPoE profile %q is not defined", u.Name, profile)
+				continue
+			}
+		}
+		if u.PPPoEAddress == "" {
+			continue
+		}
+		a, err := netip.ParseAddr(u.PPPoEAddress)
+		if err != nil || !a.Is4() {
+			v.err(up+"/pppoe_address", "identity.user_pppoe_address", "user %s: %q is not an IPv4 address", u.Name, u.PPPoEAddress)
+			continue
+		}
+		if pool, ok := pools[profile]; ok && !PoolUsable(pool, a) {
+			v.err(up+"/pppoe_address", "identity.user_pppoe_address", "user %s: %s is not a usable address of profile %s's pool %s", u.Name, a, profile, pool)
+		}
+		if other, dup := statics[a]; dup {
+			v.err(up+"/pppoe_address", "identity.user_pppoe_address", "user %s: %s is already %s's address", u.Name, a, other)
+		}
+		statics[a] = u.Name
+	}
+}
+
+// PoolUsable says whether a is an address a PPPoE pool gives out: inside the pool, not its
+// network or broadcast address (clients mistake them).
+func PoolUsable(pool netip.Prefix, a netip.Addr) bool {
+	pool = pool.Masked()
+	if !pool.Contains(a) || a == pool.Addr() {
+		return false
+	}
+	return a != lastAddr(pool)
+}
+
+// lastAddr is the highest address of an IPv4 prefix.
+func lastAddr(p netip.Prefix) netip.Addr {
+	b := p.Masked().Addr().As4()
+	n := uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
+	n |= ^uint32(0) >> p.Bits()
+	return netip.AddrFrom4([4]byte{byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)})
 }
 
 // directoryGroups checks a consumer's directory_groups (ADR-0091): "*" or groups that exist.
@@ -398,6 +570,14 @@ func (v *validator) collectTunnels() {
 	}
 	if ra := v.c.VPN.IPsecRemoteAccess; ra != nil && strings.HasPrefix(ra.Interface, "ipsec") {
 		v.addIface("IPsec remote-access interface", ptr("vpn", "ipsec_remote_access"), ra.Interface, &IPConfig{Disabled: ra.Disabled})
+	}
+	// The PPPoE server's sessions: zones and rules name the server (ADR-0092 §4).
+	if s := v.c.Network.PPPoEServer; s != nil {
+		var addrs []string
+		if a, err := netip.ParseAddr(s.Address); err == nil && a.Is4() {
+			addrs = []string{netip.PrefixFrom(a, 32).String()}
+		}
+		v.addIface("PPPoE server", ptr("network", "pppoe_server"), s.Name, &IPConfig{Addresses: addrs, Disabled: s.Disabled, MTU: s.SessionMTU()})
 	}
 }
 
@@ -1612,6 +1792,7 @@ func (v *validator) vpn() {
 		}
 	}
 	v.remoteAccess()
+	v.pppoeServer()
 	ports := map[int]int{}
 	for i, w := range v.c.VPN.WireGuard {
 		p := ptr("vpn", "wireguard", i)

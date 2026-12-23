@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **PPPoE server** (Network › Interfaces, guide 6.1): subscribers on LAN ports or VLANs dial in
+  over PPPoE with a network user's name and password (CHAP, MS-CHAPv2 or PAP) and get an address
+  from their profile's pool, with the profile's DNS servers and rate limits. Users keep their
+  address between sessions or have a static one. Active sessions can be disconnected; disabling
+  or expiring a user ends their session within seconds.
 - **Web categories** (Policy › Objects, guide 7.2): block or allow sites by category, such as
   gambling, adult, social networks or VPN services: 59 categories from the Université Toulouse
   Capitole lists, kept current daily. Sites are recognised by the name the browser connects to

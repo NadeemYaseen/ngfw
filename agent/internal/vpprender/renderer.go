@@ -74,6 +74,12 @@ type Options struct {
 	Users func(names []string) []netip.Addr
 	// PPPoE returns the session of a PPPoE interface (ADR-0051); nil: no sessions.
 	PPPoE func(name string) (PPPoESession, bool)
+	// PPPoEServer returns the PPPoE server's live sessions (ADR-0092); nil: none.
+	PPPoEServer func() []PPPoEServerSession
+	// OnPPPoEServerCreated is called after a reconcile that (re)created the PPPoE server's
+	// control tap: pppoe-server, bound to the previous tap, must restart. It runs with the
+	// renderer's lock held, so it must return quickly.
+	OnPPPoEServerCreated func()
 	// Logins returns the logged-in addresses and users (ADR-0050), for per-user bandwidth
 	// limits (ADR-0057); nil: nobody is logged in.
 	Logins func() map[netip.Addr]string
@@ -261,6 +267,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.observed.Store(&obs)
 			r.zones.Store(&zones)
 			r.origins.Store(newAppliedRules(cfg, want))
+			if r.opts.OnPPPoEServerCreated != nil && slices.ContainsFunc(ops, func(o Op) bool { return o.Kind == OpAddPPPoESrvCP }) {
+				r.opts.OnPPPoEServerCreated()
+			}
 			if slices.ContainsFunc(ops, func(o Op) bool { return o.Kind == OpAddIDS || o.Kind == OpAddIPS }) {
 				r.capGen.Add(1)
 				if !commit && r.opts.OnIDSCreated != nil {
@@ -460,7 +469,7 @@ func (r *Renderer) objectValues(t policy.AddressType) []string {
 }
 
 func (r *Renderer) compileOptions() CompileOptions {
-	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Feed: r.opts.Feed, URLDB: r.opts.URLDB, Users: r.opts.Users, PPPoE: r.opts.PPPoE, Logins: r.opts.Logins,
+	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Feed: r.opts.Feed, URLDB: r.opts.URLDB, Users: r.opts.Users, PPPoE: r.opts.PPPoE, PPPoEServer: r.opts.PPPoEServer, Logins: r.opts.Logins,
 		WANHealth: r.opts.WANHealth}
 	if p := r.v6dyn.Load(); p != nil {
 		o.V6Dynamic = *p

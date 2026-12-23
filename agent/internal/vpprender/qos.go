@@ -159,11 +159,16 @@ func qosOf(r policy.Rule, profiles map[string]policy.BandwidthProfile, captures 
 // logged-in addresses to user names (ADR-0050), for per-user profiles.
 func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) appconfig.Problems {
 	st.QoS = newQoS()
-	if cfg.Policy == nil {
+	st.QueueTargets = append(st.QueueTargets, pppoeProfileQueues(cfg)...)
+	if cfg.Policy == nil && len(st.QueueTargets) == 0 {
 		return nil
 	}
+	pol := cfg.Policy
+	if pol == nil {
+		pol = &policy.Policy{}
+	}
 	profiles := map[string]policy.BandwidthProfile{}
-	for _, p := range cfg.Policy.BandwidthProfiles {
+	for _, p := range pol.BandwidthProfiles {
 		profiles[p.Name] = p
 	}
 	captures := CaptureProfileIndex(cfg)
@@ -171,7 +176,7 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) 
 	ruleKey := map[string]string{}
 	var probs appconfig.Problems
 	var limited []int
-	for k, r := range cfg.Policy.Rules {
+	for k, r := range pol.Rules {
 		if !r.Enabled || r.Action != policy.ActionAllow {
 			continue
 		}
@@ -209,7 +214,7 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) 
 	// Queues take the classes after the rules' (ADR-0066 §1), in policy order.
 	if len(st.QueueTargets) > 0 {
 		queues := map[string]policy.Queue{}
-		for _, q := range cfg.Policy.Queues {
+		for _, q := range pol.Queues {
 			queues[q.Name] = q
 		}
 		table, qprobs := queueTable(cfg, st.QueueTargets)
@@ -219,7 +224,11 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) 
 		}
 		for k, t := range st.QueueTargets {
 			i := uint16(len(keys) + k)
-			st.QoS.Classes[i] = queueClass(queues[t.Name])
+			if t.Class != nil {
+				st.QoS.Classes[i] = *t.Class
+			} else {
+				st.QoS.Classes[i] = queueClass(queues[t.Name])
+			}
 			st.QoS.QueueClass[t.Name] = i
 		}
 		for p, k := range table {
@@ -293,6 +302,9 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string) 
 // qosIPv6Warnings says, per limited rule, that its IPv6 connections are not limited when its
 // zones have IPv6 addresses (gdpi is IPv4 only, ADR-0057 §6).
 func qosIPv6Warnings(cfg *appconfig.Config, st *State, limited []int) appconfig.Problems {
+	if len(limited) == 0 {
+		return nil
+	}
 	zoneOf := map[string]string{}
 	for _, z := range cfg.Policy.Zones {
 		for _, n := range z.Interfaces {

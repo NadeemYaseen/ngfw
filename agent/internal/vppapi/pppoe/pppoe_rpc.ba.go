@@ -15,6 +15,8 @@ import (
 type RPCService interface {
 	PppoeAddDelCp(ctx context.Context, in *PppoeAddDelCp) (*PppoeAddDelCpReply, error)
 	PppoeAddDelSession(ctx context.Context, in *PppoeAddDelSession) (*PppoeAddDelSessionReply, error)
+	PppoeCpAddDelInterface(ctx context.Context, in *PppoeCpAddDelInterface) (*PppoeCpAddDelInterfaceReply, error)
+	PppoeCpInterfaceDump(ctx context.Context, in *PppoeCpInterfaceDump) (RPCService_PppoeCpInterfaceDumpClient, error)
 	PppoeCpSetUplink(ctx context.Context, in *PppoeCpSetUplink) (*PppoeCpSetUplinkReply, error)
 	PppoeSessionDump(ctx context.Context, in *PppoeSessionDump) (RPCService_PppoeSessionDumpClient, error)
 }
@@ -43,6 +45,58 @@ func (c *serviceClient) PppoeAddDelSession(ctx context.Context, in *PppoeAddDelS
 		return nil, err
 	}
 	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) PppoeCpAddDelInterface(ctx context.Context, in *PppoeCpAddDelInterface) (*PppoeCpAddDelInterfaceReply, error) {
+	out := new(PppoeCpAddDelInterfaceReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) PppoeCpInterfaceDump(ctx context.Context, in *PppoeCpInterfaceDump) (RPCService_PppoeCpInterfaceDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_PppoeCpInterfaceDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_PppoeCpInterfaceDumpClient interface {
+	Recv() (*PppoeCpInterfaceDetails, error)
+	api.Stream
+}
+
+type serviceClient_PppoeCpInterfaceDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_PppoeCpInterfaceDumpClient) Recv() (*PppoeCpInterfaceDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *PppoeCpInterfaceDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
 }
 
 func (c *serviceClient) PppoeCpSetUplink(ctx context.Context, in *PppoeCpSetUplink) (*PppoeCpSetUplinkReply, error) {

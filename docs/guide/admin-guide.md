@@ -647,6 +647,41 @@ the connection is installed while it is up, unless you turn it off.
 One PPPoE connection is supported per appliance. Port forwards need a static public address, so
 they cannot use a PPPoE connection.
 
+**PPPoE server.** The appliance can also be the PPPoE server for subscribers on your LAN ports,
+as an ISP's access concentrator is: each subscriber's router dials in with a network user's name
+and password (guide 7.3) and gets an address from a pool. Use **Set up PPPoE server** on
+Network › Interfaces:
+
+- **Name** is the interface of all subscriber sessions, `subs` by default. Put it in a zone of
+  its own, allow that zone to the WAN zone and add it to your source NAT rule, as you would a
+  LAN.
+- **Appliance address** is the firewall's own address on the sessions: the subscribers'
+  gateway and, unless a profile says otherwise, their DNS server. It must be outside every pool,
+  for example `100.64.255.1`.
+- **Serve on**: the ports, VLANs or bonds subscribers dial in on. Their own addresses and DHCP
+  keep working beside PPPoE.
+- **Network user groups**: who may dial in (*All network users*, or groups). A user's
+  **Services** must include PPPoE.
+- **Authentication**: CHAP and MS-CHAPv2 by default; turn on PAP only for old clients, as it
+  sends the password in clear text.
+- **Default profile** and its **address pool** (a /16 to /30 network).
+
+**Profiles** give their users an address pool, DNS servers and optionally a download and upload
+limit per session, in kbit/s (limits need DPI on). A user gets the server's default profile
+unless their entry names another (**PPPoE profile**); **Static PPPoE address** always gives
+them the same address, inside the profile's pool. Other users keep their last address while it
+is free.
+
+**PPPoE sessions** lists who is dialled in, with their address, client MAC, profile and since
+when. **Disconnect** ends a session; the user can dial in again, so disable the user to keep them
+out. Disabling, expiring or deleting a user, or changing their password, ends their session
+within seconds. A user who dials in again ends their previous session. A session whose client
+stops answering ends after 30 seconds.
+
+Changing the server settings restarts the server and ends every session (subscribers redial);
+editing users and profiles does not. Not yet supported: IPv6 for subscribers, compression and
+MPPE encryption, an external RADIUS server, and usage quotas.
+
 **IPv6 from the ISP.** Most ISPs give IPv6 dynamically: the WAN learns its router from the
 ISP's router advertisements, and your networks get a prefix *delegated* by DHCPv6, usually a
 /56, which can change when the line reconnects. To use it:
@@ -1107,7 +1142,7 @@ attribute your controller sends). Then give a rule **Users or groups**, for exam
 login ends at the controller's Stop message, or 12 hours after its last update.
 
 **Network users.** **Policy › Users › Network users** is the appliance's own list of people who
-connect by VPN, and later by PPPoE or a portal, with one password for every method. They cannot
+connect by VPN or PPPoE (and later a portal), with one password for every method. They cannot
 sign in to this management interface. For each user you set:
 - a **password**, typed or generated. It is kept in the appliance's secret store, never in the
   configuration or in backups without secrets;
@@ -1115,11 +1150,12 @@ sign in to this management interface. For each user you set:
 - the **services** they may use (none ticked: all);
 - an optional **expiry**: after it the user cannot connect and is disconnected, with no commit
   needed;
-- **Disable**, which disconnects the user at once.
+- **Disable**, which disconnects the user at once;
+- with the PPPoE server (6.1), their **PPPoE profile** and an optional **static PPPoE address**.
 
 While users are connected, they appear under *Logged in now* with their groups, so a rule's
 **Users or groups** applies to them like to users reported by RADIUS. The IPsec remote access
-admits network users by group (6.4).
+admits network users by group (6.4), and so does the PPPoE server (6.1).
 
 **Blocking an application.** Create an application group (for example *streaming* with NetFlix
 and YouTube), then a rule *from lan to wan*, *Applications: streaming*, *deny*, and move it

@@ -87,6 +87,9 @@ type GoVPP struct {
 	// pppoeIdx is the PPPoE control tap (ADR-0051).
 	pppoeIdx interface_types.InterfaceIndex
 	hasPPPoE bool
+	// pppoeSrvIdx is the PPPoE server's control tap (ADR-0092).
+	pppoeSrvIdx interface_types.InterfaceIndex
+	hasPPPoESrv bool
 	// natLogging is the NAT event export state this connection set (VPP cannot report it).
 	natLogging bool
 	// v6auto is the router-discovery state this connection set per interface (rd_cp has no
@@ -221,10 +224,14 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		return nil, fmt.Errorf("sw_interface_dump: %w", err)
 	}
 	index, names := map[string]interface_types.InterfaceIndex{}, map[interface_types.InterfaceIndex]string{}
-	g.hasExport, g.hasIDS, g.hasIPS, g.hasPPPoE = false, false, [2]bool{}, false
+	g.hasExport, g.hasIDS, g.hasIPS, g.hasPPPoE, g.hasPPPoESrv = false, false, [2]bool{}, false, false
 	for _, d := range all {
 		if c, ok := parsePPPoETag(d.Tag); ok {
 			g.pppoeIdx, g.hasPPPoE, st.PPPoE = d.SwIfIndex, true, &c
+			continue
+		}
+		if d.Tag == PPPoEServerTag {
+			g.pppoeSrvIdx, g.hasPPPoESrv = d.SwIfIndex, true
 			continue
 		}
 		if d.Tag == ExportTag {
@@ -404,6 +411,13 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
+	punts, err := g.readPunts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := g.readPPPoEServer(ctx, st); err != nil {
+		return nil, err
+	}
 	v6, err := g.readV6(ctx)
 	if err != nil {
 		return nil, err
@@ -419,6 +433,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		case pppoeIfs[d.SwIfIndex] != nil:
 			s := pppoeIfs[d.SwIfIndex]
 			i.Kind, i.Parent, i.PPPoEID, i.PeerMAC, i.Peer = KindPPPoE, g.names[s.EncapIfIndex], s.SessionID, s.ClientMac.String(), fromAddress(s.ClientIP)
+			if isServerSession(name) {
+				i.Parent = "" // the port a server session runs over is the plugin's to know
+			}
 			i.MAC = "" // the session has no address of its own
 			if len(d.Mtu) > 0 {
 				i.MTU = d.Mtu[0]
@@ -446,6 +463,11 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			if len(d.Mtu) > 0 {
 				i.MTU = d.Mtu[0]
 			}
+		case strings.HasPrefix(d.InterfaceName, "loop"):
+			i.Kind = KindLoopback
+			if len(d.Mtu) > 0 {
+				i.MTU = d.Mtu[0]
+			}
 		case bondIfs[d.SwIfIndex] != nil:
 			b := bondIfs[d.SwIfIndex]
 			i.Kind, i.BondMode, i.BondFast, i.Members = KindBond, b.mode, b.fast, b.members
@@ -462,6 +484,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			i.Kind, i.Port, i.MTU = KindDevice, d.InterfaceName, uint32(d.LinkMtu)
 		}
 		i.Unnumbered = g.names[unnumbered[d.SwIfIndex]]
+		i.Punt = punts[d.SwIfIndex]
 		i.Bridge = memberOf[d.SwIfIndex]
 		g.fillV6(&i, d.SwIfIndex, v6)
 		i.MSS = mss[d.SwIfIndex]
@@ -637,12 +660,20 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		// A PPPoE session and WireGuard and IPsec tunnels carry IP without an Ethernet header:
 		// their host side is a TUN.
 		typ := lcp.LCP_API_ITF_HOST_TAP
-		if op.Interface.Kind == KindPPPoE || op.Interface.Kind == KindWireGuard || op.Interface.Kind == KindIPsec {
+		if op.Interface.Kind == KindPPPoE || op.Interface.Kind == KindWireGuard || op.Interface.Kind == KindIPsec || op.Interface.Kind == KindLoopback {
 			typ = lcp.LCP_API_ITF_HOST_TUN
 		}
 		_, err = lcp.NewServiceClient(g.conn).LcpItfPairAddDelV2(ctx, &lcp.LcpItfPairAddDelV2{IsAdd: op.Kind == OpAddLCP, SwIfIndex: sw,
 			HostIfName: op.Interface.Name, HostIfType: typ})
 		return err
+	case OpAddPPPoESrvCP:
+		return g.addPPPoEServerCP(ctx, op.PPPoEServer)
+	case OpSetPPPoESrvCP:
+		return g.setPPPoEServerCP(ctx, op.PPPoEServer)
+	case OpDelPPPoESrvCP:
+		return g.delPPPoEServerCP(ctx)
+	case OpSetPunt:
+		return g.setPunt(ctx, op.Interface, op.Interface.Punt != "")
 	case OpAddPPPoECP:
 		return g.addPPPoECP(ctx, op.PPPoE)
 	case OpDelPPPoECP:
@@ -1034,6 +1065,12 @@ func (g *GoVPP) addInterface(ctx context.Context, i Interface) error {
 		return g.addBridge(ctx, i)
 	case KindPPPoE:
 		return g.addPPPoESession(ctx, i)
+	case KindLoopback:
+		lo, err := interfaces.NewServiceClient(g.conn).CreateLoopbackInstance(ctx, &interfaces.CreateLoopbackInstance{})
+		if err != nil {
+			return fmt.Errorf("loopback %s: %w", i.Name, err)
+		}
+		return g.tag(ctx, lo.SwIfIndex, i.Name)
 	case KindWireGuard:
 		inst, err := strconv.ParseUint(strings.TrimPrefix(i.Name, "wg"), 10, 32)
 		if err != nil {
@@ -1088,7 +1125,14 @@ func (g *GoVPP) delInterface(ctx context.Context, i Interface) error {
 	case KindIPIP:
 		_, err = ipip.NewServiceClient(g.conn).IpipDelTunnel(ctx, &ipip.IpipDelTunnel{SwIfIndex: sw})
 	case KindPPPoE:
+		if i.Punt != "" {
+			if err := g.setPunt(ctx, i, false); err != nil {
+				return err
+			}
+		}
 		err = g.delPPPoESession(ctx, i)
+	case KindLoopback:
+		_, err = ic.DeleteLoopback(ctx, &interfaces.DeleteLoopback{SwIfIndex: sw})
 	case KindBond: // releases the members
 		_, err = bond.NewServiceClient(g.conn).BondDelete(ctx, &bond.BondDelete{SwIfIndex: sw})
 	default: // a device stays in VPP; it is only released
@@ -1130,7 +1174,7 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 		return err
 	}
 	ic := interfaces.NewServiceClient(g.conn)
-	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec || i.Kind == KindBond || i.Kind == KindBridge || i.Kind == KindPPPoE { // software interfaces: no hardware MTU
+	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec || i.Kind == KindBond || i.Kind == KindBridge || i.Kind == KindPPPoE || i.Kind == KindLoopback { // software interfaces: no hardware MTU
 		_, err = ic.SwInterfaceSetMtu(ctx, &interfaces.SwInterfaceSetMtu{SwIfIndex: sw, Mtu: []uint32{i.MTU, 0, 0, 0}})
 	} else {
 		_, err = ic.HwInterfaceSetMtu(ctx, &interfaces.HwInterfaceSetMtu{SwIfIndex: sw, Mtu: uint16(i.MTU)})

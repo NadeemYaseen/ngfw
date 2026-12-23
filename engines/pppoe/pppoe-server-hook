@@ -1,0 +1,29 @@
+#!/bin/sh
+# pppd ip-up/ip-down hook of the Gencore PPPoE server (ADR-0092), installed as pppoe-server-up
+# and pppoe-server-down. Arguments: interface tty speed local-address remote-address ipparam.
+set -eu
+dir=/run/gencore/pppoe-server
+ifname=${1:-}
+case "$ifname" in ''|*[!A-Za-z0-9_-]*) exit 0 ;; esac
+# Values from the client must not add lines to the session file.
+clean() { printf '%s' "${1:-}" | tr -d '\000-\037\177'; }
+mkdir -p "$dir"
+case "${0##*/}" in
+pppoe-server-up)
+  # VPP carries the session; the kernel's ppp interface keeps only the PPP control protocols.
+  ip -4 addr flush dev "$ifname" 2>/dev/null || true
+  ifindex=$(ip -o link show dev "${DEVICE:-}" | cut -d: -f1)
+  tmp=$(mktemp "$dir/.$ifname.XXXXXX")
+  {
+    echo "USER=$(clean "${PEERNAME:-}")"; echo "MACREMOTE=$(clean "${MACREMOTE:-}")"
+    echo "LOCAL=$(clean "$4")"; echo "REMOTE=$(clean "$5")"
+    echo "DEVICE=$(clean "${DEVICE:-}")"; echo "IFINDEX=$ifindex"
+    echo "PID=$(clean "${PPPD_PID:-}")"; echo "SINCE=$(date +%s)"
+  } > "$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$dir/$ifname.session"
+  ;;
+pppoe-server-down)
+  rm -f "$dir/$ifname.session"
+  ;;
+esac

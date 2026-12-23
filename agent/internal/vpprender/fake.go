@@ -92,6 +92,36 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		p := op.PPPoE
 		st.PPPoE = &p
 		return nil
+	case OpAddPPPoESrvCP:
+		if st.PPPoEServer != nil {
+			return fmt.Errorf("pppoe server control plane exists")
+		}
+		fallthrough
+	case OpSetPPPoESrvCP:
+		for _, n := range op.PPPoEServer.Interfaces {
+			if _, ok := st.Interfaces[n]; !ok {
+				return fmt.Errorf("pppoe server interface %s missing", n)
+			}
+		}
+		c := op.PPPoEServer
+		c.Interfaces = slices.Clone(c.Interfaces)
+		st.PPPoEServer = &c
+		return nil
+	case OpDelPPPoESrvCP:
+		if st.PPPoEServer == nil {
+			return fmt.Errorf("no pppoe server control plane")
+		}
+		st.PPPoEServer = nil
+		return nil
+	case OpSetPunt:
+		c, ok := st.Interfaces[op.Interface.Name]
+		via, okVia := st.Interfaces[op.Interface.Punt]
+		if !ok || (op.Interface.Punt != "" && (!okVia || !via.LCP)) {
+			return fmt.Errorf("punt %s via %s: interface or its pair missing", op.Interface.Name, op.Interface.Punt)
+		}
+		c.Punt = op.Interface.Punt
+		st.Interfaces[op.Interface.Name] = c
+		return nil
 	case OpDelPPPoECP:
 		if st.PPPoE == nil {
 			return fmt.Errorf("no pppoe control plane")
@@ -574,7 +604,7 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 				return fmt.Errorf("no VPP device %s", i.Port)
 			}
 		case KindVLAN, KindPPPoE:
-			if _, ok := st.Interfaces[i.Parent]; !ok {
+			if _, ok := st.Interfaces[i.Parent]; !ok && (i.Kind != KindPPPoE || !isServerSession(i.Name)) {
 				return fmt.Errorf("%s parent %s missing", i.Kind, i.Parent)
 			}
 		case KindBond:
@@ -617,6 +647,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if st.PPPoE != nil && st.PPPoE.Source == i.Name {
 			return fmt.Errorf("interface %s is the pppoe uplink", i.Name)
+		}
+		for _, x := range st.Interfaces {
+			if x.Punt == i.Name || x.Unnumbered == i.Name {
+				return fmt.Errorf("interface %s is still the anchor of %s", i.Name, x.Name)
+			}
 		}
 		if cur.LCP {
 			return fmt.Errorf("interface %s still has a linux-cp pair", i.Name)

@@ -1592,6 +1592,10 @@
           "type": "array",
           "description": "PPPoE client interfaces: the appliance dials an ISP (DP-13, ADR-0051); at most one"
         },
+        "pppoe_server": {
+          "$ref": "#/$defs/PPPoEServer",
+          "description": "PPPoE server: clients on LAN interfaces dial in with network users (DP-17, ADR-0092)"
+        },
         "shapers": {
           "items": {
             "$ref": "#/$defs/Shaper"
@@ -1689,6 +1693,14 @@
         },
         "description": {
           "type": "string"
+        },
+        "pppoe_profile": {
+          "type": "string",
+          "description": "PPPoE server profile; default the server's default profile"
+        },
+        "pppoe_address": {
+          "type": "string",
+          "description": "Static IPv4 address of the user's PPPoE session"
         }
       },
       "additionalProperties": false,
@@ -1818,6 +1830,122 @@
         "source",
         "username",
         "password"
+      ]
+    },
+    "PPPoEProfile": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$"
+        },
+        "pool": {
+          "type": "string",
+          "description": "IPv4 prefix the sessions' addresses come from"
+        },
+        "dns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 2,
+          "description": "DNS servers for clients; default the server's address"
+        },
+        "download_kbps": {
+          "type": "integer",
+          "description": "Download limit per session in kbit/s; 0: none"
+        },
+        "upload_kbps": {
+          "type": "integer",
+          "description": "Upload limit per session in kbit/s; 0: none"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "pool"
+      ]
+    },
+    "PPPoEServer": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Interface name of the server's sessions: zones name it"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "interfaces": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Interfaces and VLANs clients dial in on"
+        },
+        "address": {
+          "type": "string",
+          "description": "The appliance's IPv4 address on the sessions"
+        },
+        "service_name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{0,64}$",
+          "description": "Service name offered; empty: answer any"
+        },
+        "ac_name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{0,64}$"
+        },
+        "auth": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Authentication methods: pap, chap, mschapv2; default chap and mschapv2"
+        },
+        "mtu": {
+          "type": "integer",
+          "maximum": 1492,
+          "minimum": 1280,
+          "description": "Session MTU; default 1492"
+        },
+        "max_sessions": {
+          "type": "integer",
+          "maximum": 8000,
+          "minimum": 1,
+          "description": "Concurrent sessions; default 1000"
+        },
+        "directory_groups": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Network user groups admitted (* = all network users)"
+        },
+        "profiles": {
+          "items": {
+            "$ref": "#/$defs/PPPoEProfile"
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "default_profile": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "interfaces",
+        "address",
+        "directory_groups",
+        "profiles",
+        "default_profile"
       ]
     },
     "Policy": {

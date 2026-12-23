@@ -6,7 +6,7 @@
 // Package pppoe contains generated bindings for API file pppoe.api.
 //
 // Contents:
-// -  8 messages
+// - 12 messages
 package pppoe
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "pppoe"
-	APIVersion = "2.1.0"
-	VersionCrc = 0x83293683
+	APIVersion = "2.2.0"
+	VersionCrc = 0x7be9c8f7
 )
 
 // Create PPPOE control plane interface
@@ -203,6 +203,173 @@ func (m *PppoeAddDelSessionReply) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
 	m.Retval = buf.DecodeInt32()
 	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	return nil
+}
+
+// Serve the PPPoE control frames of an interface by a control plane
+//
+//	of its own (an access concentrator on that interface), not by the default
+//	control plane. Frames the control plane sends go only to clients learned
+//	on its interfaces, and unicast frames it receives are addressed to
+//	cp_mac, so one control plane can serve interfaces with different MAC
+//	addresses.
+//	- is_add - add (1) or remove (0) the interface
+//	- cp_sw_if_index - the control plane interface (a tap)
+//	- sw_if_index - the interface it serves (interface or sub-interface)
+//	- cp_mac - the control plane's own address (a tap's host side);
+//	                all zero: the control plane interface's address
+//
+// PppoeCpAddDelInterface defines message 'pppoe_cp_add_del_interface'.
+type PppoeCpAddDelInterface struct {
+	IsAdd       bool                           `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+	CpSwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=cp_sw_if_index" json:"cp_sw_if_index,omitempty"`
+	SwIfIndex   interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	CpMac       ethernet_types.MacAddress      `binapi:"mac_address,name=cp_mac" json:"cp_mac,omitempty"`
+}
+
+func (m *PppoeCpAddDelInterface) Reset()               { *m = PppoeCpAddDelInterface{} }
+func (*PppoeCpAddDelInterface) GetMessageName() string { return "pppoe_cp_add_del_interface" }
+func (*PppoeCpAddDelInterface) GetCrcString() string   { return "bd55e910" }
+func (*PppoeCpAddDelInterface) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *PppoeCpAddDelInterface) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1     // m.IsAdd
+	size += 4     // m.CpSwIfIndex
+	size += 4     // m.SwIfIndex
+	size += 1 * 6 // m.CpMac
+	return size
+}
+func (m *PppoeCpAddDelInterface) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBool(m.IsAdd)
+	buf.EncodeUint32(uint32(m.CpSwIfIndex))
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBytes(m.CpMac[:], 6)
+	return buf.Bytes(), nil
+}
+func (m *PppoeCpAddDelInterface) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.IsAdd = buf.DecodeBool()
+	m.CpSwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	copy(m.CpMac[:], buf.DecodeBytes(6))
+	return nil
+}
+
+// PppoeCpAddDelInterfaceReply defines message 'pppoe_cp_add_del_interface_reply'.
+type PppoeCpAddDelInterfaceReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *PppoeCpAddDelInterfaceReply) Reset() { *m = PppoeCpAddDelInterfaceReply{} }
+func (*PppoeCpAddDelInterfaceReply) GetMessageName() string {
+	return "pppoe_cp_add_del_interface_reply"
+}
+func (*PppoeCpAddDelInterfaceReply) GetCrcString() string { return "e8d4e804" }
+func (*PppoeCpAddDelInterfaceReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *PppoeCpAddDelInterfaceReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *PppoeCpAddDelInterfaceReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *PppoeCpAddDelInterfaceReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// An interface served by a control plane of its own
+//   - cp_sw_if_index - the control plane interface
+//   - sw_if_index - the interface it serves
+//   - cp_mac - the address frames to the control plane are sent to
+//
+// PppoeCpInterfaceDetails defines message 'pppoe_cp_interface_details'.
+type PppoeCpInterfaceDetails struct {
+	CpSwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=cp_sw_if_index" json:"cp_sw_if_index,omitempty"`
+	SwIfIndex   interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	CpMac       ethernet_types.MacAddress      `binapi:"mac_address,name=cp_mac" json:"cp_mac,omitempty"`
+}
+
+func (m *PppoeCpInterfaceDetails) Reset()               { *m = PppoeCpInterfaceDetails{} }
+func (*PppoeCpInterfaceDetails) GetMessageName() string { return "pppoe_cp_interface_details" }
+func (*PppoeCpInterfaceDetails) GetCrcString() string   { return "fea64a5c" }
+func (*PppoeCpInterfaceDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *PppoeCpInterfaceDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4     // m.CpSwIfIndex
+	size += 4     // m.SwIfIndex
+	size += 1 * 6 // m.CpMac
+	return size
+}
+func (m *PppoeCpInterfaceDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.CpSwIfIndex))
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBytes(m.CpMac[:], 6)
+	return buf.Bytes(), nil
+}
+func (m *PppoeCpInterfaceDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.CpSwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	copy(m.CpMac[:], buf.DecodeBytes(6))
+	return nil
+}
+
+// Dump the interfaces served by control planes of their own
+// PppoeCpInterfaceDump defines message 'pppoe_cp_interface_dump'.
+type PppoeCpInterfaceDump struct{}
+
+func (m *PppoeCpInterfaceDump) Reset()               { *m = PppoeCpInterfaceDump{} }
+func (*PppoeCpInterfaceDump) GetMessageName() string { return "pppoe_cp_interface_dump" }
+func (*PppoeCpInterfaceDump) GetCrcString() string   { return "51077d14" }
+func (*PppoeCpInterfaceDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *PppoeCpInterfaceDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *PppoeCpInterfaceDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *PppoeCpInterfaceDump) Unmarshal(b []byte) error {
 	return nil
 }
 
@@ -394,6 +561,10 @@ func file_pppoe_binapi_init() {
 	api.RegisterMessage((*PppoeAddDelCpReply)(nil), "pppoe_add_del_cp_reply_e8d4e804")
 	api.RegisterMessage((*PppoeAddDelSession)(nil), "pppoe_add_del_session_f6fd759e")
 	api.RegisterMessage((*PppoeAddDelSessionReply)(nil), "pppoe_add_del_session_reply_5383d31f")
+	api.RegisterMessage((*PppoeCpAddDelInterface)(nil), "pppoe_cp_add_del_interface_bd55e910")
+	api.RegisterMessage((*PppoeCpAddDelInterfaceReply)(nil), "pppoe_cp_add_del_interface_reply_e8d4e804")
+	api.RegisterMessage((*PppoeCpInterfaceDetails)(nil), "pppoe_cp_interface_details_fea64a5c")
+	api.RegisterMessage((*PppoeCpInterfaceDump)(nil), "pppoe_cp_interface_dump_51077d14")
 	api.RegisterMessage((*PppoeCpSetUplink)(nil), "pppoe_cp_set_uplink_e6e9e505")
 	api.RegisterMessage((*PppoeCpSetUplinkReply)(nil), "pppoe_cp_set_uplink_reply_e8d4e804")
 	api.RegisterMessage((*PppoeSessionDetails)(nil), "pppoe_session_details_4b8e8a4a")
@@ -407,6 +578,10 @@ func AllMessages() []api.Message {
 		(*PppoeAddDelCpReply)(nil),
 		(*PppoeAddDelSession)(nil),
 		(*PppoeAddDelSessionReply)(nil),
+		(*PppoeCpAddDelInterface)(nil),
+		(*PppoeCpAddDelInterfaceReply)(nil),
+		(*PppoeCpInterfaceDetails)(nil),
+		(*PppoeCpInterfaceDump)(nil),
 		(*PppoeCpSetUplink)(nil),
 		(*PppoeCpSetUplinkReply)(nil),
 		(*PppoeSessionDetails)(nil),

@@ -232,9 +232,15 @@ func run(args []string, stdout, stderr *os.File) int {
 		_, err := os.Stat(vpprender.GsteerPlugin)
 		return err == nil
 	}
+	// The PPPoE server (ADR-0092): RADIUS for pppd, its engine and its sessions in VPP.
+	pppoeSrv, err := newPPPoEServerLink(cfg, log)
+	if err != nil {
+		log.Error("cannot set up the PPPoE server", "err", err)
+		return exitStartup
+	}
 	if cfg.Renderers.Enabled {
 		ids.gsteer = gsteerOn
-		pipeline, err = newRenderPipeline(cfg, log, ids)
+		pipeline, err = newRenderPipeline(cfg, log, ids, pppoeSrv)
 		if err != nil {
 			log.Error("cannot build renderer pipeline", "err", err)
 			return exitStartup
@@ -256,7 +262,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	var sessions *pppoe.Watcher
 	if cfg.Dataplane.Enabled {
 		sessions = pppoe.NewWatcher("", pppoe.NetnsProbe{Path: netnsPath(cfg)})
-		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted, logins, sessions)
+		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted, logins, sessions, pppoeSrv)
 		vppRender = dpLink.r
 		// VPP first: FRR, Kea and Unbound bind to the linux-cp interfaces it creates (ADR-0026 §4).
 		applier = configstore.Chain{vppRender, applier}
@@ -331,6 +337,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 		return nil
 	})
+	runningNow := func() *appconfig.Config { c, _ := store.Running(); return c }
+	pppoeSrv.running.Store(&runningNow)
 	if dpLink != nil {
 		go watchUserExpiry(ctx, func() *appconfig.Config { c, _ := store.Running(); return c }, dpLink, log)
 	}
@@ -486,7 +494,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -566,7 +574,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -621,6 +629,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Resources:       sysinfo.New(sysinfo.Options{Paths: []string{"/", cfg.DataDir, "/var/lib/clickhouse", "/var/log"}}).Read,
 		Routing:         routingFor(cfg),
 		PPPoE:           pppoeStatusFor(store, sessions),
+		PPPoEServer:     pppoeServer,
 		WANLinks:        wanLinks,
 		LLDP:            lldpNeighbors,
 		IPsec:           ipsecCtl,
@@ -1010,12 +1019,13 @@ type dataplaneLink struct {
 	ipsec   *ipsec.Service
 	feeds   *threatfeed.Manager
 	urlcats *urlcat.Manager
+	pppoe   *pppoeServerLink
 	current *atomic.Pointer[vpprender.GoVPP]
 	netns   string // path the agent opens
 	flows   bool
 }
 
-func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted func(), logins *radius.Table, sessions *pppoe.Watcher) *dataplaneLink {
+func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted func(), logins *radius.Table, sessions *pppoe.Watcher, pppoeSrv *pppoeServerLink) *dataplaneLink {
 	ports := map[string]vpprender.Port{}
 	for name, p := range cfg.Dataplane.Ports {
 		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host}
@@ -1102,6 +1112,8 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			s, ok := sessions.Session(name)
 			return vpprender.PPPoESession{ID: s.ID, PeerMAC: s.PeerMAC, Local: s.Local, Peer: s.Peer}, ok
 		},
+		PPPoEServer:          pppoeSrv.sessions,
+		OnPPPoEServerCreated: func() { pppoeSrv.tapCreated(log, cfg.Renderers.Enabled) },
 		// Routes for the appliance's own traffic (DP-14, ADR-0026 addendum 2026-12-04).
 		HostRoutes: func(want []hostroute.Route, rules []hostroute.Rule) error {
 			return hostroute.SyncNetns(netnsPath(cfg), want, rules)
@@ -1167,6 +1179,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			cancel()
 		}
 	}()
+	go pppoeSrv.run(context.Background(), log, r, logins, bus)
 	go func() {
 		// PPPoE (ADR-0051): register a session in VPP as soon as pppd has it, and remove it when
 		// it ends. A failed apply is retried at the next tick.
@@ -1357,7 +1370,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	})
 	go feeds.Run(context.Background())
 	go urlcats.Run(context.Background())
-	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
 }
 
 // wanMonitor probes the multi-WAN links the renderer last applied (ADR-0073 §2). A link going
@@ -1416,6 +1429,13 @@ func wanMonitor(cfg agentcfg.Config, log *slog.Logger, bus *events.Bus, current 
 
 // netnsPath is the data-plane namespace the agent opens.
 // ipsecFor serves the IPsec CA and client control (nil interface without a data plane).
+func pppoeServerFor(dp *dataplaneLink) api.PPPoEServerControl {
+	if dp == nil || dp.pppoe == nil {
+		return nil
+	}
+	return dp.pppoe
+}
+
 func ipsecFor(dp *dataplaneLink) api.IPsecControl {
 	if dp == nil || dp.ipsec == nil {
 		return nil
@@ -1620,7 +1640,7 @@ type idsHooks struct {
 	restarted         func()
 }
 
-func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*render.Pipeline, error) {
+func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppoeSrv *pppoeServerLink) (*render.Pipeline, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -1650,6 +1670,8 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*re
 			render.SNMPD{Product: "Gencore NGFW " + version.Version, EngineSeed: machineID()},
 			// pppd dials on the control tap the VPP renderer creates (ADR-0051).
 			render.PPPoE{Device: vpprender.PPPoEHostIf},
+			// pppoe-server on the server's control tap; pppd asks the agent (ADR-0092).
+			pppoeSrv.engine(),
 			// IKE in strongSwan, ESP in VPP (ADR-0077): charon runs while IPsec is configured; the
 			// agent's IPsec service loads it over VICI.
 			render.StrongSwan{},

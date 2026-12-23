@@ -20,6 +20,7 @@ import {
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { PPPoECard } from './Pppoe'
+import { PPPoEServerCard } from './PppoeServer'
 import { LldpCard } from './Lldp'
 import { MultiWanCard } from './MultiWan'
 import { ShapingCard } from './Shaping'
@@ -311,6 +312,17 @@ export function Interfaces() {
         canEdit={canEdit}
         existing={[...rows.map((r) => r.name), ...(net.pppoe ?? []).map((p) => p.name)]}
       />
+      {working.data && (
+        <PPPoEServerCard
+          cfg={working.data.config}
+          net={net}
+          problems={problems}
+          canEdit={canEdit}
+          existing={[...rows.map((r) => r.name), ...(net.pppoe ?? []).map((p) => p.name)].filter(
+            (n) => n !== net.pppoe_server?.name,
+          )}
+        />
+      )}
       <MultiWanCard net={net} problems={problems} canEdit={canEdit} />
       <ShapingCard net={net} problems={problems} canEdit={canEdit} />
       <LldpCard net={net} problems={problems} canEdit={canEdit} />

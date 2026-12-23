@@ -166,6 +166,38 @@ export interface PPPoE {
   disabled?: boolean
 }
 
+/** network.pppoe_server: subscribers dial in over PPPoE (DP-17, ADR-0092). `name` is the sessions'
+ *  interface for zones and rules; directory users of `directory_groups` log in. */
+export interface PPPoEServer {
+  name: string
+  disabled?: boolean
+  interfaces: string[]
+  /** the appliance's IPv4 address on the sessions, outside every pool */
+  address: string
+  service_name?: string
+  ac_name?: string
+  /** pap, chap, mschapv2; default chap and mschapv2 */
+  auth?: string[]
+  /** 1280..1492, default 1492 */
+  mtu?: number
+  /** default 1000 */
+  max_sessions?: number
+  directory_groups: string[]
+  profiles: PPPoEProfile[]
+  default_profile: string
+}
+
+export interface PPPoEProfile {
+  name: string
+  /** IPv4 prefix /16../30 */
+  pool: string
+  /** at most two; default the server's address */
+  dns?: string[]
+  download_kbps?: number
+  upload_kbps?: number
+  description?: string
+}
+
 /** network.shapers[]: upload and download shaped below the line rate, with priority classes
  *  (DP-12, ADR-0059). Rates in kbit/s; overhead_bytes defaults to 38 (46 on PPPoE). */
 export interface Shaper {
@@ -244,6 +276,7 @@ export interface Network {
   bonds?: Bond[]
   bridges?: Bridge[]
   pppoe?: PPPoE[]
+  pppoe_server?: PPPoEServer
   shapers?: Shaper[]
   multi_wan?: { links?: WANLink[] }
   router_advertisements?: RouterAdvert[]
@@ -395,6 +428,10 @@ export interface NetworkUser {
   /** vpn, pppoe, portal; empty = all. */
   services?: string[]
   description?: string
+  /** PPPoE server profile; default the server's default profile (ADR-0092). */
+  pppoe_profile?: string
+  /** static IPv4 address of the user's PPPoE session, inside the profile's pool */
+  pppoe_address?: string
 }
 
 export interface NetworkGroup {

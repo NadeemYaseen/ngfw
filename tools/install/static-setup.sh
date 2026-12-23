@@ -3,7 +3,7 @@
 # the same on every machine. Run by install.sh on the customer's Debian (software edition) and by
 # the GencoreOS image build (OS-01), so both editions are set up by the same steps.
 #
-#   static-setup.sh <dir with units/ and pppoe-hook> [--offline]
+#   static-setup.sh <dir with units/, pppoe-hook, pppoe-server-hook and radius-dictionary> [--offline]
 #
 # --offline: in an image build (no running systemd): units are enabled or disabled, not started
 # or stopped. Directories under /var are declared in tmpfiles.d (the image's /var is the data
@@ -63,6 +63,36 @@ Restart=always
 RestartSec=5
 UNIT
 disable gencore-pppoe
+# PPPoE server (ADR-0092): pppoe-server answers discovery on the server's control tap (gc-pppoes)
+# and starts a pppd per subscriber, which asks the agent's RADIUS service on 127.0.0.1 in the
+# namespace; the hooks report each session, which the agent registers in VPP. The agent writes
+# /etc/gencore/pppoe-server/ and starts the unit only when Network > PPPoE server is configured.
+install -m 0755 "$src/pppoe-server-hook" /usr/lib/gencore/pppoe-server-hook
+ln -sf pppoe-server-hook /usr/lib/gencore/pppoe-server-up
+ln -sf pppoe-server-hook /usr/lib/gencore/pppoe-server-down
+install -d -m 0755 /usr/share/gencore/pppoe
+install -m 0644 "$src/radius-dictionary" /usr/share/gencore/pppoe/radius-dictionary
+cat > /etc/systemd/system/gencore-pppoe-server.service <<'UNIT'
+[Unit]
+Description=Gencore PPPoE server (pppoe-server, ADR-0092)
+After=vpp.service gencore-agent.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=forking
+NetworkNamespacePath=/run/netns/dataplane
+EnvironmentFile=/etc/gencore/pppoe-server/args
+RuntimeDirectory=gencore/pppoe-server
+RuntimeDirectoryPreserve=yes
+PIDFile=/run/gencore/pppoe-server.pid
+ExecStart=/usr/sbin/pppoe-server $PPPOE_SERVER_ARGS
+# Stopping the server ends every subscriber's pppd with it.
+KillMode=control-group
+ExecStopPost=/bin/sh -c 'rm -f /run/gencore/pppoe-server/*.session'
+Restart=always
+RestartSec=5
+UNIT
+disable gencore-pppoe-server
 # IPsec (ADR-0077): charon negotiates IKEv2 in the data-plane namespace and the agent copies the
 # SAs into VPP. The agent configures charon over VICI and starts the unit when IPsec is
 # configured; Debian's swanctl calls would unload the agent's connections, so they are removed.

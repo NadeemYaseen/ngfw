@@ -45,6 +45,10 @@ type NetworkUser struct {
 	Expires     string   `json:"expires,omitempty" jsonschema:"format=date-time,description=RFC 3339 time after which the user cannot connect"`
 	Services    []string `json:"services,omitempty" jsonschema:"description=Methods the user may use: vpn\\, pppoe\\, portal; empty means all"`
 	Description string   `json:"description,omitempty"`
+	// PPPoEProfile names the PPPoE server profile the user dials in with (default the
+	// server's), PPPoEAddress a static IPv4 address for their session (ADR-0092 §6).
+	PPPoEProfile string `json:"pppoe_profile,omitempty" jsonschema:"description=PPPoE server profile; default the server's default profile"`
+	PPPoEAddress string `json:"pppoe_address,omitempty" jsonschema:"description=Static IPv4 address of the user's PPPoE session"`
 }
 
 // NetworkGroup is a group of network users; firewall rules and queues can name it.
@@ -242,6 +246,7 @@ type Network struct {
 	Bonds        []Bond        `json:"bonds,omitempty"`
 	Bridges      []Bridge      `json:"bridges,omitempty"`
 	PPPoE        []PPPoE       `json:"pppoe,omitempty" jsonschema:"description=PPPoE client interfaces: the appliance dials an ISP (DP-13\\, ADR-0051); at most one"`
+	PPPoEServer  *PPPoEServer  `json:"pppoe_server,omitempty" jsonschema:"description=PPPoE server: clients on LAN interfaces dial in with network users (DP-17\\, ADR-0092)"`
 	Shapers      []Shaper      `json:"shapers,omitempty" jsonschema:"description=Shaped interfaces: upload and download below the line rate with priority classes (DP-12\\, ADR-0059)"`
 	MultiWAN     MultiWAN      `json:"multi_wan" jsonschema:"description=Several Internet links: connections spread over them and move off a link that fails (DP-18\\, ADR-0073)"`
 	VRFs         []VRF         `json:"vrfs,omitempty"`
@@ -483,6 +488,96 @@ type PPPoE struct {
 	NoDefaultRoute bool   `json:"no_default_route,omitempty" jsonschema:"description=Do not install a default route through the session"`
 	Description    string `json:"description,omitempty"`
 	Disabled       bool   `json:"disabled,omitempty" jsonschema:"description=Do not dial"`
+}
+
+// PPPoEServer is the appliance's PPPoE access concentrator (DP-17, ADR-0092). Clients on its
+// interfaces dial in as network users (identity.users, ADR-0091) of its directory groups; each
+// session takes an address from the user's profile and joins the zone that names the server.
+type PPPoEServer struct {
+	// Name is the server's interface for zones and rules: the sessions' anchor (ADR-0092 §4).
+	Name     string `json:"name" jsonschema:"required,description=Interface name of the server's sessions: zones name it"`
+	Disabled bool   `json:"disabled,omitempty"`
+	// Interfaces are the LAN interfaces and VLANs clients dial in on.
+	Interfaces []string `json:"interfaces" jsonschema:"required,minItems=1,description=Interfaces and VLANs clients dial in on"`
+	// Address is the appliance's own address on the sessions (the clients' peer and default
+	// DNS server); it is outside every pool.
+	Address string `json:"address" jsonschema:"required,description=The appliance's IPv4 address on the sessions"`
+	// ServiceName, when set, is the only service the server offers; empty answers any.
+	ServiceName string `json:"service_name,omitempty" jsonschema:"pattern=^[A-Za-z0-9._-]{0\\,64}$,description=Service name offered; empty: answer any"`
+	// ACName is the access concentrator name clients see (default the hostname).
+	ACName string `json:"ac_name,omitempty" jsonschema:"pattern=^[A-Za-z0-9._-]{0\\,64}$"`
+	// Auth are the methods offered; default chap and mschapv2 (PAP sends the password in clear).
+	Auth []string `json:"auth,omitempty" jsonschema:"description=Authentication methods: pap\\, chap\\, mschapv2; default chap and mschapv2"`
+	MTU  int      `json:"mtu,omitempty" jsonschema:"minimum=1280,maximum=1492,description=Session MTU; default 1492"`
+	// MaxSessions bounds the concurrent sessions (default 1000).
+	MaxSessions int `json:"max_sessions,omitempty" jsonschema:"minimum=1,maximum=8000,description=Concurrent sessions; default 1000"`
+	// DirectoryGroups admit the network users who may dial in ("*": every user).
+	DirectoryGroups []string `json:"directory_groups" jsonschema:"required,minItems=1,description=Network user groups admitted (* = all network users)"`
+	// Profiles give sessions a pool, DNS servers and rates; DefaultProfile applies to users
+	// without pppoe_profile.
+	Profiles       []PPPoEProfile `json:"profiles" jsonschema:"required,minItems=1"`
+	DefaultProfile string         `json:"default_profile" jsonschema:"required"`
+}
+
+// PPPoEProfile is what a PPPoE session gets: an address from the pool, DNS servers and rates.
+type PPPoEProfile struct {
+	Name string `json:"name" jsonschema:"required,pattern=^[A-Za-z0-9._-]{1\\,64}$"`
+	// Pool is an IPv4 prefix the sessions' addresses come from.
+	Pool string `json:"pool" jsonschema:"required,description=IPv4 prefix the sessions' addresses come from"`
+	// DNS servers given to clients; empty: the server's address (the appliance's resolver).
+	DNS []string `json:"dns,omitempty" jsonschema:"maxItems=2,description=DNS servers for clients; default the server's address"`
+	// DownloadKbps and UploadKbps limit each session (0: unlimited), as a queue (DP-16).
+	DownloadKbps uint32 `json:"download_kbps,omitempty" jsonschema:"description=Download limit per session in kbit/s; 0: none"`
+	UploadKbps   uint32 `json:"upload_kbps,omitempty" jsonschema:"description=Upload limit per session in kbit/s; 0: none"`
+	Description  string `json:"description,omitempty"`
+}
+
+// PPPoE authentication methods.
+const (
+	PPPoEAuthPAP      = "pap"
+	PPPoEAuthCHAP     = "chap"
+	PPPoEAuthMSCHAPv2 = "mschapv2"
+)
+
+// PPPoEMaxSessions is the server's default session limit.
+const PPPoEMaxSessions = 1000
+
+// SessionMTU is the configured MTU, or PPPoEMTU.
+func (s PPPoEServer) SessionMTU() int {
+	if s.MTU > 0 {
+		return s.MTU
+	}
+	return PPPoEMTU
+}
+
+// AuthMethods are the configured methods, or chap and mschapv2.
+func (s PPPoEServer) AuthMethods() []string {
+	if len(s.Auth) > 0 {
+		return s.Auth
+	}
+	return []string{PPPoEAuthCHAP, PPPoEAuthMSCHAPv2}
+}
+
+// Sessions is the configured session limit, or PPPoEMaxSessions.
+func (s PPPoEServer) Sessions() int {
+	if s.MaxSessions > 0 {
+		return s.MaxSessions
+	}
+	return PPPoEMaxSessions
+}
+
+// Profile returns the profile a user dials in with: theirs, or the default.
+func (s PPPoEServer) Profile(u NetworkUser) (PPPoEProfile, bool) {
+	name := u.PPPoEProfile
+	if name == "" {
+		name = s.DefaultProfile
+	}
+	for _, p := range s.Profiles {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return PPPoEProfile{}, false
 }
 
 // PPPoEMTU is the MTU of a PPPoE session when none is configured: Ethernet's 1500 less the PPPoE

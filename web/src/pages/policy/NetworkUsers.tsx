@@ -13,11 +13,12 @@ import {
   DataTable,
   Dialog,
   Input,
+  Select,
 } from '../../design/components'
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { problemsUnder, RowProblems, useSave } from '../network/shared'
-import { randomPassword } from '../network/vpnutil'
+import { inPrefix, randomPassword, v4 } from '../network/vpnutil'
 import { errorMessage, formatDateTime } from '../system/util'
 
 const USER_RE = /^[A-Za-z0-9._@-]{1,64}$/
@@ -350,6 +351,8 @@ function UserDialog({
   const [expires, setExpires] = useState(toLocalInput(p?.expires))
   const [disabled, setDisabled] = useState(!!p?.disabled)
   const [description, setDescription] = useState(p?.description ?? '')
+  const [pppoeProfile, setPppoeProfile] = useState(p?.pppoe_profile ?? '')
+  const [pppoeAddress, setPppoeAddress] = useState(p?.pppoe_address ?? '')
   const [storing, setStoring] = useState(false)
   const [secretError, setSecretError] = useState<string | null>(null)
   const { save, busy, error } = useSave(onClose)
@@ -365,7 +368,13 @@ function UserDialog({
   )
   const pwOk = current ? password === '' || password.length >= 8 : password.length >= 8
   const expiresOk = expires === '' || !Number.isNaN(new Date(expires).getTime())
-  const ok = nameOk && !dup && !raDup && pwOk && expiresOk
+  // PPPoE server fields (ADR-0092): a static address lies in the chosen profile's pool.
+  const pppoeSrv = cfg.network?.pppoe_server
+  const profileName = pppoeProfile || pppoeSrv?.default_profile
+  const pool = pppoeSrv?.profiles.find((x) => x.name === profileName)?.pool
+  const addrOk =
+    pppoeAddress === '' || (v4(pppoeAddress) !== null && (!pool || inPrefix(pppoeAddress, pool)))
+  const ok = nameOk && !dup && !raDup && pwOk && expiresOk && addrOk
 
   const submit = async () => {
     setSecretError(null)
@@ -388,6 +397,8 @@ function UserDialog({
       expires: expires ? new Date(expires).toISOString().replace(/\.\d{3}Z$/, 'Z') : undefined,
       disabled: disabled || undefined,
       description: description.trim() || undefined,
+      pppoe_profile: pppoeProfile || undefined,
+      pppoe_address: pppoeAddress || undefined,
     })
     if (current) {
       save([
@@ -468,6 +479,31 @@ function UserDialog({
           value={services}
           onChange={setServices}
         />
+        {(pppoeSrv || p?.pppoe_profile || p?.pppoe_address) && (
+          <div className="gc-form__row">
+            <Select
+              label={t('netusers.pppoeProfile')}
+              value={pppoeProfile}
+              onChange={(e) => setPppoeProfile(e.target.value)}
+              options={[
+                {
+                  value: '',
+                  label: t('netusers.pppoeProfileDefault', {
+                    name: pppoeSrv?.default_profile ?? '—',
+                  }),
+                },
+                ...(pppoeSrv?.profiles ?? []).map((x) => ({ value: x.name, label: x.name })),
+              ]}
+            />
+            <Input
+              label={t('netusers.pppoeAddress')}
+              hint={t('netusers.pppoeAddressHint')}
+              value={pppoeAddress}
+              onChange={(e) => setPppoeAddress(e.target.value.trim())}
+              error={addrOk ? undefined : t('netusers.pppoeAddressBad')}
+            />
+          </div>
+        )}
         <Input
           label={t('netusers.expires')}
           hint={t('netusers.expiresHint')}
