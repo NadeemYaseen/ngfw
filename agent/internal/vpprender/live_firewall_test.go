@@ -41,12 +41,13 @@ func liveHosts(t *testing.T, withRouteBack bool) (ctx context.Context, vpp *GoVP
 		t.Fatalf("hosts: %v %s", err, out)
 	}
 	t.Cleanup(func() {
-		_ = exec.Command("docker", "exec", ctr, "sh", "-c", "pkill -x nc; ip -n h1 addr flush dev veth-ap; ip -n h2 addr flush dev veth-bp").Run()
+		// The listener loops by their PIDs, then their nc.
+		_ = exec.Command("docker", "exec", ctr, "sh", "-c", "for f in /run/gc-listen-*.pid; do [ -f $f ] && kill $(cat $f); done; sleep 0.2; pkill -x nc; ip -n h1 addr flush dev veth-ap; ip -n h2 addr flush dev veth-bp").Run()
 	})
 	for _, h := range []string{"h1", "h2"} {
 		for _, port := range []string{"5000", "5001"} {
 			cmd := exec.CommandContext(ctx, "docker", "exec", "-d", ctr, "ip", "netns", "exec", h, "sh", "-c",
-				"while :; do echo hi | nc -l -N -p "+port+" >/dev/null 2>&1; done")
+				"echo $$ > /run/gc-listen-"+h+"-"+port+".pid; while :; do echo hi | nc -l -N -p "+port+" >/dev/null 2>&1; done")
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("listener: %v %s", err, out)
 			}

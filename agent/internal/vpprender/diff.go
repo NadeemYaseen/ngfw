@@ -42,6 +42,7 @@ const (
 	OpSetLLDP           OpKind = "set-lldp"
 	OpSetLLDPPort       OpKind = "set-lldp-port"
 	OpUnnumbered        OpKind = "set-unnumbered"
+	OpClearUnnumbered   OpKind = "clear-unnumbered"
 	OpSetIPv6           OpKind = "set-ipv6-client"
 	OpSetMSS            OpKind = "set-mss-clamp"
 	OpDelIKE            OpKind = "del-ike-profile"
@@ -296,7 +297,7 @@ func (o Op) String() string {
 	case OpSetIPv6:
 		i := o.Interface
 		return fmt.Sprintf("%s %s auto %t address %t pd %t from %q %s", o.Kind, i.Name, i.V6Auto, i.V6Address, i.V6PD, i.V6From, i.V6Suffix)
-	case OpUnnumbered:
+	case OpUnnumbered, OpClearUnnumbered:
 		return fmt.Sprintf("%s %s from %q", o.Kind, o.Interface.Name, o.Interface.Unnumbered)
 	case OpSetURPF:
 		mode := o.URPF
@@ -607,6 +608,13 @@ func Diff(cur, want *State) []Op {
 			if gone(n) || w.Table != c.Table || w.DHCP || !slices.Contains(w.Addresses, a) {
 				add(Op{Kind: OpDelAddress, Interface: c, Address: a})
 			}
+		}
+		// Unnumbered is undone explicitly, before any interface goes: the pppoe plugin parks a
+		// deleted session's interface for the next session without VPP's delete-time cleanup,
+		// so the next session would borrow from whatever interface took the old source's index
+		// (and its address would land in that interface's list).
+		if c.Unnumbered != "" && (gone(n) || w.Unnumbered == "") {
+			add(Op{Kind: OpClearUnnumbered, Interface: c})
 		}
 	}
 	// 3b. The PPPoE control plane, before its uplink can go: the plugin would send to a stale

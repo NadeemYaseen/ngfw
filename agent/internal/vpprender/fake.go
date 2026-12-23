@@ -191,6 +191,13 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		c.Unnumbered = op.Interface.Unnumbered
 		st.Interfaces[op.Interface.Name] = c
+	case OpClearUnnumbered:
+		c, ok := st.Interfaces[op.Interface.Name]
+		if !ok {
+			return fmt.Errorf("clear unnumbered %s: interface missing", op.Interface.Name)
+		}
+		c.Unnumbered = ""
+		st.Interfaces[op.Interface.Name] = c
 	case OpSetURPF:
 		if _, ok := st.Interfaces[op.Interface.Name]; !ok {
 			return fmt.Errorf("urpf: interface %s missing", op.Interface.Name)

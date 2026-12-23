@@ -118,6 +118,11 @@ func TestPPPoEServerLifecycle(t *testing.T) {
 	if !strings.Contains(ops, "del-interface subs:1") || strings.Contains(ops, "subs:2") {
 		t.Fatalf("one session down:\n%s", ops)
 	}
+	// The plugin parks a deleted session's interface for the next one, with what it had: the
+	// unnumbered source is undone first.
+	if c, d := strings.Index(ops, "clear-unnumbered subs:1"), strings.Index(ops, "del-interface subs:1"); c < 0 || c > d {
+		t.Fatalf("session deleted while unnumbered:\n%s", ops)
+	}
 
 	// Serving one interface less is set in place.
 	c := serverConfig()
@@ -140,6 +145,9 @@ func TestPPPoEServerLifecycle(t *testing.T) {
 	}
 	if strings.Index(ops, "del-interface subs:2") > strings.Index(ops, "del-interface subs\n") {
 		t.Fatalf("anchor before its session:\n%s", ops)
+	}
+	if c := strings.Index(ops, "clear-unnumbered subs:2"); c < 0 || c > strings.Index(ops, "del-interface subs:2") {
+		t.Fatalf("session kept its unnumbered source:\n%s", ops)
 	}
 }
 

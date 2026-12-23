@@ -736,6 +736,17 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		}
 		_, err = interfaces.NewServiceClient(g.conn).SwInterfaceSetUnnumbered(ctx, &interfaces.SwInterfaceSetUnnumbered{SwIfIndex: src, UnnumberedSwIfIndex: sw, IsAdd: true})
 		return err
+	case OpClearUnnumbered:
+		sw, err := g.idx(op.Interface.Name)
+		if err != nil {
+			return err
+		}
+		src, err := g.idx(op.Interface.Unnumbered)
+		if err != nil {
+			return err
+		}
+		_, err = interfaces.NewServiceClient(g.conn).SwInterfaceSetUnnumbered(ctx, &interfaces.SwInterfaceSetUnnumbered{SwIfIndex: src, UnnumberedSwIfIndex: sw, IsAdd: false})
+		return err
 	case OpDelIKE:
 		_, err := ikev2.NewServiceClient(g.conn).Ikev2ProfileAddDel(ctx, &ikev2.Ikev2ProfileAddDel{Name: op.IKE.Name, IsAdd: false})
 		return err
