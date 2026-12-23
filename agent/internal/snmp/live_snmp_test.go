@@ -104,7 +104,10 @@ func TestLiveSNMP(t *testing.T) {
 	}
 	sctx, sstop := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() { New(Options{Socket: agentx, Subtrees: IFMIBTrees, Source: src, MaxAge: 100 * time.Millisecond}).Run(sctx); close(done) }()
+	go func() {
+		New(Options{Socket: agentx, Subtrees: IFMIBTrees, Source: src, MaxAge: 100 * time.Millisecond}).Run(sctx)
+		close(done)
+	}()
 	t.Cleanup(func() { sstop(); <-done })
 
 	v2 := "snmpwalk -v2c -c gc-test-ro -On -Oq 127.0.0.1:1161 "

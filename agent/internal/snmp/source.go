@@ -116,7 +116,7 @@ func HostRows(root string, skip func(name string) bool) []Interface {
 		}
 		r := Interface{Name: name, Alias: read("ifalias"), MTU: int(num("mtu"))}
 		flags, _ := strconv.ParseUint(strings.TrimPrefix(read("flags"), "0x"), 16, 32)
-		r.AdminUp = flags&1 != 0 // IFF_UP
+		r.AdminUp = flags&1 != 0                                                                    // IFF_UP
 		r.OperUp = read("operstate") == "up" || (read("operstate") == "unknown" && flags&0x40 != 0) // IFF_RUNNING (loopback)
 		if sp, err := strconv.ParseInt(read("speed"), 10, 64); err == nil && sp > 0 {
 			r.SpeedBps = uint64(sp) * 1_000_000

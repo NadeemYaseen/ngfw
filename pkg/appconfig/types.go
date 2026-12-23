@@ -71,10 +71,10 @@ type System struct {
 	API        API         `json:"api"`
 	Logging    Logging     `json:"logging"`
 	// Notifications mail the administrators about health, VPN and critical IDS events (AGT-12).
-	Notifications     Notifications `json:"notifications,omitzero"`
+	Notifications Notifications `json:"notifications,omitzero"`
 	// SNMP is read-only SNMP monitoring (ENG-06, ADR-0080).
-	SNMP              *SNMP         `json:"snmp,omitempty"`
-	HWProfileOverride string        `json:"hw_profile_override,omitempty" jsonschema:"enum=,enum=EDGE-8,enum=ENT-24,enum=DC-64,enum=VIRT,description=Force a hardware profile instead of auto-detection"`
+	SNMP              *SNMP  `json:"snmp,omitempty"`
+	HWProfileOverride string `json:"hw_profile_override,omitempty" jsonschema:"enum=,enum=EDGE-8,enum=ENT-24,enum=DC-64,enum=VIRT,description=Force a hardware profile instead of auto-detection"`
 }
 
 // SNMP is the appliance's read-only SNMP agent (ADR-0080): net-snmp in the host's namespace,

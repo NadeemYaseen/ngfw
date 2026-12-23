@@ -106,7 +106,7 @@ func (s SNMPD) Render(c *Context) (*Output, error) {
 		}
 		fmt.Fprintf(&b, "%s %s\n", f[0], f[1])
 	}
-	b.WriteString("sysServices 76\n") // internet, end-to-end and application layers
+	b.WriteString("sysServices 76\n")                 // internet, end-to-end and application layers
 	b.WriteString("dontLogTCPWrappersConnects yes\n") // no log line per request
 	// One view for every client: mib-2 without the running-software tables (processes and their
 	// arguments), and net-snmp's load, memory and disk objects without the process checks.
