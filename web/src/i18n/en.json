@@ -1966,5 +1966,18 @@
   "queues.per.shared": "Shared by everything it covers",
   "queues.perHint.client": "Every address gets the full limit: the usual choice (\"10 Mbit/s per client\").",
   "queues.perHint.user": "Every logged-in user gets the full limit across all their devices; addresses without a login get one each.",
-  "queues.perHint.shared": "One limit for all the clients the queue covers together (for example a department's share)."
+  "queues.perHint.shared": "One limit for all the clients the queue covers together (for example a department's share).",
+  "vrf.title": "VRFs",
+  "vrf.subtitle": "Routing instances: interfaces and static routes in a VRF use its own routing table, separate from the default one.",
+  "vrf.name": "Name",
+  "vrf.table": "Table ID",
+  "vrf.usedBy": "Used by",
+  "vrf.add": "Add VRF",
+  "vrf.none": "No VRFs: everything uses the default routing table.",
+  "vrf.inUse": "Used by {users}: move them to another VRF first.",
+  "vrf.nameFormat": "A letter, then up to 31 letters, digits, - or _.",
+  "vrf.nameTaken": "A VRF with this name exists.",
+  "vrf.tableRange": "A number from 1 to 4294967295.",
+  "vrf.tableTaken": "Another VRF uses this table.",
+  "vrf.nameFixed": "Interfaces and routes refer to the VRF by its name, so the name cannot change. Add a new VRF to rename one."
 }

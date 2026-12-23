@@ -8,7 +8,6 @@ import { problemsUnder, useCanEdit, useSave } from './shared'
 /** Sections without a dedicated form yet, editable as JSON (validated by the agent on save). */
 const SECTIONS = [
   { path: '/network/routing', label: 'network.routing (BGP, OSPF)' },
-  { path: '/network/vrfs', label: 'network.vrfs' },
   { path: '/network/bonds', label: 'network.bonds' },
   { path: '/network/bridges', label: 'network.bridges' },
   { path: '/network/dhcp/relay', label: 'network.dhcp.relay' },

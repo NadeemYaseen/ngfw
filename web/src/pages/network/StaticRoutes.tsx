@@ -16,6 +16,7 @@ import {
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
+import { Vrfs } from './Vrfs'
 
 interface Row {
   index: number
@@ -133,6 +134,7 @@ export function StaticRoutes() {
           emptyMessage={t('routes.none')}
         />
       </Card>
+      <Vrfs net={net} problems={problems} />
       {editing && (
         <RouteDialog
           row={editing === 'new' ? null : editing}

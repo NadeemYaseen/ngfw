@@ -242,6 +242,29 @@ describe('Network pages', () => {
     ])
   })
 
+  it('adds a VRF with the next free table id', async () => {
+    const { patches } = routes()
+    const user = userEvent.setup()
+    renderAt('/network/routes')
+    expect(
+      await screen.findByText('No VRFs: everything uses the default routing table.'),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add VRF' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByLabelText('Table ID')).toHaveValue('1')
+    await user.type(within(dialog).getByLabelText('Name'), '9bad')
+    expect(
+      within(dialog).getByText('A letter, then up to 31 letters, digits, - or _.'),
+    ).toBeInTheDocument()
+    await user.clear(within(dialog).getByLabelText('Name'))
+    await user.type(within(dialog).getByLabelText('Name'), 'guest')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0].ops).toEqual([
+      { op: 'add', path: '/network/vrfs/-', value: { name: 'guest', table_id: 1 } },
+    ])
+  })
+
   it('saves the DNS resolver form', async () => {
     const { patches } = routes()
     const user = userEvent.setup()
