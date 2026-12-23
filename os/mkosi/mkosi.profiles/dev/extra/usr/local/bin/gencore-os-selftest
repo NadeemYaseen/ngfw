@@ -8,6 +8,20 @@ r "boot $(cat /proc/sys/kernel/random/boot_id) count $(( $(cat /var/lib/gencore-
 echo $(( $(cat /var/lib/gencore-os/boots 2>/dev/null || echo 0) + 1 )) > /var/lib/gencore-os/boots
 for m in / /var /etc; do findmnt -no TARGET,SOURCE,FSTYPE,OPTIONS "$m" | sed "s/^/SELFTEST mount /"; done
 r "verity $(veritysetup status root 2>/dev/null | grep -E '^ *status' | tr -s ' ')"
+r "verity data $(veritysetup status root 2>/dev/null | sed -n 's/^ *data device: *//p')"
+# A/B slots (ADR-0081). A test plan comes on a disk labelled GCTEST (os/test-image.sh --ab):
+# words in its file "plan" say what this boot does.
+slot=$(sed -n 's/.*rauc\.slot=\([AB]\).*/\1/p' /proc/cmdline)
+r "slot booted=$slot"
+r "efi $(findmnt -no SOURCE,FSTYPE /efi) $(systemctl is-active efi.mount)"
+systemctl is-active -q efi.mount || journalctl -b -u efi.mount -o cat --no-pager | tail -8 | sed 's/^/SELFTEST efi| /'
+plan=
+if [ -e /dev/disk/by-label/GCTEST ]; then
+  mkdir -p /run/gctest
+  mount -o ro /dev/disk/by-label/GCTEST /run/gctest && plan=$(cat /run/gctest/plan 2>/dev/null)
+fi
+r "plan $plan"
+has() { case " $plan " in *" $1 "*) return 0 ;; esac; return 1; }
 r "cmdline $(cat /proc/cmdline)"
 touch /usr/selftest 2>/dev/null && r "FAIL /usr writable" || r "ok /usr read-only"
 touch /etc/selftest && r "ok /etc writable" || r "FAIL /etc not writable"
@@ -32,6 +46,9 @@ if [ -e /usr/lib/systemd/system/gencore-firstboot.service ]; then
   fi
   r "units vpp=$(systemctl is-active vpp) agent=$(systemctl is-active gencore-agent) capd=$(systemctl is-active gencore-capd)"
   vppctl show interface 2>/dev/null | awk '$1 ~ /^(lan|wan|dmz)$/ {print "SELFTEST vpp port " $1 " " $3}'
+  timeout 10 vppctl show interface 2>&1 | head -12 | sed 's/^/SELFTEST vppif| /'
+  timeout 10 vppctl show hardware-interfaces brief 2>&1 | head -8 | sed 's/^/SELFTEST vpphw| /'
+  driverctl list-overrides 2>&1 | sed 's/^/SELFTEST driverctl| /'
   for _ in $(seq 300); do curl -sf http://127.0.0.1:9090/readyz >/dev/null && break; sleep 2; done
   r "readyz $(curl -s http://127.0.0.1:9090/readyz | tr -d '\n' | cut -c1-300)"
   r "setup $(curl -sk https://127.0.0.1/api/v1/auth/setup | tr -d '\n')"
@@ -40,6 +57,28 @@ if [ -e /usr/lib/systemd/system/gencore-firstboot.service ]; then
   r "issue: $(cat /run/issue.d/50-gencore.issue 2>/dev/null | tr -s '\n ' ' ')"
   r "hugepages $(cat /proc/sys/vm/nr_hugepages)"
 fi
+if [ -n "$slot" ]; then
+  if command -v gencore-agent >/dev/null 2>&1; then
+    # The agent marks the slot good once ready (ADR-0081 §5).
+    for _ in $(seq 60); do [ -e /run/gencore-os/boot-good ] && break; sleep 2; done
+    r "boot-good by agent $([ -e /run/gencore-os/boot-good ] && echo yes || echo no)"
+  elif ! has nogood; then
+    # No agent in the development image: mark the slot good in its place.
+    rauc status mark-good booted >/dev/null 2>&1 && mkdir -p /run/gencore-os && touch /run/gencore-os/boot-good
+    r "boot-good by selftest $([ -e /run/gencore-os/boot-good ] && echo yes || echo no)"
+  fi
+  if has install; then
+    rauc install /run/gctest/bundle.raucb >/run/rauc-install.log 2>&1 && r "install ok" || r "install FAILED"
+    tail -5 /run/rauc-install.log | sed 's/^/SELFTEST install| /'
+  fi
+  if has break-other; then
+    other=A; [ "$slot" = A ] && other=B
+    dd if=/dev/zero of=/dev/disk/by-partlabel/gc-root-$other bs=1M count=64 conv=fsync status=none && r "broke slot $other"
+  fi
+  r "grubenv $(grub-editenv /efi/EFI/gencore/grubenv list | tr '\n' ' ')"
+  rauc status --output-format=shell 2>/dev/null | grep -E '^RAUC_(SYSTEM_BOOTED_BOOTNAME|BOOT_PRIMARY|SLOT_STATE_[0-9]+|SLOT_BOOTNAME_[0-9]+|SLOT_STATUS_BUNDLE_VERSION_[0-9]+|SLOT_BOOT_STATUS_[0-9]+)=' | sed 's/^/SELFTEST rauc /'
+  r "slot version $(mount -o ro /dev/disk/by-partlabel/gc-boot-$slot /mnt 2>/dev/null && cat /mnt/version; umount /mnt 2>/dev/null)"
+fi
 r "failed units: $(systemctl --failed --no-legend | awk '{print $2}' | tr '\n' ' ')"
 r done
 exec >/dev/null 2>&1
@@ -47,4 +86,8 @@ sleep 2
 cat /run/gencore-os-selftest.out > /dev/ttyS0
 # The serial line sends about 11 KB/s: let it drain before powering off.
 sleep $(( $(wc -c < /run/gencore-os-selftest.out) / 8000 + 3 ))
+if has deadline; then
+  # The boot deadline now instead of 15 minutes after boot: without boot-good it rolls back.
+  /usr/lib/gencore-os/boot-check > /dev/ttyS0 2>&1
+fi
 [ -e /var/lib/gencore-os/selftest-keep ] || systemctl poweroff

@@ -1,9 +1,14 @@
 package api
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net/http"
 
+	"github.com/invopop/jsonschema"
+
+	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/agent/internal/updater"
 )
 
@@ -38,6 +43,69 @@ func (s *Server) handleUpdatesReboot(_ http.ResponseWriter, r *http.Request, _ *
 		return nil, errf(http.StatusConflict, "updates.no_reboot", "%v", err)
 	case err != nil:
 		return nil, errf(http.StatusConflict, "updates.busy", "%v", err)
+	}
+	return nil, nil
+}
+
+// OSSource installs GencoreOS update bundles uploaded by an administrator (ADR-0081 §8);
+// *osslot.Manager implements it.
+type OSSource interface {
+	Status(ctx context.Context) osslot.Status
+	Install(ctx context.Context, body io.Reader) (string, error)
+	RebootNow(ctx context.Context) error
+}
+
+// OSBundle documents the upload: a RAUC bundle (.raucb) as the request body.
+type OSBundle struct{}
+
+// JSONSchema implements jsonschema's custom schema hook: raw bytes, not JSON.
+func (OSBundle) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Format: "binary", Description: "a GencoreOS update bundle (gencoreos-<version>.raucb)"}
+}
+
+// OSInstallResult names the release being installed.
+type OSInstallResult struct {
+	Version string `json:"version"`
+}
+
+func (s *Server) handleOSStatus(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.OS == nil {
+		return osslot.Status{}, nil
+	}
+	return s.opts.OS.Status(r.Context()), nil
+}
+
+func (s *Server) handleOSInstall(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.OS == nil {
+		return nil, errf(http.StatusConflict, "os.unavailable", "%v", osslot.ErrUnavailable)
+	}
+	v, err := s.opts.OS.Install(r.Context(), r.Body)
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		return nil, errf(http.StatusRequestEntityTooLarge, "os.too_large", "the bundle is larger than %d bytes", tooBig.Limit)
+	case errors.Is(err, osslot.ErrUnavailable):
+		return nil, errf(http.StatusConflict, "os.unavailable", "%v", err)
+	case errors.Is(err, osslot.ErrBusy):
+		return nil, errf(http.StatusConflict, "os.busy", "%v", err)
+	case err != nil:
+		return nil, errf(http.StatusUnprocessableEntity, "os.bundle", "%v", err)
+	}
+	return OSInstallResult{Version: v}, nil
+}
+
+func (s *Server) handleOSReboot(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.OS == nil {
+		return nil, errf(http.StatusConflict, "os.unavailable", "%v", osslot.ErrUnavailable)
+	}
+	err := s.opts.OS.RebootNow(r.Context())
+	switch {
+	case errors.Is(err, osslot.ErrNoReboot):
+		return nil, errf(http.StatusConflict, "os.no_reboot", "%v", err)
+	case errors.Is(err, osslot.ErrBusy):
+		return nil, errf(http.StatusConflict, "os.busy", "%v", err)
+	case err != nil:
+		return nil, errf(http.StatusInternalServerError, "os.reboot", "%v", err)
 	}
 	return nil, nil
 }

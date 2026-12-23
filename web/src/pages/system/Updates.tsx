@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card, DataTable, Dialog } from '../../design/comp
 import type { BadgeTone, Column } from '../../design/components'
 import { formatBytes, t } from '../../i18n'
 import type { MessageKey } from '../../i18n'
+import { OsUpdate } from './OsUpdate'
 import { errorMessage, formatDateTime } from './util'
 
 const STATES = ['downloading', 'installing', 'installed', 'failed', 'rejected']
@@ -97,6 +98,7 @@ export function Updates() {
 
   return (
     <div className="gc-stack">
+      <OsUpdate />
       {q.isError && <Alert tone="danger">{errorMessage(q.error)}</Alert>}
       {reboot.isError && <Alert tone="danger">{errorMessage(reboot.error)}</Alert>}
       {rebooting && <Alert tone="info">{t('updates.rebooting')}</Alert>}

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Every GencoreOS image (ADR-0081): the ESP's mount point on the read-only root, and the boot
+# deadline timer.
+set -e
+mkdir -p /efi
+systemctl enable gencore-boot-check.timer

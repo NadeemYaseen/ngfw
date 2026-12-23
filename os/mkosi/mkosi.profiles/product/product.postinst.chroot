@@ -3,9 +3,8 @@
 # the image's unit states from its preset file.
 set -e
 /usr/lib/gencore/setup/static-setup.sh /usr/lib/gencore/setup --offline
-# The boot partition is mounted here (systemd-gpt-auto-generator): first boot reads its answers
-# and writes the machine's kernel arguments there (ADR-0063).
-mkdir -p /efi
+# The ESP is mounted at /efi (mkosi.postinst.chroot, ADR-0081): first boot reads its answers and
+# writes the machine's kernel arguments there (ADR-0063).
 # Unit states from /usr/lib/systemd/system-preset/10-gencore.preset, applied here: package
 # scripts enabled their units, and systemd's first-boot preset pass only enables, never disables.
 grep -E '^(enable|disable) ' /usr/lib/systemd/system-preset/10-gencore.preset | while read -r verb unit; do

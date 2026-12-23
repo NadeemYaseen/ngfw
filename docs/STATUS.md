@@ -227,6 +227,61 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-23 — OS-03 done: A/B updates with GRUB and RAUC; VM exports; updates from the web UI (Claude)
+
+- **0.0.3 candidate `v0.0.2-70-g9eaf646`:** lab fresh install passed (installer, its reboot,
+  the repair run, the smoke test), with the static-setup fix (0608452).
+- **ADR-0081: GencoreOS A/B boot (OS-03 done).**
+  - **Boot:**
+    - GRUB on the ESP picks the slot from grubenv, with three attempts per slot.
+    - Each slot has its own boot partition (kernel, initrd, `slot.cfg` with the root hash),
+      because GRUB 2.12 cannot read erofs.
+    - The root is found by partition label, and dm-verity checks it.
+  - **Updates:** RAUC 1.13 installs signed verity bundles into the other slot group (root,
+    verity and boot partitions).
+  - **Health gate:** the agent marks the slot good after five ready checks in a row. A
+    15-minute deadline timer marks a slot that was never marked good as bad, and reboots into
+    the other slot. Initrd emergencies and kernel panics restart the machine.
+  - **State:** the agent's state is saved at the new release's first start and restored after a
+    rollback. The audit log, spools and captures are left out.
+  - **Build:** `os/build-image.sh` runs mkosi (slot A's parts), then `os/image/assemble.sh`
+    (GRUB, the A/B disk and the bundle).
+  - **Signing:** without release keys, a development authority is made in `<out>/rauc-dev`, and
+    those versions are marked `-dev`.
+- **Tests:**
+  - `os/test-image.sh` passed: GRUB → slot A, verity, state kept, the attempt count reset by
+    mark-good.
+  - `os/test-image.sh --ab` passed every functional check in QEMU:
+    - RAUC installed into B and B booted;
+    - with B unmarked, the deadline marked B bad and the appliance returned to A;
+    - after B's root was broken, B failed three boots (dm-verity), then A came back by itself
+      with `B_TRY=3`.
+  - The console message of the failed boots went to tty0 only; it now goes through the kernel
+    log, to be confirmed by the next run.
+- **First boot** now applies the machine's isolation arguments: GRUB reads
+  `gencore/cmdline.cfg`, and `gencore-firstboot` reboots once when they change.
+- **OS-04 (part): `os/export-image.sh`** writes a QCOW2 and an OVA.
+  - The OVF has EFI, the virtual IOMMU (`flags.vvtdEnabled`), 4 vCPUs, 8 GB, a paravirtual
+    SCSI disk and three VMXNET3 NICs, with a 64 GB disk.
+  - Checked: well-formed XML, the manifest's checksums, the VMDK (streamOptimized) identical
+    to the QCOW2.
+  - `os/test-image.sh --vmware` boots on QEMU's pvscsi and vmxnet3. **Not verified on ESXi.**
+- **AGT-08: local updates (ADR-0081 §8).**
+  - System › Updates › GencoreOS shows the slots, and uploads a `.raucb`
+    (`POST /api/v1/system/os/install`, at most 4 GiB, admin session).
+  - RAUC checks the signature first, then installs in the background. A reboot button follows.
+  - A rollback is reported on the page and in the log, and the TUF updater's `os` record goes
+    back to the running release.
+  - The API router gained per-route body limits and timeouts.
+- **Also:** gofmt drift in the SNMP files fixed. golangci-lint passed despite it, so the
+  formatter check is not what CI relies on.
+- **Next:**
+  - push; rebuild the 0.0.3 candidate from the pushed tree and tag it, once the owner agrees;
+  - repeat the A/B test with the new dev image, and run the product image test (the agent's
+    mark-good, the first-boot restart);
+  - the ISO installer (OS-04), and the release update authority (SEC-02);
+  - the remaining M1 items.
+
 ### 2026-12-16 (evening) — ENG-06 done: SNMP; fresh-install defect found and fixed (Claude)
 
 - **Fresh-install blocker in the 0.0.3 candidate (fixed, 0608452).** The lab's fresh install

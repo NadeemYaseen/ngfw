@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gencore/ngfw/agent/internal/audit"
 )
@@ -52,7 +53,11 @@ type Route struct {
 	Status       int // success status (default 200, or 204 when Response is nil)
 	Params       []Param
 	WebSocket    bool
-	Handler      handlerFunc
+	// MaxBody and Timeout replace the server's body limit and handler timeout for this route
+	// (uploads of update bundles).
+	MaxBody int64
+	Timeout time.Duration
+	Handler handlerFunc
 }
 
 func (s *Server) wrap(rt Route) http.Handler {
@@ -84,7 +89,14 @@ func (s *Server) wrap(rt Route) http.Handler {
 			if rt.WebSocket {
 				result, err = rt.Handler(w, r, p)
 			} else {
-				ctx, cancel := context.WithTimeout(r.Context(), s.opts.RequestTimeout)
+				timeout := s.opts.RequestTimeout
+				if rt.Timeout > 0 {
+					timeout = rt.Timeout
+				}
+				if rt.MaxBody > 0 && r.Body != nil {
+					r.Body = http.MaxBytesReader(w, r.Body, rt.MaxBody)
+				}
+				ctx, cancel := context.WithTimeout(r.Context(), timeout)
 				result, err = rt.Handler(w, r.WithContext(ctx), p)
 				cancel()
 			}

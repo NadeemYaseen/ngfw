@@ -13,6 +13,14 @@
   the firewall, fixed IPv6 addresses by client DUID, and DNS settings for clients that ask
   DHCPv6. The router advertisement mode chooses how clients get addresses: SLAAC (as before),
   DHCPv6 only, or both. IPv6 leases appear under Active leases beside the IPv4 ones.
+- **Appliance image for VMware and KVM (preview)** (guide 3.6): GencoreOS as an OVA and a
+  QCOW2 image, with a read-only, verified system and two system slots.
+  - Updates are installed from System › Updates › GencoreOS: a signed update file is written
+    into the standby slot, and a reboot starts it.
+  - A release that does not become healthy returns to the previous one by itself, with the
+    configuration as it was.
+  - Tested on KVM and on VMware's virtual devices as QEMU emulates them; not yet on ESXi
+    itself.
 - **SNMP monitoring** (System › SNMP): read-only SNMPv3 users (SHA-256/AES) and SNMPv2c
   communities limited to the monitoring systems' addresses. The interface tables show the data
   ports with the data plane's real counters and an index that does not change. The appliance

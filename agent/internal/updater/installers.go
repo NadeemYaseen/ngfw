@@ -11,7 +11,9 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/pkg/geoip"
 )
 
@@ -25,10 +27,13 @@ const DefaultRAUCSystemConf = "/etc/rauc/system.conf"
 type RAUC struct {
 	// Command defaults to "rauc".
 	Command string
+	// Pending, when set, records the installed version and the slot booted now, so the agent
+	// can tell after the reboot whether the update took or was rolled back (osslot.Check).
+	Pending string
 }
 
 // Install implements Installer.
-func (r RAUC) Install(ctx context.Context, file string, _ Target) (bool, error) {
+func (r RAUC) Install(ctx context.Context, file string, t Target) (bool, error) {
 	cmd := r.Command
 	if cmd == "" {
 		cmd = "rauc"
@@ -36,6 +41,11 @@ func (r RAUC) Install(ctx context.Context, file string, _ Target) (bool, error) 
 	out, err := exec.CommandContext(ctx, cmd, "install", file).CombinedOutput()
 	if err != nil {
 		return false, fmt.Errorf("rauc install: %v: %s", err, tail(out, 512))
+	}
+	if r.Pending != "" {
+		if err := osslot.Record(r.Pending, t.Custom.Version, osslot.DefaultCmdline, osslot.DefaultBootID, time.Now()); err != nil {
+			return true, fmt.Errorf("installed, but the record for the reboot failed: %w", err)
+		}
 	}
 	return true, nil
 }

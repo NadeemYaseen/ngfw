@@ -324,17 +324,22 @@ fi
 reboot_needed=0
 if [ "$firstboot" = 1 ]; then
   # GencoreOS: the image's command line has the IOMMU arguments; this machine's isolation
-  # arguments go to the boot partition, outside both slots (ADR-0062 §4), where the boot loader
-  # reads them from OS-03 on (ADR-0063 §5).
+  # arguments go to the ESP, outside both slots (ADR-0062 §4), where GRUB reads them
+  # (gencore/cmdline.cfg, ADR-0081 §4). They apply from the next boot: gencore-firstboot reboots
+  # when they changed.
   esp=
   for d in /efi /boot; do
-    # systemd-gpt-auto-generator automounts the EFI system partition at one of them.
     ls "$d/" >/dev/null 2>&1 && [ "$(stat -f -c %T "$d")" = msdos ] && { esp=$d; break; }
   done
   if [ -n "$esp" ]; then
     install -d "$esp/gencore"
     printf '%s\n' "$KERNEL_ARGS" > "$esp/gencore/cmdline"
-    log "kernel arguments for this machine in $esp/gencore/cmdline (applied by the boot loader from OS-03)"
+    printf '# Written by first boot (ADR-0063 §5): this machine'"'"'s kernel arguments.\nset gc_device_args="%s"\n' \
+      "$KERNEL_ARGS" > "$esp/gencore/cmdline.cfg.new"
+    mv "$esp/gencore/cmdline.cfg.new" "$esp/gencore/cmdline.cfg"
+    log "kernel arguments for this machine in $esp/gencore/cmdline.cfg"
+    for a in $KERNEL_ARGS; do grep -qw -- "$a" /proc/cmdline || reboot_needed=1; done
+    [ -z "$KERNEL_ARGS" ] && grep -qw isolcpus /proc/cmdline && reboot_needed=1
   else
     warn "no boot partition mounted: kernel arguments ($KERNEL_ARGS) not recorded"
   fi

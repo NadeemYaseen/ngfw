@@ -790,3 +790,35 @@ export interface ConnectionsInfo {
   at: string
   note?: string
 }
+
+/** GencoreOS A/B slots (ADR-0081), GET /system/os. */
+export interface OSSlot {
+  name: string
+  bootname: string
+  state: string
+  boot_status?: string
+  version?: string
+  installed_at?: string
+}
+
+export interface OSUpdateOutcome {
+  version: string
+  from_slot: string
+  booted: string
+  rolled_back: boolean
+  installed_at: string
+}
+
+export interface OSStatus {
+  available: boolean
+  booted?: string
+  primary?: string
+  compatible?: string
+  slots?: OSSlot[]
+  installing: boolean
+  started?: string
+  version?: string
+  reboot_pending: boolean
+  error?: string
+  last_update?: OSUpdateOutcome
+}

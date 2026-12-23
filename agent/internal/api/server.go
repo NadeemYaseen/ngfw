@@ -88,6 +88,8 @@ type Options struct {
 	Runner support.Runner
 	// Updates is the TUF updater (AGT-08) or why it is off.
 	Updates Updates
+	// OS installs uploaded GencoreOS bundles (ADR-0081 §8); nil on the software edition.
+	OS OSSource
 	// Firewall is the live firewall state (FW-05); nil when the data-plane renderer is off.
 	Firewall FirewallSource
 	// Blocks is alert-driven blocking (IDS-12, ADR-0054); nil when the data-plane renderer is off.
@@ -169,6 +171,8 @@ type Server struct {
 	log    *slog.Logger
 	mux    *http.ServeMux
 	routes []Route
+	// largeBody: "METHOD path" of routes with their own body limit (Route.MaxBody).
+	largeBody map[string]bool
 
 	viewMu sync.Mutex
 	cached *view
@@ -225,8 +229,12 @@ func New(opts Options) (*Server, error) {
 	}
 	s := &Server{opts: opts, log: opts.Logger.With("component", "api"), mux: http.NewServeMux(), enrollments: map[string]pendingEnrollment{}}
 	s.routes = s.routeTable()
+	s.largeBody = map[string]bool{}
 	for _, rt := range s.routes {
 		s.mux.Handle(rt.Method+" "+rt.Path, s.wrap(rt))
+		if rt.MaxBody > 0 {
+			s.largeBody[rt.Method+" "+rt.Path] = true
+		}
 	}
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, errf(http.StatusNotFound, "not_found", "no such endpoint"))
@@ -408,7 +416,7 @@ func (s *Server) sourceFilter(next http.Handler) http.Handler {
 
 func (s *Server) bodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Body != nil {
+		if r.Body != nil && !s.largeBody[r.Method+" "+r.URL.Path] {
 			r.Body = http.MaxBytesReader(w, r.Body, s.opts.MaxBodyBytes)
 		}
 		next.ServeHTTP(w, r)

@@ -85,6 +85,9 @@ type classState struct {
 	Version     string    `json:"version"`
 	Paths       []string  `json:"paths"` // targets installed at this version
 	InstalledAt time.Time `json:"installed_at"`
+	// Previous is the state before the last version change, restored by Revert when the new
+	// version did not take (a GencoreOS slot rolled back, ADR-0081 §5).
+	Previous *classState `json:"previous,omitempty"`
 }
 
 type doneEntry struct {
@@ -193,6 +196,23 @@ func (u *Updater) trustedRoot() ([]byte, error) {
 }
 
 // Installed returns the installed version per class.
+// Revert restores a class's state from before its last version change: the version that was
+// installed did not take (a GencoreOS slot rolled back). It reports the version restored.
+func (u *Updater) Revert(class, failed string) (string, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	cur, ok := u.st.Classes[class]
+	if !ok || cur.Version != failed {
+		return cur.Version, nil
+	}
+	if cur.Previous == nil {
+		delete(u.st.Classes, class)
+	} else {
+		u.st.Classes[class] = *cur.Previous
+	}
+	return u.st.Classes[class].Version, u.save()
+}
+
 func (u *Updater) Installed() map[string]string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -353,6 +373,11 @@ func (u *Updater) apply(ctx context.Context, o enroll.UpdateOffer) enroll.Update
 	next := classState{Version: c.Version, InstalledAt: u.now().UTC()}
 	if cur.Version == c.Version {
 		next.Paths = append(next.Paths, cur.Paths...)
+		next.Previous = cur.Previous
+	} else if cur.Version != "" {
+		prev := cur
+		prev.Previous = nil
+		next.Previous = &prev
 	}
 	next.Paths = append(next.Paths, o.Target)
 	u.st.Classes[c.Class] = next

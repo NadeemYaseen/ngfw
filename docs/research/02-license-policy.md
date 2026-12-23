@@ -77,6 +77,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | Apache ECharts | 6.x | Apache-2.0 | charts (replaces Grafana); tree-shaken via echarts/core | approved |
 | go-oidc, crewjam/saml, go-webauthn | latest | Apache-2.0 / BSD-2 / BSD-3 | IAM federation & MFA | approved |
 | RAUC | 1.13+ | LGPL-2.1 | OS updater (separate process/binary) | approved |
+| GRUB 2 (Debian 13 `grub-efi-amd64-bin`, `grub-common`) | 2.12 (Debian 13) | GPL-3.0+ | GencoreOS boot loader on the ESP and `grub-editenv` for RAUC's grub backend (ADR-0081); a separate program, never linked; source from Debian | approved |
+| squashfs-tools, dosfstools, mtools, qemu-utils (`qemu-img`) | Debian 13 | GPL-2.0+ / GPL-3.0+ (tools only) | GencoreOS build: RAUC bundles, boot partitions, QCOW2/VMDK export (ADR-0081); not shipped | approved |
 | mkosi | latest | LGPL-2.1 (tool only) | image build tool, not shipped | approved |
 | erofs-utils, systemd-repart, systemd-ukify, reprepro (Debian 13) | Debian 13 | GPL-2.0+ / LGPL-2.1+ (tools only) | GencoreOS image build (OS-01, ADR-0062): file systems, partitions, kernel image; run in the build container, not shipped as part of our code (the image ships Debian's unmodified systemd anyway) | approved |
 | QEMU, OVMF (EDK II) | Debian 13 | GPL-2.0 / BSD-2-Clause-Patent (test tools only) | boot test of the image (`os/test-image.sh`), not shipped | approved |

@@ -1,11 +1,13 @@
-# GencoreOS image build environment (OS-01, ADR-0007, ADR-0062): mkosi from Debian 13, the
+# GencoreOS image build environment (OS-01, ADR-0007, ADR-0062, ADR-0081): mkosi from Debian 13, the
 # release the image is built from. Run privileged (loop-free: mkosi builds the partitions with
-# systemd-repart offline, but its sandbox needs user namespaces and /dev access).
+# systemd-repart offline, but its sandbox needs user namespaces and /dev access). GRUB, RAUC and
+# qemu-img assemble the A/B disk, the update bundle and the VM exports (os/image/assemble.sh).
 FROM debian:trixie
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       mkosi systemd-repart systemd-ukify systemd-boot-efi dosfstools e2fsprogs erofs-utils \
       cryptsetup-bin mtools reprepro debian-archive-keyring apt bubblewrap ca-certificates zstd \
       qemu-system-x86 ovmf python3 kmod cpio \
+      grub-efi-amd64-bin grub-common rauc squashfs-tools qemu-utils fdisk openssl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src/os/mkosi
 ENTRYPOINT ["mkosi"]

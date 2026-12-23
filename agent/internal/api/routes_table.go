@@ -2,11 +2,13 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/livestats"
+	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/version"
@@ -193,6 +195,19 @@ func (s *Server) routeTable() []Route {
 			Summary:     "Reboot to finish an installed update",
 			Description: "Only while an installed update waits for a reboot and no update is being applied (409 otherwise). Admin session only.",
 			Status:      http.StatusAccepted, Handler: s.handleUpdatesReboot},
+		{Method: http.MethodGet, Path: "/api/v1/system/os", OperationID: "system.os", Tag: tagSystem, Permission: PermSystemRead,
+			Summary:     "GencoreOS slots: the booted slot, each slot's release, an update being installed or waiting for its reboot, and what became of the last one",
+			Description: "available=false on the software edition (Gencore NGFW installed on the customer's Debian), which is updated with the release bundle's installer (ADR-0081).",
+			Response:    osslot.Status{}, Handler: s.handleOSStatus},
+		{Method: http.MethodPost, Path: "/api/v1/system/os/install", OperationID: "system.os_install", Tag: tagSystem, Permission: PermSystemReset, SessionOnly: true, Audit: true,
+			Summary:     "Install a GencoreOS update bundle into the slot that is not running",
+			Description: "The body is the bundle file (application/octet-stream, at most 4 GiB). RAUC checks its signature against the appliance's keyring and its compatible string before writing the other slot; the install continues in the background (GET /api/v1/system/os). The new release starts with the next reboot and is kept only if the agent becomes ready on it; otherwise the appliance returns to the running release by itself (ADR-0081 §5). Admin session only.",
+			Request:     OSBundle{}, RequestMedia: "application/octet-stream", Response: OSInstallResult{}, Status: http.StatusAccepted,
+			MaxBody: 4 << 30, Timeout: 30 * time.Minute, Handler: s.handleOSInstall},
+		{Method: http.MethodPost, Path: "/api/v1/system/os/reboot", OperationID: "system.os_reboot", Tag: tagSystem, Permission: PermSystemReset, SessionOnly: true, Audit: true,
+			Summary:     "Reboot into an installed GencoreOS update",
+			Description: "Only while an installed update waits for its reboot (409 otherwise). Admin session only.",
+			Status:      http.StatusAccepted, Handler: s.handleOSReboot},
 		{Method: http.MethodGet, Path: "/api/v1/firewall/rule-hits", OperationID: "firewall.rule_hits", Tag: "firewall", Permission: PermAnalyticsRead,
 			Summary:     "Per-rule hit counters from the data plane",
 			Description: "For allow rules: connections opened; for deny rules: packets dropped. Built-in parts (preamble, intra-zone, default) are listed after the policy rules. Counters restart with VPP (ADR-0030).",

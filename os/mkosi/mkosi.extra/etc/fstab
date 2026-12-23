@@ -2,3 +2,6 @@
 # on it. Both are mounted in the initrd, before the system's systemd reads /etc.
 PARTLABEL=gencore-var  /var  ext4     defaults,x-initrd.mount,x-systemd.growfs  0 2
 overlay                /etc  overlay  x-initrd.mount,x-systemd.requires-mounts-for=/sysroot/var,lowerdir=/sysroot/etc,upperdir=/sysroot/var/lib/gencore-os/etc,workdir=/sysroot/var/lib/gencore-os/etc-work  0 0
+# The ESP (ADR-0081): GRUB's environment (slot choice, written by RAUC) and gencore/ (first boot's
+# answers and the machine's kernel arguments).
+PARTLABEL=gc-esp       /efi  vfat     umask=0077,nofail  0 2

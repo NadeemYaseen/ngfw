@@ -101,3 +101,9 @@ mgmt=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="s
 port=$(. /etc/gencore/install.conf; p=${MGMT_LISTEN:-:443}; echo "${p##*:}")
 issue "web UI at https://${mgmt:-<management address>}:$port/ (user admin)"
 log "done"
+# The machine's kernel arguments (CPU isolation) changed: they apply from the next boot (GRUB reads
+# them from the ESP, ADR-0081 §4). GRUB counts this boot as an attempt; the slot has three.
+if [ -e /run/reboot-required ]; then
+  log "restarting to apply this machine's kernel arguments"
+  systemctl reboot
+fi

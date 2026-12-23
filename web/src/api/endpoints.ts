@@ -1,6 +1,7 @@
 import type { PatchOp } from './appconfig'
 import { api, attachmentName, request } from './client'
 import type {
+  OSStatus,
   APIKey,
   AnalyticsAlertDetail,
   AnalyticsApplications,
@@ -150,6 +151,14 @@ export const system = {
     }),
   updates: () => api<UpdatesInfo>(`${base}/system/updates`),
   rebootForUpdate: () => api<void>(`${base}/system/updates/reboot`, { method: 'POST' }),
+  /** GencoreOS slots and local updates (ADR-0081). */
+  os: () => api<OSStatus>(`${base}/system/os`),
+  osInstall: (bundle: Blob) =>
+    api<{ version: string }>(`${base}/system/os/install`, {
+      method: 'POST',
+      raw: { body: bundle, contentType: 'application/octet-stream' },
+    }),
+  osReboot: () => api<void>(`${base}/system/os/reboot`, { method: 'POST' }),
   supportBundle: async () => {
     const res = await request(`${base}/system/support-bundle`, { method: 'POST' })
     return { blob: await res.blob(), name: attachmentName(res, 'gencore-support.tar.gz') }

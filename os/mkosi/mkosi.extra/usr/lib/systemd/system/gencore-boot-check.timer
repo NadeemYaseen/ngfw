@@ -1,0 +1,11 @@
+# GencoreOS boot deadline (ADR-0081 §5).
+[Unit]
+Description=GencoreOS: deadline for the booted release to become healthy
+ConditionKernelCommandLine=rauc.slot
+
+[Timer]
+OnBootSec=15min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

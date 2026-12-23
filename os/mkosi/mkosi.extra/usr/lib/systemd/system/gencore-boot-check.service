@@ -1,0 +1,10 @@
+# GencoreOS boot deadline (ADR-0081 §5): roll back to the other slot when the agent did not mark
+# this one good. Started by gencore-boot-check.timer.
+[Unit]
+Description=GencoreOS: roll back a release that did not become healthy
+ConditionKernelCommandLine=rauc.slot
+RequiresMountsFor=/efi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/gencore-os/boot-check

@@ -4531,6 +4531,139 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/system/os": {
+      "get": {
+        "operationId": "system.os",
+        "summary": "GencoreOS slots: the booted slot, each slot's release, an update being installed or waiting for its reboot, and what became of the last one",
+        "description": "available=false on the software edition (Gencore NGFW installed on the customer's Debian), which is updated with the release bundle's installer (ADR-0081).",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OsslotStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    },
+    "/api/v1/system/os/install": {
+      "post": {
+        "operationId": "system.os_install",
+        "summary": "Install a GencoreOS update bundle into the slot that is not running",
+        "description": "The body is the bundle file (application/octet-stream, at most 4 GiB). RAUC checks its signature against the appliance's keyring and its compatible string before writing the other slot; the install continues in the background (GET /api/v1/system/os). The new release starts with the next reboot and is kept only if the agent becomes ready on it; otherwise the appliance returns to the running release by itself (ADR-0081 §5). Admin session only.",
+        "tags": [
+          "system"
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/OSBundle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OSInstallResult"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/system/os/reboot": {
+      "post": {
+        "operationId": "system.os_reboot",
+        "summary": "Reboot into an installed GencoreOS update",
+        "description": "Only while an installed update waits for its reboot (409 otherwise). Admin session only.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
     "/api/v1/system/resources": {
       "get": {
         "operationId": "system.resources",
@@ -9331,6 +9464,20 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "OSBundle": {
+        "type": "string",
+        "format": "binary",
+        "description": "a GencoreOS update bundle (gencoreos-\u003cversion\u003e.raucb)"
+      },
+      "OSInstallResult": {
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "OSPF": {
         "properties": {
           "router_id": {
@@ -9426,6 +9573,83 @@
           "at": {
             "type": "string",
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "OsslotStatus": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "booted": {
+            "type": "string"
+          },
+          "primary": {
+            "type": "string"
+          },
+          "compatible": {
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "type": "array"
+          },
+          "installing": {
+            "type": "boolean"
+          },
+          "started": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string"
+          },
+          "reboot_pending": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "last_update": {
+            "$ref": "#/components/schemas/Outcome"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Outcome": {
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "from_slot": {
+            "type": "string"
+          },
+          "boot_id": {
+            "type": "string"
+          },
+          "installed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "booted": {
+            "type": "string"
+          },
+          "rolled_back": {
+            "type": "boolean"
+          },
+          "trying": {
+            "type": "boolean"
+          },
+          "restored": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -11035,6 +11259,30 @@
               "$ref": "#/components/schemas/ShaperState"
             },
             "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Slot": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "bootname": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "boot_status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "installed_at": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

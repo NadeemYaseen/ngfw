@@ -1,0 +1,28 @@
+#!/bin/sh
+# GencoreOS boot deadline (ADR-0081 §5), run by gencore-boot-check.timer 15 minutes after boot.
+# The agent marks the booted slot good once it has been ready for five checks in a row, and
+# writes /run/gencore-os/boot-good. If that has not happened, the slot is not healthy: when the
+# other slot holds a good release with boot attempts left, mark this one bad and reboot into it.
+# Without a slot to fall back to, stay up (the health page shows the failure).
+set -eu
+[ -e /run/gencore-os/boot-good ] && exit 0
+booted=$(sed -n 's/.*rauc\.slot=\([AB]\).*/\1/p' /proc/cmdline)
+if [ -z "$booted" ]; then
+  echo "not started by GencoreOS's A/B boot loader (no rauc.slot= on the command line)"
+  exit 0
+fi
+other=A
+[ "$booted" = A ] && other=B
+env=/efi/EFI/gencore/grubenv
+# mark-good also resets the slot's attempt count: good even if the marker is missing.
+[ "$(grub-editenv "$env" list | sed -n "s/^${booted}_TRY=//p")" = 0 ] && exit 0
+other_ok=$(grub-editenv "$env" list | sed -n "s/^${other}_OK=//p")
+other_try=$(grub-editenv "$env" list | sed -n "s/^${other}_TRY=//p")
+if [ "$other_ok" = 1 ] && [ "${other_try:-0}" -lt 3 ]; then
+  echo "slot $booted was not marked good within 15 minutes of boot: marking it bad and restarting into slot $other"
+  rauc status mark-bad booted
+  systemctl reboot
+  exit 0
+fi
+echo "slot $booted was not marked good within 15 minutes of boot, and slot $other has no good release to fall back to: staying on slot $booted" >&2
+exit 1

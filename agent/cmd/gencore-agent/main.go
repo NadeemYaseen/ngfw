@@ -61,6 +61,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/macmap"
 	"github.com/gencore/ngfw/agent/internal/notify"
+	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/radv"
@@ -157,6 +158,9 @@ func run(args []string, stdout, stderr *os.File) int {
 	log := newLogger(stderr, cfg.LogLevel, cfg.LogFormat)
 	slog.SetDefault(log)
 	log.Info("starting", "version", version.Version, "commit", version.Commit, "config", *cfgPath)
+	// GencoreOS (ADR-0081 §5), before any state is opened: a new release's first start saves the
+	// state as the previous release left it; the previous slot booting again restores it.
+	osMgr, osOutcome := prepareOS(cfg, log)
 	if err := sysinfo.DisableTHP(); err != nil {
 		log.Warn("transparent huge pages not disabled for the agent", "err", err)
 	}
@@ -358,6 +362,23 @@ func run(args []string, stdout, stderr *os.File) int {
 	components := 2
 	errCh := make(chan error, 5)
 	go func() { errCh <- wrap("health server", hs.Serve(ctx)) }()
+	// GencoreOS (ADR-0081 §5): once ready, mark the booted slot good; a no-op on the software edition.
+	go osslot.Gate{
+		Ready: func(ctx context.Context) bool { _, ok := checks.Run(ctx, 10*time.Second); return ok },
+		OnGood: func() {
+			o, err := osslot.Confirm(osPendingFile(cfg), osslot.DefaultCmdline)
+			switch {
+			case err != nil:
+				log.Error("GencoreOS update record", "err", err)
+			case o != nil:
+				log.Info("GencoreOS update took: the new release is healthy", "version", o.Version, "slot", o.Booted)
+				if osMgr != nil {
+					osMgr.SetOutcome(o)
+				}
+			}
+		},
+		Log: log,
+	}.Run(ctx)
 	go func() { errCh <- wrap("vpp connection manager", vpp.Run(ctx)) }()
 	go live.Run(ctx)
 	go publishVPPState(ctx, vpp, bus)
@@ -388,6 +409,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 	updates := api.Updates{Off: "this appliance is not enrolled in Gencore Central; updates are delivered by Central rollouts"}
 	var link api.CentralLink
+	var tufUpdater *updater.Updater
 	if cc, err := central.Open(cfg.DataDir, log); err == nil {
 		link = cc
 		checks.Register("central", cc.Health)
@@ -396,6 +418,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		if u != nil {
 			cc.SetUpdater(u)
 			updates = api.Updates{Source: u}
+			tufUpdater = u
 		} else {
 			updates = api.Updates{Off: off}
 		}
@@ -417,8 +440,21 @@ func run(args []string, stdout, stderr *os.File) int {
 		log.Error("Central enrolment state unreadable; device channel disabled", "err", err)
 	}
 
+	// GencoreOS (ADR-0081): a rolled-back update goes out of the updater's record; uploads from
+	// the web UI.
+	var osAPI api.OSSource
+	if osMgr != nil {
+		osAPI = osMgr
+		if osOutcome != nil && osOutcome.RolledBack && tufUpdater != nil {
+			if running, err := tufUpdater.Revert(tufrepo.ClassOS, osOutcome.Version); err != nil {
+				log.Error("updater record after the rollback", "err", err)
+			} else {
+				log.Info("updater record back to the running release", "version", running)
+			}
+		}
+	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -498,7 +534,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -543,6 +579,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Analytics:       analyticsClient(cfg, log),
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
+		OS:              osAPI,
 		Firewall:        firewall,
 		LiveClients:     liveClientsFor(firewall),
 		Blocks:          blocksFor(blocker),
@@ -565,7 +602,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 			}
 			return vpprender.CaptureProfileIndex(c)
 		},
-		Logins: logins.Logins,
+		Logins:     logins.Logins,
 		DHCPLeases: dhcpLeases(log, store),
 		Rulesets:   rulesets,
 		Central:    link,
@@ -2016,7 +2053,7 @@ func setupUpdater(cfg agentcfg.Config, log *slog.Logger, cc *central.Client) (*u
 		}
 	}
 	if _, err := exec.LookPath(uc.RAUCCommand); err == nil && compatible != "" {
-		installers[tufrepo.ClassOS] = updater.RAUC{Command: uc.RAUCCommand}
+		installers[tufrepo.ClassOS] = updater.RAUC{Command: uc.RAUCCommand, Pending: osPendingFile(cfg)}
 	} else {
 		log.Info("RAUC not available; GencoreOS bundles will be refused", "rauc", uc.RAUCCommand, "compatible", compatible)
 	}
@@ -2032,6 +2069,51 @@ func setupUpdater(cfg agentcfg.Config, log *slog.Logger, cc *central.Client) (*u
 	}
 	log.Info("updater enabled", "compatible", compatible, "installed", u.Installed())
 	return u, ""
+}
+
+func osPendingFile(cfg agentcfg.Config) string {
+	return filepath.Join(cfg.DataDir, "updater", "os-pending.json")
+}
+
+// prepareOS settles the last GencoreOS update as far as this boot can tell (ADR-0081 §5) and
+// returns the local update manager (uploads from the web UI, ADR-0081 §8), or nil on the
+// software edition.
+func prepareOS(cfg agentcfg.Config, log *slog.Logger) (*osslot.Manager, *osslot.Outcome) {
+	if osslot.BootedSlot(osslot.DefaultCmdline) == "" {
+		return nil, nil
+	}
+	m := &osslot.Manager{
+		Command: cfg.Updates.RAUCCommand, Spool: filepath.Join(cfg.DataDir, "os-upload"), Pending: osPendingFile(cfg), Log: log,
+		Reboot: func(ctx context.Context) error {
+			rc := cfg.Updates.RebootCommand
+			if len(rc) == 0 {
+				return errors.New("no reboot command configured (updates.reboot_command)")
+			}
+			return exec.CommandContext(ctx, rc[0], rc[1:]...).Run()
+		},
+	}
+	st := osslot.State{
+		Dir:      cfg.DataDir,
+		Snapshot: filepath.Join(filepath.Dir(filepath.Clean(cfg.DataDir)), "gencore-os", "update-snapshot"),
+		// Spools, caches and captures are rebuilt or kept as they are; the audit log is
+		// append-only and keeps the entries the failed release wrote.
+		Skip: []string{"audit", "telemetry", "eve-alerts", "captures", "rulesets", "os-upload"},
+	}
+	o, err := osslot.PrepareBoot(osPendingFile(cfg), st, osslot.DefaultCmdline, osslot.DefaultBootID)
+	switch {
+	case err != nil:
+		log.Error("GencoreOS update", "err", err)
+	case o == nil:
+	case o.Trying:
+		log.Info("GencoreOS update starting; it is kept once the agent is ready", "version", o.Version, "slot", o.Booted, "state_saved", o.Snapshot != "")
+	case o.RolledBack:
+		log.Error("GencoreOS update rolled back: the new release did not become healthy, the previous one runs again",
+			"failed_version", o.Version, "slot", o.Booted, "state_restored", o.Restored)
+	}
+	if o != nil && !o.Trying {
+		m.SetOutcome(o)
+	}
+	return m, o
 }
 
 // storeApplier commits Central configuration (ADR-0018) with commit-confirmed so a push that

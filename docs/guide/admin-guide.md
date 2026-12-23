@@ -359,6 +359,36 @@ off (run the installer again and reboot); `VPP_WORKERS` chooses the CPUs yoursel
 
 ![System overview after installation](img/17-system.png)
 
+### 3.6 Alternative: the appliance image for VMware and KVM
+
+Instead of installing Debian and running the installer, you can import the **GencoreOS image**:
+a complete appliance with a read-only, verified system and two system slots for safe updates
+(section 10.5).
+
+- **VMware ESXi or vCenter:** deploy `gencoreos-<version>.ova` (*Deploy OVF Template*).
+  - The template asks for three networks, in this order: **Management**, **WAN** and **LAN**.
+  - It sets up EFI firmware, the virtual IOMMU (*Enable IOMMU*, which the data plane needs),
+    4 vCPUs, 8 GB of memory and a 64 GB disk.
+  - It needs ESXi 6.7 or later (hardware version 14).
+- **KVM, Proxmox:** create a VM from `gencoreos-<version>.qcow2`:
+  - UEFI firmware (OVMF), a q35 machine with an Intel IOMMU;
+  - three network cards in the order management, WAN, LAN;
+  - at least 4 vCPUs and 8 GB of memory.
+
+On the first start the appliance configures itself:
+
+1. It gives the first port DHCP for management, the second (WAN) DHCP from the ISP, and the third
+   (LAN) 192.168.1.1/24.
+2. It restarts once to apply its CPU layout.
+3. The console then shows the web address. Open it, set the admin password (section 4.1), and
+   change the addresses under **Network › Interfaces**.
+
+To give the answers in advance (addresses, admin password), put an `install.conf` (section 3.3)
+in the folder `gencore/` of the disk's first partition before the first start.
+
+The image is new in this release. It has been tested on KVM, and on VMware's virtual hardware
+(paravirtual SCSI, VMXNET3) as QEMU emulates it. It has not yet been tested on VMware ESXi itself.
+
 ## 4. First login and securing access
 
 ### 4.1 Log in
@@ -1505,6 +1535,23 @@ the release, the configuration and the accounts as they were just before the upd
 made since are lost. The two most recent updates can be undone; `gencore-rollback <directory>`
 picks an older one from `/var/lib/gencore/upgrade/`. The state of the release that was undone is
 kept in `/var/lib/gencore-agent.failed-<time>` for support.
+
+**An appliance installed from the image (section 3.6)** is updated in **System › Updates ›
+GencoreOS**, not with `gencore-upgrade`:
+
+1. Take a backup (10.3).
+2. Choose the update file `gencoreos-<version>.raucb` from Gencore and click **Install**.
+   - The appliance checks the file's signature before it writes anything, and refuses a file
+     that is not from Gencore.
+   - It then writes the new release into the standby slot. That takes a few minutes, and the
+     firewall keeps running.
+3. Click **Reboot now** in a maintenance window. Traffic stops until the appliance is back,
+   usually within a few minutes.
+
+**If the new release does not become healthy** within 15 minutes of its start, the appliance
+returns to the previous release by itself. It also returns if the release fails to start three
+times. The page then says that the update was rolled back. The configuration, accounts and
+history are shared by both slots and stay as they were.
 
 ### 10.6 Support bundle
 
