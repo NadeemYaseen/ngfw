@@ -12,6 +12,11 @@
 //	                                → "ok from …" (the second connection) | "refused" | "timeout"
 //	probe udp HOST:PORT [SRC] [MS]  → "ok from …" | "unreachable" | "timeout" (SRC: local port)
 //	probe hold HOST:PORT SECONDS    keep a TCP connection busy → "alive N" | "broken after N: ERR"
+//	probe craft-tcp SRC:PORT DST:PORT FLAGS
+//	                                send one raw TCP segment (IPv4; FLAGS from S, A, F, R, P,
+//	                                e.g. SA) with SRC as the address in the checksum → "sent"
+//	probe sniff-tcp PORT FLAGS [MS] wait for a TCP segment to local PORT with exactly FLAGS
+//	                                → "seen FLAGS from ADDR:PORT" | "nothing"
 //
 // It is a test tool: it never ships in the product.
 package main
@@ -53,6 +58,11 @@ func main() {
 		fmt.Println(rstReuse(os.Args[2], arg(3, "0")))
 	case "udp":
 		fmt.Println(udpProbe(os.Args[2], arg(3, "0"), ms(arg(4, "1500"))))
+	case "craft-tcp":
+		fmt.Println(craftTCP(os.Args[2], arg(3, ""), arg(4, "S")))
+	case "sniff-tcp":
+		port, _ := strconv.Atoi(os.Args[2])
+		fmt.Println(sniffTCP(port, arg(3, "S"), ms(arg(4, "1500"))))
 	case "hold":
 		secs, _ := strconv.Atoi(arg(3, "5"))
 		fmt.Println(hold(os.Args[2], time.Duration(secs)*time.Second))

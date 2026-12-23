@@ -115,3 +115,36 @@ An error cannot open a session, and permitting error messages where a firewall c
 them to their flow is the established practice. The ACL plugin cannot read the embedded
 header, so the session engine (FW-08) will add that check (an error is accepted only for a
 flow it has). The conformance suite has a case for it.
+
+## Addendum (2026-12-23): TCP state starts with a SYN
+
+The ACL plugin creates a session from **any** packet a permit+reflect rule matches. A stray ACK,
+SYN-ACK, RST or FIN to a published server therefore opened a session, and so did a segment of a
+connection the appliance had never seen. The FW-07 packet crafter found this: a crafted ACK to a
+published port reached the LAN host.
+
+Stateful firewalls open TCP state only on an initial SYN:
+- pf's default is `flags S/SA keep state`;
+- Linux conntrack does the same with `nf_conntrack_tcp_loose=0`;
+- commercial firewalls drop "non-SYN without session" packets by default.
+
+The compiler now does the same:
+
+- **TCP service:** an allow rule's TCP entry matches only SYN without ACK (`tcp_flags_mask`
+  SYN|ACK, `tcp_flags_value` SYN). Other segments of known connections hit their session
+  before the ACL.
+- **All protocols:** an allow rule for every protocol is preceded, for the same addresses, by
+  that TCP entry and a deny of the remaining TCP. TCP segments without a session therefore
+  cannot reach the rule.
+- **Unchanged:** stateless permits (link-local, DHCP, ICMP errors, host traffic of the
+  appliance) and deny rules.
+
+Consequences:
+- A TCP connection whose session is gone has to reconnect. This happens after a data-plane
+  restart, or after 24 hours idle, the plugin's established timeout. Most applications and BGP
+  reconnect by themselves.
+- Hit counters are per rule, so the extra entries do not change them.
+- The QoS class of an allow rule is not put on its deny entry.
+- The conformance suite checks it: a crafted ACK, SYN-ACK, RST or FIN-ACK from the WAN reaches
+  no LAN host, including the ACK to a published port, and the control case (the SYN-ACK of
+  the LAN host's own SYN) does.

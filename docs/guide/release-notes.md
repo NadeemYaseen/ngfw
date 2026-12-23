@@ -43,6 +43,10 @@
   with 16 or more CPUs get more data-plane workers (about 40% of the physical cores on the
   ports' NUMA node, at most 16). Small servers and VMs keep 2 to 4, and upgrades keep the
   existing layout. System › Hardware now shows the layout in effect.
+- **Stricter TCP state:** a TCP segment that belongs to no known connection no longer opens one.
+  This covers a stray ACK, SYN-ACK, RST or FIN, including one to a published server. Only a new
+  connection's SYN does, as on other stateful firewalls. Connections cut by a data-plane restart
+  reconnect from the client.
 - **Forms instead of JSON** for VRFs (Network › Static routes), the DHCP relay
   (Network › DHCP) and remote syslog/SIEM destinations (System › Remote logging).
 - **SNMP monitoring** (System › SNMP): read-only SNMPv3 users (SHA-256/AES) and SNMPv2c

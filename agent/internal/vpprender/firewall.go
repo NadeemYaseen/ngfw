@@ -524,6 +524,12 @@ func actionOf(a policy.Action) ACLAction {
 }
 
 // emit appends src × dst × services rules of the same address family.
+//
+// An allow (reflect) rule creates TCP state only from an initial SYN (SYN without ACK, pf's
+// "flags S/SA"): a segment of no known connection (a stray ACK, SYN-ACK, RST or FIN) is out of
+// state and does not open one (FW-07). A TCP service carries the flags in its rule; a rule for
+// every protocol is preceded by the TCP rule with the flags and a deny for the rest of TCP, so
+// those segments cannot reach it.
 func emit(rules []ACLRule, act ACLAction, srcs, dsts []netip.Prefix, svcs []service) []ACLRule {
 	for _, s := range srcs {
 		for _, d := range dsts {
@@ -534,7 +540,18 @@ func emit(rules []ACLRule, act ACLAction, srcs, dsts []netip.Prefix, svcs []serv
 				if sv.proto == protoICMP && !s.Addr().Is4() || sv.proto == protoICMP6 && s.Addr().Is4() {
 					continue
 				}
-				rules = append(rules, ACLRule{Action: act, Src: s, Dst: d, Proto: sv.proto, SrcPort: sv.srcPort, DstPort: sv.dstPort})
+				r := ACLRule{Action: act, Src: s, Dst: d, Proto: sv.proto, SrcPort: sv.srcPort, DstPort: sv.dstPort}
+				if act == ACLReflect {
+					switch sv.proto {
+					case protoTCP:
+						r.TCPFlagsMask, r.TCPFlagsValue = tcpSYN|tcpACK, tcpSYN
+					case 0:
+						syn := ACLRule{Action: ACLReflect, Src: s, Dst: d, Proto: protoTCP, SrcPort: AnyPort, DstPort: AnyPort, TCPFlagsMask: tcpSYN | tcpACK, TCPFlagsValue: tcpSYN}
+						rest := ACLRule{Action: ACLDeny, Src: s, Dst: d, Proto: protoTCP, SrcPort: AnyPort, DstPort: AnyPort}
+						rules = append(rules, syn, rest)
+					}
+				}
+				rules = append(rules, r)
 			}
 		}
 	}

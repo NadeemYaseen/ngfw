@@ -104,7 +104,8 @@ func TestQoSAppRule(t *testing.T) {
 		if _, seg := st.SegmentOrigins[tag]; seg && slices.ContainsFunc(classes, func(c uint16) bool { return c != QoSNone }) {
 			segMapped = true
 			for e, c := range classes {
-				if (c != QoSNone) != (st.SegmentOrigins[tag][e] == "v") {
+				// The rule's entries carry its class, except its deny of out-of-state TCP.
+				if (c != QoSNone) != (st.SegmentOrigins[tag][e] == "v" && st.ACLs[tag][e].Action != ACLDeny) {
 					t.Fatalf("%s[%d] origin %s class %d", tag, e, st.SegmentOrigins[tag][e], c)
 				}
 			}

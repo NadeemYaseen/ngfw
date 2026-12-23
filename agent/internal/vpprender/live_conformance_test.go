@@ -150,6 +150,36 @@ func TestLiveConformanceStateful(t *testing.T) {
 		{"lan→wan TCP reset, then a new connection from the same port", func() string { return probe("h1", "rst-reuse", "10.0.2.2:5002", "41000") }, `ok from 10\.0\.1\.2:41000`},
 	})
 
+	// Out-of-state TCP (packet crafter): segments that belong to no connection are dropped
+	// before they reach a LAN host, whatever their flags. The control shows the sniffer sees
+	// segments that are allowed.
+	crafted := func(sniffHost string, port, flags, craftHost, from, to string) func() string {
+		return func() string {
+			got := make(chan string, 1)
+			go func() { got <- probe(sniffHost, "sniff-tcp", port, flags, "1500") }()
+			time.Sleep(300 * time.Millisecond)
+			probe(craftHost, "craft-tcp", from, to, flags)
+			return <-got
+		}
+	}
+	synAck := func() string {
+		got := make(chan string, 1)
+		go func() { got <- probe("h1", "sniff-tcp", "42001", "SA", "1500") }()
+		time.Sleep(300 * time.Millisecond)
+		probe("h1", "craft-tcp", "10.0.1.2:42001", "10.0.2.2:5002", "S")
+		return <-got
+	}
+	runCases(t, "out-of-state TCP", []conformanceCase{
+		{"control: lan→wan crafted SYN, the server's SYN-ACK comes back", synAck, `seen SA from 10\.0\.2\.2:5002`},
+		{"wan→lan unsolicited SYN-ACK", crafted("h1", "42002", "SA", "h2", "10.0.2.2:5002", "10.0.1.2:42002"), `nothing`},
+		{"wan→lan unsolicited ACK", crafted("h1", "42003", "A", "h2", "10.0.2.2:5002", "10.0.1.2:42003"), `nothing`},
+		{"wan→lan unsolicited RST", crafted("h1", "42004", "R", "h2", "10.0.2.2:5002", "10.0.1.2:42004"), `nothing`},
+		{"wan→lan unsolicited FIN-ACK", crafted("h1", "42005", "AF", "h2", "10.0.2.2:5002", "10.0.1.2:42005"), `nothing`},
+		// A published port takes new connections; a mid-stream segment with no connection is
+		// still out of state.
+		{"wan→lan ACK to a published port without a connection", crafted("h1", "5002", "A", "h2", "10.0.2.2:43000", "10.0.1.2:5002"), `nothing`},
+	})
+
 	// Policy change: an established connection continues; new ones follow the new policy.
 	held := make(chan string, 1)
 	go func() { held <- probe("h1", "hold", "10.0.2.2:5002", "4") }()

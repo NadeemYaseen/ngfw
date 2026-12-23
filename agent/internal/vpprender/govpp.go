@@ -1199,12 +1199,14 @@ func (g *GoVPP) route(ctx context.Context, r Route, add bool) error {
 func toACLRule(r ACLRule) acl_types.ACLRule {
 	return acl_types.ACLRule{IsPermit: acl_types.ACLAction(r.Action), SrcPrefix: toPrefix(r.Src), DstPrefix: toPrefix(r.Dst), Proto: ip_types.IPProto(r.Proto),
 		SrcportOrIcmptypeFirst: r.SrcPort.First, SrcportOrIcmptypeLast: r.SrcPort.Last,
-		DstportOrIcmpcodeFirst: r.DstPort.First, DstportOrIcmpcodeLast: r.DstPort.Last}
+		DstportOrIcmpcodeFirst: r.DstPort.First, DstportOrIcmpcodeLast: r.DstPort.Last,
+		TCPFlagsMask: r.TCPFlagsMask, TCPFlagsValue: r.TCPFlagsValue}
 }
 
 func fromACLRule(r acl_types.ACLRule) ACLRule {
 	return ACLRule{Action: ACLAction(r.IsPermit), Src: fromPrefix(r.SrcPrefix), Dst: fromPrefix(r.DstPrefix), Proto: uint8(r.Proto),
-		SrcPort: PortRange{r.SrcportOrIcmptypeFirst, r.SrcportOrIcmptypeLast}, DstPort: PortRange{r.DstportOrIcmpcodeFirst, r.DstportOrIcmpcodeLast}}
+		SrcPort: PortRange{r.SrcportOrIcmptypeFirst, r.SrcportOrIcmptypeLast}, DstPort: PortRange{r.DstportOrIcmpcodeFirst, r.DstportOrIcmpcodeLast},
+		TCPFlagsMask: r.TCPFlagsMask, TCPFlagsValue: r.TCPFlagsValue}
 }
 
 // setACL creates the ACL or replaces it in place, which the plugin does atomically.

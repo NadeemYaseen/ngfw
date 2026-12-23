@@ -671,3 +671,25 @@ func TestMACObjects(t *testing.T) {
 		t.Fatal("rule by MAC did not follow the device")
 	}
 }
+
+// FW-07: allow rules open TCP state only from an initial SYN; a rule for every protocol keeps
+// the other TCP segments from reaching it.
+func TestEmitTCPStateFromSYN(t *testing.T) {
+	any4 := []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}
+	web := []service{{protoTCP, AnyPort, PortRange{443, 443}}}
+	got := emit(nil, ACLReflect, any4, any4, web)
+	if len(got) != 1 || got[0].TCPFlagsMask != tcpSYN|tcpACK || got[0].TCPFlagsValue != tcpSYN {
+		t.Fatalf("tcp service: %+v", got)
+	}
+	got = emit(nil, ACLReflect, any4, any4, []service{{0, AnyPort, AnyPort}})
+	if len(got) != 3 || got[0].Proto != protoTCP || got[0].Action != ACLReflect || got[0].TCPFlagsValue != tcpSYN ||
+		got[1].Proto != protoTCP || got[1].Action != ACLDeny || got[1].TCPFlagsMask != 0 || got[2].Proto != 0 || got[2].Action != ACLReflect {
+		t.Fatalf("any protocol: %+v", got)
+	}
+	// Permit (stateless) and deny rules are unchanged.
+	for _, act := range []ACLAction{ACLPermit, ACLDeny} {
+		if got := emit(nil, act, any4, any4, append(web, service{0, AnyPort, AnyPort})); len(got) != 2 || got[0].TCPFlagsMask != 0 {
+			t.Fatalf("action %d: %+v", act, got)
+		}
+	}
+}

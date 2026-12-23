@@ -215,7 +215,16 @@ type ACLRule struct {
 	// Proto is the IP protocol (0 = any). For ICMP, SrcPort holds the type and DstPort the code.
 	Proto            uint8
 	SrcPort, DstPort PortRange
+	// TCPFlagsMask and TCPFlagsValue match TCP segments whose flags under the mask equal the
+	// value (Proto TCP only); a zero mask matches every segment.
+	TCPFlagsMask, TCPFlagsValue uint8
 }
+
+// TCP flag bits.
+const (
+	tcpSYN = 0x02
+	tcpACK = 0x10
+)
 
 // State is a set of owned VPP objects.
 type State struct {
