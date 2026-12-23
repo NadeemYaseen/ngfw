@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { vrfUsers } from './Vrfs'
+import { vrfUsers } from './vrfutil'
 
 describe('vrfUsers', () => {
   it('lists the interfaces of every kind and the routes in a VRF', () => {

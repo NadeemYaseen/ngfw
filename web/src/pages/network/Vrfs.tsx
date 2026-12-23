@@ -6,6 +6,7 @@ import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import type { Problem } from '../../api/types'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
+import { vrfUsers } from './vrfutil'
 
 interface Row {
   index: number
@@ -14,20 +15,6 @@ interface Row {
 }
 
 const NAME = /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/
-
-/** What uses a VRF: interfaces (of every kind) and static routes. A used VRF cannot be deleted. */
-export function vrfUsers(net: NetworkConfig, name: string): string[] {
-  const ifaces = [
-    ...(net.interfaces ?? []),
-    ...(net.vlans ?? []),
-    ...(net.bonds ?? []),
-    ...(net.bridges ?? []),
-  ]
-    .filter((i) => i.vrf === name)
-    .map((i) => i.name)
-  const routes = (net.static_routes ?? []).filter((r) => r.vrf === name).map((r) => r.prefix)
-  return [...ifaces, ...routes]
-}
 
 /** VRFs (routing instances, ADR-0074) with their table ids (UI-03). */
 export function Vrfs({ net, problems }: { net: NetworkConfig; problems: Problem[] }) {
