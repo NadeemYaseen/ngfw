@@ -603,3 +603,41 @@ func TestSNMP(t *testing.T) {
 	c.System.API.AllowedCIDRs = nil
 	mustHave(t, Validate(c), "snmp.v3_open", "/system/snmp/users")
 }
+
+func TestBGPNeighborPolicy(t *testing.T) {
+	c := load(t)
+	base := c.Network.Routing.BGP.Neighbors[0]
+	n := func(f func(*BGPNeighbor)) BGPNeighbor {
+		x := base
+		x.Address = fmt.Sprintf("203.0.113.%d", 10+len(c.Network.Routing.BGP.Neighbors))
+		f(&x)
+		c.Network.Routing.BGP.Neighbors = append(c.Network.Routing.BGP.Neighbors, x)
+		return x
+	}
+	n(func(x *BGPNeighbor) { // 1: ok
+		x.Accept = "prefixes"
+		x.AcceptPrefixes = []BGPPrefixMatch{{Prefix: "10.0.0.0/8", MaxLength: 24}, {Prefix: "2001:db8::/32", MaxLength: 48}}
+		x.LocalPreference, x.Prepend, x.MED = 200, 2, 10
+	})
+	n(func(x *BGPNeighbor) { x.Accept = "prefixes" })                                                         // 2: no prefixes
+	n(func(x *BGPNeighbor) { x.Accept = "all"; x.AcceptPrefixes = []BGPPrefixMatch{{Prefix: "10.0.0.0/8"}} }) // 3: list without mode
+	n(func(x *BGPNeighbor) {                                                                                  // 4: bad prefix, bad length
+		x.Accept = "prefixes"
+		x.AcceptPrefixes = []BGPPrefixMatch{{Prefix: "10.0.0.0"}, {Prefix: "10.0.0.0/16", MaxLength: 8}, {Prefix: "10.0.0.0/16", MaxLength: 33}}
+	})
+	n(func(x *BGPNeighbor) { x.Prepend = 11 })    // 5
+	n(func(x *BGPNeighbor) { x.Accept = "some" }) // 6
+	ps := Validate(c)
+	mustHave(t, ps, "rt.bgp_accept", "/network/routing/bgp/neighbors/2/accept_prefixes")
+	mustHave(t, ps, "rt.bgp_accept", "/network/routing/bgp/neighbors/3/accept_prefixes")
+	mustHave(t, ps, "rt.bgp_prefix", "/network/routing/bgp/neighbors/4/accept_prefixes/0/prefix")
+	mustHave(t, ps, "rt.bgp_prefix_len", "/network/routing/bgp/neighbors/4/accept_prefixes/1/max_length")
+	mustHave(t, ps, "rt.bgp_prefix_len", "/network/routing/bgp/neighbors/4/accept_prefixes/2/max_length")
+	mustHave(t, ps, "rt.bgp_prepend", "/network/routing/bgp/neighbors/5/prepend")
+	mustHave(t, ps, "rt.bgp_accept", "/network/routing/bgp/neighbors/6/accept")
+	for _, p := range ps {
+		if strings.HasPrefix(p.Path, "/network/routing/bgp/neighbors/1/") || strings.HasPrefix(p.Path, "/network/routing/bgp/neighbors/0/") {
+			t.Errorf("unexpected problem on a valid neighbor: %s", p)
+		}
+	}
+}

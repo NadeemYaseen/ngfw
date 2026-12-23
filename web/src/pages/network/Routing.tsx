@@ -21,6 +21,7 @@ import {
 import type { Column } from '../../design/components'
 import { formatNumber, t } from '../../i18n'
 import { errorMessage } from '../system/util'
+import { prefixesToText, textToPrefixes } from './routingutil'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
 
 /** GET /api/v1/routing/status (ADR-0048). */
@@ -193,7 +194,7 @@ function BGPCard({
 }) {
   const canEdit = useCanEdit()
   const [editing, setEditing] = useState(false)
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<{ index: number; n: BGPNeighbor } | 'new' | null>(null)
   const del = useSave()
   const base = ptr('network', 'routing', 'bgp')
   const neighbors = (bgp?.neighbors ?? []).map((n, index) => ({ n, index }))
@@ -217,8 +218,19 @@ function BGPCard({
       header: t('routing.accept'),
       accessor: (r) => r.n.accept ?? 'all',
       cell: (r) =>
-        (r.n.accept === 'default' ? t('routing.acceptDefault') : t('routing.acceptAll')) +
-        (r.n.max_prefixes ? ` · ≤ ${r.n.max_prefixes}` : ''),
+        [
+          r.n.accept === 'default'
+            ? t('routing.acceptDefault')
+            : r.n.accept === 'prefixes'
+              ? t('routing.acceptPrefixesN', { n: r.n.accept_prefixes?.length ?? 0 })
+              : t('routing.acceptAll'),
+          r.n.max_prefixes ? `≤ ${r.n.max_prefixes}` : '',
+          r.n.local_preference ? `LP ${r.n.local_preference}` : '',
+          r.n.prepend ? `+${r.n.prepend} AS` : '',
+          r.n.med ? `MED ${r.n.med}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
     },
     {
       id: 'bfd',
@@ -240,19 +252,28 @@ function BGPCard({
       accessor: () => '',
       cell: (r) =>
         canEdit && (
-          <Button
-            size="sm"
-            variant="danger"
-            aria-label={t('network.deleteNamed', { name: r.n.address })}
-            onClick={() =>
-              del.save([
-                { op: 'test', path: `${base}/neighbors/${r.index}/address`, value: r.n.address },
-                { op: 'remove', path: `${base}/neighbors/${r.index}` },
-              ])
-            }
-          >
-            {t('common.delete')}
-          </Button>
+          <span className="gc-toolbar" style={{ marginBottom: 0 }}>
+            <Button
+              size="sm"
+              aria-label={t('network.editNamed', { name: r.n.address })}
+              onClick={() => setAdding(r)}
+            >
+              {t('network.edit')}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              aria-label={t('network.deleteNamed', { name: r.n.address })}
+              onClick={() =>
+                del.save([
+                  { op: 'test', path: `${base}/neighbors/${r.index}/address`, value: r.n.address },
+                  { op: 'remove', path: `${base}/neighbors/${r.index}` },
+                ])
+              }
+            >
+              {t('common.delete')}
+            </Button>
+          </span>
         ),
     },
   ]
@@ -267,7 +288,7 @@ function BGPCard({
               {bgp ? t('network.edit') : t('routing.enableBgp')}
             </Button>
             {bgp && (
-              <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
+              <Button size="sm" variant="primary" onClick={() => setAdding('new')}>
                 {t('routing.addNeighbor')}
               </Button>
             )}
@@ -299,7 +320,13 @@ function BGPCard({
         <p className="gc-note">{t('routing.bgpOff')}</p>
       )}
       {editing && <BGPDialog bgp={bgp} hasRouting={hasRouting} onClose={() => setEditing(false)} />}
-      {adding && bgp && <NeighborDialog bgp={bgp} onClose={() => setAdding(false)} />}
+      {adding && bgp && (
+        <NeighborDialog
+          bgp={bgp}
+          row={adding === 'new' ? null : adding}
+          onClose={() => setAdding(null)}
+        />
+      )}
     </Card>
   )
 }
@@ -393,16 +420,40 @@ function BGPDialog({
   )
 }
 
-function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
-  const [address, setAddress] = useState('')
-  const [remote, setRemote] = useState('')
-  const [description, setDescription] = useState('')
+function NeighborDialog({
+  bgp,
+  row,
+  onClose,
+}: {
+  bgp: BGP
+  row: { index: number; n: BGPNeighbor } | null
+  onClose: () => void
+}) {
+  const n0 = row?.n
+  const [address, setAddress] = useState(n0?.address ?? '')
+  const [remote, setRemote] = useState(n0 ? String(n0.remote_asn) : '')
+  const [description, setDescription] = useState(n0?.description ?? '')
   const [password, setPassword] = useState('')
-  const [bfd, setBfd] = useState(false)
-  const [accept, setAccept] = useState<'all' | 'default'>('all')
-  const [maxPfx, setMaxPfx] = useState('')
+  const [bfd, setBfd] = useState(!!n0?.bfd)
+  const [accept, setAccept] = useState<'all' | 'default' | 'prefixes'>(n0?.accept ?? 'all')
+  const [prefixes, setPrefixes] = useState(prefixesToText(n0?.accept_prefixes))
+  const [maxPfx, setMaxPfx] = useState(n0?.max_prefixes ? String(n0.max_prefixes) : '')
+  const [localPref, setLocalPref] = useState(
+    n0?.local_preference ? String(n0.local_preference) : '',
+  )
+  const [prepend, setPrepend] = useState(n0?.prepend ? String(n0.prepend) : '')
+  const [med, setMed] = useState(n0?.med ? String(n0.med) : '')
   const maxNum = maxPfx === '' ? 0 : Number(maxPfx)
   const maxBad = maxPfx !== '' && (!Number.isInteger(maxNum) || maxNum < 1)
+  const u32 = (v: string) =>
+    v !== '' && (!Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > 4294967295)
+  const lpBad = u32(localPref)
+  const medBad = u32(med)
+  const prependBad =
+    prepend !== '' &&
+    (!Number.isInteger(Number(prepend)) || Number(prepend) < 0 || Number(prepend) > 10)
+  const parsed = textToPrefixes(prefixes)
+  const prefixesBad = accept === 'prefixes' && (!!parsed.error || parsed.list.length === 0)
   const [busy, setBusy] = useState(false)
   const { save, busy: saving, error } = useSave(onClose)
   const [secretError, setSecretError] = useState<string | null>(null)
@@ -410,11 +461,12 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
   const remoteBad =
     remote !== '' && (!Number.isInteger(remoteNum) || remoteNum < 1 || remoteNum > 4294967295)
   const addrBad = address !== '' && !IPV4.test(address) && !address.includes(':')
-  const dup = (bgp.neighbors ?? []).some((n) => n.address === address)
+  const dup = (bgp.neighbors ?? []).some((n, i) => n.address === address && i !== row?.index)
 
   const submit = async () => {
     setSecretError(null)
-    let ref: string | undefined
+    // Editing keeps the stored password unless a new one is typed.
+    let ref: string | undefined = n0?.password
     if (password) {
       // The password goes to the secret store; the configuration keeps only a reference.
       const id = `bgp-${address.replace(/[^a-zA-Z0-9]/g, '-')}-password`
@@ -435,10 +487,21 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
       description: description.trim() || undefined,
       password: ref,
       bfd: bfd || undefined,
-      accept: accept === 'default' ? 'default' : undefined,
+      accept: accept === 'all' ? undefined : accept,
+      accept_prefixes: accept === 'prefixes' ? parsed.list : undefined,
       max_prefixes: maxNum > 0 ? maxNum : undefined,
+      local_preference: Number(localPref) > 0 ? Number(localPref) : undefined,
+      prepend: Number(prepend) > 0 ? Number(prepend) : undefined,
+      med: Number(med) > 0 ? Number(med) : undefined,
     })
     const path = ptr('network', 'routing', 'bgp', 'neighbors')
+    if (row) {
+      save([
+        { op: 'test', path: `${path}/${row.index}/address`, value: row.n.address },
+        { op: 'replace', path: `${path}/${row.index}`, value: n },
+      ])
+      return
+    }
     save([
       bgp.neighbors ? { op: 'add', path: `${path}/-`, value: n } : { op: 'add', path, value: [n] },
     ])
@@ -448,7 +511,7 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
     <Dialog
       open
       onClose={onClose}
-      title={t('routing.addNeighbor')}
+      title={row ? t('network.editNamed', { name: row.n.address }) : t('routing.addNeighbor')}
       closeLabel={t('common.close')}
       actions={
         <>
@@ -459,7 +522,18 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
             variant="primary"
             onClick={() => void submit()}
             disabled={
-              busy || saving || !address || !remote || addrBad || remoteBad || dup || maxBad
+              busy ||
+              saving ||
+              !address ||
+              !remote ||
+              addrBad ||
+              remoteBad ||
+              dup ||
+              maxBad ||
+              lpBad ||
+              medBad ||
+              prependBad ||
+              prefixesBad
             }
           >
             {t('network.saveToCandidate')}
@@ -498,7 +572,7 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
         />
         <Input
           label={t('routing.password')}
-          hint={t('routing.passwordHint')}
+          hint={n0?.password ? t('routing.passwordKeep') : t('routing.passwordHint')}
           type="password"
           autoComplete="new-password"
           value={password}
@@ -508,10 +582,11 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
           <Select
             label={t('routing.accept')}
             value={accept}
-            onChange={(e) => setAccept(e.target.value as 'all' | 'default')}
+            onChange={(e) => setAccept(e.target.value as 'all' | 'default' | 'prefixes')}
             options={[
               { value: 'all', label: t('routing.acceptAll') },
               { value: 'default', label: t('routing.acceptDefault') },
+              { value: 'prefixes', label: t('routing.acceptPrefixes') },
             ]}
           />
           <Input
@@ -523,6 +598,61 @@ function NeighborDialog({ bgp, onClose }: { bgp: BGP; onClose: () => void }) {
             error={maxBad ? t('routing.maxPrefixesBad') : undefined}
           />
         </div>
+        {accept === 'prefixes' && (
+          <Textarea
+            label={t('routing.acceptList')}
+            hint={t('routing.acceptListHint')}
+            value={prefixes}
+            onChange={(e) => setPrefixes(e.target.value)}
+            rows={4}
+            error={
+              parsed.error
+                ? t(
+                    parsed.error.reason === 'length'
+                      ? 'routing.prefixLength'
+                      : 'routing.prefixFormat',
+                    {
+                      line: parsed.error.line,
+                    },
+                  )
+                : parsed.list.length === 0
+                  ? t('routing.acceptListEmpty')
+                  : undefined
+            }
+          />
+        )}
+        <fieldset className="gc-fieldset">
+          <legend className="gc-field__label">{t('routing.preference')}</legend>
+          <p className="gc-note">{t('routing.preferenceHint')}</p>
+          <div className="gc-form__row">
+            <Input
+              label={t('routing.localPref')}
+              hint={t('routing.localPrefHint')}
+              inputMode="numeric"
+              value={localPref}
+              onChange={(e) => setLocalPref(e.target.value)}
+              placeholder="100"
+              error={lpBad ? t('routing.u32') : undefined}
+            />
+            <Input
+              label={t('routing.prepend')}
+              hint={t('routing.prependHint')}
+              inputMode="numeric"
+              value={prepend}
+              onChange={(e) => setPrepend(e.target.value)}
+              placeholder="0"
+              error={prependBad ? t('routing.prependRange') : undefined}
+            />
+            <Input
+              label="MED"
+              hint={t('routing.medHint')}
+              inputMode="numeric"
+              value={med}
+              onChange={(e) => setMed(e.target.value)}
+              error={medBad ? t('routing.u32') : undefined}
+            />
+          </div>
+        </fieldset>
         <Checkbox
           label={t('routing.bfd')}
           hint={t('routing.bfdHint')}

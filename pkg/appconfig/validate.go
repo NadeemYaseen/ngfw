@@ -764,6 +764,32 @@ func (v *validator) routing() {
 			if n.Password != "" && !reSecretRef.MatchString(n.Password) {
 				v.err(np+"/password", "sys.secret_ref", "password must be a secret:// reference")
 			}
+			switch n.Accept {
+			case "", "all", "default":
+				if len(n.AcceptPrefixes) > 0 {
+					v.err(np+"/accept_prefixes", "rt.bgp_accept", "accept_prefixes needs accept: prefixes")
+				}
+			case "prefixes":
+				if len(n.AcceptPrefixes) == 0 {
+					v.err(np+"/accept_prefixes", "rt.bgp_accept", "accept: prefixes needs at least one prefix")
+				}
+			default:
+				v.err(np+"/accept", "rt.bgp_accept", "accept must be all, default or prefixes")
+			}
+			for k, m := range n.AcceptPrefixes {
+				mp := np + ptr("accept_prefixes", k)
+				pfx, err := netip.ParsePrefix(m.Prefix)
+				if err != nil {
+					v.err(mp+"/prefix", "rt.bgp_prefix", "%q is not a CIDR prefix", m.Prefix)
+					continue
+				}
+				if m.MaxLength != 0 && (m.MaxLength < pfx.Bits() || m.MaxLength > pfx.Addr().BitLen()) {
+					v.err(mp+"/max_length", "rt.bgp_prefix_len", "max_length must be between %d and %d", pfx.Bits(), pfx.Addr().BitLen())
+				}
+			}
+			if n.Prepend < 0 || n.Prepend > 10 {
+				v.err(np+"/prepend", "rt.bgp_prepend", "prepend must be between 0 and 10")
+			}
 		}
 		for i, n := range b.Networks {
 			if _, err := netip.ParsePrefix(n); err != nil {

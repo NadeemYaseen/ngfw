@@ -190,4 +190,46 @@ describe('Dynamic routing', () => {
       },
     ])
   })
+
+  it('edits a neighbor into the primary link with a prefix filter (ADR-0082)', async () => {
+    const { calls } = setup(true)
+    const user = userEvent.setup()
+    renderAt('/network/routing')
+    await user.click(await screen.findByRole('button', { name: 'Edit 10.2.0.10' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByLabelText('Neighbor address')).toHaveValue('10.2.0.10')
+    await user.selectOptions(within(dialog).getByLabelText('Accept from neighbor'), 'prefixes')
+    const save = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    expect(save).toBeDisabled()
+    const list = within(dialog).getByLabelText('Accepted prefixes')
+    await user.type(list, '10.0.0.0/16 le 8')
+    expect(within(dialog).getByText(/the le length must be between/)).toBeInTheDocument()
+    await user.clear(list)
+    await user.type(list, '10.0.0.0/8 le 24{enter}192.0.2.0/24{enter}2001:db8::/32 le 48')
+    await user.type(within(dialog).getByLabelText(/^Local preference/), '200')
+    await user.type(within(dialog).getByLabelText(/^AS-path prepend/), '11')
+    expect(save).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText(/^AS-path prepend/))
+    await user.click(save)
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual([
+      { op: 'test', path: '/network/routing/bgp/neighbors/0/address', value: '10.2.0.10' },
+      {
+        op: 'replace',
+        path: '/network/routing/bgp/neighbors/0',
+        value: {
+          address: '10.2.0.10',
+          remote_asn: 65002,
+          description: 'isp',
+          accept: 'prefixes',
+          accept_prefixes: [
+            { prefix: '10.0.0.0/8', max_length: 24 },
+            { prefix: '192.0.2.0/24' },
+            { prefix: '2001:db8::/32', max_length: 48 },
+          ],
+          local_preference: 200,
+        },
+      },
+    ])
+  })
 })

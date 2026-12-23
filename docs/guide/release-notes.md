@@ -21,6 +21,14 @@
     configuration as it was.
   - Tested on KVM and on VMware's virtual devices as QEMU emulates them; not yet on ESXi
     itself.
+- **BGP with two ISPs and provider networks** (Network › Dynamic routing):
+  - accept only listed prefixes from a neighbor;
+  - set a local preference for the primary link;
+  - prepend the AS path or set a MED towards the backup link.
+
+  Neighbors can now be edited.
+- **Forms instead of JSON** for VRFs (Network › Static routes), the DHCP relay
+  (Network › DHCP) and remote syslog/SIEM destinations (System › Remote logging).
 - **SNMP monitoring** (System › SNMP): read-only SNMPv3 users (SHA-256/AES) and SNMPv2c
   communities limited to the monitoring systems' addresses. The interface tables show the data
   ports with the data plane's real counters and an index that does not change. The appliance

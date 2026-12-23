@@ -498,11 +498,28 @@ type BGPNeighbor struct {
 	Password    string `json:"password,omitempty" jsonschema:"description=secret:// reference (TCP-MD5)"`
 	// BFD detects a failed path in about a second (300 ms x 3) instead of the BGP hold time.
 	BFD bool `json:"bfd,omitempty" jsonschema:"description=Bidirectional Forwarding Detection; the neighbor must enable it too"`
-	// Accept filters what is learned from the neighbor: all routes (default) or only a default
-	// route (the usual choice towards an ISP).
-	Accept string `json:"accept,omitempty" jsonschema:"enum=all,enum=default,default=all"`
+	// Accept filters what is learned from the neighbor: all routes (default), only a default
+	// route (the usual choice towards an ISP), or only the listed prefixes (ADR-0082).
+	Accept string `json:"accept,omitempty" jsonschema:"enum=all,enum=default,enum=prefixes,default=all"`
+	// AcceptPrefixes lists what is accepted with accept=prefixes.
+	AcceptPrefixes []BGPPrefixMatch `json:"accept_prefixes,omitempty" jsonschema:"description=With accept=prefixes: the routes accepted from this neighbor"`
 	// MaxPrefixes tears the session down when the neighbor sends more prefixes (0: no limit).
 	MaxPrefixes int `json:"max_prefixes,omitempty" jsonschema:"minimum=0,maximum=4294967295"`
+	// LocalPreference is set on the routes accepted from this neighbor (0: FRR's 100). The
+	// higher value wins: the primary link of two gets the higher one.
+	LocalPreference uint32 `json:"local_preference,omitempty" jsonschema:"description=Set on routes from this neighbor; higher is preferred (default 100)"`
+	// Prepend adds the own AS number that many extra times to what is announced to this
+	// neighbor, so the networks look farther away through it (a backup link).
+	Prepend int `json:"prepend,omitempty" jsonschema:"minimum=0,maximum=10,description=Extra copies of the own AS number in announcements to this neighbor"`
+	// MED is the multi-exit discriminator announced to this neighbor (lower is preferred).
+	MED uint32 `json:"med,omitempty" jsonschema:"description=Multi-exit discriminator announced to this neighbor; lower is preferred"`
+}
+
+// BGPPrefixMatch accepts the routes inside Prefix whose length is between the prefix's own
+// length and MaxLength (FRR "le"; 0: the prefix's length, an exact match).
+type BGPPrefixMatch struct {
+	Prefix    string `json:"prefix" jsonschema:"required,description=CIDR"`
+	MaxLength int    `json:"max_length,omitempty" jsonschema:"minimum=0,maximum=128,description=Longest accepted prefix length; default the prefix's own"`
 }
 
 // OSPF configures OSPFv2 in the default VRF.

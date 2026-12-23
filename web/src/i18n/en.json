@@ -2004,5 +2004,22 @@
   "logging.natEventsLong": "Also forward the NAT log: one message per translation created or removed (high volume, for a SIEM or log archive)",
   "logging.add": "Add destination",
   "logging.none": "No remote destinations: events stay on the appliance.",
-  "logging.note": "UDP can lose messages under load and is not encrypted; use TLS across untrusted networks."
+  "logging.note": "UDP can lose messages under load and is not encrypted; use TLS across untrusted networks.",
+  "routing.acceptPrefixes": "Only listed prefixes",
+  "routing.acceptPrefixesN": "{n} prefix(es)",
+  "routing.acceptList": "Accepted prefixes",
+  "routing.acceptListHint": "One per line: 10.0.0.0/8 accepts exactly that route; 10.0.0.0/8 le 24 also accepts the routes inside it up to /24. IPv4 and IPv6.",
+  "routing.acceptListEmpty": "List at least one prefix.",
+  "routing.prefixFormat": "\"{line}\" is not a prefix (address/length, optionally followed by le and a length).",
+  "routing.prefixLength": "\"{line}\": the le length must be between the prefix's own length and /32 (IPv4) or /128 (IPv6).",
+  "routing.preference": "Primary and backup links",
+  "routing.preferenceHint": "With two ISPs: give the primary a higher local preference (for example 200) for outgoing traffic, and make the appliance's networks look farther away through the backup (prepend 2–3) for incoming traffic.",
+  "routing.localPref": "Local preference",
+  "routing.localPrefHint": "Set on routes from this neighbor; higher wins.",
+  "routing.prepend": "AS-path prepend",
+  "routing.prependHint": "Extra copies of our AS number sent to this neighbor (0–10).",
+  "routing.prependRange": "A number from 0 to 10.",
+  "routing.medHint": "Sent to this neighbor; lower is preferred. Only compared between links to the same AS.",
+  "routing.u32": "A number from 0 to 4294967295.",
+  "routing.passwordKeep": "A password is stored; leave empty to keep it, or type a new one."
 }

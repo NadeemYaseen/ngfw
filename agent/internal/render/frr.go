@@ -176,16 +176,72 @@ func (f FRR) bgp(c *Context, w func(string, ...any)) error {
 		case "", "all":
 		case "default":
 			defaultOnly = true
+		case "prefixes":
+			// ADR-0082: per neighbor, per family; a family without entries accepts nothing.
+			var in4, in6 []string
+			for _, m := range n.AcceptPrefixes {
+				p, err := tokPrefix(m.Prefix)
+				if err != nil {
+					return fmt.Errorf("bgp neighbor %d accept_prefixes: %w", i, err)
+				}
+				e := p.String()
+				if m.MaxLength != 0 {
+					if m.MaxLength < p.Bits() || m.MaxLength > p.Addr().BitLen() {
+						return fmt.Errorf("bgp neighbor %d: max_length %d out of range for %s", i, m.MaxLength, p)
+					}
+					if m.MaxLength > p.Bits() {
+						e += fmt.Sprintf(" le %d", m.MaxLength)
+					}
+				}
+				if p.Addr().Is4() {
+					in4 = append(in4, e)
+				} else {
+					in6 = append(in6, e)
+				}
+			}
+			for _, fam := range []struct {
+				cmd, name string
+				es        []string
+			}{{"ip prefix-list", fmt.Sprintf("gc-in4-%d", i), in4}, {"ipv6 prefix-list", fmt.Sprintf("gc-in6-%d", i), in6}} {
+				if len(fam.es) == 0 {
+					w("%s %s seq 5 deny any", fam.cmd, fam.name)
+				}
+				for k, e := range fam.es {
+					w("%s %s seq %d permit %s", fam.cmd, fam.name, (k+1)*5, e)
+				}
+			}
 		default:
-			return fmt.Errorf("bgp neighbor %d: accept %q must be all or default", i, n.Accept)
+			return fmt.Errorf("bgp neighbor %d: accept %q must be all, default or prefixes", i, n.Accept)
 		}
 		if n.MaxPrefixes < 0 {
 			return fmt.Errorf("bgp neighbor %d: max_prefixes must not be negative", i)
+		}
+		if n.Prepend < 0 || n.Prepend > 10 {
+			return fmt.Errorf("bgp neighbor %d: prepend must be between 0 and 10", i)
 		}
 	}
 	if defaultOnly {
 		w("ip prefix-list gc-default4 seq 5 permit 0.0.0.0/0")
 		w("ipv6 prefix-list gc-default6 seq 5 permit ::/0")
+	}
+	// Route maps only for neighbors with attributes to set (ADR-0082), so a configuration
+	// without them renders as before.
+	for i, n := range g.Neighbors {
+		if n.LocalPreference != 0 {
+			w("route-map gc-in-%d permit 10", i)
+			w(" set local-preference %d", n.LocalPreference)
+			w("exit")
+		}
+		if n.Prepend > 0 || n.MED != 0 {
+			w("route-map gc-out-%d permit 10", i)
+			if n.Prepend > 0 {
+				w(" set as-path prepend %s", strings.TrimSpace(strings.Repeat(fmt.Sprintf("%d ", g.ASN), n.Prepend)))
+			}
+			if n.MED != 0 {
+				w(" set metric %d", n.MED)
+			}
+			w("exit")
+		}
 	}
 	w("!")
 	w("router bgp %d", g.ASN)
@@ -200,6 +256,7 @@ func (f FRR) bgp(c *Context, w func(string, ...any)) error {
 	w(" no bgp ebgp-requires-policy")
 	var v4, v6 []netip.Addr
 	byAddr := map[netip.Addr]appconfig.BGPNeighbor{}
+	index := map[netip.Addr]int{}
 	for i, n := range g.Neighbors {
 		a, err := tokAddr(n.Address)
 		if err != nil {
@@ -231,6 +288,7 @@ func (f FRR) bgp(c *Context, w func(string, ...any)) error {
 			w(" neighbor %s bfd", a)
 		}
 		byAddr[a] = n
+		index[a] = i
 		if a.Is4() {
 			v4 = append(v4, a)
 		} else {
@@ -251,8 +309,17 @@ func (f FRR) bgp(c *Context, w func(string, ...any)) error {
 			n := byAddr[a]
 			w("  neighbor %s activate", a)
 			w("  neighbor %s prefix-list gc-announce%s out", a, suffix)
-			if n.Accept == "default" {
+			switch n.Accept {
+			case "default":
 				w("  neighbor %s prefix-list gc-default%s in", a, suffix)
+			case "prefixes":
+				w("  neighbor %s prefix-list gc-in%s-%d in", a, suffix, index[a])
+			}
+			if n.LocalPreference != 0 {
+				w("  neighbor %s route-map gc-in-%d in", a, index[a])
+			}
+			if n.Prepend > 0 || n.MED != 0 {
+				w("  neighbor %s route-map gc-out-%d out", a, index[a])
 			}
 			if n.MaxPrefixes > 0 {
 				w("  neighbor %s maximum-prefix %d", a, n.MaxPrefixes)

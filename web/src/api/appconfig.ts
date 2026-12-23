@@ -111,9 +111,23 @@ export interface BGPNeighbor {
   password?: string
   /** Bidirectional Forwarding Detection */
   bfd?: boolean
-  /** What is learned from the neighbor (default: all) */
-  accept?: 'all' | 'default'
+  /** What is learned from the neighbor (default: all; ADR-0082) */
+  accept?: 'all' | 'default' | 'prefixes'
+  /** With accept=prefixes: the routes accepted */
+  accept_prefixes?: BGPPrefixMatch[]
   max_prefixes?: number
+  /** Set on routes from this neighbor; higher is preferred (default 100) */
+  local_preference?: number
+  /** Extra copies of the own AS number in announcements to this neighbor (0–10) */
+  prepend?: number
+  /** Multi-exit discriminator announced to this neighbor; lower is preferred */
+  med?: number
+}
+
+/** Routes inside prefix with a length up to max_length (default: exactly the prefix). */
+export interface BGPPrefixMatch {
+  prefix: string
+  max_length?: number
 }
 
 export interface BGP {

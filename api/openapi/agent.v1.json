@@ -5940,14 +5940,36 @@
             "type": "string",
             "enum": [
               "all",
-              "default"
+              "default",
+              "prefixes"
             ],
             "default": "all"
+          },
+          "accept_prefixes": {
+            "items": {
+              "$ref": "#/components/schemas/BGPPrefixMatch"
+            },
+            "type": "array",
+            "description": "With accept=prefixes: the routes accepted from this neighbor"
           },
           "max_prefixes": {
             "type": "integer",
             "maximum": 4294967295,
             "minimum": 0
+          },
+          "local_preference": {
+            "type": "integer",
+            "description": "Set on routes from this neighbor; higher is preferred (default 100)"
+          },
+          "prepend": {
+            "type": "integer",
+            "maximum": 10,
+            "minimum": 0,
+            "description": "Extra copies of the own AS number in announcements to this neighbor"
+          },
+          "med": {
+            "type": "integer",
+            "description": "Multi-exit discriminator announced to this neighbor; lower is preferred"
           }
         },
         "additionalProperties": false,
@@ -6006,6 +6028,25 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "BGPPrefixMatch": {
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "description": "CIDR"
+          },
+          "max_length": {
+            "type": "integer",
+            "maximum": 128,
+            "minimum": 0,
+            "description": "Longest accepted prefix length; default the prefix's own"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prefix"
+        ]
       },
       "BackupRequest": {
         "properties": {
