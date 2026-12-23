@@ -42,16 +42,22 @@ type Inventory struct {
 
 // Plan is the resulting resource split.
 type Plan struct {
-	Tier            Tier         `json:"tier"`
-	MainCore        int          `json:"main_core"`
-	VPPWorkers      []int        `json:"vpp_workers"`
-	SuricataWorkers []int        `json:"suricata_workers"`
-	ServiceCores    []int        `json:"service_cores"`
-	HugepageMB      int          `json:"hugepage_mb"` // total hugepage memory to reserve for VPP
-	HugepageSizeKB  int          `json:"hugepage_size_kb"`
-	RunClickHouse   bool         `json:"run_clickhouse"`
-	Devices         []DevicePlan `json:"devices"`
-	Warnings        []string     `json:"warnings"`
+	Tier            Tier  `json:"tier"`
+	MainCore        int   `json:"main_core"`
+	VPPWorkers      []int `json:"vpp_workers"`
+	SuricataWorkers []int `json:"suricata_workers"`
+	// SuricataShared: Suricata runs on the housekeeping CPUs, not pinned (IDS-01, ADR-0084).
+	SuricataShared bool  `json:"suricata_shared"`
+	ServiceCores   []int `json:"service_cores"`
+	// Isolate and KernelArgs: the worker CPUs' isolation (ADR-0053); NUMANode: the ports' node.
+	Isolate        bool         `json:"isolate"`
+	KernelArgs     string       `json:"kernel_args,omitempty"`
+	NUMANode       int          `json:"numa_node"`
+	HugepageMB     int          `json:"hugepage_mb"` // total hugepage memory to reserve for VPP
+	HugepageSizeKB int          `json:"hugepage_size_kb"`
+	RunClickHouse  bool         `json:"run_clickhouse"`
+	Devices        []DevicePlan `json:"devices"`
+	Warnings       []string     `json:"warnings"`
 }
 
 // DevicePlan is one NIC with its queue counts (RSS queues == VPP workers unless capped).

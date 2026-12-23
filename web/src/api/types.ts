@@ -385,7 +385,11 @@ export interface HardwareInfo {
     main_core: number
     vpp_workers: number[] | null
     suricata_workers: number[] | null
+    suricata_shared?: boolean
     service_cores: number[] | null
+    isolate?: boolean
+    kernel_args?: string
+    numa_node?: number
     hugepage_mb: number
     hugepage_size_kb: number
     run_clickhouse: boolean

@@ -3,6 +3,7 @@ package hwprofile
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -15,8 +16,8 @@ const (
 	vendorVMware   = "15ad"
 )
 
-// ErrTooFewCPUs is returned when the box cannot host the minimal split.
-var ErrTooFewCPUs = errors.New("hwprofile: at least 4 logical CPUs are required")
+// ErrTooFewCPUs is returned when the box cannot host the data plane.
+var ErrTooFewCPUs = errors.New("hwprofile: at least 2 logical CPUs are required")
 
 // ChooseTier picks a tier from the inventory when the operator did not set one.
 func ChooseTier(inv Inventory) Tier {
@@ -32,145 +33,120 @@ func ChooseTier(inv Inventory) Tier {
 	}
 }
 
-// split holds the fraction of worker-eligible CPUs assigned to each consumer.
-type split struct {
-	vpp, suricata, service float64
-	minService             int
-	clickhouse             bool
-	hugepagesPerWorkerMB   int
-	hugepageBaseMB         int
+// tierDefaults are a tier's resource defaults (ADR-0084): the placement itself is
+// EditionLayout's.
+type tierDefaults struct {
+	workerShare float64 // of the physical cores on the ports' node; 0: DefaultWorkers
+	clickhouse  bool
 }
 
-func tierSplit(t Tier) split {
+func defaultsOf(t Tier) tierDefaults {
 	switch t {
 	case TierDatacenter:
-		return split{vpp: 0.45, suricata: 0.35, service: 0.20, minService: 4, clickhouse: true, hugepagesPerWorkerMB: 1024, hugepageBaseMB: 4096}
+		return tierDefaults{workerShare: 0.45, clickhouse: true}
 	case TierEnterprise:
-		return split{vpp: 0.40, suricata: 0.35, service: 0.25, minService: 3, clickhouse: true, hugepagesPerWorkerMB: 1024, hugepageBaseMB: 3072}
-	case TierVirtual:
-		return split{vpp: 0.50, suricata: 0.25, service: 0.25, minService: 1, clickhouse: false, hugepagesPerWorkerMB: 512, hugepageBaseMB: 2048}
-	default: // edge
-		return split{vpp: 0.40, suricata: 0.30, service: 0.30, minService: 1, clickhouse: false, hugepagesPerWorkerMB: 512, hugepageBaseMB: 2048}
+		return tierDefaults{workerShare: 0.40, clickhouse: true}
+	default: // edge, virtual: the counts measured since 0.0.1
+		return tierDefaults{}
 	}
 }
 
-// MakePlan computes the resource split. Core 0 (and its SMT sibling) are left to the OS.
-// Preference order for VPP workers: physical (non-sibling) CPUs on the NUMA node of the
-// first data-plane NIC, then remaining physical CPUs, then siblings.
-func MakePlan(inv Inventory, tier Tier) (Plan, error) {
-	if len(inv.CPUs) < 4 {
+// maxDefaultWorkers caps the tier default until PERF-02 measures larger counts (ADR-0084).
+const maxDefaultWorkers = 16
+
+// minClickHouseMB is the memory below which ClickHouse does not run beside the data plane on a
+// small tier (the installer warns at the same point).
+const minClickHouseMB = 15000
+
+// TierWorkers is the worker count a tier places when the operator sets none: DefaultWorkers on
+// edge and virtual, a share of the ports' node's physical cores on the larger tiers.
+func TierWorkers(inv Inventory, tier Tier, ports []string) int {
+	d := defaultsOf(tier)
+	n := DefaultWorkers(len(inv.CPUs))
+	if d.workerShare == 0 {
+		return n
+	}
+	node := portsNode(inv, ports)
+	physical := 0
+	for _, c := range inv.CPUs {
+		if c.Node == node && !c.Sibling {
+			physical++
+		}
+	}
+	if share := int(float64(physical) * d.workerShare); share > n {
+		n = share
+	}
+	if n > maxDefaultWorkers {
+		n = maxDefaultWorkers
+	}
+	return n
+}
+
+func portsNode(inv Inventory, ports []string) int {
+	for _, p := range ports {
+		for _, d := range inv.Devices {
+			if d.PCI == p {
+				return d.NUMANode
+			}
+		}
+	}
+	if len(inv.CPUs) > 0 {
+		cpus := append([]CPU(nil), inv.CPUs...)
+		sort.Slice(cpus, func(i, j int) bool { return cpus[i].ID < cpus[j].ID })
+		return cpus[0].Node
+	}
+	return 0
+}
+
+// HugepagesMB is VPP's hugepage reservation in 2 MiB pages: 2 GB from 16 GB of memory, else
+// 1 GB (the installer's sizing measured since 0.0.1; VPP's 64k buffers and DPDK's memory fit in
+// either, and more workers do not need more pages at these buffer counts).
+func HugepagesMB(memoryMB int) int {
+	if memoryMB >= minClickHouseMB {
+		return 2048
+	}
+	return 1024
+}
+
+// MakePlan is the appliance's resource plan (ADR-0084): EditionLayout places VPP's threads for
+// the data ports (workers as given, else the tier's count), and the tier adds whether ClickHouse
+// runs locally; hugepages follow the memory (HugepagesMB). Suricata runs on the housekeeping CPUs until IDS-01 pins
+// it. ports may be empty (every detected NIC's node is then unknown: the first CPU's node).
+func MakePlan(inv Inventory, tier Tier, ports []string, workers []int) (Plan, error) {
+	if len(inv.CPUs) < 2 {
 		return Plan{}, ErrTooFewCPUs
 	}
 	if tier == "" {
 		tier = ChooseTier(inv)
 	}
-	sp := tierSplit(tier)
-	p := Plan{Tier: tier, RunClickHouse: sp.clickhouse}
+	d := defaultsOf(tier)
+	count := 0
+	if len(workers) == 0 {
+		count = TierWorkers(inv, tier, ports)
+	}
+	l, err := EditionLayout(inv, ports, count, workers)
+	if err != nil {
+		return Plan{}, err
+	}
+	p := Plan{Tier: tier, MainCore: l.MainCore, VPPWorkers: l.Workers, ServiceCores: l.Housekeeping,
+		SuricataWorkers: l.Housekeeping, SuricataShared: true, Isolate: l.Isolate, KernelArgs: l.KernelArgs,
+		NUMANode: l.NUMANode, Warnings: l.Warnings}
+	p.RunClickHouse = d.clickhouse || inv.MemoryMB >= minClickHouseMB
 
-	cpus := make([]CPU, len(inv.CPUs))
-	copy(cpus, inv.CPUs)
-	sort.Slice(cpus, func(i, j int) bool { return cpus[i].ID < cpus[j].ID })
+	p.HugepageSizeKB = 2048
+	p.HugepageMB = HugepagesMB(inv.MemoryMB)
 
-	// Reserve CPU 0 and its sibling for the OS/housekeeping.
-	osCore := cpus[0].Core
-	var eligible []CPU
-	for _, c := range cpus {
-		if c.Core == osCore && c.Socket == cpus[0].Socket {
+	// Devices: the data ports (every detected NIC without them), one RSS queue per worker,
+	// capped by what the NIC has.
+	n := len(l.Workers)
+	for _, dev := range inv.Devices {
+		if len(ports) > 0 && !slices.Contains(ports, dev.PCI) {
 			continue
 		}
-		eligible = append(eligible, c)
-	}
-	if len(eligible) < 3 {
-		return Plan{}, ErrTooFewCPUs
-	}
-
-	// Main (VPP main thread) takes the first eligible CPU; it is lightly loaded and
-	// shares nothing with workers.
-	p.MainCore = eligible[0].ID
-	pool := eligible[1:]
-
-	nicNUMA := 0
-	if len(inv.Devices) > 0 {
-		nicNUMA = inv.Devices[0].NUMANode
-	}
-	// Order pool: same NUMA physical first, other physical, then siblings.
-	rank := func(c CPU) int {
-		r := 0
-		if c.Sibling {
-			r += 2
-		}
-		if c.Socket != nicNUMA {
-			r++
-		}
-		return r
-	}
-	sort.SliceStable(pool, func(i, j int) bool {
-		ri, rj := rank(pool[i]), rank(pool[j])
-		if ri != rj {
-			return ri < rj
-		}
-		return pool[i].ID < pool[j].ID
-	})
-
-	n := len(pool)
-	nService := maxInt(sp.minService, int(float64(n)*sp.service))
-	nVPP := maxInt(1, int(float64(n)*sp.vpp))
-	nSur := n - nVPP - nService
-	if nSur < 1 {
-		// Prefer keeping at least one Suricata worker; shrink service first, then VPP.
-		nSur = 1
-		if nService > sp.minService {
-			nService--
-		} else if nVPP > 1 {
-			nVPP--
-		}
-		if nVPP+nSur+nService > n {
-			p.Warnings = append(p.Warnings, "not enough CPUs for a dedicated Suricata worker; Suricata shares service cores")
-			nSur = 0 // service cores are the remainder of the pool (below)
-		}
-	}
-	ids := func(cs []CPU) []int {
-		out := make([]int, len(cs))
-		for i, c := range cs {
-			out[i] = c.ID
-		}
-		sort.Ints(out)
-		return out
-	}
-	p.VPPWorkers = ids(pool[:nVPP])
-	p.SuricataWorkers = ids(pool[nVPP : nVPP+nSur])
-	p.ServiceCores = ids(pool[nVPP+nSur:])
-	if nSur == 0 {
-		p.SuricataWorkers = append([]int(nil), p.ServiceCores...)
-	}
-
-	// Hugepages: base + per worker, capped at 40% of RAM.
-	p.HugepageSizeKB = inv.HugepageKB
-	if p.HugepageSizeKB == 0 {
-		p.HugepageSizeKB = 2048
-	}
-	want := sp.hugepageBaseMB + sp.hugepagesPerWorkerMB*nVPP
-	capMB := inv.MemoryMB * 40 / 100
-	if want > capMB {
-		p.Warnings = append(p.Warnings, fmt.Sprintf("hugepage request %d MB capped to %d MB (40%% of RAM)", want, capMB))
-		want = capMB
-	}
-	// Round to hugepage size.
-	hpMB := p.HugepageSizeKB / 1024
-	if hpMB > 0 {
-		want = (want / hpMB) * hpMB
-	}
-	p.HugepageMB = want
-
-	// Devices: one RSS queue per VPP worker, capped by NIC capability.
-	for _, d := range inv.Devices {
-		dp := DevicePlan{PCI: d.PCI, Driver: chooseDriver(d), RxQueues: nVPP, TxQueues: nVPP}
-		if d.MaxQueues > 0 && dp.RxQueues > d.MaxQueues {
-			dp.RxQueues, dp.TxQueues = d.MaxQueues, d.MaxQueues
-			p.Warnings = append(p.Warnings, fmt.Sprintf("%s supports only %d queues; some VPP workers will share queues", d.PCI, d.MaxQueues))
-		}
-		if d.NUMANode != nicNUMA && d.NUMANode >= 0 {
-			p.Warnings = append(p.Warnings, fmt.Sprintf("%s is on NUMA node %d, workers are on node %d", d.PCI, d.NUMANode, nicNUMA))
+		dp := DevicePlan{PCI: dev.PCI, Driver: chooseDriver(dev), RxQueues: n, TxQueues: n}
+		if dev.MaxQueues > 0 && dp.RxQueues > dev.MaxQueues {
+			dp.RxQueues, dp.TxQueues = dev.MaxQueues, dev.MaxQueues
+			p.Warnings = append(p.Warnings, fmt.Sprintf("%s supports only %d queues; some VPP workers will share queues", dev.PCI, dev.MaxQueues))
 		}
 		p.Devices = append(p.Devices, dp)
 	}
@@ -192,11 +168,4 @@ func chooseDriver(d NetDevice) string {
 	default:
 		return "af_xdp"
 	}
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

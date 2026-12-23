@@ -27,6 +27,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -562,6 +563,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		})
 	}
 	srv, err := api.New(api.Options{
+		DataPorts:       dataPortPCIs(cfg),
 		Store:           store,
 		Secrets:         sec,
 		Sessions:        auth.NewSessions(cfg.API.SessionTTL.Std(), cfg.API.IdleTimeout.Std()),
@@ -2737,4 +2739,17 @@ func deviceTracker(log *slog.Logger, current *atomic.Pointer[vpprender.GoVPP]) *
 			return out, nil
 		},
 	})
+}
+
+// dataPortPCIs are the PCI addresses of the data ports in the agent configuration, sorted (the
+// hardware plan, ADR-0084); ports given by host interface (development) have none.
+func dataPortPCIs(cfg agentcfg.Config) []string {
+	var out []string
+	for _, p := range cfg.Dataplane.Ports {
+		if strings.Count(p.Device, ":") == 2 && strings.Contains(p.Device, ".") {
+			out = append(out, p.Device)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

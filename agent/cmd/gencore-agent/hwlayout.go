@@ -11,14 +11,16 @@ import (
 
 // runHWLayout implements "gencore-agent hwlayout -ports PCI,PCI [-workers LIST | -count N]":
 // the software edition's CPU and memory layout (OS-11, pkg/hwprofile.EditionLayout) as shell
-// assignments for the installer. Warnings go to stderr.
+// assignments for the installer, with the default count of 2 MiB hugepages (ADR-0084). Warnings
+// go to stderr.
 func runHWLayout(args []string, stdout, stderr *os.File) int {
 	fs := flag.NewFlagSet("hwlayout", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	root := fs.String("root", "/", "sysfs/procfs root")
 	ports := fs.String("ports", "", "PCI addresses of the data ports, comma-separated")
 	workers := fs.String("workers", "", "worker CPUs as the operator set them (VPP_WORKERS), e.g. 1-3")
-	count := fs.Int("count", 0, "number of workers to place (default: by the number of CPUs)")
+	count := fs.Int("count", 0, "number of workers to place (default: the tier's, ADR-0084)")
+	tier := fs.String("tier", os.Getenv("GENCORE_TIER"), "tier for the default count: edge|enterprise|datacenter|virtual (default: detected)")
 	if err := fs.Parse(args); err != nil {
 		return exitConfig
 	}
@@ -38,7 +40,20 @@ func runHWLayout(args []string, stdout, stderr *os.File) int {
 	if *ports != "" {
 		pcis = strings.Split(*ports, ",")
 	}
-	l, err := hwprofile.EditionLayout(inv, pcis, *count, list)
+	n := *count
+	if n == 0 && len(list) == 0 {
+		t := hwprofile.Tier(*tier)
+		switch t {
+		case "":
+			t = hwprofile.ChooseTier(inv)
+		case hwprofile.TierEdge, hwprofile.TierEnterprise, hwprofile.TierDatacenter, hwprofile.TierVirtual:
+		default:
+			fmt.Fprintf(stderr, "hwlayout: unknown tier %q (edge, enterprise, datacenter or virtual)\n", t)
+			return exitConfig
+		}
+		n = hwprofile.TierWorkers(inv, t, pcis)
+	}
+	l, err := hwprofile.EditionLayout(inv, pcis, n, list)
 	if err != nil {
 		fmt.Fprintln(stderr, "hwlayout:", err)
 		return exitConfig
@@ -50,7 +65,8 @@ func runHWLayout(args []string, stdout, stderr *os.File) int {
 	if l.Isolate {
 		isolate = 1
 	}
-	fmt.Fprintf(stdout, "VPP_MAIN=%d\nVPP_WORKERS=%s\nHOUSEKEEPING=%s\nISOLATE=%d\nNUMA_NODE=%d\nNUMA_NODES=%d\nKERNEL_ARGS='%s'\n",
-		l.MainCore, hwprofile.CoreList(l.Workers), hwprofile.CoreList(l.Housekeeping), isolate, l.NUMANode, l.NUMANodes, l.KernelArgs)
+	fmt.Fprintf(stdout, "VPP_MAIN=%d\nVPP_WORKERS=%s\nHOUSEKEEPING=%s\nISOLATE=%d\nNUMA_NODE=%d\nNUMA_NODES=%d\nKERNEL_ARGS='%s'\nHUGEPAGES_DEFAULT=%d\n",
+		l.MainCore, hwprofile.CoreList(l.Workers), hwprofile.CoreList(l.Housekeeping), isolate, l.NUMANode, l.NUMANodes, l.KernelArgs,
+		hwprofile.HugepagesMB(inv.MemoryMB)/2)
 	return exitOK
 }

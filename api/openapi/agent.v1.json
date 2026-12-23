@@ -9876,11 +9876,23 @@
             },
             "type": "array"
           },
+          "suricata_shared": {
+            "type": "boolean"
+          },
           "service_cores": {
             "items": {
               "type": "integer"
             },
             "type": "array"
+          },
+          "isolate": {
+            "type": "boolean"
+          },
+          "kernel_args": {
+            "type": "string"
+          },
+          "numa_node": {
+            "type": "integer"
           },
           "hugepage_mb": {
             "type": "integer"

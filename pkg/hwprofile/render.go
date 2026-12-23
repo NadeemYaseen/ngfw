@@ -85,7 +85,6 @@ func RenderStartup(w io.Writer, tmplPath string, p Plan, plugins []string) error
 
 // KernelCmdline returns the boot parameters implied by the plan (OS-02).
 func KernelCmdline(p Plan) string {
-	isol := CoreList(p.VPPWorkers)
 	hp := "2M"
 	if p.HugepageSizeKB == 1048576 {
 		hp = "1G"
@@ -98,8 +97,9 @@ func KernelCmdline(p Plan) string {
 		"default_hugepagesz=" + hp, "hugepagesz=" + hp, "hugepages=" + strconv.Itoa(n),
 		"intel_iommu=on", "iommu=pt",
 	}
-	if isol != "" {
-		parts = append(parts, "isolcpus=managed_irq,domain,"+isol, "nohz_full="+isol, "rcu_nocbs="+isol)
+	// The layout decides whether the workers are isolated (ADR-0053: two CPUs must stay).
+	if p.KernelArgs != "" {
+		parts = append(parts, p.KernelArgs)
 	}
 	return strings.Join(parts, " ")
 }

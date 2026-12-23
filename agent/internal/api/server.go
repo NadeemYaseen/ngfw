@@ -84,6 +84,9 @@ type Options struct {
 	EngineRoot string
 	// HWRoot is the sysfs/procfs root for hardware detection (default "/").
 	HWRoot string
+	// DataPorts are the PCI addresses of the data ports (agent configuration), for the
+	// hardware plan (ADR-0084).
+	DataPorts []string
 	// Runner executes diagnostic commands for support bundles (nil = no command output).
 	Runner support.Runner
 	// Updates is the TUF updater (AGT-08) or why it is off.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -40,13 +42,34 @@ func (s *Server) hardware() (*HardwareInfo, error) {
 			out.Tier = t
 		}
 	}
-	plan, err := hwprofile.MakePlan(inv, out.Tier)
+	// The plan in effect (ADR-0084): the data ports from the agent's configuration, the
+	// worker CPUs from VPP's startup.conf.
+	plan, err := hwprofile.MakePlan(inv, out.Tier, s.opts.DataPorts, appliedWorkers(filepath.Join(s.opts.HWRoot, "etc/vpp/startup.conf")))
 	if err != nil {
 		out.PlanError = err.Error()
 	} else {
 		out.Plan = &plan
 	}
 	return out, nil
+}
+
+// appliedWorkers reads corelist-workers from VPP's startup.conf; nil when absent or unreadable.
+func appliedWorkers(path string) []int {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(strings.Trim(strings.TrimSpace(line), "{}"))
+		for i := 0; i+1 < len(f); i++ {
+			if f[i] == "corelist-workers" {
+				if l, err := hwprofile.ParseCoreList(f[i+1]); err == nil {
+					return l
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Server) handleHardware(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {

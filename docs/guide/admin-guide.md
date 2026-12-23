@@ -350,6 +350,16 @@ The worker threads poll the ports, so their CPUs are fully busy even without tra
 shows them at 100 %. That is expected. `CPU_ISOLATION=off` in `install.conf` turns the isolation
 off (run the installer again and reboot); `VPP_WORKERS` chooses the CPUs yourself.
 
+The number of workers on a first install depends on the server's class, which the installer
+detects:
+- **Small servers and virtual machines** get 2 to 4 workers.
+- **Servers with 16 or more CPUs and 48 GB or more** get about 40% of the physical cores on
+  the data ports' NUMA node; at 32 CPUs and 120 GB or more, 45%. The maximum is 16.
+- `GENCORE_TIER=edge|enterprise|datacenter|virtual` forces a class.
+
+Later runs keep the CPUs chosen the first time. **System › Hardware** shows the layout in
+effect: the main thread, workers, housekeeping CPUs, isolation, hugepages and warnings.
+
 ### 3.5 Check that traffic flows
 
 1. Connect the LAN and WAN cables.

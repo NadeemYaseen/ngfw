@@ -18,6 +18,8 @@
 # again: it reinstalls the packages and rewrites the generated files, and writes the initial
 # configuration only while the appliance still runs its factory configuration.
 #
+# The tier (edge, enterprise, datacenter, virtual) is detected; GENCORE_TIER forces one. It sets
+# the default worker count on a first install (ADR-0084); a recorded VPP_WORKERS is kept.
 # Steps: checks; packages; kernel settings (IOMMU, hugepages); NICs to vfio-pci; VPP's
 # startup.conf; ClickHouse (local, remote or none); the agent (config, admin password, unit);
 # the initial network and policy, committed through the agent's API.
@@ -278,15 +280,16 @@ layout=$("$agent_bin" hwlayout -ports "$LAN_PCI,$WAN_PCI${DMZ_PCI:+,$DMZ_PCI}" $
 VPP_MAIN=0 ISOLATE=0 NUMA_NODE=0 NUMA_NODES=1 KERNEL_ARGS=
 while IFS='=' read -r k v; do
   v=${v#\'}; v=${v%\'}
-  case "$k" in VPP_MAIN | VPP_WORKERS | HOUSEKEEPING | ISOLATE | NUMA_NODE | NUMA_NODES | KERNEL_ARGS) printf -v "$k" '%s' "$v" ;; esac
+  case "$k" in VPP_MAIN | VPP_WORKERS | HOUSEKEEPING | ISOLATE | NUMA_NODE | NUMA_NODES | KERNEL_ARGS | HUGEPAGES_DEFAULT) printf -v "$k" '%s' "$v" ;; esac
 done <<<"$layout"
 [ "$CPU_ISOLATION" = off ] && ISOLATE=0 KERNEL_ARGS=
 log "data plane: main thread CPU $VPP_MAIN, workers CPUs $VPP_WORKERS (NUMA node $NUMA_NODE of $NUMA_NODES), isolated: $([ "$ISOLATE" = 1 ] && echo yes || echo no)"
 
 # --- kernel: IOMMU, hugepages, isolation ---------------------------------------------------
 if [ -z "$HUGEPAGES" ]; then
-  # 2 MiB pages for VPP's buffers and DPDK: 2 GB on 16 GB and more, else 1 GB.
-  if [ "$memmb" -ge 15000 ]; then HUGEPAGES=1024; else HUGEPAGES=512; fi
+  # 2 MiB pages for VPP's buffers and DPDK, from the hardware plan (ADR-0084): 2 GB on 16 GB and
+  # more, else 1 GB.
+  HUGEPAGES=${HUGEPAGES_DEFAULT:-512}
 fi
 if [ "$NUMA_NODES" -gt 1 ]; then
   # NUMA-local: the pages on the data ports' node; every other node keeps enough for the buffer

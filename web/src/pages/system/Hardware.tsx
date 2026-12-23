@@ -90,10 +90,18 @@ export function Hardware() {
                 <dd className="mono">{plan.main_core}</dd>
                 <dt>{t('hardware.vppWorkers')}</dt>
                 <dd className="mono">{cores(plan.vpp_workers)}</dd>
-                <dt>{t('hardware.suricataWorkers')}</dt>
-                <dd className="mono">{cores(plan.suricata_workers)}</dd>
                 <dt>{t('hardware.serviceCores')}</dt>
                 <dd className="mono">{cores(plan.service_cores)}</dd>
+                <dt>{t('hardware.suricataWorkers')}</dt>
+                {plan.suricata_shared ? (
+                  <dd>{t('hardware.suricataShared')}</dd>
+                ) : (
+                  <dd className="mono">{cores(plan.suricata_workers)}</dd>
+                )}
+                <dt>{t('hardware.isolated')}</dt>
+                <dd>{plan.isolate ? t('hardware.yes') : t('hardware.no')}</dd>
+                <dt>{t('hardware.numaNode')}</dt>
+                <dd className="mono">{plan.numa_node}</dd>
                 <dt>{t('hardware.hugepages')}</dt>
                 <dd>
                   {plan.hugepage_mb} MiB ({plan.hugepage_size_kb >= 1048576 ? '1 GiB' : '2 MiB'}{' '}

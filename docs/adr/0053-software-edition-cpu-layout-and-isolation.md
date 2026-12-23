@@ -94,3 +94,9 @@ Suricata dedicated cores. It does not fit the software edition yet:
   for IDS-01.
 - `nohz_full` requires a kernel built with `CONFIG_NO_HZ_FULL`. The smoke test reports
   `nohz_full: none` if Debian's kernel lacks it, and the timer check then fails.
+
+## Addendum (2026-12-23)
+
+The convergence with the tier planner is done in ADR-0084. `MakePlan` now places threads
+through `EditionLayout`; the tier only sets the default worker count on enterprise and
+datacenter servers.
