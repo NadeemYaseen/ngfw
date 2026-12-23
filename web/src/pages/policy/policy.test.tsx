@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -282,6 +282,60 @@ describe('Policy pages', () => {
     expect(screen.queryByText('lan to internet')).not.toBeInTheDocument()
     expect(screen.getByText('block rest')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Move block rest up' })).toBeDisabled()
+  })
+
+  it('edits selected rules in bulk with id guards first', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy')
+    expect(await screen.findByText('lan to internet')).toBeInTheDocument()
+    await user.click(screen.getByLabelText('Select all shown rules'))
+    expect(screen.getByText('2 selected')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Disable' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      { op: 'test', path: '/policy/rules/0/id', value: RULE_A },
+      { op: 'test', path: '/policy/rules/1/id', value: RULE_B },
+      { op: 'replace', path: '/policy/rules/0/enabled', value: false },
+      { op: 'replace', path: '/policy/rules/1/enabled', value: false },
+    ])
+    await user.click(screen.getByRole('button', { name: 'Add tag' }))
+    await user.type(within(screen.getByRole('dialog')).getByLabelText('Tag'), 'cleanup')
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add tag' }))
+    await waitFor(() => expect(patches).toHaveLength(2))
+    // Rule B has the tag already; rule A has no tag list yet.
+    expect(patches[1]).toEqual([
+      { op: 'test', path: '/policy/rules/0/id', value: RULE_A },
+      { op: 'test', path: '/policy/rules/1/id', value: RULE_B },
+      { op: 'add', path: '/policy/rules/0/tags', value: ['cleanup'] },
+    ])
+    await user.click(screen.getByRole('button', { name: 'Delete 2' }))
+    await waitFor(() => expect(patches).toHaveLength(3))
+    // Removed from the end, so the first index still points at rule A.
+    expect(patches[2]).toEqual([
+      { op: 'test', path: '/policy/rules/1/id', value: RULE_B },
+      { op: 'test', path: '/policy/rules/0/id', value: RULE_A },
+      { op: 'remove', path: '/policy/rules/1' },
+      { op: 'remove', path: '/policy/rules/0' },
+    ])
+  })
+
+  it('moves a rule by dragging it onto another', async () => {
+    const patches = setup()
+    renderAt('/policy')
+    const a = (await screen.findByText('lan to internet')).closest('tr')!
+    const b = screen.getByText('block rest').closest('tr')!
+    expect(a).toHaveAttribute('draggable', 'true')
+    const dt = { setData: () => {}, effectAllowed: '', dropEffect: '' }
+    fireEvent.dragStart(a, { dataTransfer: dt })
+    fireEvent.dragOver(b, { dataTransfer: dt })
+    expect(b).toHaveClass('is-drop-target')
+    fireEvent.drop(b, { dataTransfer: dt })
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      { op: 'test', path: '/policy/rules/0/id', value: RULE_A },
+      { op: 'move', from: '/policy/rules/0', path: '/policy/rules/1' },
+    ])
   })
 
   it('adds a rule at the end with a fresh UUID', async () => {

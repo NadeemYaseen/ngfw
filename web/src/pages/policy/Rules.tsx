@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type React from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
 import { useRuleHits } from '../../api/hooks'
 import type { PatchOp } from '../../api/appconfig'
@@ -71,8 +72,83 @@ export function Rules() {
     [policy],
   )
   const visible = query ? rows.filter((r) => matches(r.rule, query)) : rows
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [drag, setDrag] = useState<{ from: number; over: number | null } | null>(null)
+  const [tagging, setTagging] = useState(false)
   if (!data || !policy) return null
   const last = rows.length - 1
+  // Selection is by rule id, so it survives reordering; rules gone from the policy drop out.
+  const chosen = rows.filter((r) => selected.has(r.rule.id))
+  const select = (ids: string[], on: boolean) =>
+    setSelected((cur) => {
+      const next = new Set(cur)
+      for (const id of ids) {
+        if (on) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+  const allVisible = visible.length > 0 && visible.every((r) => selected.has(r.rule.id))
+  // Bulk edits: every guard first (indexes as they are now), then the changes. Removals go
+  // from the end so earlier indexes stay valid.
+  const bulk = (change: (r: Row) => PatchOp[], descending = false) => {
+    const list = [...chosen].sort((a, b) => (descending ? b.index - a.index : a.index - b.index))
+    ops.save([...list.map(guard), ...list.flatMap(change)])
+    if (descending) setSelected(new Set())
+  }
+  const setEnabled = (on: boolean) =>
+    bulk((r) =>
+      r.rule.enabled === on
+        ? []
+        : [{ op: 'replace', path: ptr('policy', 'rules', r.index, 'enabled'), value: on }],
+    )
+  const removeChosen = () =>
+    bulk((r) => [{ op: 'remove', path: ptr('policy', 'rules', r.index) }], true)
+  const addTag = (tag: string) =>
+    bulk((r) =>
+      (r.rule.tags ?? []).includes(tag)
+        ? []
+        : r.rule.tags
+          ? [{ op: 'add', path: ptr('policy', 'rules', r.index, 'tags', '-'), value: tag }]
+          : [{ op: 'add', path: ptr('policy', 'rules', r.index, 'tags'), value: [tag] }],
+    )
+  // Dragging reorders like the arrows, but only on the full list: a filtered list hides the
+  // rules in between.
+  const canDrag = canEdit && !query && !ops.busy
+  const rowProps = (r: Row) => {
+    const cls = [
+      canDrag ? 'is-draggable' : '',
+      selected.has(r.rule.id) ? 'is-selected' : '',
+      drag?.from === r.index ? 'is-dragging' : '',
+      drag && drag.over === r.index && drag.from !== r.index ? 'is-drop-target' : '',
+      drag && drag.over === r.index && drag.from < r.index ? 'is-drop-after' : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    if (!canDrag) return { className: cls }
+    return {
+      className: cls,
+      draggable: true,
+      onDragStart: (e: React.DragEvent) => {
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('text/plain', r.rule.id)
+        setDrag({ from: r.index, over: null })
+      },
+      onDragOver: (e: React.DragEvent) => {
+        if (!drag) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+        if (drag.over !== r.index) setDrag({ ...drag, over: r.index })
+      },
+      onDrop: (e: React.DragEvent) => {
+        e.preventDefault()
+        const from = rows[drag?.from ?? -1]
+        setDrag(null)
+        if (from && from.index !== r.index) move(from, r.index)
+      },
+      onDragEnd: () => setDrag(null),
+    }
+  }
 
   const move = (r: Row, to: number) =>
     ops.save([
@@ -101,7 +177,53 @@ export function Rules() {
     ])
 
   const columns: Column<Row>[] = [
-    { id: 'pos', header: '#', accessor: (r) => r.index + 1, numeric: true, width: 48 },
+    ...(canEdit
+      ? [
+          {
+            id: 'sel',
+            header: (
+              <input
+                type="checkbox"
+                checked={allVisible}
+                onChange={(e) =>
+                  select(
+                    visible.map((r) => r.rule.id),
+                    e.target.checked,
+                  )
+                }
+                aria-label={t('policy.selectAll')}
+              />
+            ),
+            accessor: () => '',
+            width: 32,
+            cell: (r: Row) => (
+              <input
+                type="checkbox"
+                checked={selected.has(r.rule.id)}
+                onChange={(e) => select([r.rule.id], e.target.checked)}
+                aria-label={t('policy.selectNamed', { name: r.rule.name })}
+              />
+            ),
+          } satisfies Column<Row>,
+        ]
+      : []),
+    {
+      id: 'pos',
+      header: '#',
+      accessor: (r) => r.index + 1,
+      numeric: true,
+      width: 48,
+      cell: (r) => (
+        <span title={canDrag ? t('policy.dragHint') : undefined}>
+          {canDrag && (
+            <span aria-hidden="true" style={{ color: 'var(--color-text-muted)', marginRight: 4 }}>
+              ⠿
+            </span>
+          )}
+          {r.index + 1}
+        </span>
+      ),
+    },
     {
       id: 'on',
       header: t('policy.on'),
@@ -305,13 +427,35 @@ export function Rules() {
             </span>
           )}
         </div>
+        {canEdit && chosen.length > 0 && (
+          <div className="gc-toolbar" role="group" aria-label={t('policy.bulkActions')}>
+            <span className="gc-note">{t('policy.selectedN', { n: chosen.length })}</span>
+            <Button size="sm" disabled={ops.busy} onClick={() => setEnabled(true)}>
+              {t('policy.enable')}
+            </Button>
+            <Button size="sm" disabled={ops.busy} onClick={() => setEnabled(false)}>
+              {t('policy.disable')}
+            </Button>
+            <Button size="sm" disabled={ops.busy} onClick={() => setTagging(true)}>
+              {t('policy.addTag')}
+            </Button>
+            <Button size="sm" variant="danger" disabled={ops.busy} onClick={removeChosen}>
+              {t('policy.deleteN', { n: chosen.length })}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+              {t('policy.clearSelection')}
+            </Button>
+          </div>
+        )}
         <DataTable
           columns={columns}
           rows={visible}
           rowKey={(r) => r.rule.id}
           caption={t('policy.rules')}
           emptyMessage={query ? t('policy.noMatch') : t('policy.noRules')}
+          rowProps={rowProps}
         />
+        {canEdit && !query && rows.length > 1 && <p className="gc-note">{t('policy.dragNote')}</p>}
         {hits.data && (
           <p className="gc-note">
             {t('policy.hitsNote', {
@@ -326,6 +470,15 @@ export function Rules() {
           </p>
         )}
       </Card>
+      {tagging && (
+        <TagDialog
+          onClose={() => setTagging(false)}
+          onSave={(tag) => {
+            setTagging(false)
+            addTag(tag)
+          }}
+        />
+      )}
       {editing && (
         <RuleDialog
           policy={policy}
@@ -617,6 +770,37 @@ function RuleDialog({
           hint={t('policy.tagsHint')}
         />
       </div>
+    </Dialog>
+  )
+}
+
+function TagDialog({ onClose, onSave }: { onClose: () => void; onSave: (tag: string) => void }) {
+  const [tag, setTag] = useState('')
+  const ok = /^[A-Za-z0-9_.:-]{1,32}$/.test(tag.trim())
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('policy.addTag')}
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" disabled={!ok} onClick={() => onSave(tag.trim())}>
+            {t('policy.addTag')}
+          </Button>
+        </>
+      }
+    >
+      <Input
+        label={t('policy.tag')}
+        value={tag}
+        onChange={(e) => setTag(e.target.value)}
+        hint={t('policy.tagHint')}
+        error={tag && !ok ? t('policy.tagHint') : undefined}
+      />
     </Dialog>
   )
 }

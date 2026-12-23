@@ -938,8 +938,12 @@ An object that a rule uses cannot be deleted.
 ### 7.3 Rules
 
 **Policy › Firewall rules** lists the rules in order, with the **hits** each one had since the
-data plane started. **Add rule** creates one; **Edit**, **Duplicate**, the arrows (order),
-**Delete** and the checkbox (on/off) manage them.
+data plane started. **Add rule** creates one; **Edit**, **Duplicate**, **Delete** and the
+*On* checkbox manage them.
+- **Order:** drag a rule to its new place, or use the arrows. Dragging works on the full list,
+  not on search results.
+- **Several rules at once:** tick them in the first column (or the header for all shown), then
+  **Enable**, **Disable**, **Add tag** or **Delete**.
 
 ![Firewall rules](img/05-rules.png)
 

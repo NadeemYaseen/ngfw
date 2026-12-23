@@ -2039,5 +2039,18 @@
   "vpn.ownCertIssuedNote": "The peer must trust this appliance's VPN CA:",
   "vpn.bundle": "Certificate bundle",
   "vpn.bundleHint": "The certificate, its intermediates and its private key (PEM, without a passphrase). It is kept in the secret store.",
-  "vpn.bundleNeeded": "The bundle needs a certificate and its private key."
+  "vpn.bundleNeeded": "The bundle needs a certificate and its private key.",
+  "policy.selectAll": "Select all shown rules",
+  "policy.selectNamed": "Select {name}",
+  "policy.bulkActions": "Actions on the selected rules",
+  "policy.selectedN": "{n} selected",
+  "policy.enable": "Enable",
+  "policy.disable": "Disable",
+  "policy.addTag": "Add tag",
+  "policy.deleteN": "Delete {n}",
+  "policy.clearSelection": "Clear selection",
+  "policy.tag": "Tag",
+  "policy.tagHint": "Up to 32 letters, digits, ., _, : or -.",
+  "policy.dragHint": "Drag to move",
+  "policy.dragNote": "Drag a rule to move it, or use the arrows. Rules are checked from the top; the first match decides."
 }

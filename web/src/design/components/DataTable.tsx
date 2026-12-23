@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { HTMLAttributes } from 'react'
 import type { ReactNode } from 'react'
 import { t } from '../../i18n'
 
@@ -24,6 +25,8 @@ export interface DataTableProps<Row> {
   maxHeight?: number | string
   /** Mouse shortcut for a row; keep a link or button in the row for keyboard users. */
   onRowClick?: (row: Row) => void
+  /** Extra attributes of a row's <tr> (drag and drop, a selected state). */
+  rowProps?: (row: Row) => HTMLAttributes<HTMLTableRowElement>
 }
 
 type SortState = { column: string; dir: 'asc' | 'desc' } | null
@@ -46,6 +49,7 @@ export function DataTable<Row>({
   loading,
   maxHeight,
   onRowClick,
+  rowProps,
 }: DataTableProps<Row>) {
   const [sort, setSort] = useState<SortState>(initialSort ?? null)
 
@@ -114,26 +118,33 @@ export function DataTable<Row>({
               </td>
             </tr>
           )}
-          {sorted.map((row) => (
-            <tr
-              key={rowKey(row)}
-              className={onRowClick ? 'is-clickable' : undefined}
-              onClick={
-                onRowClick
-                  ? (e) => {
-                      // A click on the row's own link or button does its own thing.
-                      if (!(e.target as HTMLElement).closest('a, button')) onRowClick(row)
-                    }
-                  : undefined
-              }
-            >
-              {columns.map((c) => (
-                <td key={c.id} className={c.numeric ? 'num' : undefined}>
-                  {c.cell ? c.cell(row) : (c.accessor(row) ?? '')}
-                </td>
-              ))}
-            </tr>
-          ))}
+          {sorted.map((row) => {
+            const extra = rowProps?.(row) ?? {}
+            const cls = [onRowClick ? 'is-clickable' : '', extra.className ?? '']
+              .filter(Boolean)
+              .join(' ')
+            return (
+              <tr
+                key={rowKey(row)}
+                {...extra}
+                className={cls || undefined}
+                onClick={
+                  onRowClick
+                    ? (e) => {
+                        // A click on the row's own link or button does its own thing.
+                        if (!(e.target as HTMLElement).closest('a, button')) onRowClick(row)
+                      }
+                    : undefined
+                }
+              >
+                {columns.map((c) => (
+                  <td key={c.id} className={c.numeric ? 'num' : undefined}>
+                    {c.cell ? c.cell(row) : (c.accessor(row) ?? '')}
+                  </td>
+                ))}
+              </tr>
+            )
+          })}
         </tbody>
       </table>
     </div>
