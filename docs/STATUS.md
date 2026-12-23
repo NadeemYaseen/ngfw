@@ -256,8 +256,11 @@ the rest need the lab appliance after the re-soak.
     - with B unmarked, the deadline marked B bad and the appliance returned to A;
     - after B's root was broken, B failed three boots (dm-verity), then A came back by itself
       with `B_TRY=3`.
-  - The console message of the failed boots went to tty0 only; it now goes through the kernel
-    log, to be confirmed by the next run.
+  - The console message of the failed boots now goes through the kernel log, so it reaches the
+    serial console: the repeated `--ab` run on the rebuilt image passed every check.
+  - `os/test-image.sh --product` (candidate `v0.0.2-75-g137a1b1`) passed in full: first boot,
+    the isolation arguments applied by GRUB after one restart, VPP with both ports up, the agent
+    ready, and the agent itself marking the slot good.
 - **First boot** now applies the machine's isolation arguments: GRUB reads
   `gencore/cmdline.cfg`, and `gencore-firstboot` reboots once when they change.
 - **OS-04 (part): `os/export-image.sh`** writes a QCOW2 and an OVA.
@@ -275,12 +278,29 @@ the rest need the lab appliance after the re-soak.
   - The API router gained per-route body limits and timeouts.
 - **Also:** gofmt drift in the SNMP files fixed. golangci-lint passed despite it, so the
   formatter check is not what CI relies on.
+- **SEC-02: release signing of GencoreOS bundles.**
+  - `os/build-image.sh --keyring` builds a customer image that trusts only the release
+    authority. Its bundle comes out as `.unsigned.raucb`.
+  - `tools/release/sign-os-bundle.sh` re-signs it offline (`rauc resign`) and checks it against
+    `os/release/rauc-keyring.pem`.
+  - The key ceremony gained part 5. Tested with a throwaway authority; the development-signed
+    bundle is refused by the release keyring.
+- **UI-03 done:**
+  - forms for VRFs, the DHCP relay and remote logging (System › Remote logging), which were
+    JSON-only before;
+  - **ADR-0082**, BGP policy per neighbor: accept only listed prefixes, local preference,
+    AS-path prepend, MED. Neighbors are now editable. The FRR output passed
+    `vtysh --dryrun` on FRR 10.2.1.
+- **DP-07 done, ADR-0083:** certificate authentication for site-to-site IPsec.
+  - The peer is checked against its CA and identity.
+  - The appliance's own certificate comes from its VPN CA, or is imported.
+  - `TestLiveIPsec` passed locally on the CI VPP packages: the branch was switched to
+    certificates, and a peer from another CA was refused.
 - **Next:**
   - push; rebuild the 0.0.3 candidate from the pushed tree and tag it, once the owner agrees;
-  - repeat the A/B test with the new dev image, and run the product image test (the agent's
-    mark-good, the first-boot restart);
-  - the ISO installer (OS-04), and the release update authority (SEC-02);
-  - the remaining M1 items.
+  - the ISO installer (OS-04); the SEC-02 ceremony itself (owner);
+  - the remaining M1 items: UI-04 (drag-and-drop, bulk edit, schedules), FW-07 packet-crafter
+    cases, OS-06 step A, OS-05 profiles, FW-13 and DP-18 lab checks.
 
 ### 2026-12-16 (evening) — ENG-06 done: SNMP; fresh-install defect found and fixed (Claude)
 
