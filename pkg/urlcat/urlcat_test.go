@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -88,5 +89,29 @@ func TestCatalog(t *testing.T) {
 	}
 	if len(Catalog) < 50 {
 		t.Errorf("%d categories", len(Catalog))
+	}
+}
+
+func TestMapped(t *testing.T) {
+	path := t.TempDir() + "/db"
+	f, _ := os.Create(path)
+	if err := Build(f, []Category{{"gambling", []string{"casino.example"}}, {"news", []string{"news.example", "casino.example"}}}); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	m, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if got := m.Lookup("WWW.casino.example:443"); !slices.Equal(got, []string{"gambling", "news"}) || m.Len() != 2 {
+		t.Fatalf("lookup %v len %d", got, m.Len())
+	}
+	if m.Lookup("example.org") != nil {
+		t.Fatal("unlisted name categorised")
+	}
+	_ = os.WriteFile(path, []byte("GURLCAT1 short"), 0o600)
+	if _, err := Open(path); err == nil {
+		t.Fatal("short file accepted")
 	}
 }

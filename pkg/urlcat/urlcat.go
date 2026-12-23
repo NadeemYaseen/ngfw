@@ -293,19 +293,26 @@ func (db *DB) Lookup(host string) uint64 {
 	if db == nil {
 		return 0
 	}
+	var m uint64
+	walkHost(host, func(h uint64) {
+		if i := sort.Search(len(db.hashes), func(i int) bool { return db.hashes[i] >= h }); i < len(db.hashes) && db.hashes[i] == h {
+			m |= db.masks[i]
+		}
+	})
+	return m
+}
+
+// walkHost calls fn with the hash of a host name and of each parent domain of two or more
+// labels, after removing a port and a trailing dot and lowering the case.
+func walkHost(host string, fn func(uint64)) {
 	if i := strings.LastIndexByte(host, ':'); i >= 0 && !strings.Contains(host[:i], ":") {
 		host = host[:i]
 	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	var m uint64
 	for strings.Contains(host, ".") {
-		h := Hash(host)
-		if i := sort.Search(len(db.hashes), func(i int) bool { return db.hashes[i] >= h }); i < len(db.hashes) && db.hashes[i] == h {
-			m |= db.masks[i]
-		}
+		fn(Hash(host))
 		host = host[strings.IndexByte(host, '.')+1:]
 	}
-	return m
 }
 
 // Categories names the bits of a mask.

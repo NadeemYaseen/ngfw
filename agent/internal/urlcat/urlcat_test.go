@@ -108,6 +108,9 @@ func TestManager(t *testing.T) {
 	if got := lookup(t, path, "www.casino.example"); !slices.Equal(got, []string{"adult", "gambling"}) {
 		t.Fatalf("lookup: %v", got)
 	}
+	if got := m.Categories("www.casino.example"); !slices.Equal(got, []string{"adult", "gambling"}) {
+		t.Fatalf("Categories: %v", got)
+	}
 	// Not due: nothing fetched; due and unchanged: a conditional request, no rebuild.
 	step()
 	now = now.Add(25 * time.Hour)
@@ -150,7 +153,7 @@ func TestManager(t *testing.T) {
 	}
 	cfg = config(srv.URL + "/ut1/")
 	step()
-	if p, id := m.Current(); p != "" || id != 0 || changes != 4 {
+	if p, id := m.Current(); p != "" || id != 0 || changes != 4 || m.Categories("casino.example") != nil {
 		t.Fatalf("no categories: %q %x", p, id)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

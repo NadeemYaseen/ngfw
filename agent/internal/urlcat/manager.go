@@ -102,6 +102,9 @@ type Manager struct {
 	dbErr   string
 	dirty   bool // the database does not match the categories and their archives
 	trigger chan struct{}
+	// mapped is the database for Categories (flow records); swapped after a build.
+	mapMu  sync.RWMutex
+	mapped *urlcat.Mapped
 }
 
 // New creates a manager and reads the state left by the previous run.
@@ -123,7 +126,38 @@ func New(o Options) *Manager {
 	if _, err := os.Stat(m.dbPath()); err != nil {
 		m.db = dbMeta{}
 	}
+	m.remap()
 	return m
+}
+
+// remap maps the current database for Categories, or unmaps it when there is none.
+func (m *Manager) remap() {
+	var nm *urlcat.Mapped
+	m.mu.Lock()
+	id := m.db.ID
+	m.mu.Unlock()
+	if id != 0 {
+		var err error
+		if nm, err = urlcat.Open(m.dbPath()); err != nil {
+			m.o.Logger.Warn("URL category database not readable for flow records", "err", err)
+		}
+	}
+	m.mapMu.Lock()
+	old := m.mapped
+	m.mapped = nm
+	m.mapMu.Unlock()
+	_ = old.Close()
+}
+
+// Categories returns the URL categories of a host name in the current database (flow records,
+// TEL-14); nil when it has none or no database is built.
+func (m *Manager) Categories(host string) []string {
+	if host == "" {
+		return nil
+	}
+	m.mapMu.RLock()
+	defer m.mapMu.RUnlock()
+	return m.mapped.Lookup(host)
 }
 
 func (m *Manager) dbPath() string              { return filepath.Join(m.o.Dir, DBName) }
@@ -447,6 +481,7 @@ func (m *Manager) rebuildIfDirty() bool {
 	m.mu.Lock()
 	m.db, m.dbErr = out, strings.Join(bad, "; ")
 	m.mu.Unlock()
+	m.remap()
 	m.o.Logger.Info("URL category database built", "categories", used, "domains", out.Domains)
 	return true
 }
