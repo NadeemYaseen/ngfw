@@ -197,6 +197,14 @@ gdpi_flow_tuple (gdpi_flow_t *f, fa_5tuple_t *t)
   t->l4.port[1] = clib_net_to_host_u16 (f->port[1]);
   t->l4.proto = f->proto;
   t->pkt.l4_valid = 1;
+  /* The flow is judged as the connection it is: for TCP, its opening SYN. Policy ACLs permit
+   * TCP state only from a SYN and deny other TCP packets (FW-07); without the flags every TCP
+   * flow would match that deny. */
+  if (f->proto == IP_PROTOCOL_TCP)
+    {
+      t->pkt.tcp_flags = TCP_FLAG_SYN;
+      t->pkt.tcp_flags_valid = 1;
+    }
 }
 
 /* Per-rule inspection (ADR-0038). Called on the main thread under the barrier. */
