@@ -254,7 +254,21 @@ the rest need the lab appliance after the re-soak.
   new build (dev VPP plugin override updated). Weekly `fuzz` job: a `dataplane` job, 15 min per
   target. Found: nDPI frees the wrong union member when one flow struct gets several flows'
   packets; gdpi never does that (recorded in the ADR, to report upstream).
-- **Next:** DPI-09 lab check with real sites; then the roadmap (DP-16 lab check, QA-02, UI-10,
+- **QA-02 done (ADR-0096):** plugin tests in Go against the packaged VPP
+  (`agent/internal/plugintest`, run in the `live` workflow after the live tests).
+  - API contract: 12 truncated or over-counted messages, which VPP drops while it stays up;
+    29 bad-argument requests, each refused with the state unchanged; replies zeroed.
+  - gdpi node: pg replays of TLS SNI and HTTP Host (with the URL category), ICMP, IP options
+    (punted by VPP before the arc), a later fragment, a cut UDP header and GRE (counted, no
+    flow).
+  - Fixed: replies built with `REPLY_MACRO2` leaked buffer memory (`gdpi_url_db_get` without
+    a database), now `REPLY_MACRO2_ZERO`.
+  - Fixed: a second gdpi enable put gdpi in the feature chain twice, so every packet was
+    inspected and counted twice. Enable is now idempotent.
+  - Fixed: gdpi and gsteer forget deleted interfaces, so a reused interface index no longer
+    looks enabled.
+  - The dev VPP plugin override now holds this build of all four plugins.
+- **Next:** DPI-09 lab check with real sites; then the roadmap (DP-16 lab check, UI-10,
   IDS-03, CEN-03..06).
 
 ### 2026-12-24 — DPI-09 stage 2: web categories blocked by the DNS resolver (Claude)

@@ -271,7 +271,7 @@ vl_api_gdpi_flow_block_t_handler (vl_api_gdpi_flow_block_t *mp)
   blocked = gdpi_flow_block (&gdpi_main, src, dst, mp->src_port /* network order */,
 			     mp->dst_port, mp->proto, clib_net_to_host_u64 (mp->profile_mask),
 			     &found, &profile);
-  REPLY_MACRO2 (VL_API_GDPI_FLOW_BLOCK_REPLY, ({
+  REPLY_MACRO2_ZERO (VL_API_GDPI_FLOW_BLOCK_REPLY, ({
 		  rmp->found = found;
 		  rmp->blocked = blocked;
 		  rmp->profile = profile;
@@ -345,7 +345,7 @@ vl_api_gdpi_capture_flow_t_handler (vl_api_gdpi_capture_flow_t *mp)
   ip4_address_decode (mp->dst, &dst);
   gdpi_capture_flow (&gdpi_main, src, dst, mp->src_port /* network order */, mp->dst_port,
 		     mp->proto, &found, &captured, &window, &session_id);
-  REPLY_MACRO2 (VL_API_GDPI_CAPTURE_FLOW_REPLY, ({
+  REPLY_MACRO2_ZERO (VL_API_GDPI_CAPTURE_FLOW_REPLY, ({
 		  rmp->found = found;
 		  rmp->captured = captured;
 		  rmp->window_packets = htonl (window);
@@ -361,7 +361,7 @@ vl_api_gdpi_capture_get_t_handler (vl_api_gdpi_capture_get_t *mp)
   int rv = 0;
   u64 records, dropped, window, alerts;
   gdpi_capture_counters (gm, &records, &dropped, &window, &alerts);
-  REPLY_MACRO2 (VL_API_GDPI_CAPTURE_GET_REPLY, ({
+  REPLY_MACRO2_ZERO (VL_API_GDPI_CAPTURE_GET_REPLY, ({
 		  rmp->enabled = gm->cap_enabled;
 		  rmp->ring_mb = htonl (gm->cap_ring_mb);
 		  rmp->window_mb = htonl (gm->cap_window_mb);
@@ -808,7 +808,7 @@ vl_api_gdpi_url_db_get_t_handler (vl_api_gdpi_url_db_get_t *mp)
   vl_api_gdpi_url_db_get_reply_t *rmp;
   int rv = 0;
   gdpi_url_db_t *db = gdpi_main.url_db;
-  REPLY_MACRO2 (VL_API_GDPI_URL_DB_GET_REPLY, ({
+  REPLY_MACRO2_ZERO (VL_API_GDPI_URL_DB_GET_REPLY, ({
 		  rmp->loaded = db != 0;
 		  if (db)
 		    {

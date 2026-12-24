@@ -39,7 +39,7 @@ vl_api_gfw_deny_log_get_t_handler (vl_api_gfw_deny_log_get_t *mp)
   int rv = 0;
   gfw_counters_t c;
   gfw_counters (gm, &c);
-  REPLY_MACRO2 (VL_API_GFW_DENY_LOG_GET_REPLY, ({
+  REPLY_MACRO2_ZERO (VL_API_GFW_DENY_LOG_GET_REPLY, ({
 		  rmp->enable = gm->enabled;
 		  rmp->export_ready = gm->export_ready;
 		  rmp->records_per_second = htonl (gm->records_per_second);

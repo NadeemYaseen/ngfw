@@ -98,7 +98,7 @@ vl_api_gsteer_state_get_t_handler (vl_api_gsteer_state_get_t *mp)
   vl_api_gsteer_state_get_reply_t *rmp;
   gsteer_main_t *gm = &gsteer_main;
   int rv = 0;
-  REPLY_MACRO2 (VL_API_GSTEER_STATE_GET_REPLY, ({ gsteer_fill_state (rmp, gm); }));
+  REPLY_MACRO2_ZERO (VL_API_GSTEER_STATE_GET_REPLY, ({ gsteer_fill_state (rmp, gm); }));
 }
 
 #include <gsteer/gsteer.api.c>

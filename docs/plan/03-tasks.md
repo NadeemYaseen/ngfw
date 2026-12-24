@@ -241,7 +241,7 @@ Owner column is filled when staffing is known.
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
 | QA-01 | Test strategy doc; unit/integration/e2e/perf/security pyramids; coverage gates | 0 | S | INF-02 | done |
-| QA-02 | VPP plugin tests in VPP `make test` framework for gfw/gdpi/gsteer/gcap | 2 | M | FW-02 | todo |
+| QA-02 | VPP plugin tests for gfw/gdpi/gsteer/gshape: API contract and gdpi node tests in Go against the packaged VPP (ADR-0096; gcap is part of gdpi) | 2 | M | FW-02 | done |
 | QA-03 | Conformance suites (FW-07) + VPN interop (strongSwan↔Cisco/Fortinet/Linux), routing interop (FRR↔other vendors) | 1 | L | FW-07, ENG-01, ENG-03 | todo |
 | QA-04 | Upgrade/rollback matrix tests per release (N-2 → N) | 1 | S | OS-03 | todo |
 | QA-05 | Chaos tests: process kills (VPP/Suricata/agent), NIC flaps, disk full, clock jumps | 3 | M | AGT-10 | todo |

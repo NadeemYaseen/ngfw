@@ -96,6 +96,26 @@ gsteer_enable_disable (gsteer_main_t *gm, u32 sw_if_index, gsteer_mode_t mode, c
   return 0;
 }
 
+/* A deleted interface is no longer steered: VPP may give its index to a new interface. */
+static clib_error_t *
+gsteer_sw_interface_add_del (vnet_main_t *vnm, u32 sw_if_index, u32 is_add)
+{
+  gsteer_main_t *gm = &gsteer_main;
+  if (is_add)
+    return 0;
+  if (sw_if_index < vec_len (gm->mode_by_sw_if))
+    gm->mode_by_sw_if[sw_if_index] = GSTEER_MODE_OFF;
+  u32 pos = vec_search (gm->enabled_sw_if, sw_if_index);
+  if (pos != ~0)
+    {
+      vec_del1 (gm->enabled_sw_if, pos);
+      gsteer_update_nodes (gm);
+    }
+  return 0;
+}
+
+VNET_SW_INTERFACE_ADD_DEL_FUNCTION (gsteer_sw_interface_add_del);
+
 /* tx: copies to Suricata leave here; rx: its receive path is redirected to gsteer-return. ~0
  * for both clears the transport. */
 int

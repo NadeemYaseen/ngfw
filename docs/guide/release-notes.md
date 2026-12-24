@@ -230,6 +230,13 @@ Built on master after the next release's content was frozen; it ships once it is
   values given to the installer took effect.
 - **LLDP** (Network › Interfaces › LLDP): the firewall announces itself to the switches on the
   ports you choose and lists the devices they announce (switch and port).
+- **Fixed: data-plane API replies could carry leftover memory.** Some replies of the Gencore
+  data-plane plugins left the fields they do not set as they were in VPP's message buffer, so a
+  local API client could read data from earlier messages. They are now cleared.
+- **Fixed: DPI could inspect a packet twice** after an interface was recreated (for example a
+  VLAN or bond re-created on a configuration change): its counters and the client's byte
+  counts doubled for that interface. Enabling inspection where it is already on now changes
+  nothing.
 
 ## 0.0.2 (December 2026)
 

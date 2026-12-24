@@ -77,6 +77,13 @@ jobs:
             GENCORE_VPP_CONTAINER=gc-vpp GENCORE_VPP_SOCKET="$(sudo tools/vpp-dev/vpp-dev.sh socket)" \
             go test -count=1 -v -run 'TestLive' ./agent/internal/vpprender/ 2>&1 | grep -v 'level=' | tee live.log
           grep -q '^ok' live.log
+      - name: Plugin API and node tests (QA-02, ADR-0096)
+        if: steps.gate.outputs.skip != 'true'
+        run: |
+          sudo --preserve-env=PATH,HOME,GOPATH,GOMODCACHE,GOCACHE,GOFLAGS env \
+            GENCORE_VPP_SOCKET="$(sudo tools/vpp-dev/vpp-dev.sh socket)" \
+            go test -count=1 -v ./agent/internal/plugintest/ 2>&1 | tee plugin.log
+          grep -q '^ok' plugin.log
       - name: VPP state on failure
         if: failure()
         run: |

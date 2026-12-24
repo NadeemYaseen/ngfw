@@ -138,6 +138,12 @@ gdpi_enable_disable (gdpi_main_t *gm, u32 sw_if_index, int enable, clib_error_t 
 {
   if (enable && (*err = gdpi_init_tables (gm)))
     return -1;
+  /* VPP adds a feature to the interface's chain once per enable: enabled twice, gdpi would
+   * see every packet twice (QA-02). Enabling an enabled interface, or disabling a disabled one,
+   * changes nothing. */
+  u32 pos = vec_search (gm->enabled_sw_if, sw_if_index);
+  if ((pos != ~0) == (enable != 0))
+    return 0;
   int rv = vnet_feature_enable_disable ("ip4-unicast", "gdpi-ip4-input", sw_if_index, enable, 0, 0);
   if (rv == 0)
     rv = vnet_feature_enable_disable ("ip4-output", "gdpi-ip4-output", sw_if_index, enable, 0, 0);
@@ -146,13 +152,26 @@ gdpi_enable_disable (gdpi_main_t *gm, u32 sw_if_index, int enable, clib_error_t 
       *err = clib_error_return (0, "feature enable/disable failed: %d", rv);
       return rv;
     }
-  u32 pos = vec_search (gm->enabled_sw_if, sw_if_index);
-  if (enable && pos == ~0)
+  if (enable)
     vec_add1 (gm->enabled_sw_if, sw_if_index);
-  else if (!enable && pos != ~0)
+  else
     vec_del1 (gm->enabled_sw_if, pos);
   return 0;
 }
+
+/* A deleted interface is no longer enabled: VPP may give its index to a new interface, which
+ * must not be taken as enabled already. */
+static clib_error_t *
+gdpi_sw_interface_add_del (vnet_main_t *vnm, u32 sw_if_index, u32 is_add)
+{
+  gdpi_main_t *gm = &gdpi_main;
+  u32 pos = vec_search (gm->enabled_sw_if, sw_if_index);
+  if (!is_add && pos != ~0)
+    vec_del1 (gm->enabled_sw_if, pos);
+  return 0;
+}
+
+VNET_SW_INTERFACE_ADD_DEL_FUNCTION (gdpi_sw_interface_add_del);
 
 static clib_error_t *
 gdpi_enable_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
