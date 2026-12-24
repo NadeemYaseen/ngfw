@@ -1367,6 +1367,18 @@ traffic.
   appliance records each feed's rules and licences in
   `/var/lib/gencore/suricata/rules/NOTICE`, with the licence texts the feed ships in
   `licenses/` beside it.
+  - Leave the URL empty for a feed that comes signed with Gencore's updates (Central or the
+    update server) instead: for an appliance without Internet access, or to have every
+    appliance run the same rules. The update server's operator publishes it with
+    `gencore-release rulesets --ruleset <name>=<url>`; until it arrives, the state says which
+    target is missing.
+- **Custom rules.** Your own Suricata rules, one per line, typed in or added from a `.rules`
+  file. They are installed with the feeds as written: their actions (alert, drop, reject, pass)
+  are kept, and the profiles' categories and SID overrides do not apply to them. Each rule needs
+  a unique `sid`; use 1000000-1999999, the range for local rules. A rule this Suricata cannot
+  load (a keyword it does not know) is left out; the card says how many, and the agent log
+  names them. Custom rules are part of the configuration: they are committed, rolled back and
+  backed up with it.
 - **When inspection fails.**
   - If Suricata stops, traffic of Prevent rules passes uninspected (*fail-open*, the default)
     or is blocked (*fail-closed*).

@@ -788,6 +788,46 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('adds a rule feed from Gencore updates, without a URL', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/profiles')
+    await user.click(await screen.findByRole('button', { name: 'Add rule feed' }))
+    const dialog = screen.getByRole('dialog')
+    await user.clear(within(dialog).getByLabelText('URL'))
+    expect(within(dialog).queryByLabelText('Refresh interval')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/security',
+        value: { feeds: [{ name: 'et-open', type: 'suricata-rules' }] },
+      },
+    ])
+  })
+
+  it('adds custom rules from a file', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/profiles')
+    const box = await screen.findByLabelText(/^Rules/)
+    await user.type(box, '# ours')
+    const rule = 'alert tcp any any -> any 4444 (msg:"LOCAL x"; sid:1000001; rev:1;)\n'
+    await user.upload(
+      screen.getByLabelText('Add from file…'),
+      new File([rule], 'local.rules', { type: 'text/plain' }),
+    )
+    await waitFor(() => expect(box).toHaveValue('# ours\n' + rule))
+    await user.click(
+      within(box.closest('.gc-card')!).getByRole('button', { name: 'Save to candidate' }),
+    )
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      { op: 'add', path: '/security', value: { custom_rules: '# ours\n' + rule } },
+    ])
+  })
+
   it('adds an on-alert capture profile and sets the disk share', async () => {
     const patches = setup(true, true, { security: { ips_profiles: [{ name: 'p', mode: 'ips' }] } })
     const user = userEvent.setup()

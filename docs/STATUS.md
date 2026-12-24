@@ -241,8 +241,13 @@ the rest need the lab appliance after the re-soak.
   feeds installer hands those targets to the URL category manager (only categories in use are
   wanted), which reads them on install and stats them every minute.
 - Checks: `go test ./...`, lint 0 issues, check-deps.
+- **IDS-06 done (ADR-0037 addendum):** rule feeds without a URL come from the update
+  repository (`rulesets/<name>.tar.gz|.rules`, `gencore-release rulesets`, the shared
+  `pkg/rulefeed` reader; the rulesets class is versioned per file too); custom rules are
+  `security.custom_rules` (validated per line, installed as written after the feeds, failures
+  counted and logged), with a UI card and *Add from file*. Web tests 183.
 - **Next:** DPI-09 lab check with real sites; then the roadmap (DP-16 lab check, QA-02, UI-10,
-  IDS-03, IDS-06, SEC-03, CEN-03..06).
+  IDS-03, SEC-03, CEN-03..06).
 
 ### 2026-12-24 — DPI-09 stage 2: web categories blocked by the DNS resolver (Claude)
 

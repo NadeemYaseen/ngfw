@@ -2268,5 +2268,13 @@
   "policy.webDNSOff": "data plane only",
   "policy.webDNSOffHint": "No deny rule for this category that the resolver can apply exactly: rules with users, a schedule, services or destinations, or after an allow that may let it through, are enforced by the data plane only.",
   "policy.webDNSTooLarge": "too large for DNS",
-  "policy.webDNSTooLargeHint": "Over the resolver's limit of 2 million domains with the smaller categories; the data plane still blocks it."
+  "policy.webDNSTooLargeHint": "Over the resolver's limit of 2 million domains with the smaller categories; the data plane still blocks it.",
+  "policy.customRules": "Custom rules",
+  "policy.customRulesSub": "Your own Suricata rules, installed with the rule feeds as written: their actions are kept, and the profiles' categories and SID overrides do not apply to them. Use SIDs 1000000-1999999.",
+  "policy.customRulesText": "Rules",
+  "policy.customRulesHint": "One rule per line; lines starting with # are comments. A rule this Suricata cannot load is left out, and the agent log names it.",
+  "policy.customRulesUpload": "Add from file…",
+  "policy.customRulesInstalled": "{n} custom rules installed",
+  "policy.customRulesTooBig": "At most {max} KiB of custom rules.",
+  "policy.customRulesNotText": "The file is not a text rules file."
 }

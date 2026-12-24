@@ -342,9 +342,9 @@ type UserUsage struct {
 	User    string `json:"user"`
 	Profile string `json:"profile"`
 	// Current is the profile in force (another when over quota); Notice the notice reason.
-	Current string               `json:"current"`
-	Notice  string               `json:"notice,omitempty"`
-	Online  bool                 `json:"online"`
+	Current string                `json:"current"`
+	Notice  string                `json:"notice,omitempty"`
+	Online  bool                  `json:"online"`
 	Quota   *appconfig.PPPoEQuota `json:"quota,omitempty"`
 	Usage
 }

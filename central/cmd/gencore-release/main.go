@@ -13,12 +13,13 @@
 //	gencore-release list     --repo DIR
 //	gencore-release feeds    --repo DIR --feed feodo=https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt [--feed ...]
 //	gencore-release urlcat   --repo DIR --category gambling,adult [--source https://mirror/]
+//	gencore-release rulesets --repo DIR --ruleset et-open=https://rules.emergingthreats.net/open/suricata-8.0/emerging.rules.tar.gz
 //
 // feeds runs on the host that holds the feeds delegation's key, from a timer (hourly), followed
 // by publish: it signs each threat feed's normalised list as feeds/<name>.txt when it changed
 // (ADR-0088 §3). urlcat runs the same way (daily): it signs the UT1 archives of the named
 // categories as feeds/urlcat/<category>.tar.gz for appliances without Internet access
-// (ADR-0089 §5).
+// (ADR-0089 §5). rulesets signs Suricata rule feeds as rulesets/<name>.tar.gz (IDS-06).
 package main
 
 import (
@@ -46,7 +47,7 @@ import (
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-const usage = "usage: gencore-release init|add|remove|resign|rotate-online|publish|list|feeds|urlcat [flags] (-h for flags)"
+const usage = "usage: gencore-release init|add|remove|resign|rotate-online|publish|list|feeds|urlcat|rulesets [flags] (-h for flags)"
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -141,6 +142,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		err = refreshFeeds(context.Background(), *repoDir, feeds, &http.Client{Timeout: 3 * time.Minute}, time.Now(), 3*24*time.Hour, stdout)
+	case "rulesets":
+		var feeds feedFlag
+		fs.Var(&feeds, "ruleset", "name=https://url of a Suricata rule feed (repeatable)")
+		if fs.Parse(args[1:]) != nil {
+			return 2
+		}
+		err = refreshRulesets(context.Background(), *repoDir, feeds, &http.Client{Timeout: 20 * time.Minute}, time.Now(), 3*24*time.Hour, stdout)
 	case "urlcat":
 		var cats catFlag
 		fs.Var(&cats, "category", "UT1 category to sign (repeatable or comma-separated)")

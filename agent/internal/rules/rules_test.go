@@ -465,3 +465,76 @@ alert http any any -> any any (msg:"ET ATTACK_RESPONSE something"; content:"y"; 
 		t.Fatalf("licence text: %q", b)
 	}
 }
+
+// TestUpdateRepositoryFeed: a feed without a URL is the copy the updater installed; it is taken
+// when installed and kept when a bad copy appears.
+func TestUpdateRepositoryFeed(t *testing.T) {
+	m, _, _, _ := setup(t)
+	ctx := context.Background()
+	_ = m.Apply(ctx, cfgWith("", appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	if !m.Wants("et-open") || m.Wants("other") {
+		t.Fatal("Wants")
+	}
+	m.Refresh(ctx)
+	st := m.Status()[0]
+	if st.Source != "update" || !strings.Contains(st.Error, "rulesets/et-open.tar.gz") {
+		t.Fatalf("before the updater: %+v", st)
+	}
+	if err := os.MkdirAll(m.UpdateDir(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(m.UpdateDir(), "et-open"), tarball(t, map[string]string{"emerging-malware.rules": malware}), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	m.Installed("et-open")
+	m.Refresh(ctx)
+	if st := m.Status()[0]; st.Error != "" || st.Rules != 2 || !strings.Contains(installed(t, m), "sid:2000003") {
+		t.Fatalf("installed copy not used: %+v", st)
+	}
+	_ = os.WriteFile(filepath.Join(m.UpdateDir(), "et-open"), []byte("<html>"), 0o640)
+	m.Installed("et-open")
+	m.Refresh(ctx)
+	if st := m.Status()[0]; st.Error == "" || !strings.Contains(installed(t, m), "sid:2000003") {
+		t.Fatalf("bad copy: %+v", st)
+	}
+	// A feed with a URL is not the repository's.
+	_ = m.Apply(ctx, cfgWith("https://rules.example/et.tar.gz", appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	if m.Wants("et-open") {
+		t.Fatal("wanted with a URL")
+	}
+}
+
+// TestCustomRules: security.custom_rules are installed as written after the feeds; rules
+// Suricata cannot load are left out and counted.
+func TestCustomRules(t *testing.T) {
+	m, _, url, _ := setup(t)
+	run := &pickyRunner{}
+	m.opts.Runner = run
+	ctx := context.Background()
+	cfg := cfgWith(url, appconfig.IPSProfile{Name: "p", Mode: "ips", DropOnSeverity: 1, DisableSIDs: []uint32{1000001}})
+	cfg.Security.CustomRules = "# ours\n" +
+		`alert tcp any any -> any 4444 (msg:"LOCAL backdoor port"; classtype:trojan-activity; sid:1000001; rev:1;)` + "\n\n" +
+		`  drop ip any any -> 192.0.2.66 any (msg:"LOCAL blocked host"; sid:1000002; rev:1;)` + "\n" +
+		`alert http any any -> any any (msg:"LOCAL new"; newkeyword; sid:1000003; rev:1;)` + "\n"
+	_ = m.Apply(ctx, cfg, nil)
+	m.Refresh(ctx)
+	got := installed(t, m)
+	// As written: not disabled by the profile, not turned into a drop by severity.
+	if !strings.Contains(got, "\nalert tcp any any -> any 4444") || !strings.Contains(got, "\ndrop ip any any -> 192.0.2.66") ||
+		strings.Contains(got, "newkeyword") || strings.Contains(got, "# ours") {
+		t.Fatalf("ruleset:\n%s", got)
+	}
+	if c := m.Custom(); c.Rules != 2 || c.Skipped != 1 {
+		t.Fatalf("custom status %+v", c)
+	}
+	if st := m.Status()[0]; st.Skipped != 0 {
+		t.Fatalf("custom rule counted on the feed: %+v", st)
+	}
+	// Changing only the custom rules rebuilds.
+	cfg.Security.CustomRules = `alert tcp any any -> any 5555 (msg:"LOCAL other"; sid:1000004; rev:1;)` + "\n"
+	_ = m.Apply(ctx, cfg, nil)
+	m.Refresh(ctx)
+	if got := installed(t, m); !strings.Contains(got, "sid:1000004") || strings.Contains(got, "sid:1000002") {
+		t.Fatalf("not rebuilt:\n%s", got)
+	}
+}

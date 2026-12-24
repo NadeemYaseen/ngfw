@@ -234,7 +234,10 @@ func TestLivePPPoEServer(t *testing.T) {
 	if a := must("ip -n h1 -4 -o addr show dev ppp9"); !strings.Contains(a, "inet "+s.Address.String()+" peer 100.64.255.1/32") {
 		t.Errorf("subscriber address: %s", a)
 	}
-	pingFrom := func(ns, to string) bool { _, err := sh("ip netns exec " + ns + " ping -c2 -W1 " + to); return err == nil }
+	pingFrom := func(ns, to string) bool {
+		_, err := sh("ip netns exec " + ns + " ping -c2 -W1 " + to)
+		return err == nil
+	}
 	if !pingFrom("h1", "10.0.2.2") || !tcp("h1", "10.0.2.2", "5001") {
 		t.Error("subscriber → internet through the session failed")
 	}

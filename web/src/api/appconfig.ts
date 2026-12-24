@@ -509,6 +509,8 @@ export interface ApplianceConfig {
   security?: {
     ips_profiles?: IPSProfile[]
     feeds?: Feed[]
+    /** The operator's own Suricata rules, installed as written (IDS-06). */
+    custom_rules?: string
     /** While the IPS engine is down: drop inline traffic (true) or forward it uninspected. */
     ips_fail_closed?: boolean
     /** When inline inspection is overloaded: forward uninspected (true) or drop (default). */

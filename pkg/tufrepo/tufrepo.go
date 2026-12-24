@@ -48,9 +48,9 @@ var Classes = []string{ClassOS, ClassRulesets, ClassFeeds, ClassGeoIP}
 func DelegationPaths(class string) []string { return []string{class + "/*", class + "/*/*"} }
 
 // PerFile reports whether a class's targets are independent files, each with its own version
-// (threat feeds and URL category lists, one target per list): versions are ordered per target
-// path, and every newer target is offered, not only the class's newest.
-func PerFile(class string) bool { return class == ClassFeeds }
+// (threat feeds, URL category lists and rule feeds, one target per list): versions are ordered
+// per target path, and every newer target is offered, not only the class's newest.
+func PerFile(class string) bool { return class == ClassFeeds || class == ClassRulesets }
 
 // IsClass reports whether c is a known artefact class.
 func IsClass(c string) bool { return slices.Contains(Classes, c) }

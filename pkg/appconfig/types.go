@@ -901,6 +901,10 @@ type Security struct {
 	// (ADR-0060 §6).
 	CaptureDiskPercent int    `json:"capture_disk_percent,omitempty" jsonschema:"minimum=1,maximum=80,default=20"`
 	Feeds              []Feed `json:"feeds,omitempty"`
+	// CustomRules are the operator's own Suricata rules (IDS-06): installed with the managed
+	// rulesets, as written (their own actions; profile categories and SID overrides do not
+	// apply). Rules this Suricata cannot load are left out and counted.
+	CustomRules string `json:"custom_rules,omitempty" jsonschema:"description=Your own Suricata rules\\, one per line ('#' starts a comment); installed as written with the managed rulesets"`
 	// URLCategories is where the URL category lists come from (ADR-0089). The agent fetches
 	// the categories that app objects name.
 	URLCategories URLCategories `json:"url_categories,omitzero"`
@@ -923,6 +927,9 @@ type ControlPlane struct {
 
 // DefaultControlPlanePPS is the control-plane policing rate when none is configured.
 const DefaultControlPlanePPS = 10000
+
+// MaxCustomRulesBytes bounds security.custom_rules.
+const MaxCustomRulesBytes = 512 << 10
 
 // IPSProfile selects rule categories and their actions; referenced from policy rules.
 type IPSProfile struct {

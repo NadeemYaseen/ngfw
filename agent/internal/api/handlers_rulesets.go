@@ -8,12 +8,20 @@ import (
 // RulesetSource is the ruleset manager (IDS-06, ADR-0037).
 type RulesetSource interface {
 	Rulesets() []Ruleset
+	Custom() CustomRules
+}
+
+// CustomRules is the state of security.custom_rules in the installed ruleset.
+type CustomRules struct {
+	Rules   int `json:"rules" jsonschema:"description=Custom rules installed"`
+	Skipped int `json:"skipped" jsonschema:"description=Custom rules this Suricata cannot load\\, left out (the agent log names them)"`
 }
 
 // Ruleset is the state of one suricata-rules feed.
 type Ruleset struct {
 	Name        string    `json:"name"`
 	URL         string    `json:"url"`
+	Source      string    `json:"source" jsonschema:"enum=url,enum=update,description=url: fetched by the appliance; update: from the signed update repository (Gencore Central or the update server)"`
 	LastAttempt time.Time `json:"last_attempt,omitzero"`
 	LastSuccess time.Time `json:"last_success,omitzero"`
 	Categories  int       `json:"categories" jsonschema:"description=Rule files (categories) in the last good download"`
@@ -27,15 +35,16 @@ type Ruleset struct {
 
 // RulesetsInfo lists the feeds.
 type RulesetsInfo struct {
-	Feeds []Ruleset `json:"feeds"`
-	Note  string    `json:"note,omitempty"`
+	Feeds  []Ruleset   `json:"feeds"`
+	Custom CustomRules `json:"custom"`
+	Note   string      `json:"note,omitempty"`
 }
 
 func (s *Server) handleRulesets(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
 	if s.opts.Rulesets == nil {
 		return RulesetsInfo{Feeds: []Ruleset{}, Note: "The engine renderers are off (renderers.enabled=false): no ruleset is managed."}, nil
 	}
-	return RulesetsInfo{Feeds: s.opts.Rulesets.Rulesets()}, nil
+	return RulesetsInfo{Feeds: s.opts.Rulesets.Rulesets(), Custom: s.opts.Rulesets.Custom()}, nil
 }
 
 // ThreatFeed is the state of one IP feed (security.feeds of type ip, ADR-0088).

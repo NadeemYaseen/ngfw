@@ -16,6 +16,8 @@ import (
 	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/pkg/feedlist"
 	"github.com/gencore/ngfw/pkg/geoip"
+	"github.com/gencore/ngfw/pkg/rulefeed"
+	"github.com/gencore/ngfw/pkg/tufrepo"
 	"github.com/gencore/ngfw/pkg/urlcat"
 )
 
@@ -272,6 +274,65 @@ func (u URLCategories) Install(_ context.Context, file string, t Target) (bool, 
 	}
 	if u.OnInstalled != nil {
 		u.OnInstalled(name)
+	}
+	return false, nil
+}
+
+// Rulesets installs Suricata rule feeds from the update repository (IDS-06, ADR-0037 addendum):
+// targets rulesets/<name>.tar.gz (or .rules), read with the appliance's own reader before they
+// replace the copy in Dir/<name>. Only feeds the configuration takes from the repository are
+// wanted.
+type Rulesets struct {
+	// Dir is the ruleset manager's update directory (<data_dir>/rulesets/update).
+	Dir string
+	// Want reports whether the configuration has a rule feed of this name without a URL.
+	Want func(name string) bool
+	// OnInstalled is called with the feed's name after its copy was replaced.
+	OnInstalled func(name string)
+}
+
+func rulesetOf(p string) (string, bool) {
+	rest, ok := strings.CutPrefix(p, tufrepo.ClassRulesets+"/")
+	if !ok {
+		return "", false
+	}
+	name, ok := strings.CutSuffix(rest, ".tar.gz")
+	if !ok {
+		name, ok = strings.CutSuffix(rest, ".rules")
+	}
+	if !ok || name == "" || strings.ContainsAny(name, "/\\") || strings.HasPrefix(name, ".") {
+		return "", false
+	}
+	return name, true
+}
+
+// Wants implements Wanter.
+func (r Rulesets) Wants(p string) bool {
+	name, ok := rulesetOf(p)
+	return ok && r.Want != nil && r.Want(name)
+}
+
+// Install implements Installer.
+func (r Rulesets) Install(_ context.Context, file string, t Target) (bool, error) {
+	name, ok := rulesetOf(t.Path)
+	if !ok {
+		return false, fmt.Errorf("rule feed target %q is not rulesets/<name>.tar.gz or .rules", t.Path)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return false, err
+	}
+	if _, err := rulefeed.Check(name, b); err != nil {
+		return false, fmt.Errorf("rule feed %s does not read: %w", name, err)
+	}
+	if err := os.MkdirAll(r.Dir, 0o750); err != nil {
+		return false, err
+	}
+	if err := copyAtomic(file, filepath.Join(r.Dir, name)); err != nil {
+		return false, err
+	}
+	if r.OnInstalled != nil {
+		r.OnInstalled(name)
 	}
 	return false, nil
 }

@@ -18,6 +18,10 @@
   **Subscribers** mail notification reports users who reach a quota.
 - **Fixed:** removing the PPPoE server and then setting up a PPPoE connection or server again
   could hang the data plane.
+- **Custom IPS rules** (Policy › Profiles, guide 8.1): write your own Suricata rules or add
+  them from a file. They are part of the configuration and installed with the rule feeds.
+- **Rule feeds from Gencore updates** (guide 8.1): a rule feed without a URL comes signed from
+  Gencore Central or your update server.
 - **Web categories without Internet access** (guide 7.2): the category lists can come signed
   from Gencore Central or your update server, like the threat feeds (`source:
   update-repository`).

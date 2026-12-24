@@ -99,3 +99,30 @@ func TestURLCategoryInstaller(t *testing.T) {
 		t.Fatal("installed without a URL category manager")
 	}
 }
+
+func TestRulesetsInstaller(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "download")
+	var got []string
+	inst := Rulesets{Dir: filepath.Join(dir, "update"), Want: func(n string) bool { return n == "et-open" }, OnInstalled: func(n string) { got = append(got, n) }}
+	ctx := context.Background()
+	if !inst.Wants("rulesets/et-open.tar.gz") || !inst.Wants("rulesets/et-open.rules") || inst.Wants("rulesets/other.tar.gz") || inst.Wants("rulesets/et-open.zip") {
+		t.Fatal("Wants")
+	}
+	_ = os.WriteFile(src, tarGz(t, "rules/emerging-malware.rules", "alert tcp any any -> any any (msg:\"m\"; sid:1; rev:1;)\n"), 0o600)
+	if _, err := inst.Install(ctx, src, Target{Path: "rulesets/et-open.tar.gz"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "update", "et-open")); err != nil || len(got) != 1 {
+		t.Fatalf("not installed: %v %v", err, got)
+	}
+	_ = os.WriteFile(src, []byte("<html>maintenance</html>"), 0o600)
+	if _, err := inst.Install(ctx, src, Target{Path: "rulesets/et-open.rules"}); err == nil {
+		t.Fatal("a page that is not rules was installed")
+	}
+	for _, bad := range []string{"rulesets/.rules", "rulesets/a/b.rules", "rulesets/x.txt"} {
+		if _, err := inst.Install(ctx, src, Target{Path: bad}); err == nil {
+			t.Fatalf("%s accepted", bad)
+		}
+	}
+}

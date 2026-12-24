@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // embed tz database so Timezone validation works on minimal images
+	"unicode/utf8"
 
 	"github.com/gencore/ngfw/pkg/mailer"
 	"github.com/gencore/ngfw/pkg/policy"
@@ -30,9 +31,9 @@ var (
 	rePPPoEServerWord = regexp.MustCompile(`^[A-Za-z0-9._-]{0,64}$`)
 	// rePPPoENotice is the notice page's message: printable, with line breaks.
 	rePPPoENotice = regexp.MustCompile(`^[^\x00-\x09\x0b-\x1f\x7f]{0,500}$`)
-	reName            = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
-	reWANName         = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,31}$`)
-	reDottedQuad      = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
+	reName        = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
+	reWANName     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,31}$`)
+	reDottedQuad  = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
 )
 
 // l3iface is any interface kind that can carry addresses.
@@ -2015,6 +2016,7 @@ func (v *validator) security() {
 	if u := v.c.Security.URLCategories; u.Interval != 0 && u.Interval.Std() < time.Hour {
 		v.err(ptr("security", "url_categories", "interval"), "sec.urlcat_interval", "url_categories interval must be >= 1h")
 	}
+	v.customRules()
 	seen = map[string]int{}
 	for i, f := range v.c.Security.Feeds {
 		fp := ptr("security", "feeds", i)
@@ -2038,6 +2040,11 @@ func (v *validator) security() {
 			// The name is a file name on the appliance and in the update repository (ADR-0088).
 			if !feedNameRe.MatchString(f.Name) {
 				v.err(fp+"/name", "sec.feed_name", "IP feed name %q: letters, digits, '.', '_' and '-', up to 64", f.Name)
+			}
+		case "suricata-rules":
+			// Without a URL the name is a target in the update repository (rulesets/<name>.tar.gz).
+			if f.URL == "" && !feedNameRe.MatchString(f.Name) {
+				v.err(fp+"/name", "sec.feed_name", "rule feed name %q: letters, digits, '.', '_' and '-', up to 64", f.Name)
 			}
 		case "domain", "url":
 			if !f.Disabled {
@@ -2353,4 +2360,63 @@ func updateServerError(raw string) string {
 		return "http:// is allowed only for a private address; use https://"
 	}
 	return fmt.Sprintf("scheme %q: use https://", u.Scheme)
+}
+
+var (
+	reCustomAction = regexp.MustCompile(`^(alert|drop|reject|rejectsrc|rejectdst|rejectboth|pass)\s+\S`)
+	reCustomSID    = regexp.MustCompile(`[;(]\s*sid\s*:\s*(\d+)\s*;`)
+)
+
+// customRules checks security.custom_rules line by line: what Suricata needs to load a rule
+// at all (an action and a sid, one per line). Keywords are Suricata's to check; a rule it cannot
+// load is left out when the ruleset is installed.
+func (v *validator) customRules() {
+	text := v.c.Security.CustomRules
+	if text == "" {
+		return
+	}
+	p := ptr("security", "custom_rules")
+	if len(text) > MaxCustomRulesBytes {
+		v.err(p, "sec.custom_rules_size", "custom rules are %d KiB; at most %d KiB", len(text)>>10, MaxCustomRulesBytes>>10)
+		return
+	}
+	if strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
+		v.err(p, "sec.custom_rules_text", "custom rules must be UTF-8 text")
+		return
+	}
+	sids := map[uint64]int{}
+	for i, l := range strings.Split(text, "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		n := i + 1
+		if !reCustomAction.MatchString(l) {
+			v.err(p, "sec.custom_rule", "custom rules line %d: a rule starts with alert, drop, reject or pass", n)
+			continue
+		}
+		if !strings.HasSuffix(l, ")") {
+			v.err(p, "sec.custom_rule", "custom rules line %d: a rule ends with its options in ( ) on the same line", n)
+			continue
+		}
+		m := reCustomSID.FindStringSubmatch(l)
+		if m == nil {
+			v.err(p, "sec.custom_rule_sid", "custom rules line %d: a rule needs sid:<number>;", n)
+			continue
+		}
+		id, err := strconv.ParseUint(m[1], 10, 32)
+		if err != nil || id == 0 {
+			v.err(p, "sec.custom_rule_sid", "custom rules line %d: sid %s is out of range", n, m[1])
+			continue
+		}
+		if j, dup := sids[id]; dup {
+			v.err(p, "sec.custom_rule_sid", "custom rules line %d: sid %d is already used on line %d", n, id, j)
+			continue
+		}
+		sids[id] = n
+		// 1000000-1999999 is the range reserved for local rules; others may clash with a feed's.
+		if id < 1000000 || id > 1999999 {
+			v.warn(p, "sec.custom_rule_sid_range", "custom rules line %d: sid %d is outside 1000000-1999999, the range for local rules; a feed may use it", n, id)
+		}
+	}
 }

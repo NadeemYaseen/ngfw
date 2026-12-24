@@ -146,3 +146,34 @@ Sources:
 - **Measured after the lab VM went to 4 GB.** A hot reload of the full ET Open
   (`drop_on_severity` 1 to 2) peaked Suricata at 834 MB against 448 MB at rest, about twice.
   It completed without a restart. That confirms the sizing rule above.
+
+## Addendum 2026-12-24: rulesets from the update repository, and custom rules (IDS-06)
+
+The two open items of the stage-1 decision, as built:
+
+1. **Signed rulesets.** A `suricata-rules` feed without a URL comes from the update repository,
+   as IP feeds do (ADR-0088 §3):
+   - `gencore-release rulesets --ruleset <name>=<url>` fetches the feed, checks it with the
+     appliances' reader (`pkg/rulefeed`, at least one rule, at most 64 MiB) and signs it into
+     the `rulesets` delegation as `rulesets/<name>.tar.gz` (archives) or `.rules` (plain files)
+     when it changed. It runs from a timer on the host holding that key, followed by `publish`.
+   - Rule feeds are independent files: the class is versioned per target (ADR-0088 addendum),
+     and only the feeds the configuration names are wanted.
+   - The agent's `rulesets` installer checks the copy again and puts it in
+     `<data_dir>/rulesets/update/<name>`. The ruleset manager takes it as the feed's last good
+     download when the updater reports it, and checks it every minute (a read). The rest is
+     unchanged: categories, drops by severity, SID overrides, validation, live reload.
+   - Signing at the source is what "Central-signed rulesets" meant: appliances never trust the
+     feed's publisher directly. Central (or the update server) only serves the signed files.
+2. **Custom rules** are `security.custom_rules`, a text in the configuration, not an uploaded
+   file kept apart:
+   - so they are versioned, diffed, rolled back, backed up and pushed by Central with the rest
+     of the configuration;
+   - the UI's *Add from file* reads a `.rules` file into that text;
+   - validation needs one rule per line with an action and a unique sid, and at most 512 KiB;
+     it warns about SIDs outside 1000000-1999999, the range for local rules;
+   - they are installed in `gencore.rules` after the feeds, as written: their actions are the
+     operator's, so profile categories, drops by severity and SID overrides do not apply;
+   - a rule this Suricata cannot load is left out like a feed's, counted
+     (`GET /security/rulesets` `custom`) and logged with its SID.
+   - `local.rules` stays for rules placed on the appliance by hand (support use).

@@ -10,6 +10,10 @@ import { useAuth } from '../../auth/AuthProvider'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
 import type { WorkingConfig } from '../../api/hooks'
 import { NAME_RE } from './common'
+import { CustomRules } from './CustomRules'
+
+/** Feed names that are targets in the update repository (pkg/appconfig feedNameRe). */
+const FEED_NAME_RE = /^[a-zA-Z0-9_.-]{1,64}$/
 
 /** The ET Open ruleset for Suricata 7+ (rules.emergingthreats.net, BSD with some GPL-2.0 SIDs). */
 const ET_OPEN = 'https://rules.emergingthreats.net/open/suricata-7.0.3/emerging.rules.tar.gz'
@@ -49,11 +53,14 @@ export function RuleFeeds({
       id: 'url',
       header: t('policy.feedUrl'),
       accessor: (r) => r.feed.url ?? '',
-      cell: (r) => (
-        <span className="mono" style={{ wordBreak: 'break-all' }}>
-          {r.feed.url}
-        </span>
-      ),
+      cell: (r) =>
+        r.feed.url ? (
+          <span className="mono" style={{ wordBreak: 'break-all' }}>
+            {r.feed.url}
+          </span>
+        ) : (
+          <span className="gc-note">{t('policy.threatFeedFromUpdates')}</span>
+        ),
     },
     {
       id: 'rules',
@@ -145,6 +152,7 @@ export function RuleFeeds({
           emptyMessage={t('policy.noFeeds')}
         />
       </Card>
+      <CustomRules config={config} problems={problems} status={status.data?.custom} />
       {adding && (
         <FeedDialog
           names={feeds.map((f) => f.name)}
@@ -173,16 +181,18 @@ function FeedDialog({
   const [interval, setInterval] = useState('')
   const { save, busy, error } = useSave(onClose)
   const dup = names.includes(name)
-  const urlOk = /^https:\/\/\S+$/.test(url)
+  // Empty: the feed comes signed with Gencore's updates (rulesets/<name>.tar.gz).
+  const urlOk = url === '' || /^https:\/\/\S+$/.test(url)
   const ivOk = interval === '' || DURATION_RE.test(interval)
-  const ok = NAME_RE.test(name) && !dup && urlOk && ivOk
+  const nameOk = url === '' ? FEED_NAME_RE.test(name) : NAME_RE.test(name)
+  const ok = nameOk && !dup && urlOk && ivOk
 
   const submit = () => {
     const feed: Feed = compact({
       name,
       type: 'suricata-rules',
-      url,
-      interval: interval || undefined,
+      url: url || undefined,
+      interval: url ? interval || undefined : undefined,
     })
     if (config.security?.feeds) save([{ op: 'add', path: '/security/feeds/-', value: feed }])
     else if (config.security) save([{ op: 'add', path: '/security/feeds', value: [feed] }])
@@ -212,7 +222,7 @@ function FeedDialog({
           label={t('network.name')}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          error={name && (!NAME_RE.test(name) || dup) ? t('policy.nameBad') : undefined}
+          error={name && (!nameOk || dup) ? t('policy.nameBad') : undefined}
         />
         <Input
           label={t('policy.feedUrl')}
@@ -221,14 +231,16 @@ function FeedDialog({
           hint={t('policy.feedUrlHint')}
           error={url && !urlOk ? t('policy.feedUrlBad') : undefined}
         />
-        <Input
-          label={t('policy.feedInterval')}
-          value={interval}
-          onChange={(e) => setInterval(e.target.value.trim())}
-          placeholder="24h"
-          hint={t('policy.feedIntervalHint')}
-          error={!ivOk ? t('policy.feedIntervalBad') : undefined}
-        />
+        {url !== '' && (
+          <Input
+            label={t('policy.feedInterval')}
+            value={interval}
+            onChange={(e) => setInterval(e.target.value.trim())}
+            placeholder="24h"
+            hint={t('policy.feedIntervalHint')}
+            error={!ivOk ? t('policy.feedIntervalBad') : undefined}
+          />
+        )}
       </div>
     </Dialog>
   )

@@ -5,10 +5,7 @@
 package rules
 
 import (
-	"archive/tar"
-	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -31,6 +28,7 @@ import (
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/download"
 	"github.com/gencore/ngfw/pkg/policy"
+	"github.com/gencore/ngfw/pkg/rulefeed"
 )
 
 // Runner runs a command (render.Runner).
@@ -77,8 +75,11 @@ const retryInterval = 15 * time.Minute
 
 // FeedStatus is the state of one feed.
 type FeedStatus struct {
-	Name        string    `json:"name"`
-	URL         string    `json:"url"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	// Source: url (fetched by the appliance) or update (the signed update repository,
+	// rulesets/<name>.tar.gz or .rules).
+	Source      string    `json:"source" jsonschema:"enum=url,enum=update"`
 	LastAttempt time.Time `json:"last_attempt,omitzero"`
 	LastSuccess time.Time `json:"last_success,omitzero"`
 	Categories  int       `json:"categories" jsonschema:"description=Rule files (categories) in the last good download"`
@@ -103,6 +104,14 @@ type selection struct {
 	// Per-SID overrides, applied in suricata-update's order: disable, enable, drop; then the
 	// alert exceptions (ADR-0037 addendum). Sorted.
 	Disable, Enable, Drop, Alert []uint32
+	// Custom is security.custom_rules: installed as written, after the feeds.
+	Custom string
+}
+
+// CustomStatus is the state of security.custom_rules in the installed ruleset.
+type CustomStatus struct {
+	Rules   int `json:"rules" jsonschema:"description=Custom rules installed"`
+	Skipped int `json:"skipped" jsonschema:"description=Custom rules this Suricata cannot load\\, left out (see the agent log)"`
 }
 
 // Manager implements configstore.Applier and runs the fetch loop.
@@ -117,6 +126,7 @@ type Manager struct {
 	status  map[string]*FeedStatus
 	built   string // inputs hash of the installed ruleset
 	classes map[string]int
+	custom  CustomStatus
 }
 
 // New returns a manager; call Run to start fetching.
@@ -158,7 +168,7 @@ func (m *Manager) Apply(_ context.Context, desired, _ *appconfig.Config) error {
 	m.feeds, m.sel = feeds, sel
 	for _, f := range feeds {
 		if m.status[f.Name] == nil || m.status[f.Name].URL != f.URL {
-			m.status[f.Name] = &FeedStatus{Name: f.Name, URL: f.URL}
+			m.status[f.Name] = &FeedStatus{Name: f.Name, URL: f.URL, Source: sourceOf(f)}
 		}
 	}
 	for n := range m.status {
@@ -181,7 +191,7 @@ func plan(cfg *appconfig.Config) ([]appconfig.Feed, selection) {
 		return nil, selection{}
 	}
 	for _, f := range cfg.Security.Feeds {
-		if f.Type == "suricata-rules" && !f.Disabled && f.URL != "" {
+		if f.Type == "suricata-rules" && !f.Disabled {
 			feeds = append(feeds, f)
 		}
 	}
@@ -197,7 +207,7 @@ func plan(cfg *appconfig.Config) ([]appconfig.Feed, selection) {
 			}
 		}
 	}
-	var sel selection
+	sel := selection{Custom: cfg.Security.CustomRules}
 	all := len(used) == 0
 	cats := map[string]bool{}
 	for name := range used {
@@ -227,6 +237,45 @@ func plan(cfg *appconfig.Config) ([]appconfig.Feed, selection) {
 		slices.Sort(sel.Categories)
 	}
 	return feeds, sel
+}
+
+func sourceOf(f appconfig.Feed) string {
+	if f.URL == "" {
+		return "update"
+	}
+	return "url"
+}
+
+// UpdateDir is where the updater installs rulesets from the update repository (ADR-0037
+// addendum): <CacheDir>/update/<name>.
+func (m *Manager) UpdateDir() string { return filepath.Join(m.opts.CacheDir, "update") }
+
+// Wants reports whether a feed is configured to come from the update repository (the
+// updater's Wanter).
+func (m *Manager) Wants(name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.feeds, func(f appconfig.Feed) bool { return f.Name == name && f.URL == "" })
+}
+
+// Installed is the updater's report that a feed's copy was replaced: it is taken now.
+func (m *Manager) Installed(name string) {
+	m.mu.Lock()
+	if st := m.status[name]; st != nil {
+		st.LastAttempt = time.Time{}
+	}
+	m.mu.Unlock()
+	select {
+	case m.trigger <- struct{}{}:
+	default:
+	}
+}
+
+// Custom returns the state of the custom rules.
+func (m *Manager) Custom() CustomStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.custom
 }
 
 // Status returns the feeds' state, sorted by name.
@@ -295,6 +344,9 @@ func (m *Manager) Refresh(ctx context.Context) {
 }
 
 func interval(f appconfig.Feed) time.Duration {
+	if f.URL == "" {
+		return time.Minute // a stat of the copy the updater installed
+	}
 	if d := f.Interval.Std(); d > 0 {
 		return d
 	}
@@ -312,6 +364,9 @@ func (m *Manager) cachePath(name string) string { return filepath.Join(m.opts.Ca
 func (m *Manager) fetch(ctx context.Context, f appconfig.Feed) error {
 	if err := os.MkdirAll(m.opts.CacheDir, 0o750); err != nil {
 		return err
+	}
+	if f.URL == "" {
+		return m.takeUpdate(f.Name)
 	}
 	var meta cacheMeta
 	if b, err := os.ReadFile(m.cachePath(f.Name) + ".json"); err == nil {
@@ -366,51 +421,40 @@ func (m *Manager) fetch(ctx context.Context, f appconfig.Feed) error {
 	return writeAtomic(m.cachePath(f.Name)+".json", b, 0o640)
 }
 
-// category is one rule file of a feed.
-type category struct {
-	Name  string
-	Lines []string
-}
-
-// licenseFile is a licence text shipped in a feed's archive (IDS-07).
-type licenseFile struct {
-	Name string
-	Text []byte
-}
-
-// reLicenseName matches the licence files of rule archives (ET Open: LICENSE, BSD-License.txt,
-// gpl-2.0.txt).
-var reLicenseName = regexp.MustCompile(`(?i)^(licen[cs]e|copying|notice|.*bsd.*|gpl.*)(\.txt)?$`)
-
-// licenses reads the licence files of a .tar.gz feed; nil for a plain rules file.
-func licenses(body []byte) []licenseFile {
-	if len(body) < 2 || body[0] != 0x1f || body[1] != 0x8b {
-		return nil
+// takeUpdate takes a feed's copy installed by the updater as its last good download.
+func (m *Manager) takeUpdate(name string) error {
+	src := filepath.Join(m.UpdateDir(), name)
+	body, err := os.ReadFile(src)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("not distributed by the update repository yet (target rulesets/%s.tar.gz)", name)
 	}
-	zr, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
+		return err
+	}
+	if old, err := os.ReadFile(m.cachePath(name)); err == nil && bytes.Equal(old, body) {
 		return nil
 	}
-	tr := tar.NewReader(zr)
-	var out []licenseFile
-	for {
-		h, err := tr.Next()
-		if err != nil {
-			break
-		}
-		base := filepath.Base(h.Name)
-		if h.Typeflag != tar.TypeReg || !reLicenseName.MatchString(base) || h.Size > 1<<20 {
-			continue
-		}
-		b, err := io.ReadAll(tr)
-		if err != nil {
-			break
-		}
-		out = append(out, licenseFile{Name: base, Text: b})
+	if _, err := rulefeed.Check(name, body); err != nil {
+		return err
 	}
-	slices.SortFunc(out, func(a, b licenseFile) int { return strings.Compare(a.Name, b.Name) })
-	return out
+	if err := writeAtomic(m.cachePath(name), body, 0o640); err != nil {
+		return err
+	}
+	b, _ := json.Marshal(cacheMeta{})
+	return writeAtomic(m.cachePath(name)+".json", b, 0o640)
 }
+
+// The feed format is pkg/rulefeed's, shared with gencore-release.
+type (
+	category    = rulefeed.Category
+	licenseFile = rulefeed.License
+)
+
+var (
+	parseFeed = rulefeed.Parse
+	licenses  = rulefeed.Licenses
+	lines     = rulefeed.Lines
+)
 
 // reGPLMsg finds Emerging Threats' marker of a rule derived from the Snort GPL set.
 var reGPLMsg = regexp.MustCompile(`[(;]\s*msg\s*:\s*"GPL\s`)
@@ -420,44 +464,6 @@ var reGPLMsg = regexp.MustCompile(`[(;]\s*msg\s*:\s*"GPL\s`)
 func gplRule(rule string) bool {
 	id := sid(rule)
 	return reGPLMsg.MatchString(rule) || id >= 2100000 && id <= 2103999
-}
-
-// parseFeed reads a tar.gz of *.rules files or a plain rules file.
-func parseFeed(name string, body []byte) ([]category, error) {
-	if len(body) < 2 || body[0] != 0x1f || body[1] != 0x8b {
-		if !utf8Rules(body) {
-			return nil, errors.New("neither a .tar.gz of .rules files nor a rules file")
-		}
-		return []category{{Name: name, Lines: lines(body)}}, nil
-	}
-	zr, err := gzip.NewReader(bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	tr := tar.NewReader(zr)
-	var out []category
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("tar: %w", err)
-		}
-		if h.Typeflag != tar.TypeReg || !strings.HasSuffix(h.Name, ".rules") {
-			continue
-		}
-		b, err := io.ReadAll(tr)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, category{Name: strings.TrimSuffix(filepath.Base(h.Name), ".rules"), Lines: lines(b)})
-	}
-	if len(out) == 0 {
-		return nil, errors.New("no .rules file in the archive")
-	}
-	slices.SortFunc(out, func(a, b category) int { return strings.Compare(a.Name, b.Name) })
-	return out, nil
 }
 
 // sidRanges writes SIDs as sorted ranges: "2100001-2100003, 2100010".
@@ -482,20 +488,6 @@ func sidRanges(ids []uint32) string {
 		i = j + 1
 	}
 	return b.String()
-}
-
-func utf8Rules(b []byte) bool {
-	return !bytes.ContainsRune(b, 0) && (bytes.Contains(b, []byte("sid:")) || len(bytes.TrimSpace(b)) == 0)
-}
-
-func lines(b []byte) []string {
-	var out []string
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	for sc.Scan() {
-		out = append(out, sc.Text())
-	}
-	return out
 }
 
 var (
@@ -636,7 +628,7 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 		return nil
 	}
 	var b strings.Builder
-	b.WriteString("# Generated by gencore-agent from security.feeds (ADR-0037). Do not edit: use local.rules.\n")
+	b.WriteString("# Generated by gencore-agent from security.feeds and security.custom_rules (ADR-0037). Do not edit: use local.rules.\n")
 	counts := map[string][2]int{}
 	var body []string // rule lines; owner[i] is the feed of body[i]
 	var owner []string
@@ -647,6 +639,12 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 		for range rules {
 			owner = append(owner, p.name)
 		}
+	}
+	// The operator's rules, as written (their own actions; no profile overrides).
+	custom := customRules(sel.Custom)
+	body = append(body, custom...)
+	for range custom {
+		owner = append(owner, ownerCustom)
 	}
 	if err := os.MkdirAll(m.opts.RulesDir, 0o755); err != nil {
 		return err
@@ -669,6 +667,9 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 		for i := range body {
 			if drop[i] {
 				skipped[owner[i]]++
+				if owner[i] == ownerCustom {
+					m.log.Warn("custom rule left out: this Suricata cannot load it", "sid", sid(body[i]), "rule", body[i])
+				}
 				continue
 			}
 			nb, no = append(nb, body[i]), append(no, owner[i])
@@ -744,6 +745,7 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 	}
 	m.mu.Lock()
 	m.built = key
+	m.custom = CustomStatus{Rules: len(custom) - skipped[ownerCustom], Skipped: skipped[ownerCustom]}
 	for name, c := range counts {
 		if st := m.status[name]; st != nil {
 			st.Rules, st.Drops, st.Skipped = c[0]-skipped[name], c[1], skipped[name]
@@ -761,6 +763,20 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 	m.mu.Unlock()
 	m.log.Info("ruleset installed", "feeds", len(all), "categories", sel.Categories, "drop_on_severity", sel.DropSev)
 	return nil
+}
+
+// ownerCustom marks custom rules in build's owner list (not a valid feed name).
+const ownerCustom = "/custom"
+
+// customRules are the rule lines of security.custom_rules: comments and blanks dropped.
+func customRules(text string) []string {
+	var out []string
+	for _, l := range lines([]byte(text)) {
+		if l = strings.TrimSpace(l); reAction.MatchString(l) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // RulesetMemory estimates the memory Suricata 8 with Vectorscan needs to load n rules: measured

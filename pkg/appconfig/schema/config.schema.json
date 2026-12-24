@@ -2706,6 +2706,10 @@
           },
           "type": "array"
         },
+        "custom_rules": {
+          "type": "string",
+          "description": "Your own Suricata rules, one per line ('#' starts a comment); installed as written with the managed rulesets"
+        },
         "url_categories": {
           "$ref": "#/$defs/URLCategories"
         },

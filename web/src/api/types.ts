@@ -632,6 +632,8 @@ export interface RuleHit {
 export interface Ruleset {
   name: string
   url: string
+  /** url: fetched by the appliance; update: from the signed update repository. */
+  source: 'url' | 'update'
   last_attempt?: string
   last_success?: string
   categories: number
@@ -708,8 +710,16 @@ export interface URLCategoriesInfo {
   note?: string
 }
 
+/** security.custom_rules in the installed ruleset (IDS-06). */
+export interface CustomRulesStatus {
+  rules: number
+  /** Custom rules this Suricata cannot load, left out (the agent log names them). */
+  skipped: number
+}
+
 export interface RulesetsInfo {
   feeds: Ruleset[]
+  custom: CustomRulesStatus
   note?: string
 }
 

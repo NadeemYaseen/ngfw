@@ -705,3 +705,44 @@ func TestIPSBypassValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomRulesValidate(t *testing.T) {
+	c := load(t)
+	c.Security.CustomRules = "# local rules\n" +
+		`alert tcp any any -> any 4444 (msg:"ok"; sid:1000001; rev:1;)` + "\n" +
+		`alert tcp any any -> any 4445 (msg:"dup"; sid:1000001; rev:1;)` + "\n" +
+		`log tcp any any -> any any (msg:"no action"; sid:1000003;)` + "\n" +
+		`alert tcp any any -> any any (msg:"no sid";)` + "\n" +
+		`alert tcp any any -> any any (msg:"split";` + "\n" +
+		`alert tcp any any -> any any (msg:"feed range"; sid:2000001;)` + "\n"
+	ps := Validate(c)
+	var errs, warns []string
+	for _, p := range ps {
+		if p.Path != "/security/custom_rules" {
+			continue
+		}
+		if p.Severity == SeverityError {
+			errs = append(errs, p.Message)
+		} else {
+			warns = append(warns, p.Message)
+		}
+	}
+	want := []string{"line 3: sid 1000001 is already used on line 2", "line 4: a rule starts with", "line 5: a rule needs sid", "line 6: a rule ends with"}
+	if len(errs) != len(want) {
+		t.Fatalf("errors %q", errs)
+	}
+	for i, w := range want {
+		if !strings.Contains(errs[i], w) {
+			t.Fatalf("error %d %q, want %q", i, errs[i], w)
+		}
+	}
+	if len(warns) != 1 || !strings.Contains(warns[0], "line 7: sid 2000001 is outside") {
+		t.Fatalf("warnings %q", warns)
+	}
+	c.Security.CustomRules = strings.Repeat("#", MaxCustomRulesBytes+1)
+	mustHave(t, Validate(c), "sec.custom_rules_size", "/security/custom_rules")
+	// A rule feed from the update repository names a target.
+	c.Security.CustomRules = ""
+	c.Security.Feeds = append(c.Security.Feeds, Feed{Name: "et open", Type: "suricata-rules"})
+	mustHave(t, Validate(c), "sec.feed_name", fmt.Sprintf("/security/feeds/%d/name", len(c.Security.Feeds)-1))
+}

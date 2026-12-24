@@ -445,7 +445,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		link = cc
 		checks.Register("central", cc.Health)
 		cc.SetApplier(storeApplier{store})
-		u, off := setupUpdater(cfg, log, centralSource(cc), dpLink)
+		u, off := setupUpdater(cfg, log, centralSource(cc), dpLink, ruleMgr)
 		if u != nil {
 			cc.SetUpdater(u)
 			updates = api.Updates{Source: u}
@@ -472,7 +472,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	} else {
 		// Not managed by Central: the update server of the configuration (ADR-0085).
 		settings := mirrorSettings(store)
-		if u, off := setupUpdater(cfg, log, updateSource{urls: updater.URLs(settings)}, dpLink); u != nil {
+		if u, off := setupUpdater(cfg, log, updateSource{urls: updater.URLs(settings)}, dpLink, ruleMgr); u != nil {
 			mirror := &updater.Mirror{U: u, Settings: settings, Log: log}
 			updates = api.Updates{Source: u, Mirror: mirror}
 			tufUpdater = u
@@ -1632,6 +1632,8 @@ func (r rulesetSource) Rulesets() []api.Ruleset {
 	return out
 }
 
+func (r rulesetSource) Custom() api.CustomRules { return api.CustomRules(r.m.Custom()) }
+
 // alertSpoolDir is where the agent-managed Suricata writes alerts for the agent to read with a
 // cursor (ADR-0036); empty when the agent does not run Suricata (an operator's Suricata keeps
 // sending alerts over the EVE socket).
@@ -2216,7 +2218,7 @@ func mirrorSettings(store *configstore.Store) func() (string, string) {
 	}
 }
 
-func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource, dp *dataplaneLink) (*updater.Updater, string) {
+func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource, dp *dataplaneLink, ruleMgr *rules.Manager) (*updater.Updater, string) {
 	uc := cfg.Updates
 	if uc.Disabled {
 		return nil, "updates are disabled in the agent configuration (updates.disabled)"
@@ -2240,6 +2242,10 @@ func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource, dp *d
 			OnInstalled: cats.Installed}
 	}
 	installers[tufrepo.ClassFeeds] = feedsInst
+	// Rule feeds without a URL come from the update repository (IDS-06, ADR-0037 addendum).
+	if ruleMgr != nil {
+		installers[tufrepo.ClassRulesets] = updater.Rulesets{Dir: ruleMgr.UpdateDir(), Want: ruleMgr.Wants, OnInstalled: ruleMgr.Installed}
+	}
 	compatible := uc.Compatible
 	if compatible == "" {
 		if c, err := updater.ReadCompatible(uc.RAUCSystemConf); err == nil {
@@ -2981,7 +2987,6 @@ func watchUserExpiry(ctx context.Context, running func() *appconfig.Config, dp *
 		}
 	}
 }
-
 
 // unboundRPZDir holds Unbound's RPZ zones, downloaded and the agent's web category zones; Debian's
 // AppArmor profile for unbound allows it.

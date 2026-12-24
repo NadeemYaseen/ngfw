@@ -7827,6 +7827,20 @@
           "name"
         ]
       },
+      "CustomRules": {
+        "properties": {
+          "rules": {
+            "type": "integer",
+            "description": "Custom rules installed"
+          },
+          "skipped": {
+            "type": "integer",
+            "description": "Custom rules this Suricata cannot load, left out (the agent log names them)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "DHCP": {
         "properties": {
           "server": {
@@ -11748,6 +11762,14 @@
           "url": {
             "type": "string"
           },
+          "source": {
+            "type": "string",
+            "enum": [
+              "url",
+              "update"
+            ],
+            "description": "url: fetched by the appliance; update: from the signed update repository (Gencore Central or the update server)"
+          },
           "last_attempt": {
             "type": "string",
             "format": "date-time"
@@ -11797,6 +11819,9 @@
               "$ref": "#/components/schemas/Ruleset"
             },
             "type": "array"
+          },
+          "custom": {
+            "$ref": "#/components/schemas/CustomRules"
           },
           "note": {
             "type": "string"
@@ -11986,6 +12011,10 @@
               "$ref": "#/components/schemas/Feed"
             },
             "type": "array"
+          },
+          "custom_rules": {
+            "type": "string",
+            "description": "Your own Suricata rules, one per line ('#' starts a comment); installed as written with the managed rulesets"
           },
           "url_categories": {
             "$ref": "#/components/schemas/URLCategories"
