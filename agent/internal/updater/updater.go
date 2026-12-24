@@ -49,6 +49,12 @@ type Target struct {
 	SHA256 string
 }
 
+// Wanter is an optional Installer method: whether this appliance needs a target at all (a URL
+// category list it does not use, for example). Targets it does not want are not offered.
+type Wanter interface {
+	Wants(path string) bool
+}
+
 // Installer installs one class of artefact. file is the verified download.
 type Installer interface {
 	Install(ctx context.Context, file string, t Target) (rebootNeeded bool, err error)
@@ -92,6 +98,11 @@ type classState struct {
 	Previous *classState `json:"previous,omitempty"`
 }
 
+type fileState struct {
+	Version     string    `json:"version"`
+	InstalledAt time.Time `json:"installed_at"`
+}
+
 type doneEntry struct {
 	enroll.UpdateStatus
 	Attempts int       `json:"attempts"`
@@ -100,6 +111,8 @@ type doneEntry struct {
 
 type state struct {
 	Classes map[string]classState `json:"classes"`
+	// Files are the versions installed per target path of per-file classes (tufrepo.PerFile).
+	Files map[string]fileState `json:"files,omitempty"`
 	// Done holds the last status per offer so a repeated offer is answered, not re-run. Failed
 	// offers (transport, installer) are retried a few times; rejected and installed are final.
 	Done map[string]doneEntry `json:"done"`
@@ -149,6 +162,9 @@ func New(o Options) (*Updater, error) {
 		if err := json.Unmarshal(b, &u.st); err != nil {
 			return nil, fmt.Errorf("updater: state: %w", err)
 		}
+	}
+	if u.st.Files == nil {
+		u.st.Files = map[string]fileState{}
 	}
 	if u.st.Classes == nil {
 		u.st.Classes = map[string]classState{}
@@ -252,6 +268,40 @@ func (u *Updater) Handle(ctx context.Context, o enroll.UpdateOffer) {
 	}()
 }
 
+// HandleAll runs offers one after another in the background, unless an update is running
+// (the next check offers them again). start is called before each.
+func (u *Updater) HandleAll(ctx context.Context, offers []enroll.UpdateOffer, start func(enroll.UpdateOffer)) {
+	if len(offers) == 0 {
+		return
+	}
+	u.mu.Lock()
+	if u.busy {
+		u.mu.Unlock()
+		return
+	}
+	u.busy = true
+	u.mu.Unlock()
+	go func() {
+		defer func() { u.mu.Lock(); u.busy = false; u.mu.Unlock() }()
+		for _, o := range offers {
+			if ctx.Err() != nil {
+				return
+			}
+			u.mu.Lock()
+			d, done := u.st.Done[offerKey(o)]
+			u.mu.Unlock()
+			retry := d.State == enroll.UpdateFailed && d.Attempts < maxAttempts && u.now().Sub(d.At) >= retryAfter
+			if done && !retry {
+				continue
+			}
+			if start != nil {
+				start(o)
+			}
+			u.Apply(ctx, o)
+		}
+	}()
+}
+
 func (u *Updater) report(ctx context.Context, s enroll.UpdateStatus) {
 	if u.o.Report == nil {
 		return
@@ -341,17 +391,23 @@ func (u *Updater) apply(ctx context.Context, o enroll.UpdateOffer) enroll.Update
 	// 6. Version ordering per class.
 	u.mu.Lock()
 	cur := u.st.Classes[c.Class]
+	installed := cur.Version
+	paths := cur.Paths
+	if tufrepo.PerFile(c.Class) {
+		// Each list has its own version: another list's newer version is no downgrade.
+		installed, paths = u.st.Files[o.Target].Version, []string{o.Target}
+	}
 	u.mu.Unlock()
-	if cur.Version != "" {
-		cmp, err := tufrepo.CompareVersions(c.Version, cur.Version)
+	if installed != "" {
+		cmp, err := tufrepo.CompareVersions(c.Version, installed)
 		switch {
 		case err != nil:
 			return reject("%v", err)
-		case cmp == 0 && slices.Contains(cur.Paths, o.Target):
+		case cmp == 0 && slices.Contains(paths, o.Target):
 			res.State, res.Detail = enroll.UpdateInstalled, "already installed"
 			return res
 		case cmp < 0 && !o.AllowDowngrade:
-			return reject("version %s is older than installed %s (downgrade not allowed by the rollout)", c.Version, cur.Version)
+			return reject("version %s is older than installed %s (downgrade not allowed by the rollout)", c.Version, installed)
 		}
 	}
 
@@ -382,6 +438,13 @@ func (u *Updater) apply(ctx context.Context, o enroll.UpdateOffer) enroll.Update
 		next.Previous = &prev
 	}
 	next.Paths = append(next.Paths, o.Target)
+	if tufrepo.PerFile(c.Class) {
+		u.st.Files[o.Target] = fileState{Version: c.Version, InstalledAt: next.InstalledAt}
+		// The class keeps its newest version, for the status.
+		if cmp, err := tufrepo.CompareVersions(c.Version, cur.Version); cur.Version != "" && (err != nil || cmp < 0) {
+			next = cur
+		}
+	}
 	u.st.Classes[c.Class] = next
 	err = u.save()
 	u.mu.Unlock()

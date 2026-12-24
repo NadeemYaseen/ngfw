@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"sync"
@@ -34,8 +35,11 @@ func (u *Updater) Available(ctx context.Context, channel string) ([]Available, e
 		return nil, err
 	}
 	installed := u.Installed()
+	u.mu.Lock()
+	files := maps.Clone(u.st.Files)
+	u.mu.Unlock()
 	var out []Available
-	for class := range u.o.Installers {
+	for class, inst := range u.o.Installers {
 		// Walking to a path under the class loads its delegated role into the trusted set.
 		_, _ = up.GetTargetInfo(class + "/.list")
 		role, ok := up.GetTrustedMetadataSet().Targets[class]
@@ -58,10 +62,22 @@ func (u *Updater) Available(ctx context.Context, channel string) ([]Available, e
 					}
 				}
 			}
-			if cur := installed[class]; cur != "" {
+			if w, ok := inst.(Wanter); ok && !w.Wants(p) {
+				continue
+			}
+			cur := installed[class]
+			if tufrepo.PerFile(class) {
+				cur = files[p].Version
+			}
+			if cur != "" {
 				if cmp, err := tufrepo.CompareVersions(c.Version, cur); err != nil || cmp <= 0 {
 					continue
 				}
+			}
+			if tufrepo.PerFile(class) {
+				// Independent lists: each newer one is offered.
+				out = append(out, Available{Target: p, Class: class, Version: c.Version, Length: tf.Length, Reboot: c.Reboot})
+				continue
 			}
 			if best != nil {
 				if cmp, err := tufrepo.CompareVersions(c.Version, best.Version); err != nil || cmp < 0 || cmp == 0 && p > best.Target {
@@ -74,7 +90,12 @@ func (u *Updater) Available(ctx context.Context, channel string) ([]Available, e
 			out = append(out, *best)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Class < out[j].Class })
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Class != out[j].Class {
+			return out[i].Class < out[j].Class
+		}
+		return out[i].Target < out[j].Target
+	})
 	return out, nil
 }
 
@@ -217,12 +238,17 @@ func (m *Mirror) check(ctx context.Context) {
 	if run == nil {
 		run = ctx
 	}
+	var auto []enroll.UpdateOffer
 	for _, a := range st.Available {
 		if a.Auto {
-			m.log().Info("installing an update from the update server", "target", a.Target, "version", a.Version)
-			m.U.Handle(run, enroll.UpdateOffer{RolloutID: mirrorRollout, Target: a.Target})
+			// The version is part of the offer: a list's next version is a new offer, not one
+			// already answered.
+			auto = append(auto, enroll.UpdateOffer{RolloutID: mirrorRollout + ":" + a.Version, Target: a.Target})
 		}
 	}
+	m.U.HandleAll(run, auto, func(o enroll.UpdateOffer) {
+		m.log().Info("installing an update from the update server", "target", o.Target, "rollout", o.RolloutID)
+	})
 }
 
 // Status is the last check's result, with the current settings.

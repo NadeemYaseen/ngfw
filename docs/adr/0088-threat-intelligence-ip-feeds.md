@@ -98,3 +98,16 @@ Tracker botnet C2 list. Spamhaus DROP stays blocked until its terms are confirme
   customer's) would get nothing; TUF distribution remains for offline sites.
 - **nftables sets in the host.** Rejected: the traffic is in VPP; host sets would only cover
   the appliance's own traffic.
+
+## Addendum 2026-12-24: per-file versions
+
+The update path treated a class as one artefact with one version. Feeds are one target per list,
+signed with the same version when they change in the same run, so an appliance updated by an
+update server (ADR-0085) installed only one list, and never a later version of it: its offer had
+the same key as the one already answered. A Central rollout of a list whose version was older than
+another list's was refused as a downgrade.
+
+Fixed in the agent's updater: classes of independent files (`tufrepo.PerFile`: feeds, which also
+carries the URL category lists, ADR-0089) keep a version per target path. Every newer target is
+offered and installed, one after another, under an offer key that includes its version. An
+installer may decline targets the appliance does not need (`Wanter`).

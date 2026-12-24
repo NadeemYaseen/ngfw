@@ -108,3 +108,70 @@ func waitFor(t *testing.T, ok func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func feedCustom(v string) tufrepo.Custom {
+	return tufrepo.Custom{Class: tufrepo.ClassFeeds, Version: v, Channel: tufrepo.ChannelStable}
+}
+
+// wantOnly is an installer that needs some targets only.
+type wantOnly struct {
+	*fakeInstaller
+	want map[string]bool
+}
+
+func (w wantOnly) Wants(p string) bool { return w.want[p] }
+
+// TestMirrorPerFileClass: the lists of a per-file class are independent. Two lists signed in
+// the same run both install; a list's next version installs over the same path; one list's
+// version does not make another's older version a downgrade; an installer may decline lists.
+func TestMirrorPerFileClass(t *testing.T) {
+	e := newEnv(t)
+	e.m.Add(t, "feeds/c2.txt", []byte("192.0.2.0/24\n"), feedCustom("2026.12.24.1000"))
+	e.m.Add(t, "feeds/tor.txt", []byte("198.51.100.0/24\n"), feedCustom("2026.12.24.1000"))
+	e.m.Add(t, "feeds/unused.txt", []byte("203.0.113.0/24\n"), feedCustom("2026.12.24.1000"))
+	e.m.Publish(t, t0)
+	feeds := wantOnly{&fakeInstaller{rec: e.rec}, map[string]bool{"feeds/c2.txt": true, "feeds/tor.txt": true}}
+	e.opts.Installers[tufrepo.ClassFeeds] = feeds
+	server := e.srv.URL + "/"
+	e.opts.URLs = URLs(func() (string, string) { return server, "" })
+	e.opts.MetadataURL, e.opts.TargetsURL = "", ""
+	u := e.updater(t)
+	m := &Mirror{U: u, Settings: func() (string, string) { return server, "" }}
+	ctx := context.Background()
+	idle := func() bool { u.mu.Lock(); defer u.mu.Unlock(); return u.cur == nil && !u.busy }
+	files := func() map[string]string {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		out := map[string]string{}
+		for p, f := range u.st.Files {
+			out[p] = f.Version
+		}
+		return out
+	}
+
+	st := m.Check(ctx)
+	if len(st.Available) != 2 || st.Available[0].Target != "feeds/c2.txt" || st.Available[1].Target != "feeds/tor.txt" || !st.Available[0].Auto {
+		t.Fatalf("offered %+v", st.Available)
+	}
+	waitFor(t, func() bool { return idle() && len(files()) == 2 })
+	// c2 changes; tor does not.
+	e.m.Add(t, "feeds/c2.txt", []byte("192.0.2.0/25\n"), feedCustom("2026.12.24.1100"))
+	e.m.Publish(t, t0.Add(time.Hour))
+	if st := m.Check(ctx); len(st.Available) != 1 || st.Available[0].Target != "feeds/c2.txt" {
+		t.Fatalf("second check offered %+v", st.Available)
+	}
+	waitFor(t, func() bool { return idle() && files()["feeds/c2.txt"] == "2026.12.24.1100" })
+	if string(feeds.data) != "192.0.2.0/25\n" || files()["feeds/tor.txt"] != "2026.12.24.1000" {
+		t.Fatalf("installed %q, files %v", feeds.data, files())
+	}
+	// A Central rollout of tor's (older) version is no downgrade of the class.
+	u.mu.Lock()
+	delete(u.st.Files, "feeds/tor.txt")
+	u.mu.Unlock()
+	if r := u.Apply(ctx, enroll.UpdateOffer{RolloutID: "r1", Target: "feeds/tor.txt"}); r.State != enroll.UpdateInstalled {
+		t.Fatalf("tor after a newer c2: %+v", r)
+	}
+	if v := u.Installed()[tufrepo.ClassFeeds]; v != "2026.12.24.1100" {
+		t.Fatalf("class version %s, want the newest", v)
+	}
+}
