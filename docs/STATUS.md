@@ -227,6 +227,45 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (night, HA) — DP-09: VRRP in the data plane (Claude)
+
+- **ADR-0122**, the whole HA design (DP-09 now, AGT-10 next). VPP's vrrp plugin was tried by
+  hand on two dev VPPs first:
+  - accept mode puts the virtual address on the master's interface;
+  - ARP answers with `00:00:5e:00:01:<vrid>`;
+  - takeover in about 3 s at 1 s advertisements;
+  - preemption works;
+  - VPP counts a tracked interface as up only with an address of the group's family, now a
+    validation rule;
+  - VPP checks priority and interval even on a delete.
+- **Model:**
+  - `ha.role` (primary or secondary); the secondary runs each group 100 lower;
+  - priority default 200, preempt default on, `advertisement_ms`, `track[]` (decrement
+    default 150), `peers[]` (unicast);
+  - validation: role, family, the virtual address must not be the interface's own, static
+    addresses only, tracked interfaces need an address, warnings for tracking without preempt
+    or too small a decrement.
+- **Renderer** (`vpprender/vrrp.go`, bindings generated for `vrrp` only and added to
+  `tools/gen-binapi.sh`):
+  - VRs are deleted before addresses and interfaces, and added after addresses; a change is
+    a delete and an add;
+  - the master's virtual addresses are kept out of the address diff;
+  - `VRRPStatus` reads the state back;
+  - without the plugin the renderer logs an error.
+- **Dev:** `tools/vpp-dev/ha-pair.sh` puts two dev VPPs on one segment with a client; the dev
+  startup loads `vrrp_plugin.so`.
+- **Tests:**
+  - `TestVRRPRender` (order, priorities by role, idempotence, a tracked VLAN going away,
+    teardown), `TestVRRPPriority`, `TestHAValidation`;
+  - `TestLiveVRRPPair` on the two VPPs: virtual MAC, takeover **327 ms** after the tracked
+    interface went down (100 ms advertisements), preemption back, the secondary holding the
+    address alone, no drift.
+- **Lab checks left:** af_packet does not report carrier, so link-state tracking on DPDK
+  NICs is a lab check. So is VMware (port group "MAC address changes" and "Forged
+  transmits").
+- **Next:** AGT-10: HA status API and events, configuration sync, services on the active
+  node only, source NAT on the virtual address, UI.
+
 ### 2026-12-24 (night, last) — CEN-07 done: user-defined query rules (Claude)
 
 - **ADR-0117:**

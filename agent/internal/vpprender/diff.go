@@ -41,6 +41,8 @@ const (
 	OpSetCoPP           OpKind = "set-copp"
 	OpSetLLDP           OpKind = "set-lldp"
 	OpSetLLDPPort       OpKind = "set-lldp-port"
+	OpAddVRRP           OpKind = "add-vrrp"
+	OpDelVRRP           OpKind = "del-vrrp"
 	OpUnnumbered        OpKind = "set-unnumbered"
 	OpClearUnnumbered   OpKind = "clear-unnumbered"
 	OpSetIPv6           OpKind = "set-ipv6-client"
@@ -148,6 +150,8 @@ type Op struct {
 	// LLDPName is OpSetLLDP's system name; LLDPPort OpSetLLDPPort's announcement (with On).
 	LLDPName string
 	LLDPPort LLDPPort
+	// VRRP is the virtual router of OpAddVRRP and OpDelVRRP (ADR-0122).
+	VRRP VRRP
 	// IKE is the legacy profile of OpDelIKE.
 	IKE IKEProfile
 	// PPPoEServer is the server control plane of OpAddPPPoESrvCP, OpSetPPPoESrvCP (its new
@@ -282,6 +286,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %q", o.Kind, o.LLDPName)
 	case OpSetLLDPPort:
 		return fmt.Sprintf("%s %s %v %q", o.Kind, o.Interface.Name, o.On, o.LLDPPort.Desc)
+	case OpAddVRRP, OpDelVRRP:
+		return fmt.Sprintf("%s %s vr %d prio %d %v", o.Kind, o.VRRP.Interface, o.VRRP.VRID, o.VRRP.Priority, o.VRRP.Addrs)
 	case OpSetMSS:
 		return fmt.Sprintf("%s %s %d", o.Kind, o.Interface.Name, o.Interface.MSS)
 	case OpSetShaper, OpDelShaper:
@@ -583,6 +589,8 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpDelWGPeer, WGPeer: c})
 		}
 	}
+	// 1h. Virtual routers that go or change (ADR-0122), before addresses and interfaces.
+	diffVRRPDel(cur, want, gone, recreate, add)
 	curOrder := cur.ordered()
 	// 2. linux-cp pairs of interfaces that go away or no longer want one.
 	for _, n := range curOrder {
@@ -760,6 +768,8 @@ func Diff(cur, want *State) []Op {
 	}
 	// 9a-lldp. LLDP on the ports (ENG-06).
 	diffLLDP(cur, want, recreate, add)
+	// 9a-vrrp. Virtual routers, once their interfaces have addresses (ADR-0122).
+	diffVRRPAdd(cur, want, recreate, add)
 	// 9a'. Reverse-path filtering, once addresses and routes exist.
 	for _, n := range sortedKeys(want.URPF) {
 		if cur.URPF[n] != want.URPF[n] || recreate[n] {

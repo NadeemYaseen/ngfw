@@ -359,6 +359,34 @@ func TestVPNSecurityHA(t *testing.T) {
 	mustHave(t, ps, "ha.vip_subnet", "/ha/vrrp/0/vips/0")
 }
 
+// TestHAValidation covers the VRRP rules of ADR-0122.
+func TestHAValidation(t *testing.T) {
+	c := load(t)
+	f := false
+	lan := c.Network.Interfaces[1].Name
+	c.Network.Interfaces[1].Addresses = []string{"10.50.0.2/24"}
+	c.HA = HA{Mode: "active-passive", PeerAddr: "10.50.0.3", VRRP: []VRRPGroup{
+		{Interface: lan, VRID: 1, Priority: 1, AdvertisementMS: 55, VIPs: []string{"10.50.0.2/24", "2001:db8::1/64"}},
+		{Interface: lan, VRID: 2, VIPs: []string{"10.50.0.1/24"}, Preempt: &f, Track: []VRRPTrack{{Interface: lan, Decrement: 50}, {Interface: lan}}, Peers: []string{"2001:db8::3"}},
+	}}
+	ps := Validate(c)
+	mustHave(t, ps, "ha.role", "/ha/role")
+	mustHave(t, ps, "ha.priority", "/ha/vrrp/0/priority")
+	mustHave(t, ps, "ha.advert", "/ha/vrrp/0/advertisement_ms")
+	mustHave(t, ps, "ha.vip_own", "/ha/vrrp/0/vips/0")
+	mustHave(t, ps, "ha.vip_family", "/ha/vrrp/0/vips/1")
+	mustHave(t, ps, "ha.track_duplicate", "/ha/vrrp/1/track/1/interface")
+	mustHave(t, ps, "ha.track_no_preempt", "/ha/vrrp/1/preempt")
+	mustHave(t, ps, "ha.peer_addr", "/ha/vrrp/1/peers/0")
+	// A clean group passes.
+	c.HA = HA{Mode: "active-passive", Role: HASecondary, PeerAddr: "10.50.0.3", VRRP: []VRRPGroup{{Interface: lan, VRID: 1, VIPs: []string{"10.50.0.1/24"}}}}
+	for _, p := range Validate(c).Errors() {
+		if strings.HasPrefix(p.Path, "/ha") {
+			t.Errorf("clean group: %s %s", p.Code, p.Message)
+		}
+	}
+}
+
 func TestAlertBlock(t *testing.T) {
 	c := load(t)
 	c.Security.IPSProfiles[0].Block = AlertBlock{OnSeverity: 5, Address: "everyone", AddressMinutes: 20000}

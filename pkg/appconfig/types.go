@@ -1182,20 +1182,67 @@ type CustomApp struct {
 	Ports    []string `json:"ports,omitempty" jsonschema:"description=tcp:443 style port specs"`
 }
 
-// HA configures an active/passive pair.
+// HA configures an active/passive pair (ADR-0122).
 type HA struct {
-	Mode     string      `json:"mode,omitempty" jsonschema:"enum=standalone,enum=active-passive,default=standalone"`
-	PeerAddr string      `json:"peer_addr,omitempty" jsonschema:"description=Peer sync address (dedicated link)"`
+	Mode string `json:"mode,omitempty" jsonschema:"enum=standalone,enum=active-passive,default=standalone"`
+	// Role says which node leads: the primary runs the groups at their priority and pushes the
+	// shared configuration; the secondary runs them 100 lower.
+	Role     string      `json:"role,omitempty" jsonschema:"enum=primary,enum=secondary,description=Required in active-passive"`
+	PeerAddr string      `json:"peer_addr,omitempty" jsonschema:"description=The other node's address on the sync link"`
 	VRRP     []VRRPGroup `json:"vrrp,omitempty"`
 }
 
-// VRRPGroup is one virtual router.
+// HA roles.
+const (
+	HAPrimary   = "primary"
+	HASecondary = "secondary"
+)
+
+// VRRPGroup is one virtual router (VRRPv3, RFC 5798): virtual addresses the active node owns.
 type VRRPGroup struct {
-	Interface string   `json:"interface" jsonschema:"required"`
-	VRID      int      `json:"vrid" jsonschema:"required,minimum=1,maximum=255"`
-	Priority  int      `json:"priority,omitempty" jsonschema:"minimum=1,maximum=254,default=100"`
-	VIPs      []string `json:"vips" jsonschema:"required,minItems=1,description=Virtual addresses (CIDR)"`
-	Preempt   bool     `json:"preempt,omitempty"`
+	Interface string `json:"interface" jsonschema:"required"`
+	VRID      int    `json:"vrid" jsonschema:"required,minimum=1,maximum=255"`
+	// Priority is the primary's; the secondary runs priority - 100 (at least 1).
+	Priority int      `json:"priority,omitempty" jsonschema:"minimum=2,maximum=254,default=200,description=The primary's priority; the secondary runs it 100 lower (at least 1)"`
+	VIPs     []string `json:"vips" jsonschema:"required,minItems=1,description=Virtual addresses (CIDR) of one family in a subnet of the interface"`
+	// Preempt: the higher-priority node takes the group back (default true). Tracking hands
+	// over only when the other node preempts.
+	Preempt *bool `json:"preempt,omitempty" jsonschema:"default=true,description=The higher-priority node takes the group back; tracking needs it"`
+	// AdvertisementMS is the advertisement interval; failover takes about three of them.
+	AdvertisementMS int `json:"advertisement_ms,omitempty" jsonschema:"minimum=100,maximum=40950,default=1000,description=Advertisement interval in ms (10 ms steps); failover takes about 3 x this"`
+	// Track lowers the priority while an interface is down.
+	Track []VRRPTrack `json:"track,omitempty"`
+	// Peers turn on unicast VRRP to these addresses (networks that drop multicast).
+	Peers []string `json:"peers,omitempty" jsonschema:"description=Unicast VRRP to these addresses of the other node (where multicast is filtered)"`
+}
+
+// VRRPTrack is a tracked interface (DP-09).
+type VRRPTrack struct {
+	Interface string `json:"interface" jsonschema:"required"`
+	Decrement int    `json:"decrement,omitempty" jsonschema:"minimum=1,maximum=254,default=150,description=Priority taken off while the interface is down"`
+}
+
+// VRRP defaults (ADR-0122).
+const (
+	VRRPDefaultPriority  = 200
+	VRRPSecondaryOffset  = 100
+	VRRPDefaultAdvertMS  = 1000
+	VRRPDefaultDecrement = 150
+)
+
+// PreemptOn reports whether the group preempts (default true).
+func (g VRRPGroup) PreemptOn() bool { return g.Preempt == nil || *g.Preempt }
+
+// RunPriority is the priority this node runs the group at.
+func (g VRRPGroup) RunPriority(role string) int {
+	p := g.Priority
+	if p == 0 {
+		p = VRRPDefaultPriority
+	}
+	if role == HASecondary {
+		p = max(1, p-VRRPSecondaryOffset)
+	}
+	return p
 }
 
 // Telemetry configures flow export, Central connectivity and local retention.

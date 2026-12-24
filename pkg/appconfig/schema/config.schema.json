@@ -1088,9 +1088,17 @@
           ],
           "default": "standalone"
         },
+        "role": {
+          "type": "string",
+          "enum": [
+            "primary",
+            "secondary"
+          ],
+          "description": "Required in active-passive"
+        },
         "peer_addr": {
           "type": "string",
-          "description": "Peer sync address (dedicated link)"
+          "description": "The other node's address on the sync link"
         },
         "vrrp": {
           "items": {
@@ -3560,8 +3568,9 @@
         "priority": {
           "type": "integer",
           "maximum": 254,
-          "minimum": 1,
-          "default": 100
+          "minimum": 2,
+          "description": "The primary's priority; the secondary runs it 100 lower (at least 1)",
+          "default": 200
         },
         "vips": {
           "items": {
@@ -3569,10 +3578,32 @@
           },
           "type": "array",
           "minItems": 1,
-          "description": "Virtual addresses (CIDR)"
+          "description": "Virtual addresses (CIDR) of one family in a subnet of the interface"
         },
         "preempt": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "The higher-priority node takes the group back; tracking needs it",
+          "default": true
+        },
+        "advertisement_ms": {
+          "type": "integer",
+          "maximum": 40950,
+          "minimum": 100,
+          "description": "Advertisement interval in ms (10 ms steps); failover takes about 3 x this",
+          "default": 1000
+        },
+        "track": {
+          "items": {
+            "$ref": "#/$defs/VRRPTrack"
+          },
+          "type": "array"
+        },
+        "peers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Unicast VRRP to these addresses of the other node (where multicast is filtered)"
         }
       },
       "additionalProperties": false,
@@ -3581,6 +3612,25 @@
         "interface",
         "vrid",
         "vips"
+      ]
+    },
+    "VRRPTrack": {
+      "properties": {
+        "interface": {
+          "type": "string"
+        },
+        "decrement": {
+          "type": "integer",
+          "maximum": 254,
+          "minimum": 1,
+          "description": "Priority taken off while the interface is down",
+          "default": 150
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "interface"
       ]
     },
     "WANLink": {

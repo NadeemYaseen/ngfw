@@ -336,6 +336,10 @@ type State struct {
 	LLDP     map[string]LLDPPort
 	LLDPName string
 	NoLLDP   bool
+	// VRRP are the virtual routers of an HA pair (DP-09, ADR-0122); NoVRRP is read back: VPP
+	// has no vrrp plugin.
+	VRRP   map[VRRPKey]VRRP
+	NoVRRP bool
 	// RA are the IPv6 router advertisements the agent sends (ADR-0074). Compile-only: they
 	// leave from the linux-cp devices, not from VPP.
 	RA []radv.Interface
@@ -655,6 +659,13 @@ func (s *State) Clone() *State {
 	}
 	c.WAN, c.NoWAN = s.WAN.clone(), s.NoWAN
 	c.LLDP, c.LLDPName, c.NoLLDP = maps.Clone(s.LLDP), s.LLDPName, s.NoLLDP
+	if s.VRRP != nil {
+		c.VRRP = map[VRRPKey]VRRP{}
+		for k, v := range s.VRRP {
+			c.VRRP[k] = v.clone()
+		}
+	}
+	c.NoVRRP = s.NoVRRP
 	c.IPsec = s.IPsec.clone()
 	for _, ra := range s.RA {
 		ra.Prefixes, ra.DNS, ra.Domains = slices.Clone(ra.Prefixes), slices.Clone(ra.DNS), slices.Clone(ra.Domains)

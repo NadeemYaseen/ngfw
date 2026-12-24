@@ -2156,14 +2156,17 @@ func (v *validator) ha() {
 	p := ptr("ha")
 	switch h.Mode {
 	case "", "standalone":
-		if h.PeerAddr != "" || len(h.VRRP) > 0 {
-			v.err(p+"/mode", "ha.standalone_with_peer", "peer_addr/vrrp require mode active-passive")
+		if h.PeerAddr != "" || len(h.VRRP) > 0 || h.Role != "" {
+			v.err(p+"/mode", "ha.standalone_with_peer", "role, peer_addr and vrrp require mode active-passive")
 		}
 		return
 	case "active-passive":
 	default:
 		v.err(p+"/mode", "ha.mode", "unknown HA mode %q", h.Mode)
 		return
+	}
+	if h.Role != HAPrimary && h.Role != HASecondary {
+		v.err(p+"/role", "ha.role", "role must be primary or secondary")
 	}
 	if _, err := netip.ParseAddr(h.PeerAddr); err != nil {
 		v.err(p+"/peer_addr", "ha.peer", "peer_addr must be an IP address")
@@ -2183,22 +2186,45 @@ func (v *validator) ha() {
 			v.err(gp+"/vrid", "ha.vrid_duplicate", "vrid %d on %s already defined at index %d", g.VRID, g.Interface, j)
 		}
 		seen[key] = i
-		if g.Priority != 0 && (g.Priority < 1 || g.Priority > 254) {
-			v.err(gp+"/priority", "ha.priority", "priority out of range 1..254")
+		if g.Priority != 0 && (g.Priority < 2 || g.Priority > 254) {
+			v.err(gp+"/priority", "ha.priority", "priority out of range 2..254")
+		}
+		if a := g.AdvertisementMS; a != 0 && (a < 100 || a > 40950 || a%10 != 0) {
+			v.err(gp+"/advertisement_ms", "ha.advert", "advertisement_ms must be 100..40950 in steps of 10")
+		}
+		if ok && (it.ip.DHCPClient || it.ip.IPv6Client != nil || it.ip.IPv6Delegated != nil) {
+			v.err(gp+"/interface", "ha.vrrp_dynamic", "%s takes its address dynamically; a VRRP interface needs static addresses", g.Interface)
 		}
 		if len(g.VIPs) == 0 {
 			v.err(gp+"/vips", "ha.no_vips", "VRRP group needs at least one virtual address")
 		}
+		fam := 0 // 4 or 6: one family per group (a VR is IPv4 or IPv6)
 		for k, vip := range g.VIPs {
 			vp, err := netip.ParsePrefix(vip)
 			if err != nil {
 				v.err(gp+ptr("vips", k), "ha.vip", "%q is not a CIDR address", vip)
 				continue
 			}
+			f := 4
+			if vp.Addr().Is6() {
+				f = 6
+			}
+			if fam == 0 {
+				fam = f
+			} else if f != fam {
+				v.err(gp+ptr("vips", k), "ha.vip_family", "a group's virtual addresses are all IPv4 or all IPv6")
+			}
 			if ok {
 				inSubnet := false
 				for _, a := range it.ip.Addresses {
-					if ap, err := netip.ParsePrefix(a); err == nil && ap.Masked().Contains(vp.Addr()) {
+					ap, err := netip.ParsePrefix(a)
+					if err != nil {
+						continue
+					}
+					if ap.Addr() == vp.Addr() {
+						v.err(gp+ptr("vips", k), "ha.vip_own", "virtual address %s is %s's own address; give the interface another one", vp.Addr(), g.Interface)
+					}
+					if ap.Masked().Contains(vp.Addr()) {
 						inSubnet = true
 					}
 				}
@@ -2207,7 +2233,51 @@ func (v *validator) ha() {
 				}
 			}
 		}
+		dec := 0
+		tracked := map[string]bool{}
+		for k, tr := range g.Track {
+			tp := gp + ptr("track", k)
+			tt, tok := v.requireDataIface(tp+"/interface", tr.Interface, "ha.track_interface")
+			if tracked[tr.Interface] {
+				v.err(tp+"/interface", "ha.track_duplicate", "%s is tracked twice", tr.Interface)
+			}
+			tracked[tr.Interface] = true
+			if tr.Decrement != 0 && (tr.Decrement < 1 || tr.Decrement > 254) {
+				v.err(tp+"/decrement", "ha.track_decrement", "decrement must be 1..254")
+			}
+			if tr.Decrement == 0 {
+				dec += VRRPDefaultDecrement
+			} else {
+				dec += tr.Decrement
+			}
+			// VPP counts a tracked interface as up only with an address of the group's family.
+			if tok && fam != 0 && !tt.ip.DHCPClient && !hasFamily(tt.ip.Addresses, fam) && (fam != 6 || tt.ip.IPv6Client == nil) {
+				v.err(tp+"/interface", "ha.track_no_address", "%s has no IPv%d address: it would always count as down", tr.Interface, fam)
+			}
+		}
+		if len(g.Track) > 0 && !g.PreemptOn() {
+			v.warn(gp+"/preempt", "ha.track_no_preempt", "tracking hands over only when the other node preempts; turn preempt on")
+		}
+		if len(g.Track) > 0 && dec <= VRRPSecondaryOffset {
+			v.warn(gp+"/track", "ha.track_too_small", "the decrements add up to %d: a lost interface leaves the primary above the secondary (100 lower), so it does not hand over", dec)
+		}
+		for k, peer := range g.Peers {
+			pa, err := netip.ParseAddr(peer)
+			if err != nil || (fam == 4 && !pa.Is4()) || (fam == 6 && !pa.Is6()) {
+				v.err(gp+ptr("peers", k), "ha.peer_addr", "%q is not an address of the group's family", peer)
+			}
+		}
 	}
+}
+
+// hasFamily reports whether addrs holds an address of family 4 or 6 (link-local IPv6 aside).
+func hasFamily(addrs []string, fam int) bool {
+	for _, a := range addrs {
+		if p, err := netip.ParsePrefix(a); err == nil && (p.Addr().Is4()) == (fam == 4) && !p.Addr().IsLinkLocalUnicast() {
+			return true
+		}
+	}
+	return false
 }
 
 func (v *validator) telemetry() {

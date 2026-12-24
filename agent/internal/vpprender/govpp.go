@@ -521,6 +521,10 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		sortPrefixes(i.Addresses)
 		st.Interfaces[name] = i
 	}
+	// After the interfaces' addresses: the master's virtual addresses are taken out of them.
+	if err := g.dumpVRRP(ctx, st); err != nil {
+		return nil, err
+	}
 
 	if err := g.dumpNAT(ctx, st); err != nil {
 		return nil, err
@@ -716,6 +720,10 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return g.setLLDP(ctx, op.LLDPName)
 	case OpSetLLDPPort:
 		return g.setLLDPPort(ctx, op)
+	case OpAddVRRP:
+		return g.addVRRP(ctx, op.VRRP)
+	case OpDelVRRP:
+		return g.delVRRP(ctx, op.VRRP)
 	case OpSetMSS:
 		sw, err := g.idx(op.Interface.Name)
 		if err != nil {

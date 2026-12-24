@@ -155,6 +155,27 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		delete(st.IKE, op.IKE.Conn)
 	case OpSetCoPP:
 		st.CoPP = op.Rate
+	case OpAddVRRP:
+		if _, ok := st.Interfaces[op.VRRP.Interface]; !ok {
+			return fmt.Errorf("vrrp: interface %s missing", op.VRRP.Interface)
+		}
+		if _, ok := st.VRRP[op.VRRP.VRRPKey]; ok {
+			return fmt.Errorf("vrrp: %s vr %d exists", op.VRRP.Interface, op.VRRP.VRID)
+		}
+		for _, t := range op.VRRP.Track {
+			if _, ok := st.Interfaces[t.Interface]; !ok {
+				return fmt.Errorf("vrrp: tracked interface %s missing", t.Interface)
+			}
+		}
+		if st.VRRP == nil {
+			st.VRRP = map[VRRPKey]VRRP{}
+		}
+		st.VRRP[op.VRRP.VRRPKey] = op.VRRP.clone()
+	case OpDelVRRP:
+		if _, ok := st.VRRP[op.VRRP.VRRPKey]; !ok {
+			return fmt.Errorf("vrrp: %s vr %d missing", op.VRRP.Interface, op.VRRP.VRID)
+		}
+		delete(st.VRRP, op.VRRP.VRRPKey)
 	case OpSetLLDP:
 		st.LLDPName = op.LLDPName
 	case OpSetLLDPPort:
