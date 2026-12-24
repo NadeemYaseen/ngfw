@@ -814,6 +814,10 @@ type orientTable struct {
 	max int
 	ttl time.Duration
 	now func() time.Time
+	// hi is the most entries m has held since it was made: Go maps never give memory back, so
+	// sweep copies m into a new map once it holds far fewer (lab, 2026-12-24: after port scans
+	// the table kept 138 MB with few live flows, and the IPS ruleset no longer fit in memory).
+	hi int
 }
 
 type orientEntry struct {
@@ -839,6 +843,7 @@ func (t *orientTable) direction(r *Record) string {
 	}
 	e.seen = t.now()
 	t.m[k] = e
+	t.hi = max(t.hi, len(t.m))
 	if r.Src == e.src && r.SrcPort == e.port {
 		return "fwd"
 	}
@@ -854,4 +859,14 @@ func (t *orientTable) sweep() {
 			delete(t.m, k)
 		}
 	}
+	if t.hi >= orientCompactMin && len(t.m) < t.hi/4 {
+		m := make(map[tupleKey]orientEntry, len(t.m))
+		for k, e := range t.m {
+			m[k] = e
+		}
+		t.m, t.hi = m, len(m)
+	}
 }
+
+// orientCompactMin is the size below which the orientation table is never rebuilt.
+const orientCompactMin = 4096
