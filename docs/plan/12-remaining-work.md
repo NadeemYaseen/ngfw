@@ -5,11 +5,12 @@ Date: 2026-12-24 (updated after CEN-03 was finished the same day). Report from `
 Later the same day the inconsistencies of §5 were fixed in those files, and the counts and rows
 here were updated by hand to match (FW-12 and OS-01 done; QA-04 doing; FW-14 and FW-15 back to
 doing until their lab runs; SEC-07 and DPI-06 started). After the merge: CEN-07 and UI-09
-done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Regenerate it rather than edit it by hand next time.
+done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; the two-appliance
+lab test is left). Regenerate it rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **163 tasks: 64 done, 64 doing, 34 todo, 1 blocked** (LAB-01). Each task
+The task table has **163 tasks: 64 done, 65 doing, 33 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -20,16 +21,16 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 33 | 18 | 6 | 0 | 24 |
 | M2 / 0.5 | 48 | 17 | 29 | 2 | 0 | 31 |
-| **M3 / 0.9 beta (current)** | 25 | 5 | 11 | 9 | 0 | **20** |
+| **M3 / 0.9 beta (current)** | 25 | 5 | 12 | 8 | 0 | **20** |
 | M4 / 1.0 GA | 14 | 0 | 2 | 12 | 0 | 14 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **163** | **64** | **64** | **34** | **1** | **99** |
+| **Total** | **163** | **64** | **65** | **33** | **1** | **99** |
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
-is HA (AGT-10 and QA-05; DP-09 is built), the anomaly and third-party flow
+is chaos testing (QA-05; HA itself, DP-09 and AGT-10, is built and needs its lab test), the anomaly and third-party flow
 work (TEL-09, TEL-10), and security and docs (SEC-05, DOC-03, OS-09, IDS-10,
 DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11), an estimated
 22 sessions.
@@ -48,7 +49,7 @@ has not started.
 | FW-15 | Network access control and captive portal | doing | L | A phone through the portal on an appliance; the sandboxed unit there |
 | TEL-09 | Third-party flow ingestion in Central | todo | M | All |
 | TEL-10 | Anomaly baselines and alert rules | todo | M | All |
-| AGT-10 | HA pair: discovery, config sync, VRRP, failover | todo | L | All |
+| AGT-10 | HA pair: discovery, config sync, VRRP, failover | doing | L | Failover test on two lab appliances (QA-05) |
 | DP-09 | VRRP with interface tracking | doing | S | Link-state tracking on DPDK NICs and VMware (lab) |
 | QA-05 | Chaos tests (process kills, NIC flaps, disk, clock) | todo | M | All; needs AGT-10 |
 | SEC-05 | Secrets and encryption at rest, pcap encryption | todo | M | All (also closes CAP-02's open item) |
@@ -244,16 +245,16 @@ This is a rough estimate, not a commitment.
 | Phase 0 | 4 | 0 | 4 |
 | M1 | 12 | 10.25 | ~22 |
 | M2 | 4 | 20.75 | ~25 |
-| M3 | 22 | 5.75 | ~28 |
+| M3 | 18 | 6.75 | ~25 |
 | M4 | 45 | 1 | ~46 |
 | Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **96** | **39.5** | **~136** |
+| **Total** | **92** | **40.5** | **~133** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;
   - PERF-02..04, PERF-06;
   - CAP-05, IDS-09.
-- **M3 software-complete** needs about 67 sessions: the M3 work plus the software remainders
+- **M3 software-complete** needs about 64 sessions: the M3 work plus the software remainders
   of Step 0, M1 and M2, without the hardware tasks.
 - The M4 session engine (FW-08..11, AGT-11) is about 22 sessions.
 - If every doing task counted at its full size, the total would be about 260 sessions.

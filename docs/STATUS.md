@@ -248,6 +248,53 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (late night, HA) — AGT-10: the pair, end to end (Claude)
+
+- **HA state** (`agent/internal/hastate`):
+  - VRRP is read every second;
+  - `GET /api/v1/ha` and `ha.state` events;
+  - health problems for unknown or split states, and for a failing sync;
+  - Central gets the state in the heartbeat (`devices.ha`, migration 021) and shows a fleet
+    column and the device page.
+- **DHCP across a takeover:**
+  - Kea's HA hook (in Debian trixie's Kea 2.6.3) runs in hot-standby and syncs leases over the
+    sync link, with the pair key as basic auth. Only the peer may reach it (data-plane filter).
+  - `agent/internal/dhcpha` steers each node's own Kea by VRRP, because Kea alone does not
+    fail over when only a tracked link failed.
+  - Verified against two real Kea servers (`TestLiveKeaPair`): a takeover and a return, and a
+    whole-node failure whose return holds a stale maintenance state.
+  - A first version raced: a reset collided with the partner's cancel, because the partner's
+    state lags a heartbeat. The fix is to reset only for partner-down, lost contact, or after
+    two minutes.
+- **Clients use the virtual address:**
+  - it is the DHCP router and resolver option, and Unbound also listens on it (`ip-freebind`);
+  - linux-cp mirrors it onto the master only (asserted in `TestLiveVRRPPair`);
+  - RAs are sent only where the node is master.
+- **NAT:** masquerade translates to the virtual address. Checked on the two dev VPPs:
+  - only the master answers ARP for it, and a takeover works;
+  - a ping to the address fails without nat44 forwarding, the same as for an interface
+    address, and answers with it on (the renderer's setting).
+- **Configuration sync** (`agent/internal/hasync`):
+  - **what:** the shared sections and the secrets they reference;
+  - **sealing:** AES-256-GCM under a key derived from `pair_key` with HKDF;
+  - **where:** a listener on the sync link, port 8007 in the data-plane namespace;
+  - **on the secondary:** the merge is validated, then committed as `ha-sync`; replays, wrong
+    keys and two primaries are refused.
+  - Testing caught a bug: the router IDs were in the shared part, so every periodic push would
+    have committed.
+- **Validation:** `pair_key`, `peer_addr` on a connected subnet, and a warning for VPN
+  endpoints that are not on a virtual address.
+- **UI:**
+  - System › High availability: state, groups, sync, and settings with the pair key stored in
+    the secret store;
+  - guide section 6.5, README and release notes.
+- **ADR-0122** has two addenda recording what changed from the decision: lease sync, and the
+  sealed sync on its own listener.
+- **Tests:** Go (whole repository with PostgreSQL and ClickHouse), golangci-lint 0 issues,
+  vitest 221 passed (43 files), lint only the 3 old warnings.
+- **Left:** the failover test on two lab appliances (QA-05), and VMware port-group settings
+  (unverified).
+
 ### 2026-12-24 (night, HA) — DP-09: VRRP in the data plane (Claude)
 
 - **ADR-0122**, the whole HA design (DP-09 now, AGT-10 next). VPP's vrrp plugin was tried by
