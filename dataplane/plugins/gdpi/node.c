@@ -90,6 +90,15 @@ gdpi_finish (gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol p, u8 gave_up)
 	  f->host[GDPI_HOST_LEN - 1] = 0;
 	}
       f->risk = f->nf->risk;
+      /* protos is a union: tls_quic is only valid for protocols nDPI dissects as TLS or QUIC. */
+      u16 m = f->master, a = f->app;
+      if ((m == NDPI_PROTOCOL_TLS || m == NDPI_PROTOCOL_QUIC || m == NDPI_PROTOCOL_DTLS || a == NDPI_PROTOCOL_TLS ||
+	   a == NDPI_PROTOCOL_QUIC || a == NDPI_PROTOCOL_DTLS) &&
+	  f->nf->protos.tls_quic.client_hello_processed && f->nf->protos.tls_quic.ja4_client[0])
+	{
+	  clib_memcpy_fast (f->ja4, f->nf->protos.tls_quic.ja4_client, GDPI_JA4_LEN);
+	  f->ja4[GDPI_JA4_LEN] = 0;
+	}
       ndpi_free_flow (f->nf);
       f->nf = 0;
     }

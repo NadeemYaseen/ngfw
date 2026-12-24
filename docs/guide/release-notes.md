@@ -4,6 +4,8 @@
 
 ### What is new and fixed
 
+- **TLS client fingerprints**: connections and sessions carry the client's JA4 fingerprint, and
+  a client's page lists them, for matching against threat intelligence.
 - **How each connection ended** (Explore › Clients › Sessions): closed, reset, blocked by
   application control, or idle, reported by the data plane within seconds of the end instead of
   after 5 idle minutes. Short connections that ended before they were identified now show

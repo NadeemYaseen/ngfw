@@ -542,7 +542,7 @@ func TestInitiatorDirection(t *testing.T) {
 var gdpiTemplate = []tfield{
 	{ieSourceIPv4, 4, 0}, {ieDestinationIPv4, 4, 0}, {ieSourcePort, 2, 0}, {ieDestinationPort, 2, 0},
 	{ieProtocolIdentifier, 1, 0}, {geSessionID, 8, pen}, {geAppID, 4, pen}, {geAppName, 32, pen},
-	{geAppCategory, 24, pen}, {geAppConfidence, 1, pen}, {geSNI, 64, pen}, {geDPIRiskBitmap, 8, pen},
+	{geAppCategory, 24, pen}, {geAppConfidence, 1, pen}, {geSNI, 64, pen}, {geJA4, 36, pen}, {geDPIRiskBitmap, 8, pen},
 	{geDPIState, 1, pen},
 }
 
@@ -558,6 +558,11 @@ func gdpiRecState(session uint64, src, dst string, sport, dport uint16, app, cat
 	r = append(r, padded(cat, 24)...)
 	r = r.u8(100)
 	r = append(r, padded(sni, 64)...)
+	ja4 := ""
+	if strings.HasPrefix(app, "TLS.") {
+		ja4 = "t13d1516h2_8daaf6152771_02713d6af862"
+	}
+	r = append(r, padded(ja4, 36)...)
 	return r.u64(0).u8(state)
 }
 
@@ -584,7 +589,8 @@ func TestGdpiContextRecordCarriesApp(t *testing.T) {
 		t.Fatalf("rows = %d", len(rows))
 	}
 	for _, r := range rows {
-		if r.App != "TLS.YouTube" || r.AppCategory != "Media" || r.SNI != "www.youtube.com" || r.AppConfidence != 100 {
+		if r.App != "TLS.YouTube" || r.AppCategory != "Media" || r.SNI != "www.youtube.com" || r.AppConfidence != 100 ||
+			r.JA4 != "t13d1516h2_8daaf6152771_02713d6af862" {
 			t.Fatalf("app fields = %+v", r)
 		}
 		if strings.Join(r.WebCategories, ",") != "audio-video" { // the site's URL categories (TEL-14)

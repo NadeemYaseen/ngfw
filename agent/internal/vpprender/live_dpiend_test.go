@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,8 @@ import (
 // between the tools/vpp-dev hosts: a TCP connection closed by FINs and one refused with a RST each
 // produce one end record within the closed-flow timeout (10 s, then the 2 s expiry pass), with
 // the reason, the FIN/RST bits, the initiator's tuple and both directions' totals. Records are
-// captured on the export link and decoded with the agent's collector decoder.
+// captured on the export link and decoded with the agent's collector decoder. A TLS handshake's
+// records carry the client's JA4 fingerprint (DPI-03, ADR-0102).
 func TestLiveDPIEndRecord(t *testing.T) {
 	ctx, vpp, _, tcp := liveHosts(t, true)
 	ctr := os.Getenv("GENCORE_VPP_CONTAINER")
@@ -57,9 +59,9 @@ func TestLiveDPIEndRecord(t *testing.T) {
 	}
 
 	dec := ipfix.NewDecoder(ipfix.LabPEN)
-	var ends []ipfix.Record
+	var ends, classified []ipfix.Record
 	decode := func() (templates int) {
-		ends = ends[:0]
+		ends, classified = ends[:0], classified[:0]
 		dec = ipfix.NewDecoder(ipfix.LabPEN)
 		for _, p := range pcapUDP(t, sh("base64 -w0 /tmp/gdpi.pcap")) {
 			msg, err := dec.Decode(p)
@@ -68,8 +70,11 @@ func TestLiveDPIEndRecord(t *testing.T) {
 			}
 			templates += msg.Templates
 			for _, rec := range msg.Records {
-				if rec.Kind == ipfix.KindEnd {
+				switch rec.Kind {
+				case ipfix.KindEnd:
 					ends = append(ends, rec)
+				case ipfix.KindContext:
+					classified = append(classified, rec)
 				}
 			}
 		}
@@ -89,6 +94,23 @@ func TestLiveDPIEndRecord(t *testing.T) {
 	if tcp("h1", "10.0.2.2", "5002") {
 		t.Fatal("port without a listener answered")
 	}
+	// A TLS 1.3 handshake with a server name: its client hello has a JA4.
+	_ = sh(`cd /tmp && [ -f live-tls.pem ] || openssl req -x509 -newkey rsa:2048 -nodes -keyout live-tls.pem -out live-tls.pem -days 2 -subj /CN=test 2>/dev/null`)
+	t.Cleanup(func() { _ = sh("pkill -x openssl; true") })
+	_ = sh("pkill -x openssl; true")
+	if b, err := exec.CommandContext(ctx, "docker", "exec", "-d", ctr, "ip", "netns", "exec", "h2",
+		"openssl", "s_server", "-quiet", "-accept", "8443", "-cert", "/tmp/live-tls.pem", "-naccept", "1").CombinedOutput(); err != nil {
+		t.Fatalf("s_server: %v %s", err, b)
+	}
+	for range 20 {
+		if strings.Contains(sh("ip netns exec h2 ss -ltn"), ":8443") {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if out := sh("echo | timeout 5 ip netns exec h1 openssl s_client -connect 10.0.2.2:8443 -servername ja4.example 2>&1"); !strings.Contains(out, "Certificate chain") {
+		t.Fatalf("TLS handshake: %s", out)
+	}
 	byPort := map[uint16]ipfix.Record{}
 	for deadline := time.Now().Add(25 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
 		decode()
@@ -98,8 +120,27 @@ func TestLiveDPIEndRecord(t *testing.T) {
 				byPort[e.DstPort] = e
 			}
 		}
-		if len(byPort) == 2 {
+		if len(byPort) == 3 {
 			break
+		}
+	}
+	// JA4: t (TCP), version, d (a server name), cipher and extension counts, ALPN, two hashes.
+	ja4 := regexp.MustCompile(`^t1[0-3]d\d{4}[0-9a-z]{2}_[0-9a-f]{12}_[0-9a-f]{12}$`)
+	var tls ipfix.Record
+	for _, c := range classified {
+		if c.DstPort == 8443 && c.SNI == "ja4.example" {
+			tls = c
+		}
+	}
+	if !ja4.MatchString(tls.JA4) {
+		t.Fatalf("classification record of the TLS connection: JA4 %q (%+v)", tls.JA4, tls)
+	}
+	if e, ok := byPort[8443]; !ok || e.JA4 != tls.JA4 {
+		t.Fatalf("end record of the TLS connection: %+v", e)
+	}
+	for _, c := range classified {
+		if c.DstPort == 5000 && c.JA4 != "" {
+			t.Fatalf("a JA4 on a flow without TLS: %+v", c)
 		}
 	}
 	fin, ok := byPort[5000]
@@ -128,6 +169,6 @@ func TestLiveDPIEndRecord(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("%d end records of one connection", n)
 	}
-	t.Logf("FIN: %d/%d packets, %d/%d bytes, %v; RST: %d/%d packets", fin.InitPackets, fin.RespPackets, fin.InitOctets, fin.RespOctets,
+	t.Logf("JA4 %s; FIN: %d/%d packets, %d/%d bytes, %v; RST: %d/%d packets", tls.JA4, fin.InitPackets, fin.RespPackets, fin.InitOctets, fin.RespOctets,
 		fin.FlowEnd.Sub(fin.FlowStart), rst.InitPackets, rst.RespPackets)
 }

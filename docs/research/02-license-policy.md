@@ -31,6 +31,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | quicly (vpp-quic fork) and picotls | 0.1.6-vpp | MIT | static in VPP's QUIC/TLS plugins (shipped in vpp-plugin-core, not loaded: plugins.allowlist) | approved |
 | libxdp (xdp-tools) and libbpf | 1.5.5 | (LGPL-2.1 OR BSD-2-Clause) dual | static in VPP's af_xdp plugin (loaded: plugins.allowlist) | approved (BSD option) |
 | nDPI (libndpi) | **5.0 only** (ADR-0031) | LGPL-3.0-or-later | **dynamic link** from gdpi plugin; 6.x excluded: its TLS/QUIC/DNS/DHCP dissectors are ntop dual-licensed (for-profit use needs a commercial licence) | approved with constraint |
+| JA4 TLS client fingerprint (method, FoxIO) | JA4 as computed by nDPI 5.0 | BSD-3-Clause (JA4 only; FoxIO states no patent claims) | a fingerprint format; nDPI computes it, gdpi exports it (ADR-0102). The other JA4+ methods are not used (below) | approved |
 | vpp-ndpi (reference code) | git (2026) | Apache-2.0 | code may be borrowed with NOTICE attribution | approved as reference |
 | sfw (justindthomas) | git | LGPL-3.0 OR GPL-3.0 | **reference only**, no code copy | reference only |
 | TRex | latest | Apache-2.0 | lab traffic generator (not shipped) | approved |
@@ -152,4 +153,6 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | Mender server | enterprise license (client is Apache-2 but we chose RAUC) |
 | Netgate TNSR / VPF | commercial; source not published |
 | Snort 3 Subscriber rules | commercial |
+| JA4+ methods other than JA4 (JA4S, JA4H, JA4L, JA4X, JA4SSH, JA4T and later) | FoxIO License 1.1: a vendor selling them needs an OEM licence (ADR-0102) |
+| Fingerbank device database and cloud API | sold per database licence or metered API, and the API sends client data out (ADR-0100) |
 | libdaq (Snort DAQ), and with it the VPP snort plugin | GPL-2.0 and linked statically into the plugin (`libdaq.a`); not in Debian 13 either. IDS uses Suricata over memif (ADR-0004) |

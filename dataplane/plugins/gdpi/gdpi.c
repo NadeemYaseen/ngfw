@@ -384,7 +384,7 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 			       f->host[0] ? " host " : "", f->host, f->packets[0], f->packets[1],
 			       f->bytes[0], f->bytes[1]);
 	      if (verbose && f->done)
-		vlib_cli_output (vm, "      category %s, risk 0x%llx%s, web categories 0x%llx%s%s",
+		vlib_cli_output (vm, "      category %s, risk 0x%llx%s, web categories 0x%llx%s%s%s%s",
 				 ndpi_category_get_name (ndpi, f->category), f->risk,
 				 f->gave_up ? ", gave up" : "", f->web_mask,
 				 f->blocked == GDPI_BLOCK_APP	? ", blocked by an app rule" :
@@ -393,7 +393,8 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 								  "",
 				 f->ips_bypass == GDPI_BYPASS_SIZE ? ", IPS bypassed (size)" :
 				 f->ips_bypass == GDPI_BYPASS_APP  ? ", IPS bypassed (application)" :
-								     "");
+								     "",
+				 f->ja4[0] ? ", ja4 " : "", f->ja4);
 	    }
 	}
       return 0;

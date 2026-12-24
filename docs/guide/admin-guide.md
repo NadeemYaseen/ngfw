@@ -1575,6 +1575,9 @@ for. Live rates need the data plane with DPI.
   sessions are kept);
 - its applications and destinations (with the TLS server name);
 - the risks nDPI flagged (for example `NUMERIC_IP_HOST` or `POSSIBLE_EXPLOIT`);
+- its **fingerprints**: the JA4 of its TLS connections, a short code that identifies the TLS
+  software (browser, app or library) and that threat-intelligence feeds publish for malware,
+  and the browsers' user agents;
 - its alerts;
 - **what the device is**: phone, tablet, computer, TV, game console, printer or smart device,
   with its operating system and maker where they are known. The appliance infers them from the

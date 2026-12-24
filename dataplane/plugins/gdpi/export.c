@@ -36,6 +36,7 @@
 #define GE_APP_CATEGORY	  4
 #define GE_APP_CONFIDENCE 5
 #define GE_SNI		  6
+#define GE_JA4		  7
 #define GE_DPI_RISK	  8
 #define GE_DPI_STATE	  16
 
@@ -59,6 +60,7 @@ static const gdpi_ie_t gdpi_ies[] = {
   { GE_APP_CATEGORY, GDPI_EXPORT_CAT_LEN, 1 },
   { GE_APP_CONFIDENCE, 1, 1 },
   { GE_SNI, GDPI_HOST_LEN, 1 },
+  { GE_JA4, GDPI_JA4_LEN, 1 },
   { GE_DPI_RISK, 8, 1 },
   { GE_DPI_STATE, 1, 1 },
 };
@@ -83,7 +85,7 @@ static const gdpi_ie_t gdpi_ies6_addrs[] = {
 
 /* A record: the two addresses (4 or 16 bytes each), then the same fields for both families. */
 #define GDPI_RECORD_TAIL                                                                          \
-  (2 + 2 + 1 + 8 + 4 + GDPI_EXPORT_APP_LEN + GDPI_EXPORT_CAT_LEN + 1 + GDPI_HOST_LEN + 8 + 1)
+  (2 + 2 + 1 + 8 + 4 + GDPI_EXPORT_APP_LEN + GDPI_EXPORT_CAT_LEN + 1 + GDPI_HOST_LEN + GDPI_JA4_LEN + 8 + 1)
 #define GDPI_RECORD_SIZE(is_ip6, is_end)                                                          \
   (((is_ip6) ? 32 : 8) + GDPI_RECORD_TAIL + ((is_end) ? GDPI_END_TAIL : 0))
 
@@ -302,6 +304,8 @@ gdpi_export_record (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f, u8 r
   gdpi_put_str (&p, ndpi_category_get_name (pt->ndpi, f->category), GDPI_EXPORT_CAT_LEN);
   *p++ = f->gave_up ? (f->master || f->app ? 50 : 0) : 100; /* confidence: DPI, guess, none */
   gdpi_put_str (&p, f->host, GDPI_HOST_LEN);
+  clib_memcpy_fast (p, f->ja4, GDPI_JA4_LEN); /* 36 characters, or NULs */
+  p += GDPI_JA4_LEN;
   p = gdpi_put_u64 (p, f->risk);
   *p++ = f->blocked ? 3 : f->gave_up ? 2 : 1; /* 1 classified, 2 gave up, 3 blocked (ADR-0034) */
   if (is_end)

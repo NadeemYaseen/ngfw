@@ -46,6 +46,7 @@
 #define GDPI_CLIENT_FULL		 (~1U) /* no slot was free: retried when one is freed */
 #define GDPI_CLIENT_RATES_MAX		 1000 /* the most clients one dump returns */
 #define GDPI_HOST_LEN		     64
+#define GDPI_JA4_LEN		     36 /* a JA4 TLS client fingerprint (ADR-0102) */
 #define GDPI_EXPORT_APP_LEN	     32
 #define GDPI_EXPORT_CAT_LEN	     24
 /* Set by gdpi-ip4-input on the packets it inspected, so gdpi-ip4-output on the egress interface
@@ -140,6 +141,7 @@ typedef struct
   u32 wan_gen;	   /* gdpi_main_t.wan_gen when wan_link was checked */
   struct ndpi_flow_struct *nf; /* nDPI state while classifying; NULL when done */
   char host[GDPI_HOST_LEN]; /* SNI / HTTP host / DNS query, NUL-terminated */
+  char ja4[GDPI_JA4_LEN + 1]; /* JA4 of a TLS or QUIC client hello (ADR-0102), or empty */
   u64 web_mask; /* URL categories of its host (ADR-0089), set when classification ends */
   u8 ips_bypass;     /* GDPI_BYPASS_*: no longer sent to Suricata (ADR-0090); 0 not bypassed */
   u8 bypass_checked; /* the profile's bypass applications were checked after classification */

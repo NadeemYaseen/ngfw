@@ -335,6 +335,10 @@ the rest need the lab appliance after the re-soak.
   TCP flows after 10 s; `session_ends` table; the correlation engine closes sessions with
   fin/rst/policy/idle; Sessions shows how each ended. Live VPP test, ClickHouse test, collector
   test, 180 s fuzz, plugin and full live suites pass. Export cost: PERF-04 in the lab.
+- **DPI-03 JA4 (ADR-0102):** gdpi keeps nDPI's JA4 for TLS/QUIC/DTLS flows and exports it
+  (IE 7); flows, sessions and the client page carry it; verified live with an OpenSSL TLS 1.3
+  handshake. JA3 (unstable since Chromium's extension shuffling) and the other JA4+ methods
+  (FoxIO licence) are not used.
 - **Next:** DPI-09 lab check with real sites; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 
