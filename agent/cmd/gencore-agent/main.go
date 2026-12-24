@@ -55,6 +55,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/hostroute"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
+	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/macmap"
@@ -310,7 +311,13 @@ func run(args []string, stdout, stderr *os.File) int {
 			Logger: log, Registerer: hs.Prometheus(),
 		})
 		go func() { _ = capTrigger.Run(ctx) }()
-		go keepCapdConfig(ctx, captureDir(cfg), func() *appconfig.Config { c, _ := store.Running(); return c }, dpLink, log)
+		encryptTo := ""
+		if k, err := captureKey(cfg); err == nil {
+			encryptTo = capture.EncodePublic(k.PublicKey())
+		} else {
+			log.Error("capture encryption key unavailable: with security.capture_encrypt on, packets are not stored", "err", err)
+		}
+		go keepCapdConfig(ctx, captureDir(cfg), func() *appconfig.Config { c, _ := store.Running(); return c }, dpLink, encryptTo, log)
 	}
 	defer store.Close()
 	runningCfg, running := store.Running()
@@ -527,8 +534,15 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		})
 	}
 	srv, err := api.New(api.Options{
-		Store:           store,
-		Secrets:         sec,
+		Store:   store,
+		Secrets: sec,
+		KeyStatus: func() keyring.Status {
+			k, err := openKeyring(cfg, log)
+			if err != nil {
+				return keyring.Status{Detail: err.Error()}
+			}
+			return k.Status()
+		},
 		Sessions:        auth.NewSessions(cfg.API.SessionTTL.Std(), cfg.API.IdleTimeout.Std()),
 		APIKeys:         keys,
 		Lockout:         auth.NewLockout(cfg.API.LockoutThreshold, cfg.API.LockoutDuration.Std()),

@@ -54,7 +54,8 @@ func runCapd(args []string, _, stderr *os.File) int {
 }
 
 // capdConfig is what capd needs of the running configuration and the data plane.
-func capdConfig(c *appconfig.Config, ifName func(uint32) string, ifaces []uint32) capture.Config {
+// encryptTo is the capture public key (base64) given to capd when security.capture_encrypt is on.
+func capdConfig(c *appconfig.Config, ifName func(uint32) string, ifaces []uint32, encryptTo string) capture.Config {
 	out := capture.Config{Profiles: map[string]capture.ProfileConfig{}, Interfaces: map[string]string{}}
 	if c == nil {
 		return out
@@ -72,11 +73,19 @@ func capdConfig(c *appconfig.Config, ifName func(uint32) string, ifaces []uint32
 	}
 	out.Days = c.Telemetry.Retention.CapturesDays
 	out.DiskPercent = c.Security.CaptureDiskPercent
+	if c.Security.CaptureEncrypt {
+		// Unusable on purpose when the key is missing: capd then drops packets rather than
+		// store them in the clear.
+		out.EncryptTo = encryptTo
+		if out.EncryptTo == "" {
+			out.EncryptTo = "unavailable"
+		}
+	}
 	return out
 }
 
 // keepCapdConfig rewrites capd.json when the configuration or the interfaces change.
-func keepCapdConfig(ctx context.Context, dir string, running func() *appconfig.Config, dp *dataplaneLink, log *slog.Logger) {
+func keepCapdConfig(ctx context.Context, dir string, running func() *appconfig.Config, dp *dataplaneLink, encryptTo string, log *slog.Logger) {
 	t := time.NewTicker(10 * time.Second)
 	defer t.Stop()
 	for {
@@ -86,7 +95,7 @@ func keepCapdConfig(ctx context.Context, dir string, running func() *appconfig.C
 			name = g.Name
 			ifaces = g.Indexes()
 		}
-		if _, err := capture.WriteConfig(dir, capdConfig(running(), name, ifaces)); err != nil {
+		if _, err := capture.WriteConfig(dir, capdConfig(running(), name, ifaces, encryptTo)); err != nil {
 			log.Warn("capd.json not written", "err", err)
 		}
 		select {
@@ -108,7 +117,9 @@ func capturesFor(cfg agentcfg.Config, dp *dataplaneLink, trigger *capture.Trigge
 	if dp == nil {
 		return nil
 	}
-	return &captureSource{Store: capture.NewStore(captureDir(cfg)), dp: dp, trigger: trigger}
+	st := capture.NewStore(captureDir(cfg))
+	st.Key, _ = captureKey(cfg) // nil: encrypted segments are refused (the start-up logged why)
+	return &captureSource{Store: st, dp: dp, trigger: trigger}
 }
 
 func (c *captureSource) Status(ctx context.Context) api.CaptureStatus {

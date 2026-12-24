@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"crypto/ecdh"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,8 @@ var ErrNoSession = errors.New("session not captured")
 // Store reads the segments capd wrote (the agent's side: listing and export).
 type Store struct {
 	Dir string
+	// Key decrypts encrypted segments (SEC-05); nil reads plaintext ones only.
+	Key *ecdh.PrivateKey
 
 	mu   sync.Mutex
 	sums map[string]*Summary // closed segments; they do not change
@@ -195,7 +198,7 @@ func (s *Store) WritePcap(w io.Writer, session uint64) (int, error) {
 			}
 			started = true
 		}
-		k, err := copyPackets(w, b, session)
+		k, err := copyPackets(w, b, session, s.Key)
 		n += k
 		if err != nil {
 			return n, err
@@ -207,21 +210,17 @@ func (s *Store) WritePcap(w io.Writer, session uint64) (int, error) {
 	return n, nil
 }
 
-func copyPackets(w io.Writer, base string, session uint64) (int, error) {
-	f, err := os.Open(base + ".pcapng")
+func copyPackets(w io.Writer, base string, session uint64, key *ecdh.PrivateKey) (int, error) {
+	f, err := openPcap(base, key)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return 0, nil // removed by retention meanwhile
 		}
-		return 0, err
+		return 0, fmt.Errorf("%s.pcapng: %w", base, err)
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return 0, err
-	}
 	var entries []idxEntry
-	if err := readIndex(base, fi.Size(), func(e *idxEntry) {
+	if err := readIndex(base, f.size, func(e *idxEntry) {
 		if e.session == session {
 			entries = append(entries, *e)
 		}
@@ -234,6 +233,9 @@ func copyPackets(w io.Writer, base string, session uint64) (int, error) {
 	for _, e := range entries {
 		data := buf[16 : 16+e.caplen]
 		if _, err := f.ReadAt(data, int64(e.offset)+epbHdrSize); err != nil {
+			if f.enc && errors.Is(err, io.ErrUnexpectedEOF) {
+				return n, nil // the open segment's last slot is being re-sealed: the rest next time
+			}
 			return n, fmt.Errorf("%s.pcapng at %d: %w", base, e.offset, err)
 		}
 		le.PutUint32(buf[0:], uint32(e.ts/1e9))

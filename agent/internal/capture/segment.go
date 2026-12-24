@@ -3,6 +3,7 @@ package capture
 import (
 	"bufio"
 	"cmp"
+	"crypto/ecdh"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -20,7 +21,9 @@ import (
 // A segment is three files in <dir>/<YYYY-MM-DD>/ named by the segment's start (unix ns):
 //
 //	<start>.pcapng    one pcapng section: an interface description block per data-plane
-//	                  interface (as packets on it arrive), then enhanced packet blocks
+//	                  interface (as packets on it arrive), then enhanced packet blocks; when
+//	                  capd.json has encrypt_to, encrypted as crypt.go describes (offsets in
+//	                  the index are then offsets in the plaintext)
 //	<start>.idx       idxMagic, then an idxEntry per packet, in file order
 //	<start>.sum.json  the sessions in the segment, written when it is closed
 //
@@ -146,6 +149,7 @@ type segWriter struct {
 	base     string // path without extension
 	start    time.Time
 	f, idx   *os.File
+	enc      *encWriter // nil: plaintext pcapng
 	w, iw    *bufio.Writer
 	off      int64
 	ifaces   map[uint32]uint32 // sw_if_index → pcapng interface id
@@ -155,7 +159,8 @@ type segWriter struct {
 	buf      []byte
 }
 
-func openSegment(dir string, start time.Time, ifName func(uint32) string) (*segWriter, error) {
+// openSegment starts a segment; with to, its pcapng is encrypted to that public key (crypt.go).
+func openSegment(dir string, start time.Time, ifName func(uint32) string, to *ecdh.PublicKey) (*segWriter, error) {
 	day := filepath.Join(dir, start.UTC().Format("2006-01-02"))
 	if err := os.MkdirAll(day, 0o700); err != nil {
 		return nil, err
@@ -171,7 +176,19 @@ func openSegment(dir string, start time.Time, ifName func(uint32) string) (*segW
 		os.Remove(base + ".pcapng")
 		return nil, err
 	}
-	s := &segWriter{base: base, start: start, f: f, idx: idx, w: bufio.NewWriterSize(f, 256<<10), iw: bufio.NewWriterSize(idx, 64<<10),
+	var out io.Writer = f
+	var enc *encWriter
+	if to != nil {
+		if enc, err = newEncWriter(f, to); err != nil {
+			f.Close()
+			idx.Close()
+			os.Remove(base + ".pcapng")
+			os.Remove(base + ".idx")
+			return nil, err
+		}
+		out = enc
+	}
+	s := &segWriter{base: base, start: start, f: f, idx: idx, enc: enc, w: bufio.NewWriterSize(out, 256<<10), iw: bufio.NewWriterSize(idx, 64<<10),
 		ifaces: map[uint32]uint32{}, sessions: map[uint64]*Session{}, ifName: ifName}
 	s.block(0x0A0D0D0A, func(b []byte) []byte {
 		b = binary.LittleEndian.AppendUint32(b, 0x1A2B3C4D)
@@ -261,15 +278,22 @@ func (s *segWriter) write(r *Record) int64 {
 }
 
 // flush makes what was written readable: packets first, then their index entries.
-func (s *segWriter) flush() error {
+func (s *segWriter) flush() error { return s.flushing(false) }
+
+func (s *segWriter) flushing(force bool) error {
 	if err := s.w.Flush(); err != nil {
 		return err
+	}
+	if s.enc != nil {
+		if err := s.enc.flush(force); err != nil {
+			return err
+		}
 	}
 	return s.iw.Flush()
 }
 
 func (s *segWriter) close(end time.Time) error {
-	err := s.flush()
+	err := s.flushing(true)
 	err = errors.Join(err, s.f.Close(), s.idx.Close())
 	sum := Summary{Start: s.start.UTC(), End: end.UTC(), Bytes: s.off, Sessions: s.order}
 	return errors.Join(err, writeSummary(s.base, &sum))
@@ -333,13 +357,17 @@ func summarize(base string) (*Summary, error) {
 	if err != nil {
 		return nil, err
 	}
+	size, _, err := pcapSize(base)
+	if err != nil {
+		return nil, err
+	}
 	m := map[uint64]*Session{}
 	var order []*Session
-	if err := readIndex(base, fi.Size(), func(e *idxEntry) { addToSessions(m, &order, e) }); err != nil {
+	if err := readIndex(base, size, func(e *idxEntry) { addToSessions(m, &order, e) }); err != nil {
 		return nil, err
 	}
 	start, _ := strconv.ParseInt(filepath.Base(base), 10, 64)
-	sum := &Summary{Start: time.Unix(0, start).UTC(), End: fi.ModTime().UTC(), Bytes: fi.Size(), Sessions: order}
+	sum := &Summary{Start: time.Unix(0, start).UTC(), End: fi.ModTime().UTC(), Bytes: size, Sessions: order}
 	for _, s := range order {
 		if s.Last.After(sum.End) {
 			sum.End = s.Last

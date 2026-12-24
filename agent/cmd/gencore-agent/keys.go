@@ -1,12 +1,14 @@
 package main
 
 import (
+	"crypto/ecdh"
 	"fmt"
 	"log/slog"
 	"path/filepath"
 	"sync"
 
 	"github.com/gencore/ngfw/agent/internal/agentcfg"
+	"github.com/gencore/ngfw/agent/internal/capture"
 	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 )
@@ -80,4 +82,18 @@ func migrateSecrets(cfg agentcfg.Config, log *slog.Logger) {
 	if n > 0 {
 		log.Info("plaintext secrets encrypted", "count", n)
 	}
+}
+
+// captureKey is the X25519 key capture segments are encrypted to (ADR-0124 §4): derived from the
+// KEK, so it is never stored and cannot be deleted apart from it. capd gets only its public half.
+func captureKey(cfg agentcfg.Config) (*ecdh.PrivateKey, error) {
+	k, err := openKeyring(cfg, nil)
+	if err != nil {
+		return nil, err
+	}
+	seed, err := k.Key(capture.CaptureKeyPurpose)
+	if err != nil {
+		return nil, err
+	}
+	return capture.KeyFromSeed(seed)
 }

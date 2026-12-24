@@ -23,6 +23,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
+	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
@@ -117,6 +118,9 @@ func newEnv(t *testing.T, withUsers bool) *testEnv {
 	srv, err := New(Options{
 		Store: store, Secrets: sec, Sessions: auth.NewSessions(time.Hour, 0), APIKeys: keys, Audit: al, Bus: bus,
 		Health: checks, Logger: log, InsecureCookies: true, Lockout: auth.NewLockout(3, time.Minute),
+		KeyStatus: func() keyring.Status {
+			return keyring.Status{Protection: keyring.ProtectionFile, Detail: "no TPM 2.0 (test)"}
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
