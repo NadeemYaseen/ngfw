@@ -252,6 +252,13 @@ func TestUnparsableRulesSkipped(t *testing.T) {
 // reports rules containing "newkeyword" as failed, with their line.
 func fakeSuricata(t *testing.T, rulesFile string) (string, *int) {
 	t.Helper()
+	return fakeSuricataBusy(t, rulesFile, 0)
+}
+
+// fakeSuricataBusy is fakeSuricata refusing the first busy reloads as Suricata does while it
+// reloads already.
+func fakeSuricataBusy(t *testing.T, rulesFile string, busy int) (string, *int) {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "sc") // short: unix socket path limit
 	if err != nil {
 		t.Fatal(err)
@@ -284,6 +291,11 @@ func fakeSuricata(t *testing.T, rulesFile string) (string, *int) {
 					reply := map[string]any{"return": "OK", "message": "done"}
 					switch msg["command"] {
 					case "ruleset-reload-rules":
+						if busy > 0 {
+							busy--
+							reply = map[string]any{"return": "NOK", "message": "Reload already in progress"}
+							break
+						}
 						reloads++
 						failed = nil
 						b, _ := os.ReadFile(rulesFile)
@@ -325,6 +337,24 @@ func TestLiveReloadPrunesFailedRules(t *testing.T) {
 		if strings.HasPrefix(c, "suricata ") {
 			t.Fatalf("second Suricata started: %v", run.calls)
 		}
+	}
+}
+
+// A reload refused because Suricata reloads already (its own SIGUSR2 after a configuration
+// change in the same commit) is asked again, not undone: on the lab the refusal restored the
+// previous ruleset and a new Prevent profile's drop rules were never loaded.
+func TestLiveReloadWaitsWhileSuricataReloads(t *testing.T) {
+	m, _, url, _ := setup(t)
+	defer func(d time.Duration) { reloadBusyWait = d }(reloadBusyWait)
+	reloadBusyWait = 10 * time.Millisecond
+	sock, reloads := fakeSuricataBusy(t, filepath.Join(m.opts.RulesDir, FileName), 3)
+	m.opts.CommandSocket = sock
+	ctx := context.Background()
+	_ = m.Apply(ctx, cfgWith(url, appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	m.Refresh(ctx)
+	st := m.Status()[0]
+	if st.Error != "" || st.Rules == 0 || *reloads != 1 {
+		t.Fatalf("reloads %d, status %+v", *reloads, st)
 	}
 }
 
