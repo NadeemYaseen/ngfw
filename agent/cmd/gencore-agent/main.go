@@ -1092,6 +1092,11 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 				log.Warn("loading the new URL category database failed", "err", err)
 			}
 		},
+		// The categories the resolver blocks (ADR-0094): zones beside Unbound's own RPZ zones,
+		// reloaded alone when their list changes.
+		RPZDir:        unboundRPZDir,
+		DNSCategories: render.DNSCategories,
+		OnZones:       reloadUnboundZones(log),
 	})
 	// Routes FRR learned (BGP, OSPF) place their prefixes in zones (ADR-0048).
 	routes := learned.New(cfg.Dataplane.Netns)
@@ -1603,7 +1608,7 @@ func urlCategoriesFor(dp *dataplaneLink) api.URLCategorySource {
 		st, db := dp.urlcats.Status()
 		out := make([]api.URLCategory, len(st))
 		for i, c := range st {
-			out[i] = api.URLCategory{Name: c.Name, Domains: c.Domains, Updated: c.Updated, Checked: c.Checked, Error: c.Error}
+			out[i] = api.URLCategory{Name: c.Name, Domains: c.Domains, Updated: c.Updated, Checked: c.Checked, Error: c.Error, DNS: c.DNS}
 		}
 		return out, api.URLCategoryDB{Domains: db.Domains, Categories: db.Categories, Built: db.Built, Bytes: db.Bytes, Error: db.Error}
 	}
@@ -1655,7 +1660,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 	// Debian's AppArmor profiles allow.
 	kea := render.Kea{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns}
 	kea6 := render.Kea6{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns}
-	unbound := render.Unbound{RPZDir: "/var/lib/unbound/rpz"}
+	unbound := render.Unbound{RPZDir: unboundRPZDir}
 	return render.New(render.Options{
 		Engines: []render.Engine{
 			// First: a service that is added is reachable when it starts, one that is removed is
@@ -2971,3 +2976,24 @@ func watchUserExpiry(ctx context.Context, running func() *appconfig.Config, dp *
 	}
 }
 
+
+// unboundRPZDir holds Unbound's RPZ zones, downloaded and the agent's web category zones; Debian's
+// AppArmor profile for unbound allows it.
+const unboundRPZDir = "/var/lib/unbound/rpz"
+
+// reloadUnboundZones reloads RPZ zones in the running resolver; a resolver that is not running
+// reads them when it starts.
+func reloadUnboundZones(log *slog.Logger) func(zones []string) {
+	return func(zones []string) {
+		for _, z := range zones {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			out, err := exec.CommandContext(ctx, "unbound-control", "-c", "/etc/unbound/unbound.conf", "auth_zone_reload", z).CombinedOutput()
+			cancel()
+			if err != nil {
+				log.Debug("resolver zone not reloaded", "zone", z, "err", err, "output", strings.TrimSpace(string(out)))
+				continue
+			}
+			log.Info("resolver zone reloaded", "zone", z)
+		}
+	}
+}

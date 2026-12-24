@@ -12898,6 +12898,15 @@
           "error": {
             "type": "string",
             "description": "The last failure; the last good list stays in use"
+          },
+          "dns": {
+            "type": "string",
+            "enum": [
+              "enforced",
+              "pending",
+              "too_large"
+            ],
+            "description": "enforced: the resolver answers its sites not found; pending: no list yet; too_large: left to the data plane (resolver memory); absent: no rule the resolver can enforce"
           }
         },
         "additionalProperties": false,

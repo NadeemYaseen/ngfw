@@ -88,6 +88,23 @@ export function WebCategories({ policy }: { policy: Policy }) {
         )
       },
     },
+    {
+      id: 'dns',
+      header: t('policy.webDNS'),
+      accessor: (r) => r.status?.dns ?? '',
+      cell: (r) => {
+        const d = r.status?.dns
+        if (!d) return <span title={t('policy.webDNSOffHint')}>{t('policy.webDNSOff')}</span>
+        if (d === 'enforced') return <Badge tone="success">{t('policy.webDNSEnforced')}</Badge>
+        if (d === 'too_large')
+          return (
+            <span title={t('policy.webDNSTooLargeHint')}>
+              <Badge tone="warning">{t('policy.webDNSTooLarge')}</Badge>
+            </span>
+          )
+        return <Badge>{t('policy.feedPending')}</Badge>
+      },
+    },
   ]
   return (
     <Card title={t('policy.webCategories')} subtitle={t('policy.webCategoriesSub')}>

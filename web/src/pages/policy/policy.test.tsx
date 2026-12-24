@@ -222,6 +222,7 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
             domains: 95180,
             checked: '2026-12-23T10:00:00Z',
             updated: '2026-12-23T10:00:00Z',
+            dns: 'enforced',
           },
         ],
         database: {
@@ -485,6 +486,7 @@ describe('Policy pages', () => {
     expect(await within(table).findByText('Gambling and betting')).toBeInTheDocument()
     expect(within(table).getByText('95,180')).toBeInTheDocument()
     expect(within(table).getByText('betting')).toBeInTheDocument()
+    expect(within(table).getByText('blocked by DNS')).toBeInTheDocument()
     expect(screen.getByText(/UT1, CC BY-SA 4.0/)).toBeInTheDocument()
   })
 

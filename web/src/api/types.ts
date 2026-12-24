@@ -695,6 +695,8 @@ export interface URLCategory {
   updated?: string
   checked?: string
   error?: string
+  /** how the DNS resolver blocks it (ADR-0094); absent: no rule it can enforce */
+  dns?: 'enforced' | 'pending' | 'too_large'
 }
 
 /** GET /security/url-categories. */

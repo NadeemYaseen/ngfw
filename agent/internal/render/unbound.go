@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -106,6 +107,40 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 	for _, p := range aclOrder {
 		w("  access-control: %s allow", p)
 	}
+	// Web categories blocked by DNS (ADR-0094): a tag per enforced rule; each client network
+	// carries the tags of every rule that covers it, as Unbound uses the most specific element.
+	plan := DNSCategoryPlan(c.Config, c.Net)
+	if len(plan) > 0 {
+		var tags []string
+		var elems []netip.Prefix
+		for _, r := range plan {
+			tags = append(tags, r.Tag)
+			elems = append(elems, r.Clients...)
+		}
+		w(`  define-tag: "%s"`, strings.Join(tags, " "))
+		slices.SortFunc(elems, func(a, b netip.Prefix) int {
+			if c := a.Addr().Compare(b.Addr()); c != 0 {
+				return c
+			}
+			return a.Bits() - b.Bits()
+		})
+		elems = slices.Compact(elems)
+		for _, e := range elems {
+			var on []string
+			for _, r := range plan {
+				for _, cl := range r.Clients {
+					if cl.Bits() <= e.Bits() && cl.Contains(e.Addr()) {
+						on = append(on, r.Tag)
+						break
+					}
+				}
+			}
+			if !acl[e] { // inside an admitted network by construction
+				w("  access-control: %s allow", e)
+			}
+			w(`  access-control-tag: %s "%s"`, e, strings.Join(on, " "))
+		}
+	}
 	for _, line := range []string{
 		"hide-identity: yes", "hide-version: yes", "harden-glue: yes", "harden-dnssec-stripped: yes",
 		"qname-minimisation: yes", "aggressive-nsec: yes", "prefetch: yes", "cache-max-ttl: 86400",
@@ -116,7 +151,7 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 	w("  num-threads: %d", threads)
 	w("  msg-cache-size: %dm", max(1, cacheMB/3))
 	w("  rrset-cache-size: %dm", max(2, cacheMB*2/3))
-	if len(r.RPZ) > 0 {
+	if len(r.RPZ) > 0 || len(plan) > 0 {
 		w(`  module-config: "respip validator iterator"`)
 	} else {
 		w(`  module-config: "validator iterator"`)
@@ -150,6 +185,31 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 		w("  rpz-action-override: %s", action)
 		w("  rpz-log: yes")
 		w("  rpz-log-name: %s", name)
+	}
+	// The category zones, from the files the agent writes from the category lists.
+	var cats []string
+	for _, p := range plan {
+		cats = append(cats, p.Categories...)
+	}
+	slices.Sort(cats)
+	for _, cat := range slices.Compact(cats) {
+		name, err := tokDNSName(CategoryZone(cat))
+		if err != nil {
+			return nil, fmt.Errorf("web category %q: %w", cat, err)
+		}
+		var on []string
+		for _, p := range plan {
+			if slices.Contains(p.Categories, cat) {
+				on = append(on, p.Tag)
+			}
+		}
+		w("rpz:")
+		w("  name: %s", name)
+		w("  zonefile: %s", CategoryZoneFile(rpzDir, cat))
+		w(`  tags: "%s"`, strings.Join(on, " "))
+		w("  rpz-action-override: nxdomain")
+		w("  rpz-log: yes")
+		w("  rpz-log-name: %s", cat)
 	}
 	if len(r.Upstreams) > 0 {
 		w("forward-zone:")

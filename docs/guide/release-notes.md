@@ -18,6 +18,10 @@
   **Subscribers** mail notification reports users who reach a quota.
 - **Fixed:** removing the PPPoE server and then setting up a PPPoE connection or server again
   could hang the data plane.
+- **Web categories are also blocked by the DNS resolver** (guide 7.2) for clients that use it:
+  a blocked site is "not found" at once instead of a connection that fails. Only rules that
+  hold for every user and at all times are applied there, so DNS never blocks more than the
+  firewall.
 - **Web categories** (Policy › Objects, guide 7.2): block or allow sites by category, such as
   gambling, adult, social networks or VPN services: 59 categories from the Université Toulouse
   Capitole lists, kept current daily. Sites are recognised by the name the browser connects to

@@ -1113,6 +1113,15 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
     categorised as you expect.
   - After the first commit that names a category, the rule matches nothing until its list is
     downloaded, usually within a minute. Commit shows a warning meanwhile.
+  - **Clients that use the appliance's DNS resolver** (Network › DNS) also get "site not found"
+    for a blocked category at once, before any connection. The resolver applies only what
+    holds for a client whatever else it does: a deny rule with web categories and no users,
+    schedule, services or destination addresses, for the networks of its source zones (and its
+    source addresses). A category that an earlier allow rule may let through for the same
+    clients is left to the data plane, so the resolver never blocks more than your rules. The
+    **DNS** column of the **Web categories** tab says which categories the resolver blocks.
+    Together they may hold at most 2 million domains; larger categories, such as **adult**, are
+    blocked by the data plane only.
   - For an appliance without Internet access, `security.url_categories.source` can name a
     mirror of the UT1 download directory on your network (HTTPS).
 - **Bandwidth**: download and upload limits that allow rules use (7.3, *Limiting bandwidth*).

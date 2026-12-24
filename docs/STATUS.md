@@ -227,6 +227,37 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 — DPI-09 stage 2: web categories blocked by the DNS resolver (Claude)
+
+- **ADR-0094:** the resolver enforces the subset of the policy that holds for a client whatever
+  else it does, so it never blocks more than the data plane:
+  - which rules: deny or reject, with web categories, and no users, schedule, services or
+    destinations; source addresses only from prefix and group objects;
+  - which clients: the networks of the rule's source zones (the PPPoE pools included), narrowed
+    by its source addresses;
+  - shadowing: a category is dropped where an earlier allow may let it through for the same
+    clients towards the same zones (every site, a DPI application or category, or that web
+    category).
+  - Unbound: one tag per rule; `access-control-tag` per client network, carrying the tags of
+    every rule that covers it; an RPZ zone per category with `tags:`, NXDOMAIN.
+- **Agent:** `render.DNSCategoryPlan` and `DNSCategories`. The urlcat manager writes the zones
+  from the cached archives (domain and `*.domain`). They total at most 2 M domains, smallest
+  categories first; a category without a list yet gets an empty zone. Unused zones are
+  removed, and changed zones are reloaded with `unbound-control auth_zone_reload`.
+- **API and UI:** `dns` per category (`enforced`, `pending`, `too_large`), shown in a DNS
+  column on Policy › Objects › Web categories.
+- **Tests:**
+  - `TestLiveDNSCategories` against Debian's unbound 1.26.3 in a throwaway container
+    (`GENCORE_UNBOUND_CONTAINER`) checks:
+    - per-client blocking;
+    - the narrower network keeping the wider rule's tag;
+    - a shadowed category not blocked;
+    - a start without a zone file;
+    - a zone reload.
+  - Planner unit tests (10 cases) and zone writer tests pass.
+- **Next:** DPI-09 offline distribution (signed targets) and the lab check with real sites;
+  then QA-02, UI-10, IDS-03, IDS-06, SEC-03.
+
 ### 2026-12-23 (night) — DP-21 ISP subscriber management; a PPPoE data-plane hang fixed (Claude)
 
 - **DP-21 done (ADR-0093, with an as-built addendum)**, on the DP-17 PPPoE server:

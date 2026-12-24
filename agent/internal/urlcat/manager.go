@@ -38,6 +38,9 @@ type Status struct {
 	Updated time.Time `json:"updated,omitzero"` // when the list last changed
 	Checked time.Time `json:"checked,omitzero"` // last successful fetch or check
 	Error   string    `json:"error,omitempty"`  // the last failure; the last good list stays in use
+	// DNS is how the resolver blocks the category (ADR-0094): enforced, pending (no list yet),
+	// too_large (left to the data plane), or empty when no rule is enforced by DNS.
+	DNS string `json:"dns,omitempty" jsonschema:"enum=enforced,enum=pending,enum=too_large"`
 }
 
 // DBStatus describes the built database.
@@ -89,6 +92,12 @@ type Options struct {
 	Config func() *appconfig.Config
 	// OnChange is called (without locks held) when a new database was built, to load it.
 	OnChange func()
+	// RPZDir holds the zones of the categories the DNS resolver blocks (ADR-0094); empty: none.
+	RPZDir string
+	// DNSCategories returns the categories the resolver blocks for some client.
+	DNSCategories func(*appconfig.Config) []string
+	// OnZones is called (without locks held) with the zones written, to reload them.
+	OnZones func(zones []string)
 }
 
 // Manager keeps the URL category lists and the database.
@@ -105,6 +114,9 @@ type Manager struct {
 	// mapped is the database for Categories (flow records); swapped after a build.
 	mapMu  sync.RWMutex
 	mapped *urlcat.Mapped
+	// dns is each DNS category's state; zones what each zone file was written from.
+	dns   map[string]string
+	zones map[string]string
 }
 
 // New creates a manager and reads the state left by the previous run.
@@ -263,7 +275,7 @@ func (m *Manager) Status() ([]Status, DBStatus) {
 	defer m.mu.Unlock()
 	out := make([]Status, 0, len(m.cats))
 	for _, c := range m.cats {
-		out = append(out, Status{Name: c.name, Domains: c.domains, Updated: c.updated, Checked: c.checked, Error: c.err})
+		out = append(out, Status{Name: c.name, Domains: c.domains, Updated: c.updated, Checked: c.checked, Error: c.err, DNS: m.dns[c.name]})
 	}
 	slices.SortFunc(out, func(a, b Status) int { return strings.Compare(a.Name, b.Name) })
 	db := DBStatus{Domains: m.db.Domains, Categories: slices.Clone(m.db.Categories), Built: m.db.Built, Error: m.dbErr}
@@ -292,6 +304,11 @@ func (m *Manager) Run(ctx context.Context) {
 			m.refreshDue(ctx)
 			if m.rebuildIfDirty() && m.o.OnChange != nil {
 				m.o.OnChange()
+			}
+			if m.o.DNSCategories != nil {
+				if zones := m.syncZones(m.o.DNSCategories(cfg)); len(zones) > 0 && m.o.OnZones != nil {
+					m.o.OnZones(zones)
+				}
 			}
 		}
 		select {

@@ -2262,5 +2262,11 @@
   "pppoes.monthlyMinutes": "Monthly online minutes",
   "pppoes.overQuota": "When a quota is reached",
   "pppoes.overQuotaHint": "Move the user to a slower profile in their session, or block them (notice page, or refusal without one).",
-  "pppoes.overQuotaBlock": "Block"
+  "pppoes.overQuotaBlock": "Block",
+  "policy.webDNS": "DNS",
+  "policy.webDNSEnforced": "blocked by DNS",
+  "policy.webDNSOff": "data plane only",
+  "policy.webDNSOffHint": "No deny rule for this category that the resolver can apply exactly: rules with users, a schedule, services or destinations, or after an allow that may let it through, are enforced by the data plane only.",
+  "policy.webDNSTooLarge": "too large for DNS",
+  "policy.webDNSTooLargeHint": "Over the resolver's limit of 2 million domains with the smaller categories; the data plane still blocks it."
 }

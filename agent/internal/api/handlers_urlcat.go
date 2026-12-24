@@ -14,6 +14,8 @@ type URLCategory struct {
 	Updated time.Time `json:"updated,omitzero" jsonschema:"description=When the list last changed"`
 	Checked time.Time `json:"checked,omitzero" jsonschema:"description=Last successful fetch or check"`
 	Error   string    `json:"error,omitempty" jsonschema:"description=The last failure; the last good list stays in use"`
+	// DNS is how the resolver blocks the category (ADR-0094).
+	DNS string `json:"dns,omitempty" jsonschema:"enum=enforced,enum=pending,enum=too_large,description=enforced: the resolver answers its sites not found; pending: no list yet; too_large: left to the data plane (resolver memory); absent: no rule the resolver can enforce"`
 }
 
 // URLCategoryDB is the database the data plane uses.
