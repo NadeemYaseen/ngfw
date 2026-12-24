@@ -837,3 +837,21 @@ func TestSuppressionValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestZeekValidation(t *testing.T) {
+	c := load(t)
+	c.Security.Zeek = Zeek{Enabled: true}
+	if ps := Validate(c); ps.HasErrors() {
+		t.Fatalf("zeek with every zone refused: %v", ps)
+	}
+	zone := c.Policy.Zones[0].Name
+	c.Security.Zeek.Zones = []string{zone, "nowhere", zone}
+	ps := Validate(c)
+	mustHave(t, ps, "sec.zeek_zone", "/security/zeek/zones/1")
+	mustHave(t, ps, "sec.zeek_zone_duplicate", "/security/zeek/zones/2")
+	for _, p := range ps {
+		if strings.HasPrefix(p.Path, "/security/zeek/zones/0") {
+			t.Errorf("defined zone refused: %+v", p)
+		}
+	}
+}
