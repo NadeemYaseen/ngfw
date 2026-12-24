@@ -47,6 +47,7 @@ var watched = []product{
 	{Name: "DPDK", Key: "DPDK_VERSION", CPE: "cpe:2.3:a:dpdk:data_plane_development_kit"},
 	{Name: "nDPI", Key: "NDPI_TAG", CPE: "cpe:2.3:a:ntop:ndpi"},
 	{Name: "Suricata", Key: "SURICATA_TAG", Trim: "suricata-", CPE: "cpe:2.3:a:oisf:suricata"},
+	{Name: "Zeek", Key: "ZEEK_VERSION", CPE: "cpe:2.3:a:zeek:zeek"},
 	{Name: "ClickHouse", Key: "CLICKHOUSE_VERSION", CPE: "cpe:2.3:a:clickhouse:clickhouse"},
 }
 

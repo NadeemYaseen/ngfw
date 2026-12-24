@@ -177,7 +177,7 @@ UNIT
 disable snmpd
 
 # --- the agent's units ----------------------------------------------------------------------
-for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer gencore-dp-filter.service gencore-mgmt-filter.service gencore-portal.service gencore-openvpn.service; do
+for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer gencore-dp-filter.service gencore-mgmt-filter.service gencore-portal.service gencore-openvpn.service gencore-zeek.service; do
   install -m 0644 "$src/units/$u" /etc/systemd/system/$u
 done
 # The captive portal (ADR-0112 §4) runs as a dynamic user in this group, which alone may reach
@@ -188,6 +188,8 @@ disable gencore-portal
 # which stay disabled; the agent starts it while vpn.openvpn is configured.
 disable gencore-openvpn
 disable openvpn
+# The optional Zeek sensor (IDS-10, ADR-0126): the agent starts it while security.zeek.enabled.
+disable gencore-zeek
 # capd may write only its captures directory (ADR-0069). The unit names the installer's data_dir;
 # an existing configuration with another one gets a drop-in for it (upgrades keep agent.json).
 # A fresh installation has no agent.json yet at this point (install.sh writes it later).

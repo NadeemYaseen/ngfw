@@ -1514,6 +1514,130 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/analytics/zeek": {
+      "get": {
+        "operationId": "analytics.zeek",
+        "summary": "Records of one Zeek sensor log, newest first",
+        "description": "The Zeek sensor's logs (IDS-10, ADR-0126): conn, dns, http, ssl, files, notice or weird. Each record has the time, Zeek's connection id (uid: the records of one connection in every log share it), both ends, and the log's own fields as text. Kept 30 days; windows up to 7 days.",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "The log (default conn)",
+            "in": "query",
+            "name": "log",
+            "required": false,
+            "schema": {
+              "enum": [
+                "conn",
+                "dns",
+                "http",
+                "ssl",
+                "files",
+                "notice",
+                "weird"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "15m, 1h, 6h, 24h (default) or 7d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Either end's address",
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Either end's port",
+            "in": "query",
+            "name": "port",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "One connection's records",
+            "in": "query",
+            "name": "uid",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive substring of the log's main text fields (query, host, URI, server name, note, file hash, ...)",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unix ms cursor from next_before",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZeekPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "operationId": "audit.list",
@@ -5184,6 +5308,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/URLCategoriesInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
+    "/api/v1/security/zeek": {
+      "get": {
+        "operationId": "security.zeek",
+        "summary": "State of the Zeek network sensor",
+        "description": "Whether the optional Zeek sensor is on (security.zeek), its unit's state, the interfaces the data plane mirrors to it, and what the agent stored from its logs since it started (IDS-10, ADR-0126).",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZeekStatus"
                 }
               }
             },
@@ -13416,6 +13575,12 @@
             "minimum": 1,
             "description": "Appliance health metrics (installed: 90)"
           },
+          "zeek_days": {
+            "type": "integer",
+            "maximum": 730,
+            "minimum": 1,
+            "description": "Zeek network sensor logs (installed: 30)"
+          },
           "captures_days": {
             "type": "integer",
             "maximum": 730,
@@ -14058,6 +14223,9 @@
           },
           "l2_guard": {
             "$ref": "#/components/schemas/L2Guard"
+          },
+          "zeek": {
+            "$ref": "#/components/schemas/Zeek"
           }
         },
         "additionalProperties": false,
@@ -16043,6 +16211,124 @@
           },
           "public_key": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Zeek": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Run the Zeek network sensor on a mirror of the monitored zones (off by default)"
+          },
+          "zones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "description": "Zones whose traffic Zeek sees; empty = every zone (NAT outside interfaces are never mirrored)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ZeekPage": {
+        "properties": {
+          "log": {
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/ZeekRecord"
+            },
+            "type": "array"
+          },
+          "next_before": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ZeekRecord": {
+        "properties": {
+          "ts": {
+            "type": "integer"
+          },
+          "uid": {
+            "type": "string",
+            "description": "Zeek's connection id: the records of one connection in every log share it"
+          },
+          "src": {
+            "type": "string"
+          },
+          "src_port": {
+            "type": "integer"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "dst_port": {
+            "type": "integer"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ZeekStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "security.zeek.enabled in the running configuration"
+          },
+          "zones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Monitored zones; empty = every zone"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "interfaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "collecting": {
+            "type": "boolean"
+          },
+          "records": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "description": "Records stored since the agent started"
+          },
+          "errors": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "description": "Collector problems since the agent started"
+          },
+          "last_record": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time of the newest record read"
+          },
+          "backlog_bytes": {
+            "type": "integer"
           }
         },
         "additionalProperties": false,

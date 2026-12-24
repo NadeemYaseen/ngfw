@@ -149,6 +149,8 @@ type Options struct {
 	Rulesets RulesetSource
 	// ThreatFeeds reports the IP feeds (ADR-0088); nil: the data plane is off.
 	ThreatFeeds func() []ThreatFeed
+	// Zeek reports the Zeek sensor (IDS-10, ADR-0126); nil: not managed by this agent.
+	Zeek func() ZeekStatus
 	// URLCategories reports the URL category lists in use (ADR-0089); nil: the data plane is
 	// off.
 	URLCategories URLCategorySource
@@ -189,6 +191,7 @@ type AnalyticsSource interface {
 	UserDetail(ctx context.Context, user, window string) (*analytics.UserDetail, error)
 	Flows(ctx context.Context, f analytics.Filter, session uint64) ([]analytics.FlowRecord, error)
 	L2Events(ctx context.Context, f analytics.Filter, severity string) ([]analytics.L2Event, error)
+	ZeekLogs(ctx context.Context, f analytics.Filter, log, uid string) ([]analytics.ZeekRecord, error)
 	Signatures(ctx context.Context, window string, limit int) ([]analytics.SignatureStat, error)
 	ClientWeb(ctx context.Context, ip, window, text, category string, limit int) (*analytics.WebActivity, error)
 	Applications(ctx context.Context, window string) (*analytics.Applications, error)

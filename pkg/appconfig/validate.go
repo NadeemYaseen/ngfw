@@ -2037,6 +2037,7 @@ func (v *validator) security() {
 	if g := v.c.Security.L2Guard; g.StormPPS != 0 && g.StormPPS < 100 {
 		v.err(ptr("security", "l2_guard", "storm_pps"), "sec.l2_storm", "storm_pps must be at least 100")
 	}
+	v.zeek()
 	seen = map[string]int{}
 	for i, p := range v.c.Security.CaptureProfiles {
 		pp := ptr("security", "capture_profiles", i)
@@ -2893,3 +2894,27 @@ func (v *validator) openVPN() {
 }
 
 var reTunnelOpenVPN = regexp.MustCompile(`^ovpn[0-9]{1,4}$`)
+
+// zeek checks security.zeek (IDS-10, ADR-0126): the zones must exist.
+func (v *validator) zeek() {
+	z := v.c.Security.Zeek
+	if len(z.Zones) > 64 {
+		v.err(ptr("security", "zeek", "zones"), "sec.zeek_zones_max", "at most 64 zones")
+	}
+	zones := map[string]bool{}
+	if v.c.Policy != nil {
+		for _, zn := range v.c.Policy.Zones {
+			zones[zn.Name] = true
+		}
+	}
+	seen := map[string]bool{}
+	for i, name := range z.Zones {
+		if seen[name] {
+			v.err(ptr("security", "zeek", "zones", i), "sec.zeek_zone_duplicate", "zone %q is listed twice", name)
+		}
+		seen[name] = true
+		if !zones[name] {
+			v.err(ptr("security", "zeek", "zones", i), "sec.zeek_zone", "zone %q is not defined", name)
+		}
+	}
+}

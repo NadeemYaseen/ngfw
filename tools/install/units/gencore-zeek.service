@@ -1,0 +1,66 @@
+# Optional network sensor (IDS-10, ADR-0126): Zeek in the dataplane netns on the VPP mirror TAP
+# gc-zeek. gencore-agent renders /etc/gencore/zeek/gencore.zeek (render.Zeek), starts this unit
+# while security.zeek.enabled is set and reads the rotated JSON logs from
+# /var/log/gencore-zeek/rotated (agent/internal/zeek).
+[Unit]
+Description=Gencore network sensor (Zeek on the VPP mirror)
+After=vpp.service gencore-agent.service
+Wants=vpp.service
+# The TAP comes back after a VPP restart; keep trying rather than giving up.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+NetworkNamespacePath=/run/netns/dataplane
+DynamicUser=yes
+LogsDirectory=gencore-zeek
+LogsDirectoryMode=0750
+WorkingDirectory=/var/log/gencore-zeek
+# Privileged (+) helpers: wait for the TAP the VPP renderer creates, bring it up without IPv6
+# (the kernel would send router solicitations into VPP), and move logs a previous run left
+# unrotated into rotated/ so the agent reads them.
+ExecStartPre=+/bin/sh -c 'for i in $$(seq 30); do ip -n dataplane link show gc-zeek >/dev/null 2>&1 && break; sleep 1; done; ip -n dataplane link show gc-zeek >/dev/null 2>&1 || { echo "capture interface gc-zeek missing in netns dataplane" >&2; exit 1; }; ip netns exec dataplane sysctl -qw net.ipv6.conf.gc-zeek.disable_ipv6=1; ip -n dataplane link set gc-zeek up'
+ExecStartPre=+/bin/sh -c 'd=/var/log/gencore-zeek; mkdir -p $$d/rotated; for f in $$d/*.log; do [ -f "$$f" ] || continue; b=$$(basename "$$f" .log); mv "$$f" "$$d/rotated/$$b.$$(date -u -r "$$f" +%%Y-%%m-%%d-%%H-%%M-%%S)-0.log"; done; chown -R --reference=$$d $$d/rotated'
+# The script the agent renders, under /etc/gencore (0750 root), handed in as a credential: the
+# dynamic user cannot read that directory.
+LoadCredential=gencore.zeek:/etc/gencore/zeek/gencore.zeek
+ExecStart=/opt/zeek/bin/zeek -i af_packet::gc-zeek ${CREDENTIALS_DIRECTORY}/gencore.zeek
+ExecStopPost=+/bin/sh -c 'd=/var/log/gencore-zeek; mkdir -p $$d/rotated; for f in $$d/*.log; do [ -f "$$f" ] || continue; b=$$(basename "$$f" .log); mv "$$f" "$$d/rotated/$$b.$$(date -u -r "$$f" +%%Y-%%m-%%d-%%H-%%M-%%S)-0.log"; done'
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+# Resources: Zeek's packet processing is one thread; its state grows with open connections.
+MemoryMax=1G
+TasksMax=64
+CPUWeight=50
+Nice=5
+# Sandbox: Zeek parses hostile traffic. It needs only a packet socket (CAP_NET_RAW).
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

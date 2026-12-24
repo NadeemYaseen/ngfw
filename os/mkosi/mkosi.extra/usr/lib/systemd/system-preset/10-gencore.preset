@@ -24,6 +24,8 @@ disable gencore-capd.service
 disable gencore-portal.service
 # OpenVPN runs from the agent's unit while vpn.openvpn is configured (ADR-0113).
 disable gencore-openvpn.service
+# The optional Zeek sensor runs while security.zeek is enabled (ADR-0126).
+disable gencore-zeek.service
 disable openvpn.service
 enable gencore-geoip-update.timer
 # Loads the data-plane namespace filter at boot once it exists (ADR-0068).

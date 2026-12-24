@@ -25,6 +25,8 @@ import (
 var Tables = map[string]bool{
 	"flows": true, "session_ends": true, "l2_events": true, "ids_alerts": true, "dns_events": true, "tls_events": true, "http_events": true,
 	"client_identity": true, "capture_index": true, "device_health": true,
+	// The Zeek sensor's logs (IDS-10, ADR-0126).
+	"zeek_conn": true, "zeek_dns": true, "zeek_http": true, "zeek_ssl": true, "zeek_files": true, "zeek_notice": true, "zeek_weird": true,
 }
 
 // Limits (ADR-0020 §4).

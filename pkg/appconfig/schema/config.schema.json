@@ -2698,6 +2698,12 @@
           "minimum": 1,
           "description": "Appliance health metrics (installed: 90)"
         },
+        "zeek_days": {
+          "type": "integer",
+          "maximum": 730,
+          "minimum": 1,
+          "description": "Zeek network sensor logs (installed: 30)"
+        },
         "captures_days": {
           "type": "integer",
           "maximum": 730,
@@ -3095,6 +3101,9 @@
         },
         "l2_guard": {
           "$ref": "#/$defs/L2Guard"
+        },
+        "zeek": {
+          "$ref": "#/$defs/Zeek"
         }
       },
       "additionalProperties": false,
@@ -3899,6 +3908,24 @@
         "public_key",
         "allowed_ips"
       ]
+    },
+    "Zeek": {
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Run the Zeek network sensor on a mirror of the monitored zones (off by default)"
+        },
+        "zones": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 64,
+          "description": "Zones whose traffic Zeek sees; empty = every zone (NAT outside interfaces are never mirrored)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
     },
     "Zone": {
       "properties": {

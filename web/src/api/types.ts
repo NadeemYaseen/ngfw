@@ -543,6 +543,31 @@ export interface AnalyticsL2Event {
   text: string
 }
 
+/** GET /security/zeek: the Zeek network sensor (IDS-10, ADR-0126). */
+export interface ZeekStatus {
+  enabled: boolean
+  zones: string[]
+  /** gencore-zeek.service: active, activating, inactive, failed, not-installed; '' unmanaged. */
+  unit: string
+  interfaces: string[]
+  collecting: boolean
+  records: Record<string, number>
+  errors: Record<string, number>
+  last_record?: string
+  backlog_bytes: number
+}
+
+/** GET /analytics/zeek: one record of a Zeek log. */
+export interface ZeekRecord {
+  ts: number
+  uid: string
+  src: string
+  src_port: number
+  dst: string
+  dst_port: number
+  fields: Record<string, string>
+}
+
 /** GET /analytics/flows: one flow record, one direction over one export interval (UI-06). */
 export interface AnalyticsFlow {
   ts: number

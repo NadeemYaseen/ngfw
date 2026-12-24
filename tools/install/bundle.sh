@@ -23,6 +23,14 @@ cp "$vppdebs"/libvppinfra_*.deb "$vppdebs"/vpp_*.deb "$vppdebs"/vpp-plugin-core_
 cp "$vppdebs"/vpp-drivers_*.deb "$b"/debs/ 2>/dev/null || true
 cp "$repo"/dataplane/out/gencore-*.deb "$b"/debs/
 cp "$repo"/engines/out/gencore-suricata_*.deb "$b"/debs/
+# The optional Zeek sensor (IDS-10, ADR-0126): upstream's package and its licence texts, when
+# engines/zeek/fetch.sh fetched them.
+if ls "$repo"/engines/out/zeek-*-core_*.deb >/dev/null 2>&1; then
+  cp "$repo"/engines/out/zeek-*-core_*.deb "$b"/debs/
+  mkdir -p "$b"/licenses/zeek && cp "$repo"/engines/out/zeek-licenses/* "$b"/licenses/zeek/
+else
+  echo "no Zeek package in engines/out (engines/zeek/fetch.sh): the bundle has no Zeek sensor" >&2
+fi
 
 echo "building the web UI and the agent"
 (cd "$repo/web" && pnpm install --frozen-lockfile >/dev/null && pnpm build >/dev/null)

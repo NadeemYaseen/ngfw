@@ -281,6 +281,9 @@ type State struct {
 	IDS IDSMirror
 	// IPS is inspection through gsteer (ADR-0035): copy (IDS) or inline (IPS) per interface.
 	IPS IPSSteer
+	// Zeek is the Zeek sensor's mirror (IDS-10, ADR-0126): its own TAP and SPAN of the
+	// monitored interfaces into it, independent of the IDS mirror and gsteer.
+	Zeek IDSMirror
 	// IPSPolicy is, per DPI interface and direction, the IPS mode of each entry of the interface
 	// ACL; gdpi marks flows with it for gsteer (per-rule inspection, ADR-0038).
 	IPSPolicy map[AppPolicyKey]IPSPolicy
@@ -394,6 +397,15 @@ const (
 	IDSTag    = TagPrefix + "ids"
 	IDSHostIf = "gc-ids"
 	idsTapID  = 4091
+)
+
+// Zeek sensor mirror (IDS-10, ADR-0126): like the IDS mirror, a TAP whose host end (gc-zeek)
+// sits in the dataplane netns, where Zeek captures it with af-packet, and SPAN of the monitored
+// interfaces into it.
+const (
+	ZeekTag    = TagPrefix + "zeek"
+	ZeekHostIf = "gc-zeek"
+	zeekTapID  = 4086
 )
 
 // IDSMirror is the desired (or read back) IDS mirror.
@@ -581,7 +593,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, Bypass: map[uint8]IPSBypass{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}, V6Dynamic: map[string][]netip.Prefix{},
+		IDS: IDSMirror{Mirror: map[string]bool{}}, Zeek: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, Bypass: map[uint8]IPSBypass{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}, V6Dynamic: map[string][]netip.Prefix{},
 		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}, WAN: newWAN()}
 }
 
@@ -631,6 +643,10 @@ func (s *State) Clone() *State {
 	c.IDS.Enabled = s.IDS.Enabled
 	for k := range s.IDS.Mirror {
 		c.IDS.Mirror[k] = true
+	}
+	c.Zeek.Enabled = s.Zeek.Enabled
+	for k := range s.Zeek.Mirror {
+		c.Zeek.Mirror[k] = true
 	}
 	c.IPS.Enabled, c.IPS.Memif, c.IPS.FailClosed, c.IPS.BusyFailOpen = s.IPS.Enabled, s.IPS.Memif, s.IPS.FailClosed, s.IPS.BusyFailOpen
 	for k, v := range s.IPSPolicy {

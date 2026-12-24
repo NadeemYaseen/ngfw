@@ -84,6 +84,8 @@ type GoVPP struct {
 	hasExport bool
 	idsIdx    interface_types.InterfaceIndex
 	hasIDS    bool
+	zeekIdx   interface_types.InterfaceIndex
+	hasZeek   bool
 	// gsteer TAP pair (ADR-0035): [0] to Suricata, [1] back.
 	ipsIdx   [2]interface_types.InterfaceIndex
 	hasIPS   [2]bool
@@ -229,6 +231,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	}
 	index, names := map[string]interface_types.InterfaceIndex{}, map[interface_types.InterfaceIndex]string{}
 	g.hasExport, g.hasIDS, g.hasIPS, g.ipsMemif, g.hasPPPoE, g.hasPPPoESrv = false, false, [2]bool{}, [2]bool{}, false, false
+	g.hasZeek = false
 	for _, d := range all {
 		if c, ok := parsePPPoETag(d.Tag); ok {
 			g.pppoeIdx, g.hasPPPoE, st.PPPoE = d.SwIfIndex, true, &c
@@ -244,6 +247,10 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		}
 		if d.Tag == IDSTag {
 			g.idsIdx, g.hasIDS = d.SwIfIndex, true
+			continue
+		}
+		if d.Tag == ZeekTag {
+			g.zeekIdx, g.hasZeek = d.SwIfIndex, true
 			continue
 		}
 		if k := slices.Index([]string{IPSTxTag, IPSRxTag}, d.Tag); k >= 0 {
@@ -565,6 +572,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		return nil, err
 	}
 	if err := g.dumpIDS(ctx, st); err != nil {
+		return nil, err
+	}
+	if err := g.dumpZeek(ctx, st); err != nil {
 		return nil, err
 	}
 	if err := g.dumpSteer(ctx, st); err != nil {
@@ -973,6 +983,33 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		}
 		if _, err := gsteer.NewServiceClient(g.conn).GsteerInterfaceSet(ctx, &gsteer.GsteerInterfaceSet{SwIfIndex: sw, Mode: gsteer.GsteerMode(op.Steer)}); err != nil {
 			return fmt.Errorf("gsteer %s %s: %w", op.Interface.Name, op.Steer, err)
+		}
+		return nil
+	case OpAddZeek:
+		return g.addZeek(ctx)
+	case OpDelZeek:
+		if !g.hasZeek {
+			return nil
+		}
+		if _, err := tapv2.NewServiceClient(g.conn).TapDeleteV2(ctx, &tapv2.TapDeleteV2{SwIfIndex: g.zeekIdx}); err != nil {
+			return fmt.Errorf("zeek tap: %w", err)
+		}
+		g.hasZeek = false
+		return nil
+	case OpAddZeekMirror, OpDelZeekMirror:
+		sw, err := g.idx(op.Interface.Name)
+		if err != nil {
+			return err
+		}
+		state := span.SPAN_STATE_API_DISABLED
+		if op.Kind == OpAddZeekMirror {
+			state = span.SPAN_STATE_API_RX_TX
+		}
+		// VPP's SPAN keeps a set of destinations per source, so this adds or removes the Zeek TAP
+		// next to the IDS mirror of the same interface.
+		if _, err := span.NewServiceClient(g.conn).SwInterfaceSpanEnableDisable(ctx, &span.SwInterfaceSpanEnableDisable{
+			SwIfIndexFrom: sw, SwIfIndexTo: g.zeekIdx, State: state}); err != nil {
+			return fmt.Errorf("span %s to Zeek: %w", op.Interface.Name, err)
 		}
 		return nil
 	case OpAddMirror, OpDelMirror:
@@ -2039,6 +2076,22 @@ func (g *GoVPP) addIDS(ctx context.Context) error {
 	return err
 }
 
+// addZeek creates the Zeek sensor's mirror TAP (ADR-0126): no address, no table, admin up; its
+// host end (gc-zeek) in the dataplane netns is what Zeek captures with af-packet.
+func (g *GoVPP) addZeek(ctx context.Context) error {
+	if g.hasZeek {
+		return nil
+	}
+	r, err := tapv2.NewServiceClient(g.conn).TapCreateV3(ctx, &tapv2.TapCreateV3{ID: zeekTapID, UseRandomMac: true, NumRxQueues: 1, NumTxQueues: 1,
+		TxRingSz: 1024, RxRingSz: 256, HostNamespaceSet: true, HostNamespace: g.Netns, HostIfNameSet: true, HostIfName: ZeekHostIf, Tag: ZeekTag})
+	if err != nil {
+		return fmt.Errorf("zeek tap: %w", err)
+	}
+	g.zeekIdx, g.hasZeek = r.SwIfIndex, true
+	_, err = interfaces.NewServiceClient(g.conn).SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: r.SwIfIndex, Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP})
+	return err
+}
+
 // addIPS creates the gsteer TAP pair (no address, no table, admin up; host ends gc-ips0 and
 // gc-ips1 in the dataplane netns, where Suricata runs af-packet in copy-mode ips) and points
 // gsteer's transport at it (ADR-0035). Either TAP left from an earlier attempt is reused.
@@ -2291,6 +2344,28 @@ func (g *GoVPP) dumpIDS(ctx context.Context, st *State) error {
 	for _, d := range ds {
 		if n := g.Name(uint32(d.SwIfIndexFrom)); n != "" && d.SwIfIndexTo == g.idsIdx && d.State != span.SPAN_STATE_API_DISABLED {
 			st.IDS.Mirror[n] = true
+		}
+	}
+	return nil
+}
+
+// dumpZeek reads the Zeek TAP and the interfaces mirrored into it.
+func (g *GoVPP) dumpZeek(ctx context.Context, st *State) error {
+	st.Zeek.Enabled = g.hasZeek
+	if !g.hasZeek {
+		return nil
+	}
+	s, err := span.NewServiceClient(g.conn).SwInterfaceSpanDump(ctx, &span.SwInterfaceSpanDump{})
+	if err != nil {
+		return err
+	}
+	ds, err := collect(s.Recv)
+	if err != nil {
+		return fmt.Errorf("sw_interface_span_dump: %w", err)
+	}
+	for _, d := range ds {
+		if n := g.Name(uint32(d.SwIfIndexFrom)); n != "" && d.SwIfIndexTo == g.zeekIdx && d.State != span.SPAN_STATE_API_DISABLED {
+			st.Zeek.Mirror[n] = true
 		}
 	}
 	return nil

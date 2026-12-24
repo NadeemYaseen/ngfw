@@ -348,6 +348,26 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del mirror %s: not mirrored", i.Name)
 		}
 		delete(st.IDS.Mirror, i.Name)
+	case OpAddZeek:
+		if st.Zeek.Enabled {
+			return fmt.Errorf("zeek tap exists")
+		}
+		st.Zeek.Enabled = true
+	case OpDelZeek:
+		if len(st.Zeek.Mirror) > 0 {
+			return fmt.Errorf("zeek tap still mirrored into")
+		}
+		st.Zeek = IDSMirror{Mirror: map[string]bool{}}
+	case OpAddZeekMirror:
+		if !exists || st.Zeek.Mirror[i.Name] || !st.Zeek.Enabled {
+			return fmt.Errorf("add zeek mirror %s: missing interface, zeek tap or duplicate", i.Name)
+		}
+		st.Zeek.Mirror[i.Name] = true
+	case OpDelZeekMirror:
+		if !st.Zeek.Mirror[i.Name] {
+			return fmt.Errorf("del zeek mirror %s: not mirrored", i.Name)
+		}
+		delete(st.Zeek.Mirror, i.Name)
 	case OpAddIPS:
 		if st.NoSteer || st.IPS.Enabled {
 			return fmt.Errorf("add ips: no gsteer, or the tap pair exists")
@@ -716,6 +736,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		if st.IDS.Mirror[i.Name] {
 			return fmt.Errorf("interface %s is still mirrored to the IDS", i.Name)
+		}
+		if st.Zeek.Mirror[i.Name] {
+			return fmt.Errorf("interface %s is still mirrored to Zeek", i.Name)
 		}
 		if st.URPF[i.Name] != "" {
 			return fmt.Errorf("interface %s still has uRPF", i.Name)

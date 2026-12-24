@@ -274,6 +274,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	}
 	compileDPI(cfg, st)
 	compileIDS(cfg, st)
+	compileZeek(cfg, st)
 	compileIPSPolicy(cfg, st)
 	compileDenyLog(cfg, st)
 	var logins map[netip.Addr]string
@@ -338,6 +339,26 @@ func compileIDS(cfg *appconfig.Config, st *State) {
 	st.IPS.Enabled = len(st.IPS.Steer) > 0
 	st.IPS.FailClosed = st.IPS.Enabled && cfg.Security.IPSFailClosed
 	st.IPS.BusyFailOpen = st.IPS.Enabled && cfg.Security.IPSFailOpenBusy
+}
+
+// compileZeek selects the interfaces mirrored to the Zeek sensor (IDS-10, ADR-0126): those of
+// security.zeek.zones, or of every zone when none are listed. NAT outside interfaces and bridge
+// members are left out, as for the IDS mirror, so Zeek sees each connection once with inside
+// addresses.
+func compileZeek(cfg *appconfig.Config, st *State) {
+	z := cfg.Security.Zeek
+	if !z.Enabled {
+		return
+	}
+	for n, i := range st.Interfaces {
+		if st.NAT.Outputs[n] || i.l2() || st.Zones[n] == "" {
+			continue
+		}
+		if len(z.Zones) == 0 || slices.Contains(z.Zones, st.Zones[n]) {
+			st.Zeek.Mirror[n] = true
+		}
+	}
+	st.Zeek.Enabled = len(st.Zeek.Mirror) > 0
 }
 
 // lowerInspection fits the inspection to the data plane: gsteer if VPP has it, else the SPAN

@@ -31,6 +31,7 @@ import { formatNumber, t } from '../../i18n'
 import { useCanEdit } from '../network/shared'
 import { errorMessage } from '../system/util'
 import { SuppressDialog } from './Suppress'
+import { ZeekView } from './Zeek'
 import { endpoint, formatDateTimeMs, useFilters, WindowSelect } from './common'
 
 const SEVERITIES = [
@@ -41,6 +42,34 @@ const SEVERITIES = [
 ]
 
 export function Threats() {
+  const f = useFilters({ view: 'alerts' })
+  const view = f.get('view')
+  const tab = (v: string, label: string) => (
+    <a
+      href={`?view=${v}`}
+      className={view === v ? 'is-active' : undefined}
+      onClick={(e) => {
+        e.preventDefault()
+        // Each view keeps its own filters; switching starts from its defaults.
+        f.set({ view: v, window: '', severity: '', ip: '', q: '', log: '', port: '', uid: '' })
+      }}
+    >
+      {label}
+    </a>
+  )
+  return (
+    <>
+      <PageHeader title={t('nav.threats')} subtitle={t('threats.subtitle')} />
+      <nav className="gc-subnav" aria-label={t('threats.views')}>
+        {tab('alerts', t('threats.view.alerts'))}
+        {tab('zeek', t('threats.view.zeek'))}
+      </nav>
+      {view === 'zeek' ? <ZeekView /> : <ThreatAlerts />}
+    </>
+  )
+}
+
+function ThreatAlerts() {
   const f = useFilters({ window: '24h' })
   const [before, setBefore] = useState<number | undefined>()
   const [detail, setDetail] = useState<AnalyticsAlertDetail | null>(null)
@@ -104,7 +133,6 @@ export function Threats() {
   ]
   return (
     <>
-      <PageHeader title={t('nav.threats')} subtitle={t('threats.subtitle')} />
       <Card>
         <div className="gc-form__row">
           <WindowSelect value={f.get('window')} onChange={(v) => reset({ window: v })} />

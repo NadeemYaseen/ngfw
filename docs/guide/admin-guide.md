@@ -1751,6 +1751,60 @@ Good to know:
   with dynamic ARP inspection close that gap.
 - Broadcast is counted on the LAN-side ports, not on the Internet side.
 
+### 8.6 Network logs: the Zeek sensor
+
+Suricata looks for known attacks. Zeek, an optional second sensor, keeps a record of what
+happened on the network instead: every connection, DNS query, HTTP request, TLS handshake and
+file transfer, plus its own notices and protocol oddities ("weirds"). You use these records to
+investigate an alert or a suspicious client after the fact. Zeek only watches; it never blocks.
+
+The sensor is **off** by default. To turn it on:
+
+1. **Threats › Network logs (Zeek)**, in the **Zeek network sensor** box.
+2. Tick **Run the Zeek sensor**.
+3. Under **Monitored zones**, tick the zones to watch. Leave them all unticked to watch every
+   zone.
+4. **Save to candidate**, then commit.
+
+The data plane then sends Zeek a copy of the traffic of those zones' interfaces. If Suricata
+inspects the same interfaces in Detect mode, both get their own copy. Interfaces that do
+outbound NAT (the Internet side) are never copied, so each connection is seen once, with the
+client's real address.
+
+The status line shows the state of the sensor: *active* when it runs, which interfaces it
+watches, and how many records were stored since the agent started. *not-installed* means this
+bundle was built without the Zeek package. The **zeek** check on **System › Health** turns red
+when the sensor should run and does not.
+
+Below the box, pick a **Log**:
+
+| Log | Holds |
+| --- | --- |
+| Connections | every connection: protocol, service, state, duration, bytes and packets |
+| DNS | queries and answers |
+| HTTP | method, host, URI, status and user agent |
+| TLS | version, server name, certificate validation |
+| Files | files seen in HTTP, mail and other protocols, with their type and hashes |
+| Notices | what Zeek's own detection scripts flag, such as a self-signed certificate |
+| Weirds | protocol violations and oddities, for example a malformed DNS packet |
+
+Filter by time window, address, port or text (a query, host, URI, server name, note or hash).
+Every record of one connection carries the same **Connection** ID. Click it to see all of that
+connection's records across the logs. Click a record's time for all its fields.
+
+Good to know:
+
+- Zeek runs as an unprivileged, sandboxed service with at most 1 GB of memory and a low CPU
+  priority. On a busy link it may miss packets before the firewall does; the firewall itself is
+  not slowed down. How much traffic it keeps up with on your hardware is not yet measured
+  (unverified).
+- Records reach the history within about two minutes: Zeek writes a file a minute and the
+  appliance reads it in.
+- If the history database is unavailable, Zeek's files wait on disk, up to 512 MB, and are read
+  in later. Beyond that the oldest are dropped.
+- Zeek's records are kept 30 days by default (section 9.7, *Zeek network logs*).
+- Your own Zeek scripts and a cluster of Zeek workers are not supported.
+
 ## 9. Tracking connections
 
 The connection history is filled from the data plane's flow records. A connection appears in the
@@ -1989,6 +2043,7 @@ Notes:
 | Hourly client traffic | 730 days | upload and download per client and application |
 | Usage summaries | 730 days | usage and sites per hour; reports and yearly views read these |
 | Appliance health | 90 days | CPU, memory, disk, data plane |
+| Zeek network logs | 30 days | the Zeek sensor's records (section 8.6) |
 
 The page shows what each data set holds now and since when. As you type, it shows the size the
 new retention will reach, estimated from what is held. It refuses a change the free disk

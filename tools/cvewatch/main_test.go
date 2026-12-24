@@ -156,7 +156,7 @@ func TestRun(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &client{api: srv.URL, http: srv.Client()}
-	pins := map[string]string{"VPP_TAG": "v26.10", "DPDK_VERSION": "25.11", "NDPI_TAG": "5.0", "SURICATA_TAG": "suricata-8.0.8", "CLICKHOUSE_VERSION": "25.8.33.6"}
+	pins := map[string]string{"VPP_TAG": "v26.10", "DPDK_VERSION": "25.11", "NDPI_TAG": "5.0", "SURICATA_TAG": "suricata-8.0.8", "CLICKHOUSE_VERSION": "25.8.33.6", "ZEEK_VERSION": "9.0.2"}
 	exc := exceptionSet{active: map[string]exception{}, expired: map[string]exception{}}
 	var out bytes.Buffer
 	failed, err := run(context.Background(), &out, c, pins, exc, severityRank["HIGH"])

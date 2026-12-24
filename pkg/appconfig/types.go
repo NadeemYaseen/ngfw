@@ -1042,6 +1042,18 @@ type Security struct {
 	Suppressions []Suppression `json:"suppressions,omitempty" jsonschema:"maxItems=2000"`
 	// L2Guard watches the LAN for ARP spoofing, address conflicts and loops (FW-14, ADR-0103).
 	L2Guard L2Guard `json:"l2_guard,omitzero"`
+	// Zeek is the optional network sensor on the VPP mirror (IDS-10, ADR-0126): protocol logs
+	// (connections, DNS, HTTP, TLS, files, notices, weirds) in the analytics store. Off by default.
+	Zeek Zeek `json:"zeek,omitzero"`
+}
+
+// Zeek configures the optional Zeek sensor (IDS-10, ADR-0126). The data plane mirrors the
+// monitored zones' interfaces (NAT outside interfaces excepted) into Zeek's own capture
+// interface; Zeek's logs go to ClickHouse.
+type Zeek struct {
+	Enabled bool `json:"enabled,omitempty" jsonschema:"description=Run the Zeek network sensor on a mirror of the monitored zones (off by default)"`
+	// Zones are the zones whose interfaces are mirrored to Zeek; empty: every zone.
+	Zones []string `json:"zones,omitempty" jsonschema:"maxItems=64,description=Zones whose traffic Zeek sees; empty = every zone (NAT outside interfaces are never mirrored)"`
 }
 
 // Suppression silences one IDS signature (ADR-0105): no alert, so no alert-driven block either.
@@ -1391,5 +1403,6 @@ type Retention struct {
 	TrafficDays  int `json:"traffic_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Hourly client traffic history (installed: 730)"`
 	SummaryDays  int `json:"summary_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Hourly usage and site summaries that reports and long periods read (installed: 730)"`
 	HealthDays   int `json:"health_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Appliance health metrics (installed: 90)"`
+	ZeekDays     int `json:"zeek_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Zeek network sensor logs (installed: 30)"`
 	CapturesDays int `json:"captures_days,omitempty" jsonschema:"minimum=1,maximum=730,default=7,description=Packet captures on disk"`
 }

@@ -7591,7 +7591,14 @@
                 "ids_alerts",
                 "l2_events",
                 "session_ends",
-                "tls_events"
+                "tls_events",
+                "zeek_conn",
+                "zeek_dns",
+                "zeek_files",
+                "zeek_http",
+                "zeek_notice",
+                "zeek_ssl",
+                "zeek_weird"
               ],
               "type": "string"
             }
