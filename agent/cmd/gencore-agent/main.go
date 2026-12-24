@@ -69,6 +69,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/radv"
 	"github.com/gencore/ngfw/agent/internal/render"
+	"github.com/gencore/ngfw/agent/internal/retention"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/rules"
 	"github.com/gencore/ngfw/agent/internal/secrets"
@@ -358,17 +359,37 @@ func run(args []string, stdout, stderr *os.File) int {
 		_ = ruleMgr.Apply(ctx, runningCfg, nil)
 		go ruleMgr.Run(ctx)
 	}
+	ret := retentionFor(cfg, log)
+	applyRetention := func(c *appconfig.Config) {
+		if ret == nil || c == nil {
+			return
+		}
+		// ClickHouse may still be starting: retried on the next commit and every hour.
+		actx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		if err := ret.Apply(actx, c.Telemetry.Retention); err != nil {
+			log.Warn("analytics retention not applied", "err", err)
+		}
+	}
 	go func() {
 		sub := bus.Subscribe(16)
 		defer sub.Close()
+		hourly := time.NewTicker(time.Hour)
+		defer hourly.Stop()
+		c, _ := store.Running()
+		applyRetention(c)
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-hourly.C:
+				c, _ := store.Running()
+				applyRetention(c)
 			case ev := <-sub.C():
 				if ev.Type == string(configstore.EventCommitted) || ev.Type == string(configstore.EventReset) {
 					c, _ := store.Running()
 					fwd.Configure(c.System.Hostname, c.System.Logging.Remote)
+					applyRetention(c)
 				}
 			}
 		}
@@ -642,6 +663,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		LiveRates:       live,
 		LiveApps:        liveApps,
 		Analytics:       analyticsClient(cfg, log),
+		Retention:       retentionSource(cfg, log),
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
 		OS:              osAPI,
@@ -1966,25 +1988,50 @@ func deviceIDOrEmpty(dataDir string) string {
 	return id
 }
 
+// clickhouseCredentials returns the local analytics store's password (ok=false: no local store).
+func clickhouseCredentials(cfg agentcfg.Config, log *slog.Logger) (string, bool) {
+	if cfg.Telemetry.Disabled || cfg.Telemetry.ViaCentral {
+		return "", false
+	}
+	if cfg.Telemetry.PasswordFile == "" {
+		return "", true
+	}
+	b, err := os.ReadFile(cfg.Telemetry.PasswordFile)
+	if err != nil {
+		log.Warn("analytics disabled: cannot read password file", "err", err)
+		return "", false
+	}
+	return strings.TrimRight(string(b), "\r\n"), true
+}
+
+// retentionSource is retentionFor as the API's interface (a nil manager is a nil interface).
+func retentionSource(cfg agentcfg.Config, log *slog.Logger) api.RetentionSource {
+	if m := retentionFor(cfg, log); m != nil {
+		return m
+	}
+	return nil
+}
+
+// retentionFor manages the local analytics store's retention (TEL-15; nil without one).
+func retentionFor(cfg agentcfg.Config, log *slog.Logger) *retention.Manager {
+	pw, ok := clickhouseCredentials(cfg, log)
+	if !ok || cfg.Telemetry.ClickHouseURL == "" {
+		return nil
+	}
+	return retention.New(retention.Config{URL: cfg.Telemetry.ClickHouseURL, Database: cfg.Telemetry.Database, Username: cfg.Telemetry.Username, Password: pw})
+}
+
 // analyticsClient builds the dashboard query client from the telemetry settings (nil when
 // telemetry is disabled or misconfigured; the API then answers 503).
 func analyticsClient(cfg agentcfg.Config, log *slog.Logger) api.AnalyticsSource {
-	if cfg.Telemetry.Disabled || cfg.Telemetry.ViaCentral {
+	password, ok := clickhouseCredentials(cfg, log)
+	if !ok {
 		return nil // gateway-fed appliances have no local analytics store (ADR-0020 §5)
 	}
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		log.Warn("analytics disabled: no device id", "err", err)
 		return nil
-	}
-	password := ""
-	if cfg.Telemetry.PasswordFile != "" {
-		b, err := os.ReadFile(cfg.Telemetry.PasswordFile)
-		if err != nil {
-			log.Warn("analytics disabled: cannot read password file", "err", err)
-			return nil
-		}
-		password = strings.TrimRight(string(b), "\r\n")
 	}
 	c, err := analytics.New(analytics.Config{URL: cfg.Telemetry.ClickHouseURL, Database: cfg.Telemetry.Database, Username: cfg.Telemetry.Username, Password: password, DeviceID: id})
 	if err != nil {

@@ -8,6 +8,8 @@ import (
 
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/livestats"
+	"github.com/gencore/ngfw/agent/internal/retention"
+	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
 type fakeAnalytics struct {
@@ -281,5 +283,26 @@ func TestAppsLiveEndpoint(t *testing.T) {
 	env.srv.opts.LiveApps = fakeLiveApps{}
 	if p := decode[livestats.AppsLive](t, aud.expect(http.MethodGet, "/api/v1/firewall/applications/live", nil, 200)); !p.Available || p.Applications[0].Name != "YouTube" {
 		t.Fatalf("live = %+v", p)
+	}
+}
+
+type fakeRetention struct{ got appconfig.Retention }
+
+func (f *fakeRetention) Status(_ context.Context, r appconfig.Retention) (retention.Status, error) {
+	f.got = r
+	return retention.Status{Datasets: []retention.DatasetStatus{{ID: "flows", ConfiguredDays: r.FlowsDays, EffectiveDays: 30}}, DiskFree: 1}, nil
+}
+
+func TestRetentionEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/retention", nil, 503); errCode(t, body) != "analytics.unavailable" {
+		t.Fatalf("no store: %s", body)
+	}
+	fr := &fakeRetention{}
+	env.srv.opts.Retention = fr
+	st := decode[retention.Status](t, aud.expect(http.MethodGet, "/api/v1/analytics/retention", nil, 200))
+	if len(st.Datasets) != 1 || st.Datasets[0].EffectiveDays != 30 {
+		t.Fatalf("status = %+v", st)
 	}
 }

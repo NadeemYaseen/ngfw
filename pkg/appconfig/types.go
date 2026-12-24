@@ -1101,9 +1101,21 @@ type Central struct {
 	Enrolled bool   `json:"enrolled,omitempty" jsonschema:"description=Set by the agent after enrollment"`
 }
 
-// Retention sets local ClickHouse retention.
+// MaxRetentionDays bounds every data set's retention (two years).
+const MaxRetentionDays = 730
+
+// Retention sets how many days the appliance keeps each data set (TEL-15, ADR-0110). A data
+// set left out (0) keeps the retention it was installed with; the agent never shortens what an
+// operator did not set.
 type Retention struct {
-	FlowsDays    int `json:"flows_days,omitempty" jsonschema:"minimum=1,maximum=3650,default=30"`
-	AlertsDays   int `json:"alerts_days,omitempty" jsonschema:"minimum=1,maximum=3650,default=90"`
-	CapturesDays int `json:"captures_days,omitempty" jsonschema:"minimum=1,maximum=3650,default=7"`
+	FlowsDays    int `json:"flows_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Flow records and session ends (installed: 30)"`
+	SessionsDays int `json:"sessions_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Correlated sessions (installed: 90)"`
+	WebDays      int `json:"web_days,omitempty" jsonschema:"minimum=1,maximum=730,description=DNS\\, TLS and HTTP events (installed: 30)"`
+	AlertsDays   int `json:"alerts_days,omitempty" jsonschema:"minimum=1,maximum=730,description=IDS and L2 alerts (installed: 180)"`
+	NATDays      int `json:"nat_days,omitempty" jsonschema:"minimum=1,maximum=730,description=NAT log (installed: 180)"`
+	StatsDays    int `json:"stats_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Per-minute client\\, application and user statistics (installed: 365)"`
+	TrafficDays  int `json:"traffic_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Hourly client traffic history (installed: 730)"`
+	DailyDays    int `json:"daily_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Daily usage and site summaries that reports and long periods read (installed: 730)"`
+	HealthDays   int `json:"health_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Appliance health metrics (installed: 90)"`
+	CapturesDays int `json:"captures_days,omitempty" jsonschema:"minimum=1,maximum=730,default=7,description=Packet captures on disk"`
 }

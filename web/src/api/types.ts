@@ -1042,3 +1042,22 @@ export interface OSStatus {
   error?: string
   last_update?: OSUpdateOutcome
 }
+
+/** GET /analytics/retention (TEL-15, ADR-0110). */
+export interface RetentionDataset {
+  id: string
+  /** The configuration's value; 0 = as installed. */
+  configured_days: number
+  effective_days: number
+  bytes: number
+  rows: number
+  oldest?: string
+  bytes_per_day: number
+}
+
+export interface RetentionStatus {
+  datasets: RetentionDataset[]
+  disk_free: number
+  disk_total: number
+  last_error?: string
+}

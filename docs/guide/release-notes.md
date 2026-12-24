@@ -211,6 +211,11 @@ Built on master after the next release's content was frozen; it ships once it is
   raises an alert when a host poisons its ARP cache, claims the gateway's address, uses an
   address leased to another device, or when a loop floods a port or makes a bridge's MACs flap.
   Critical ones can be mailed (notification event *ARP spoofing…*). Settings: Policy › Profiles.
+- **Data retention per data set** (System › Data retention; guide 9.7): keep flows, sessions,
+  web activity, alerts, the NAT log, statistics and summaries each for their own number of
+  days, up to two years. The page shows what each holds and estimates the disk a change needs
+  before you save it. Daily usage and site summaries are kept two years by default for reports
+  and long periods.
 - **Fixed:** the data plane's error counters in the metrics (`gencore_vpp_errors_total`) stayed
   at their first value until the agent restarted.
 

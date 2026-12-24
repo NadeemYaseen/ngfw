@@ -360,6 +360,12 @@ the rest need the lab appliance after the re-soak.
   sharded by device and replicated; tested on a 2x2 cluster (`tools/ch-cluster`).
 - **CEN-03:** Central › Sign-in providers (OIDC/SAML admin pages); passwordless passkeys
   (ADR-0108); SAML single logout (ADR-0109).
+- **TEL-15 retention (ADR-0110):**
+  - per-data-set retention in `telemetry.retention`, applied by the agent as ClickHouse TTLs
+    (unset data sets keep theirs);
+  - `GET /api/v1/analytics/retention` with sizes, age and a bytes-per-day estimate;
+  - System › Data retention, with the disk check;
+  - daily summaries `usage_1d` and `sites_1d` (migration 010) for reports and long periods.
 - **Next:** DPI-09 lab check with real sites; FW-14 lab run with arpspoof; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

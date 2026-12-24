@@ -77,6 +77,8 @@ type Options struct {
 	LiveClients LiveClientsSource
 	// Analytics answers dashboard queries from ClickHouse (nil = 503).
 	Analytics AnalyticsSource
+	// Retention reports the analytics store's data sets, sizes and disk (TEL-15; nil = 503).
+	Retention RetentionSource
 	// DeviceID identifies the appliance in support bundles.
 	DeviceID string
 	// NoticesFile is the bundle's third-party notices (DOC-02); default

@@ -2216,9 +2216,11 @@ func (v *validator) telemetry() {
 	if t.Central.Enrolled && t.Central.URL == "" {
 		v.err(ptr("telemetry", "central", "enrolled"), "tel.central_enrolled", "enrolled requires a central url")
 	}
-	for name, d := range map[string]int{"flows_days": t.Retention.FlowsDays, "alerts_days": t.Retention.AlertsDays, "captures_days": t.Retention.CapturesDays} {
-		if d != 0 && (d < 1 || d > 3650) {
-			v.err(ptr("telemetry", "retention", name), "tel.retention", "%s out of range 1..3650", name)
+	r := t.Retention
+	for name, d := range map[string]int{"flows_days": r.FlowsDays, "sessions_days": r.SessionsDays, "web_days": r.WebDays, "alerts_days": r.AlertsDays,
+		"nat_days": r.NATDays, "stats_days": r.StatsDays, "traffic_days": r.TrafficDays, "daily_days": r.DailyDays, "health_days": r.HealthDays, "captures_days": r.CapturesDays} {
+		if d != 0 && (d < 1 || d > MaxRetentionDays) {
+			v.err(ptr("telemetry", "retention", name), "tel.retention", "%s out of range 1..%d (two years)", name, MaxRetentionDays)
 		}
 	}
 }

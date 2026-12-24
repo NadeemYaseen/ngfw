@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -13,7 +14,9 @@ import (
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/livestats"
+	"github.com/gencore/ngfw/agent/internal/retention"
 	"github.com/gencore/ngfw/agent/internal/version"
+	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
 // HealthResponse mirrors /readyz on the operational port for authenticated API clients.
@@ -480,4 +483,24 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request, _ *Princi
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(doc)
 	return responded, nil
+}
+
+// RetentionSource reports the analytics store's retention (agent/internal/retention).
+type RetentionSource interface {
+	Status(ctx context.Context, r appconfig.Retention) (retention.Status, error)
+}
+
+func (s *Server) handleRetention(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.Retention == nil {
+		return nil, errf(http.StatusServiceUnavailable, "analytics.unavailable", "this appliance has no local analytics store")
+	}
+	var want appconfig.Retention
+	if cfg, _ := s.opts.Store.Running(); cfg != nil {
+		want = cfg.Telemetry.Retention
+	}
+	st, err := s.opts.Retention.Status(r.Context(), want)
+	if err != nil {
+		return nil, errf(http.StatusBadGateway, "analytics.query_failed", "%v", err)
+	}
+	return st, nil
 }

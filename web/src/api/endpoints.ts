@@ -12,6 +12,7 @@ import type {
   AnalyticsFlow,
   AnalyticsL2Event,
   AnalyticsSignature,
+  RetentionStatus,
   AnalyticsUser,
   AnalyticsUserDetail,
   AuditPage,
@@ -228,6 +229,7 @@ export const analytics = {
     api<{ sessions: AnalyticsSession[]; next_before?: number }>(`${base}/analytics/sessions`, {
       query: q,
     }),
+  retention: () => api<RetentionStatus>(`${base}/analytics/retention`),
   signatures: (window: string) =>
     api<{ signatures: AnalyticsSignature[] }>(`${base}/analytics/signatures`, {
       query: { window },

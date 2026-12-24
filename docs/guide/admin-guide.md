@@ -1764,19 +1764,36 @@ Notes:
 
 ### 9.7 Retention
 
-Connection records are kept for the days set at installation:
+**System › Data retention** sets how long each kind of record is kept, up to two years:
 
-- `FLOW_RETENTION_DAYS` for flow records (default 30);
-- `SESSION_RETENTION_DAYS` for sessions (default 90);
-- `NAT_RETENTION_DAYS` for the NAT log (default 180). Set it to what local law requires of you;
-  ask your legal advisor.
+| Data set | Installed | Holds |
+| --- | --- | --- |
+| Flow records | 30 days | each connection's record, and session ends |
+| Sessions | 90 days | correlated sessions |
+| Web activity | 30 days | DNS queries, TLS handshakes, HTTP requests |
+| Alerts | 180 days | IDS/IPS and layer-2 alerts |
+| NAT log | 180 days | address translations |
+| Per-minute statistics | 365 days | traffic by client, application and user, per minute |
+| Hourly client traffic | 730 days | upload and download per client and application |
+| Daily summaries | 730 days | usage and sites per day; reports and yearly views read these |
+| Appliance health | 90 days | CPU, memory, disk, data plane |
 
-Alerts are kept 180 days, DNS, TLS and HTTP details 30 days, captured packets 7 days (or less
-when they reach their disk share, section 8.4). To change the retention, edit `install.conf` and
-run the installer again (section 10.5). Older records are deleted automatically, a day at a time.
+The page shows what each data set holds now and since when. As you type, it shows the size the
+new retention will reach, estimated from what is held. It refuses a change the free disk
+cannot hold, and warns when a shorter retention will delete records.
+
+Leave a field empty to keep the installed value. The installer's `FLOW_RETENTION_DAYS`,
+`SESSION_RETENTION_DAYS` and `NAT_RETENTION_DAYS` set the installed values for flows, sessions
+and the NAT log.
+
+Set the NAT log to what local law requires of you; ask your legal advisor.
+
+A change takes effect when it is committed: records older than a shortened retention are
+deleted at once, a day at a time. Captured packets have their own setting (section 8.4).
 
 Disk use depends on the traffic. As a rough guide, 100 clients produce a few hundred megabytes
-of history per day (unverified; check **System › Overview** and `df -h` after the first week).
+of history per day (unverified). After the first week the page's estimates are based on your
+own traffic.
 
 ## 10. Day-to-day operation
 

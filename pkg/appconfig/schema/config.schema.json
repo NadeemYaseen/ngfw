@@ -2365,20 +2365,63 @@
       "properties": {
         "flows_days": {
           "type": "integer",
-          "maximum": 3650,
+          "maximum": 730,
           "minimum": 1,
-          "default": 30
+          "description": "Flow records and session ends (installed: 30)"
+        },
+        "sessions_days": {
+          "type": "integer",
+          "maximum": 730,
+          "minimum": 1,
+          "description": "Correlated sessions (installed: 90)"
+        },
+        "web_days": {
+          "type": "integer",
+          "maximum": 730,
+          "minimum": 1,
+          "description": "DNS, TLS and HTTP events (installed: 30)"
         },
         "alerts_days": {
           "type": "integer",
-          "maximum": 3650,
+          "maximum": 730,
           "minimum": 1,
-          "default": 90
+          "description": "IDS and L2 alerts (installed: 180)"
+        },
+        "nat_days": {
+          "type": "integer",
+          "maximum": 730,
+          "minimum": 1,
+          "description": "NAT log (installed: 180)"
+        },
+        "stats_days": {
+          "type": "integer",
+          "maximum": 730,
+          "minimum": 1,
+          "description": "Per-minute client, application and user statistics (installed: 365)"
+        },
+        "traffic_days": {
+          "type": "integer",
+          "maximum": 730,
+          "minimum": 1,
+          "description": "Hourly client traffic history (installed: 730)"
+        },
+        "daily_days": {
+          "type": "integer",
+          "maximum": 730,
+          "minimum": 1,
+          "description": "Daily usage and site summaries that reports and long periods read (installed: 730)"
+        },
+        "health_days": {
+          "type": "integer",
+          "maximum": 730,
+          "minimum": 1,
+          "description": "Appliance health metrics (installed: 90)"
         },
         "captures_days": {
           "type": "integer",
-          "maximum": 3650,
+          "maximum": 730,
           "minimum": 1,
+          "description": "Packet captures on disk",
           "default": 7
         }
       },

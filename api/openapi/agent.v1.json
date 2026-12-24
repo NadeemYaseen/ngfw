@@ -940,6 +940,44 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/analytics/retention": {
+      "get": {
+        "operationId": "analytics.retention",
+        "summary": "Retention, size and age of each analytics data set, and the disk",
+        "description": "For each data set: the configured and effective days, bytes on disk, rows, oldest record and the average bytes per day held, from which the disk another retention needs is estimated (ADR-0110). Change retention with telemetry.retention.",
+        "tags": [
+          "analytics"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    },
     "/api/v1/analytics/sessions": {
       "get": {
         "operationId": "analytics.sessions",
@@ -8603,6 +8641,35 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "DatasetStatus": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "configured_days": {
+            "type": "integer"
+          },
+          "effective_days": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer",
+            "description": "Compressed bytes on disk"
+          },
+          "rows": {
+            "type": "integer"
+          },
+          "oldest": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bytes_per_day": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Defaults": {
         "properties": {
           "inter_zone_action": {
@@ -12144,21 +12211,80 @@
         "properties": {
           "flows_days": {
             "type": "integer",
-            "maximum": 3650,
+            "maximum": 730,
             "minimum": 1,
-            "default": 30
+            "description": "Flow records and session ends (installed: 30)"
+          },
+          "sessions_days": {
+            "type": "integer",
+            "maximum": 730,
+            "minimum": 1,
+            "description": "Correlated sessions (installed: 90)"
+          },
+          "web_days": {
+            "type": "integer"
           },
           "alerts_days": {
             "type": "integer",
-            "maximum": 3650,
+            "maximum": 730,
             "minimum": 1,
-            "default": 90
+            "description": "IDS and L2 alerts (installed: 180)"
+          },
+          "nat_days": {
+            "type": "integer",
+            "maximum": 730,
+            "minimum": 1,
+            "description": "NAT log (installed: 180)"
+          },
+          "stats_days": {
+            "type": "integer"
+          },
+          "traffic_days": {
+            "type": "integer",
+            "maximum": 730,
+            "minimum": 1,
+            "description": "Hourly client traffic history (installed: 730)"
+          },
+          "daily_days": {
+            "type": "integer",
+            "maximum": 730,
+            "minimum": 1,
+            "description": "Daily usage and site summaries that reports and long periods read (installed: 730)"
+          },
+          "health_days": {
+            "type": "integer",
+            "maximum": 730,
+            "minimum": 1,
+            "description": "Appliance health metrics (installed: 90)"
           },
           "captures_days": {
             "type": "integer",
-            "maximum": 3650,
+            "maximum": 730,
             "minimum": 1,
+            "description": "Packet captures on disk",
             "default": 7
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RetentionStatus": {
+        "properties": {
+          "datasets": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetStatus"
+            },
+            "type": "array"
+          },
+          "disk_free": {
+            "type": "integer",
+            "description": "Free bytes on ClickHouse's disk"
+          },
+          "disk_total": {
+            "type": "integer"
+          },
+          "last_error": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

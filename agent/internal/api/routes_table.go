@@ -9,6 +9,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/osslot"
+	"github.com/gencore/ngfw/agent/internal/retention"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/updater"
@@ -462,6 +463,10 @@ func (s *Server) routeTable() []Route {
 				{Name: "limit", In: "query", Description: "Maximum rows (default 100, max 1000)", Schema: map[string]any{"type": "integer"}},
 			},
 			Response: NATLogPage{}, Handler: s.handleNATLog},
+		{Method: http.MethodGet, Path: "/api/v1/analytics/retention", OperationID: "analytics.retention", Tag: "analytics", Permission: PermSystemRead,
+			Summary:     "Retention, size and age of each analytics data set, and the disk",
+			Description: "For each data set: the configured and effective days, bytes on disk, rows, oldest record and the average bytes per day held, from which the disk another retention needs is estimated (ADR-0110). Change retention with telemetry.retention.",
+			Response:    retention.Status{}, Handler: s.handleRetention},
 		{Method: http.MethodGet, Path: "/api/v1/analytics/signatures", OperationID: "analytics.signatures", Tag: "analytics", Permission: PermAnalyticsRead,
 			Summary:     "IDS signatures by alert count, for rule tuning",
 			Description: "The window's signatures, most alerts first, with the number of sources and destinations, the busiest of each, and how many alerts were blocked (ADR-0105). Suppress a noisy one with security.suppressions.",

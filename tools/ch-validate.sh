@@ -39,4 +39,17 @@ docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/006_cl
 docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/006_client_traffic_1h.sql
 got=$(docker exec $name clickhouse-client -q "SELECT sum(bytes_down) FROM gencore.client_traffic_1h WHERE client_addr = toIPv6('192.168.1.11')")
 [ "$got" = 7000 ] || { echo "client_traffic_1h backfill: got '$got', want 7000 once"; exit 1; }
+# Daily rollups (010): the client's zone and both directions; a second run adds nothing; the
+# backfill brings in the 2-day-old flow; sites by registrable domain and web category.
+docker exec $name clickhouse-client -n -q "
+INSERT INTO gencore.flows (ts, flow_start, flow_end, device_id, in_zone, out_zone, direction, ip_version, proto, src_addr, dst_addr, src_port, dst_port, packets, bytes, verdict, app, sni, web_categories, exporter)
+VALUES (now64(3), now64(3), now64(3), 'dev-1', 'wan', 'guest', 'rev', 4, 6, toIPv6('8.8.8.8'), toIPv6('10.9.0.5'), 443, 51000, 8, 3000, 'allow', 'TLS.YouTube', 'www.youtube.com', ['streaming','video'], 'vpp'),
+       (now64(3), now64(3), now64(3), 'dev-1', 'guest', 'wan', 'fwd', 4, 6, toIPv6('10.9.0.5'), toIPv6('8.8.8.8'), 51001, 443, 1, 60, 'deny', 'TLS.YouTube', 'm.youtube.com', [], 'vpp');"
+docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/010_daily_rollups.sql
+got=$(docker exec $name clickhouse-client -q "SELECT zone, sum(bytes_up), sum(bytes_down), sum(flows), sum(denied) FROM gencore.usage_1d WHERE client_addr = toIPv6('10.9.0.5') GROUP BY zone")
+[ "$got" = "$(printf 'guest\t60\t3000\t2\t1')" ] || { echo "usage_1d: got '$got'"; exit 1; }
+got=$(docker exec $name clickhouse-client -q "SELECT sum(bytes_down) FROM gencore.usage_1d WHERE client_addr = toIPv6('192.168.1.11')")
+[ "$got" = 7000 ] || { echo "usage_1d backfill: got '$got', want 7000 once"; exit 1; }
+got=$(docker exec $name clickhouse-client -q "SELECT site, category, sum(bytes), sum(denied) FROM gencore.sites_1d WHERE client_addr = toIPv6('10.9.0.5') GROUP BY site, category ORDER BY category FORMAT TSV")
+[ "$got" = "$(printf 'youtube.com\t\t60\t1\nyoutube.com\tstreaming\t3000\t0\nyoutube.com\tvideo\t3000\t0')" ] || { echo "sites_1d: got '$got'"; exit 1; }
 echo "ClickHouse schema OK"
