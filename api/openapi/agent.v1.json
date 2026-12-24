@@ -12839,7 +12839,7 @@
         "properties": {
           "source": {
             "type": "string",
-            "description": "Base URL of the category archives (\u003csource\u003e\u003ccategory\u003e.tar.gz); empty = Université Toulouse Capitole (UT1)"
+            "description": "Base URL of the category archives (\u003csource\u003e\u003ccategory\u003e.tar.gz); empty = Université Toulouse Capitole (UT1); update-repository = the signed lists from Central or the update server (no Internet access needed)"
           },
           "interval": {
             "$ref": "#/components/schemas/Duration",

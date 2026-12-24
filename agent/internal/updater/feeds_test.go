@@ -1,6 +1,9 @@
 package updater
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"os"
 	"path/filepath"
@@ -37,5 +40,62 @@ func TestFeedsInstaller(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(inst.Dir, "c2.txt")); string(b) != "# c2\n198.51.100.7\n" {
 		t.Fatalf("copy replaced: %q", b)
+	}
+}
+
+func tarGz(t *testing.T, name, body string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
+	_, _ = tw.Write([]byte(body))
+	_ = tw.Close()
+	_ = gz.Close()
+	return buf.Bytes()
+}
+
+// TestURLCategoryInstaller: feeds/urlcat/<category>.tar.gz goes to the URL category manager,
+// checked with its reader; only used categories are wanted.
+func TestURLCategoryInstaller(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "download")
+	var got []string
+	inst := Feeds{Dir: filepath.Join(dir, "feeds"), URLCategories: &URLCategories{
+		Dir: filepath.Join(dir, "urlcat"), Wants: func(c string) bool { return c == "gambling" },
+		OnInstalled: func(c string) { got = append(got, c) },
+	}}
+	ctx := context.Background()
+	if !inst.Wants("feeds/c2.txt") || !inst.Wants("feeds/urlcat/gambling.tar.gz") || inst.Wants("feeds/urlcat/adult.tar.gz") || inst.Wants("feeds/urlcat/x/y.tar.gz") {
+		t.Fatal("Wants")
+	}
+	if (Feeds{}).Wants("feeds/urlcat/gambling.tar.gz") {
+		t.Fatal("wanted without a URL category manager")
+	}
+	if err := os.WriteFile(src, tarGz(t, "gambling/domains", "casino.example\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inst.Install(ctx, src, Target{Path: "feeds/urlcat/gambling.tar.gz"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "urlcat", "gambling.tar.gz")); err != nil || len(got) != 1 || got[0] != "gambling" {
+		t.Fatalf("not installed: %v %v", err, got)
+	}
+	// Not a UT1 list, or empty: refused, the copy stays.
+	for _, body := range [][]byte{[]byte("not gzip"), tarGz(t, "gambling/domains", "")} {
+		if err := os.WriteFile(src, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := inst.Install(ctx, src, Target{Path: "feeds/urlcat/gambling.tar.gz"}); err == nil {
+			t.Fatal("bad list installed")
+		}
+	}
+	for _, bad := range []string{"feeds/urlcat/.tar.gz", "feeds/urlcat/a/b.tar.gz", "feeds/urlcat/x.tgz"} {
+		if _, err := inst.Install(ctx, src, Target{Path: bad}); err == nil {
+			t.Fatalf("%s accepted", bad)
+		}
+	}
+	if _, err := (Feeds{Dir: dir}).Install(ctx, src, Target{Path: "feeds/urlcat/gambling.tar.gz"}); err == nil {
+		t.Fatal("installed without a URL category manager")
 	}
 }

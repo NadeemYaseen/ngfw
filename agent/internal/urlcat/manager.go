@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -230,6 +231,9 @@ func (m *Manager) Set(cfg *appconfig.Config) {
 					if md.Source == source {
 						c.modified = md.Modified
 						c.next = md.Checked.Add(every)
+						if source == appconfig.URLCategorySourceUpdates {
+							c.next = time.Time{} // only a stat of the installed copy
+						}
 					}
 				}
 			}
@@ -358,7 +362,16 @@ func (m *Manager) fetch(ctx context.Context, name string) {
 	source, every, modified := m.source, m.every, c.modified
 	m.mu.Unlock()
 
-	body, newModified, notModified, err := m.download(ctx, source+name+".tar.gz", modified)
+	var body []byte
+	var newModified string
+	var notModified bool
+	var err error
+	local := source == appconfig.URLCategorySourceUpdates
+	if local {
+		body, newModified, notModified, err = m.readUpdate(name, modified)
+	} else {
+		body, newModified, notModified, err = m.download(ctx, source+name+".tar.gz", modified)
+	}
 	var domains int
 	if err == nil && !notModified {
 		err = urlcat.ScanUT1(bytes.NewReader(body), func(string) { domains++ })
@@ -378,10 +391,16 @@ func (m *Manager) fetch(ctx context.Context, name string) {
 	if err != nil {
 		c.err = err.Error()
 		c.next = now.Add(time.Hour)
+		if local {
+			c.next = now.Add(time.Minute)
+		}
 		m.o.Logger.Warn("URL category list not updated; the last good list stays in use", "category", name, "err", err)
 		return
 	}
 	c.err, c.checked, c.next = "", now, now.Add(every)
+	if local {
+		c.next = now.Add(time.Minute) // a stat until the updater installs a new copy
+	}
 	if !notModified {
 		c.have, c.modified, c.domains, c.updated = true, newModified, domains, now
 		m.dirty = true
@@ -389,6 +408,49 @@ func (m *Manager) fetch(ctx context.Context, name string) {
 	}
 	mb, _ := json.Marshal(meta{Source: source, Modified: c.modified, Domains: c.domains, Updated: c.updated, Checked: c.checked})
 	_ = writeAtomic(m.metaPath(name), mb)
+}
+
+// Wants reports whether a category's list should come from the update repository: the
+// appliance uses it and takes its lists from there (the updater's Wanter).
+func (m *Manager) Wants(category string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.source == appconfig.URLCategorySourceUpdates && m.cats[category] != nil
+}
+
+// Installed is the updater's report that a category's copy was replaced: it is read now.
+func (m *Manager) Installed(category string) {
+	m.mu.Lock()
+	if c := m.cats[category]; c != nil {
+		c.next = time.Time{}
+	}
+	m.mu.Unlock()
+	m.Refresh()
+}
+
+// UpdateDir is where the updater installs lists from the update repository.
+func (m *Manager) UpdateDir() string { return filepath.Join(m.o.Dir, "update") }
+
+// readUpdate takes a category's list as the updater installed it; its modification time and
+// size stand in for Last-Modified.
+func (m *Manager) readUpdate(name, modified string) (body []byte, newModified string, notModified bool, err error) {
+	p := filepath.Join(m.UpdateDir(), name+".tar.gz")
+	st, err := os.Stat(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, "", false, fmt.Errorf("not distributed by the update repository yet (target feeds/urlcat/%s.tar.gz)", name)
+	}
+	if err != nil {
+		return nil, "", false, err
+	}
+	key := fmt.Sprintf("%d-%d", st.ModTime().UnixNano(), st.Size())
+	if key == modified {
+		return nil, modified, true, nil
+	}
+	if st.Size() > urlcat.MaxArchive {
+		return nil, "", false, fmt.Errorf("the archive is larger than %d MiB", urlcat.MaxArchive>>20)
+	}
+	body, err = os.ReadFile(p)
+	return body, key, false, err
 }
 
 func (m *Manager) download(ctx context.Context, url, modified string) (body []byte, newModified string, notModified bool, err error) {

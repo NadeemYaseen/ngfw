@@ -2233,6 +2233,12 @@ func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource, dp *d
 	if dp != nil && dp.feeds != nil {
 		feedsInst.OnInstalled = func(name string) { dp.feeds.Installed(name) }
 	}
+	// URL category lists with source update-repository (ADR-0089 §5) are feeds/urlcat/ targets.
+	if dp != nil && dp.urlcats != nil {
+		cats := dp.urlcats
+		feedsInst.URLCategories = &updater.URLCategories{Dir: cats.UpdateDir(), Wants: cats.Wants,
+			OnInstalled: cats.Installed}
+	}
 	installers[tufrepo.ClassFeeds] = feedsInst
 	compatible := uc.Compatible
 	if compatible == "" {

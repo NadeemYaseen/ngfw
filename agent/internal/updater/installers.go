@@ -16,6 +16,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/pkg/feedlist"
 	"github.com/gencore/ngfw/pkg/geoip"
+	"github.com/gencore/ngfw/pkg/urlcat"
 )
 
 // DefaultRAUCSystemConf is where RAUC keeps the slot's compatible string.
@@ -173,10 +174,26 @@ type Feeds struct {
 	Dir string
 	// OnInstalled is called with the feed's name after its copy was replaced.
 	OnInstalled func(name string)
+	// URLCategories takes the URL category lists of the class (feeds/urlcat/...); nil: none.
+	URLCategories *URLCategories
+}
+
+// Wants implements Wanter: every threat feed; a URL category list when the appliance uses it.
+func (f Feeds) Wants(p string) bool {
+	if cat, ok := urlCategoryOf(p); ok {
+		return f.URLCategories != nil && f.URLCategories.Wants != nil && f.URLCategories.Wants(cat)
+	}
+	return !strings.HasPrefix(p, URLCategoryPrefix)
 }
 
 // Install implements Installer.
-func (f Feeds) Install(_ context.Context, file string, t Target) (bool, error) {
+func (f Feeds) Install(ctx context.Context, file string, t Target) (bool, error) {
+	if strings.HasPrefix(t.Path, URLCategoryPrefix) {
+		if f.URLCategories == nil {
+			return false, fmt.Errorf("%s: this appliance takes no URL category lists", t.Path)
+		}
+		return f.URLCategories.Install(ctx, file, t)
+	}
 	base := path.Base(t.Path)
 	name, ok := strings.CutSuffix(base, ".txt")
 	if !ok || name == "" || strings.ContainsAny(name, "/\\") || strings.HasPrefix(name, ".") {
@@ -197,6 +214,64 @@ func (f Feeds) Install(_ context.Context, file string, t Target) (bool, error) {
 	}
 	if f.OnInstalled != nil {
 		f.OnInstalled(name)
+	}
+	return false, nil
+}
+
+// URLCategories installs URL category lists from the update repository (ADR-0089 §5): targets
+// feeds/urlcat/<category>.tar.gz, read with the appliance's own reader before they replace the
+// copy in Dir. Only the categories the appliance uses are wanted.
+type URLCategories struct {
+	// Dir is the URL category manager's update directory (<data_dir>/urlcat/update).
+	Dir string
+	// Wants reports whether the appliance uses a category from the update repository.
+	Wants func(category string) bool
+	// OnInstalled is called with the category after its copy was replaced.
+	OnInstalled func(category string)
+}
+
+// URLCategoryPrefix starts the target paths of URL category lists in the feeds class.
+const URLCategoryPrefix = "feeds/urlcat/"
+
+func urlCategoryOf(p string) (string, bool) {
+	rest, ok := strings.CutPrefix(p, URLCategoryPrefix)
+	if !ok {
+		return "", false
+	}
+	name, ok := strings.CutSuffix(rest, ".tar.gz")
+	if !ok || name == "" || strings.ContainsAny(name, "/\\") || strings.HasPrefix(name, ".") {
+		return "", false
+	}
+	return name, true
+}
+
+// Install implements Installer.
+func (u URLCategories) Install(_ context.Context, file string, t Target) (bool, error) {
+	name, ok := urlCategoryOf(t.Path)
+	if !ok {
+		return false, fmt.Errorf("URL category target %q is not %s<category>.tar.gz", t.Path, URLCategoryPrefix)
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return false, err
+	}
+	n := 0
+	err = urlcat.ScanUT1(f, func(string) { n++ })
+	_ = f.Close()
+	if err == nil && n == 0 {
+		err = errors.New("the list has no domains")
+	}
+	if err != nil {
+		return false, fmt.Errorf("URL category %s does not read: %w", name, err)
+	}
+	if err := os.MkdirAll(u.Dir, 0o750); err != nil {
+		return false, err
+	}
+	if err := copyAtomic(file, filepath.Join(u.Dir, name+".tar.gz")); err != nil {
+		return false, err
+	}
+	if u.OnInstalled != nil {
+		u.OnInstalled(name)
 	}
 	return false, nil
 }

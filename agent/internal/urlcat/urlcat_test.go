@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -158,5 +160,69 @@ func TestManager(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("database left")
+	}
+}
+
+// TestManagerUpdateRepository: with source update-repository the lists are the copies the
+// updater installed, taken when they change, and only used categories are wanted.
+func TestManagerUpdateRepository(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	cfg := config(appconfig.URLCategorySourceUpdates, "gambling")
+	changes := 0
+	newM := func() *Manager {
+		return New(Options{Dir: dir, Now: func() time.Time { return now }, Config: func() *appconfig.Config { return cfg }, OnChange: func() { changes++ }})
+	}
+	m := newM()
+	step := func() {
+		m.Set(cfg)
+		m.refreshDue(context.Background())
+		if m.rebuildIfDirty() {
+			changes++
+		}
+	}
+	step()
+	st, _ := m.Status()
+	if len(st) != 1 || !strings.Contains(st[0].Error, "feeds/urlcat/gambling.tar.gz") || changes != 0 {
+		t.Fatalf("before the updater: %+v", st)
+	}
+	if !m.Wants("gambling") || m.Wants("adult") {
+		t.Fatal("Wants")
+	}
+	install := func(domains string) {
+		if err := os.MkdirAll(m.UpdateDir(), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(m.UpdateDir(), "gambling.tar.gz"), archive("gambling", domains), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install("casino.example\n")
+	now = now.Add(2 * time.Minute) // the retry after a missing copy
+	step()
+	if path, _ := m.Current(); changes != 1 || !slices.Equal(lookup(t, path, "casino.example"), []string{"gambling"}) {
+		t.Fatalf("installed copy not used (%d changes)", changes)
+	}
+	// Unchanged: no rebuild; a new copy: taken at the next check, also after a restart.
+	now = now.Add(2 * time.Minute)
+	step()
+	if changes != 1 {
+		t.Fatalf("rebuilt without a change: %d", changes)
+	}
+	m = newM()
+	step()
+	if changes != 1 {
+		t.Fatalf("restart rebuilt: %d", changes)
+	}
+	install("casino.example\nbet.example\n")
+	m.Installed("gambling") // the updater's report: read now, not at the next minute
+	step()
+	if path, _ := m.Current(); changes != 2 || !slices.Equal(lookup(t, path, "bet.example"), []string{"gambling"}) {
+		t.Fatalf("new copy not taken after restart (%d changes)", changes)
+	}
+	cfg.Security.URLCategories.Source = ""
+	m.Set(cfg)
+	if m.Wants("gambling") {
+		t.Fatal("wanted with an Internet source")
 	}
 }

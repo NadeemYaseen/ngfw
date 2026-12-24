@@ -1123,7 +1123,12 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
     Together they may hold at most 2 million domains; larger categories, such as **adult**, are
     blocked by the data plane only.
   - For an appliance without Internet access, `security.url_categories.source` can name a
-    mirror of the UT1 download directory on your network (HTTPS).
+    mirror of the UT1 download directory on your network (HTTPS), or be
+    `update-repository`: the lists then come signed from Gencore Central or the update server
+    (*System › Updates*), with the threat feeds. Only the categories your objects name are
+    downloaded. Until a list arrives, the **Web categories** tab shows it as not distributed
+    yet; ask your update server's operator to publish it
+    (`gencore-release urlcat --category <name>`).
 - **Bandwidth**: download and upload limits that allow rules use (7.3, *Limiting bandwidth*).
 
 An object that a rule uses cannot be deleted.

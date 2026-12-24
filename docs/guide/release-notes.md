@@ -18,6 +18,11 @@
   **Subscribers** mail notification reports users who reach a quota.
 - **Fixed:** removing the PPPoE server and then setting up a PPPoE connection or server again
   could hang the data plane.
+- **Web categories without Internet access** (guide 7.2): the category lists can come signed
+  from Gencore Central or your update server, like the threat feeds (`source:
+  update-repository`).
+- **Fixed:** an appliance updated from an update server installed only one of the threat feed
+  lists published there, and did not take that list's later versions.
 - **Web categories are also blocked by the DNS resolver** (guide 7.2) for clients that use it:
   a blocked site is "not found" at once instead of a connection that fails. Only rules that
   hold for every user and at all times are applied there, so DNS never blocks more than the

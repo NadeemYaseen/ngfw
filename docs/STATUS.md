@@ -227,6 +227,23 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (later) — DPI-09: URL categories through the update repository (Claude)
+
+- **Fixed (ADR-0088 addendum):** the updater versioned a class as one artefact. Threat feeds are
+  one target per list, so an appliance on an update server installed one list only and never
+  its next version, and a Central rollout of a list older than another was a "downgrade".
+  Classes of independent files (`tufrepo.PerFile`: feeds) now keep a version per target path;
+  the mirror offers each newer target and installs them in sequence (offer key with the
+  version); installers may decline targets (`updater.Wanter`). `TestMirrorPerFileClass`.
+- **Offline URL categories (ADR-0089 addendum):** `gencore-release urlcat --category ...` signs
+  UT1 archives as `feeds/urlcat/<category>.tar.gz` (checked with the appliance reader, changed
+  ones only, re-sign near expiry). `security.url_categories.source: update-repository`: the
+  feeds installer hands those targets to the URL category manager (only categories in use are
+  wanted), which reads them on install and stats them every minute.
+- Checks: `go test ./...`, lint 0 issues, check-deps.
+- **Next:** DPI-09 lab check with real sites; then the roadmap (DP-16 lab check, QA-02, UI-10,
+  IDS-03, IDS-06, SEC-03, CEN-03..06).
+
 ### 2026-12-24 — DPI-09 stage 2: web categories blocked by the DNS resolver (Claude)
 
 - **ADR-0094:** the resolver enforces the subset of the policy that holds for a client whatever

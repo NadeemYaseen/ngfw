@@ -997,10 +997,15 @@ type Feed struct {
 type URLCategories struct {
 	// Source is the base URL of the lists: <source><category>.tar.gz, UT1's layout. Empty
 	// means UT1 (DefaultURLCategorySource); a mirror on the local network works the same way.
-	Source string `json:"source,omitempty" jsonschema:"description=Base URL of the category archives (<source><category>.tar.gz); empty = Université Toulouse Capitole (UT1)"`
+	// URLCategorySourceUpdates takes them from the signed update repository instead.
+	Source string `json:"source,omitempty" jsonschema:"description=Base URL of the category archives (<source><category>.tar.gz); empty = Université Toulouse Capitole (UT1); update-repository = the signed lists from Central or the update server (no Internet access needed)"`
 	// Interval between refreshes; 0 means 24h. UT1 changes daily.
 	Interval Duration `json:"interval,omitempty" jsonschema:"description=Refresh interval (e.g. 24h); minimum 1h"`
 }
+
+// URLCategorySourceUpdates takes the lists from the update repository (feeds/urlcat/<category>.tar.gz,
+// ADR-0089 §5), for appliances without Internet access.
+const URLCategorySourceUpdates = "update-repository"
 
 // DefaultURLCategorySource is UT1's download directory (CC BY-SA 4.0, ADR-0089).
 const DefaultURLCategorySource = "https://dsi.ut-capitole.fr/blacklists/download/"

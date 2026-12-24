@@ -120,3 +120,24 @@ Where a category can be enforced:
 - **nDPI's own category files (`ndpi_load_categories_file`).** nDPI 5.0 categorises by its own
   internal list of hostnames with Aho-Corasick automata. That costs far more memory per name
   and cannot be swapped atomically while flows run.
+
+## Addendum 2026-12-24: offline distribution (as built)
+
+The "offline appliances" step of §5 is built as planned, through the threat feed path:
+
+- `gencore-release urlcat --repo DIR --category gambling,adult [--source https://mirror/]`
+  fetches each UT1 archive, checks it with the appliances' reader (`urlcat.ScanUT1`, at least one
+  domain, at most 64 MiB) and signs it as `feeds/urlcat/<category>.tar.gz` into the feeds
+  delegation when it changed. A failing category keeps its last signed archive and fails the
+  run, so the timer alerts; the delegation is re-signed near expiry. It runs daily on the host
+  holding the feeds key, followed by `publish`.
+- The lists are in the feeds class, not a class of their own: same key, same expiry (7 days),
+  same publishing timer, and no new TUF role to provision on existing repositories. The class's
+  targets are independent files with their own versions (ADR-0088 addendum).
+- `security.url_categories.source: update-repository` takes them from Central or the update
+  server (ADR-0085). The feeds installer hands `feeds/urlcat/` targets to the URL category
+  manager, which checks them again and installs them in `<data_dir>/urlcat/update`. Only the
+  categories the configuration uses are wanted; others are not downloaded.
+- The manager treats the installed copy as its source: it reads it when the updater reports it
+  and checks it every minute (a stat), so a new list is in the database at once. Until the first
+  copy arrives, the list's state says which target is missing.
