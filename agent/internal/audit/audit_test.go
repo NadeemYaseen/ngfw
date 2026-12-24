@@ -1,9 +1,11 @@
 package audit
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -129,5 +131,65 @@ func TestOnAppendHook(t *testing.T) {
 	e, _ := l.Append(Entry{Action: "auth.login", Result: ResultDenied})
 	if len(got) != 1 || got[0].Seq != e.Seq || got[0].Hash != e.Hash {
 		t.Fatalf("hook entries = %+v", got)
+	}
+}
+
+// TestFullDiskKeepsChain reproduces the chaos test's full disk (2026-12-24): an append that the
+// disk takes only half of must leave no partial line, so the next append after space is freed
+// continues an intact chain.
+func TestFullDiskKeepsChain(t *testing.T) {
+	dir := t.TempDir()
+	l := openTest(t, dir, 1<<20)
+	if _, err := l.Append(Entry{Action: "auth.login"}); err != nil {
+		t.Fatal(err)
+	}
+	saved := writeLine
+	writeLine = func(f *os.File, line []byte) (int, error) {
+		n, _ := f.Write(line[:len(line)/2])
+		return n, syscall.ENOSPC
+	}
+	if _, err := l.Append(Entry{Action: "config.commit"}); !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("append on a full disk = %v", err)
+	}
+	writeLine = saved
+	if _, err := l.Append(Entry{Action: "config.commit"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := l.Verify(); err != nil || n != 2 {
+		t.Fatalf("verify after the full disk = %d %v", n, err)
+	}
+}
+
+// TestTornTailRepaired: a power cut during an append leaves a torn last line. Open cuts it off
+// (keeping it in a .torn file), and the chain goes on.
+func TestTornTailRepaired(t *testing.T) {
+	dir := t.TempDir()
+	l := openTest(t, dir, 1<<20)
+	for i := 0; i < 3; i++ {
+		if _, err := l.Append(Entry{Action: "config.commit"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = l.Close()
+	f, err := os.OpenFile(filepath.Join(dir, currentName), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"seq":4,"ts":"2026-12-24T23:10:07Z","actor":{"method":"none"},"src_ip":"1`)
+	_ = f.Close()
+	l = openTest(t, dir, 1<<20)
+	e, err := l.Append(Entry{Action: "auth.login"})
+	if err != nil || e.Seq != 4 {
+		t.Fatalf("append after the repair = %+v %v", e, err)
+	}
+	if n, err := l.Verify(); err != nil || n != 4 {
+		t.Fatalf("verify = %d %v", n, err)
+	}
+	torn, _ := filepath.Glob(filepath.Join(dir, currentName+".torn-*"))
+	if len(torn) != 1 {
+		t.Fatalf("torn tail not kept: %v", torn)
+	}
+	if b, _ := os.ReadFile(torn[0]); !strings.HasSuffix(string(b), `"src_ip":"1`) {
+		t.Fatalf("torn file = %q", b)
 	}
 }
