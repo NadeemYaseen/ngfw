@@ -33,6 +33,11 @@ type softKey struct {
 	counter uint32
 	rpID    string
 	noUV    bool // an authenticator that did not verify the user (no PIN or biometric)
+	// aaguid is the model id (zero when nil); attKey and attCert make create() answer with
+	// packed attestation instead of none (ADR-0115).
+	aaguid  []byte
+	attKey  *ecdsa.PrivateKey
+	attCert []byte
 }
 
 func newSoftKey(t *testing.T) *softKey {
@@ -75,7 +80,11 @@ func (k *softKey) authData(flags byte, attested bool) []byte {
 	out := append(h[:], flags)
 	out = binary.BigEndian.AppendUint32(out, k.counter)
 	if attested {
-		out = append(out, make([]byte, 16)...) // AAGUID
+		if len(k.aaguid) == 16 {
+			out = append(out, k.aaguid...)
+		} else {
+			out = append(out, make([]byte, 16)...) // AAGUID
+		}
 		out = binary.BigEndian.AppendUint16(out, uint16(len(k.id)))
 		out = append(out, k.id...)
 		out = append(out, k.coseKey()...)
@@ -91,13 +100,33 @@ func clientData(typ, challenge, origin string) []byte {
 // create answers navigator.credentials.create for the given challenge.
 func (k *softKey) create(challenge string) json.RawMessage {
 	cd := clientData("webauthn.create", challenge, testOrigin)
+	ad := k.authData(0x45, true) // UP | UV | AT
 	att := []byte{0xa3}
 	att = append(att, cborText("fmt")...)
-	att = append(att, cborText("none")...)
-	att = append(att, cborText("attStmt")...)
-	att = append(att, 0xa0)
+	if k.attKey == nil {
+		att = append(att, cborText("none")...)
+		att = append(att, cborText("attStmt")...)
+		att = append(att, 0xa0)
+	} else {
+		h := sha256.Sum256(cd)
+		digest := sha256.Sum256(append(append([]byte{}, ad...), h[:]...))
+		sig, err := ecdsa.SignASN1(rand.Reader, k.attKey, digest[:])
+		if err != nil {
+			k.t.Fatal(err)
+		}
+		att = append(att, cborText("packed")...)
+		att = append(att, cborText("attStmt")...)
+		att = append(att, 0xa3)
+		att = append(att, cborText("alg")...)
+		att = append(att, 0x26) // -7, ES256
+		att = append(att, cborText("sig")...)
+		att = append(att, cborBytes(sig)...)
+		att = append(att, cborText("x5c")...)
+		att = append(att, cborHead(4, 1)...)
+		att = append(att, cborBytes(k.attCert)...)
+	}
 	att = append(att, cborText("authData")...)
-	att = append(att, cborBytes(k.authData(0x45, true))...) // UP | UV | AT
+	att = append(att, cborBytes(ad)...)
 	b, _ := json.Marshal(map[string]any{"id": b64.EncodeToString(k.id), "rawId": b64.EncodeToString(k.id), "type": "public-key",
 		"response":               map[string]any{"clientDataJSON": b64.EncodeToString(cd), "attestationObject": b64.EncodeToString(att), "transports": []string{"usb"}},
 		"clientExtensionResults": map[string]any{}})

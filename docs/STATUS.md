@@ -227,6 +227,47 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (late night) — CEN-03 done: SAML key rotation and attestation policy (Claude)
+
+- **ADR-0114, SAML SP key rotation:**
+  - `saml_sp` holds a current, a next and a previous pair, with a generation number (migration
+    017);
+  - the steps are prepare, activate, cancel and retire (`/api/v1/saml/sp-keys`, admin,
+    audited). The prepared certificate is published after the current one, for signing and
+    for encryption, and both the next and the previous key decrypt;
+  - the previous key is dropped 30 days after activation;
+  - every replica re-opens the keys when the generation changes;
+  - an expiring certificate (90 days) is flagged on the page and in the compliance summary.
+  - `TestSAMLKeyRotation` (crewjam IdP holding the metadata it fetched during prepare, second
+    replica): sign-in works before, while prepared and after activation. It fails for an IdP
+    with the old metadata and after retire, and works again after a refresh.
+- **ADR-0115, attestation policy:**
+  - `webauthn_attestation` setting: require attestation, AAGUID allow-list, download the
+    metadata;
+  - `fido_metadata` table (migration 018): the FIDO MDS3 blob, verified against the FIDO root
+    before it is stored, a greater number required (no rollback), reloaded by each replica
+    within a minute;
+  - daily download only while attestation is required; upload for air-gapped sites; refresh
+    on demand;
+  - keys record their AAGUID, attestation type and model name; the account page shows the
+    model;
+  - keys of a model reported compromised cannot sign in (second factor and passkey);
+  - a stale blob (30 days past its next update) stops registration under the policy;
+  - the revocation client of go-webauthn gets a 10 s timeout;
+  - compliance adds unattested keys, compromised keys and stale metadata.
+  - `TestAttestationPolicy` (signed test blob, packed attestation from a software key) and
+    store tests.
+- **UI:** cards on Central › Sign-in providers for the SAML key and the attestation policy;
+  vitest 208.
+- **Checks:** central tests with PostgreSQL, golangci 0, lint (the 3 old warnings only).
+- **Roadmap report** (`docs/plan/12-remaining-work.md`, written by a helper agent from the
+  task table): 163 tasks; 61 done, 62 doing, 39 todo, 1 blocked. M3 had 20 left before this
+  entry. The report also lists inconsistencies between the docs, to be cleaned up.
+- **Open:** the FIDO MDS legal terms are to be read before the first release that turns the
+  policy on (licence register). Not yet tried against real IdPs (Entra ID, Okta) or a real
+  security key in a browser.
+- **Next:** UI-09/CEN-07 Central reports, TEL-09/TEL-10, AGT-10/DP-09 HA.
+
 ### 2026-12-24 (night) — DP-20 OpenVPN server (Claude)
 
 - **ADR-0113, DP-20 built (state doing: OpenVPN Connect on Windows and Android not yet run):**

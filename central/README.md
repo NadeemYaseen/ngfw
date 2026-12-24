@@ -108,7 +108,19 @@ For a certificate rollover, `PUT` the provider with the new metadata. Central ne
 metadata by itself.
 
 Only sign-ins started from Central are accepted. To link from an IdP portal, use
-`/api/v1/auth/saml/<id>/start?return_to=/`. Single logout is not implemented.
+`/api/v1/auth/saml/<id>/start?return_to=/`. Single logout works in both directions (ADR-0109).
+
+**Rotating Central's SAML key (ADR-0114).** Central signs requests and decrypts assertions
+with one RSA key whose certificate is valid for 10 years. To replace it (a suspected leak, a
+yearly rotation policy), use the Sign-in providers page or the `/api/v1/saml/sp-keys` routes:
+
+1. `POST /api/v1/saml/sp-keys/prepare`: the metadata now lists the current and the next key.
+   Refresh Central's metadata at every IdP (upload it where the IdP does not fetch the URL).
+2. `POST .../activate`: Central signs with the new key. Assertions still encrypted to the old
+   key are decrypted for 30 days. An IdP that never received the new metadata refuses
+   Central's requests until it does.
+3. `POST .../retire` deletes the old key at once; otherwise it goes after 30 days.
+   `POST .../cancel` discards a prepared key.
 
 ## Security keys (WebAuthn, ADR-0024)
 
@@ -123,6 +135,20 @@ is accepted for development. Changing that host invalidates all registered keys.
 An admin can clear a user's TOTP and keys with `DELETE /api/v1/users/{id}/mfa`, for a lost
 key. While `require_admin_mfa` is on, an administrator cannot remove their own last second
 factor.
+
+**Attestation policy (ADR-0115).** By default any key or passkey can be registered. With
+`require_attestation` (`PUT /api/v1/settings/webauthn-attestation`), a new key must prove its
+model against the FIDO Metadata Service: an attestation that chains to the model's roots, for
+a model not reported compromised. `allowed_aaguids` narrows it to listed models. Synced
+passkeys (iCloud Keychain, Google Password Manager) cannot prove a model, so they can no longer
+be added. Keys registered before keep working; the compliance summary counts them.
+
+Central downloads the FIDO metadata daily while the policy is on (`download_metadata`). Without
+Internet access, download the blob from https://mds3.fidoalliance.org/ elsewhere and upload it
+(`PUT /api/v1/settings/fido-metadata`). Central verifies its signature and refuses one older
+than the blob it holds. Registration stops when the metadata is more than 30 days past its
+next update. A key whose model is later reported compromised can no longer sign in, with or
+without the policy.
 
 ## Managing appliance configuration (ADR-0018)
 
@@ -169,6 +195,7 @@ They then need no ClickHouse credentials. In compose, start ClickHouse with
 | `GENCORE_CENTRAL_SECRETS_KEY_FILE` | 64 hex characters that seal TOTP seeds, IdP client secrets and the secrets Central distributes to devices (ADR-0106); without it they cannot be stored. Back it up separately from the database: the sealed values cannot be opened without it |
 | `GENCORE_CENTRAL_HEARTBEAT_INTERVAL` | interval devices are asked to check in at (default `60s`, `10s`–`1h`); shorter means faster pushes, more load |
 | `GENCORE_CENTRAL_PUBLIC_URL` | external base URL; required for OIDC and SAML sign-in and security keys (WebAuthn relying party) |
+| `GENCORE_CENTRAL_FIDO_MDS_URL` | where the FIDO metadata is downloaded from (default `https://mds3.fidoalliance.org/`; ADR-0115) |
 | `GENCORE_CENTRAL_CLICKHOUSE_URL`, `_USER`, `_PASSWORD_FILE` | telemetry store; enables the ingest gateway and ClickHouse migrations |
 | `GENCORE_CENTRAL_CLICKHOUSE_CLUSTER` | name of a ClickHouse cluster (`remote_servers`): the schema is created sharded by device and replicated (ADR-0107); the user's profile must carry the settings in `deploy/clickhouse-cluster/users.xml`, which Central checks at start |
 

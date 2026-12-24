@@ -382,7 +382,23 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 		heartbeat = d
 	}
 	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel,
-		HeartbeatInterval: heartbeat})
+		HeartbeatInterval: heartbeat, FIDOMetadataURL: os.Getenv("GENCORE_CENTRAL_FIDO_MDS_URL")})
+	// The FIDO metadata, when the attestation policy wants it downloaded (ADR-0115): at start and
+	// daily; every replica tries, the store keeps the newest.
+	go func() {
+		t := time.NewTicker(24 * time.Hour)
+		defer t.Stop()
+		for {
+			if err := h.RefreshFIDOMetadata(ctx); err != nil {
+				log.Warn("FIDO metadata download failed; the stored copy stays in use", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	// Audit forwarding targets are a shared setting; every replica reloads them each minute.
 	go func() {
 		host, _ := os.Hostname()

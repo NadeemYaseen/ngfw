@@ -200,7 +200,11 @@ type Backend interface {
 	ClearTOTP(ctx context.Context, id string) error
 	SaveWebAuthnChallenge(ctx context.Context, userID, purpose string, session json.RawMessage) (string, error)
 	TakeWebAuthnChallenge(ctx context.Context, id, purpose string) (string, json.RawMessage, error)
-	AddWebAuthnCredential(ctx context.Context, userID, name string, credentialID []byte, record json.RawMessage, passkey bool) (store.WebAuthnKey, error)
+	AddWebAuthnCredential(ctx context.Context, userID, name string, credentialID []byte, record json.RawMessage, passkey bool, att store.WebAuthnAttestation) (store.WebAuthnKey, error)
+	FIDOMetadataNumber(ctx context.Context) (int, error)
+	AttestedModels(ctx context.Context) (map[string]int, error)
+	GetFIDOMetadata(ctx context.Context, withBlob bool) (store.FIDOMetadata, error)
+	SaveFIDOMetadata(ctx context.Context, m store.FIDOMetadata) (bool, error)
 	WebAuthnCredentials(ctx context.Context, userID string) ([]store.WebAuthnCredential, error)
 	TouchWebAuthnCredential(ctx context.Context, userID string, credentialID []byte, record json.RawMessage) error
 	DeleteWebAuthnCredential(ctx context.Context, userID, id string) error
@@ -225,7 +229,11 @@ type Backend interface {
 	DeleteSAMLProvider(ctx context.Context, id string) error
 	SaveSAMLRequest(ctx context.Context, relayState string, rq store.SAMLRequest) error
 	TakeSAMLRequest(ctx context.Context, relayState string) (store.SAMLRequest, error)
-	SAMLServiceKey(ctx context.Context, gen func() (sealedKey, certPEM string, err error)) (string, string, error)
+	SAMLServiceKeys(ctx context.Context, gen func() (sealedKey, certPEM string, err error)) (store.SAMLKeys, error)
+	PrepareSAMLKey(ctx context.Context, sealedKey, certPEM string) (store.SAMLKeys, error)
+	ActivateSAMLKey(ctx context.Context) (store.SAMLKeys, error)
+	CancelSAMLKey(ctx context.Context) (store.SAMLKeys, error)
+	RetireSAMLKey(ctx context.Context) (store.SAMLKeys, error)
 	UpsertFederatedUser(ctx context.Context, id store.FederatedIdentity) (store.User, error)
 	ListTemplates(ctx context.Context) ([]store.Template, error)
 	GetTemplate(ctx context.Context, id string) (store.Template, error)
@@ -303,6 +311,10 @@ type Options struct {
 	Release *release.Service
 	// HeartbeatInterval is the interval devices are asked to use (default 60 s; 10 s to 1 h).
 	HeartbeatInterval time.Duration
+	// FIDOMetadataURL serves the FIDO MDS3 blob (default DefaultFIDOMetadataURL, ADR-0115).
+	FIDOMetadataURL string
+	// FIDOMetadataRoot replaces FIDO's MDS trust anchor (base64 DER; tests only).
+	FIDOMetadataRoot string
 }
 
 // Server serves the operator API and the device listener.
@@ -320,6 +332,7 @@ type Server struct {
 	touched    sync.Map // device id → time.Time of the last TouchTelemetry
 	oidc       oidcCache
 	samlKey    samlKeyCache
+	mds        mdsState
 	ca         *ca.CA
 	log        *slog.Logger
 	routes     []Route // operator API
@@ -339,12 +352,14 @@ func New(o Options) *Server {
 	s := &Server{b: o.Backend, box: o.Seal, limiter: newIPLimiter(), ca: o.CA, log: log.With("component", "api"),
 		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
 		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, alerts: o.Alerts, release: o.Release, oidc: oidcCache{m: map[string]cachedProvider{}}}
+	s.mds.url, s.mds.root = o.FIDOMetadataURL, o.FIDOMetadataRoot
 	s.heartbeat = o.HeartbeatInterval
 	if s.heartbeat < 10*time.Second || s.heartbeat > time.Hour {
 		s.heartbeat = HeartbeatInterval
 	}
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), append(s.auditRoutes(), s.secretRoutes()...)...), s.alertRoutes()...)...)
-	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(s.webauthnRoutes(), s.samlRoutes()...)...)
+	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(append(s.webauthnRoutes(), s.samlRoutes()...), s.samlKeyRoutes()...)...)
+	s.routes = append(s.routes, s.attestationRoutes()...)
 	s.devRoutes = append(append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...), append(s.deviceReleaseRoutes(), s.deviceSecretRoutes()...)...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))

@@ -2,23 +2,17 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
-	"encoding/pem"
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"math/big"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/crewjam/saml"
@@ -55,12 +49,6 @@ var samlMFAContexts = []string{
 // entraAuthnMethods is the Entra ID claim listing how the user authenticated.
 const entraAuthnMethods = "http://schemas.microsoft.com/claims/authnmethodsreferences"
 
-type samlKeyCache struct {
-	mu   sync.Mutex
-	key  *rsa.PrivateKey
-	cert *x509.Certificate
-}
-
 // samlAvailable reports why SAML cannot run, or nil.
 func (s *Server) samlAvailable() error {
 	if s.publicURL == "" {
@@ -70,64 +58,6 @@ func (s *Server) samlAvailable() error {
 		return errf(http.StatusServiceUnavailable, "saml.unavailable", "the secrets key is not configured; SAML sign-in is off")
 	}
 	return nil
-}
-
-// spKey returns the service provider's key pair, creating it on first use (ADR-0025 §3).
-func (s *Server) spKey(ctx context.Context) (*rsa.PrivateKey, *x509.Certificate, error) {
-	s.samlKey.mu.Lock()
-	defer s.samlKey.mu.Unlock()
-	if s.samlKey.key != nil {
-		return s.samlKey.key, s.samlKey.cert, nil
-	}
-	sealed, certPEM, err := s.b.SAMLServiceKey(ctx, func() (string, string, error) {
-		key, err := rsa.GenerateKey(rand.Reader, 3072)
-		if err != nil {
-			return "", "", err
-		}
-		serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
-		now := time.Now()
-		tmpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Gencore Central SAML service provider"},
-			NotBefore: now.Add(-time.Hour), NotAfter: now.AddDate(10, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment}
-		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-		if err != nil {
-			return "", "", err
-		}
-		pk, err := x509.MarshalPKCS8PrivateKey(key)
-		if err != nil {
-			return "", "", err
-		}
-		sealedKey, err := s.box.Seal(string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pk})), samlKeyAAD)
-		if err != nil {
-			return "", "", err
-		}
-		return sealedKey, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), nil
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	keyPEM, err := s.box.Open(sealed, samlKeyAAD)
-	if err != nil {
-		return nil, nil, fmt.Errorf("saml: open SP key: %w", err)
-	}
-	kb, _ := pem.Decode([]byte(keyPEM))
-	cb, _ := pem.Decode([]byte(certPEM))
-	if kb == nil || cb == nil {
-		return nil, nil, errors.New("saml: stored SP key pair is not PEM")
-	}
-	anyKey, err := x509.ParsePKCS8PrivateKey(kb.Bytes)
-	if err != nil {
-		return nil, nil, err
-	}
-	key, ok := anyKey.(*rsa.PrivateKey)
-	if !ok {
-		return nil, nil, errors.New("saml: stored SP key is not RSA")
-	}
-	cert, err := x509.ParseCertificate(cb.Bytes)
-	if err != nil {
-		return nil, nil, err
-	}
-	s.samlKey.key, s.samlKey.cert = key, cert
-	return key, cert, nil
 }
 
 // IdPCertificate describes a signing certificate found in IdP metadata.
@@ -200,7 +130,7 @@ func (s *Server) serviceProvider(ctx context.Context, ed *saml.EntityDescriptor)
 	if err := s.samlAvailable(); err != nil {
 		return nil, err
 	}
-	key, cert, err := s.spKey(ctx)
+	keys, err := s.spKeys(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +138,8 @@ func (s *Server) serviceProvider(ctx context.Context, ed *saml.EntityDescriptor)
 	acs, _ := url.Parse(s.publicURL + SAMLACSPath)
 	slo, _ := url.Parse(s.publicURL + SAMLSLOPath)
 	return &saml.ServiceProvider{
-		EntityID: md.String(), Key: key, Certificate: cert, MetadataURL: *md, AcsURL: *acs, IDPMetadata: ed,
+		EntityID: md.String(), Key: keys.current.key, Certificate: keys.current.cert, DecryptionKeys: keys.decryptionKeys(),
+		MetadataURL: *md, AcsURL: *acs, IDPMetadata: ed,
 		SloURL: *slo, LogoutBindings: []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding},
 		SignatureMethod: dsig.RSASHA256SignatureMethod, RejectSHA1Signatures: true, LimitRelayStateLength: true,
 		AuthnNameIDFormat: saml.UnspecifiedNameIDFormat, MetadataValidDuration: 7 * 24 * time.Hour,
@@ -408,7 +339,11 @@ func (s *Server) samlMetadata(w http.ResponseWriter, r *http.Request) (any, erro
 		return nil, err
 	}
 	// The library advertises WantAssertionsSigned and AuthnRequestsSigned.
-	out, err := xml.MarshalIndent(sp.Metadata(), "", "  ")
+	keys, err := s.spKeys(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	out, err := xml.MarshalIndent(withNextKey(sp.Metadata(), keys.next), "", "  ")
 	if err != nil {
 		return nil, err
 	}

@@ -31,6 +31,12 @@ function findings(c: Compliance): string[] {
     out.push(t('central.compliance.certs', { n: c.device_certs_expiring_30d }))
   if (c.devices_offline_24h > 0)
     out.push(t('central.compliance.offline', { n: c.devices_offline_24h }))
+  if (c.security_keys_compromised > 0)
+    out.push(t('central.compliance.keysCompromised', { n: c.security_keys_compromised }))
+  if (c.require_attestation && c.security_keys_unattested > 0)
+    out.push(t('central.compliance.keysUnattested', { n: c.security_keys_unattested }))
+  if (c.fido_metadata_stale) out.push(t('central.compliance.fidoStale'))
+  if (c.saml_cert_expiring) out.push(t('central.compliance.samlCert'))
   return out
 }
 

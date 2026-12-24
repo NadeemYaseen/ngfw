@@ -162,23 +162,100 @@ func (s *Store) TakeSAMLRequest(ctx context.Context, relayState string) (SAMLReq
 // SAMLServiceKey returns the SP key pair (sealed private key, PEM certificate), creating it with
 // gen on first use. Concurrent first calls on several replicas agree on one row.
 func (s *Store) SAMLServiceKey(ctx context.Context, gen func() (sealedKey, certPEM string, err error)) (string, string, error) {
-	var key, cert string
-	err := s.pool.QueryRow(ctx, `SELECT key_sealed, certificate FROM saml_sp WHERE id = 1`).Scan(&key, &cert)
-	if err == nil {
-		return key, cert, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", "", err
+	k, err := s.SAMLServiceKeys(ctx, gen)
+	return k.KeySealed, k.Certificate, err
+}
+
+// SAMLPreviousKeyRetention is how long the previous SP key still decrypts after activation
+// (ADR-0114).
+const SAMLPreviousKeyRetention = 30 * 24 * time.Hour
+
+// SAMLKeys is the SP key row (ADR-0114): the current pair, and the next and previous pairs when
+// a rotation is under way (empty strings otherwise).
+type SAMLKeys struct {
+	KeySealed, Certificate                 string
+	CreatedAt                              time.Time
+	NextKeySealed, NextCertificate         string
+	NextCreatedAt                          *time.Time
+	PreviousKeySealed, PreviousCertificate string
+	PreviousCreatedAt, RotatedAt           *time.Time
+	Generation                             int64
+}
+
+const samlKeyColumns = `key_sealed, certificate, created_at, COALESCE(next_key_sealed, ''), COALESCE(next_certificate, ''), next_created_at,
+	COALESCE(previous_key_sealed, ''), COALESCE(previous_certificate, ''), previous_created_at, rotated_at, generation`
+
+func scanSAMLKeys(r pgx.Row) (SAMLKeys, error) {
+	var k SAMLKeys
+	err := r.Scan(&k.KeySealed, &k.Certificate, &k.CreatedAt, &k.NextKeySealed, &k.NextCertificate, &k.NextCreatedAt,
+		&k.PreviousKeySealed, &k.PreviousCertificate, &k.PreviousCreatedAt, &k.RotatedAt, &k.Generation)
+	return k, err
+}
+
+// SAMLServiceKeys returns the SP key row, creating the first pair with gen on first use. A
+// previous key older than the retention is dropped on the way.
+func (s *Store) SAMLServiceKeys(ctx context.Context, gen func() (sealedKey, certPEM string, err error)) (SAMLKeys, error) {
+	_, _ = s.pool.Exec(ctx, `UPDATE saml_sp SET previous_key_sealed = NULL, previous_certificate = NULL, generation = generation + 1
+		WHERE id = 1 AND previous_key_sealed IS NOT NULL AND rotated_at < now() - $1::interval`,
+		fmt.Sprintf("%d seconds", int(SAMLPreviousKeyRetention/time.Second)))
+	k, err := scanSAMLKeys(s.pool.QueryRow(ctx, `SELECT `+samlKeyColumns+` FROM saml_sp WHERE id = 1`))
+	if err == nil || !errors.Is(err, pgx.ErrNoRows) || gen == nil {
+		return k, mapErr(err)
 	}
 	nk, nc, err := gen()
 	if err != nil {
-		return "", "", err
+		return k, err
 	}
 	if _, err := s.pool.Exec(ctx, `INSERT INTO saml_sp (id, key_sealed, certificate) VALUES (1, $1, $2) ON CONFLICT (id) DO NOTHING`, nk, nc); err != nil {
-		return "", "", err
+		return k, err
 	}
-	err = s.pool.QueryRow(ctx, `SELECT key_sealed, certificate FROM saml_sp WHERE id = 1`).Scan(&key, &cert)
-	return key, cert, err
+	k, err = scanSAMLKeys(s.pool.QueryRow(ctx, `SELECT `+samlKeyColumns+` FROM saml_sp WHERE id = 1`))
+	return k, mapErr(err)
+}
+
+// PrepareSAMLKey stores the next key pair. ErrConflict: one is already prepared (or there is no
+// current key yet).
+func (s *Store) PrepareSAMLKey(ctx context.Context, sealedKey, certPEM string) (SAMLKeys, error) {
+	k, err := scanSAMLKeys(s.pool.QueryRow(ctx, `UPDATE saml_sp SET next_key_sealed = $1, next_certificate = $2, next_created_at = now(), generation = generation + 1
+		WHERE id = 1 AND next_key_sealed IS NULL RETURNING `+samlKeyColumns, sealedKey, certPEM))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return k, ErrConflict
+	}
+	return k, mapErr(err)
+}
+
+// ActivateSAMLKey makes the next pair current and keeps the current one as the previous pair.
+// ErrConflict: nothing is prepared.
+func (s *Store) ActivateSAMLKey(ctx context.Context) (SAMLKeys, error) {
+	k, err := scanSAMLKeys(s.pool.QueryRow(ctx, `UPDATE saml_sp SET
+		previous_key_sealed = key_sealed, previous_certificate = certificate, previous_created_at = created_at, rotated_at = now(),
+		key_sealed = next_key_sealed, certificate = next_certificate, created_at = next_created_at,
+		next_key_sealed = NULL, next_certificate = NULL, next_created_at = NULL, generation = generation + 1
+		WHERE id = 1 AND next_key_sealed IS NOT NULL RETURNING `+samlKeyColumns))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return k, ErrConflict
+	}
+	return k, mapErr(err)
+}
+
+// CancelSAMLKey drops the prepared pair. ErrConflict: nothing is prepared.
+func (s *Store) CancelSAMLKey(ctx context.Context) (SAMLKeys, error) {
+	k, err := scanSAMLKeys(s.pool.QueryRow(ctx, `UPDATE saml_sp SET next_key_sealed = NULL, next_certificate = NULL, next_created_at = NULL, generation = generation + 1
+		WHERE id = 1 AND next_key_sealed IS NOT NULL RETURNING `+samlKeyColumns))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return k, ErrConflict
+	}
+	return k, mapErr(err)
+}
+
+// RetireSAMLKey deletes the previous pair. ErrConflict: there is none.
+func (s *Store) RetireSAMLKey(ctx context.Context) (SAMLKeys, error) {
+	k, err := scanSAMLKeys(s.pool.QueryRow(ctx, `UPDATE saml_sp SET previous_key_sealed = NULL, previous_certificate = NULL, generation = generation + 1
+		WHERE id = 1 AND previous_key_sealed IS NOT NULL RETURNING `+samlKeyColumns))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return k, ErrConflict
+	}
+	return k, mapErr(err)
 }
 
 // SAMLSessionLink ties a session to the IdP session that started it (ADR-0109).

@@ -4720,6 +4720,216 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/saml/sp-keys": {
+      "get": {
+        "operationId": "saml_sp_keys.get",
+        "summary": "Central's SAML signing and encryption keys and the state of their rotation",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SAMLKeys"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      }
+    },
+    "/api/v1/saml/sp-keys/activate": {
+      "post": {
+        "operationId": "saml_sp_keys.activate",
+        "summary": "Sign with the prepared SAML key; the old key still decrypts for 30 days (rotation step 2)",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SAMLKeys"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/saml/sp-keys/cancel": {
+      "post": {
+        "operationId": "saml_sp_keys.cancel",
+        "summary": "Discard the prepared SAML key",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SAMLKeys"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/saml/sp-keys/prepare": {
+      "post": {
+        "operationId": "saml_sp_keys.prepare",
+        "summary": "Generate the next SAML key and publish it in the metadata (rotation step 1)",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SAMLKeys"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/saml/sp-keys/retire": {
+      "post": {
+        "operationId": "saml_sp_keys.retire",
+        "summary": "Delete the previous SAML key now (rotation step 3)",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SAMLKeys"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/secrets": {
       "get": {
         "operationId": "secrets.list",
@@ -4962,6 +5172,139 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/settings/fido-metadata": {
+      "get": {
+        "operationId": "settings.fido_metadata_get",
+        "summary": "The FIDO Metadata Service blob Central holds",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FIDOMetadataView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      },
+      "put": {
+        "operationId": "settings.fido_metadata_put",
+        "summary": "Upload a FIDO Metadata Service blob (verified; older than the stored one is refused)",
+        "tags": [
+          "iam"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FIDOMetadataUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FIDOMetadataView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/settings/fido-metadata/refresh": {
+      "post": {
+        "operationId": "settings.fido_metadata_refresh",
+        "summary": "Download the FIDO Metadata Service blob now",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FIDOMetadataView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/settings/security": {
       "get": {
         "operationId": "settings.security_get",
@@ -5017,6 +5360,95 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SecuritySettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/settings/webauthn-attestation": {
+      "get": {
+        "operationId": "settings.webauthn_attestation_get",
+        "summary": "Which security keys and passkeys may be registered",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttestationPolicy"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      },
+      "put": {
+        "operationId": "settings.webauthn_attestation_put",
+        "summary": "Change the authenticator attestation policy",
+        "tags": [
+          "iam"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttestationPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttestationPolicy"
                 }
               }
             },
@@ -6724,6 +7156,25 @@
           "kind"
         ]
       },
+      "AttestationPolicy": {
+        "properties": {
+          "require_attestation": {
+            "type": "boolean"
+          },
+          "allowed_aaguids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100
+          },
+          "download_metadata": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "AuditEntry": {
         "properties": {
           "seq": {
@@ -6935,6 +7386,21 @@
           },
           "audit_entries": {
             "type": "integer"
+          },
+          "security_keys_unattested": {
+            "type": "integer"
+          },
+          "require_attestation": {
+            "type": "boolean"
+          },
+          "security_keys_compromised": {
+            "type": "integer"
+          },
+          "fido_metadata_stale": {
+            "type": "boolean"
+          },
+          "saml_cert_expiring": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -7483,6 +7949,56 @@
           "status",
           "code"
         ]
+      },
+      "FIDOMetadataUpload": {
+        "properties": {
+          "blob": {
+            "type": "string",
+            "description": "The MDS3 blob (a signed JWT) as downloaded from the FIDO Alliance"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "blob"
+        ]
+      },
+      "FIDOMetadataView": {
+        "properties": {
+          "loaded": {
+            "type": "boolean"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "next_update": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "loaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "download",
+              "upload"
+            ]
+          },
+          "entries": {
+            "type": "integer"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string",
+            "description": "Where Central downloads the blob"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "File": {
         "properties": {
@@ -8595,6 +9111,49 @@
           "kind"
         ]
       },
+      "SAMLKeyInfo": {
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "description": "Hex SHA-256 fingerprint of the DER certificate"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "not_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiring": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SAMLKeys": {
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/SAMLKeyInfo"
+          },
+          "next": {
+            "$ref": "#/components/schemas/SAMLKeyInfo"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/SAMLKeyInfo"
+          },
+          "retire_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "metadata_url": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "SAMLProviderInput": {
         "properties": {
           "name": {
@@ -9263,6 +9822,17 @@
           },
           "passkey": {
             "type": "boolean"
+          },
+          "aaguid": {
+            "type": "string"
+          },
+          "attestation": {
+            "type": "string",
+            "description": "Attestation type: basic_full, attca, anonca, self or none"
+          },
+          "authenticator": {
+            "type": "string",
+            "description": "Model name from the FIDO metadata"
           }
         },
         "additionalProperties": false,

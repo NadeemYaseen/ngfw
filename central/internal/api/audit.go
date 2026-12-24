@@ -144,7 +144,7 @@ func (s *Server) auditRoutes() []Route {
 				return nil, nil
 			}},
 		{Method: "GET", Path: "/api/v1/compliance", ID: "compliance.summary", Tag: "audit", Summary: "Access hygiene and fleet state for compliance reviews", MinRole: RoleAuditor, Response: store.Compliance{},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) { return s.b.ComplianceSummary(r.Context()) }},
+			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) { return s.compliance(r.Context()) }},
 		{Method: "GET", Path: "/api/v1/settings/audit-forwarding", ID: "settings.audit_forwarding_get", Tag: "audit", Summary: "SIEM targets that receive every Central audit entry", MinRole: RoleAdmin, Response: AuditForwarding{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				af := AuditForwarding{Targets: []appconfig.SyslogTarget{}}

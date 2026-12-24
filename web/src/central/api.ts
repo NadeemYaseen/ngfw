@@ -85,6 +85,46 @@ export interface SecurityKey {
   last_used_at: string | null
   /** Signs in without a password (ADR-0108). */
   passkey: boolean
+  /** The model the key proved at registration (ADR-0115); absent without attestation. */
+  aaguid?: string
+  attestation?: string
+  authenticator?: string
+}
+
+/** One of Central's SAML key pairs (ADR-0114). */
+export interface SAMLKeyInfo {
+  sha256: string
+  created_at: string
+  not_after: string
+  expiring: boolean
+}
+
+/** The state of the SAML key rotation (ADR-0114). */
+export interface SAMLKeys {
+  current: SAMLKeyInfo
+  next: SAMLKeyInfo | null
+  previous: SAMLKeyInfo | null
+  retire_at: string | null
+  metadata_url: string
+}
+
+/** Which security keys and passkeys may be registered (ADR-0115). */
+export interface AttestationPolicy {
+  require_attestation: boolean
+  allowed_aaguids: string[]
+  download_metadata: boolean
+}
+
+/** The FIDO Metadata Service blob Central holds (ADR-0115). */
+export interface FIDOMetadata {
+  loaded: boolean
+  number?: number
+  next_update?: string
+  loaded_at?: string
+  source?: 'download' | 'upload'
+  entries: number
+  current: boolean
+  url: string
 }
 
 export interface WebAuthnBegin {
@@ -352,6 +392,11 @@ export interface Compliance {
   device_certs_expiring_30d: number
   devices_offline_24h: number
   audit_entries: number
+  security_keys_unattested: number
+  require_attestation: boolean
+  security_keys_compromised: number
+  fido_metadata_stale: boolean
+  saml_cert_expiring: boolean
 }
 
 /** URL of a filtered audit export (downloaded by the browser with the session cookie). */
@@ -639,6 +684,17 @@ export const api = {
   deleteOIDCProvider: (id: string) =>
     call<void>(`/api/v1/oidc-providers/${id}`, { method: 'DELETE' }),
   samlProviders: () => call<SAMLProvider[]>('/api/v1/saml-providers'),
+  samlKeys: () => call<SAMLKeys>('/api/v1/saml/sp-keys'),
+  samlKeyStep: (step: 'prepare' | 'activate' | 'cancel' | 'retire') =>
+    call<SAMLKeys>(`/api/v1/saml/sp-keys/${step}`, { method: 'POST' }),
+  attestationPolicy: () => call<AttestationPolicy>('/api/v1/settings/webauthn-attestation'),
+  setAttestationPolicy: (p: AttestationPolicy) =>
+    call<AttestationPolicy>('/api/v1/settings/webauthn-attestation', { method: 'PUT', body: p }),
+  fidoMetadata: () => call<FIDOMetadata>('/api/v1/settings/fido-metadata'),
+  uploadFidoMetadata: (blob: string) =>
+    call<FIDOMetadata>('/api/v1/settings/fido-metadata', { method: 'PUT', body: { blob } }),
+  refreshFidoMetadata: () =>
+    call<FIDOMetadata>('/api/v1/settings/fido-metadata/refresh', { method: 'POST' }),
   saveSAMLProvider: (id: string | null, body: SAMLProviderInput) =>
     id
       ? call<SAMLProvider>(`/api/v1/saml-providers/${id}`, { method: 'PUT', body })

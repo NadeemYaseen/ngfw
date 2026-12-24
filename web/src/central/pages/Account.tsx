@@ -144,6 +144,12 @@ export function Account() {
         ),
     },
     {
+      id: 'model',
+      header: t('central.keys.model'),
+      accessor: (k) => k.authenticator ?? '',
+      cell: (k) => k.authenticator ?? t('central.keys.modelUnproven'),
+    },
+    {
       id: 'created',
       header: t('central.keys.added_at'),
       accessor: (k) => k.created_at,

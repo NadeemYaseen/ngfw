@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **Central sign-in hardening** (Central › Sign-in providers): Central's SAML key can be
+  replaced in three steps without breaking sign-in, and administrators can admit only security
+  keys that prove their model against the FIDO Alliance's metadata (optionally only listed
+  models). Keys of a model later reported compromised stop working.
+
 - **OpenVPN server** (Network › VPN; guide 6.4): users connect with OpenVPN Connect on
   Windows, Android, macOS or iOS, by importing one downloadable profile and signing in with
   their network user's password, or through your RADIUS server. Their traffic passes the

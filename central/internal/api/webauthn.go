@@ -180,10 +180,13 @@ func (s *Server) webauthnRoutes() []Route {
 						UserVerification: protocol.VerificationRequired,
 					})
 				}
+				conveyance, err := s.registrationOptions(r.Context())
+				if err != nil {
+					return nil, err
+				}
 				creation, sd, err := rp.BeginRegistration(wu,
 					webauthn.WithExclusions(webauthn.Credentials(wu.creds).CredentialDescriptors()),
-					selection,
-					webauthn.WithConveyancePreference(protocol.PreferNoAttestation))
+					selection, conveyance)
 				if err != nil {
 					return nil, err
 				}
@@ -192,7 +195,7 @@ func (s *Server) webauthnRoutes() []Route {
 		self(Route{Method: "POST", Path: "/api/v1/auth/mfa/webauthn/register/finish", ID: "auth.webauthn_register_finish", Tag: "auth", Summary: "Finish registering a security key", Audit: true,
 			Request: WebAuthnRegister{}, Response: store.WebAuthnKey{}, Status: http.StatusCreated,
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				rp, err := s.relyingParty()
+				rp, err := s.relyingPartyFor(r.Context())
 				if err != nil {
 					return nil, err
 				}
@@ -234,11 +237,15 @@ func (s *Server) webauthnRoutes() []Route {
 				if err != nil {
 					return nil, errf(http.StatusUnprocessableEntity, "webauthn.invalid", "the security key's response did not verify: %v", protocolDetail(err))
 				}
+				att, err := s.checkAttestation(r.Context(), cred)
+				if err != nil {
+					return nil, err
+				}
 				rec, err := json.Marshal(cred)
 				if err != nil {
 					return nil, err
 				}
-				k, err := s.b.AddWebAuthnCredential(r.Context(), u.ID, in.Name, cred.ID, rec, in.Passkey)
+				k, err := s.b.AddWebAuthnCredential(r.Context(), u.ID, in.Name, cred.ID, rec, in.Passkey, att)
 				if errors.Is(err, store.ErrConflict) {
 					return nil, errf(http.StatusConflict, "webauthn.duplicate", "this security key is already registered")
 				}
@@ -329,7 +336,7 @@ func (s *Server) webauthnRoutes() []Route {
 				if u.Disabled || (u.LockedUntil != nil && u.LockedUntil.After(time.Now())) {
 					return nil, errBadCredentials
 				}
-				wu, _, err := s.waUser(r, u)
+				wu, rows, err := s.waUser(r, u)
 				if err != nil {
 					return nil, err
 				}
@@ -347,6 +354,10 @@ func (s *Server) webauthnRoutes() []Route {
 				}
 				if cred.Authenticator.CloneWarning {
 					return fail("the security key's signature counter went backwards; it may have been cloned. Remove it and register it again")
+				}
+				if err := s.keyRevoked(r.Context(), rows, cred.ID); err != nil {
+					_ = s.b.RecordLoginFailure(r.Context(), u.ID)
+					return nil, err
 				}
 				rec, err := json.Marshal(cred)
 				if err != nil {
@@ -414,6 +425,7 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) (any
 		return nil, errPasskey
 	}
 	var user store.User
+	var userRows []store.WebAuthnCredential
 	handler := func(rawID, userHandle []byte) (webauthn.User, error) {
 		if len(userHandle) != 16 {
 			return nil, errPasskey
@@ -427,6 +439,7 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) (any
 		if err != nil {
 			return nil, err
 		}
+		userRows = rows
 		wu := waUser{u: u}
 		for _, row := range rows {
 			if !row.Passkey {
@@ -457,6 +470,10 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) (any
 	if cred.Authenticator.CloneWarning {
 		_ = s.b.RecordLoginFailure(r.Context(), user.ID)
 		return nil, errf(http.StatusUnauthorized, "auth.passkey_failed", "the passkey's signature counter went backwards; it may have been cloned. Remove it and register it again")
+	}
+	if err := s.keyRevoked(r.Context(), userRows, cred.ID); err != nil {
+		_ = s.b.RecordLoginFailure(r.Context(), user.ID)
+		return nil, err
 	}
 	rec, err := json.Marshal(cred)
 	if err != nil {

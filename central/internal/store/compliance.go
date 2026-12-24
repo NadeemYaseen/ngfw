@@ -48,6 +48,19 @@ type Compliance struct {
 	CertsExpiring30d  int  `json:"device_certs_expiring_30d"`
 	DevicesOffline24h int  `json:"devices_offline_24h" jsonschema:"description=Active devices without a heartbeat for 24 hours"`
 	AuditEntries      int  `json:"audit_entries"`
+	// SecurityKeysUnattested counts keys and passkeys registered without proving their model
+	// (ADR-0115); they do not meet a policy that requires attestation.
+	SecurityKeysUnattested int `json:"security_keys_unattested"`
+	// RequireAttestation is the attestation policy's setting (ADR-0115).
+	RequireAttestation bool `json:"require_attestation"`
+	// SecurityKeysCompromised counts keys whose model the FIDO metadata reports compromised or
+	// revoked; they can no longer sign in (ADR-0115).
+	SecurityKeysCompromised int `json:"security_keys_compromised"`
+	// FIDOMetadataStale is true when attestation is required and the FIDO metadata is missing
+	// or more than 30 days past its next update.
+	FIDOMetadataStale bool `json:"fido_metadata_stale"`
+	// SAMLCertExpiring is true when Central's SAML certificate expires within 90 days (ADR-0114).
+	SAMLCertExpiring bool `json:"saml_cert_expiring"`
 }
 
 // ComplianceSummary computes the summary in one round trip.
@@ -69,8 +82,11 @@ func (s *Store) ComplianceSummary(ctx context.Context) (Compliance, error) {
 		(SELECT count(*) FROM devices WHERE apply_status = 'failed'),
 		(SELECT count(*) FROM devices WHERE cert_not_after < now() + interval '30 days'),
 		(SELECT count(*) FROM devices WHERE status = 'active' AND (last_seen IS NULL OR last_seen < now() - interval '24 hours')),
-		(SELECT count(*) FROM audit_log)`).Scan(
+		(SELECT count(*) FROM audit_log),
+		(SELECT count(*) FROM webauthn_credentials WHERE attestation_type IS NULL OR attestation_type IN ('none', 'self')),
+		coalesce((SELECT (value->>'require_attestation')::boolean FROM settings WHERE key = 'webauthn_attestation'), false)`).Scan(
 		&c.Users, &c.DisabledUsers, &c.AdminsWithoutMFA, &c.RequireAdminMFA, &c.TokensNoExpiry, &c.AutoApproveTokens,
-		&c.Changes30d, &c.Denied30d, &c.Devices, &c.DevicesDrift, &c.DevicesFailed, &c.CertsExpiring30d, &c.DevicesOffline24h, &c.AuditEntries)
+		&c.Changes30d, &c.Denied30d, &c.Devices, &c.DevicesDrift, &c.DevicesFailed, &c.CertsExpiring30d, &c.DevicesOffline24h, &c.AuditEntries,
+		&c.SecurityKeysUnattested, &c.RequireAttestation)
 	return c, err
 }
