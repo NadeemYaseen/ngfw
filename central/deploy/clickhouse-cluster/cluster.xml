@@ -1,0 +1,28 @@
+<!-- Gencore Central reference ClickHouse cluster (CEN-06, ADR-0107): 2 shards x 2 replicas.
+     Copy to /etc/clickhouse-server/config.d/ on every node; set the macros per node (macros.xml).
+     Production: three Keeper nodes (here one, for the test cluster) and TLS between nodes. -->
+<clickhouse>
+    <remote_servers>
+        <gencore>
+            <shard>
+                <internal_replication>true</internal_replication>
+                <replica><host>ch-s1r1</host><port>9000</port></replica>
+                <replica><host>ch-s1r2</host><port>9000</port></replica>
+            </shard>
+            <shard>
+                <internal_replication>true</internal_replication>
+                <replica><host>ch-s2r1</host><port>9000</port></replica>
+                <replica><host>ch-s2r2</host><port>9000</port></replica>
+            </shard>
+        </gencore>
+    </remote_servers>
+    <zookeeper>
+        <node><host>ch-keeper</host><port>9181</port></node>
+    </zookeeper>
+    <distributed_ddl>
+        <path>/clickhouse/task_queue/ddl</path>
+    </distributed_ddl>
+    <listen_host>0.0.0.0</listen_host>
+    <!-- Small footprint for the test cluster; remove on real hardware. -->
+    <mark_cache_size>268435456</mark_cache_size>
+</clickhouse>

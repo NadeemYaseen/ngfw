@@ -101,6 +101,31 @@ jobs:
         env:
           GENCORE_CH_URL: http://127.0.0.1:8123
         run: go test -count=1 ./agent/internal/integration/
+  clickhouse-cluster:
+    # The cluster schema (CEN-06, ADR-0107) on 2 shards x 2 replicas: migrations, sharding and
+    # replication, then the analytics, correlation and Central gateway tests over Distributed
+    # tables.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env: { POSTGRES_PASSWORD: ci, POSTGRES_DB: central }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: tools/ch-cluster/ch-cluster.sh up
+      - name: cluster tests
+        env:
+          GENCORE_CH_CLUSTER_URL: http://127.0.0.1:18124
+          GENCORE_CH_URL: http://127.0.0.1:18124
+          GENCORE_CH_CLUSTER: gencore
+          GENCORE_PG_URL: postgres://postgres:ci@127.0.0.1:5432/central?sslmode=disable
+        run: |
+          go test -count=1 -run Cluster ./central/internal/chmigrate/
+          go test -count=1 -run 'Queries|Correlation|SessionEnds|L2Events|NATLog|ApplicationsQuery|TelemetryGateway' ./agent/internal/integration/
   central-postgres:
     # Central against real PostgreSQL and ClickHouse (migrations, store, API, ingest, end-to-end
     # agent tests); then the container image and deploy manifests.

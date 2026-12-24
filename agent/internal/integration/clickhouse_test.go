@@ -27,6 +27,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
+	"github.com/gencore/ngfw/pkg/chschema"
 )
 
 func chURL(t *testing.T) string {
@@ -51,7 +52,9 @@ func exec(t *testing.T, base, sql string) string {
 	return string(b)
 }
 
-// applySchema runs every migration statement (files split on ';' at line ends).
+// applySchema runs every migration statement. With GENCORE_CH_CLUSTER set, GENCORE_CH_URL is a
+// node of that cluster and the statements are rewritten for it, so the same tests check the
+// queries over Distributed tables (CEN-06, ADR-0107).
 func applySchema(t *testing.T, base string) {
 	t.Helper()
 	files, _ := filepath.Glob("../../../central/migrations/clickhouse/*.sql")
@@ -59,23 +62,29 @@ func applySchema(t *testing.T, base string) {
 	if len(files) == 0 {
 		t.Fatal("no migrations found")
 	}
-	exec(t, base, "DROP DATABASE IF EXISTS gencore SYNC")
+	cluster := os.Getenv("GENCORE_CH_CLUSTER")
+	rewrite := func(stmt string) []string { return []string{stmt} }
+	if cluster != "" {
+		exec(t, base, "DROP DATABASE IF EXISTS gencore ON CLUSTER "+cluster+" SYNC")
+		exec(t, base, "DROP DATABASE IF EXISTS "+chschema.LocalDB+" ON CLUSTER "+cluster+" SYNC")
+		rewrite = func(stmt string) []string {
+			out, err := chschema.ClusterStatements(stmt, cluster)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+	} else {
+		exec(t, base, "DROP DATABASE IF EXISTS gencore SYNC")
+	}
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var cur strings.Builder
-		for _, line := range strings.Split(string(b), "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), "--") {
-				continue
-			}
-			cur.WriteString(line + "\n")
-			if strings.HasSuffix(strings.TrimSpace(line), ";") {
-				if stmt := strings.TrimSpace(cur.String()); stmt != ";" {
-					exec(t, base, strings.TrimSuffix(stmt, ";"))
-				}
-				cur.Reset()
+		for _, stmt := range chschema.Statements(string(b)) {
+			for _, s := range rewrite(stmt) {
+				exec(t, base, s)
 			}
 		}
 	}

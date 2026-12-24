@@ -170,6 +170,7 @@ They then need no ClickHouse credentials. In compose, start ClickHouse with
 | `GENCORE_CENTRAL_HEARTBEAT_INTERVAL` | interval devices are asked to check in at (default `60s`, `10s`–`1h`); shorter means faster pushes, more load |
 | `GENCORE_CENTRAL_PUBLIC_URL` | external base URL; required for OIDC and SAML sign-in and security keys (WebAuthn relying party) |
 | `GENCORE_CENTRAL_CLICKHOUSE_URL`, `_USER`, `_PASSWORD_FILE` | telemetry store; enables the ingest gateway and ClickHouse migrations |
+| `GENCORE_CENTRAL_CLICKHOUSE_CLUSTER` | name of a ClickHouse cluster (`remote_servers`): the schema is created sharded by device and replicated (ADR-0107); the user's profile must carry the settings in `deploy/clickhouse-cluster/users.xml`, which Central checks at start |
 
 ## Tests
 

@@ -20,6 +20,7 @@
 //	GENCORE_CENTRAL_SECRETS_KEY_FILE 64 hex chars (openssl rand -hex 32); seals TOTP and IdP secrets
 //	GENCORE_CENTRAL_PUBLIC_URL   external base URL (https://central.example.com); enables OIDC login
 //	GENCORE_CENTRAL_CLICKHOUSE_URL / _USER / _PASSWORD_FILE  telemetry store for the ingest gateway
+//	GENCORE_CENTRAL_CLICKHOUSE_CLUSTER  ClickHouse cluster name: sharded, replicated schema (ADR-0107)
 //	GENCORE_CENTRAL_CORRELATE    "false" disables session correlation for gateway-fed devices
 package main
 
@@ -327,7 +328,7 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 		}
 		chPassword = pw
 		chUser := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_USER")
-		if _, err := chmigrate.Migrate(ctx, chmigrate.Config{URL: u, Username: chUser, Password: pw}, migrations.ClickHouse, "clickhouse", log); err != nil {
+		if _, err := chmigrate.Migrate(ctx, chmigrate.Config{URL: u, Username: chUser, Password: pw, Cluster: os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_CLUSTER")}, migrations.ClickHouse, "clickhouse", log); err != nil {
 			return fmt.Errorf("clickhouse schema: %w", err)
 		}
 		var err error

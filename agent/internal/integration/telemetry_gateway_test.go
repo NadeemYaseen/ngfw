@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ import (
 func TestTelemetryGatewayEndToEnd(t *testing.T) {
 	chBase := chURL(t)
 	applySchema(t, chBase)
-	c, devAddr, caFP := startCentral(t, "GENCORE_CENTRAL_CLICKHOUSE_URL="+chBase)
+	c, devAddr, caFP := startCentral(t, "GENCORE_CENTRAL_CLICKHOUSE_URL="+chBase, "GENCORE_CENTRAL_CLICKHOUSE_CLUSTER="+os.Getenv("GENCORE_CH_CLUSTER"))
 	ctx := context.Background()
 	quiet := slog.New(slog.DiscardHandler)
 	var tok struct{ Secret string }

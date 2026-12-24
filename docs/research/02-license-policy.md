@@ -71,7 +71,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | Go toolchain | 1.24+ | BSD-3-Clause | all services | approved |
 | govpp (go.fd.io/govpp) | 0.13.0 | Apache-2.0 | VPP binary/stats API | approved |
 | GoFlow2 (github.com/netsampler/goflow2/v2) | 2.2.7 | BSD-3-Clause | embedded library: `decoders/netflow` for IPFIX/NetFlow decode in the agent collector (TEL-03); only the decoder package is imported, not its Kafka/GeoIP transports | approved |
-| ClickHouse | 25.8.33.6 (os/VERSIONS) | Apache-2.0 | analytics store (appliance-local + Central); in the GencoreOS image from 2026-12-23 (ADR-0087), packages pinned by SHA-256; unmodified, with its licence and notices in /usr/share/doc/clickhouse-* | approved |
+| ClickHouse | 25.8.33.6 (os/VERSIONS) | Apache-2.0 | analytics store (appliance-local + Central; ClickHouse Keeper, the same package, coordinates a Central cluster, ADR-0107); in the GencoreOS image from 2026-12-23 (ADR-0087), packages pinned by SHA-256; unmodified, with its licence and notices in /usr/share/doc/clickhouse-* | approved |
 | PostgreSQL | 17/18 (CI and dev use 18-alpine) | PostgreSQL License | Central: config/inventory/IAM/audit | approved |
 | NATS + JetStream | 2.11+ | Apache-2.0 | appliance↔Central event bus (optional; gRPC default) | approved |
 | gRPC-Go, protobuf | latest | Apache-2.0 / BSD-3 | APIs | approved |

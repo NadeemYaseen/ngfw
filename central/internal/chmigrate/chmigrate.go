@@ -17,12 +17,16 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/db"
+	"github.com/gencore/ngfw/pkg/chschema"
 )
 
 // Config locates ClickHouse.
 type Config struct {
 	URL, Username, Password string
-	Client                  *http.Client
+	// Cluster, when set, applies the schema to a sharded, replicated cluster of that name
+	// (remote_servers) instead of one server (ADR-0107).
+	Cluster string
+	Client  *http.Client
 }
 
 func (c Config) exec(ctx context.Context, sql string) (string, error) {
@@ -54,43 +58,34 @@ func (c Config) exec(ctx context.Context, sql string) (string, error) {
 	return string(body), nil
 }
 
-// Statements splits a migration into statements: comment lines are dropped and a statement ends
-// at a line ending with ';'.
-func Statements(sql string) []string {
-	var out []string
-	var cur strings.Builder
-	for _, line := range strings.Split(sql, "\n") {
-		trim := strings.TrimSpace(line)
-		if strings.HasPrefix(trim, "--") {
-			continue
-		}
-		cur.WriteString(line + "\n")
-		if strings.HasSuffix(trim, ";") {
-			if stmt := strings.TrimSuffix(strings.TrimSpace(cur.String()), ";"); strings.TrimSpace(stmt) != "" {
-				out = append(out, stmt)
-			}
-			cur.Reset()
-		}
-	}
-	if stmt := strings.TrimSpace(cur.String()); stmt != "" {
-		out = append(out, stmt)
-	}
-	return out
-}
-
 // Migrate applies pending migrations from fsys/dir and returns the versions it applied.
 func Migrate(ctx context.Context, cfg Config, fsys fs.FS, dir string, log *slog.Logger) ([]int, error) {
 	migs, err := db.Load(fsys, dir)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := cfg.exec(ctx, "CREATE DATABASE IF NOT EXISTS gencore"); err != nil {
+	statements := func(stmt string) ([]string, error) { return []string{stmt}, nil }
+	ledger := `CREATE TABLE IF NOT EXISTS gencore.schema_migrations
+		(version UInt32, name String, checksum String, applied_at DateTime DEFAULT now())
+		ENGINE = ReplacingMergeTree ORDER BY version`
+	if cfg.Cluster != "" {
+		if err := CheckCluster(ctx, cfg, cfg.Cluster); err != nil {
+			return nil, err
+		}
+		statements = func(stmt string) ([]string, error) { return chschema.ClusterStatements(stmt, cfg.Cluster) }
+		// The ledger is one replica set spanning every node (no shard), so any node answers.
+		ledger = `CREATE TABLE IF NOT EXISTS gencore.schema_migrations ON CLUSTER ` + cfg.Cluster + `
+		(version UInt32, name String, checksum String, applied_at DateTime DEFAULT now())
+		ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{uuid}/all', '{replica}') ORDER BY version`
+	}
+	create, err := statements("CREATE DATABASE IF NOT EXISTS gencore")
+	if err != nil {
 		return nil, err
 	}
-	if _, err := cfg.exec(ctx, `CREATE TABLE IF NOT EXISTS gencore.schema_migrations
-		(version UInt32, name String, checksum String, applied_at DateTime DEFAULT now())
-		ENGINE = ReplacingMergeTree ORDER BY version`); err != nil {
-		return nil, err
+	for _, stmt := range append(create, ledger) {
+		if _, err := cfg.exec(ctx, stmt); err != nil {
+			return nil, err
+		}
 	}
 	out, err := cfg.exec(ctx, "SELECT version, checksum FROM gencore.schema_migrations FINAL FORMAT TSV")
 	if err != nil {
@@ -111,9 +106,15 @@ func Migrate(ctx context.Context, cfg Config, fsys fs.FS, dir string, log *slog.
 			}
 			continue
 		}
-		for i, stmt := range Statements(m.SQL) {
-			if _, err := cfg.exec(ctx, stmt); err != nil {
+		for i, stmt := range chschema.Statements(m.SQL) {
+			rewritten, err := statements(stmt)
+			if err != nil {
 				return done, fmt.Errorf("clickhouse migration %s statement %d: %w", m.Name, i+1, err)
+			}
+			for _, s := range rewritten {
+				if _, err := cfg.exec(ctx, s); err != nil {
+					return done, fmt.Errorf("clickhouse migration %s statement %d: %w", m.Name, i+1, err)
+				}
 			}
 		}
 		var ins bytes.Buffer
