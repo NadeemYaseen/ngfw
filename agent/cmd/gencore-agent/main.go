@@ -236,6 +236,10 @@ func run(args []string, stdout, stderr *os.File) int {
 			}
 		},
 	}
+	// The Zeek sensor restarts the same way when VPP recreated its TAP (ADR-0126).
+	zk := newZeekLink(cfg, log)
+	zk.vpp = func() *vpprender.Renderer { return vppRender }
+	ids.zeekRecreated, ids.zeekRestarted = zk.recreated, zk.restarted
 	gsteerOn := func() bool {
 		if vppRender != nil {
 			if on, known := vppRender.Gsteer(); known {
@@ -285,7 +289,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	var sessions *pppoe.Watcher
 	if cfg.Dataplane.Enabled {
 		sessions = pppoe.NewWatcher("", pppoe.NetnsProbe{Path: netnsPath(cfg)})
-		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted, logins, sessions, pppoeSrv)
+		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted, zk.onTAPCreated, logins, sessions, pppoeSrv)
 		vppRender = dpLink.r
 		// VPP first: FRR, Kea and Unbound bind to the linux-cp interfaces it creates (ADR-0026 §4).
 		applier = configstore.Chain{vppRender, applier}
@@ -368,6 +372,8 @@ func run(args []string, stdout, stderr *os.File) int {
 	runningCfg, running := store.Running()
 	log.Info("configuration loaded", "version", running.N, "kind", running.Kind, "hash", running.Hash[:12])
 	checks.Register("config", store.Health)
+	zk.store = func() *configstore.Store { return store }
+	checks.Register("zeek", zk.check)
 	// Sessions of directory users carry their groups into the login table (ADR-0091).
 	logins.SetDirectory(func(user string) []string {
 		c, _ := store.Running()
@@ -510,7 +516,7 @@ func run(args []string, stdout, stderr *os.File) int {
 				Fields: map[string]string{"interface": a.Interface, "addr": a.Addr, "mac": a.MAC, "prev_mac": a.PrevMAC, "rate": strconv.FormatUint(a.Rate, 10)}})
 			notifier.L2Alert(a.Severity == l2guard.Critical, a.Text)
 		}
-		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert, l2Alert, blocker, capTrigger, logins)
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert, l2Alert, blocker, capTrigger, logins, zk)
 		if err != nil {
 			log.Error("cannot start telemetry pipeline", "err", err)
 			return exitStartup
@@ -588,7 +594,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), haFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), haFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink), zk)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -668,7 +674,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() api.HAStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() api.HAStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink, zk *zeekLink) (func(context.Context) error, error) {
 	sec, err := openSecrets(cfg)
 	if err != nil {
 		return nil, err
@@ -781,6 +787,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		DHCPLeases:    dhcpLeases(log, store),
 		Rulesets:      rulesets,
 		ThreatFeeds:   threatFeeds,
+		Zeek:          zk.status,
 		URLCategories: urlCategories,
 		Central:       link,
 		EngineRoot:    cfg.Renderers.Root,
@@ -1162,7 +1169,7 @@ type dataplaneLink struct {
 	flows   bool
 }
 
-func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted func(), logins *radius.Table, sessions *pppoe.Watcher, pppoeSrv *pppoeServerLink) *dataplaneLink {
+func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted, zeekTAPCreated func(), logins *radius.Table, sessions *pppoe.Watcher, pppoeSrv *pppoeServerLink) *dataplaneLink {
 	ports := map[string]vpprender.Port{}
 	for name, p := range cfg.Dataplane.Ports {
 		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host}
@@ -1290,6 +1297,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 				log.Info("IDS capture TAPs recreated; IDS engine restarted to capture on them", "unit", unit)
 			}()
 		},
+		OnZeekCreated: zeekTAPCreated,
 		OnDrift: func(ops []vpprender.Op) {
 			names := make([]string, 0, len(ops))
 			for _, o := range ops {
@@ -1938,6 +1946,9 @@ func alertSpoolDir(cfg agentcfg.Config) string {
 type idsHooks struct {
 	gsteer, recreated func() bool
 	restarted         func()
+	// The Zeek sensor's (ADR-0126): VPP recreated its TAP since it last started; it restarted.
+	zeekRecreated func() bool
+	zeekRestarted func()
 }
 
 func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppoeSrv *pppoeServerLink) (*render.Pipeline, error) {
@@ -1982,6 +1993,8 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 			ovpn,
 			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, AlertDir: alertSpoolDir(cfg), Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
 				Memif: cfg.Dataplane.IPS.Transport == "memif", WorkerCPUs: cfg.Dataplane.IPS.WorkerCPUs, ManagementCPU: cfg.Dataplane.IPS.ManagementCPU},
+			// The optional Zeek sensor on its own VPP mirror (IDS-10, ADR-0126).
+			render.Zeek{Recreated: ids.zeekRecreated, Restarted: ids.zeekRestarted},
 		},
 		Root:   cfg.Renderers.Root,
 		Runner: render.ExecRunner{},
@@ -1992,7 +2005,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
-func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string), l2Alert func(l2guard.Alert), blocker *alertblock.Blocker, capTrigger *capture.Trigger, logins *radius.Table) (func(context.Context) error, error) {
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string), l2Alert func(l2guard.Alert), blocker *alertblock.Blocker, capTrigger *capture.Trigger, logins *radius.Table, zk *zeekLink) (func(context.Context) error, error) {
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -2179,6 +2192,8 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		}
 		sources = append(sources, l2guard.New(guard))
 	}
+	// The Zeek sensor's logs (IDS-10, ADR-0126): the collector reads nothing while Zeek is off.
+	sources = append(sources, zk.newCollector(reg, policy))
 	if cfg.Telemetry.EVESocket != "" {
 		sources = append(sources, eve.New(eve.Options{Socket: cfg.Telemetry.EVESocket, Logger: log, Registerer: reg, AlertPolicy: alerts, EventPolicy: alerts,
 			AlertDir: alertSpoolDir(cfg),

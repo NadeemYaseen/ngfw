@@ -580,6 +580,10 @@ fi
 [ "$firstboot" = 1 ] || install -m 0755 "$here/bin/gencore-agent" /usr/local/bin/gencore-agent
 # Third-party notices (DOC-02); System › About shows them.
 [ "$firstboot" = 1 ] || install -D -m 0644 "$here/THIRD-PARTY-NOTICES.txt" /usr/share/doc/gencore/THIRD-PARTY-NOTICES.txt
+# Zeek's licence texts (its package has none; ADR-0126), when the bundle has the Zeek sensor.
+if [ "$firstboot" != 1 ] && [ -d "$here/licenses/zeek" ]; then
+  install -d -m 0755 /usr/share/doc/gencore/zeek && install -m 0644 "$here"/licenses/zeek/* /usr/share/doc/gencore/zeek/
+fi
 install -d -m 0750 "$STATE" /etc/gencore
 install -d -m 0755 /var/lib/gencore/suricata/rules
 [ -f /var/lib/gencore/suricata/rules/local.rules ] || : > /var/lib/gencore/suricata/rules/local.rules

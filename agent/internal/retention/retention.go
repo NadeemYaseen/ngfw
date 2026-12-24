@@ -47,6 +47,9 @@ var Datasets = []Dataset{
 	{ID: "traffic", Tables: []Table{{"client_traffic_1h", "ts"}}, days: func(r appconfig.Retention) int { return r.TrafficDays }},
 	{ID: "summaries", Tables: []Table{{"usage_1h", "ts"}, {"sites_1h", "ts"}}, days: func(r appconfig.Retention) int { return r.SummaryDays }},
 	{ID: "health", Tables: []Table{{"device_health", "ts"}}, days: func(r appconfig.Retention) int { return r.HealthDays }},
+	// The Zeek sensor's logs (IDS-10, ADR-0126).
+	{ID: "zeek", Tables: []Table{{"zeek_conn", "toDateTime(ts)"}, {"zeek_dns", "toDateTime(ts)"}, {"zeek_http", "toDateTime(ts)"}, {"zeek_ssl", "toDateTime(ts)"},
+		{"zeek_files", "toDateTime(ts)"}, {"zeek_notice", "toDateTime(ts)"}, {"zeek_weird", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.ZeekDays }},
 }
 
 // DatasetStatus is what a data set holds now.

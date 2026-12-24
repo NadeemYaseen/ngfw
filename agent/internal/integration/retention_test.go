@@ -36,7 +36,7 @@ func TestRetentionApplyAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	ds := byID(st)
-	want := map[string]int{"flows": 30, "sessions": 90, "web": 30, "alerts": 180, "nat": 180, "stats": 365, "traffic": 730, "summaries": 730, "health": 90}
+	want := map[string]int{"flows": 30, "sessions": 90, "web": 30, "alerts": 180, "nat": 180, "stats": 365, "traffic": 730, "summaries": 730, "health": 90, "zeek": 30}
 	for id, days := range want {
 		if ds[id].EffectiveDays != days {
 			t.Errorf("%s: installed %d days, want %d", id, ds[id].EffectiveDays, days)
@@ -49,7 +49,7 @@ func TestRetentionApplyAndStatus(t *testing.T) {
 		t.Errorf("no disk size: %+v", st)
 	}
 
-	cfg := appconfig.Retention{FlowsDays: 7, StatsDays: 400}
+	cfg := appconfig.Retention{FlowsDays: 7, StatsDays: 400, ZeekDays: 14}
 	if err := m.Apply(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestRetentionApplyAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	ds = byID(st)
-	if ds["flows"].EffectiveDays != 7 || ds["flows"].ConfiguredDays != 7 || ds["stats"].EffectiveDays != 400 || ds["sessions"].EffectiveDays != 90 {
+	if ds["flows"].EffectiveDays != 7 || ds["flows"].ConfiguredDays != 7 || ds["stats"].EffectiveDays != 400 || ds["sessions"].EffectiveDays != 90 || ds["zeek"].EffectiveDays != 14 {
 		t.Fatalf("after apply: %+v", st.Datasets)
 	}
 	if got := strings.TrimSpace(exec(t, base, "SELECT sum(bytes) FROM gencore.flows")); got != "200" {

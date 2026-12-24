@@ -75,6 +75,15 @@ func (f *fakeAnalytics) L2Events(_ context.Context, fl analytics.Filter, severit
 	return []analytics.L2Event{{TS: 9, Kind: "flip_flop", Severity: "critical"}}, f.err
 }
 
+func (f *fakeAnalytics) ZeekLogs(_ context.Context, fl analytics.Filter, log, uid string) ([]analytics.ZeekRecord, error) {
+	f.filter = fl
+	f.window = log + "/" + uid
+	if log == "x509" {
+		return nil, analytics.ErrBadFilter
+	}
+	return []analytics.ZeekRecord{{TS: 7, UID: "C1", Src: "10.0.0.1", Fields: map[string]string{"query": "example.com"}}}, f.err
+}
+
 func (f *fakeAnalytics) Signatures(_ context.Context, window string, limit int) ([]analytics.SignatureStat, error) {
 	f.window = window
 	return []analytics.SignatureStat{{SID: 2013028, Alerts: 40, TopSource: "10.0.0.5"}}, f.err
@@ -304,5 +313,33 @@ func TestRetentionEndpoint(t *testing.T) {
 	st := decode[retention.Status](t, aud.expect(http.MethodGet, "/api/v1/analytics/retention", nil, 200))
 	if len(st.Datasets) != 1 || st.Datasets[0].EffectiveDays != 30 {
 		t.Fatalf("status = %+v", st)
+	}
+}
+
+func TestZeekEndpoints(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	fa := &fakeAnalytics{}
+	env.srv.opts.Analytics = fa
+	p := decode[ZeekPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/zeek?log=dns&uid=C1&ip=10.0.0.1&q=example&window=1h", nil, 200))
+	if p.Log != "dns" || len(p.Records) != 1 || fa.window != "dns/C1" || fa.filter.IP != "10.0.0.1" || fa.filter.Text != "example" {
+		t.Fatalf("page = %+v, filter %+v (%s)", p, fa.filter, fa.window)
+	}
+	if p := decode[ZeekPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/zeek", nil, 200)); p.Log != "conn" || fa.window != "conn/" {
+		t.Fatalf("default log: %+v %s", p, fa.window)
+	}
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/zeek?log=x509", nil, 400); errCode(t, body) != "request.bad_query" {
+		t.Fatalf("x509: %s", body)
+	}
+	// Status: not managed, then managed.
+	st := decode[ZeekStatus](t, aud.expect(http.MethodGet, "/api/v1/security/zeek", nil, 200))
+	if st.Enabled || st.Zones == nil || st.Interfaces == nil {
+		t.Fatalf("unmanaged: %+v", st)
+	}
+	env.srv.opts.Zeek = func() ZeekStatus {
+		return ZeekStatus{Enabled: true, Unit: "active", Interfaces: []string{"lan0"}, Collecting: true, Records: map[string]uint64{"conn": 3}}
+	}
+	if st = decode[ZeekStatus](t, aud.expect(http.MethodGet, "/api/v1/security/zeek", nil, 200)); !st.Enabled || st.Unit != "active" || st.Records["conn"] != 3 {
+		t.Fatalf("managed: %+v", st)
 	}
 }

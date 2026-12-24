@@ -132,6 +132,7 @@ type Renderer struct {
 	gsteer    atomic.Int32  // VPP had gsteer at the last reconcile: 0 not known yet, 1 no, 2 yes
 	capGen    atomic.Uint64 // incremented whenever the IDS capture TAPs are (re)created
 	zeekGen   atomic.Uint64 // incremented whenever the Zeek TAP is (re)created
+	zeekIfs   atomic.Pointer[[]string]
 	wan       atomic.Pointer[[]WANInfo]
 	// wanHost are the links' kernel routes and rules last mirrored (under mu).
 	wanHost      []hostroute.Route
@@ -243,6 +244,15 @@ func (r *Renderer) CaptureGen() uint64 { return r.capGen.Load() }
 // ZeekGen is CaptureGen for the Zeek sensor's TAP (ADR-0126).
 func (r *Renderer) ZeekGen() uint64 { return r.zeekGen.Load() }
 
+// ZeekInterfaces are the interfaces mirrored to the Zeek sensor by the last successful
+// reconcile (ADR-0126).
+func (r *Renderer) ZeekInterfaces() []string {
+	if p := r.zeekIfs.Load(); p != nil {
+		return slices.Clone(*p)
+	}
+	return []string{}
+}
+
 // GsteerPlugin is where the gencore-vpp-plugin-gsteer package installs the plugin: before VPP was
 // read back, its presence is the best guess of what VPP loads.
 const GsteerPlugin = "/usr/lib/x86_64-linux-gnu/vpp_plugins/gsteer_plugin.so"
@@ -283,6 +293,8 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.observed.Store(&obs)
 			r.zones.Store(&zones)
 			r.origins.Store(newAppliedRules(cfg, want))
+			zeekIfs := sortedKeys(want.Zeek.Mirror)
+			r.zeekIfs.Store(&zeekIfs)
 			if r.opts.OnPPPoEServerCreated != nil && slices.ContainsFunc(ops, func(o Op) bool { return o.Kind == OpAddPPPoESrvCP }) {
 				r.opts.OnPPPoEServerCreated()
 			}

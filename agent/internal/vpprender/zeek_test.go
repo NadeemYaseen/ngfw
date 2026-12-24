@@ -34,6 +34,9 @@ func TestZeekMirror(t *testing.T) {
 			t.Errorf("%s is mirrored to the IDS but not to Zeek", n)
 		}
 	}
+	if got := r.ZeekInterfaces(); len(got) != len(st.Zeek.Mirror) {
+		t.Fatalf("ZeekInterfaces() = %v, mirrored %v", got, st.Zeek.Mirror)
+	}
 	if created != 0 || r.ZeekGen() != 1 {
 		t.Fatalf("commit: hook %d (want 0), generation %d (want 1)", created, r.ZeekGen())
 	}
