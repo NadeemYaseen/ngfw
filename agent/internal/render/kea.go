@@ -121,6 +121,10 @@ func (k Kea) Render(c *Context) (*Output, error) {
 			}
 			ks.Pools = append(ks.Pools, keaPool{Pool: a.String() + " - " + b.String()})
 		}
+		// In an HA pair clients use the virtual address, which moves with the active node.
+		if vip, ok := c.Config.HAVirtualAddr(s.Interface, prefix); ok {
+			ifAddr, hasAddr = vip, true
+		}
 		gw := s.Gateway
 		if gw == "" && hasAddr {
 			gw = ifAddr.String()
@@ -181,13 +185,17 @@ func (k Kea) Render(c *Context) (*Output, error) {
 		}
 		subnets = append(subnets, ks)
 	}
+	hooks, err := keaHooks(c, hookDir, KeaHAPort4)
+	if err != nil {
+		return nil, err
+	}
 	doc := map[string]any{
 		"Dhcp4": map[string]any{
 			"interfaces-config": map[string]any{"interfaces": ifaces, "dhcp-socket-type": "raw"},
 			"control-socket":    map[string]any{"socket-type": "unix", "socket-name": ctrl},
 			"lease-database":    map[string]any{"type": "memfile", "persist": true, "name": leaseFile, "lfc-interval": 3600},
 			"subnet4":           subnets,
-			"hooks-libraries":   []map[string]any{{"library": filepath.Join(hookDir, "libdhcp_lease_cmds.so")}},
+			"hooks-libraries":   hooks,
 			"loggers": []map[string]any{{
 				"name": "kea-dhcp4", "severity": "INFO",
 				"output-options": []map[string]any{{"output": "syslog"}},

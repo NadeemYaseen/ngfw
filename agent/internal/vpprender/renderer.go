@@ -135,6 +135,8 @@ type Renderer struct {
 	wanHostRules []hostroute.Rule
 	// ra are the router advertisements of the configuration last applied (ADR-0074).
 	ra atomic.Pointer[[]radv.Interface]
+	// ha is the HA pair of the configuration last applied (ADR-0122).
+	ha atomic.Pointer[HAInfo]
 	// ipsec is the IPsec plan of the configuration last applied (ADR-0077).
 	ipsec atomic.Pointer[IPsecPlan]
 	// v6dyn are the IPv6 addresses VPP learned from the ISP or a delegation at the last
@@ -364,6 +366,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			wc := want.Clone()
 			r.ra.Store(&wc.RA)
 			r.ipsec.Store(&wc.IPsec)
+			r.ha.Store(&HAInfo{Mode: cfg.HA.Mode, Role: cfg.HA.Role, Peer: cfg.HA.PeerAddr, Groups: len(want.VRRP)})
 			return ops, nil
 		}
 		if pass == 0 {
@@ -508,6 +511,21 @@ func (r *Renderer) compileOptions() CompileOptions {
 		o.Learned = r.opts.Learned()
 	}
 	return o
+}
+
+// HAInfo is the HA pair as last applied: Groups counts the virtual routers rendered (none
+// without VPP's vrrp plugin).
+type HAInfo struct {
+	Mode, Role, Peer string
+	Groups           int
+}
+
+// HA is the HA pair of the configuration last applied.
+func (r *Renderer) HA() HAInfo {
+	if p := r.ha.Load(); p != nil {
+		return *p
+	}
+	return HAInfo{}
 }
 
 // WANLinks are the multi-WAN links as last applied (ADR-0073), by name; nil before the first

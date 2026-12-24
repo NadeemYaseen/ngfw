@@ -50,9 +50,11 @@ import (
 	"github.com/gencore/ngfw/agent/internal/central"
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/deviceid"
+	"github.com/gencore/ngfw/agent/internal/dhcpha"
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/fqdn"
+	"github.com/gencore/ngfw/agent/internal/hastate"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/hostident"
 	"github.com/gencore/ngfw/agent/internal/hostroute"
@@ -552,7 +554,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), haFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -632,7 +634,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() hastate.Status, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -720,6 +722,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		PPPoE:           pppoeStatusFor(store, sessions),
 		PPPoEServer:     pppoeServer,
 		WANLinks:        wanLinks,
+		HA:              haStatus,
 		LLDP:            lldpNeighbors,
 		IPsec:           ipsecCtl,
 		Bonds:           bondsFor(firewall),
@@ -1105,6 +1108,7 @@ func (f firewallSource) CloseConnection(ctx context.Context, k api.ConnectionKey
 type dataplaneLink struct {
 	r       *vpprender.Renderer
 	wan     *wanmon.Monitor
+	ha      *hastate.Monitor
 	ipsec   *ipsec.Service
 	feeds   *threatfeed.Manager
 	urlcats *urlcat.Manager
@@ -1436,12 +1440,42 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		reg.MustRegister(inspectionCollector{current: current})
 	}
 	go wan.Run(context.Background())
+	// DHCP follows the active node (ADR-0122 §3): the agent steers the local Kea servers' HA
+	// state with the node's VRRP state. The sockets are the renderers' defaults.
+	var ha *hastate.Monitor
+	dhcp := dhcpha.New(dhcpha.Options{Logger: log,
+		Sockets: []string{"/run/kea/kea4-ctrl-socket", "/run/kea/kea6-ctrl-socket"},
+		Want: func() dhcpha.Role {
+			switch ha.Status().State {
+			case hastate.Active:
+				return dhcpha.Serve
+			case hastate.Standby:
+				return dhcpha.Stand
+			}
+			return dhcpha.Hold
+		},
+	})
+	ha = haMonitor(log, bus, current, r, dhcp.Kick)
+	go ha.Run(context.Background())
+	go dhcp.Run(context.Background())
+	checks.Register("ha", func(context.Context) error {
+		switch st := ha.Status(); st.State {
+		case hastate.Unknown:
+			return fmt.Errorf("HA state unknown: %s", st.Error)
+		case hastate.Partial:
+			return errors.New("HA pair split: this node holds only some of the virtual addresses (a tracked interface is down on each node)")
+		}
+		return nil
+	})
 	// IPv6 router advertisements (DP-06, ADR-0074): from the interfaces' linux-cp devices, as
-	// the renderer last applied them.
+	// the renderer last applied them; in an HA pair only where this node holds the virtual
+	// address (ADR-0122), so a standby node withdraws itself as a router.
 	ns := netnsPath(cfg)
 	go radv.New(radv.Options{Logger: log,
-		Interfaces: r.RouterAdverts,
-		Open:       func(dev string) (radv.Conn, error) { return radv.Open(ns, dev) },
+		Interfaces: func() []radv.Interface {
+			return slices.DeleteFunc(slices.Clone(r.RouterAdverts()), func(it radv.Interface) bool { return !ha.Active(it.Dev) })
+		},
+		Open: func(dev string) (radv.Conn, error) { return radv.Open(ns, dev) },
 	}).Run(context.Background())
 	// IPsec (DP-19, ADR-0077): strongSwan negotiates in the namespace, the service copies the
 	// SAs it installs into VPP.
@@ -1476,7 +1510,45 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	// OpenVPN (DP-20, ADR-0113): the agent decides every login over the management socket.
 	ovpn := newOpenVPNLink(cfg, log, logins)
 	go ovpn.run(context.Background())
-	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, access: acc, openvpn: ovpn, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+	return &dataplaneLink{r: r, wan: wan, ha: ha, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, access: acc, openvpn: ovpn, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+}
+
+// haMonitor follows this node's part in an HA pair (AGT-10, ADR-0122): ha.state events, the
+// status API, and the services that run only on the active node.
+func haMonitor(log *slog.Logger, bus *events.Bus, current *atomic.Pointer[vpprender.GoVPP], r *vpprender.Renderer, changed func()) *hastate.Monitor {
+	return hastate.New(hastate.Options{Logger: log,
+		Config: func() hastate.Config {
+			h := r.HA()
+			return hastate.Config{Mode: h.Mode, Role: h.Role, Peer: h.Peer, Groups: h.Groups}
+		},
+		Read: func(ctx context.Context) ([]hastate.Group, error) {
+			g := current.Load()
+			if g == nil {
+				return nil, errors.New("VPP is not connected")
+			}
+			vrs, err := g.VRRPStatus(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]hastate.Group, 0, len(vrs))
+			for _, v := range vrs {
+				out = append(out, hastate.Group(v))
+			}
+			return out, nil
+		},
+		OnChange: func(_, cur hastate.Status) {
+			bus.Publish("ha.state", cur)
+			changed()
+		},
+	})
+}
+
+// haFor reports the HA state (ADR-0122).
+func haFor(dp *dataplaneLink) func() hastate.Status {
+	if dp == nil {
+		return nil
+	}
+	return dp.ha.Status
 }
 
 // wanMonitor probes the multi-WAN links the renderer last applied (ADR-0073 §2). A link going

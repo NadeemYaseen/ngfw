@@ -120,7 +120,10 @@ func (k Kea6) Render(c *Context) (*Output, error) {
 		}
 		dns := s.DNS
 		if len(dns) == 0 && resolverOn[s.Interface] {
-			if a, ok := c.Net.AddressIn(s.Interface, prefix); ok {
+			// In an HA pair the resolver answers on the virtual address too (ADR-0122).
+			if a, ok := c.Config.HAVirtualAddr(s.Interface, prefix); ok {
+				dns = []string{a.String()}
+			} else if a, ok := c.Net.AddressIn(s.Interface, prefix); ok {
 				dns = []string{a.String()}
 			}
 		}
@@ -174,6 +177,10 @@ func (k Kea6) Render(c *Context) (*Output, error) {
 		}
 		subnets = append(subnets, ks)
 	}
+	hooks, err := keaHooks(c, hookDir, KeaHAPort6)
+	if err != nil {
+		return nil, err
+	}
 	doc := map[string]any{
 		"Dhcp6": map[string]any{
 			// A linux-cp device's link-local address is tentative for a second or two after it
@@ -183,7 +190,7 @@ func (k Kea6) Render(c *Context) (*Output, error) {
 			"control-socket":    map[string]any{"socket-type": "unix", "socket-name": ctrl},
 			"lease-database":    map[string]any{"type": "memfile", "persist": true, "name": leaseFile, "lfc-interval": 3600},
 			"subnet6":           subnets,
-			"hooks-libraries":   []map[string]any{{"library": filepath.Join(hookDir, "libdhcp_lease_cmds.so")}},
+			"hooks-libraries":   hooks,
 			"loggers": []map[string]any{{
 				"name": "kea-dhcp6", "severity": "INFO",
 				"output-options": []map[string]any{{"output": "syslog"}},
@@ -221,5 +228,5 @@ func (Kea6) Exposures(c *Context) []Exposure {
 	if len(ifaces) == 0 {
 		return nil
 	}
-	return []Exposure{{Service: "dhcpv6", Proto: ProtoUDP, Ports: []uint16{547}, Interfaces: ifaces}}
+	return append([]Exposure{{Service: "dhcpv6", Proto: ProtoUDP, Ports: []uint16{547}, Interfaces: ifaces}}, keaHAExposure(c, "dhcpv6", KeaHAPort6)...)
 }

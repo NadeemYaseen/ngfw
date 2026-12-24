@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -378,8 +379,26 @@ func TestHAValidation(t *testing.T) {
 	mustHave(t, ps, "ha.track_duplicate", "/ha/vrrp/1/track/1/interface")
 	mustHave(t, ps, "ha.track_no_preempt", "/ha/vrrp/1/preempt")
 	mustHave(t, ps, "ha.peer_addr", "/ha/vrrp/1/peers/0")
+	mustHave(t, ps, "ha.pair_key", "/ha/pair_key")
+	c.HA.PeerAddr = "10.99.0.3"
+	mustHave(t, Validate(c), "ha.peer_subnet", "/ha/peer_addr")
 	// A clean group passes.
-	c.HA = HA{Mode: "active-passive", Role: HASecondary, PeerAddr: "10.50.0.3", VRRP: []VRRPGroup{{Interface: lan, VRID: 1, VIPs: []string{"10.50.0.1/24"}}}}
+	c.HA = HA{Mode: "active-passive", Role: HASecondary, PeerAddr: "10.50.0.3", PairKey: "secret://ha-pair", VRRP: []VRRPGroup{{Interface: lan, VRID: 1, VIPs: []string{"10.50.0.1/24"}}}}
+	c.VPN.WireGuard = []WireGuardInterface{{Name: "wg0", ListenPort: 51820, PrivateKey: "secret://wg", Source: "10.50.0.2"}}
+	mustHave(t, Validate(c), "ha.vpn_endpoint", "/vpn/wireguard/0/source")
+	c.VPN.WireGuard[0].Source = "10.50.0.1"
+	for _, p := range Validate(c) {
+		if p.Code == "ha.vpn_endpoint" {
+			t.Errorf("VPN on the virtual address: %s", p.Message)
+		}
+	}
+	c.VPN.WireGuard = nil
+	if a, n, ok := c.SyncAddr(); !ok || a.String() != "10.50.0.2" || n != lan {
+		t.Errorf("SyncAddr %v %s %v", a, n, ok)
+	}
+	if a, ok := c.HAVirtualAddr(lan, netip.MustParsePrefix("10.50.0.0/24")); !ok || a.String() != "10.50.0.1" {
+		t.Errorf("HAVirtualAddr %v %v", a, ok)
+	}
 	for _, p := range Validate(c).Errors() {
 		if strings.HasPrefix(p.Path, "/ha") {
 			t.Errorf("clean group: %s %s", p.Code, p.Message)

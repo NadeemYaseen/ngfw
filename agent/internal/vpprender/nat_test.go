@@ -260,3 +260,26 @@ func TestNATTimeouts(t *testing.T) {
 		t.Fatalf("change: %v %v", ops, err)
 	}
 }
+
+// TestNATOnVirtualAddress: in an HA pair, masquerade on an interface with a group translates
+// to the group's virtual address, not the node's own (ADR-0122 §3).
+func TestNATOnVirtualAddress(t *testing.T) {
+	cfg := natConfig()
+	var wan string
+	for _, it := range cfg.Network.Interfaces {
+		if it.Name == "eth2" {
+			wan = it.Addresses[0]
+		}
+	}
+	p := netip.MustParsePrefix(wan)
+	vip := p.Addr().Next()
+	cfg.HA = appconfig.HA{Mode: "active-passive", Role: appconfig.HASecondary, PeerAddr: vip.Next().String(), PairKey: "secret://ha",
+		VRRP: []appconfig.VRRPGroup{{Interface: "eth2", VRID: 9, VIPs: []string{netip.PrefixFrom(vip, p.Bits()).String()}}}}
+	st, probs := Compile(cfg, fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	if st.NAT.IfAddrs["eth2"] || !st.NAT.Pool[vip] || len(st.NAT.Pool) != 1 || !st.NAT.Outputs["eth2"] {
+		t.Fatalf("NAT %+v", st.NAT)
+	}
+}

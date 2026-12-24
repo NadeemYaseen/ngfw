@@ -2237,6 +2237,11 @@ func (v *validator) ha() {
 	}
 	if _, err := netip.ParseAddr(h.PeerAddr); err != nil {
 		v.err(p+"/peer_addr", "ha.peer", "peer_addr must be an IP address")
+	} else if _, _, ok := v.c.SyncAddr(); !ok {
+		v.err(p+"/peer_addr", "ha.peer_subnet", "peer_addr %s is not in a subnet of this node's interfaces (static addresses): the nodes need a link to sync over", h.PeerAddr)
+	}
+	if !reSecretRef.MatchString(h.PairKey) {
+		v.err(p+"/pair_key", "ha.pair_key", "pair_key must be a secret:// reference (the same key on both nodes)")
 	}
 	if len(h.VRRP) == 0 {
 		v.err(p+"/vrrp", "ha.no_vrrp", "active-passive requires at least one VRRP group")
@@ -2333,6 +2338,38 @@ func (v *validator) ha() {
 			if err != nil || (fam == 4 && !pa.Is4()) || (fam == 6 && !pa.Is6()) {
 				v.err(gp+ptr("peers", k), "ha.peer_addr", "%q is not an address of the group's family", peer)
 			}
+		}
+	}
+	v.haVPN()
+}
+
+// haVPN warns about VPN endpoints of an HA pair that are not on a virtual address: their peers
+// would lose the tunnel at a takeover (ADR-0122 §3).
+func (v *validator) haVPN() {
+	vips := map[netip.Addr]bool{}
+	for _, g := range v.c.HA.VRRP {
+		for _, s := range g.VIPs {
+			if p, err := netip.ParsePrefix(s); err == nil {
+				vips[p.Addr()] = true
+			}
+		}
+	}
+	check := func(path, addr, what string) {
+		if a, err := netip.ParseAddr(addr); err != nil || !vips[a] {
+			v.warn(path, "ha.vpn_endpoint", "%s should be one of the pair's virtual addresses, so the tunnels move with the active node", what)
+		}
+	}
+	for i, c := range v.c.VPN.IPsec {
+		if !c.Disabled {
+			check(ptr("vpn", "ipsec", i, "local_addr"), c.LocalAddr, "local_addr")
+		}
+	}
+	if ra := v.c.VPN.IPsecRemoteAccess; ra != nil && !ra.Disabled {
+		check(ptr("vpn", "ipsec_remote_access", "local_addr"), ra.LocalAddr, "local_addr")
+	}
+	for i, w := range v.c.VPN.WireGuard {
+		if !w.Disabled {
+			check(ptr("vpn", "wireguard", i, "source"), w.Source, "source")
 		}
 	}
 }

@@ -1200,9 +1200,69 @@ type HA struct {
 	Mode string `json:"mode,omitempty" jsonschema:"enum=standalone,enum=active-passive,default=standalone"`
 	// Role says which node leads: the primary runs the groups at their priority and pushes the
 	// shared configuration; the secondary runs them 100 lower.
-	Role     string      `json:"role,omitempty" jsonschema:"enum=primary,enum=secondary,description=Required in active-passive"`
-	PeerAddr string      `json:"peer_addr,omitempty" jsonschema:"description=The other node's address on the sync link"`
-	VRRP     []VRRPGroup `json:"vrrp,omitempty"`
+	Role     string `json:"role,omitempty" jsonschema:"enum=primary,enum=secondary,description=Required in active-passive"`
+	PeerAddr string `json:"peer_addr,omitempty" jsonschema:"description=The other node's address on the sync link"`
+	// PairKey authenticates the two nodes to each other: DHCP lease sync and configuration sync
+	// (ADR-0122). The same secret on both nodes.
+	PairKey string      `json:"pair_key,omitempty" jsonschema:"description=secret:// reference to the key the two nodes share (lease and configuration sync); required in active-passive"`
+	VRRP    []VRRPGroup `json:"vrrp,omitempty"`
+}
+
+// SyncAddr is this node's address on the sync link: the static interface address whose subnet
+// holds PeerAddr, and its interface.
+func (c *Config) SyncAddr() (netip.Addr, string, bool) {
+	peer, err := netip.ParseAddr(c.HA.PeerAddr)
+	if err != nil {
+		return netip.Addr{}, "", false
+	}
+	check := func(_ string, ip IPConfig) (netip.Addr, bool) {
+		for _, s := range ip.Addresses {
+			if p, err := netip.ParsePrefix(s); err == nil && p.Contains(peer) && p.Addr() != peer {
+				return p.Addr(), true
+			}
+		}
+		return netip.Addr{}, false
+	}
+	for _, it := range c.Network.Interfaces {
+		if a, ok := check(it.Name, it.IPConfig); ok {
+			return a, it.Name, true
+		}
+	}
+	for _, it := range c.Network.VLANs {
+		if a, ok := check(it.Name, it.IPConfig); ok {
+			return a, it.Name, true
+		}
+	}
+	for _, it := range c.Network.Bonds {
+		if a, ok := check(it.Name, it.IPConfig); ok {
+			return a, it.Name, true
+		}
+	}
+	for _, it := range c.Network.Bridges {
+		if a, ok := check(it.Name, it.IPConfig); ok {
+			return a, it.Name, true
+		}
+	}
+	return netip.Addr{}, "", false
+}
+
+// HAVirtualAddr is the first virtual address of the groups on iface that lies in subnet: the
+// address clients use as their gateway and resolver in an HA pair.
+func (c *Config) HAVirtualAddr(iface string, subnet netip.Prefix) (netip.Addr, bool) {
+	if c.HA.Mode != "active-passive" {
+		return netip.Addr{}, false
+	}
+	for _, g := range c.HA.VRRP {
+		if g.Interface != iface {
+			continue
+		}
+		for _, v := range g.VIPs {
+			if p, err := netip.ParsePrefix(v); err == nil && subnet.Contains(p.Addr()) {
+				return p.Addr(), true
+			}
+		}
+	}
+	return netip.Addr{}, false
 }
 
 // HA roles.

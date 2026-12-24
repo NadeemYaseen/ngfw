@@ -94,8 +94,28 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 			}
 		}
 	}
+	// In an HA pair the resolver also answers on the listen interfaces' virtual addresses
+	// (ADR-0122), which only the active node holds: freebind lets the standby bind them too.
+	freebind := false
+	if c.Config.HA.Mode == "active-passive" {
+		for _, g := range c.Config.HA.VRRP {
+			if !slices.Contains(r.ListenInterfaces, g.Interface) {
+				continue
+			}
+			for _, v := range g.VIPs {
+				if p, err := netip.ParsePrefix(v); err == nil && !listen[p.Addr()] {
+					listen[p.Addr()] = true
+					listenOrder = append(listenOrder, p.Addr())
+					freebind = true
+				}
+			}
+		}
+	}
 	for _, a := range listenOrder {
 		w("  interface: %s", a)
+	}
+	if freebind {
+		w("  ip-freebind: yes")
 	}
 	w("  port: 53")
 	w("  do-ip4: yes")

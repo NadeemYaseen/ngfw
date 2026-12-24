@@ -120,3 +120,64 @@ it on two dev VPPs on one segment, 2026-12-24:
 - A pair with tracking but without preempt does not hand over on an uplink loss. Validation
   warns.
 - Failover drops existing NAT sessions until session sync exists.
+
+## Addendum 2026-12-24: services on the active node, as built
+
+The services part of §3 was built with one change: DHCP leases are synced.
+
+- **DHCP with Kea's HA hook:** both nodes run kea-dhcp4 and kea-dhcp6. The hook
+  (`libdhcp_ha.so`, part of Debian trixie's Kea 2.6.3, MPL-2.0 like the rest of Kea) runs in
+  hot-standby mode:
+  - the primary's server answers, and the secondary's server receives every lease;
+  - the peers talk over HTTP on the sync link, on Kea's own listener (ports 8005 and 8006), with
+    `pair_key` as the basic-auth password;
+  - the data-plane filter admits only the peer, only on the sync interface.
+
+  This replaces "leases are not synced" in §3.
+- **Why the agent steers Kea:** Kea fails over by itself only when the two servers lose
+  contact. When VRRP moves the addresses because a tracked link failed, both servers still
+  talk, so Kea alone would keep answering from the node clients no longer reach.
+- **How the agent steers Kea** (`agent/internal/dhcpha`): each agent acts only on its own
+  servers, by its node's VRRP state.
+  - **Active and not answering:** the agent sends `ha-maintenance-start`, which makes this
+    server answer and puts the partner in maintenance. If the partner is gone, Kea moves to
+    partner-down after its 10 s timeout.
+  - **Standby and answering after such a takeover:** the agent sends
+    `ha-maintenance-cancel`.
+  - **In maintenance on the active node:** the server waits for the partner's agent to
+    cancel. It is reset (`ha-reset`) when the partner is in partner-down or out of touch,
+    or after two minutes.
+  - **Verified** with two Kea 2.6.3 servers (`TestLiveKeaPair`):
+    - a takeover and a return, one command each;
+    - a whole-node failure (the primary paused), with the return holding a stale maintenance
+      state.
+  - **First attempt:** a reset as soon as the partner was not seen holding the maintenance
+    raced with the partner's cancel, because the partner's state lags a heartbeat.
+- **Clients use the virtual address:** in a pair, the DHCP router option and the default
+  resolver option are the interface's virtual address.
+  - Unbound also listens on the virtual addresses of its interfaces, with `ip-freebind`, so
+    the standby can bind them.
+  - linux-cp (`lcp-sync`) mirrors VRRP's address onto the master's Linux interface and
+    removes it on the backup. `TestLiveVRRPPair` checks this.
+- **Router advertisements** are sent only on interfaces where the node is master, so a
+  standby withdraws itself as a router.
+  - Hosts then learn the new node's link-local router. A virtual link-local router address
+    is not used yet.
+- **Source NAT:** masquerade on an interface with an IPv4 group translates to the group's
+  first virtual address, held as a nat44 pool address on both nodes. Checked on the two dev
+  VPPs:
+  - only the master answers ARP for the address (VRRP, with the virtual MAC); the standby's
+    pool entry does not answer;
+  - a takeover with the pool entry present works;
+  - with nat44 forwarding on (as the renderer sets it), the address answers pings on the
+    master.
+- **VPN endpoints:** validation warns when an enabled IPsec connection, the IPsec
+  remote-access server or a WireGuard interface is not on a virtual address
+  (`ha.vpn_endpoint`).
+- **State:** the agent reads VRRP every second (`agent/internal/hastate`). It serves the
+  result as `GET /api/v1/ha`, raises an `ha.state` event on each change, and reports a
+  health problem for unknown and split (partial) states.
+- **`pair_key`:** a `secret://` reference, required in active-passive. It authenticates
+  lease sync now and configuration sync (§4) next.
+- **Not done yet:** encryption of the lease-sync traffic (Kea supports TLS; the plain HTTP is
+  meant for a dedicated sync link, as pfsync is), and §4 configuration sync.

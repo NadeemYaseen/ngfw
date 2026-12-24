@@ -90,6 +90,13 @@ func compileNAT(c *fwCompiler) {
 					}
 					continue // down (a PPPoE interface without a session): its address comes with the session
 				}
+				// In an HA pair the interface's virtual address, so the replies reach whichever
+				// node is active (ADR-0122 §3). The standby holds it as a pool address too; VPP
+				// answers ARP for it only through VRRP, on the master.
+				if vip, ok := vrrpVIP4(st, t.Interface); ok {
+					nat.Pool[vip] = true
+					break
+				}
 				nat.IfAddrs[t.Interface] = true
 			default:
 				var prefixes []netip.Prefix

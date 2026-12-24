@@ -200,6 +200,13 @@ func (s *Server) handleWANLinks(_ http.ResponseWriter, _ *http.Request, _ *Princ
 	return s.opts.WANLinks(), nil
 }
 
+func (s *Server) handleHA(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
+	if s.opts.HA == nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not managed by this agent")
+	}
+	return s.opts.HA(), nil
+}
+
 // LLDPStatus lists what the LLDP ports last heard (ENG-06, ADR-0076).
 type LLDPStatus struct {
 	Neighbors []LLDPNeighbor `json:"neighbors"`

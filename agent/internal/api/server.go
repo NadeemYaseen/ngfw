@@ -29,6 +29,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/auth"
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/events"
+	"github.com/gencore/ngfw/agent/internal/hastate"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/livestats"
@@ -126,6 +127,8 @@ type Options struct {
 	PPPoE func() PPPoEStatus
 	// PPPoEServer is the PPPoE server's live side (ADR-0092); nil: unavailable.
 	PPPoEServer PPPoEServerControl
+	// HA reports this node's part in an HA pair (AGT-10, ADR-0122); nil: unavailable.
+	HA func() hastate.Status
 	// WANLinks reports the multi-WAN links (ADR-0073); nil: unavailable.
 	WANLinks func() WANLinksStatus
 	// IPsec manages strongSwan's remote-access CA and clients (ADR-0077); nil: unavailable.

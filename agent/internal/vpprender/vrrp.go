@@ -124,6 +124,16 @@ func lowerVRRP(want *State, noVRRP bool) bool {
 	return true
 }
 
+// vrrpVIP4 is the first IPv4 virtual address of the groups on iface (lowest VR ID).
+func vrrpVIP4(st *State, iface string) (netip.Addr, bool) {
+	for _, k := range vrrpKeys(st.VRRP) {
+		if k.Interface == iface && !k.IPv6 && len(st.VRRP[k].Addrs) > 0 {
+			return st.VRRP[k].Addrs[0], true
+		}
+	}
+	return netip.Addr{}, false
+}
+
 // vrrpKeys are m's keys by interface, VR ID, then family.
 func vrrpKeys(m map[VRRPKey]VRRP) []VRRPKey {
 	out := make([]VRRPKey, 0, len(m))

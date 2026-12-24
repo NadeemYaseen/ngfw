@@ -1110,6 +1110,10 @@
           "type": "string",
           "description": "The other node's address on the sync link"
         },
+        "pair_key": {
+          "type": "string",
+          "description": "secret:// reference to the key the two nodes share (lease and configuration sync); required in active-passive"
+        },
         "vrrp": {
           "items": {
             "$ref": "#/$defs/VRRPGroup"

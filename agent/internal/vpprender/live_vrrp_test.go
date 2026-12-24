@@ -117,6 +117,13 @@ func TestLiveVRRPPair(t *testing.T) {
 	if !strings.Contains(string(out), "00:00:5e:00:01:07") {
 		t.Fatalf("virtual address not on the virtual MAC: %s", out)
 	}
+	// linux-cp (lcp-sync) mirrors the virtual address to the master's eth1 in the data-plane
+	// namespace, so the services there (DNS, DHCP) can answer on it (ADR-0122 §3).
+	lcpHas := func() bool {
+		out, _ := exec.CommandContext(ctx, "docker", "exec", ctr, "ip", "-n", "dataplane", "-4", "addr", "show", "dev", "eth1").Output()
+		return strings.Contains(string(out), "192.168.50.1/24")
+	}
+	waitFor("virtual address on the master's linux-cp device", lcpHas)
 	// The master's dump shows the virtual address on eth1; it is not drift.
 	for _, r := range []*Renderer{r1, r2} {
 		if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {
@@ -131,6 +138,7 @@ func TestLiveVRRPPair(t *testing.T) {
 	// The tracked interface goes down: priority 50, the secondary (100) takes over.
 	apply(r1, node(appconfig.HAPrimary, "192.168.50.2/24", false))
 	took := waitFor("secondary takes over", roles(VRRPBackup, VRRPMaster))
+	waitFor("virtual address gone from the backup's linux-cp device", func() bool { return !lcpHas() })
 	if _, a := state(vpp1); a != 50 {
 		t.Fatalf("adjusted priority %d", a)
 	}

@@ -64,7 +64,7 @@ func (Kea) Exposures(c *Context) []Exposure {
 	if len(ifaces) == 0 {
 		return nil
 	}
-	return []Exposure{{Service: "dhcp", Proto: ProtoUDP, Ports: []uint16{67}, Interfaces: ifaces}}
+	return append([]Exposure{{Service: "dhcp", Proto: ProtoUDP, Ports: []uint16{67}, Interfaces: ifaces}}, keaHAExposure(c, "dhcp", KeaHAPort4)...)
 }
 
 // Exposures implements Exposer: BGP and BFD from the configured neighbors only, OSPF on its

@@ -3992,6 +3992,41 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/ha": {
+      "get": {
+        "operationId": "ha.status",
+        "summary": "This node's part in an HA pair: active, standby or partial, and each virtual router",
+        "description": "Read from the data plane every second (ADR-0122). active: this node holds every virtual address; standby: none; partial: some (a tracked interface down on each node); unknown: the data plane could not be read or has no virtual routers. A change of state is also an ha.state event.",
+        "tags": [
+          "network"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HastateStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
     "/api/v1/identity/logins": {
       "get": {
         "operationId": "identity.logins",
@@ -9797,6 +9832,56 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "Group": {
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "vrid": {
+            "type": "integer"
+          },
+          "ipv6": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "init",
+              "backup",
+              "master",
+              "interface-down"
+            ]
+          },
+          "priority": {
+            "type": "integer",
+            "description": "Configured priority for this node's role"
+          },
+          "adjusted_priority": {
+            "type": "integer",
+            "description": "After the decrements of tracked interfaces that are down"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "peers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tracked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "HA": {
         "properties": {
           "mode": {
@@ -9818,6 +9903,10 @@
           "peer_addr": {
             "type": "string",
             "description": "The other node's address on the sync link"
+          },
+          "pair_key": {
+            "type": "string",
+            "description": "secret:// reference to the key the two nodes share (lease and configuration sync); required in active-passive"
           },
           "vrrp": {
             "items": {
@@ -9848,6 +9937,52 @@
             "$ref": "#/components/schemas/Plan"
           },
           "plan_error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "HastateStatus": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "standalone",
+              "active-passive"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary"
+            ]
+          },
+          "peer": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "standalone",
+              "active",
+              "standby",
+              "partial",
+              "unknown"
+            ]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "type": "array"
+          },
+          "error": {
             "type": "string"
           }
         },

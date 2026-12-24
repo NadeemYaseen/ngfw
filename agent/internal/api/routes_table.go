@@ -8,6 +8,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
+	"github.com/gencore/ngfw/agent/internal/hastate"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/agent/internal/retention"
@@ -424,6 +425,10 @@ func (s *Server) routeTable() []Route {
 			Summary:     "Live state of the multi-WAN links: health, loss and round trip, and how traffic is shared",
 			Description: "Each configured link (network.multi_wan.links) as last applied, with the result of its health checks (ADR-0073). A link starts up and goes down when its probes are lost or its loss or round trip exceeds the link's limits.",
 			Response:    WANLinksStatus{}, Handler: s.handleWANLinks},
+		{Method: http.MethodGet, Path: "/api/v1/ha", OperationID: "ha.status", Tag: "network", Permission: PermConfigRead,
+			Summary:     "This node's part in an HA pair: active, standby or partial, and each virtual router",
+			Description: "Read from the data plane every second (ADR-0122). active: this node holds every virtual address; standby: none; partial: some (a tracked interface down on each node); unknown: the data plane could not be read or has no virtual routers. A change of state is also an ha.state event.",
+			Response:    hastate.Status{}, Handler: s.handleHA},
 		{Method: http.MethodGet, Path: "/api/v1/network/lldp", OperationID: "network.lldp", Tag: "network", Permission: PermConfigRead,
 			Summary:     "LLDP neighbours: the switches and devices announcing themselves on the appliance's LLDP ports",
 			Description: "One entry per port of network.lldp that has heard a neighbour (ADR-0076); a neighbour stays listed for its TTL after its last announcement.",
