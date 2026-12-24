@@ -347,10 +347,11 @@ type Client struct {
 	lastContact time.Time
 	lastHBErr   error
 
-	applier  ConfigApplier
-	cfgState configState
-	updater  UpdateHandler
-	override *enroll.LocalOverride // ADR-0023; nil = off
+	applier    ConfigApplier
+	secretSink SecretSink
+	cfgState   configState
+	updater    UpdateHandler
+	override   *enroll.LocalOverride // ADR-0023; nil = off
 }
 
 // UpdateHandler installs offered updates (agent/internal/updater, ADR-0022 §6).

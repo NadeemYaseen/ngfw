@@ -94,6 +94,58 @@ describe('Central configuration objects', () => {
   })
 })
 
+describe('Central secrets', () => {
+  it('lists secrets without values, creates one and replaces a value', async () => {
+    const sec = {
+      name: 'vpn-hq-psk',
+      description: 'HQ tunnel',
+      version: 2,
+      updated_at: '2026-12-20T10:00:00Z',
+      updated_by: 'root',
+      devices: 3,
+    }
+    const { calls } = mockApi({
+      'GET /api/v1/auth/me': () => json(admin),
+      'GET /api/v1/templates': () => json([]),
+      'GET /api/v1/policy-packages': () => json([]),
+      'GET /api/v1/secrets': () => json([sec]),
+      'PUT /api/v1/secrets/vpn-hq-psk': ({ body }) =>
+        json({ ...sec, ...(body as object), version: 3 }),
+      'PUT /api/v1/secrets/radius-key': () => json({ ...sec, name: 'radius-key', devices: 0 }),
+    })
+    const user = userEvent.setup()
+    renderAt('/config')
+    await user.click(await screen.findByRole('tab', { name: 'Secrets' }))
+    const table = await screen.findByRole('table', { name: 'Secrets' })
+    expect(within(table).getByText('secret://vpn-hq-psk')).toBeInTheDocument()
+    // In use by devices: cannot be deleted.
+    expect(within(table).getByRole('button', { name: 'Delete secret vpn-hq-psk' })).toBeDisabled()
+
+    await user.click(within(table).getByRole('button', { name: 'Replace value' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Replace the value of vpn-hq-psk' })
+    expect(within(dialog).getByText(/3 devices use it/)).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText('Value'), 'n3w-Key')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1))
+    expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({
+      value: 'n3w-Key',
+      description: 'HQ tunnel',
+    })
+
+    await user.click(screen.getByRole('button', { name: 'New secret' }))
+    dialog = await screen.findByRole('dialog', { name: 'New secret' })
+    await user.type(within(dialog).getByLabelText('Name'), 'bad name')
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText('Name'))
+    await user.type(within(dialog).getByLabelText('Name'), 'radius-key')
+    await user.type(within(dialog).getByLabelText('Value'), 'k')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'PUT' && c.path.endsWith('/radius-key'))).toBe(true),
+    )
+  })
+})
+
 describe('Central assignment and group deploy', () => {
   it('saves a device assignment with variables and an override patch', async () => {
     const { calls } = mockApi({

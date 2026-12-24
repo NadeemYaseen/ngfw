@@ -246,6 +246,11 @@ type Backend interface {
 	GetConfigVersion(ctx context.Context, deviceID string, n int, withDoc bool) (store.ConfigVersion, error)
 	ListConfigVersions(ctx context.Context, deviceID string) ([]store.ConfigVersion, error)
 	DesiredConfig(ctx context.Context, deviceID string, withDoc bool) (store.ConfigVersion, error)
+	ListSecrets(ctx context.Context) ([]store.Secret, error)
+	PutSecret(ctx context.Context, name, sealed, description, by string) (store.Secret, error)
+	SecretUsers(ctx context.Context, name string) ([]string, error)
+	DeleteSecret(ctx context.Context, name string) error
+	DeviceSecrets(ctx context.Context, deviceID string) ([]store.SealedSecret, error)
 	RecordApply(ctx context.Context, deviceID string, r store.ApplyReport) error
 	TouchTelemetry(ctx context.Context, deviceID string) error
 	AppendAudit(ctx context.Context, e store.AuditEntry) (store.AuditEntry, error)
@@ -333,9 +338,9 @@ func New(o Options) *Server {
 	if s.heartbeat < 10*time.Second || s.heartbeat > time.Hour {
 		s.heartbeat = HeartbeatInterval
 	}
-	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), s.auditRoutes()...), s.alertRoutes()...)...)
+	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), append(s.auditRoutes(), s.secretRoutes()...)...), s.alertRoutes()...)...)
 	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(s.webauthnRoutes(), s.samlRoutes()...)...)
-	s.devRoutes = append(append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...), s.deviceReleaseRoutes()...)
+	s.devRoutes = append(append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...), append(s.deviceReleaseRoutes(), s.deviceSecretRoutes()...)...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
 	}

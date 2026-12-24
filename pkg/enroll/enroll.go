@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -91,6 +92,10 @@ type HeartbeatReply struct {
 	// (0 = Central does not manage its configuration).
 	DesiredVersion int    `json:"desired_version,omitempty"`
 	DesiredHash    string `json:"desired_hash,omitempty"`
+	// SecretsHash names the state of the Central secrets the desired configuration references
+	// ("" = none); when it differs from the bundle the device last fetched, the device fetches
+	// PathSecrets (ADR-0106).
+	SecretsHash string `json:"secrets_hash,omitempty"`
 	// Updates are the artefacts Central asks this device to install now (inside the rollout's
 	// maintenance window and stage).
 	Updates []UpdateOffer `json:"updates,omitempty"`
@@ -143,7 +148,39 @@ const (
 	PathTUF = "/device/v1/tuf"
 	// PathUpdateStatus takes UpdateStatus reports.
 	PathUpdateStatus = "/device/v1/updates/status"
+	// PathSecrets serves the Central secrets the caller's desired configuration references
+	// (GET → SecretBundle, ADR-0106).
+	PathSecrets = "/device/v1/secrets"
 )
+
+// SecretBundle is the set of Central secrets a device's desired configuration references.
+type SecretBundle struct {
+	// Hash names the bundle's state; the heartbeat reply's SecretsHash announces a new one.
+	Hash string `json:"hash"`
+	// Secrets maps a secret name (secret://<name> in the document) to its value.
+	Secrets map[string]string `json:"secrets"`
+}
+
+// SecretNameRE is the syntax of a secret name, shared with the appliance's secret store.
+var SecretNameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+
+// SecretStateHash is the bundle hash for the given name → change-counter pairs: it changes
+// when a referenced secret is added, removed or rewritten, and never reveals a value.
+func SecretStateHash(epochs map[string]int64) string {
+	if len(epochs) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(epochs))
+	for n := range epochs {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	h := sha256.New()
+	for _, n := range names {
+		fmt.Fprintf(h, "%s=%d\n", n, epochs[n])
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
 
 // ConfigDocument is the desired configuration.
 type ConfigDocument struct {

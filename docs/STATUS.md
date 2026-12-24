@@ -354,6 +354,8 @@ the rest need the lab appliance after the re-soak.
 - **UI-07 done (ADR-0105):** rule tuning: `security.suppressions` (everywhere or per source,
   destination or either), noisiest-signatures API and card, Suppress… from alerts, list on
   Policy › Profiles.
+- **CEN-04 secret distribution (ADR-0106):** Central secrets (sealed, write-only), delivered to
+  the devices whose configuration references them; rotation re-applies provisionally.
 - **Next:** DPI-09 lab check with real sites; FW-14 lab run with arpspoof; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

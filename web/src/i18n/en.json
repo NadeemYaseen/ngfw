@@ -2382,5 +2382,18 @@
   "policy.suppressionsHint": "Signatures that raise no alert, everywhere or for the listed addresses. Add them from Threats.",
   "policy.suppressionsNone": "No signature is suppressed.",
   "policy.suppressScope": "Where",
-  "policy.suppressRemove": "Remove suppression of {sid}"
+  "policy.suppressRemove": "Remove suppression of {sid}",
+  "central.secrets.tab": "Secrets",
+  "central.secrets.hint": "Values the devices need (pre-shared keys, passwords). Reference one in a template or package as secret://name: each device receives the values its configuration uses, and re-applies its configuration when one changes. Values are encrypted here and never shown again.",
+  "central.secrets.new": "New secret",
+  "central.secrets.none": "No secrets. Devices use the secrets set on the appliance itself.",
+  "central.secrets.devices": "Devices using it",
+  "central.secrets.updatedCell": "{when} · {by} (version {version})",
+  "central.secrets.replace": "Replace value",
+  "central.secrets.replaceTitle": "Replace the value of {name}",
+  "central.secrets.deleteFor": "Delete secret {name}",
+  "central.secrets.value": "Value",
+  "central.secrets.nameBad": "1–64 letters, digits, '.', '_' or '-', starting with a letter or digit",
+  "central.secrets.rotateNote": "{n} devices use it: they receive the new value at their next heartbeat and re-apply their configuration, confirming it like a deployment.",
+  "central.secrets.useNote": "Reference it as secret://{name} in a template or package, then deploy."
 }

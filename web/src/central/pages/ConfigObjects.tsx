@@ -16,7 +16,7 @@ import { t } from '../../i18n'
 import { errorMessage, formatDateTime } from '../../pages/system/util'
 import { can } from '../access'
 import { api, parseJSON } from '../api'
-import type { PolicyPackage, Template } from '../api'
+import type { CentralSecret, PolicyPackage, Template } from '../api'
 import { useCentralAuth } from '../auth'
 
 type Kind = 'template' | 'package'
@@ -241,6 +241,11 @@ export function ConfigObjects() {
             ),
           },
           {
+            id: 'secrets',
+            label: t('central.secrets.tab'),
+            content: <SecretsTab />,
+          },
+          {
             id: 'packages',
             label: t('central.config.packages'),
             content: (
@@ -283,5 +288,177 @@ export function ConfigObjects() {
         />
       )}
     </>
+  )
+}
+
+const SECRET_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
+
+/** Secrets Central distributes to the devices whose configuration references them (ADR-0106). */
+function SecretsTab() {
+  const qc = useQueryClient()
+  const { me } = useCentralAuth()
+  const admin = can(me, 'admin')
+  const list = useQuery({ queryKey: ['central', 'secrets'], queryFn: api.secrets })
+  const [editing, setEditing] = useState<CentralSecret | 'new' | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const remove = useMutation({
+    mutationFn: (name: string) => api.deleteSecret(name),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['central', 'secrets'] }),
+    onError: (e) => setNotice(errorMessage(e)),
+  })
+  const columns: Column<CentralSecret>[] = [
+    {
+      id: 'name',
+      header: t('central.config.name'),
+      accessor: (x) => x.name,
+      sortable: true,
+      cell: (x) => <span className="mono">secret://{x.name}</span>,
+    },
+    { id: 'description', header: t('central.config.description'), accessor: (x) => x.description },
+    {
+      id: 'devices',
+      header: t('central.secrets.devices'),
+      accessor: (x) => x.devices,
+      numeric: true,
+    },
+    {
+      id: 'updated',
+      header: t('central.config.updated'),
+      accessor: (x) => x.updated_at,
+      cell: (x) =>
+        t('central.secrets.updatedCell', {
+          when: formatDateTime(x.updated_at),
+          by: x.updated_by,
+          version: String(x.version),
+        }),
+    },
+    {
+      id: 'actions',
+      header: '',
+      accessor: (x) => x.name,
+      cell: (x) =>
+        admin ? (
+          <>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(x)}>
+              {t('central.secrets.replace')}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => remove.mutate(x.name)}
+              disabled={remove.isPending || x.devices > 0}
+              aria-label={t('central.secrets.deleteFor', { name: x.name })}
+            >
+              {t('central.config.delete')}
+            </Button>
+          </>
+        ) : null,
+    },
+  ]
+  return (
+    <Card
+      flush
+      subtitle={t('central.secrets.hint')}
+      actions={
+        admin && (
+          <Button variant="primary" size="sm" onClick={() => setEditing('new')}>
+            {t('central.secrets.new')}
+          </Button>
+        )
+      }
+    >
+      {notice && <Alert tone="danger">{notice}</Alert>}
+      <DataTable
+        columns={columns}
+        rows={list.data ?? []}
+        rowKey={(x) => x.name}
+        loading={list.isLoading}
+        caption={t('central.secrets.tab')}
+        emptyMessage={t('central.secrets.none')}
+      />
+      {editing && (
+        <SecretDialog
+          secret={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null)
+            void qc.invalidateQueries({ queryKey: ['central', 'secrets'] })
+          }}
+        />
+      )}
+    </Card>
+  )
+}
+
+function SecretDialog({
+  secret,
+  onClose,
+  onSaved,
+}: {
+  secret: CentralSecret | null
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [name, setName] = useState(secret?.name ?? '')
+  const [value, setValue] = useState('')
+  const [description, setDescription] = useState(secret?.description ?? '')
+  const save = useMutation({
+    mutationFn: () => api.putSecret(name, { value, description }),
+    onSuccess: onSaved,
+  })
+  const nameOk = SECRET_NAME_RE.test(name)
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={
+        secret ? t('central.secrets.replaceTitle', { name: secret.name }) : t('central.secrets.new')
+      }
+      closeLabel={t('common.close')}
+      actions={
+        <>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button
+            variant="primary"
+            onClick={() => save.mutate()}
+            disabled={save.isPending || !nameOk || !value}
+          >
+            {t('central.config.save')}
+          </Button>
+        </>
+      }
+    >
+      <div className="gc-form">
+        {save.error && <Alert tone="danger">{errorMessage(save.error)}</Alert>}
+        {!secret && (
+          <Input
+            label={t('central.config.name')}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="vpn-hq-psk"
+            error={name && !nameOk ? t('central.secrets.nameBad') : undefined}
+          />
+        )}
+        <Input
+          label={t('central.secrets.value')}
+          type="password"
+          autoComplete="new-password"
+          value={value}
+          maxLength={8192}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <Input
+          label={t('central.config.description')}
+          value={description}
+          maxLength={200}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+        <p className="gc-note">
+          {secret && secret.devices > 0
+            ? t('central.secrets.rotateNote', { n: String(secret.devices) })
+            : t('central.secrets.useNote', { name: name || 'name' })}
+        </p>
+      </div>
+    </Dialog>
   )
 }

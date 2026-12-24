@@ -31,6 +31,12 @@ func (a storeApplier) Apply(ctx context.Context, doc *appconfig.Config, author, 
 
 func (a storeApplier) Confirm(n uint64) error { return a.s.ConfirmVersion(n) }
 
+func (a storeApplier) Reapply(ctx context.Context, message string) (uint64, error) {
+	doc, _ := a.s.Running()
+	v, err := a.s.CommitDocument(ctx, doc, configstore.CommitOptions{Author: "central", Source: "central", Message: message, ConfirmTimeout: 10 * time.Minute})
+	return v.N, err
+}
+
 // failingApplier rejects every push, as a failed render would.
 type failingApplier struct {
 	storeApplier

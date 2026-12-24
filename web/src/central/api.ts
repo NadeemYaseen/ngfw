@@ -180,6 +180,17 @@ export interface Provider {
   start_path: string
 }
 
+/** A secret Central distributes (ADR-0106); the value is write-only. */
+export interface CentralSecret {
+  name: string
+  description: string
+  version: number
+  updated_at: string
+  updated_by: string
+  /** Devices whose desired configuration references it. */
+  devices: number
+}
+
 export interface Template {
   id: string
   name: string
@@ -487,6 +498,11 @@ export const api = {
   revokeEnrollToken: (id: string) =>
     call<void>(`/api/v1/enrollment-tokens/${id}`, { method: 'DELETE' }),
 
+  secrets: () => call<CentralSecret[]>('/api/v1/secrets'),
+  putSecret: (name: string, body: { value: string; description: string }) =>
+    call<CentralSecret>(`/api/v1/secrets/${encodeURIComponent(name)}`, { method: 'PUT', body }),
+  deleteSecret: (name: string) =>
+    call<void>(`/api/v1/secrets/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   templates: () => call<Template[]>('/api/v1/templates'),
   saveTemplate: (
     id: string | null,

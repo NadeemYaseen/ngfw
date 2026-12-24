@@ -460,6 +460,11 @@ func run(args []string, stdout, stderr *os.File) int {
 		link = cc
 		checks.Register("central", cc.Health)
 		cc.SetApplier(storeApplier{store})
+		if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+			cc.SetSecrets(sec)
+		} else {
+			log.Error("Central secrets cannot be stored", "err", err)
+		}
 		u, off := setupUpdater(cfg, log, centralSource(cc), dpLink, ruleMgr)
 		if u != nil {
 			cc.SetUpdater(u)
@@ -2423,6 +2428,13 @@ func (a storeApplier) Apply(ctx context.Context, doc *appconfig.Config, author, 
 }
 
 func (a storeApplier) Confirm(n uint64) error { return a.s.ConfirmVersion(n) }
+
+// Reapply commits the running document again, rendering it with changed secret values (ADR-0106).
+func (a storeApplier) Reapply(ctx context.Context, message string) (uint64, error) {
+	doc, _ := a.s.Running()
+	v, err := a.s.CommitDocument(ctx, doc, configstore.CommitOptions{Author: "central", Source: "central", Message: message, ConfirmTimeout: 10 * time.Minute})
+	return v.N, err
+}
 
 // runEnroll implements "gencore-agent enroll --central URL --token gce_… --ca-fingerprint sha256:…
 // [--name n] [--serial s] [--wait 10m]". It enrols the appliance with Gencore Central; the running

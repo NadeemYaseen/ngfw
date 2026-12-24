@@ -286,6 +286,9 @@ func (s *Server) deviceRoutes() []Route {
 				reply := enroll.HeartbeatReply{RenewAfter: renew.UTC().Format(time.RFC3339), Interval: int(s.heartbeat / time.Second)}
 				if v, err := s.b.DesiredConfig(r.Context(), p.TokenID, false); err == nil {
 					reply.DesiredVersion, reply.DesiredHash = v.Version, v.ContentHash
+					if reply.SecretsHash, err = s.secretsHash(r, p.TokenID); err != nil {
+						return nil, err
+					}
 				} else if !errors.Is(err, store.ErrNotFound) {
 					return nil, err
 				}
