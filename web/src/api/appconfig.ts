@@ -310,6 +310,8 @@ export interface ApplianceConfig {
     capture_profiles?: CaptureProfile[]
     /** The captures' share of their filesystem, percent (default 20; ADR-0060). */
     capture_disk_percent?: number
+    /** Encrypt capture segments at rest (SEC-05, ADR-0124). */
+    capture_encrypt?: boolean
     /** Control-plane policing (ADR-0041); on by default at 10000 pps. */
     control_plane?: { disabled?: boolean; rate_pps?: number }
     [k: string]: unknown

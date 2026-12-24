@@ -227,7 +227,18 @@ export const analytics = {
 /** Live firewall state from the data plane (FW-05, ADR-0030). */
 /** Configuration secrets (write-only values) and WireGuard keys (DP-07, ADR-0040). */
 export const secrets = {
-  list: () => api<{ secrets: Array<{ id: string; referenced_by: string[] }> }>(`${base}/secrets`),
+  list: () =>
+    api<{
+      secrets: Array<{ id: string; referenced_by: string[] }>
+      /** How values are kept at rest (SEC-05, ADR-0124). */
+      protection?: {
+        protection: 'tpm' | 'file'
+        tpm_present: boolean
+        detail?: string
+        encrypted: number
+        plaintext: number
+      }
+    }>(`${base}/secrets`),
   set: (id: string, value: string) =>
     api<void>(`${base}/secrets/${encodeURIComponent(id)}`, { method: 'PUT', body: { value } }),
   remove: (id: string) =>

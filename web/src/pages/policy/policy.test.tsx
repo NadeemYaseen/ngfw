@@ -124,6 +124,17 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
     'GET /api/v1/config/status': () =>
       json({ running: version2, has_candidate: false, schema_version: 1, versions: 2 }),
     'GET /api/v1/config/running': () => json({ version: version2, config: doc }),
+    'GET /api/v1/secrets': () =>
+      json({
+        secrets: [],
+        protection: {
+          protection: 'file',
+          tpm_present: false,
+          detail: 'no TPM 2.0 (/dev/tpmrm0 is absent)',
+          encrypted: 3,
+          plaintext: 0,
+        },
+      }),
     'GET /api/v1/firewall/rule-hits': () =>
       dataplane
         ? json({
@@ -622,6 +633,23 @@ describe('Policy pages', () => {
     await user.click(within(form as HTMLElement).getByRole('button', { name: 'Save to candidate' }))
     await waitFor(() => expect(patches).toHaveLength(2))
     expect(patches[1]).toEqual([{ op: 'add', path: '/security/capture_disk_percent', value: 30 }])
+  })
+
+  it('turns on capture encryption and shows how the key is kept', async () => {
+    const patches = setup(true, true, { security: { capture_disk_percent: 20 } })
+    const user = userEvent.setup()
+    renderAt('/policy/profiles')
+    const box = await screen.findByLabelText(/Encrypt captures at rest/)
+    expect(box).not.toBeChecked()
+    expect(await screen.findByText('Key in a file')).toBeInTheDocument()
+    expect(screen.getByTestId('key-protection')).toHaveTextContent('/dev/tpmrm0 is absent')
+    const form = box.closest('.gc-form') as HTMLElement
+    const save = within(form).getByRole('button', { name: 'Save to candidate' })
+    expect(save).toBeDisabled()
+    await user.click(box)
+    await user.click(save)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([{ op: 'add', path: '/security/capture_encrypt', value: true }])
   })
 
   it('sets fail-closed for inline inspection', async () => {
