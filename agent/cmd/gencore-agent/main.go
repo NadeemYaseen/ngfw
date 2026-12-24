@@ -268,6 +268,9 @@ func run(args []string, stdout, stderr *os.File) int {
 			log.Error("cannot build renderer pipeline", "err", err)
 			return exitStartup
 		}
+		// The engines the running configuration enables, and the capture writer, must be running:
+		// systemd restarts most of them after a crash, Kea's own units do not (QA-05).
+		checks.Register("services", func(ctx context.Context) error { return pipeline.Health(ctx, "gencore-capd.service") })
 		// The ruleset manager follows the engines: it validates against the rendered suricata.yaml
 		// (ADR-0037).
 		ruleMgr = rules.New(rules.Options{RulesDir: filepath.Join(cfg.Renderers.Root, "/var/lib/gencore/suricata/rules"), CacheDir: filepath.Join(cfg.DataDir, "rulesets"),

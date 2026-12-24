@@ -36,6 +36,11 @@ After=vpp.service
 [Service]
 NetworkNamespacePath=/run/netns/dataplane
 UNIT
+  # Debian's Kea units have no Restart=: a crashed DHCP server stayed down until the next commit
+  # (QA-05 chaos test, 2026-12-24). Unbound's has on-failure, FRR's always (kept).
+  case $u in
+    kea-*|unbound) printf 'Restart=on-failure\nRestartSec=2\n' >> /etc/systemd/system/$u.service.d/10-gencore-netns.conf;;
+  esac
   disable $u
 done
 # PPPoE WAN client (ADR-0051): pppd dials in the data-plane namespace on the control tap the agent

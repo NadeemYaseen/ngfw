@@ -125,6 +125,8 @@ type Pipeline struct {
 	applyMu sync.Mutex
 	opts    Options
 	log     *slog.Logger
+	unitsMu sync.Mutex
+	units   map[string]bool // engines' units that run after the last apply (units.go)
 }
 
 // New creates a pipeline.
@@ -232,6 +234,7 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 	cctx, cancel := context.WithTimeout(ctx, p.opts.Timeout)
 	defer cancel()
 	if !out.Enabled {
+		p.markUnit(e.Unit(), false)
 		if err := p.opts.Services.Stop(cctx, e.Unit()); err != nil {
 			return fmt.Errorf("stop %s: %w", e.Unit(), err)
 		}
@@ -282,6 +285,10 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 		}
 		if err := act(cctx, e.Unit()); err != nil && !optionalAbsent(e, err) {
 			return fmt.Errorf("%s %s: %w", verb, e.Unit(), err)
+		} else if err != nil {
+			p.markUnit(e.Unit(), false)
+		} else {
+			p.markUnit(e.Unit(), true)
 		}
 		done()
 		return nil
@@ -305,6 +312,7 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 	}
 	if err := act(cctx, e.Unit()); err != nil && optionalAbsent(e, err) {
 		p.log.Info("engine configuration written; its service is not installed", "engine", e.Name(), "unit", e.Unit())
+		p.markUnit(e.Unit(), false)
 		done()
 		return nil
 	} else if err != nil {
@@ -314,6 +322,7 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 		_ = act(rctx, e.Unit())
 		return fmt.Errorf("%s %s: %w", verb, e.Unit(), err)
 	}
+	p.markUnit(e.Unit(), true)
 	done()
 	p.log.Info("engine configuration applied", "engine", e.Name(), "files", len(changed), "restart", out.Restart)
 	return nil
