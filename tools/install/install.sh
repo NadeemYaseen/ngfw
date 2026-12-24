@@ -254,7 +254,7 @@ wait_apt
 log "installing packages (Debian's dependencies come from the configured apt sources)"
 apt-get update -qq
 apt-get install -y -qq curl ca-certificates gnupg python3 driverctl pciutils iproute2 iputils-ping traceroute \
-  kea-dhcp4-server unbound frr ppp nftables >/dev/null
+  kea-dhcp4-server unbound frr ppp nftables tpm2-tools >/dev/null
 # vpp-dbg, vpp-dev and the dev headers are for building plugins, not for running.
 mapfile -t debs < <(ls "$here"/debs/*.deb | grep -vE '/(vpp-dbg|vpp-dev|libvppinfra-dev|vpp-plugin-devtools)_')
 apt-get install -y -qq --reinstall "${debs[@]}" >/dev/null || die "package installation failed"
