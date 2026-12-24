@@ -28,7 +28,7 @@ Update at the end of every working session. Newest entry first.
 | PERF-05 72 h soak | **re-soak running** since 2026-12-07 19:20 UTC on the 0.0.2 bundle install (ClickHouse, inline IPS Prevent sev 1), ends 2026-12-10 19:20 | sampler now records late verdicts, PSI and Suricata thread waits (`tools/soak/late_verdicts.py`) |
 | FW-03 hairpin NAT | **lab-checked** (feature checks) | — |
 | DP-12 shaping and priority queues (wave B) | **lab-checked** on virtio (40 Mbit/s: 93%) | measurement on real NICs |
-| CAP-01..04 policy and alert-triggered capture (wave B) | **lab-checked** (policy capture and pcap download) | alert-triggered capture on the lab; encryption at rest (SEC-05) |
+| CAP-01..04 policy and alert-triggered capture (wave B) | **lab-checked** (policy capture and pcap download) | alert-triggered capture on the lab; encryption at rest built (SEC-05, 2026-12-24), not lab-checked |
 
 The release feature checks (`tools/lab/feature-checks.sh`, 2026-12-07) did most lab checks;
 the rest need the lab appliance after the re-soak.
@@ -226,6 +226,24 @@ the rest need the lab appliance after the re-soak.
 - **Blockers:** hardware for performance work (LAB-01).
 
 ## Log
+
+### 2026-12-24 — SEC-05: secrets and captures encrypted at rest (Claude)
+
+- **ADR-0124.** `agent/internal/keyring`: a 32-byte KEK in `<data_dir>/keys`, sealed to the
+  TPM 2.0 through tpm2-tools (owner hierarchy, no PCR policy) or a 0600 file when there is
+  none; a file KEK moves into a TPM that appears; a sealed KEK that cannot be unsealed stops
+  the agent (no new key over it). `key_protection` in agent.json (auto/tpm/file).
+- Secret store: each value AES-256-GCM under an HKDF key, bound to its id; plaintext values
+  encrypted at the agent's start (rollback keeps the pre-upgrade plaintext snapshot).
+  `GET /api/v1/secrets` reports protection and counts.
+- `security.capture_encrypt`: capd encrypts segments to an X25519 key derived from the KEK
+  (capd gets only the public key), 64 KiB AES-GCM slots, downloads decrypted in the agent, fail
+  closed when the key is unusable. Closes CAP-02's open item (CAP-02 done).
+- UI: Policy › Profiles, under the capture profiles (option and key protection); guide 4.6 and
+  8.4; tpm2-tools in install.sh, the image and the licence register.
+- Checked: unit tests with fakes; sealing, unsealing and the file-to-TPM move against swtpm with
+  tpm2-tools 5.6 (`GENCORE_TEST_TPM_TCTI`), and a blob refused by another TPM. Not checked: a
+  hardware TPM or VMware vTPM through /dev/tpmrm0, encryption throughput (CAP-05).
 
 ### 2026-12-15 — DP-06: IPv6 router advertisements (Claude)
 
