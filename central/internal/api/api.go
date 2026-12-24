@@ -270,6 +270,11 @@ type Backend interface {
 	ActiveAlerts(ctx context.Context) ([]store.Firing, error)
 	ListAlertEvents(ctx context.Context, limit int) ([]store.AlertEvent, error)
 	VerifyAudit(ctx context.Context) (int64, error)
+	LinkSAMLSession(ctx context.Context, sessionID string, l store.SAMLSessionLink) error
+	SAMLSession(ctx context.Context, sessionID string) (store.SAMLSessionLink, error)
+	EndSAMLSessions(ctx context.Context, providerID, nameID string, sessionIndexes []string) (int, error)
+	SaveSAMLLogoutRequest(ctx context.Context, requestID, providerID string) error
+	TakeSAMLLogoutRequest(ctx context.Context, requestID string) (string, error)
 }
 
 // Options configures the server.

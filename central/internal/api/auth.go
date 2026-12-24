@@ -186,6 +186,13 @@ func (s *Server) checkPassword(w http.ResponseWriter, r *http.Request, username,
 	return u, creds, nil
 }
 
+// LogoutResult is the sign-out outcome.
+type LogoutResult struct {
+	// Redirect, when set, is the identity provider's single logout URL to open next, ending
+	// the IdP session too (SAML, ADR-0109).
+	Redirect string `json:"redirect,omitempty"`
+}
+
 // mfaMethods are the second factors a user can sign in with.
 func mfaMethods(u store.User) []string {
 	var m []string
@@ -286,12 +293,23 @@ func (s *Server) iamRoutes() []Route {
 	return []Route{
 		{Method: "POST", Path: "/api/v1/auth/login", ID: "auth.login", Tag: "auth", Summary: "Sign in with user name, password and (if enrolled) a TOTP code", Audit: true,
 			Request: LoginRequest{}, Response: LoginResponse{}, Handler: s.login},
-		userOnly(Route{Method: "POST", Path: "/api/v1/auth/logout", ID: "auth.logout", Tag: "auth", Summary: "End the current session", Audit: true,
+		userOnly(Route{Method: "POST", Path: "/api/v1/auth/logout", ID: "auth.logout", Tag: "auth", Summary: "End the current session: 204, or 200 with the IdP's single logout URL after a SAML sign-in", Audit: true,
+			Response: LogoutResult{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				p := principal(r.Context())
+				var out LogoutResult
+				if l, err := s.b.SAMLSession(r.Context(), p.SessionID); err == nil {
+					out.Redirect = s.samlLogoutURL(w, r, l)
+				}
 				s.setSessionCookie(w, "", -1)
 				http.SetCookie(w, &http.Cookie{Name: CSRFCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, SameSite: http.SameSiteStrictMode})
-				return nil, s.b.DeleteSession(r.Context(), p.TokenID, p.SessionID)
+				if err := s.b.DeleteSession(r.Context(), p.TokenID, p.SessionID); err != nil {
+					return nil, err
+				}
+				if out.Redirect == "" {
+					return nil, nil // 204, as before
+				}
+				return out, nil
 			}}),
 		self(Route{Method: "GET", Path: "/api/v1/auth/me", ID: "auth.me", Tag: "auth", Summary: "The caller: kind, global role, group bindings, MFA state", Response: Me{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {

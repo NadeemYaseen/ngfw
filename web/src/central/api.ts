@@ -516,7 +516,8 @@ export const api = {
       body: { username, password, otp: otp || undefined },
       quiet401: true,
     }),
-  logout: () => call<void>('/api/v1/auth/logout', { method: 'POST' }),
+  /** redirect: the IdP's single logout URL after a SAML sign-in (ADR-0109). */
+  logout: () => call<{ redirect?: string } | undefined>('/api/v1/auth/logout', { method: 'POST' }),
   webauthnLoginBegin: (username: string, password: string) =>
     call<WebAuthnBegin>('/api/v1/auth/login/webauthn/begin', {
       method: 'POST',

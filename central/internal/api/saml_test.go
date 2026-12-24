@@ -1,11 +1,14 @@
 package api
 
 import (
+	"bytes"
+	"compress/flate"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
 	"html"
@@ -79,7 +82,10 @@ func (f *fixedSession) GetSession(w http.ResponseWriter, r *http.Request, req *s
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s := f.s
-	s.ID, s.CreateTime, s.ExpireTime, s.Index = "sess-"+s.NameID, time.Now(), time.Now().Add(time.Hour), "idx"
+	s.ID, s.CreateTime, s.ExpireTime = "sess-"+s.NameID, time.Now(), time.Now().Add(time.Hour)
+	if s.Index == "" {
+		s.Index = "idx"
+	}
 	return &s
 }
 
@@ -310,4 +316,217 @@ func TestSAMLIntegration(t *testing.T) {
 	if r, _ := http.Get(off.URL + SAMLMetadataPath); r.StatusCode != 503 {
 		t.Fatalf("metadata without public URL: %d", r.StatusCode)
 	}
+}
+
+// syncBuffer is a log sink safe for the server's goroutines.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// SAML single logout in both directions (ADR-0109).
+func TestSAMLSingleLogout(t *testing.T) {
+	st := store.New(pgtest.Migrated(t))
+	ctx := context.Background()
+	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
+	var logs syncBuffer
+	var h http.Handler
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
+	ts.StartTLS()
+	defer ts.Close()
+	h = New(Options{Backend: st, Seal: box, Logger: slog.New(slog.NewTextHandler(&logs, nil)), Version: "test", PublicURL: ts.URL})
+
+	sess := &fixedSession{}
+	var idp *saml.IdentityProvider
+	idpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { idp.ServeSSO(w, r) }))
+	defer idpSrv.Close()
+	mdURL, _ := url.Parse(idpSrv.URL + "/metadata")
+	ssoURL, _ := url.Parse(idpSrv.URL + "/sso")
+	sloURL, _ := url.Parse(idpSrv.URL + "/slo")
+	spp := spFromCentral{metadataURL: ts.URL + SAMLMetadataPath, client: ts.Client()}
+	key, cert := testIdPKey(t)
+	idp = &saml.IdentityProvider{Key: key, Certificate: cert, MetadataURL: *mdURL, SSOURL: *ssoURL, LogoutURL: *sloURL, ServiceProviderProvider: spp, SessionProvider: sess}
+	idpXML, _ := xml.Marshal(idp.Metadata())
+	_, adminTok, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
+	body, _ := json.Marshal(map[string]any{"name": "IdP", "metadata_xml": string(idpXML)})
+	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/saml-providers", strings.NewReader(string(body)))
+	req.Header.Set("Authorization", "Bearer "+adminTok)
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prov map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&prov)
+	resp.Body.Close()
+	pid, _ := prov["id"].(string)
+	if pid == "" {
+		t.Fatalf("provider: %v", prov)
+	}
+
+	// Central's metadata advertises the single logout service.
+	resp, _ = ts.Client().Get(ts.URL + SAMLMetadataPath)
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	var spMD saml.EntityDescriptor
+	if err := xml.Unmarshal(raw, &spMD); err != nil || !strings.Contains(string(raw), ts.URL+SAMLSLOPath) {
+		t.Fatalf("SP metadata without SLO: %v %s", err, raw)
+	}
+	// The IdP's signer: messages issued as the IdP's entity ID with its key, sent to Central.
+	// (the library sends to the peer's IDPSSODescriptor endpoints, so Central's SLO service is
+	// presented as one).
+	peer := &saml.EntityDescriptor{EntityID: spMD.EntityID, IDPSSODescriptors: []saml.IDPSSODescriptor{{
+		SSODescriptor: saml.SSODescriptor{SingleLogoutServices: spMD.SPSSODescriptors[0].SingleLogoutServices}}}}
+	idpSigner := &saml.ServiceProvider{EntityID: mdURL.String(), Key: key, Certificate: cert, IDPMetadata: peer,
+		SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", AuthnNameIDFormat: saml.PersistentNameIDFormat}
+
+	newClient := func() *http.Client {
+		jar, _ := cookiejar.New(nil)
+		return &http.Client{Jar: jar, Transport: ts.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	signIn := func(index string) *http.Client {
+		t.Helper()
+		sess.set(saml.Session{NameID: "id-carol", NameIDFormat: string(saml.PersistentNameIDFormat), Index: index, UserName: "carol"})
+		c := newClient()
+		r1, err := c.Get(ts.URL + "/api/v1/auth/saml/" + pid + "/start?return_to=/devices")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r1.Body.Close()
+		r2, err := c.Get(r1.Header.Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, _ := io.ReadAll(r2.Body)
+		r2.Body.Close()
+		v := url.Values{}
+		for _, m := range formField.FindAllStringSubmatch(string(page), -1) {
+			v.Set(m[1], html.UnescapeString(m[2]))
+		}
+		r3, err := c.PostForm(ts.URL+SAMLACSPath, v)
+		if err != nil || r3.StatusCode != 303 {
+			t.Fatalf("acs: %v %v", err, r3)
+		}
+		r3.Body.Close()
+		return c
+	}
+	signedIn := func(c *http.Client) bool {
+		r, err := c.Get(ts.URL + "/api/v1/auth/me")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		return r.StatusCode == 200
+	}
+
+	// IdP-initiated: a signed LogoutRequest for one SessionIndex ends that session only.
+	laptop, phone := signIn("idx-laptop"), signIn("idx-phone")
+	u, err := idpSigner.MakeRedirectLogoutRequest("id-carol", "", saml.WithSessionIndex("idx-laptop"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := newClient().Get(u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != 302 || !strings.HasPrefix(r.Header.Get("Location"), sloURL.String()+"?SAMLResponse=") {
+		t.Fatalf("logout request: %d %s", r.StatusCode, r.Header.Get("Location"))
+	}
+	if signedIn(laptop) || !signedIn(phone) {
+		t.Fatalf("after IdP logout: laptop %v phone %v\n%s", signedIn(laptop), signedIn(phone), logs.String())
+	}
+	// A LogoutRequest signed by another key is refused and ends nothing.
+	k2, c2 := testIdPKey(t)
+	forger := *idpSigner
+	forger.Key, forger.Certificate = k2, c2
+	u, _ = forger.MakeRedirectLogoutRequest("id-carol", "")
+	r, _ = newClient().Get(u.String())
+	r.Body.Close()
+	if r.StatusCode != 400 || !signedIn(phone) {
+		t.Fatalf("forged logout request: %d, phone signed in %v", r.StatusCode, signedIn(phone))
+	}
+
+	// SP-initiated: signing out returns the IdP's SLO URL with a signed request.
+	tokenFor := func(c *http.Client) string {
+		su, _ := url.Parse(ts.URL)
+		for _, ck := range c.Jar.Cookies(su) {
+			if ck.Name == CSRFCookie {
+				return ck.Value
+			}
+		}
+		return ""
+	}
+	lreq, _ := http.NewRequest("POST", ts.URL+"/api/v1/auth/logout", nil)
+	lreq.Header.Set(CSRFHeader, tokenFor(phone))
+	r, err = phone.Do(lreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out LogoutResult
+	_ = json.NewDecoder(r.Body).Decode(&out)
+	r.Body.Close()
+	if r.StatusCode != 200 || !strings.HasPrefix(out.Redirect, sloURL.String()+"?SAMLRequest=") || !strings.Contains(out.Redirect, "Signature=") || signedIn(phone) {
+		t.Fatalf("logout: %d %+v", r.StatusCode, out)
+	}
+	// The IdP validates it (as the IdP would) and answers; Central accepts the answer.
+	lr, err := http.NewRequest("GET", out.Redirect, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := lr.URL.Query()
+	if q.Get("SigAlg") == "" {
+		t.Fatalf("unsigned logout request: %s", out.Redirect)
+	}
+	id := logoutRequestID(t, q.Get("SAMLRequest"))
+	resU, err := idpSigner.MakeRedirectLogoutResponse(id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err = phone.Get(resU.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != 302 || r.Header.Get("Location") != "/login" {
+		t.Fatalf("logout response: %d %s", r.StatusCode, r.Header.Get("Location"))
+	}
+	if strings.Contains(logs.String(), "saml logout response refused") {
+		t.Fatalf("Central refused the IdP's logout response:\n%s", logs.String())
+	}
+	if _, err := st.TakeSAMLLogoutRequest(ctx, id); err == nil {
+		t.Fatal("the logout request record was not consumed")
+	}
+}
+
+// logoutRequestID decodes an HTTP-Redirect SAMLRequest and returns its ID.
+func logoutRequestID(t *testing.T, encoded string) string {
+	t.Helper()
+	b, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, err := io.ReadAll(flate.NewReader(bytes.NewReader(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lr saml.LogoutRequest
+	if err := xml.Unmarshal(x, &lr); err != nil || lr.ID == "" {
+		t.Fatalf("logout request: %v %s", err, x)
+	}
+	if lr.NameID == nil || lr.NameID.Value != "id-carol" || lr.NameID.Format != string(saml.PersistentNameIDFormat) || lr.SessionIndex == nil || lr.SessionIndex.Value != "idx-phone" {
+		t.Fatalf("logout request content: %s", x)
+	}
+	return lr.ID
 }

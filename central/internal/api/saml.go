@@ -33,6 +33,9 @@ import (
 const (
 	SAMLMetadataPath = "/api/v1/auth/saml/metadata"
 	SAMLACSPath      = "/api/v1/auth/saml/acs"
+	// SAMLSLOPath is the single logout service (ADR-0109): LogoutRequests from the IdP and
+	// LogoutResponses to Central's own requests, over HTTP-Redirect or HTTP-POST.
+	SAMLSLOPath = "/api/v1/auth/saml/slo"
 	// samlBindingCookie ties a started sign-in to the browser that started it (ADR-0025 §5).
 	samlBindingCookie = "gc_saml"
 	samlKeyAAD        = "saml-sp-key"
@@ -203,8 +206,10 @@ func (s *Server) serviceProvider(ctx context.Context, ed *saml.EntityDescriptor)
 	}
 	md, _ := url.Parse(s.publicURL + SAMLMetadataPath)
 	acs, _ := url.Parse(s.publicURL + SAMLACSPath)
+	slo, _ := url.Parse(s.publicURL + SAMLSLOPath)
 	return &saml.ServiceProvider{
 		EntityID: md.String(), Key: key, Certificate: cert, MetadataURL: *md, AcsURL: *acs, IDPMetadata: ed,
+		SloURL: *slo, LogoutBindings: []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding},
 		SignatureMethod: dsig.RSASHA256SignatureMethod, RejectSHA1Signatures: true, LimitRelayStateLength: true,
 		AuthnNameIDFormat: saml.UnspecifiedNameIDFormat, MetadataValidDuration: 7 * 24 * time.Hour,
 	}, nil
@@ -380,8 +385,15 @@ func (s *Server) samlACS(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	mfa := cfg.TrustIdPMFA && samlMFA(a, attrs)
 	_ = s.b.RecordLoginSuccess(r.Context(), u.ID)
-	_, token, csrf, err := s.b.CreateSession(r.Context(), u.ID, mfa || u.MFAEnabled, clientIP(r), r.UserAgent())
+	sess, token, csrf, err := s.b.CreateSession(r.Context(), u.ID, mfa || u.MFAEnabled, clientIP(r), r.UserAgent())
 	if err != nil {
+		return nil, err
+	}
+	link := store.SAMLSessionLink{ProviderID: cfg.ID, NameID: strings.TrimSpace(nameID.Value), NameIDFormat: nameID.Format}
+	if len(a.AuthnStatements) > 0 {
+		link.SessionIndex = a.AuthnStatements[0].SessionIndex
+	}
+	if err := s.b.LinkSAMLSession(r.Context(), sess.ID, link); err != nil {
 		return nil, err
 	}
 	s.setSessionCookie(w, token, int(store.SessionLifetime/time.Second))
@@ -462,6 +474,10 @@ func (s *Server) samlRoutes() []Route {
 		{Method: "GET", Path: "/api/v1/auth/saml/{id}/start", ID: "auth.saml_start", Tag: "auth", Summary: "Start a SAML sign-in (AuthnRequest over HTTP-Redirect)",
 			Params: []openapi.Param{idParam, {Name: "return_to", In: "query", Description: "Local path to open after sign-in", Schema: map[string]any{"type": "string"}}},
 			Status: http.StatusFound, RawSuccess: redirect, Handler: s.samlStart},
+		{Method: "GET", Path: SAMLSLOPath, ID: "auth.saml_slo_redirect", Tag: "auth", Summary: "SAML single logout service (HTTP-Redirect): the IdP's LogoutRequest or its LogoutResponse to Central", Audit: true,
+			Status: http.StatusFound, RawSuccess: redirect, Handler: s.samlSLO},
+		{Method: "POST", Path: SAMLSLOPath, ID: "auth.saml_slo_post", Tag: "auth", Summary: "SAML single logout service (HTTP-POST)", Audit: true,
+			Status: http.StatusFound, RawSuccess: redirect, MaxBody: 1 << 20, Handler: s.samlSLO},
 		{Method: "POST", Path: SAMLACSPath, ID: "auth.saml_acs", Tag: "auth", Summary: "SAML assertion consumer service (HTTP-POST): validates the response, provisions the user, starts a session", Audit: true,
 			Status: http.StatusSeeOther, RawSuccess: redirect, MaxBody: 2 << 20, Handler: s.samlACS},
 
@@ -514,4 +530,157 @@ func (s *Server) samlRoutes() []Route {
 				return nil, s.b.DeleteSAMLProvider(r.Context(), id)
 			}},
 	}
+}
+
+// samlLogoutCookie carries the ID of the LogoutRequest Central sent, so the IdP's response is
+// matched to it in the same browser.
+const samlLogoutCookie = "gencore_saml_logout"
+
+// samlLogoutURL makes a signed LogoutRequest for a SAML session, sent with HTTP-Redirect, or
+// returns "" when the IdP has no redirect single logout service (ADR-0109).
+func (s *Server) samlLogoutURL(w http.ResponseWriter, r *http.Request, l store.SAMLSessionLink) string {
+	cfg, err := s.b.GetSAMLProvider(r.Context(), l.ProviderID)
+	if err != nil || !cfg.Enabled {
+		return ""
+	}
+	ed, _, _, err := idpMetadata(cfg.MetadataXML)
+	if err != nil {
+		return ""
+	}
+	sp, err := s.serviceProvider(r.Context(), ed)
+	if err != nil {
+		return ""
+	}
+	loc := sp.GetSLOBindingLocation(saml.HTTPRedirectBinding)
+	if loc == "" {
+		return ""
+	}
+	req, err := sp.MakeLogoutRequest(loc, l.NameID, saml.WithSessionIndex(l.SessionIndex), func(lr *saml.LogoutRequest) {
+		if l.NameIDFormat != "" {
+			lr.NameID.Format = l.NameIDFormat // as the IdP issued it
+		}
+	})
+	if err != nil {
+		s.log.Warn("saml logout request", "provider", cfg.Name, "err", err)
+		return ""
+	}
+	u, err := sp.RedirectLogoutRequestURL(req, "")
+	if err != nil {
+		s.log.Warn("saml logout request", "provider", cfg.Name, "err", err)
+		return ""
+	}
+	if err := s.b.SaveSAMLLogoutRequest(r.Context(), req.ID, cfg.ID); err != nil {
+		return ""
+	}
+	http.SetCookie(w, &http.Cookie{Name: samlLogoutCookie, Value: req.ID, Path: SAMLSLOPath, MaxAge: int(store.SAMLRequestTTL / time.Second),
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteNoneMode})
+	return u.String()
+}
+
+// samlSLO is the single logout service: a LogoutRequest from an IdP ends the sessions it names
+// and is answered; a LogoutResponse closes Central's own request. Either way the browser ends
+// on the login page.
+func (s *Server) samlSLO(w http.ResponseWriter, r *http.Request) (any, error) {
+	if err := r.ParseForm(); err != nil {
+		return nil, errf(http.StatusBadRequest, "request.invalid", "cannot read the request: %v", err)
+	}
+	switch {
+	case r.Form.Get("SAMLResponse") != "":
+		http.SetCookie(w, &http.Cookie{Name: samlLogoutCookie, Value: "", Path: SAMLSLOPath, MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteNoneMode})
+		// Central's session ended before the request was sent; the response only confirms the
+		// IdP's side, so a refused one is logged, not shown.
+		if ck, err := r.Cookie(samlLogoutCookie); err == nil {
+			if pid, err := s.b.TakeSAMLLogoutRequest(r.Context(), ck.Value); err == nil {
+				if sp, name, err := s.samlSPFor(r, pid); err == nil {
+					if _, err := sp.ParseLogoutResponse(r, []string{ck.Value}); err != nil {
+						s.log.Warn("saml logout response refused", "provider", name, "err", samlDetail(err))
+					}
+				}
+			}
+		}
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return nil, nil
+	case r.Form.Get("SAMLRequest") != "":
+		providers, err := s.b.ListSAMLProviders(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range providers {
+			if !p.Enabled {
+				continue
+			}
+			sp, _, err := s.samlSPFor(r, p.ID)
+			if err != nil {
+				continue
+			}
+			lr, err := sp.ValidateLogoutRequest(r)
+			if err != nil {
+				continue // signed by another IdP, or invalid: try the next
+			}
+			if lr.NameID == nil || strings.TrimSpace(lr.NameID.Value) == "" {
+				return nil, errf(http.StatusBadRequest, "saml.no_subject", "the logout request names no user")
+			}
+			var idx []string
+			if lr.SessionIndex != nil {
+				idx = append(idx, lr.SessionIndex.Value)
+			}
+			for _, x := range lr.AdditionalSessionIndexes {
+				idx = append(idx, x.Value)
+			}
+			n, err := s.b.EndSAMLSessions(r.Context(), p.ID, strings.TrimSpace(lr.NameID.Value), idx)
+			if err != nil {
+				return nil, err
+			}
+			setActor(r, "saml:"+p.Name)
+			s.log.Info("saml single logout from the IdP", "provider", p.Name, "sessions", n)
+			relay := r.Form.Get("RelayState")
+			if loc := sp.GetSLOBindingLocation(saml.HTTPRedirectBinding); loc != "" {
+				u, err := sp.MakeRedirectLogoutResponse(lr.ID, relay)
+				if err != nil {
+					return nil, err
+				}
+				http.Redirect(w, r, u.String(), http.StatusFound)
+				return nil, nil
+			}
+			if sp.GetSLOBindingLocation(saml.HTTPPostBinding) != "" {
+				page, err := sp.MakePostLogoutResponse(lr.ID, relay)
+				if err != nil {
+					return nil, err
+				}
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; form-action https:")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(page)
+				return nil, nil
+			}
+			http.Redirect(w, r, "/login", http.StatusFound)
+			return nil, nil
+		}
+		s.log.Warn("saml logout request refused: no enabled provider validates it")
+		return nil, errf(http.StatusBadRequest, "saml.invalid_request", "the logout request was refused")
+	}
+	return nil, errf(http.StatusBadRequest, "request.invalid", "neither SAMLRequest nor SAMLResponse given")
+}
+
+// samlSPFor builds the service provider for a configured IdP.
+func (s *Server) samlSPFor(r *http.Request, providerID string) (*saml.ServiceProvider, string, error) {
+	cfg, err := s.b.GetSAMLProvider(r.Context(), providerID)
+	if err != nil {
+		return nil, "", err
+	}
+	ed, _, _, err := idpMetadata(cfg.MetadataXML)
+	if err != nil {
+		return nil, cfg.Name, err
+	}
+	sp, err := s.serviceProvider(r.Context(), ed)
+	return sp, cfg.Name, err
+}
+
+// samlDetail is the private reason of a library error.
+func samlDetail(err error) error {
+	var ire *saml.InvalidResponseError
+	if errors.As(err, &ire) && ire.PrivateErr != nil {
+		return ire.PrivateErr
+	}
+	return err
 }

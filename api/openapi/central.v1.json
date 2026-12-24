@@ -1144,13 +1144,20 @@
     "/api/v1/auth/logout": {
       "post": {
         "operationId": "auth.logout",
-        "summary": "End the current session",
+        "summary": "End the current session: 204, or 200 with the IdP's single logout URL after a SAML sign-in",
         "tags": [
           "auth"
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutResult"
+                }
+              }
+            },
+            "description": "OK"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -1819,6 +1826,57 @@
           }
         },
         "security": []
+      }
+    },
+    "/api/v1/auth/saml/slo": {
+      "get": {
+        "operationId": "auth.saml_slo_redirect",
+        "summary": "SAML single logout service (HTTP-Redirect): the IdP's LogoutRequest or its LogoutResponse to Central",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the identity provider or, after sign-in, to return_to"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [],
+        "x-gencore-audited": true
+      },
+      "post": {
+        "operationId": "auth.saml_slo_post",
+        "summary": "SAML single logout service (HTTP-POST)",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the identity provider or, after sign-in, to return_to"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [],
+        "x-gencore-audited": true
       }
     },
     "/api/v1/auth/saml/{id}/start": {
@@ -7687,6 +7745,15 @@
           "restricted": {
             "type": "boolean",
             "description": "true when an admin must enrol MFA before doing anything else"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LogoutResult": {
+        "properties": {
+          "redirect": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

@@ -146,6 +146,26 @@ describe('Central secrets', () => {
   })
 })
 
+describe('Central sign-out', () => {
+  it('continues to the identity provider after a SAML sign-in', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    mockApi({
+      'GET /api/v1/auth/me': () => json(admin),
+      'GET /api/v1/devices': () => json([]),
+      'GET /api/v1/groups': () => json(groups),
+      'POST /api/v1/auth/logout': () =>
+        json({ redirect: 'https://idp.example.com/slo?SAMLRequest=x&Signature=y' }),
+    })
+    const user = userEvent.setup()
+    renderAt('/devices')
+    await user.click(await screen.findByRole('button', { name: 'Log out' }))
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith('https://idp.example.com/slo?SAMLRequest=x&Signature=y'),
+    )
+  })
+})
+
 describe('Central sign-in providers', () => {
   it('lists providers, flags an expiring certificate and saves an OIDC provider with a mapping', async () => {
     const soon = new Date(Date.now() + 10 * 86_400_000).toISOString()

@@ -180,3 +180,52 @@ func (s *Store) SAMLServiceKey(ctx context.Context, gen func() (sealedKey, certP
 	err = s.pool.QueryRow(ctx, `SELECT key_sealed, certificate FROM saml_sp WHERE id = 1`).Scan(&key, &cert)
 	return key, cert, err
 }
+
+// SAMLSessionLink ties a session to the IdP session that started it (ADR-0109).
+type SAMLSessionLink struct {
+	ProviderID, NameID, NameIDFormat, SessionIndex string
+}
+
+// LinkSAMLSession records the IdP session behind a Central session.
+func (s *Store) LinkSAMLSession(ctx context.Context, sessionID string, l SAMLSessionLink) error {
+	_, err := s.pool.Exec(ctx, `UPDATE sessions SET saml_provider_id = $2, saml_name_id = $3, saml_name_id_format = $4, saml_session_index = NULLIF($5, '')
+		WHERE id = $1`, sessionID, l.ProviderID, l.NameID, l.NameIDFormat, l.SessionIndex)
+	return mapErr(err)
+}
+
+// SAMLSession returns the IdP session behind a Central session (ErrNotFound: not a SAML one).
+func (s *Store) SAMLSession(ctx context.Context, sessionID string) (SAMLSessionLink, error) {
+	var l SAMLSessionLink
+	err := s.pool.QueryRow(ctx, `SELECT saml_provider_id::text, saml_name_id, COALESCE(saml_name_id_format, ''), COALESCE(saml_session_index, '')
+		FROM sessions WHERE id = $1 AND saml_provider_id IS NOT NULL`, sessionID).Scan(&l.ProviderID, &l.NameID, &l.NameIDFormat, &l.SessionIndex)
+	return l, mapErr(err)
+}
+
+// EndSAMLSessions deletes the sessions an IdP LogoutRequest names: the provider's NameID and,
+// when given, only those SessionIndexes. It returns how many ended.
+func (s *Store) EndSAMLSessions(ctx context.Context, providerID, nameID string, sessionIndexes []string) (int, error) {
+	if sessionIndexes == nil {
+		sessionIndexes = []string{}
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE saml_provider_id = $1 AND saml_name_id = $2
+		AND (cardinality($3::text[]) = 0 OR saml_session_index = ANY($3))`, providerID, nameID, sessionIndexes)
+	if err != nil {
+		return 0, mapErr(err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// SaveSAMLLogoutRequest remembers a LogoutRequest Central sent, for SAMLRequestTTL.
+func (s *Store) SaveSAMLLogoutRequest(ctx context.Context, requestID, providerID string) error {
+	_, _ = s.pool.Exec(ctx, `DELETE FROM saml_logout_requests WHERE expires_at < now()`)
+	_, err := s.pool.Exec(ctx, `INSERT INTO saml_logout_requests (request_id, provider_id, expires_at) VALUES ($1, $2, now() + $3::interval)`,
+		requestID, providerID, fmt.Sprintf("%d seconds", int(SAMLRequestTTL/time.Second)))
+	return mapErr(err)
+}
+
+// TakeSAMLLogoutRequest consumes a live LogoutRequest record and returns its provider.
+func (s *Store) TakeSAMLLogoutRequest(ctx context.Context, requestID string) (string, error) {
+	var providerID string
+	err := s.pool.QueryRow(ctx, `DELETE FROM saml_logout_requests WHERE request_id = $1 AND expires_at > now() RETURNING provider_id::text`, requestID).Scan(&providerID)
+	return providerID, mapErr(err)
+}

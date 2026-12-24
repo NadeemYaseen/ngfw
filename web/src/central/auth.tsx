@@ -92,9 +92,12 @@ export function CentralAuthProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   const logout = useCallback(async () => {
+    let next: string | undefined
     try {
-      await api.logout()
+      next = (await api.logout())?.redirect
     } finally {
+      // A SAML session also ends at the identity provider, which returns to the login page.
+      if (next && /^https:\/\//.test(next)) window.location.assign(next)
       setMe(null)
       setStatus('anonymous')
       qc.clear()
