@@ -11,6 +11,8 @@ import type {
   AnalyticsSession,
   AnalyticsFlow,
   AnalyticsL2Event,
+  ZeekRecord,
+  ZeekStatus,
   AnalyticsSignature,
   ReportDelivery,
   ReportTemplate,
@@ -238,6 +240,10 @@ export const analytics = {
     api<{ signatures: AnalyticsSignature[] }>(`${base}/analytics/signatures`, {
       query: { window },
     }),
+  zeek: (q: ExplorerQuery) =>
+    api<{ log: string; records: ZeekRecord[]; next_before?: number }>(`${base}/analytics/zeek`, {
+      query: q,
+    }),
   l2Events: (q: ExplorerQuery) =>
     api<{ events: AnalyticsL2Event[]; next_before?: number }>(`${base}/analytics/l2-events`, {
       query: q,
@@ -376,6 +382,7 @@ export const firewall = {
   bandwidth: () => api<BandwidthStatus>(`${base}/firewall/bandwidth`),
   rulesets: () => api<RulesetsInfo>(`${base}/security/rulesets`),
   threatFeeds: () => api<ThreatFeedsInfo>(`${base}/security/threat-feeds`),
+  zeek: () => api<ZeekStatus>(`${base}/security/zeek`),
   urlCategories: () => api<URLCategoriesInfo>(`${base}/security/url-categories`),
   blocks: () => api<BlocksInfo>(`${base}/security/blocks`),
   access: () => api<AccessStatus>(`${base}/access`),

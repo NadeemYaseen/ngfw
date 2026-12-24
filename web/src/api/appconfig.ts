@@ -533,6 +533,8 @@ export interface ApplianceConfig {
     block_exceptions?: string[]
     /** ARP-spoofing, address-conflict and loop alerts (FW-14, ADR-0103). */
     l2_guard?: L2Guard
+    /** The optional Zeek network sensor on a mirror of the monitored zones (IDS-10, ADR-0126). */
+    zeek?: ZeekConfig
     suppressions?: Suppression[]
     capture_profiles?: CaptureProfile[]
     /** The captures' share of their filesystem, percent (default 20; ADR-0060). */
@@ -590,6 +592,12 @@ export function compact<T extends object>(obj: T): T {
 }
 
 /** security.l2_guard (FW-14, ADR-0103). */
+export interface ZeekConfig {
+  enabled?: boolean
+  /** Zones whose traffic Zeek sees; empty = every zone (NAT outside interfaces never). */
+  zones?: string[]
+}
+
 export interface L2Guard {
   disabled?: boolean
   /** Broadcast packets per second on one port that count as a storm (default 2000). */
