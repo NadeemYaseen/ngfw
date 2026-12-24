@@ -6,6 +6,9 @@
 #   tools/lab/lab.sh agent              hand VPP to gencore-agent and commit the lab policy via its API (provision/agent.sh);
 #                                       IPS_TRANSPORT=memif inspects over memif with DPDK Suricata (IDS-03)
 #   tools/lab/lab.sh test               run tools/lab/smoke-test.sh
+#   tools/lab/lab.sh chaos <install.conf> [case ...]
+#                                       chaos tests of the installed appliance (tests/chaos, QA-05);
+#                                       on the lab host, from a copy of tests/chaos in ./chaos
 #   tools/lab/lab.sh status             show domains, networks, addresses
 #   tools/lab/lab.sh ssh <vm> [cmd]     ssh into client|appliance|server|trex over the mgmt network
 #   tools/lab/lab.sh console <vm>       serial console (exit with Ctrl+])
@@ -289,6 +292,16 @@ cmd_agent() {
 
 cmd_test() { exec "$here/smoke-test.sh"; }
 
+# The chaos suite (QA-05): tests/chaos in the repo, or ./chaos next to this script on the lab
+# host (tar -C tests/chaos -cf - . | ssh <lab host> 'tar -C /root/lab-smoke/chaos -xf -').
+cmd_chaos() {
+  local s
+  for s in "$here/chaos/chaos.sh" "$repo/tests/chaos/chaos.sh"; do
+    [ -x "$s" ] && LAB_TOOLS=$here exec "$s" "$@"
+  done
+  die "no chaos suite next to lab.sh or in tests/chaos"
+}
+
 cmd_status() {
   echo "== domains"; virsh list --all | grep -E "${LAB_PREFIX}-|Id" || true
   echo "== networks"; virsh net-list --all | grep -E 'gencore-|Name' || true
@@ -332,11 +345,12 @@ main() {
     provision) cmd_provision;;
     agent)     cmd_agent;;
     test)      cmd_test;;
+    chaos)     cmd_chaos "$@";;
     status)    cmd_status;;
     ssh)       cmd_ssh "$@";;
     console)   cmd_console "$@";;
     down)      cmd_down "$@";;
-    *)         sed -n '2,14p' "$0"; exit 1;;
+    *)         sed -n '2,15p' "$0"; exit 1;;
   esac
 }
 main "$@"
