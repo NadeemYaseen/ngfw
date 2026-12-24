@@ -22,7 +22,7 @@ import { can } from '../access'
 import { api, parseJSON } from '../api'
 import type { AlertChannel, AlertEvent, AlertRule, Firing } from '../api'
 import { useCentralAuth } from '../auth'
-import { emptyQuery, queryErrors, queryParams } from '../queryrule'
+import { emptyAnomaly, emptyQuery, queryErrors, queryParams } from '../queryrule'
 import type { QueryDraft } from '../queryrule'
 import { QueryRuleForm } from './QueryRuleForm'
 
@@ -35,6 +35,7 @@ const KINDS = [
   'audit_denied',
   'local_override',
   'telemetry_query',
+  'telemetry_anomaly',
 ]
 const tone = (s: string): BadgeTone =>
   s === 'critical' ? 'danger' : s === 'warning' ? 'warning' : 'info'
@@ -58,8 +59,9 @@ function RuleDialog({
   const [selected, setSelected] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState<QueryDraft>(emptyQuery)
-  const isQuery = kind === 'telemetry_query'
-  const qErrors = queryErrors(query)
+  const anomaly = kind === 'telemetry_anomaly'
+  const isQuery = kind === 'telemetry_query' || anomaly
+  const qErrors = queryErrors(query, anomaly)
   const parsed = parseJSON(params)
   const save = useMutation({
     mutationFn: () =>
@@ -69,7 +71,9 @@ function RuleDialog({
         severity,
         group_id: group || null,
         channel_ids: selected,
-        params: isQuery ? queryParams(query) : ((parsed.value ?? {}) as Record<string, unknown>),
+        params: isQuery
+          ? queryParams(query, anomaly)
+          : ((parsed.value ?? {}) as Record<string, unknown>),
       }),
     onSuccess: onSaved,
     onError: (e) => setError(errorMessage(e)),
@@ -109,11 +113,16 @@ function RuleDialog({
       <Select
         label={t('central.alerts.kind')}
         value={kind}
-        onChange={(e) => setKind(e.target.value)}
+        onChange={(e) => {
+          const k = e.target.value
+          if ((k === 'telemetry_anomaly') !== anomaly)
+            setQuery(k === 'telemetry_anomaly' ? emptyAnomaly : emptyQuery)
+          setKind(k)
+        }}
         options={KINDS.map((k) => ({ value: k, label: kindLabel(k) }))}
       />
       {isQuery ? (
-        <QueryRuleForm draft={query} onChange={setQuery} errors={qErrors} />
+        <QueryRuleForm draft={query} onChange={setQuery} errors={qErrors} anomaly={anomaly} />
       ) : (
         <Textarea
           label={t('central.alerts.params')}

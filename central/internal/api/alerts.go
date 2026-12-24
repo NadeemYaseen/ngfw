@@ -21,7 +21,7 @@ type ChannelInput struct {
 // RuleInput creates or replaces an alert rule.
 type RuleInput struct {
 	Name       string          `json:"name" jsonschema:"required"`
-	Kind       string          `json:"kind" jsonschema:"required,enum=device_offline,enum=config_failed,enum=config_drift,enum=cert_expiring,enum=ids_alerts,enum=audit_denied,enum=local_override,enum=telemetry_query"`
+	Kind       string          `json:"kind" jsonschema:"required,enum=device_offline,enum=config_failed,enum=config_drift,enum=cert_expiring,enum=ids_alerts,enum=audit_denied,enum=local_override,enum=telemetry_query,enum=telemetry_anomaly"`
 	Params     json.RawMessage `json:"params,omitempty"`
 	GroupID    *string         `json:"group_id,omitempty"`
 	Severity   string          `json:"severity,omitempty" jsonschema:"enum=critical,enum=warning,enum=info"`

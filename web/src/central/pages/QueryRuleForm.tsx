@@ -1,18 +1,23 @@
 import { Input, Select } from '../../design/components'
 import { t } from '../../i18n'
 import type { MessageKey } from '../../i18n'
-import { QUERY_METRICS, UNITS, isBytes } from '../queryrule'
+import { PERIODS, QUERY_METRICS, UNITS, isBytes } from '../queryrule'
 import type { QueryDraft } from '../queryrule'
 
-/** The condition of a telemetry_query alert rule (ADR-0117). */
+/**
+ * The condition of a telemetry_query alert rule (ADR-0117), or with anomaly the measure and
+ * baseline of a telemetry_anomaly rule (ADR-0123).
+ */
 export function QueryRuleForm({
   draft,
   onChange,
   errors,
+  anomaly = false,
 }: {
   draft: QueryDraft
   onChange: (d: QueryDraft) => void
   errors: Partial<Record<keyof QueryDraft, string>>
+  anomaly?: boolean
 }) {
   const set = <K extends keyof QueryDraft>(k: K, v: QueryDraft[K]) => onChange({ ...draft, [k]: v })
   const ids = draft.metric === 'ids_alerts'
@@ -66,12 +71,13 @@ export function QueryRuleForm({
             })
           }}
           options={[
-            { value: 'above', label: t('central.query.above') },
-            { value: 'below', label: t('central.query.below') },
+            { value: 'above', label: t(anomaly ? 'central.anomaly.above' : 'central.query.above') },
+            { value: 'below', label: t(anomaly ? 'central.anomaly.below' : 'central.query.below') },
           ]}
         />
         <Input
-          label={t('central.query.threshold')}
+          label={t(anomaly ? 'central.anomaly.floor' : 'central.query.threshold')}
+          hint={anomaly ? t('central.anomaly.floorHint') : undefined}
           inputMode="decimal"
           value={draft.threshold}
           onChange={(e) => set('threshold', e.target.value.trim())}
@@ -87,13 +93,45 @@ export function QueryRuleForm({
         )}
         <Input
           label={t('central.query.window')}
-          hint={t('central.query.windowHint')}
+          hint={t(anomaly ? 'central.anomaly.windowHint' : 'central.query.windowHint')}
           inputMode="numeric"
           value={draft.window}
           onChange={(e) => set('window', e.target.value.trim())}
           error={errors.window}
         />
       </div>
+      {anomaly && (
+        <div className="gc-form__row">
+          <Select
+            label={t('central.anomaly.season')}
+            value={draft.season}
+            onChange={(e) => {
+              const season = e.target.value as QueryDraft['season']
+              onChange({ ...draft, season, periods: season === 'daily' ? '7' : '4' })
+            }}
+            options={[
+              { value: 'weekly', label: t('central.anomaly.weekly') },
+              { value: 'daily', label: t('central.anomaly.daily') },
+            ]}
+          />
+          <Input
+            label={t('central.anomaly.periods')}
+            hint={`${PERIODS[draft.season][0]} to ${PERIODS[draft.season][1]}.`}
+            inputMode="numeric"
+            value={draft.periods}
+            onChange={(e) => set('periods', e.target.value.trim())}
+            error={errors.periods}
+          />
+          <Input
+            label={t('central.anomaly.sensitivity')}
+            hint={t('central.anomaly.sensitivityHint')}
+            inputMode="decimal"
+            value={draft.sensitivity}
+            onChange={(e) => set('sensitivity', e.target.value.trim())}
+            error={errors.sensitivity}
+          />
+        </div>
+      )}
       <p className="gc-note">{t('central.query.filters')}</p>
       <div className="gc-form__row">
         {!ids && (

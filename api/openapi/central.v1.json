@@ -7570,11 +7570,12 @@
               "ids_alerts",
               "audit_denied",
               "local_override",
-              "telemetry_query"
+              "telemetry_query",
+              "telemetry_anomaly"
             ]
           },
           "params": {
-            "description": "device_offline and local_override: {minutes}; cert_expiring: {days}; ids_alerts: {count, severity, window_minutes}; audit_denied: {count, window_minutes}; telemetry_query: {query, window_minutes} (ADR-0117)"
+            "description": "device_offline and local_override: {minutes}; cert_expiring: {days}; ids_alerts: {count, severity, window_minutes}; audit_denied: {count, window_minutes}; telemetry_query: {query, window_minutes} (ADR-0117); telemetry_anomaly: {query, baseline, window_minutes} (ADR-0123)"
           },
           "group_id": {
             "type": "string"
@@ -9831,7 +9832,8 @@
               "ids_alerts",
               "audit_denied",
               "local_override",
-              "telemetry_query"
+              "telemetry_query",
+              "telemetry_anomaly"
             ]
           },
           "params": true,

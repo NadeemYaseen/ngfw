@@ -34,12 +34,14 @@ type Params struct {
 	Count         int `json:"count,omitempty"`
 	Severity      int `json:"severity,omitempty"`
 	WindowMinutes int `json:"window_minutes,omitempty"`
-	// Query is the condition of a telemetry_query rule (ADR-0117).
-	Query *Query `json:"query,omitempty"`
+	// Query is the condition of a telemetry_query rule (ADR-0117) and the measure of a
+	// telemetry_anomaly rule (ADR-0123), whose Baseline says what it is compared with.
+	Query    *Query    `json:"query,omitempty"`
+	Baseline *Baseline `json:"baseline,omitempty"`
 }
 
 // Kinds lists the supported rule kinds.
-var Kinds = []string{"device_offline", "config_failed", "config_drift", "cert_expiring", "ids_alerts", "audit_denied", "local_override", "telemetry_query"}
+var Kinds = []string{"device_offline", "config_failed", "config_drift", "cert_expiring", "ids_alerts", "audit_denied", "local_override", "telemetry_query", "telemetry_anomaly"}
 
 // ParseParams decodes and validates params for kind.
 func ParseParams(kind string, raw json.RawMessage) (Params, error) {
@@ -60,10 +62,30 @@ func ParseParams(kind string, raw json.RawMessage) (Params, error) {
 		}
 		return nil
 	}
-	if p.Query != nil && kind != "telemetry_query" {
-		return p, errors.New("params.query belongs to telemetry_query rules")
+	if p.Query != nil && kind != "telemetry_query" && kind != "telemetry_anomaly" {
+		return p, errors.New("params.query belongs to telemetry_query and telemetry_anomaly rules")
+	}
+	if p.Baseline != nil && kind != "telemetry_anomaly" {
+		return p, errors.New("params.baseline belongs to telemetry_anomaly rules")
 	}
 	switch kind {
+	case "telemetry_anomaly":
+		if p.Query == nil {
+			return p, errors.New("params.query is required")
+		}
+		if p.Minutes != 0 || p.Days != 0 || p.Count != 0 || p.Severity != 0 {
+			return p, errors.New("params: a telemetry_anomaly rule takes query, baseline and window_minutes")
+		}
+		if err := p.Query.normalise(); err != nil {
+			return p, err
+		}
+		if p.Baseline == nil {
+			p.Baseline = &Baseline{}
+		}
+		if err := p.Baseline.normalise(); err != nil {
+			return p, err
+		}
+		return p, def(&p.WindowMinutes, 15, 5, 360, "window_minutes")
 	case "telemetry_query":
 		if p.Query == nil {
 			return p, errors.New("params.query is required")
@@ -144,6 +166,9 @@ func (e *Engine) log() *slog.Logger {
 }
 
 func message(r store.AlertRule, p Params, sub store.Subject, transition string) string {
+	if r.Kind == "telemetry_anomaly" && p.Query != nil && p.Baseline != nil {
+		return anomalyMessage(p.Query, p.Baseline, sub, p.WindowMinutes, transition)
+	}
 	if r.Kind == "telemetry_query" && p.Query != nil {
 		what := p.Query.message(sub, p.WindowMinutes)
 		if transition == "resolved" {
@@ -181,6 +206,8 @@ func (e *Engine) match(ctx context.Context, r store.AlertRule, p Params) ([]stor
 		return e.St.OverrideDevices(ctx, r.GroupID, p.Minutes)
 	case "telemetry_query":
 		return e.matchQuery(ctx, r, p)
+	case "telemetry_anomaly":
+		return e.matchAnomaly(ctx, r, p)
 	case "audit_denied":
 		n, err := e.St.DeniedRequests(ctx, p.WindowMinutes)
 		if err != nil || n < p.Count {

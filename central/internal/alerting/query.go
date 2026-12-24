@@ -106,9 +106,25 @@ func (q *Query) normalise() error {
 
 // sql builds the statement and its parameters for devices over window minutes.
 func (q *Query) sql(devices []string, window int) (string, map[string]string) {
-	params := map[string]string{"w": strconv.Itoa(window), "devs": chArray(devices)}
-	where := []string{"ts > now64(3) - toIntervalMinute({w:UInt32})", "has({devs:Array(String)}, device_id)"}
-	var value, table, client string
+	table, value, client, where, params := q.parts(devices)
+	params["w"] = strconv.Itoa(window)
+	cond := strings.Join(append([]string{"ts > now64(3) - toIntervalMinute({w:UInt32})"}, where...), " AND ")
+	switch q.Per {
+	case "fleet":
+		return "SELECT '' AS dev, '' AS client, toFloat64(" + value + ") AS v FROM " + table + " WHERE " + cond, params
+	case "client":
+		params["thr"] = strconv.FormatFloat(q.Threshold, 'f', -1, 64)
+		return "SELECT device_id AS dev, toString(" + client + ") AS client, toFloat64(" + value + ") AS v FROM " + table + " WHERE " + cond +
+			" GROUP BY dev, client HAVING v > {thr:Float64} ORDER BY v DESC LIMIT " + strconv.Itoa(maxClientSubjects), params
+	}
+	return "SELECT device_id AS dev, '' AS client, toFloat64(" + value + ") AS v FROM " + table + " WHERE " + cond + " GROUP BY dev", params
+}
+
+// parts are the pieces of q's statement without a time condition: the table, the value and
+// client expressions, the filters (devices included) and their parameters.
+func (q *Query) parts(devices []string) (table, value, client string, where []string, params map[string]string) {
+	params = map[string]string{"devs": chArray(devices)}
+	where = []string{"has({devs:Array(String)}, device_id)"}
 	if q.Metric == "ids_alerts" {
 		table, value = "gencore.ids_alerts", "count()"
 		where = append(where, "severity <= {sev:UInt8}")
@@ -163,16 +179,7 @@ func (q *Query) sql(devices []string, window int) (string, map[string]string) {
 			params["site"] = q.Site
 		}
 	}
-	cond := strings.Join(where, " AND ")
-	switch q.Per {
-	case "fleet":
-		return "SELECT '' AS dev, '' AS client, toFloat64(" + value + ") AS v FROM " + table + " WHERE " + cond, params
-	case "client":
-		params["thr"] = strconv.FormatFloat(q.Threshold, 'f', -1, 64)
-		return "SELECT device_id AS dev, toString(" + client + ") AS client, toFloat64(" + value + ") AS v FROM " + table + " WHERE " + cond +
-			" GROUP BY dev, client HAVING v > {thr:Float64} ORDER BY v DESC LIMIT " + strconv.Itoa(maxClientSubjects), params
-	}
-	return "SELECT device_id AS dev, '' AS client, toFloat64(" + value + ") AS v FROM " + table + " WHERE " + cond + " GROUP BY dev", params
+	return table, value, client, where, params
 }
 
 // chArray renders strings as a ClickHouse Array(String) parameter.
@@ -191,7 +198,25 @@ type queryRow struct {
 }
 
 func (e *Engine) chRows(ctx context.Context, sql string, params map[string]string) ([]queryRow, error) {
+	raw, err := e.chJSON(ctx, sql, params)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]queryRow, 0, len(raw))
+	for _, r := range raw {
+		var row queryRow
+		if err := json.Unmarshal(r, &row); err != nil {
+			return nil, fmt.Errorf("clickhouse: %w", err)
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// chJSON runs a read-only statement and returns its rows (64-bit integers unquoted).
+func (e *Engine) chJSON(ctx context.Context, sql string, params map[string]string) ([]json.RawMessage, error) {
 	v := url.Values{}
+	v.Set("output_format_json_quote_64bit_integers", "0")
 	v.Set("query", sql)
 	v.Set("default_format", "JSON")
 	v.Set("readonly", "2")
@@ -221,7 +246,7 @@ func (e *Engine) chRows(ctx context.Context, sql string, params map[string]strin
 		return nil, fmt.Errorf("clickhouse %s: %s", resp.Status, strings.TrimSpace(string(b[:min(len(b), 500)])))
 	}
 	var out struct {
-		Data []queryRow `json:"data"`
+		Data []json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(b, &out); err != nil {
 		return nil, fmt.Errorf("clickhouse: %w", err)

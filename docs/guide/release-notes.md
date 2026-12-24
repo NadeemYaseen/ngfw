@@ -24,6 +24,13 @@
   BitTorrent, or the server network draws critical IDS alerts. The rule is built from a form:
   measure, filters, time window and threshold, per appliance, per client or fleet-wide.
 
+- **Unusual-traffic alerts in Central** (Central › Alerts › Rules, *Unusual traffic*): alert
+  when a measure is far from what is usual at the same time of the week or day. Examples: a
+  client downloads several times its usual amount, or a branch goes quiet during working
+  hours. The rule compares each window with the same window in the last weeks or days, and
+  says in the alert what was usual. A subject needs history first: traffic in at least half
+  of the weeks or days compared (two of the default four weeks).
+
 - **Custom applications** (Policy › Objects › Custom applications; guide 7.2): define
   applications the appliance does not recognise by host name, server network or port, and use
   them in rules like any application. Not yet verified on a running data plane: it needs the

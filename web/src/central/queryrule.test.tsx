@@ -8,7 +8,7 @@ import { json, mockApi } from '../test/mockApi'
 import { CentralApp } from './App'
 import { CentralAuthProvider } from './auth'
 import type { Me } from './api'
-import { emptyQuery, queryErrors, queryParams } from './queryrule'
+import { emptyAnomaly, emptyQuery, queryErrors, queryParams } from './queryrule'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -127,6 +127,70 @@ describe('telemetry query rules (ADR-0117)', () => {
           zone: 'guest',
         },
         window_minutes: 30,
+      },
+    })
+  })
+
+  it('converts an anomaly draft and checks the baseline bounds (ADR-0123)', () => {
+    expect(queryParams({ ...emptyAnomaly, per: 'client' }, true)).toEqual({
+      query: { metric: 'bytes_down', op: 'above', threshold: 0, per: 'client' },
+      baseline: { season: 'weekly', periods: 4, sensitivity: 3 },
+      window_minutes: 15,
+    })
+    expect(queryErrors({ ...emptyAnomaly, periods: '5' }, true).periods).toBe('2 to 4')
+    expect(queryErrors({ ...emptyAnomaly, season: 'daily', periods: '14' }, true)).toEqual({})
+    expect(queryErrors({ ...emptyAnomaly, sensitivity: '1' }, true).sensitivity).toBeDefined()
+    expect(queryErrors({ ...emptyAnomaly, window: '2' }, true).window).toBe('5 to 360')
+    expect(queryErrors({ ...emptyAnomaly, window: '2' }).window).toBeUndefined()
+  })
+
+  it('creates an anomaly rule from the form', async () => {
+    const { calls } = mockApi({
+      'GET /api/v1/auth/me': () => json(op),
+      'GET /api/v1/alerts': () => json([]),
+      'GET /api/v1/alert-rules': () => json([]),
+      'GET /api/v1/alert-channels': () => json([]),
+      'GET /api/v1/alerts/events': () => json([]),
+      'GET /api/v1/groups': () => json([]),
+      'POST /api/v1/alert-rules': ({ body }) => json({ id: 'r1', ...(body as object) }, 201),
+    })
+    const user = userEvent.setup()
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ThemeProvider>
+          <CentralAuthProvider>
+            <MemoryRouter initialEntries={['/alerts']}>
+              <CentralApp />
+            </MemoryRouter>
+          </CentralAuthProvider>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    )
+    await user.click(await screen.findByRole('tab', { name: 'Rules' }))
+    await user.click(await screen.findByRole('button', { name: 'New rule' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'quiet-branch')
+    await user.selectOptions(within(dialog).getByLabelText('Condition'), 'telemetry_anomaly')
+    await user.selectOptions(within(dialog).getByLabelText('Measure'), 'connections')
+    await user.selectOptions(within(dialog).getByLabelText('Fire when it is'), 'below')
+    fireEvent.change(within(dialog).getByLabelText(/^Ignore amounts under/), {
+      target: { value: '20' },
+    })
+    await user.selectOptions(within(dialog).getByLabelText(/^Compare with/), 'daily')
+    expect(within(dialog).getByLabelText(/^Weeks or days/)).toHaveValue('7')
+    fireEvent.change(within(dialog).getByLabelText(/^Sensitivity/), { target: { value: '20' } })
+    expect(within(dialog).getByRole('button', { name: 'Create rule' })).toBeDisabled()
+    fireEvent.change(within(dialog).getByLabelText(/^Sensitivity/), { target: { value: '4' } })
+    await user.click(within(dialog).getByRole('button', { name: 'Create rule' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+    expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
+      kind: 'telemetry_anomaly',
+      params: {
+        query: { metric: 'connections', op: 'below', threshold: 20, per: 'device' },
+        baseline: { season: 'daily', periods: 7, sensitivity: 4 },
+        window_minutes: 15,
       },
     })
   })
