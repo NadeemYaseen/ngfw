@@ -483,7 +483,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	go func() { errCh <- wrap("vpp connection manager", vpp.Run(ctx)) }()
 	go live.Run(ctx)
 	go liveApps.Run(ctx)
-	go publishVPPState(ctx, vpp, bus)
+	publishVPPState(vpp, bus)
 
 	// E-mail notifications of a standalone appliance (AGT-12, ADR-0044).
 	var wanStatus func() []wanmon.Status
@@ -2376,22 +2376,12 @@ func analyticsClient(cfg agentcfg.Config, log *slog.Logger) api.AnalyticsSource 
 	return c
 }
 
-// publishVPPState turns connection-state changes into bus events for API subscribers.
-func publishVPPState(ctx context.Context, vpp *vppconn.Manager, bus *events.Bus) {
-	t := time.NewTicker(time.Second)
-	defer t.Stop()
-	last := vpp.State()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			if st := vpp.State(); st != last {
-				last = st
-				bus.Publish("vpp.state", map[string]string{"state": st.String()})
-			}
-		}
-	}
+// publishVPPState turns connection-state changes into bus events for API subscribers. The
+// manager reports each change as it happens: a VPP restart can be over within a second.
+func publishVPPState(vpp *vppconn.Manager, bus *events.Bus) {
+	vpp.OnState(func(st vppconn.State) {
+		bus.Publish("vpp.state", map[string]string{"state": st.String()})
+	})
 }
 
 // runOpenAPI prints the OpenAPI document (used to refresh the committed copy and by CI).

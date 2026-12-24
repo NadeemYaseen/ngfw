@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -240,6 +242,9 @@ func TestManagerReconnectsWhenVPPStopsResponding(t *testing.T) {
 		Logger:       slog.New(slog.NewTextHandler(discard{}, nil)),
 		NewAdapter:   func(string) adapter.VppAPI { return &pingAdapter{connects: &connects, silent: &silent} },
 	})
+	var statesMu sync.Mutex
+	var states []string
+	m.OnState(func(s State) { statesMu.Lock(); states = append(states, s.String()); statesMu.Unlock() })
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() { _ = m.Run(ctx); close(stopped) }()
@@ -271,5 +276,12 @@ func TestManagerReconnectsWhenVPPStopsResponding(t *testing.T) {
 	}
 	if connects.Load() < 2 {
 		t.Fatalf("Connect called %d times, want a fresh connect", connects.Load())
+	}
+	// Every change reached the observer, however short the outage (vpp.state events, QA-05).
+	statesMu.Lock()
+	got := strings.Join(states, " ")
+	statesMu.Unlock()
+	if !strings.HasPrefix(got, "connected disconnected connected") {
+		t.Fatalf("observed states %q, want connected disconnected connected", got)
 	}
 }
