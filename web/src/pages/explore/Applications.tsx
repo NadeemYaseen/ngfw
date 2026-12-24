@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { analytics } from '../../api/endpoints'
-import type { AnalyticsApplication } from '../../api/types'
+import { analytics, firewall } from '../../api/endpoints'
+import type { AnalyticsApplication, AppsLive } from '../../api/types'
 import { TimeSeriesChart } from '../../design/charts'
 import { Alert, Card, DataTable, Input, PageHeader } from '../../design/components'
 import type { Column } from '../../design/components'
@@ -95,6 +95,7 @@ export function Applications() {
             {errorMessage(q.error)}
           </Alert>
         )}
+        <LiveApps />
         {q.data && q.data.top.length > 0 && (
           <Card title={t('apps.topOverTime')}>
             <TimeSeriesChart
@@ -117,5 +118,55 @@ export function Applications() {
         </Card>
       </div>
     </>
+  )
+}
+
+type LiveApp = AppsLive['applications'][number]
+
+/** Right now (DPI-03, ADR-0104): the data plane's per-application counters, every 2 s. Shown
+ *  only while DPI runs on an interface. */
+function LiveApps() {
+  const q = useQuery({
+    queryKey: ['firewall', 'apps-live'],
+    queryFn: firewall.appsLive,
+    refetchInterval: 2000,
+    retry: false,
+  })
+  if (!q.data?.available) return null
+  const rows = q.data.applications.filter((a) => a.bps > 0).slice(0, 10)
+  const columns: Column<LiveApp>[] = [
+    { id: 'app', header: t('table.app'), accessor: (a) => a.name },
+    {
+      id: 'bps',
+      header: t('apps.liveRate'),
+      accessor: (a) => a.bps,
+      numeric: true,
+      cell: (a) => formatBits(a.bps),
+    },
+    {
+      id: 'flows',
+      header: t('apps.liveNewFlows'),
+      accessor: (a) => a.flows_per_s,
+      numeric: true,
+      cell: (a) => formatNumber(a.flows_per_s, { maximumFractionDigits: 1 }),
+    },
+    {
+      id: 'total',
+      header: t('apps.liveTotal'),
+      accessor: (a) => a.bytes,
+      numeric: true,
+      cell: (a) => formatBytes(a.bytes),
+    },
+  ]
+  return (
+    <Card title={t('apps.live')} subtitle={t('apps.liveHint')} flush>
+      <DataTable
+        columns={columns}
+        rows={rows}
+        rowKey={(a) => a.name}
+        caption={t('apps.live')}
+        emptyMessage={t('apps.liveIdle')}
+      />
+    </Card>
   )
 }

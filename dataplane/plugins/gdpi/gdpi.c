@@ -80,6 +80,23 @@ gdpi_init_tables (gdpi_main_t *gm)
       /* IPv6 flows share the pool and its limit; their table starts small and grows. */
       gdpi_tables6_init (gm, pt, clib_max (1024, buckets / 4), mem);
     }
+  /* Per-application counters (ADR-0104): one slot per nDPI protocol id, named in the segment. */
+  struct ndpi_detection_module_struct *nd = gm->per_thread[0].ndpi;
+  gm->n_apps = clib_max (1, ndpi_get_num_protocols (nd));
+  gm->app_traffic.name = "gdpi-app-traffic";
+  gm->app_traffic.stat_segment_name = "/gdpi/app/traffic";
+  gm->app_flows.name = "gdpi-app-flows";
+  gm->app_flows.stat_segment_name = "/gdpi/app/flows";
+  vlib_validate_combined_counter (&gm->app_traffic, gm->n_apps - 1);
+  vlib_zero_combined_counter (&gm->app_traffic, gm->n_apps - 1);
+  vlib_validate_simple_counter (&gm->app_flows, gm->n_apps - 1);
+  vlib_zero_simple_counter (&gm->app_flows, gm->n_apps - 1);
+  gm->app_names = vlib_stats_add_string_vector ("/gdpi/app/names");
+  for (u32 a = 0; a < gm->n_apps; a++)
+    {
+      char *name = ndpi_get_proto_name (nd, a);
+      vlib_stats_set_string_vector (&gm->app_names, a, "%s", name ? name : "");
+    }
   gdpi_clients_init (gm);
   gm->initialized = 1;
   return 0;

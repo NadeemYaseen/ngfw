@@ -12,6 +12,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/health"
+	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/version"
 )
 
@@ -86,6 +87,14 @@ func (s *Server) handleDataplane(_ http.ResponseWriter, r *http.Request, _ *Prin
 		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%s", detail)
 	}
 	return snap, nil
+}
+
+// handleAppsLive returns the live per-application traffic (DPI-03, ADR-0104).
+func (s *Server) handleAppsLive(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
+	if s.opts.LiveApps == nil {
+		return livestats.AppsLive{Applications: []livestats.AppRate{}}, nil
+	}
+	return s.opts.LiveApps.Apps(), nil
 }
 
 func (s *Server) handleDataplaneRates(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {

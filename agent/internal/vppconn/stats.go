@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -329,4 +330,75 @@ func (s *Stats) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.drop()
+}
+
+// AppCounter is one application's counters from gdpi (ADR-0104), summed over threads: flows
+// classified as it, and the packets and bytes of those flows in both directions.
+type AppCounter struct {
+	ID      uint32 `json:"id"`
+	Name    string `json:"name"`
+	Flows   uint64 `json:"flows"`
+	Packets uint64 `json:"packets"`
+	Bytes   uint64 `json:"bytes"`
+}
+
+// AppCounters returns gdpi's per-application counters, those with any flow or traffic. Before
+// gdpi is enabled on an interface the counters do not exist: the result is empty.
+func (s *Stats) AppCounters(ctx context.Context) ([]AppCounter, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	entries, err := s.dumpLocked(`^/gdpi/app/`)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, fmt.Errorf("vpp stats: application counters: %w", err)
+	}
+	var names []string
+	var flows []uint64
+	var pkts, bytes []uint64
+	grow := func(v []uint64, n int) []uint64 {
+		for len(v) < n {
+			v = append(v, 0)
+		}
+		return v
+	}
+	for _, e := range entries {
+		switch d := e.Data.(type) {
+		case adapter.NameStat:
+			names = make([]string, len(d))
+			for i, n := range d {
+				names[i] = string(n)
+			}
+		case adapter.SimpleCounterStat:
+			for _, perThread := range d {
+				flows = grow(flows, len(perThread))
+				for i, v := range perThread {
+					flows[i] += uint64(v)
+				}
+			}
+		case adapter.CombinedCounterStat:
+			for _, perThread := range d {
+				pkts, bytes = grow(pkts, len(perThread)), grow(bytes, len(perThread))
+				for i, c := range perThread {
+					pkts[i] += c.Packets()
+					bytes[i] += c.Bytes()
+				}
+			}
+		}
+	}
+	n := max(len(flows), len(pkts))
+	flows, pkts, bytes = grow(flows, n), grow(pkts, n), grow(bytes, n)
+	out := []AppCounter{}
+	for i := 0; i < n; i++ {
+		if flows[i] == 0 && pkts[i] == 0 {
+			continue
+		}
+		name := ""
+		if i < len(names) {
+			name = strings.TrimRight(names[i], "\x00")
+		}
+		out = append(out, AppCounter{ID: uint32(i), Name: name, Flows: flows[i], Packets: pkts[i], Bytes: bytes[i]})
+	}
+	return out, nil
 }

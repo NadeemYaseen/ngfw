@@ -202,6 +202,8 @@
 
 Built on master after the next release's content was frozen; it ships once it is lab-checked.
 
+- **Applications right now** (Applications page): the traffic of each application over the
+  last 2 seconds, straight from the data plane, also without the history database.
 - **ARP spoofing and loop alerts** (Threats › ARP spoofing and loops; guide 8.5). The appliance
   raises an alert when a host poisons its ARP cache, claims the gateway's address, uses an
   address leased to another device, or when a loop floods a port or makes a bridge's MACs flap.

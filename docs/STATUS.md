@@ -348,6 +348,9 @@ the rest need the lab appliance after the re-soak.
   mail event `l2`. `TestLiveL2Guard` raises all detections live within ~1 s.
 - **Fixed:** GoVPP's cached stats directory never refreshed VPP's error counters (symlinks), so
   `gencore_vpp_errors_total` was frozen; error counters are now read by a fresh dump.
+- **DPI-03 done (ADR-0104):** gdpi per-application counters in the stats segment (names as a
+  string vector), live sampler, `GET /api/v1/firewall/applications/live`, Applications › Right
+  now. Verified live against the TLS end record.
 - **Next:** DPI-09 lab check with real sites; FW-14 lab run with arpspoof; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

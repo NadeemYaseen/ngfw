@@ -20,6 +20,7 @@
 #include <vppinfra/bihash_8_8.h>
 #include <vppinfra/bihash_24_8.h>
 #include <vlib/counter.h>
+#include <vlib/stats/stats.h>
 
 #include <ndpi/ndpi_api.h>
 
@@ -112,6 +113,7 @@ typedef struct
   u8 in_use;
   u16 master; /* nDPI master protocol, e.g. TLS */
   u16 app;    /* nDPI application protocol, e.g. YouTube */
+  u16 app_index; /* the per-application counters' index: app, else master; 0 before classification */
   u16 category;
   u16 breed;
   u32 packets[2]; /* by direction: [0] initiator to responder */
@@ -367,6 +369,12 @@ typedef struct
   f64 qos_next_expiry;
   u8 qos_ready;
   vlib_combined_counter_main_t qos_passed[2], qos_dropped[2]; /* by class, per direction */
+  /* Per-application counters in the stats segment (ADR-0104), by nDPI protocol id: packets and
+   * bytes seen of classified flows (both directions), flows classified, and the names. */
+  vlib_combined_counter_main_t app_traffic;
+  vlib_simple_counter_main_t app_flows;
+  vlib_stats_string_vector_t app_names;
+  u32 n_apps;
   /* Queues (ADR-0066 §1): initiator prefix -> class, longest prefix first. Replaced whole on
    * the main thread under the barrier; queue_tgen counts the replacements (flows look their
    * queue up again). Keys: len << 32 | masked address (host order). */

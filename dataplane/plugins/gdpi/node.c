@@ -76,6 +76,16 @@ gdpi_finish (gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol p, u8 gave_up)
 {
   f->master = p.proto.master_protocol;
   f->app = p.proto.app_protocol;
+  /* Per-application counters (ADR-0104): the flow's packets so far, then each one as it passes
+   * (gdpi_flow_count). pt is the flow's thread; the main thread finishes a worker's flow only
+   * under the barrier. */
+  gdpi_main_t *gm = &gdpi_main;
+  u32 ai = f->app ? f->app : f->master;
+  f->app_index = ai < gm->n_apps ? ai : 0;
+  u32 ti = pt - gm->per_thread;
+  vlib_increment_simple_counter (&gm->app_flows, ti, f->app_index, 1);
+  vlib_increment_combined_counter (&gm->app_traffic, ti, f->app_index, f->packets[0] + f->packets[1],
+				   f->bytes[0] + f->bytes[1]);
   f->category = p.category;
   f->breed = p.breed;
   f->done = 1;
@@ -322,6 +332,8 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
       f->packets[dir]++;
       f->bytes[dir] += len;
       f->last_seen = now;
+      if (f->done)
+	vlib_increment_combined_counter (&gm->app_traffic, vm->thread_index, f->app_index, 1, len);
       if (proto == IP_PROTOCOL_TCP)
 	{
 	  u8 tf = gdpi_tcp_flags (l3p, avail, l4);

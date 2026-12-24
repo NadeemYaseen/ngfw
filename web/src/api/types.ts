@@ -489,6 +489,22 @@ export interface AnalyticsUser {
   last_seen: number
 }
 
+/** GET /firewall/applications/live: gdpi's per-application counters (ADR-0104). */
+export interface AppsLive {
+  interval_ms: number
+  now: number
+  available: boolean
+  applications: {
+    name: string
+    flows: number
+    packets: number
+    bytes: number
+    bps: number
+    pps: number
+    flows_per_s: number
+  }[]
+}
+
 /** GET /analytics/l2-events: one ARP-spoofing, address-conflict or loop alert (FW-14). */
 export interface AnalyticsL2Event {
   ts: number

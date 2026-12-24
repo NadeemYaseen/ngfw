@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -32,6 +32,24 @@ describe('Applications', () => {
           ],
           top: [{ name: 'TLS.YouTube', points: [[1, 2]] }],
         }),
+      'GET /api/v1/firewall/applications/live': () =>
+        json({
+          interval_ms: 2000,
+          now: 1,
+          available: true,
+          applications: [
+            {
+              name: 'YouTube',
+              flows: 9,
+              packets: 900,
+              bytes: 900000,
+              bps: 2_500_000,
+              pps: 250,
+              flows_per_s: 0.5,
+            },
+            { name: 'Zoom', flows: 1, packets: 10, bytes: 1000, bps: 0, pps: 0, flows_per_s: 0 },
+          ],
+        }),
     })
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
@@ -54,6 +72,11 @@ describe('Applications', () => {
     expect(
       calls.find((c) => c.path === '/api/v1/analytics/applications')?.query.get('window'),
     ).toBe('24h')
+    // Right now: applications with traffic in the last interval only.
+    const live = await screen.findByRole('table', { name: 'Right now' })
+    expect(await within(live).findByText('2.5 Mbps')).toBeInTheDocument()
+    expect(within(live).getByText('YouTube')).toBeInTheDocument()
+    expect(within(live).queryByText('Zoom')).not.toBeInTheDocument()
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('Filter'), 'network')
     expect(screen.queryByText('TLS.YouTube')).not.toBeInTheDocument()

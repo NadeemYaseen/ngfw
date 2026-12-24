@@ -70,6 +70,8 @@ type Options struct {
 	// LiveRates supplies the once-a-second interface rates for GET /system/dataplane/rates
 	// (ADR-0064; nil = 503).
 	LiveRates LiveRatesSource
+	// LiveApps supplies the live per-application traffic (ADR-0104); nil: not available.
+	LiveApps LiveAppsSource
 	// LiveClients supplies per-client rates for GET /analytics/live/clients (ADR-0064 §2;
 	// nil = 503).
 	LiveClients LiveClientsSource
@@ -187,6 +189,11 @@ type DataplaneSource interface {
 type LiveRatesSource interface {
 	Up() bool
 	Rates(afterMs int64) livestats.Rates
+}
+
+// LiveAppsSource returns the live per-application traffic; *livestats.AppSampler implements it.
+type LiveAppsSource interface {
+	Apps() livestats.AppsLive
 }
 
 // Server is the API HTTP server.

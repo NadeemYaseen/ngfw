@@ -1555,6 +1555,11 @@ volume, share, number of connections and number of clients, with the five larges
 Click an application to see its sessions (who used it, when, to which servers). Encrypted
 tunnels passing through (VPN to elsewhere) and unclassified traffic count as *Not recognised*.
 
+**Right now**, at the top, shows the ten busiest applications of the last 2 seconds. It also
+shows each one's new connections per second and its traffic since the data plane started. It
+comes straight from the data plane, so it works without the history database. It counts the
+traffic of blocked applications too, and restarts at zero when the data plane restarts.
+
 ![Applications](img/31-applications.png)
 
 ### 9.3 Live connections

@@ -2354,5 +2354,11 @@
   "policy.l2Protected": "Protected addresses",
   "policy.l2ProtectedHint": "Servers whose MAC change is a critical alert. The gateways of static routes and Internet links always are.",
   "policy.l2ProtectedBad": "Enter IP addresses separated by commas",
-  "notify.event.l2": "ARP spoofing of a gateway or the appliance, address flip-flops, broadcast storms and bridge loops"
+  "notify.event.l2": "ARP spoofing of a gateway or the appliance, address flip-flops, broadcast storms and bridge loops",
+  "apps.live": "Right now",
+  "apps.liveHint": "Traffic per application over the last 2 seconds, from the data plane. Totals since the data plane started.",
+  "apps.liveRate": "Rate",
+  "apps.liveNewFlows": "New connections/s",
+  "apps.liveTotal": "Since start",
+  "apps.liveIdle": "No classified traffic in the last 2 seconds."
 }

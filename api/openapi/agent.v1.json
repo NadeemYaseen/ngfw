@@ -3371,6 +3371,41 @@
         "x-gencore-websocket": true
       }
     },
+    "/api/v1/firewall/applications/live": {
+      "get": {
+        "operationId": "firewall.applicationsLive",
+        "summary": "Live traffic per application from the data plane",
+        "description": "gdpi's per-application counters (ADR-0104), sampled every 2 s: flows classified, packets and bytes seen since VPP started, and the rates over the last interval, fastest first. Counts the flows gdpi classifies, both directions, blocked ones included. available=false while no interface has DPI or VPP is down.",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppsLive"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/firewall/bandwidth": {
       "get": {
         "operationId": "firewall.bandwidth",
@@ -6541,6 +6576,33 @@
           "name"
         ]
       },
+      "AppRate": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "flows": {
+            "type": "integer"
+          },
+          "packets": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "bps": {
+            "type": "number"
+          },
+          "pps": {
+            "type": "number"
+          },
+          "flows_per_s": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "AppStat": {
         "properties": {
           "app": {
@@ -6584,6 +6646,27 @@
             },
             "type": "array",
             "description": "Throughput (bit/s) of the five largest applications over time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "AppsLive": {
+        "properties": {
+          "interval_ms": {
+            "type": "integer"
+          },
+          "now": {
+            "type": "integer"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "applications": {
+            "items": {
+              "$ref": "#/components/schemas/AppRate"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,

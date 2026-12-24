@@ -4,12 +4,14 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/ipfix"
+	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
 )
@@ -169,6 +171,25 @@ func TestLiveDPIEndRecord(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("%d end records of one connection", n)
 	}
+	// Per-application counters in the stats segment (DPI-03, ADR-0104): the TLS connection is
+	// counted under TLS, at least the packets and bytes its end record reports, and the names come
+	// with the counters.
+	stats := vppconn.NewStats(filepath.Join(filepath.Dir(os.Getenv("GENCORE_VPP_SOCKET")), "stats.sock"))
+	t.Cleanup(stats.Close)
+	tlsEnd := byPort[8443]
+	var tlsApp vppconn.AppCounter
+	apps, err := stats.AppCounters(ctx)
+	for _, a := range apps {
+		if a.Name == "TLS" {
+			tlsApp = a
+		}
+	}
+	if err != nil || tlsApp.Flows == 0 || tlsApp.Packets < tlsEnd.InitPackets+tlsEnd.RespPackets ||
+		tlsApp.Bytes < tlsEnd.InitOctets+tlsEnd.RespOctets {
+		t.Fatalf("application counters %+v %v; TLS end record %d+%d packets, %d+%d bytes", apps, err,
+			tlsEnd.InitPackets, tlsEnd.RespPackets, tlsEnd.InitOctets, tlsEnd.RespOctets)
+	}
+	t.Logf("TLS counters: %d flows, %d packets, %d bytes", tlsApp.Flows, tlsApp.Packets, tlsApp.Bytes)
 	t.Logf("JA4 %s; FIN: %d/%d packets, %d/%d bytes, %v; RST: %d/%d packets", tls.JA4, fin.InitPackets, fin.RespPackets, fin.InitOctets, fin.RespOctets,
 		fin.FlowEnd.Sub(fin.FlowStart), rst.InitPackets, rst.RespPackets)
 }

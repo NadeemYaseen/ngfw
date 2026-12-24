@@ -57,6 +57,7 @@ import type {
   UserInfo,
   ValidateResponse,
   VersionList,
+  AppsLive,
 } from './types'
 
 const base = '/api/v1'
@@ -326,6 +327,7 @@ export const firewall = {
   ruleHits: () => api<RuleHitsInfo>(`${base}/firewall/rule-hits`),
   connections: () => api<ConnectionsInfo>(`${base}/firewall/connections`),
   inspection: () => api<Inspection>(`${base}/firewall/inspection`),
+  appsLive: () => api<AppsLive>(`${base}/firewall/applications/live`),
   denyLog: () => api<DenyLogStatus>(`${base}/firewall/deny-log`),
   bandwidth: () => api<BandwidthStatus>(`${base}/firewall/bandwidth`),
   rulesets: () => api<RulesetsInfo>(`${base}/security/rulesets`),

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gencore/ngfw/agent/internal/analytics"
+	"github.com/gencore/ngfw/agent/internal/livestats"
 )
 
 type fakeAnalytics struct {
@@ -246,5 +247,23 @@ func TestNATLogEndpoint(t *testing.T) {
 	}
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/nat-log?public_port=x", nil, 400); errCode(t, body) != "request.bad_query" {
 		t.Fatalf("bad port: %s", body)
+	}
+}
+
+type fakeLiveApps struct{}
+
+func (fakeLiveApps) Apps() livestats.AppsLive {
+	return livestats.AppsLive{Available: true, Applications: []livestats.AppRate{{Name: "YouTube", Bps: 8000}}}
+}
+
+func TestAppsLiveEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	if p := decode[livestats.AppsLive](t, aud.expect(http.MethodGet, "/api/v1/firewall/applications/live", nil, 200)); p.Available || p.Applications == nil {
+		t.Fatalf("without a sampler = %+v", p)
+	}
+	env.srv.opts.LiveApps = fakeLiveApps{}
+	if p := decode[livestats.AppsLive](t, aud.expect(http.MethodGet, "/api/v1/firewall/applications/live", nil, 200)); !p.Available || p.Applications[0].Name != "YouTube" {
+		t.Fatalf("live = %+v", p)
 	}
 }
