@@ -15,11 +15,11 @@ import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { errorMessage, formatDateTime } from '../../pages/system/util'
 import { api } from '../api'
-import type { ConfigVersion, Preview } from '../api'
+import type { ConfigVersion, Device, Preview } from '../api'
 import { can } from '../access'
 import { useCentralAuth } from '../auth'
 import { AssignmentCard } from './AssignmentCard'
-import { configBadge, isOnline } from './deviceState'
+import { configBadge, haBadge, isOnline } from './deviceState'
 import { OverrideNotice } from './OverrideNotice'
 
 /** One device: identity and health, enrolment approval, configuration preview/deploy, versions. */
@@ -162,6 +162,7 @@ export function DeviceDetail() {
             <dd className="mono">{d.agent_version || '–'}</dd>
             <dt>{t('central.device.cert')}</dt>
             <dd>{formatDateTime(d.cert_not_after ?? undefined)}</dd>
+            <HARow d={d} />
             <dt>{t('central.device.health')}</dt>
             <dd>
               {d.health.healthy ? (
@@ -259,6 +260,30 @@ export function DeviceDetail() {
           required
         />
       </Dialog>
+    </>
+  )
+}
+
+/** The device's part in an HA pair (ADR-0122): nothing for a standalone device. */
+function HARow({ d }: { d: Device }) {
+  const b = haBadge(d)
+  if (!d.ha || !b) return null
+  return (
+    <>
+      <dt>{t('central.ha.column')}</dt>
+      <dd>
+        <Badge tone={b.tone}>{b.label}</Badge>{' '}
+        {d.ha.peer && (
+          <span>
+            {t('central.ha.peer')} <span className="mono">{d.ha.peer}</span>{' '}
+          </span>
+        )}
+        {d.ha.sync_error ? (
+          <Badge tone="danger">{t('central.ha.syncFailing', { error: d.ha.sync_error })}</Badge>
+        ) : (
+          d.ha.in_sync && <Badge tone="success">{t('central.ha.inSync')}</Badge>
+        )}
+      </dd>
     </>
   )
 }

@@ -99,8 +99,23 @@ func TestEnrollmentLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, _ = s.GetDevice(ctx, id)
-	if d.LastSeen == nil || d.RunningVersion != 7 || d.Health.Checks["vpp"] != "down" {
+	if d.LastSeen == nil || d.RunningVersion != 7 || d.Health.Checks["vpp"] != "down" || d.HA != nil {
 		t.Fatalf("heartbeat: %+v", d)
+	}
+	// An HA node reports its part in the pair (ADR-0122); a heartbeat without it: standalone.
+	since := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	if err := s.RecordHeartbeat(ctx, id, enroll.Heartbeat{AgentVersion: "1.1", RunningVersion: 7, Hostname: "bo-fw-1", Healthy: true,
+		HA: &enroll.HAState{Role: "secondary", State: "standby", Peer: "10.0.1.2", Since: since, InSync: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ = s.GetDevice(ctx, id); d.HA == nil || d.HA.Role != "secondary" || d.HA.State != "standby" || !d.HA.Since.Equal(since) || !d.HA.InSync {
+		t.Fatalf("ha: %+v", d.HA)
+	}
+	if err := s.RecordHeartbeat(ctx, id, enroll.Heartbeat{AgentVersion: "1.1", RunningVersion: 7, Hostname: "bo-fw-1", Healthy: true}); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ = s.GetDevice(ctx, id); d.HA != nil {
+		t.Fatalf("standalone again: %+v", d.HA)
 	}
 
 	// Disable cuts access at once; reset requires a fresh token.

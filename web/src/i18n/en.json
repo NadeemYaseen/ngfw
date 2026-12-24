@@ -2878,5 +2878,15 @@
   "ha.err.vipFamily": "One address family per group: put IPv6 in its own group",
   "ha.err.advert": "100 to 40950, in steps of 10",
   "ha.err.track": "Other interfaces of this appliance, optionally with :decrement (1 to 254)",
-  "ha.err.peers": "IP addresses, separated by commas"
+  "ha.err.peers": "IP addresses, separated by commas",
+  "central.ha.column": "High availability",
+  "central.ha.primary": "Primary",
+  "central.ha.secondary": "Secondary",
+  "central.ha.active": "{role}, active",
+  "central.ha.standby": "{role}, standby",
+  "central.ha.partial": "{role}, split",
+  "central.ha.unknown": "{role}, state unknown",
+  "central.ha.peer": "peer",
+  "central.ha.inSync": "Configuration in sync",
+  "central.ha.syncFailing": "Sync failing: {error}"
 }

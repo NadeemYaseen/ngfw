@@ -134,6 +134,8 @@ type Device struct {
 	Installed map[string]string `json:"installed"`
 	// LocalOverride is set while the appliance's operator refuses Central changes (ADR-0023).
 	LocalOverride *enroll.LocalOverride `json:"local_override"`
+	// HA is the device's part in an HA pair as last reported (ADR-0122); null standalone.
+	HA *enroll.HAState `json:"ha"`
 }
 
 // DeviceConfigState is where a device stands against its Central configuration.
@@ -154,19 +156,24 @@ type Health struct {
 
 const deviceCols = `id::text, name, serial, group_id::text, labels, status, agent_version, running_version, last_seen, created_at, updated_at,
 	hostname, pending_csr IS NOT NULL, cert_serial, cert_not_after, enrolled_at, health,
-	desired_version, applied_version, apply_status, apply_error, (applied_version > 0 AND running_hash <> '' AND running_hash <> applied_hash), installed, local_override`
+	desired_version, applied_version, apply_status, apply_error, (applied_version > 0 AND running_hash <> '' AND running_hash <> applied_hash), installed, local_override, ha`
 
 func scanDevice(r pgx.Row) (Device, error) {
 	var d Device
-	var labels, health, installed, override []byte
+	var labels, health, installed, override, ha []byte
 	err := r.Scan(&d.ID, &d.Name, &d.Serial, &d.GroupID, &labels, &d.Status, &d.AgentVersion, &d.RunningVersion, &d.LastSeen, &d.CreatedAt, &d.UpdatedAt,
 		&d.Hostname, &d.AwaitingApproval, &d.CertSerial, &d.CertNotAfter, &d.EnrolledAt, &health,
-		&d.Config.DesiredVersion, &d.Config.AppliedVersion, &d.Config.Status, &d.Config.Error, &d.Config.Drift, &installed, &override)
+		&d.Config.DesiredVersion, &d.Config.AppliedVersion, &d.Config.Status, &d.Config.Error, &d.Config.Drift, &installed, &override, &ha)
 	if err != nil {
 		return d, mapErr(err)
 	}
 	if len(override) > 0 {
 		if err := json.Unmarshal(override, &d.LocalOverride); err != nil {
+			return d, err
+		}
+	}
+	if len(ha) > 0 {
+		if err := json.Unmarshal(ha, &d.HA); err != nil {
 			return d, err
 		}
 	}

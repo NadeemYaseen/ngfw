@@ -6,7 +6,7 @@ import { t } from '../../i18n'
 import { formatDateTime } from '../../pages/system/util'
 import { api } from '../api'
 import type { Device } from '../api'
-import { configBadge, isOnline } from './deviceState'
+import { configBadge, haBadge, isOnline } from './deviceState'
 
 export function Devices() {
   const devices = useQuery({
@@ -51,6 +51,15 @@ export function Devices() {
         ) : (
           <Badge>{d.status}</Badge>
         ),
+    },
+    {
+      id: 'ha',
+      header: t('central.ha.column'),
+      accessor: (d) => (d.ha ? `${d.ha.role} ${d.ha.state}` : ''),
+      cell: (d) => {
+        const b = haBadge(d)
+        return b ? <Badge tone={b.tone}>{b.label}</Badge> : '–'
+      },
     },
     {
       id: 'config',

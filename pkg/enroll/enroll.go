@@ -73,6 +73,19 @@ type Heartbeat struct {
 	Installed map[string]string `json:"installed,omitempty"`
 	// LocalOverride is set while the operator refuses Central changes (ADR-0023); absent = off.
 	LocalOverride *LocalOverride `json:"local_override,omitempty"`
+	// HA is the device's part in an HA pair (ADR-0122); absent = standalone.
+	HA *HAState `json:"ha,omitempty"`
+}
+
+// HAState is a pair node's state as its agent sees it (ADR-0122).
+type HAState struct {
+	Role  string    `json:"role" jsonschema:"enum=primary,enum=secondary"`
+	State string    `json:"state" jsonschema:"enum=active,enum=standby,enum=partial,enum=unknown"`
+	Peer  string    `json:"peer,omitempty" jsonschema:"maxLength=64"`
+	Since time.Time `json:"since"`
+	// InSync: the configuration sync last succeeded; SyncError is its last error.
+	InSync    bool   `json:"in_sync"`
+	SyncError string `json:"sync_error,omitempty" jsonschema:"maxLength=512"`
 }
 
 // LocalOverride describes an operator's local override (ADR-0023).

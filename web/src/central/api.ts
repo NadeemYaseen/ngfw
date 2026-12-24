@@ -164,6 +164,17 @@ export interface Device {
   config: DeviceConfigState
   /** Set while the appliance's operator refuses Central changes (ADR-0023). */
   local_override?: LocalOverride | null
+  /** The device's part in an HA pair, as last reported (ADR-0122); null standalone. */
+  ha?: HAState | null
+}
+
+export interface HAState {
+  role: 'primary' | 'secondary'
+  state: 'active' | 'standby' | 'partial' | 'unknown'
+  peer?: string
+  since: string
+  in_sync: boolean
+  sync_error?: string
 }
 
 export interface LocalOverride {

@@ -319,3 +319,42 @@ describe('Central view of a local override (ADR-0023)', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('Central view of HA pairs (ADR-0122)', () => {
+  const id = '6f1c2a3e-1b2c-4d5e-8f90-00000000000a'
+  const ha = {
+    role: 'secondary' as const,
+    state: 'active' as const,
+    peer: '10.0.1.2',
+    since: '2026-12-24T10:00:00Z',
+    in_sync: false,
+    sync_error: 'peer 10.0.1.2: connection refused',
+  }
+
+  it('shows the node state in the fleet table', async () => {
+    mockApi({
+      'GET /api/v1/auth/me': () => json(admin),
+      'GET /api/v1/groups': () => json(groups),
+      'GET /api/v1/devices': () => json([device({ ha }), device({ id: 'd2', name: 'fra-fw-2' })]),
+      [`GET /api/v1/devices/${id}`]: () => json(device({ ha })),
+      [`GET /api/v1/devices/${id}/config/versions`]: () => json([]),
+    })
+    renderAt('/devices')
+    const row = (await screen.findByRole('link', { name: 'lhr-fw-1' })).closest('tr')!
+    expect(row).toHaveTextContent('Secondary, active')
+    const other = screen.getByRole('link', { name: 'fra-fw-2' }).closest('tr')!
+    expect(other).not.toHaveTextContent('Secondary')
+  })
+
+  it('shows the peer and a failing sync on the device page', async () => {
+    mockApi({
+      'GET /api/v1/auth/me': () => json(admin),
+      [`GET /api/v1/devices/${id}`]: () => json(device({ ha })),
+      [`GET /api/v1/devices/${id}/config/versions`]: () => json([]),
+    })
+    renderAt(`/devices/${id}`)
+    expect(await screen.findByText('Secondary, active')).toBeInTheDocument()
+    expect(screen.getByText('10.0.1.2')).toBeInTheDocument()
+    expect(screen.getByText(/Sync failing: peer 10.0.1.2/)).toBeInTheDocument()
+  })
+})

@@ -334,8 +334,14 @@ func (s *Store) RecordHeartbeat(ctx context.Context, id string, hb enroll.Heartb
 		v := string(b)
 		override = &v
 	}
+	var ha *string // a heartbeat without one: standalone (ADR-0122)
+	if hb.HA != nil {
+		b, _ := json.Marshal(hb.HA)
+		v := string(b)
+		ha = &v
+	}
 	_, err := s.pool.Exec(ctx, `UPDATE devices SET last_seen = now(), agent_version = $2, running_version = $3, hostname = $4, health = $5::jsonb,
-		running_hash = CASE WHEN $6 <> '' THEN $6 ELSE running_hash END, installed = COALESCE($7::jsonb, installed), local_override = $8::jsonb WHERE id = $1`,
-		id, hb.AgentVersion, hb.RunningVersion, hb.Hostname, string(health), hb.RunningHash, installed, override)
+		running_hash = CASE WHEN $6 <> '' THEN $6 ELSE running_hash END, installed = COALESCE($7::jsonb, installed), local_override = $8::jsonb, ha = $9::jsonb WHERE id = $1`,
+		id, hb.AgentVersion, hb.RunningVersion, hb.Hostname, string(health), hb.RunningHash, installed, override, ha)
 	return mapErr(err)
 }

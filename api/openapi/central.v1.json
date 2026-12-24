@@ -8205,6 +8205,9 @@
           },
           "local_override": {
             "$ref": "#/components/schemas/LocalOverride"
+          },
+          "ha": {
+            "$ref": "#/components/schemas/HAState"
           }
         },
         "additionalProperties": false,
@@ -8545,6 +8548,43 @@
           "name"
         ]
       },
+      "HAState": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "standby",
+              "partial",
+              "unknown"
+            ]
+          },
+          "peer": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "in_sync": {
+            "type": "boolean"
+          },
+          "sync_error": {
+            "type": "string",
+            "maxLength": 512
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "status": {
@@ -8592,6 +8632,9 @@
           },
           "local_override": {
             "$ref": "#/components/schemas/LocalOverride"
+          },
+          "ha": {
+            "$ref": "#/components/schemas/HAState"
           }
         },
         "additionalProperties": false,

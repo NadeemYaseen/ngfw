@@ -538,7 +538,8 @@ func run(args []string, stdout, stderr *os.File) int {
 					}
 				}
 				c, meta := store.Running()
-				return enroll.Heartbeat{AgentVersion: version.Version, RunningVersion: int64(meta.N), Hostname: c.System.Hostname, Healthy: ok || len(failing) == 0, Checks: failing}
+				return enroll.Heartbeat{AgentVersion: version.Version, RunningVersion: int64(meta.N), Hostname: c.System.Hostname, Healthy: ok || len(failing) == 0, Checks: failing,
+					HA: haHeartbeat(dpLink)}
 			}))
 		}()
 	} else if !errors.Is(err, central.ErrNotEnrolled) {
@@ -1483,6 +1484,11 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		case hastate.Partial:
 			return errors.New("HA pair split: this node holds only some of the virtual addresses (a tracked interface is down on each node)")
 		}
+		if n := haSync.Load(); n != nil {
+			if s := n.Status(); s.Error != "" {
+				return fmt.Errorf("HA configuration sync: %s", s.Error)
+			}
+		}
 		return nil
 	})
 	// IPv6 router advertisements (DP-06, ADR-0074): from the interfaces' linux-cp devices, as
@@ -1608,6 +1614,23 @@ func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store,
 			return c, err
 		},
 	}), nil
+}
+
+// haHeartbeat is the HA state reported to Central (nil standalone).
+func haHeartbeat(dp *dataplaneLink) *enroll.HAState {
+	if dp == nil || dp.ha == nil {
+		return nil
+	}
+	st := dp.ha.Status()
+	if st.Mode == hastate.Standalone {
+		return nil
+	}
+	out := &enroll.HAState{Role: st.Role, State: st.State, Peer: st.Peer, Since: st.Since}
+	if dp.sync != nil {
+		s := dp.sync.Status()
+		out.InSync, out.SyncError = s.InSync && s.Error == "", s.Error
+	}
+	return out
 }
 
 // haFor reports the HA state and the configuration sync (ADR-0122).
