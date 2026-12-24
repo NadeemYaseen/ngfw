@@ -125,13 +125,13 @@ func TestSealedStore(t *testing.T) {
 func TestMigratePlaintext(t *testing.T) {
 	dir := t.TempDir()
 	old, _ := Open(dir) // a release before SEC-05
-	for id, v := range map[string]string{"admin-password": "$argon2id$v=19$abc", "pppoe": "p\n"} {
+	for id, v := range map[string]string{"admin-password": "$argon2id$v=19$abc", "pppoe": "pppoe-password-123\n"} {
 		if err := old.Set(id, v); err != nil {
 			t.Fatal(err)
 		}
 	}
 	s, _ := OpenSealed(dir, testAEAD(t, 7))
-	if v, err := s.Get("pppoe"); err != nil || v != "p" {
+	if v, err := s.Get("pppoe"); err != nil || v != "pppoe-password-123" {
 		t.Fatalf("plaintext read before migration: %q %v", v, err)
 	}
 	if p, _ := s.Stats(); p.Plaintext != 2 || p.Encrypted != 0 {
@@ -147,7 +147,7 @@ func TestMigratePlaintext(t *testing.T) {
 	if n, _ := s.Migrate(); n != 0 {
 		t.Fatalf("second migrate = %d", n)
 	}
-	for id, want := range map[string]string{"admin-password": "$argon2id$v=19$abc", "pppoe": "p"} {
+	for id, want := range map[string]string{"admin-password": "$argon2id$v=19$abc", "pppoe": "pppoe-password-123"} {
 		if v, err := s.Get(id); err != nil || v != want {
 			t.Fatalf("%s = %q, %v", id, v, err)
 		}

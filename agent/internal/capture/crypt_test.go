@@ -207,8 +207,8 @@ func TestCapdEncryptsSegments(t *testing.T) {
 		t.Fatalf("pcap: %d, %v", n, err)
 	}
 	raw, _ := os.ReadFile(base + ".pcapng")
-	if bytes.Contains(raw, []byte("VERY-PRIVATE")) || bytes.Contains(raw, []byte("wan")) {
-		t.Fatal("packet data or interface names in the clear")
+	if bytes.Contains(raw, []byte("VERY-PRIVATE")) || bytes.Contains(raw, []byte("Gencore NGFW capd")) {
+		t.Fatal("packet data or the pcapng header in the clear")
 	}
 	if _, err := NewStore(f.dir).WritePcap(&buf, 7); !errors.Is(err, ErrEncrypted) {
 		t.Fatalf("store without the key: %v", err)
