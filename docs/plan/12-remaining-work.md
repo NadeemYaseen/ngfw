@@ -41,8 +41,7 @@ has not started.
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DP-20 | OpenVPN server as a separate process | doing | M | OpenVPN Connect on Windows and Android against an appliance (lab or site) |
-| CEN-07 | Central alerting and reporting | doing | M | Scheduled PDF/CSV reports and templates (with UI-09); user-defined query rules |
-| UI-09 | Reports and alerting configuration pages | todo | M | All |
+| CEN-07 | Central alerting and reporting | doing | M | User-defined query rules (fleet reports done 2026-12-24, ADR-0116) |
 | TEL-09 | Third-party flow ingestion in Central | todo | M | All |
 | TEL-10 | Anomaly baselines and alert rules | todo | M | All |
 | AGT-10 | HA pair: discovery, config sync, VRRP, failover | todo | L | All |

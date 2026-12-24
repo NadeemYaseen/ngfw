@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **Fleet reports in Central** (Central › Reports): the appliance reports for the whole fleet, a
+  group or chosen appliances, with a new Appliances section comparing sites. Download them as
+  PDF or CSV for any day, week or month, or have them mailed on a schedule in the report's time
+  zone through Central's email channels.
+
 - **Central sign-in hardening** (Central › Sign-in providers): Central's SAML key can be
   replaced in three steps without breaking sign-in, and administrators can admit only security
   keys that prove their model against the FIDO Alliance's metadata (optionally only listed

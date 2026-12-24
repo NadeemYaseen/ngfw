@@ -47,6 +47,9 @@
     },
     {
       "name": "releases"
+    },
+    {
+      "name": "reports"
     }
   ],
   "paths": {
@@ -4299,6 +4302,457 @@
           }
         },
         "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/report-templates": {
+      "get": {
+        "operationId": "report_templates.list",
+        "summary": "List fleet report templates with their delivery state",
+        "tags": [
+          "reports"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportTemplate"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "post": {
+        "operationId": "report_templates.create",
+        "summary": "Create a fleet report template",
+        "tags": [
+          "reports"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportTemplate"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/report-templates/{id}": {
+      "delete": {
+        "operationId": "report_templates.delete",
+        "summary": "Delete a fleet report template",
+        "tags": [
+          "reports"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      },
+      "get": {
+        "operationId": "report_templates.get",
+        "summary": "Get a fleet report template",
+        "tags": [
+          "reports"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportTemplate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "put": {
+        "operationId": "report_templates.update",
+        "summary": "Replace a fleet report template (a new schedule or time zone starts with the next period)",
+        "tags": [
+          "reports"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportTemplate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/report-templates/{id}/run": {
+      "post": {
+        "operationId": "report_templates.run",
+        "summary": "Generate a saved fleet report as PDF or CSV (zip) for a period",
+        "tags": [
+          "reports"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The report"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/report-templates/{id}/send": {
+      "post": {
+        "operationId": "report_templates.send",
+        "summary": "Mail a fleet report now to its email channels (the last complete period)",
+        "tags": [
+          "reports"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/reports/run": {
+      "post": {
+        "operationId": "reports.run",
+        "summary": "Generate an unsaved fleet report (preview) as PDF or CSV (zip)",
+        "tags": [
+          "reports"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The report"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor",
+        "x-gencore-audited": true
       }
     },
     "/api/v1/rollouts": {
@@ -8691,6 +9145,257 @@
         "type": "object",
         "required": [
           "csr"
+        ]
+      },
+      "ReportRun": {
+        "properties": {
+          "template": {
+            "$ref": "#/components/schemas/ReportTemplateInput"
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "",
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "description": "Default the template's schedule, else weekly"
+          },
+          "date": {
+            "type": "string",
+            "description": "A day in the period (YYYY-MM-DD, in the template's time zone); default the last complete period"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "",
+              "pdf",
+              "csv"
+            ],
+            "description": "pdf (default) or csv (a zip of one file per section)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ReportSent": {
+        "properties": {
+          "period": {
+            "type": "string"
+          },
+          "channels": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ReportTemplate": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Heading of the report; default the name"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "appliances, bandwidth, clients, users, applications, categories, sites, blocked, threats, vpn_users; empty = all"
+          },
+          "clients": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Client addresses or networks (CIDR)"
+          },
+          "users": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "zones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "top": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 1,
+            "default": 10
+          },
+          "formats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "pdf and/or csv; default pdf"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "device_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "schedule": {
+            "type": "string",
+            "enum": [
+              "",
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "description": "Empty = on demand only"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA time zone of the periods; default UTC"
+          },
+          "channel_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_period": {
+            "type": "string",
+            "description": "Slug of the last period mailed"
+          },
+          "last_attempt_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      },
+      "ReportTemplateInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Heading of the report; default the name"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "appliances, bandwidth, clients, users, applications, categories, sites, blocked, threats, vpn_users; empty = all"
+          },
+          "clients": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Client addresses or networks (CIDR)"
+          },
+          "users": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "zones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "top": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 1,
+            "default": 10
+          },
+          "formats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "pdf and/or csv; default pdf"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "device_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "schedule": {
+            "type": "string",
+            "enum": [
+              "",
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "description": "Empty = on demand only"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA time zone of the periods; default UTC"
+          },
+          "channel_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
         ]
       },
       "Request": {

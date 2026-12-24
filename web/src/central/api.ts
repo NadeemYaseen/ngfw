@@ -553,6 +553,77 @@ export interface RolloutDetail extends Rollout {
   devices: RolloutDevice[]
 }
 
+/** A fleet report template (ADR-0116). */
+export interface ReportTemplateInput {
+  name: string
+  title: string
+  sections: string[]
+  clients: string[]
+  users: string[]
+  zones: string[]
+  top: number
+  formats: ('pdf' | 'csv')[]
+  /** null: the whole fleet. */
+  group_id: string | null
+  /** Narrows the scope to these devices; empty: every device of the scope. */
+  device_ids: string[]
+  schedule: '' | 'daily' | 'weekly' | 'monthly'
+  timezone: string
+  channel_ids: string[]
+  paused: boolean
+}
+
+export interface CentralReport extends ReportTemplateInput {
+  id: string
+  created_by: string
+  created_at: string
+  updated_at: string
+  last_period: string
+  last_attempt_at: string | null
+  last_sent_at: string | null
+  last_error: string
+}
+
+export interface ReportRunRequest {
+  template?: ReportTemplateInput
+  period?: string
+  date?: string
+  format?: 'pdf' | 'csv'
+}
+
+/** Posts a report run and returns the file (PDF or CSV zip). */
+async function runReport(
+  path: string,
+  body: ReportRunRequest,
+): Promise<{ blob: Blob; name: string }> {
+  const headers: Record<string, string> = {
+    Accept: 'application/pdf, application/zip, application/json',
+    'Content-Type': 'application/json',
+  }
+  const token = csrf()
+  if (token) headers[CSRF_HEADER] = token
+  let res: Response
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      credentials: 'same-origin',
+    })
+  } catch (err) {
+    throw new ApiError(0, undefined, err instanceof Error ? err.message : 'network error')
+  }
+  if (!res.ok) {
+    const data: unknown = await res.json().catch(() => undefined)
+    if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+    throw new ApiError(res.status, data as ApiProblem | undefined, res.statusText)
+  }
+  const cd = res.headers.get('Content-Disposition') ?? ''
+  const m = /filename="?([^";]+)"?/.exec(cd)
+  const fallback = body.format === 'csv' ? 'report-csv.zip' : 'report.pdf'
+  return { blob: await res.blob(), name: m ? m[1] : fallback }
+}
+
 export const api = {
   me: () => call<Me>('/api/v1/auth/me', { quiet401: true }),
   login: (username: string, password: string, otp?: string) =>
@@ -732,6 +803,20 @@ export const api = {
   alertChannels: () => call<AlertChannel[]>('/api/v1/alert-channels'),
   createAlertChannel: (body: { name: string; kind: string; config: unknown; secret?: string }) =>
     call<AlertChannel>('/api/v1/alert-channels', { method: 'POST', body }),
+  reportTemplates: () => call<CentralReport[]>('/api/v1/report-templates'),
+  createReportTemplate: (r: ReportTemplateInput) =>
+    call<CentralReport>('/api/v1/report-templates', { method: 'POST', body: r }),
+  updateReportTemplate: (id: string, r: ReportTemplateInput) =>
+    call<CentralReport>(`/api/v1/report-templates/${id}`, { method: 'PUT', body: r }),
+  deleteReportTemplate: (id: string) =>
+    call<void>(`/api/v1/report-templates/${id}`, { method: 'DELETE' }),
+  runReportTemplate: (id: string, run: ReportRunRequest) =>
+    runReport(`/api/v1/report-templates/${id}/run`, run),
+  previewReport: (run: ReportRunRequest) => runReport('/api/v1/reports/run', run),
+  sendReportTemplate: (id: string) =>
+    call<{ period: string; channels: number }>(`/api/v1/report-templates/${id}/send`, {
+      method: 'POST',
+    }),
   testAlertChannel: (id: string) =>
     call<void>(`/api/v1/alert-channels/${id}/test`, { method: 'POST' }),
   deleteAlertChannel: (id: string) =>

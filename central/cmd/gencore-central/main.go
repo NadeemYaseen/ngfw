@@ -51,6 +51,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/db"
 	"github.com/gencore/ngfw/central/internal/ingest"
 	"github.com/gencore/ngfw/central/internal/release"
+	"github.com/gencore/ngfw/central/internal/reporting"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/central/migrations"
@@ -349,6 +350,12 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 	}
 	defer alerts.Close()
 	go func() { _ = alerts.Run(ctx, time.Minute) }()
+	// Fleet reports (ADR-0116): generated from ClickHouse, mailed by the replica holding the lock.
+	rep := &reporting.Service{St: s, Box: box, Log: log}
+	if u := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_URL"); u != "" {
+		rep.CH = &reporting.ClickHouse{URL: u, Username: os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_USER"), Password: chPassword}
+		go rep.Run(ctx, time.Minute)
+	}
 	var rel *release.Service
 	if dir := os.Getenv("GENCORE_CENTRAL_RELEASE_DIR"); dir != "" {
 		rel = &release.Service{St: s, Box: box, Dir: dir, Log: log}
@@ -381,7 +388,7 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 		}
 		heartbeat = d
 	}
-	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel,
+	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel, Reports: rep,
 		HeartbeatInterval: heartbeat, FIDOMetadataURL: os.Getenv("GENCORE_CENTRAL_FIDO_MDS_URL")})
 	// The FIDO metadata, when the attestation policy wants it downloaded (ADR-0115): at start and
 	// daily; every replica tries, the store keeps the newest.

@@ -227,6 +227,37 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (night, later) — UI-09 done, CEN-07 fleet reports (Claude)
+
+- **ADR-0116, fleet reports in Central:**
+  - the appliance's report generator, renderers and periods moved from the agent to
+    `pkg/reports`, with a `Scope` (one device, or a list of devices with names). The agent
+    keeps aliases (`agent/internal/reports/shared.go`); `TestReportsEndToEnd` passes unchanged;
+  - fleet reports add an **Appliances** section (zeros for silent appliances), count top
+    clients per appliance and address, and take VPN zones from every appliance's desired
+    configuration (now including OpenVPN);
+  - templates in PostgreSQL (migration 019): content as on the appliance, scope (fleet or
+    group, optionally listed devices, resolved at each run; pending devices never included),
+    schedule with an IANA time zone, alerting email channels, pause, delivery state;
+  - `central/internal/reporting`: ClickHouse querier (read-only, 60 s, row cap), scope
+    resolution, delivery through each channel's mail server and sealed password; a
+    leader-elected scheduler mails each period an hour after it ends, retries after 15 minutes,
+    never repeats a period, and starts a new or rescheduled template with the next period;
+  - API: `/api/v1/report-templates` CRUD (operator, audited), `…/{id}/run` and
+    `/api/v1/reports/run` (auditor; PDF or CSV zip), `…/{id}/send` (operator). Fleet-wide roles
+    only, like alerting; deleting a channel removes it from templates.
+- **UI-09:** Central › Reports (list with scope, schedule and delivery state, editor, download
+  for any period, send now, delete with confirmation; auditors read and download).
+- **Tests:** `TestFleetReport` (real PostgreSQL and ClickHouse: three appliances, one silent,
+  one pending; group and device scopes; scheduled delivery with a failure, the retry wait and no
+  repeat), `TestDue`, `TestReportTemplatesAPI` (validation, roles, reschedule, PDF and CSV
+  downloads), `central/reports.test.tsx` (4 tests). A bug found by the test: the attempt time
+  came from PostgreSQL's clock rather than the scheduler's; it is now passed in.
+- **Checks:** Central tests with PostgreSQL pass; golangci-lint 0 issues; vitest 216 passed;
+  OpenAPI regenerated (5 new paths).
+- **Next:** CEN-07 user-defined query rules; then AGT-10/DP-09 HA. The lab-test and small-task
+  agents are still running in their worktrees.
+
 ### 2026-12-24 (late night) — CEN-03 done: SAML key rotation and attestation policy (Claude)
 
 - **ADR-0114, SAML SP key rotation:**

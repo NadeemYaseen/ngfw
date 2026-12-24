@@ -116,6 +116,9 @@ func (s *Store) DeleteChannel(ctx context.Context, id string) error {
 		if _, err := tx.Exec(ctx, `UPDATE alert_rules SET channel_ids = array_remove(channel_ids, $1::uuid)`, id); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `UPDATE report_templates SET channel_ids = array_remove(channel_ids, $1::uuid)`, id); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `DELETE FROM alert_channels WHERE id = $1`, id)
 		if err == nil && tag.RowsAffected() == 0 {
 			return ErrNotFound

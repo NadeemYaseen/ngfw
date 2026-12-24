@@ -13,11 +13,35 @@ import (
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
-// Querier runs ClickHouse statements for this appliance ({device:String} is its id);
-// analytics.Client implements it.
+// Querier runs ClickHouse statements. On an appliance it fills {device:String} with the
+// appliance's id (analytics.Client); Central's querier needs no such parameter, because a
+// fleet report names its devices (Scope.Devices).
 type Querier interface {
 	Query(ctx context.Context, sql string, params map[string]string, dst any) error
 }
+
+// Scope is what a report covers (ADR-0111; fleets ADR-0116).
+type Scope struct {
+	// Hostname heads the report: the appliance's name, or the fleet's ("3 appliances in emea").
+	Hostname string
+	// VPNZones are the zones whose users the vpn_users section lists.
+	VPNZones []string
+	// Devices, when set, makes a fleet report over these device ids; empty means the one
+	// appliance the querier answers for.
+	Devices []string
+	// DeviceNames names the devices in fleet sections.
+	DeviceNames map[string]string
+}
+
+// Fleet reports whether the scope covers named devices (Central).
+func (s Scope) Fleet() bool { return len(s.Devices) > 0 }
+
+// SectionAppliances is the fleet section listing traffic per appliance (ADR-0116); it is
+// added in front of the others in fleet reports.
+const SectionAppliances = "appliances"
+
+// FleetSections are the sections a fleet report can have, in report order.
+var FleetSections = append([]string{SectionAppliances}, appconfig.ReportSections...)
 
 // Kind of a column's values: how the PDF shows them (CSV has the raw value).
 type Kind int
@@ -67,21 +91,25 @@ type Report struct {
 var sectionTitles = map[string]string{
 	"bandwidth": "Bandwidth", "clients": "Top clients", "users": "Top users", "applications": "Top applications",
 	"categories": "Web categories", "sites": "Top sites", "blocked": "Blocked traffic", "threats": "Threats",
-	"vpn_users": "VPN users",
+	"vpn_users": "VPN users", SectionAppliances: "Appliances",
 }
 
-// Generate builds report r of cfg (the running configuration) for p.
-func Generate(ctx context.Context, q Querier, cfg *appconfig.Config, r appconfig.Report, p Period, now time.Time) (*Report, error) {
+// Generate builds report r over scope sc for p.
+func Generate(ctx context.Context, q Querier, sc Scope, r appconfig.Report, p Period, now time.Time) (*Report, error) {
 	top := r.Top
 	if top == 0 {
 		top = 10
 	}
-	g := &gen{q: q, p: p, top: top, params: map[string]string{
+	g := &gen{q: q, p: p, top: top, sc: sc, params: map[string]string{
 		"from": p.From.UTC().Format(time.DateTime), "to": p.To.UTC().Format(time.DateTime),
 		"tz": p.Loc.String(), "top": strconv.Itoa(top),
 	}}
+	g.device = "device_id = {device:String}"
+	if sc.Fleet() {
+		g.device = "has(" + g.array("devices", sc.Devices) + ", device_id)"
+	}
 	g.filters(r)
-	out := &Report{Name: r.Name, Title: r.Title, Hostname: cfg.System.Hostname, Period: p, Generated: now}
+	out := &Report{Name: r.Name, Title: r.Title, Hostname: sc.Hostname, Period: p, Generated: now}
 	if out.Title == "" {
 		out.Title = r.Name
 	}
@@ -97,17 +125,23 @@ func Generate(ctx context.Context, q Querier, cfg *appconfig.Config, r appconfig
 	if err := g.summary(ctx, out); err != nil {
 		return nil, err
 	}
+	order := appconfig.ReportSections
+	if sc.Fleet() {
+		order = FleetSections
+	}
 	sections := r.Sections
 	if len(sections) == 0 {
-		sections = appconfig.ReportSections
+		sections = order
 	}
-	for _, id := range appconfig.ReportSections { // report order, whatever the template's
+	for _, id := range order { // report order, whatever the template's
 		if !slices.Contains(sections, id) {
 			continue
 		}
 		s := Section{ID: id, Title: sectionTitles[id]}
 		var err error
 		switch id {
+		case SectionAppliances:
+			err = g.appliances(ctx, &s)
 		case "bandwidth":
 			err = g.bandwidth(ctx, &s)
 		case "clients":
@@ -125,9 +159,9 @@ func Generate(ctx context.Context, q Querier, cfg *appconfig.Config, r appconfig
 		case "threats":
 			err = g.threats(ctx, &s, len(r.Users) > 0)
 		case "vpn_users":
-			zones := VPNZones(cfg)
+			zones := sc.VPNZones
 			if len(zones) == 0 {
-				s.Note = "No zone contains a VPN interface (WireGuard or IPsec remote access)."
+				s.Note = "No zone contains a VPN interface (WireGuard, IPsec remote access or OpenVPN)."
 				break
 			}
 			err = g.users(ctx, &s, "zone IN "+g.array("vpnzones", zones),
@@ -141,7 +175,7 @@ func Generate(ctx context.Context, q Querier, cfg *appconfig.Config, r appconfig
 	return out, nil
 }
 
-// VPNZones are the zones holding WireGuard or IPsec remote-access interfaces.
+// VPNZones are the zones holding WireGuard, IPsec remote-access or OpenVPN interfaces.
 func VPNZones(cfg *appconfig.Config) []string {
 	vpn := map[string]bool{}
 	for _, w := range cfg.VPN.WireGuard {
@@ -149,6 +183,9 @@ func VPNZones(cfg *appconfig.Config) []string {
 	}
 	if ra := cfg.VPN.IPsecRemoteAccess; ra != nil && !ra.Disabled {
 		vpn[ra.Interface] = true
+	}
+	if o := cfg.VPN.OpenVPN; o != nil && !o.Disabled {
+		vpn[o.Interface] = true
 	}
 	var out []string
 	if cfg.Policy != nil {
@@ -167,6 +204,8 @@ type gen struct {
 	q      Querier
 	p      Period
 	top    int
+	sc     Scope
+	device string // the device condition: one appliance or the fleet's devices
 	params map[string]string
 	// where narrows the summaries (usage_1h, sites_1h); alertWhere ids_alerts.
 	where, alertWhere string
@@ -188,7 +227,7 @@ func (g *gen) array(name string, vs []string) string {
 
 // filters builds the WHERE clauses of the template's clients, users and zones.
 func (g *gen) filters(r appconfig.Report) {
-	base := "device_id = {device:String} AND ts >= {from:DateTime('UTC')} AND ts < {to:DateTime('UTC')}"
+	base := g.device + " AND ts >= {from:DateTime('UTC')} AND ts < {to:DateTime('UTC')}"
 	g.where, g.alertWhere = base, base
 	if len(r.Clients) > 0 {
 		var on, alert []string
@@ -312,41 +351,107 @@ func (g *gen) bandwidth(ctx context.Context, s *Section) error {
 	return nil
 }
 
+// clients lists the top clients. In a fleet a client is an address on one appliance: the
+// same private address behind two appliances is two clients.
 func (g *gen) clients(ctx context.Context, s *Section) error {
 	var rs []struct {
-		Addr  string `json:"addr"`
-		User  string `json:"uname"`
-		Down  uint64 `json:"down"`
-		Up    uint64 `json:"up"`
-		Flows uint64 `json:"flows"`
+		Device string `json:"dev"`
+		Addr   string `json:"addr"`
+		User   string `json:"uname"`
+		Down   uint64 `json:"down"`
+		Up     uint64 `json:"up"`
+		Flows  uint64 `json:"flows"`
 	}
-	err := g.rows(ctx, `SELECT IPv6NumToString(client_addr) AS addr, anyIf(user, user != '') AS uname, sum(bytes_down) AS down,
+	err := g.rows(ctx, `SELECT device_id AS dev, IPv6NumToString(client_addr) AS addr, anyIf(user, user != '') AS uname, sum(bytes_down) AS down,
   sum(bytes_up) AS up, sum(flows) AS flows FROM usage_1h WHERE `+g.where+`
-GROUP BY client_addr ORDER BY down + up DESC LIMIT {top:UInt32}`, &rs)
+GROUP BY device_id, client_addr ORDER BY down + up DESC LIMIT {top:UInt32}`, &rs)
 	if err != nil {
 		return err
 	}
-	names := map[string]string{}
+	names := map[[2]string]string{}
 	if len(rs) > 0 {
 		addrs := make([]string, len(rs))
 		for i, r := range rs {
 			addrs[i] = r.Addr
 		}
 		var ns []struct {
-			Addr string `json:"addr"`
-			Name string `json:"name"`
+			Device string `json:"dev"`
+			Addr   string `json:"addr"`
+			Name   string `json:"name"`
 		}
-		if err := g.rows(ctx, `SELECT IPv6NumToString(ip) AS addr, argMax(hostname, updated_at) AS name FROM client_identity
-WHERE device_id = {device:String} AND has(`+g.array("addrs", addrs)+`, IPv6NumToString(ip)) GROUP BY ip`, &ns); err != nil {
+		if err := g.rows(ctx, `SELECT device_id AS dev, IPv6NumToString(ip) AS addr, argMax(hostname, updated_at) AS name FROM client_identity
+WHERE `+g.device+` AND has(`+g.array("addrs", addrs)+`, IPv6NumToString(ip)) GROUP BY device_id, ip`, &ns); err != nil {
 			return err
 		}
 		for _, n := range ns {
-			names[n.Addr] = n.Name
+			names[[2]string{n.Device, n.Addr}] = n.Name
 		}
 	}
 	s.Columns = []Column{{"Client", Text}, {"Name", Text}, {"User", Text}, {"Download", Bytes}, {"Upload", Bytes}, {"Connections", Count}}
+	if g.sc.Fleet() {
+		s.Columns = append([]Column{{"Appliance", Text}}, s.Columns...)
+	}
 	for _, r := range rs {
-		s.Rows = append(s.Rows, []string{display(r.Addr), names[r.Addr], r.User, u(r.Down), u(r.Up), u(r.Flows)})
+		row := []string{display(r.Addr), names[[2]string{r.Device, r.Addr}], r.User, u(r.Down), u(r.Up), u(r.Flows)}
+		if g.sc.Fleet() {
+			row = append([]string{g.deviceName(r.Device)}, row...)
+		}
+		s.Rows = append(s.Rows, row)
+	}
+	return nil
+}
+
+func (g *gen) deviceName(id string) string {
+	if n := g.sc.DeviceNames[id]; n != "" {
+		return n
+	}
+	return id
+}
+
+// appliances lists each appliance's traffic in a fleet report (ADR-0116).
+func (g *gen) appliances(ctx context.Context, s *Section) error {
+	if !g.sc.Fleet() {
+		s.Note = "Only fleet reports list appliances."
+		return nil
+	}
+	var rs []struct {
+		Device  string `json:"dev"`
+		Down    uint64 `json:"down"`
+		Up      uint64 `json:"up"`
+		Clients uint64 `json:"clients"`
+		Flows   uint64 `json:"flows"`
+		Denied  uint64 `json:"denied"`
+	}
+	if err := g.rows(ctx, `SELECT device_id AS dev, sum(bytes_down) AS down, sum(bytes_up) AS up, uniqExact(client_addr) AS clients,
+  sum(flows) AS flows, sum(denied) AS denied FROM usage_1h WHERE `+g.where+` GROUP BY device_id`, &rs); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, r := range rs {
+		seen[r.Device] = true
+	}
+	for _, id := range g.sc.Devices { // appliances without traffic are listed too
+		if !seen[id] {
+			rs = append(rs, struct {
+				Device  string `json:"dev"`
+				Down    uint64 `json:"down"`
+				Up      uint64 `json:"up"`
+				Clients uint64 `json:"clients"`
+				Flows   uint64 `json:"flows"`
+				Denied  uint64 `json:"denied"`
+			}{Device: id})
+		}
+	}
+	sort.SliceStable(rs, func(i, j int) bool {
+		if a, b := rs[i].Down+rs[i].Up, rs[j].Down+rs[j].Up; a != b {
+			return a > b
+		}
+		return g.deviceName(rs[i].Device) < g.deviceName(rs[j].Device)
+	})
+	s.Note = "Traffic through each appliance in the period; appliances that sent no records show zero."
+	s.Columns = []Column{{"Appliance", Text}, {"Download", Bytes}, {"Upload", Bytes}, {"Clients", Count}, {"Connections", Count}, {"Blocked", Count}}
+	for _, r := range rs {
+		s.Rows = append(s.Rows, []string{g.deviceName(r.Device), u(r.Down), u(r.Up), u(r.Clients), u(r.Flows), u(r.Denied)})
 	}
 	return nil
 }

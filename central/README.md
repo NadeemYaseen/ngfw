@@ -11,6 +11,7 @@ internal/api/static.go embedded Central UI (central.html, history fallback, CSP)
 internal/ingest/       telemetry gateway: table allow-list, identity stamping, limits, forwarding
 internal/chmigrate/    embedded ClickHouse migrations over HTTP
 internal/alerting/     alert rules, deduplicated state, webhook/email/syslog delivery (ADR-0021)
+internal/reporting/    fleet reports: scope, generation (pkg/reports), leader-elected mail schedule (ADR-0116)
 internal/correlator/   session correlation for gateway-fed devices (leader-elected, pkg/correlate)
 internal/compile/      template + package + overrides + variables → validated appliance document
 internal/seal/         AES-256-GCM sealing of secrets at rest (TOTP seeds, IdP client secrets)
@@ -38,6 +39,7 @@ deploy/helm/           Kubernetes chart (external PostgreSQL, 2 replicas, PDB)
 | device channel (`:8443`) | CA fetch, enrol (public, token); renew, heartbeat, config fetch and status, telemetry ingest (device certificate) | device |
 | audit | entries (cursor paging, filters), export (CSV/NDJSON), chain verification, compliance summary; SIEM forwarding settings (admin) | auditor |
 | alerting | active alerts, history, rules (operator), channels with test (admin) | auditor reads |
+| reports | fleet report templates; run (PDF or CSV zip, saved or unsaved); send now | auditor reads and downloads, operator writes and sends (fleet-wide roles) |
 
 Sign in with `POST /api/v1/auth/login`: browsers keep the `gc_session` cookie and send
 `X-Gencore-CSRF` on changes, and API clients send the returned `gcs_…` token as a bearer token.
@@ -180,6 +182,21 @@ device rejects the batch. One replica, elected through PostgreSQL, correlates se
 devices every minute. Set `GENCORE_CENTRAL_CORRELATE=false` to turn that off. Appliances opt in with `telemetry.via_central: true` in `agent.json`.
 They then need no ClickHouse credentials. In compose, start ClickHouse with
 `--profile telemetry` and set `CENTRAL_CLICKHOUSE_URL=http://clickhouse:8123`.
+
+## Fleet reports (ADR-0116)
+
+Reports are the appliance's reports (ADR-0111) over many appliances: the same sections and
+filters, read from Central's ClickHouse, plus an **Appliances** section (traffic per appliance,
+silent ones listed with zeros). Top clients are counted per appliance, since private addresses
+repeat across sites. A template covers the whole fleet or a group, optionally narrowed to
+listed appliances. The scope is resolved at each run, so new appliances in a group are included
+and pending ones never are.
+
+Scheduled templates are mailed through alerting email channels (their mail server and
+recipients, set by administrators) an hour after each day, week or month ends in the template's
+time zone. One replica sends them, holding a PostgreSQL lock. A failed delivery is retried every
+15 minutes; a new or rescheduled template starts with the next period. Reports need
+`GENCORE_CENTRAL_CLICKHOUSE_URL`; without it the run and send routes answer 503.
 
 ## Configuration
 

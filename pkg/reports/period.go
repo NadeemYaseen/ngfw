@@ -1,6 +1,7 @@
-// Package reports builds the appliance's reports (TEL-15, ADR-0111): sections of usage,
-// sites, blocked traffic and threats over a day, week or month in the appliance's time zone,
-// read from the hourly summaries, rendered as PDF and CSV, and mailed on a schedule.
+// Package reports builds traffic reports (ADR-0111) for one appliance or, in Central, for a
+// fleet of them (ADR-0116): sections of usage, sites, blocked traffic and threats over a day,
+// week or month in a time zone, read from the hourly summaries and rendered as PDF and CSV.
+// Scheduling and delivery belong to the callers (the agent's and Central's schedulers).
 package reports
 
 import (

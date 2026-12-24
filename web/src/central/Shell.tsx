@@ -14,6 +14,7 @@ const NAV: Array<{ to: string; key: MessageKey; need?: (me: Me) => boolean }> = 
   { to: '/groups', key: 'central.nav.groups' },
   { to: '/config', key: 'central.nav.config' },
   { to: '/alerts', key: 'central.nav.alerts' },
+  { to: '/reports', key: 'central.nav.reports', need: (me) => can(me, 'auditor') },
   // Release and rollout routes need a global role (they are not group-scoped).
   { to: '/releases', key: 'central.nav.releases', need: (me) => can(me, 'auditor') },
   {
