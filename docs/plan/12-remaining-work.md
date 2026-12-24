@@ -1,12 +1,12 @@
 # Remaining Work: Roadmap Status
 
-Date: 2026-12-24 (updated after CEN-03 was finished the same day). Read-only report from `03-tasks.md` (163 task rows), `11-delivery-plan.md`,
+Date: 2026-12-24 (updated after CEN-03, CEN-07 and UI-09 were finished the same day). Read-only report from `03-tasks.md` (163 task rows), `11-delivery-plan.md`,
 `02-roadmap.md`, `STATUS.md` and `OPEN-QUESTIONS.md`. Nothing in those files was changed.
 Regenerate it rather than edit it by hand.
 
 ## 1. Summary
 
-The task table has **163 tasks: 62 done, 61 doing, 39 todo, 1 blocked** (LAB-01). Each task
+The task table has **163 tasks: 64 done, 60 doing, 38 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -17,16 +17,16 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 32 | 19 | 6 | 0 | 25 |
 | M2 / 0.5 | 48 | 16 | 30 | 2 | 0 | 32 |
-| **M3 / 0.9 beta (current)** | 25 | 5 | 7 | 13 | 0 | **20** |
+| **M3 / 0.9 beta (current)** | 25 | 7 | 6 | 12 | 0 | **18** |
 | M4 / 1.0 GA | 14 | 0 | 2 | 12 | 0 | 14 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **163** | **62** | **61** | **39** | **1** | **101** |
+| **Total** | **163** | **64** | **60** | **38** | **1** | **99** |
 
 Work has moved on to M3 (TEL-15, FW-14 and FW-15 are done; DP-20 is built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
-is HA (AGT-10, DP-09, QA-05), Central reports (UI-09, CEN-07), the anomaly and third-party flow
+is HA (AGT-10, DP-09, QA-05), the anomaly and third-party flow
 work (TEL-09, TEL-10), and security and docs (SEC-05, SEC-07, DOC-03, OS-09, DPI-06, IDS-10,
 DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11), an estimated
 22 sessions.
@@ -36,12 +36,11 @@ DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11),
 "Left" is taken from the task's own notes ("Open:", "Next:", "Left:"). "All" means the task
 has not started.
 
-### M3 / 0.9 beta (20 left)
+### M3 / 0.9 beta (18 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DP-20 | OpenVPN server as a separate process | doing | M | OpenVPN Connect on Windows and Android against an appliance (lab or site) |
-| CEN-07 | Central alerting and reporting | doing | M | User-defined query rules (fleet reports done 2026-12-24, ADR-0116) |
 | TEL-09 | Third-party flow ingestion in Central | todo | M | All |
 | TEL-10 | Anomaly baselines and alert rules | todo | M | All |
 | AGT-10 | HA pair: discovery, config sync, VRRP, failover | todo | L | All |
@@ -243,16 +242,16 @@ This is a rough estimate, not a commitment.
 | Phase 0 | 4 | 0 | 4 |
 | M1 | 12 | 10.75 | ~23 |
 | M2 | 4 | 21.25 | ~25 |
-| M3 | 27 | 4 | ~31 |
+| M3 | 25 | 3.5 | ~28.5 |
 | M4 | 45 | 1 | ~46 |
 | Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **101** | **38.5** | **~139** |
+| **Total** | **99** | **38** | **~136** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;
   - PERF-02..04, PERF-06;
   - CAP-05, IDS-09.
-- **M3 software-complete** needs about 70 sessions: the M3 work plus the software remainders
+- **M3 software-complete** needs about 67 sessions: the M3 work plus the software remainders
   of Step 0, M1 and M2, without the hardware tasks.
 - The M4 session engine (FW-08..11, AGT-11) is about 22 sessions.
 - If every doing task counted at its full size, the total would be about 260 sessions.

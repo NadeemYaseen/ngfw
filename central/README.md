@@ -183,6 +183,15 @@ devices every minute. Set `GENCORE_CENTRAL_CORRELATE=false` to turn that off. Ap
 They then need no ClickHouse credentials. In compose, start ClickHouse with
 `--profile telemetry` and set `CENTRAL_CLICKHOUSE_URL=http://clickhouse:8123`.
 
+## Custom alert conditions (ADR-0117)
+
+Alert rules of kind `telemetry_query` (ADR-0117) are conditions of your own over telemetry:
+a metric (traffic, download, upload, connections, blocked connections, distinct clients, IDS
+alerts) over the last minutes, with optional filters (application, category, zone, client
+network, server port, site, IDS severity), above or below a threshold, per appliance, per
+client or for the whole scope. Central builds parameterised read-only SQL from these fields;
+no query text is accepted. With `below`, active appliances that sent nothing fire too.
+
 ## Fleet reports (ADR-0116)
 
 Reports are the appliance's reports (ADR-0111) over many appliances: the same sections and

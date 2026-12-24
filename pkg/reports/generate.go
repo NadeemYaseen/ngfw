@@ -232,7 +232,7 @@ func (g *gen) filters(r appconfig.Report) {
 	if len(r.Clients) > 0 {
 		var on, alert []string
 		for _, c := range r.Clients {
-			lo, hi, ok := addrRange(c)
+			lo, hi, ok := AddrRange(c)
 			if !ok {
 				continue
 			}
@@ -255,9 +255,9 @@ func (g *gen) filters(r appconfig.Report) {
 	}
 }
 
-// addrRange is the first and last address of an address or network, IPv4 as IPv4-mapped
+// AddrRange is the first and last address of an address or network, IPv4 as IPv4-mapped
 // IPv6 (how the tables store it).
-func addrRange(s string) (string, string, bool) {
+func AddrRange(s string) (string, string, bool) {
 	pfx, err := netip.ParsePrefix(s)
 	if err != nil {
 		a, err := netip.ParseAddr(s)

@@ -7568,11 +7568,13 @@
               "config_drift",
               "cert_expiring",
               "ids_alerts",
-              "audit_denied"
+              "audit_denied",
+              "local_override",
+              "telemetry_query"
             ]
           },
           "params": {
-            "description": "device_offline: {minutes}; cert_expiring: {days}; ids_alerts: {count"
+            "description": "device_offline and local_override: {minutes}; cert_expiring: {days}; ids_alerts: {count, severity, window_minutes}; audit_denied: {count, window_minutes}; telemetry_query: {query, window_minutes} (ADR-0117)"
           },
           "group_id": {
             "type": "string"
@@ -9784,7 +9786,9 @@
               "config_drift",
               "cert_expiring",
               "ids_alerts",
-              "audit_denied"
+              "audit_denied",
+              "local_override",
+              "telemetry_query"
             ]
           },
           "params": true,

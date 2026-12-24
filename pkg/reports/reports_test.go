@@ -47,7 +47,7 @@ func TestAddrRange(t *testing.T) {
 		"192.168.1.5":   {"::ffff:192.168.1.5", "::ffff:192.168.1.5"},
 		"2001:db8::/32": {"2001:db8::", "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff"},
 	} {
-		lo, hi, ok := addrRange(in)
+		lo, hi, ok := AddrRange(in)
 		if !ok || lo != want[0] || hi != want[1] {
 			t.Errorf("%s: %s %s", in, lo, hi)
 		}

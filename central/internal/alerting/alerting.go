@@ -34,10 +34,12 @@ type Params struct {
 	Count         int `json:"count,omitempty"`
 	Severity      int `json:"severity,omitempty"`
 	WindowMinutes int `json:"window_minutes,omitempty"`
+	// Query is the condition of a telemetry_query rule (ADR-0117).
+	Query *Query `json:"query,omitempty"`
 }
 
 // Kinds lists the supported rule kinds.
-var Kinds = []string{"device_offline", "config_failed", "config_drift", "cert_expiring", "ids_alerts", "audit_denied", "local_override"}
+var Kinds = []string{"device_offline", "config_failed", "config_drift", "cert_expiring", "ids_alerts", "audit_denied", "local_override", "telemetry_query"}
 
 // ParseParams decodes and validates params for kind.
 func ParseParams(kind string, raw json.RawMessage) (Params, error) {
@@ -58,7 +60,21 @@ func ParseParams(kind string, raw json.RawMessage) (Params, error) {
 		}
 		return nil
 	}
+	if p.Query != nil && kind != "telemetry_query" {
+		return p, errors.New("params.query belongs to telemetry_query rules")
+	}
 	switch kind {
+	case "telemetry_query":
+		if p.Query == nil {
+			return p, errors.New("params.query is required")
+		}
+		if p.Minutes != 0 || p.Days != 0 || p.Count != 0 || p.Severity != 0 {
+			return p, errors.New("params: a telemetry_query rule takes query and window_minutes")
+		}
+		if err := p.Query.normalise(); err != nil {
+			return p, err
+		}
+		return p, def(&p.WindowMinutes, 15, 1, 1440, "window_minutes")
 	case "device_offline":
 		return p, def(&p.Minutes, 10, 2, 10080, "minutes")
 	case "cert_expiring":
@@ -128,6 +144,13 @@ func (e *Engine) log() *slog.Logger {
 }
 
 func message(r store.AlertRule, p Params, sub store.Subject, transition string) string {
+	if r.Kind == "telemetry_query" && p.Query != nil {
+		what := p.Query.message(sub, p.WindowMinutes)
+		if transition == "resolved" {
+			return "resolved: " + what
+		}
+		return what
+	}
 	what := map[string]string{
 		"device_offline": fmt.Sprintf("device %s has not sent a heartbeat for %d minutes", sub.Name, p.Minutes),
 		"config_failed":  fmt.Sprintf("device %s failed to apply its configuration", sub.Name),
@@ -156,6 +179,8 @@ func (e *Engine) match(ctx context.Context, r store.AlertRule, p Params) ([]stor
 		return e.St.CertExpiringDevices(ctx, r.GroupID, p.Days)
 	case "local_override":
 		return e.St.OverrideDevices(ctx, r.GroupID, p.Minutes)
+	case "telemetry_query":
+		return e.matchQuery(ctx, r, p)
 	case "audit_denied":
 		n, err := e.St.DeniedRequests(ctx, p.WindowMinutes)
 		if err != nil || n < p.Count {
@@ -285,7 +310,8 @@ func (e *Engine) notification(r store.AlertRule, p Params, sub store.Subject, tr
 	n.Rule.ID, n.Rule.Name, n.Rule.Kind, n.Rule.Severity = r.ID, r.Name, r.Kind, r.Severity
 	n.Subject.ID, n.Subject.Name = sub.ID, sub.Name
 	if e.PublicURL != "" && sub.ID != "fleet" {
-		n.Link = strings.TrimRight(e.PublicURL, "/") + "/devices/" + sub.ID
+		dev, _, _ := strings.Cut(sub.ID, "/") // client subjects are <device>/<address>
+		n.Link = strings.TrimRight(e.PublicURL, "/") + "/devices/" + dev
 	}
 	return n
 }

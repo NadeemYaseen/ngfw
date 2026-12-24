@@ -22,6 +22,9 @@ import { can } from '../access'
 import { api, parseJSON } from '../api'
 import type { AlertChannel, AlertEvent, AlertRule, Firing } from '../api'
 import { useCentralAuth } from '../auth'
+import { emptyQuery, queryErrors, queryParams } from '../queryrule'
+import type { QueryDraft } from '../queryrule'
+import { QueryRuleForm } from './QueryRuleForm'
 
 const KINDS = [
   'device_offline',
@@ -31,6 +34,7 @@ const KINDS = [
   'ids_alerts',
   'audit_denied',
   'local_override',
+  'telemetry_query',
 ]
 const tone = (s: string): BadgeTone =>
   s === 'critical' ? 'danger' : s === 'warning' ? 'warning' : 'info'
@@ -53,6 +57,9 @@ function RuleDialog({
   const [params, setParams] = useState('{}')
   const [selected, setSelected] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState<QueryDraft>(emptyQuery)
+  const isQuery = kind === 'telemetry_query'
+  const qErrors = queryErrors(query)
   const parsed = parseJSON(params)
   const save = useMutation({
     mutationFn: () =>
@@ -62,7 +69,7 @@ function RuleDialog({
         severity,
         group_id: group || null,
         channel_ids: selected,
-        params: (parsed.value ?? {}) as Record<string, number>,
+        params: isQuery ? queryParams(query) : ((parsed.value ?? {}) as Record<string, unknown>),
       }),
     onSuccess: onSaved,
     onError: (e) => setError(errorMessage(e)),
@@ -80,7 +87,11 @@ function RuleDialog({
           <Button
             variant="primary"
             onClick={() => save.mutate()}
-            disabled={save.isPending || !name.trim() || !!parsed.error}
+            disabled={
+              save.isPending ||
+              !name.trim() ||
+              (isQuery ? Object.keys(qErrors).length > 0 : !!parsed.error)
+            }
           >
             {t('central.alerts.createRule')}
           </Button>
@@ -101,15 +112,19 @@ function RuleDialog({
         onChange={(e) => setKind(e.target.value)}
         options={KINDS.map((k) => ({ value: k, label: kindLabel(k) }))}
       />
-      <Textarea
-        label={t('central.alerts.params')}
-        hint={t(`central.alerts.paramsHint.${kind}` as MessageKey)}
-        error={parsed.error}
-        value={params}
-        onChange={(e) => setParams(e.target.value)}
-        rows={3}
-        className="mono"
-      />
+      {isQuery ? (
+        <QueryRuleForm draft={query} onChange={setQuery} errors={qErrors} />
+      ) : (
+        <Textarea
+          label={t('central.alerts.params')}
+          hint={t(`central.alerts.paramsHint.${kind}` as MessageKey)}
+          error={parsed.error}
+          value={params}
+          onChange={(e) => setParams(e.target.value)}
+          rows={3}
+          className="mono"
+        />
+      )}
       <Select
         label={t('central.alerts.severity')}
         value={severity}

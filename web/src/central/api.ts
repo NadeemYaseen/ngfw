@@ -421,7 +421,7 @@ export interface AlertRule {
   id: string
   name: string
   kind: string
-  params: Record<string, number>
+  params: Record<string, unknown>
   group_id: string | null
   severity: 'critical' | 'warning' | 'info'
   channel_ids: string[]
@@ -794,7 +794,7 @@ export const api = {
   createAlertRule: (body: {
     name: string
     kind: string
-    params: Record<string, number>
+    params: Record<string, unknown>
     severity: string
     group_id: string | null
     channel_ids: string[]

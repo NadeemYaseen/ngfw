@@ -9,6 +9,11 @@
   PDF or CSV for any day, week or month, or have them mailed on a schedule in the report's time
   zone through Central's email channels.
 
+- **Custom alert conditions in Central** (Central › Alerts › Rules): alert when, for example, a
+  client downloads more than 5 GB in an hour, a site has no traffic for 30 minutes, guests use
+  BitTorrent, or the server network draws critical IDS alerts. The rule is built from a form:
+  measure, filters, time window and threshold, per appliance, per client or fleet-wide.
+
 - **Central sign-in hardening** (Central › Sign-in providers): Central's SAML key can be
   replaced in three steps without breaking sign-in, and administrators can admit only security
   keys that prove their model against the FIDO Alliance's metadata (optionally only listed

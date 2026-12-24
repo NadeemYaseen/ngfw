@@ -227,6 +227,35 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (night, last) — CEN-07 done: user-defined query rules (Claude)
+
+- **ADR-0117:**
+  - new alert rule kind `telemetry_query` (migration 020): a structured condition over flows
+    and IDS alerts;
+  - 7 metrics; filters for application (YouTube matches TLS.YouTube), category, client zone,
+    client network, server port, site (name or domain under it) and IDS severity or category;
+  - a window of 1 to 1440 minutes, above or below a threshold;
+  - per appliance (active appliances without records count as 0, so a silent site fires on
+    `below`), per client (`<device>/<address>` subjects, top 100, above only) or fleet-wide;
+  - every value is a ClickHouse parameter; queries run read-only with a 30 s limit;
+  - messages read, for example, "edge-a: download (app YouTube) 8.30 KB above 4.88 KB in 10
+    minutes"; client alerts link to their appliance.
+- **UI:** the rule dialog shows a form for this kind (measure, per, condition, threshold with
+  a unit, window, filters) and validates it as the server does.
+- **Also fixed:**
+  - the OpenAPI enum of rule kinds lacked `local_override`;
+  - the parameters description was cut at its first comma;
+  - the UI test count in the previous entry was 212, not 216.
+- **Tests:**
+  - `TestQueryParams`: validation, and user values kept out of the statement;
+  - `TestTelemetryQueryRules`: 10 conditions against real ClickHouse, plus Evaluate with
+    per-client subjects and links;
+  - `central/queryrule.test.tsx`: 2 tests.
+- **Checks:** Central and pkg tests with PostgreSQL and ClickHouse pass; golangci-lint 0
+  issues; vitest 214 passed.
+- **M3 left:** 18 tasks, about 28 sessions (`12-remaining-work.md`).
+- **Next:** AGT-10/DP-09 HA.
+
 ### 2026-12-24 (night, later) — UI-09 done, CEN-07 fleet reports (Claude)
 
 - **ADR-0116, fleet reports in Central:**
