@@ -220,6 +220,101 @@ describe('Central sign-in with a security key', () => {
   })
 })
 
+describe('Central passkeys', () => {
+  it('signs in with a passkey, without user name or password', async () => {
+    const { get } = fakeWebAuthn()
+    let signedIn = false
+    const { calls } = mockApi({
+      'GET /api/v1/auth/me': () =>
+        signedIn ? json(me({ mfa_enabled: true, security_keys: 1 })) : problem(401, 'auth.missing'),
+      'GET /api/v1/auth/sso-providers': () => json([]),
+      'GET /api/v1/auth/login-options': () => json({ passkeys: true }),
+      'POST /api/v1/auth/login/passkey/begin': () =>
+        json({
+          challenge_id: 'p1',
+          options: { publicKey: { challenge: 'AQID', userVerification: 'required' } },
+        }),
+      'POST /api/v1/auth/login/passkey/finish': () => {
+        signedIn = true
+        return json({ restricted: false })
+      },
+      'GET /api/v1/devices': () => json([]),
+      'GET /api/v1/groups': () => json([]),
+    })
+    const user = userEvent.setup()
+    renderAt('/login')
+    await user.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }))
+    await screen.findByRole('heading', { name: 'Devices' })
+    expect(get).toHaveBeenCalledOnce()
+    const opts = (get.mock.calls[0] as unknown as [CredentialRequestOptions])[0].publicKey!
+    expect(opts.allowCredentials).toBeUndefined()
+    expect(opts.userVerification).toBe('required')
+    expect(calls.find((c) => c.path.endsWith('/passkey/finish'))?.body).toMatchObject({
+      challenge_id: 'p1',
+    })
+  })
+
+  it('hides the passkey button when Central cannot offer passkeys', async () => {
+    fakeWebAuthn()
+    mockApi({
+      'GET /api/v1/auth/me': () => problem(401, 'auth.missing'),
+      'GET /api/v1/auth/sso-providers': () => json([]),
+      'GET /api/v1/auth/login-options': () => json({ passkeys: false }),
+    })
+    renderAt('/login')
+    await screen.findByLabelText('User name')
+    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).not.toBeInTheDocument()
+  })
+
+  it('registers a passkey from the account page', async () => {
+    fakeWebAuthn()
+    let keys: unknown[] = []
+    const { calls } = mockApi({
+      'GET /api/v1/auth/me': () => json(me({ mfa_enabled: keys.length > 0 })),
+      'GET /api/v1/auth/mfa/webauthn': () => json(keys),
+      'POST /api/v1/auth/mfa/webauthn/register/begin': () =>
+        json({
+          challenge_id: 'r2',
+          options: {
+            publicKey: {
+              challenge: 'AQID',
+              rp: { name: 'Gencore Central' },
+              user: { id: 'BAU', name: 'root', displayName: 'root' },
+              pubKeyCredParams: [],
+            },
+          },
+        }),
+      'POST /api/v1/auth/mfa/webauthn/register/finish': ({ body }) => {
+        keys = [
+          {
+            id: 'k2',
+            name: (body as { name: string }).name,
+            created_at: '2026-12-24T10:00:00Z',
+            last_used_at: null,
+            passkey: true,
+          },
+        ]
+        return json(keys[0], 201)
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/account')
+    await user.click(await screen.findByRole('button', { name: 'Add passkey' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Add passkey' }))
+    expect(d.getByText(/signs you in without a password/)).toBeInTheDocument()
+    await user.type(d.getByLabelText('Name'), 'Laptop')
+    await user.click(d.getByRole('button', { name: 'Register key' }))
+    const table = await screen.findByRole('table', { name: 'Security keys' })
+    expect(await within(table).findByText('Passkey')).toBeInTheDocument()
+    expect(calls.find((c) => c.path.endsWith('/register/begin'))?.query.get('passkey')).toBe('true')
+    expect(calls.find((c) => c.path.endsWith('/register/finish'))?.body).toMatchObject({
+      challenge_id: 'r2',
+      name: 'Laptop',
+      passkey: true,
+    })
+  })
+})
+
 describe('Central account security', () => {
   it('lets a restricted admin register a key', async () => {
     const { create } = fakeWebAuthn()

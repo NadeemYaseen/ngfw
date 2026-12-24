@@ -358,6 +358,8 @@ the rest need the lab appliance after the re-soak.
   the devices whose configuration references them; rotation re-applies provisionally.
 - **CEN-06 cluster schema (ADR-0107):** `GENCORE_CENTRAL_CLICKHOUSE_CLUSTER` applies the schema
   sharded by device and replicated; tested on a 2x2 cluster (`tools/ch-cluster`).
+- **CEN-03:** Central › Sign-in providers (OIDC/SAML admin pages); passwordless passkeys
+  (ADR-0108).
 - **Next:** DPI-09 lab check with real sites; FW-14 lab run with arpspoof; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

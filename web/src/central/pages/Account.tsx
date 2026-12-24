@@ -69,7 +69,8 @@ export function Account() {
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null)
   const [totp, setTotp] = useState<{ secret: string; uri: string } | null>(null)
   const [code, setCode] = useState('')
-  const [adding, setAdding] = useState(false)
+  // Which kind of key is being added: a second-factor security key or a passkey (ADR-0108).
+  const [adding, setAdding] = useState<'key' | 'passkey' | null>(null)
   const [keyName, setKeyName] = useState('')
   const [removing, setRemoving] = useState<
     { kind: 'totp' } | { kind: 'key'; key: SecurityKey } | null
@@ -99,17 +100,18 @@ export function Account() {
   })
   const addKey = useMutation({
     mutationFn: async () => {
-      const begin = await api.registerKeyBegin()
+      const passkey = adding === 'passkey'
+      const begin = await api.registerKeyBegin(passkey)
       const credential = await createCredential(begin.options)
-      return api.registerKeyFinish(begin.challenge_id, keyName.trim(), credential)
+      return api.registerKeyFinish(begin.challenge_id, keyName.trim(), credential, passkey)
     },
     onSuccess: async (k) => {
-      setAdding(false)
+      setAdding(null)
       setKeyName('')
       await changed(t('central.keys.added', { name: k.name }))
     },
     onError: (e) => {
-      setAdding(false)
+      setAdding(null)
       onError(e)
     },
   })
@@ -127,7 +129,20 @@ export function Account() {
   })
 
   const columns: Column<SecurityKey>[] = [
-    { id: 'name', header: t('central.keys.name'), accessor: (k) => k.name, sortable: true },
+    {
+      id: 'name',
+      header: t('central.keys.name'),
+      accessor: (k) => k.name,
+      sortable: true,
+      cell: (k) =>
+        k.passkey ? (
+          <>
+            {k.name} <Badge tone="info">{t('central.passkey.badge')}</Badge>
+          </>
+        ) : (
+          k.name
+        ),
+    },
     {
       id: 'created',
       header: t('central.keys.added_at'),
@@ -207,14 +222,23 @@ export function Account() {
           subtitle={t('central.keys.help')}
           flush
           actions={
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => setAdding(true)}
-              disabled={!webauthnSupported()}
-            >
-              {t('central.keys.add')}
-            </Button>
+            <>
+              <Button
+                size="sm"
+                onClick={() => setAdding('passkey')}
+                disabled={!webauthnSupported()}
+              >
+                {t('central.passkey.add')}
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => setAdding('key')}
+                disabled={!webauthnSupported()}
+              >
+                {t('central.keys.add')}
+              </Button>
+            </>
           }
         >
           {!webauthnSupported() && <Alert tone="info">{t('central.keys.unsupported')}</Alert>}
@@ -231,11 +255,11 @@ export function Account() {
       {adding && (
         <Dialog
           open
-          title={t('central.keys.add')}
-          onClose={() => setAdding(false)}
+          title={adding === 'passkey' ? t('central.passkey.add') : t('central.keys.add')}
+          onClose={() => setAdding(null)}
           actions={
             <>
-              <Button variant="ghost" onClick={() => setAdding(false)}>
+              <Button variant="ghost" onClick={() => setAdding(null)}>
                 {t('common.cancel')}
               </Button>
               <Button
@@ -255,6 +279,7 @@ export function Account() {
             onChange={(e) => setKeyName(e.target.value)}
             maxLength={64}
           />
+          {adding === 'passkey' && <p className="gc-note">{t('central.passkey.addHint')}</p>}
         </Dialog>
       )}
       {removing && (

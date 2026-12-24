@@ -1211,7 +1211,7 @@
   "central.account.remove": "Remove",
   "central.account.removed": "Removed.",
   "central.keys.title": "Security keys",
-  "central.keys.help": "Hardware keys or passkeys on this device. They cannot be phished: a fake sign-in page cannot use them.",
+  "central.keys.help": "Hardware keys or passkeys on this device. They cannot be phished: a fake sign-in page cannot use them. A security key is a second factor after your password; a passkey can also sign you in on its own.",
   "central.keys.add": "Add security key",
   "central.keys.register": "Register key",
   "central.keys.touch": "Touch your security key…",
@@ -2441,5 +2441,10 @@
   "central.idp.displayAttr": "Display name attribute",
   "central.idp.groupsAttr": "Groups attribute",
   "central.idp.deleteFor": "Delete provider {name}",
-  "central.idp.deleteConfirm": "Delete {name}? Its users can no longer sign in through it."
+  "central.idp.deleteConfirm": "Delete {name}? Its users can no longer sign in through it.",
+  "central.passkey.signIn": "Sign in with a passkey",
+  "central.passkey.loginFailed": "The passkey was not accepted. Use a passkey registered for this account, with its PIN or biometric check.",
+  "central.passkey.add": "Add passkey",
+  "central.passkey.badge": "Passkey",
+  "central.passkey.addHint": "A passkey signs you in without a password: your device asks for its PIN, fingerprint or face. It also works as a second factor after your password."
 }

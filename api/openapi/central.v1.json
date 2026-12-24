@@ -924,6 +924,122 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/auth/login-options": {
+      "get": {
+        "operationId": "auth.login_options",
+        "summary": "Sign-in methods the login page can offer",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginOptions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/login/passkey/begin": {
+      "post": {
+        "operationId": "auth.passkey_login_begin",
+        "summary": "Passkey sign-in, step 1: assertion options for any passkey of this site (no user name)",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebAuthnBegin"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/login/passkey/finish": {
+      "post": {
+        "operationId": "auth.passkey_login_finish",
+        "summary": "Passkey sign-in, step 2: verify the assertion (user verification required) and start a session",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebAuthnLoginFinish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [],
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/auth/login/webauthn/begin": {
       "post": {
         "operationId": "auth.webauthn_login_begin",
@@ -1289,9 +1405,20 @@
     "/api/v1/auth/mfa/webauthn/register/begin": {
       "post": {
         "operationId": "auth.webauthn_register_begin",
-        "summary": "Start registering a security key (options for navigator.credentials.create)",
+        "summary": "Start registering a security key, or with passkey=true a passkey (options for navigator.credentials.create)",
         "tags": [
           "auth"
+        ],
+        "parameters": [
+          {
+            "description": "true: a passkey (discoverable, user verification required) that can sign in without a password; local accounts only",
+            "in": "query",
+            "name": "passkey",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -7511,6 +7638,15 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "LoginOptions": {
+        "properties": {
+          "passkeys": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "username": {
@@ -9057,6 +9193,9 @@
           "last_used_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "passkey": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -9107,6 +9246,9 @@
           },
           "credential": {
             "description": "PublicKeyCredential (toJSON form)"
+          },
+          "passkey": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,

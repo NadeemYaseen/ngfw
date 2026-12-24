@@ -12,13 +12,19 @@ import { webauthnSupported } from '../webauthn'
 
 /** Sign-in: password with a TOTP step when the account has MFA, plus one button per OIDC or SAML provider. */
 export function CentralLogin() {
-  const { status, login, loginWithKey } = useCentralAuth()
+  const { status, login, loginWithKey, loginWithPasskey } = useCentralAuth()
   const location = useLocation()
   const providers = useQuery({
     queryKey: ['central', 'providers'],
     queryFn: api.providers,
     retry: false,
   })
+  const options = useQuery({
+    queryKey: ['central', 'login-options'],
+    queryFn: api.loginOptions,
+    retry: false,
+  })
+  const offerPasskey = !!options.data?.passkeys && webauthnSupported()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [otp, setOtp] = useState('')
@@ -43,6 +49,7 @@ export function CentralLogin() {
       else if (err.code === 'auth.rate_limited') setError(t('login.rateLimited'))
       else if (err.code === 'auth.webauthn_failed' || err.code === 'webauthn.challenge_invalid')
         setError(t('central.keys.loginFailed'))
+      else if (err.code === 'auth.passkey_failed') setError(t('central.passkey.loginFailed'))
       else if (err.status === 401) setError(t('login.invalid'))
       else setError(err.message)
     } else if (err instanceof DOMException) setError(t('central.keys.cancelled'))
@@ -54,6 +61,18 @@ export function CentralLogin() {
     setError(null)
     try {
       await loginWithKey(username.trim().toLowerCase(), password)
+    } catch (err) {
+      showError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onPasskey = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await loginWithPasskey()
     } catch (err) {
       showError(err)
     } finally {
@@ -142,6 +161,16 @@ export function CentralLogin() {
               </Button>
             )}
           </div>
+          {offerPasskey && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void onPasskey()}
+              disabled={busy}
+            >
+              {t('central.passkey.signIn')}
+            </Button>
+          )}
           {(providers.data ?? []).length > 0 && (
             <div className="gc-form" aria-label={t('central.login.sso')}>
               {(providers.data ?? []).map((p) => (

@@ -200,7 +200,7 @@ type Backend interface {
 	ClearTOTP(ctx context.Context, id string) error
 	SaveWebAuthnChallenge(ctx context.Context, userID, purpose string, session json.RawMessage) (string, error)
 	TakeWebAuthnChallenge(ctx context.Context, id, purpose string) (string, json.RawMessage, error)
-	AddWebAuthnCredential(ctx context.Context, userID, name string, credentialID []byte, record json.RawMessage) (store.WebAuthnKey, error)
+	AddWebAuthnCredential(ctx context.Context, userID, name string, credentialID []byte, record json.RawMessage, passkey bool) (store.WebAuthnKey, error)
 	WebAuthnCredentials(ctx context.Context, userID string) ([]store.WebAuthnCredential, error)
 	TouchWebAuthnCredential(ctx context.Context, userID string, credentialID []byte, record json.RawMessage) error
 	DeleteWebAuthnCredential(ctx context.Context, userID, id string) error

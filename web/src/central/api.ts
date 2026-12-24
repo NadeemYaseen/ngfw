@@ -83,6 +83,8 @@ export interface SecurityKey {
   name: string
   created_at: string
   last_used_at: string | null
+  /** Signs in without a password (ADR-0108). */
+  passkey: boolean
 }
 
 export interface WebAuthnBegin {
@@ -528,12 +530,24 @@ export const api = {
       quiet401: true,
     }),
   securityKeys: () => call<SecurityKey[]>('/api/v1/auth/mfa/webauthn'),
-  registerKeyBegin: () =>
-    call<WebAuthnBegin>('/api/v1/auth/mfa/webauthn/register/begin', { method: 'POST' }),
-  registerKeyFinish: (challenge_id: string, name: string, credential: unknown) =>
+  registerKeyBegin: (passkey = false) =>
+    call<WebAuthnBegin>(
+      `/api/v1/auth/mfa/webauthn/register/begin${passkey ? '?passkey=true' : ''}`,
+      { method: 'POST' },
+    ),
+  registerKeyFinish: (challenge_id: string, name: string, credential: unknown, passkey = false) =>
     call<SecurityKey>('/api/v1/auth/mfa/webauthn/register/finish', {
       method: 'POST',
-      body: { challenge_id, name, credential },
+      body: { challenge_id, name, credential, ...(passkey ? { passkey } : {}) },
+    }),
+  loginOptions: () => call<{ passkeys: boolean }>('/api/v1/auth/login-options', { quiet401: true }),
+  passkeyLoginBegin: () =>
+    call<WebAuthnBegin>('/api/v1/auth/login/passkey/begin', { method: 'POST', quiet401: true }),
+  passkeyLoginFinish: (challenge_id: string, credential: unknown) =>
+    call<{ restricted: boolean }>('/api/v1/auth/login/passkey/finish', {
+      method: 'POST',
+      body: { challenge_id, credential },
+      quiet401: true,
     }),
   deleteKey: (id: string, password: string) =>
     call<void>(`/api/v1/auth/mfa/webauthn/${id}`, { method: 'DELETE', body: { password } }),

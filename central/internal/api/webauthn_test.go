@@ -32,6 +32,7 @@ type softKey struct {
 	id      []byte
 	counter uint32
 	rpID    string
+	noUV    bool // an authenticator that did not verify the user (no PIN or biometric)
 }
 
 func newSoftKey(t *testing.T) *softKey {
@@ -67,6 +68,9 @@ func (k *softKey) coseKey() []byte {
 }
 
 func (k *softKey) authData(flags byte, attested bool) []byte {
+	if k.noUV {
+		flags &^= 0x04
+	}
 	h := sha256.Sum256([]byte(k.rpID))
 	out := append(h[:], flags)
 	out = binary.BigEndian.AppendUint32(out, k.counter)
@@ -292,5 +296,114 @@ func TestWebAuthnSecondFactor(t *testing.T) {
 	srv.publicURL = ""
 	if code, out, _ := b.csrfDo("POST", "/api/v1/auth/mfa/webauthn/register/begin", ""); code != 503 || out["code"] != "webauthn.unavailable" {
 		t.Fatalf("no public URL: %d %v", code, out)
+	}
+}
+
+// Passwordless passkey sign-in (ADR-0108).
+func TestPasskeySignIn(t *testing.T) {
+	st := store.New(pgtest.Migrated(t))
+	ctx := context.Background()
+	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
+	srv := New(Options{Backend: st, Seal: box, Logger: slog.New(slog.DiscardHandler), Version: "test", PublicURL: testOrigin})
+	srv.limiter.burst = 1000
+	ts := httptest.NewTLSServer(srv)
+	defer ts.Close()
+	orig := http.DefaultTransport
+	http.DefaultTransport = ts.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = orig })
+
+	const pw = "correct horse battery staple"
+	h, _ := authn.HashPassword(pw)
+	root, _ := st.CreateUser(ctx, "root", "", "", h, "test", []store.Binding{{Role: "admin"}})
+	handle := waUser{u: root}.WebAuthnID()
+
+	b := newBrowser(t, ts.URL)
+	if code, out := b.login("root", pw, ""); code != 200 {
+		t.Fatalf("login: %d %v", code, out)
+	}
+	register := func(k *softKey, passkey bool) (int, map[string]any) {
+		path := "/api/v1/auth/mfa/webauthn/register/begin"
+		if passkey {
+			path += "?passkey=true"
+		}
+		code, out, _ := b.csrfDo("POST", path, "")
+		if code != 200 {
+			t.Fatalf("register begin: %d %v", code, out)
+		}
+		cid, chal := challengeOf(t, out)
+		sel, _ := out["options"].(map[string]any)["publicKey"].(map[string]any)["authenticatorSelection"].(map[string]any)
+		if passkey && (sel["residentKey"] != "required" || sel["userVerification"] != "required") {
+			t.Fatalf("passkey options: %v", sel)
+		}
+		body, _ := json.Marshal(WebAuthnRegister{ChallengeID: cid, Name: "k", Credential: k.create(chal), Passkey: passkey})
+		c, o, _ := b.csrfDo("POST", "/api/v1/auth/mfa/webauthn/register/finish", string(body))
+		return c, o
+	}
+	second := newSoftKey(t)
+	if code, out := register(second, false); code != 201 || out["passkey"] != false {
+		t.Fatalf("security key: %d %v", code, out)
+	}
+	pass := newSoftKey(t)
+	if code, out := register(pass, true); code != 201 || out["passkey"] != true {
+		t.Fatalf("passkey: %d %v", code, out)
+	}
+	// Claiming a passkey for a security-key ceremony finds no challenge.
+	_, out, _ := b.csrfDo("POST", "/api/v1/auth/mfa/webauthn/register/begin", "")
+	cid, chal := challengeOf(t, out)
+	body, _ := json.Marshal(WebAuthnRegister{ChallengeID: cid, Name: "x", Credential: newSoftKey(t).create(chal), Passkey: true})
+	if code, out, _ := b.csrfDo("POST", "/api/v1/auth/mfa/webauthn/register/finish", string(body)); code != 400 || out["code"] != "webauthn.challenge_invalid" {
+		t.Fatalf("passkey claimed for a security-key ceremony: %d %v", code, out)
+	}
+
+	anon := newBrowser(t, ts.URL)
+	if _, out, _ := anon.do("GET", "/api/v1/auth/login-options", "", nil); out["passkeys"] != true {
+		t.Fatalf("login options: %v", out)
+	}
+	attempt := func(k *softKey, userHandle []byte) (int, map[string]any) {
+		code, out, _ := anon.do("POST", "/api/v1/auth/login/passkey/begin", "", nil)
+		if code != 200 {
+			t.Fatalf("passkey begin: %d %v", code, out)
+		}
+		opts := out["options"].(map[string]any)["publicKey"].(map[string]any)
+		if opts["allowCredentials"] != nil || opts["userVerification"] != "required" {
+			t.Fatalf("discoverable options: %v", opts)
+		}
+		cid, chal := challengeOf(t, out)
+		body, _ := json.Marshal(WebAuthnLoginFinish{ChallengeID: cid, Credential: k.get(chal, testOrigin, userHandle)})
+		c, o, _ := anon.do("POST", "/api/v1/auth/login/passkey/finish", string(body), nil)
+		return c, o
+	}
+	// A second-factor security key cannot sign in alone.
+	if code, out := attempt(second, handle); code != 401 || out["code"] != "auth.passkey_failed" {
+		t.Fatalf("security key as a passkey: %d %v", code, out)
+	}
+	// The passkey without user verification is refused.
+	pass.noUV = true
+	if code, out := attempt(pass, handle); code != 401 || out["code"] != "auth.passkey_failed" {
+		t.Fatalf("no user verification: %d %v", code, out)
+	}
+	pass.noUV = false
+	// Another user's handle does not match the credential.
+	other := append([]byte{}, handle...)
+	other[0] ^= 0xff
+	if code, out := attempt(pass, other); code != 401 || out["code"] != "auth.passkey_failed" {
+		t.Fatalf("wrong user handle: %d %v", code, out)
+	}
+	// The passkey signs in without user name or password; the session counts as MFA.
+	code, out := attempt(pass, handle)
+	if code != 200 || out["token"] == nil || out["restricted"] == true {
+		t.Fatalf("passkey sign-in: %d %v", code, out)
+	}
+	if _, me, _ := anon.do("GET", "/api/v1/auth/me", "", nil); me["name"] != "root" || me["mfa_enabled"] != true {
+		t.Fatalf("me: %v", me)
+	}
+	// A disabled account cannot sign in with its passkey.
+	yes := true
+	if _, err := st.UpdateUser(ctx, root.ID, store.UserPatch{Disabled: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	anon = newBrowser(t, ts.URL)
+	if code, out := attempt(pass, handle); code != 401 {
+		t.Fatalf("disabled user: %d %v", code, out)
 	}
 }

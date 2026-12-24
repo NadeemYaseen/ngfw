@@ -41,14 +41,14 @@ func TestWebAuthnChallengesAndKeys(t *testing.T) {
 	}
 
 	// Keys: MFA follows them; credential ids are unique; deletion is per owner.
-	k, err := s.AddWebAuthnCredential(ctx, u.ID, "key", []byte{1, 2, 3}, json.RawMessage(`{"id":"AQID"}`))
+	k, err := s.AddWebAuthnCredential(ctx, u.ID, "key", []byte{1, 2, 3}, json.RawMessage(`{"id":"AQID"}`), false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetUser(ctx, u.ID); !got.MFAEnabled || got.TOTPEnabled || got.SecurityKeys != 1 {
 		t.Fatalf("user with a key: %+v", got)
 	}
-	if _, err := s.AddWebAuthnCredential(ctx, u.ID, "dup", []byte{1, 2, 3}, json.RawMessage(`{}`)); !errors.Is(err, ErrConflict) {
+	if _, err := s.AddWebAuthnCredential(ctx, u.ID, "dup", []byte{1, 2, 3}, json.RawMessage(`{}`), false); !errors.Is(err, ErrConflict) {
 		t.Fatalf("duplicate credential id: %v", err)
 	}
 	other, _ := s.CreateUser(ctx, "bob", "", "", "x", "test", []Binding{{Role: "auditor"}})

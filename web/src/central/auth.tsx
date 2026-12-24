@@ -17,6 +17,8 @@ interface AuthState {
   login: (username: string, password: string, otp?: string) => Promise<LoginResult>
   /** Password plus security key (ADR-0024). */
   loginWithKey: (username: string, password: string) => Promise<void>
+  /** Passwordless sign-in with a passkey (ADR-0108). */
+  loginWithPasskey: () => Promise<void>
   logout: () => Promise<void>
   refresh: () => Promise<void>
 }
@@ -82,6 +84,13 @@ export function CentralAuthProvider({ children }: { children: ReactNode }) {
     [refresh],
   )
 
+  const loginWithPasskey = useCallback(async () => {
+    const begin = await api.passkeyLoginBegin()
+    const credential = await getAssertion(begin.options)
+    await api.passkeyLoginFinish(begin.challenge_id, credential)
+    await refresh()
+  }, [refresh])
+
   const logout = useCallback(async () => {
     try {
       await api.logout()
@@ -93,8 +102,8 @@ export function CentralAuthProvider({ children }: { children: ReactNode }) {
   }, [qc])
 
   const value = useMemo(
-    () => ({ status, me, login, loginWithKey, logout, refresh }),
-    [status, me, login, loginWithKey, logout, refresh],
+    () => ({ status, me, login, loginWithKey, loginWithPasskey, logout, refresh }),
+    [status, me, login, loginWithKey, loginWithPasskey, logout, refresh],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
