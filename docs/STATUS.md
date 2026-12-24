@@ -248,6 +248,52 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (late night, flows) — TEL-09 done: third-party flows in Central (Claude)
+
+- **Collector** (`central/internal/flows`, ADR-0125):
+  - UDP listeners for NetFlow v5/v9 and IPFIX (`GENCORE_CENTRAL_FLOW_LISTEN`) and sFlow v5
+    (`GENCORE_CENTRAL_SFLOW_LISTEN`), both off by default;
+  - built on GoFlow2's decoders and protobuf producer, which handle the sampling rates;
+  - templates are kept per exporter;
+  - batches go to ClickHouse every second or 5,000 rows, with a bounded queue.
+- **Sources** (PostgreSQL `flow_sources`, migration 023): name, export addresses (unique
+  across sources), group, sampling override, manual interface names, on/off.
+  - Unregistered exporters are dropped; the last 50 are listed, with a one-click register in
+    the UI.
+  - Counters (packets, records, drops by reason) appear in `/api/v1/flow-collector`.
+- **Normalisation:** bytes and packets are scaled by the override, else the exported rate,
+  else 1; the rate is stored with each row.
+- **Storage:** `gencore.ext_flows` (30 days) and `ext_interface_1h` (a year, in and out per
+  interface), kept apart from the firewall's `flows`.
+- **SNMP:**
+  - gosnmp 1.47.0 (BSD-2-Clause, registered);
+  - IF-MIB ifName/ifAlias/ifHighSpeed, with ifDescr as the fallback;
+  - v2c, or v3 authPriv with SHA/SHA256/SHA512 and AES/AES256;
+  - secrets sealed per source and kind, never returned;
+  - polled every 6 hours and on demand; manual names win.
+- **UI:** Central › Flow sources (list, unknown exporters, add and edit) and the source page
+  (state, SNMP, traffic per interface and top conversations for 1 hour to 30 days).
+- **Deployment:**
+  - Helm values `flowCollector` add UDP ports and a Service with `externalTrafficPolicy:
+    Local` (keeps the source address for the allow-list) and ClientIP affinity (keeps
+    templates on one replica);
+  - compose has the variables.
+  - `helm lint` and template rendering checked with the alpine/helm image.
+- **Tests:**
+  - built v5 (header sampling), IPFIX (options record in the same packet) and sFlow (raw
+    header) packets; override, unknown and disabled sources, garbage, the bounded unknown
+    list;
+  - UDP round trip;
+  - against ClickHouse: rows and the hourly rollup;
+  - the API against PostgreSQL;
+  - live SNMP against net-snmp's snmpd in a container (v2c, v3 SHA-256/AES, v3 SHA/AES, wrong
+    community).
+  - Overall: Go repository all pass; golangci-lint 0 issues; vitest 227 passed (44 files); lint
+    only the 3 old warnings; ch-validate OK.
+- **Left:** testing with a real router or switch (unverified); storing sFlow counter samples
+  (interface counters) is out of this step (ADR-0125).
+- **Agents:** the lab agent and the SEC-05 agent are running in their worktrees.
+
 ### 2026-12-24 (late night) — TEL-10 done: unusual-traffic alert rules (Claude)
 
 - **New rule kind `telemetry_anomaly`** (ADR-0123): it takes any query rule's measure and

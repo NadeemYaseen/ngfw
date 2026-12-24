@@ -24,6 +24,13 @@
   BitTorrent, or the server network draws critical IDS alerts. The rule is built from a form:
   measure, filters, time window and threshold, per appliance, per client or fleet-wide.
 
+- **Router and switch flows in Central** (Central › Flow sources): Central collects NetFlow
+  v5/v9, IPFIX and sFlow from your routers and switches, scales sampled counters back up, and
+  names interfaces from a table or over SNMP (v2c or v3). Each source shows its traffic per
+  interface and its top conversations. Only registered sources are accepted; unknown senders
+  are listed so they can be added with one click. Off until the collector ports are set on
+  Central (central/README.md). Not yet tested with a real router.
+
 - **Unusual-traffic alerts in Central** (Central › Alerts › Rules, *Unusual traffic*): alert
   when a measure is far from what is usual at the same time of the week or day. Examples: a
   client downloads several times its usual amount, or a branch goes quiet during working

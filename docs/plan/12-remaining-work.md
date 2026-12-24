@@ -10,7 +10,7 @@ lab test is left). Regenerate it rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **163 tasks: 65 done, 65 doing, 32 todo, 1 blocked** (LAB-01). Each task
+The task table has **163 tasks: 66 done, 65 doing, 31 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -21,17 +21,17 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 33 | 18 | 6 | 0 | 24 |
 | M2 / 0.5 | 48 | 17 | 29 | 2 | 0 | 31 |
-| **M3 / 0.9 beta (current)** | 25 | 6 | 12 | 7 | 0 | **19** |
+| **M3 / 0.9 beta (current)** | 25 | 7 | 12 | 6 | 0 | **18** |
 | M4 / 1.0 GA | 14 | 0 | 2 | 12 | 0 | 14 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **163** | **65** | **65** | **32** | **1** | **98** |
+| **Total** | **163** | **66** | **65** | **31** | **1** | **97** |
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
-is chaos testing (QA-05; HA itself, DP-09 and AGT-10, is built and needs its lab test), third-party flow ingestion
-(TEL-09; the anomaly rules, TEL-10, are done), and security and docs (SEC-05, DOC-03, OS-09, IDS-10,
+is chaos testing (QA-05; HA itself, DP-09 and AGT-10, is built and needs its lab test), the remaining security and
+docs work (TEL-09 flows and TEL-10 anomaly rules are done), and security and docs (SEC-05, DOC-03, OS-09, IDS-10,
 DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11), an estimated
 22 sessions.
 
@@ -40,14 +40,13 @@ DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11),
 "Left" is taken from the task's own notes ("Open:", "Next:", "Left:"). "All" means the task
 has not started.
 
-### M3 / 0.9 beta (19 left)
+### M3 / 0.9 beta (18 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DP-20 | OpenVPN server as a separate process | doing | M | OpenVPN Connect on Windows and Android against an appliance (lab or site) |
 | FW-14 | ARP spoofing and loop alerts | doing | M | Lab run with arpspoof and real switches |
 | FW-15 | Network access control and captive portal | doing | L | A phone through the portal on an appliance; the sandboxed unit there |
-| TEL-09 | Third-party flow ingestion in Central | todo | M | All |
 | AGT-10 | HA pair: discovery, config sync, VRRP, failover | doing | L | Failover test on two lab appliances (QA-05) |
 | DP-09 | VRRP with interface tracking | doing | S | Link-state tracking on DPDK NICs and VMware (lab) |
 | QA-05 | Chaos tests (process kills, NIC flaps, disk, clock) | todo | M | All; needs AGT-10 |
@@ -244,16 +243,16 @@ This is a rough estimate, not a commitment.
 | Phase 0 | 4 | 0 | 4 |
 | M1 | 12 | 10.25 | ~22 |
 | M2 | 4 | 20.75 | ~25 |
-| M3 | 16 | 6.75 | ~23 |
+| M3 | 14 | 6.75 | ~21 |
 | M4 | 45 | 1 | ~46 |
 | Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **90** | **40.5** | **~131** |
+| **Total** | **88** | **40.5** | **~129** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;
   - PERF-02..04, PERF-06;
   - CAP-05, IDS-09.
-- **M3 software-complete** needs about 62 sessions: the M3 work plus the software remainders
+- **M3 software-complete** needs about 60 sessions: the M3 work plus the software remainders
   of Step 0, M1 and M2, without the hardware tasks.
 - The M4 session engine (FW-08..11, AGT-11) is about 22 sessions.
 - If every doing task counted at its full size, the total would be about 260 sessions.

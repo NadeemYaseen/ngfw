@@ -40,6 +40,16 @@ spec:
               value: /var/run/gencore-central/clickhouse/password
             {{- end }}
             {{- end }}
+            {{- if .Values.flowCollector.enabled }}
+            {{- if .Values.flowCollector.netflowPort }}
+            - name: GENCORE_CENTRAL_FLOW_LISTEN
+              value: ":{{ .Values.flowCollector.netflowPort }}"
+            {{- end }}
+            {{- if .Values.flowCollector.sflowPort }}
+            - name: GENCORE_CENTRAL_SFLOW_LISTEN
+              value: ":{{ .Values.flowCollector.sflowPort }}"
+            {{- end }}
+            {{- end }}
             {{- with .Values.publicURL }}
             - name: GENCORE_CENTRAL_PUBLIC_URL
               value: {{ . | quote }}
@@ -66,6 +76,12 @@ spec:
             - { name: http, containerPort: 8080 }
             {{- if .Values.deviceCA.existingSecret }}
             - { name: device, containerPort: 8443 }
+            {{- end }}
+            {{- if and .Values.flowCollector.enabled .Values.flowCollector.netflowPort }}
+            - { name: netflow, containerPort: {{ .Values.flowCollector.netflowPort }}, protocol: UDP }
+            {{- end }}
+            {{- if and .Values.flowCollector.enabled .Values.flowCollector.sflowPort }}
+            - { name: sflow, containerPort: {{ .Values.flowCollector.sflowPort }}, protocol: UDP }
             {{- end }}
           livenessProbe:
             httpGet: { path: /healthz, port: http }

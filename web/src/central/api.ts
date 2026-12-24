@@ -814,6 +814,22 @@ export const api = {
   alertChannels: () => call<AlertChannel[]>('/api/v1/alert-channels'),
   createAlertChannel: (body: { name: string; kind: string; config: unknown; secret?: string }) =>
     call<AlertChannel>('/api/v1/alert-channels', { method: 'POST', body }),
+  flowCollector: () => call<FlowCollectorStatus>('/api/v1/flow-collector'),
+  flowSources: () => call<FlowSource[]>('/api/v1/flow-sources'),
+  flowSource: (id: string) => call<FlowSource>(`/api/v1/flow-sources/${id}`),
+  createFlowSource: (body: FlowSourceInput) =>
+    call<FlowSource>('/api/v1/flow-sources', { method: 'POST', body }),
+  updateFlowSource: (id: string, body: FlowSourceInput) =>
+    call<FlowSource>(`/api/v1/flow-sources/${id}`, { method: 'PUT', body }),
+  deleteFlowSource: (id: string) => call<void>(`/api/v1/flow-sources/${id}`, { method: 'DELETE' }),
+  setFlowSourceSNMP: (id: string, body: SNMPInput) =>
+    call<FlowSource>(`/api/v1/flow-sources/${id}/snmp`, { method: 'PUT', body }),
+  deleteFlowSourceSNMP: (id: string) =>
+    call<void>(`/api/v1/flow-sources/${id}/snmp`, { method: 'DELETE' }),
+  pollFlowSourceSNMP: (id: string) =>
+    call<void>(`/api/v1/flow-sources/${id}/snmp/poll`, { method: 'POST' }),
+  flowSourceTraffic: (id: string, hours: number) =>
+    call<FlowTraffic>(`/api/v1/flow-sources/${id}/traffic`, { query: { hours } }),
   reportTemplates: () => call<CentralReport[]>('/api/v1/report-templates'),
   createReportTemplate: (r: ReportTemplateInput) =>
     call<CentralReport>('/api/v1/report-templates', { method: 'POST', body: r }),
@@ -852,4 +868,91 @@ export function parseJSON(text: string): { value?: unknown; error?: string } {
   } catch (e) {
     return { error: e instanceof Error ? e.message : 'invalid JSON' }
   }
+}
+
+/** A router or switch whose NetFlow, IPFIX or sFlow Central collects (TEL-09, ADR-0125). */
+export interface FlowSource {
+  id: string
+  name: string
+  description: string
+  addresses: string[]
+  group_id?: string | null
+  /** Override of the exported sampling rate; 0: as exported. */
+  sampling_rate: number
+  enabled: boolean
+  /** Manual interface names by ifIndex. */
+  interfaces: Record<string, string>
+  snmp?: {
+    version: '2c' | '3'
+    address?: string
+    port?: number
+    user?: string
+    auth_proto?: string
+    priv_proto?: string
+    set?: string[]
+  } | null
+  snmp_interfaces: Record<string, { name: string; alias?: string; mbps?: number }>
+  snmp_polled_at?: string | null
+  snmp_error?: string
+  last_seen?: string | null
+  last_flow_types: string[]
+  last_sampling: number
+  created_at: string
+  updated_at: string
+}
+
+export interface FlowSourceInput {
+  name: string
+  description: string
+  addresses: string[]
+  group_id: string | null
+  sampling_rate: number
+  enabled: boolean
+  interfaces: Record<string, string>
+}
+
+export interface SNMPInput {
+  version: '2c' | '3'
+  address?: string
+  port?: number
+  community?: string
+  user?: string
+  auth_proto?: string
+  auth_pass?: string
+  priv_proto?: string
+  priv_pass?: string
+}
+
+export interface FlowCollectorStatus {
+  enabled: boolean
+  listen: { netflow?: string; sflow?: string }
+  snmp: boolean
+  unknown: Array<{
+    address: string
+    first_seen: string
+    last_seen: string
+    packets: number
+    kind: 'netflow' | 'sflow'
+  }>
+  stats?: { packets: number; records: number; dropped: Record<string, number> }
+}
+
+export interface FlowTraffic {
+  hours: number
+  interfaces: Array<{
+    if_index: number
+    if_name: string
+    bytes_in: number
+    bytes_out: number
+    flows: number
+  }>
+  conversations: Array<{
+    src_addr: string
+    dst_addr: string
+    proto: number
+    dst_port: number
+    bytes: number
+    packets: number
+    flows: number
+  }>
 }

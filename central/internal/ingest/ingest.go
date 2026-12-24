@@ -186,6 +186,17 @@ func (g *Gateway) Ingest(ctx context.Context, deviceID, table string, body io.Re
 	return n, nil
 }
 
+// Insert writes JSONEachRow rows that Central produced itself into a table, bypassing the
+// device allow-list and stamping (for example third-party flows, ADR-0125).
+func (g *Gateway) Insert(ctx context.Context, table string, rows []byte) error {
+	if err := g.forward(ctx, table, rows); err != nil {
+		g.mBatches.WithLabelValues("error").Inc()
+		return err
+	}
+	g.mBatches.WithLabelValues("ok").Inc()
+	return nil
+}
+
 func (g *Gateway) forward(ctx context.Context, table string, rows []byte) error {
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)

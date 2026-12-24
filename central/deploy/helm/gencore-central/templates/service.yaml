@@ -21,6 +21,28 @@ spec:
   ports:
     - { name: device, port: {{ .Values.deviceService.port }}, targetPort: device }
 {{- end }}
+{{- if .Values.flowCollector.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "gc.name" . }}-flows
+  labels: {{- include "gc.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.flowCollector.service.type }}
+  {{- if ne .Values.flowCollector.service.type "ClusterIP" }}
+  externalTrafficPolicy: Local
+  {{- end }}
+  sessionAffinity: ClientIP
+  selector: {{- include "gc.selector" . | nindent 4 }}
+  ports:
+    {{- if .Values.flowCollector.netflowPort }}
+    - { name: netflow, port: {{ .Values.flowCollector.netflowPort }}, targetPort: netflow, protocol: UDP }
+    {{- end }}
+    {{- if .Values.flowCollector.sflowPort }}
+    - { name: sflow, port: {{ .Values.flowCollector.sflowPort }}, targetPort: sflow, protocol: UDP }
+    {{- end }}
+{{- end }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

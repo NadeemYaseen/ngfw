@@ -47,10 +47,14 @@ services:
       GENCORE_CENTRAL_SECRETS_KEY_FILE: /run/secrets/secrets-key   # seals TOTP and IdP secrets (ADR-0016)
       GENCORE_CENTRAL_PUBLIC_URL: ${CENTRAL_PUBLIC_URL:-}           # https://central.example.com; enables OIDC login
       GENCORE_CENTRAL_CLICKHOUSE_URL: ${CENTRAL_CLICKHOUSE_URL:-}   # enables the telemetry ingest gateway
+      # Third-party flow collector (ADR-0125; needs ClickHouse): set e.g. ":2055" and ":6343"
+      # and publish the UDP ports below.
+      GENCORE_CENTRAL_FLOW_LISTEN: ${CENTRAL_FLOW_LISTEN:-}
+      GENCORE_CENTRAL_SFLOW_LISTEN: ${CENTRAL_SFLOW_LISTEN:-}
       GENCORE_CENTRAL_RELEASE_DIR: /var/lib/gencore-central/release # TUF release service (ADR-0022)
     secrets: [db-url, secrets-key]
     volumes: [ca:/var/lib/gencore-central/ca, release:/var/lib/gencore-central/release]
-    ports: ["127.0.0.1:8080:8080", "8443:8443"]
+    ports: ["127.0.0.1:8080:8080", "8443:8443"]   # flows: add "2055:2055/udp", "6343:6343/udp"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

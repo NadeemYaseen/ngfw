@@ -192,6 +192,27 @@ network, server port, site, IDS severity), above or below a threshold, per appli
 client or for the whole scope. Central builds parameterised read-only SQL from these fields;
 no query text is accepted. With `below`, active appliances that sent nothing fire too.
 
+## Third-party flows (ADR-0125)
+
+Central collects NetFlow v5/v9, IPFIX and sFlow v5 from routers and switches.
+- **Turning it on:** set `GENCORE_CENTRAL_FLOW_LISTEN` (NetFlow and IPFIX, for example
+  `:2055`) and/or `GENCORE_CENTRAL_SFLOW_LISTEN` (`:6343`). ClickHouse is required.
+- **Sources:** register each exporter under Flow sources (`/api/v1/flow-sources`). Packets from
+  other addresses are dropped; the last 50 such addresses are listed in the UI so they can be
+  added with one click. UDP has no authentication, so also restrict the ports to your network
+  devices with an ACL.
+- **Sampling:** stored bytes and packets are scaled by the sampling rate. The rate is the
+  source's override, else the rate the exporter announces (v5 header, v9 and IPFIX option
+  records, sFlow samples), else 1. The rate is stored with each row.
+- **Interface names** come from the source's manual table or SNMP (v2c, or v3 authPriv with
+  SHA and AES; polled every 6 hours and on demand). SNMP needs `GENCORE_CENTRAL_SECRETS_KEY_FILE`,
+  which seals the community and passphrases.
+- **Storage:** flows go to `gencore.ext_flows` (30 days) and hourly interface load to
+  `gencore.ext_interface_1h` (a year). They are kept apart from the firewall's own `flows`.
+- **Several replicas:** keep each exporter on one replica (source-address affinity on the UDP
+  load balancer), so its NetFlow v9 and IPFIX templates stay in one place. The Helm chart's
+  `flowCollector` values do this and keep the source address.
+
 ## Fleet reports (ADR-0116)
 
 Reports are the appliance's reports (ADR-0111) over many appliances: the same sections and
@@ -223,6 +244,7 @@ time zone. One replica sends them, holding a PostgreSQL lock. A failed delivery 
 | `GENCORE_CENTRAL_PUBLIC_URL` | external base URL; required for OIDC and SAML sign-in and security keys (WebAuthn relying party) |
 | `GENCORE_CENTRAL_FIDO_MDS_URL` | where the FIDO metadata is downloaded from (default `https://mds3.fidoalliance.org/`; ADR-0115) |
 | `GENCORE_CENTRAL_CLICKHOUSE_URL`, `_USER`, `_PASSWORD_FILE` | telemetry store; enables the ingest gateway and ClickHouse migrations |
+| `GENCORE_CENTRAL_FLOW_LISTEN`, `GENCORE_CENTRAL_SFLOW_LISTEN` | UDP addresses of the third-party flow collector (NetFlow v5/v9 and IPFIX; sFlow v5), for example `:2055` and `:6343`; need ClickHouse; off when unset (ADR-0125) |
 | `GENCORE_CENTRAL_CLICKHOUSE_CLUSTER` | name of a ClickHouse cluster (`remote_servers`): the schema is created sharded by device and replicated (ADR-0107); the user's profile must carry the settings in `deploy/clickhouse-cluster/users.xml`, which Central checks at start |
 
 ## Tests

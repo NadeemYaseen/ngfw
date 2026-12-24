@@ -160,6 +160,7 @@ type Route struct {
 
 // Backend is what the API needs from the store.
 type Backend interface {
+	FlowSourceBackend
 	Ping(ctx context.Context) error
 	Authenticate(ctx context.Context, secret string) (store.Token, error)
 	ListGroups(ctx context.Context) ([]store.Group, error)
@@ -319,6 +320,8 @@ type Options struct {
 	Release *release.Service
 	// HeartbeatInterval is the interval devices are asked to use (default 60 s; 10 s to 1 h).
 	HeartbeatInterval time.Duration
+	// Flows enables the third-party flow collector routes (TEL-09, ADR-0125).
+	Flows FlowsOptions
 	// FIDOMetadataURL serves the FIDO MDS3 blob (default DefaultFIDOMetadataURL, ADR-0115).
 	FIDOMetadataURL string
 	// FIDOMetadataRoot replaces FIDO's MDS trust anchor (base64 DER; tests only).
@@ -337,6 +340,8 @@ type Server struct {
 	alerts     *alerting.Engine
 	release    *release.Service
 	reports    *reporting.Service
+	fb         FlowSourceBackend
+	flows      FlowsOptions
 	heartbeat  time.Duration
 	touched    sync.Map // device id → time.Time of the last TouchTelemetry
 	oidc       oidcCache
@@ -362,13 +367,14 @@ func New(o Options) *Server {
 		mux: http.NewServeMux(), deviceMux: http.NewServeMux(), maxBody: 1 << 20, version: o.Version,
 		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, alerts: o.Alerts, release: o.Release, reports: o.Reports, oidc: oidcCache{m: map[string]cachedProvider{}}}
 	s.mds.url, s.mds.root = o.FIDOMetadataURL, o.FIDOMetadataRoot
+	s.fb, s.flows = o.Backend, o.Flows
 	s.heartbeat = o.HeartbeatInterval
 	if s.heartbeat < 10*time.Second || s.heartbeat > time.Hour {
 		s.heartbeat = HeartbeatInterval
 	}
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), append(s.auditRoutes(), s.secretRoutes()...)...), s.alertRoutes()...)...)
 	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(append(s.webauthnRoutes(), s.samlRoutes()...), s.samlKeyRoutes()...)...)
-	s.routes = append(append(s.routes, s.attestationRoutes()...), s.reportRoutes()...)
+	s.routes = append(append(append(s.routes, s.attestationRoutes()...), s.reportRoutes()...), s.flowRoutes()...)
 	s.devRoutes = append(append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...), append(s.deviceReleaseRoutes(), s.deviceSecretRoutes()...)...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))

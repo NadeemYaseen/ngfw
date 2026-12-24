@@ -12,6 +12,8 @@ import { GroupDetail } from './pages/GroupDetail'
 import { Groups } from './pages/Groups'
 import { CentralLogin } from './pages/Login'
 import { Releases } from './pages/Releases'
+import { FlowSourceDetail } from './pages/FlowSourceDetail'
+import { FlowSources } from './pages/FlowSources'
 import { Reports } from './pages/Reports'
 import { RolloutDetail } from './pages/RolloutDetail'
 import { SignIn } from './pages/SignIn'
@@ -34,6 +36,8 @@ export function CentralApp() {
         <Route path="audit" element={<Audit />} />
         <Route path="alerts" element={<Alerts />} />
         <Route path="reports" element={<Reports />} />
+        <Route path="flows" element={<FlowSources />} />
+        <Route path="flows/:id" element={<FlowSourceDetail />} />
         <Route path="account" element={<Account />} />
         <Route path="releases" element={<Releases />} />
         <Route path="releases/rollouts/:id" element={<RolloutDetail />} />

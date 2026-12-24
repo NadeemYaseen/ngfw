@@ -22,6 +22,9 @@
 //	GENCORE_CENTRAL_CLICKHOUSE_URL / _USER / _PASSWORD_FILE  telemetry store for the ingest gateway
 //	GENCORE_CENTRAL_CLICKHOUSE_CLUSTER  ClickHouse cluster name: sharded, replicated schema (ADR-0107)
 //	GENCORE_CENTRAL_CORRELATE    "false" disables session correlation for gateway-fed devices
+//	GENCORE_CENTRAL_FLOW_LISTEN  UDP address of the third-party NetFlow v5/v9 and IPFIX collector
+//	                             (for example :2055; needs ClickHouse; off when unset, ADR-0125)
+//	GENCORE_CENTRAL_SFLOW_LISTEN UDP address of the sFlow v5 collector (for example :6343)
 package main
 
 import (
@@ -49,6 +52,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/chmigrate"
 	"github.com/gencore/ngfw/central/internal/correlator"
 	"github.com/gencore/ngfw/central/internal/db"
+	"github.com/gencore/ngfw/central/internal/flows"
 	"github.com/gencore/ngfw/central/internal/ingest"
 	"github.com/gencore/ngfw/central/internal/release"
 	"github.com/gencore/ngfw/central/internal/reporting"
@@ -356,6 +360,10 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 		rep.CH = &reporting.ClickHouse{URL: u, Username: os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_USER"), Password: chPassword}
 		go rep.Run(ctx, time.Minute)
 	}
+	flowOpts, err := startFlows(ctx, s, gw, box, rep.CH, log)
+	if err != nil {
+		return err
+	}
 	var rel *release.Service
 	if dir := os.Getenv("GENCORE_CENTRAL_RELEASE_DIR"); dir != "" {
 		rel = &release.Service{St: s, Box: box, Dir: dir, Log: log}
@@ -389,7 +397,7 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 		heartbeat = d
 	}
 	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel, Reports: rep,
-		HeartbeatInterval: heartbeat, FIDOMetadataURL: os.Getenv("GENCORE_CENTRAL_FIDO_MDS_URL")})
+		HeartbeatInterval: heartbeat, FIDOMetadataURL: os.Getenv("GENCORE_CENTRAL_FIDO_MDS_URL"), Flows: flowOpts})
 	// The FIDO metadata, when the attestation policy wants it downloaded (ADR-0115): at start and
 	// daily; every replica tries, the store keeps the newest.
 	go func() {
@@ -480,4 +488,35 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 		}
 	}
 	return firstErr
+}
+
+// startFlows starts the third-party flow collector and the SNMP poller (TEL-09, ADR-0125).
+func startFlows(ctx context.Context, s *store.Store, gw *ingest.Gateway, box *seal.Box, ch flows.Querier, log *slog.Logger) (api.FlowsOptions, error) {
+	o := api.FlowsOptions{Query: ch}
+	nf, sf := os.Getenv("GENCORE_CENTRAL_FLOW_LISTEN"), os.Getenv("GENCORE_CENTRAL_SFLOW_LISTEN")
+	o.Listen = api.FlowCollectorListen{NetFlow: nf, SFlow: sf}
+	if nf != "" || sf != "" {
+		if gw == nil {
+			return o, errors.New("GENCORE_CENTRAL_FLOW_LISTEN and _SFLOW_LISTEN need GENCORE_CENTRAL_CLICKHOUSE_URL")
+		}
+		c, err := flows.New(flows.Config{NetFlowAddr: nf, SFlowAddr: sf, Store: s, Writer: gw, Log: log.With("component", "flows")})
+		if err != nil {
+			return o, err
+		}
+		o.Collector = c
+		go func() {
+			if err := c.Run(ctx); err != nil {
+				log.Error("third-party flow collector stopped", "err", err)
+			}
+		}()
+	}
+	if box != nil {
+		p := flows.NewSNMPPoller(s, api.OpenSNMP(box), log.With("component", "snmp"))
+		if o.Collector != nil {
+			p.After = func(ctx context.Context) { _ = o.Collector.Reload(ctx) }
+		}
+		o.SNMP = p
+		go p.Run(ctx)
+	}
+	return o, nil
 }

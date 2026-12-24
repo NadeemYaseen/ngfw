@@ -30,6 +30,16 @@ deviceCA:
 release:
   existingClaim: ""
   maxBlobBytes: 4294967296
+# Third-party flow collector (TEL-09, ADR-0125): NetFlow v5/v9 and IPFIX, and sFlow, over UDP
+# from registered routers and switches. Needs clickhouse.url. The Service keeps the exporter's
+# source address (externalTrafficPolicy Local), which the exporter allow-list relies on, and
+# sends each exporter to one pod (ClientIP affinity) so its templates stay in one place.
+flowCollector:
+  enabled: false
+  netflowPort: 2055    # 0 turns that listener off
+  sflowPort: 6343
+  service:
+    type: LoadBalancer
 deviceService:
   type: LoadBalancer   # mTLS terminates in the pod: do not put an HTTP ingress in front
   port: 8443

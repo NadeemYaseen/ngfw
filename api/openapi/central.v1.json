@@ -37,6 +37,9 @@
       "name": "enrollment"
     },
     {
+      "name": "flows"
+    },
+    {
       "name": "iam"
     },
     {
@@ -3195,6 +3198,519 @@
         },
         "x-gencore-permission": "operator",
         "x-gencore-audited": true
+      }
+    },
+    "/api/v1/flow-collector": {
+      "get": {
+        "operationId": "flow_collector.status",
+        "summary": "Third-party flow collector state and the unknown exporters it dropped",
+        "tags": [
+          "flows"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowCollectorStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/flow-sources": {
+      "get": {
+        "operationId": "flow_sources.list",
+        "summary": "List third-party flow sources (routers, switches)",
+        "tags": [
+          "flows"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FlowSource"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "post": {
+        "operationId": "flow_sources.create",
+        "summary": "Register a flow source",
+        "tags": [
+          "flows"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlowSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowSource"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/flow-sources/{id}": {
+      "delete": {
+        "operationId": "flow_sources.delete",
+        "summary": "Remove a flow source (its stored flows age out)",
+        "tags": [
+          "flows"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      },
+      "get": {
+        "operationId": "flow_sources.get",
+        "summary": "Get a flow source",
+        "tags": [
+          "flows"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowSource"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "put": {
+        "operationId": "flow_sources.update",
+        "summary": "Replace a flow source's settings (SNMP is set separately)",
+        "tags": [
+          "flows"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlowSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowSource"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/flow-sources/{id}/snmp": {
+      "delete": {
+        "operationId": "flow_sources.snmp_delete",
+        "summary": "Stop SNMP polling and forget the polled names",
+        "tags": [
+          "flows"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      },
+      "put": {
+        "operationId": "flow_sources.snmp_set",
+        "summary": "Set SNMP polling of interface names (omit a secret to keep it)",
+        "tags": [
+          "flows"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SNMPRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowSource"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/flow-sources/{id}/snmp/poll": {
+      "post": {
+        "operationId": "flow_sources.snmp_poll",
+        "summary": "Poll the source's interface names now (asynchronous)",
+        "tags": [
+          "flows"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator"
+      }
+    },
+    "/api/v1/flow-sources/{id}/traffic": {
+      "get": {
+        "operationId": "flow_sources.traffic",
+        "summary": "A source's interface load and top conversations (estimated from sampled flows)",
+        "tags": [
+          "flows"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "maximum": 720,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Traffic"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
       }
     },
     "/api/v1/groups": {
@@ -7980,6 +8496,33 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "Conversation": {
+        "properties": {
+          "src_addr": {
+            "type": "string"
+          },
+          "dst_addr": {
+            "type": "string"
+          },
+          "proto": {
+            "type": "integer"
+          },
+          "dst_port": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "packets": {
+            "type": "integer"
+          },
+          "flows": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "CreatedEnrollToken": {
         "properties": {
           "id": {
@@ -8507,6 +9050,161 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "FlowCollectorListen": {
+        "properties": {
+          "netflow": {
+            "type": "string",
+            "description": "NetFlow v5/v9 and IPFIX (UDP)"
+          },
+          "sflow": {
+            "type": "string",
+            "description": "sFlow v5 (UDP)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "FlowCollectorStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "listen": {
+            "$ref": "#/components/schemas/FlowCollectorListen"
+          },
+          "snmp": {
+            "type": "boolean",
+            "description": "SNMP polling is available (Central has a secrets key)"
+          },
+          "unknown": {
+            "items": {
+              "$ref": "#/components/schemas/Unknown"
+            },
+            "type": "array"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/Stats",
+            "description": "Counters since Central started (enabled only)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "FlowSource": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Export addresses (1 to 16): flows from other addresses are dropped"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "sampling_rate": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "interfaces": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "snmp": {
+            "$ref": "#/components/schemas/SNMPSettings"
+          },
+          "snmp_interfaces": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SNMPInterface"
+            },
+            "type": "object"
+          },
+          "snmp_polled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "snmp_error": {
+            "type": "string"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_flow_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "last_sampling": {
+            "type": "integer",
+            "description": "The sampling rate last applied"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "FlowSourceRequest": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Export addresses (1 to 16)"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "sampling_rate": {
+            "type": "integer",
+            "description": "Override of the exported sampling rate (0: as exported; 1: unsampled)"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "interfaces": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "Interface names by ifIndex; they win over SNMP"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "addresses"
+        ]
+      },
       "Group": {
         "properties": {
           "id": {
@@ -8688,6 +9386,27 @@
       "IngestResult": {
         "properties": {
           "rows": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "InterfaceLoad": {
+        "properties": {
+          "if_index": {
+            "type": "integer"
+          },
+          "if_name": {
+            "type": "string"
+          },
+          "bytes_in": {
+            "type": "integer"
+          },
+          "bytes_out": {
+            "type": "integer"
+          },
+          "flows": {
             "type": "integer"
           }
         },
@@ -10019,6 +10738,128 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "SNMPInterface": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "mbps": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SNMPRequest": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "enum": [
+              "2c",
+              "3"
+            ]
+          },
+          "address": {
+            "type": "string",
+            "description": "Agent to poll (default: the first export address)"
+          },
+          "port": {
+            "type": "integer",
+            "description": "Default 161"
+          },
+          "community": {
+            "type": "string",
+            "description": "v2c; write-only"
+          },
+          "user": {
+            "type": "string",
+            "description": "v3 user (authPriv)"
+          },
+          "auth_proto": {
+            "type": "string",
+            "enum": [
+              "SHA",
+              "SHA256",
+              "SHA512"
+            ]
+          },
+          "auth_pass": {
+            "type": "string",
+            "description": "v3; write-only"
+          },
+          "priv_proto": {
+            "type": "string",
+            "enum": [
+              "AES",
+              "AES256"
+            ]
+          },
+          "priv_pass": {
+            "type": "string",
+            "description": "v3; write-only"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version"
+        ]
+      },
+      "SNMPSettings": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "enum": [
+              "2c",
+              "3"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          },
+          "auth_proto": {
+            "type": "string",
+            "enum": [
+              "SHA",
+              "SHA256",
+              "SHA512"
+            ]
+          },
+          "priv_proto": {
+            "type": "string",
+            "enum": [
+              "AES",
+              "AES256"
+            ]
+          },
+          "set": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "community_sealed": {
+            "type": "string"
+          },
+          "auth_sealed": {
+            "type": "string"
+          },
+          "priv_sealed": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "SSOProvider": {
         "properties": {
           "id": {
@@ -10140,6 +10981,26 @@
           },
           "current": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Stats": {
+        "properties": {
+          "packets": {
+            "type": "integer"
+          },
+          "records": {
+            "type": "integer",
+            "description": "Flow records queued for storage"
+          },
+          "dropped": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "description": "Packets or records dropped by reason: unknown_exporter, source_disabled, malformed, queue_full, store_error"
           }
         },
         "additionalProperties": false,
@@ -10380,6 +11241,54 @@
           "name",
           "role"
         ]
+      },
+      "Traffic": {
+        "properties": {
+          "hours": {
+            "type": "integer"
+          },
+          "interfaces": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceLoad"
+            },
+            "type": "array"
+          },
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/Conversation"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Unknown": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "packets": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "netflow",
+              "sflow"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "UpdateOffer": {
         "properties": {
