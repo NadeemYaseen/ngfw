@@ -86,6 +86,14 @@ func (s settings) same(o settings) bool {
 		s.probed == o.probed && slices.Equal(s.targets, o.targets)
 }
 
+// Reopener is a Prober that can tell it no longer works and must be opened again: its socket
+// is bound to an interface that was deleted and created anew (QA-05 chaos test on the lab,
+// 2026-12-24: after VPP was restarted, the WAN link stayed down for ever, every echo failing
+// with ENODEV on the old linux-cp interface).
+type Reopener interface {
+	Stale() bool
+}
+
 // Prober sends one round of probes: an echo to each target, answered within timeout or lost.
 type Prober interface {
 	// Round returns each target's round trip, or a negative duration for a lost probe.
@@ -302,14 +310,35 @@ func (m *Monitor) probe(ctx context.Context, name string, l *link) {
 		m.log.Warn("cannot probe a WAN link; its health is not checked", "link", name, "err", err)
 		return
 	}
-	defer func() { _ = p.Close() }()
+	defer func() {
+		if p != nil {
+			_ = p.Close()
+		}
+	}()
 	t := time.NewTicker(s.interval)
 	defer t.Stop()
 	timeout := min(s.interval, 2*time.Second)
 	for {
-		rtts := p.Round(ctx, s.targets, timeout)
+		var rtts []time.Duration
+		if p != nil {
+			rtts = p.Round(ctx, s.targets, timeout)
+		} else { // reopening failed: the round is lost
+			rtts = make([]time.Duration, len(s.targets))
+			for i := range rtts {
+				rtts[i] = -1
+			}
+		}
 		if ctx.Err() != nil {
 			return
+		}
+		if r, ok := p.(Reopener); p == nil || ok && r.Stale() {
+			if p != nil {
+				_ = p.Close()
+				m.log.Info("WAN link's interface was recreated; opening its prober again", "link", name)
+			}
+			if p, err = m.o.Prober(Link{Name: name, Dev: s.dev, Source: s.source, Gateway: s.gateway}); err != nil {
+				p = nil // tried again next round
+			}
 		}
 		r := round{sent: len(rtts), best: -1}
 		for _, d := range rtts {

@@ -177,3 +177,77 @@ func TestMonitor(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// staleProber never gets an answer and says its interface is gone, as the ICMP prober does
+// after a VPP restart recreated the linux-cp interface it was bound to (ENODEV).
+type staleProber struct{ closed *atomic.Int32 }
+
+func (staleProber) Round(_ context.Context, targets []netip.Addr, _ time.Duration) []time.Duration {
+	out := make([]time.Duration, len(targets))
+	for i := range out {
+		out[i] = -1
+	}
+	return out
+}
+func (s staleProber) Close() error { s.closed.Add(1); return nil }
+func (staleProber) Stale() bool    { return true }
+
+// TestMonitorReopensStaleProber reproduces the chaos test's VPP restart (2026-12-24): the WAN
+// link went down and stayed down, because its prober kept the socket bound to the deleted
+// interface. A stale prober is closed and opened again, and the link comes back up.
+func TestMonitorReopensStaleProber(t *testing.T) {
+	var answer atomic.Bool
+	var closed, opened atomic.Int32
+	answer.Store(true)
+	changes := make(chan Status, 10)
+	m := New(Options{
+		Links: func() []Link {
+			return []Link{{Name: "isp1", Dev: "wan", Source: netip.MustParseAddr("192.0.2.1"), Gateway: gw, Monitor: appconfig.WANMonitor{IntervalMS: 100, DownAfter: 2, UpAfter: 2}}}
+		},
+		Prober: func(Link) (Prober, error) {
+			if opened.Add(1) == 2 { // the first prober works; the second is opened on the old interface
+				return staleProber{&closed}, nil
+			}
+			return fakeProber{&answer, &closed}, nil
+		},
+		OnChange: func(s Status) { changes <- s },
+		Poll:     20 * time.Millisecond,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { m.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	time.Sleep(150 * time.Millisecond)
+	// The interface is recreated: from now on the first prober's answers stop, and the prober it
+	// is replaced with must be opened again.
+	answer.Store(false)
+	select {
+	case s := <-changes:
+		if s.Up {
+			t.Fatalf("change %+v, want down", s)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("link never went down")
+	}
+	// Swap the working prober for the stale one by restarting the link's probe loop.
+	m.mu.Lock()
+	l := m.links["isp1"]
+	m.mu.Unlock()
+	l.cancel()
+	<-l.done
+	m.mu.Lock()
+	l.s.dev = "" // forces Sync to start a new loop: it opens prober 2 (stale), then prober 3
+	m.mu.Unlock()
+	answer.Store(true)
+	select {
+	case s := <-changes:
+		if !s.Up {
+			t.Fatalf("change %+v, want up", s)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("link stayed down with a stale prober: opened %d closed %d", opened.Load(), closed.Load())
+	}
+	if opened.Load() < 3 {
+		t.Fatalf("opened %d probers, want the stale one reopened", opened.Load())
+	}
+}
