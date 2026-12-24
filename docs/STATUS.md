@@ -246,8 +246,16 @@ the rest need the lab appliance after the re-soak.
   `pkg/rulefeed` reader; the rulesets class is versioned per file too); custom rules are
   `security.custom_rules` (validated per line, installed as written after the feeds, failures
   counted and logged), with a UI card and *Add from file*. Web tests 183.
+- **SEC-03 done (ADR-0095):** data-plane libFuzzer targets in `dataplane/fuzz`
+  (`run.sh [seconds]`, container with clang/ASan/UBSan and the pinned nDPI instrumented):
+  `fuzz_url_lookup` (against a reference), `fuzz_url_db`, `fuzz_gdpi_ndpi` (gdpi's admission,
+  nDPI 5.0, URL lookup of the flow name). gdpi now uses the same VPP-free headers
+  (`urldb.h`, `pkt.h`); the plugins build without warnings, and 9 live gdpi tests pass on the
+  new build (dev VPP plugin override updated). Weekly `fuzz` job: a `dataplane` job, 15 min per
+  target. Found: nDPI frees the wrong union member when one flow struct gets several flows'
+  packets; gdpi never does that (recorded in the ADR, to report upstream).
 - **Next:** DPI-09 lab check with real sites; then the roadmap (DP-16 lab check, QA-02, UI-10,
-  IDS-03, SEC-03, CEN-03..06).
+  IDS-03, CEN-03..06).
 
 ### 2026-12-24 — DPI-09 stage 2: web categories blocked by the DNS resolver (Claude)
 

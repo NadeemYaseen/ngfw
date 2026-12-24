@@ -21,70 +21,14 @@
 
 #include <gdpi/gdpi.h>
 
-#define GDPI_URL_MAGIC	    "GURLCAT1"
-#define GDPI_URL_HEADER	    (24 + GDPI_URL_MAX_CATS * GDPI_URL_NAME_LEN)
-#define GDPI_URL_MAX_ENTRIES (20 << 20)
-
-static_always_inline u64
-gdpi_fnv1a (const char *s, u32 n)
-{
-  u64 h = 14695981039346656037ULL;
-  for (u32 i = 0; i < n; i++)
-    {
-      h ^= (u8) s[i];
-      h *= 1099511628211ULL;
-    }
-  return h;
-}
-
-static_always_inline u64
-gdpi_url_find (gdpi_url_db_t *db, u64 h)
-{
-  u64 lo = 0, hi = db->n_entries;
-  while (lo < hi)
-    {
-      u64 mid = (lo + hi) >> 1;
-      u64 k = db->entries[mid].hash;
-      if (k == h)
-	return db->entries[mid].mask;
-      if (k < h)
-	lo = mid + 1;
-      else
-	hi = mid;
-    }
-  return 0;
-}
-
-/* Worker context: the category mask of a host name ("www.example.com:443" checks
- * www.example.com and example.com). */
+/* Worker context: the category mask of a host name (urldb.h). */
 u64
 gdpi_url_lookup (gdpi_main_t *gm, const char *host)
 {
   gdpi_url_db_t *db = gm->url_db;
   if (!db || !host)
     return 0;
-  char name[256];
-  u32 n = 0;
-  for (; host[n] && host[n] != ':' && n < sizeof (name) - 1; n++)
-    {
-      char c = host[n];
-      name[n] = (c >= 'A' && c <= 'Z') ? c + 32 : c;
-    }
-  if (host[n] && host[n] != ':')
-    return 0; /* longer than a host name */
-  while (n && name[n - 1] == '.')
-    n--;
-  u64 m = 0;
-  char *s = name, *end = name + n;
-  for (;;)
-    {
-      char *dot = memchr (s, '.', end - s);
-      if (!dot)
-	break;
-      m |= gdpi_url_find (db, gdpi_fnv1a (s, end - s));
-      s = dot + 1;
-    }
-  return m;
+  return gdpi_url_lookup_entries (db->entries, db->n_entries, host);
 }
 
 static void
@@ -161,12 +105,10 @@ gdpi_url_db_load (gdpi_main_t *gm, const char *path, u64 id, clib_error_t **err)
       u8 *b = map;
       u32 n_cats;
       u64 n;
-      clib_memcpy (&n_cats, b + 8, 4);
-      clib_memcpy (&n, b + 16, 8);
-      if (memcmp (b, GDPI_URL_MAGIC, 8) || n_cats > GDPI_URL_MAX_CATS || n > GDPI_URL_MAX_ENTRIES ||
-	  (u64) st.st_size != GDPI_URL_HEADER + n * sizeof (gdpi_url_entry_t))
+      const char *bad = gdpi_url_db_check (b, st.st_size, &n_cats, &n);
+      if (bad)
 	{
-	  *err = clib_error_return (0, "%s: bad URL category database header or size", path);
+	  *err = clib_error_return (0, "%s: %s", path, bad);
 	  gdpi_url_db_free (db);
 	  return -1;
 	}
@@ -174,17 +116,7 @@ gdpi_url_db_load (gdpi_main_t *gm, const char *path, u64 id, clib_error_t **err)
       db->n_entries = n;
       db->entries = (gdpi_url_entry_t *) (b + GDPI_URL_HEADER);
       for (u32 i = 0; i < n_cats; i++)
-	{
-	  clib_memcpy (db->names[i], b + 24 + i * GDPI_URL_NAME_LEN, GDPI_URL_NAME_LEN);
-	  db->names[i][GDPI_URL_NAME_LEN - 1] = 0;
-	}
-      for (u64 i = 1; i < n; i++)
-	if (db->entries[i].hash <= db->entries[i - 1].hash)
-	  {
-	    *err = clib_error_return (0, "%s: entries not sorted", path);
-	    gdpi_url_db_free (db);
-	    return -1;
-	  }
+	gdpi_url_db_name (b, i, db->names[i]);
       db->path = format (0, "%s", path);
       db->id = id;
       db->loaded_at = unix_time_now ();

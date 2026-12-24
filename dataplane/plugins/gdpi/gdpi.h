@@ -22,6 +22,8 @@
 #include <ndpi/ndpi_api.h>
 
 #include <gdpi/capture.h>
+#include <gdpi/urldb.h>
+#include <gdpi/pkt.h>
 
 #define GDPI_DEFAULT_MAX_PACKETS     32
 #define GDPI_DEFAULT_IDLE_TIMEOUT    120.0
@@ -270,15 +272,7 @@ typedef struct
   gdpi_app_rule_t apps; /* bypass flows classified as these; in_use 0 = none */
 } gdpi_ips_bypass_t;
 
-/* URL categories (ADR-0089): a mapped database file, layout in pkg/urlcat. */
-#define GDPI_URL_MAX_CATS 64
-#define GDPI_URL_NAME_LEN 32
-
-typedef struct
-{
-  u64 hash; /* FNV-1a 64 of the domain */
-  u64 mask; /* its categories */
-} gdpi_url_entry_t;
+/* URL categories (ADR-0089): a mapped database file, layout and checks in urldb.h. */
 
 typedef struct
 {

@@ -168,28 +168,11 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
       ip4_header_t *ip = (ip4_header_t *) ((u8 *) vlib_buffer_get_current (b0) + l3);
       i32 avail = (i32) b0->current_length - (i32) l3;
 
-      if (PREDICT_FALSE (avail < (i32) sizeof (ip4_header_t) ||
-			 (ip->ip_version_and_header_length & 0xf0) != 0x40 ||
-			 ip4_get_fragment_offset (ip) != 0 ||
-			 (ip->protocol != IP_PROTOCOL_TCP && ip->protocol != IP_PROTOCOL_UDP &&
-			  ip->protocol != IP_PROTOCOL_ICMP)))
+      u16 sport, dport;
+      if (PREDICT_FALSE (!gdpi_ip4_admit ((const u8 *) ip, avail, &sport, &dport)))
 	{
 	  other++;
 	  goto next;
-	}
-
-      u16 sport = 0, dport = 0;
-      u32 ihl = ip4_header_bytes (ip);
-      if (ip->protocol != IP_PROTOCOL_ICMP)
-	{
-	  if (avail < (i32) (ihl + 4))
-	    {
-	      other++;
-	      goto next;
-	    }
-	  udp_header_t *l4 = (udp_header_t *) ((u8 *) ip + ihl); /* ports at the same offset */
-	  sport = l4->src_port;
-	  dport = l4->dst_port;
 	}
 
       clib_bihash_kv_16_8_t kv;
@@ -270,7 +253,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
       if (!f->done)
 	{
 	  /* nDPI reads only this buffer: a chained jumbo frame is cut at the first segment. */
-	  u16 plen = clib_min (len, (u16) avail);
+	  u16 plen = gdpi_ndpi_len ((const u8 *) ip, avail);
 	  ndpi_protocol p = ndpi_detection_process_packet (pt->ndpi, f->nf, (const u8 *) ip, plen,
 							   now_ms, NULL);
 	  inspected++;

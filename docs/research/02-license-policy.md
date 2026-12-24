@@ -34,6 +34,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | vpp-ndpi (reference code) | git (2026) | Apache-2.0 | code may be borrowed with NOTICE attribution | approved as reference |
 | sfw (justindthomas) | git | LGPL-3.0 OR GPL-3.0 | **reference only**, no code copy | reference only |
 | TRex | latest | Apache-2.0 | lab traffic generator (not shipped) | approved |
+| clang, LLVM (libFuzzer, AddressSanitizer, UBSan runtimes; Debian `clang`, `llvm`, `libclang-rt-dev`) | Debian 13 (LLVM 19) | Apache-2.0 WITH LLVM-exception | test tooling only: the data-plane fuzz targets (`dataplane/fuzz`, SEC-03) build in a container; never shipped | approved (not shipped) |
 
 ### Security engines (separate processes)
 

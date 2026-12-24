@@ -15,6 +15,7 @@ sbom.cdx.json
 
 # data plane build output (.deb packages)
 dataplane/out/
+dataplane/fuzz/out/
 engines/out/
 docs/guide/admin-guide.html
 docs/guide/admin-guide.pdf

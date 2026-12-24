@@ -1,12 +1,15 @@
 name: fuzz
-# SEC-03: every Go fuzz target, 5 minutes each, weekly (nightly would use most of the free
-# Actions minutes of a private repository). A failure uploads the crashing inputs;
-# commit them under <pkg>/testdata/fuzz/ with the fix so they run as seeds in every `go test`.
+# SEC-03: every Go fuzz target, 5 minutes each, and the data-plane libFuzzer targets
+# (dataplane/fuzz: gdpi's URL category code and the pinned nDPI as gdpi drives it), 15 minutes
+# each, weekly (nightly would use most of the free Actions minutes of a private repository).
+# A failure uploads the crashing inputs; commit Go ones under <pkg>/testdata/fuzz/ with the fix
+# so they run as seeds in every `go test`, and C ones to dataplane/fuzz/seeds.py's corpus.
 on:
   schedule: [{ cron: "0 2 * * 6" }] # Saturdays 02:00 UTC
   workflow_dispatch:
     inputs:
-      fuzztime: { description: "time per target", default: "5m" }
+      fuzztime: { description: "time per Go target", default: "5m" }
+      dpseconds: { description: "seconds per data-plane target", default: "900" }
 permissions:
   contents: read
 jobs:
@@ -30,4 +33,27 @@ jobs:
         with:
           name: fuzz-crashers
           path: "**/testdata/fuzz/**"
+          retention-days: 30
+  dataplane:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75 # 3 targets × 15 min, plus building nDPI with the sanitizers
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore data-plane corpus
+        uses: actions/cache@v4
+        with:
+          path: dataplane/fuzz/out
+          key: dp-fuzz-corpus-${{ github.run_id }}
+          restore-keys: dp-fuzz-corpus-
+      - run: dataplane/fuzz/run.sh "${{ inputs.dpseconds || '900' }}"
+      - name: Upload crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dp-fuzz-crashers
+          path: |
+            dataplane/fuzz/out/*/crash-*
+            dataplane/fuzz/out/*/leak-*
+            dataplane/fuzz/out/*/timeout-*
+            dataplane/fuzz/out/*/fuzz.log
           retention-days: 30
