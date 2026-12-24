@@ -55,6 +55,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/fqdn"
 	"github.com/gencore/ngfw/agent/internal/hastate"
+	"github.com/gencore/ngfw/agent/internal/hasync"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/hostident"
 	"github.com/gencore/ngfw/agent/internal/hostroute"
@@ -65,6 +66,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/macmap"
+	"github.com/gencore/ngfw/agent/internal/netns"
 	"github.com/gencore/ngfw/agent/internal/notify"
 	"github.com/gencore/ngfw/agent/internal/openvpn"
 	"github.com/gencore/ngfw/agent/internal/osslot"
@@ -284,11 +286,26 @@ func run(args []string, stdout, stderr *os.File) int {
 		Dir:     filepath.Join(cfg.DataDir, "config"),
 		Logger:  log,
 		Applier: applier,
-		OnEvent: func(ev configstore.Event) { bus.Publish(string(ev.Kind), ev) },
+		OnEvent: func(ev configstore.Event) {
+			bus.Publish(string(ev.Kind), ev)
+			if n := haSync.Load(); n != nil {
+				n.Kick() // the primary pushes the shared sections after each change (ADR-0122 §4)
+			}
+		},
 	})
 	if err != nil {
 		log.Error("cannot open configuration store", "err", err)
 		return exitStartup
+	}
+	if dpLink != nil {
+		n, err := haSyncNode(cfg, log, store, dpLink.netns)
+		if err != nil {
+			log.Error("HA configuration sync unavailable", "err", err)
+		} else {
+			haSync.Store(n)
+			dpLink.sync = n
+			go n.Run(ctx)
+		}
 	}
 	// Alert-driven blocking in the data plane (IDS-12, ADR-0054).
 	var blocker *alertblock.Blocker
@@ -634,7 +651,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() hastate.Status, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() api.HAStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -1109,6 +1126,7 @@ type dataplaneLink struct {
 	r       *vpprender.Renderer
 	wan     *wanmon.Monitor
 	ha      *hastate.Monitor
+	sync    *hasync.Node
 	ipsec   *ipsec.Service
 	feeds   *threatfeed.Manager
 	urlcats *urlcat.Manager
@@ -1543,12 +1561,68 @@ func haMonitor(log *slog.Logger, bus *events.Bus, current *atomic.Pointer[vppren
 	})
 }
 
-// haFor reports the HA state (ADR-0122).
-func haFor(dp *dataplaneLink) func() hastate.Status {
+// haSync is the configuration sync of an HA pair; the store's event hook kicks it.
+var haSync atomic.Pointer[hasync.Node]
+
+// haSyncNode builds the configuration sync (ADR-0122 §4): it listens and dials in the
+// data-plane namespace, where the sync link is.
+func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, ns string) (*hasync.Node, error) {
+	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	if err != nil {
+		return nil, err
+	}
+	id, err := deviceid.Load(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	return hasync.New(hasync.Options{Logger: log, DeviceID: id, StateFile: filepath.Join(cfg.DataDir, "ha-sync.json"),
+		Running: func() (*appconfig.Config, uint64) {
+			doc, v := store.Running()
+			return doc, v.N
+		},
+		Commit: func(ctx context.Context, doc *appconfig.Config, message string) (uint64, error) {
+			v, err := store.CommitDocument(ctx, doc, configstore.CommitOptions{Author: "ha-peer", Source: "ha-sync", Message: message})
+			return v.N, err
+		},
+		Secret: sec.Resolve,
+		SetSecret: func(ref, value string) error {
+			return sec.Set(strings.TrimPrefix(ref, secrets.Scheme), value)
+		},
+		Listen: func(addr string) (net.Listener, error) {
+			var l net.Listener
+			err := netns.Do(ns, func() error {
+				var err error
+				l, err = net.Listen("tcp", addr)
+				return err
+			})
+			return l, err
+		},
+		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			var c net.Conn
+			err := netns.Do(ns, func() error {
+				var d net.Dialer
+				var err error
+				c, err = d.DialContext(ctx, network, addr)
+				return err
+			})
+			return c, err
+		},
+	}), nil
+}
+
+// haFor reports the HA state and the configuration sync (ADR-0122).
+func haFor(dp *dataplaneLink) func() api.HAStatus {
 	if dp == nil {
 		return nil
 	}
-	return dp.ha.Status
+	return func() api.HAStatus {
+		out := api.HAStatus{Status: dp.ha.Status()}
+		if dp.sync != nil && out.Mode != hastate.Standalone {
+			st := dp.sync.Status()
+			out.Sync = &st
+		}
+		return out
+	}
 }
 
 // wanMonitor probes the multi-WAN links the renderer last applied (ADR-0073 §2). A link going
@@ -1838,7 +1912,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 			// First: a service that is added is reachable when it starts, one that is removed is
 			// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
 			// listed here; one that is not is unreachable.
-			render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}, render.Portal{}, ovpn}, IPFIXInterface: vpprender.ExportHostIf},
+			render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}, render.Portal{}, ovpn, render.HASync{}}, IPFIXInterface: vpprender.ExportHostIf},
 			// The host's own services (ADR-0070).
 			render.MgmtFilter{Off: cfg.API.HostFilter == "off", APIPort: apiPort, SSHPorts: sshPorts},
 			frr,

@@ -181,3 +181,45 @@ The services part of §3 was built with one change: DHCP leases are synced.
   lease sync now and configuration sync (§4) next.
 - **Not done yet:** encryption of the lease-sync traffic (Kea supports TLS; the plain HTTP is
   meant for a dedicated sync link, as pfsync is), and §4 configuration sync.
+
+## Addendum 2026-12-24 (2): configuration sync, as built
+
+§4 was built with these changes (`agent/internal/hasync`):
+
+- **The link:** the sync runs on its own listener on the sync link (port 8007, in the
+  data-plane namespace, on the node's address in `peer_addr`'s subnet), not on the agent API.
+  The agent API listens on the management network, but `peer_addr` is on a data-plane link.
+  The data-plane filter admits the peer only, on that interface.
+- **Authentication and encryption:** messages are sealed with AES-256-GCM. The key is derived
+  from `pair_key` with HKDF-SHA256. This replaces HTTPS with a pinned peer certificate, so one
+  shared secret is the only thing to set when a pair is joined.
+  - The direction (push or ack) and the time are authenticated, and a message more than five
+    minutes from the receiver's clock is refused.
+  - A secondary refuses a push older than the last one it applied from the same primary
+    (sequence = the primary's running version, kept across restarts in `ha-sync.json`).
+  - The plain HTTP under the seal carries nothing readable.
+- **Secrets:** the push carries the values of the `secret://` references used by the shared
+  sections, for example a WireGuard key that both nodes need for the same tunnel. The
+  secondary stores them before it commits. The pair key itself is each node's own.
+- **Sections:**
+  - **shared:**
+    - policy, vpn, security, identity;
+    - telemetry flows, retention and reports;
+    - network dns, dhcp, routing, static_routes, vrfs, router_advertisements, multi_wan,
+      shapers and pppoe_server;
+    - ha mode and vrrp.
+  - **per node:**
+    - everything else (system, interfaces, VLANs, bonds, bridges, PPPoE sessions, LLDP,
+      the Central link, and ha role, peer_addr and pair_key);
+    - the BGP and OSPF router IDs inside routing.
+- **On the secondary:** the merged document is validated, then committed with source
+  `ha-sync`. A merge that is not valid there is refused, and the reason is reported to the
+  primary. A push that changes nothing is acknowledged without a commit.
+- **Status:** `GET /api/v1/ha` adds `sync`:
+  - on the primary: the last push, whether the peer is in sync, and the peer's version;
+  - on the secondary: the last push applied.
+- **Tests:** `TestPair` runs two nodes over loopback. It covers:
+  - the first sync, a repeat push without a commit, and a rotated secret alone;
+  - an invalid merge refused and reported;
+  - replay, a different pair key, and two primaries, all refused.
+- **Lab check left:** two appliances over a real sync link (QA-05).

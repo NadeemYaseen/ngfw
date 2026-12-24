@@ -1579,7 +1579,8 @@
             "api",
             "central",
             "cli",
-            "system"
+            "system",
+            "ha-sync"
           ],
           "description": "Channel the document came from"
         },

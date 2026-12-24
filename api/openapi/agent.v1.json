@@ -3996,7 +3996,7 @@
       "get": {
         "operationId": "ha.status",
         "summary": "This node's part in an HA pair: active, standby or partial, and each virtual router",
-        "description": "Read from the data plane every second (ADR-0122). active: this node holds every virtual address; standby: none; partial: some (a tracked interface down on each node); unknown: the data plane could not be read or has no virtual routers. A change of state is also an ha.state event.",
+        "description": "Read from the data plane every second (ADR-0122). active: this node holds every virtual address; standby: none; partial: some (a tracked interface down on each node); unknown: the data plane could not be read or has no virtual routers. A change of state is also an ha.state event. sync is the configuration sync: on the primary the last push and whether the secondary is in sync, on the secondary the last push applied.",
         "tags": [
           "network"
         ],
@@ -4005,7 +4005,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HastateStatus"
+                  "$ref": "#/components/schemas/HAStatus"
                 }
               }
             },
@@ -9918,32 +9918,7 @@
         "additionalProperties": false,
         "type": "object"
       },
-      "HardwareInfo": {
-        "properties": {
-          "inventory": {
-            "$ref": "#/components/schemas/Inventory"
-          },
-          "auto_tier": {
-            "type": "string"
-          },
-          "tier": {
-            "type": "string"
-          },
-          "override": {
-            "type": "string",
-            "description": "system.hw_profile_override of the running configuration"
-          },
-          "plan": {
-            "$ref": "#/components/schemas/Plan"
-          },
-          "plan_error": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object"
-      },
-      "HastateStatus": {
+      "HAStatus": {
         "properties": {
           "mode": {
             "type": "string",
@@ -9981,6 +9956,70 @@
               "$ref": "#/components/schemas/Group"
             },
             "type": "array"
+          },
+          "error": {
+            "type": "string"
+          },
+          "sync": {
+            "$ref": "#/components/schemas/HasyncStatus"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "HardwareInfo": {
+        "properties": {
+          "inventory": {
+            "$ref": "#/components/schemas/Inventory"
+          },
+          "auto_tier": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "override": {
+            "type": "string",
+            "description": "system.hw_profile_override of the running configuration"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan"
+          },
+          "plan_error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "HasyncStatus": {
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "listening": {
+            "type": "string"
+          },
+          "last_push": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_ack": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "in_sync": {
+            "type": "boolean"
+          },
+          "peer_version": {
+            "type": "integer"
+          },
+          "last_received": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_applied_version": {
+            "type": "integer"
           },
           "error": {
             "type": "string"
@@ -11318,7 +11357,8 @@
               "api",
               "central",
               "cli",
-              "system"
+              "system",
+              "ha-sync"
             ],
             "description": "Channel the document came from"
           },

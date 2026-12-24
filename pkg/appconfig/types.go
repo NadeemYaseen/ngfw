@@ -151,7 +151,7 @@ type RADIUSClient struct {
 // Metadata records who produced this document and why. The store fills CreatedAt on commit.
 type Metadata struct {
 	Author    string    `json:"author,omitempty" jsonschema:"description=User or system that produced the document"`
-	Source    string    `json:"source,omitempty" jsonschema:"enum=ui,enum=api,enum=central,enum=cli,enum=system,description=Channel the document came from"`
+	Source    string    `json:"source,omitempty" jsonschema:"enum=ui,enum=api,enum=central,enum=cli,enum=system,enum=ha-sync,description=Channel the document came from"`
 	Message   string    `json:"message,omitempty" jsonschema:"maxLength=512,description=Commit message"`
 	CreatedAt time.Time `json:"created_at,omitzero"`
 }
@@ -1270,6 +1270,9 @@ const (
 	HAPrimary   = "primary"
 	HASecondary = "secondary"
 )
+
+// HASyncPort is the configuration sync listener on the sync link (ADR-0122 §4).
+const HASyncPort = 8007
 
 // VRRPGroup is one virtual router (VRRPv3, RFC 5798): virtual addresses the active node owns.
 type VRRPGroup struct {

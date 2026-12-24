@@ -128,3 +128,16 @@ func TestKeaHA(t *testing.T) {
 		t.Fatal("HA hook standalone")
 	}
 }
+
+// TestHASyncExposure: the configuration sync listener admits the peer only, on the sync link.
+func TestHASyncExposure(t *testing.T) {
+	cfg := haExample(t)
+	ex := HASync{}.Exposures(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	if len(ex) != 1 || ex[0].Proto != ProtoTCP || ex[0].Ports[0] != appconfig.HASyncPort || ex[0].Interfaces[0] != "bond0.20" || ex[0].Sources[0].String() != "10.20.20.2/32" {
+		t.Fatalf("exposures %+v", ex)
+	}
+	cfg.HA = appconfig.HA{}
+	if ex := (HASync{}).Exposures(&Context{Config: cfg, Net: NewNetInfo(cfg)}); len(ex) != 0 {
+		t.Fatalf("standalone %+v", ex)
+	}
+}

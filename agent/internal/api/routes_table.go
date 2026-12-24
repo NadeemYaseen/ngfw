@@ -8,7 +8,6 @@ import (
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
-	"github.com/gencore/ngfw/agent/internal/hastate"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/agent/internal/retention"
@@ -427,8 +426,8 @@ func (s *Server) routeTable() []Route {
 			Response:    WANLinksStatus{}, Handler: s.handleWANLinks},
 		{Method: http.MethodGet, Path: "/api/v1/ha", OperationID: "ha.status", Tag: "network", Permission: PermConfigRead,
 			Summary:     "This node's part in an HA pair: active, standby or partial, and each virtual router",
-			Description: "Read from the data plane every second (ADR-0122). active: this node holds every virtual address; standby: none; partial: some (a tracked interface down on each node); unknown: the data plane could not be read or has no virtual routers. A change of state is also an ha.state event.",
-			Response:    hastate.Status{}, Handler: s.handleHA},
+			Description: "Read from the data plane every second (ADR-0122). active: this node holds every virtual address; standby: none; partial: some (a tracked interface down on each node); unknown: the data plane could not be read or has no virtual routers. A change of state is also an ha.state event. sync is the configuration sync: on the primary the last push and whether the secondary is in sync, on the secondary the last push applied.",
+			Response:    HAStatus{}, Handler: s.handleHA},
 		{Method: http.MethodGet, Path: "/api/v1/network/lldp", OperationID: "network.lldp", Tag: "network", Permission: PermConfigRead,
 			Summary:     "LLDP neighbours: the switches and devices announcing themselves on the appliance's LLDP ports",
 			Description: "One entry per port of network.lldp that has heard a neighbour (ADR-0076); a neighbour stays listed for its TTL after its last announcement.",

@@ -86,7 +86,17 @@ func keaHAHook(c *Context, hookDir string, port int) (map[string]any, error) {
 	}, nil
 }
 
-// keaHAExposure lets the peer reach a Kea HA listener (ADR-0068: only declared exposures).
+// HASync is the exposure of the configuration sync listener (ADR-0122 §4): the peer only, on
+// the sync link.
+type HASync struct{}
+
+// Exposures implements Exposer.
+func (HASync) Exposures(c *Context) []Exposure {
+	return keaHAExposure(c, "ha-sync", appconfig.HASyncPort)
+}
+
+// keaHAExposure lets the peer reach a listener of the pair on the sync link (ADR-0068: only
+// declared exposures).
 func keaHAExposure(c *Context, service string, port int) []Exposure {
 	if c.Config.HA.Mode != "active-passive" {
 		return nil

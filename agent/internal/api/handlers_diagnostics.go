@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/hastate"
+	"github.com/gencore/ngfw/agent/internal/hasync"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/radius"
@@ -198,6 +200,12 @@ func (s *Server) handleWANLinks(_ http.ResponseWriter, _ *http.Request, _ *Princ
 		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data plane is not managed by this agent")
 	}
 	return s.opts.WANLinks(), nil
+}
+
+// HAStatus is this node's part in an HA pair and the configuration sync (ADR-0122).
+type HAStatus struct {
+	hastate.Status
+	Sync *hasync.Status `json:"sync,omitempty"`
 }
 
 func (s *Server) handleHA(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {

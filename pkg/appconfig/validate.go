@@ -445,7 +445,7 @@ func (v *validator) header() {
 	}
 	if s := v.c.Metadata.Source; s != "" {
 		switch s {
-		case "ui", "api", "central", "cli", "system":
+		case "ui", "api", "central", "cli", "system", "ha-sync":
 		default:
 			v.err(ptr("metadata", "source"), "doc.source", "unknown source %q", s)
 		}
