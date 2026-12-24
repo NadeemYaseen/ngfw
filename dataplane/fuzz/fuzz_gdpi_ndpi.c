@@ -54,8 +54,11 @@ LLVMFuzzerTestOneInput (const uint8_t *data, size_t size)
       uint16_t sport, dport;
       uint8_t proto;
       int is6 = n > 0 && (pkt[0] >> 4) == 6;
-      int ok = is6 ? gdpi_ip6_admit (pkt, (int32_t) n, &proto, &sport, &dport) :
-		     gdpi_ip4_admit (pkt, (int32_t) n, &sport, &dport);
+      int32_t l4 = 0;
+      int ok = is6 ? gdpi_ip6_admit (pkt, (int32_t) n, &proto, &sport, &dport, &l4) :
+		     gdpi_ip4_admit (pkt, (int32_t) n, &sport, &dport, &l4);
+      if (ok)
+	(void) gdpi_tcp_flags (pkt, (int32_t) n, l4); /* reads inside the packet only */
       if (ok)
 	{
 	  /* Key: family, source, destination (4 or 16 bytes each), ports, protocol. */

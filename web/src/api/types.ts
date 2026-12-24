@@ -431,6 +431,8 @@ export interface AnalyticsSession {
   start: number
   end: number
   closed: number
+  /** fin, rst, policy or idle from the data plane (ADR-0101); timeout when none was reported. */
+  close_reason: string
   in_zone: string
   out_zone: string
   proto: number

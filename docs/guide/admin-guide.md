@@ -1621,6 +1621,10 @@ Traffic of addresses where nobody is logged in has no user and is not listed her
 - the application, the zones;
 - the verdict (allow, or deny when an application rule blocked it);
 - an alert marker, and the bytes in each direction;
+- whether it is still **open**, or how it ended: **closed** (both sides closed it), **reset**,
+  **blocked** (application control), **idle** (no traffic for 2 minutes), or **ended** (no
+  traffic for 5 minutes, when the data plane did not report the end). A closed connection
+  shows up within about 15 seconds;
 - the firewall **rule** that allowed it;
 - the **user** logged in at the client when it started.
 

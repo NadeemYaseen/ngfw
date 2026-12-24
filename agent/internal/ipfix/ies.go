@@ -20,6 +20,11 @@ const (
 	ieSourceIPv6         uint16 = 27
 	ieDestinationIPv6    uint16 = 28
 	ieFlowDirection      uint16 = 61
+	ieFlowEndReason      uint16 = 136
+	ieInitiatorOctets    uint16 = 231
+	ieResponderOctets    uint16 = 232
+	ieInitiatorPackets   uint16 = 298
+	ieResponderPackets   uint16 = 299
 	ieFlowStartMillis    uint16 = 152
 	ieFlowEndMillis      uint16 = 153
 	ieFlowStartNanos     uint16 = 156

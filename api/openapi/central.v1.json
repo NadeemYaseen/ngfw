@@ -5805,6 +5805,7 @@
                 "flows",
                 "http_events",
                 "ids_alerts",
+                "session_ends",
                 "tls_events"
               ],
               "type": "string"

@@ -29,6 +29,15 @@
 
 #define GDPI_DEFAULT_MAX_PACKETS     32
 #define GDPI_DEFAULT_IDLE_TIMEOUT    120.0
+/* A TCP flow closed by FINs both ways or a RST expires after this (late ACKs, retransmitted
+ * FINs still find it), and its end record names the reason (ADR-0101). */
+#define GDPI_TCP_END_TIMEOUT 10.0
+#define GDPI_TCP_FIN0	     1 /* FIN from the initiator */
+#define GDPI_TCP_FIN1	     2 /* FIN from the responder */
+#define GDPI_TCP_RST	     4
+/* IPFIX flowEndReason (IANA IE 136) of gdpi's end records. */
+#define GDPI_END_IDLE	   1 /* idle timeout */
+#define GDPI_END_DETECTED  3 /* end of flow detected: TCP FIN both ways or RST */
 #define GDPI_DEFAULT_FLOWS_PER_THREAD (64 << 10)
 /* Live per-client counters (ADR-0064 §2). */
 #define GDPI_DEFAULT_CLIENTS_PER_THREAD (16 << 10)
@@ -98,6 +107,7 @@ typedef struct
   u8 is_ip6;
   u8 done;    /* classification finished (nDPI done, or gave up) */
   u8 gave_up; /* finished by the packet limit rather than by nDPI */
+  u8 tcp_end; /* GDPI_TCP_*: the FINs and RST seen; a closed TCP flow expires early (ADR-0101) */
   u8 in_use;
   u16 master; /* nDPI master protocol, e.g. TLS */
   u16 app;    /* nDPI application protocol, e.g. YouTube */
@@ -520,7 +530,9 @@ int gdpi_enable_disable (gdpi_main_t *gm, u32 sw_if_index, int enable, clib_erro
 clib_error_t *gdpi_api_hookup (vlib_main_t *vm);
 void gdpi_export_update (gdpi_main_t *gm);
 void gdpi_export_flow (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f);
+void gdpi_export_end (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f, u8 reason);
 void gdpi_export_flush (vlib_main_t *vm);
+void gdpi_flow_giveup (gdpi_per_thread_t *pt, gdpi_flow_t *f);
 int gdpi_ips_bypass_set (gdpi_main_t *gm, u32 profile, u64 bytes, const char *apps,
 			 clib_error_t **err);
 int gdpi_app_rule_matches (gdpi_app_rule_t *r, gdpi_flow_t *f);

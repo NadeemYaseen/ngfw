@@ -14,7 +14,7 @@
 /* Whether gdpi tracks an IPv4 packet of avail bytes at ip: a first fragment (or none) of TCP,
  * UDP or ICMP, with the ports inside avail. Sets the ports (network order; 0 for ICMP). */
 static inline int
-gdpi_ip4_admit (const uint8_t *ip, int32_t avail, uint16_t *sport, uint16_t *dport)
+gdpi_ip4_admit (const uint8_t *ip, int32_t avail, uint16_t *sport, uint16_t *dport, int32_t *l4)
 {
   if (avail < 20 || (ip[0] & 0xf0) != 0x40)
     return 0;
@@ -24,9 +24,10 @@ gdpi_ip4_admit (const uint8_t *ip, int32_t avail, uint16_t *sport, uint16_t *dpo
   if (proto != 6 && proto != 17 && proto != 1)
     return 0;
   *sport = *dport = 0;
+  int32_t ihl = (ip[0] & 0x0f) * 4;
+  *l4 = ihl;
   if (proto == 1)
     return 1;
-  int32_t ihl = (ip[0] & 0x0f) * 4;
   if (avail < ihl + 4)
     return 0;
   memcpy (sport, ip + ihl, 2); /* TCP and UDP: the ports at the same offset */
@@ -39,10 +40,11 @@ gdpi_ip4_admit (const uint8_t *ip, int32_t avail, uint16_t *sport, uint16_t *dpo
 /* Whether gdpi tracks an IPv6 packet of avail bytes at ip: TCP, UDP or ICMPv6 after at most
  * GDPI_IP6_MAX_EXT_HEADERS extension headers (hop-by-hop, routing, destination options, a
  * first fragment), all inside avail. Sets the transport protocol and the ports (network order;
- * 0 for ICMPv6). A later fragment, ESP, a longer chain or one cut short is not tracked. */
+ * 0 for ICMPv6) and the offset of the transport header. A later fragment, ESP, a longer chain
+ * or one cut short is not tracked. */
 static inline int
 gdpi_ip6_admit (const uint8_t *ip, int32_t avail, uint8_t *proto, uint16_t *sport,
-		uint16_t *dport)
+		uint16_t *dport, int32_t *l4)
 {
   if (avail < 40 || (ip[0] & 0xf0) != 0x60)
     return 0;
@@ -69,6 +71,7 @@ gdpi_ip6_admit (const uint8_t *ip, int32_t avail, uint8_t *proto, uint16_t *spor
     }
   *proto = next;
   *sport = *dport = 0;
+  *l4 = off;
   if (next == 58)
     return avail >= off + 4; /* type, code, checksum */
   if (avail < off + 4)
@@ -76,6 +79,14 @@ gdpi_ip6_admit (const uint8_t *ip, int32_t avail, uint8_t *proto, uint16_t *spor
   memcpy (sport, ip + off, 2); /* TCP and UDP: the ports at the same offset */
   memcpy (dport, ip + off + 2, 2);
   return 1;
+}
+
+/* The TCP flags of a packet whose transport header starts l4 bytes into ip (as the admit
+ * functions set it); 0 when the flags are not inside avail. */
+static inline uint8_t
+gdpi_tcp_flags (const uint8_t *ip, int32_t avail, int32_t l4)
+{
+  return avail >= l4 + 14 ? ip[l4 + 13] : 0;
 }
 
 /* The bytes of the packet nDPI reads: its IP length, cut at the buffer (a chained jumbo frame

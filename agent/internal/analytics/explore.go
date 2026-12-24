@@ -97,10 +97,13 @@ var ErrBadFilter = fmt.Errorf("analytics: invalid filter")
 
 // Session is one correlated session (TEL-06).
 type Session struct {
-	SessionID   uint64   `json:"session_id,string"`
-	Start       int64    `json:"start"` // unix ms
-	End         int64    `json:"end"`
-	Closed      uint8    `json:"closed"`
+	SessionID uint64 `json:"session_id,string"`
+	Start     int64  `json:"start"` // unix ms
+	End       int64  `json:"end"`
+	Closed    uint8  `json:"closed"`
+	// CloseReason says how a closed session ended: fin, rst, policy (application control) or
+	// idle, as the data plane reported it (ADR-0101), or timeout when no end was reported.
+	CloseReason string   `json:"close_reason"`
 	InZone      string   `json:"in_zone"`
 	OutZone     string   `json:"out_zone"`
 	Proto       uint8    `json:"proto"`
@@ -150,7 +153,7 @@ type ClientStat struct {
 }
 
 const qSessions = `SELECT toString(session_id) AS session_id, toUnixTimestamp64Milli(start_ts) AS start, toUnixTimestamp64Milli(end_ts) AS end, closed,
-  in_zone, out_zone, proto, IPv6NumToString(src_addr) AS src, src_port, IPv6NumToString(dst_addr) AS dst, dst_port,
+  close_reason, in_zone, out_zone, proto, IPv6NumToString(src_addr) AS src, src_port, IPv6NumToString(dst_addr) AS dst, dst_port,
   IPv6NumToString(nat_src_addr) AS nat_src, rule_name, toString(verdict) AS verdict, app, sni, dpi_risks,
   client_host, client_mac, client_user, bytes_fwd, bytes_rev, ids_alert_count, ids_max_severity, ips_action
 FROM sessions FINAL

@@ -330,6 +330,11 @@ the rest need the lab appliance after the re-soak.
   applications and the private-MAC bit give type, OS, maker and confidence on the client page,
   with the evidence. No third-party fingerprint database (Fingerbank is paid); OUI makers wait
   for OPEN-QUESTIONS 22.
+- **DPI-05 end-of-flow record (ADR-0101):** gdpi sends an end record per flow (reason, FIN/RST,
+  times, per-direction totals; nDPI's guess for flows that ended unclassified), expires closed
+  TCP flows after 10 s; `session_ends` table; the correlation engine closes sessions with
+  fin/rst/policy/idle; Sessions shows how each ended. Live VPP test, ClickHouse test, collector
+  test, 180 s fuzz, plugin and full live suites pass. Export cost: PERF-04 in the lab.
 - **Next:** DPI-09 lab check with real sites; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

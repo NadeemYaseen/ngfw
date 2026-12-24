@@ -28,6 +28,9 @@ const VERDICTS = [
   { value: 'reject', label: 'reject' },
 ]
 
+/** How a session ended (ADR-0101). */
+const END_REASONS = ['fin', 'rst', 'policy', 'idle', 'timeout']
+
 export function Clients() {
   const f = useFilters({ window: '24h', view: 'clients' })
   const view = f.get('view')
@@ -310,6 +313,11 @@ function Sessions({ filters: f }: { filters: Filters }) {
             </Badge>
           )}
           {!s.closed && <Badge tone="info">{t('clients.open')}</Badge>}
+          {!!s.closed && END_REASONS.includes(s.close_reason) && (
+            <span title={t(`session.endHint.${s.close_reason}` as 'session.endHint.fin')}>
+              <Badge>{t(`session.end.${s.close_reason}` as 'session.end.fin')}</Badge>
+            </span>
+          )}
         </span>
       ),
     },

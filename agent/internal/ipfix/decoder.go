@@ -28,6 +28,9 @@ const (
 	// KindDeny is a gfw record of a denied connection attempt (ADR-0056): a one-packet flow with
 	// the ACL entry that denied it.
 	KindDeny
+	// KindEnd is gdpi's end-of-flow record (ADR-0101): the session context and application, why
+	// and when the flow ended, and each direction's totals.
+	KindEnd
 )
 
 func (k Kind) String() string {
@@ -42,6 +45,8 @@ func (k Kind) String() string {
 		return "nat"
 	case KindDeny:
 		return "deny"
+	case KindEnd:
+		return "end"
 	}
 	return "unknown"
 }
@@ -96,6 +101,13 @@ type Record struct {
 	// gfw deny records (ADR-0056)
 	ACLIndex, ACLEntry uint32
 	HasACL             bool
+
+	// End of flow (gdpi, ADR-0101): IPFIX flowEndReason and the initiator's and responder's
+	// totals (RFC 5103 style IEs 231, 232, 298, 299).
+	EndReason                uint8
+	HasEnd                   bool
+	InitOctets, RespOctets   uint64
+	InitPackets, RespPackets uint64
 
 	// Gencore application metadata
 	AppID         uint32
@@ -224,6 +236,17 @@ func (d *Decoder) mapRecord(rec netflow.DataRecord, templateID uint16) Record {
 			r.FlowStart = ntpTime(v)
 		case ieFlowEndNanos:
 			r.FlowEnd = ntpTime(v)
+		case ieFlowEndReason:
+			r.EndReason = uint8(u64(v))
+			r.HasEnd = true
+		case ieInitiatorOctets:
+			r.InitOctets = u64(v)
+		case ieResponderOctets:
+			r.RespOctets = u64(v)
+		case ieInitiatorPackets:
+			r.InitPackets = u64(v)
+		case ieResponderPackets:
+			r.RespPackets = u64(v)
 		case ieFlowStartMillis:
 			r.FlowStart = time.UnixMilli(int64(u64(v))).UTC()
 		case ieFlowEndMillis:
@@ -262,6 +285,8 @@ func (d *Decoder) mapRecord(rec netflow.DataRecord, templateID uint16) Record {
 		r.Kind = KindNAT
 	case r.HasACL && hasPackets && r.HasTuple:
 		r.Kind = KindDeny
+	case r.HasEnd && r.HasSession && r.HasTuple:
+		r.Kind = KindEnd
 	case hasPackets:
 		r.Kind = KindFlow
 	case r.HasSession && r.HasTuple:

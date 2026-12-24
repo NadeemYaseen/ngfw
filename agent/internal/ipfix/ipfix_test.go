@@ -614,3 +614,67 @@ func TestGdpiBlockedFlowIsDenied(t *testing.T) {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
+
+// gdpiEndTemplate is gdpi's end-of-flow record (ADR-0101): the classification fields, then the
+// flow's times, why it ended, the TCP FIN/RST bits and each direction's totals.
+var gdpiEndTemplate = append(append([]tfield{}, gdpiTemplate...),
+	tfield{ieFlowStartMillis, 8, 0}, tfield{ieFlowEndMillis, 8, 0}, tfield{ieFlowEndReason, 1, 0}, tfield{ieTCPControlBits, 1, 0},
+	tfield{ieInitiatorOctets, 8, 0}, tfield{ieResponderOctets, 8, 0}, tfield{ieInitiatorPackets, 8, 0}, tfield{ieResponderPackets, 8, 0})
+
+func gdpiEndRec(session uint64, sport uint16, state, reason, tcp uint8) []byte {
+	r := rec(gdpiRecState(session, "10.0.1.2", "10.0.2.2", sport, 443, "TLS.YouTube", "Media", "www.youtube.com", state))
+	return r.u64(uint64(t0.UnixMilli())).u64(uint64(t0.Add(90 * time.Second).UnixMilli())).u8(reason).u8(tcp).
+		u64(2308).u64(88110).u64(10).u64(80)
+}
+
+func TestGdpiEndRecord(t *testing.T) {
+	c, p, tbl, sink := setup(t)
+	var err error
+	if c.endTable, err = p.Table("session_ends", c.opts.Policy); err != nil {
+		t.Fatal(err)
+	}
+	var b msgBuilder
+	b.template(256, flowTemplate)
+	b.template(258, gdpiEndTemplate)
+	b.data(258,
+		gdpiEndRec(1<<56|9, 58260, 1, endDetected, tcpFIN),
+		gdpiEndRec(1<<56|10, 58261, 2, endDetected, tcpFIN|tcpRST),
+		gdpiEndRec(1<<56|11, 58262, 1, endIdle, 0),
+		gdpiEndRec(1<<56|12, 58263, DPIStateBlocked, endIdle, 0),
+	)
+	// flowprobe's last record of the first flow, after its end: still joined.
+	b.data(256, flowRec("10.0.2.2", "10.0.1.2", 443, 58260, 1, 8, 8811))
+	c.Handle(b.bytes(uint32(t0.Unix()), 1), "127.0.0.1", p.DeviceID(), tbl)
+	p.Flush(context.Background(), "flows")
+	p.Flush(context.Background(), "session_ends")
+	if rows := sink.flows(t); len(rows) != 1 || rows[0].App != "TLS.YouTube" || rows[0].SessionID != 1<<56|9 {
+		t.Fatalf("flow after end = %+v", rows)
+	}
+	var ends []SessionEndRow
+	for _, r := range sink.rows {
+		if table, js, _ := strings.Cut(r, "|"); table == "session_ends" {
+			var e SessionEndRow
+			if err := json.Unmarshal([]byte(js), &e); err != nil {
+				t.Fatal(err)
+			}
+			ends = append(ends, e)
+		}
+	}
+	if len(ends) != 4 {
+		t.Fatalf("ends = %+v", ends)
+	}
+	e := ends[0]
+	if e.Reason != "fin" || e.SessionID != 1<<56|9 || e.SrcAddr != "::ffff:10.0.1.2" || e.SrcPort != 58260 || e.DstPort != 443 ||
+		e.App != "TLS.YouTube" || e.SNI != "www.youtube.com" || e.BytesFwd != 2308 || e.BytesRev != 88110 || e.PktsFwd != 10 || e.PktsRev != 80 ||
+		e.StartTS != "2026-11-16T09:00:00.000Z" || e.TS != "2026-11-16T09:01:30.000Z" || e.DPIRisks == nil {
+		t.Fatalf("end = %+v", e)
+	}
+	for i, want := range []string{"fin", "rst", "idle", "policy"} {
+		if ends[i].Reason != want {
+			t.Fatalf("end %d reason = %q, want %q", i, ends[i].Reason, want)
+		}
+	}
+	if got := testutil.ToFloat64(c.mRecords.WithLabelValues("end")); got != 4 {
+		t.Fatalf("end records = %v", got)
+	}
+}

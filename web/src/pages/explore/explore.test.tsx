@@ -60,6 +60,7 @@ const session = {
   start: 1763290800000,
   end: 1763290820000,
   closed: 0,
+  close_reason: '',
   in_zone: 'lan',
   out_zone: 'wan',
   proto: 6,
@@ -352,7 +353,13 @@ describe('Explorers', () => {
             },
           ],
         }),
-      'GET /api/v1/analytics/sessions': () => json({ sessions: [session] }),
+      'GET /api/v1/analytics/sessions': () =>
+        json({
+          sessions: [
+            session,
+            { ...session, session_id: '2', src_port: 51001, closed: 1, close_reason: 'rst' },
+          ],
+        }),
     })
     const user = userEvent.setup()
     renderAt('/clients')
@@ -361,7 +368,10 @@ describe('Explorers', () => {
     expect(
       await within(table).findByText('tcp 10.20.10.5:51000 → 142.250.1.1:443'),
     ).toBeInTheDocument()
-    expect(within(table).getByText('1 alert(s)')).toBeInTheDocument()
+    expect(within(table).getAllByText('1 alert(s)')).toHaveLength(2)
+    // An open session says so; a closed one how it ended (ADR-0101).
+    expect(within(table).getByText('open')).toBeInTheDocument()
+    expect(within(table).getByTitle('One side reset the connection')).toHaveTextContent('reset')
     const last = calls.filter((c) => c.path === '/api/v1/analytics/sessions').at(-1)
     expect(last?.query.get('ip')).toBe('10.20.10.5')
   })

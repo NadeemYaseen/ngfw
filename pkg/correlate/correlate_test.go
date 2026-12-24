@@ -63,13 +63,15 @@ func TestTickParametersAndWatermark(t *testing.T) {
 	if err := e.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(ch.bodies) != 2 || !strings.Contains(ch.bodies[0], "closed = 0") || !strings.Contains(ch.bodies[1], "ingested_at >") {
+	if len(ch.bodies) != 3 || !strings.Contains(ch.bodies[0], "closed = 0") || !strings.Contains(ch.bodies[1], "ingested_at >") ||
+		!strings.Contains(ch.bodies[2], "FROM session_ends") {
 		t.Fatalf("statements = %d", len(ch.bodies))
 	}
-	close, merge := ch.params[0], ch.params[1]
+	close, merge, end := ch.params[0], ch.params[1], ch.params[2]
 	v, _ := strconv.ParseInt(close["version"], 10, 64)
 	v2, _ := strconv.ParseInt(merge["version"], 10, 64)
-	if v2 != v+1 || v <= 0 || v > 1<<32-1 || merge["device"] != "dev-1" || merge["rule_name"] != `['it\'s a rule']` {
+	v3, _ := strconv.ParseInt(end["version"], 10, 64)
+	if v2 != v+1 || v3 != v+2 || v <= 0 || v > 1<<32-1 || merge["device"] != "dev-1" || merge["rule_name"] != `['it\'s a rule']` {
 		t.Fatalf("params = %v / %v", close, merge)
 	}
 	wantTo := now.Add(-30 * time.Second)

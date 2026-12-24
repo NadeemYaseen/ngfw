@@ -4,6 +4,10 @@
 
 ### What is new and fixed
 
+- **How each connection ended** (Explore › Clients › Sessions): closed, reset, blocked by
+  application control, or idle, reported by the data plane within seconds of the end instead of
+  after 5 idle minutes. Short connections that ended before they were identified now show
+  the application nDPI guessed.
 - **What a device is**: a client's page shows whether it is a phone, computer, TV, printer and
   so on, its operating system and maker where known, how sure that is, and whether it uses a
   private MAC address.

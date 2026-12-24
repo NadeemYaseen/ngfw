@@ -6188,6 +6188,9 @@
           "closed": {
             "type": "integer"
           },
+          "close_reason": {
+            "type": "string"
+          },
           "in_zone": {
             "type": "string"
           },

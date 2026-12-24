@@ -99,6 +99,15 @@ gdpi_finish (gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol p, u8 gave_up)
     pt->classified++;
 }
 
+/* The flow ends before classification finished: take nDPI's guess (its end record carries it,
+ * ADR-0101). Main thread, under the barrier. */
+void
+gdpi_flow_giveup (gdpi_per_thread_t *pt, gdpi_flow_t *f)
+{
+  if (!f->done && f->nf)
+    gdpi_finish (pt, f, ndpi_detection_giveup (pt->ndpi, f->nf), 1);
+}
+
 /* Classification is final: record it and export it (one IPFIX record per flow). */
 static_always_inline void
 gdpi_done (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol p, u8 gave_up,
@@ -173,9 +182,10 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 
       u16 sport, dport;
       u8 proto;
+      i32 l4 = 0;
       if (is_ip6)
 	{
-	  if (PREDICT_FALSE (!gdpi_ip6_admit (l3p, avail, &proto, &sport, &dport)))
+	  if (PREDICT_FALSE (!gdpi_ip6_admit (l3p, avail, &proto, &sport, &dport, &l4)))
 	    {
 	      other++;
 	      goto next;
@@ -183,7 +193,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	}
       else
 	{
-	  if (PREDICT_FALSE (!gdpi_ip4_admit (l3p, avail, &sport, &dport)))
+	  if (PREDICT_FALSE (!gdpi_ip4_admit (l3p, avail, &sport, &dport, &l4)))
 	    {
 	      other++;
 	      goto next;
@@ -303,6 +313,14 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
       f->packets[dir]++;
       f->bytes[dir] += len;
       f->last_seen = now;
+      if (proto == IP_PROTOCOL_TCP)
+	{
+	  u8 tf = gdpi_tcp_flags (l3p, avail, l4);
+	  if (PREDICT_FALSE (tf & (TCP_FLAG_FIN | TCP_FLAG_RST)))
+	    f->tcp_end |= (tf & TCP_FLAG_RST) ? GDPI_TCP_RST : dir ? GDPI_TCP_FIN1 : GDPI_TCP_FIN0;
+	  else if (PREDICT_FALSE (f->tcp_end && (tf & TCP_FLAG_SYN)))
+	    f->tcp_end = 0; /* the tuple is reused by a new connection before expiry */
+	}
 
       if (!f->done)
 	{

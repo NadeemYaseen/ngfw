@@ -251,3 +251,104 @@ func TestCorrelationEngine(t *testing.T) {
 		}
 	}
 }
+
+// The data plane's session ends close sessions with their reason (ADR-0101): an end ingested
+// before its flows still closes the session; a short flow gets its application from the end;
+// flowprobe's late records add counters but do not reopen it; a policy block is a deny.
+func TestSessionEnds(t *testing.T) {
+	base := strings.TrimRight(chURL(t), "/")
+	applySchema(t, base)
+	sink, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{URL: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Now().UTC()
+	ms := func(t time.Time) string { return t.Format("2006-01-02T15:04:05.000Z07:00") }
+	write := func(table string, rows ...any) {
+		t.Helper()
+		var b strings.Builder
+		for _, r := range rows {
+			j, _ := json.Marshal(r)
+			b.Write(j)
+			b.WriteByte('\n')
+		}
+		if err := sink.Write(ctx, table, []byte(b.String()), len(rows)); err != nil {
+			t.Fatalf("insert %s: %v", table, err)
+		}
+	}
+	flow := func(src string, sport uint16, app string, bytes uint64, session uint64) ipfix.FlowRow {
+		return ipfix.FlowRow{
+			TS: ms(now), FlowStart: ms(now.Add(-20 * time.Second)), FlowEnd: ms(now), DeviceID: "dev-1", SessionID: session,
+			InIf: "eth1", OutIf: "wan0", InZone: "lan", OutZone: "wan", Direction: "fwd", IPVersion: 4, Proto: 6,
+			SrcAddr: "::ffff:" + src, DstAddr: "::ffff:142.250.1.1", SrcPort: sport, DstPort: 443, NATSrcAddr: "::", NATDstAddr: "::",
+			Packets: 10, Bytes: bytes, Verdict: "allow", App: app, DPIRisks: []string{}, Exporter: "vpp",
+		}
+	}
+	end := func(src string, sport uint16, reason, app string) ipfix.SessionEndRow {
+		return ipfix.SessionEndRow{
+			TS: ms(now.Add(time.Second)), DeviceID: "dev-1", SessionID: 1, StartTS: ms(now.Add(-20 * time.Second)), Reason: reason,
+			IPVersion: 4, Proto: 6, SrcAddr: "::ffff:" + src, SrcPort: sport, DstAddr: "::ffff:142.250.1.1", DstPort: 443,
+			App: app, AppCategory: "Web", DPIRisks: []string{"TLS_SUSPICIOUS_ESNI_USAGE"}, BytesFwd: 1000, BytesRev: 9000, PktsFwd: 9, PktsRev: 12, Exporter: "vpp",
+		}
+	}
+	clock := time.Now()
+	eng, err := correlate.New(correlate.Options{URL: base, DeviceID: "dev-1", Now: func() time.Time { return clock },
+		Lateness: 10 * time.Millisecond, Interval: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick := func() {
+		t.Helper()
+		time.Sleep(1100 * time.Millisecond) // a later window and version (seconds resolution)
+		clock = time.Now()
+		if err := eng.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	byPort := func() map[uint16]sessionRow {
+		out := map[uint16]sessionRow{}
+		for _, r := range sessions(t, base) {
+			out[r.SrcPort] = r
+		}
+		return out
+	}
+
+	// 1. Ends of three flows arrive before any of their flows.
+	write("session_ends",
+		end("10.0.0.5", 50001, "fin", "TLS.YouTube"),
+		end("10.0.0.5", 50002, "policy", "TLS.TikTok"),
+		end("10.0.0.6", 50003, "rst", "TLS.Google"),
+	)
+	tick()
+	if n := len(sessions(t, base)); n != 0 {
+		t.Fatalf("sessions before flows = %d", n)
+	}
+	// 2. Their flows (the second unclassified on the flow record) and an unrelated open one.
+	write("flows",
+		flow("10.0.0.5", 50001, "TLS.YouTube", 1000, 0),
+		flow("10.0.0.5", 50002, "", 500, 0),
+		flow("10.0.0.6", 50003, "TLS.Google", 700, 0),
+		flow("10.0.0.7", 50004, "TLS.Google", 300, 0),
+	)
+	tick()
+	s := byPort()
+	if r := s[50001]; r.Closed != 1 || r.CloseReason != "fin" || r.BytesFwd != 1000 || r.App != "TLS.YouTube" {
+		t.Fatalf("fin: %+v", r)
+	}
+	if r := s[50002]; r.Closed != 1 || r.CloseReason != "policy" || r.Verdict != "deny" || r.App != "TLS.TikTok" || len(r.Risks) != 1 {
+		t.Fatalf("policy: %+v", r)
+	}
+	if r := s[50003]; r.Closed != 1 || r.CloseReason != "rst" {
+		t.Fatalf("rst: %+v", r)
+	}
+	if r := s[50004]; r.Closed != 0 {
+		t.Fatalf("open session closed: %+v", r)
+	}
+	// 3. flowprobe's last record of an ended flow adds its bytes and keeps it closed.
+	write("flows", flow("10.0.0.5", 50001, "TLS.YouTube", 200, 0))
+	tick()
+	if r := byPort()[50001]; r.Closed != 1 || r.CloseReason != "fin" || r.BytesFwd != 1200 {
+		t.Fatalf("late flow: %+v", r)
+	}
+}

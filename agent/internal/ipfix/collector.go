@@ -83,6 +83,75 @@ type NATRow struct {
 	Exporter   string `json:"exporter"`
 }
 
+// SessionEndRow mirrors gencore.session_ends (migration 008, ADR-0101): a flow the data plane
+// ended, with why and each direction's totals. Src is the initiator.
+type SessionEndRow struct {
+	TS            string   `json:"ts"`
+	DeviceID      string   `json:"device_id"`
+	SessionID     uint64   `json:"session_id"`
+	StartTS       string   `json:"start_ts"`
+	Reason        string   `json:"reason"`
+	IPVersion     uint8    `json:"ip_version"`
+	Proto         uint8    `json:"proto"`
+	SrcAddr       string   `json:"src_addr"`
+	SrcPort       uint16   `json:"src_port"`
+	DstAddr       string   `json:"dst_addr"`
+	DstPort       uint16   `json:"dst_port"`
+	App           string   `json:"app"`
+	AppCategory   string   `json:"app_category"`
+	AppConfidence uint8    `json:"app_confidence"`
+	SNI           string   `json:"sni"`
+	DPIRisks      []string `json:"dpi_risks"`
+	BytesFwd      uint64   `json:"bytes_fwd"`
+	BytesRev      uint64   `json:"bytes_rev"`
+	PktsFwd       uint64   `json:"pkts_fwd"`
+	PktsRev       uint64   `json:"pkts_rev"`
+	Exporter      string   `json:"exporter"`
+}
+
+// IPFIX flowEndReason values gdpi sends (ADR-0101).
+const (
+	endIdle     = 1
+	endDetected = 3
+	tcpFIN      = 0x01
+	tcpRST      = 0x04
+)
+
+// endReason names why a flow ended, in sessions.close_reason terms: application control blocked
+// it (policy), TCP closed it (fin, rst), or the data plane expired it idle (idle; the
+// correlation engine's own guess is "timeout").
+func endReason(r *Record) string {
+	switch {
+	case r.DPIState == DPIStateBlocked:
+		return "policy"
+	case r.EndReason == endDetected && r.TCPFlags&tcpRST != 0:
+		return "rst"
+	case r.EndReason == endDetected:
+		return "fin"
+	}
+	return "idle"
+}
+
+func (c *Collector) endRow(r *Record, exporter, deviceID string) SessionEndRow {
+	end, start := r.FlowEnd, r.FlowStart
+	if end.IsZero() {
+		end = r.ExportTime
+	}
+	if start.IsZero() {
+		start = end
+	}
+	risks := RiskNamesFromBitmap(r.RiskBitmap)
+	if risks == nil {
+		risks = []string{}
+	}
+	return SessionEndRow{
+		TS: stamp(end), DeviceID: deviceID, SessionID: r.SessionID, StartTS: stamp(start), Reason: endReason(r),
+		IPVersion: r.IPVersion, Proto: r.Proto, SrcAddr: ip6(r.Src), SrcPort: r.SrcPort, DstAddr: ip6(r.Dst), DstPort: r.DstPort,
+		App: r.AppName, AppCategory: r.AppCategory, AppConfidence: r.AppConfidence, SNI: r.SNI, DPIRisks: risks,
+		BytesFwd: r.InitOctets, BytesRev: r.RespOctets, PktsFwd: r.InitPackets, PktsRev: r.RespPackets, Exporter: exporter,
+	}
+}
+
 // natEventNames maps IANA natEvent values (RFC 8158 §4.1) to the nat_events.event enum.
 func natEventName(v uint8) string {
 	switch v {
@@ -169,6 +238,8 @@ type Collector struct {
 
 	// natTable receives NAT events (nil until Run, or when the caller feeds Handle directly).
 	natTable *telemetry.Table
+	// endTable receives the data plane's session ends (ADR-0101; nil like natTable).
+	endTable *telemetry.Table
 
 	mPackets  prometheus.Counter
 	mRecords  *prometheus.CounterVec
@@ -243,6 +314,9 @@ func (c *Collector) Run(ctx context.Context, p *telemetry.Pipeline) error {
 	// NAT events are evidence (who used a public address and port, when), so they are never
 	// the first to be dropped under pressure: oldest-first like the other tables, separate cap.
 	if c.natTable, err = p.Table("nat_events", telemetry.Policy{MaxRows: 10000, MaxBytes: 4 << 20, FlushEvery: 2 * time.Second}); err != nil {
+		return err
+	}
+	if c.endTable, err = p.Table("session_ends", c.opts.Policy); err != nil {
 		return err
 	}
 	var conn *net.UDPConn
@@ -345,6 +419,17 @@ func (c *Collector) emit(msg *Message, exporter, deviceID string, table *telemet
 			}
 		case KindApp:
 			c.ctxs.putApp(r)
+		case KindEnd:
+			// The context still serves flowprobe's last records of the flow (and names the
+			// application of a flow that ended before its classification record).
+			if !c.ctxs.putContext(r) {
+				c.mErrors.WithLabelValues("context_table_full").Inc()
+			}
+			if c.endTable != nil {
+				if err := c.endTable.Push(c.endRow(r, exporter, deviceID)); err != nil {
+					c.mErrors.WithLabelValues("push").Inc()
+				}
+			}
 		case KindNAT:
 			row := c.natRow(r, exporter, deviceID)
 			if c.natTable != nil {

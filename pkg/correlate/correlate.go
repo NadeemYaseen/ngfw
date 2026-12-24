@@ -5,7 +5,8 @@
 // column, so late or replayed rows are counted exactly once), aggregates them per session,
 // merges the result with the session's current row and inserts the merged row with a higher
 // version (ReplacingMergeTree keeps the latest). Alerts and identity are recomputed for every
-// touched session. A second statement closes sessions that saw no flow for IdleTimeout.
+// touched session. A second statement closes sessions that saw no flow for IdleTimeout; a third
+// closes sessions the data plane reported ended (gencore.session_ends, ADR-0101), with its reason.
 // Sessions are keyed by the gfw session id when the data plane supplies it, otherwise by a hash of
 // the direction-normalised 5-tuple and a 15-minute start bucket. Design: ADR-0013.
 package correlate
@@ -232,9 +233,10 @@ func (e *Engine) Tick(ctx context.Context) error {
 			ids, names = append(ids, id), append(names, name)
 		}
 	}
-	// sessions.version is UInt32: seconds since 2026-01-01, doubled so the two statements of a
-	// tick get distinct versions (lasts until ~2094; unix seconds × 2 would overflow in 2038).
-	base := (now.Unix() - versionEpoch) * 2
+	// sessions.version is UInt32: seconds since 2026-01-01, tripled so the three statements of
+	// a tick get distinct, increasing versions (lasts until ~2071; always above the doubled
+	// versions of earlier releases at the same time).
+	base := (now.Unix() - versionEpoch) * 3
 	version := strconv.FormatInt(base, 10)
 	params := map[string]string{
 		"from_ms":   strconv.FormatInt(from.UnixMilli(), 10),
@@ -250,6 +252,10 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if err == nil {
 		params["version"] = strconv.FormatInt(base+1, 10)
 		err = e.exec(ctx, qMerge, params)
+	}
+	if err == nil {
+		params["version"] = strconv.FormatInt(base+2, 10)
+		err = e.exec(ctx, qEnd, params)
 	}
 	e.mDuration.Observe(time.Since(start).Seconds())
 	if err != nil {
@@ -298,6 +304,43 @@ WHERE device_id = {device:String}
   AND start_ts >= fromUnixTimestamp64Milli({now_ms:Int64}) - toIntervalSecond({lookback:UInt32})
   AND closed = 0
   AND end_ts < fromUnixTimestamp64Milli({now_ms:Int64}) - toIntervalSecond({idle:UInt32})`
+
+// endWindow is how far back session ends are read on every tick: an end ingested before its
+// session's flows (flowprobe exports on its own timers) still closes it a tick or two later.
+const endWindow = "900"
+
+// qEnd closes open sessions the data plane ended (ADR-0101), matched by the initiator's tuple
+// and time, with the reason and end time it reported. A short flow that ended before its
+// classification record gets the application from the end record.
+const qEnd = `INSERT INTO sessions (` + sessionColumns + `)
+SELECT s.session_id, s.device_id, {version:UInt32}, s.start_ts, greatest(s.end_ts, e.e_ts), 1, e.e_reason,
+  s.in_zone, s.out_zone, s.vrf, s.ip_version, s.proto,
+  s.src_addr, s.dst_addr, s.src_port, s.dst_port, s.nat_src_addr, s.nat_src_port, s.nat_dst_addr, s.nat_dst_port, s.rule_id, s.rule_name,
+  if(e.e_reason = 'policy', 'deny', toString(s.verdict)),
+  if(s.app != '', s.app, e.e_app), if(s.app_category != '', s.app_category, e.e_cat), if(s.sni != '', s.sni, e.e_sni), s.ja4,
+  arrayDistinct(arrayConcat(s.dpi_risks, e.e_risks)),
+  s.client_mac, s.client_host, s.client_user, s.client_device_type, s.dst_country, s.dst_asn,
+  s.pkts_fwd, s.pkts_rev, s.bytes_fwd, s.bytes_rev, s.ids_alert_count, s.ids_max_severity, s.ips_action, s.capture_ref
+FROM (
+  SELECT * FROM sessions FINAL
+  WHERE device_id = {device:String} AND closed = 0
+    AND start_ts >= fromUnixTimestamp64Milli({now_ms:Int64}) - toIntervalSecond({lookback:UInt32})
+) AS s
+INNER JOIN (
+  SELECT proto AS e_proto, src_addr AS e_saddr, src_port AS e_sport, dst_addr AS e_daddr, dst_port AS e_dport,
+         ts AS e_ts, start_ts AS e_start, reason AS e_reason, app AS e_app, app_category AS e_cat, sni AS e_sni, dpi_risks AS e_risks
+  FROM session_ends
+  WHERE device_id = {device:String}
+    AND ingested_at > fromUnixTimestamp64Milli({to_ms:Int64}) - toIntervalSecond(` + endWindow + `)
+    AND ingested_at <= fromUnixTimestamp64Milli({to_ms:Int64})
+) AS e
+ON e.e_proto = s.proto AND e.e_saddr = s.src_addr AND e.e_sport = s.src_port AND e.e_daddr = s.dst_addr AND e.e_dport = s.dst_port
+-- The same connection: it ended after the session started, and began before the session's last flow.
+WHERE e.e_ts >= s.start_ts - toIntervalSecond(5) AND e.e_start <= s.end_ts + toIntervalSecond(5)`
+
+// closedByDataPlane is how qMerge keeps a session the data plane ended closed when flowprobe's
+// last records of it arrive later; a session the engine closed for idleness reopens on new flows.
+const closedByDataPlane = `p.closed = 1 AND p.close_reason IN ('fin', 'rst', 'policy', 'idle')`
 
 // qMerge folds the window's flows into sessions.
 const qMerge = `INSERT INTO sessions (` + sessionColumns + `)
@@ -386,7 +429,7 @@ SELECT
   f.key, {device:String}, {version:UInt32},
   if(p.session_id = 0, f.start_ts, least(p.start_ts, f.start_ts)) AS start_ts_m,
   greatest(p.end_ts, f.end_ts) AS end_ts_m,
-  0, '',
+  if(` + closedByDataPlane + `, 1, 0), if(` + closedByDataPlane + `, p.close_reason, ''),
   if(p.in_zone != '', p.in_zone, f.in_zone), if(p.out_zone != '', p.out_zone, f.out_zone),
   f.vrf, f.ip_version, f.proto,
   f.c_addr, f.s_addr, f.c_port, f.s_port,

@@ -90,6 +90,13 @@ template with the 5-tuple, tcpControlBits, ingress and egress interface, flowDir
 ACL, 1 output ACL), flowStartMilliseconds, octetDeltaCount, packetDeltaCount (1),
 gencoreVerdict (2) and IEs 18 and 19. gdpi uses domain 2, port 4740.
 
+gdpi's end-of-flow records (ADR-0101) share its stream, with their own template per family:
+- every classification record field;
+- flowStartMilliseconds (152), flowEndMilliseconds (153);
+- flowEndReason (136): 1 idle, 3 end detected;
+- tcpControlBits (6): FIN/RST seen;
+- initiatorOctets (231), responderOctets (232), initiatorPackets (298), responderPackets (299).
+
 NAT fields use **standard IANA IEs**: postNATSourceIPv4Address (225), postNATDestinationIPv4Address (226),
 postNAPTSourceTransportPort (227), postNAPTDestinationTransportPort (228), postNATSourceIPv6Address (281),
 postNATDestinationIPv6Address (282), natEvent (230). Biflow pairing uses biflowDirection (239) and reverse

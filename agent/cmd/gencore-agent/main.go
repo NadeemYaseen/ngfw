@@ -1740,7 +1740,7 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		return nil, err
 	}
 	policy := telemetry.Policy{MaxRows: cfg.Telemetry.BatchRows, MaxBytes: cfg.Telemetry.BatchBytes, FlushEvery: cfg.Telemetry.FlushInterval.Std(), DropNewest: true}
-	for _, table := range []string{"flows", "device_health"} {
+	for _, table := range []string{"flows", "session_ends", "device_health"} {
 		if _, err := p.Table(table, policy); err != nil {
 			return nil, err
 		}

@@ -2293,5 +2293,15 @@
   "device.confidence.high": "certain",
   "device.confidence.medium": "likely",
   "device.confidence.low": "a guess",
-  "device.randomMac": "private MAC"
+  "device.randomMac": "private MAC",
+  "session.end.fin": "closed",
+  "session.end.rst": "reset",
+  "session.end.policy": "blocked",
+  "session.end.idle": "idle",
+  "session.end.timeout": "ended",
+  "session.endHint.fin": "Both sides closed the connection",
+  "session.endHint.rst": "One side reset the connection",
+  "session.endHint.policy": "Application control blocked it",
+  "session.endHint.idle": "No traffic until the data plane's idle timeout",
+  "session.endHint.timeout": "No traffic for 5 minutes"
 }

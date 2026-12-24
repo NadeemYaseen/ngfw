@@ -85,7 +85,16 @@ gdpi_init_tables (gdpi_main_t *gm)
   return 0;
 }
 
-/* Expiry: every 2 s, under the worker barrier, drop flows idle longer than idle-timeout. */
+/* Whether a TCP flow was closed: FINs both ways, or a RST (ADR-0101). */
+static_always_inline int
+gdpi_tcp_closed (gdpi_flow_t *f)
+{
+  return (f->tcp_end & GDPI_TCP_RST) ||
+	 (f->tcp_end & (GDPI_TCP_FIN0 | GDPI_TCP_FIN1)) == (GDPI_TCP_FIN0 | GDPI_TCP_FIN1);
+}
+
+/* Expiry: every 2 s, under the worker barrier, drop flows idle longer than idle-timeout (a closed
+ * TCP flow: GDPI_TCP_END_TIMEOUT), each with an end record (ADR-0101). */
 static uword
 gdpi_expire_process (vlib_main_t *vm, vlib_node_runtime_t *rt, vlib_frame_t *f)
 {
@@ -110,18 +119,22 @@ gdpi_expire_process (vlib_main_t *vm, vlib_node_runtime_t *rt, vlib_frame_t *f)
 	  vec_reset_length (stale);
 	  pool_foreach (fl, pt->flows)
 	    {
-	      if (now - fl->last_seen > gm->idle_timeout)
+	      f64 idle = now - fl->last_seen;
+	      if (idle > gm->idle_timeout || (idle > GDPI_TCP_END_TIMEOUT && gdpi_tcp_closed (fl)))
 		vec_add1 (stale, fl - pt->flows);
 	    }
 	  u32 *i;
 	  vec_foreach (i, stale)
 	    {
 	      fl = pool_elt_at_index (pt->flows, *i);
+	      gdpi_flow_giveup (pt, fl);
+	      gdpi_export_end (vm, pt, fl, gdpi_tcp_closed (fl) ? GDPI_END_DETECTED : GDPI_END_IDLE);
 	      gdpi_flow_unlink (pt, fl);
 	      gdpi_flow_free (pt, fl);
 	      pt->expired++;
 	    }
 	}
+      gdpi_export_flush (vm);
       gdpi_clients_expire (gm, now);
       vlib_worker_thread_barrier_release (vm);
     }
