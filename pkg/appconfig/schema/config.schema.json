@@ -2758,6 +2758,13 @@
           "type": "array",
           "description": "Networks (CIDR) that alert-driven blocking never blocks"
         },
+        "suppressions": {
+          "items": {
+            "$ref": "#/$defs/Suppression"
+          },
+          "type": "array",
+          "maxItems": 2000
+        },
         "l2_guard": {
           "$ref": "#/$defs/L2Guard"
         }
@@ -2914,6 +2921,47 @@
       "type": "object",
       "required": [
         "prefix"
+      ]
+    },
+    "Suppression": {
+      "properties": {
+        "sid": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Signature id"
+        },
+        "gid": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Generator id; 0 or 1 = rules (default)"
+        },
+        "track": {
+          "type": "string",
+          "enum": [
+            "by_src",
+            "by_dst",
+            "by_either"
+          ],
+          "description": "Only for these sources, destinations or either; empty = everywhere"
+        },
+        "ips": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 64,
+          "description": "Addresses or networks (CIDR) the suppression applies to; required with track"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Why it is suppressed"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "sid"
       ]
     },
     "SyslogTarget": {

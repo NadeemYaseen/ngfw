@@ -11,6 +11,7 @@ import type {
   AnalyticsSession,
   AnalyticsFlow,
   AnalyticsL2Event,
+  AnalyticsSignature,
   AnalyticsUser,
   AnalyticsUserDetail,
   AuditPage,
@@ -226,6 +227,10 @@ export const analytics = {
   sessions: (q: ExplorerQuery) =>
     api<{ sessions: AnalyticsSession[]; next_before?: number }>(`${base}/analytics/sessions`, {
       query: q,
+    }),
+  signatures: (window: string) =>
+    api<{ signatures: AnalyticsSignature[] }>(`${base}/analytics/signatures`, {
+      query: { window },
     }),
   l2Events: (q: ExplorerQuery) =>
     api<{ events: AnalyticsL2Event[]; next_before?: number }>(`${base}/analytics/l2-events`, {

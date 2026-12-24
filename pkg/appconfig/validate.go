@@ -1987,6 +1987,37 @@ func (v *validator) security() {
 			}
 		}
 	}
+	if n := len(v.c.Security.Suppressions); n > MaxSuppressions {
+		v.err(ptr("security", "suppressions"), "sec.suppressions_max", "at most %d suppressions (%d defined)", MaxSuppressions, n)
+	}
+	for i, s := range v.c.Security.Suppressions {
+		sp := ptr("security", "suppressions", i)
+		if s.SID == 0 {
+			v.err(sp+"/sid", "sec.suppress_sid", "a signature id is required")
+		}
+		switch s.Track {
+		case "":
+			if len(s.IPs) > 0 {
+				v.err(sp+"/ips", "sec.suppress_ips", "addresses need a track (by_src, by_dst or by_either)")
+			}
+		case "by_src", "by_dst", "by_either":
+			if len(s.IPs) == 0 {
+				v.err(sp+"/ips", "sec.suppress_ips", "track %s needs at least one address", s.Track)
+			}
+		default:
+			v.err(sp+"/track", "sec.suppress_track", "track must be by_src, by_dst or by_either")
+		}
+		for j, a := range s.IPs {
+			if _, err := netip.ParsePrefix(a); err != nil {
+				if _, err2 := netip.ParseAddr(a); err2 != nil {
+					v.err(fmt.Sprintf("%s/ips/%d", sp, j), "sec.suppress_ip", "%q is not an address or network (CIDR)", a)
+				}
+			}
+		}
+		if len(s.Note) > 200 || strings.ContainsAny(s.Note, "\n\r") {
+			v.err(sp+"/note", "sec.suppress_note", "the note is one line of at most 200 characters")
+		}
+	}
 	for i, a := range v.c.Security.L2Guard.Protected {
 		if _, err := netip.ParseAddr(a); err != nil {
 			v.err(ptr("security", "l2_guard", "protected", i), "sec.l2_protected", "%q is not an IP address", a)

@@ -175,6 +175,7 @@ type AnalyticsSource interface {
 	UserDetail(ctx context.Context, user, window string) (*analytics.UserDetail, error)
 	Flows(ctx context.Context, f analytics.Filter, session uint64) ([]analytics.FlowRecord, error)
 	L2Events(ctx context.Context, f analytics.Filter, severity string) ([]analytics.L2Event, error)
+	Signatures(ctx context.Context, window string, limit int) ([]analytics.SignatureStat, error)
 	ClientWeb(ctx context.Context, ip, window, text, category string, limit int) (*analytics.WebActivity, error)
 	Applications(ctx context.Context, window string) (*analytics.Applications, error)
 	NATLog(ctx context.Context, f analytics.NATFilter) ([]analytics.NATTranslation, error)

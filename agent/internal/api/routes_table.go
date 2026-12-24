@@ -462,6 +462,13 @@ func (s *Server) routeTable() []Route {
 				{Name: "limit", In: "query", Description: "Maximum rows (default 100, max 1000)", Schema: map[string]any{"type": "integer"}},
 			},
 			Response: NATLogPage{}, Handler: s.handleNATLog},
+		{Method: http.MethodGet, Path: "/api/v1/analytics/signatures", OperationID: "analytics.signatures", Tag: "analytics", Permission: PermAnalyticsRead,
+			Summary:     "IDS signatures by alert count, for rule tuning",
+			Description: "The window's signatures, most alerts first, with the number of sources and destinations, the busiest of each, and how many alerts were blocked (ADR-0105). Suppress a noisy one with security.suppressions.",
+			Params: []Param{
+				{Name: "window", In: "query", Description: "15m, 1h, 6h, 24h (default) or 7d", Schema: map[string]any{"type": "string"}},
+				{Name: "limit", In: "query", Description: "How many (default 50, max 500)", Schema: map[string]any{"type": "integer"}},
+			}, Response: SignaturePage{}, Handler: s.handleSignatures},
 		{Method: http.MethodGet, Path: "/api/v1/analytics/alerts", OperationID: "analytics.alerts", Tag: "analytics", Permission: PermAnalyticsRead,
 			Summary: "IDS alerts, newest first (filters: window, ip, port, severity, q on signature/category)",
 			Params: append([]Param{

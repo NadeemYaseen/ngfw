@@ -765,3 +765,28 @@ func TestL2GuardValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestSuppressionValidation(t *testing.T) {
+	c := load(t)
+	c.Security.Suppressions = []Suppression{
+		{SID: 2013028, Track: "by_src", IPs: []string{"10.0.0.5", "10.1.0.0/16"}, Note: "scanner"},
+		{SID: 0},
+		{SID: 1, Track: "by_src"},
+		{SID: 2, IPs: []string{"10.0.0.1"}},
+		{SID: 3, Track: "by_host", IPs: []string{"10.0.0.1"}},
+		{SID: 4, Track: "by_dst", IPs: []string{"nope"}},
+		{SID: 5, Note: "two\nlines"},
+	}
+	ps := Validate(c)
+	mustHave(t, ps, "sec.suppress_sid", "/security/suppressions/1/sid")
+	mustHave(t, ps, "sec.suppress_ips", "/security/suppressions/2/ips")
+	mustHave(t, ps, "sec.suppress_ips", "/security/suppressions/3/ips")
+	mustHave(t, ps, "sec.suppress_track", "/security/suppressions/4/track")
+	mustHave(t, ps, "sec.suppress_ip", "/security/suppressions/5/ips/0")
+	mustHave(t, ps, "sec.suppress_note", "/security/suppressions/6/note")
+	for _, p := range ps {
+		if strings.HasPrefix(p.Path, "/security/suppressions/0") {
+			t.Errorf("valid suppression refused: %+v", p)
+		}
+	}
+}

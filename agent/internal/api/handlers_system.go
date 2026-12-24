@@ -380,6 +380,26 @@ func (s *Server) handleUsersExplorer(_ http.ResponseWriter, r *http.Request, _ *
 	})
 }
 
+// SignaturePage is the window's IDS signatures by alert count (UI-07 rule tuning).
+type SignaturePage struct {
+	Signatures []analytics.SignatureStat `json:"signatures"`
+}
+
+// handleSignatures lists the noisiest IDS signatures, for tuning (ADR-0105).
+func (s *Server) handleSignatures(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		window := f.Window
+		if window == "" {
+			window = "24h"
+		}
+		rows, err := s.opts.Analytics.Signatures(r.Context(), window, f.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return SignaturePage{Signatures: rows}, nil
+	})
+}
+
 func (s *Server) handleApplications(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	return s.explore(r, func(f analytics.Filter) (any, error) {
 		return s.opts.Analytics.Applications(r.Context(), f.Window)

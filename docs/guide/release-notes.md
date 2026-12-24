@@ -202,6 +202,9 @@
 
 Built on master after the next release's content was frozen; it ships once it is lab-checked.
 
+- **Tuning IDS alerts** (Threats): see the noisiest signatures and suppress a false positive
+  everywhere or only for one host, straight from the alert (guide 8.2). Suppressions are listed
+  under Policy › Profiles.
 - **Applications right now** (Applications page): the traffic of each application over the
   last 2 seconds, straight from the data plane, also without the history database.
 - **ARP spoofing and loop alerts** (Threats › ARP spoofing and loops; guide 8.5). The appliance

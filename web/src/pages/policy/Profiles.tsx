@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
-import type { AlertBlock, IPSProfile, L2Guard } from '../../api/appconfig'
+import type { AlertBlock, IPSProfile, L2Guard, Suppression } from '../../api/appconfig'
 import type { Policy } from '../../api/policy'
 import {
   Alert,
@@ -225,6 +225,7 @@ export function Profiles() {
           canEdit={canEdit}
         />
       </Card>
+      <Suppressions value={config.security?.suppressions ?? []} canEdit={canEdit} />
       <L2GuardCard
         value={config.security?.l2_guard}
         hasSecurity={!!config.security}
@@ -620,6 +621,78 @@ function L2GuardCard({
           </div>
         )}
       </div>
+    </Card>
+  )
+}
+
+/** security.suppressions: signatures silenced everywhere or for some hosts (ADR-0105). */
+function Suppressions({ value, canEdit }: { value: Suppression[]; canEdit: boolean }) {
+  const { save, busy, error } = useSave()
+  const rows = value.map((s, i) => ({ ...s, i }))
+  const columns: Column<Suppression & { i: number }>[] = [
+    {
+      id: 'sid',
+      header: 'SID',
+      accessor: (s) => s.sid,
+      cell: (s) => <span className="mono">{s.gid && s.gid > 1 ? `${s.gid}:${s.sid}` : s.sid}</span>,
+    },
+    {
+      id: 'scope',
+      header: t('policy.suppressScope'),
+      accessor: (s) => s.track ?? '',
+      cell: (s) =>
+        s.track ? (
+          <span>
+            {t(
+              s.track === 'by_src'
+                ? 'tune.bySrc'
+                : s.track === 'by_dst'
+                  ? 'tune.byDst'
+                  : 'tune.byEither',
+            )}
+            : <span className="mono">{(s.ips ?? []).join(', ')}</span>
+          </span>
+        ) : (
+          t('tune.everywhere')
+        ),
+    },
+    {
+      id: 'note',
+      header: t('tune.note'),
+      accessor: (s) => s.note ?? '',
+      cell: (s) => s.note || '—',
+    },
+    ...(canEdit
+      ? [
+          {
+            id: 'remove',
+            header: '',
+            accessor: (s: Suppression & { i: number }) => s.i,
+            cell: (s: Suppression & { i: number }) => (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => save([{ op: 'remove', path: `/security/suppressions/${s.i}` }])}
+                aria-label={t('policy.suppressRemove', { sid: String(s.sid) })}
+              >
+                {t('common.delete')}
+              </Button>
+            ),
+          },
+        ]
+      : []),
+  ]
+  return (
+    <Card title={t('policy.suppressions')} subtitle={t('policy.suppressionsHint')} flush>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <DataTable
+        columns={columns}
+        rows={rows}
+        rowKey={(s) => String(s.i)}
+        caption={t('policy.suppressions')}
+        emptyMessage={t('policy.suppressionsNone')}
+      />
     </Card>
   )
 }

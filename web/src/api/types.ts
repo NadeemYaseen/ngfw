@@ -505,6 +505,22 @@ export interface AppsLive {
   }[]
 }
 
+/** GET /analytics/signatures: one IDS signature's alerts in the window (ADR-0105). */
+export interface AnalyticsSignature {
+  sid: number
+  gid: number
+  signature: string
+  category: string
+  severity: number
+  alerts: number
+  blocked: number
+  sources: number
+  destinations: number
+  top_source: string
+  top_destination: string
+  last: number
+}
+
 /** GET /analytics/l2-events: one ARP-spoofing, address-conflict or loop alert (FW-14). */
 export interface AnalyticsL2Event {
   ts: number

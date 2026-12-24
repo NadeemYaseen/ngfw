@@ -73,6 +73,11 @@ func (f *fakeAnalytics) L2Events(_ context.Context, fl analytics.Filter, severit
 	return []analytics.L2Event{{TS: 9, Kind: "flip_flop", Severity: "critical"}}, f.err
 }
 
+func (f *fakeAnalytics) Signatures(_ context.Context, window string, limit int) ([]analytics.SignatureStat, error) {
+	f.window = window
+	return []analytics.SignatureStat{{SID: 2013028, Alerts: 40, TopSource: "10.0.0.5"}}, f.err
+}
+
 func (f *fakeAnalytics) UserDetail(_ context.Context, user, window string) (*analytics.UserDetail, error) {
 	return &analytics.UserDetail{User: user, Window: window, Timeline: []analytics.UserPoint{}, Apps: []analytics.ClientApp{}, Addresses: []analytics.UserAddress{}, Monthly: []analytics.UserPoint{}}, nil
 }
@@ -200,6 +205,17 @@ func TestL2EventsEndpoint(t *testing.T) {
 	}
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/l2-events?level=bogus", nil, 400); errCode(t, body) != "request.bad_query" {
 		t.Fatalf("bad level: %s", body)
+	}
+}
+
+func TestSignaturesEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	fa := &fakeAnalytics{}
+	env.srv.opts.Analytics = fa
+	p := decode[SignaturePage](t, aud.expect(http.MethodGet, "/api/v1/analytics/signatures", nil, 200))
+	if len(p.Signatures) != 1 || fa.window != "24h" || p.Signatures[0].TopSource != "10.0.0.5" {
+		t.Fatalf("page = %+v, window %q", p, fa.window)
 	}
 }
 

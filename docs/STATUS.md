@@ -351,6 +351,9 @@ the rest need the lab appliance after the re-soak.
 - **DPI-03 done (ADR-0104):** gdpi per-application counters in the stats segment (names as a
   string vector), live sampler, `GET /api/v1/firewall/applications/live`, Applications › Right
   now. Verified live against the TLS end record.
+- **UI-07 done (ADR-0105):** rule tuning: `security.suppressions` (everywhere or per source,
+  destination or either), noisiest-signatures API and card, Suppress… from alerts, list on
+  Policy › Profiles.
 - **Next:** DPI-09 lab check with real sites; FW-14 lab run with arpspoof; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

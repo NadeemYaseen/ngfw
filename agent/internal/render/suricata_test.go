@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
 )
 
@@ -31,6 +32,26 @@ func TestSuricataGolden(t *testing.T) {
 	golden(t, "suricata.yaml", out.Files[0].Content)
 	if got := string(out.Files[1].Content); !strings.Contains(got, "sig_id 2013028\n") || strings.Count(got, "2210044") != 1 {
 		t.Fatalf("threshold.config:\n%s", got)
+	}
+	// Per-host suppressions (ADR-0105): one line per address; a gid of 0 means rules (1).
+	cfg.Security.Suppressions = []appconfig.Suppression{
+		{SID: 2100498, Note: "everywhere"},
+		{SID: 2013028, Track: "by_src", IPs: []string{"10.20.10.5", "10.20.20.0/24"}},
+		{SID: 2027865, GID: 1, Track: "by_either", IPs: []string{"2001:db8::1"}},
+	}
+	out, err = s.Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		"suppress gen_id 1, sig_id 2100498\n",
+		"suppress gen_id 1, sig_id 2013028, track by_src, ip 10.20.10.5\n",
+		"suppress gen_id 1, sig_id 2013028, track by_src, ip 10.20.20.0/24\n",
+		"suppress gen_id 1, sig_id 2027865, track by_either, ip 2001:db8::1\n",
+	} {
+		if got := string(out.Files[1].Content); !strings.Contains(got, line) {
+			t.Fatalf("threshold.config lacks %q:\n%s", line, got)
+		}
 	}
 	// HOME_NET: the subnets of the rule's zones (lan), without the source-NAT egress zone (wan)
 	// and without zones no IDS rule selects (dmz).

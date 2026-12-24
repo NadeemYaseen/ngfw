@@ -167,6 +167,12 @@ func TestTelemetryRowsAndDashboardQueries(t *testing.T) {
 	if !zones["lan"] || !zones["dmz"] || d.Totals.CurrentBps <= 0 {
 		t.Fatalf("traffic = %+v current=%v", d.Traffic, d.Totals.CurrentBps)
 	}
+	// Rule tuning (ADR-0105): the signature with its counts and busiest endpoints.
+	sigs, err := c.Signatures(ctx, "1h", 0)
+	if err != nil || len(sigs) != 1 || sigs[0].SID != 2024217 || sigs[0].Alerts != 1 || sigs[0].Blocked != 1 ||
+		sigs[0].TopSource != "203.0.113.9" || sigs[0].TopDest != "10.20.10.5" || sigs[0].Sources != 1 || sigs[0].Last == 0 || sigs[0].Signature != "ET EXPLOIT test" {
+		t.Fatalf("signatures = %+v %v", sigs, err)
+	}
 	// Another device sees nothing.
 	other, _ := analytics.New(analytics.Config{URL: base, DeviceID: "dev-2"})
 	d2, err := other.Dashboard(ctx, "1h")

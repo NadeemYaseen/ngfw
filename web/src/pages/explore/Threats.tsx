@@ -7,6 +7,7 @@ import { useBlocks, useInspection, useUnblock } from '../../api/hooks'
 import { useAuth } from '../../auth/AuthProvider'
 import type {
   AnalyticsAlertDetail,
+  AnalyticsSignature,
   AnalyticsL2Event,
   BlockedAddress,
   BlockedFlow,
@@ -29,6 +30,7 @@ import type { Column } from '../../design/components'
 import { formatNumber, t } from '../../i18n'
 import { useCanEdit } from '../network/shared'
 import { errorMessage } from '../system/util'
+import { SuppressDialog } from './Suppress'
 import { endpoint, formatDateTimeMs, useFilters, WindowSelect } from './common'
 
 const SEVERITIES = [
@@ -42,6 +44,8 @@ export function Threats() {
   const f = useFilters({ window: '24h' })
   const [before, setBefore] = useState<number | undefined>()
   const [detail, setDetail] = useState<AnalyticsAlertDetail | null>(null)
+  const [tuning, setTuning] = useState<AnalyticsAlertDetail | null>(null)
+  const canTune = useCanEdit()
   const query = { ...f.query(['window', 'severity', 'ip', 'q']), before }
   const q = useQuery({
     queryKey: ['analytics', 'alerts', query],
@@ -126,6 +130,7 @@ export function Threats() {
       </Card>
       <InspectionCard />
       <BlockedCard />
+      <SignaturesCard window={f.get('window')} />
       <L2Card window={f.get('window')} ip={f.get('ip')} />
       {q.isError && (
         <Alert tone="info" title={t('dashboard.unavailableTitle')}>
@@ -179,6 +184,13 @@ export function Threats() {
             </>
           )}
           <AlertPackets alert={detail} />
+          {canTune && (
+            <p>
+              <Button size="sm" onClick={() => setTuning(detail)}>
+                {t('tune.button')}
+              </Button>
+            </p>
+          )}
           <p>
             <Link
               to={`/clients?view=sessions&ip=${encodeURIComponent(detail.dst)}&port=${detail.dst_port}`}
@@ -188,6 +200,19 @@ export function Threats() {
             </Link>
           </p>
         </Dialog>
+      )}
+      {tuning && (
+        <SuppressDialog
+          sid={tuning.sid}
+          gid={1}
+          signature={tuning.signature}
+          source={tuning.src}
+          destination={tuning.dst}
+          onClose={() => {
+            setTuning(null)
+            setDetail(null)
+          }}
+        />
       )}
     </>
   )
@@ -488,6 +513,95 @@ function BlockedCard() {
         caption={t('threats.blockedFlows')}
         emptyMessage={t('threats.noBlockedFlows')}
       />
+    </Card>
+  )
+}
+
+/** The window's noisiest signatures, to tune them (UI-07, ADR-0105). */
+function SignaturesCard({ window }: { window: string }) {
+  const canTune = useCanEdit()
+  const [tuning, setTuning] = useState<AnalyticsSignature | null>(null)
+  const q = useQuery({
+    queryKey: ['analytics', 'signatures', window],
+    queryFn: () => analytics.signatures(window),
+    retry: false,
+  })
+  const rows = (q.data?.signatures ?? []).slice(0, 10)
+  if (!rows.length) return null
+  const columns: Column<AnalyticsSignature>[] = [
+    {
+      id: 'sig',
+      header: t('table.signature'),
+      accessor: (s) => s.signature,
+      cell: (s) => (
+        <span>
+          {s.signature} <span className="gc-note mono">{s.sid}</span>
+        </span>
+      ),
+    },
+    {
+      id: 'sev',
+      header: t('table.severity'),
+      accessor: (s) => s.severity,
+      cell: (s) => <SeverityBadge severity={severityFromSuricata(s.severity)} />,
+      width: 100,
+    },
+    {
+      id: 'alerts',
+      header: t('threats.alerts'),
+      accessor: (s) => s.alerts,
+      numeric: true,
+      cell: (s) => formatNumber(s.alerts),
+    },
+    {
+      id: 'hosts',
+      header: t('tune.hosts'),
+      accessor: (s) => s.sources,
+      cell: (s) =>
+        t('tune.hostsCell', {
+          src: formatNumber(s.sources),
+          dst: formatNumber(s.destinations),
+          top: s.top_source,
+        }),
+    },
+    ...(canTune
+      ? [
+          {
+            id: 'tune',
+            header: '',
+            accessor: (s: AnalyticsSignature) => s.sid,
+            cell: (s: AnalyticsSignature) => (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setTuning(s)}
+                aria-label={t('tune.buttonFor', { sid: String(s.sid) })}
+              >
+                {t('tune.button')}
+              </Button>
+            ),
+          },
+        ]
+      : []),
+  ]
+  return (
+    <Card title={t('tune.noisiest')} subtitle={t('tune.noisiestHint')} flush>
+      <DataTable
+        columns={columns}
+        rows={rows}
+        rowKey={(s) => `${s.gid}:${s.sid}`}
+        caption={t('tune.noisiest')}
+      />
+      {tuning && (
+        <SuppressDialog
+          sid={tuning.sid}
+          gid={tuning.gid}
+          signature={tuning.signature}
+          source={tuning.sources === 1 ? tuning.top_source : undefined}
+          destination={tuning.destinations === 1 ? tuning.top_destination : undefined}
+          onClose={() => setTuning(null)}
+        />
+      )}
     </Card>
   )
 }

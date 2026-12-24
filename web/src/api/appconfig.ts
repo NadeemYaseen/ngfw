@@ -519,6 +519,7 @@ export interface ApplianceConfig {
     block_exceptions?: string[]
     /** ARP-spoofing, address-conflict and loop alerts (FW-14, ADR-0103). */
     l2_guard?: L2Guard
+    suppressions?: Suppression[]
     capture_profiles?: CaptureProfile[]
     /** The captures' share of their filesystem, percent (default 20; ADR-0060). */
     capture_disk_percent?: number
@@ -578,4 +579,13 @@ export interface L2Guard {
   mac_moves?: number
   /** Addresses whose MAC change is critical, besides the gateways. */
   protected?: string[]
+}
+
+/** security.suppressions (UI-07 rule tuning, ADR-0105). */
+export interface Suppression {
+  sid: number
+  gid?: number
+  track?: 'by_src' | 'by_dst' | 'by_either'
+  ips?: string[]
+  note?: string
 }

@@ -915,9 +915,26 @@ type Security struct {
 	// BlockExceptions are never blocked by alerts (ADR-0054): no flow with an endpoint in them,
 	// no such address. The appliance's own addresses are always exceptions.
 	BlockExceptions []string `json:"block_exceptions,omitempty" jsonschema:"description=Networks (CIDR) that alert-driven blocking never blocks"`
+	// Suppressions silence IDS signatures, everywhere or for some hosts (UI-07 rule tuning,
+	// ADR-0105): Suricata's threshold file, for all profiles.
+	Suppressions []Suppression `json:"suppressions,omitempty" jsonschema:"maxItems=2000"`
 	// L2Guard watches the LAN for ARP spoofing, address conflicts and loops (FW-14, ADR-0103).
 	L2Guard L2Guard `json:"l2_guard,omitzero"`
 }
+
+// Suppression silences one IDS signature (ADR-0105): no alert, so no alert-driven block either.
+// With a Track it applies only to traffic from (by_src), to (by_dst) or from or to (by_either)
+// the listed addresses. Drop rules still drop: suppression hides alerts, as in Suricata.
+type Suppression struct {
+	SID   uint32   `json:"sid" jsonschema:"required,minimum=1,description=Signature id"`
+	GID   uint32   `json:"gid,omitempty" jsonschema:"minimum=0,description=Generator id; 0 or 1 = rules (default)"`
+	Track string   `json:"track,omitempty" jsonschema:"enum=by_src,enum=by_dst,enum=by_either,description=Only for these sources\\, destinations or either; empty = everywhere"`
+	IPs   []string `json:"ips,omitempty" jsonschema:"maxItems=64,description=Addresses or networks (CIDR) the suppression applies to; required with track"`
+	Note  string   `json:"note,omitempty" jsonschema:"maxLength=200,description=Why it is suppressed"`
+}
+
+// MaxSuppressions bounds security.suppressions.
+const MaxSuppressions = 2000
 
 // L2Guard is the ARP-spoofing, address-conflict and loop detector (FW-14, ADR-0103). On by
 // default; it only raises alerts.

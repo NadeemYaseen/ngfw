@@ -107,6 +107,56 @@ describe('Explorers', () => {
     })
   })
 
+  it('lists the noisiest signatures and suppresses one for its only source', async () => {
+    const patches: unknown[] = []
+    mockApi({
+      ...base,
+      'GET /api/v1/analytics/alerts': () => json({ alerts: [] }),
+      'GET /api/v1/analytics/signatures': () =>
+        json({
+          signatures: [
+            {
+              sid: 2013028,
+              gid: 1,
+              signature: 'ET POLICY curl User-Agent',
+              category: 'Policy',
+              severity: 3,
+              alerts: 420,
+              blocked: 0,
+              sources: 1,
+              destinations: 12,
+              top_source: '10.20.10.9',
+              top_destination: '1.1.1.1',
+              last: 1763290820000,
+            },
+          ],
+        }),
+      'GET /api/v1/config/status': () => json({ has_candidate: false }),
+      'GET /api/v1/config/running': () => json({ version: 3, config: { security: {} } }),
+      'PATCH /api/v1/config/candidate': (req) => {
+        patches.push(req.body)
+        return json({ problems: [] })
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/threats')
+    const table = await screen.findByRole('table', { name: 'Noisiest signatures' })
+    expect(within(table).getByText('1 → 12 (most from 10.20.10.9)')).toBeInTheDocument()
+    await user.click(within(table).getByRole('button', { name: 'Suppress signature 2013028' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Suppress signature 2013028' })
+    expect(within(dialog).getByLabelText('Addresses')).toHaveValue('10.20.10.9')
+    await user.type(within(dialog).getByLabelText('Note'), 'build server')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/security/suppressions',
+        value: [{ sid: 2013028, track: 'by_src', ips: ['10.20.10.9'], note: 'build server' }],
+      },
+    ])
+  })
+
   it('lists ARP-spoofing and loop alerts with the address filter', async () => {
     const { calls } = mockApi({
       ...base,

@@ -919,6 +919,26 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('lists suppressed signatures and removes one', async () => {
+    const patches = setup(true, true, {
+      security: {
+        suppressions: [
+          { sid: 2100498 },
+          { sid: 2013028, track: 'by_src', ips: ['10.20.10.9'], note: 'build server' },
+        ],
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/policy/profiles')
+    const table = await screen.findByRole('table', { name: 'Suppressed signatures' })
+    expect(within(table).getByText('Everywhere')).toBeInTheDocument()
+    expect(within(table).getByText('10.20.10.9')).toBeInTheDocument()
+    expect(within(table).getByText('build server')).toBeInTheDocument()
+    await user.click(within(table).getByRole('button', { name: 'Remove suppression of 2013028' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([{ op: 'remove', path: '/security/suppressions/1' }])
+  })
+
   it('sets the ARP-spoofing and loop alerts', async () => {
     const patches = setup(true, true, { security: { l2_guard: { storm_pps: 5000 } } })
     const user = userEvent.setup()

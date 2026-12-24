@@ -1408,6 +1408,20 @@ follows the *fail-open* or *fail-closed* setting.
 Click an alert for its details: the signature, the connection, the payload that matched, and a
 link to the sessions to that destination.
 
+**Noisiest signatures** lists the signatures with the most alerts in the window, with how many
+sources and destinations they came from. When one is a false positive, click **Suppress…**
+(also in an alert's details):
+
+- **Everywhere**: the signature never raises an alert.
+- **When these addresses are the source / destination / either**: it is silenced only for that
+  traffic, for example your vulnerability scanner or a build server. It keeps alerting for
+  everyone else.
+
+Add a note saying why, save and commit. **Policy › Profiles › Suppressed signatures** lists the
+suppressions and removes them. A suppressed signature raises no alert, so alert-driven blocking
+does not act on it either. In Prevent mode its drop rules still drop. To stop those, list the
+signature under the profile's **Alert-only rules (SIDs)** or **Disabled rules (SIDs)**.
+
 ![Threats with alerts](img/15-threats.png)
 
 ### 8.3 Blocking on alerts
