@@ -567,6 +567,41 @@ mail) are not affected.
 - If you change the SSH port, run `install.sh --upgrade` so the filter learns it, or add the new
   port as a host service first.
 
+### 4.6 Passwords and keys on the disk: encryption at rest
+
+The appliance encrypts every secret it stores (account passwords, two-factor seeds, VPN keys and
+pre-shared keys, PPPoE, routing, RADIUS and mail passwords) with a key of its own, the
+*key-encryption key*. How that key is kept depends on the machine:
+
+- **With a TPM 2.0** (a security chip on the server's board, or a virtual TPM added to the VM:
+  in VMware, *Add New Device › Trusted Platform Module*; vSphere sets requirements for it, see
+  VMware's documentation): the key is
+  sealed to the TPM. Only this machine's TPM can unseal it, so a copy of the disk is of no use
+  elsewhere.
+- **Without a TPM**: the key is a file that only root can read, under
+  `/var/lib/gencore-agent/keys`. Copies of the secret files alone, for example in material sent
+  to support, are of no use; a copy of the whole disk is, because the key is on it.
+
+**Policy › Profiles**, under the capture profiles, shows which one this appliance uses:
+*Key sealed to the TPM* or *Key in a file* with the reason (no TPM, or `tpm2-tools` missing).
+The API returns it under `protection` in `GET /api/v1/secrets`.
+
+Good to know:
+
+- Nothing to set up. A TPM added later (a vTPM added to the VM) is used from the next restart of
+  the agent (`sudo systemctl restart gencore-agent`): the key moves into it.
+- The first start after the upgrade encrypts the secrets left from the release before. The
+  copy the upgrade keeps for a rollback (`/var/lib/gencore/upgrade/<date>-<version>`) still
+  holds them unencrypted until two later upgrades remove it; delete that directory once you
+  will not roll back.
+- **Keep a backup with secrets** (section 10.3, with a passphrase). If the TPM is cleared, the
+  board is replaced or the VM loses its vTPM, the key cannot be unsealed: the agent does not
+  start and says so in `journalctl -u gencore-agent`. Install again and restore the backup with
+  its secrets.
+- To insist on a TPM, set `"key_protection": "tpm"` in `/etc/gencore/agent.json`: the agent then
+  refuses to start without one. `"file"` never uses the TPM.
+- The whole disk is not encrypted by this (the operating system image will offer that).
+
 ## 5. How configuration changes work
 
 Changes are not applied one by one. Every edit goes into a **candidate** configuration; you
@@ -1668,6 +1703,14 @@ Good to know:
 - Captures hold the contents of traffic, passwords in unencrypted protocols included. Only
   operators and administrators can see and download them, and every download is recorded in the
   audit log (**System › Audit**). Auditors cannot.
+- **Encrypt captures at rest** (under the capture profiles, then commit) encrypts the capture
+  files on the disk with the appliance's key (section 4.6). Downloads work as before: the
+  appliance decrypts them for the users who may read captures. It applies to the files written
+  from then on; older files keep their form until retention removes them. If the key cannot be
+  used, packets are not kept rather than kept unencrypted, and **Captured sessions** shows the
+  error. The capture writer itself holds no key that decrypts the files. Addresses, ports and
+  times of captured connections (the list of captured sessions) are not encrypted: they are
+  the same as in the connection log.
 - The data plane never waits for the disk: when the writer falls behind, packets are not kept
   and **Captured sessions** says how many.
 - Only traffic (IPv4 or IPv6) through interfaces with application identification (DPI) is
@@ -2058,6 +2101,10 @@ stored version, include the accounts and secrets, and encrypt the file with a pa
 do so when secrets are included). Keep a copy off the appliance, and take one before every major
 change. A restore loads the backup into the candidate (to review before committing) or commits it
 at once.
+
+A backup with secrets is also how you recover when the appliance's key cannot be unsealed
+(section 4.6): the secrets in it are protected by its passphrase, not by the appliance's key,
+so it restores onto a new installation.
 
 The connection history (ClickHouse) is not in this backup. If you need to keep it, back up
 `/var/lib/clickhouse` with your usual tools, or use ClickHouse's `BACKUP` command.

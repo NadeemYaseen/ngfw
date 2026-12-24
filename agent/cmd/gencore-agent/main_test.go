@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gencore/ngfw/agent/internal/agentcfg"
 	"github.com/gencore/ngfw/agent/internal/auth"
-	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/openapi"
 )
@@ -66,9 +66,15 @@ func TestSetPasswordSubcommand(t *testing.T) {
 	if out := readAll(t, stdout); !strings.Contains(out, "secret://admin-password") {
 		t.Fatalf("stdout = %q", out)
 	}
-	sec, err := secrets.Open(filepath.Join(dir, "secrets"))
+	sec, err := openSecrets(agentcfg.Config{DataDir: dir})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "secrets", "admin-password")); bytes.Contains(raw, []byte("$argon2")) {
+		t.Fatal("password hash stored in the clear (SEC-05)")
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "keys", "kek.key")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("file KEK: %v %v", fi, err)
 	}
 	hash, err := sec.Get("admin-password")
 	if err != nil {
@@ -131,7 +137,7 @@ func TestBackupRestoreSubcommands(t *testing.T) {
 	if got := readAll(t, stdout); !strings.Contains(got, "as version 2") || !strings.Contains(got, "1 secret(s)") {
 		t.Fatalf("restore output = %q", got)
 	}
-	sec, _ := secrets.Open(filepath.Join(dir2, "secrets"))
+	sec, _ := openSecrets(agentcfg.Config{DataDir: dir2})
 	if hash, err := sec.Get("admin-password"); err != nil {
 		t.Fatal(err)
 	} else if ok, _ := auth.VerifyPassword(hash, "console-recovery-pass-1"); !ok {
@@ -160,9 +166,34 @@ func TestCapdConfig(t *testing.T) {
 	c.Security.CaptureProfiles = []appconfig.CaptureProfile{{Name: "z", MaxMBPerDay: 5}, {Name: "a"}}
 	c.Security.CaptureDiskPercent = 30
 	c.Telemetry.Retention.CapturesDays = 3
-	got := capdConfig(c, func(i uint32) string { return map[uint32]string{1: "wan"}[i] }, []uint32{1, 2})
+	got := capdConfig(c, func(i uint32) string { return map[uint32]string{1: "wan"}[i] }, []uint32{1, 2}, "PUB")
 	if got.Profiles["0"].Name != "a" || got.Profiles["1"].Name != "z" || got.Profiles["1"].MaxMBPerDay != 5 ||
-		got.Interfaces["1"] != "wan" || len(got.Interfaces) != 1 || got.Days != 3 || got.DiskPercent != 30 {
+		got.Interfaces["1"] != "wan" || len(got.Interfaces) != 1 || got.Days != 3 || got.DiskPercent != 30 || got.EncryptTo != "" {
 		t.Fatalf("%+v", got)
+	}
+	// Encryption on: capd gets the public key; without one, a value capd refuses (no plaintext).
+	c.Security.CaptureEncrypt = true
+	if got := capdConfig(c, func(uint32) string { return "" }, nil, "PUB"); got.EncryptTo != "PUB" {
+		t.Fatalf("encrypt_to %q", got.EncryptTo)
+	}
+	if got := capdConfig(c, func(uint32) string { return "" }, nil, ""); got.EncryptTo == "" {
+		t.Fatal("encryption on without a key must not give capd an empty encrypt_to")
+	}
+}
+
+// The capture key comes from the KEK: the same on every start, another on another appliance.
+func TestCaptureKeyFromKEK(t *testing.T) {
+	cfg := agentcfg.Config{DataDir: t.TempDir()}
+	a, err := captureKey(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keysMu.Lock()
+	delete(keysOpen, keysDir(cfg)) // as a restart
+	keysMu.Unlock()
+	b, _ := captureKey(cfg)
+	c, _ := captureKey(agentcfg.Config{DataDir: t.TempDir()})
+	if !a.Equal(b) || a.Equal(c) {
+		t.Fatal("capture key not derived from the KEK")
 	}
 }

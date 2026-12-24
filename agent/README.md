@@ -360,7 +360,8 @@ internal/backup/     backup bundles (gencore-backup/1): manifest + AES-GCM/Argon
 internal/api/        management API: route table, authn/authz middleware, handlers, OpenAPI generator, WebSocket events, TLS bootstrap
 internal/auth/       Argon2id/bcrypt passwords, in-memory sessions, persisted API keys, lockout + IP rate limit
 internal/audit/      hash-chained append-only audit log with rotation and verification
-internal/secrets/    file-backed secret:// resolver (SEC-05 baseline)
+internal/secrets/    secret:// store, values AES-256-GCM under the keyring (SEC-05, ADR-0124)
+internal/keyring/    key-encryption key: TPM 2.0 sealed (tpm2-tools) or a root-only file
 internal/events/     non-blocking in-process event bus
 internal/telemetry/  ClickHouse HTTP sink, per-table batchers, disk spill/replay, device_health source
 internal/deviceid/   stable appliance UUID (<data_dir>/device-id)

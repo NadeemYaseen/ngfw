@@ -29,6 +29,10 @@ func TestSecretsAPI(t *testing.T) {
 	if !found {
 		t.Fatalf("list = %+v", l)
 	}
+	// How the values are kept at rest (SEC-05); the test store is a plaintext one.
+	if p := l.Protection; p == nil || p.Protection != "file" || p.Plaintext == 0 || p.Encrypted != 0 {
+		t.Fatalf("protection = %+v", l.Protection)
+	}
 	aud.expect(http.MethodPut, "/api/v1/secrets/x", map[string]any{"value": "v"}, 403) // auditors read only
 
 	// Authentication material cannot be reached: the operator's own password hash, TOTP seeds,

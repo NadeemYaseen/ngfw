@@ -1017,8 +1017,12 @@ type Security struct {
 	CaptureProfiles []CaptureProfile `json:"capture_profiles,omitempty"`
 	// CaptureDiskPercent bounds the captures' share of their filesystem; the oldest go first
 	// (ADR-0060 §6).
-	CaptureDiskPercent int    `json:"capture_disk_percent,omitempty" jsonschema:"minimum=1,maximum=80,default=20"`
-	Feeds              []Feed `json:"feeds,omitempty"`
+	CaptureDiskPercent int `json:"capture_disk_percent,omitempty" jsonschema:"minimum=1,maximum=80,default=20"`
+	// CaptureEncrypt encrypts new capture segments at rest to a key derived from the appliance's
+	// key-encryption key (SEC-05, ADR-0124); downloads decrypt them. Segments already written
+	// keep their form.
+	CaptureEncrypt bool   `json:"capture_encrypt,omitempty" jsonschema:"description=Encrypt packet captures at rest (AES-256-GCM; the key is sealed to the TPM where present). Downloads are decrypted for users with capture:read"`
+	Feeds          []Feed `json:"feeds,omitempty"`
 	// CustomRules are the operator's own Suricata rules (IDS-06): installed with the managed
 	// rulesets, as written (their own actions; profile categories and SID overrides do not
 	// apply). Rules this Suricata cannot load are left out and counted.

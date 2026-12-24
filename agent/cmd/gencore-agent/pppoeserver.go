@@ -17,7 +17,6 @@ import (
 	"github.com/gencore/ngfw/agent/internal/pppoesrv"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/render"
-	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/agent/internal/vpprender"
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -43,7 +42,7 @@ type pppoeServerLink struct {
 }
 
 func newPPPoEServerLink(cfg agentcfg.Config, log *slog.Logger) (*pppoeServerLink, error) {
-	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	sec, err := openSecrets(cfg)
 	if err != nil {
 		return nil, err
 	}

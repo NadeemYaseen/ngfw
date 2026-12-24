@@ -3056,6 +3056,10 @@
           "minimum": 1,
           "default": 20
         },
+        "capture_encrypt": {
+          "type": "boolean",
+          "description": "Encrypt packet captures at rest (AES-256-GCM; the key is sealed to the TPM where present). Downloads are decrypted for users with capture:read"
+        },
         "feeds": {
           "items": {
             "$ref": "#/$defs/Feed"

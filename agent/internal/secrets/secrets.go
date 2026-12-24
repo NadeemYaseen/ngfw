@@ -1,10 +1,16 @@
 // Package secrets resolves "secret://<id>" references used by the appliance configuration.
 //
-// This is the file-backed baseline (one file per secret under <data_dir>/secrets, mode 0600,
-// directory 0700). SEC-05 adds TPM sealing / LUKS on top; the reference format and this API stay.
+// One file per secret under <data_dir>/secrets (mode 0600, directory 0700). A store opened with
+// OpenSealed encrypts every value with AES-256-GCM under a key derived from the appliance's
+// key-encryption key (SEC-05, ADR-0124; internal/keyring): the file is sealedMagic, a 12-byte
+// nonce and the ciphertext, authenticated with the secret's id so files cannot be swapped.
+// Plaintext files from earlier releases are still read, and Migrate encrypts them in place.
 package secrets
 
 import (
+	"bytes"
+	"crypto/cipher"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -20,6 +26,8 @@ const Scheme = "secret://"
 var (
 	// ErrNotFound is returned when a referenced secret has no value yet.
 	ErrNotFound = errors.New("secrets: not found")
+	// ErrSealed is returned when a value is encrypted and the store has no key.
+	ErrSealed = errors.New("secrets: value is encrypted and no key is loaded")
 	// ErrInvalidID is returned for identifiers outside [A-Za-z0-9][A-Za-z0-9._-]{0,63}.
 	ErrInvalidID = errors.New("secrets: invalid identifier")
 
@@ -41,10 +49,33 @@ func ParseRef(s string) (id string, ok bool) {
 // Ref builds a reference for id.
 func Ref(id string) string { return Scheme + id }
 
-// Store is a directory of secret files.
-type Store struct{ dir string }
+// sealedMagic starts an encrypted value; a plaintext value never starts with a NUL byte.
+const sealedMagic = "\x00gcsec1\n"
 
-// Open creates the directory if needed and tightens its mode.
+// Store is a directory of secret files.
+type Store struct {
+	dir  string
+	aead cipher.AEAD // nil: plaintext (tests, tools without the keyring)
+}
+
+// OpenSealed opens a store that encrypts values with aead (AES-256-GCM from the keyring).
+func OpenSealed(dir string, aead cipher.AEAD) (*Store, error) {
+	if aead == nil {
+		return nil, errors.New("secrets: a key is required")
+	}
+	s, err := Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	s.aead = aead
+	return s, nil
+}
+
+// Sealed reports whether the store encrypts what it writes.
+func (s *Store) Sealed() bool { return s.aead != nil }
+
+// Open opens a store without a key: it writes plaintext and cannot read encrypted values. The
+// agent uses OpenSealed; this is for tests and for tools that never meet encrypted values.
 func Open(dir string) (*Store, error) {
 	if dir == "" {
 		return nil, errors.New("secrets: directory is required")
@@ -81,7 +112,45 @@ func (s *Store) Get(id string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("secrets: read %s: %w", id, err)
 	}
-	return strings.TrimRight(string(b), "\r\n"), nil
+	v, _, err := s.decode(id, b)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(v, "\r\n"), nil
+}
+
+func aad(id string) []byte { return []byte("gencore-secret:" + id) }
+
+// decode returns a file's value and whether it was encrypted.
+func (s *Store) decode(id string, b []byte) (string, bool, error) {
+	ct, ok := bytes.CutPrefix(b, []byte(sealedMagic))
+	if !ok {
+		return string(b), false, nil
+	}
+	if s.aead == nil {
+		return "", true, fmt.Errorf("%w: %s", ErrSealed, id)
+	}
+	ns := s.aead.NonceSize()
+	if len(ct) < ns+s.aead.Overhead() {
+		return "", true, fmt.Errorf("secrets: %s: truncated", id)
+	}
+	pt, err := s.aead.Open(nil, ct[:ns], ct[ns:], aad(id))
+	if err != nil {
+		return "", true, fmt.Errorf("secrets: %s: cannot decrypt (another appliance's key, or the file was altered): %w", id, err)
+	}
+	return string(pt), true, nil
+}
+
+func (s *Store) encode(id, value string) ([]byte, error) {
+	if s.aead == nil {
+		return []byte(value), nil
+	}
+	nonce := make([]byte, s.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	out := append([]byte(sealedMagic), nonce...)
+	return s.aead.Seal(out, nonce, []byte(value), aad(id)), nil
 }
 
 // Exists reports whether secret id has a value.
@@ -110,7 +179,12 @@ func (s *Store) Set(id, value string) error {
 		cleanup()
 		return err
 	}
-	if _, err := tmp.WriteString(value); err != nil {
+	data, err := s.encode(id, value)
+	if err != nil {
+		cleanup()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
 		cleanup()
 		return err
 	}
@@ -182,4 +256,68 @@ func (s *Store) Resolve(v string) (string, error) {
 		return "", fmt.Errorf("%w: %q", ErrInvalidID, v)
 	}
 	return s.Get(id)
+}
+
+// Protection counts the stored values by form.
+type Protection struct {
+	Encrypted int `json:"encrypted"`
+	Plaintext int `json:"plaintext"` // left from a release before SEC-05 until Migrate runs
+}
+
+// Stats reads every value's form (not the values).
+func (s *Store) Stats() (Protection, error) {
+	var p Protection
+	ids, err := s.List()
+	if err != nil {
+		return p, err
+	}
+	for _, id := range ids {
+		b, err := os.ReadFile(filepath.Join(s.dir, id))
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return p, err
+		}
+		if bytes.HasPrefix(b, []byte(sealedMagic)) {
+			p.Encrypted++
+		} else {
+			p.Plaintext++
+		}
+	}
+	return p, nil
+}
+
+// Migrate encrypts the plaintext values a release before SEC-05 left (each rewritten
+// atomically, so a crash leaves either form, both readable). It returns how many it encrypted.
+func (s *Store) Migrate() (int, error) {
+	if s.aead == nil {
+		return 0, ErrSealed
+	}
+	ids, err := s.List()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		b, err := os.ReadFile(filepath.Join(s.dir, id))
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return n, err
+		}
+		v, sealed, err := s.decode(id, b)
+		if err != nil {
+			return n, err
+		}
+		if sealed {
+			continue
+		}
+		if err := s.Set(id, v); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }

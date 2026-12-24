@@ -6,32 +6,34 @@ Later the same day the inconsistencies of §5 were fixed in those files, and the
 here were updated by hand to match (FW-12 and OS-01 done; QA-04 doing; FW-14 and FW-15 back to
 doing until their lab runs; SEC-07 and DPI-06 started). After the merge: CEN-07 and UI-09
 done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; the two-appliance
-lab test is left). Regenerate it rather than edit it by hand next time.
+lab test is left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
+2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Regenerate it
+rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **163 tasks: 67 done, 64 doing, 31 todo, 1 blocked** (LAB-01). Each task
+The task table has **163 tasks: 71 done, 61 doing, 30 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
 
 | Group | Tasks | Done | Doing | Todo | Blocked | Left |
 | --- | --- | --- | --- | --- | --- | --- |
-| Step 0 (0.0.3) | 4 | 0 | 4 | 0 | 0 | 4 |
+| Step 0 (0.0.3) | 4 | 1 | 3 | 0 | 0 | 3 |
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
-| M1 / 0.1 | 57 | 33 | 18 | 6 | 0 | 24 |
+| M1 / 0.1 | 57 | 34 | 17 | 6 | 0 | 23 |
 | M2 / 0.5 | 48 | 17 | 29 | 2 | 0 | 31 |
-| **M3 / 0.9 beta (current)** | 25 | 8 | 11 | 6 | 0 | **17** |
+| **M3 / 0.9 beta (current)** | 25 | 10 | 10 | 5 | 0 | **15** |
 | M4 / 1.0 GA | 14 | 0 | 2 | 12 | 0 | 14 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **163** | **67** | **64** | **31** | **1** | **96** |
+| **Total** | **163** | **71** | **61** | **30** | **1** | **92** |
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
-is chaos testing (QA-05; HA itself, DP-09 and AGT-10, is built and needs its lab test), the remaining security and
-docs work (TEL-09 flows and TEL-10 anomaly rules are done), and security and docs (SEC-05, DOC-03, OS-09, IDS-10,
+is chaos testing (QA-05; HA itself, DP-09 and AGT-10, is built and needs its lab test), and security and docs
+(DOC-03, OS-09, IDS-10,
 DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11), an estimated
 22 sessions.
 
@@ -40,7 +42,7 @@ DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11),
 "Left" is taken from the task's own notes ("Open:", "Next:", "Left:"). "All" means the task
 has not started.
 
-### M3 / 0.9 beta (17 left)
+### M3 / 0.9 beta (15 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -50,12 +52,10 @@ has not started.
 | AGT-10 | HA pair: discovery, config sync, VRRP, failover | doing | L | Failover test on two lab appliances (QA-05) |
 | DP-09 | VRRP with interface tracking | doing | S | Link-state tracking on DPDK NICs and VMware (lab) |
 | QA-05 | Chaos tests (process kills, NIC flaps, disk, clock) | todo | M | All; needs AGT-10 |
-| SEC-05 | Secrets and encryption at rest, pcap encryption | todo | M | All (also closes CAP-02's open item) |
 | SEC-07 | Vulnerability disclosure policy, CVE monitoring SLA | doing | S | Owner's reporting address and PGP key; triage of the first findings (ClickHouse CVE-2026-111497) |
 | OS-09 | Cloud images (AWS, Azure, GCP) with cloud-init | todo | M | All; OPEN-Q11 (at GA or later) |
 | DOC-03 | Datasheet, whitepaper, positioning | todo | M | All; datasheet numbers need PERF-02 (hardware) |
 | CAP-01 | Capture profiles and pre-alert ring in gdpi | doing | L | Lab check of alert-triggered capture with Suricata |
-| CAP-02 | capd pcapng writer | doing | M | Encryption at rest (SEC-05) |
 | CAP-04 | Capture UI | doing | M | Alert → pcap on the lab (with CAP-01) |
 | DPI-06 | Custom app signatures from UI and Central | doing | S | Dataplane CI build and `TestLiveCustomApps` on the dev VPP |
 | IDS-10 | Optional Zeek sensor | todo | M | All |
@@ -89,12 +89,11 @@ has not started.
 | CEN-09 | Multi-tenancy (MSSP) | todo | L | All |
 | DP-10 | VPP upgrade cadence | todo | S | Recurring |
 
-### Carried over: Step 0 (0.0.3, 4 left)
+### Carried over: Step 0 (0.0.3, 3 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DP-13 | PPPoE WAN client | doing | M | Lab run (VLAN uplink, reconnect after server restart); ISP DNS for the resolver; dial-on-demand |
-| TEL-13 | User identity in flows | doing | M | Lab check with RADIUS accounting from the client VM |
 | IDS-05 | EVE consumer in the agent | doing | M | `fileinfo` table (schema v2); end-to-end check with Suricata 8 in the lab |
 | QA-04 | Upgrade and rollback matrix per release | doing | S | N-2 → N; upgrade from the site's hand-patched 0.0.2 on a VMware-like VM; then per release |
 
@@ -106,7 +105,7 @@ has not started.
 | LAB-02 | TRex install and profiles | todo | S | All; needs LAB-01 |
 | LAB-03 | Out-of-band management, PXE | todo | S | All; needs LAB-01 |
 
-### Carried over: M1 / 0.1 (24 left)
+### Carried over: M1 / 0.1 (23 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -119,7 +118,6 @@ has not started.
 | DP-19 | IKEv2 remote access | doing | M | Four native clients on the lab; RADIUS servers; user certificates |
 | FW-02 | gfw compiler | doing | L | ACL size reduction for large source-zone sets; dynamic-route zones |
 | FW-03 | NAT compiler | doing | M | Static 1:1 and extra public addresses, NAT64, several SNAT rules, session limits |
-| FW-13 | MAC address objects | doing | S | Lab check with a DHCP client changing lease |
 | TEL-01 | VPP stats exporter | doing | S | Session counters (gfw); check against a running VPP |
 | TEL-03 | IPFIX collector | doing | M | sFlow, IPv6 flows, real ClickHouse check, production PEN (Q7) |
 | ENG-01 | FRR renderer | doing | L | General route maps, BFD for OSPF |
@@ -238,20 +236,20 @@ This is a rough estimate, not a commitment.
 
 | Group | Todo/blocked (full) | Doing (¼) | Sessions |
 | --- | --- | --- | --- |
-| Step 0 | 0 | 1.75 | ~2 |
+| Step 0 | 0 | 1.25 | ~1 |
 | Phase 0 | 4 | 0 | 4 |
-| M1 | 12 | 10.25 | ~22 |
+| M1 | 12 | 10 | ~22 |
 | M2 | 4 | 20.75 | ~25 |
-| M3 | 14 | 6.25 | ~20 |
+| M3 | 12 | 5.75 | ~18 |
 | M4 | 45 | 1 | ~46 |
 | Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **88** | **40** | **~128** |
+| **Total** | **86** | **38.25** | **~124** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;
   - PERF-02..04, PERF-06;
   - CAP-05, IDS-09.
-- **M3 software-complete** needs about 60 sessions: the M3 work plus the software remainders
+- **M3 software-complete** needs about 57 sessions: the M3 work plus the software remainders
   of Step 0, M1 and M2, without the hardware tasks.
 - The M4 session engine (FW-08..11, AGT-11) is about 22 sessions.
 - If every doing task counted at its full size, the total would be about 260 sessions.

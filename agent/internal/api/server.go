@@ -31,6 +31,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/identity"
+	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/routestate"
@@ -43,17 +44,19 @@ import (
 
 // Options wires the server to its collaborators.
 type Options struct {
-	Store    *configstore.Store
-	Secrets  *secrets.Store
-	Sessions *auth.Sessions
-	APIKeys  *auth.APIKeys
-	Lockout  *auth.Lockout   // nil → auth.NewLockout(5, 15m)
-	TOTP     *auth.TOTPGuard // nil → auth.NewTOTPGuard()
-	Audit    *audit.Log
-	Bus      *events.Bus
-	Health   *health.Registry // optional; GET /system/health reports "no checks" without it
-	Logger   *slog.Logger
-	Now      func() time.Time
+	Store   *configstore.Store
+	Secrets *secrets.Store
+	// KeyStatus reports how the key-encryption key is kept (SEC-05); nil: not reported.
+	KeyStatus func() keyring.Status
+	Sessions  *auth.Sessions
+	APIKeys   *auth.APIKeys
+	Lockout   *auth.Lockout   // nil → auth.NewLockout(5, 15m)
+	TOTP      *auth.TOTPGuard // nil → auth.NewTOTPGuard()
+	Audit     *audit.Log
+	Bus       *events.Bus
+	Health    *health.Registry // optional; GET /system/health reports "no checks" without it
+	Logger    *slog.Logger
+	Now       func() time.Time
 
 	// MaxBodyBytes limits request bodies (default 4 MiB; configuration documents are ~100 KiB).
 	MaxBodyBytes int64

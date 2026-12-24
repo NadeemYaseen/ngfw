@@ -62,6 +62,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/ipsec"
+	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/l2guard"
 	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/livestats"
@@ -244,6 +245,15 @@ func run(args []string, stdout, stderr *os.File) int {
 		_, err := os.Stat(vpprender.GsteerPlugin)
 		return err == nil
 	}
+	// The key-encryption key first: the secret store and capture encryption need it (SEC-05).
+	kek, kerr := openKeyring(cfg, log)
+	if kerr != nil {
+		log.Error("cannot load the key-encryption key: secrets cannot be read", "err", kerr, "dir", keysDir(cfg))
+		return exitStartup
+	}
+	kst := kek.Status()
+	log.Info("key-encryption key loaded", "protection", kst.Protection, "tpm_present", kst.TPMPresent, "detail", kst.Detail)
+	migrateSecrets(cfg, log)
 	// The PPPoE server (ADR-0092): RADIUS for pppd, its engine and its sessions in VPP.
 	pppoeSrv, err := newPPPoEServerLink(cfg, log)
 	if err != nil {
@@ -311,7 +321,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	var blocker *alertblock.Blocker
 	var capTrigger *capture.Trigger
 	if dpLink != nil {
-		sec, _ := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+		sec, _ := openSecrets(cfg)
 		go logins.Serve(ctx, dpLink.netns, func() radius.Settings { return radiusSettings(store, sec, log) }, log)
 		blocker = alertblock.New(alertblock.Options{
 			VPP: func() alertblock.VPP {
@@ -346,7 +356,13 @@ func run(args []string, stdout, stderr *os.File) int {
 			Logger: log, Registerer: hs.Prometheus(),
 		})
 		go func() { _ = capTrigger.Run(ctx) }()
-		go keepCapdConfig(ctx, captureDir(cfg), func() *appconfig.Config { c, _ := store.Running(); return c }, dpLink, log)
+		encryptTo := ""
+		if k, err := captureKey(cfg); err == nil {
+			encryptTo = capture.EncodePublic(k.PublicKey())
+		} else {
+			log.Error("capture encryption key unavailable: with security.capture_encrypt on, packets are not stored", "err", err)
+		}
+		go keepCapdConfig(ctx, captureDir(cfg), func() *appconfig.Config { c, _ := store.Running(); return c }, dpLink, encryptTo, log)
 	}
 	defer store.Close()
 	runningCfg, running := store.Running()
@@ -514,7 +530,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		link = cc
 		checks.Register("central", cc.Health)
 		cc.SetApplier(storeApplier{store})
-		if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+		if sec, err := openSecrets(cfg); err == nil {
 			cc.SetSecrets(sec)
 		} else {
 			log.Error("Central secrets cannot be stored", "err", err)
@@ -653,7 +669,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
 func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() api.HAStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink) (func(context.Context) error, error) {
-	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	sec, err := openSecrets(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -706,9 +722,16 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		})
 	}
 	srv, err := api.New(api.Options{
-		DataPorts:       dataPortPCIs(cfg),
-		Store:           store,
-		Secrets:         sec,
+		DataPorts: dataPortPCIs(cfg),
+		Store:     store,
+		Secrets:   sec,
+		KeyStatus: func() keyring.Status {
+			k, err := openKeyring(cfg, log)
+			if err != nil {
+				return keyring.Status{Detail: err.Error()}
+			}
+			return k.Status()
+		},
 		Sessions:        auth.NewSessions(cfg.API.SessionTTL.Std(), cfg.API.IdleTimeout.Std()),
 		APIKeys:         keys,
 		Lockout:         auth.NewLockout(cfg.API.LockoutThreshold, cfg.API.LockoutDuration.Std()),
@@ -1148,7 +1171,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	fl := cfg.Dataplane.Flows
 	// WireGuard private and pre-shared keys are secret:// references (DP-07).
 	var secret vpprender.SecretFunc
-	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+	if sec, err := openSecrets(cfg); err == nil {
 		secret = sec.Resolve
 	} else {
 		log.Warn("secret store unavailable; WireGuard keys cannot be resolved", "err", err)
@@ -1504,7 +1527,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	// IPsec (DP-19, ADR-0077): strongSwan negotiates in the namespace, the service copies the
 	// SAs it installs into VPP.
 	var ipsecSecrets ipsec.SecretStore
-	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+	if sec, err := openSecrets(cfg); err == nil {
 		ipsecSecrets = sec
 	}
 	ipsecSvc := ipsec.New(ipsec.Options{
@@ -1573,7 +1596,7 @@ var haSync atomic.Pointer[hasync.Node]
 // haSyncNode builds the configuration sync (ADR-0122 §4): it listens and dials in the
 // data-plane namespace, where the sync link is.
 func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, ns string) (*hasync.Node, error) {
-	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	sec, err := openSecrets(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -1918,7 +1941,7 @@ type idsHooks struct {
 }
 
 func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppoeSrv *pppoeServerLink) (*render.Pipeline, error) {
-	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	sec, err := openSecrets(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -2274,7 +2297,7 @@ func reportsFor(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store)
 		return nil
 	}
 	var secret func(string) (string, error)
-	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+	if sec, err := openSecrets(cfg); err == nil {
 		secret = sec.Resolve
 	}
 	s := reports.NewScheduler(reports.Options{Query: q, Secret: secret, StateFile: filepath.Join(cfg.DataDir, "reports", "schedule.json"),
@@ -2422,7 +2445,7 @@ func runSetPassword(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	sec, err := openSecrets(cfg)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitStartup
@@ -2459,7 +2482,7 @@ func clearPassword(cfg agentcfg.Config, user string, stdout, stderr *os.File) in
 			fmt.Fprintf(stderr, "user %q has an inline password_hash; nothing to clear\n", user)
 			return 1
 		}
-		sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+		sec, err := openSecrets(cfg)
 		if err == nil {
 			err = sec.Delete(id)
 		}
@@ -2866,7 +2889,7 @@ func runBackup(args []string, stdout, stderr *os.File) int {
 	var sec *secrets.Store
 	var keys *auth.APIKeys
 	if *withSecrets {
-		if sec, err = secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err != nil {
+		if sec, err = openSecrets(cfg); err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitStartup
 		}
@@ -2936,7 +2959,7 @@ func runRestore(args []string, stdout, stderr *os.File) int {
 		return exitStartup
 	}
 	defer store.Close()
-	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	sec, err := openSecrets(cfg)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitStartup
@@ -3030,7 +3053,7 @@ func unmapAddr(s string) string {
 // setupNotifier builds the e-mail notifier from the running configuration (AGT-12).
 func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, checks *health.Registry, fw api.FirewallSource, wan func() []wanmon.Status) *notify.Notifier {
 	var secret func(string) (string, error)
-	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+	if sec, err := openSecrets(cfg); err == nil {
 		secret = sec.Resolve
 	} else {
 		secret = func(string) (string, error) { return "", err }

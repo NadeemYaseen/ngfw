@@ -204,6 +204,15 @@
   capabilities, a read-only system, and a system-call filter. EAP has no lockout after wrong
   passwords, so use the generated passwords. Connected remote-access users appear in the identity list, so user rules apply
   to them.
+- **Passwords and keys are encrypted on the disk** (guide 4.6): account passwords, two-factor
+  seeds, VPN keys and the other stored secrets, with a key sealed to the server's TPM 2.0 where
+  it has one (or a virtual TPM in the VM), else a root-only key file. The first start after the
+  upgrade encrypts the existing secrets. **Upgrade note:** the copy the upgrade keeps for a
+  rollback still holds them unencrypted; delete `/var/lib/gencore/upgrade/<date>-0.0.2` once
+  you will not roll back. Keep a backup with secrets: if the TPM is cleared or the board
+  replaced, it is how the secrets come back. The installer adds the `tpm2-tools` package.
+- **Encrypt captures at rest** (Policy › Profiles, guide 8.4): capture files are encrypted on
+  the disk; downloads are decrypted as before.
 - **Fixed: the installer refused to run again after its reboot ("at least 4 CPU cores are
   needed (found 2)").** The reboot isolates the data plane's CPUs, and the installer then counted
   only the remaining ones. Running it again (to repair, or after it stopped for the reboot) and

@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { compact, ptr } from '../../api/appconfig'
+import { secrets } from '../../api/endpoints'
 import type { ApplianceConfig, CaptureProfile } from '../../api/appconfig'
 import type { Problem } from '../../api/types'
 import type { Policy } from '../../api/policy'
@@ -152,6 +154,11 @@ export function CaptureProfiles({
         hasSecurity={!!config.security}
         canEdit={canEdit}
       />
+      <Encryption
+        value={!!config.security?.capture_encrypt}
+        hasSecurity={!!config.security}
+        canEdit={canEdit}
+      />
       <p className="gc-note">{t('capture.note')}</p>
       {editing && (
         <ProfileDialog
@@ -215,6 +222,62 @@ function DiskShare({
           </Button>
         )}
       </div>
+    </div>
+  )
+}
+
+/** security.capture_encrypt (SEC-05, ADR-0124) and how the appliance keeps its key. */
+function Encryption({
+  value,
+  hasSecurity,
+  canEdit,
+}: {
+  value: boolean
+  hasSecurity: boolean
+  canEdit: boolean
+}) {
+  const [on, setOn] = useState(value)
+  const { save, busy, error } = useSave()
+  const keys = useQuery({ queryKey: ['secrets', 'list'], queryFn: secrets.list, retry: false })
+  const protection = keys.data?.protection
+  const submit = () => {
+    if (!on) {
+      save([{ op: 'remove', path: '/security/capture_encrypt' }])
+    } else if (!hasSecurity) {
+      save([{ op: 'add', path: '/security', value: { capture_encrypt: true } }])
+    } else {
+      save([{ op: 'add', path: '/security/capture_encrypt', value: true }])
+    }
+  }
+  return (
+    <div className="gc-form" style={{ marginTop: 'var(--space-3)' }}>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="gc-form__row" style={{ alignItems: 'flex-end' }}>
+        <Checkbox
+          label={t('capture.encryptLabel')}
+          hint={t('capture.encryptHint')}
+          checked={on}
+          onChange={(e) => setOn(e.target.checked)}
+          disabled={!canEdit}
+        />
+        {canEdit && (
+          <Button onClick={submit} disabled={busy || on === value}>
+            {t('network.saveToCandidate')}
+          </Button>
+        )}
+      </div>
+      {protection && (
+        <p className="gc-note" data-testid="key-protection">
+          {protection.protection === 'tpm' ? (
+            <Badge tone="success">{t('capture.keyTpm')}</Badge>
+          ) : (
+            <Badge tone="warning">{t('capture.keyFile')}</Badge>
+          )}{' '}
+          {protection.protection === 'tpm'
+            ? t('capture.keyTpmHint')
+            : t('capture.keyFileHint', { detail: protection.detail ?? '' })}
+        </p>
+      )}
     </div>
   )
 }

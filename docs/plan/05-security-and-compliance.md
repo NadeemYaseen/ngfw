@@ -11,6 +11,7 @@
 ## Appliance hardening
 
 - Read-only, dm-verity root; A/B signed updates; optional Secure Boot + TPM2 measured boot; encrypted `/data`.
+- Secrets encrypted at rest under a key-encryption key sealed to the TPM 2.0 where present (a root-only key file otherwise), reported in the API and UI; packet captures optionally encrypted at rest with a key the capture writer cannot decrypt with (SEC-05, ADR-0124).
 - No default passwords; first-boot enforced admin credential; MFA for admins; API keys scoped and expiring.
 - Management plane exposure only on configured zones; rate limits and lockout; TLS 1.3 only; HSTS; CSP.
 - systemd sandboxing (ProtectSystem, NoNewPrivileges, seccomp), separate users for agent/suricata/capd/clickhouse; no SSH by default (opt-in with keys only).

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 
@@ -34,7 +33,7 @@ var errNoSecrets = errors.New("the secret store is not available")
 func newOpenVPNLink(cfg agentcfg.Config, log *slog.Logger, logins *radius.Table) *openvpnLink {
 	l := &openvpnLink{}
 	var secret func(string) (string, error)
-	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+	if sec, err := openSecrets(cfg); err == nil {
 		l.secrets, secret = sec, sec.Resolve
 	}
 	l.svc = openvpn.NewService(openvpn.Options{

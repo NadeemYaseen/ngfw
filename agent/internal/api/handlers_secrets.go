@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/crypto/curve25519"
 
+	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
@@ -32,6 +33,20 @@ type SecretInfo struct {
 // SecretList is the list of configuration secrets.
 type SecretList struct {
 	Secrets []SecretInfo `json:"secrets"`
+	// Protection says how the stored values are protected at rest (SEC-05, ADR-0124).
+	Protection *SecretProtection `json:"protection,omitempty"`
+}
+
+// SecretProtection is how secrets are kept at rest.
+type SecretProtection struct {
+	// Protection: "tpm" (the key-encryption key is sealed to this appliance's TPM 2.0) or "file"
+	// (a root-only key file on the data partition).
+	Protection keyring.Protection `json:"protection"`
+	TPMPresent bool               `json:"tpm_present"`
+	Detail     string             `json:"detail,omitempty"`
+	// Encrypted and Plaintext count every stored value (authentication secrets included).
+	Encrypted int `json:"encrypted"`
+	Plaintext int `json:"plaintext"`
 }
 
 // SecretSetRequest stores a value.
@@ -158,6 +173,14 @@ func (s *Server) handleSecretsList(_ http.ResponseWriter, _ *http.Request, _ *Pr
 		}
 		sort.Strings(r)
 		out.Secrets = append(out.Secrets, SecretInfo{ID: id, ReferencedBy: r})
+	}
+	if s.opts.KeyStatus != nil {
+		st := s.opts.KeyStatus()
+		p := &SecretProtection{Protection: st.Protection, TPMPresent: st.TPMPresent, Detail: st.Detail}
+		if n, err := s.opts.Secrets.Stats(); err == nil {
+			p.Encrypted, p.Plaintext = n.Encrypted, n.Plaintext
+		}
+		out.Protection = p
 	}
 	return out, nil
 }

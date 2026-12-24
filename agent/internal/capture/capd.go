@@ -2,6 +2,7 @@ package capture
 
 import (
 	"context"
+	"crypto/ecdh"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,6 +46,9 @@ type Config struct {
 	Interfaces  map[string]string        `json:"interfaces"` // sw_if_index → name
 	Days        int                      `json:"captures_days"`
 	DiskPercent int                      `json:"disk_percent"`
+	// EncryptTo is the agent's X25519 public key (base64) when security.capture_encrypt is on:
+	// new segments are encrypted to it (SEC-05, ADR-0124). capd holds no key that decrypts.
+	EncryptTo string `json:"encrypt_to,omitempty"`
 }
 
 // WriteConfig writes capd.json atomically; it returns whether it changed.
@@ -82,7 +86,11 @@ type Status struct {
 	DiskLimit   int64             `json:"disk_limit"`   // disk_percent of the filesystem
 	Removed     uint64            `json:"removed"`      // segments retention removed since capd started
 	TodayMB     map[string]uint64 `json:"today_mb"`     // by profile name
-	Error       string            `json:"error,omitempty"`
+	Encrypting  bool              `json:"encrypting"`   // new segments are encrypted (capd.json encrypt_to)
+	// NotEncrypted counts packets dropped because encryption is on and encrypt_to is unusable
+	// (capd does not fall back to plaintext).
+	NotEncrypted uint64 `json:"not_encrypted,omitempty"`
+	Error        string `json:"error,omitempty"`
 }
 
 // ReadStatus reads status.json.
@@ -104,6 +112,8 @@ type Capd struct {
 
 	cfg    Config
 	cfgMod time.Time
+	to     *ecdh.PublicKey // from cfg.EncryptTo
+	toErr  error
 	rings  *Rings
 	seg    *segWriter
 	st     Status
@@ -204,6 +214,17 @@ func (c *Capd) loadConfig() {
 		return
 	}
 	c.cfg, c.cfgMod = cfg, fi.ModTime()
+	c.to, c.toErr = nil, nil
+	if cfg.EncryptTo != "" {
+		if c.to, c.toErr = ParsePublic(cfg.EncryptTo); c.toErr != nil {
+			c.Logger.Error("capture encryption is on but its key is unusable: packets are dropped, not stored in the clear", "err", c.toErr)
+		}
+	}
+	c.st.Encrypting = cfg.EncryptTo != ""
+	// A segment keeps the form it was opened in; the next one follows the new setting.
+	if c.seg != nil && (c.seg.enc != nil) != (c.to != nil) {
+		c.closeSegment()
+	}
 }
 
 func (c *Capd) attach() {
@@ -257,8 +278,13 @@ func (c *Capd) pass(now time.Time) int {
 				c.st.OverBudget++
 				return
 			}
+			if c.toErr != nil {
+				c.st.NotEncrypted++
+				c.st.Error = "capture encryption: " + c.toErr.Error()
+				return
+			}
 			if c.seg == nil {
-				s, err := openSegment(c.Dir, now, c.ifName)
+				s, err := openSegment(c.Dir, now, c.ifName, c.to)
 				if err != nil {
 					c.st.Error = err.Error()
 					c.st.OverBudget++ // not written

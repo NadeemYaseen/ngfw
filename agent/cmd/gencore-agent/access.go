@@ -15,7 +15,6 @@ import (
 	"github.com/gencore/ngfw/agent/internal/macmap"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/render"
-	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/vpprender"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
@@ -44,7 +43,7 @@ func newAccessLink(cfg agentcfg.Config, log *slog.Logger, devices *macmap.Tracke
 		st, _ = access.Open(path, nil)
 	}
 	l := &accessLink{store: st, devices: devices, kick: make(chan struct{}, 1)}
-	sec, _ := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	sec, _ := openSecrets(cfg)
 	var secret func(string) (string, error)
 	if sec != nil {
 		secret = sec.Resolve
