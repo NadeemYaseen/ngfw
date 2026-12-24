@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -350,5 +351,90 @@ func TestSessionEnds(t *testing.T) {
 	tick()
 	if r := byPort()[50001]; r.Closed != 1 || r.CloseReason != "fin" || r.BytesFwd != 1200 {
 		t.Fatalf("late flow: %+v", r)
+	}
+}
+
+// TestCaptureRef: a session whose packets are in the capture index gets the first segment's id
+// in capture_ref, also when the index row arrives after the session's flows (CAP-03).
+func TestCaptureRef(t *testing.T) {
+	base := strings.TrimRight(chURL(t), "/")
+	applySchema(t, base)
+	sink, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{URL: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Now().UTC()
+	ms := func(t time.Time) string { return t.Format("2006-01-02T15:04:05.000Z07:00") }
+	write := func(table string, rows ...any) {
+		t.Helper()
+		var b strings.Builder
+		for _, r := range rows {
+			j, _ := json.Marshal(r)
+			b.Write(j)
+			b.WriteByte('\n')
+		}
+		if err := sink.Write(ctx, table, []byte(b.String()), len(rows)); err != nil {
+			t.Fatalf("insert %s: %v", table, err)
+		}
+	}
+	flow := func(sport uint16, session uint64) ipfix.FlowRow {
+		return ipfix.FlowRow{
+			TS: ms(now), FlowStart: ms(now.Add(-20 * time.Second)), FlowEnd: ms(now), DeviceID: "dev-1", SessionID: session,
+			InIf: "eth1", OutIf: "wan0", InZone: "lan", OutZone: "wan", Direction: "fwd", IPVersion: 4, Proto: 6,
+			SrcAddr: "::ffff:10.0.0.5", DstAddr: "::ffff:142.250.1.1", SrcPort: sport, DstPort: 443, NATSrcAddr: "::", NATDstAddr: "::",
+			Packets: 10, Bytes: 100, Verdict: "allow", DPIRisks: []string{}, Exporter: "vpp",
+		}
+	}
+	clock := time.Now()
+	eng, err := correlate.New(correlate.Options{URL: base, DeviceID: "dev-1", Now: func() time.Time { return clock },
+		Lateness: 10 * time.Millisecond, Interval: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick := func() {
+		t.Helper()
+		time.Sleep(1100 * time.Millisecond)
+		clock = time.Now()
+		if err := eng.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refs := func() map[uint64]string {
+		out := exec(t, base, `SELECT session_id, capture_ref FROM gencore.sessions FINAL WHERE device_id = 'dev-1' ORDER BY session_id FORMAT TSV`)
+		m := map[uint64]string{}
+		for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+			var id uint64
+			var ref string
+			if f := strings.SplitN(l, "\t", 2); len(f) == 2 {
+				_, _ = fmt.Sscan(f[0], &id)
+				ref = f[1]
+			}
+			m[id] = ref
+		}
+		return m
+	}
+	write("flows", flow(50001, 7001), flow(50002, 7002))
+	tick()
+	if r := refs(); len(r) != 2 || r[7001] != "" {
+		t.Fatalf("before the capture index: %v", r)
+	}
+	// Session 7001 was captured in two segments; the index arrives after its flows.
+	idx := func(file string, at time.Time) map[string]any {
+		return map[string]any{"device_id": "dev-1", "profile": "p", "file_id": file, "file_path": "/x/" + file, "seq": 1,
+			"first_ts": at.Format("2006-01-02 15:04:05.000000"), "last_ts": at.Format("2006-01-02 15:04:05.000000"),
+			"session_id": 7001, "offset": 0, "packets": 3, "bytes": 300, "trigger": "alert:2010935"}
+	}
+	write("capture_index", idx("22222222-2222-4222-8222-222222222222", now.Add(-5*time.Second)), idx("11111111-1111-4111-8111-111111111111", now.Add(-10*time.Second)))
+	tick()
+	r := refs()
+	if r[7001] != "11111111-1111-4111-8111-111111111111" || r[7002] != "" {
+		t.Fatalf("after the capture index: %v", r)
+	}
+	// Later flows keep the reference.
+	write("flows", flow(50001, 7001))
+	tick()
+	if r := refs(); r[7001] != "11111111-1111-4111-8111-111111111111" {
+		t.Fatalf("after more flows: %v", r)
 	}
 }

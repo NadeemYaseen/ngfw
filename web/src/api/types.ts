@@ -454,6 +454,8 @@ export interface AnalyticsSession {
   ids_alert_count: number
   ids_max_severity: number
   ips_action: string
+  /** First pcapng segment with the session's packets (CAP-03); empty when not captured. */
+  capture_ref?: string
 }
 
 export interface AnalyticsAlertDetail extends AnalyticsAlert {

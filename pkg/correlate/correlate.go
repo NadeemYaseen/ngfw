@@ -233,10 +233,10 @@ func (e *Engine) Tick(ctx context.Context) error {
 			ids, names = append(ids, id), append(names, name)
 		}
 	}
-	// sessions.version is UInt32: seconds since 2026-01-01, tripled so the three statements of
-	// a tick get distinct, increasing versions (lasts until ~2071; always above the doubled
-	// versions of earlier releases at the same time).
-	base := (now.Unix() - versionEpoch) * 3
+	// sessions.version is UInt32: seconds since 2026-01-01, times four so the four statements
+	// of a tick get distinct, increasing versions (lasts until ~2060; always above the tripled
+	// and doubled versions of earlier releases at the same time).
+	base := (now.Unix() - versionEpoch) * 4
 	version := strconv.FormatInt(base, 10)
 	params := map[string]string{
 		"from_ms":   strconv.FormatInt(from.UnixMilli(), 10),
@@ -256,6 +256,10 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if err == nil {
 		params["version"] = strconv.FormatInt(base+2, 10)
 		err = e.exec(ctx, qEnd, params)
+	}
+	if err == nil {
+		params["version"] = strconv.FormatInt(base+3, 10)
+		err = e.exec(ctx, qCapture, params)
 	}
 	e.mDuration.Observe(time.Since(start).Seconds())
 	if err != nil {
@@ -337,6 +341,39 @@ INNER JOIN (
 ON e.e_proto = s.proto AND e.e_saddr = s.src_addr AND e.e_sport = s.src_port AND e.e_daddr = s.dst_addr AND e.e_dport = s.dst_port
 -- The same connection: it ended after the session started, and began before the session's last flow.
 WHERE e.e_ts >= s.start_ts - toIntervalSecond(5) AND e.e_start <= s.end_ts + toIntervalSecond(5)`
+
+// qCapture sets capture_ref on sessions that have packets in the capture index (CAP-03,
+// ADR-0060): the id of the first pcapng segment holding them. The index row is written when a
+// segment closes, often after the session's last flows, so this runs on its own each tick and
+// only touches sessions still without a reference. Capture and flow export share gdpi's session
+// id, which is the session key when set.
+var qCapture = func() string {
+	var sel []string
+	for _, c := range strings.Split(sessionColumns, ",") {
+		switch c = strings.TrimSpace(c); c {
+		case "version":
+			sel = append(sel, "{version:UInt32}")
+		case "capture_ref":
+			sel = append(sel, "c.ref")
+		default:
+			sel = append(sel, "s."+c)
+		}
+	}
+	return `INSERT INTO sessions (` + sessionColumns + `)
+SELECT ` + strings.Join(sel, ", ") + `
+FROM (
+  SELECT * FROM sessions FINAL
+  WHERE device_id = {device:String} AND capture_ref = ''
+    AND start_ts >= fromUnixTimestamp64Milli({now_ms:Int64}) - toIntervalSecond({lookback:UInt32})
+) AS s
+INNER JOIN (
+  SELECT session_id AS c_sid, toString(argMin(file_id, first_ts)) AS ref
+  FROM capture_index
+  WHERE device_id = {device:String} AND session_id != 0
+    AND first_ts >= fromUnixTimestamp64Milli({now_ms:Int64}) - toIntervalSecond({lookback:UInt32}) - toIntervalMinute(15)
+  GROUP BY session_id
+) AS c ON c.c_sid = s.session_id`
+}()
 
 // closedByDataPlane is how qMerge keeps a session the data plane ended closed when flowprobe's
 // last records of it arrive later; a session the engine closed for idleness reopens on new flows.

@@ -125,6 +125,9 @@ type Session struct {
 	AlertCount  uint32   `json:"ids_alert_count"`
 	MaxSeverity uint8    `json:"ids_max_severity"`
 	IPSAction   string   `json:"ips_action"`
+	// CaptureRef is the first pcapng segment holding the session's packets (CAP-03); empty when
+	// none was captured.
+	CaptureRef string `json:"capture_ref"`
 }
 
 // AlertDetail is one IDS alert for the explorer.
@@ -155,7 +158,7 @@ type ClientStat struct {
 const qSessions = `SELECT toString(session_id) AS session_id, toUnixTimestamp64Milli(start_ts) AS start, toUnixTimestamp64Milli(end_ts) AS end, closed,
   close_reason, in_zone, out_zone, proto, IPv6NumToString(src_addr) AS src, src_port, IPv6NumToString(dst_addr) AS dst, dst_port,
   IPv6NumToString(nat_src_addr) AS nat_src, rule_name, toString(verdict) AS verdict, app, sni, dpi_risks,
-  client_host, client_mac, client_user, bytes_fwd, bytes_rev, ids_alert_count, ids_max_severity, ips_action
+  client_host, client_mac, client_user, bytes_fwd, bytes_rev, ids_alert_count, ids_max_severity, ips_action, capture_ref
 FROM sessions FINAL
 WHERE device_id = {device:String}
   AND start_ts >= now() - toIntervalMinute({minutes:UInt32})

@@ -248,6 +248,19 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (late night) — CAP-03 done: sessions know their capture (Claude)
+
+- The correlator gets a fourth statement per tick: sessions without `capture_ref` that have
+  packets in `capture_index` get the first segment's id. The index row is written when a
+  segment closes, often after the session's last flows, so this runs on its own; later flows
+  keep the reference. Session versions now step by four per second (still increasing past
+  earlier releases' versions; UInt32 lasts until about 2060).
+- The sessions API returns `capture_ref`. Explore › Clients › Sessions shows a pcap button
+  for captured sessions (capture:read), which downloads through the existing capture route.
+- Tests: `TestCaptureRef` against ClickHouse (index after the flows, the earliest of two
+  segments, kept across later flows, none for an uncaptured session), the statement count and
+  versions, and a UI test of the button. All agent/pkg tests, lint and vitest (227) pass.
+
 ### 2026-12-24 (late night, flows) — TEL-09 done: third-party flows in Central (Claude)
 
 - **Collector** (`central/internal/flows`, ADR-0125):

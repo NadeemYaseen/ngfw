@@ -454,9 +454,17 @@ describe('Explorers', () => {
         json({
           sessions: [
             session,
-            { ...session, session_id: '2', src_port: 51001, closed: 1, close_reason: 'rst' },
+            {
+              ...session,
+              session_id: '2',
+              src_port: 51001,
+              closed: 1,
+              close_reason: 'rst',
+              capture_ref: '11111111-1111-4111-8111-111111111111',
+            },
           ],
         }),
+      'GET /api/v1/captures/2.pcap': () => new Response(new Blob(['pcap']), { status: 200 }),
     })
     const user = userEvent.setup()
     renderAt('/clients')
@@ -469,6 +477,12 @@ describe('Explorers', () => {
     // An open session says so; a closed one how it ended (ADR-0101).
     expect(within(table).getByText('open')).toBeInTheDocument()
     expect(within(table).getByTitle('One side reset the connection')).toHaveTextContent('reset')
+    // Only the captured session offers its packets (CAP-03).
+    expect(within(table).getAllByRole('button', { name: /as pcap$/ })).toHaveLength(1)
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    await user.click(within(table).getByRole('button', { name: 'Download session 2 as pcap' }))
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/captures/2.pcap')).toBe(true))
     const last = calls.filter((c) => c.path === '/api/v1/analytics/sessions').at(-1)
     expect(last?.query.get('ip')).toBe('10.20.10.5')
   })

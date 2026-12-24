@@ -7235,6 +7235,9 @@
           },
           "ips_action": {
             "type": "string"
+          },
+          "capture_ref": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

@@ -1,7 +1,9 @@
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { downloadCapture } from '../../api/captures'
 import { analytics } from '../../api/endpoints'
+import { useAuth } from '../../auth/AuthProvider'
 import type { AnalyticsClient, AnalyticsSession, AnalyticsUser } from '../../api/types'
 import {
   Alert,
@@ -260,6 +262,17 @@ function ClientList({ filters: f }: { filters: Filters }) {
 
 function Sessions({ filters: f }: { filters: Filters }) {
   const [before, setBefore] = useState<number | undefined>()
+  const canCapture = useAuth().can('capture:read')
+  const [pcap, setPcap] = useState<{ busy?: string; error?: string }>({})
+  const download = async (id: string) => {
+    setPcap({ busy: id })
+    try {
+      await downloadCapture(id)
+      setPcap({})
+    } catch (e) {
+      setPcap({ error: errorMessage(e) })
+    }
+  }
   const query = { ...f.query(SESSION_FILTERS), before }
   const q = useQuery({
     queryKey: ['analytics', 'sessions', query],
@@ -340,6 +353,17 @@ function Sessions({ filters: f }: { filters: Filters }) {
             </Badge>
           )}
           {!s.closed && <Badge tone="info">{t('clients.open')}</Badge>}
+          {s.capture_ref && canCapture && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={pcap.busy === s.session_id}
+              aria-label={t('capture.downloadNamed', { id: s.session_id })}
+              onClick={() => void download(s.session_id)}
+            >
+              pcap
+            </Button>
+          )}
           {!!s.closed && END_REASONS.includes(s.close_reason) && (
             <span title={t(`session.endHint.${s.close_reason}` as 'session.endHint.fin')}>
               <Badge>{t(`session.end.${s.close_reason}` as 'session.end.fin')}</Badge>
@@ -440,6 +464,7 @@ function Sessions({ filters: f }: { filters: Filters }) {
           {errorMessage(q.error)}
         </Alert>
       )}
+      {pcap.error && <Alert tone="danger">{pcap.error}</Alert>}
       <Card title={t('clients.sessions')} flush>
         <DataTable
           columns={columns}

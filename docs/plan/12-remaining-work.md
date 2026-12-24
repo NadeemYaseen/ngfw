@@ -10,7 +10,7 @@ lab test is left). Regenerate it rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **163 tasks: 66 done, 65 doing, 31 todo, 1 blocked** (LAB-01). Each task
+The task table has **163 tasks: 67 done, 64 doing, 31 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -21,11 +21,11 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 33 | 18 | 6 | 0 | 24 |
 | M2 / 0.5 | 48 | 17 | 29 | 2 | 0 | 31 |
-| **M3 / 0.9 beta (current)** | 25 | 7 | 12 | 6 | 0 | **18** |
+| **M3 / 0.9 beta (current)** | 25 | 8 | 11 | 6 | 0 | **17** |
 | M4 / 1.0 GA | 14 | 0 | 2 | 12 | 0 | 14 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **163** | **66** | **65** | **31** | **1** | **97** |
+| **Total** | **163** | **67** | **64** | **31** | **1** | **96** |
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
@@ -40,7 +40,7 @@ DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11),
 "Left" is taken from the task's own notes ("Open:", "Next:", "Left:"). "All" means the task
 has not started.
 
-### M3 / 0.9 beta (18 left)
+### M3 / 0.9 beta (17 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -56,7 +56,6 @@ has not started.
 | DOC-03 | Datasheet, whitepaper, positioning | todo | M | All; datasheet numbers need PERF-02 (hardware) |
 | CAP-01 | Capture profiles and pre-alert ring in gdpi | doing | L | Lab check of alert-triggered capture with Suricata |
 | CAP-02 | capd pcapng writer | doing | M | Encryption at rest (SEC-05) |
-| CAP-03 | Capture index and slice download | doing | M | `sessions.capture_ref` not filled |
 | CAP-04 | Capture UI | doing | M | Alert → pcap on the lab (with CAP-01) |
 | DPI-06 | Custom app signatures from UI and Central | doing | S | Dataplane CI build and `TestLiveCustomApps` on the dev VPP |
 | IDS-10 | Optional Zeek sensor | todo | M | All |
@@ -243,10 +242,10 @@ This is a rough estimate, not a commitment.
 | Phase 0 | 4 | 0 | 4 |
 | M1 | 12 | 10.25 | ~22 |
 | M2 | 4 | 20.75 | ~25 |
-| M3 | 14 | 6.75 | ~21 |
+| M3 | 14 | 6.25 | ~20 |
 | M4 | 45 | 1 | ~46 |
 | Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **88** | **40.5** | **~129** |
+| **Total** | **88** | **40** | **~128** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;
