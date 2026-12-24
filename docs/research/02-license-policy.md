@@ -90,6 +90,10 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | QEMU, OVMF (EDK II) | Debian 13 | GPL-2.0 / BSD-2-Clause-Patent (test tools only) | boot test of the image (`os/test-image.sh`), not shipped | approved |
 | Debian | 13 (trixie) | DFSG-free mix (GPL kernel etc.) | base OS, unmodified packages | approved |
 | syft / grype | latest | Apache-2.0 | SBOM + CVE scanning in CI | approved |
+| govulncheck (golang.org/x/vuln) | v1.11.0 | BSD-3-Clause | CVE monitoring of the Go modules with call-path analysis (SEC-07, ADR-0119); run in CI with `go run …@v1.11.0`, never in go.mod, never shipped | approved (tooling only) |
+| Go vulnerability database (vuln.go.dev) | fetched by govulncheck | CC-BY-4.0 (data) | advisory data for govulncheck (SEC-07); read in CI only, not redistributed | approved (tooling only) |
+| `pnpm audit` (pnpm, already the web package manager) and the npm registry's advisory endpoint (GitHub Advisory Database) | pnpm 11 | MIT (pnpm); CC-BY-4.0 (advisory data) | CVE monitoring of the web lockfile (SEC-07, ADR-0119); CI only, not redistributed | approved (tooling only) |
+| NVD CVE API 2.0 (services.nvd.nist.gov) | fetched at run time | US government data, public; no fee; NVD terms of use ask tools that show its data to say "This product uses the NVD API but is not endorsed or certified by the NVD" (the report of `tools/cvewatch` prints it). An optional free API key raises the rate limit | CVE monitoring of the pinned engines and data-plane components by CPE (`tools/cvewatch`, SEC-07, ADR-0119); CI only, not redistributed | approved (tooling only) |
 | DB-IP Lite / IPinfo Lite | monthly | CC-BY-4.0 / IPinfo free terms | GeoIP/ASN data | approved with attribution |
 | invopop/jsonschema | 0.14.0 | MIT | JSON Schema generation for policy model (pkg/policy) | approved |
 | pb33f/ordered-map/v2, go.yaml.in/yaml/v4, bahlo/generic-list-go, buger/jsonparser | indirect via jsonschema | Apache-2.0 / MIT+Apache-2.0 / BSD-3 / MIT | indirect Go deps | approved |

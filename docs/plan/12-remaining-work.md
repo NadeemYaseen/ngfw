@@ -8,7 +8,7 @@ doing until their lab runs). Regenerate it rather than edit it by hand next time
 
 ## 1. Summary
 
-The task table has **163 tasks: 62 done, 62 doing, 38 todo, 1 blocked** (LAB-01). Each task
+The task table has **163 tasks: 62 done, 63 doing, 37 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -19,17 +19,17 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 33 | 18 | 6 | 0 | 24 |
 | M2 / 0.5 | 48 | 17 | 29 | 2 | 0 | 31 |
-| **M3 / 0.9 beta (current)** | 25 | 3 | 9 | 13 | 0 | **22** |
+| **M3 / 0.9 beta (current)** | 25 | 3 | 10 | 12 | 0 | **22** |
 | M4 / 1.0 GA | 14 | 0 | 2 | 12 | 0 | 14 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **163** | **62** | **62** | **38** | **1** | **101** |
+| **Total** | **163** | **62** | **63** | **37** | **1** | **101** |
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
 is HA (AGT-10, DP-09, QA-05), Central reports (UI-09, CEN-07), the anomaly and third-party flow
-work (TEL-09, TEL-10), and security and docs (SEC-05, SEC-07, DOC-03, OS-09, DPI-06, IDS-10,
+work (TEL-09, TEL-10), and security and docs (SEC-05, DOC-03, OS-09, DPI-06, IDS-10,
 DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11), an estimated
 22 sessions.
 
@@ -53,7 +53,7 @@ has not started.
 | DP-09 | VRRP with interface tracking | todo | S | All |
 | QA-05 | Chaos tests (process kills, NIC flaps, disk, clock) | todo | M | All; needs AGT-10 |
 | SEC-05 | Secrets and encryption at rest, pcap encryption | todo | M | All (also closes CAP-02's open item) |
-| SEC-07 | Vulnerability disclosure policy, CVE monitoring SLA | todo | S | All |
+| SEC-07 | Vulnerability disclosure policy, CVE monitoring SLA | doing | S | Owner's reporting address and PGP key; triage of the first findings (ClickHouse CVE-2026-111497) |
 | OS-09 | Cloud images (AWS, Azure, GCP) with cloud-init | todo | M | All; OPEN-Q11 (at GA or later) |
 | DOC-03 | Datasheet, whitepaper, positioning | todo | M | All; datasheet numbers need PERF-02 (hardware) |
 | CAP-01 | Capture profiles and pre-alert ring in gdpi | doing | L | Lab check of alert-triggered capture with Suricata |
@@ -245,10 +245,10 @@ This is a rough estimate, not a commitment.
 | Phase 0 | 4 | 0 | 4 |
 | M1 | 12 | 10.25 | ~22 |
 | M2 | 4 | 20.75 | ~25 |
-| M3 | 27 | 5.5 | ~33 |
+| M3 | 26 | 5.75 | ~32 |
 | M4 | 45 | 1 | ~46 |
 | Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **101** | **39.25** | **~140** |
+| **Total** | **100** | **39.5** | **~140** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;

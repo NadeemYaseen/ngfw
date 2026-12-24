@@ -71,6 +71,15 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
 8. **Push** the commits and the tag (`git push && git push origin vX.Y.Z`). Deliver the bundle
    and its sha256.
 
+## Security releases
+
+A fix for a vulnerability (SEC-07, `docs/security/vulnerability-management.md`) ships through
+the same steps. Critical findings get an out-of-band release within 7 days, High within 30 days
+unless a regular release falls inside that time. The release notes get an advisory section
+(id, affected versions, severity, fix, workaround, credit). Only the security owner may shorten
+a step, and the release notes say which. Each customer is told directly, with the upgrade
+steps.
+
 ## Lab prerequisites
 
 - On the lab host: 2 MiB hugepages for the appliance

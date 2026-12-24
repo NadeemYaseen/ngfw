@@ -1,0 +1,7 @@
+# Exceptions to the engine CVE check (tools/cvewatch, SEC-07, ADR-0119).
+# One line each: CVE id, expiry date (YYYY-MM-DD, at most a year ahead), reason with the
+# tracking reference. Reasons: not reachable in our build or configuration, false positive (the
+# NVD match is wider than the affected versions), or fix pending upstream with a mitigation.
+# Remove the line when the fix ships. An expired line counts as no exception.
+# Example:
+#   CVE-2026-00000 2027-01-31 not reachable: the HTTP/2 parser is disabled in suricata.yaml; NGFW-123
