@@ -189,6 +189,7 @@ export function ClientDetail() {
           />
         </Card>
         <Card title={t('clientDetail.identity')}>
+          {d?.device && <DeviceKind device={d.device} />}
           {d && !d.identity && <p className="gc-empty">{t('clientDetail.noIdentity')}</p>}
           {d?.identity && (
             <dl className="gc-kv">
@@ -202,10 +203,6 @@ export function ClientDetail() {
               <dd>{d.identity.user_source || '–'}</dd>
               <dt>{t('clientDetail.zone')}</dt>
               <dd>{d.identity.zone || '–'}</dd>
-              <dt>{t('clientDetail.vendor')}</dt>
-              <dd>{d.identity.vendor || '–'}</dd>
-              <dt>{t('clientDetail.deviceType')}</dt>
-              <dd>{d.identity.device_type || '–'}</dd>
             </dl>
           )}
           {d && (d.ja4.length > 0 || d.user_agents.length > 0 || d.identity?.dhcp_fingerprint) && (
@@ -291,5 +288,27 @@ export function ClientDetail() {
       </div>
       <p className="gc-note">{t('overview.attribution')}</p>
     </>
+  )
+}
+
+type Device = NonNullable<AnalyticsClientDetail['device']>
+
+/** What the device is, as far as the evidence tells (ADR-0100). */
+function DeviceKind({ device: v }: { device: Device }) {
+  const kind = v.type ? t(`device.type.${v.type}` as 'device.type.phone') : ''
+  const what = [kind, v.os, v.vendor].filter(Boolean).join(' · ')
+  return (
+    <dl className="gc-kv">
+      <dt>{t('clientDetail.deviceType')}</dt>
+      <dd title={v.evidence.join('\n')}>
+        {what || t('device.unknown')}{' '}
+        {v.confidence && (
+          <Badge tone={v.confidence === 'high' ? 'success' : 'neutral'}>
+            {t(`device.confidence.${v.confidence}` as 'device.confidence.high')}
+          </Badge>
+        )}{' '}
+        {v.random_mac && <Badge>{t('device.randomMac')}</Badge>}
+      </dd>
+    </dl>
   )
 }

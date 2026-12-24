@@ -507,6 +507,14 @@ describe('Client detail', () => {
           ja4: ['t13d1516h2_8daaf6152771'],
           user_agents: [],
           alerts: [],
+          device: {
+            type: 'computer',
+            os: 'Windows',
+            vendor: '',
+            confidence: 'high',
+            random_mac: true,
+            evidence: ['user-agent: Windows NT'],
+          },
           monthly: [
             { ts: Date.UTC(2026, 10, 1), up: 1_000_000, down: 5_000_000 },
             { ts: Date.UTC(2026, 11, 1), up: 2000, down: 90000 },
@@ -615,6 +623,11 @@ describe('Client detail', () => {
     expect(within(dests).getByText('AS15169')).toBeInTheDocument()
     expect(screen.getAllByText('laptop-5').length).toBeGreaterThan(0)
     expect(screen.getByText('t13d1516h2_8daaf6152771')).toBeInTheDocument()
+    // What the device is (ADR-0100), with how sure and the signals as a tooltip.
+    const kind = screen.getByTitle('user-agent: Windows NT')
+    expect(kind).toHaveTextContent('Computer · Windows')
+    expect(within(kind).getByText('certain')).toBeInTheDocument()
+    expect(within(kind).getByText('private MAC')).toBeInTheDocument()
     // Now: the live rate; open connections of this client only, with Close all.
     expect(await screen.findByText('12 Mbps')).toBeInTheDocument()
     const conns = await screen.findByRole('table', { name: 'Open connections (1)' })

@@ -326,6 +326,10 @@ the rest need the lab appliance after the re-soak.
 - **TEL-07 per-user rollup:** `GET /api/v1/analytics/users/{user}` and a user page (Clients ›
   Users › user): traffic timeline and months, applications, every address used (linking to the
   client page), sessions link. Queries verified against real ClickHouse (TestCorrelationEngine).
+- **TEL-07 device classification (ADR-0100):** `devclass` rules over host name, user agents,
+  applications and the private-MAC bit give type, OS, maker and confidence on the client page,
+  with the evidence. No third-party fingerprint database (Fingerbank is paid); OUI makers wait
+  for OPEN-QUESTIONS 22.
 - **Next:** DPI-09 lab check with real sites; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

@@ -230,6 +230,10 @@ func TestClientDetailQueries(t *testing.T) {
 	if d.Identity == nil || d.Identity.Hostname != "laptop-5" {
 		t.Fatalf("identity: %+v", d.Identity)
 	}
+	// Nothing names this device; its MAC (QEMU's prefix) is locally administered (ADR-0100).
+	if d.Device.Type != "" || !d.Device.RandomMAC || d.Device.Evidence == nil {
+		t.Fatalf("device: %+v", d.Device)
+	}
 	if len(d.Apps) != 1 || d.Apps[0].App != "TLS.YouTube" || len(d.Destinations) != 1 || d.Destinations[0].Addr != "142.250.1.1" ||
 		d.Destinations[0].Country != "US" || d.Destinations[0].SNI != "www.youtube.com" || d.Destinations[0].Bytes != 92000 {
 		t.Fatalf("apps/destinations: %+v %+v", d.Apps, d.Destinations)

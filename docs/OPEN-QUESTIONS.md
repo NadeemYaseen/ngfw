@@ -34,6 +34,10 @@ resolved, so the list has gaps.
 
     Until then, sites use their own Central's export or upload GencoreOS bundles by hand.
     Not needed for the current customer, whose appliance runs the software edition on VMware.
+22. **IEEE OUI listing** (ADR-0100): may the appliance ship the IEEE MA-L public listing
+    (`oui.csv`), to name the maker of a client from its MAC address? The listing is free to
+    download, but its redistribution terms are not verified. Until then, makers come only from
+    user agents and host names. Needs a check of IEEE's terms of use, not a purchase.
 
 ## Resolved
 

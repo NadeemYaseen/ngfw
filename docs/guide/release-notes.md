@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- **What a device is**: a client's page shows whether it is a phone, computer, TV, printer and
+  so on, its operating system and maker where known, how sure that is, and whether it uses a
+  private MAC address.
 - **A page per user** (Explore › Clients › Users): a user's traffic over time and by month,
   their applications and every address they used, up to 12 months back.
 - **Clients without a DHCP lease are recognised** (Explore › Clients): devices with a static

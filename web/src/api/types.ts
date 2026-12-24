@@ -534,6 +534,15 @@ export interface AnalyticsClientDetail {
   /** Upload and download per calendar month (UTC), last 24 months. */
   monthly: Array<{ ts: number; up: number; down: number }>
   /** The period destinations and risks cover when shorter than the window (flows: 30 days). */
+  /** Inferred from host name, MAC, user agents and applications (ADR-0100). */
+  device?: {
+    type: string
+    os: string
+    vendor: string
+    confidence: string
+    random_mac: boolean
+    evidence: string[]
+  }
   detail_window?: string
 }
 

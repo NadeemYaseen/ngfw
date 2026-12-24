@@ -1576,6 +1576,11 @@ for. Live rates need the data plane with DPI.
 - its applications and destinations (with the TLS server name);
 - the risks nDPI flagged (for example `NUMERIC_IP_HOST` or `POSSIBLE_EXPLOIT`);
 - its alerts;
+- **what the device is**: phone, tablet, computer, TV, game console, printer or smart device,
+  with its operating system and maker where they are known. The appliance infers them from the
+  device's name, the browsers and applications it uses, and its MAC address; **certain**,
+  **likely** or **a guess** says how sure. Point at it to see the reasons. **Private MAC**
+  means the device uses a random MAC address for this network, as phones and recent laptops do;
 - its **web activity**: the sites it visited, newest first, with their web categories (7.2),
   first and last visit, volume, and how many connections the policy blocked. Search by name or
   pick a category. Sites are known by the name the browser connected to: for HTTPS the page

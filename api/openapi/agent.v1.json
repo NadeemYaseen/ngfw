@@ -6116,6 +6116,9 @@
             },
             "type": "array"
           },
+          "device": {
+            "$ref": "#/components/schemas/DevclassResult"
+          },
           "detail_window": {
             "type": "string"
           }
@@ -8290,6 +8293,33 @@
           "unexported": {
             "type": "integer",
             "description": "Records not sent: no flow export"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "DevclassResult": {
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "vendor": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "string"
+          },
+          "random_mac": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,

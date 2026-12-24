@@ -944,7 +944,6 @@
   "clientDetail.identity": "Identity",
   "clientDetail.noIdentity": "No identity record (no DHCP lease or other source yet).",
   "clientDetail.source": "Source",
-  "clientDetail.vendor": "Vendor",
   "clientDetail.deviceType": "Device type",
   "clientDetail.fingerprints": "Fingerprints",
   "clientDetail.apps": "Top applications",
@@ -2282,5 +2281,17 @@
   "userDetail.addressesSub": "Client addresses the user's traffic came from",
   "userDetail.sessions": "Sessions",
   "userDetail.lastSeen": "Last seen",
-  "userDetail.noAddresses": "No traffic from this user in this period."
+  "userDetail.noAddresses": "No traffic from this user in this period.",
+  "device.type.phone": "Phone",
+  "device.type.tablet": "Tablet",
+  "device.type.computer": "Computer",
+  "device.type.tv": "TV or streaming",
+  "device.type.game-console": "Game console",
+  "device.type.printer": "Printer",
+  "device.type.iot": "Smart device",
+  "device.unknown": "Unknown",
+  "device.confidence.high": "certain",
+  "device.confidence.medium": "likely",
+  "device.confidence.low": "a guess",
+  "device.randomMac": "private MAC"
 }
