@@ -57,6 +57,49 @@ func (p IP4) Bytes() []byte {
 	return b
 }
 
+// IP6 is an IPv6 packet. Ext is the extension headers' bytes, the first one's type in Next
+// (Proto when there are none); each header's own next-header byte must lead to Proto.
+type IP6 struct {
+	Src, Dst netip.Addr
+	Proto    uint8
+	Next     uint8
+	Ext      []byte
+	Payload  []byte
+}
+
+// Bytes encodes the packet.
+func (p IP6) Bytes() []byte {
+	b := make([]byte, 40, 40+len(p.Ext)+len(p.Payload))
+	b[0] = 0x60
+	binary.BigEndian.PutUint16(b[4:], uint16(len(p.Ext)+len(p.Payload)))
+	b[6] = p.Proto
+	if len(p.Ext) > 0 {
+		b[6] = p.Next
+	}
+	b[7] = 64
+	s, d := p.Src.As16(), p.Dst.As16()
+	copy(b[8:], s[:])
+	copy(b[24:], d[:])
+	return append(append(b, p.Ext...), p.Payload...)
+}
+
+// DestOpts is an IPv6 destination options header of 8 bytes (PadN) followed by next.
+func DestOpts(next uint8) []byte { return []byte{next, 0, 1, 4, 0, 0, 0, 0} }
+
+// Fragment is an IPv6 fragment header followed by next: offset in 8-byte units, more fragments.
+func Fragment(next uint8, offset uint16, more bool) []byte {
+	b := []byte{next, 0, 0, 0, 0, 0, 0, 7}
+	v := offset << 3
+	if more {
+		v |= 1
+	}
+	binary.BigEndian.PutUint16(b[2:], v)
+	return b
+}
+
+// ICMP6Echo is an echo request (the checksum is not checked on the way through).
+func ICMP6Echo() []byte { return []byte{128, 0, 0, 0, 0, 1, 0, 1, 'g', 'c'} }
+
 // TCP is a segment without options (the checksum is not checked on the way through).
 func TCP(sport, dport uint16, flags uint8, seq, ack uint32, payload []byte) []byte {
 	b := make([]byte, 20+len(payload))
@@ -118,13 +161,13 @@ func ServerHello() []byte {
 	return append([]byte{0x16, 3, 3, byte(len(hs) >> 8), byte(len(hs))}, hs...)
 }
 
-// Pcap writes packets as a pcap file (raw IPv4 link type); the packet generator replays the
-// bytes into the node it is given.
+// Pcap writes packets as a pcap file (LINKTYPE_RAW: IPv4 or IPv6); the packet generator
+// replays the bytes into the node it is given.
 func Pcap(pkts ...[]byte) []byte {
 	var b bytes.Buffer
 	_ = binary.Write(&b, binary.LittleEndian, []uint32{0xa1b2c3d4})
 	_ = binary.Write(&b, binary.LittleEndian, []uint16{2, 4})
-	_ = binary.Write(&b, binary.LittleEndian, []uint32{0, 0, 65535, 228}) // LINKTYPE_IPV4
+	_ = binary.Write(&b, binary.LittleEndian, []uint32{0, 0, 65535, 101}) // LINKTYPE_RAW
 	for i, p := range pkts {
 		_ = binary.Write(&b, binary.LittleEndian, []uint32{uint32(1 + i), 0, uint32(len(p)), uint32(len(p))})
 		b.Write(p)

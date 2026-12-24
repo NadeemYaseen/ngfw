@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **IPv6 inspection** (guide 7.2, 7.3, 8.3, 8.4): application identification, application and
+  web-category rules, bandwidth limits, DSCP marking and priority, alert blocks, manual address
+  blocks (Explore › Blocking) and packet capture now cover IPv6 connections too. Attack
+  inspection by the IPS, queues, live client rates and multi-WAN policy routes still apply to
+  IPv4 (guide 12).
 - **PPPoE server** (Network › Interfaces, guide 6.1): subscribers on LAN ports or VLANs dial in
   over PPPoE with a network user's name and password (CHAP, MS-CHAPv2 or PAP) and get an address
   from their profile's pool, with the profile's DNS servers and rate limits. Users keep their

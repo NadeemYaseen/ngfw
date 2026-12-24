@@ -39,7 +39,7 @@ gdpi_clients_init (gdpi_main_t *gm)
 u32
 gdpi_client_assign (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, f64 now)
 {
-  clib_bihash_kv_8_8_t kv = { .key = f->addr[0].as_u32 };
+  clib_bihash_kv_8_8_t kv = { .key = f->addr[0].ip4.as_u32 }; /* IPv4 flows only (ADR-0098) */
   u32 ci;
   if (clib_bihash_search_8_8 (&pt->client_table, &kv, &kv) == 0)
     ci = kv.value;
@@ -56,13 +56,13 @@ gdpi_client_assign (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, f64 
       gdpi_client_t *c = pt->clients + ci;
       c->gen++; /* odd: being assigned */
       CLIB_MEMORY_STORE_BARRIER ();
-      c->addr = f->addr[0];
+      c->addr = f->addr[0].ip4;
       c->flows = 0;
       c->bytes[0] = c->bytes[1] = c->packets[0] = c->packets[1] = 0;
       c->in_use = 1;
       CLIB_MEMORY_STORE_BARRIER ();
       c->gen++;
-      kv.key = f->addr[0].as_u32;
+      kv.key = f->addr[0].ip4.as_u32;
       kv.value = ci;
       clib_bihash_add_del_8_8 (&pt->client_table, &kv, 1 /* add */);
     }

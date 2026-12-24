@@ -210,8 +210,17 @@ static_always_inline void
 gdpi_flow_tuple (gdpi_flow_t *f, fa_5tuple_t *t)
 {
   clib_memset (t, 0, sizeof (*t));
-  t->ip4_addr[0] = f->addr[0];
-  t->ip4_addr[1] = f->addr[1];
+  if (f->is_ip6)
+    {
+      t->ip6_addr[0] = f->addr[0].ip6;
+      t->ip6_addr[1] = f->addr[1].ip6;
+      t->pkt.is_ip6 = 1;
+    }
+  else
+    {
+      t->ip4_addr[0] = f->addr[0].ip4;
+      t->ip4_addr[1] = f->addr[1].ip4;
+    }
   t->l4.port[0] = clib_net_to_host_u16 (f->port[0]);
   t->l4.port[1] = clib_net_to_host_u16 (f->port[1]);
   t->l4.proto = f->proto;
@@ -329,7 +338,7 @@ gdpi_point_match (gdpi_ips_t *p, fa_5tuple_t *t0, u32 *acl_match, u32 *rule_matc
   u8 action = 0;
   u32 acl_pos = ~0, trace = 0;
   *acl_match = *rule_match = ~0;
-  return gdpi_acl.match_5tuple (p->lc_index, (fa_5tuple_opaque_t *) &t, 0 /* is_ip6 */, &action,
+  return gdpi_acl.match_5tuple (p->lc_index, (fa_5tuple_opaque_t *) &t, t.pkt.is_ip6, &action,
 				&acl_pos, acl_match, rule_match, &trace);
 }
 
@@ -337,7 +346,7 @@ gdpi_point_match (gdpi_ips_t *p, fa_5tuple_t *t0, u32 *acl_match, u32 *rule_matc
 int
 gdpi_wan_route_match (gdpi_main_t *gm, gdpi_flow_t *f, u32 *acl_match, u32 *entry)
 {
-  if (gdpi_acl_user_id == ~0 || !gm->wan_route || gm->wan_route[0].lc_index == ~0)
+  if (gdpi_acl_user_id == ~0 || !gm->wan_route || gm->wan_route[0].lc_index == ~0 || f->is_ip6)
     return 0;
   fa_5tuple_t t;
   gdpi_flow_tuple (f, &t);
@@ -389,22 +398,15 @@ gdpi_ips_decide (gdpi_main_t *gm, gdpi_flow_t *f)
 /* Blocks the flow with this 5-tuple (either direction; ports in network order) when its IPS
  * profile is in profile_mask. Returns whether the flow is blocked (now or before). */
 int
-gdpi_flow_block (gdpi_main_t *gm, ip4_address_t src, ip4_address_t dst, u16 sport, u16 dport,
-		 u8 proto, u64 profile_mask, u8 *found, u8 *profile)
+gdpi_flow_block (gdpi_main_t *gm, const gdpi_addr_t *src, const gdpi_addr_t *dst, u16 sport,
+		 u16 dport, u8 proto, u64 profile_mask, u8 *found, u8 *profile)
 {
   *found = 0;
   *profile = GDPI_PROFILE_NONE;
-  if (!gm->initialized)
+  gdpi_per_thread_t *pt;
+  gdpi_flow_t *f = gdpi_flow_find (gm, src, dst, sport, dport, proto, &pt);
+  if (!f)
     return 0;
-  clib_bihash_kv_16_8_t kv;
-  gdpi_make_key (&kv, src, dst, sport, dport, proto);
-  u16 owner = gdpi_owner_thread (gm, &kv);
-  if (owner >= vec_len (gm->per_thread))
-    return 0;
-  gdpi_per_thread_t *pt = vec_elt_at_index (gm->per_thread, owner);
-  if (clib_bihash_search_16_8 (&pt->table, &kv, &kv))
-    return 0;
-  gdpi_flow_t *f = pool_elt_at_index (pt->flows, kv.value);
   *found = 1;
   *profile = f->ips_profile;
   if (f->blocked)
@@ -419,12 +421,14 @@ gdpi_flow_block (gdpi_main_t *gm, ip4_address_t src, ip4_address_t dst, u16 spor
 /* Adds or removes a blocked address: flows with it as an endpoint, new or existing, are blocked
  * at their next packet (gdpi_addr_check); after a removal, the flows it blocked pass again. */
 void
-gdpi_addr_block (gdpi_main_t *gm, ip4_address_t addr, int is_add)
+gdpi_addr_block (gdpi_main_t *gm, const gdpi_addr_t *addr, int is_add)
 {
-  if (is_add)
-    hash_set (gm->blocked_addrs, addr.as_u32, 1);
+  if (addr->is_ip6)
+    gdpi_addr_block6 (gm, &addr->addr.ip6, is_add);
+  else if (is_add)
+    hash_set (gm->blocked_addrs, addr->addr.ip4.as_u32, 1);
   else
-    hash_unset (gm->blocked_addrs, addr.as_u32);
+    hash_unset (gm->blocked_addrs, addr->addr.ip4.as_u32);
   gm->addr_gen++;
 }
 
@@ -555,7 +559,7 @@ gdpi_policy_blocks (gdpi_main_t *gm, gdpi_flow_t *f)
       fa_5tuple_t k = t;
       u8 action = 0;
       u32 acl_pos = ~0, acl_match = ~0, rule_match = ~0, trace = 0;
-      if (!gdpi_acl.match_5tuple (s->lc_index, (fa_5tuple_opaque_t *) &k, 0 /* is_ip6 */, &action,
+      if (!gdpi_acl.match_5tuple (s->lc_index, (fa_5tuple_opaque_t *) &k, f->is_ip6, &action,
 				  &acl_pos, &acl_match, &rule_match, &trace))
 	continue;
       if (s->rule_index == GDPI_PLAIN_SEGMENT)

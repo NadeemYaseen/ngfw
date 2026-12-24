@@ -4,11 +4,12 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.12.0";
+option version = "0.13.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
 
-/** \\brief Inspect both directions of traffic through an interface (ip4-unicast + ip4-output). */
+/** \\brief Inspect both directions of traffic through an interface, IPv4 and IPv6 (ip4-unicast,
+    ip4-output, ip6-unicast, ip6-output; ADR-0098). Enabling it twice changes nothing. */
 autoreply define gdpi_enable_disable
 {
   u32 client_index;
@@ -168,13 +169,14 @@ define gdpi_ips_policy_v2_details
 
 /** \\brief Block the flow with this 5-tuple (either direction) if its IPS profile is in
     profile_mask (bit n = profile n): its packets are dropped from now on (ADR-0054).
-    @param src_port, dst_port - host order; 0 for ICMP */
+    @param src, dst - both IPv4 or both IPv6 (ADR-0098)
+    @param src_port, dst_port - host order; 0 for ICMP and ICMPv6 */
 define gdpi_flow_block
 {
   u32 client_index;
   u32 context;
-  vl_api_ip4_address_t src;
-  vl_api_ip4_address_t dst;
+  vl_api_address_t src;
+  vl_api_address_t dst;
   u16 src_port;
   u16 dst_port;
   u8 proto;
@@ -198,7 +200,7 @@ autoreply define gdpi_addr_block
 {
   u32 client_index;
   u32 context;
-  vl_api_ip4_address_t addr;
+  vl_api_address_t addr;
   bool is_add;
 };
 
@@ -211,7 +213,7 @@ define gdpi_addr_block_dump
 define gdpi_addr_block_details
 {
   u32 context;
-  vl_api_ip4_address_t addr;
+  vl_api_address_t addr;
 };
 
 /** \\brief A QoS class (ADR-0057): the bandwidth limits and marking of a rule's profile.
@@ -412,13 +414,14 @@ define gdpi_capture_profile_details
 
 /** \\brief An alert named the flow with this 5-tuple (either direction): when its profile
     captures on alerts, write out what the window holds of it and capture what follows.
-    @param src_port, dst_port - host order; 0 for ICMP */
+    @param src, dst - both IPv4 or both IPv6 (ADR-0098)
+    @param src_port, dst_port - host order; 0 for ICMP and ICMPv6 */
 define gdpi_capture_flow
 {
   u32 client_index;
   u32 context;
-  vl_api_ip4_address_t src;
-  vl_api_ip4_address_t dst;
+  vl_api_address_t src;
+  vl_api_address_t dst;
   u16 src_port;
   u16 dst_port;
   u8 proto;

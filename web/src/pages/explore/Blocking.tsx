@@ -38,7 +38,11 @@ export function BlockDialog({
   const block = useBlock()
   const value = fixed ? (addr ?? user ?? '') : target.trim()
   const k = fixed ? (addr ? 'addr' : 'user') : kind
-  const badAddr = k === 'addr' && value !== '' && !/^(\d{1,3}\.){3}\d{1,3}$/.test(value)
+  // IPv4 or IPv6 (ADR-0098); the agent checks it exactly.
+  const badAddr =
+    k === 'addr' &&
+    value !== '' &&
+    !/^(\d{1,3}(\.\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*)$/.test(value)
   return (
     <Dialog
       open={open}

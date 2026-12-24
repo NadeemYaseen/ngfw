@@ -228,7 +228,7 @@ gdpi_wan_pick (gdpi_main_t *gm, gdpi_flow_t *f)
     }
   if (best_tier == 0xff)
     return GDPI_WAN_NONE;
-  u64 h = ((u64) f->addr[0].as_u32 << 32 | f->addr[1].as_u32) ^
+  u64 h = ((u64) f->addr[0].ip4.as_u32 << 32 | f->addr[1].ip4.as_u32) ^
 	  ((u64) f->port[0] << 40 | (u64) f->port[1] << 24 | f->proto) * 0xff51afd7ed558ccdULL;
   f64 best = -1;
   u8 pick = GDPI_WAN_NONE;
@@ -290,7 +290,7 @@ gdpi_wan_decide (gdpi_main_t *gm, gdpi_flow_t *f, vlib_buffer_t *b, int is_outpu
   /* Only flows routed in the main table to its default route go to the Internet. */
   if (gm->wan_default_lbi == ~0 || ip4_fib_table_get_index_for_sw_if_index (rx) != 0)
     return;
-  if (ip4_fib_forwarding_lookup (0, &f->addr[1]) != gm->wan_default_lbi)
+  if (ip4_fib_forwarding_lookup (0, &f->addr[1].ip4) != gm->wan_default_lbi)
     return;
   f->wan_kind = GDPI_WAN_KIND_OUT;
   if (gm->wan_route && gm->wan_route[0].lc_index != ~0)

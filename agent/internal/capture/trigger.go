@@ -108,8 +108,8 @@ func (t *Trigger) OnAlert(ev *eve.Event) {
 		return
 	}
 	a := flowAlert{src: src.Unmap(), dst: dst.Unmap(), sid: ev.Alert.SignatureID, signature: ev.Alert.Signature}
-	if !a.src.Is4() || !a.dst.Is4() {
-		return // gdpi tracks IPv4 flows only
+	if a.src.Is4() != a.dst.Is4() {
+		return
 	}
 	switch strings.ToUpper(ev.Proto) {
 	case "TCP":
@@ -118,6 +118,8 @@ func (t *Trigger) OnAlert(ev *eve.Event) {
 		a.proto, a.sport, a.dport = 17, ev.SrcPort, ev.DestPort
 	case "ICMP":
 		a.proto = 1
+	case "IPV6-ICMP", "ICMPV6":
+		a.proto = 58
 	default:
 		return
 	}

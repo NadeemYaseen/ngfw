@@ -349,18 +349,19 @@ func TestTrigger(t *testing.T) {
 	tr.OnAlert(ev)
 	back := *ev
 	back.SrcIP, back.DestIP, back.SrcPort, back.DestPort = ev.DestIP, ev.SrcIP, ev.DestPort, ev.SrcPort
-	tr.OnAlert(&back) // the same flow, other direction
-	tr.OnAlert(&eve.Event{SrcIP: "2001:db8::1", DestIP: "2001:db8::2", Proto: "TCP", Alert: &eve.Alert{}})
+	tr.OnAlert(&back)                                                                                      // the same flow, other direction
+	tr.OnAlert(&eve.Event{SrcIP: "2001:db8::1", DestIP: "10.0.0.2", Proto: "TCP", Alert: &eve.Alert{}})    // mixed families
+	tr.OnAlert(&eve.Event{SrcIP: "2001:db8::1", DestIP: "2001:db8::2", Proto: "TCP", Alert: &eve.Alert{}}) // IPv6 (ADR-0098)
 	on = false
 	tr.OnAlert(&eve.Event{SrcIP: "10.0.0.9", DestIP: "10.0.0.8", Proto: "UDP", Alert: &eve.Alert{}})
-	if len(tr.queue) != 2 {
-		t.Fatalf("queued %d, want 2 (IPv6 and disabled skipped)", len(tr.queue))
+	if len(tr.queue) != 3 {
+		t.Fatalf("queued %d, want 3 (mixed families and disabled skipped)", len(tr.queue))
 	}
 	for len(tr.queue) > 0 {
 		tr.handle(context.Background(), <-tr.queue)
 	}
 	st := tr.Stats()
-	if v.calls != 1 || st.Captured != 1 || st.Duplicates != 1 || st.Window != 12 {
+	if v.calls != 2 || st.Captured != 2 || st.Duplicates != 1 || st.Window != 24 {
 		t.Fatalf("calls %d, stats %+v", v.calls, st)
 	}
 	if !strings.Contains(TriggerName(TriggerWindow), "alert") {

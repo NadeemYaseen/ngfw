@@ -40,6 +40,7 @@ typedef struct
   u8 enterprise;
 } gdpi_ie_t;
 
+/* The IPv4 template; the IPv6 one differs only in its first two elements (ADR-0098). */
 static const gdpi_ie_t gdpi_ies[] = {
   { 8, 4, 0 },	/* sourceIPv4Address (initiator) */
   { 12, 4, 0 }, /* destinationIPv4Address */
@@ -56,12 +57,25 @@ static const gdpi_ie_t gdpi_ies[] = {
   { GE_DPI_STATE, 1, 1 },
 };
 
-#define GDPI_RECORD_SIZE                                                                          \
-  (4 + 4 + 2 + 2 + 1 + 8 + 4 + GDPI_EXPORT_APP_LEN + GDPI_EXPORT_CAT_LEN + 1 + GDPI_HOST_LEN + 8 + 1)
+static const gdpi_ie_t gdpi_ies6_addrs[] = {
+  { 27, 16, 0 }, /* sourceIPv6Address (initiator) */
+  { 28, 16, 0 }, /* destinationIPv6Address */
+};
+
+/* A record: the two addresses (4 or 16 bytes each), then the same fields for both families. */
+#define GDPI_RECORD_TAIL                                                                          \
+  (2 + 2 + 1 + 8 + 4 + GDPI_EXPORT_APP_LEN + GDPI_EXPORT_CAT_LEN + 1 + GDPI_HOST_LEN + 8 + 1)
+#define GDPI_RECORD_SIZE(is_ip6) ((is_ip6) ? 32 + GDPI_RECORD_TAIL : 8 + GDPI_RECORD_TAIL)
+
+static_always_inline const gdpi_ie_t *
+gdpi_ie (u32 i, int is_ip6)
+{
+  return is_ip6 && i < ARRAY_LEN (gdpi_ies6_addrs) ? &gdpi_ies6_addrs[i] : &gdpi_ies[i];
+}
 
 static u8 *
-gdpi_rewrite_callback (ipfix_exporter_t *exp, flow_report_t *fr, u16 collector_port,
-		       ipfix_report_element_t *elts, u32 n_elts, u32 *stream_indexp)
+gdpi_rewrite (ipfix_exporter_t *exp, flow_report_t *fr, u16 collector_port, u32 *stream_indexp,
+	      int is_ip6)
 {
   gdpi_main_t *gm = &gdpi_main;
   flow_report_stream_t *stream = &exp->streams[fr->stream_index];
@@ -69,7 +83,7 @@ gdpi_rewrite_callback (ipfix_exporter_t *exp, flow_report_t *fr, u16 collector_p
     *stream_indexp = fr->stream_index;
   u32 n_ent = 0;
   for (u32 i = 0; i < ARRAY_LEN (gdpi_ies); i++)
-    n_ent += gdpi_ies[i].enterprise;
+    n_ent += gdpi_ie (i, is_ip6)->enterprise;
   u32 size = sizeof (ip4_ipfix_template_packet_t) + ARRAY_LEN (gdpi_ies) * sizeof (ipfix_field_specifier_t) +
 	     n_ent * sizeof (u32);
   u8 *rewrite = 0;
@@ -93,10 +107,11 @@ gdpi_rewrite_callback (ipfix_exporter_t *exp, flow_report_t *fr, u16 collector_p
   h->domain_id = clib_host_to_net_u32 (stream->domain_id);
   for (u32 i = 0; i < ARRAY_LEN (gdpi_ies); i++)
     {
+      const gdpi_ie_t *ie = gdpi_ie (i, is_ip6);
       ipfix_field_specifier_t *f = (ipfix_field_specifier_t *) p;
-      f->e_id_length = ipfix_e_id_length (gdpi_ies[i].enterprise, gdpi_ies[i].id, gdpi_ies[i].size);
+      f->e_id_length = ipfix_e_id_length (ie->enterprise, ie->id, ie->size);
       p += sizeof (*f);
-      if (gdpi_ies[i].enterprise)
+      if (ie->enterprise)
 	{
 	  *(u32 *) p = clib_host_to_net_u32 (gm->pen);
 	  p += sizeof (u32);
@@ -111,6 +126,20 @@ gdpi_rewrite_callback (ipfix_exporter_t *exp, flow_report_t *fr, u16 collector_p
   return rewrite;
 }
 
+static u8 *
+gdpi_rewrite_callback (ipfix_exporter_t *exp, flow_report_t *fr, u16 collector_port,
+		       ipfix_report_element_t *elts, u32 n_elts, u32 *stream_indexp)
+{
+  return gdpi_rewrite (exp, fr, collector_port, stream_indexp, 0);
+}
+
+static u8 *
+gdpi_rewrite_callback6 (ipfix_exporter_t *exp, flow_report_t *fr, u16 collector_port,
+			ipfix_report_element_t *elts, u32 n_elts, u32 *stream_indexp)
+{
+  return gdpi_rewrite (exp, fr, collector_port, stream_indexp, 1);
+}
+
 /* Data is sent as flows are classified; nothing is held for the periodic callback. */
 static vlib_frame_t *
 gdpi_data_callback (flow_report_main_t *frm, ipfix_exporter_t *exp, flow_report_t *fr,
@@ -119,12 +148,14 @@ gdpi_data_callback (flow_report_main_t *frm, ipfix_exporter_t *exp, flow_report_
   return f;
 }
 
+/* The report (template) of one family's records. */
 static flow_report_t *
-gdpi_report (ipfix_exporter_t *exp)
+gdpi_report (ipfix_exporter_t *exp, int is_ip6)
 {
+  vnet_flow_rewrite_callback_t *cb = is_ip6 ? gdpi_rewrite_callback6 : gdpi_rewrite_callback;
   flow_report_t *fr;
   vec_foreach (fr, exp->reports)
-    if (fr->rewrite_callback == gdpi_rewrite_callback)
+    if (fr->rewrite_callback == cb)
       return fr;
   return 0;
 }
@@ -145,23 +176,28 @@ gdpi_export_update (gdpi_main_t *gm)
       gm->export_ready = 0;
       return;
     }
-  if (gdpi_report (exp))
+  /* One report per family, on the same stream (domain and source port). */
+  int ready = 1;
+  for (int is_ip6 = 0; is_ip6 < 2; is_ip6++)
     {
-      gm->export_ready = 1;
-      return;
+      if (gdpi_report (exp, is_ip6))
+	continue;
+      vnet_flow_report_add_del_args_t a = {
+	.rewrite_callback = is_ip6 ? gdpi_rewrite_callback6 : gdpi_rewrite_callback,
+	.flow_data_callback = gdpi_data_callback,
+	.is_add = 1,
+	.domain_id = GDPI_DOMAIN_ID,
+	.src_port = GDPI_SRC_PORT,
+      };
+      u16 template_id;
+      int rv = vnet_flow_report_add_del (exp, &a, &template_id);
+      if (rv)
+	{
+	  clib_warning ("gdpi: IPFIX report (ip%u) not added: %d", is_ip6 ? 6 : 4, rv);
+	  ready = 0;
+	}
     }
-  vnet_flow_report_add_del_args_t a = {
-    .rewrite_callback = gdpi_rewrite_callback,
-    .flow_data_callback = gdpi_data_callback,
-    .is_add = 1,
-    .domain_id = GDPI_DOMAIN_ID,
-    .src_port = GDPI_SRC_PORT,
-  };
-  u16 template_id;
-  int rv = vnet_flow_report_add_del (exp, &a, &template_id);
-  gm->export_ready = rv == 0;
-  if (rv)
-    clib_warning ("gdpi: IPFIX report not added: %d", rv);
+  gm->export_ready = ready;
 }
 
 static_always_inline void
@@ -181,15 +217,16 @@ gdpi_export_flow (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
   if (!gm->export_ready)
     return;
   ipfix_exporter_t *exp = pool_elt_at_index (flow_report_main.exporters, 0);
-  flow_report_t *fr = gdpi_report (exp);
+  flow_report_t *fr = gdpi_report (exp, f->is_ip6);
   if (!fr)
     return;
   u32 ti = vm->thread_index;
+  u32 size = GDPI_RECORD_SIZE (f->is_ip6);
   flow_report_per_thread_t *ptd = &fr->per_thread_data[ti];
   vlib_buffer_t *b = vnet_ipfix_exp_get_buffer (vm, exp, fr, ti);
   if (!b)
     return;
-  if (ptd->next_data_offset + GDPI_RECORD_SIZE > exp->path_mtu)
+  if (ptd->next_data_offset + size > exp->path_mtu)
     {
       gdpi_export_flush (vm);
       b = vnet_ipfix_exp_get_buffer (vm, exp, fr, ti);
@@ -198,12 +235,22 @@ gdpi_export_flow (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
     }
 
   u8 *p = b->data + ptd->next_data_offset;
-  clib_memcpy_fast (p, &f->addr[0], 4);
-  clib_memcpy_fast (p + 4, &f->addr[1], 4);
-  clib_memcpy_fast (p + 8, &f->port[0], 2);
-  clib_memcpy_fast (p + 10, &f->port[1], 2);
-  p[12] = f->proto;
-  p += 13;
+  if (f->is_ip6)
+    {
+      clib_memcpy_fast (p, &f->addr[0].ip6, 16);
+      clib_memcpy_fast (p + 16, &f->addr[1].ip6, 16);
+      p += 32;
+    }
+  else
+    {
+      clib_memcpy_fast (p, &f->addr[0].ip4, 4);
+      clib_memcpy_fast (p + 4, &f->addr[1].ip4, 4);
+      p += 8;
+    }
+  clib_memcpy_fast (p, &f->port[0], 2);
+  clib_memcpy_fast (p + 2, &f->port[1], 2);
+  p[4] = f->proto;
+  p += 5;
   u64 sid = clib_host_to_net_u64 (f->session_id);
   clib_memcpy_fast (p, &sid, 8);
   p += 8;
@@ -221,7 +268,7 @@ gdpi_export_flow (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
   p += 8;
   *p++ = f->blocked ? 3 : f->gave_up ? 2 : 1; /* 1 classified, 2 gave up, 3 blocked (ADR-0034) */
 
-  ptd->next_data_offset += GDPI_RECORD_SIZE;
+  ptd->next_data_offset += size;
   b->current_length = ptd->next_data_offset;
   ptd->n_data_records++;
 }
@@ -234,13 +281,16 @@ gdpi_export_flush (vlib_main_t *vm)
   if (!gm->export_ready)
     return;
   ipfix_exporter_t *exp = pool_elt_at_index (flow_report_main.exporters, 0);
-  flow_report_t *fr = gdpi_report (exp);
-  if (!fr)
-    return;
   u32 ti = vm->thread_index;
-  flow_report_per_thread_t *ptd = &fr->per_thread_data[ti];
-  if (!ptd->buffer || ptd->next_data_offset <= exp->all_headers_size)
-    return;
-  vnet_ipfix_exp_send_buffer (vm, exp, fr, &exp->streams[fr->stream_index], ti, ptd->buffer);
-  ptd->n_data_records = 0; /* the stream sequence already counted them */
+  for (int is_ip6 = 0; is_ip6 < 2; is_ip6++)
+    {
+      flow_report_t *fr = gdpi_report (exp, is_ip6);
+      if (!fr)
+	continue;
+      flow_report_per_thread_t *ptd = &fr->per_thread_data[ti];
+      if (!ptd->buffer || ptd->next_data_offset <= exp->all_headers_size)
+	continue;
+      vnet_ipfix_exp_send_buffer (vm, exp, fr, &exp->streams[fr->stream_index], ti, ptd->buffer);
+      ptd->n_data_records = 0; /* the stream sequence already counted them */
+    }
 }

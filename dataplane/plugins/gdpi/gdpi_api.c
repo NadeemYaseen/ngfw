@@ -258,19 +258,29 @@ vl_api_gdpi_ips_policy_v2_dump_t_handler (vl_api_gdpi_ips_policy_v2_dump_t *mp)
       }
 }
 
+/* An API address as gdpi's: either family (ADR-0098). */
+static_always_inline void
+gdpi_addr_decode (const vl_api_address_t *in, gdpi_addr_t *out)
+{
+  out->is_ip6 = ip_address_decode (in, &out->addr) == IP46_TYPE_IP6;
+}
+
 /* Not mp-safe on purpose: the barrier lets the handler change the workers' flow tables. */
 static void
 vl_api_gdpi_flow_block_t_handler (vl_api_gdpi_flow_block_t *mp)
 {
   vl_api_gdpi_flow_block_reply_t *rmp;
   int rv = 0;
-  ip4_address_t src, dst;
-  u8 found = 0, profile = GDPI_PROFILE_NONE, blocked;
-  ip4_address_decode (mp->src, &src);
-  ip4_address_decode (mp->dst, &dst);
-  blocked = gdpi_flow_block (&gdpi_main, src, dst, mp->src_port /* network order */,
-			     mp->dst_port, mp->proto, clib_net_to_host_u64 (mp->profile_mask),
-			     &found, &profile);
+  gdpi_addr_t src, dst;
+  u8 found = 0, profile = GDPI_PROFILE_NONE, blocked = 0;
+  gdpi_addr_decode (&mp->src, &src);
+  gdpi_addr_decode (&mp->dst, &dst);
+  if (src.is_ip6 != dst.is_ip6)
+    rv = VNET_API_ERROR_INVALID_VALUE;
+  else
+    blocked = gdpi_flow_block (&gdpi_main, &src, &dst, mp->src_port /* network order */,
+			       mp->dst_port, mp->proto, clib_net_to_host_u64 (mp->profile_mask),
+			       &found, &profile);
   REPLY_MACRO2_ZERO (VL_API_GDPI_FLOW_BLOCK_REPLY, ({
 		  rmp->found = found;
 		  rmp->blocked = blocked;
@@ -337,14 +347,17 @@ vl_api_gdpi_capture_flow_t_handler (vl_api_gdpi_capture_flow_t *mp)
 {
   vl_api_gdpi_capture_flow_reply_t *rmp;
   int rv = 0;
-  ip4_address_t src, dst;
-  u8 found, captured;
-  u32 window;
-  u64 session_id;
-  ip4_address_decode (mp->src, &src);
-  ip4_address_decode (mp->dst, &dst);
-  gdpi_capture_flow (&gdpi_main, src, dst, mp->src_port /* network order */, mp->dst_port,
-		     mp->proto, &found, &captured, &window, &session_id);
+  gdpi_addr_t src, dst;
+  u8 found = 0, captured = 0;
+  u32 window = 0;
+  u64 session_id = 0;
+  gdpi_addr_decode (&mp->src, &src);
+  gdpi_addr_decode (&mp->dst, &dst);
+  if (src.is_ip6 != dst.is_ip6)
+    rv = VNET_API_ERROR_INVALID_VALUE;
+  else
+    gdpi_capture_flow (&gdpi_main, &src, &dst, mp->src_port /* network order */, mp->dst_port,
+		       mp->proto, &found, &captured, &window, &session_id);
   REPLY_MACRO2_ZERO (VL_API_GDPI_CAPTURE_FLOW_REPLY, ({
 		  rmp->found = found;
 		  rmp->captured = captured;
@@ -378,12 +391,12 @@ vl_api_gdpi_addr_block_t_handler (vl_api_gdpi_addr_block_t *mp)
 {
   vl_api_gdpi_addr_block_reply_t *rmp;
   int rv = 0;
-  ip4_address_t a;
-  ip4_address_decode (mp->addr, &a);
-  if (a.as_u32 == 0)
+  gdpi_addr_t a;
+  gdpi_addr_decode (&mp->addr, &a);
+  if (ip46_address_is_zero (&a.addr))
     rv = VNET_API_ERROR_INVALID_VALUE;
   else
-    gdpi_addr_block (&gdpi_main, a, mp->is_add);
+    gdpi_addr_block (&gdpi_main, &a, mp->is_add);
   REPLY_MACRO (VL_API_GDPI_ADDR_BLOCK_REPLY);
 }
 
@@ -400,10 +413,22 @@ vl_api_gdpi_addr_block_dump_t_handler (vl_api_gdpi_addr_block_dump_t *mp)
 		       rmp->_vl_msg_id =
 			 htons (VL_API_GDPI_ADDR_BLOCK_DETAILS + gdpi_main.msg_id_base);
 		       rmp->context = mp->context;
-		       ip4_address_t a = { .as_u32 = (u32) hp->key };
-		       ip4_address_encode (&a, rmp->addr);
+		       ip46_address_t a = { .ip4.as_u32 = (u32) hp->key };
+		       ip_address_encode (&a, IP46_TYPE_IP4, &rmp->addr);
 		       vl_api_send_msg (reg, (u8 *) rmp);
 		     }));
+  ip6_address_t *all = gdpi_addr_block6_list (&gdpi_main), *a6;
+  vec_foreach (a6, all)
+    {
+      vl_api_gdpi_addr_block_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp));
+      clib_memset (rmp, 0, sizeof (*rmp));
+      rmp->_vl_msg_id = htons (VL_API_GDPI_ADDR_BLOCK_DETAILS + gdpi_main.msg_id_base);
+      rmp->context = mp->context;
+      ip46_address_t a = { .ip6 = *a6 };
+      ip_address_encode (&a, IP46_TYPE_IP6, &rmp->addr);
+      vl_api_send_msg (reg, (u8 *) rmp);
+    }
+  vec_free (all);
 }
 
 /* Bandwidth limits and marking (ADR-0057). */

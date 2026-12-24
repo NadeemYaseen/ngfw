@@ -65,7 +65,7 @@ type BlockedUser struct {
 // BlockRequest blocks a client address or a user by hand (ADR-0067). Exactly one of addr and
 // user.
 type BlockRequest struct {
-	Addr    string `json:"addr,omitempty" jsonschema:"description=IPv4 address of the client"`
+	Addr    string `json:"addr,omitempty" jsonschema:"description=IPv4 or IPv6 address of the client"`
 	User    string `json:"user,omitempty" jsonschema:"description=User name from the identity sources"`
 	Minutes int    `json:"minutes,omitempty" jsonschema:"minimum=0,maximum=5256000,description=How long; 0 or absent: until unblocked"`
 	Reason  string `json:"reason,omitempty" jsonschema:"maxLength=200"`
@@ -87,7 +87,7 @@ type BlockedFlow struct {
 type BlockStats struct {
 	Considered   uint64 `json:"considered" jsonschema:"description=Alerts a profile's block policy matched"`
 	FlowsBlocked uint64 `json:"flows_blocked"`
-	NotFound     uint64 `json:"not_found" jsonschema:"description=Alerts for flows the data plane does not track (not through a DPI interface\\, IPv6\\, already ended)"`
+	NotFound     uint64 `json:"not_found" jsonschema:"description=Alerts for flows the data plane does not track (not through a DPI interface\\, already ended)"`
 	OtherProfile uint64 `json:"other_profile" jsonschema:"description=Alerts for flows whose IPS profile does not block on them"`
 	Duplicates   uint64 `json:"duplicates" jsonschema:"description=Alerts for flows already handled"`
 	Exceptions   uint64 `json:"exceptions" jsonschema:"description=Alerts with an endpoint in security.block_exceptions"`
@@ -97,7 +97,7 @@ type BlockStats struct {
 
 // UnblockRequest names an address or a user to unblock (exactly one).
 type UnblockRequest struct {
-	Addr string `json:"addr,omitempty" jsonschema:"description=IPv4 address"`
+	Addr string `json:"addr,omitempty" jsonschema:"description=IPv4 or IPv6 address"`
 	User string `json:"user,omitempty" jsonschema:"description=A user blocked by hand"`
 }
 
@@ -146,9 +146,10 @@ func (s *Server) handleUnblock(_ http.ResponseWriter, r *http.Request, _ *Princi
 		return nil, nil
 	}
 	a, err := netip.ParseAddr(req.Addr)
-	if err != nil || !a.Unmap().Is4() {
-		return nil, errf(http.StatusUnprocessableEntity, "request.invalid", "addr must be an IPv4 address")
+	if err != nil || a.Zone() != "" {
+		return nil, errf(http.StatusUnprocessableEntity, "request.invalid", "addr must be an IPv4 or IPv6 address")
 	}
+	a = a.Unmap()
 	if err := b.Unblock(r.Context(), a); err != nil {
 		if errors.Is(err, ErrNotBlocked) {
 			return nil, errf(http.StatusNotFound, "block.not_found", "%s is not blocked", a)
@@ -182,8 +183,8 @@ func (s *Server) handleBlock(_ http.ResponseWriter, r *http.Request, p *Principa
 		err = b.BlockUser(r.Context(), req.User, until, req.Reason, p.User)
 	} else {
 		a, perr := netip.ParseAddr(req.Addr)
-		if perr != nil || !a.Unmap().Is4() {
-			return nil, errf(http.StatusUnprocessableEntity, "request.invalid", "addr must be an IPv4 address")
+		if perr != nil || a.Zone() != "" {
+			return nil, errf(http.StatusUnprocessableEntity, "request.invalid", "addr must be an IPv4 or IPv6 address")
 		}
 		err = b.Block(r.Context(), a.Unmap(), until, req.Reason, p.User)
 	}

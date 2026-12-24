@@ -6749,7 +6749,7 @@
         "properties": {
           "addr": {
             "type": "string",
-            "description": "IPv4 address of the client"
+            "description": "IPv4 or IPv6 address of the client"
           },
           "user": {
             "type": "string",
@@ -6780,7 +6780,7 @@
           },
           "not_found": {
             "type": "integer",
-            "description": "Alerts for flows the data plane does not track (not through a DPI interface, IPv6, already ended)"
+            "description": "Alerts for flows the data plane does not track (not through a DPI interface, already ended)"
           },
           "other_profile": {
             "type": "integer",
@@ -12970,7 +12970,7 @@
         "properties": {
           "addr": {
             "type": "string",
-            "description": "IPv4 address"
+            "description": "IPv4 or IPv6 address"
           },
           "user": {
             "type": "string",

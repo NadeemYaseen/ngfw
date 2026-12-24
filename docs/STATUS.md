@@ -279,8 +279,30 @@ the rest need the lab appliance after the re-soak.
   - The audit found and we fixed: the theme button's name vs. visible text (every page);
     unnamed meters on the System overview; scrolling tables unreachable by keyboard.
   - `axe-core` and the Playwright image are registered in the licence policy.
-- **Next:** DPI-09 lab check with real sites; then the roadmap (DP-16 lab check, IDS-03,
-  CEN-03..06, PERF-03/04).
+- **IPv6 in gdpi (ADR-0098, DPI-02/DPI-04/DP-08):** application identification, app and
+  web-category rules, QoS (limits, DSCP, priority), alert flow and address blocks, flow capture
+  and IPFIX records now cover IPv6 flows.
+  - Plugin: `gdpi-ip6-input`/`-output` on ip6-unicast/ip6-output; admission walks up to 8
+    extension headers (`pkt.h`, fuzzed); a per-thread bihash_40_8 next to the unchanged IPv4
+    table; IPv6 blocked addresses in a bihash_24_8 (worker-safe); a second IPFIX template;
+    API 0.13.0: `gdpi_flow_block`, `gdpi_addr_block` (and dump), `gdpi_capture_flow` take
+    `vl_api_address_t`.
+  - Found by the new live IPv6 URL-category test and fixed: nDPI skips an IPv6 packet whose
+    payload length runs past the bytes it is given. gdpi gives nDPI the first segment of a
+    chained buffer (a GSO frame: the server's TLS certificate flight), so IPv6 blocks came after
+    the handshake. The payload length is now fitted while nDPI reads the packet
+    (`gdpi_ip6_fit`).
+  - Agent: the alert blocker, capture trigger, `POST/DELETE /blocks` and the Blocking page
+    accept IPv6 (same family required, ICMPv6 as protocol 58). The QoS warning narrows to
+    per-user limits, whose IPv6 connections are limited per address (logins are IPv4).
+  - Tests: plugin tests `TestPluginGdpiNodeIPv6` (TLS SNI with category, cut packet, extension
+    headers, ICMPv6, later fragment/ESP/cut chain left alone); `TestLiveURLCategories` over
+    IPv4 and IPv6; `TestLiveAlertBlockIPv6`; fuzz seeds for IPv6 (5 min, 6.1 M runs, clean);
+    pg interfaces of the plugin tests are cleaned up after them (they had left an IPv6 address
+    that `TestLiveIPv6WAN` saw).
+  - Still IPv4 (guide 12): IPS steering (gsteer, next), queues, live client rates, multi-WAN.
+- **Next:** gsteer IPv6 (ADR-0098 §5); DPI-09 lab check with real sites; then the roadmap
+  (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 
 ### 2026-12-24 — DPI-09 stage 2: web categories blocked by the DNS resolver (Claude)
 

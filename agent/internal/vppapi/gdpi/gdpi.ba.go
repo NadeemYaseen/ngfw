@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.12.0"
-	VersionCrc = 0xea803d9f
+	APIVersion = "0.13.0"
+	VersionCrc = 0x319a854d
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -75,13 +75,13 @@ type GdpiWanRoute struct {
 //
 // GdpiAddrBlock defines message 'gdpi_addr_block'.
 type GdpiAddrBlock struct {
-	Addr  ip_types.IP4Address `binapi:"ip4_address,name=addr" json:"addr,omitempty"`
-	IsAdd bool                `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+	Addr  ip_types.Address `binapi:"address,name=addr" json:"addr,omitempty"`
+	IsAdd bool             `binapi:"bool,name=is_add" json:"is_add,omitempty"`
 }
 
 func (m *GdpiAddrBlock) Reset()               { *m = GdpiAddrBlock{} }
 func (*GdpiAddrBlock) GetMessageName() string { return "gdpi_addr_block" }
-func (*GdpiAddrBlock) GetCrcString() string   { return "69c1005a" }
+func (*GdpiAddrBlock) GetCrcString() string   { return "3ab2a913" }
 func (*GdpiAddrBlock) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -90,8 +90,9 @@ func (m *GdpiAddrBlock) Size() (size int) {
 	if m == nil {
 		return 0
 	}
-	size += 1 * 4 // m.Addr
-	size += 1     // m.IsAdd
+	size += 1      // m.Addr.Af
+	size += 1 * 16 // m.Addr.Un
+	size += 1      // m.IsAdd
 	return size
 }
 func (m *GdpiAddrBlock) Marshal(b []byte) ([]byte, error) {
@@ -99,25 +100,27 @@ func (m *GdpiAddrBlock) Marshal(b []byte) ([]byte, error) {
 		b = make([]byte, m.Size())
 	}
 	buf := codec.NewBuffer(b)
-	buf.EncodeBytes(m.Addr[:], 4)
+	buf.EncodeUint8(uint8(m.Addr.Af))
+	buf.EncodeBytes(m.Addr.Un.XXX_UnionData[:], 16)
 	buf.EncodeBool(m.IsAdd)
 	return buf.Bytes(), nil
 }
 func (m *GdpiAddrBlock) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
-	copy(m.Addr[:], buf.DecodeBytes(4))
+	m.Addr.Af = ip_types.AddressFamily(buf.DecodeUint8())
+	copy(m.Addr.Un.XXX_UnionData[:], buf.DecodeBytes(16))
 	m.IsAdd = buf.DecodeBool()
 	return nil
 }
 
 // GdpiAddrBlockDetails defines message 'gdpi_addr_block_details'.
 type GdpiAddrBlockDetails struct {
-	Addr ip_types.IP4Address `binapi:"ip4_address,name=addr" json:"addr,omitempty"`
+	Addr ip_types.Address `binapi:"address,name=addr" json:"addr,omitempty"`
 }
 
 func (m *GdpiAddrBlockDetails) Reset()               { *m = GdpiAddrBlockDetails{} }
 func (*GdpiAddrBlockDetails) GetMessageName() string { return "gdpi_addr_block_details" }
-func (*GdpiAddrBlockDetails) GetCrcString() string   { return "b3878b7b" }
+func (*GdpiAddrBlockDetails) GetCrcString() string   { return "440f9931" }
 func (*GdpiAddrBlockDetails) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -126,7 +129,8 @@ func (m *GdpiAddrBlockDetails) Size() (size int) {
 	if m == nil {
 		return 0
 	}
-	size += 1 * 4 // m.Addr
+	size += 1      // m.Addr.Af
+	size += 1 * 16 // m.Addr.Un
 	return size
 }
 func (m *GdpiAddrBlockDetails) Marshal(b []byte) ([]byte, error) {
@@ -134,12 +138,14 @@ func (m *GdpiAddrBlockDetails) Marshal(b []byte) ([]byte, error) {
 		b = make([]byte, m.Size())
 	}
 	buf := codec.NewBuffer(b)
-	buf.EncodeBytes(m.Addr[:], 4)
+	buf.EncodeUint8(uint8(m.Addr.Af))
+	buf.EncodeBytes(m.Addr.Un.XXX_UnionData[:], 16)
 	return buf.Bytes(), nil
 }
 func (m *GdpiAddrBlockDetails) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
-	copy(m.Addr[:], buf.DecodeBytes(4))
+	m.Addr.Af = ip_types.AddressFamily(buf.DecodeUint8())
+	copy(m.Addr.Un.XXX_UnionData[:], buf.DecodeBytes(16))
 	return nil
 }
 
@@ -640,20 +646,21 @@ func (m *GdpiCaptureEnableReply) Unmarshal(b []byte) error {
 // An alert named the flow with this 5-tuple (either direction): when its profile
 //
 //	captures on alerts, write out what the window holds of it and capture what follows.
-//	- src_port, dst_port - host order; 0 for ICMP
+//	- src, dst - both IPv4 or both IPv6 (ADR-0098)
+//	- src_port, dst_port - host order; 0 for ICMP and ICMPv6
 //
 // GdpiCaptureFlow defines message 'gdpi_capture_flow'.
 type GdpiCaptureFlow struct {
-	Src     ip_types.IP4Address `binapi:"ip4_address,name=src" json:"src,omitempty"`
-	Dst     ip_types.IP4Address `binapi:"ip4_address,name=dst" json:"dst,omitempty"`
-	SrcPort uint16              `binapi:"u16,name=src_port" json:"src_port,omitempty"`
-	DstPort uint16              `binapi:"u16,name=dst_port" json:"dst_port,omitempty"`
-	Proto   uint8               `binapi:"u8,name=proto" json:"proto,omitempty"`
+	Src     ip_types.Address `binapi:"address,name=src" json:"src,omitempty"`
+	Dst     ip_types.Address `binapi:"address,name=dst" json:"dst,omitempty"`
+	SrcPort uint16           `binapi:"u16,name=src_port" json:"src_port,omitempty"`
+	DstPort uint16           `binapi:"u16,name=dst_port" json:"dst_port,omitempty"`
+	Proto   uint8            `binapi:"u8,name=proto" json:"proto,omitempty"`
 }
 
 func (m *GdpiCaptureFlow) Reset()               { *m = GdpiCaptureFlow{} }
 func (*GdpiCaptureFlow) GetMessageName() string { return "gdpi_capture_flow" }
-func (*GdpiCaptureFlow) GetCrcString() string   { return "8c2ed02f" }
+func (*GdpiCaptureFlow) GetCrcString() string   { return "10560de2" }
 func (*GdpiCaptureFlow) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -662,11 +669,13 @@ func (m *GdpiCaptureFlow) Size() (size int) {
 	if m == nil {
 		return 0
 	}
-	size += 1 * 4 // m.Src
-	size += 1 * 4 // m.Dst
-	size += 2     // m.SrcPort
-	size += 2     // m.DstPort
-	size += 1     // m.Proto
+	size += 1      // m.Src.Af
+	size += 1 * 16 // m.Src.Un
+	size += 1      // m.Dst.Af
+	size += 1 * 16 // m.Dst.Un
+	size += 2      // m.SrcPort
+	size += 2      // m.DstPort
+	size += 1      // m.Proto
 	return size
 }
 func (m *GdpiCaptureFlow) Marshal(b []byte) ([]byte, error) {
@@ -674,8 +683,10 @@ func (m *GdpiCaptureFlow) Marshal(b []byte) ([]byte, error) {
 		b = make([]byte, m.Size())
 	}
 	buf := codec.NewBuffer(b)
-	buf.EncodeBytes(m.Src[:], 4)
-	buf.EncodeBytes(m.Dst[:], 4)
+	buf.EncodeUint8(uint8(m.Src.Af))
+	buf.EncodeBytes(m.Src.Un.XXX_UnionData[:], 16)
+	buf.EncodeUint8(uint8(m.Dst.Af))
+	buf.EncodeBytes(m.Dst.Un.XXX_UnionData[:], 16)
 	buf.EncodeUint16(m.SrcPort)
 	buf.EncodeUint16(m.DstPort)
 	buf.EncodeUint8(m.Proto)
@@ -683,8 +694,10 @@ func (m *GdpiCaptureFlow) Marshal(b []byte) ([]byte, error) {
 }
 func (m *GdpiCaptureFlow) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
-	copy(m.Src[:], buf.DecodeBytes(4))
-	copy(m.Dst[:], buf.DecodeBytes(4))
+	m.Src.Af = ip_types.AddressFamily(buf.DecodeUint8())
+	copy(m.Src.Un.XXX_UnionData[:], buf.DecodeBytes(16))
+	m.Dst.Af = ip_types.AddressFamily(buf.DecodeUint8())
+	copy(m.Dst.Un.XXX_UnionData[:], buf.DecodeBytes(16))
 	m.SrcPort = buf.DecodeUint16()
 	m.DstPort = buf.DecodeUint16()
 	m.Proto = buf.DecodeUint8()
@@ -1085,7 +1098,10 @@ func (m *GdpiClientDump) Unmarshal(b []byte) error {
 	return nil
 }
 
-// Inspect both directions of traffic through an interface (ip4-unicast + ip4-output).
+// Inspect both directions of traffic through an interface, IPv4 and IPv6 (ip4-unicast,
+//
+//	ip4-output, ip6-unicast, ip6-output; ADR-0098). Enabling it twice changes nothing.
+//
 // GdpiEnableDisable defines message 'gdpi_enable_disable'.
 type GdpiEnableDisable struct {
 	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
@@ -1159,21 +1175,22 @@ func (m *GdpiEnableDisableReply) Unmarshal(b []byte) error {
 // Block the flow with this 5-tuple (either direction) if its IPS profile is in
 //
 //	profile_mask (bit n = profile n): its packets are dropped from now on (ADR-0054).
-//	- src_port, dst_port - host order; 0 for ICMP
+//	- src, dst - both IPv4 or both IPv6 (ADR-0098)
+//	- src_port, dst_port - host order; 0 for ICMP and ICMPv6
 //
 // GdpiFlowBlock defines message 'gdpi_flow_block'.
 type GdpiFlowBlock struct {
-	Src         ip_types.IP4Address `binapi:"ip4_address,name=src" json:"src,omitempty"`
-	Dst         ip_types.IP4Address `binapi:"ip4_address,name=dst" json:"dst,omitempty"`
-	SrcPort     uint16              `binapi:"u16,name=src_port" json:"src_port,omitempty"`
-	DstPort     uint16              `binapi:"u16,name=dst_port" json:"dst_port,omitempty"`
-	Proto       uint8               `binapi:"u8,name=proto" json:"proto,omitempty"`
-	ProfileMask uint64              `binapi:"u64,name=profile_mask" json:"profile_mask,omitempty"`
+	Src         ip_types.Address `binapi:"address,name=src" json:"src,omitempty"`
+	Dst         ip_types.Address `binapi:"address,name=dst" json:"dst,omitempty"`
+	SrcPort     uint16           `binapi:"u16,name=src_port" json:"src_port,omitempty"`
+	DstPort     uint16           `binapi:"u16,name=dst_port" json:"dst_port,omitempty"`
+	Proto       uint8            `binapi:"u8,name=proto" json:"proto,omitempty"`
+	ProfileMask uint64           `binapi:"u64,name=profile_mask" json:"profile_mask,omitempty"`
 }
 
 func (m *GdpiFlowBlock) Reset()               { *m = GdpiFlowBlock{} }
 func (*GdpiFlowBlock) GetMessageName() string { return "gdpi_flow_block" }
-func (*GdpiFlowBlock) GetCrcString() string   { return "5b6c86cc" }
+func (*GdpiFlowBlock) GetCrcString() string   { return "6b8e43dc" }
 func (*GdpiFlowBlock) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -1182,12 +1199,14 @@ func (m *GdpiFlowBlock) Size() (size int) {
 	if m == nil {
 		return 0
 	}
-	size += 1 * 4 // m.Src
-	size += 1 * 4 // m.Dst
-	size += 2     // m.SrcPort
-	size += 2     // m.DstPort
-	size += 1     // m.Proto
-	size += 8     // m.ProfileMask
+	size += 1      // m.Src.Af
+	size += 1 * 16 // m.Src.Un
+	size += 1      // m.Dst.Af
+	size += 1 * 16 // m.Dst.Un
+	size += 2      // m.SrcPort
+	size += 2      // m.DstPort
+	size += 1      // m.Proto
+	size += 8      // m.ProfileMask
 	return size
 }
 func (m *GdpiFlowBlock) Marshal(b []byte) ([]byte, error) {
@@ -1195,8 +1214,10 @@ func (m *GdpiFlowBlock) Marshal(b []byte) ([]byte, error) {
 		b = make([]byte, m.Size())
 	}
 	buf := codec.NewBuffer(b)
-	buf.EncodeBytes(m.Src[:], 4)
-	buf.EncodeBytes(m.Dst[:], 4)
+	buf.EncodeUint8(uint8(m.Src.Af))
+	buf.EncodeBytes(m.Src.Un.XXX_UnionData[:], 16)
+	buf.EncodeUint8(uint8(m.Dst.Af))
+	buf.EncodeBytes(m.Dst.Un.XXX_UnionData[:], 16)
 	buf.EncodeUint16(m.SrcPort)
 	buf.EncodeUint16(m.DstPort)
 	buf.EncodeUint8(m.Proto)
@@ -1205,8 +1226,10 @@ func (m *GdpiFlowBlock) Marshal(b []byte) ([]byte, error) {
 }
 func (m *GdpiFlowBlock) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
-	copy(m.Src[:], buf.DecodeBytes(4))
-	copy(m.Dst[:], buf.DecodeBytes(4))
+	m.Src.Af = ip_types.AddressFamily(buf.DecodeUint8())
+	copy(m.Src.Un.XXX_UnionData[:], buf.DecodeBytes(16))
+	m.Dst.Af = ip_types.AddressFamily(buf.DecodeUint8())
+	copy(m.Dst.Un.XXX_UnionData[:], buf.DecodeBytes(16))
 	m.SrcPort = buf.DecodeUint16()
 	m.DstPort = buf.DecodeUint16()
 	m.Proto = buf.DecodeUint8()
@@ -3269,8 +3292,8 @@ func (m *GdpiWanRouteSetReply) Unmarshal(b []byte) error {
 
 func init() { file_gdpi_binapi_init() }
 func file_gdpi_binapi_init() {
-	api.RegisterMessage((*GdpiAddrBlock)(nil), "gdpi_addr_block_69c1005a")
-	api.RegisterMessage((*GdpiAddrBlockDetails)(nil), "gdpi_addr_block_details_b3878b7b")
+	api.RegisterMessage((*GdpiAddrBlock)(nil), "gdpi_addr_block_3ab2a913")
+	api.RegisterMessage((*GdpiAddrBlockDetails)(nil), "gdpi_addr_block_details_440f9931")
 	api.RegisterMessage((*GdpiAddrBlockDump)(nil), "gdpi_addr_block_dump_51077d14")
 	api.RegisterMessage((*GdpiAddrBlockReply)(nil), "gdpi_addr_block_reply_e8d4e804")
 	api.RegisterMessage((*GdpiAppPolicyDetails)(nil), "gdpi_app_policy_details_2369217d")
@@ -3283,7 +3306,7 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiAppRuleSetReply)(nil), "gdpi_app_rule_set_reply_e8d4e804")
 	api.RegisterMessage((*GdpiCaptureEnable)(nil), "gdpi_capture_enable_a9979c2e")
 	api.RegisterMessage((*GdpiCaptureEnableReply)(nil), "gdpi_capture_enable_reply_e8d4e804")
-	api.RegisterMessage((*GdpiCaptureFlow)(nil), "gdpi_capture_flow_8c2ed02f")
+	api.RegisterMessage((*GdpiCaptureFlow)(nil), "gdpi_capture_flow_10560de2")
 	api.RegisterMessage((*GdpiCaptureFlowReply)(nil), "gdpi_capture_flow_reply_cc66c300")
 	api.RegisterMessage((*GdpiCaptureGet)(nil), "gdpi_capture_get_51077d14")
 	api.RegisterMessage((*GdpiCaptureGetReply)(nil), "gdpi_capture_get_reply_7f96e80d")
@@ -3295,7 +3318,7 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiClientDump)(nil), "gdpi_client_dump_8efb7a9a")
 	api.RegisterMessage((*GdpiEnableDisable)(nil), "gdpi_enable_disable_ae6cfcfb")
 	api.RegisterMessage((*GdpiEnableDisableReply)(nil), "gdpi_enable_disable_reply_e8d4e804")
-	api.RegisterMessage((*GdpiFlowBlock)(nil), "gdpi_flow_block_5b6c86cc")
+	api.RegisterMessage((*GdpiFlowBlock)(nil), "gdpi_flow_block_6b8e43dc")
 	api.RegisterMessage((*GdpiFlowBlockReply)(nil), "gdpi_flow_block_reply_939ad302")
 	api.RegisterMessage((*GdpiInterfaceDetails)(nil), "gdpi_interface_details_0b45011c")
 	api.RegisterMessage((*GdpiInterfaceDump)(nil), "gdpi_interface_dump_51077d14")

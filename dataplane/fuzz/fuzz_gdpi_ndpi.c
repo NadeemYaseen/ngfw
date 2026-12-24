@@ -4,8 +4,9 @@
  * URL category lookup, as gdpi_finish does. nDPI parses untrusted traffic inside VPP: a crash
  * there is a data-plane crash.
  *
- * Input: packets, each a 2-byte big-endian length and an IPv4 packet. As in gdpi, a flow is
- * its 5-tuple in either direction: packets of another flow are not given to this one.
+ * Input: packets, each a 2-byte big-endian length and an IPv4 or IPv6 packet (ADR-0098). As in
+ * gdpi, a flow is its 5-tuple in either direction: packets of another flow (or family) are not
+ * given to this one.
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
@@ -37,7 +38,7 @@ LLVMFuzzerTestOneInput (const uint8_t *data, size_t size)
   memset (f, 0, SIZEOF_FLOW_STRUCT);
   uint64_t now_ms = 1;
   int done = 0, have_key = 0;
-  uint8_t key[13]; /* the first packet's addresses, ports and protocol */
+  uint8_t key[38]; /* the first packet's addresses, ports and protocol */
   for (int k = 0; k < MAX_PACKETS && size >= 2 && !done; k++)
     {
       size_t n = (data[0] << 8) | data[1];
@@ -51,27 +52,41 @@ LLVMFuzzerTestOneInput (const uint8_t *data, size_t size)
       data += n;
       size -= n;
       uint16_t sport, dport;
-      if (gdpi_ip4_admit (pkt, (int32_t) n, &sport, &dport))
+      uint8_t proto;
+      int is6 = n > 0 && (pkt[0] >> 4) == 6;
+      int ok = is6 ? gdpi_ip6_admit (pkt, (int32_t) n, &proto, &sport, &dport) :
+		     gdpi_ip4_admit (pkt, (int32_t) n, &sport, &dport);
+      if (ok)
 	{
-	  uint8_t k[13], r[13];
-	  memcpy (k, pkt + 12, 8); /* source, destination */
-	  memcpy (k + 8, &sport, 2);
-	  memcpy (k + 10, &dport, 2);
-	  k[12] = pkt[9];
-	  memcpy (r, pkt + 16, 4); /* the reverse direction */
-	  memcpy (r + 4, pkt + 12, 4);
-	  memcpy (r + 8, &dport, 2);
-	  memcpy (r + 10, &sport, 2);
-	  r[12] = pkt[9];
+	  /* Key: family, source, destination (4 or 16 bytes each), ports, protocol. */
+	  int al = is6 ? 16 : 4;
+	  const uint8_t *sa = pkt + (is6 ? 8 : 12), *da = sa + al;
+	  if (!is6)
+	    proto = pkt[9];
+	  uint8_t k[38] = { 0 }, r[38] = { 0 }; /* family, 2 x 16, 2 x 2, 1 */
+	  k[0] = r[0] = (uint8_t) is6;
+	  memcpy (k + 1, sa, al);
+	  memcpy (k + 1 + al, da, al);
+	  memcpy (k + 1 + 2 * al, &sport, 2);
+	  memcpy (k + 3 + 2 * al, &dport, 2);
+	  k[5 + 2 * al] = proto;
+	  memcpy (r + 1, da, al); /* the reverse direction */
+	  memcpy (r + 1 + al, sa, al);
+	  memcpy (r + 1 + 2 * al, &dport, 2);
+	  memcpy (r + 3 + 2 * al, &sport, 2);
+	  r[5 + 2 * al] = proto;
 	  if (!have_key)
 	    {
-	      memcpy (key, k, 13);
+	      memcpy (key, k, sizeof (key));
 	      have_key = 1;
 	    }
-	  else if (memcmp (key, k, 13) && memcmp (key, r, 13))
+	  else if (memcmp (key, k, sizeof (key)) && memcmp (key, r, sizeof (key)))
 	    goto skip; /* another flow */
-	  ndpi_protocol p =
-	    ndpi_detection_process_packet (ndpi, f, pkt, gdpi_ndpi_len (pkt, (int32_t) n), now_ms, NULL);
+	  uint16_t len = is6 ? gdpi_ndpi_len6 (pkt, (int32_t) n) : gdpi_ndpi_len (pkt, (int32_t) n);
+	  uint16_t was = is6 ? gdpi_ip6_fit (pkt, len) : 0;
+	  ndpi_protocol p = ndpi_detection_process_packet (ndpi, f, pkt, len, now_ms, NULL);
+	  if (is6)
+	    gdpi_ip6_unfit (pkt, was);
 	  done = p.state == NDPI_STATE_CLASSIFIED || p.state == NDPI_STATE_MONITORING;
 	}
     skip:

@@ -138,7 +138,8 @@ gdpi_trace (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_buffer_t *b, int is
  * as if it had arrived there.
  */
 static_always_inline uword
-gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame, int is_output)
+gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame, int is_output,
+		  int is_ip6)
 {
   gdpi_main_t *gm = &gdpi_main;
   gdpi_per_thread_t *pt = vec_elt_at_index (gm->per_thread, vm->thread_index);
@@ -165,19 +166,44 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	goto next; /* seen at ingress already, or our own (or flowprobe's) IPFIX export */
 
       u32 l3 = is_output ? vnet_buffer (b0)->ip.save_rewrite_length : 0;
-      ip4_header_t *ip = (ip4_header_t *) ((u8 *) vlib_buffer_get_current (b0) + l3);
+      u8 *l3p = (u8 *) vlib_buffer_get_current (b0) + l3;
+      ip4_header_t *ip = (ip4_header_t *) l3p;   /* is_ip6 == 0 */
+      ip6_header_t *ip6 = (ip6_header_t *) l3p; /* is_ip6 == 1 */
       i32 avail = (i32) b0->current_length - (i32) l3;
 
       u16 sport, dport;
-      if (PREDICT_FALSE (!gdpi_ip4_admit ((const u8 *) ip, avail, &sport, &dport)))
+      u8 proto;
+      if (is_ip6)
 	{
-	  other++;
-	  goto next;
+	  if (PREDICT_FALSE (!gdpi_ip6_admit (l3p, avail, &proto, &sport, &dport)))
+	    {
+	      other++;
+	      goto next;
+	    }
+	}
+      else
+	{
+	  if (PREDICT_FALSE (!gdpi_ip4_admit (l3p, avail, &sport, &dport)))
+	    {
+	      other++;
+	      goto next;
+	    }
+	  proto = ip->protocol;
 	}
 
       clib_bihash_kv_16_8_t kv;
-      gdpi_make_key (&kv, ip->src_address, ip->dst_address, sport, dport, ip->protocol);
-      u16 owner = gdpi_owner_thread (gm, &kv);
+      clib_bihash_kv_40_8_t kv6;
+      u16 owner;
+      if (is_ip6)
+	{
+	  gdpi_make_key6 (&kv6, &ip6->src_address, &ip6->dst_address, sport, dport, proto);
+	  owner = gdpi_owner_thread6 (gm, &kv6);
+	}
+      else
+	{
+	  gdpi_make_key (&kv, ip->src_address, ip->dst_address, sport, dport, proto);
+	  owner = gdpi_owner_thread (gm, &kv);
+	}
       if (owner != vm->thread_index)
 	{
 	  away[n_away] = from[i];
@@ -188,9 +214,10 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
       if (!is_output)
 	b0->flags |= GDPI_BUFFER_F_INSPECTED;
 
-      if (clib_bihash_search_inline_16_8 (&pt->table, &kv) == 0)
+      if (is_ip6 ? clib_bihash_search_inline_40_8 (&pt->table6, &kv6) == 0 :
+		   clib_bihash_search_inline_16_8 (&pt->table, &kv) == 0)
 	{
-	  flow_index = kv.value;
+	  flow_index = is_ip6 ? kv6.value : kv.value;
 	  f = pool_elt_at_index (pt->flows, flow_index);
 	}
       else
@@ -203,11 +230,20 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	    }
 	  pool_get_zero (pt->flows, f);
 	  flow_index = f - pt->flows;
-	  f->addr[0] = ip->src_address;
-	  f->addr[1] = ip->dst_address;
+	  if (is_ip6)
+	    {
+	      f->addr[0].ip6 = ip6->src_address;
+	      f->addr[1].ip6 = ip6->dst_address;
+	      f->is_ip6 = 1;
+	    }
+	  else
+	    {
+	      f->addr[0].ip4 = ip->src_address; /* the pool zeroed the padding */
+	      f->addr[1].ip4 = ip->dst_address;
+	    }
 	  f->port[0] = sport;
 	  f->port[1] = dport;
-	  f->proto = ip->protocol;
+	  f->proto = proto;
 	  f->first_seen = now;
 	  f->in_use = 1;
 	  f->first_sw_if = vnet_buffer (b0)->sw_if_index[is_output ? VLIB_TX : VLIB_RX];
@@ -216,7 +252,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  f->client = GDPI_CLIENT_NONE;
 	  f->wan_link = f->wan_route = GDPI_WAN_NONE;
 	  gdpi_ips_decide (gm, f);
-	  if (gm->wan_n_links)
+	  if (gm->wan_n_links && !is_ip6) /* IPv6 multi-WAN: a later stage (ADR-0098 §6) */
 	    {
 	      gdpi_wan_decide (gm, f, b0, is_output);
 	      if (f->wan_link < GDPI_WAN_MAX_LINKS)
@@ -227,8 +263,16 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	    clib_memset (f->nf, 0, SIZEOF_FLOW_STRUCT);
 	  else
 	    f->done = f->gave_up = 1; /* out of memory: track, do not classify (nor block) */
-	  kv.value = flow_index;
-	  clib_bihash_add_del_16_8 (&pt->table, &kv, 1 /* add */);
+	  if (is_ip6)
+	    {
+	      kv6.value = flow_index;
+	      clib_bihash_add_del_40_8 (&pt->table6, &kv6, 1 /* add */);
+	    }
+	  else
+	    {
+	      kv.value = flow_index;
+	      clib_bihash_add_del_16_8 (&pt->table, &kv, 1 /* add */);
+	    }
 	  pt->created++;
 	  new_flows++;
 	  new_flow = 1;
@@ -244,8 +288,18 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 						    mode == 1 ? GDPI_BUFFER_F_IPS_COPY :
 								0);
 	}
-      u8 dir = !(ip->src_address.as_u32 == f->addr[0].as_u32 && sport == f->port[0]);
-      u16 len = clib_net_to_host_u16 (ip->length);
+      u8 dir;
+      u16 len;
+      if (is_ip6)
+	{
+	  dir = !(ip6_address_is_equal (&ip6->src_address, &f->addr[0].ip6) && sport == f->port[0]);
+	  len = sizeof (ip6_header_t) + clib_net_to_host_u16 (ip6->payload_length);
+	}
+      else
+	{
+	  dir = !(ip->src_address.as_u32 == f->addr[0].ip4.as_u32 && sport == f->port[0]);
+	  len = clib_net_to_host_u16 (ip->length);
+	}
       f->packets[dir]++;
       f->bytes[dir] += len;
       f->last_seen = now;
@@ -253,9 +307,11 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
       if (!f->done)
 	{
 	  /* nDPI reads only this buffer: a chained jumbo frame is cut at the first segment. */
-	  u16 plen = gdpi_ndpi_len ((const u8 *) ip, avail);
-	  ndpi_protocol p = ndpi_detection_process_packet (pt->ndpi, f->nf, (const u8 *) ip, plen,
-							   now_ms, NULL);
+	  u16 plen = is_ip6 ? gdpi_ndpi_len6 (l3p, avail) : gdpi_ndpi_len (l3p, avail);
+	  u16 was = is_ip6 ? gdpi_ip6_fit (l3p, plen) : 0;
+	  ndpi_protocol p = ndpi_detection_process_packet (pt->ndpi, f->nf, l3p, plen, now_ms, NULL);
+	  if (is_ip6)
+	    gdpi_ip6_unfit (l3p, was);
 	  inspected++;
 	  if (p.state == NDPI_STATE_CLASSIFIED || p.state == NDPI_STATE_MONITORING)
 	    gdpi_done (vm, pt, f, p, 0, &exported);
@@ -303,10 +359,11 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	    }
 	}
 
-      /* The queue of the flow's initiator (ADR-0066 §1), spent besides the rule's budget. */
+      /* The queue of the flow's initiator (ADR-0066 §1), spent besides the rule's budget. Queues
+       * hold IPv4 prefixes; IPv6 clients are a later stage (ADR-0098 §6). */
       if (PREDICT_FALSE (f->queue_tgen != gm->queue_tgen))
 	{
-	  f->queue_class = gdpi_queue_lookup (gm, f->addr[0]);
+	  f->queue_class = is_ip6 ? GDPI_QOS_NONE : gdpi_queue_lookup (gm, f->addr[0].ip4);
 	  f->queue_tgen = gm->queue_tgen;
 	  f->queue_bucket = ~0;
 	}
@@ -331,7 +388,12 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
       if (rc && !qos_drop)
 	{
 	  if (rc->dscp != GDPI_QOS_NO_DSCP)
-	    gdpi_qos_mark (ip, rc->dscp);
+	    {
+	      if (is_ip6)
+		gdpi_qos_mark6 (ip6, rc->dscp);
+	      else
+		gdpi_qos_mark (ip, rc->dscp);
+	    }
 	  if (rc->priority != GDPI_QOS_NO_PRIORITY)
 	    {
 	      /* The rule's priority for the shaper (ADR-0059 §3). */
@@ -343,8 +405,9 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 					   1, len);
 	}
 
-      /* Live per-client counters (ADR-0064): what passes, so a limited client shows its limit. */
-      if (!f->blocked && !qos_drop)
+      /* Live per-client counters (ADR-0064): what passes, so a limited client shows its limit.
+       * IPv4 clients only (ADR-0098 §6). */
+      if (!f->blocked && !qos_drop && !is_ip6)
 	gdpi_client_count (gm, pt, f, dir, len, now);
 
       /* Capture (ADR-0060): the rule's profile, before the verdict, so dropped packets of a
@@ -383,8 +446,8 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
     vlib_buffer_enqueue_to_next (vm, node, stay, nexts, n_stay);
   if (n_away)
     {
-      u32 n_enq = vlib_buffer_enqueue_to_thread (vm, node, gm->hq_index[is_output], away, owners,
-						 n_away);
+      u32 n_enq = vlib_buffer_enqueue_to_thread (vm, node, gm->hq_index[is_ip6 * 2 + is_output],
+						 away, owners, n_away);
       vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_HANDOFF, n_enq);
       vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_CONGESTION_DROP,
 				   n_away - n_enq);
@@ -404,13 +467,25 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 VLIB_NODE_FN (gdpi_ip4_input_node)
 (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
 {
-  return gdpi_node_inline (vm, node, frame, 0);
+  return gdpi_node_inline (vm, node, frame, 0, 0);
 }
 
 VLIB_NODE_FN (gdpi_ip4_output_node)
 (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
 {
-  return gdpi_node_inline (vm, node, frame, 1);
+  return gdpi_node_inline (vm, node, frame, 1, 0);
+}
+
+VLIB_NODE_FN (gdpi_ip6_input_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gdpi_node_inline (vm, node, frame, 0, 1);
+}
+
+VLIB_NODE_FN (gdpi_ip6_output_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gdpi_node_inline (vm, node, frame, 1, 1);
 }
 
 VLIB_REGISTER_NODE (gdpi_ip4_input_node) = {
@@ -447,5 +522,42 @@ VNET_FEATURE_INIT (gdpi_ip4_output_feat, static) = {
   .arc_name = "ip4-output",
   .node_name = "gdpi-ip4-output",
   .runs_after = VNET_FEATURES ("acl-plugin-out-ip4-fa"),
+  .runs_before = VNET_FEATURES ("interface-output"),
+};
+
+/* IPv6 (ADR-0098): the same places on the ip6 arcs. */
+VLIB_REGISTER_NODE (gdpi_ip6_input_node) = {
+  .name = "gdpi-ip6-input",
+  .vector_size = sizeof (u32),
+  .format_trace = format_gdpi_trace,
+  .type = VLIB_NODE_TYPE_INTERNAL,
+  .n_errors = ARRAY_LEN (gdpi_error_counters),
+  .error_counters = gdpi_error_counters,
+  .n_next_nodes = GDPI_N_NEXT,
+  .next_nodes = { [GDPI_NEXT_DROP] = "error-drop" },
+};
+
+VLIB_REGISTER_NODE (gdpi_ip6_output_node) = {
+  .name = "gdpi-ip6-output",
+  .vector_size = sizeof (u32),
+  .format_trace = format_gdpi_trace,
+  .type = VLIB_NODE_TYPE_INTERNAL,
+  .n_errors = ARRAY_LEN (gdpi_error_counters),
+  .error_counters = gdpi_error_counters,
+  .n_next_nodes = GDPI_N_NEXT,
+  .next_nodes = { [GDPI_NEXT_DROP] = "error-drop" },
+};
+
+VNET_FEATURE_INIT (gdpi_ip6_input_feat, static) = {
+  .arc_name = "ip6-unicast",
+  .node_name = "gdpi-ip6-input",
+  .runs_after = VNET_FEATURES ("acl-plugin-in-ip6-fa"),
+  .runs_before = VNET_FEATURES ("ip6-lookup"),
+};
+
+VNET_FEATURE_INIT (gdpi_ip6_output_feat, static) = {
+  .arc_name = "ip6-output",
+  .node_name = "gdpi-ip6-output",
+  .runs_after = VNET_FEATURES ("acl-plugin-out-ip6-fa"),
   .runs_before = VNET_FEATURES ("interface-output"),
 };

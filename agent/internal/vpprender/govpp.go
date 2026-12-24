@@ -2689,22 +2689,21 @@ func (g *GoVPP) Capture(ctx context.Context, iface string, host netip.Addr, maxP
 // in mask. It returns whether gdpi tracks the flow, whether it is now blocked and its profile
 // (NoProfile for none).
 func (g *GoVPP) FlowBlock(ctx context.Context, proto uint8, src, dst netip.Addr, sport, dport uint16, mask uint64) (found, blocked bool, profile uint8, err error) {
-	if !src.Is4() || !dst.Is4() {
-		return false, false, NoProfile, fmt.Errorf("flow block: IPv4 only")
+	src, dst = src.Unmap(), dst.Unmap()
+	if src.Is4() != dst.Is4() {
+		return false, false, NoProfile, fmt.Errorf("flow block: %s and %s are of different families", src, dst)
 	}
-	r, err := gdpi.NewServiceClient(g.conn).GdpiFlowBlock(ctx, &gdpi.GdpiFlowBlock{Src: src.As4(), Dst: dst.As4(), SrcPort: sport, DstPort: dport, Proto: proto, ProfileMask: mask})
+	r, err := gdpi.NewServiceClient(g.conn).GdpiFlowBlock(ctx, &gdpi.GdpiFlowBlock{Src: toAddress(src), Dst: toAddress(dst), SrcPort: sport, DstPort: dport, Proto: proto, ProfileMask: mask})
 	if err != nil {
 		return false, false, NoProfile, fmt.Errorf("gdpi_flow_block: %w", err)
 	}
 	return r.Found, r.Blocked, r.Profile, nil
 }
 
-// AddrBlock adds or removes a blocked IPv4 address in gdpi.
+// AddrBlock adds or removes a blocked address (IPv4 or IPv6, ADR-0098) in gdpi.
 func (g *GoVPP) AddrBlock(ctx context.Context, a netip.Addr, add bool) error {
-	if !a.Is4() {
-		return fmt.Errorf("address block: IPv4 only")
-	}
-	if _, err := gdpi.NewServiceClient(g.conn).GdpiAddrBlock(ctx, &gdpi.GdpiAddrBlock{Addr: a.As4(), IsAdd: add}); err != nil {
+	a = a.Unmap()
+	if _, err := gdpi.NewServiceClient(g.conn).GdpiAddrBlock(ctx, &gdpi.GdpiAddrBlock{Addr: toAddress(a), IsAdd: add}); err != nil {
 		return fmt.Errorf("gdpi_addr_block %s: %w", a, err)
 	}
 	return nil
@@ -2722,7 +2721,7 @@ func (g *GoVPP) AddrBlocks(ctx context.Context) ([]netip.Addr, error) {
 	}
 	out := make([]netip.Addr, 0, len(ds))
 	for _, d := range ds {
-		out = append(out, netip.AddrFrom4(d.Addr))
+		out = append(out, fromAddress(d.Addr))
 	}
 	return out, nil
 }

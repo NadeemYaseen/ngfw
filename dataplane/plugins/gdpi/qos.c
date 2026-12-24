@@ -24,6 +24,8 @@
 
 #include <gdpi/gdpi.h>
 
+/* The 8_8 instance (budget, queue and client tables): named, since gdpi.h includes several. */
+#include <vppinfra/bihash_8_8.h>
 #include <vppinfra/bihash_template.c>
 
 static_always_inline void
@@ -301,14 +303,27 @@ gdpi_qos_resolve_class (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, 
   gdpi_qos_class_t *c = vec_elt_at_index (gm->qos_classes, class_index);
   if (c->per == GDPI_QOS_PER_RULE)
     return c->shared;
-  u64 kind = 0, key = f->addr[0].as_u32;
-  if (c->per == GDPI_QOS_PER_USER && gm->qos_users)
+  u64 kind = 0, key, high = 0;
+  if (f->is_ip6)
     {
-      uword *u = hash_get (gm->qos_users, f->addr[0].as_u32);
-      if (u)
-	kind = 1, key = u[0] - 1;
+      /* An IPv6 initiator by its full address (ADR-0098 §2), hashed: 32 bits in the key field and
+       * 14 above the class index (< 1024, bits 40..49). The user map holds IPv4 addresses. */
+      u64 h = clib_xxhash (f->addr[0].ip6.as_u64[0] ^ clib_xxhash (f->addr[0].ip6.as_u64[1]));
+      kind = 2;
+      key = (u32) h;
+      high = ((h >> 32) & 0x3fff) << 50;
     }
-  clib_bihash_kv_8_8_t kv = { .key = ((u64) class_index << 40) | (kind << 32) | key };
+  else
+    {
+      key = f->addr[0].ip4.as_u32;
+      if (c->per == GDPI_QOS_PER_USER && gm->qos_users)
+	{
+	  uword *u = hash_get (gm->qos_users, f->addr[0].ip4.as_u32);
+	  if (u)
+	    kind = 1, key = u[0] - 1;
+	}
+    }
+  clib_bihash_kv_8_8_t kv = { .key = high | ((u64) class_index << 40) | (kind << 32) | key };
   if (clib_bihash_search_8_8 (&gm->qos_table, &kv, &kv) == 0)
     return kv.value;
   gdpi_qos_lock (&gm->qos_lock);

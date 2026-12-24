@@ -257,11 +257,19 @@ func TestQueueNeverBlocks(t *testing.T) {
 	if d := h.b.Snapshot().Stats.Dropped; d != 10 {
 		t.Fatalf("dropped = %d", d)
 	}
-	// IPv6 and unknown protocols are ignored.
+	// Mixed families are ignored; IPv6 alerts are parsed (ADR-0098), ICMPv6 without ports.
 	e := ev(client, server, 1, 2, 1, "x")
 	e.SrcIP = "2001:db8::1"
 	if _, ok := parse(e); ok {
-		t.Fatal("IPv6 alert parsed")
+		t.Fatal("an alert with an IPv6 and an IPv4 endpoint parsed")
+	}
+	e.DestIP = "2001:db8::2"
+	if a, ok := parse(e); !ok || a.proto != 6 || a.sport != 1 || a.dport != 2 {
+		t.Fatalf("IPv6 alert: %+v %v", a, ok)
+	}
+	e.Proto = "IPv6-ICMP"
+	if a, ok := parse(e); !ok || a.proto != 58 || a.sport != 0 {
+		t.Fatalf("ICMPv6 alert: %+v %v", a, ok)
 	}
 }
 
@@ -287,8 +295,15 @@ func TestManualAddressBlock(t *testing.T) {
 	if err := h.b.Block(ctx, wanAddr, time.Time{}, "", "admin"); err != ErrOwnAddress {
 		t.Fatalf("own address: %v", err)
 	}
-	if err := h.b.Block(ctx, netip.MustParseAddr("2001:db8::1"), time.Time{}, "", "admin"); err == nil {
-		t.Fatal("IPv6 accepted")
+	if err := h.b.Block(ctx, netip.MustParseAddr("fe80::1"), time.Time{}, "", "admin"); err == nil {
+		t.Fatal("a link-local address accepted")
+	}
+	v6 := netip.MustParseAddr("2001:db8::1")
+	if err := h.b.Block(ctx, v6, time.Time{}, "", "admin"); err != nil {
+		t.Fatalf("IPv6 (ADR-0098): %v", err)
+	}
+	if err := h.b.Unblock(ctx, v6); err != nil {
+		t.Fatal(err)
 	}
 	if err := h.b.Block(ctx, client, time.Time{}, "abuse", "admin"); err != nil {
 		t.Fatal(err)

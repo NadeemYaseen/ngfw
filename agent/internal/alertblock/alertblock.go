@@ -244,8 +244,8 @@ func parse(ev *eve.Event) (alert, bool) {
 		return alert{}, false
 	}
 	src, dst = src.Unmap(), dst.Unmap()
-	if !src.Is4() || !dst.Is4() {
-		return alert{}, false // gdpi tracks IPv4 flows only (ADR-0054 §6)
+	if src.Is4() != dst.Is4() {
+		return alert{}, false
 	}
 	a := alert{src: src, dst: dst, protoName: ev.Proto, severity: ev.Alert.Severity, category: ev.Alert.Category,
 		signature: ev.Alert.Signature, sid: ev.Alert.SignatureID}
@@ -256,6 +256,8 @@ func parse(ev *eve.Event) (alert, bool) {
 		a.proto, a.sport, a.dport = 17, ev.SrcPort, ev.DestPort
 	case "ICMP":
 		a.proto = 1 // gdpi keys ICMP flows without ports
+	case "IPV6-ICMP", "ICMPV6":
+		a.proto = 58 // the same for ICMPv6 (ADR-0098)
 	default:
 		return alert{}, false
 	}
@@ -641,8 +643,8 @@ var ErrOwnAddress = errors.New("the address is the appliance's own")
 // (zero: no end). It replaces an alert's block of the address.
 func (b *Blocker) Block(ctx context.Context, a netip.Addr, until time.Time, reason, by string) error {
 	a = a.Unmap()
-	if !a.Is4() || !a.IsGlobalUnicast() {
-		return errors.New("only a unicast IPv4 address can be blocked")
+	if !a.IsGlobalUnicast() {
+		return errors.New("only a unicast address can be blocked")
 	}
 	vpp := b.vpp()
 	if vpp != nil && slices.Contains(b.ownAddresses(ctx, vpp), a) {
@@ -726,14 +728,14 @@ func (b *Blocker) apply(ctx context.Context, a netip.Addr) error {
 	return nil
 }
 
-// loginsOf returns where the user is logged in now, IPv4 only, without the appliance's own.
+// loginsOf returns where the user is logged in now, without the appliance's own.
 func (b *Blocker) loginsOf(user string) []netip.Addr {
 	if b.o.Logins == nil {
 		return nil
 	}
 	var out []netip.Addr
 	for _, a := range b.o.Logins()[user] {
-		if a = a.Unmap(); a.Is4() && a.IsGlobalUnicast() {
+		if a = a.Unmap(); a.IsGlobalUnicast() {
 			out = append(out, a)
 		}
 	}

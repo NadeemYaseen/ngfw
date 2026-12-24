@@ -25,6 +25,17 @@ def ip4(proto, payload, src=b"\x0a\x00\x00\x02", dst=b"\xc6\x33\x64\x07"):
     return h + payload
 
 
+SRC6 = bytes.fromhex("20010db8000000000000000000000002")
+DST6 = bytes.fromhex("20010db8000000010000000000000007")
+
+
+def ip6(proto, payload, exts=b"", src=SRC6, dst=DST6):
+    """An IPv6 packet; exts are extension headers, the first one's type in next."""
+    nh = proto if not exts else exts[0]
+    body = exts[1:] if exts else b""
+    return struct.pack("!IHBB16s16s", 0x60000000, len(body) + len(payload), nh, 64, src, dst) + body + payload
+
+
 def tcp(sport, dport, flags, payload=b"", seq=1000, ack=0):
     return struct.pack("!HHIIBBHHH", sport, dport, seq, ack, 5 << 4, flags, 65535, 0, 0) + payload
 
@@ -64,6 +75,11 @@ def main(out):
                 ip4(6, tcp(40001, 80, 0x18, b"GET / HTTP/1.1\r\nHost: bet.example\r\nUser-Agent: x\r\n\r\n", seq=1001)),
             ),
             "dns": flow(ip4(17, udp(53000, 53, dns_query("example.com")))),
+            "tls6": flow(ip6(6, tcp(40000, 443, 0x02)), ip6(6, tcp(40000, 443, 0x18, client_hello("www.example.com"), seq=1001))),
+            # Hop-by-hop (8 bytes, padding) then a first fragment header before UDP (ADR-0098).
+            "ext6": flow(ip6(17, udp(53000, 53, dns_query("example.com")),
+                             exts=bytes([0]) + bytes([44, 0]) + bytes(6) + bytes([17, 0, 0, 1]) + bytes(4))),
+            "icmp6": flow(ip6(58, bytes([128, 0, 0, 0, 0, 1, 0, 1]))),
         },
         "fuzz_url_lookup": {"name": b"www.Example.COM.:443", "deep": b"a.b.c.example.org"},
         "fuzz_url_db": {"empty": b"GURLCAT1" + struct.pack("<IIQ", 1, 0, 0) + b"gambling".ljust(32, b"\0") + bytes(63 * 32)},

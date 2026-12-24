@@ -16,7 +16,9 @@
 #include <vnet/vnet.h>
 #include <vnet/ip/ip.h>
 #include <vppinfra/bihash_16_8.h>
+#include <vppinfra/bihash_40_8.h>
 #include <vppinfra/bihash_8_8.h>
+#include <vppinfra/bihash_24_8.h>
 #include <vlib/counter.h>
 
 #include <ndpi/ndpi_api.h>
@@ -89,10 +91,11 @@
 
 typedef struct
 {
-  /* Endpoints as first seen: [0] is the initiator. */
-  ip4_address_t addr[2];
-  u16 port[2]; /* network order; ICMP: 0 */
+  /* Endpoints as first seen: [0] is the initiator. IPv4 in .ip4, IPv6 in .ip6 (ADR-0098). */
+  ip46_address_t addr[2];
+  u16 port[2]; /* network order; ICMP and ICMPv6: 0 */
   u8 proto;
+  u8 is_ip6;
   u8 done;    /* classification finished (nDPI done, or gave up) */
   u8 gave_up; /* finished by the packet limit rather than by nDPI */
   u8 in_use;
@@ -166,8 +169,9 @@ typedef struct
 
 typedef struct
 {
-  gdpi_flow_t *flows; /* pool */
-  clib_bihash_16_8_t table;
+  gdpi_flow_t *flows; /* pool, both families */
+  clib_bihash_16_8_t table;  /* IPv4 flows */
+  clib_bihash_40_8_t table6; /* IPv6 flows (ADR-0098) */
   struct ndpi_detection_module_struct *ndpi;
   u64 created, classified, gave_up, expired, table_full, exported, blocked;
   u64 alert_blocked, addr_blocked; /* flows blocked by an alert, by a blocked address */
@@ -323,16 +327,18 @@ typedef struct
   /* Flow ownership (DPI-07): workers first_worker .. first_worker + n_workers - 1; none = the
    * main thread handles everything. One handoff queue per node: [0] input, [1] output. */
   u16 n_workers, first_worker;
-  u32 hq_index[2];
+  u32 hq_index[4]; /* [is_ip6 * 2 + is_output] */
   gdpi_app_rule_t *app_rules; /* by rule index */
   gdpi_ips_bypass_t bypass[GDPI_IPS_MAX_PROFILES]; /* IPS flow bypass by profile (ADR-0090) */
   u8 bypass_any;				   /* some profile has a bypass policy */
   gdpi_seg_t **policy[2];     /* [input, output] by sw_if_index: segment vector */
   gdpi_ips_t *ips[2];	      /* [input, output] by sw_if_index; acl_index ~0 = none */
-  /* Blocked addresses (ADR-0054): IPv4 address (network order) -> 1. Changed only on the main
-   * thread under the barrier; addr_gen counts the changes, so a flow re-checks its endpoints
-   * once per change. */
+  /* Blocked addresses (ADR-0054): IPv4 address (network order) -> 1, and IPv6 addresses
+   * (ADR-0098). Changed only on the main thread under the barrier; addr_gen counts the changes,
+   * so a flow re-checks its endpoints once per change. */
   uword *blocked_addrs;
+  clib_bihash_24_8_t blocked_addrs6; /* key: the address, 0 */
+  u32 n_blocked6;
   u32 addr_gen;
   /* Bandwidth limits and marking (ADR-0057). Classes, maps, points and the user map change on
    * the main thread under the barrier; budgets are allocated by workers under qos_lock. */
@@ -388,6 +394,8 @@ typedef struct
 extern gdpi_main_t gdpi_main;
 extern vlib_node_registration_t gdpi_ip4_input_node;
 extern vlib_node_registration_t gdpi_ip4_output_node;
+extern vlib_node_registration_t gdpi_ip6_input_node;
+extern vlib_node_registration_t gdpi_ip6_output_node;
 extern vlib_node_registration_t gdpi_expire_node;
 
 void gdpi_clients_init (gdpi_main_t *gm);
@@ -441,15 +449,70 @@ gdpi_make_key (clib_bihash_kv_16_8_t *kv, ip4_address_t src, ip4_address_t dst, 
   kv->value = ~0ULL;
 }
 
+/* The same for IPv6 (ADR-0098): addresses as two u64 each, in network order, so the
+ * comparison is the addresses' byte order. key[4]: ports and protocol as for IPv4. */
+static_always_inline void
+gdpi_make_key6 (clib_bihash_kv_40_8_t *kv, const ip6_address_t *src, const ip6_address_t *dst,
+		u16 sport, u16 dport, u8 proto)
+{
+  u16 pa = clib_net_to_host_u16 (sport), pb = clib_net_to_host_u16 (dport);
+  int c = memcmp (src, dst, sizeof (ip6_address_t));
+  if (c > 0 || (c == 0 && pa > pb))
+    {
+      const ip6_address_t *t = src;
+      src = dst;
+      dst = t;
+      u16 tp = pa;
+      pa = pb;
+      pb = tp;
+    }
+  kv->key[0] = src->as_u64[0];
+  kv->key[1] = src->as_u64[1];
+  kv->key[2] = dst->as_u64[0];
+  kv->key[3] = dst->as_u64[1];
+  kv->key[4] = ((u64) pa << 48) | ((u64) pb << 32) | proto;
+  kv->value = ~0ULL;
+}
+
+static_always_inline u16
+gdpi_owner_of_hash (gdpi_main_t *gm, u64 h)
+{
+  if (gm->n_workers == 0)
+    return 0;
+  return gm->first_worker + (u16) ((h ^ (h >> 32)) % gm->n_workers);
+}
+
 /* The thread that owns the flow with this (normalised) key. */
 static_always_inline u16
 gdpi_owner_thread (gdpi_main_t *gm, clib_bihash_kv_16_8_t *kv)
 {
-  if (gm->n_workers == 0)
-    return 0;
-  u64 h = clib_bihash_hash_16_8 (kv);
-  return gm->first_worker + (u16) ((h ^ (h >> 32)) % gm->n_workers);
+  return gm->n_workers ? gdpi_owner_of_hash (gm, clib_bihash_hash_16_8 (kv)) : 0;
 }
+
+static_always_inline u16
+gdpi_owner_thread6 (gdpi_main_t *gm, clib_bihash_kv_40_8_t *kv)
+{
+  return gm->n_workers ? gdpi_owner_of_hash (gm, clib_bihash_hash_40_8 (kv)) : 0;
+}
+
+/* A flow's endpoint as the API and the CLI give it: one family or the other. */
+typedef struct
+{
+  ip46_address_t addr;
+  u8 is_ip6;
+} gdpi_addr_t;
+
+/* flow6.c (ADR-0098). */
+void gdpi_flow_unlink (gdpi_per_thread_t *pt, gdpi_flow_t *f);
+void gdpi_tables6_init (gdpi_main_t *gm, gdpi_per_thread_t *pt, u32 buckets, uword mem);
+void gdpi_addr_block6_init (gdpi_main_t *gm);
+void gdpi_addr_block6 (gdpi_main_t *gm, const ip6_address_t *a, int is_add);
+ip6_address_t *gdpi_addr_block6_list (gdpi_main_t *gm);
+
+/* The flow with this 5-tuple (either direction) on its owner thread, or 0. Main thread under
+ * the barrier (API handlers). */
+gdpi_flow_t *gdpi_flow_find (gdpi_main_t *gm, const gdpi_addr_t *src, const gdpi_addr_t *dst,
+			     u16 sport, u16 dport, u8 proto, gdpi_per_thread_t **ptp);
 
 clib_error_t *gdpi_init_tables (gdpi_main_t *gm);
 void gdpi_flow_free (gdpi_per_thread_t *pt, gdpi_flow_t *f);
@@ -469,9 +532,9 @@ int gdpi_policy_blocks (gdpi_main_t *gm, gdpi_flow_t *f);
 int gdpi_ips_policy_set (gdpi_main_t *gm, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
 			 u8 *modes, u8 *profiles, clib_error_t **err);
 void gdpi_ips_decide (gdpi_main_t *gm, gdpi_flow_t *f);
-int gdpi_flow_block (gdpi_main_t *gm, ip4_address_t src, ip4_address_t dst, u16 sport, u16 dport,
-		     u8 proto, u64 profile_mask, u8 *found, u8 *profile);
-void gdpi_addr_block (gdpi_main_t *gm, ip4_address_t addr, int is_add);
+int gdpi_flow_block (gdpi_main_t *gm, const gdpi_addr_t *src, const gdpi_addr_t *dst, u16 sport,
+		     u16 dport, u8 proto, u64 profile_mask, u8 *found, u8 *profile);
+void gdpi_addr_block (gdpi_main_t *gm, const gdpi_addr_t *addr, int is_add);
 
 int gdpi_point_set (gdpi_ips_t **v, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
 		    clib_error_t **err);
@@ -492,8 +555,9 @@ clib_error_t *gdpi_capture_profile_set (gdpi_main_t *gm, u32 index, int is_add, 
 					u8 on_alert);
 void gdpi_capture_packet (vlib_main_t *vm, gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f,
 			  u32 flow_index, vlib_buffer_t *b, u32 l3, u16 len, u8 is_output, u8 dir);
-void gdpi_capture_flow (gdpi_main_t *gm, ip4_address_t src, ip4_address_t dst, u16 sport, u16 dport,
-			u8 proto, u8 *found, u8 *captured, u32 *window_packets, u64 *session_id);
+void gdpi_capture_flow (gdpi_main_t *gm, const gdpi_addr_t *src, const gdpi_addr_t *dst, u16 sport,
+			u16 dport, u8 proto, u8 *found, u8 *captured, u32 *window_packets,
+			u64 *session_id);
 void gdpi_capture_counters (gdpi_main_t *gm, u64 *records, u64 *dropped, u64 *window_written,
 			    u64 *alerts);
 void gdpi_show_capture (vlib_main_t *vm, gdpi_main_t *gm);
@@ -537,6 +601,18 @@ gdpi_qos_take (gdpi_main_t *gm, gdpi_per_thread_t *pt, u32 bi, u8 dir, u32 len, 
   return gdpi_qos_refill (gm, pt, bi, dir, len, now);
 }
 
+/* Rewrite the DSCP of an IPv6 header (its traffic class), keeping ECN; no checksum. */
+static_always_inline void
+gdpi_qos_mark6 (ip6_header_t *ip, u8 dscp)
+{
+  u32 v = clib_net_to_host_u32 (ip->ip_version_traffic_class_and_flow_label);
+  u32 tc = (v >> 20) & 0xff;
+  u32 ntc = ((u32) dscp << 2) | (tc & 3);
+  if (ntc != tc)
+    ip->ip_version_traffic_class_and_flow_label =
+      clib_host_to_net_u32 ((v & 0xf00fffff) | (ntc << 20));
+}
+
 /* Rewrite the DSCP of an IPv4 header, keeping ECN; incremental checksum update (RFC 1624). */
 static_always_inline void
 gdpi_qos_mark (ip4_header_t *ip, u8 dscp)
@@ -562,6 +638,13 @@ void gdpi_show_wan (vlib_main_t *vm, gdpi_main_t *gm);
 void gdpi_show_ips_policy (vlib_main_t *vm, gdpi_main_t *gm);
 void gdpi_show_app_policy (vlib_main_t *vm, gdpi_main_t *gm);
 
+static_always_inline int
+gdpi_addr6_blocked (gdpi_main_t *gm, const ip6_address_t *a)
+{
+  clib_bihash_kv_24_8_t kv = { .key = { a->as_u64[0], a->as_u64[1], 0 } };
+  return clib_bihash_search_inline_24_8 (&gm->blocked_addrs6, &kv) == 0;
+}
+
 /* Re-checks a flow's endpoints when the blocked addresses changed since it last looked
  * (ADR-0054): one comparison per packet while the list does not change. A flow with a blocked
  * endpoint is blocked; a flow blocked only for an address that was removed passes again, so an
@@ -574,9 +657,13 @@ gdpi_addr_check (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
   f->addr_gen = gm->addr_gen;
   if (f->blocked && f->blocked != GDPI_BLOCK_ADDR)
     return;
-  int hit = hash_elts (gm->blocked_addrs) &&
-	    (hash_get (gm->blocked_addrs, f->addr[0].as_u32) ||
-	     hash_get (gm->blocked_addrs, f->addr[1].as_u32));
+  int hit;
+  if (f->is_ip6)
+    hit = gm->n_blocked6 && (gdpi_addr6_blocked (gm, &f->addr[0].ip6) ||
+			     gdpi_addr6_blocked (gm, &f->addr[1].ip6));
+  else
+    hit = hash_elts (gm->blocked_addrs) && (hash_get (gm->blocked_addrs, f->addr[0].ip4.as_u32) ||
+					    hash_get (gm->blocked_addrs, f->addr[1].ip4.as_u32));
   if (hit && !f->blocked)
     {
       f->blocked = GDPI_BLOCK_ADDR;

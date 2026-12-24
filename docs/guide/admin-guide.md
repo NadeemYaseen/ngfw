@@ -1239,7 +1239,8 @@ direction and how many per-user or per-client budgets are in use.
 - Packets above the limit are dropped. TCP adapts to that, so a single download settles
   somewhat below the limit (85–99% in our tests); the limit itself is not exceeded.
 - Limits and DSCP marking need application recognition (DPI), which is on by default, and
-  apply to IPv4 connections; the commit warns when a limited rule also carries IPv6.
+  apply to IPv4 and IPv6 connections. A *per user* limit knows users by their IPv4 logins: a
+  user's IPv6 connections are limited per address, and the commit warns about such a rule.
 - **DSCP marking** sets the rule's packets to that DSCP value in both directions, for
   equipment downstream that prioritises by it (46 is the usual value for voice). On shaped
   interfaces the appliance also queues by it (next paragraph).
@@ -1305,8 +1306,8 @@ Interfaces › Shaping** moves the queue into the appliance, where it is ordered
      before the queue grows.
 4. A rule's **Priority** puts its connections in a class without changing their DSCP, for
    example *Voice* for the rule that allows the SIP and RTP ports of the phone system, or
-   *Bulk* for the backup server's rule. Like limits, it needs DPI and applies to IPv4; IPv6
-   traffic is classed by its DSCP.
+   *Bulk* for the backup server's rule. Like limits, it needs DPI; it applies to IPv4 and
+   IPv6 connections.
 
 The card shows per class the packets sent and dropped and the longest time a packet waited.
 On a full link, voice should wait a few milliseconds; if best effort waits more than about
@@ -1440,7 +1441,7 @@ Good to know:
 - A blocked connection's packets are dropped, not reset: the two ends notice when they time out.
   A connection blocked by an alert stays blocked until it has been idle for two minutes, even if
   it is retried from the same port.
-- Only IPv4 traffic through interfaces the appliance inspects can be blocked.
+- Only traffic (IPv4 or IPv6) through interfaces the appliance inspects can be blocked.
 - At most 20 blocks a second are applied, so a flood of alerts cannot slow the data plane down.
   Alerts beyond that wait their turn; the counters on the Threats page show any that were not
   considered.
@@ -1485,7 +1486,8 @@ Good to know:
   audit log (**System › Audit**). Auditors cannot.
 - The data plane never waits for the disk: when the writer falls behind, packets are not kept
   and **Captured sessions** says how many.
-- Only IPv4 traffic through interfaces with application identification (DPI) is captured.
+- Only traffic (IPv4 or IPv6) through interfaces with application identification (DPI) is
+  captured.
 - A capture profile on a busy rule fills the disk quickly: at 100 Mbit/s, about 750 MB a minute
   at 1600 bytes per packet. Prefer *Only when an IDS alert*, a small number of bytes per packet,
   or a daily limit.
@@ -1930,8 +1932,9 @@ Known limits of this release, with work planned:
 - **NAT log**: connections in the first 20 seconds after the data plane starts may lack their
   translation, until the data plane has sent its record formats. The destination of a translation
   is filled in from the session history, so it appears about two minutes after the connection.
-- **IPv4 only** for application identification, application blocking and attack inspection.
-  IPv6 traffic is routed and filtered by the firewall rules but not inspected.
+- **IPv6 inspection**: application identification, application and web-category blocking,
+  bandwidth limits, alert blocks and capture cover IPv6. The IPS (attack inspection) sees IPv4
+  connections only for now. Queues, live client rates and multi-WAN policy routes apply to IPv4.
 - **VPN**: IPsec site-to-site with pre-shared keys or certificates, without revocation checks
   (see 6.4 for its limits). IPsec remote access
   authenticates users by password (EAP-MSCHAPv2) against the users on the VPN page; RADIUS and
@@ -1944,8 +1947,8 @@ Known limits of this release, with work planned:
 - **No high availability (second appliance)** yet.
 - **Updates** are applied by running the installer of the new bundle (10.5); there is no
   one-click update yet.
-- Packet capture (8.4) keeps IPv4 connections of allow rules only; the files are not encrypted
-  on disk yet.
+- Packet capture (8.4) keeps connections of allow rules only; the files are not encrypted on
+  disk yet.
 - **Bandwidth limits** (7.3) drop what exceeds the limit rather than queueing it. Over the
   Internet a TCP connection reaches 90–97% of its limit; between local networks with very short
   round trips (under 1 ms), a single TCP connection may reach only about half of it. Shaping

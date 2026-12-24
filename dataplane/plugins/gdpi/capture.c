@@ -262,25 +262,20 @@ gdpi_capture_profile_set (gdpi_main_t *gm, u32 index, int is_add, u16 snaplen, u
 /* An alert named this flow: write out what the window holds of it and capture what follows,
  * when its profile captures on alerts. Main thread, under the barrier. */
 void
-gdpi_capture_flow (gdpi_main_t *gm, ip4_address_t src, ip4_address_t dst, u16 sport, u16 dport,
-		   u8 proto, u8 *found, u8 *captured, u32 *window_packets, u64 *session_id)
+gdpi_capture_flow (gdpi_main_t *gm, const gdpi_addr_t *src, const gdpi_addr_t *dst, u16 sport,
+		   u16 dport, u8 proto, u8 *found, u8 *captured, u32 *window_packets,
+		   u64 *session_id)
 {
   vlib_main_t *vm = gm->vlib_main;
   *found = *captured = 0;
   *window_packets = 0;
   *session_id = 0;
-  if (!gm->initialized)
+  gdpi_per_thread_t *pt;
+  gdpi_flow_t *f = gdpi_flow_find (gm, src, dst, sport, dport, proto, &pt);
+  if (!f)
     return;
-  clib_bihash_kv_16_8_t kv;
-  gdpi_make_key (&kv, src, dst, sport, dport, proto);
-  u16 owner = gdpi_owner_thread (gm, &kv);
-  if (owner >= vec_len (gm->per_thread))
-    return;
-  gdpi_per_thread_t *pt = vec_elt_at_index (gm->per_thread, owner);
-  if (clib_bihash_search_16_8 (&pt->table, &kv, &kv))
-    return;
-  u32 flow_index = kv.value;
-  gdpi_flow_t *f = pool_elt_at_index (pt->flows, flow_index);
+  u32 flow_index = f - pt->flows;
+  u16 owner = pt - gm->per_thread;
   *found = 1;
   *session_id = f->session_id;
   if (!gm->cap_enabled || f->qos_class == GDPI_QOS_NONE)

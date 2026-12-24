@@ -295,13 +295,17 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string, 
 			}
 		}
 	}
-	probs = append(probs, qosIPv6Warnings(cfg, st, limited)...)
+	probs = append(probs, qosIPv6Warnings(cfg, st, limited, byKey, ruleKey)...)
 	return probs
 }
 
-// qosIPv6Warnings says, per limited rule, that its IPv6 connections are not limited when its
-// zones have IPv6 addresses (gdpi is IPv4 only, ADR-0057 §6).
-func qosIPv6Warnings(cfg *appconfig.Config, st *State, limited []int) appconfig.Problems {
+// qosIPv6Warnings says, per rule with a per-user limit, that its IPv6 connections are limited
+// per address when its zones have IPv6 addresses: the logins that map addresses to users are
+// IPv4 (ADR-0098 §2). Limits, marking and priority otherwise apply to both families.
+func qosIPv6Warnings(cfg *appconfig.Config, st *State, limited []int, byKey map[string]QoSClass, ruleKey map[string]string) appconfig.Problems {
+	limited = slices.DeleteFunc(slices.Clone(limited), func(k int) bool {
+		return byKey[ruleKey[cfg.Policy.Rules[k].ID]].Per != QoSPerUser
+	})
 	if len(limited) == 0 {
 		return nil
 	}
@@ -325,7 +329,7 @@ func qosIPv6Warnings(cfg *appconfig.Config, st *State, limited []int) appconfig.
 		for _, z := range append(slices.Clone(r.From), r.To...) {
 			if v6[z] || (z == policy.AnyZone && len(v6) > 0) {
 				probs = append(probs, warning(fmt.Sprintf("/policy/rules/%d", k), "dataplane.qos_ipv4_only",
-					"rule %q: bandwidth limits, DSCP marking and priority apply to IPv4 connections; IPv6 connections are not limited or prioritised yet (their DSCP decides their class)", r.Name))
+					"rule %q: a per-user limit shares a user's IPv4 connections; their IPv6 connections are limited per address", r.Name))
 				break
 			}
 		}

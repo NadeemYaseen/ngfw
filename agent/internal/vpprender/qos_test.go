@@ -3,6 +3,7 @@ package vpprender
 import (
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -171,5 +172,26 @@ func TestQoSReconcile(t *testing.T) {
 		if op.Kind == OpSetQoSClass || op.Kind == OpSetQoSACL || op.Kind == OpSetQoSPoint {
 			t.Fatalf("QoS programmed without gdpi QoS: %s", op)
 		}
+	}
+}
+
+// Only per-user limits warn about IPv6 (ADR-0098 §2), and only when a zone of the rule has IPv6.
+func TestQoSIPv6Warnings(t *testing.T) {
+	cfg := &appconfig.Config{Policy: &policy.Policy{
+		Zones: []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "dmz", Interfaces: []string{"eth3"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
+		Rules: []policy.Rule{
+			{ID: "a", Name: "per user", From: []string{"lan"}, To: []string{"wan"}},
+			{ID: "b", Name: "per client", From: []string{"lan"}, To: []string{"wan"}},
+			{ID: "c", Name: "per user, v4 only", From: []string{"dmz"}, To: []string{"dmz"}},
+		}}}
+	st := &State{Interfaces: map[string]Interface{
+		"eth1": {Addresses: []netip.Prefix{netip.MustParsePrefix("10.0.0.1/24"), netip.MustParsePrefix("2001:db8::1/64")}},
+		"eth3": {Addresses: []netip.Prefix{netip.MustParsePrefix("10.0.3.1/24"), netip.MustParsePrefix("fe80::1/64")}},
+	}}
+	byKey := map[string]QoSClass{"u": {Per: QoSPerUser}, "c": {Per: QoSPerClient}}
+	ruleKey := map[string]string{"a": "u", "b": "c", "c": "u"}
+	probs := qosIPv6Warnings(cfg, st, []int{0, 1, 2}, byKey, ruleKey)
+	if len(probs) != 1 || probs[0].Path != "/policy/rules/0" || !strings.Contains(probs[0].Message, "per address") {
+		t.Fatalf("warnings = %+v", probs)
 	}
 }

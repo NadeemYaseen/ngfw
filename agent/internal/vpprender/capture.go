@@ -174,10 +174,11 @@ func (g *GoVPP) execCapture(ctx context.Context, op Op) error {
 // when its rule's profile captures on alerts, gdpi writes out the pre-alert window and captures
 // what follows (ADR-0060 §3).
 func (g *GoVPP) CaptureFlow(ctx context.Context, proto uint8, src, dst netip.Addr, sport, dport uint16) (found, captured bool, windowPackets uint32, session uint64, err error) {
-	if !src.Is4() || !dst.Is4() {
-		return false, false, 0, 0, fmt.Errorf("capture flow: IPv4 only")
+	src, dst = src.Unmap(), dst.Unmap()
+	if src.Is4() != dst.Is4() {
+		return false, false, 0, 0, fmt.Errorf("capture flow: %s and %s are of different families", src, dst)
 	}
-	r, err := gdpi.NewServiceClient(g.conn).GdpiCaptureFlow(ctx, &gdpi.GdpiCaptureFlow{Src: src.As4(), Dst: dst.As4(), SrcPort: sport, DstPort: dport, Proto: proto})
+	r, err := gdpi.NewServiceClient(g.conn).GdpiCaptureFlow(ctx, &gdpi.GdpiCaptureFlow{Src: toAddress(src), Dst: toAddress(dst), SrcPort: sport, DstPort: dport, Proto: proto})
 	if err != nil {
 		return false, false, 0, 0, fmt.Errorf("gdpi_capture_flow: %w", err)
 	}

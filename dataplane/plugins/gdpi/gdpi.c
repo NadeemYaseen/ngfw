@@ -58,10 +58,11 @@ gdpi_init_tables (gdpi_main_t *gm)
     {
       gm->n_workers = tr->count;
       gm->first_worker = tr->first_index;
-      gm->hq_index[0] = vlib_handoff_alloc_queues (
-	&(vlib_handoff_alloc_queues_args_t){ .node_index = gdpi_ip4_input_node.index });
-      gm->hq_index[1] = vlib_handoff_alloc_queues (
-	&(vlib_handoff_alloc_queues_args_t){ .node_index = gdpi_ip4_output_node.index });
+      u32 nodes[4] = { gdpi_ip4_input_node.index, gdpi_ip4_output_node.index,
+		       gdpi_ip6_input_node.index, gdpi_ip6_output_node.index };
+      for (int q = 0; q < 4; q++)
+	gm->hq_index[q] = vlib_handoff_alloc_queues (
+	  &(vlib_handoff_alloc_queues_args_t){ .node_index = nodes[q] });
     }
   u32 n = vlib_get_n_threads ();
   vec_validate (gm->per_thread, n - 1);
@@ -76,6 +77,8 @@ gdpi_init_tables (gdpi_main_t *gm)
       if (ndpi_finalize_initialization (pt->ndpi) != 0)
 	return clib_error_return (0, "nDPI: initialisation failed");
       clib_bihash_init_16_8 (&pt->table, "gdpi flows", buckets, mem);
+      /* IPv6 flows share the pool and its limit; their table starts small and grows. */
+      gdpi_tables6_init (gm, pt, clib_max (1024, buckets / 4), mem);
     }
   gdpi_clients_init (gm);
   gm->initialized = 1;
@@ -114,9 +117,7 @@ gdpi_expire_process (vlib_main_t *vm, vlib_node_runtime_t *rt, vlib_frame_t *f)
 	  vec_foreach (i, stale)
 	    {
 	      fl = pool_elt_at_index (pt->flows, *i);
-	      clib_bihash_kv_16_8_t kv;
-	      gdpi_make_key (&kv, fl->addr[0], fl->addr[1], fl->port[0], fl->port[1], fl->proto);
-	      clib_bihash_add_del_16_8 (&pt->table, &kv, 0 /* delete */);
+	      gdpi_flow_unlink (pt, fl);
 	      gdpi_flow_free (pt, fl);
 	      pt->expired++;
 	    }
@@ -144,13 +145,24 @@ gdpi_enable_disable (gdpi_main_t *gm, u32 sw_if_index, int enable, clib_error_t 
   u32 pos = vec_search (gm->enabled_sw_if, sw_if_index);
   if ((pos != ~0) == (enable != 0))
     return 0;
-  int rv = vnet_feature_enable_disable ("ip4-unicast", "gdpi-ip4-input", sw_if_index, enable, 0, 0);
-  if (rv == 0)
-    rv = vnet_feature_enable_disable ("ip4-output", "gdpi-ip4-output", sw_if_index, enable, 0, 0);
-  if (rv)
+  /* Both families (ADR-0098): on an interface without IPv6 the ip6 features see nothing. */
+  static const char *features[][2] = { { "ip4-unicast", "gdpi-ip4-input" },
+				       { "ip4-output", "gdpi-ip4-output" },
+				       { "ip6-unicast", "gdpi-ip6-input" },
+				       { "ip6-output", "gdpi-ip6-output" } };
+  for (int i = 0; i < ARRAY_LEN (features); i++)
     {
-      *err = clib_error_return (0, "feature enable/disable failed: %d", rv);
-      return rv;
+      int rv = vnet_feature_enable_disable (features[i][0], features[i][1], sw_if_index, enable,
+					    0, 0);
+      if (rv)
+	{
+	  for (int j = 0; j < i; j++) /* undo, so the interface is not half enabled */
+	    vnet_feature_enable_disable (features[j][0], features[j][1], sw_if_index, !enable, 0,
+					 0);
+	  *err = clib_error_return (0, "%s %s: feature enable/disable failed: %d", features[i][0],
+				    features[i][1], rv);
+	  return rv;
+	}
     }
   if (enable)
     vec_add1 (gm->enabled_sw_if, sw_if_index);
@@ -347,10 +359,14 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 	    {
 	      if (shown++ >= max)
 		break;
-	      vlib_cli_output (vm, "  [%u] %U %U:%u -> %U:%u %U%s%s%s pkts %u/%u bytes %llu/%llu",
-			       pt - gm->per_thread, format_ip_protocol, f->proto, format_ip4_address,
-			       &f->addr[0], clib_net_to_host_u16 (f->port[0]), format_ip4_address,
-			       &f->addr[1], clib_net_to_host_u16 (f->port[1]), format_gdpi_app, ndpi,
+	      ip46_type_t t = f->is_ip6 ? IP46_TYPE_IP6 : IP46_TYPE_IP4;
+	      const char *o = f->is_ip6 ? "[" : "", *c = f->is_ip6 ? "]" : ""; /* [addr]:port */
+	      vlib_cli_output (vm,
+			       "  [%u] %U %s%U%s:%u -> %s%U%s:%u %U%s%s%s pkts %u/%u bytes %llu/%llu",
+			       pt - gm->per_thread, format_ip_protocol, f->proto, o,
+			       format_ip46_address, &f->addr[0], t, c,
+			       clib_net_to_host_u16 (f->port[0]), o, format_ip46_address,
+			       &f->addr[1], t, c, clib_net_to_host_u16 (f->port[1]), format_gdpi_app, ndpi,
 			       (u32) f->master, (u32) f->app, f->done ? "" : " (inspecting)",
 			       f->host[0] ? " host " : "", f->host, f->packets[0], f->packets[1],
 			       f->bytes[0], f->bytes[1]);
@@ -419,7 +435,7 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
   vlib_cli_output (vm,
 		   "  blocked by alerts (ADR-0054): %llu flows by alert, %llu by address; "
 		   "%u blocked addresses",
-		   alert_blocked, addr_blocked, hash_elts (gm->blocked_addrs));
+		   alert_blocked, addr_blocked, hash_elts (gm->blocked_addrs) + gm->n_blocked6);
   if (gm->bypass_any)
     {
       vlib_cli_output (vm, "  IPS bypass (ADR-0090):");
@@ -506,6 +522,7 @@ gdpi_init (vlib_main_t *vm)
     gm->pen = GDPI_LAB_PEN;
   gm->export_enabled = !gm->export_disabled_by_config;
   gm->blocked_addrs = hash_create (0, sizeof (uword));
+  gdpi_addr_block6_init (gm);
   gm->addr_gen = 1; /* new flows start at 0: their endpoints are checked at the first packet */
   return gdpi_api_hookup (vm);
 }
