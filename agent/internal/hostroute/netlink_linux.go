@@ -77,7 +77,7 @@ func syncTunnels(want []Tunnel) error {
 		return err
 	}
 	for _, l := range links {
-		if l.Attrs().Alias == TunnelAlias && !slices.ContainsFunc(want, func(t Tunnel) bool { return t.Name == l.Attrs().Name }) {
+		if staleTunnel(l.Attrs(), want) {
 			if err := netlink.LinkDel(l); err != nil {
 				errs = append(errs, fmt.Errorf("tunnel %s: delete: %w", l.Attrs().Name, err))
 			}
@@ -89,6 +89,18 @@ func syncTunnels(want []Tunnel) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// staleTunnel reports whether the device is one of the agent's tunnels that is no longer
+// wanted and may be deleted now. A tunnel a process still holds open (a TUN has carrier while
+// attached) is left for a later resync: the renderers stop OpenVPN after the data plane is
+// reconciled, and a tun deleted under it leaves OpenVPN spinning on a dead descriptor, deaf
+// to SIGTERM, so the stop and the commit time out (lab, 2026-12-24).
+func staleTunnel(a *netlink.LinkAttrs, want []Tunnel) bool {
+	if a.Alias != TunnelAlias || slices.ContainsFunc(want, func(t Tunnel) bool { return t.Name == a.Name }) {
+		return false
+	}
+	return a.RawFlags&unix.IFF_LOWER_UP == 0
 }
 
 func syncTunnel(t Tunnel) error {

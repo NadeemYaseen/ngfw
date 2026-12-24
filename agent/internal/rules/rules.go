@@ -819,7 +819,9 @@ func (m *Manager) installLive(ctx context.Context, sc *scConn, final string, tex
 	restore := func() {
 		if prevErr == nil {
 			_ = writeAtomic(final, prev, 0o644)
-			_, _ = sc.command(ctx, "ruleset-reload-rules")
+			rctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			_ = reloadRules(rctx, sc)
+			cancel()
 		}
 	}
 	for round := 0; ; round++ {
@@ -827,7 +829,7 @@ func (m *Manager) installLive(ctx context.Context, sc *scConn, final string, tex
 			return err
 		}
 		rctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-		_, err := sc.command(rctx, "ruleset-reload-rules")
+		err := reloadRules(rctx, sc)
 		cancel()
 		if err != nil {
 			restore()
@@ -847,6 +849,28 @@ func (m *Manager) installLive(ctx context.Context, sc *scConn, final string, tex
 		}
 		if len(lines) == 0 || round == 2 || !prune(lines) {
 			return nil
+		}
+	}
+}
+
+// reloadBusyWait is the pause before asking again while Suricata is already reloading.
+var reloadBusyWait = 2 * time.Second
+
+// reloadRules has Suricata reload its rules. While another reload runs (the engine's own,
+// SIGUSR2 after its configuration changed in the same commit), Suricata refuses with "Reload
+// already in progress": it asks again until ctx ends. Before this the refusal restored the
+// previous ruleset, and a commit that added a Prevent profile left its drop rules out (lab,
+// 2026-12-24).
+func reloadRules(ctx context.Context, sc *scConn) error {
+	for {
+		_, err := sc.command(ctx, "ruleset-reload-rules")
+		if err == nil || !strings.Contains(err.Error(), "Reload already in progress") {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(reloadBusyWait):
 		}
 	}
 }

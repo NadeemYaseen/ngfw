@@ -69,8 +69,10 @@ outputs:
         - alert:
             tagged-packets: no
         - dns
-        - tls
-        - http
+        - tls:
+            extended: yes
+        - http:
+            extended: yes
 mpm-algo: hs
 spm-algo: hs
 detect:

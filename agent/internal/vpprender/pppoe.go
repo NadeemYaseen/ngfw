@@ -148,6 +148,17 @@ func (g *GoVPP) delPPPoESession(ctx context.Context, i Interface) error {
 	return err
 }
 
+// uplinkParent returns the parent of a sub-interface (VLAN) uplink whose dump carries no MAC
+// address. pppd discards discovery answers not addressed to its own MAC, so a control tap with
+// a random address never completes discovery on a VLAN uplink (lab, 2026-12-24: PADO sent,
+// "Timeout waiting for PADO packets").
+func uplinkParent(d *interfaces.SwInterfaceDetails) (interface_types.InterfaceIndex, bool) {
+	if d.SupSwIfIndex == uint32(d.SwIfIndex) || d.L2Address != (ethernet_types.MacAddress{}) {
+		return 0, false
+	}
+	return interface_types.InterfaceIndex(d.SupSwIfIndex), true
+}
+
 // addPPPoECP creates the control tap with the uplink's MAC address (the access concentrator
 // answers the address discovery came from) and makes it the plugin's control plane, with the
 // uplink as the way out for discovery (patch 0002). A half-made control plane is removed again.
@@ -165,9 +176,22 @@ func (g *GoVPP) addPPPoECP(ctx context.Context, c PPPoEControl) error {
 	if err != nil || len(all) == 0 {
 		return fmt.Errorf("pppoe uplink %s: %w", c.Source, errors.Join(err, errors.New("not in VPP")))
 	}
+	up := all[0]
+	if parent, ok := uplinkParent(up); ok {
+		// A VLAN uplink: VPP reports no address for a sub-interface; it sends with its parent's.
+		ds, err := ic.SwInterfaceDump(ctx, &interfaces.SwInterfaceDump{SwIfIndex: parent})
+		if err != nil {
+			return err
+		}
+		ps, err := collect(ds.Recv)
+		if err != nil || len(ps) == 0 {
+			return fmt.Errorf("pppoe uplink %s: parent: %w", c.Source, errors.Join(err, errors.New("not in VPP")))
+		}
+		up.L2Address = ps[0].L2Address
+	}
 	r, err := tapv2.NewServiceClient(g.conn).TapCreateV3(ctx, &tapv2.TapCreateV3{ID: pppoeTapID, UseRandomMac: true, NumRxQueues: 1, NumTxQueues: 1,
 		TxRingSz: 256, RxRingSz: 256, HostNamespaceSet: true, HostNamespace: g.Netns, HostIfNameSet: true, HostIfName: PPPoEHostIf,
-		HostMacAddrSet: true, HostMacAddr: all[0].L2Address, Tag: c.tag()})
+		HostMacAddrSet: true, HostMacAddr: up.L2Address, Tag: c.tag()})
 	if err != nil {
 		return fmt.Errorf("pppoe control tap: %w", err)
 	}

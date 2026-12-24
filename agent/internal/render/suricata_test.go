@@ -103,6 +103,10 @@ func TestSuricataGolden(t *testing.T) {
 		strings.Contains(y, "unix_stream") || !strings.Contains(y, "        - dns") {
 		t.Fatalf("spool outputs:\n%s", y)
 	}
+	// The fields the agent maps are only in Suricata's extended TLS and HTTP records.
+	if !strings.Contains(y, "        - tls:\n            extended: yes\n") || !strings.Contains(y, "        - http:\n            extended: yes\n") {
+		t.Fatalf("tls and http records not extended:\n%s", y)
+	}
 
 	// A disabled rule or a deny rule selects nothing.
 	for name, mutate := range map[string]func(){

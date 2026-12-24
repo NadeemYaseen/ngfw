@@ -335,8 +335,14 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 	w("        - alert:")
 	w("            tagged-packets: no")
 	w("        - dns")
-	w("        - tls")
-	w("        - http")
+	// Extended: Suricata's basic TLS record has only the certificate's subject and issuer,
+	// which TLS 1.3 encrypts (lab, 2026-12-24: every tls_events row was empty), and its basic
+	// HTTP record has no method, status or length. The agent maps the extended fields (SNI,
+	// version, JA3/JA4, validity; method, status, length).
+	w("        - tls:")
+	w("            extended: yes")
+	w("        - http:")
+	w("            extended: yes")
 	// Vectorscan (Hyperscan) pattern matching, as Suricata's tuning guide recommends: the full
 	// ET Open loads in 449 MB instead of over 720 MB with the default matcher (lab, ADR-0037
 	// addendum). Its compiled databases are cached so restarts skip most of the compile.
