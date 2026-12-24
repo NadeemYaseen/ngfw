@@ -526,6 +526,46 @@ gdpi_ips_bypass_set (gdpi_main_t *gm, u32 profile, u64 bytes, const char *apps,
   return 0;
 }
 
+/* One rule's names resolved again against module nd (its URL categories are unchanged). A name
+ * that no longer exists is reported and leaves the rule without it until the agent sets the rule
+ * again (that call then fails with the name). */
+static void
+gdpi_app_rule_reresolve (struct ndpi_detection_module_struct *nd, gdpi_app_rule_t *r)
+{
+  gdpi_app_rule_t n = { 0 };
+  u8 *apps = format (0, "%v%c", r->apps, 0);
+  clib_error_t *err = gdpi_resolve (nd, &n, (char *) apps);
+  vec_free (apps);
+  if (err)
+    clib_error_report (err);
+  vec_free (r->protos);
+  vec_free (r->pairs);
+  vec_free (r->cats);
+  r->protos = n.protos;
+  r->pairs = n.pairs;
+  r->cats = n.cats;
+  u8 **w;
+  vec_foreach (w, n.webs)
+    vec_free (*w);
+  vec_free (n.webs);
+}
+
+/* After the nDPI modules were replaced (custom protocols, ADR-0120): every app rule and IPS
+ * bypass policy resolves its names again, since custom protocol ids may have moved. Main
+ * thread, under the barrier. */
+void
+gdpi_app_names_resolve (gdpi_main_t *gm)
+{
+  struct ndpi_detection_module_struct *nd = gm->per_thread[0].ndpi;
+  gdpi_app_rule_t *r;
+  vec_foreach (r, gm->app_rules)
+    if (r->in_use)
+      gdpi_app_rule_reresolve (nd, r);
+  for (u32 i = 0; i < GDPI_IPS_MAX_PROFILES; i++)
+    if (gm->bypass[i].apps.in_use)
+      gdpi_app_rule_reresolve (nd, &gm->bypass[i].apps);
+}
+
 /* The deciding rule of an app walk gives the flow its QoS class (ADR-0057 §3), when QoS is
  * on where the flow was first seen. */
 static_always_inline void

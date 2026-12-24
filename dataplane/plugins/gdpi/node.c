@@ -143,6 +143,17 @@ gdpi_done (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol
   (*exported)++;
 }
 
+/* Classification cut short on the main thread, under the barrier, because the nDPI modules are
+ * being replaced (custom protocols, ADR-0120): nDPI's guess, the policy verdict and the
+ * classification record, as when a flow reaches the packet limit. */
+void
+gdpi_flow_settle (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
+{
+  u32 exported = 0;
+  if (!f->done && f->nf)
+    gdpi_done (vm, pt, f, ndpi_detection_giveup (pt->ndpi, f->nf), 1, &exported);
+}
+
 static_always_inline void
 gdpi_trace (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_buffer_t *b, int is_output,
 	    u32 flow_index, gdpi_flow_t *f, u8 new_flow, u16 handoff)

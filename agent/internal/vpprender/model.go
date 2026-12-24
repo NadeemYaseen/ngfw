@@ -300,6 +300,10 @@ type State struct {
 	// category messages.
 	URLDB   URLDB
 	NoURLDB bool
+	// CustomApps are gdpi's custom application signatures (ADR-0120); NoCustomApps is read
+	// back: gdpi has no custom protocol messages (before 0.14.0).
+	CustomApps   CustomApps
+	NoCustomApps bool
 	// Bypass is gdpi's IPS flow bypass by IPS profile index (ADR-0090); NoBypass is read back:
 	// gdpi has no bypass messages.
 	Bypass   map[uint8]IPSBypass
@@ -618,6 +622,7 @@ func (s *State) Clone() *State {
 	c.Shapers, c.NoShape = cloneShapers(s.Shapers), s.NoShape
 	c.Capture, c.NoCapture = s.Capture.clone(), s.NoCapture
 	c.URLDB, c.NoURLDB = s.URLDB, s.NoURLDB
+	c.CustomApps, c.NoCustomApps = s.CustomApps, s.NoCustomApps
 	c.Bypass, c.NoBypass = maps.Clone(s.Bypass), s.NoBypass
 	c.IDS.Enabled = s.IDS.Enabled
 	for k := range s.IDS.Mirror {

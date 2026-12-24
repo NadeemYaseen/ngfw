@@ -845,6 +845,35 @@ vl_api_gdpi_url_db_get_t_handler (vl_api_gdpi_url_db_get_t *mp)
 }
 
 static void
+vl_api_gdpi_custom_protocols_load_t_handler (vl_api_gdpi_custom_protocols_load_t *mp)
+{
+  vl_api_gdpi_custom_protocols_load_reply_t *rmp;
+  clib_error_t *err = 0;
+  int rv = 0;
+  char *path = vl_api_from_api_to_new_c_string (&mp->path);
+  if (gdpi_custom_protocols_load (&gdpi_main, path ? path : "", clib_net_to_host_u64 (mp->id),
+				  ntohl (mp->n_apps), &err))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  vec_free (path);
+  REPLY_MACRO (VL_API_GDPI_CUSTOM_PROTOCOLS_LOAD_REPLY);
+}
+
+static void
+vl_api_gdpi_custom_protocols_get_t_handler (vl_api_gdpi_custom_protocols_get_t *mp)
+{
+  vl_api_gdpi_custom_protocols_get_reply_t *rmp;
+  int rv = 0;
+  gdpi_main_t *gm = &gdpi_main;
+  REPLY_MACRO2_ZERO (VL_API_GDPI_CUSTOM_PROTOCOLS_GET_REPLY, ({
+		  rmp->id = clib_host_to_net_u64 (gm->custom_id);
+		  rmp->n_apps = htonl (gm->custom_n);
+		}));
+}
+
+static void
 vl_api_gdpi_ips_bypass_set_t_handler (vl_api_gdpi_ips_bypass_set_t *mp)
 {
   vl_api_gdpi_ips_bypass_set_reply_t *rmp;

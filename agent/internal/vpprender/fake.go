@@ -480,6 +480,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		} else {
 			st.Bypass[op.Profile] = op.Bypass
 		}
+	case OpLoadCustomApps:
+		if st.NoDPI || st.NoCustomApps {
+			return fmt.Errorf("fake: gdpi has no custom protocol messages")
+		}
+		st.CustomApps = CustomApps{ID: op.CustomApps.ID, N: op.CustomApps.N}
 	case OpLoadURLDB:
 		if st.NoDPI || st.NoURLDB {
 			return fmt.Errorf("fake: gdpi has no URL category messages")

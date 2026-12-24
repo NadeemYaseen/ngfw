@@ -1170,16 +1170,29 @@ const DefaultURLCategorySource = "https://dsi.ut-capitole.fr/blacklists/download
 
 // DPI holds deep-packet-inspection settings.
 type DPI struct {
-	Disabled   bool        `json:"disabled,omitempty"`
-	CustomApps []CustomApp `json:"custom_apps,omitempty"`
+	Disabled bool `json:"disabled,omitempty"`
+	// CustomApps are application signatures of the operator's (ADR-0120): nDPI custom
+	// protocols that rules and app objects name like nDPI's own applications.
+	CustomApps []CustomApp `json:"custom_apps,omitempty" jsonschema:"maxItems=256,description=Custom applications (nDPI custom protocols); app objects name them like built-in applications"`
 }
 
-// CustomApp is an operator-defined application signature (nDPI custom protocol).
+// Limits of a custom application (ADR-0120). nDPI keeps 5 port ranges per protocol and
+// transport.
+const (
+	MaxCustomApps        = 256
+	MaxCustomAppHosts    = 64
+	MaxCustomAppPrefixes = 64
+	MaxCustomAppPorts    = 5
+)
+
+// CustomApp is an operator-defined application signature (nDPI custom protocol, ADR-0120). A
+// flow is the application when its server name, server address or server port matches.
 type CustomApp struct {
-	Name     string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_.-]{1\\,48}$"`
-	Hosts    []string `json:"hosts,omitempty" jsonschema:"description=Hostname/SNI suffixes"`
-	Prefixes []string `json:"prefixes,omitempty" jsonschema:"description=IP prefixes"`
-	Ports    []string `json:"ports,omitempty" jsonschema:"description=tcp:443 style port specs"`
+	Name        string   `json:"name" jsonschema:"required,pattern=^[A-Za-z][A-Za-z0-9_-]{0\\,47}$,description=Application name as rules and app objects use it; must not be an nDPI application name"`
+	Description string   `json:"description,omitempty" jsonschema:"maxLength=200"`
+	Hosts       []string `json:"hosts,omitempty" jsonschema:"maxItems=64,description=Host names matched against the TLS/QUIC server name\\, HTTP Host and DNS name (example.com also matches www.example.com)"`
+	Prefixes    []string `json:"prefixes,omitempty" jsonschema:"maxItems=64,description=Server networks (IPv4 or IPv6 CIDR)"`
+	Ports       []string `json:"ports,omitempty" jsonschema:"maxItems=10,description=Server ports: tcp:<port>\\, udp:<port> or a range such as tcp:8000-8100; at most 5 per protocol"`
 }
 
 // HA configures an active/passive pair.

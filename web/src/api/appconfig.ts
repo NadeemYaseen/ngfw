@@ -353,6 +353,19 @@ export interface AlertBlock {
   address_minutes?: number
 }
 
+/** security.dpi.custom_apps[] (DPI-06, ADR-0120): an application signature of the operator's,
+ *  an nDPI custom protocol that app objects name like nDPI's own applications. */
+export interface CustomApp {
+  name: string
+  description?: string
+  /** Host names matched against the TLS/QUIC server name, HTTP Host and DNS name. */
+  hosts?: string[]
+  /** Server networks (CIDR). */
+  prefixes?: string[]
+  /** tcp:<port>, udp:<port> or tcp:<low>-<high>; at most 5 per protocol. */
+  ports?: string[]
+}
+
 /** security.feeds[]: threat feeds; type suricata-rules feeds the ruleset manager (ADR-0037). */
 export interface Feed {
   name: string
@@ -526,6 +539,8 @@ export interface ApplianceConfig {
     capture_disk_percent?: number
     /** Control-plane policing (ADR-0041); on by default at 10000 pps. */
     control_plane?: { disabled?: boolean; rate_pps?: number }
+    /** Deep packet inspection: off switch and custom applications (ADR-0120). */
+    dpi?: { disabled?: boolean; custom_apps?: CustomApp[] }
     [k: string]: unknown
   }
   /** Identity sources and the network user directory (ADR-0050, ADR-0091). */

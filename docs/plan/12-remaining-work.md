@@ -4,11 +4,11 @@ Date: 2026-12-24 (updated after CEN-03 was finished the same day). Report from `
 (163 task rows), `11-delivery-plan.md`, `02-roadmap.md`, `STATUS.md` and `OPEN-QUESTIONS.md`.
 Later the same day the inconsistencies of §5 were fixed in those files, and the counts and rows
 here were updated by hand to match (FW-12 and OS-01 done; QA-04 doing; FW-14 and FW-15 back to
-doing until their lab runs). Regenerate it rather than edit it by hand next time.
+doing until their lab runs; SEC-07 and DPI-06 started). Regenerate it rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **163 tasks: 62 done, 63 doing, 37 todo, 1 blocked** (LAB-01). Each task
+The task table has **163 tasks: 62 done, 64 doing, 36 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -19,17 +19,17 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 33 | 18 | 6 | 0 | 24 |
 | M2 / 0.5 | 48 | 17 | 29 | 2 | 0 | 31 |
-| **M3 / 0.9 beta (current)** | 25 | 3 | 10 | 12 | 0 | **22** |
+| **M3 / 0.9 beta (current)** | 25 | 3 | 11 | 11 | 0 | **22** |
 | M4 / 1.0 GA | 14 | 0 | 2 | 12 | 0 | 14 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **163** | **62** | **63** | **37** | **1** | **101** |
+| **Total** | **163** | **62** | **64** | **36** | **1** | **101** |
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
 is HA (AGT-10, DP-09, QA-05), Central reports (UI-09, CEN-07), the anomaly and third-party flow
-work (TEL-09, TEL-10), and security and docs (SEC-05, DOC-03, OS-09, DPI-06, IDS-10,
+work (TEL-09, TEL-10), and security and docs (SEC-05, DOC-03, OS-09, IDS-10,
 DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11), an estimated
 22 sessions.
 
@@ -60,7 +60,7 @@ has not started.
 | CAP-02 | capd pcapng writer | doing | M | Encryption at rest (SEC-05) |
 | CAP-03 | Capture index and slice download | doing | M | `sessions.capture_ref` not filled |
 | CAP-04 | Capture UI | doing | M | Alert → pcap on the lab (with CAP-01) |
-| DPI-06 | Custom app signatures from UI and Central | todo | S | All |
+| DPI-06 | Custom app signatures from UI and Central | doing | S | Dataplane CI build and `TestLiveCustomApps` on the dev VPP |
 | IDS-10 | Optional Zeek sensor | todo | M | All |
 | DPI-08 | Gencore TLS/QUIC/DNS/DHCP metadata extractors | todo | L | All (phase 3; not named in the delivery plan) |
 | CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest (phase 3; not named in the plan) |
@@ -245,10 +245,10 @@ This is a rough estimate, not a commitment.
 | Phase 0 | 4 | 0 | 4 |
 | M1 | 12 | 10.25 | ~22 |
 | M2 | 4 | 20.75 | ~25 |
-| M3 | 26 | 5.75 | ~32 |
+| M3 | 25 | 6 | ~31 |
 | M4 | 45 | 1 | ~46 |
 | Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **100** | **39.5** | **~140** |
+| **Total** | **99** | **39.75** | **~139** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;

@@ -69,6 +69,10 @@ type GoVPP struct {
 	src  uint8
 	// Netns is the network namespace of linux-cp and the flow export TAP (default dataplane).
 	Netns string
+	// CustomAppsPath is where the custom applications file is written for gdpi (ADR-0120);
+	// CustomAppsVPPPath is the same file as VPP sees it when VPP runs in a container (the live
+	// tests), empty when it is the same path.
+	CustomAppsPath, CustomAppsVPPPath string
 
 	mu        sync.RWMutex                              // guards index and names for Name()
 	index     map[string]interface_types.InterfaceIndex // logical name → sw_if_index, refreshed by Dump
@@ -541,6 +545,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		if err := g.dumpURLDB(ctx, st); err != nil {
 			return nil, err
 		}
+		if err := g.dumpCustomApps(ctx, st); err != nil {
+			return nil, err
+		}
 		if err := g.dumpBypass(ctx, st); err != nil {
 			return nil, err
 		}
@@ -852,6 +859,8 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return g.execCapture(ctx, op)
 	case OpLoadURLDB:
 		return g.execURLDB(ctx, op)
+	case OpLoadCustomApps:
+		return g.execCustomApps(ctx, op)
 	case OpSetIPSBypass:
 		return g.execBypass(ctx, op)
 	case OpSetQoSClass, OpDelQoSClass:

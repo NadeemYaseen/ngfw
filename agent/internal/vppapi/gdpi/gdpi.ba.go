@@ -7,7 +7,7 @@
 //
 // Contents:
 // -  6 structs
-// - 74 messages
+// - 78 messages
 package gdpi
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.13.0"
-	VersionCrc = 0x319a854d
+	APIVersion = "0.14.0"
+	VersionCrc = 0xdbf96172
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -1095,6 +1095,160 @@ func (m *GdpiClientDump) Marshal(b []byte) ([]byte, error) {
 func (m *GdpiClientDump) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
 	m.Max = buf.DecodeUint32()
+	return nil
+}
+
+// GdpiCustomProtocolsGet defines message 'gdpi_custom_protocols_get'.
+type GdpiCustomProtocolsGet struct{}
+
+func (m *GdpiCustomProtocolsGet) Reset()               { *m = GdpiCustomProtocolsGet{} }
+func (*GdpiCustomProtocolsGet) GetMessageName() string { return "gdpi_custom_protocols_get" }
+func (*GdpiCustomProtocolsGet) GetCrcString() string   { return "51077d14" }
+func (*GdpiCustomProtocolsGet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiCustomProtocolsGet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GdpiCustomProtocolsGet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCustomProtocolsGet) Unmarshal(b []byte) error {
+	return nil
+}
+
+// The loaded set: id 0 when none.
+// GdpiCustomProtocolsGetReply defines message 'gdpi_custom_protocols_get_reply'.
+type GdpiCustomProtocolsGetReply struct {
+	Retval int32  `binapi:"i32,name=retval" json:"retval,omitempty"`
+	ID     uint64 `binapi:"u64,name=id" json:"id,omitempty"`
+	NApps  uint32 `binapi:"u32,name=n_apps" json:"n_apps,omitempty"`
+}
+
+func (m *GdpiCustomProtocolsGetReply) Reset()               { *m = GdpiCustomProtocolsGetReply{} }
+func (*GdpiCustomProtocolsGetReply) GetMessageName() string { return "gdpi_custom_protocols_get_reply" }
+func (*GdpiCustomProtocolsGetReply) GetCrcString() string   { return "5c7c1323" }
+func (*GdpiCustomProtocolsGetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiCustomProtocolsGetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	size += 8 // m.ID
+	size += 4 // m.NApps
+	return size
+}
+func (m *GdpiCustomProtocolsGetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	buf.EncodeUint64(m.ID)
+	buf.EncodeUint32(m.NApps)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCustomProtocolsGetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	m.ID = buf.DecodeUint64()
+	m.NApps = buf.DecodeUint32()
+	return nil
+}
+
+// Custom application signatures (ADR-0120): build every thread's nDPI module with the
+//
+//	custom protocols file at path (nDPI's protocols-file format) and swap them in; "" removes
+//	them. n is the number of applications the file defines: a name that is already an nDPI
+//	application, or a file that defines another number, fails the call. Flows still being
+//	classified finish with nDPI's guess; app rules and bypass applications are resolved again.
+//	On an error nothing changes (VPP's log names the problem). id is the agent's name for the
+//	set, read back by gdpi_custom_protocols_get.
+//
+// GdpiCustomProtocolsLoad defines message 'gdpi_custom_protocols_load'.
+type GdpiCustomProtocolsLoad struct {
+	ID    uint64 `binapi:"u64,name=id" json:"id,omitempty"`
+	NApps uint32 `binapi:"u32,name=n_apps" json:"n_apps,omitempty"`
+	Path  string `binapi:"string[],name=path" json:"path,omitempty"`
+}
+
+func (m *GdpiCustomProtocolsLoad) Reset()               { *m = GdpiCustomProtocolsLoad{} }
+func (*GdpiCustomProtocolsLoad) GetMessageName() string { return "gdpi_custom_protocols_load" }
+func (*GdpiCustomProtocolsLoad) GetCrcString() string   { return "380cb759" }
+func (*GdpiCustomProtocolsLoad) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiCustomProtocolsLoad) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 8               // m.ID
+	size += 4               // m.NApps
+	size += 4 + len(m.Path) // m.Path
+	return size
+}
+func (m *GdpiCustomProtocolsLoad) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint64(m.ID)
+	buf.EncodeUint32(m.NApps)
+	buf.EncodeString(m.Path, 0)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCustomProtocolsLoad) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.ID = buf.DecodeUint64()
+	m.NApps = buf.DecodeUint32()
+	m.Path = buf.DecodeString(0)
+	return nil
+}
+
+// GdpiCustomProtocolsLoadReply defines message 'gdpi_custom_protocols_load_reply'.
+type GdpiCustomProtocolsLoadReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiCustomProtocolsLoadReply) Reset() { *m = GdpiCustomProtocolsLoadReply{} }
+func (*GdpiCustomProtocolsLoadReply) GetMessageName() string {
+	return "gdpi_custom_protocols_load_reply"
+}
+func (*GdpiCustomProtocolsLoadReply) GetCrcString() string { return "e8d4e804" }
+func (*GdpiCustomProtocolsLoadReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiCustomProtocolsLoadReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiCustomProtocolsLoadReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiCustomProtocolsLoadReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
 	return nil
 }
 
@@ -3316,6 +3470,10 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiCaptureProfileSetReply)(nil), "gdpi_capture_profile_set_reply_e8d4e804")
 	api.RegisterMessage((*GdpiClientDetails)(nil), "gdpi_client_details_0d2e2a13")
 	api.RegisterMessage((*GdpiClientDump)(nil), "gdpi_client_dump_8efb7a9a")
+	api.RegisterMessage((*GdpiCustomProtocolsGet)(nil), "gdpi_custom_protocols_get_51077d14")
+	api.RegisterMessage((*GdpiCustomProtocolsGetReply)(nil), "gdpi_custom_protocols_get_reply_5c7c1323")
+	api.RegisterMessage((*GdpiCustomProtocolsLoad)(nil), "gdpi_custom_protocols_load_380cb759")
+	api.RegisterMessage((*GdpiCustomProtocolsLoadReply)(nil), "gdpi_custom_protocols_load_reply_e8d4e804")
 	api.RegisterMessage((*GdpiEnableDisable)(nil), "gdpi_enable_disable_ae6cfcfb")
 	api.RegisterMessage((*GdpiEnableDisableReply)(nil), "gdpi_enable_disable_reply_e8d4e804")
 	api.RegisterMessage((*GdpiFlowBlock)(nil), "gdpi_flow_block_6b8e43dc")
@@ -3395,6 +3553,10 @@ func AllMessages() []api.Message {
 		(*GdpiCaptureProfileSetReply)(nil),
 		(*GdpiClientDetails)(nil),
 		(*GdpiClientDump)(nil),
+		(*GdpiCustomProtocolsGet)(nil),
+		(*GdpiCustomProtocolsGetReply)(nil),
+		(*GdpiCustomProtocolsLoad)(nil),
+		(*GdpiCustomProtocolsLoadReply)(nil),
 		(*GdpiEnableDisable)(nil),
 		(*GdpiEnableDisableReply)(nil),
 		(*GdpiFlowBlock)(nil),

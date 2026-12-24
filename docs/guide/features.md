@@ -62,6 +62,7 @@ of the administrator guide.
 | --- | --- | --- | --- | --- |
 | Application identification | Recognises several hundred applications in the traffic (YouTube, Teams, Netflix, SSH, …) by deep packet inspection (nDPI) inside the data plane. | 0.0.1 | 9.2 | IPv4 |
 | Application blocking | Rules by application or category, for example "no streaming from the office network". | 0.0.1 | 7.3 | IPv4 |
+| Custom applications | Your own applications by host name, server network or port, for services the appliance does not recognise; rules use them like any application. | next | 7.2 | Needs the next data-plane build; not yet run on a data plane |
 
 ## Intrusion detection and prevention
 

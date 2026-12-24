@@ -101,3 +101,38 @@ func TestPackageReplacesPolicyAndProblemsSurface(t *testing.T) {
 		t.Fatal("expected a validation error for the unknown interface")
 	}
 }
+
+// Custom applications (DPI-06, ADR-0120) are part of the appliance document: a template sets
+// them, a device override adds to them, and the appliance's validation checks them.
+func TestCustomAppsInTemplates(t *testing.T) {
+	vars := Input{Builtins: map[string]any{"device.name": "x"}, TemplateDefaults: map[string]any{"tz": "UTC", "site": "s"}}
+	var m map[string]any
+	_ = json.Unmarshal(template(t), &m)
+	sec, _ := m["security"].(map[string]any)
+	if sec == nil {
+		sec = map[string]any{}
+		m["security"] = sec
+	}
+	sec["dpi"] = map[string]any{"custom_apps": []any{map[string]any{"name": "Payroll", "hosts": []any{"payroll.${site}.example.com"}}}}
+	tmpl, _ := json.Marshal(m)
+
+	in := vars
+	in.Template = tmpl
+	res, err := Compile(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apps := res.Config.Security.DPI.CustomApps
+	if res.Problems.HasErrors() || len(apps) != 1 || apps[0].Hosts[0] != "payroll.s.example.com" {
+		t.Fatalf("compiled: %+v %v", apps, res.Problems)
+	}
+
+	in.Override = json.RawMessage(`{"security":{"dpi":{"custom_apps":[{"name":"Bad.Name","hosts":["x.example"]}]}}}`)
+	res, err = Compile(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Problems.HasErrors() {
+		t.Fatal("an invalid custom application name must be a problem")
+	}
+}
