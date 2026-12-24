@@ -1,7 +1,10 @@
 [Unit]
 Description=Gencore appliance agent
 After=vpp.service network-online.target
-Requires=vpp.service
+# Wants, not Requires: with Requires a VPP crash (systemd restarts VPP) stopped and restarted
+# the agent too, logging every user out and dropping the event stream, though the agent
+# reconnects to VPP and reprograms it by itself (QA-05 chaos test, 2026-12-24).
+Wants=vpp.service
 
 [Service]
 ExecStart=/usr/local/bin/gencore-agent -config /etc/gencore/agent.json

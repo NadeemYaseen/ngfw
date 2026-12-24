@@ -91,3 +91,30 @@ func TestDynamicUserUnits(t *testing.T) {
 		t.Fatal("no unit with DynamicUser=yes: update the test")
 	}
 }
+
+// TestAgentSurvivesVPPRestart: the agent unit must not stop when VPP does (QA-05 chaos test on
+// the lab, 2026-12-24). With Requires=vpp.service, systemd's automatic restart of a crashed VPP
+// stopped and restarted the agent with it: every API session was lost (sessions live in the
+// agent's memory), the event stream dropped before it could report vpp.state, and the agent's
+// own reconnect and reprogramming of VPP never ran. The agent reconnects to VPP by itself.
+func TestAgentSurvivesVPPRestart(t *testing.T) {
+	for _, path := range []string{"units/gencore-agent.service", "units/gencore-capd.service"} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			k, v, ok := strings.Cut(strings.TrimSpace(l), "=")
+			if !ok || strings.HasPrefix(k, "#") {
+				continue
+			}
+			switch k {
+			case "Requires", "BindsTo", "PartOf", "Requisite":
+				if strings.Contains(v, "vpp.service") {
+					t.Errorf("%s: %s=%s stops the service whenever VPP restarts; use Wants=", path, k, v)
+				}
+			}
+		}
+	}
+}
+
