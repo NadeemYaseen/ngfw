@@ -59,6 +59,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/ipsec"
+	"github.com/gencore/ngfw/agent/internal/l2guard"
 	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/macmap"
@@ -425,7 +426,18 @@ func run(args []string, stdout, stderr *os.File) int {
 	go notifier.Run(ctx)
 
 	if !cfg.Telemetry.Disabled {
-		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert, blocker, capTrigger, logins)
+		// L2 guard alerts (FW-14, ADR-0103): the event stream, syslog and mail.
+		l2Alert := func(a l2guard.Alert) {
+			bus.Publish("security.l2", a)
+			sev := syslogfwd.SevWarning
+			if a.Severity == l2guard.Critical {
+				sev = syslogfwd.SevCritical
+			}
+			fwd.Send(syslogfwd.Message{Time: a.TS, Severity: sev, Kind: "l2", ID: a.Kind, Text: a.Text,
+				Fields: map[string]string{"interface": a.Interface, "addr": a.Addr, "mac": a.MAC, "prev_mac": a.PrevMAC, "rate": strconv.FormatUint(a.Rate, 10)}})
+			notifier.L2Alert(a.Severity == l2guard.Critical, a.Text)
+		}
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert, l2Alert, blocker, capTrigger, logins)
 		if err != nil {
 			log.Error("cannot start telemetry pipeline", "err", err)
 			return exitStartup
@@ -1698,7 +1710,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
-func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string), blocker *alertblock.Blocker, capTrigger *capture.Trigger, logins *radius.Table) (func(context.Context) error, error) {
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string), l2Alert func(l2guard.Alert), blocker *alertblock.Blocker, capTrigger *capture.Trigger, logins *radius.Table) (func(context.Context) error, error) {
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -1814,28 +1826,76 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 	})
 	sources = append(sources, kea)
 	if dp != nil {
+		// The dynamic entries of the data plane's neighbor table.
+		dynamic := func(ctx context.Context) ([]vpprender.Neighbor, error) {
+			g := dp.current.Load()
+			if g == nil {
+				return nil, errors.New("data plane not connected")
+			}
+			ns, err := g.Neighbors(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return slices.DeleteFunc(ns, func(n vpprender.Neighbor) bool { return n.Static }), nil
+		}
+		running := func() *appconfig.Config { c, _ := store.Running(); return c }
 		// Clients that only the ARP and ND tables know: static addresses, IPv6 SLAAC (TEL-05).
 		sources = append(sources, identity.NewNeighbors(identity.NeighborOptions{
-			Logger: log, Registerer: reg, Leased: kea.Leased,
-			Config: func() *appconfig.Config { c, _ := store.Running(); return c },
+			Logger: log, Registerer: reg, Leased: kea.Leased, Config: running,
 			Neighbors: func(ctx context.Context) ([]identity.Neighbor, error) {
+				ns, err := dynamic(ctx)
+				out := make([]identity.Neighbor, 0, len(ns))
+				for _, n := range ns {
+					out = append(out, identity.Neighbor{Interface: n.Interface, Addr: n.Addr, MAC: n.MAC})
+				}
+				return out, err
+			},
+		}))
+		// ARP spoofing, address conflicts and loops (FW-14, ADR-0103).
+		guard := l2guard.Options{
+			Logger: log, Registerer: reg, LeaseMAC: kea.LeaseMAC, Config: running, OnAlert: l2Alert,
+			Neighbors: func(ctx context.Context) ([]l2guard.Neighbor, error) {
+				ns, err := dynamic(ctx)
+				out := make([]l2guard.Neighbor, 0, len(ns))
+				for _, n := range ns {
+					out = append(out, l2guard.Neighbor{Interface: n.Interface, Addr: n.Addr, MAC: n.MAC})
+				}
+				return out, err
+			},
+		}
+		if stats != nil {
+			guard.Errors = func(ctx context.Context) (map[string]uint64, error) {
+				return stats.ErrorValues(ctx, l2guard.CounterOwnAddress, l2guard.CounterMACMoves)
+			}
+			// VPP counts broadcast only where detailed stats are on: the guard turns them on
+			// for the LAN-side data ports, checked again every 30 s (re-created ports, VPP
+			// restarts).
+			var statsChecked time.Time
+			var statsFor *vpprender.GoVPP
+			guard.Ports = func(ctx context.Context) ([]l2guard.Port, error) {
 				g := dp.current.Load()
 				if g == nil {
 					return nil, errors.New("data plane not connected")
 				}
-				ns, err := g.Neighbors(ctx)
-				if err != nil {
-					return nil, err
-				}
-				out := make([]identity.Neighbor, 0, len(ns))
-				for _, n := range ns {
-					if !n.Static {
-						out = append(out, identity.Neighbor{Interface: n.Interface, Addr: n.Addr, MAC: n.MAC})
+				watched := l2guard.StormPorts(running(), slices.Sorted(maps.Keys(cfg.Dataplane.Ports)))
+				if statsFor != g || time.Since(statsChecked) > 30*time.Second {
+					if err := g.EnsureDetailedStats(ctx, watched); err != nil {
+						log.Debug("l2 guard: detailed interface stats", "err", err)
+					} else {
+						statsFor, statsChecked = g, time.Now()
 					}
 				}
-				return out, nil
-			},
-		}))
+				cs, err := stats.InterfaceCounters(ctx)
+				out := make([]l2guard.Port, 0, len(cs))
+				for _, c := range cs {
+					if name := g.Name(c.Index); name != "" && slices.Contains(watched, name) {
+						out = append(out, l2guard.Port{Name: name, RxBroadcast: c.RxBroadcast})
+					}
+				}
+				return out, err
+			}
+		}
+		sources = append(sources, l2guard.New(guard))
 	}
 	if cfg.Telemetry.EVESocket != "" {
 		sources = append(sources, eve.New(eve.Options{Socket: cfg.Telemetry.EVESocket, Logger: log, Registerer: reg, AlertPolicy: alerts, EventPolicy: alerts,

@@ -186,7 +186,7 @@ can add capacity), not to skip its prerequisites.
 | PPPoE server as MikroTik, ISP module | Planned | AGT-13, DP-17, DP-21 | M2 |
 | Bandwidth allocation, packet priority | Partial: limits, DSCP, shaper (DP-12) | DP-16 | M2 |
 | Reports, templates, retention over a year | Partial: 1 year of user stats | TEL-15 | M3 |
-| ARP spoofing, IP conflict, loop detection | Planned | FW-14 | M3 |
+| ARP spoofing, IP conflict, loop detection | Built (alerts; lab run with real switches open) | FW-14 | M3 |
 | Unauthorised access blocking, network authentication | Planned | FW-15 | M3 |
 | OpenVPN | Planned | DP-20 | M3 |
 | DDoS protection beyond v1 | Planned | FW-06 on FW-08 | M4 |

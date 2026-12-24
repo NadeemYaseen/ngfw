@@ -63,7 +63,7 @@ describe('Notifications', () => {
         from: 'fw@example.com',
         to: ['noc@example.com', 'it@example.com'],
       },
-      events: ['health', 'vpn', 'network', 'subscribers'],
+      events: ['health', 'vpn', 'network', 'l2', 'subscribers'],
     }
     expect(calls.find((c) => c.path === '/api/v1/system/notifications/test')?.body).toEqual(want)
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ value: 'mail-password' })

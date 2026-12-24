@@ -12,17 +12,7 @@ import { SavedViews } from './SavedViews'
 type Filters = ReturnType<typeof useFilters>
 
 /** The filters of this view, also what a saved view stores. */
-export const FLOW_FILTERS = [
-  'window',
-  'session',
-  'ip',
-  'port',
-  'app',
-  'zone',
-  'verdict',
-  'user',
-  'q',
-]
+const FLOW_FILTERS = ['window', 'session', 'ip', 'port', 'app', 'zone', 'verdict', 'user', 'q']
 
 const VERDICTS = ['', 'allow', 'deny', 'reject'].map((v) => ({
   value: v,
@@ -30,7 +20,7 @@ const VERDICTS = ['', 'allow', 'deny', 'reject'].map((v) => ({
 }))
 
 /** TCP flags as letters (SYN, ACK, FIN, RST, PSH, URG). */
-export function tcpFlags(f: number) {
+function tcpFlags(f: number) {
   const names: Array<[number, string]> = [
     [0x02, 'S'],
     [0x10, 'A'],

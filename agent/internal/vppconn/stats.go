@@ -3,6 +3,7 @@ package vppconn
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"sync"
 	"time"
@@ -27,6 +28,9 @@ type InterfaceCounter struct {
 	Punts     uint64 `json:"punts"`
 	RxNoBuf   uint64 `json:"rx_no_buf"`
 	RxMiss    uint64 `json:"rx_miss"`
+	// RxBroadcast and RxMulticast are received broadcast and multicast packets (FW-14).
+	RxBroadcast uint64 `json:"rx_broadcast"`
+	RxMulticast uint64 `json:"rx_multicast"`
 }
 
 // SystemCounters are the global data-plane gauges.
@@ -95,17 +99,8 @@ func (s *Stats) ACLMatches(ctx context.Context) (map[uint32][]RuleCounter, error
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.raw == nil {
-		c := statsclient.NewStatsClient(s.socket)
-		if err := c.Connect(); err != nil {
-			return nil, fmt.Errorf("vpp stats %s: %w", s.socket, err)
-		}
-		s.raw = c
-	}
-	entries, err := s.raw.DumpStats(`^/acl/[0-9]+/matches$`)
+	entries, err := s.dumpLocked(`^/acl/[0-9]+/matches$`)
 	if err != nil {
-		_ = s.raw.Disconnect()
-		s.raw = nil
 		return nil, fmt.Errorf("vpp stats: acl matches: %w", err)
 	}
 	out := map[uint32][]RuleCounter{}
@@ -129,6 +124,56 @@ func (s *Stats) ACLMatches(ctx context.Context) (map[uint32][]RuleCounter, error
 			}
 		}
 		out[idx] = sums
+	}
+	return out, nil
+}
+
+// dumpLocked reads the entries matching the patterns afresh through the raw adapter. The core
+// connection's cached directory does not refresh symlinked entries: VPP's error counters
+// (/err/<node>/<reason>) are symlinks into the node error vector, and GoVPP 0.13's UpdateDir skips
+// them because their directory type (symlink) differs from their data type, so they would stay
+// at their first reading.
+func (s *Stats) dumpLocked(patterns ...string) ([]adapter.StatEntry, error) {
+	if s.raw == nil {
+		c := statsclient.NewStatsClient(s.socket)
+		if err := c.Connect(); err != nil {
+			return nil, fmt.Errorf("vpp stats %s: %w", s.socket, err)
+		}
+		s.raw = c
+	}
+	entries, err := s.raw.DumpStats(patterns...)
+	if err != nil {
+		_ = s.raw.Disconnect()
+		s.raw = nil
+		return nil, err
+	}
+	return entries, nil
+}
+
+// errorsLocked returns the error counters matching the patterns, summed over threads.
+func (s *Stats) errorsLocked(patterns ...string) (map[string]uint64, error) {
+	entries, err := s.dumpLocked(patterns...)
+	if err != nil {
+		return nil, fmt.Errorf("vpp stats: errors: %w", err)
+	}
+	out := make(map[string]uint64, len(entries))
+	for _, e := range entries {
+		var sum uint64
+		switch d := e.Data.(type) {
+		case adapter.ErrorStat:
+			for _, v := range d {
+				sum += uint64(v)
+			}
+		case adapter.SimpleCounterStat:
+			for _, perThread := range d {
+				for _, v := range perThread {
+					sum += uint64(v)
+				}
+			}
+		default:
+			continue
+		}
+		out[string(e.Name)] = sum
 	}
 	return out, nil
 }
@@ -195,6 +240,9 @@ func (s *Stats) InterfaceCounters(ctx context.Context) ([]InterfaceCounter, erro
 			Punts:     i.Punts,
 			RxNoBuf:   i.RxNoBuf,
 			RxMiss:    i.RxMiss,
+
+			RxBroadcast: i.RxBroadcast.Packets,
+			RxMulticast: i.RxMulticast.Packets,
 		})
 	}
 	return out, nil
@@ -224,18 +272,13 @@ func (s *Stats) Snapshot(ctx context.Context, withNodes bool) (*Snapshot, error)
 		return nil, fmt.Errorf("vpp stats: system: %w", err)
 	}
 	snap.System = SystemCounters{VectorRate: sys.VectorRate, InputRate: sys.InputRate, Workers: sys.NumWorkerThreads, VectorRatePerWorker: sys.VectorRatePerWorker, Heartbeat: sys.Heartbeat}
-	var es api.ErrorStats
-	if err := c.GetErrorStats(&es); err != nil {
-		s.drop()
-		return nil, fmt.Errorf("vpp stats: errors: %w", err)
+	errs, err := s.errorsLocked(`^/err/`)
+	if err != nil {
+		return nil, err
 	}
-	for _, e := range es.Errors {
-		var sum uint64
-		for _, v := range e.Values {
-			sum += v
-		}
+	for name, sum := range errs {
 		if sum > 0 {
-			snap.Errors = append(snap.Errors, ErrorCounter{Name: e.CounterName, Value: sum})
+			snap.Errors = append(snap.Errors, ErrorCounter{Name: name, Value: sum})
 		}
 	}
 	var bs api.BufferStats
@@ -261,6 +304,24 @@ func (s *Stats) Snapshot(ctx context.Context, withNodes bool) (*Snapshot, error)
 		}
 	}
 	return snap, nil
+}
+
+// ErrorValues returns the named error counters ("/err/<node>/<reason>"), summed over threads;
+// absent names are left out (FW-14).
+func (s *Stats) ErrorValues(ctx context.Context, names ...string) (map[string]uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(names) == 0 {
+		return map[string]uint64{}, nil
+	}
+	patterns := make([]string, len(names))
+	for i, n := range names {
+		patterns[i] = "^" + regexp.QuoteMeta(n) + "$"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.errorsLocked(patterns...)
 }
 
 // Close releases the stats connection if open.

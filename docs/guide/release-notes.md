@@ -202,6 +202,13 @@
 
 Built on master after the next release's content was frozen; it ships once it is lab-checked.
 
+- **ARP spoofing and loop alerts** (Threats › ARP spoofing and loops; guide 8.5). The appliance
+  raises an alert when a host poisons its ARP cache, claims the gateway's address, uses an
+  address leased to another device, or when a loop floods a port or makes a bridge's MACs flap.
+  Critical ones can be mailed (notification event *ARP spoofing…*). Settings: Policy › Profiles.
+- **Fixed:** the data plane's error counters in the metrics (`gencore_vpp_errors_total`) stayed
+  at their first value until the agent restarted.
+
 - **Queues** (Policy › Queues): a download and upload limit for every client of a zone, for a
   group of addresses, or for users, set up in one place, as with simple queues on other
   routers. The most specific queue applies: a single PC's queue overrides its LAN's. The page

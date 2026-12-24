@@ -489,6 +489,26 @@ export interface AnalyticsUser {
   last_seen: number
 }
 
+/** GET /analytics/l2-events: one ARP-spoofing, address-conflict or loop alert (FW-14). */
+export interface AnalyticsL2Event {
+  ts: number
+  kind:
+    | 'mac_changed'
+    | 'flip_flop'
+    | 'gateway_changed'
+    | 'lease_conflict'
+    | 'own_address'
+    | 'broadcast_storm'
+    | 'mac_flapping'
+  severity: 'critical' | 'warning'
+  interface: string
+  addr: string
+  mac: string
+  prev_mac: string
+  rate: number
+  text: string
+}
+
 /** GET /analytics/flows: one flow record, one direction over one export interval (UI-06). */
 export interface AnalyticsFlow {
   ts: number

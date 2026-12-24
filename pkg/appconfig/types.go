@@ -151,7 +151,7 @@ type SNMPUser struct {
 type Notifications struct {
 	Email *EmailNotifications `json:"email,omitempty"`
 	// Events selects what is mailed; empty means all of them.
-	Events []string `json:"events,omitempty" jsonschema:"description=health (readiness checks fail or recover)\\, vpn (IPsec connections go down or up)\\, ids (critical IDS alerts)\\, network (a data port loses its link\\, or a BGP session or a multi-WAN link goes down)\\, subscribers (PPPoE users reach a quota or enter notice mode); empty = all"`
+	Events []string `json:"events,omitempty" jsonschema:"description=health (readiness checks fail or recover)\\, vpn (IPsec connections go down or up)\\, ids (critical IDS alerts)\\, network (a data port loses its link\\, or a BGP session or a multi-WAN link goes down)\\, subscribers (PPPoE users reach a quota or enter notice mode)\\, l2 (critical ARP-spoofing and loop alerts); empty = all"`
 	// IDSSeverity mails IDS alerts of this Suricata severity or more severe (1 = critical only).
 	IDSSeverity int `json:"ids_severity,omitempty" jsonschema:"minimum=1,maximum=3,default=1"`
 }
@@ -168,7 +168,7 @@ type EmailNotifications struct {
 }
 
 // NotificationEvents are the kinds of notification.
-var NotificationEvents = []string{"health", "vpn", "ids", "network", "subscribers"}
+var NotificationEvents = []string{"health", "vpn", "ids", "network", "subscribers", "l2"}
 
 // NTP configures time synchronisation (chrony).
 type NTP struct {
@@ -915,6 +915,22 @@ type Security struct {
 	// BlockExceptions are never blocked by alerts (ADR-0054): no flow with an endpoint in them,
 	// no such address. The appliance's own addresses are always exceptions.
 	BlockExceptions []string `json:"block_exceptions,omitempty" jsonschema:"description=Networks (CIDR) that alert-driven blocking never blocks"`
+	// L2Guard watches the LAN for ARP spoofing, address conflicts and loops (FW-14, ADR-0103).
+	L2Guard L2Guard `json:"l2_guard,omitzero"`
+}
+
+// L2Guard is the ARP-spoofing, address-conflict and loop detector (FW-14, ADR-0103). On by
+// default; it only raises alerts.
+type L2Guard struct {
+	Disabled bool `json:"disabled,omitempty" jsonschema:"description=Turn off ARP-spoofing\\, address-conflict and loop alerts"`
+	// StormPPS is the broadcast packets per second received on one data port that count as a
+	// broadcast storm (a loop); 0: 2000.
+	StormPPS int `json:"storm_pps,omitempty" jsonschema:"minimum=100,maximum=10000000,default=2000,description=Broadcast packets per second on one port that count as a storm"`
+	// MACMoves is the bridge MAC moves per second that count as MAC flapping (a loop); 0: 20.
+	MACMoves int `json:"mac_moves,omitempty" jsonschema:"minimum=1,maximum=1000000,default=20,description=Bridge MAC moves per second that count as MAC flapping"`
+	// Protected are addresses whose MAC change is critical, such as servers; the gateways of
+	// static routes and Internet links always are.
+	Protected []string `json:"protected,omitempty" jsonschema:"maxItems=256,description=Addresses whose MAC change is a critical alert (gateways are always included)"`
 }
 
 // ControlPlane is control-plane policing: one rate limit on all traffic to the appliance's own

@@ -342,7 +342,13 @@ the rest need the lab appliance after the re-soak.
 - **UI-06 flow explorer and saved views:** `GET /api/v1/analytics/flows` (session/JA4 filters,
   rule names), Clients › Flow records, Records link per session, saved views in Sessions and
   Flow records. Verified against real ClickHouse.
-- **Next:** DPI-09 lab check with real sites; then the roadmap
+- **FW-14 ARP spoofing and loop alerts (ADR-0103):** `agent/internal/l2guard` (neighbour
+  table, own-address ARP counter, bridge MAC moves, LAN-port broadcast with detailed interface
+  stats enabled exactly once), `l2_events` (migration 009), API, Threats card, settings card,
+  mail event `l2`. `TestLiveL2Guard` raises all detections live within ~1 s.
+- **Fixed:** GoVPP's cached stats directory never refreshed VPP's error counters (symlinks), so
+  `gencore_vpp_errors_total` was frozen; error counters are now read by a fresh dump.
+- **Next:** DPI-09 lab check with real sites; FW-14 lab run with arpspoof; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 
 ### 2026-12-24 — DPI-09 stage 2: web categories blocked by the DNS resolver (Claude)

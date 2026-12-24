@@ -107,6 +107,53 @@ describe('Explorers', () => {
     })
   })
 
+  it('lists ARP-spoofing and loop alerts with the address filter', async () => {
+    const { calls } = mockApi({
+      ...base,
+      'GET /api/v1/analytics/alerts': () => json({ alerts: [] }),
+      'GET /api/v1/analytics/l2-events': () =>
+        json({
+          events: [
+            {
+              ts: 1763290820000,
+              kind: 'flip_flop',
+              severity: 'critical',
+              interface: 'lan',
+              addr: '192.168.1.20',
+              mac: '02:00:00:00:00:20',
+              prev_mac: '02:00:00:00:66:66',
+              rate: 0,
+              text: '192.168.1.20 alternates',
+            },
+            {
+              ts: 1763290810000,
+              kind: 'broadcast_storm',
+              severity: 'critical',
+              interface: 'lan',
+              addr: '',
+              mac: '',
+              prev_mac: '',
+              rate: 52000,
+              text: 'storm',
+            },
+          ],
+        }),
+    })
+    const user = userEvent.setup()
+    renderAt('/threats')
+    const table = await screen.findByRole('table', { name: 'ARP spoofing and loops' })
+    expect(await within(table).findByText('Two MACs answer for one address')).toBeInTheDocument()
+    expect(within(table).getByText('02:00:00:00:66:66 → 02:00:00:00:00:20')).toBeInTheDocument()
+    expect(within(table).getByText('52,000 per second')).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Alert level'), 'critical')
+    await user.type(screen.getByLabelText('Address'), '192.168.1.20')
+    await waitFor(() => {
+      const last = calls.filter((c) => c.path === '/api/v1/analytics/l2-events').at(-1)
+      expect(last?.query.get('level')).toBe('critical')
+      expect(last?.query.get('ip')).toBe('192.168.1.20')
+    })
+  })
+
   it('shows inline inspection and warns when Suricata stops passing traffic', async () => {
     const counters = {
       sent: 1200,

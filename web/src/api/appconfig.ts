@@ -517,6 +517,8 @@ export interface ApplianceConfig {
     ips_fail_open_busy?: boolean
     /** Networks (CIDR) alert-driven blocking never blocks (ADR-0054). */
     block_exceptions?: string[]
+    /** ARP-spoofing, address-conflict and loop alerts (FW-14, ADR-0103). */
+    l2_guard?: L2Guard
     capture_profiles?: CaptureProfile[]
     /** The captures' share of their filesystem, percent (default 20; ADR-0060). */
     capture_disk_percent?: number
@@ -565,4 +567,15 @@ export function compact<T extends object>(obj: T): T {
     out[k] = v
   }
   return out as T
+}
+
+/** security.l2_guard (FW-14, ADR-0103). */
+export interface L2Guard {
+  disabled?: boolean
+  /** Broadcast packets per second on one port that count as a storm (default 2000). */
+  storm_pps?: number
+  /** Bridge MAC moves per second that count as flapping (default 20). */
+  mac_moves?: number
+  /** Addresses whose MAC change is critical, besides the gateways. */
+  protected?: string[]
 }

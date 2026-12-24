@@ -183,20 +183,22 @@ func clientInterfaces(cfg *appconfig.Config) map[string]Subnet {
 	return out
 }
 
-// leaseSet is the addresses of the latest lease poll, shared with the neighbor source.
+// leaseSet is the addresses and MACs of the latest lease poll, shared with the neighbor source
+// and the L2 guard.
 type leaseSet struct {
 	mu sync.RWMutex
-	m  map[netip.Addr]bool
+	m  map[netip.Addr]string
 }
 
-func (s *leaseSet) set(m map[netip.Addr]bool) {
+func (s *leaseSet) set(m map[netip.Addr]string) {
 	s.mu.Lock()
 	s.m = m
 	s.mu.Unlock()
 }
 
-func (s *leaseSet) has(a netip.Addr) bool {
+func (s *leaseSet) mac(a netip.Addr) (string, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.m[a]
+	m, ok := s.m[a]
+	return m, ok
 }

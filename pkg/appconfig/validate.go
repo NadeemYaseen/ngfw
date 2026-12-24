@@ -1987,6 +1987,14 @@ func (v *validator) security() {
 			}
 		}
 	}
+	for i, a := range v.c.Security.L2Guard.Protected {
+		if _, err := netip.ParseAddr(a); err != nil {
+			v.err(ptr("security", "l2_guard", "protected", i), "sec.l2_protected", "%q is not an IP address", a)
+		}
+	}
+	if g := v.c.Security.L2Guard; g.StormPPS != 0 && g.StormPPS < 100 {
+		v.err(ptr("security", "l2_guard", "storm_pps"), "sec.l2_storm", "storm_pps must be at least 100")
+	}
 	seen = map[string]int{}
 	for i, p := range v.c.Security.CaptureProfiles {
 		pp := ptr("security", "capture_profiles", i)

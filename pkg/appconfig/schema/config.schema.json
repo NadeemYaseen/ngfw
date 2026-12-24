@@ -1403,6 +1403,38 @@
         "name"
       ]
     },
+    "L2Guard": {
+      "properties": {
+        "disabled": {
+          "type": "boolean",
+          "description": "Turn off ARP-spoofing, address-conflict and loop alerts"
+        },
+        "storm_pps": {
+          "type": "integer",
+          "maximum": 10000000,
+          "minimum": 100,
+          "description": "Broadcast packets per second on one port that count as a storm",
+          "default": 2000
+        },
+        "mac_moves": {
+          "type": "integer",
+          "maximum": 1000000,
+          "minimum": 1,
+          "description": "Bridge MAC moves per second that count as MAC flapping",
+          "default": 20
+        },
+        "protected": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 256,
+          "description": "Addresses whose MAC change is a critical alert (gateways are always included)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
     "LLDP": {
       "properties": {
         "interfaces": {
@@ -1744,7 +1776,7 @@
             "type": "string"
           },
           "type": "array",
-          "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down), subscribers (PPPoE users reach a quota or enter notice mode); empty = all"
+          "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down), subscribers (PPPoE users reach a quota or enter notice mode), l2 (critical ARP-spoofing and loop alerts); empty = all"
         },
         "ids_severity": {
           "type": "integer",
@@ -2725,6 +2757,9 @@
           },
           "type": "array",
           "description": "Networks (CIDR) that alert-driven blocking never blocks"
+        },
+        "l2_guard": {
+          "$ref": "#/$defs/L2Guard"
         }
       },
       "additionalProperties": false,

@@ -63,6 +63,15 @@ func (f *fakeAnalytics) Flows(_ context.Context, fl analytics.Filter, session ui
 	return []analytics.FlowRecord{{TS: 5, SessionID: session, RuleID: "r-1", Risks: []string{}}}, f.err
 }
 
+func (f *fakeAnalytics) L2Events(_ context.Context, fl analytics.Filter, severity string) ([]analytics.L2Event, error) {
+	f.filter = fl
+	f.window = severity
+	if severity == "bogus" {
+		return nil, analytics.ErrBadFilter
+	}
+	return []analytics.L2Event{{TS: 9, Kind: "flip_flop", Severity: "critical"}}, f.err
+}
+
 func (f *fakeAnalytics) UserDetail(_ context.Context, user, window string) (*analytics.UserDetail, error) {
 	return &analytics.UserDetail{User: user, Window: window, Timeline: []analytics.UserPoint{}, Apps: []analytics.ClientApp{}, Addresses: []analytics.UserAddress{}, Monthly: []analytics.UserPoint{}}, nil
 }
@@ -176,6 +185,20 @@ func TestFlowsEndpoint(t *testing.T) {
 	}
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/flows?session=x", nil, 400); errCode(t, body) != "request.bad_query" {
 		t.Fatalf("bad session: %s", body)
+	}
+}
+
+func TestL2EventsEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	fa := &fakeAnalytics{}
+	env.srv.opts.Analytics = fa
+	p := decode[L2EventPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/l2-events?level=critical&ip=192.168.1.20&window=7d", nil, 200))
+	if len(p.Events) != 1 || fa.window != "critical" || fa.filter.IP != "192.168.1.20" || fa.filter.Window != "7d" {
+		t.Fatalf("page = %+v, filter %+v", p, fa.filter)
+	}
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/l2-events?level=bogus", nil, 400); errCode(t, body) != "request.bad_query" {
+		t.Fatalf("bad level: %s", body)
 	}
 }
 

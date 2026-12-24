@@ -134,6 +134,12 @@ type FlowPage struct {
 	NextBefore int64                  `json:"next_before,omitempty"`
 }
 
+// L2EventPage is a page of L2 guard alerts, newest first (FW-14).
+type L2EventPage struct {
+	Events     []analytics.L2Event `json:"events"`
+	NextBefore int64               `json:"next_before,omitempty"`
+}
+
 // NATLogPage is the NAT translations active in the requested range, newest first (ADR-0039).
 type NATLogPage struct {
 	Translations []analytics.NATTranslation `json:"translations"`
@@ -250,6 +256,21 @@ func (s *Server) handleFlowsExplorer(_ http.ResponseWriter, r *http.Request, _ *
 			rows[i].RuleName = names[rows[i].RuleID]
 		}
 		page := FlowPage{Flows: rows}
+		if n := len(rows); n > 0 && n == limitOr(f.Limit) {
+			page.NextBefore = rows[n-1].TS
+		}
+		return page, nil
+	})
+}
+
+// handleL2Events lists the L2 guard's alerts (FW-14, ADR-0103).
+func (s *Server) handleL2Events(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		rows, err := s.opts.Analytics.L2Events(r.Context(), f, r.URL.Query().Get("level"))
+		if err != nil {
+			return nil, err
+		}
+		page := L2EventPage{Events: rows}
 		if n := len(rows); n > 0 && n == limitOr(f.Limit) {
 			page.NextBefore = rows[n-1].TS
 		}

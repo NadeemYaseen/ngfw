@@ -81,7 +81,11 @@ type KeaLeases struct {
 
 // Leased reports whether the latest poll saw an active lease for a: the neighbor source leaves
 // such addresses to this one (TEL-05).
-func (k *KeaLeases) Leased(a netip.Addr) bool { return k.leased.has(a.Unmap()) }
+func (k *KeaLeases) Leased(a netip.Addr) bool { _, ok := k.leased.mac(a.Unmap()); return ok }
+
+// LeaseMAC returns the MAC address of the latest poll's active lease for a: the L2 guard compares
+// it with the data plane's neighbor table (FW-14, ADR-0103).
+func (k *KeaLeases) LeaseMAC(a netip.Addr) (string, bool) { return k.leased.mac(a.Unmap()) }
 
 // NewKeaLeases creates the source.
 func NewKeaLeases(opts KeaOptions) *KeaLeases {
@@ -227,7 +231,7 @@ func (k *KeaLeases) Poll(ctx context.Context, t *telemetry.Table, device string)
 	}
 	active := 0
 	current := map[string]bool{}
-	addrs := map[netip.Addr]bool{}
+	addrs := map[netip.Addr]string{}
 	for _, l := range leases {
 		if l.State != 0 {
 			continue
@@ -241,7 +245,7 @@ func (k *KeaLeases) Poll(ctx context.Context, t *telemetry.Table, device string)
 			continue
 		}
 		active++
-		addrs[a.Unmap()] = true
+		addrs[a.Unmap()] = mac.String()
 		ip := a.String()
 		current[ip] = true
 		until := time.Unix(l.CLTT+l.ValidLft, 0).UTC()

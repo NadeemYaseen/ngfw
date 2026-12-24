@@ -23,7 +23,7 @@ import (
 
 // Tables devices may write (ADR-0020 §2).
 var Tables = map[string]bool{
-	"flows": true, "session_ends": true, "ids_alerts": true, "dns_events": true, "tls_events": true, "http_events": true,
+	"flows": true, "session_ends": true, "l2_events": true, "ids_alerts": true, "dns_events": true, "tls_events": true, "http_events": true,
 	"client_identity": true, "capture_index": true, "device_health": true,
 }
 

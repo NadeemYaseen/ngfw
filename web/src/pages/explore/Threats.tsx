@@ -5,7 +5,13 @@ import { downloadCapture, matchAlert, useCaptures } from '../../api/captures'
 import { analytics } from '../../api/endpoints'
 import { useBlocks, useInspection, useUnblock } from '../../api/hooks'
 import { useAuth } from '../../auth/AuthProvider'
-import type { AnalyticsAlertDetail, BlockedAddress, BlockedFlow, Inspection } from '../../api/types'
+import type {
+  AnalyticsAlertDetail,
+  AnalyticsL2Event,
+  BlockedAddress,
+  BlockedFlow,
+  Inspection,
+} from '../../api/types'
 import {
   Alert,
   Badge,
@@ -120,6 +126,7 @@ export function Threats() {
       </Card>
       <InspectionCard />
       <BlockedCard />
+      <L2Card window={f.get('window')} ip={f.get('ip')} />
       {q.isError && (
         <Alert tone="info" title={t('dashboard.unavailableTitle')}>
           {errorMessage(q.error)}
@@ -183,6 +190,100 @@ export function Threats() {
         </Dialog>
       )}
     </>
+  )
+}
+
+const L2_LEVELS = ['', 'critical', 'warning'] as const
+
+/** ARP spoofing, address conflicts and loops on the appliance's networks (FW-14, ADR-0103). */
+function L2Card({ window, ip }: { window: string; ip: string }) {
+  const [level, setLevel] = useState('')
+  const query = { window, ip: ip || undefined, level: level || undefined }
+  const q = useQuery({
+    queryKey: ['analytics', 'l2', query],
+    queryFn: () => analytics.l2Events(query),
+    retry: false,
+  })
+  const columns: Column<AnalyticsL2Event>[] = [
+    {
+      id: 'ts',
+      header: t('table.time'),
+      accessor: (e) => e.ts,
+      cell: (e) => <span className="mono">{formatDateTimeMs(e.ts)}</span>,
+      width: 170,
+    },
+    {
+      id: 'sev',
+      header: t('table.severity'),
+      accessor: (e) => e.severity,
+      cell: (e) => <SeverityBadge severity={e.severity === 'critical' ? 'critical' : 'medium'} />,
+      width: 100,
+    },
+    {
+      id: 'kind',
+      header: t('l2.kind'),
+      accessor: (e) => e.kind,
+      cell: (e) => <span title={e.text}>{t(`l2.kind.${e.kind}`)}</span>,
+    },
+    {
+      id: 'where',
+      header: t('l2.where'),
+      accessor: (e) => e.addr || e.interface,
+      cell: (e) => (
+        <span className="mono">
+          {[e.addr, e.interface].filter(Boolean).join(' · ') || t('l2.anyPort')}
+        </span>
+      ),
+    },
+    {
+      id: 'macs',
+      header: t('l2.macs'),
+      accessor: (e) => e.mac,
+      cell: (e) =>
+        e.mac ? (
+          <span className="mono">
+            {e.prev_mac ? `${e.prev_mac} → ` : ''}
+            {e.mac}
+          </span>
+        ) : e.rate ? (
+          t(e.kind === 'own_address' ? 'l2.packets' : 'l2.rate', { n: formatNumber(e.rate) })
+        ) : (
+          '—'
+        ),
+    },
+  ]
+  return (
+    <Card
+      title={t('l2.title')}
+      subtitle={t('l2.subtitle')}
+      flush
+      actions={
+        <Select
+          label={t('l2.level')}
+          value={level}
+          onChange={(e) => setLevel(e.target.value)}
+          options={L2_LEVELS.map((v) => ({
+            value: v,
+            label: v ? t(`l2.level.${v}`) : t('threats.anySeverity'),
+          }))}
+        />
+      }
+    >
+      {q.isError ? (
+        <Alert tone="info" title={t('dashboard.unavailableTitle')}>
+          {errorMessage(q.error)}
+        </Alert>
+      ) : (
+        <DataTable
+          columns={columns}
+          rows={q.data?.events ?? []}
+          rowKey={(e) => `${e.ts}-${e.kind}-${e.addr}-${e.interface}-${e.mac}`}
+          caption={t('l2.title')}
+          loading={q.isLoading}
+          emptyMessage={t('l2.none')}
+        />
+      )}
+    </Card>
   )
 }
 

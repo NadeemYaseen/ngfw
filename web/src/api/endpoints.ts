@@ -10,6 +10,7 @@ import type {
   AnalyticsDashboard,
   AnalyticsSession,
   AnalyticsFlow,
+  AnalyticsL2Event,
   AnalyticsUser,
   AnalyticsUserDetail,
   AuditPage,
@@ -223,6 +224,10 @@ export const analytics = {
     api<{ flows: AnalyticsFlow[]; next_before?: number }>(`${base}/analytics/flows`, { query: q }),
   sessions: (q: ExplorerQuery) =>
     api<{ sessions: AnalyticsSession[]; next_before?: number }>(`${base}/analytics/sessions`, {
+      query: q,
+    }),
+  l2Events: (q: ExplorerQuery) =>
+    api<{ events: AnalyticsL2Event[]; next_before?: number }>(`${base}/analytics/l2-events`, {
       query: q,
     }),
   alerts: (q: ExplorerQuery) =>

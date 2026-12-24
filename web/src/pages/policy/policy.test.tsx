@@ -906,7 +906,9 @@ describe('Policy pages', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     const never = screen.getByLabelText('Never block')
     await user.type(never, '10.0.0.0/8, bad')
-    const saveExc = screen.getAllByRole('button', { name: 'Save to candidate' }).at(-1)!
+    const saveExc = within(never.closest('.gc-form') as HTMLElement).getByRole('button', {
+      name: 'Save to candidate',
+    })
     expect(saveExc).toBeDisabled()
     await user.clear(never)
     await user.type(never, '10.0.0.0/8, 192.0.2.10')
@@ -914,6 +916,40 @@ describe('Policy pages', () => {
     await waitFor(() => expect(patches).toHaveLength(2))
     expect(patches[1]).toEqual([
       { op: 'add', path: '/security/block_exceptions', value: ['10.0.0.0/8', '192.0.2.10'] },
+    ])
+  })
+
+  it('sets the ARP-spoofing and loop alerts', async () => {
+    const patches = setup(true, true, { security: { l2_guard: { storm_pps: 5000 } } })
+    const user = userEvent.setup()
+    renderAt('/policy/profiles')
+    const storm = await screen.findByLabelText('Broadcast storm (packets per second on one port)')
+    expect(storm).toHaveValue('5000')
+    const form = storm.closest('.gc-form') as HTMLElement
+    const save = within(form).getByRole('button', { name: 'Save to candidate' })
+    expect(save).toBeDisabled()
+    await user.clear(storm)
+    await user.type(storm, '50')
+    expect(within(form).getByText('100 to 10,000,000')).toBeInTheDocument()
+    await user.clear(storm)
+    await user.type(within(form).getByLabelText('Protected addresses'), '192.168.1.10, nope')
+    expect(save).toBeDisabled()
+    await user.clear(within(form).getByLabelText('Protected addresses'))
+    await user.type(within(form).getByLabelText('Protected addresses'), '192.168.1.10')
+    await user.click(save)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      { op: 'replace', path: '/security/l2_guard', value: { protected: ['192.168.1.10'] } },
+    ])
+    await user.click(within(form).getByLabelText('Raise ARP-spoofing and loop alerts'))
+    await user.click(save)
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual([
+      {
+        op: 'replace',
+        path: '/security/l2_guard',
+        value: { disabled: true, protected: ['192.168.1.10'] },
+      },
     ])
   })
 

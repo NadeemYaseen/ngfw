@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
-import type { AlertBlock, IPSProfile } from '../../api/appconfig'
+import type { AlertBlock, IPSProfile, L2Guard } from '../../api/appconfig'
 import type { Policy } from '../../api/policy'
 import {
   Alert,
@@ -225,6 +225,11 @@ export function Profiles() {
           canEdit={canEdit}
         />
       </Card>
+      <L2GuardCard
+        value={config.security?.l2_guard}
+        hasSecurity={!!config.security}
+        canEdit={canEdit}
+      />
       {editing && (
         <ProfileDialog
           current={editing === 'new' ? null : editing}
@@ -524,5 +529,97 @@ function BlockExceptions({
         </div>
       )}
     </div>
+  )
+}
+
+const ADDR_RE = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*)$/
+
+/** security.l2_guard: ARP-spoofing, address-conflict and loop alerts (FW-14, ADR-0103). */
+function L2GuardCard({
+  value,
+  hasSecurity,
+  canEdit,
+}: {
+  value: L2Guard | undefined
+  hasSecurity: boolean
+  canEdit: boolean
+}) {
+  const [on, setOn] = useState(!value?.disabled)
+  const [storm, setStorm] = useState(value?.storm_pps ? String(value.storm_pps) : '')
+  const [moves, setMoves] = useState(value?.mac_moves ? String(value.mac_moves) : '')
+  const [prot, setProt] = useState((value?.protected ?? []).join(', '))
+  const { save, busy, error } = useSave()
+  const protList = splitList(prot)
+  const stormOk = storm === '' || (/^\d+$/.test(storm) && +storm >= 100 && +storm <= 10000000)
+  const movesOk = moves === '' || (/^\d+$/.test(moves) && +moves >= 1 && +moves <= 1000000)
+  const protOk = protList.every((a) => ADDR_RE.test(a))
+  const next = compact({
+    disabled: on ? undefined : true,
+    storm_pps: storm ? +storm : undefined,
+    mac_moves: moves ? +moves : undefined,
+    protected: protList.length ? protList : undefined,
+  }) as L2Guard
+  const changed = JSON.stringify(next) !== JSON.stringify(compact({ ...(value ?? {}) }))
+  const submit = () =>
+    save([
+      hasSecurity
+        ? Object.keys(next).length
+          ? { op: value ? 'replace' : 'add', path: '/security/l2_guard', value: next }
+          : { op: 'remove', path: '/security/l2_guard' }
+        : { op: 'add', path: '/security', value: { l2_guard: next } },
+    ])
+  return (
+    <Card title={t('policy.l2Guard')} subtitle={t('policy.l2GuardHint')}>
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <Checkbox
+          label={t('policy.l2GuardOn')}
+          checked={on}
+          disabled={!canEdit || busy}
+          onChange={(e) => setOn(e.target.checked)}
+        />
+        <div className="gc-form__row">
+          <Input
+            label={t('policy.l2StormPPS')}
+            value={storm}
+            inputMode="numeric"
+            placeholder="2000"
+            onChange={(e) => setStorm(e.target.value.trim())}
+            error={stormOk ? undefined : t('policy.l2StormPPSBad')}
+            disabled={!canEdit || busy || !on}
+          />
+          <Input
+            label={t('policy.l2MACMoves')}
+            value={moves}
+            inputMode="numeric"
+            placeholder="20"
+            onChange={(e) => setMoves(e.target.value.trim())}
+            error={movesOk ? undefined : t('policy.l2MACMovesBad')}
+            disabled={!canEdit || busy || !on}
+          />
+        </div>
+        <Input
+          label={t('policy.l2Protected')}
+          value={prot}
+          placeholder="192.168.1.10, 192.168.1.11"
+          hint={t('policy.l2ProtectedHint')}
+          onChange={(e) => setProt(e.target.value)}
+          error={protOk ? undefined : t('policy.l2ProtectedBad')}
+          disabled={!canEdit || busy || !on}
+        />
+        {canEdit && (
+          <div className="gc-form__actions">
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={submit}
+              disabled={busy || !changed || !stormOk || !movesOk || !protOk}
+            >
+              {t('network.saveToCandidate')}
+            </Button>
+          </div>
+        )}
+      </div>
+    </Card>
   )
 }

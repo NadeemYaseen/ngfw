@@ -746,3 +746,22 @@ func TestCustomRulesValidate(t *testing.T) {
 	c.Security.Feeds = append(c.Security.Feeds, Feed{Name: "et open", Type: "suricata-rules"})
 	mustHave(t, Validate(c), "sec.feed_name", fmt.Sprintf("/security/feeds/%d/name", len(c.Security.Feeds)-1))
 }
+
+func TestL2GuardValidation(t *testing.T) {
+	c := load(t)
+	c.Security.L2Guard = L2Guard{StormPPS: 50, Protected: []string{"192.168.1.10", "2001:db8::1", "10.0.0.0/8"}}
+	ps := Validate(c)
+	mustHave(t, ps, "sec.l2_storm", "/security/l2_guard/storm_pps")
+	mustHave(t, ps, "sec.l2_protected", "/security/l2_guard/protected/2")
+	for _, p := range ps {
+		if p.Code == "sec.l2_protected" && p.Path != "/security/l2_guard/protected/2" {
+			t.Errorf("valid address refused: %+v", p)
+		}
+	}
+	c.Security.L2Guard = L2Guard{StormPPS: 2000, MACMoves: 20, Protected: []string{"192.168.1.10"}}
+	for _, p := range Validate(c) {
+		if strings.HasPrefix(p.Code, "sec.l2") {
+			t.Errorf("valid settings refused: %+v", p)
+		}
+	}
+}

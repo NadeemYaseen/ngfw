@@ -136,6 +136,19 @@ func (n *Notifier) Subscriber(line string) {
 	n.mu.Unlock()
 }
 
+// L2Alert records a critical L2 guard alert (FW-14, ADR-0103): ARP spoofing of a gateway, a
+// host claiming the appliance's address, a storm or a loop. It is mailed in the next batch;
+// the hold-down of the guard keeps an ongoing one to a line every few minutes.
+func (n *Notifier) L2Alert(critical bool, text string) {
+	cfg, _ := n.o.Config()
+	if !critical || !n.wants(cfg, "l2") {
+		return
+	}
+	n.mu.Lock()
+	n.pending = append(n.pending, "L2 ALERT   "+text)
+	n.mu.Unlock()
+}
+
 // PollOnce observes health and tunnels once; a change is reported after it is seen twice in a row.
 func (n *Notifier) PollOnce(ctx context.Context) {
 	cfg, _ := n.o.Config()

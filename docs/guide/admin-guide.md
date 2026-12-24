@@ -1447,6 +1447,7 @@ Good to know:
   considered.
 - Address blocks survive a restart of the appliance's services and of the data plane.
 
+
 ### 8.4 Keeping the packets: capture profiles
 
 A capture profile keeps the packets of the connections a rule allows, to download later as a
@@ -1491,6 +1492,38 @@ Good to know:
 - A capture profile on a busy rule fills the disk quickly: at 100 Mbit/s, about 750 MB a minute
   at 1600 bytes per packet. Prefer *Only when an IDS alert*, a small number of bytes per packet,
   or a daily limit.
+
+### 8.5 ARP spoofing and loops
+
+The appliance watches its networks for attacks and faults below IP, from what its data plane
+already sees. **Threats › ARP spoofing and loops** lists:
+
+| Alert | Severity | What it means |
+| --- | --- | --- |
+| Address changed MAC | warning | an address now answers from another device: a replaced PC, or someone poisoning the appliance's ARP cache |
+| Two MACs answer for one address | critical | the address went back to the MAC it had minutes before: two devices claim it, by attack (arpspoof) or by a duplicate address |
+| Gateway changed MAC | critical | the gateway of a static route or Internet link, or a protected server, changed MAC |
+| Address conflicts with its DHCP lease | warning | a device uses an address that DHCP gave to another one |
+| A host claims the appliance's address | critical | someone sends ARP with the appliance's address, the gateway of its LAN: a man-in-the-middle attempt |
+| Broadcast storm | critical | a port receives more broadcast than the threshold, usually a loop |
+| MAC flapping (bridge loop) | critical | the same MACs keep moving between bridge ports: a loop |
+
+An ongoing alert is repeated every 5 minutes. Critical alerts are also sent to syslog and, if
+you select the *ARP spoofing…* event under **System › Notifications**, by mail.
+
+Settings, under **Policy › Profiles › ARP spoofing and loops**:
+- the broadcast storm threshold, 2000 packets a second by default;
+- the MAC-flapping threshold, 20 moves a second by default;
+- **Protected addresses**: servers whose MAC change is critical. Gateways always are.
+
+The alerts are on by default. They never block anything. To block a device, add its MAC to a
+MAC object and a deny rule (section 6).
+
+Good to know:
+- The appliance sees only the ARP that reaches it. A spoofer that targets one PC without ever
+  talking to the appliance shows up only once the appliance's own entries change. Switches
+  with dynamic ARP inspection close that gap.
+- Broadcast is counted on the LAN-side ports, not on the Internet side.
 
 ## 9. Tracking connections
 
