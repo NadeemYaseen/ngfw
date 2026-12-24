@@ -487,6 +487,18 @@ export interface AnalyticsUser {
   last_seen: number
 }
 
+/** GET /analytics/users/{user}: one user's traffic over all their addresses (TEL-07). */
+export interface AnalyticsUserDetail {
+  user: string
+  window: string
+  bytes: number
+  flows: number
+  timeline: Array<{ ts: number; bytes: number }>
+  apps: Array<{ app: string; bytes: number; flows: number }>
+  addresses: Array<{ addr: string; bytes: number; flows: number; last_seen: number }>
+  monthly: Array<{ ts: number; bytes: number }>
+}
+
 export interface AnalyticsClientDetail {
   ip: string
   window: string

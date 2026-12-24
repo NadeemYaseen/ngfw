@@ -471,6 +471,13 @@ func (s *Server) routeTable() []Route {
 				{Name: "q", In: "query", Description: "Case-insensitive substring of the user name", Schema: map[string]any{"type": "string"}},
 				{Name: "limit", In: "query", Description: "Page size (default 100, max 1000)", Schema: map[string]any{"type": "integer"}},
 			}, Response: UserPage{}, Handler: s.handleUsersExplorer},
+		{Method: http.MethodGet, Path: "/api/v1/analytics/users/{user}", OperationID: "analytics.user", Tag: "analytics", Permission: PermAnalyticsRead,
+			Summary:     "One user: traffic timeline, top applications and the client addresses it came from",
+			Description: "The traffic stamped with the user (ADR-0055) over every address they used, kept a year (TEL-07).",
+			Params: []Param{
+				{Name: "user", In: "path", Description: "User name as stamped on the traffic", Schema: map[string]any{"type": "string"}},
+				{Name: "window", In: "query", Description: "15m, 1h, 6h, 24h (default), 7d, 30d, 365d or all", Schema: map[string]any{"type": "string"}},
+			}, Response: analytics.UserDetail{}, Handler: s.handleUserDetail},
 		{Method: http.MethodGet, Path: "/api/v1/analytics/clients/{ip}", OperationID: "analytics.client", Tag: "analytics", Permission: PermAnalyticsRead,
 			Summary: "One client: identity, upload/download timeline, top applications and destinations (with country/ASN), DPI risks, fingerprints, recent alerts",
 			Params: []Param{

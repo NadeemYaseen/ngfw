@@ -39,6 +39,14 @@ func (f *fakeCH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	query := q.Get("query")
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case strings.Contains(query, "FROM user_stats_1m") && strings.Contains(query, "AS addr"):
+		_, _ = w.Write([]byte(`{"data":[{"addr":"::ffff:10.20.0.7","bytes":900,"flows":4,"last_seen":2000},{"addr":"2001:db8::7","bytes":100,"flows":1,"last_seen":1500}]}`))
+	case strings.Contains(query, "FROM user_stats_1m") && strings.Contains(query, "AS app"):
+		_, _ = w.Write([]byte(`{"data":[{"app":"TLS.YouTube","bytes":800,"flows":3}]}`))
+	case strings.Contains(query, "FROM user_stats_1m") && strings.Contains(query, "AS ts"):
+		_, _ = w.Write([]byte(`{"data":[{"ts":1000,"bytes":1000}]}`))
+	case strings.Contains(query, "FROM user_stats_1m"):
+		_, _ = w.Write([]byte(`{"data":[{"bytes":1000,"flows":5}]}`))
 	case strings.Contains(query, "AS site"):
 		_, _ = w.Write([]byte(`{"data":[{"site":"casino.example","hosts":["www.casino.example"],"categories":["gambling"],"first":1000,"last":2000,"bytes":500,"flows":3,"blocked":3}]}`))
 	case strings.Contains(query, "ARRAY JOIN web_categories"):
@@ -136,5 +144,30 @@ func TestClientWeb(t *testing.T) {
 	}
 	if _, err := c.ClientWeb(context.Background(), "10.20.0.7", "24h", "", "x'); DROP", 0); !errors.Is(err, ErrBadFilter) {
 		t.Fatalf("bad category: %v", err)
+	}
+}
+
+// One user's rollup (TEL-07): every address the user's traffic came from, a year at most.
+func TestUserDetail(t *testing.T) {
+	ch := &fakeCH{}
+	c := client(t, ch)
+	d, err := c.UserDetail(context.Background(), "alice", "365d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Bytes != 1000 || d.Flows != 5 || len(d.Apps) != 1 || len(d.Timeline) != 1 || len(d.Monthly) != 1 ||
+		len(d.Addresses) != 2 || d.Addresses[0].Addr != "10.20.0.7" || d.Addresses[1].Addr != "2001:db8::7" {
+		t.Fatalf("detail = %+v", d)
+	}
+	for _, p := range ch.params {
+		if p["user"] != "alice" || p["minutes"] != "525600" {
+			t.Fatalf("params = %v", p)
+		}
+	}
+	if _, err := c.UserDetail(context.Background(), "", "24h"); !errors.Is(err, ErrBadFilter) {
+		t.Fatalf("no user: %v", err)
+	}
+	if _, err := c.UserDetail(context.Background(), "bob\x00", "24h"); !errors.Is(err, ErrBadFilter) {
+		t.Fatalf("control character: %v", err)
 	}
 }

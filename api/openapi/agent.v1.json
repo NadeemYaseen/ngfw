@@ -908,6 +908,67 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/analytics/users/{user}": {
+      "get": {
+        "operationId": "analytics.user",
+        "summary": "One user: traffic timeline, top applications and the client addresses it came from",
+        "description": "The traffic stamped with the user (ADR-0055) over every address they used, kept a year (TEL-07).",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "User name as stamped on the traffic",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "15m, 1h, 6h, 24h (default), 7d, 30d, 365d or all",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "operationId": "audit.list",
@@ -13030,6 +13091,67 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "UserAddress": {
+        "properties": {
+          "addr": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "flows": {
+            "type": "number"
+          },
+          "last_seen": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "UserDetail": {
+        "properties": {
+          "user": {
+            "type": "string"
+          },
+          "window": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "flows": {
+            "type": "number"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/UserPoint"
+            },
+            "type": "array"
+          },
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/ClientApp"
+            },
+            "type": "array"
+          },
+          "addresses": {
+            "items": {
+              "$ref": "#/components/schemas/UserAddress"
+            },
+            "type": "array",
+            "description": "Client addresses the user's traffic came from"
+          },
+          "monthly": {
+            "items": {
+              "$ref": "#/components/schemas/UserPoint"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "UserInfo": {
         "properties": {
           "name": {
@@ -13081,6 +13203,18 @@
               "$ref": "#/components/schemas/UserStat"
             },
             "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "UserPoint": {
+        "properties": {
+          "ts": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "number"
           }
         },
         "additionalProperties": false,

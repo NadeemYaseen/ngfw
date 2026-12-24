@@ -170,6 +170,7 @@ type AnalyticsSource interface {
 	Clients(ctx context.Context, f analytics.Filter) ([]analytics.ClientStat, error)
 	Users(ctx context.Context, f analytics.Filter) ([]analytics.UserStat, error)
 	ClientDetail(ctx context.Context, ip, window string) (*analytics.ClientDetail, error)
+	UserDetail(ctx context.Context, user, window string) (*analytics.UserDetail, error)
 	ClientWeb(ctx context.Context, ip, window, text, category string, limit int) (*analytics.WebActivity, error)
 	Applications(ctx context.Context, window string) (*analytics.Applications, error)
 	NATLog(ctx context.Context, f analytics.NATFilter) ([]analytics.NATTranslation, error)

@@ -56,6 +56,10 @@ func (f *fakeAnalytics) Users(_ context.Context, fl analytics.Filter) ([]analyti
 	return []analytics.UserStat{{User: "alice", Bytes: 5, Addresses: []string{"10.0.0.1"}}}, f.err
 }
 
+func (f *fakeAnalytics) UserDetail(_ context.Context, user, window string) (*analytics.UserDetail, error) {
+	return &analytics.UserDetail{User: user, Window: window, Timeline: []analytics.UserPoint{}, Apps: []analytics.ClientApp{}, Addresses: []analytics.UserAddress{}, Monthly: []analytics.UserPoint{}}, nil
+}
+
 func (f *fakeAnalytics) ClientDetail(_ context.Context, ip, window string) (*analytics.ClientDetail, error) {
 	f.window = window
 	if ip == "bad" {
@@ -151,6 +155,16 @@ func TestClientDetailEndpoint(t *testing.T) {
 	}
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/clients/bad", nil, 400); errCode(t, body) != "request.bad_query" {
 		t.Fatalf("bad ip: %s", body)
+	}
+}
+
+func TestUserDetailEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	env.srv.opts.Analytics = &fakeAnalytics{}
+	d := decode[analytics.UserDetail](t, aud.expect(http.MethodGet, "/api/v1/analytics/users/jane%20doe?window=365d", nil, 200))
+	if d.User != "jane doe" || d.Window != "365d" {
+		t.Fatalf("detail = %+v", d)
 	}
 }
 

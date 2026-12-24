@@ -1555,7 +1555,8 @@ for. Live rates need the data plane with DPI.
 
 **Clients** lists every address seen in the selected period, with:
 
-- its host name and MAC (from DHCP);
+- its host name and MAC (from DHCP; for devices with a fixed address or an IPv6 address they
+  configured themselves, the MAC from the appliance's neighbour tables);
 - the user logged in at it, when an identity source reports logins (**Policy › Users**);
 - data volume and number of connections;
 - applications used, the top application, and the last activity.
@@ -1595,7 +1596,10 @@ not pass the firewall and is not blocked.
 ![Client details](img/22-client-detail.png)
 
 **Clients › Users** lists the users seen in the period's traffic, with their data volume,
-connections, the addresses they used and their top application. Click a user for their sessions.
+connections, the addresses they used and their top application. Click a user for their page:
+their traffic over time and by month for the period you choose (up to 12 months), their
+applications, and every address they used, each linking to that client's details; **Sessions**
+lists their sessions.
 
 A connection carries the user who was logged in at its client address **when it started**, as
 reported by RADIUS accounting from your Wi-Fi controller, VPN or 802.1X switches (**Policy ›

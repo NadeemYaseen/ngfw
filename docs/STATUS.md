@@ -323,6 +323,9 @@ the rest need the lab appliance after the re-soak.
   SLAAC) get `client_identity` rows from VPP's neighbor table (`user_source` arp/nd, zone,
   VLAN, 15 min validity, refreshed while present); leased addresses stay with the Kea source,
   whose rows carry the host name. Unit test `TestNeighborsPoll`.
+- **TEL-07 per-user rollup:** `GET /api/v1/analytics/users/{user}` and a user page (Clients ›
+  Users › user): traffic timeline and months, applications, every address used (linking to the
+  client page), sessions link. Queries verified against real ClickHouse (TestCorrelationEngine).
 - **Next:** DPI-09 lab check with real sites; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

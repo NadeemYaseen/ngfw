@@ -8,6 +8,7 @@ import { Setup } from './pages/auth/Setup'
 import { Dashboard } from './pages/Dashboard'
 import { ClientDetail } from './pages/explore/ClientDetail'
 import { Clients } from './pages/explore/Clients'
+import { UserDetail } from './pages/explore/UserDetail'
 import { Threats } from './pages/explore/Threats'
 import { Placeholder } from './pages/Placeholder'
 import { Advanced } from './pages/network/Advanced'
@@ -88,6 +89,7 @@ export default function App() {
           <Route path="threats" element={<Threats />} />
           <Route path="clients" element={<Clients />} />
           <Route path="clients/:ip" element={<ClientDetail />} />
+          <Route path="clients/users/:user" element={<UserDetail />} />
           <Route path="forensics" element={<Diagnostics />} />
           <Route path="system" element={<SystemLayout />}>
             <Route index element={<Overview />} />

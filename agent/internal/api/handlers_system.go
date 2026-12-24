@@ -323,6 +323,13 @@ func (s *Server) handleClientDetail(_ http.ResponseWriter, r *http.Request, _ *P
 	})
 }
 
+// handleUserDetail is one user's traffic over all their addresses (TEL-07).
+func (s *Server) handleUserDetail(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		return s.opts.Analytics.UserDetail(r.Context(), r.PathValue("user"), f.Window)
+	})
+}
+
 // handleClientWeb is one client's web activity (TEL-14): sites by name with URL categories.
 func (s *Server) handleClientWeb(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	return s.explore(r, func(f analytics.Filter) (any, error) {

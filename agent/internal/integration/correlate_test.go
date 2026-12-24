@@ -215,6 +215,13 @@ func TestCorrelationEngine(t *testing.T) {
 	if us, _ = ac.Users(ctx, analytics.Filter{Text: "bob"}); len(us) != 0 {
 		t.Fatalf("users text filter = %+v", us)
 	}
+	// One user's rollup (TEL-07), a year back.
+	ud, err := ac.UserDetail(ctx, "alice", "365d")
+	if err != nil || ud.Bytes != 92000 || ud.Flows != 2 || len(ud.Apps) != 1 || ud.Apps[0].App != "TLS.YouTube" ||
+		len(ud.Addresses) != 1 || ud.Addresses[0].Addr != "10.20.10.5" || ud.Addresses[0].LastSeen == 0 ||
+		len(ud.Timeline) != 1 || len(ud.Monthly) != 1 || ud.Monthly[0].Bytes != 92000 {
+		t.Fatalf("user detail = %+v %v", ud, err)
+	}
 
 	// A second export interval for the same session adds bytes once; nothing is double counted.
 	write("flows", flow("fwd", "10.20.10.5", "142.250.1.1", 51000, 443, 500, 0))

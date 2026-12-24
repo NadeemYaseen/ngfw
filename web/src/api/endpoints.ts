@@ -10,6 +10,7 @@ import type {
   AnalyticsDashboard,
   AnalyticsSession,
   AnalyticsUser,
+  AnalyticsUserDetail,
   AuditPage,
   AuditVerify,
   BackupManifest,
@@ -234,6 +235,10 @@ export const analytics = {
     api<{ clients: AnalyticsClient[] }>(`${base}/analytics/clients`, { query: q }),
   users: (q: ExplorerQuery) =>
     api<{ users: AnalyticsUser[] }>(`${base}/analytics/users`, { query: q }),
+  user: (user: string, window: string) =>
+    api<AnalyticsUserDetail>(`${base}/analytics/users/${encodeURIComponent(user)}`, {
+      query: { window },
+    }),
   client: (ip: string, window: string) =>
     api<AnalyticsClientDetail>(`${base}/analytics/clients/${encodeURIComponent(ip)}`, {
       query: { window },

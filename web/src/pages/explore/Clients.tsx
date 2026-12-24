@@ -402,7 +402,7 @@ function Sessions({ filters: f }: { filters: Filters }) {
 }
 
 /** Users seen in the window's traffic (ADR-0055): the user stamped on each flow by the identity
- *  sources (RADIUS accounting). Each user links to their sessions. */
+ *  sources (RADIUS accounting). Each user links to their page (TEL-07). */
 function UserList({ filters: f }: { filters: Filters }) {
   const query = f.query(['window', 'q'])
   const q = useQuery({
@@ -417,14 +417,11 @@ function UserList({ filters: f }: { filters: Filters }) {
       accessor: (u) => u.user,
       sortable: true,
       cell: (u) => (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => f.set({ view: 'sessions', user: u.user, q: '' })}
-          aria-label={t('clients.sessionsOfUser', { user: u.user })}
+        <Link
+          to={`/clients/users/${encodeURIComponent(u.user)}?window=${f.get('window') || '24h'}`}
         >
           {u.user}
-        </Button>
+        </Link>
       ),
     },
     {

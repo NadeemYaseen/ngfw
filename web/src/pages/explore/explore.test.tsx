@@ -366,7 +366,7 @@ describe('Explorers', () => {
     expect(last?.query.get('ip')).toBe('10.20.10.5')
   })
 
-  it('lists users by traffic and drills into their sessions', async () => {
+  it('lists users by traffic and opens a user with their addresses and sessions', async () => {
     const { calls } = mockApi({
       ...base,
       'GET /api/v1/analytics/users': () =>
@@ -382,6 +382,20 @@ describe('Explorers', () => {
             },
           ],
         }),
+      'GET /api/v1/analytics/users/alice%40corp': () =>
+        json({
+          user: 'alice@corp',
+          window: '24h',
+          bytes: 92000,
+          flows: 2,
+          timeline: [{ ts: 1763290800000, bytes: 92000 }],
+          apps: [{ app: 'TLS.YouTube', bytes: 92000, flows: 2 }],
+          addresses: [
+            { addr: '10.20.10.5', bytes: 90000, flows: 1, last_seen: 1763290800000 },
+            { addr: '2001:db8::5', bytes: 2000, flows: 1, last_seen: 1763290700000 },
+          ],
+          monthly: [{ ts: 1761955200000, bytes: 92000 }],
+        }),
       'GET /api/v1/analytics/sessions': () =>
         json({ sessions: [{ ...session, client_user: 'alice@corp' }] }),
     })
@@ -390,12 +404,22 @@ describe('Explorers', () => {
     const table = await screen.findByRole('table', { name: 'Users' })
     expect(await within(table).findByText('10.20.10.5')).toBeInTheDocument()
     expect(within(table).getByText('TLS.YouTube')).toBeInTheDocument()
-    await user.click(within(table).getByRole('button', { name: 'Sessions of alice@corp' }))
+    await user.click(within(table).getByRole('link', { name: 'alice@corp' }))
+    const addrs = await screen.findByRole('table', { name: 'Addresses used' })
+    expect(await within(addrs).findByRole('link', { name: '2001:db8::5' })).toHaveAttribute(
+      'href',
+      '/clients/2001%3Adb8%3A%3A5?window=24h',
+    )
+    expect(screen.getByRole('heading', { name: 'alice@corp' })).toBeInTheDocument()
+    const last = calls.filter((c) => c.path === '/api/v1/analytics/users/alice%40corp').at(-1)
+    expect(last?.query.get('window')).toBe('24h')
+    // The user's sessions.
+    await user.click(screen.getByRole('link', { name: 'Sessions' }))
     const sessions = await screen.findByRole('table', { name: 'Sessions' })
     expect(await within(sessions).findByText('alice@corp')).toBeInTheDocument()
     expect(screen.getByLabelText('User')).toHaveValue('alice@corp')
-    const last = calls.filter((c) => c.path === '/api/v1/analytics/sessions').at(-1)
-    expect(last?.query.get('user')).toBe('alice@corp')
+    const s = calls.filter((c) => c.path === '/api/v1/analytics/sessions').at(-1)
+    expect(s?.query.get('user')).toBe('alice@corp')
   })
 })
 

@@ -4,6 +4,8 @@
 
 ### What is new and fixed
 
+- **A page per user** (Explore › Clients › Users): a user's traffic over time and by month,
+  their applications and every address they used, up to 12 months back.
 - **Clients without a DHCP lease are recognised** (Explore › Clients): devices with a static
   address and IPv6 devices that configure their own address now show their MAC address and
   zone, learned from the data plane's neighbour tables.
