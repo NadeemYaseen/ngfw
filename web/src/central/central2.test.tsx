@@ -146,6 +146,86 @@ describe('Central secrets', () => {
   })
 })
 
+describe('Central sign-in providers', () => {
+  it('lists providers, flags an expiring certificate and saves an OIDC provider with a mapping', async () => {
+    const soon = new Date(Date.now() + 10 * 86_400_000).toISOString()
+    const { calls } = mockApi({
+      'GET /api/v1/auth/me': () => json(admin),
+      'GET /api/v1/groups': () => json(groups),
+      'GET /api/v1/oidc-providers': () =>
+        json([
+          {
+            id: 'o1',
+            name: 'Keycloak',
+            issuer: 'https://kc.example.com/realms/corp',
+            client_id: 'central',
+            has_client_secret: true,
+            scopes: ['openid', 'profile'],
+            username_claim: 'preferred_username',
+            groups_claim: 'groups',
+            mappings: [],
+            trust_idp_mfa: false,
+            enabled: true,
+            created_at: '2026-12-01T00:00:00Z',
+            redirect_uri: 'https://central.example.com/api/v1/auth/oidc/callback',
+          },
+        ]),
+      'GET /api/v1/saml-providers': () =>
+        json([
+          {
+            id: 's1',
+            name: 'ADFS',
+            metadata_xml: '<EntityDescriptor/>',
+            entity_id: 'http://adfs.example.com/adfs/services/trust',
+            username_attribute: '',
+            email_attribute: 'email',
+            display_name_attribute: 'displayName',
+            groups_attribute: 'groups',
+            mappings: [],
+            trust_idp_mfa: false,
+            enabled: false,
+            created_at: '2026-12-01T00:00:00Z',
+            sso_url: 'https://adfs.example.com/adfs/ls/',
+            certificates: [
+              { subject: 'CN=ADFS Signing', not_after: soon, sha256: 'ab'.repeat(32) },
+            ],
+            sp_entity_id: 'https://central.example.com/saml/metadata',
+            acs_url: 'https://central.example.com/saml/acs',
+          },
+        ]),
+      'PUT /api/v1/oidc-providers/o1': ({ body }) => json(body),
+    })
+    const user = userEvent.setup()
+    renderAt('/sign-in')
+    const saml = await screen.findByRole('table', { name: 'SAML 2.0' })
+    expect(await within(saml).findByText(/^expires /)).toHaveClass('gc-badge--warning')
+    expect(within(saml).getByText('Disabled')).toBeInTheDocument()
+
+    const oidc = await screen.findByRole('table', { name: 'OpenID Connect' })
+    await user.click(within(oidc).getByRole('button', { name: 'Edit' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Keycloak' })
+    expect(within(dialog).getByLabelText('Redirect URI to register at the IdP')).toHaveValue(
+      'https://central.example.com/api/v1/auth/oidc/callback',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Add mapping' }))
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
+    await user.type(within(dialog).getByLabelText('IdP group'), 'fw-admins')
+    await user.selectOptions(within(dialog).getByLabelText('Role'), 'admin')
+    await user.selectOptions(within(dialog).getByLabelText('Scope'), 'g1')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
+    const body = calls.find((c) => c.method === 'PUT')!.body as Record<string, unknown>
+    expect(body).toMatchObject({
+      name: 'Keycloak',
+      client_id: 'central',
+      scopes: ['openid', 'profile'],
+      mappings: [{ claim: 'fw-admins', role: 'admin', group_id: 'g1' }],
+    })
+    // The stored client secret is kept: no client_secret field is sent.
+    expect(body).not.toHaveProperty('client_secret')
+  })
+})
+
 describe('Central assignment and group deploy', () => {
   it('saves a device assignment with variables and an override patch', async () => {
     const { calls } = mockApi({

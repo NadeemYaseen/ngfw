@@ -13,6 +13,7 @@ import { Groups } from './pages/Groups'
 import { CentralLogin } from './pages/Login'
 import { Releases } from './pages/Releases'
 import { RolloutDetail } from './pages/RolloutDetail'
+import { SignIn } from './pages/SignIn'
 import { Users } from './pages/Users'
 
 /** Gencore Central routes (UI-08). */
@@ -28,6 +29,7 @@ export function CentralApp() {
         <Route path="groups/:id" element={<GroupDetail />} />
         <Route path="config" element={<ConfigObjects />} />
         <Route path="users" element={<Users />} />
+        <Route path="sign-in" element={<SignIn />} />
         <Route path="audit" element={<Audit />} />
         <Route path="alerts" element={<Alerts />} />
         <Route path="account" element={<Account />} />

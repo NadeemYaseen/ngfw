@@ -171,6 +171,83 @@ export interface Preview {
   diff?: { from: number; to: number; unified: string }
 }
 
+/** A provider's group (claim or attribute value) → role binding. */
+export interface IdPMapping {
+  claim: string
+  role: Role
+  group_id: string | null
+}
+
+/** An OIDC identity provider (admin view; the client secret is write-only). */
+export interface OIDCProvider {
+  id: string
+  name: string
+  issuer: string
+  client_id: string
+  has_client_secret: boolean
+  scopes: string[]
+  username_claim: string
+  groups_claim: string
+  mappings: IdPMapping[]
+  trust_idp_mfa: boolean
+  enabled: boolean
+  created_at: string
+  /** Register at the IdP; empty until Central's public URL is configured. */
+  redirect_uri: string
+}
+
+export interface OIDCProviderInput {
+  name: string
+  issuer: string
+  client_id: string
+  /** Omit to keep, '' to remove. */
+  client_secret?: string
+  scopes?: string[]
+  username_claim?: string
+  groups_claim?: string
+  mappings?: IdPMapping[]
+  trust_idp_mfa?: boolean
+  enabled?: boolean
+}
+
+export interface IdPCertificate {
+  subject: string
+  not_after: string
+  sha256: string
+}
+
+/** A SAML identity provider (admin view). */
+export interface SAMLProvider {
+  id: string
+  name: string
+  metadata_xml: string
+  entity_id: string
+  username_attribute: string
+  email_attribute: string
+  display_name_attribute: string
+  groups_attribute: string
+  mappings: IdPMapping[]
+  trust_idp_mfa: boolean
+  enabled: boolean
+  created_at: string
+  sso_url: string
+  certificates: IdPCertificate[]
+  sp_entity_id: string
+  acs_url: string
+}
+
+export interface SAMLProviderInput {
+  name: string
+  metadata_xml: string
+  username_attribute?: string
+  email_attribute?: string
+  display_name_attribute?: string
+  groups_attribute?: string
+  mappings?: IdPMapping[]
+  trust_idp_mfa?: boolean
+  enabled?: boolean
+}
+
 /** A federated sign-in option (OIDC or SAML, ADR-0017/ADR-0025). */
 export interface Provider {
   id: string
@@ -539,6 +616,20 @@ export const api = {
     }),
 
   users: () => call<User[]>('/api/v1/users'),
+  oidcProviders: () => call<OIDCProvider[]>('/api/v1/oidc-providers'),
+  saveOIDCProvider: (id: string | null, body: OIDCProviderInput) =>
+    id
+      ? call<OIDCProvider>(`/api/v1/oidc-providers/${id}`, { method: 'PUT', body })
+      : call<OIDCProvider>('/api/v1/oidc-providers', { method: 'POST', body }),
+  deleteOIDCProvider: (id: string) =>
+    call<void>(`/api/v1/oidc-providers/${id}`, { method: 'DELETE' }),
+  samlProviders: () => call<SAMLProvider[]>('/api/v1/saml-providers'),
+  saveSAMLProvider: (id: string | null, body: SAMLProviderInput) =>
+    id
+      ? call<SAMLProvider>(`/api/v1/saml-providers/${id}`, { method: 'PUT', body })
+      : call<SAMLProvider>('/api/v1/saml-providers', { method: 'POST', body }),
+  deleteSAMLProvider: (id: string) =>
+    call<void>(`/api/v1/saml-providers/${id}`, { method: 'DELETE' }),
   createUser: (body: {
     username: string
     display_name: string

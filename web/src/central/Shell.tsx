@@ -22,6 +22,7 @@ const NAV: Array<{ to: string; key: MessageKey; need?: (me: Me) => boolean }> = 
     need: (me) => can(me, 'operator') || me.bindings.some((b) => b.role !== 'auditor'),
   },
   { to: '/users', key: 'central.nav.users', need: (me) => can(me, 'admin') },
+  { to: '/sign-in', key: 'central.nav.signIn', need: (me) => can(me, 'admin') },
   { to: '/audit', key: 'central.nav.audit', need: (me) => can(me, 'auditor') },
   { to: '/account', key: 'central.nav.account' },
 ]

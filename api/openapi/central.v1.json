@@ -3355,7 +3355,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/OIDCProvider"
+                    "$ref": "#/components/schemas/OIDCProviderView"
                   },
                   "type": "array"
                 }
@@ -3399,7 +3399,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OIDCProvider"
+                  "$ref": "#/components/schemas/OIDCProviderView"
                 }
               }
             },
@@ -3515,7 +3515,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OIDCProvider"
+                  "$ref": "#/components/schemas/OIDCProviderView"
                 }
               }
             },
@@ -7651,7 +7651,7 @@
         "additionalProperties": false,
         "type": "object"
       },
-      "OIDCProvider": {
+      "OIDCProviderView": {
         "properties": {
           "id": {
             "type": "string"
@@ -7695,6 +7695,10 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "redirect_uri": {
+            "type": "string",
+            "description": "Redirect URI to register at the IdP (empty until GENCORE_CENTRAL_PUBLIC_URL is set)"
           }
         },
         "additionalProperties": false,

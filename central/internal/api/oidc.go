@@ -22,6 +22,23 @@ import (
 // CSRFCookie carries the CSRF token to browsers after a login (ADR-0017 §7).
 const CSRFCookie = "gc_csrf"
 
+// OIDCProviderView is a provider with the redirect URI to register at the IdP.
+type OIDCProviderView struct {
+	store.OIDCProvider
+	RedirectURI string `json:"redirect_uri" jsonschema:"description=Redirect URI to register at the IdP (empty until GENCORE_CENTRAL_PUBLIC_URL is set)"`
+}
+
+func (s *Server) oidcView(p store.OIDCProvider, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	v := OIDCProviderView{OIDCProvider: p}
+	if s.publicURL != "" {
+		v.RedirectURI = s.publicURL + OIDCCallbackPath
+	}
+	return v, nil
+}
+
 // OIDCCallbackPath is registered with identity providers as the redirect URI path.
 const OIDCCallbackPath = "/api/v1/auth/oidc/callback"
 
@@ -312,10 +329,21 @@ func (s *Server) oidcRoutes() []Route {
 			},
 			Status: http.StatusFound, RawSuccess: redirect, Handler: s.oidcCallback},
 
-		{Method: "GET", Path: "/api/v1/oidc-providers", ID: "oidc_providers.list", Tag: "iam", Summary: "List identity providers", MinRole: RoleAdmin, Response: []store.OIDCProvider{},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) { return s.b.ListProviders(r.Context()) }},
+		{Method: "GET", Path: "/api/v1/oidc-providers", ID: "oidc_providers.list", Tag: "iam", Summary: "List identity providers", MinRole: RoleAdmin, Response: []OIDCProviderView{},
+			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
+				ps, err := s.b.ListProviders(r.Context())
+				if err != nil {
+					return nil, err
+				}
+				out := make([]any, 0, len(ps))
+				for _, p := range ps {
+					v, _ := s.oidcView(p, nil)
+					out = append(out, v)
+				}
+				return out, nil
+			}},
 		{Method: "POST", Path: "/api/v1/oidc-providers", ID: "oidc_providers.create", Tag: "iam", Summary: "Add an OIDC identity provider", MinRole: RoleAdmin, Audit: true,
-			Request: store.ProviderInput{}, Response: store.OIDCProvider{}, Status: http.StatusCreated,
+			Request: store.ProviderInput{}, Response: OIDCProviderView{}, Status: http.StatusCreated,
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				var in store.ProviderInput
 				if err := decode(r, &in); err != nil {
@@ -324,10 +352,10 @@ func (s *Server) oidcRoutes() []Route {
 				if err := validIssuer(in.Issuer); err != nil {
 					return nil, err
 				}
-				return s.b.CreateProvider(r.Context(), in, s.sealProviderSecret())
+				return s.oidcView(s.b.CreateProvider(r.Context(), in, s.sealProviderSecret()))
 			}},
 		{Method: "PUT", Path: "/api/v1/oidc-providers/{id}", ID: "oidc_providers.update", Tag: "iam", Summary: "Replace an identity provider's settings (omit client_secret to keep it)", MinRole: RoleAdmin, Audit: true,
-			Params: []openapi.Param{idParam}, Request: store.ProviderInput{}, Response: store.OIDCProvider{},
+			Params: []openapi.Param{idParam}, Request: store.ProviderInput{}, Response: OIDCProviderView{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				id, err := pathID(r)
 				if err != nil {
@@ -343,7 +371,7 @@ func (s *Server) oidcRoutes() []Route {
 				s.oidc.mu.Lock()
 				delete(s.oidc.m, id)
 				s.oidc.mu.Unlock()
-				return s.b.UpdateProvider(r.Context(), id, in, s.sealProviderSecret())
+				return s.oidcView(s.b.UpdateProvider(r.Context(), id, in, s.sealProviderSecret()))
 			}},
 		{Method: "DELETE", Path: "/api/v1/oidc-providers/{id}", ID: "oidc_providers.delete", Tag: "iam", Summary: "Remove an identity provider (its users can no longer sign in through it)", MinRole: RoleAdmin, Audit: true,
 			Params: []openapi.Param{idParam},
