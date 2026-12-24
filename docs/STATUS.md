@@ -248,6 +248,33 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 — IDS-10: optional Zeek sensor on the mirror (Claude)
+
+- **ADR-0126.** Zeek 9.0.2 LTS (BSD-3-Clause) as a separate, optional process, off by default.
+  Debian trixie has no zeek package (checked with apt-cache), so the bundle carries the OBS
+  `security:zeek` Debian 13 build, pinned with its sha256 and its licence texts in
+  `dataplane/VERSIONS` (fetched by `engines/zeek/fetch.sh`; registered in
+  `02-license-policy.md`, with its runtime libraries; cvewatch row).
+- Config `security.zeek` {enabled, zones} and `retention.zeek_days` (30). The data plane SPANs
+  the monitored zones' interfaces (not NAT outside ones) rx+tx to TAP `gc-zeek` (id 4086, netns
+  `dataplane`), alongside Suricata's mirror (VPP allows several SPAN destinations per source;
+  checked on the dev VPP).
+- The agent renders `/etc/gencore/zeek/gencore.zeek` (JSON, 1-minute rotation, only conn, dns,
+  http, ssl, files, notice and weird; `zeek -a` as validator) and runs `gencore-zeek.service`
+  (dynamic user, CAP_NET_RAW only, MemoryMax 1G, CPUWeight 50, strict sandbox). The collector
+  reads the rotated files from a cursor into the `zeek_*` tables (migration 012; Central
+  ingest too), at least once, with a 512 MiB backlog cap and telemetry backpressure. Health
+  check `zeek`; `GET /api/v1/security/zeek` and `GET /api/v1/analytics/zeek`; UI Threats ›
+  Network logs (Zeek); guide 8.6; release notes.
+- Checked: real Zeek output as test data; Zeek capturing the dev VPP's mirror of h1↔h2 traffic
+  (HTTP, ICMP, UDP) as nobody with CAP_NET_RAW, and its files collected into a real ClickHouse
+  (`TestLiveZeekMirror`, `TestZeekCollectDir`, `TestZeekLogs`); the real `zeek -a` on the
+  rendered script; the unit's sandbox and resource settings under systemd 255 (`systemd-run`
+  in a chroot of the package, capturing lo). Not checked: the unit's `ExecStartPre` and sweep
+  steps, and the package's install, on an appliance; throughput.
+- Next: IDS-10's appliance run on the lab (enable, generate traffic, check Threats › Network
+  logs) when the lab is free.
+
 ### 2026-12-24 — SEC-05: secrets and captures encrypted at rest (Claude)
 
 - **ADR-0124.** `agent/internal/keyring`: a 32-byte KEK in `<data_dir>/keys`, sealed to the

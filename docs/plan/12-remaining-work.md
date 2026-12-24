@@ -6,13 +6,13 @@ Later the same day the inconsistencies of §5 were fixed in those files, and the
 here were updated by hand to match (FW-12 and OS-01 done; QA-04 doing; FW-14 and FW-15 back to
 doing until their lab runs; SEC-07 and DPI-06 started). After the merge: CEN-07 and UI-09
 done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; the two-appliance
-lab test is left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
+lab test is left). IDS-10 doing (ADR-0126; built, appliance run left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
 2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Regenerate it
 rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **163 tasks: 71 done, 61 doing, 30 todo, 1 blocked** (LAB-01). Each task
+The task table has **163 tasks: 71 done, 62 doing, 29 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -23,17 +23,17 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 34 | 17 | 6 | 0 | 23 |
 | M2 / 0.5 | 48 | 17 | 29 | 2 | 0 | 31 |
-| **M3 / 0.9 beta (current)** | 25 | 10 | 10 | 5 | 0 | **15** |
+| **M3 / 0.9 beta (current)** | 25 | 10 | 11 | 4 | 0 | **15** |
 | M4 / 1.0 GA | 14 | 0 | 2 | 12 | 0 | 14 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **163** | **71** | **61** | **30** | **1** | **92** |
+| **Total** | **163** | **71** | **62** | **29** | **1** | **92** |
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
 is chaos testing (QA-05; HA itself, DP-09 and AGT-10, is built and needs its lab test), and security and docs
-(DOC-03, OS-09, IDS-10,
+(DOC-03, OS-09,
 DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11), an estimated
 22 sessions.
 
@@ -58,7 +58,7 @@ has not started.
 | CAP-01 | Capture profiles and pre-alert ring in gdpi | doing | L | Lab check of alert-triggered capture with Suricata |
 | CAP-04 | Capture UI | doing | M | Alert → pcap on the lab (with CAP-01) |
 | DPI-06 | Custom app signatures from UI and Central | doing | S | Dataplane CI build and `TestLiveCustomApps` on the dev VPP |
-| IDS-10 | Optional Zeek sensor | todo | M | All |
+| IDS-10 | Optional Zeek sensor | doing | M | The sandboxed unit and the bundled package on an appliance; throughput (lab) |
 | DPI-08 | Gencore TLS/QUIC/DNS/DHCP metadata extractors | todo | L | All (phase 3; not named in the delivery plan) |
 | CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest (phase 3; not named in the plan) |
 

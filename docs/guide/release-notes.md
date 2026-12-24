@@ -4,6 +4,13 @@
 
 ### What is new and fixed
 
+- **Zeek network logs** (Threats › Network logs (Zeek); guide 8.6): an optional Zeek sensor,
+  off by default, that keeps a record of every connection, DNS query, HTTP request, TLS
+  handshake and file in the zones you choose, with Zeek's notices and weirds. Filter the logs by
+  time, address, port and text, and follow one connection across them. The data plane sends
+  Zeek a copy of the traffic; Zeek only watches and never blocks. Records are kept 30 days by
+  default (System › Data retention). Not yet tested on an appliance or for throughput.
+
 - **High availability** (System › High availability; guide 6.5): two appliances as an
   active/passive pair sharing virtual addresses (VRRP), with:
   - interface tracking, so a lost uplink hands the pair over;
