@@ -115,3 +115,76 @@ func TestZeekLogs(t *testing.T) {
 		t.Fatalf("dev-2: %v %+v", err, got)
 	}
 }
+
+// TestZeekCollectDir collects a directory of rotated logs from a real Zeek run
+// (GENCORE_ZEEK_DIR, e.g. Zeek on the dev VPP's gc-zeek; ADR-0126) into ClickHouse: every
+// line of every stored log becomes a row, and every file is consumed. The directory is copied
+// first, so it can be used again.
+func TestZeekCollectDir(t *testing.T) {
+	src := os.Getenv("GENCORE_ZEEK_DIR")
+	if src == "" {
+		t.Skip("GENCORE_ZEEK_DIR not set")
+	}
+	base := strings.TrimRight(chURL(t), "/")
+	applySchema(t, base)
+	sink, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{URL: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := telemetry.New(telemetry.Options{Sink: sink, DeviceID: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	ents, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{}
+	tables := map[string]string{}
+	for _, l := range zeek.Logs {
+		tables[l.Name] = l.Table
+	}
+	for _, e := range ents {
+		if !strings.HasSuffix(e.Name(), ".log") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(src, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if table, ok := tables[strings.SplitN(e.Name(), ".", 2)[0]]; ok {
+			want[table] += strings.Count(string(b), "\n")
+		}
+		if err := os.WriteFile(filepath.Join(dir, e.Name()), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want["zeek_conn"] == 0 {
+		t.Fatalf("no conn log in %s", src)
+	}
+	c := zeek.New(zeek.Options{Dir: dir, Poll: 20 * time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = p.Run(ctx) }()
+	go func() { _ = c.Run(ctx, p) }()
+	deadline := time.Now().Add(20 * time.Second)
+	for table, n := range want {
+		got := 0
+		for ; time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			if _, _ = fmt.Sscan(exec(t, base, "SELECT count() FROM gencore."+table), &got); got >= n {
+				break
+			}
+		}
+		if got != n {
+			t.Fatalf("%s: %d rows, want %d (collector %+v)", table, got, n, c.Status())
+		}
+		t.Logf("%s: %d rows", table, got)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*.log")); len(left) != 0 {
+		t.Fatalf("files left: %v", left)
+	}
+	if st := c.Status(); len(st.Errors) != 0 {
+		t.Fatalf("collector errors: %+v", st.Errors)
+	}
+}
