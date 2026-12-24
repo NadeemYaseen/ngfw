@@ -154,3 +154,24 @@ func TestCounters(t *testing.T) {
 		t.Fatalf("re-enabled baseline = %v", kinds(a))
 	}
 }
+
+// TestInternalLinksIgnored reproduces the chaos test's false alarm (2026-12-24): after a VPP
+// restart the flow-export TAP's host end has a new MAC, and the guard raised mac_changed for
+// 169.254.255.2. Addresses of the internal links are not watched; others still are.
+func TestInternalLinksIgnored(t *testing.T) {
+	f := &fake{now: time.Unix(1000, 0), errs: map[string]uint64{}}
+	g, _ := f.guard(&appconfig.Config{}, nil)
+	g.o.Internal = []netip.Prefix{netip.MustParsePrefix("169.254.255.0/30")}
+	f.ns = []Neighbor{nb("169.254.255.2", "02:fe:c4:45:2f:76"), nb("192.168.1.20", "02:00:00:00:00:20")}
+	g.Poll(context.Background())
+	f.now = f.now.Add(2 * time.Second)
+	f.ns[0].MAC = "02:fe:d6:38:06:c2"
+	if a := g.Poll(context.Background()); len(a) != 0 {
+		t.Fatalf("internal link reported: %+v", a)
+	}
+	f.now = f.now.Add(2 * time.Second)
+	f.ns[1].MAC = "02:00:00:00:00:99"
+	if a := g.Poll(context.Background()); len(a) != 1 || a[0].Kind != KindMACChanged {
+		t.Fatalf("client change = %+v", a)
+	}
+}

@@ -64,8 +64,8 @@ import (
 	"github.com/gencore/ngfw/agent/internal/ipsec"
 	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/l2guard"
-	"github.com/gencore/ngfw/agent/internal/linkwatch"
 	"github.com/gencore/ngfw/agent/internal/learned"
+	"github.com/gencore/ngfw/agent/internal/linkwatch"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/macmap"
 	"github.com/gencore/ngfw/agent/internal/netns"
@@ -2166,6 +2166,7 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		// ARP spoofing, address conflicts and loops (FW-14, ADR-0103).
 		guard := l2guard.Options{
 			Logger: log, Registerer: reg, LeaseMAC: kea.LeaseMAC, Config: running, OnAlert: l2Alert,
+			Internal: []netip.Prefix{vpprender.ExportSrc.Masked()},
 			Neighbors: func(ctx context.Context) ([]l2guard.Neighbor, error) {
 				ns, err := dynamic(ctx)
 				out := make([]l2guard.Neighbor, 0, len(ns))

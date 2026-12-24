@@ -25,6 +25,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -123,6 +124,10 @@ type Options struct {
 	Gateways func() []netip.Addr
 	// Config is the running configuration (thresholds, protected addresses, gateways).
 	Config func() *appconfig.Config
+	// Internal are the appliance's own links between VPP and the host (the flow-export TAP):
+	// their host ends get a new random MAC whenever VPP restarts, which is not spoofing
+	// (QA-05 chaos test, 2026-12-24: every VPP restart raised mac_changed for 169.254.255.2).
+	Internal []netip.Prefix
 	// OnAlert receives every alert (events, syslog, mail); optional.
 	OnAlert func(Alert)
 	// Interval between polls (default 2 s); Hold between repeats of one alert (default 5 min);
@@ -383,6 +388,9 @@ func (g *Guard) neighbors(ns []Neighbor, s settings, now time.Time, emit func(Al
 		mac := hw.String()
 		if mac == "00:00:00:00:00:00" {
 			continue // incomplete entry
+		}
+		if slices.ContainsFunc(g.o.Internal, func(p netip.Prefix) bool { return p.Contains(a) }) {
+			continue
 		}
 		st, had := g.addrs[a]
 		if !had {
