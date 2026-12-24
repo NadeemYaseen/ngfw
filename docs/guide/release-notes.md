@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- **Clients without a DHCP lease are recognised** (Explore › Clients): devices with a static
+  address and IPv6 devices that configure their own address now show their MAC address and
+  zone, learned from the data plane's neighbour tables.
 - **Faster inline IPS on the memif transport**: Suricata now inspects with one packet thread
   per CPU given to it (`dataplane.ips.worker_cpus`), where it used one. Appliances that use
   the memif transport switch over when updated; Suricata restarts once.

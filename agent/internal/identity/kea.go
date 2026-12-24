@@ -75,7 +75,13 @@ type KeaLeases struct {
 	last  time.Time         // last full refresh
 	polls *prometheus.CounterVec
 	count prometheus.Gauge
+	// leased are the active leases' addresses of the latest poll (Leased).
+	leased leaseSet
 }
+
+// Leased reports whether the latest poll saw an active lease for a: the neighbor source leaves
+// such addresses to this one (TEL-05).
+func (k *KeaLeases) Leased(a netip.Addr) bool { return k.leased.has(a.Unmap()) }
 
 // NewKeaLeases creates the source.
 func NewKeaLeases(opts KeaOptions) *KeaLeases {
@@ -221,6 +227,7 @@ func (k *KeaLeases) Poll(ctx context.Context, t *telemetry.Table, device string)
 	}
 	active := 0
 	current := map[string]bool{}
+	addrs := map[netip.Addr]bool{}
 	for _, l := range leases {
 		if l.State != 0 {
 			continue
@@ -234,6 +241,7 @@ func (k *KeaLeases) Poll(ctx context.Context, t *telemetry.Table, device string)
 			continue
 		}
 		active++
+		addrs[a.Unmap()] = true
 		ip := a.String()
 		current[ip] = true
 		until := time.Unix(l.CLTT+l.ValidLft, 0).UTC()
@@ -254,6 +262,7 @@ func (k *KeaLeases) Poll(ctx context.Context, t *telemetry.Table, device string)
 			delete(k.seen, ip) // released/expired: the row ages out through valid_until
 		}
 	}
+	k.leased.set(addrs)
 	k.count.Set(float64(active))
 	return nil
 }

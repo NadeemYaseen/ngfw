@@ -319,6 +319,10 @@ the rest need the lab appliance after the re-soak.
     config): two queues, IPv4 and IPv6 drops enforced and logged, both queues used,
     fail-closed and reconnection. `TestLiveIPSMemifUpgrade`.
   - Open: lab throughput per thread count (PERF-04).
+- **TEL-05 ARP/ND identity source:** clients that no DHCP lease names (static addresses, IPv6
+  SLAAC) get `client_identity` rows from VPP's neighbor table (`user_source` arp/nd, zone,
+  VLAN, 15 min validity, refreshed while present); leased addresses stay with the Kea source,
+  whose rows carry the host name. Unit test `TestNeighborsPoll`.
 - **Next:** DPI-09 lab check with real sites; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

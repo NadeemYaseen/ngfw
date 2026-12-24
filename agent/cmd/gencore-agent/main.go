@@ -1808,10 +1808,35 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 			}
 			return ""
 		}})
-	sources = append(sources, identity.NewKeaLeases(identity.KeaOptions{
+	kea := identity.NewKeaLeases(identity.KeaOptions{
 		Logger: log, Registerer: reg,
 		Subnets: func() map[int]identity.Subnet { c, _ := store.Running(); return identity.SubnetsFromConfig(c) },
-	}))
+	})
+	sources = append(sources, kea)
+	if dp != nil {
+		// Clients that only the ARP and ND tables know: static addresses, IPv6 SLAAC (TEL-05).
+		sources = append(sources, identity.NewNeighbors(identity.NeighborOptions{
+			Logger: log, Registerer: reg, Leased: kea.Leased,
+			Config: func() *appconfig.Config { c, _ := store.Running(); return c },
+			Neighbors: func(ctx context.Context) ([]identity.Neighbor, error) {
+				g := dp.current.Load()
+				if g == nil {
+					return nil, errors.New("data plane not connected")
+				}
+				ns, err := g.Neighbors(ctx)
+				if err != nil {
+					return nil, err
+				}
+				out := make([]identity.Neighbor, 0, len(ns))
+				for _, n := range ns {
+					if !n.Static {
+						out = append(out, identity.Neighbor{Interface: n.Interface, Addr: n.Addr, MAC: n.MAC})
+					}
+				}
+				return out, nil
+			},
+		}))
+	}
 	if cfg.Telemetry.EVESocket != "" {
 		sources = append(sources, eve.New(eve.Options{Socket: cfg.Telemetry.EVESocket, Logger: log, Registerer: reg, AlertPolicy: alerts, EventPolicy: alerts,
 			AlertDir: alertSpoolDir(cfg),
