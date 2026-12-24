@@ -20,6 +20,8 @@ import { endpoint, formatDateTimeMs, protoName, useFilters, WindowSelect } from 
 import { BlockedClients } from './Blocking'
 import { LiveClientsView } from './LiveClients'
 import { NATLog } from './NATLog'
+import { Flows } from './Flows'
+import { SavedViews } from './SavedViews'
 
 const VERDICTS = [
   { value: '', label: t('clients.anyVerdict') },
@@ -27,6 +29,9 @@ const VERDICTS = [
   { value: 'deny', label: 'deny' },
   { value: 'reject', label: 'reject' },
 ]
+
+/** The filters of the Sessions view, also what a saved view stores. */
+const SESSION_FILTERS = ['window', 'ip', 'port', 'app', 'zone', 'verdict', 'user', 'q']
 
 /** How a session ended (ADR-0101). */
 const END_REASONS = ['fin', 'rst', 'policy', 'idle', 'timeout']
@@ -79,6 +84,16 @@ export function Clients() {
           {t('clients.sessions')}
         </a>
         <a
+          href="?view=flows"
+          className={view === 'flows' ? 'is-active' : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            f.set({ view: 'flows' })
+          }}
+        >
+          {t('flows.tab')}
+        </a>
+        <a
           href="?view=blocked"
           className={view === 'blocked' ? 'is-active' : undefined}
           onClick={(e) => {
@@ -105,6 +120,8 @@ export function Clients() {
         <BlockedClients />
       ) : view === 'sessions' ? (
         <Sessions filters={f} />
+      ) : view === 'flows' ? (
+        <Flows filters={f} />
       ) : view === 'nat' ? (
         <NATLog filters={f} />
       ) : view === 'users' ? (
@@ -230,10 +247,7 @@ function ClientList({ filters: f }: { filters: Filters }) {
 
 function Sessions({ filters: f }: { filters: Filters }) {
   const [before, setBefore] = useState<number | undefined>()
-  const query = {
-    ...f.query(['window', 'ip', 'port', 'app', 'zone', 'verdict', 'user', 'q']),
-    before,
-  }
+  const query = { ...f.query(SESSION_FILTERS), before }
   const q = useQuery({
     queryKey: ['analytics', 'sessions', query],
     queryFn: () => analytics.sessions(query),
@@ -334,6 +348,21 @@ function Sessions({ filters: f }: { filters: Filters }) {
       accessor: (s) => s.rule_name,
       cell: (s) => s.rule_name || '—',
     },
+    {
+      id: 'records',
+      header: '',
+      accessor: (s) => s.session_id,
+      cell: (s) => (
+        <Link
+          to={`/clients?view=flows&ip=${encodeURIComponent(s.src)}&port=${s.src_port}&window=${
+            ['30d', '365d', 'all'].includes(f.get('window')) ? '7d' : f.get('window') || '24h'
+          }`}
+          aria-label={t('flows.ofSession', { flow: endpoint(s.src, s.src_port) })}
+        >
+          {t('flows.records')}
+        </Link>
+      ),
+    },
   ]
   return (
     <>
@@ -383,6 +412,15 @@ function Sessions({ filters: f }: { filters: Filters }) {
             placeholder={t('clients.sessionSearchHint')}
           />
         </div>
+        <SavedViews
+          view="sessions"
+          current={
+            Object.fromEntries(
+              SESSION_FILTERS.map((k) => [k, f.get(k)]).filter(([, v]) => v),
+            ) as Record<string, string>
+          }
+          apply={(p) => reset(Object.fromEntries(SESSION_FILTERS.map((k) => [k, p[k] ?? ''])))}
+        />
       </Card>
       {q.isError && (
         <Alert tone="info" title={t('dashboard.unavailableTitle')}>

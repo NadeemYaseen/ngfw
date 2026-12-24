@@ -9,6 +9,7 @@ import type {
   AnalyticsClientDetail,
   AnalyticsDashboard,
   AnalyticsSession,
+  AnalyticsFlow,
   AnalyticsUser,
   AnalyticsUserDetail,
   AuditPage,
@@ -218,6 +219,8 @@ export type ExplorerQuery = Record<string, string | number | undefined>
 export const analytics = {
   dashboard: (window: string) =>
     api<AnalyticsDashboard>(`${base}/analytics/dashboard`, { query: { window } }),
+  flows: (q: ExplorerQuery) =>
+    api<{ flows: AnalyticsFlow[]; next_before?: number }>(`${base}/analytics/flows`, { query: q }),
   sessions: (q: ExplorerQuery) =>
     api<{ sessions: AnalyticsSession[]; next_before?: number }>(`${base}/analytics/sessions`, {
       query: q,

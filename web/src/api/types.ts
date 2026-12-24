@@ -489,6 +489,41 @@ export interface AnalyticsUser {
   last_seen: number
 }
 
+/** GET /analytics/flows: one flow record, one direction over one export interval (UI-06). */
+export interface AnalyticsFlow {
+  ts: number
+  flow_start: number
+  flow_end: number
+  session_id: string
+  direction: 'fwd' | 'rev'
+  in_if: string
+  out_if: string
+  in_zone: string
+  out_zone: string
+  proto: number
+  src: string
+  src_port: number
+  dst: string
+  dst_port: number
+  nat_src: string
+  nat_src_port: number
+  tcp_flags: number
+  packets: number
+  bytes: number
+  rule_id: string
+  rule_name: string
+  verdict: string
+  app: string
+  app_category: string
+  sni: string
+  ja4: string
+  dpi_risks: string[]
+  src_country: string
+  dst_country: string
+  client_user: string
+  exporter: string
+}
+
 /** GET /analytics/users/{user}: one user's traffic over all their addresses (TEL-07). */
 export interface AnalyticsUserDetail {
   user: string

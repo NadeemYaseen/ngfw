@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- **Flow records and saved views** (Explore › Clients): the raw records behind each session,
+  with interfaces and TCP flags, searchable by server name or JA4; save filter sets as named
+  views.
 - **TLS client fingerprints**: connections and sessions carry the client's JA4 fingerprint, and
   a client's page lists them, for matching against threat intelligence.
 - **How each connection ended** (Explore › Clients › Sessions): closed, reset, blocked by

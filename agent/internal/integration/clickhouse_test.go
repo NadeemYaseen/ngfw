@@ -258,4 +258,15 @@ func TestClientDetailQueries(t *testing.T) {
 	if _, err := ac.ClientDetail(ctx, "not-an-ip", "1h"); err == nil {
 		t.Fatal("bad ip accepted")
 	}
+	// The raw records (UI-06): both directions of the client's flow, JA4 searchable.
+	fl, err := ac.Flows(ctx, analytics.Filter{IP: "10.0.0.5", Window: "1h"}, 0)
+	if err != nil || len(fl) != 2 || fl[0].Src == "" || fl[0].Risks == nil {
+		t.Fatalf("flows = %+v %v", fl, err)
+	}
+	if fl, _ = ac.Flows(ctx, analytics.Filter{IP: "10.0.0.5", Text: "t13d1516", Window: "1h"}, 0); len(fl) != 1 || fl[0].Direction != "fwd" || fl[0].DstCountry != "US" {
+		t.Fatalf("flows by JA4 = %+v", fl)
+	}
+	if fl, _ = ac.Flows(ctx, analytics.Filter{Window: "1h"}, 12345); len(fl) != 0 {
+		t.Fatalf("flows of another session = %+v", fl)
+	}
 }

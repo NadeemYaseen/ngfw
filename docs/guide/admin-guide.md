@@ -1643,6 +1643,17 @@ Filters:
 | Verdict | deny |
 | Search | a server name, host name or user: `teams.microsoft.com` |
 
+**Records** on a session opens **Clients › Flow records**, the raw records the session was
+built from: each direction of the connection per export interval, with:
+- the interfaces, the TCP flags seen (S SYN, A ACK, F FIN, R RST, P PSH, U URG);
+- packets and bytes, the verdict and rule;
+- the application, server name and JA4.
+
+Search there by server name or JA4. Records are kept 30 days.
+
+**Saved views**: in Sessions and Flow records, **Save view** keeps the current filters under a
+name. Pick it from **Saved views** to apply it again. Saved views are kept in this browser.
+
 Typical questions it answers:
 
 - **"What did this PC do today?"** Window = 24 hours, Address = the PC; the list is newest

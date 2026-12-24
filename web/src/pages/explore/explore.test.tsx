@@ -433,6 +433,87 @@ describe('Explorers', () => {
   })
 })
 
+describe('Flow records', () => {
+  afterEach(() => localStorage.clear())
+
+  it("opens a session's records, shows flags and JA4, and saves a view", async () => {
+    const flow = {
+      ts: 1763290820000,
+      flow_start: 1763290800000,
+      flow_end: 1763290820000,
+      session_id: '72057594037927945',
+      direction: 'fwd',
+      in_if: 'eth1',
+      out_if: 'wan0',
+      in_zone: 'lan',
+      out_zone: 'wan',
+      proto: 6,
+      src: '10.20.10.5',
+      src_port: 51000,
+      dst: '142.250.1.1',
+      dst_port: 443,
+      nat_src: '',
+      nat_src_port: 0,
+      tcp_flags: 0x1b,
+      packets: 10,
+      bytes: 2000,
+      rule_id: 'r-1',
+      rule_name: 'lan to internet',
+      verdict: 'allow',
+      app: 'TLS.YouTube',
+      app_category: 'Media',
+      sni: 'www.youtube.com',
+      ja4: 't13d1516h2_8daaf6152771_02713d6af862',
+      dpi_risks: [],
+      src_country: '',
+      dst_country: 'US',
+      client_user: '',
+      exporter: 'vpp',
+    }
+    const { calls } = mockApi({
+      ...base,
+      'GET /api/v1/analytics/sessions': () => json({ sessions: [session] }),
+      'GET /api/v1/analytics/flows': () =>
+        json({ flows: [flow, { ...flow, direction: 'rev', ts: 1 }] }),
+    })
+    const user = userEvent.setup()
+    renderAt('/clients?view=sessions')
+    const sessions = await screen.findByRole('table', { name: 'Sessions' })
+    await user.click(
+      await within(sessions).findByRole('link', { name: 'Flow records of 10.20.10.5:51000' }),
+    )
+    const table = await screen.findByRole('table', { name: 'Flow records' })
+    expect(await within(table).findAllByText('SAFP')).toHaveLength(2)
+    expect(within(table).getAllByText(flow.ja4)).toHaveLength(2)
+    expect(within(table).getByText('to client')).toBeInTheDocument()
+    let last = calls.filter((c) => c.path === '/api/v1/analytics/flows').at(-1)
+    expect(last?.query.get('ip')).toBe('10.20.10.5')
+    expect(last?.query.get('port')).toBe('51000')
+    // Save these filters, clear them, and apply the saved view again.
+    await user.type(screen.getByLabelText('Save these filters as'), 'laptop 51000')
+    await user.click(screen.getByRole('button', { name: 'Save view' }))
+    expect(JSON.parse(localStorage.getItem('gc.savedViews.flows') ?? '[]')[0].params.ip).toBe(
+      '10.20.10.5',
+    )
+    await user.clear(screen.getByLabelText('Address'))
+    await user.clear(screen.getByLabelText('Port'))
+    await waitFor(() =>
+      expect(
+        calls
+          .filter((c) => c.path === '/api/v1/analytics/flows')
+          .at(-1)
+          ?.query.get('ip'),
+      ).toBeNull(),
+    )
+    await user.selectOptions(screen.getByLabelText('Saved views'), 'laptop 51000')
+    await waitFor(() => {
+      last = calls.filter((c) => c.path === '/api/v1/analytics/flows').at(-1)
+      expect(last?.query.get('ip')).toBe('10.20.10.5')
+      expect(last?.query.get('port')).toBe('51000')
+    })
+  })
+})
+
 describe('NAT log', () => {
   it('finds the inside client of a public address and port at a time', async () => {
     const { calls } = mockApi({

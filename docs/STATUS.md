@@ -339,6 +339,9 @@ the rest need the lab appliance after the re-soak.
   (IE 7); flows, sessions and the client page carry it; verified live with an OpenSSL TLS 1.3
   handshake. JA3 (unstable since Chromium's extension shuffling) and the other JA4+ methods
   (FoxIO licence) are not used.
+- **UI-06 flow explorer and saved views:** `GET /api/v1/analytics/flows` (session/JA4 filters,
+  rule names), Clients › Flow records, Records link per session, saved views in Sessions and
+  Flow records. Verified against real ClickHouse.
 - **Next:** DPI-09 lab check with real sites; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

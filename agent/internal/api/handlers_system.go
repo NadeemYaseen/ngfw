@@ -128,6 +128,12 @@ type SessionPage struct {
 	NextBefore int64               `json:"next_before,omitempty"`
 }
 
+// FlowPage is a page of flow records, newest first (UI-06).
+type FlowPage struct {
+	Flows      []analytics.FlowRecord `json:"flows"`
+	NextBefore int64                  `json:"next_before,omitempty"`
+}
+
 // NATLogPage is the NAT translations active in the requested range, newest first (ADR-0039).
 type NATLogPage struct {
 	Translations []analytics.NATTranslation `json:"translations"`
@@ -213,6 +219,39 @@ func (s *Server) handleSessionsExplorer(_ http.ResponseWriter, r *http.Request, 
 		page := SessionPage{Sessions: rows}
 		if n := len(rows); n > 0 && n == limitOr(f.Limit) {
 			page.NextBefore = rows[n-1].Start
+		}
+		return page, nil
+	})
+}
+
+// handleFlowsExplorer lists raw flow records (UI-06), optionally one session's, with the rule
+// names of the running policy.
+func (s *Server) handleFlowsExplorer(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		var session uint64
+		if v := r.URL.Query().Get("session"); v != "" {
+			n, err := strconv.ParseUint(v, 10, 64)
+			if err != nil {
+				return nil, errf(http.StatusBadRequest, "request.bad_query", "session must be a session id")
+			}
+			session = n
+		}
+		rows, err := s.opts.Analytics.Flows(r.Context(), f, session)
+		if err != nil {
+			return nil, err
+		}
+		names := map[string]string{}
+		if cfg, _ := s.opts.Store.Running(); cfg != nil && cfg.Policy != nil {
+			for _, ru := range cfg.Policy.Rules {
+				names[ru.ID] = ru.Name
+			}
+		}
+		for i := range rows {
+			rows[i].RuleName = names[rows[i].RuleID]
+		}
+		page := FlowPage{Flows: rows}
+		if n := len(rows); n > 0 && n == limitOr(f.Limit) {
+			page.NextBefore = rows[n-1].TS
 		}
 		return page, nil
 	})

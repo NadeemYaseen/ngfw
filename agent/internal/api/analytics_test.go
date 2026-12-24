@@ -10,10 +10,11 @@ import (
 )
 
 type fakeAnalytics struct {
-	err    error
-	window string
-	filter analytics.Filter
-	nat    analytics.NATFilter
+	err     error
+	window  string
+	filter  analytics.Filter
+	nat     analytics.NATFilter
+	session uint64
 }
 
 func (f *fakeAnalytics) Applications(_ context.Context, window string) (*analytics.Applications, error) {
@@ -54,6 +55,12 @@ func (f *fakeAnalytics) Clients(_ context.Context, fl analytics.Filter) ([]analy
 func (f *fakeAnalytics) Users(_ context.Context, fl analytics.Filter) ([]analytics.UserStat, error) {
 	f.filter = fl
 	return []analytics.UserStat{{User: "alice", Bytes: 5, Addresses: []string{"10.0.0.1"}}}, f.err
+}
+
+func (f *fakeAnalytics) Flows(_ context.Context, fl analytics.Filter, session uint64) ([]analytics.FlowRecord, error) {
+	f.filter = fl
+	f.session = session
+	return []analytics.FlowRecord{{TS: 5, SessionID: session, RuleID: "r-1", Risks: []string{}}}, f.err
 }
 
 func (f *fakeAnalytics) UserDetail(_ context.Context, user, window string) (*analytics.UserDetail, error) {
@@ -155,6 +162,20 @@ func TestClientDetailEndpoint(t *testing.T) {
 	}
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/clients/bad", nil, 400); errCode(t, body) != "request.bad_query" {
 		t.Fatalf("bad ip: %s", body)
+	}
+}
+
+func TestFlowsEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	fa := &fakeAnalytics{}
+	env.srv.opts.Analytics = fa
+	p := decode[FlowPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/flows?session=72057594037927945&app=TLS.YouTube&limit=1", nil, 200))
+	if len(p.Flows) != 1 || fa.session != 72057594037927945 || fa.filter.App != "TLS.YouTube" || p.NextBefore != 5 {
+		t.Fatalf("page = %+v, session %d, filter %+v", p, fa.session, fa.filter)
+	}
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/flows?session=x", nil, 400); errCode(t, body) != "request.bad_query" {
+		t.Fatalf("bad session: %s", body)
 	}
 }
 
