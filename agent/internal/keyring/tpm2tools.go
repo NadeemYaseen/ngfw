@@ -20,6 +20,7 @@ import (
 type TPM2Tools struct {
 	Device string // default /dev/tpmrm0
 	// TCTI overrides the device (for example "swtpm:port=2321" for a software TPM in tests).
+	// Such a connection has no resource manager: transient objects are flushed after each tool.
 	TCTI    string
 	Timeout time.Duration
 	// Run executes a tool; nil runs it with exec (tests replace it).
@@ -70,7 +71,13 @@ func (t *TPM2Tools) run(ctx context.Context, stdin []byte, name string, args ...
 	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	if t.TCTI != "" {
+		flush := exec.CommandContext(ctx, "tpm2_flushcontext", "-t")
+		flush.Env = cmd.Env
+		_ = flush.Run()
+	}
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(errb.String()))
 	}
 	return out.Bytes(), nil
