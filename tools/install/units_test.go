@@ -1,0 +1,93 @@
+package install_test
+
+import (
+	"bufio"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// unitKeys returns the [Service] keys of a unit file (every value of a repeated key).
+func unitKeys(t *testing.T, path string) map[string][]string {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	keys := map[string][]string{}
+	section := ""
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		l := strings.TrimSpace(sc.Text())
+		switch {
+		case l == "" || strings.HasPrefix(l, "#"):
+		case strings.HasPrefix(l, "["):
+			section = l
+		case section == "[Service]":
+			if k, v, ok := strings.Cut(l, "="); ok {
+				keys[k] = append(keys[k], v)
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return keys
+}
+
+// TestDynamicUserUnits checks the units that run as a systemd dynamic user against what the
+// installer sets up (found on the lab appliance, 2026-12-24: gencore-portal.service never
+// started):
+//   - the user's name (User=, else the unit's name) must not be a group static-setup.sh
+//     creates: systemd then refuses the dynamic user ("User or group with specified name
+//     already exists", status 217/USER);
+//   - such a process cannot read under /etc/gencore (0750 root, install.sh), so a file there
+//     must come in by LoadCredential=.
+func TestDynamicUserUnits(t *testing.T) {
+	setup, err := os.ReadFile("static-setup.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := map[string]bool{}
+	for _, m := range regexp.MustCompile(`groupadd(?:\s+--?[a-z-]+)*\s+([a-z][a-z0-9_-]*)`).FindAllStringSubmatch(string(setup), -1) {
+		groups[m[1]] = true
+	}
+	if !groups["gencore-portal"] {
+		t.Fatalf("static-setup.sh no longer creates group gencore-portal (found %v): update the test", groups)
+	}
+	units, err := filepath.Glob("units/*.service")
+	if err != nil || len(units) == 0 {
+		t.Fatalf("no units: %v", err)
+	}
+	checked := 0
+	for _, u := range units {
+		k := unitKeys(t, u)
+		if len(k["DynamicUser"]) == 0 || k["DynamicUser"][0] != "yes" {
+			continue
+		}
+		checked++
+		user := strings.TrimSuffix(filepath.Base(u), ".service")
+		if v := k["User"]; len(v) > 0 {
+			user = v[len(v)-1]
+		}
+		if groups[user] {
+			t.Errorf("%s: dynamic user %q is also a static group of static-setup.sh: systemd refuses to start it", u, user)
+		}
+		for _, cmd := range append(k["ExecStart"], k["ExecStartPre"]...) {
+			if strings.Contains(cmd, "/etc/gencore/") {
+				t.Errorf("%s: %q reads under /etc/gencore (0750 root), which a dynamic user cannot: use LoadCredential=", u, cmd)
+			}
+		}
+		for _, c := range k["LoadCredential"] {
+			if _, src, ok := strings.Cut(c, ":"); !ok || !strings.HasPrefix(src, "/") {
+				t.Errorf("%s: LoadCredential=%s has no absolute source path", u, c)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no unit with DynamicUser=yes: update the test")
+	}
+}
