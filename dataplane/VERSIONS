@@ -14,5 +14,12 @@ SURICATA_REPO=https://github.com/OISF/suricata
 # key B36FDAF2607E10E8FFA89E5E2BA9C98CCDF1E93A on 2026-11-26, then pinned by checksum.
 SURICATA_TARBALL=https://www.openinfosecfoundation.org/download/suricata-8.0.8.tar.gz
 SURICATA_SHA256=bb56bbaeb4da81b4c90e61148f93b789ea924412207388bc9cba0a7ac6a24a8f
+# Zeek (IDS-10, ADR-0126): upstream's binary package from the openSUSE Build Service (Debian 13
+# has none), the 9.0 LTS line. engines/zeek/fetch.sh checks these and the licence texts of the tag.
+ZEEK_VERSION=9.0.2
+ZEEK_DEB=https://download.opensuse.org/repositories/security:/zeek/Debian_13/amd64/zeek-9.0-core_9.0.2-0_amd64.deb
+ZEEK_DEB_SHA256=7836dd06fc5c6c7cc4441c9b667fc99c24db62a709bb3669d627716374e54d19
+ZEEK_COPYING_SHA256=1f984adb6b5cd93d5035c2a87c2df5f38922649fbea90c7bd79ff321d17333aa
+ZEEK_COPYING_3RDPARTY_SHA256=b815419a9ec7c307d49983dc5cead5e411ace082a638a2d7bbd4d3deb1ac8a4a
 GOVPP_VERSION=v0.13.0
 GOFLOW2_VERSION=v2.2.7
