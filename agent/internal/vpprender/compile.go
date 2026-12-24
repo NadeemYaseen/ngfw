@@ -286,6 +286,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	}
 	probs = append(probs, compileQoS(cfg, st, logins, subscribers)...)
 	compileCapture(cfg, st)
+	compileCustomApps(cfg, st)
 	probs = append(probs, compileURLDB(st, o.URLDB)...)
 	compileBypass(cfg, st)
 	probs = append(probs, compileShapers(cfg, st)...)

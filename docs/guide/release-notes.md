@@ -14,6 +14,11 @@
   BitTorrent, or the server network draws critical IDS alerts. The rule is built from a form:
   measure, filters, time window and threshold, per appliance, per client or fleet-wide.
 
+- **Custom applications** (Policy › Objects › Custom applications; guide 7.2): define
+  applications the appliance does not recognise by host name, server network or port, and use
+  them in rules like any application. Not yet verified on a running data plane: it needs the
+  next data-plane build (gdpi 0.14.0).
+
 - **Central sign-in hardening** (Central › Sign-in providers): Central's SAML key can be
   replaced in three steps without breaking sign-in, and administrators can admit only security
   keys that prove their model against the FIDO Alliance's metadata (optionally only listed

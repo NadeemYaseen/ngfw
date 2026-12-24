@@ -1122,6 +1122,21 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
 - **Applications**: groups of applications recognised in the traffic, by name (YouTube, NetFlix,
   TLS.Github) or by category (Streaming, SocialNetwork), and of **web categories**: kinds of
   sites, such as gambling, adult or social networks.
+- **Custom applications**: your own applications, for services the appliance does not recognise
+  by itself (an in-house system, a regional service). On the **Custom applications** tab,
+  **Add custom application** with a name (a letter, then letters, digits, `_` or `-`) and what
+  identifies its traffic:
+  - **host names**, matched against the name a TLS or QUIC connection asks for, the HTTP host
+    and DNS names; `example.com` also matches `www.example.com`;
+  - **server networks**, such as `203.0.113.0/24`;
+  - **server ports**, such as `tcp:8443` or `udp:5000-5010` (at most 5 per protocol).
+
+  A custom application blocks nothing by itself: name it in an application group, like any
+  application, and use the group in a rule. The name must not be one the appliance already
+  recognises; the commit then fails and says so. A change takes effect at the commit without
+  interrupting traffic; connections that were still being recognised at that moment keep the
+  best guess so far. Templates in Gencore Central carry custom applications to every appliance
+  of a group.
 - **Web categories**: block or allow sites by category (59 categories: gambling, adult, social
   networks, VPN services, malware and others). To block gambling sites:
   1. On the **Applications** tab, add an application group (for example `betting`) and tick

@@ -1395,6 +1395,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			return
 		}
 		g.Netns = cfg.Dataplane.Netns
+		g.CustomAppsPath = filepath.Join(cfg.DataDir, "dpi", "custom-protocols.txt")
 		current.Store(g)
 		go func() { <-ctx.Done(); current.CompareAndSwap(g, nil) }()
 		if ops, err := r.Resync(ctx); err != nil {

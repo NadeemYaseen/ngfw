@@ -1,7 +1,10 @@
 # Pinned upstream versions for the Gencore data plane build. Change only via PR + DP-10 regression run.
 VPP_TAG=v26.10
 VPP_REPO=https://github.com/FDio/vpp
-# DPDK is vendored by the VPP build (external/ in the VPP tree) — version comes from VPP_TAG (26.x → DPDK 25.11).
+# DPDK is vendored by the VPP build (external/ in the VPP tree) — version comes from VPP_TAG (v26.10 → DPDK 26.07, build/external/packages/dpdk.mk).
+# DPDK_VERSION is informational, for CVE monitoring (tools/cvewatch, SEC-07); the build does not
+# read it. Check it against VPP's build/external/packages/dpdk.mk at each VPP upgrade (DP-10).
+DPDK_VERSION=26.07
 # nDPI: 5.0 only (ADR-0031): 6.x makes the TLS/QUIC/DNS/DHCP dissectors dual-licensed (commercial for for-profit use)
 NDPI_TAG=5.0
 NDPI_REPO=https://github.com/ntop/nDPI

@@ -406,6 +406,13 @@ typedef struct
 
   /* URL categories (ADR-0089): swapped on the main thread under the barrier. */
   gdpi_url_db_t *url_db;
+  /* Custom application signatures (ADR-0120): the nDPI protocols file every thread's module was
+   * built with (C string, empty or 0 none), the agent's id for it and its application count;
+   * n_builtin is nDPI's own protocol count, so custom ids are n_builtin and up. */
+  u8 *custom_path;
+  u64 custom_id;
+  u32 custom_n;
+  u32 n_builtin;
   vlib_main_t *vlib_main;
   vnet_main_t *vnet_main;
   u16 msg_id_base;
@@ -560,6 +567,13 @@ void gdpi_addr_block (gdpi_main_t *gm, const gdpi_addr_t *addr, int is_add);
 
 int gdpi_point_set (gdpi_ips_t **v, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
 		    clib_error_t **err);
+
+/* custom.c (ADR-0120). */
+clib_error_t *gdpi_custom_module (gdpi_main_t *gm, struct ndpi_detection_module_struct **out);
+void gdpi_app_counters_update (gdpi_main_t *gm, struct ndpi_detection_module_struct *nd);
+int gdpi_custom_protocols_load (gdpi_main_t *gm, const char *path, u64 id, u32 n, clib_error_t **err);
+void gdpi_flow_settle (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f);
+void gdpi_app_names_resolve (gdpi_main_t *gm);
 
 /* urlcat.c (ADR-0089). */
 u64 gdpi_url_lookup (gdpi_main_t *gm, const char *host);

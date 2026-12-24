@@ -2123,32 +2123,99 @@ func (v *validator) security() {
 			}
 		}
 	}
-	seen = map[string]int{}
-	for i, a := range v.c.Security.DPI.CustomApps {
+	v.customApps()
+}
+
+// customApps checks the custom application signatures (ADR-0120). Whether a name collides with
+// one of nDPI's applications only gdpi can tell; the commit fails there.
+func (v *validator) customApps() {
+	apps := v.c.Security.DPI.CustomApps
+	base := ptr("security", "dpi", "custom_apps")
+	if len(apps) > MaxCustomApps {
+		v.err(base, "dpi.custom_too_many", "at most %d custom applications, not %d", MaxCustomApps, len(apps))
+	}
+	seen := map[string]int{}
+	for i, a := range apps {
 		ap := ptr("security", "dpi", "custom_apps", i)
-		if j, dup := seen[a.Name]; dup {
-			v.err(ap+"/name", "sec.duplicate", "custom app %q already defined at index %d", a.Name, j)
+		if !customAppNameRe.MatchString(a.Name) {
+			v.err(ap+"/name", "dpi.custom_name", "custom application name %q: a letter, then letters, digits, _ or -, at most 48", a.Name)
 		}
-		seen[a.Name] = i
+		if j, dup := seen[strings.ToLower(a.Name)]; dup {
+			v.err(ap+"/name", "sec.duplicate", "custom application %q already defined at index %d", a.Name, j)
+		} else {
+			seen[strings.ToLower(a.Name)] = i
+		}
+		if len(a.Description) > 200 {
+			v.err(ap+"/description", "dpi.custom_description", "description longer than 200 characters")
+		}
 		if len(a.Hosts)+len(a.Prefixes)+len(a.Ports) == 0 {
-			v.err(ap, "sec.app_empty", "custom app %q has no hosts, prefixes or ports", a.Name)
+			v.err(ap, "sec.app_empty", "custom application %q has no hosts, prefixes or ports", a.Name)
 		}
-		for k, p := range a.Prefixes {
-			if _, err := netip.ParsePrefix(p); err != nil {
-				v.err(ap+ptr("prefixes", k), "sec.app_prefix", "%q is not a CIDR prefix", p)
+		if len(a.Hosts) > MaxCustomAppHosts {
+			v.err(ap+"/hosts", "dpi.custom_hosts", "at most %d host names", MaxCustomAppHosts)
+		}
+		for k, h := range a.Hosts {
+			if !customHostRe.MatchString(h) || len(h) > 253 {
+				v.err(ap+ptr("hosts", k), "dpi.custom_host", "%q is not a host name (lower-case letters, digits, - and ., no wildcard: example.com matches its subdomains)", h)
 			}
 		}
+		if len(a.Prefixes) > MaxCustomAppPrefixes {
+			v.err(ap+"/prefixes", "dpi.custom_prefixes", "at most %d prefixes", MaxCustomAppPrefixes)
+		}
+		for k, p := range a.Prefixes {
+			if pf, err := netip.ParsePrefix(p); err != nil || pf.Masked() != pf {
+				v.err(ap+ptr("prefixes", k), "sec.app_prefix", "%q is not a network in CIDR form (host bits zero)", p)
+			}
+		}
+		count := map[string]int{}
 		for k, p := range a.Ports {
 			proto, spec, ok := strings.Cut(p, ":")
 			if !ok || (proto != "tcp" && proto != "udp") {
-				v.err(ap+ptr("ports", k), "sec.app_port", "%q must be tcp:<ports> or udp:<ports>", p)
+				v.err(ap+ptr("ports", k), "sec.app_port", "%q must be tcp:<port>, udp:<port> or a range such as tcp:8000-8100", p)
 				continue
 			}
-			if _, err := policy.ParsePorts(spec); err != nil {
-				v.err(ap+ptr("ports", k), "sec.app_port", "%q: %v", p, err)
+			if _, _, ok := parseCustomPort(spec); !ok {
+				v.err(ap+ptr("ports", k), "sec.app_port", "%q: one port or one range low-high (1-65535)", p)
+				continue
+			}
+			if count[proto]++; count[proto] == MaxCustomAppPorts+1 {
+				v.err(ap+ptr("ports", k), "dpi.custom_ports", "at most %d %s ports or ranges per application (nDPI's limit)", MaxCustomAppPorts, proto)
 			}
 		}
 	}
+	if len(apps) > 0 && v.c.Security.DPI.Disabled {
+		v.warn(base, "dpi.custom_unused", "DPI is disabled: custom applications are not used")
+	}
+}
+
+var (
+	customAppNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,47}$`)
+	customHostRe    = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+)
+
+// parseCustomPort reads "443" or "8000-8100".
+func parseCustomPort(s string) (lo, hi uint16, ok bool) {
+	a, b, isRange := strings.Cut(s, "-")
+	l, err1 := strconv.ParseUint(a, 10, 16)
+	h := l
+	var err2 error
+	if isRange {
+		h, err2 = strconv.ParseUint(b, 10, 16)
+	}
+	if err1 != nil || err2 != nil || l == 0 || h < l {
+		return 0, 0, false
+	}
+	return uint16(l), uint16(h), true
+}
+
+// ParseCustomAppPort reads a custom application port ("tcp:443", "udp:5000-5010", ADR-0120).
+func ParseCustomAppPort(p string) (proto string, lo, hi uint16, ok bool) {
+	proto, spec, found := strings.Cut(p, ":")
+	if !found || (proto != "tcp" && proto != "udp") {
+		return "", 0, 0, false
+	}
+	lo, hi, ok = parseCustomPort(spec)
+	return proto, lo, hi, ok
 }
 
 func (v *validator) ha() {

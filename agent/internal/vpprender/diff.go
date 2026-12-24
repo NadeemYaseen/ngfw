@@ -77,6 +77,7 @@ const (
 	OpSetShaper         OpKind = "set-shaper"
 	OpCaptureOn         OpKind = "capture-enable"
 	OpLoadURLDB         OpKind = "load-url-db"
+	OpLoadCustomApps    OpKind = "load-custom-apps"
 	OpSetIPSBypass      OpKind = "set-ips-bypass"
 	OpSetCaptureProfile OpKind = "set-capture-profile"
 	OpDelCaptureProfile OpKind = "del-capture-profile"
@@ -165,9 +166,10 @@ type Op struct {
 	// Capture holds the sizes of OpCaptureOn (with On); CaptureIndex and CaptureProfile the
 	// profile of OpSetCaptureProfile and OpDelCaptureProfile (ADR-0060).
 	Capture        Capture
-	URLDB          URLDB     // OpLoadURLDB: Path "" unloads (ADR-0089)
-	Profile        uint8     // OpSetIPSBypass: the IPS profile index (ADR-0090)
-	Bypass         IPSBypass // OpSetIPSBypass: zero clears
+	URLDB          URLDB      // OpLoadURLDB: Path "" unloads (ADR-0089)
+	CustomApps     CustomApps // OpLoadCustomApps: ID 0 unloads (ADR-0120)
+	Profile        uint8      // OpSetIPSBypass: the IPS profile index (ADR-0090)
+	Bypass         IPSBypass  // OpSetIPSBypass: zero clears
 	CaptureIndex   uint8
 	CaptureProfile CaptureProfile
 }
@@ -294,6 +296,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s %d kbit/s overhead %d", o.Kind, o.ShaperKey, o.Shaper.Kbps, o.Shaper.Overhead)
 	case OpLoadURLDB:
 		return fmt.Sprintf("%s %q id %x", o.Kind, o.URLDB.Path, o.URLDB.ID)
+	case OpLoadCustomApps:
+		return fmt.Sprintf("%s %d apps id %x", o.Kind, o.CustomApps.N, o.CustomApps.ID)
 	case OpSetIPSBypass:
 		return fmt.Sprintf("%s profile %d bytes %d apps %q", o.Kind, o.Profile, o.Bypass.Bytes, o.Bypass.Apps)
 	case OpCaptureOn:
@@ -832,6 +836,10 @@ func Diff(cur, want *State) []Op {
 	}
 	// 9d. Application rules, then the policies that refer to them and to the 5b ACLs. The URL
 	// category database first: gdpi resolves the rules' categories against it (ADR-0089).
+	// Custom applications before the rules that name them (ADR-0120).
+	if !cur.NoDPI && !cur.NoCustomApps && cur.CustomApps.ID != want.CustomApps.ID {
+		add(Op{Kind: OpLoadCustomApps, CustomApps: want.CustomApps})
+	}
 	if !cur.NoDPI && !cur.NoURLDB && cur.URLDB.ID != want.URLDB.ID {
 		add(Op{Kind: OpLoadURLDB, URLDB: want.URLDB})
 	}

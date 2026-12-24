@@ -513,6 +513,91 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('adds a custom application on the Custom applications tab', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('tab', { name: 'Custom applications' }))
+    expect(await screen.findByText('No custom applications.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add custom application' }))
+    const dialog = screen.getByRole('dialog')
+    const saveBtn = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    await user.type(within(dialog).getByLabelText('Name'), 'TLS.Payroll')
+    expect(within(dialog).getByText(/Use a letter, then letters/)).toBeInTheDocument()
+    await user.clear(within(dialog).getByLabelText('Name'))
+    await user.type(within(dialog).getByLabelText('Name'), 'Payroll')
+    expect(saveBtn).toBeDisabled() // a host, network or port is needed
+    await user.type(within(dialog).getByLabelText('Host names'), '*.example.com')
+    expect(within(dialog).getByText(/is not a host name/)).toBeInTheDocument()
+    await user.clear(within(dialog).getByLabelText('Host names'))
+    await user.type(within(dialog).getByLabelText('Host names'), 'payroll.example.com')
+    await user.type(within(dialog).getByLabelText('Server ports'), 'tcp:8443{enter}udp:70000')
+    expect(within(dialog).getByText(/udp:70000: use tcp/)).toBeInTheDocument()
+    expect(saveBtn).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText('Server ports'))
+    await user.type(within(dialog).getByLabelText('Server ports'), 'tcp:8443')
+    await user.type(within(dialog).getByLabelText('Server networks'), '203.0.113.0/24')
+    await user.click(saveBtn)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/security',
+        value: {
+          dpi: {
+            custom_apps: [
+              {
+                name: 'Payroll',
+                hosts: ['payroll.example.com'],
+                prefixes: ['203.0.113.0/24'],
+                ports: ['tcp:8443'],
+              },
+            ],
+          },
+        },
+      },
+    ])
+  })
+
+  it('lists custom applications with the objects that use them', async () => {
+    const patches = setup(true, true, {
+      policy: { ...policy, app_objects: [{ name: 'hr', apps: ['TLS.payroll'] }] },
+      security: {
+        dpi: {
+          custom_apps: [
+            { name: 'Payroll', hosts: ['payroll.example.com'] },
+            { name: 'Branch', prefixes: ['198.51.100.0/24'] },
+          ],
+        },
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('tab', { name: 'Custom applications' }))
+    const table = await screen.findByRole('table', { name: 'Custom applications' })
+    expect(within(table).getByText('hr')).toBeInTheDocument()
+    expect(within(table).getByRole('button', { name: 'Delete Payroll' })).toBeDisabled()
+    await user.click(within(table).getByRole('button', { name: 'Delete Branch' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      { op: 'test', path: '/security/dpi/custom_apps/1/name', value: 'Branch' },
+      { op: 'remove', path: '/security/dpi/custom_apps/1' },
+    ])
+    await user.click(within(table).getByRole('button', { name: 'Edit Payroll' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Description'), 'HR system')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual([
+      { op: 'test', path: '/security/dpi/custom_apps/0/name', value: 'Payroll' },
+      {
+        op: 'replace',
+        path: '/security/dpi/custom_apps/0',
+        value: { name: 'Payroll', description: 'HR system', hosts: ['payroll.example.com'] },
+      },
+    ])
+  })
+
   it('shows what deny logging recorded and what the rate limit held back', async () => {
     setup()
     renderAt('/policy/defaults')

@@ -657,28 +657,36 @@
       "properties": {
         "name": {
           "type": "string",
-          "pattern": "^[a-zA-Z0-9_.-]{1,48}$"
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,47}$",
+          "description": "Application name as rules and app objects use it; must not be an nDPI application name"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200
         },
         "hosts": {
           "items": {
             "type": "string"
           },
           "type": "array",
-          "description": "Hostname/SNI suffixes"
+          "maxItems": 64,
+          "description": "Host names matched against the TLS/QUIC server name, HTTP Host and DNS name (example.com also matches www.example.com)"
         },
         "prefixes": {
           "items": {
             "type": "string"
           },
           "type": "array",
-          "description": "IP prefixes"
+          "maxItems": 64,
+          "description": "Server networks (IPv4 or IPv6 CIDR)"
         },
         "ports": {
           "items": {
             "type": "string"
           },
           "type": "array",
-          "description": "tcp:443 style port specs"
+          "maxItems": 10,
+          "description": "Server ports: tcp:\u003cport\u003e, udp:\u003cport\u003e or a range such as tcp:8000-8100; at most 5 per protocol"
         }
       },
       "additionalProperties": false,
@@ -936,7 +944,9 @@
           "items": {
             "$ref": "#/$defs/CustomApp"
           },
-          "type": "array"
+          "type": "array",
+          "maxItems": 256,
+          "description": "Custom applications (nDPI custom protocols); app objects name them like built-in applications"
         }
       },
       "additionalProperties": false,

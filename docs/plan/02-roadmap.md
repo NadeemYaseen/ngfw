@@ -21,9 +21,11 @@ work (benchmarks, NIC validation, performance targets) and the GencoreOS image w
   - routing (BGP, OSPF, BFD), VLANs, bonds and bridges, DHCP, DNS, WireGuard and IPsec;
   - flow, NAT and session analytics;
   - Central v1.
-- **Waiting for hardware (LAB-01):** benchmarks and performance targets, the NIC matrix.
-- **Not started:** the GencoreOS image and A/B updates, capture (gcap), HA, the session engine
-  (stage 2).
+- **Waiting for hardware (LAB-01):** benchmarks and performance targets, the NIC matrix. No
+  reference hardware will be bought (OPEN-Q2, 2026-11-26), so these have no date; KVM-lab
+  numbers are marked unverified.
+- **Since built (2026-12):** the GencoreOS image and A/B updates (OS-01..04), capture in gdpi
+  (CAP-01..04). **Not started:** HA, the session engine (stage 2).
 
 The customer's architecture and packet-flow expectations are mapped to tasks in
 [10-requirements-trace.md](10-requirements-trace.md). The order of the remaining work is the
@@ -51,7 +53,7 @@ Status:
   - ADRs 0001–0030.
 - **Remaining:**
   - the first successful VPP build in CI;
-  - lab hardware (LAB-01, blocked on procurement) and TRex/PXE setup (LAB-02, LAB-03);
+  - lab hardware (LAB-01: none will be bought, OPEN-Q2) and TRex/PXE setup (LAB-02, LAB-03);
   - baseline benchmarks (DP-03);
   - GencoreOS image, boot tuning and RAUC A/B (OS-01..03);
   - product-owner sign-off of the ADRs.

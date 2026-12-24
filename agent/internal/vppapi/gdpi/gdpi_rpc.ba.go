@@ -25,6 +25,8 @@ type RPCService interface {
 	GdpiCaptureProfileDump(ctx context.Context, in *GdpiCaptureProfileDump) (RPCService_GdpiCaptureProfileDumpClient, error)
 	GdpiCaptureProfileSet(ctx context.Context, in *GdpiCaptureProfileSet) (*GdpiCaptureProfileSetReply, error)
 	GdpiClientDump(ctx context.Context, in *GdpiClientDump) (RPCService_GdpiClientDumpClient, error)
+	GdpiCustomProtocolsGet(ctx context.Context, in *GdpiCustomProtocolsGet) (*GdpiCustomProtocolsGetReply, error)
+	GdpiCustomProtocolsLoad(ctx context.Context, in *GdpiCustomProtocolsLoad) (*GdpiCustomProtocolsLoadReply, error)
 	GdpiEnableDisable(ctx context.Context, in *GdpiEnableDisable) (*GdpiEnableDisableReply, error)
 	GdpiFlowBlock(ctx context.Context, in *GdpiFlowBlock) (*GdpiFlowBlockReply, error)
 	GdpiInterfaceDump(ctx context.Context, in *GdpiInterfaceDump) (RPCService_GdpiInterfaceDumpClient, error)
@@ -336,6 +338,24 @@ func (c *serviceClient_GdpiClientDumpClient) Recv() (*GdpiClientDetails, error) 
 	default:
 		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
 	}
+}
+
+func (c *serviceClient) GdpiCustomProtocolsGet(ctx context.Context, in *GdpiCustomProtocolsGet) (*GdpiCustomProtocolsGetReply, error) {
+	out := new(GdpiCustomProtocolsGetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GdpiCustomProtocolsLoad(ctx context.Context, in *GdpiCustomProtocolsLoad) (*GdpiCustomProtocolsLoadReply, error) {
+	out := new(GdpiCustomProtocolsLoadReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
 }
 
 func (c *serviceClient) GdpiEnableDisable(ctx context.Context, in *GdpiEnableDisable) (*GdpiEnableDisableReply, error) {

@@ -343,6 +343,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		if probs := lowerInspection(want, cur.NoSteer); probs != nil {
 			return ops, probs
 		}
+		if probs := lowerCustomApps(want, cur.NoCustomApps); probs != nil {
+			return ops, probs
+		}
 		if cur.NoDPI && len(want.DPI) > 0 && !r.noDPI.Swap(true) {
 			r.log.Warn("DPI is configured but VPP has no gdpi plugin (gencore-vpp-plugin-gdpi); applications are not classified")
 		}

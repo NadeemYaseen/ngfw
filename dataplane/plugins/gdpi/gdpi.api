@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.13.0";
+option version = "0.14.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
 
@@ -624,4 +624,35 @@ define gdpi_ips_bypass_details
   u64 bypassed_size;
   u64 bypassed_app;
   string apps[];
+};
+
+/** \brief Custom application signatures (ADR-0120): build every thread's nDPI module with the
+    custom protocols file at path (nDPI's protocols-file format) and swap them in; "" removes
+    them. n is the number of applications the file defines: a name that is already an nDPI
+    application, or a file that defines another number, fails the call. Flows still being
+    classified finish with nDPI's guess; app rules and bypass applications are resolved again.
+    On an error nothing changes (VPP's log names the problem). id is the agent's name for the
+    set, read back by gdpi_custom_protocols_get. */
+autoreply define gdpi_custom_protocols_load
+{
+  u32 client_index;
+  u32 context;
+  u64 id;
+  u32 n_apps;
+  string path[];
+};
+
+define gdpi_custom_protocols_get
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** \brief The loaded set: id 0 when none. */
+define gdpi_custom_protocols_get_reply
+{
+  u32 context;
+  i32 retval;
+  u64 id;
+  u32 n_apps;
 };

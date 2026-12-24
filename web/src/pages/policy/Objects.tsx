@@ -3,6 +3,7 @@ import { compact, ptr, splitList } from '../../api/appconfig'
 import { useBandwidth, useURLCategories } from '../../api/hooks'
 import type { BandwidthClass } from '../../api/types'
 import { useAuth } from '../../auth/AuthProvider'
+import { CustomApps } from './CustomApps'
 import type {
   AddressObject,
   AddressType,
@@ -94,6 +95,13 @@ export function Objects() {
           id: 'app',
           label: t('policy.appObjects'),
           content: <AppObjects policy={data.policy} problems={data.problems} />,
+        },
+        {
+          id: 'custom-apps',
+          label: t('policy.customApps.title'),
+          content: (
+            <CustomApps config={data.config} policy={data.policy} problems={data.problems} />
+          ),
         },
         {
           id: 'web',

@@ -1,0 +1,62 @@
+name: security
+# SEC-07 (ADR-0119): CVE monitoring of what we ship. Runs daily, so a new advisory against an
+# unchanged tree is found within a day, and on every change to a dependency manifest. A failure
+# is a finding to triage under docs/security/vulnerability-management.md, not a flaky job.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - go.mod
+      - go.sum
+      - web/pnpm-lock.yaml
+      - dataplane/VERSIONS
+      - os/VERSIONS
+      - tools/cvewatch/**
+      - .github/workflows/security.yml
+  pull_request:
+    paths:
+      - go.mod
+      - go.sum
+      - web/pnpm-lock.yaml
+      - dataplane/VERSIONS
+      - os/VERSIONS
+      - tools/cvewatch/**
+      - .github/workflows/security.yml
+permissions: { contents: read }
+jobs:
+  go:
+    # govulncheck reports only vulnerabilities our code can reach (call graph), in the modules
+    # and in the standard library of the Go release CI builds with (latest patch of go.mod's).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, check-latest: true, cache: true }
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+  web:
+    # Runtime dependencies (compiled into the UI the agent serves) fail at high and above;
+    # development tooling (lint, test, build) is reported only and fixed under the tooling SLA.
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 11 }
+      - name: runtime dependencies
+        run: pnpm audit --prod --audit-level high
+      - name: all dependencies (informational)
+        if: always()
+        run: pnpm audit --audit-level high || echo "::warning::development dependencies have advisories (see the log)"
+  engines:
+    # Pinned C components (dataplane/VERSIONS, os/VERSIONS) by CPE against the NVD CVE API.
+    # NVD_API_KEY is optional (free key, higher rate limit); without it the job takes ~30 s more.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: true }
+      - run: go run ./tools/cvewatch -fail-on high
+        env: { NVD_API_KEY: "${{ secrets.NVD_API_KEY }}" }

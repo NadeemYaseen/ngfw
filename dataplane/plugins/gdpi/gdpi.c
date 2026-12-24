@@ -71,11 +71,9 @@ gdpi_init_tables (gdpi_main_t *gm)
   for (u32 i = 0; i < n; i++)
     {
       gdpi_per_thread_t *pt = vec_elt_at_index (gm->per_thread, i);
-      pt->ndpi = ndpi_init_detection_module (NULL);
-      if (!pt->ndpi)
-	return clib_error_return (0, "nDPI: cannot create the detection module");
-      if (ndpi_finalize_initialization (pt->ndpi) != 0)
-	return clib_error_return (0, "nDPI: initialisation failed");
+      clib_error_t *err = gdpi_custom_module (gm, &pt->ndpi); /* with custom protocols (ADR-0120) */
+      if (err)
+	return err;
       clib_bihash_init_16_8 (&pt->table, "gdpi flows", buckets, mem);
       /* IPv6 flows share the pool and its limit; their table starts small and grows. */
       gdpi_tables6_init (gm, pt, clib_max (1024, buckets / 4), mem);
@@ -83,6 +81,8 @@ gdpi_init_tables (gdpi_main_t *gm)
   /* Per-application counters (ADR-0104): one slot per nDPI protocol id, named in the segment. */
   struct ndpi_detection_module_struct *nd = gm->per_thread[0].ndpi;
   gm->n_apps = clib_max (1, ndpi_get_num_protocols (nd));
+  if (!gm->n_builtin) /* no custom protocols yet: the modules have nDPI's own only */
+    gm->n_builtin = gm->custom_n ? gm->n_apps - gm->custom_n : gm->n_apps;
   gm->app_traffic.name = "gdpi-app-traffic";
   gm->app_traffic.stat_segment_name = "/gdpi/app/traffic";
   gm->app_flows.name = "gdpi-app-flows";
