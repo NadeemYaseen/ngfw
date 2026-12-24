@@ -56,6 +56,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | dhcpcd (Debian `dhcpcd-base`) | 10.x | BSD-2-Clause | test tooling only: the DHCPv6 client of the live test in the dev VPP container (ADR-0078) | approved (not shipped) |
 | net-snmp `snmpd` (Debian `snmpd`) | 5.9.x (Debian's) | BSD-style (net-snmp's COPYING: CMU/UCD, Networks Associates, Sun, Sparta, Cisco, Fabasoft parts; all BSD-like) | separate process in the host's namespace for read-only SNMP (ENG-06, ADR-0080); the agent writes its configuration and talks to it over AgentX (our own RFC 2741 implementation, nothing linked) | approved |
 | net-snmp client tools (Debian `snmp`) | 5.9.x | BSD-style | test tooling only: snmpwalk/snmpget in the live SNMP test in the dev VPP container | approved (not shipped) |
+| FreeRADIUS (Debian `freeradius`) | 3.2.x | GPL-2.0 | test tooling only: the RADIUS server of the captive-portal integration test (FW-15, ADR-0112), run as a separate process in a container; never shipped, never linked | approved (not shipped) |
+| Mailpit (docker.io/axllent/mailpit) | 1.21.8 | MIT | test tooling only: the SMTP sink of the report and notification mail integration tests (ADR-0111); never shipped | approved (not shipped) |
 | go-agentx (`github.com/posteo/go-agentx`) | — | LGPL-3.0 with a static-linking exception | evaluated for the AgentX subagent and **not used**: LGPL with static linking is outside this policy; the subagent is our own (ADR-0080) | rejected |
 | Unbound | 1.2x | BSD-3-Clause | separate process; RPZ for DNS filtering | approved |
 | chrony | 4.x | GPL-2.0 | separate process | approved |

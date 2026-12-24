@@ -21,6 +21,7 @@ disable vpp.service
 disable gencore-suricata.service
 disable gencore-agent.service
 disable gencore-capd.service
+disable gencore-portal.service
 enable gencore-geoip-update.timer
 # Loads the data-plane namespace filter at boot once it exists (ADR-0068).
 enable gencore-dp-filter.service

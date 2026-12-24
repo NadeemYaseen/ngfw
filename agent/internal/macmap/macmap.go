@@ -177,3 +177,21 @@ func (t *Tracker) Refresh(ctx context.Context, macs []string) bool {
 	}
 	return changed
 }
+
+// MACOf returns the MAC that holds addr now; "" when none is known.
+func (t *Tracker) MACOf(addr netip.Addr) string {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.owners[addr.Unmap()].mac
+}
+
+// Devices returns every MAC seen with the addresses it holds now.
+func (t *Tracker) Devices() map[string][]netip.Addr {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	out := make(map[string][]netip.Addr, len(t.byMAC))
+	for m, as := range t.byMAC {
+		out[m] = slices.Clone(as)
+	}
+	return out
+}

@@ -11,6 +11,7 @@ import { CandidateBanner, useCanEdit, useSave } from '../network/shared'
 import { errorMessage, formatDateTime } from '../system/util'
 import type { ApplianceConfig } from '../../api/appconfig'
 import { NetworkUsers } from './NetworkUsers'
+import { AccessControl } from './AccessControl'
 
 /** identity.radius_accounting (ADR-0050). */
 interface RADIUSClient {
@@ -132,6 +133,13 @@ export function Users() {
       {del.error && <Alert tone="danger">{del.error}</Alert>}
       {working.data && (
         <NetworkUsers
+          cfg={working.data.config as ApplianceConfig}
+          canEdit={canEdit}
+          problems={working.data.problems}
+        />
+      )}
+      {working.data && (
+        <AccessControl
           cfg={working.data.config as ApplianceConfig}
           canEdit={canEdit}
           problems={working.data.problems}

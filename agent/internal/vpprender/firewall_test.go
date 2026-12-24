@@ -731,3 +731,58 @@ func TestEmitTCPStateFromSYN(t *testing.T) {
 		}
 	}
 }
+
+// TestAccessControl: in a controlled zone only approved, logged-in or exempt devices reach
+// beyond the appliance; others still reach the appliance itself (DHCP, DNS, the portal), and an
+// authorization takes effect at the next compile (FW-15, ADR-0112).
+func TestAccessControl(t *testing.T) {
+	cfg := fwConfig()
+	cfg.Policy.AddressObjects = append(cfg.Policy.AddressObjects,
+		policy.AddressObject{Name: "printer", Type: policy.AddressMAC, Values: []string{"02:00:00:00:00:09"}})
+	cfg.Identity = &appconfig.Identity{AccessControl: &appconfig.AccessControl{Zones: []string{"lan"}, Mode: appconfig.AccessApproval, Exempt: []string{"printer"}}}
+	mac := func(m string) []netip.Addr {
+		if m == "02:00:00:00:00:09" {
+			return []netip.Addr{netip.MustParseAddr("10.0.1.9")}
+		}
+		return nil
+	}
+	var authorized []netip.Addr
+	compile := func() *State {
+		st, probs := CompileWith(cfg, fwPorts, CompileOptions{MAC: mac, Authorized: func() []netip.Addr { return authorized }})
+		if probs.HasErrors() {
+			t.Fatal(probs)
+		}
+		return st
+	}
+	reach := func(st *State, src, dst string, port uint16) bool {
+		sim := &aclSim{st: st, sessions: map[string]bool{}}
+		ok, _ := sim.connect("eth1", pkt{netip.MustParseAddr(src), netip.MustParseAddr(dst), protoTCP, 40000, port})
+		return ok
+	}
+	st := compile()
+	if reach(st, "10.0.1.50", "203.0.113.40", 443) {
+		t.Fatal("an unknown device reaches the Internet")
+	}
+	if reach(st, "10.0.1.11", "10.20.0.10", 22) {
+		t.Fatal("an unknown device in a rule's own sources (admin ssh) passes")
+	}
+	if !reach(st, "10.0.1.50", "10.0.1.1", 80) {
+		t.Fatal("an unknown device cannot reach the appliance (portal)")
+	}
+	if !reach(st, "10.0.1.9", "203.0.113.40", 443) {
+		t.Fatal("the exempt printer is restricted")
+	}
+	authorized = []netip.Addr{netip.MustParseAddr("10.0.1.50"), netip.MustParseAddr("10.0.1.11")}
+	st = compile()
+	if !reach(st, "10.0.1.50", "203.0.113.40", 443) || !reach(st, "10.0.1.11", "10.20.0.10", 22) {
+		t.Fatal("an approved device is still restricted")
+	}
+	if reach(st, "10.0.1.12", "10.20.0.10", 22) || reach(st, "10.0.1.51", "203.0.113.40", 443) {
+		t.Fatal("approval of one device let another through")
+	}
+	// Other zones are not affected: the DMZ host reaches the Internet as before.
+	cfg.Identity.AccessControl.Zones = []string{"dmz"}
+	if st = compile(); !reach(st, "10.0.1.51", "203.0.113.40", 443) {
+		t.Fatal("an uncontrolled zone is restricted")
+	}
+}

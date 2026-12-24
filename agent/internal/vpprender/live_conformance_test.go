@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -428,4 +429,62 @@ func TestLiveConformanceUsersSchedules(t *testing.T) {
 		// As with any policy change, a connection opened inside the window continues.
 		{"schedule rule, connection opened inside the window", func() string { return <-held }, `alive \d+`},
 	})
+}
+
+// TestLiveConformanceAccessControl: network access control (FW-15, ADR-0112) in VPP. h1 in the
+// controlled lan zone reaches nothing beyond the appliance until it is authorized; an allow
+// rule naming it changes nothing until then. Once authorized (the agent recompiles at once)
+// its connections pass within the 5-second acceptance limit; once revoked, new ones stop.
+func TestLiveConformanceAccessControl(t *testing.T) {
+	ctx, vpp, probe := conformanceHosts(t, true)
+	var mu sync.Mutex
+	var allowed []netip.Addr
+	authorize := func(as ...netip.Addr) {
+		mu.Lock()
+		allowed = as
+		mu.Unlock()
+	}
+	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}, Dataplane: func() (Dataplane, error) { return vpp, nil },
+		Authorized: func() []netip.Addr {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(allowed)
+		}})
+	c := conformanceConfig(&policy.Policy{SchemaVersion: 1,
+		Zones:          []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
+		ServiceObjects: []policy.ServiceObject{tcpSvc("web", "5002")},
+		Rules: []policy.Rule{
+			{ID: "1", Name: "lan out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Services: []string{"web"}, Action: policy.ActionAllow},
+		},
+		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}})
+	c.Identity = &appconfig.Identity{AccessControl: &appconfig.AccessControl{Zones: []string{"lan"}, Mode: appconfig.AccessApproval}}
+	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
+	if err := r.Apply(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	web := func() string { return probe("h1", "tcp", "10.0.2.2:5002") }
+	runCases(t, "unknown device", []conformanceCase{
+		{"lan→wan TCP allowed by a rule, device not authorized", web, `timeout`},
+		// The wan side is not controlled: h2's own traffic is untouched by lan's control.
+		{"wan→lan TCP, nothing allows it", func() string { return probe("h2", "tcp", "10.0.1.2:5002") }, `timeout`},
+	})
+	start := time.Now()
+	authorize(netip.MustParseAddr("10.0.1.2"))
+	if _, err := r.Resync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	runCases(t, "approved", []conformanceCase{{"lan→wan TCP", web, `ok from 10\.0\.1\.2:\d+`}})
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("approval took %s to take effect (limit 5 s)", d)
+	} else {
+		t.Logf("approval effective after %s", d.Round(time.Millisecond))
+	}
+	authorize(netip.MustParseAddr("10.0.1.99"))
+	if _, err := r.Resync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	runCases(t, "revoked, another device approved", []conformanceCase{{"lan→wan TCP", web, `timeout`}})
 }

@@ -531,6 +531,7 @@ export interface ApplianceConfig {
   identity?: {
     users?: NetworkUser[]
     groups?: NetworkGroup[]
+    access_control?: AccessControl
     [k: string]: unknown
   }
   [k: string]: unknown
@@ -588,4 +589,21 @@ export interface Suppression {
   track?: 'by_src' | 'by_dst' | 'by_either'
   ips?: string[]
   note?: string
+}
+
+/** identity.access_control: network access control and the captive portal (FW-15, ADR-0112). */
+export interface AccessControl {
+  zones: string[]
+  mode?: 'approval' | 'portal' | 'approval_or_portal'
+  exempt?: string[]
+  portal?: CaptivePortal
+}
+
+export interface CaptivePortal {
+  title?: string
+  message?: string
+  terms?: string
+  session_minutes?: number
+  directory_groups?: string[]
+  radius?: Array<{ address: string; port?: number; secret: string }>
 }

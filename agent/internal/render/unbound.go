@@ -141,6 +141,12 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 			w(`  access-control-tag: %s "%s"`, e, strings.Join(on, " "))
 		}
 	}
+	// Captive-portal detection (ADR-0112 §5): each controlled network sees the probe names at the
+	// portal's address; every other name falls through to the server (view-first).
+	views := portalViews(c, acl)
+	for _, v := range views {
+		w("  access-control-view: %s %s", v.network, v.name)
+	}
 	for _, line := range []string{
 		"hide-identity: yes", "hide-version: yes", "harden-glue: yes", "harden-dnssec-stripped: yes",
 		"qname-minimisation: yes", "aggressive-nsec: yes", "prefetch: yes", "cache-max-ttl: 86400",
@@ -155,6 +161,21 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 		w(`  module-config: "respip validator iterator"`)
 	} else {
 		w(`  module-config: "validator iterator"`)
+	}
+	for _, v := range views {
+		w("view:")
+		w(`  name: "%s"`, v.name)
+		w("  view-first: yes")
+		for _, n := range CaptiveProbeNames {
+			w(`  local-zone: "%s." redirect`, n)
+			for _, a := range v.addrs {
+				rr := "A"
+				if a.Is6() {
+					rr = "AAAA"
+				}
+				w(`  local-data: "%s. 10 IN %s %s"`, n, rr, a)
+			}
+		}
 	}
 	w("remote-control:")
 	w("  control-enable: yes")
@@ -258,4 +279,32 @@ func forwardLine(up string, dot bool) (string, error) {
 // Validate implements Engine (unbound-checkconf).
 func (u Unbound) Validate(ctx context.Context, run Runner, root string, _ *Output) error {
 	return runValidator(ctx, run, "unbound-checkconf", filepath.Join(root, u.path()))
+}
+
+type portalView struct {
+	name    string
+	network netip.Prefix
+	addrs   []netip.Addr
+}
+
+// portalViews are the resolver views of the controlled networks the resolver serves: one per
+// network, answering the probe names with the appliance's addresses on that interface.
+func portalViews(c *Context, served map[netip.Prefix]bool) []portalView {
+	plan := PortalPlan(c)
+	byIface := map[string][]netip.Addr{}
+	for _, n := range plan {
+		byIface[n.Interface] = append(byIface[n.Interface], n.Address)
+	}
+	var out []portalView
+	for _, n := range plan {
+		if !served[n.Network] {
+			continue // the resolver does not answer this network
+		}
+		out = append(out, portalView{network: n.Network, addrs: byIface[n.Interface]})
+	}
+	slices.SortFunc(out, func(a, b portalView) int { return a.network.Addr().Compare(b.network.Addr()) })
+	for i := range out {
+		out[i].name = fmt.Sprintf("portal%d", i)
+	}
+	return out
 }

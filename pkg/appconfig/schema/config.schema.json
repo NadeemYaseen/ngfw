@@ -58,6 +58,42 @@
         "end"
       ]
     },
+    "AccessControl": {
+      "properties": {
+        "zones": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Zones whose clients are controlled"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "approval",
+            "portal",
+            "approval_or_portal"
+          ],
+          "default": "approval_or_portal"
+        },
+        "exempt": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Address objects (MAC, host or network) never restricted"
+        },
+        "portal": {
+          "$ref": "#/$defs/CaptivePortal"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zones"
+      ]
+    },
     "AccountingServer": {
       "properties": {
         "address": {
@@ -518,6 +554,47 @@
         "name",
         "members"
       ]
+    },
+    "CaptivePortal": {
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Heading of the page; default Network access"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Text shown on the page"
+        },
+        "terms": {
+          "type": "string",
+          "maxLength": 8000,
+          "description": "Terms of use the user must accept"
+        },
+        "session_minutes": {
+          "type": "integer",
+          "maximum": 43200,
+          "minimum": 5,
+          "default": 480
+        },
+        "directory_groups": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Network user groups admitted (* = all network users)"
+        },
+        "radius": {
+          "items": {
+            "$ref": "#/$defs/PortalRADIUS"
+          },
+          "type": "array",
+          "maxItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
     },
     "CaptureProfile": {
       "properties": {
@@ -1340,6 +1417,9 @@
             "$ref": "#/$defs/NetworkGroup"
           },
           "type": "array"
+        },
+        "access_control": {
+          "$ref": "#/$defs/AccessControl"
         }
       },
       "additionalProperties": false,
@@ -2150,6 +2230,30 @@
       },
       "additionalProperties": false,
       "type": "object"
+    },
+    "PortalRADIUS": {
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "IP address"
+        },
+        "port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1,
+          "description": "Default 1812"
+        },
+        "secret": {
+          "type": "string",
+          "description": "secret:// reference to the shared secret"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "address",
+        "secret"
+      ]
     },
     "Queue": {
       "properties": {

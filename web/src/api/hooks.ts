@@ -26,6 +26,7 @@ export const keys = {
   denyLog: ['firewall', 'deny-log'] as const,
   bandwidth: ['firewall', 'bandwidth'] as const,
   blocks: ['security', 'blocks'] as const,
+  access: ['access'] as const,
   rulesets: ['security', 'rulesets'] as const,
   threatFeeds: ['security', 'threat-feeds'] as const,
   urlCategories: ['security', 'url-categories'] as const,
@@ -277,5 +278,38 @@ export function useCloseConnection() {
   return useMutation({
     mutationFn: firewall.close,
     onSettled: () => qc.invalidateQueries({ queryKey: keys.connections }),
+  })
+}
+
+/** Network access control: devices in the controlled zones and portal sessions (ADR-0112). */
+export const useAccess = () =>
+  useQuery({
+    queryKey: keys.access,
+    queryFn: firewall.access,
+    retry: false,
+    refetchInterval: 5_000,
+  })
+
+export function useApproveDevice() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: firewall.approveDevice,
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.access }),
+  })
+}
+
+export function useRevokeDevice() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: firewall.revokeDevice,
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.access }),
+  })
+}
+
+export function useEndPortalSession() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: firewall.endPortalSession,
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.access }),
   })
 }

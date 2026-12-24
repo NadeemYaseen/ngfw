@@ -227,6 +227,50 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (evening) — FW-15 network access control and captive portal (Claude)
+
+- **ADR-0112, FW-15 done:**
+  - `identity.access_control`: zones, mode (approval, portal or both), exempt address objects,
+    portal texts and terms, session length, directory groups, RADIUS servers. Validation
+    covers each of these, and warns when the resolver does not listen in a controlled zone.
+  - **Enforcement in the compiler:** every rule from a controlled zone applies to authorized
+    sources only (approved, signed-in or exempt), and the zone's default is followed by a deny
+    for the rest. The preamble keeps the appliance (DHCP, DNS, portal) reachable.
+  - **Runtime store** (`agent/internal/access`, `<data>/access/state.json`):
+    - approvals and portal sessions, followed by MAC through the tracker (which now also has
+      `MACOf` and `Devices`);
+    - a change recompiles at once; the login table gets source `portal`;
+    - directory users no longer admitted are signed out within 30 s.
+  - **Portal** (`gencore-agent portal`, `gencore-portal.service`):
+    - sandboxed: dynamic user, CAP_NET_BIND_SERVICE only, no secrets;
+    - asks the agent over `/run/gencore/portal/agent.sock` (group `gencore-portal`);
+    - login page and waiting page, OS probe answers, Origin check, CSP;
+    - rate limits of 5 per address and 10 per user each minute; audit entries.
+  - **Probe names:** the resolver answers them with the portal address in controlled networks
+    (Unbound views). Checked live in Unbound: a controlled client gets the portal, others the
+    real answers.
+  - **RADIUS:** `agent/internal/radclient` does PAP with Message-Authenticator required both
+    ways (BlastRADIUS). `TestPortalRADIUS` passes against FreeRADIUS 3.2.
+  - **API:** `GET /api/v1/access`, plus approve, revoke and sign out (audited).
+  - **UI:** Clients › Network access and Policy › Users › Network access control.
+  - **Live VPP:** `TestLiveConformanceAccessControl` shows an approval taking effect in 98 ms.
+    The whole live conformance suite passes.
+  - **Docs:** SEC-08 checklist rows, guide 7.5, release notes, license rows (FreeRADIUS and
+    Mailpit as test tools).
+- **Checks:**
+  - `go test ./...`, golangci 0 issues, gofmt;
+  - fuzz: `FuzzRADIUSReply` 5 million runs, `FuzzPortalForm` 357,000;
+  - vitest 199; lint 0 errors.
+- **Not yet run on an appliance:** `gencore-portal.service` (unit verified with
+  `systemd-analyze`, exposure 1.5). Lab check with the next bundle: a phone in a controlled
+  VLAN opens the page, signs in, and is let through.
+- **Next:**
+  - DP-20 OpenVPN;
+  - the CEN-03 remainders (SP key rotation, FIDO MDS);
+  - UI-09/CEN-07 Central reports;
+  - TEL-09/TEL-10;
+  - AGT-10/DP-09 HA.
+
 ### 2026-12-24 (later) — DPI-09: URL categories through the update repository (Claude)
 
 - **Fixed (ADR-0088 addendum):** the updater versioned a class as one artefact. Threat feeds are

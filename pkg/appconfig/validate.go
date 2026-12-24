@@ -110,6 +110,7 @@ func Validate(c *Config) Problems {
 // identity checks the RADIUS accounting receiver (ADR-0050) and the user directory (ADR-0091).
 func (v *validator) identity() {
 	v.directory()
+	v.accessControl()
 	if v.c.Identity == nil || v.c.Identity.RADIUSAccounting == nil {
 		return
 	}
@@ -2529,3 +2530,104 @@ func (v *validator) reports() {
 }
 
 var reportNameRE = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
+
+// accessControl checks identity.access_control (FW-15, ADR-0112).
+func (v *validator) accessControl() {
+	if v.c.Identity == nil || v.c.Identity.AccessControl == nil {
+		return
+	}
+	a := v.c.Identity.AccessControl
+	p := ptr("identity", "access_control")
+	zones := map[string]bool{}
+	objects := map[string]bool{}
+	if v.c.Policy != nil {
+		for _, z := range v.c.Policy.Zones {
+			zones[z.Name] = true
+		}
+		for _, o := range v.c.Policy.AddressObjects {
+			objects[o.Name] = true // a group is an address object of type group
+		}
+	}
+	if len(a.Zones) == 0 {
+		v.err(p+"/zones", "access.zones", "name at least one zone to control")
+	}
+	for i, z := range a.Zones {
+		if !zones[z] {
+			v.err(ptr("identity", "access_control", "zones", i), "access.zone", "zone %q is not defined", z)
+			continue
+		}
+		// The operating systems find the portal through the appliance's resolver (ADR-0112 §5).
+		var listen []string
+		if r := v.c.Network.DNS.Resolver; r != nil {
+			listen = r.ListenInterfaces
+		}
+		for _, pz := range v.c.Policy.Zones {
+			if pz.Name != z {
+				continue
+			}
+			for _, ifc := range pz.Interfaces {
+				if !slices.Contains(listen, ifc) {
+					v.warn(ptr("identity", "access_control", "zones", i), "access.no_resolver",
+						"zone %s: the DNS resolver does not listen on %s, so devices there will not open the login page by themselves (users can still browse to the appliance's address)", z, ifc)
+				}
+			}
+		}
+	}
+	switch a.Mode {
+	case "", AccessApproval, AccessPortal, AccessApprovalOrPortal:
+	default:
+		v.err(p+"/mode", "access.mode", "mode must be approval, portal or approval_or_portal")
+	}
+	for i, e := range a.Exempt {
+		if !objects[e] {
+			v.err(ptr("identity", "access_control", "exempt", i), "access.exempt", "%q is not an address object", e)
+		}
+	}
+	pt := a.Portal
+	if pt == nil {
+		if a.Mode == AccessPortal {
+			v.err(p+"/portal", "access.portal", "mode portal needs the portal settings: who may log in")
+		}
+		return
+	}
+	pp := p + "/portal"
+	if len(pt.Title) > 80 || mailer.HeaderSafe(pt.Title) != pt.Title {
+		v.err(pp+"/title", "access.title", "title must be one line of at most 80 characters")
+	}
+	if len(pt.Message) > 2000 {
+		v.err(pp+"/message", "access.message", "message is longer than 2000 characters")
+	}
+	if len(pt.Terms) > 8000 {
+		v.err(pp+"/terms", "access.terms", "terms are longer than 8000 characters")
+	}
+	if pt.SessionMinutes != 0 && (pt.SessionMinutes < 5 || pt.SessionMinutes > 43200) {
+		v.err(pp+"/session_minutes", "access.session", "session_minutes must be 5..43200 (30 days)")
+	}
+	groups := map[string]bool{"*": true}
+	for _, g := range v.c.Identity.Groups {
+		groups[strings.ToLower(g.Name)] = true
+	}
+	for i, g := range pt.DirectoryGroups {
+		if !groups[strings.ToLower(g)] {
+			v.err(ptr("identity", "access_control", "portal", "directory_groups", i), "access.group", "group %q is not defined in identity.groups", g)
+		}
+	}
+	if len(pt.RADIUS) > 2 {
+		v.err(pp+"/radius", "access.radius_count", "at most two RADIUS servers")
+	}
+	for i, r := range pt.RADIUS {
+		rp := ptr("identity", "access_control", "portal", "radius", i)
+		if _, err := netip.ParseAddr(r.Address); err != nil {
+			v.err(rp+"/address", "access.radius_address", "%q is not an IP address", r.Address)
+		}
+		if r.Port < 0 || r.Port > 65535 {
+			v.err(rp+"/port", "access.radius_port", "port out of range")
+		}
+		if !strings.HasPrefix(r.Secret, "secret://") {
+			v.err(rp+"/secret", "sys.secret_ref", "the shared secret must be a secret:// reference")
+		}
+	}
+	if a.PortalAllowed() && len(pt.DirectoryGroups) == 0 && len(pt.RADIUS) == 0 {
+		v.err(pp, "access.no_users", "nobody can log in: set directory_groups or a RADIUS server")
+	}
+}

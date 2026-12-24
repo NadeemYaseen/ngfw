@@ -1183,7 +1183,7 @@ attribute your controller sends). Then give a rule **Users or groups**, for exam
 login ends at the controller's Stop message, or 12 hours after its last update.
 
 **Network users.** **Policy › Users › Network users** is the appliance's own list of people who
-connect by VPN or PPPoE (and later a portal), with one password for every method. They cannot
+connect by VPN, PPPoE or the captive portal (7.5), with one password for every method. They cannot
 sign in to this management interface. For each user you set:
 - a **password**, typed or generated. It is kept in the appliance's secret store, never in the
   configuration or in backups without secrets;
@@ -1334,6 +1334,68 @@ On a full link, voice should wait a few milliseconds; if best effort waits more 
   - IPv4 TCP and UDP only.
 
 ![NAT rules](img/10-nat.png)
+
+### 7.5 Network access control and the captive portal
+
+With network access control, a device in a chosen zone (guest Wi-Fi, a staff LAN) gets no
+network access until an administrator approves it or its user signs in at the appliance's
+sign-in page. Until then it can still get an address, use the appliance's DNS resolver and
+open the sign-in page; nothing else.
+
+**Turning it on.** In **Policy › Users › Network access control**, choose **Turn on**, then set:
+- **Controlled zones**: usually the guest or Wi-Fi zone. The DNS resolver (6.3) must listen on
+  those interfaces. Phones and laptops then open the sign-in page by themselves when they join;
+  without it, users browse to the appliance's address (for example `http://10.0.2.1`).
+- **How devices get in**:
+  - *Approval by an administrator*: the page tells the user to wait, and shows the device's
+    MAC address to read to you. The page refreshes itself and lets them in once you approve.
+  - *Sign-in at the portal*: users sign in with a user name and password.
+  - *Approval or sign-in* (the default): either.
+- **Never restricted**: address objects (7.2) for devices that cannot sign in, such as
+  printers, cameras and servers. A MAC object follows the device to new addresses.
+- For sign-in:
+  - **Page title** and **Message**;
+  - **Terms of use**: when set, the user must accept them;
+  - **Sign-in lasts**: 8 hours by default.
+- **Who may sign in**:
+  - **Network user groups**: the network users (7.3) of those groups, whose services include
+    the portal;
+  - a **RADIUS server**, such as the company's NPS or FreeRADIUS. The appliance asks it with
+    PAP over the management network.
+
+  The RADIUS server must send a Message-Authenticator in its answers. FreeRADIUS 3.2.5 and
+  later, and current Windows NPS, do (unverified for NPS).
+
+Commit. Devices already connected lose their access at once unless they are approved or
+exempt, so approve the important ones first (see below), or exempt them.
+
+**Approving devices.** **Clients › Network access** lists every device seen in the controlled
+zones, with its addresses and status:
+- *Waiting*: it is restricted. **Approve** it with a name, until revoked or for a day, a week
+  or 30 days;
+- *Approved*;
+- *Signed in*: with the user and when the sign-in ends;
+- *Exempt*.
+
+An approval or sign-in takes effect within a second or two, without a commit. **Revoke** takes
+the access away; **Sign out** ends a sign-in. Approvals are not part of the configuration, so a
+configuration restored from a backup or pushed from Central keeps them.
+
+**Users and reports.** A signed-in user becomes the device's user, as with RADIUS accounting:
+- rules with **Users or groups** apply to them;
+- flows, the client pages and the reports show their name.
+
+Disabling or deleting a network user ends their sign-in within 30 seconds. Sign-ins,
+failures and sign-outs are in the audit log (10.4), with the user and the device's address.
+After 5 failed attempts in a minute from one device, or 10 for one user name, sign-in is paused
+for a minute.
+
+**Security notes.** The sign-in page is plain HTTP, as on most guest networks: the appliance
+has no certificate that phones would trust for it.
+- For staff, prefer WPA2/3-Enterprise on the Wi-Fi, or the VPN.
+- Approval works by MAC address. A device that copies an approved device's MAC address and
+  address on the same network gets in too, as with every MAC-based access control. Address
+  conflict alerts (8.5) report such copies.
 
 ## 8. Intrusion detection and prevention
 
@@ -2051,6 +2113,10 @@ sudo vppctl show interface            # data ports and counters
 ## 12. Current limits
 
 Known limits of this release, with work planned:
+
+- **The captive portal is plain HTTP** (7.5), and phones find it through their connectivity
+  check, not through DHCP option 114. Both wait for the appliance to hold a publicly trusted
+  certificate. Sign-ins end after their set length, not when a device goes quiet.
 
 - **The rule shown for a connection is found by matching it against the firewall rules in force
   when its record arrived.** A connection that started just before a rule change can show the new

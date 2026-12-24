@@ -37,6 +37,9 @@
       "name": "firewall"
     },
     {
+      "name": "identity"
+    },
+    {
       "name": "network"
     },
     {
@@ -50,6 +53,206 @@
     }
   ],
   "paths": {
+    "/api/v1/access": {
+      "get": {
+        "operationId": "access.status",
+        "summary": "Network access control: devices in the controlled zones and portal sessions",
+        "description": "Every device seen in a zone of identity.access_control with its status (pending, approved, logged_in, exempt), approved devices not seen now, and the captive-portal sessions (ADR-0112).",
+        "tags": [
+          "identity"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
+    "/api/v1/access/devices/{mac}": {
+      "delete": {
+        "operationId": "access.revoke",
+        "summary": "Revoke a device's approval and end its portal sessions",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "description": "The device's MAC address",
+            "in": "path",
+            "name": "mac",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/access/devices/{mac}/approve": {
+      "post": {
+        "operationId": "access.approve",
+        "summary": "Approve a device: it reaches the network as its zone's rules allow, within seconds",
+        "description": "Approvals are runtime state, not configuration (ADR-0112 §2): a configuration push does not remove them. The device is followed to new addresses by its MAC.",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "description": "The device's MAC address",
+            "in": "path",
+            "name": "mac",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceApproval"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/access/sessions/{id}": {
+      "delete": {
+        "operationId": "access.logout",
+        "summary": "End a captive-portal session (the user may log in again)",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/analytics/alerts": {
       "get": {
         "operationId": "analytics.alerts",
@@ -6295,6 +6498,108 @@
           "end"
         ]
       },
+      "AccessApproveRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "A name for the device"
+          },
+          "hours": {
+            "type": "integer",
+            "maximum": 8760,
+            "minimum": 0,
+            "description": "Approval lifetime in hours; 0 = until revoked"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "AccessControl": {
+        "properties": {
+          "zones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Zones whose clients are controlled"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "approval",
+              "portal",
+              "approval_or_portal"
+            ],
+            "default": "approval_or_portal"
+          },
+          "exempt": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Address objects (MAC, host or network) never restricted"
+          },
+          "portal": {
+            "$ref": "#/components/schemas/CaptivePortal"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "zones"
+        ]
+      },
+      "AccessDevice": {
+        "properties": {
+          "mac": {
+            "type": "string"
+          },
+          "addrs": {
+            "items": {
+              "$ref": "#/components/schemas/Addr"
+            },
+            "type": "array"
+          },
+          "status": {
+            "type": "string"
+          },
+          "approval": {
+            "$ref": "#/components/schemas/DeviceApproval"
+          },
+          "session": {
+            "$ref": "#/components/schemas/PortalSession"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "AccessStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "identity.access_control is configured"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/AccessDevice"
+            },
+            "type": "array"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/PortalSession"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "AccountingServer": {
         "properties": {
           "address": {
@@ -7847,6 +8152,47 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "CaptivePortal": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Heading of the page; default Network access"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Text shown on the page"
+          },
+          "terms": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "Terms of use the user must accept"
+          },
+          "session_minutes": {
+            "type": "integer",
+            "maximum": 43200,
+            "minimum": 5,
+            "default": 480
+          },
+          "directory_groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Network user groups admitted (* = all network users)"
+          },
+          "radius": {
+            "items": {
+              "$ref": "#/components/schemas/PortalRADIUS"
+            },
+            "type": "array",
+            "maxItems": 2
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "CaptureProfile": {
         "properties": {
           "name": {
@@ -8932,6 +9278,29 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "DeviceApproval": {
+        "properties": {
+          "mac": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "DevicePlan": {
         "properties": {
           "pci": {
@@ -9760,6 +10129,9 @@
               "$ref": "#/components/schemas/NetworkGroup"
             },
             "type": "array"
+          },
+          "access_control": {
+            "$ref": "#/components/schemas/AccessControl"
           }
         },
         "additionalProperties": false,
@@ -12003,6 +12375,59 @@
           },
           "end": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "PortalRADIUS": {
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "IP address"
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 1,
+            "description": "Default 1812"
+          },
+          "secret": {
+            "type": "string",
+            "description": "secret:// reference to the shared secret"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "address",
+          "secret"
+        ]
+      },
+      "PortalSession": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "addr": {
+            "$ref": "#/components/schemas/Addr"
+          },
+          "user": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": false,

@@ -123,6 +123,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runHWLayout(args[1:], stdout, stderr)
 		case "capd":
 			return runCapd(args[1:], stdout, stderr)
+		case "portal":
+			return runPortal(args[1:], stdout, stderr)
 		case "verify-bundle":
 			return runVerifyBundle(args[1:], stdout, stderr)
 		}
@@ -346,6 +348,10 @@ func run(args []string, stdout, stderr *os.File) int {
 	runningNow := func() *appconfig.Config { c, _ := store.Running(); return c }
 	pppoeSrv.running.Store(&runningNow)
 	if dpLink != nil {
+		dpLink.access.running.Store(&runningNow)
+		go dpLink.access.serve(ctx, log)
+	}
+	if dpLink != nil {
 		go watchUserExpiry(ctx, func() *appconfig.Config { c, _ := store.Running(); return c }, dpLink, log)
 	}
 	if vppRender != nil {
@@ -544,7 +550,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -624,7 +630,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -643,6 +649,19 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		log.Error("audit log integrity check failed", "entries_ok", n, "err", err)
 	} else {
 		log.Info("audit log verified", "entries", n)
+	}
+	if acc != nil {
+		// Portal logins and logouts (ADR-0112 §4): the user, the client address and the outcome.
+		f := func(action, user, client string, ok bool, detail string) {
+			res := audit.ResultSuccess
+			if !ok {
+				res = audit.ResultFailure
+			}
+			if _, err := auditLog.Append(audit.Entry{Actor: audit.Actor{Name: user, Method: "portal"}, SourceIP: client, Action: action, Result: res, Detail: audit.JSON(map[string]string{"detail": detail})}); err != nil {
+				log.Warn("audit append failed", "action", action, "err", err)
+			}
+		}
+		acc.audit.Store(&f)
 	}
 	if blocker != nil {
 		blocker.SetAudit(func(action, target string, detail any) {
@@ -671,6 +690,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Analytics:       analyticsClient(cfg, log),
 		Retention:       retentionSource(cfg, log),
 		Reports:         reportSrc.api(),
+		Access:          acc.api(),
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
 		OS:              osAPI,
@@ -1073,6 +1093,7 @@ type dataplaneLink struct {
 	feeds   *threatfeed.Manager
 	urlcats *urlcat.Manager
 	pppoe   *pppoeServerLink
+	access  *accessLink
 	current *atomic.Pointer[vpprender.GoVPP]
 	netns   string // path the agent opens
 	flows   bool
@@ -1151,13 +1172,15 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	// Routes FRR learned (BGP, OSPF) place their prefixes in zones (ADR-0048).
 	routes := learned.New(cfg.Dataplane.Netns)
 	devices := deviceTracker(log, current)
+	// Network access control (FW-15, ADR-0112): approved and logged-in devices.
+	acc := newAccessLink(cfg, log, devices)
 	// Multi-WAN links' health (DP-18, ADR-0073 §2): probed through each link; a change re-renders
 	// the links.
 	wan := wanMonitor(cfg, log, bus, current, func() *vpprender.Renderer { return r })
 	r = vpprender.New(vpprender.Options{
 		WANHealth: wan.Healthy,
 		Ports:     ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, MAC: devices.Lookup, Geo: countries, Feed: feeds.Networks, URLDB: urlcats.Current,
-		Learned: routes.Routes, Users: logins.Addresses,
+		Learned: routes.Routes, Users: logins.Addresses, Authorized: acc.authorized,
 		// Per-user bandwidth budgets follow the logins (ADR-0057).
 		Logins: func() map[netip.Addr]string {
 			m := map[netip.Addr]string{}
@@ -1336,7 +1359,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		defer t.Stop()
 		for range t.C {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			if devices.Refresh(ctx, r.MACs()) {
+			if devices.Refresh(ctx, append(r.MACs(), acc.MACs()...)) {
 				if ops, err := r.Resync(ctx); err != nil {
 					log.Warn("applying new device addresses failed", "err", err)
 				} else {
@@ -1429,7 +1452,8 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	})
 	go feeds.Run(context.Background())
 	go urlcats.Run(context.Background())
-	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+	go acc.run(context.Background(), log, r, logins)
+	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, access: acc, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
 }
 
 // wanMonitor probes the multi-WAN links the renderer last applied (ADR-0073 §2). A link going
@@ -1718,7 +1742,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 			// First: a service that is added is reachable when it starts, one that is removed is
 			// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
 			// listed here; one that is not is unreachable.
-			render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}}, IPFIXInterface: vpprender.ExportHostIf},
+			render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}, render.Portal{}}, IPFIXInterface: vpprender.ExportHostIf},
 			// The host's own services (ADR-0070).
 			render.MgmtFilter{Off: cfg.API.HostFilter == "off", APIPort: apiPort, SSHPorts: sshPorts},
 			frr,
@@ -1727,6 +1751,8 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 			unbound,
 			// The appliance's own time servers (ENG-06, ADR-0076).
 			render.Timesyncd{},
+			// The captive portal of network access control (FW-15, ADR-0112).
+			render.Portal{},
 			// Read-only SNMP in the host's namespace; IF-MIB comes from the agent (ADR-0080).
 			render.SNMPD{Product: "Gencore NGFW " + version.Version, EngineSeed: machineID()},
 			// pppd dials on the control tap the VPP renderer creates (ADR-0051).

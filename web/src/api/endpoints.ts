@@ -62,6 +62,8 @@ import type {
   ValidateResponse,
   VersionList,
   AppsLive,
+  AccessStatus,
+  DeviceApproval,
 } from './types'
 
 const base = '/api/v1'
@@ -343,6 +345,16 @@ export const firewall = {
   threatFeeds: () => api<ThreatFeedsInfo>(`${base}/security/threat-feeds`),
   urlCategories: () => api<URLCategoriesInfo>(`${base}/security/url-categories`),
   blocks: () => api<BlocksInfo>(`${base}/security/blocks`),
+  access: () => api<AccessStatus>(`${base}/access`),
+  approveDevice: (a: { mac: string; name?: string; hours?: number }) =>
+    api<DeviceApproval>(`${base}/access/devices/${encodeURIComponent(a.mac)}/approve`, {
+      method: 'POST',
+      body: { name: a.name, hours: a.hours },
+    }),
+  revokeDevice: (mac: string) =>
+    api<void>(`${base}/access/devices/${encodeURIComponent(mac)}`, { method: 'DELETE' }),
+  endPortalSession: (id: string) =>
+    api<void>(`${base}/access/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   unblock: (addr: string) =>
     api<void>(`${base}/security/blocks/unblock`, { method: 'POST', body: { addr } }),
   unblockUser: (user: string) =>

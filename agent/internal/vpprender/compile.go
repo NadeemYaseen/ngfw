@@ -89,6 +89,9 @@ type CompileOptions struct {
 	// V6Dynamic are the IPv6 addresses VPP learned on interfaces with IPv6 from the ISP or a
 	// delegated prefix (ADR-0079), from the last readback; nil: none yet.
 	V6Dynamic map[string][]netip.Prefix
+	// Authorized returns the addresses of the devices approved or logged in at the captive
+	// portal (network access control, ADR-0112); nil: none is.
+	Authorized func() []netip.Addr
 }
 
 // CompileWith compiles with the given outside inputs.

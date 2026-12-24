@@ -32,6 +32,70 @@ type Identity struct {
 	// PPPoE or a portal; not administrators of the appliance.
 	Users  []NetworkUser  `json:"users,omitempty" jsonschema:"description=Network users (VPN\\, PPPoE\\, portal): not administrators"`
 	Groups []NetworkGroup `json:"groups,omitempty"`
+	// AccessControl keeps unknown devices of some zones restricted until they are approved or
+	// their user logs in at the captive portal (FW-15, ADR-0112).
+	AccessControl *AccessControl `json:"access_control,omitempty"`
+}
+
+// AccessControl is network access control (ADR-0112).
+type AccessControl struct {
+	Zones []string `json:"zones" jsonschema:"required,minItems=1,description=Zones whose clients are controlled"`
+	// Mode: approval (an operator approves devices), portal (users log in) or both.
+	Mode string `json:"mode,omitempty" jsonschema:"enum=approval,enum=portal,enum=approval_or_portal,default=approval_or_portal"`
+	// Exempt are address objects never restricted (MAC objects of printers, servers).
+	Exempt []string       `json:"exempt,omitempty" jsonschema:"description=Address objects (MAC\\, host or network) never restricted"`
+	Portal *CaptivePortal `json:"portal,omitempty"`
+}
+
+// Access control modes.
+const (
+	AccessApproval         = "approval"
+	AccessPortal           = "portal"
+	AccessApprovalOrPortal = "approval_or_portal"
+)
+
+// AccessMode is the mode with its default.
+func (a *AccessControl) AccessMode() string {
+	if a == nil || a.Mode == "" {
+		return AccessApprovalOrPortal
+	}
+	return a.Mode
+}
+
+// PortalAllowed reports whether users may log in at the portal.
+func (a *AccessControl) PortalAllowed() bool {
+	m := a.AccessMode()
+	return a != nil && (m == AccessPortal || m == AccessApprovalOrPortal)
+}
+
+// CaptivePortal configures the login page and who may log in (ADR-0112 §1).
+type CaptivePortal struct {
+	Title   string `json:"title,omitempty" jsonschema:"maxLength=80,description=Heading of the page; default Network access"`
+	Message string `json:"message,omitempty" jsonschema:"maxLength=2000,description=Text shown on the page"`
+	// Terms, when set, must be accepted to log in.
+	Terms string `json:"terms,omitempty" jsonschema:"maxLength=8000,description=Terms of use the user must accept"`
+	// SessionMinutes is how long a login lasts (default 480).
+	SessionMinutes int `json:"session_minutes,omitempty" jsonschema:"minimum=5,maximum=43200,default=480"`
+	// DirectoryGroups admit directory users (identity.users) whose services include portal; "*"
+	// admits every such user. Empty: directory users cannot log in.
+	DirectoryGroups []string `json:"directory_groups,omitempty" jsonschema:"description=Network user groups admitted (* = all network users)"`
+	// RADIUS servers check other users (PAP), tried in order.
+	RADIUS []PortalRADIUS `json:"radius,omitempty" jsonschema:"maxItems=2"`
+}
+
+// PortalRADIUS is an external RADIUS server for portal logins.
+type PortalRADIUS struct {
+	Address string `json:"address" jsonschema:"required,description=IP address"`
+	Port    int    `json:"port,omitempty" jsonschema:"minimum=1,maximum=65535,description=Default 1812"`
+	Secret  string `json:"secret" jsonschema:"required,description=secret:// reference to the shared secret"`
+}
+
+// SessionLength is the portal login lifetime.
+func (p *CaptivePortal) SessionLength() time.Duration {
+	if p == nil || p.SessionMinutes == 0 {
+		return 8 * time.Hour
+	}
+	return time.Duration(p.SessionMinutes) * time.Minute
 }
 
 // NetworkUser is one user of the directory (ADR-0091).

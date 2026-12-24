@@ -18,6 +18,7 @@ import { formatBytes, formatNumber, t } from '../../i18n'
 import { errorMessage } from '../system/util'
 import { endpoint, formatDateTimeMs, protoName, useFilters, WindowSelect } from './common'
 import { BlockedClients } from './Blocking'
+import { NetworkAccess } from './NetworkAccess'
 import { LiveClientsView } from './LiveClients'
 import { NATLog } from './NATLog'
 import { Flows } from './Flows'
@@ -104,6 +105,16 @@ export function Clients() {
           {t('block.tab')}
         </a>
         <a
+          href="?view=access"
+          className={view === 'access' ? 'is-active' : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            f.set({ view: 'access' })
+          }}
+        >
+          {t('access.tab')}
+        </a>
+        <a
           href="?view=nat"
           className={view === 'nat' ? 'is-active' : undefined}
           onClick={(e) => {
@@ -118,6 +129,8 @@ export function Clients() {
         <LiveClientsView />
       ) : view === 'blocked' ? (
         <BlockedClients />
+      ) : view === 'access' ? (
+        <NetworkAccess />
       ) : view === 'sessions' ? (
         <Sessions filters={f} />
       ) : view === 'flows' ? (

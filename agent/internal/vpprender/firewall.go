@@ -82,6 +82,10 @@ type fwCompiler struct {
 	// geo returns a country's prefixes (FW-04); nil: no GeoIP data, country objects refused.
 	geo  func(string) []netip.Prefix
 	feed func(string) []netip.Prefix
+	// nac are the zones under network access control (ADR-0112) and allowed their authorized
+	// sources: approved and logged-in devices, and the exempt objects.
+	nac     map[string]bool
+	allowed []netip.Prefix
 }
 
 // compileFirewall adds the ACLs for cfg.Policy to st (ADR-0027). No policy means no ACLs:
@@ -94,7 +98,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, downOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
 		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: o.FQDN, mac: o.MAC, geo: o.Geo, feed: o.Feed,
-		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: o.Learned, users: o.Users, identity: cfg.Identity != nil && cfg.Identity.RADIUSAccounting != nil}
+		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: o.Learned, users: o.Users, identity: identitySource(cfg)}
 	for i, p := range cfg.Security.IPSProfiles {
 		c.ipsMode[p.Name] = p.Mode
 		if p.Mode == "ips" && p.DropOnSeverity > 0 {
@@ -138,6 +142,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 	c.zoneSets(cfg)
 	c.checkUnsupported()
 	c.checkApps(cfg)
+	c.accessControl(cfg, o.Authorized)
 	c.compileQueues()
 	compileNAT(c)
 	if c.probs.HasErrors() {
@@ -625,7 +630,9 @@ const (
 	OriginProtection = "protection"
 	OriginPreamble   = "preamble"
 	OriginDefault    = "default"
-	OriginIntra      = "intra:" // + zone
+	// OriginAccess restricts unauthorized devices of a controlled zone (ADR-0112).
+	OriginAccess = "access"
+	OriginIntra  = "intra:" // + zone
 )
 
 // aclPiece is the part of an interface ACL that one policy rule (or built-in part) produces.
@@ -670,8 +677,14 @@ func (c *fwCompiler) interfacePieces(i Interface) (in, out []aclPiece) {
 				continue // nobody of the rule's users is logged in: the rule matches nothing
 			}
 		}
-		// Input: the interface is the source zone; the destination zone is by address.
-		if inZones(r.From, zone) {
+		// Input: the interface is the source zone; the destination zone is by address. Under
+		// network access control the rule applies to authorized devices only (ADR-0112 §3).
+		inSrc := src
+		if c.nac[zone] {
+			inSrc = intersect(src, c.allowed)
+		}
+		if inZones(r.From, zone) && len(inSrc) > 0 {
+			src := inSrc
 			var rules []ACLRule
 			if slices.Contains(r.To, policy.AnyZone) {
 				rules = emit(rules, act, src, dst, svcs)
@@ -708,9 +721,53 @@ func (c *fwCompiler) interfacePieces(i Interface) (in, out []aclPiece) {
 		out = append(out, aclPiece{origin: OriginIntra + zone, rules: emit(nil, intra, own, any, anyService)})
 	}
 	def := actionOf(c.pol.Defaults.InterZoneAction)
-	in = append(in, aclPiece{origin: OriginDefault, rules: emit(nil, def, any, any, anyService)})
+	if c.nac[zone] {
+		// The zone default for authorized devices; everyone else is restricted to the appliance
+		// (the preamble) and the zone itself (ADR-0112 §3).
+		if len(c.allowed) > 0 {
+			in = append(in, aclPiece{origin: OriginDefault, rules: emit(nil, def, c.allowed, any, anyService)})
+		}
+		in = append(in, aclPiece{origin: OriginAccess, rules: emit(nil, ACLDeny, any, any, anyService)})
+	} else {
+		in = append(in, aclPiece{origin: OriginDefault, rules: emit(nil, def, any, any, anyService)})
+	}
 	out = append(out, aclPiece{origin: OriginDefault, rules: emit(nil, def, any, any, anyService)})
 	return in, out
+}
+
+// accessControl prepares network access control (ADR-0112): the controlled zones, and the
+// sources allowed out of them (authorized devices and exempt objects).
+func (c *fwCompiler) accessControl(cfg *appconfig.Config, authorized func() []netip.Addr) {
+	if cfg.Identity == nil || cfg.Identity.AccessControl == nil {
+		return
+	}
+	a := cfg.Identity.AccessControl
+	c.nac = map[string]bool{}
+	for _, z := range a.Zones {
+		c.nac[z] = true
+	}
+	var allowed []netip.Prefix
+	if len(a.Exempt) > 0 {
+		allowed = append(allowed, c.resolve(a.Exempt, false)...)
+	}
+	if authorized != nil {
+		for _, ad := range authorized() {
+			ad = ad.Unmap()
+			allowed = append(allowed, netip.PrefixFrom(ad, ad.BitLen()))
+		}
+	}
+	c.allowed = normalise(allowed)
+}
+
+// identitySource reports whether something tells the appliance who is at an address, so rules
+// with users can match (ADR-0050): RADIUS accounting, the directory's VPN and PPPoE logins, or
+// the captive portal.
+func identitySource(cfg *appconfig.Config) bool {
+	id := cfg.Identity
+	if id == nil {
+		return false
+	}
+	return id.RADIUSAccounting != nil || len(id.Users) > 0 || (id.AccessControl != nil && id.AccessControl.Portal != nil)
 }
 
 // flatten joins pieces into an interface ACL. A rule with applications is pending: an allow is

@@ -81,6 +81,9 @@ type Options struct {
 	Retention RetentionSource
 	// Reports runs and mails reports (TEL-15, ADR-0111; nil = 503).
 	Reports ReportsSource
+	// Access is network access control's approvals and portal sessions (FW-15, ADR-0112); nil:
+	// no data plane.
+	Access AccessSource
 	// DeviceID identifies the appliance in support bundles.
 	DeviceID string
 	// NoticesFile is the bundle's third-party notices (DOC-02); default

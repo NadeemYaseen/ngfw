@@ -4,6 +4,13 @@
 
 ### What is new and fixed
 
+- **Network access control and captive portal** (Policy › Users, Clients › Network access;
+  guide 7.5): devices in chosen zones stay restricted to the appliance until an administrator
+  approves them or their user signs in on the sign-in page, which phones and laptops open by
+  themselves. Users sign in with a network user's password or through your RADIUS server and
+  then count as the device's user in rules, flows and reports. Approvals take effect within
+  seconds and are kept across configuration changes.
+
 - **Flow records and saved views** (Explore › Clients): the raw records behind each session,
   with interfaces and TCP flags, searchable by server name or JA4; save filter sets as named
   views.

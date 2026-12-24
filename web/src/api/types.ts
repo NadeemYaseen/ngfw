@@ -1085,3 +1085,41 @@ export interface ReportDelivery {
   last_error?: string
   next_due?: string
 }
+
+/** A device an operator approved (network access control, ADR-0112). */
+export interface DeviceApproval {
+  mac: string
+  name?: string
+  by: string
+  at: string
+  expires?: string
+}
+
+/** A captive-portal login. */
+export interface PortalSession {
+  id: string
+  mac?: string
+  addr: string
+  user: string
+  /** directory or radius */
+  method: string
+  since: string
+  expires: string
+}
+
+/** A device in a controlled zone. */
+export interface AccessDevice {
+  mac: string
+  addrs: string[]
+  status: 'pending' | 'approved' | 'logged_in' | 'exempt'
+  approval?: DeviceApproval
+  session?: PortalSession
+}
+
+/** GET /access. */
+export interface AccessStatus {
+  enabled: boolean
+  mode?: string
+  devices: AccessDevice[]
+  sessions: PortalSession[]
+}

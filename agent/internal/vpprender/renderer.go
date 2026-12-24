@@ -72,6 +72,9 @@ type Options struct {
 	Learned func() []LearnedRoute
 	// Users resolves rule users to addresses (ADR-0050); nil: nobody is logged in.
 	Users func(names []string) []netip.Addr
+	// Authorized returns the addresses of approved and portal-logged-in devices (network access
+	// control, ADR-0112); nil: none.
+	Authorized func() []netip.Addr
 	// PPPoE returns the session of a PPPoE interface (ADR-0051); nil: no sessions.
 	PPPoE func(name string) (PPPoESession, bool)
 	// PPPoEServer returns the PPPoE server's live sessions (ADR-0092); nil: none.
@@ -469,7 +472,7 @@ func (r *Renderer) objectValues(t policy.AddressType) []string {
 }
 
 func (r *Renderer) compileOptions() CompileOptions {
-	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Feed: r.opts.Feed, URLDB: r.opts.URLDB, Users: r.opts.Users, PPPoE: r.opts.PPPoE, PPPoEServer: r.opts.PPPoEServer, Logins: r.opts.Logins,
+	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Feed: r.opts.Feed, URLDB: r.opts.URLDB, Users: r.opts.Users, Authorized: r.opts.Authorized, PPPoE: r.opts.PPPoE, PPPoEServer: r.opts.PPPoEServer, Logins: r.opts.Logins,
 		WANHealth: r.opts.WANHealth}
 	if p := r.v6dyn.Load(); p != nil {
 		o.V6Dynamic = *p

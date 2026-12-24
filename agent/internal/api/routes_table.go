@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/access"
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
@@ -441,6 +442,23 @@ func (s *Server) routeTable() []Route {
 			Summary: "Disconnect a remote-access user's IPsec sessions (the client may reconnect; disable the user to keep them out)",
 			Params:  []Param{{Name: "user", In: "path", Required: true, Description: "The remote-access user", Schema: map[string]any{"type": "string"}}},
 			Handler: s.handleIPsecDisconnect},
+		{Method: http.MethodGet, Path: "/api/v1/access", OperationID: "access.status", Tag: "identity", Permission: PermConfigRead,
+			Summary:     "Network access control: devices in the controlled zones and portal sessions",
+			Description: "Every device seen in a zone of identity.access_control with its status (pending, approved, logged_in, exempt), approved devices not seen now, and the captive-portal sessions (ADR-0112).",
+			Response:    AccessStatus{}, Handler: s.handleAccess},
+		{Method: http.MethodPost, Path: "/api/v1/access/devices/{mac}/approve", OperationID: "access.approve", Tag: "identity", Permission: PermConfigWrite, Audit: true,
+			Summary:     "Approve a device: it reaches the network as its zone's rules allow, within seconds",
+			Description: "Approvals are runtime state, not configuration (ADR-0112 §2): a configuration push does not remove them. The device is followed to new addresses by its MAC.",
+			Params:      []Param{{Name: "mac", In: "path", Required: true, Description: "The device's MAC address", Schema: map[string]any{"type": "string"}}},
+			Request:     AccessApproveRequest{}, Response: access.DeviceApproval{}, Handler: s.handleAccessApprove},
+		{Method: http.MethodDelete, Path: "/api/v1/access/devices/{mac}", OperationID: "access.revoke", Tag: "identity", Permission: PermConfigWrite, Audit: true,
+			Summary: "Revoke a device's approval and end its portal sessions",
+			Params:  []Param{{Name: "mac", In: "path", Required: true, Description: "The device's MAC address", Schema: map[string]any{"type": "string"}}},
+			Handler: s.handleAccessRevoke},
+		{Method: http.MethodDelete, Path: "/api/v1/access/sessions/{id}", OperationID: "access.logout", Tag: "identity", Permission: PermConfigWrite, Audit: true,
+			Summary: "End a captive-portal session (the user may log in again)",
+			Params:  []Param{{Name: "id", In: "path", Required: true, Description: "Session id", Schema: map[string]any{"type": "string"}}},
+			Handler: s.handleAccessLogout},
 		{Method: http.MethodPost, Path: "/api/v1/vpn/wireguard/keypair", OperationID: "vpn.wireguard_keypair", Tag: "vpn", Permission: PermConfigWrite, Audit: true,
 			Summary:  "A fresh WireGuard key pair and pre-shared key for a client; nothing is stored",
 			Response: WireGuardKeyPair{}, Handler: s.handleWireGuardKeyPair},
