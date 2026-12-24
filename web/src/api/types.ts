@@ -1061,3 +1061,27 @@ export interface RetentionStatus {
   disk_total: number
   last_error?: string
 }
+
+/** telemetry.reports[] (TEL-15, ADR-0111). */
+export interface ReportTemplate {
+  name: string
+  title?: string
+  sections?: string[]
+  clients?: string[]
+  users?: string[]
+  zones?: string[]
+  top?: number
+  schedule?: 'daily' | 'weekly' | 'monthly'
+  formats?: Array<'pdf' | 'csv'>
+  to?: string[]
+  disabled?: boolean
+}
+
+export interface ReportDelivery {
+  name: string
+  schedule: string
+  last_period?: string
+  last_sent?: string
+  last_error?: string
+  next_due?: string
+}

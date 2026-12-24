@@ -75,3 +75,10 @@ days.
   running once, and sites with their categories.
 - The installer variables still set the starting TTLs; the configuration overrides them.
 - The estimate is crude while a data set holds less than a day; the UI says so.
+
+## Addendum (2026-12-24, ADR-0111)
+
+The summaries of decision 4 are hourly, not daily: `usage_1h` and `sites_1h` (migration 010,
+renamed before release). Reports then begin their days at local midnight in the appliance's
+time zone. `sites_1h` keeps a flow's web categories as an array, so a site's bytes count once.
+The data set is called "summaries" (`telemetry.retention.summary_days`).

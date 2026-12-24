@@ -1,14 +1,20 @@
-// Package mailer sends plain-text notification mail over SMTP with STARTTLS or implicit TLS,
+// Package mailer sends notification and report mail (plain text, optionally with attachments) over SMTP with STARTTLS or implicit TLS,
 // shared by Central alerting (CEN-07) and appliance notifications (AGT-12).
 package mailer
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/smtp"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"time"
@@ -26,9 +32,17 @@ type Config struct {
 
 // Message is one mail.
 type Message struct {
-	Subject string
-	Body    string
-	Time    time.Time
+	Subject     string
+	Body        string
+	Time        time.Time
+	Attachments []Attachment
+}
+
+// Attachment is a file sent with a message (reports, TEL-15).
+type Attachment struct {
+	Name        string // file name; line breaks and quotes are removed
+	ContentType string // e.g. application/pdf
+	Data        []byte
 }
 
 // HeaderSafe removes line breaks so a value cannot inject headers.
@@ -110,19 +124,66 @@ func Send(ctx context.Context, cfg Config, password string, m Message) error {
 	if err != nil {
 		return err
 	}
-	if m.Time.IsZero() {
-		m.Time = time.Now()
-	}
-	var msg strings.Builder
-	fmt.Fprintf(&msg, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n",
-		cfg.From, strings.Join(cfg.To, ", "), HeaderSafe(m.Subject), m.Time.Format(time.RFC1123Z))
-	msg.WriteString(strings.ReplaceAll(strings.ReplaceAll(m.Body, "\r\n", "\n"), "\n", "\r\n"))
-	msg.WriteString("\r\n")
-	if _, err := w.Write([]byte(msg.String())); err != nil {
+	if _, err := w.Write(Format(cfg, m)); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
 		return err
 	}
 	return c.Quit()
+}
+
+// Format renders m as an RFC 5322 message: plain text, or multipart/mixed with base64
+// attachments.
+func Format(cfg Config, m Message) []byte {
+	if m.Time.IsZero() {
+		m.Time = time.Now()
+	}
+	var msg bytes.Buffer
+	subject := HeaderSafe(m.Subject)
+	if !isASCII(subject) {
+		subject = mime.QEncoding.Encode("utf-8", subject)
+	}
+	fmt.Fprintf(&msg, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\n",
+		HeaderSafe(cfg.From), HeaderSafe(strings.Join(cfg.To, ", ")), subject, m.Time.Format(time.RFC1123Z))
+	body := strings.ReplaceAll(strings.ReplaceAll(m.Body, "\r\n", "\n"), "\n", "\r\n") + "\r\n"
+	if len(m.Attachments) == 0 {
+		msg.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
+		msg.WriteString(body)
+		return msg.Bytes()
+	}
+	mw := multipart.NewWriter(&msg)
+	fmt.Fprintf(&msg, "Content-Type: multipart/mixed; boundary=%q\r\n\r\n", mw.Boundary())
+	pw, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Type": {"text/plain; charset=utf-8"}})
+	_, _ = io.WriteString(pw, body)
+	for _, a := range m.Attachments {
+		name := strings.NewReplacer("\r", "", "\n", "", `"`, "", "\\", "").Replace(a.Name)
+		ct := a.ContentType
+		if ct == "" {
+			ct = "application/octet-stream"
+		}
+		h := textproto.MIMEHeader{
+			"Content-Type":              {mime.FormatMediaType(ct, map[string]string{"name": name})},
+			"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": name})},
+			"Content-Transfer-Encoding": {"base64"},
+		}
+		pw, _ := mw.CreatePart(h)
+		enc := base64.StdEncoding.EncodeToString(a.Data)
+		for len(enc) > 76 {
+			_, _ = io.WriteString(pw, enc[:76]+"\r\n")
+			enc = enc[76:]
+		}
+		_, _ = io.WriteString(pw, enc+"\r\n")
+	}
+	_ = mw.Close()
+	return msg.Bytes()
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }

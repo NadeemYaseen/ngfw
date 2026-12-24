@@ -12,6 +12,8 @@ import type {
   AnalyticsFlow,
   AnalyticsL2Event,
   AnalyticsSignature,
+  ReportDelivery,
+  ReportTemplate,
   RetentionStatus,
   AnalyticsUser,
   AnalyticsUserDetail,
@@ -357,4 +359,23 @@ export const firewall = {
       method: 'POST',
       body: { proto: c.proto, inside: c.inside, remote: c.remote },
     }),
+}
+
+/** Reports (TEL-15, ADR-0111). */
+export const reports = {
+  run: async (body: {
+    report: ReportTemplate
+    period?: string
+    date?: string
+    format?: 'pdf' | 'csv'
+  }) => {
+    const res = await request(`${base}/reports/run`, { method: 'POST', body })
+    const fallback = body.format === 'csv' ? 'report-csv.zip' : 'report.pdf'
+    return { blob: await res.blob(), name: attachmentName(res, fallback) }
+  },
+  send: (name: string) =>
+    api<{ period: string; to: string[] }>(`${base}/reports/${encodeURIComponent(name)}/send`, {
+      method: 'POST',
+    }),
+  status: () => api<{ reports: ReportDelivery[] }>(`${base}/reports/status`),
 }

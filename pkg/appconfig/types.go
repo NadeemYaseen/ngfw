@@ -1085,7 +1085,36 @@ type Telemetry struct {
 	Flows     Flows     `json:"flows"`
 	Central   Central   `json:"central"`
 	Retention Retention `json:"retention"`
+	// Reports are saved report templates, run on demand or mailed on a schedule (TEL-15,
+	// ADR-0111).
+	Reports []Report `json:"reports,omitempty"`
 }
+
+// Report is a saved report template (ADR-0111): which sections, for which clients, users or
+// zones, and when it is mailed.
+type Report struct {
+	Name     string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z0-9_-]{1\\,32}$"`
+	Title    string   `json:"title,omitempty" jsonschema:"maxLength=100,description=Heading of the report; default the name"`
+	Sections []string `json:"sections,omitempty" jsonschema:"description=bandwidth\\, clients\\, users\\, applications\\, categories\\, sites\\, blocked\\, threats\\, vpn_users; empty = all"`
+	// Clients, Users and Zones narrow the report to these clients (addresses or networks),
+	// network users and zones; empty = everything.
+	Clients []string `json:"clients,omitempty" jsonschema:"description=Client addresses or networks (CIDR)"`
+	Users   []string `json:"users,omitempty"`
+	Zones   []string `json:"zones,omitempty"`
+	Top     int      `json:"top,omitempty" jsonschema:"minimum=1,maximum=100,default=10,description=Rows of each top list"`
+	// Schedule mails the previous day, week (Monday to Sunday) or month, in the appliance's
+	// time zone, to To (default: the notification recipients) over the notification mail server.
+	Schedule string   `json:"schedule,omitempty" jsonschema:"enum=daily,enum=weekly,enum=monthly,description=Empty = on demand only"`
+	Formats  []string `json:"formats,omitempty" jsonschema:"description=pdf and/or csv; default pdf"`
+	To       []string `json:"to,omitempty" jsonschema:"description=Recipients; default system.notifications.email.to"`
+	Disabled bool     `json:"disabled,omitempty"`
+}
+
+// ReportSections are the sections a report can have, in report order.
+var ReportSections = []string{"bandwidth", "clients", "users", "applications", "categories", "sites", "blocked", "threats", "vpn_users"}
+
+// ReportSchedules are the report periods.
+var ReportSchedules = []string{"daily", "weekly", "monthly"}
 
 // Flows configures IPFIX export from the data plane (docs/plan/06-ipfix-design.md).
 type Flows struct {
@@ -1115,7 +1144,7 @@ type Retention struct {
 	NATDays      int `json:"nat_days,omitempty" jsonschema:"minimum=1,maximum=730,description=NAT log (installed: 180)"`
 	StatsDays    int `json:"stats_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Per-minute client\\, application and user statistics (installed: 365)"`
 	TrafficDays  int `json:"traffic_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Hourly client traffic history (installed: 730)"`
-	DailyDays    int `json:"daily_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Daily usage and site summaries that reports and long periods read (installed: 730)"`
+	SummaryDays  int `json:"summary_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Hourly usage and site summaries that reports and long periods read (installed: 730)"`
 	HealthDays   int `json:"health_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Appliance health metrics (installed: 90)"`
 	CapturesDays int `json:"captures_days,omitempty" jsonschema:"minimum=1,maximum=730,default=7,description=Packet captures on disk"`
 }

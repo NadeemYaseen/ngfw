@@ -4257,6 +4257,156 @@
         "security": []
       }
     },
+    "/api/v1/reports/run": {
+      "post": {
+        "operationId": "reports.run",
+        "summary": "Generate a report and download it (PDF, or a zip of CSV files)",
+        "description": "Runs a saved or unsaved report template over the period asked for (default: the last complete day, week or month in the appliance's time zone) and returns application/pdf, or with format=csv application/zip holding one CSV per section (ADR-0111). The template is validated as telemetry.reports would be.",
+        "tags": [
+          "analytics"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
+    "/api/v1/reports/status": {
+      "get": {
+        "operationId": "reports.status",
+        "summary": "Delivery state of the scheduled reports",
+        "description": "For each scheduled report: the last period mailed and when, the last error, and when it is next due (an hour after its period ends).",
+        "tags": [
+          "analytics"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "reports": {
+                      "items": {
+                        "$ref": "#/components/schemas/ReportsStatus"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      }
+    },
+    "/api/v1/reports/{name}/send": {
+      "post": {
+        "operationId": "reports.send",
+        "summary": "Mail a saved report now",
+        "description": "Generates the report's last complete period (its schedule's, or last week for an on-demand report) and mails it to its recipients over the notification mail server. The schedule is not affected.",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "Report name (telemetry.reports)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSendResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/routing/status": {
       "get": {
         "operationId": "routing.status",
@@ -12103,6 +12253,145 @@
           "end"
         ]
       },
+      "Report": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Heading of the report; default the name"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "bandwidth, clients, users, applications, categories, sites, blocked, threats, vpn_users; empty = all"
+          },
+          "clients": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Client addresses or networks (CIDR)"
+          },
+          "users": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "zones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "top": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 1,
+            "description": "Rows of each top list",
+            "default": 10
+          },
+          "schedule": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "description": "Empty = on demand only"
+          },
+          "formats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "pdf and/or csv; default pdf"
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Recipients; default system.notifications.email.to"
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      },
+      "ReportRunRequest": {
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/Report",
+            "description": "A saved template or an unsaved one (preview)"
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "description": "Default: the report's schedule, else weekly"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "YYYY-MM-DD in the appliance's time zone; the period containing it (default: the last complete period)"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "pdf",
+              "csv"
+            ],
+            "description": "pdf (default) or csv (a zip of one CSV per section)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "report"
+        ]
+      },
+      "ReportSendResult": {
+        "properties": {
+          "period": {
+            "type": "string"
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ReportsStatus": {
+        "properties": {
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/ReportsStatus"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "ResetPasswordRequest": {
         "properties": {
           "new_password": {
@@ -12222,7 +12511,10 @@
             "description": "Correlated sessions (installed: 90)"
           },
           "web_days": {
-            "type": "integer"
+            "type": "integer",
+            "maximum": 730,
+            "minimum": 1,
+            "description": "DNS, TLS and HTTP events (installed: 30)"
           },
           "alerts_days": {
             "type": "integer",
@@ -12237,7 +12529,10 @@
             "description": "NAT log (installed: 180)"
           },
           "stats_days": {
-            "type": "integer"
+            "type": "integer",
+            "maximum": 730,
+            "minimum": 1,
+            "description": "Per-minute client, application and user statistics (installed: 365)"
           },
           "traffic_days": {
             "type": "integer",
@@ -12245,11 +12540,11 @@
             "minimum": 1,
             "description": "Hourly client traffic history (installed: 730)"
           },
-          "daily_days": {
+          "summary_days": {
             "type": "integer",
             "maximum": 730,
             "minimum": 1,
-            "description": "Daily usage and site summaries that reports and long periods read (installed: 730)"
+            "description": "Hourly usage and site summaries that reports and long periods read (installed: 730)"
           },
           "health_days": {
             "type": "integer",
@@ -13655,6 +13950,12 @@
           },
           "retention": {
             "$ref": "#/components/schemas/Retention"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/Report"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,

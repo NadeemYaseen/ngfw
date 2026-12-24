@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"net"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -2216,9 +2217,10 @@ func (v *validator) telemetry() {
 	if t.Central.Enrolled && t.Central.URL == "" {
 		v.err(ptr("telemetry", "central", "enrolled"), "tel.central_enrolled", "enrolled requires a central url")
 	}
+	v.reports()
 	r := t.Retention
 	for name, d := range map[string]int{"flows_days": r.FlowsDays, "sessions_days": r.SessionsDays, "web_days": r.WebDays, "alerts_days": r.AlertsDays,
-		"nat_days": r.NATDays, "stats_days": r.StatsDays, "traffic_days": r.TrafficDays, "daily_days": r.DailyDays, "health_days": r.HealthDays, "captures_days": r.CapturesDays} {
+		"nat_days": r.NATDays, "stats_days": r.StatsDays, "traffic_days": r.TrafficDays, "summary_days": r.SummaryDays, "health_days": r.HealthDays, "captures_days": r.CapturesDays} {
 		if d != 0 && (d < 1 || d > MaxRetentionDays) {
 			v.err(ptr("telemetry", "retention", name), "tel.retention", "%s out of range 1..%d (two years)", name, MaxRetentionDays)
 		}
@@ -2461,3 +2463,69 @@ func (v *validator) customRules() {
 		}
 	}
 }
+
+// reports checks the report templates (TEL-15, ADR-0111).
+func (v *validator) reports() {
+	zones := map[string]bool{}
+	if v.c.Policy != nil {
+		for _, z := range v.c.Policy.Zones {
+			zones[z.Name] = true
+		}
+	}
+	seen := map[string]bool{}
+	for i, r := range v.c.Telemetry.Reports {
+		p := func(segs ...any) string { return ptr(append([]any{"telemetry", "reports", i}, segs...)...) }
+		if !reportNameRE.MatchString(r.Name) {
+			v.err(p("name"), "report.name", "report name must be 1-32 letters, digits, - or _")
+		} else if seen[r.Name] {
+			v.err(p("name"), "report.duplicate", "report %q is defined twice", r.Name)
+		}
+		seen[r.Name] = true
+		if len(r.Title) > 100 || mailer.HeaderSafe(r.Title) != r.Title {
+			v.err(p("title"), "report.title", "title must be one line of at most 100 characters")
+		}
+		for k, s := range r.Sections {
+			if !slices.Contains(ReportSections, s) {
+				v.err(p("sections", k), "report.section", "unknown section %q (one of %s)", s, strings.Join(ReportSections, ", "))
+			}
+		}
+		for k, c := range r.Clients {
+			if _, err := netip.ParsePrefix(c); err != nil {
+				if _, err := netip.ParseAddr(c); err != nil {
+					v.err(p("clients", k), "report.client", "%q is not an address or network", c)
+				}
+			}
+		}
+		for k, u := range r.Users {
+			if u == "" || len(u) > 128 {
+				v.err(p("users", k), "report.user", "user names must be 1-128 characters")
+			}
+		}
+		for k, z := range r.Zones {
+			if !zones[z] {
+				v.err(p("zones", k), "report.zone", "zone %q is not defined", z)
+			}
+		}
+		if r.Top != 0 && (r.Top < 1 || r.Top > 100) {
+			v.err(p("top"), "report.top", "top must be 1..100")
+		}
+		if r.Schedule != "" && !slices.Contains(ReportSchedules, r.Schedule) {
+			v.err(p("schedule"), "report.schedule", "schedule must be daily, weekly or monthly")
+		}
+		for k, f := range r.Formats {
+			if f != "pdf" && f != "csv" {
+				v.err(p("formats", k), "report.format", "format must be pdf or csv")
+			}
+		}
+		for k, to := range r.To {
+			if a, err := mail.ParseAddress(to); err != nil || a.Address != to {
+				v.err(p("to", k), "report.to", "%q is not an e-mail address", to)
+			}
+		}
+		if r.Schedule != "" && !r.Disabled && v.c.System.Notifications.Email == nil {
+			v.err(p("schedule"), "report.no_mail", "a scheduled report is mailed: set the mail server in system.notifications.email")
+		}
+	}
+}
+
+var reportNameRE = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)

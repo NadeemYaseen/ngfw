@@ -1775,7 +1775,7 @@ Notes:
 | NAT log | 180 days | address translations |
 | Per-minute statistics | 365 days | traffic by client, application and user, per minute |
 | Hourly client traffic | 730 days | upload and download per client and application |
-| Daily summaries | 730 days | usage and sites per day; reports and yearly views read these |
+| Usage summaries | 730 days | usage and sites per hour; reports and yearly views read these |
 | Appliance health | 90 days | CPU, memory, disk, data plane |
 
 The page shows what each data set holds now and since when. As you type, it shows the size the
@@ -1794,6 +1794,37 @@ deleted at once, a day at a time. Captured packets have their own setting (secti
 Disk use depends on the traffic. As a rough guide, 100 clients produce a few hundred megabytes
 of history per day (unverified). After the first week the page's estimates are based on your
 own traffic.
+
+### 9.8 Reports
+
+**Reports** (main menu) makes PDF and CSV reports of a day, a week (Monday to Sunday) or a
+month, in the appliance's time zone. You can download them, or have them mailed on a schedule.
+
+**New report** saves a template:
+
+- **Sections:** bandwidth (a chart by hour or day), top clients, top users, top applications,
+  web categories, top sites, blocked traffic, threats, and VPN users (users of zones that hold
+  a WireGuard or IPsec remote-access interface). Leave them all unticked for every section.
+- **Only these clients, users or zones:** narrow every section, for example to the guest
+  network or to one department's users. Threats are filtered by client and zone only.
+- **Rows in each top list:** 10 by default.
+- **Schedule:**
+  - on demand, or mailed every day, week or month an hour after the period ends;
+  - recipients default to those of **System › Notifications**, and the mail goes through its
+    mail server, which must be set first;
+  - attach the PDF, the CSV files (one per section, numbers unformatted for spreadsheets), or
+    both;
+  - **Paused** keeps the template and mails nothing.
+
+Commit the change. The first scheduled mail is the next complete period.
+
+**Download…** generates any day, week or month: pick the period and a date inside it, or leave
+the date empty for the last complete one. **Send now** mails the last complete period at once.
+The list shows when each scheduled report was last sent, when the next is due, and why one
+failed. A failed mail is retried every 15 minutes.
+
+Reports read the hourly summaries (section 9.7), so they reach back as far as those are kept,
+two years by default. Threats reach back as far as alerts are kept.
 
 ## 10. Day-to-day operation
 

@@ -69,6 +69,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/radv"
 	"github.com/gencore/ngfw/agent/internal/render"
+	"github.com/gencore/ngfw/agent/internal/reports"
 	"github.com/gencore/ngfw/agent/internal/retention"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/rules"
@@ -448,6 +449,11 @@ func run(args []string, stdout, stderr *os.File) int {
 	subscriberEvent := notifier.Subscriber
 	pppoeSrv.notify.Store(&subscriberEvent)
 	go notifier.Run(ctx)
+	// Scheduled reports (TEL-15, ADR-0111).
+	reportSrc := reportsFor(cfg, log, store)
+	if reportSrc != nil {
+		go reportSrc.sched.Run(ctx)
+	}
 
 	if !cfg.Telemetry.Disabled {
 		// L2 guard alerts (FW-14, ADR-0103): the event stream, syslog and mail.
@@ -538,7 +544,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -618,7 +624,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -664,6 +670,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		LiveApps:        liveApps,
 		Analytics:       analyticsClient(cfg, log),
 		Retention:       retentionSource(cfg, log),
+		Reports:         reportSrc.api(),
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
 		OS:              osAPI,
@@ -2002,6 +2009,60 @@ func clickhouseCredentials(cfg agentcfg.Config, log *slog.Logger) (string, bool)
 		return "", false
 	}
 	return strings.TrimRight(string(b), "\r\n"), true
+}
+
+// reportSource runs reports for the API and mails them on schedule (TEL-15, ADR-0111).
+type reportSource struct {
+	q     reports.Querier
+	sched *reports.Scheduler
+}
+
+func (r *reportSource) Generate(ctx context.Context, cfg *appconfig.Config, rep appconfig.Report, p reports.Period) (*reports.Report, error) {
+	return reports.Generate(ctx, r.q, cfg, rep, p, time.Now())
+}
+
+func (r *reportSource) SendNow(ctx context.Context, name string) (reports.Period, []string, error) {
+	return r.sched.SendNow(ctx, name)
+}
+
+func (r *reportSource) Status() []reports.Status { return r.sched.Status() }
+
+// api is r as the API's interface (nil without a local analytics store).
+func (r *reportSource) api() api.ReportsSource {
+	if r == nil {
+		return nil
+	}
+	return r
+}
+
+// reportsFor builds the reports from the local analytics store (nil without one).
+func reportsFor(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store) *reportSource {
+	pw, ok := clickhouseCredentials(cfg, log)
+	if !ok || cfg.Telemetry.ClickHouseURL == "" {
+		return nil
+	}
+	id, err := deviceid.Load(cfg.DataDir)
+	if err != nil {
+		return nil
+	}
+	// Reports read a month of hourly summaries at once: a longer timeout than the dashboards.
+	q, err := analytics.New(analytics.Config{URL: cfg.Telemetry.ClickHouseURL, Database: cfg.Telemetry.Database, Username: cfg.Telemetry.Username,
+		Password: pw, DeviceID: id, Timeout: time.Minute})
+	if err != nil {
+		log.Warn("reports disabled", "err", err)
+		return nil
+	}
+	var secret func(string) (string, error)
+	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+		secret = sec.Resolve
+	}
+	s := reports.NewScheduler(reports.Options{Query: q, Secret: secret, StateFile: filepath.Join(cfg.DataDir, "reports", "schedule.json"),
+		Log: log.With("component", "reports"),
+		Running: func() *appconfig.Config {
+			c, _ := store.Running()
+			return c
+		}})
+	return &reportSource{q: q, sched: s}
 }
 
 // retentionSource is retentionFor as the API's interface (a nil manager is a nil interface).

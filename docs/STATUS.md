@@ -365,7 +365,12 @@ the rest need the lab appliance after the re-soak.
     (unset data sets keep theirs);
   - `GET /api/v1/analytics/retention` with sizes, age and a bytes-per-day estimate;
   - System › Data retention, with the disk check;
-  - daily summaries `usage_1d` and `sites_1d` (migration 010) for reports and long periods.
+  - hourly summaries `usage_1h` and `sites_1h` (migration 010) for reports and long periods.
+- **TEL-15 reports (ADR-0111), done:**
+  - templates in `telemetry.reports`, with sections and client/user/zone filters;
+  - PDF from our own `pkg/pdfdoc`, and a CSV per section;
+  - scheduled mail with attachments, plus Download… and Send now on the Reports page;
+  - verified against real ClickHouse and with the mail received in Mailpit.
 - **Next:** DPI-09 lab check with real sites; FW-14 lab run with arpspoof; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

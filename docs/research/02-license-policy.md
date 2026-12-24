@@ -136,6 +136,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | pgx (github.com/jackc/pgx/v5) | 5.13.0 | MIT | Central PostgreSQL driver and pool (CEN-01) | approved |
 | jackc/pgpassfile, jackc/pgservicefile, jackc/puddle/v2, golang.org/x/text, golang.org/x/sync | indirect via pgx | MIT / MIT / MIT / BSD-3 / BSD-3 | indirect Go deps | approved |
 | coder/websocket (github.com/coder/websocket) | 1.8.15 | ISC | WebSocket server for local API live event streams (AGT-06); pure Go, no transitive deps | approved |
+| Adobe Core 14 font metrics (Helvetica, Helvetica-Bold character widths) | AFM 4.1 data | Adobe AFM notice (use, copy and distribute permitted) | 2 tables of 95 glyph widths in `pkg/pdfdoc`, so report PDFs can measure text for PDF's built-in fonts (ADR-0111); data only, no font is embedded or shipped | approved |
 
 ### Explicitly rejected
 

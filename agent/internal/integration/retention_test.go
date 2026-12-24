@@ -36,7 +36,7 @@ func TestRetentionApplyAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	ds := byID(st)
-	want := map[string]int{"flows": 30, "sessions": 90, "web": 30, "alerts": 180, "nat": 180, "stats": 365, "traffic": 730, "daily": 730, "health": 90}
+	want := map[string]int{"flows": 30, "sessions": 90, "web": 30, "alerts": 180, "nat": 180, "stats": 365, "traffic": 730, "summaries": 730, "health": 90}
 	for id, days := range want {
 		if ds[id].EffectiveDays != days {
 			t.Errorf("%s: installed %d days, want %d", id, ds[id].EffectiveDays, days)
@@ -67,8 +67,8 @@ func TestRetentionApplyAndStatus(t *testing.T) {
 	if got := strings.TrimSpace(exec(t, base, "SELECT sum(bytes) FROM gencore.flows")); got != "200" {
 		t.Fatalf("the 10-day-old flow outlived a 7-day retention: sum %s", got)
 	}
-	if got := strings.TrimSpace(exec(t, base, "SELECT sum(bytes_up) FROM gencore.usage_1d")); got != "300" {
-		t.Fatalf("daily summary lost data with the flows: %s", got)
+	if got := strings.TrimSpace(exec(t, base, "SELECT sum(bytes_up) FROM gencore.usage_1h")); got != "300" {
+		t.Fatalf("hourly summary lost data with the flows: %s", got)
 	}
 	if st.LastError != "" {
 		t.Fatal(st.LastError)

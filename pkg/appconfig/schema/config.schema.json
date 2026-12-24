@@ -2321,6 +2321,83 @@
         "end"
       ]
     },
+    "Report": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Heading of the report; default the name"
+        },
+        "sections": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "bandwidth, clients, users, applications, categories, sites, blocked, threats, vpn_users; empty = all"
+        },
+        "clients": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Client addresses or networks (CIDR)"
+        },
+        "users": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "zones": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "top": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1,
+          "description": "Rows of each top list",
+          "default": 10
+        },
+        "schedule": {
+          "type": "string",
+          "enum": [
+            "daily",
+            "weekly",
+            "monthly"
+          ],
+          "description": "Empty = on demand only"
+        },
+        "formats": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "pdf and/or csv; default pdf"
+        },
+        "to": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Recipients; default system.notifications.email.to"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
     "Resolver": {
       "properties": {
         "listen_interfaces": {
@@ -2405,11 +2482,11 @@
           "minimum": 1,
           "description": "Hourly client traffic history (installed: 730)"
         },
-        "daily_days": {
+        "summary_days": {
           "type": "integer",
           "maximum": 730,
           "minimum": 1,
-          "description": "Daily usage and site summaries that reports and long periods read (installed: 730)"
+          "description": "Hourly usage and site summaries that reports and long periods read (installed: 730)"
         },
         "health_days": {
           "type": "integer",
@@ -3114,6 +3191,12 @@
         },
         "retention": {
           "$ref": "#/$defs/Retention"
+        },
+        "reports": {
+          "items": {
+            "$ref": "#/$defs/Report"
+          },
+          "type": "array"
         }
       },
       "additionalProperties": false,

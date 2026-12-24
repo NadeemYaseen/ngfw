@@ -14,6 +14,7 @@ const NAV: Array<{ to: string; key: MessageKey }> = [
   { to: '/threats', key: 'nav.threats' },
   { to: '/clients', key: 'nav.clients' },
   { to: '/forensics', key: 'nav.forensics' },
+  { to: '/reports', key: 'nav.reports' },
   { to: '/system', key: 'nav.system' },
 ]
 

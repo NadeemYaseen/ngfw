@@ -79,6 +79,8 @@ type Options struct {
 	Analytics AnalyticsSource
 	// Retention reports the analytics store's data sets, sizes and disk (TEL-15; nil = 503).
 	Retention RetentionSource
+	// Reports runs and mails reports (TEL-15, ADR-0111; nil = 503).
+	Reports ReportsSource
 	// DeviceID identifies the appliance in support bundles.
 	DeviceID string
 	// NoticesFile is the bundle's third-party notices (DOC-02); default

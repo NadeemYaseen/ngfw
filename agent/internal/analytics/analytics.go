@@ -327,3 +327,9 @@ func (c *Client) Ping(ctx context.Context) error {
 	}
 	return nil
 }
+
+// Query runs a statement with parameters ({device:String} is this appliance) and decodes its
+// rows into dst; for packages that build their own queries (reports, ADR-0111).
+func (c *Client) Query(ctx context.Context, sql string, params map[string]string, dst any) error {
+	return c.query(ctx, sql, params, dst)
+}

@@ -40,8 +40,10 @@ func TestTelemetryGatewayEndToEnd(t *testing.T) {
 	if err := sink.Write(ctx, "device_health", []byte(rows), 2); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	got := exec(t, chBase, "SELECT count(), uniqExact(device_id), any(device_id) FROM gencore.device_health")
-	if strings.TrimSpace(got) != "2\t1\t"+deviceID {
+	// Only this device's rows: agents of earlier tests in the package may still be sending
+	// their health through Central. The row without a device_id was stamped with this device.
+	got := exec(t, chBase, "SELECT count() FROM gencore.device_health WHERE device_id = '"+deviceID+"'")
+	if strings.TrimSpace(got) != "2" {
 		t.Fatalf("rows in ClickHouse: %q", got)
 	}
 
@@ -56,7 +58,7 @@ func TestTelemetryGatewayEndToEnd(t *testing.T) {
 	if err := sink.Write(ctx, "sessions", []byte(`{"a":1}`+"\n"), 1); !errors.As(err, &se) || se.Retryable || se.Status != 404 {
 		t.Fatalf("derived table: %v", err)
 	}
-	if got := exec(t, chBase, "SELECT count() FROM gencore.device_health"); strings.TrimSpace(got) != "2" {
+	if got := exec(t, chBase, "SELECT count() FROM gencore.device_health WHERE device_id IN ('"+deviceID+"', '6f1c2a3e-1b2c-4d5e-8f90-0000000000dd')"); strings.TrimSpace(got) != "2" {
 		t.Fatalf("rows after refused batches: %q", got)
 	}
 }

@@ -45,7 +45,7 @@ var Datasets = []Dataset{
 	{ID: "nat", Tables: []Table{{"nat_events", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.NATDays }},
 	{ID: "stats", Tables: []Table{{"client_stats_1m", "ts"}, {"app_stats_1m", "ts"}, {"user_stats_1m", "ts"}}, days: func(r appconfig.Retention) int { return r.StatsDays }},
 	{ID: "traffic", Tables: []Table{{"client_traffic_1h", "ts"}}, days: func(r appconfig.Retention) int { return r.TrafficDays }},
-	{ID: "daily", Tables: []Table{{"usage_1d", "ts"}, {"sites_1d", "ts"}}, days: func(r appconfig.Retention) int { return r.DailyDays }},
+	{ID: "summaries", Tables: []Table{{"usage_1h", "ts"}, {"sites_1h", "ts"}}, days: func(r appconfig.Retention) int { return r.SummaryDays }},
 	{ID: "health", Tables: []Table{{"device_health", "ts"}}, days: func(r appconfig.Retention) int { return r.HealthDays }},
 }
 

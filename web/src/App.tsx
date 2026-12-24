@@ -45,6 +45,7 @@ import { ManagementAccess } from './pages/system/ManagementAccess'
 import { Snmp } from './pages/system/Snmp'
 import { Logging } from './pages/system/Logging'
 import { Retention } from './pages/system/Retention'
+import { Reports } from './pages/Reports'
 import { Overview } from './pages/system/Overview'
 import { Support } from './pages/system/Support'
 import { SystemLayout } from './pages/system/SystemLayout'
@@ -88,6 +89,7 @@ export default function App() {
           </Route>
           <Route path="applications" element={<Applications />} />
           <Route path="threats" element={<Threats />} />
+          <Route path="reports" element={<Reports />} />
           <Route path="clients" element={<Clients />} />
           <Route path="clients/:ip" element={<ClientDetail />} />
           <Route path="clients/users/:user" element={<UserDetail />} />
