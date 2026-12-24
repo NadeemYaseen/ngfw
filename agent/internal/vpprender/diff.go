@@ -20,6 +20,8 @@ const (
 	OpDelDPI            OpKind = "del-dpi"
 	OpDelMirror         OpKind = "del-mirror"
 	OpDelIDS            OpKind = "del-ids"
+	OpDelZeekMirror     OpKind = "del-zeek-mirror"
+	OpDelZeek           OpKind = "del-zeek"
 	OpDelIPS            OpKind = "del-ips"
 	OpDelExport         OpKind = "del-export"
 	OpDelNAT            OpKind = "del-nat"
@@ -59,6 +61,8 @@ const (
 	OpSetAppPolicy      OpKind = "set-app-policy"
 	OpAddIDS            OpKind = "add-ids"
 	OpAddMirror         OpKind = "add-mirror"
+	OpAddZeek           OpKind = "add-zeek"
+	OpAddZeekMirror     OpKind = "add-zeek-mirror"
 	OpAddIPS            OpKind = "add-ips"
 	OpSetSteer          OpKind = "set-steer"
 	OpSetIPSFail        OpKind = "set-ips-fail"
@@ -563,6 +567,15 @@ func Diff(cur, want *State) []Op {
 	if cur.IDS.Enabled && !want.IDS.Enabled {
 		add(Op{Kind: OpDelIDS})
 	}
+	// 1e'. Zeek mirror (ADR-0126), the same way.
+	for _, n := range sortedKeys(cur.Zeek.Mirror) {
+		if !want.Zeek.Mirror[n] || gone(n) || !want.Zeek.Enabled {
+			add(Op{Kind: OpDelZeekMirror, Interface: cur.Interfaces[n]})
+		}
+	}
+	if cur.Zeek.Enabled && !want.Zeek.Enabled {
+		add(Op{Kind: OpDelZeek})
+	}
 	// 1f. gsteer: interfaces no longer inspected, then the transport and its interface pair (also
 	// when the transport changes between TAP and memif).
 	newTransport := cur.IPS.Enabled && want.IPS.Enabled && cur.IPS.Memif != want.IPS.Memif
@@ -930,6 +943,17 @@ func Diff(cur, want *State) []Op {
 		for _, n := range sortedKeys(want.IDS.Mirror) {
 			if !cur.IDS.Mirror[n] || recreate[n] || !cur.IDS.Enabled {
 				add(Op{Kind: OpAddMirror, Interface: want.Interfaces[n]})
+			}
+		}
+	}
+	// 9e'. Zeek mirror TAP, then SPAN of the monitored interfaces into it (ADR-0126).
+	if want.Zeek.Enabled {
+		if !cur.Zeek.Enabled {
+			add(Op{Kind: OpAddZeek})
+		}
+		for _, n := range sortedKeys(want.Zeek.Mirror) {
+			if !cur.Zeek.Mirror[n] || recreate[n] || !cur.Zeek.Enabled {
+				add(Op{Kind: OpAddZeekMirror, Interface: want.Interfaces[n]})
 			}
 		}
 	}

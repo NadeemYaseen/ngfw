@@ -51,6 +51,8 @@ type Options struct {
 	// itself (CaptureGen). It runs with the renderer's lock held, so it must return quickly and
 	// not call back into the renderer.
 	OnIDSCreated func()
+	// OnZeekCreated is OnIDSCreated for the Zeek sensor's TAP (ADR-0126).
+	OnZeekCreated func()
 	// IPSMemif selects the memif transport for gsteer (Suricata DPDK, IDS-03) instead of the TAP
 	// pair (agent config dataplane.ips.transport).
 	IPSMemif bool
@@ -129,6 +131,7 @@ type Renderer struct {
 	noCapture atomic.Bool   // warned that capture is configured but gdpi cannot capture
 	gsteer    atomic.Int32  // VPP had gsteer at the last reconcile: 0 not known yet, 1 no, 2 yes
 	capGen    atomic.Uint64 // incremented whenever the IDS capture TAPs are (re)created
+	zeekGen   atomic.Uint64 // incremented whenever the Zeek TAP is (re)created
 	wan       atomic.Pointer[[]WANInfo]
 	// wanHost are the links' kernel routes and rules last mirrored (under mu).
 	wanHost      []hostroute.Route
@@ -237,6 +240,9 @@ func (r *Renderer) Gsteer() (on, known bool) {
 // at an older count captures on deleted interfaces and must restart, not reload.
 func (r *Renderer) CaptureGen() uint64 { return r.capGen.Load() }
 
+// ZeekGen is CaptureGen for the Zeek sensor's TAP (ADR-0126).
+func (r *Renderer) ZeekGen() uint64 { return r.zeekGen.Load() }
+
 // GsteerPlugin is where the gencore-vpp-plugin-gsteer package installs the plugin: before VPP was
 // read back, its presence is the best guess of what VPP loads.
 const GsteerPlugin = "/usr/lib/x86_64-linux-gnu/vpp_plugins/gsteer_plugin.so"
@@ -284,6 +290,12 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 				r.capGen.Add(1)
 				if !commit && r.opts.OnIDSCreated != nil {
 					r.opts.OnIDSCreated()
+				}
+			}
+			if slices.ContainsFunc(ops, func(o Op) bool { return o.Kind == OpAddZeek }) {
+				r.zeekGen.Add(1)
+				if !commit && r.opts.OnZeekCreated != nil {
+					r.opts.OnZeekCreated()
 				}
 			}
 		}
