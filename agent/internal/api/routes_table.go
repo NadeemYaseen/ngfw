@@ -590,7 +590,7 @@ func (s *Server) routeTable() []Route {
 			Summary: "Re-hash the audit chain and report its integrity", Response: AuditVerifyResponse{}, Handler: s.handleAuditVerify},
 		{Method: http.MethodGet, Path: "/api/v1/events", OperationID: "events.stream", Tag: tagEvents, Permission: PermEventsRead, WebSocket: true,
 			Summary:     "WebSocket stream of configuration, health and data-plane events",
-			Description: "Upgrade to WebSocket. The first message is type \"hello\"; subsequent messages are Event objects (config.* carry a configstore Event, vpp.state carries {state}). Slow consumers are disconnected with close code 1013.",
+			Description: "Upgrade to WebSocket. The first message is type \"hello\"; subsequent messages are Event objects (config.* carry a configstore Event, vpp.state carries {state}, interface.link_down and interface.link_up carry {interface, link_up}, wan.link_down and wan.link_up a WAN link status). Slow consumers are disconnected with close code 1013.",
 			Response:    EventMessage{}, Handler: s.handleEvents},
 	}
 }

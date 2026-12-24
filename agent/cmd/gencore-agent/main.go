@@ -64,6 +64,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/ipsec"
 	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/l2guard"
+	"github.com/gencore/ngfw/agent/internal/linkwatch"
 	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/macmap"
@@ -1485,6 +1486,32 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		reg.MustRegister(inspectionCollector{current: current})
 	}
 	go wan.Run(context.Background())
+	// Carrier changes of the data-plane ports as events (QA-05): a pulled LAN cable was reported
+	// nowhere, only a monitored WAN link was.
+	go linkwatch.New(linkwatch.Options{Logger: log,
+		Read: func(ctx context.Context) ([]linkwatch.Link, error) {
+			g := current.Load()
+			if g == nil {
+				return nil, errors.New("VPP is not connected")
+			}
+			ls, err := g.LinkStatus(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]linkwatch.Link, 0, len(ls))
+			for _, l := range ls {
+				out = append(out, linkwatch.Link{Name: l.Name, AdminUp: l.AdminUp, LinkUp: l.LinkUp})
+			}
+			return out, nil
+		},
+		OnChange: func(name string, up bool) {
+			typ := "interface.link_up"
+			if !up {
+				typ = "interface.link_down"
+			}
+			bus.Publish(typ, map[string]any{"interface": name, "link_up": up})
+		},
+	}).Run(context.Background())
 	// DHCP follows the active node (ADR-0122 §3): the agent steers the local Kea servers' HA
 	// state with the node's VRRP state. The sockets are the renderers' defaults.
 	var ha *hastate.Monitor

@@ -3645,7 +3645,7 @@
       "get": {
         "operationId": "events.stream",
         "summary": "WebSocket stream of configuration, health and data-plane events",
-        "description": "Upgrade to WebSocket. The first message is type \"hello\"; subsequent messages are Event objects (config.* carry a configstore Event, vpp.state carries {state}). Slow consumers are disconnected with close code 1013.",
+        "description": "Upgrade to WebSocket. The first message is type \"hello\"; subsequent messages are Event objects (config.* carry a configstore Event, vpp.state carries {state}, interface.link_down and interface.link_up carry {interface, link_up}, wan.link_down and wan.link_up a WAN link status). Slow consumers are disconnected with close code 1013.",
         "tags": [
           "events"
         ],
