@@ -2,7 +2,28 @@
 
 Update at the end of every working session. Newest entry first.
 
-## Current snapshot (2026-12-08)
+## Current snapshot (2026-12-24)
+
+- **Releases:** 0.0.1 delivered 2026-12-02 (tag `v0.0.1`). 0.0.2 (tag `v0.0.2`, bundle
+  sha256 `14eaff38…`) runs at the customer's site on a VMware VM (VMXNET3), installed on
+  2026-12-08/09 with two hand patches to the installer. The 0.0.3 candidate passed the
+  fresh-install and upgrade tests on the lab (2026-12-16); tagging and delivery wait for the
+  owner, and the release key ceremony (OPEN-Q23) is wanted first. Upgrade from the site's
+  hand-patched 0.0.2 on a VMware-like VM is still open (QA-04).
+- **Where the roadmap is:** M3 / 0.9 beta work is in progress (TEL-15 and CEN-03 done; FW-14,
+  FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
+  lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
+  0001–0115.
+- **Task table** (`docs/plan/03-tasks.md`, 163 tasks): 62 done, 62 doing, 38 todo, 1 blocked
+  (LAB-01: no reference hardware will be bought, OPEN-Q2). What is left, by milestone, with an
+  effort estimate: `docs/plan/12-remaining-work.md`. Order and gates:
+  `docs/plan/11-delivery-plan.md`.
+- **Quality:** PERF-05 soak passed in the virtual lab (59.3 h re-soak on the 0.0.2 bundle,
+  2026-12-15). Hardware performance numbers do not exist; KVM-lab numbers are marked
+  unverified.
+- **Next:** see the newest log entry.
+
+## Snapshot of 2026-12-08 (superseded by the one above; kept for reference)
 
 - **Release:** 0.0.1 delivered to the first customer site on 2026-12-02 (tag `v0.0.1`, bundle
   sha256 `ef53aeb4…`). 0.0.2 changes collect in `docs/guide/release-notes.md`; how to cut it:

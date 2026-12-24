@@ -1,6 +1,7 @@
 # Delivery Plan: December 2026 onwards
 
-Status: plan of record from 2026-12-09, revised the same day. **The roadmap
+Status: plan of record from 2026-12-09, revised the same day; §1, §4–§6 and §9 brought up to
+date on 2026-12-24 (states only; the order and the gates are unchanged). **The roadmap
 ([02-roadmap.md](02-roadmap.md)) stays the backbone**: phases and milestones M1 (0.1) to M4
 (1.0) keep their order. The customer's requests of 2026-12-08/09 do not change that order;
 each one is embedded in the phase whose components it belongs to, and delivered when that phase
@@ -16,18 +17,22 @@ the order, the gates and the risks. Review it at every milestone.
 - **Lab-checked on 2026-12-07** (release feature checks, STATUS): DP-08 policing, DP-12 shaper
   (virtio), IDS-12 alert blocking, FW-12 deny logging, FW-03 hairpin NAT, CAP-01..04 policy
   capture.
+- **Since then (to 2026-12-24):**
+  - the PERF-05 soak passed in the virtual lab (59.3 h re-soak on the 0.0.2 bundle);
+  - the CI VPP build with patches 0002, 0003 and 0006 passed (2026-12-09);
+  - the 0.0.3 candidate passed the fresh-install and upgrade tests (QA-04, 2026-12-16);
+    tagging and delivery wait for the owner;
+  - M1 and M2 are largely built (see the task table); M3 work has started (TEL-15 done; FW-14,
+    FW-15 and DP-20 built).
 - **Built, lab check still open:**
   - users in flows (TEL-13, needs RADIUS accounting from the client VM);
   - PPPoE client (DP-13: VLAN uplink, reconnect);
-  - alert-triggered capture;
+  - alert-triggered capture (CAP-01);
   - DP-08 with one TCP flow at short round trips (48% at 0.5 ms; see STATUS);
-  - since 0.0.2: live rates per interface and client (ADR-0064), connection timeouts
-    (ADR-0065), manual blocks and the client page (ADR-0067), VPN state and editing.
-- **Waiting:**
-  - the 72-hour soak verdict (ends 2026-12-10 19:20 UTC);
-  - the CI VPP build with patch 0006 (passed 2026-12-09).
-- **Team:** the product owner and Claude. There is no reference hardware. Performance targets
-  wait for the lab hardware (LAB-01).
+  - the M1 to M3 features listed as "built" in §6.
+- **Team:** the product owner and Claude. There is no reference hardware, and none will be
+  bought (OPEN-Q2, resolved 2026-11-26). Performance targets are measured in the KVM lab and
+  marked unverified; the hardware-bound tasks (LAB-01) wait for an owner decision.
 - **Requests:** two customer feature lists plus individual requests. Each is mapped to a task
   in §6.
 
@@ -79,8 +84,8 @@ A feature is done when all of these hold:
 
 Phases overlap today: much of Phases 1 and 2 was built in the virtual lab before the hardware
 (roadmap, "Where we are"). The order below closes them in sequence. Hardware-bound exit
-criteria (benchmarks, NIC matrix) wait for LAB-01 and do not hold back the next phase's
-software work. A milestone is "software-complete" when everything else in it is done.
+criteria (benchmarks, NIC matrix) wait for hardware (LAB-01, none planned) and do not hold
+back the next phase's software work. A milestone is "software-complete" when everything else in it is done.
 
 Customer requests are in **bold** with the request in brackets.
 
@@ -106,9 +111,13 @@ Already Phase 1 and 2 work, checked and shipped:
 | VPN | DP-07/ENG-03: remote access with EAP and certificates, SA readback, DNS endpoints, QR codes | **DP-15** (services through tunnels), **DP-19 IKEv2 remote access** (native clients): ENG-03 already scopes remote access |
 | OS | OS-01..04 GencoreOS image, A/B updates, installer ISO and OVA (VMware first: the site's platform), AGT-08 rollback reporting, OS-05 profiles | – |
 | Engines, UI | ENG-06 chrony/LLDP/SNMP, UI-03 forms (BFD, route maps, VRF), DOC-01 | – |
-| Exit (hardware) | PERF-02, OS-07, DP-03: when LAB-01 arrives | – |
+| L2, quality | DP-05 remainders (filtering bridge), DP-11 upstream process, QA-03 interop (third-party devices) | – |
+| Exit (hardware) | PERF-02, OS-07, DP-03, INF-06: only if hardware is procured (LAB-01; none planned) | – |
 
 ### M2 / 0.5 NGFW core
+
+ENG-04 keeps phase 1 in the task table: its renderer shipped in M1; per-zone views are its M2
+remainder.
 
 | Area | Roadmap work | Embedded customer request |
 | --- | --- | --- |
@@ -128,12 +137,15 @@ Already Phase 1 and 2 work, checked and shipped:
 | Access | (roadmap had captive portal in Phase 5+; pulled into M3 by the request, on AGT-13) | **FW-15 access control and captive portal** |
 | VPN | – | **DP-20 OpenVPN server** (separate GPL process) |
 | HA, security | AGT-10, DP-09 HA pairs; SEC-05, SEC-07, QA-05; OS-09; DOC-03; CAP remainders; DPI-06; IDS-10 | – |
+| DPI, Central scale | DPI-08 Gencore metadata extractors (ADR-0031 addendum); CEN-10 scale test (software part; the dedicated-hardware run waits for hardware) | – |
 
 ### M4 / 1.0 GA
 
 Unchanged:
 - FW-08..10 session engine on SFDP, with FW-05/06 remainders (live connections without NAT,
-  SYN-flood and per-source limits: the customer's "DDoS protection" beyond ADR-0041);
+  SYN-flood and per-source limits: the customer's "DDoS protection" beyond ADR-0041). FW-05
+  and FW-06 keep their phase (1 and 2) in the task table because their first parts shipped
+  there; only their remainders are M4;
 - FW-09 ALGs (PPTP passthrough);
 - FW-11 CGNAT, AGT-11 session sync;
 - IDS-09, CAP-05, PERF-06;
@@ -143,7 +155,7 @@ Unchanged:
 ### Phase 5+
 
 **DPI-10 TLS inspection** (full URLs, SSL monitoring) stays where the roadmap put it, after a
-legal and privacy review.
+legal and privacy review. **CEN-09 multi-tenancy (MSSP)** is also Phase 5+.
 
 Not planned:
 - **PPTP:** broken encryption.
@@ -161,9 +173,9 @@ are indicative for the current team, not a commitment.
 
 | Lane | Order of the customer-visible items |
 | --- | --- |
-| Data plane (C, VPP) | DP-16 Queues (an M2 item, but half built and stashed: finished first rather than left to go stale; its prerequisites are met) → DP-06 ABF/ECMP → DP-18 multi-WAN → DPI-09 enforcement in gdpi → DP-17 PPPoE data path |
+| Data plane (C, VPP) | DP-16 Queues (an M2 item, finished first rather than left to go stale; built 2026-12-09) → DP-06 ABF/ECMP → DP-18 multi-WAN → DPI-09 enforcement in gdpi → DP-17 PPPoE data path |
 | Management (agent, UI, OS) | security baseline → FW-13 MAC objects → GencoreOS/installer → DP-19 IKEv2 → ENG-05 feeds → DPI-09 lists and UI → AGT-13 directory → DP-17/DP-21 control plane → TEL-14 |
-| M3 | TEL-15, FW-14, FW-15, DP-20 |
+| M3 | TEL-15 (done), FW-14, FW-15, DP-20 (built) |
 
 If the customer needs a request sooner, the answer is to finish its phase sooner (the owner
 can add capacity), not to skip its prerequisites.
@@ -177,18 +189,18 @@ can add capacity), not to skip its prerequisites.
 | Close a client's sessions, block a client or user | Done | ADR-0067 | 0.0.3 |
 | WireGuard full tunnel, VPN state, peer editing | Done | 61fcff0 | 0.0.3 |
 | Sessions removed sooner | Done for NAT; ACL timeouts in FW-07 | ADR-0065 | 0.0.3 / M1 |
-| Load balancing, failover, policy routing, ISP links | Planned | DP-06, DP-18 | M1 |
-| Policies by MAC | Planned | FW-13 | M1 |
-| IKEv2 | Planned | DP-15, DP-19 | M1 |
-| Queues per client | In progress (stashed) | DP-16 | M2 |
-| Malicious and adult content, URL database (60+ categories), website blocking by name | Partial: app control, DNS feeds | ENG-05, DPI-09 | M2 |
-| Internet history, web activity | Partial: sessions per client | TEL-14 | M2 |
-| PPPoE server as MikroTik, ISP module | Planned | AGT-13, DP-17, DP-21 | M2 |
-| Bandwidth allocation, packet priority | Partial: limits, DSCP, shaper (DP-12) | DP-16 | M2 |
-| Reports, templates, retention over a year | Partial: 1 year of user stats | TEL-15 | M3 |
-| ARP spoofing, IP conflict, loop detection | Built (alerts; lab run with real switches open) | FW-14 | M3 |
-| Unauthorised access blocking, network authentication | Planned | FW-15 | M3 |
-| OpenVPN | Planned | DP-20 | M3 |
+| Load balancing, failover, policy routing, ISP links | DP-06 done; DP-18 built (lab run with two WANs open) | DP-06, DP-18 | M1 |
+| Policies by MAC | Built (lab check with a lease change open) | FW-13 | M1 |
+| IKEv2 | DP-15 done; DP-19 built (native clients on devices open) | DP-15, DP-19 | M1 |
+| Queues per client | Built (lab check open) | DP-16 | M2 |
+| Malicious and adult content, URL database (60+ categories), website blocking by name | Built: threat feeds, URL categories in gdpi and the resolver (lab check with real sites open) | ENG-05, DPI-09 | M2 |
+| Internet history, web activity | Stage 1 built: web activity per client (e-mail metadata, fleet report open) | TEL-14 | M2 |
+| PPPoE server as MikroTik, ISP module | AGT-13 and DP-21 done; DP-17 built (Windows and MikroTik clients open) | AGT-13, DP-17, DP-21 | M2 |
+| Bandwidth allocation, packet priority | Built: limits, DSCP, shaper (DP-12), queues per client (DP-16) | DP-16 | M2 |
+| Reports, templates, retention over a year | Done: retention per data set, PDF/CSV reports by mail (ADR-0110, ADR-0111) | TEL-15 | M3 |
+| ARP spoofing, IP conflict, loop detection | Built (alerts; lab run with arpspoof and real switches open) | FW-14 | M3 |
+| Unauthorised access blocking, network authentication | Built: approval and captive portal (ADR-0112; run on an appliance open) | FW-15 | M3 |
+| OpenVPN | Built (ADR-0113; OpenVPN Connect on Windows and Android open) | DP-20 | M3 |
 | DDoS protection beyond v1 | Planned | FW-06 on FW-08 | M4 |
 | SSL monitoring | Partial: SNI logged | DPI-10 | 5+ |
 | PPTP, WebVPN | Declined (security) | – | – |
@@ -217,9 +229,13 @@ Settled by industry practice unless the owner decides otherwise:
 3. PPTP and WebVPN are declined.
 4. TLS inspection stays in Phase 5+.
 
-## 9. Next actions
+## 9. Next actions (2026-12-24)
 
-1. When the soak ends (2026-12-10 19:20 UTC), read its verdict and run the 0.0.3 lab checks.
-   Then upgrade from a hand-patched 0.0.2 on a VMware-like VM and release 0.0.3.
-2. Management lane: M1 security baseline (SEC-04, OS-06, SEC-08).
-3. Data-plane lane: DP-16 Queues from the stash.
+1. Release 0.0.3: the owner tags and delivers the candidate; before that, the upgrade from a
+   hand-patched 0.0.2 on a VMware-like VM (QA-04) and the release key ceremony (OPEN-Q23).
+2. Lab and device runs of what is built (`12-remaining-work.md` §3): they close most "doing"
+   tasks of M1 to M3.
+3. Management lane: the rest of M3 (UI-09/CEN-07 reports, TEL-09/TEL-10, SEC-05, SEC-07,
+   DPI-06), then HA (AGT-10, DP-09, QA-05).
+4. Data-plane lane: M3 remainders in C (DP-09 VRRP, DPI-08 extractors), then the M4 session
+   engine (FW-08).

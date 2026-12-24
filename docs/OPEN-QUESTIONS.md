@@ -7,7 +7,6 @@ resolved, so the list has gaps.
 
 4. **Standalone-first or Central-first** for early customers? Plan assumes standalone works at 0.1 and Central arrives at 0.5.
 5. **Source licensing of Gencore's own code**: fully proprietary, or open-core (e.g. publish VPP plugins under Apache-2.0 to attract community/upstream fixes, keep Central proprietary)? Default in plan: proprietary, upstream only bug fixes.
-6. **Branding/naming**: product name "Gencore NGFW", OS "GencoreOS", management "Gencore Central" — confirm or rename.
 8. **Data residency / cloud**: will Central be offered as Gencore-hosted SaaS later? Affects multi-tenancy design in Phase 2.
 9. **Certification ambitions**: ICSA / Common Criteria within 2 years? Drives logging/crypto design cost.
 10. **Spamhaus and other feeds with custom terms**: accept exclusion, or will Gencore negotiate? Currently excluded.
@@ -18,11 +17,9 @@ resolved, so the list has gaps.
 13. **Root key officers** (ADR-0019): name three people at Gencore to hold the TUF root keys and
     attend the yearly key ceremony.
 17. **Customer network**: where the appliance sits (replacing a router/firewall, or behind
-    the ISP router); WAN type (static, DHCP, or PPPoE: PPPoE is not supported yet); VLANs;
+    the ISP router); WAN type (static, DHCP, or PPPoE: the PPPoE client is built, DP-13); VLANs;
     servers to publish (port forwards); an existing DHCP server to keep or replace.
-19. **Reports**: does the customer need scheduled reports (daily usage per client, top sites,
-    alerts) by e-mail or PDF, beyond the web pages?
-20. **Release key ceremony** (ADR-0071, SEC-02): a Gencore key holder and a witness create the
+23. **Release key ceremony** (ADR-0071, SEC-02): a Gencore key holder and a witness create the
     offline release key with `docs/security/release-key-ceremony.md` (about 30 minutes, no
     purchase: a live USB laptop and two USB drives). Until then bundles are unsigned and
     customers check them only by SHA-256. Wanted before 0.0.3 is delivered.
@@ -40,6 +37,14 @@ resolved, so the list has gaps.
     user agents and host names. Needs a check of IEEE's terms of use, not a purchase.
 
 ## Resolved
+
+- 2026-12-24: numbering fixed. The release key ceremony was added on 2026-12-09 as a second
+  "20" while Q20 (customer-facing naming and language) was already resolved; it is now Q23.
+  Q6 branding: closed by the 2026-11-26 answer to Q20 ("Gencore NGFW" is correct); GencoreOS
+  and Gencore Central stay the component names, as is usual for sub-brands of a product
+  name, unless the owner renames them. Q19 scheduled reports: answered by building them as
+  common practice has it (TEL-15, ADR-0110, ADR-0111: daily summaries, PDF and CSV reports by
+  e-mail, off by default); no owner answer was recorded. (Claude, by industry practice)
 
 - 2026-11-26: Q15 connection tracking: "follow industry standard". Done as NAT event logging
   (ADR-0039, RFC 8158). The NAT log is searchable by public address, port and time, with CSV
