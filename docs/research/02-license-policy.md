@@ -95,6 +95,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | TanStack Query | 5.x | MIT | web data fetching/cache | approved |
 | zod | 3.x/4.x | MIT | web runtime validation | approved |
 | Vitest, Testing Library, Playwright | latest | MIT / MIT / Apache-2.0 | web tests | approved |
+| axe-core, @axe-core/playwright | 4.14.x | MPL-2.0 / MPL-2.0 | accessibility audit in the end-to-end tests (UI-10, ADR-0097); test tooling, not shipped, used unmodified | approved |
+| Playwright container image (`mcr.microsoft.com/playwright`) | pinned to the @playwright/test version | Apache-2.0 (browsers: Chromium BSD-3, Firefox MPL-2.0, WebKit LGPL/BSD) | runs the end-to-end tests with fixed fonts and browsers so screenshots compare (UI-10); CI and developer machines only | approved |
 | marked | 15.x | MIT | renders the administrator guide to HTML/PDF (tools/install/guide-render.mjs; documentation tooling, not shipped in the product) | approved |
 | ESLint, Prettier | latest | MIT | web lint/format | approved |
 | TypeScript | 5.9.x (6/7 blocked by typescript-eslint peer range) | Apache-2.0 | web | approved |

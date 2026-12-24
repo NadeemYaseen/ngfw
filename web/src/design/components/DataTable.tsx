@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { HTMLAttributes } from 'react'
 import type { ReactNode } from 'react'
 import { t } from '../../i18n'
@@ -39,6 +39,24 @@ function compare(a: unknown, b: unknown): number {
   return String(a).localeCompare(String(b), undefined, { numeric: true })
 }
 
+/** Whether the element scrolls (its content is wider or taller than it), kept up to date. */
+function useOverflows<E extends HTMLElement>() {
+  const ref = useRef<E>(null)
+  const [overflows, setOverflows] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const check = () =>
+      setOverflows(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    check()
+    return () => ro.disconnect()
+  }, [])
+  return [ref, overflows] as const
+}
+
 export function DataTable<Row>({
   columns,
   rows,
@@ -52,6 +70,7 @@ export function DataTable<Row>({
   rowProps,
 }: DataTableProps<Row>) {
   const [sort, setSort] = useState<SortState>(initialSort ?? null)
+  const [wrapRef, overflows] = useOverflows<HTMLDivElement>()
 
   const sorted = useMemo(() => {
     if (!sort) return rows
@@ -74,7 +93,13 @@ export function DataTable<Row>({
   }
 
   return (
-    <div className="gc-table-wrap" style={maxHeight ? { maxHeight, overflowY: 'auto' } : undefined}>
+    <div
+      ref={wrapRef}
+      className="gc-table-wrap"
+      style={maxHeight ? { maxHeight, overflowY: 'auto' } : undefined}
+      // A table that scrolls is reached and scrolled with the keyboard too (WCAG 2.1.1).
+      {...(overflows ? { tabIndex: 0, role: 'region', 'aria-label': caption } : {})}
+    >
       <table className="gc-table" aria-busy={loading || undefined}>
         {caption && <caption className="visually-hidden">{caption}</caption>}
         <thead>

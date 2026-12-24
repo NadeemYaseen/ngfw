@@ -12,7 +12,9 @@
     "test": "vitest run",
     "preview": "vite preview",
     "test:watch": "vitest",
-    "check": "pnpm typecheck && pnpm lint && pnpm test"
+    "check": "pnpm typecheck && pnpm lint && pnpm test",
+    "e2e": "playwright test",
+    "e2e:docker": "e2e/run.sh"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.107.1",
@@ -24,7 +26,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.66.1",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.10",

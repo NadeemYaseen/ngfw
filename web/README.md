@@ -48,7 +48,14 @@ pnpm install
 pnpm dev          # http://localhost:5173, proxies /api to the agent on :8080 (see below)
 pnpm check        # typecheck + lint (eslint, prettier) + unit tests
 pnpm build        # production bundle in dist/
+make e2e          # from the repo root: end-to-end tests, accessibility audit and screenshots (ADR-0097)
 ```
+
+End-to-end tests live in `e2e/` (`*.e2e.ts`). They start a fresh development agent with the UI
+embedded (`bin/gencore-agent`, built by `make appliance`) and run in the Playwright container
+(`e2e/run.sh`) so that screenshots compare. After an intended visual change:
+`make e2e E2E_ARGS=--update-snapshots`, then review the images in `e2e/__screenshots__`. Results,
+traces and the agent's log of a run are in `e2e/out/`.
 
 TypeScript is pinned to 5.9.x because typescript-eslint 8 does not support TS 7 yet.
 

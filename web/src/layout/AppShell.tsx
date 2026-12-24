@@ -62,13 +62,7 @@ export function AppShell() {
             {t('app.logout')}
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={toggle}
-          aria-label={t('app.theme.toggle')}
-          aria-pressed={resolved === 'dark'}
-        >
+        <Button variant="ghost" size="sm" onClick={toggle} title={t('app.theme.toggle')}>
           {resolved === 'dark' ? t('app.theme.light') : t('app.theme.dark')}
         </Button>
       </header>

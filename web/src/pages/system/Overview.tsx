@@ -226,7 +226,7 @@ interface Resources {
   }>
 }
 
-function Meter({ pct }: { pct: number }) {
+function Meter({ pct, label }: { pct: number; label: string }) {
   const tone =
     pct >= 90
       ? 'var(--color-danger, #c62828)'
@@ -236,6 +236,7 @@ function Meter({ pct }: { pct: number }) {
   return (
     <div
       role="meter"
+      aria-label={label}
       aria-valuenow={Math.round(pct)}
       aria-valuemin={0}
       aria-valuemax={100}
@@ -284,7 +285,7 @@ function ResourcesCard() {
           <dd>
             {formatBytes(r.mem_total_bytes - r.mem_available_bytes)} /{' '}
             {formatBytes(r.mem_total_bytes)} ({r.mem_used_pct.toFixed(0)} %)
-            <Meter pct={r.mem_used_pct} />
+            <Meter pct={r.mem_used_pct} label={t('overview.memory')} />
           </dd>
           {r.disks.map((d) => (
             <Fragment key={d.path}>
@@ -297,7 +298,7 @@ function ResourcesCard() {
                   total: formatBytes(d.total_bytes),
                 })}{' '}
                 ({d.used_pct.toFixed(0)} % {t('overview.used')})
-                <Meter pct={d.used_pct} />
+                <Meter pct={d.used_pct} label={`${t('overview.disk')} ${d.path}`} />
               </dd>
             </Fragment>
           ))}

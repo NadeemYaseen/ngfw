@@ -56,6 +56,23 @@ jobs:
       - name: third-party notices
         working-directory: .
         run: go run ./tools/notices -out "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt"
+  e2e:
+    # UI-10 (ADR-0097): the agent with the UI embedded, driven by Playwright in its pinned
+    # container; page checks, the accessibility audit and screenshot comparison.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 11 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: true }
+      - run: make appliance
+      - run: web/e2e/run.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: e2e-results, path: web/e2e/out, retention-days: 14 }
   clickhouse-schema:
     runs-on: ubuntu-latest
     steps:

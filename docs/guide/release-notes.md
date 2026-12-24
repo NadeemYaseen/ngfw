@@ -237,6 +237,10 @@ Built on master after the next release's content was frozen; it ships once it is
   VLAN or bond re-created on a configuration change): its counters and the client's byte
   counts doubled for that interface. Enabling inspection where it is already on now changes
   nothing.
+- **Accessibility fixes in the web interface:**
+  - the theme button now says which theme it switches to ("Light theme", "Dark theme");
+  - the memory and disk meters on the System overview have names for screen readers;
+  - tables wider than the window can be scrolled with the keyboard.
 
 ## 0.0.2 (December 2026)
 

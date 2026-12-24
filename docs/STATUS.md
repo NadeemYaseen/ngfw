@@ -268,8 +268,19 @@ the rest need the lab appliance after the re-soak.
   - Fixed: gdpi and gsteer forget deleted interfaces, so a reused interface index no longer
     looks enabled.
   - The dev VPP plugin override now holds this build of all four plugins.
-- **Next:** DPI-09 lab check with real sites; then the roadmap (DP-16 lab check, UI-10,
-  IDS-03, CEN-03..06).
+- **UI-10 done (ADR-0097):** Playwright end-to-end suite in `web/e2e` (`make e2e`, CI job
+  `e2e`).
+  - It runs against the real agent binary with the UI embedded, started factory-fresh.
+  - It covers: the setup wizard; all 38 navigation pages (render, no errors, axe-core WCAG 2.1
+    AA); policy, zone and commit end to end; sign-in failure, sign-in and sign-out; the dark
+    theme.
+  - Screenshots (setup, sign-in, zones light and dark) are taken in the pinned Playwright
+    container (v1.66.1). 45 tests, about a minute, stable over three runs.
+  - The audit found and we fixed: the theme button's name vs. visible text (every page);
+    unnamed meters on the System overview; scrolling tables unreachable by keyboard.
+  - `axe-core` and the Playwright image are registered in the licence policy.
+- **Next:** DPI-09 lab check with real sites; then the roadmap (DP-16 lab check, IDS-03,
+  CEN-03..06, PERF-03/04).
 
 ### 2026-12-24 — DPI-09 stage 2: web categories blocked by the DNS resolver (Claude)
 

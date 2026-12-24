@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \
            -X github.com/gencore/ngfw/agent/internal/version.Commit=$(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
-.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check clean live conformance
+.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check clean live conformance e2e
 
 all: fmt lint test build
 
@@ -60,6 +60,9 @@ schema: ## regenerate committed JSON Schemas (policy, appliance config) and the 
 
 web:
 	cd web && $(PNPM) install && $(PNPM) dev
+
+e2e: appliance ## end-to-end UI tests in the Playwright container (UI-10); E2E_ARGS=--update-snapshots to refresh screenshots
+	web/e2e/run.sh $(E2E_ARGS)
 
 web-build:
 	cd web && $(PNPM) install --frozen-lockfile && $(PNPM) build
