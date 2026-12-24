@@ -248,6 +248,31 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (late night) — TEL-10 done: unusual-traffic alert rules (Claude)
+
+- **New rule kind `telemetry_anomaly`** (ADR-0123): it takes any query rule's measure and
+  filters, per appliance, per client or for the fleet, and alerts when the value is more (or
+  less) than usual.
+- **What "usual" means:**
+  - the median of the same window in the last 2-4 weeks or 3-28 days;
+  - the rule fires at more than *sensitivity* robust deviations (1.4826 × MAD, at least 10 %
+    of the median);
+  - one ClickHouse query reads only those windows, so Central keeps no state;
+  - subjects need traffic in at least half of the periods, and a floor keeps small amounts
+    quiet.
+- **Alerts say what was usual**, for example "usually 1.03 KB (median, same time, last 4
+  weeks)".
+- **UI:** the rule form gains the season, the periods and the sensitivity.
+- **Tests:**
+  - against ClickHouse: a client far above its usual amount, an appliance gone quiet, a new
+    client and an appliance without history skipped, the floor;
+  - unit tests of the score and the parameters;
+  - vitest 223 passed, golangci-lint 0 issues, all Central tests pass.
+- **Agents:**
+  - the lab-test agent hit the usage limit and was resumed;
+  - a second agent works on SEC-05 (secrets and pcap encryption at rest) in its own worktree.
+- **Next:** TEL-09 third-party flow ingestion.
+
 ### 2026-12-24 (late night, HA) — AGT-10: the pair, end to end (Claude)
 
 - **HA state** (`agent/internal/hastate`):
