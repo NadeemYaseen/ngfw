@@ -15,11 +15,11 @@ import (
 	"github.com/gencore/ngfw/pkg/policy"
 )
 
-// TestPortalRADIUS: a captive-portal login checked by a real RADIUS server (FreeRADIUS 3.2 with
+// TestRADIUSServer: a captive-portal login checked by a real RADIUS server (FreeRADIUS 3.2 with
 // user alice/s3cret and secret testing123, GENCORE_FREERADIUS=host:port) through the access
 // service, as the portal asks it (FW-15, ADR-0112). FreeRADIUS answers with a
 // Message-Authenticator, which the client requires.
-func TestPortalRADIUS(t *testing.T) {
+func TestRADIUSServer(t *testing.T) {
 	srv := os.Getenv("GENCORE_FREERADIUS")
 	if srv == "" {
 		t.Skip("GENCORE_FREERADIUS not set")
@@ -40,7 +40,7 @@ func TestPortalRADIUS(t *testing.T) {
 
 	cfg := &appconfig.Config{Policy: &policy.Policy{}}
 	cfg.Identity = &appconfig.Identity{AccessControl: &appconfig.AccessControl{Zones: []string{"guest"}, Mode: appconfig.AccessPortal,
-		Portal: &appconfig.CaptivePortal{RADIUS: []appconfig.PortalRADIUS{{Address: ap.Addr().String(), Port: int(ap.Port()), Secret: "secret://portal/radius"}}}}}
+		Portal: &appconfig.CaptivePortal{RADIUS: []appconfig.RADIUSServer{{Address: ap.Addr().String(), Port: int(ap.Port()), Secret: "secret://portal/radius"}}}}}
 	st, _ := access.Open(filepath.Join(t.TempDir(), "state.json"), nil)
 	svc := access.NewService(access.Options{Store: st, Config: func() *appconfig.Config { return cfg }, RADIUS: cl,
 		MACOf:  func(netip.Addr) string { return "02:00:00:00:00:01" },

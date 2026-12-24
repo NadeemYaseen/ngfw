@@ -227,6 +227,49 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (night) — DP-20 OpenVPN server (Claude)
+
+- **ADR-0113, DP-20 built (state doing: OpenVPN Connect on Windows and Android not yet run):**
+  - `vpn.openvpn`: interface `ovpnN`, server name, UDP/TCP port, pool (/16–/29), DNS, split
+    networks, directory groups, RADIUS servers, max clients. `PortalRADIUS` became
+    `RADIUSServer` (Go name only; the JSON is unchanged).
+  - **Data path:** OpenVPN 2.6 runs in the data-plane namespace (`gencore-openvpn.service`,
+    sandboxed, exposure 2.5, drops to nobody).
+    - It attaches to a persistent tun that the agent creates and addresses
+      (`hostroute.SyncTunnels`; OpenVPN runs with `ifconfig-noexec`).
+    - VPP gets a TUN-mode tap (`KindTun`, tag `ovpn0`, VPP name `tun4087`) with the pool's first
+      address, as a zone member.
+    - Kernel rules: `iif ovpn0 lookup 1194` (default dev gc-ovpn0), then `iif ovpn0 blackhole`.
+      The namespace filter forwards only between the pair.
+    - A NAT identity mapping for the port on outside addresses.
+  - **Logins** (`agent/internal/openvpn`):
+    - the management client decides every CONNECT and REAUTH, taking the session token at
+      renegotiation while the user is still admitted;
+    - the status is read every 10 s, users no longer admitted are killed, and clients go into
+      the login table as source `openvpn`;
+    - the password check and failure limits are now shared with the portal (`agent/internal/authn`).
+  - **Keys:** the server certificate comes from the VPN CA (`OpenVPNServerCredentials`, secret
+    ids `openvpn-server.*`); the agent generates the tls-crypt key; the profile is downloaded
+    (`GET /api/v1/vpn/openvpn/profile`, config:write, audited).
+  - **API:** status, profile and disconnect. **UI:** the OpenVPN card on Network › VPN.
+  - **Packaging:** openvpn in install.sh and mkosi; unit and presets in static-setup (Debian's
+    units disabled); license row; two SEC-08 checklist rows.
+- **Checks:**
+  - unit tests, with `-race` for the service; `FuzzManagement` 4.8 million runs;
+  - `TestOpenVPN` against real OpenVPN 2.6.14 (wrong password refused, connect, disabled user
+    killed);
+  - `TestLiveOpenVPN` in gc-vpp (now with openvpn and nftables): a client in h2 reaches h1
+    through VPP with a 2 ms round trip, lan → vpn is refused, and removal leaves nothing;
+  - the unit under systemd in a container;
+  - golangci 0, vitest 202, lint 0 errors.
+- **Fixed in passing:**
+  - `TestExternalAccounting` (pppoesrv) was flaky: its fake server reused its read buffer;
+  - the PPPoE server tap ID collided with the flow-export tap (both 4090); it is now 4088.
+- **Next:**
+  - OpenVPN Connect (Windows, Android) on the lab or at the customer;
+  - the sandboxed unit with a client on an appliance;
+  - then the CEN-03 remainders, UI-09/CEN-07, TEL-09/TEL-10, AGT-10/DP-09 HA.
+
 ### 2026-12-24 (evening) — FW-15 network access control and captive portal (Claude)
 
 - **ADR-0112, FW-15 done:**

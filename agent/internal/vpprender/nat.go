@@ -154,6 +154,16 @@ func compileNAT(c *fwCompiler) {
 				nat.Statics[fmt.Sprintf("%snat:id:ike:%s:%d", TagPrefix, a, port)] = StaticMapping{External: a, Proto: protoUDP, ExternalPort: port, Identity: true}
 			}
 		}
+		// OpenVPN on every outside address it listens on (ADR-0113).
+		if c.openvpnPort != 0 {
+			for n := range nat.Outputs {
+				for _, a := range st.Interfaces[n].Addresses {
+					if a.Addr().Is4() {
+						nat.Statics[fmt.Sprintf("%snat:id:ovpn:%s", TagPrefix, a.Addr())] = StaticMapping{External: a.Addr(), Proto: c.openvpnProto, ExternalPort: c.openvpnPort, Identity: true}
+					}
+				}
+			}
+		}
 		// BGP (TCP 179) on the outside addresses: a peer's connection to the appliance otherwise
 		// meets an ICMP error from nat44-ed (lab, 2026-11-27).
 		if c.bgp {

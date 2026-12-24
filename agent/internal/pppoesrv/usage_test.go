@@ -219,7 +219,8 @@ func TestExternalAccounting(t *testing.T) {
 			if err != nil {
 				return
 			}
-			b := buf[:n]
+			// A copy: the parsed packet's attributes point into it, and the next read reuses buf.
+			b := append([]byte(nil), buf[:n]...)
 			// The request authenticator: MD5 over the packet with a zero authenticator, then the secret.
 			chk := append([]byte(nil), b...)
 			clear(chk[4:20])

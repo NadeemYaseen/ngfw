@@ -848,7 +848,7 @@ address in the connection history.
 
 ![DHCP](img/23-dhcp.png)
 
-### 6.4 VPN: remote access and branch offices (WireGuard, IPsec)
+### 6.4 VPN: remote access and branch offices (WireGuard, IPsec, OpenVPN)
 
 **Network › VPN** sets up WireGuard tunnels: staff connect from laptops and phones, and branch
 offices connect their networks. Each tunnel is an interface (wg0, wg1, …). Put it in a zone and
@@ -1003,6 +1003,40 @@ expires, leaves the group or gets a new password is disconnected within seconds.
 
 The four built-in clients are tested against the appliance's settings with strongSwan as the
 client. The native clients themselves are still to be confirmed on the test lab (unverified).
+
+**OpenVPN server (OpenVPN Connect).** For users who already use OpenVPN, or where IKEv2 is
+blocked, the appliance runs an OpenVPN 2.6 server. Users install OpenVPN Connect (Windows,
+Android, macOS, iOS), import one profile, and sign in with their own user name and password.
+
+1. Under **OpenVPN server**, choose **Set up OpenVPN** and fill in:
+   - the **server name**: the DNS name or public IP address the clients connect to. The
+     server certificate is issued for it by the appliance's VPN CA;
+   - the **protocol and port**: UDP 1194 by default. Use TCP 443 only where UDP is blocked,
+     because TCP inside TCP is slower;
+   - the **client address pool**: a network not used anywhere else (10.8.0.0/24 is proposed);
+   - the **DNS servers** and the **networks through the tunnel** (empty: all traffic), as for
+     IPsec;
+   - **who may connect**: network user groups (Policy › Users, 7.3; the users need the vpn
+     service), and optionally a **RADIUS server** that checks everyone else (PAP).
+2. The clients' interface (ovpn0) joins the vpn zone. Add rules from vpn to the zones users
+   may reach. Commit.
+3. **Download profile** and give the file to the users. It holds no password, but it does
+   hold the key that lets a device talk to the server at all, so share it like an internal
+   document. Downloading it is recorded in the audit trail. If it leaks, users still need a
+   password.
+
+The card lists the connected clients: user, VPN address, where they connect from, since when,
+and traffic. **Disconnect** ends a session; the client may reconnect. A user who is disabled,
+expires or leaves the admitted groups is disconnected within 10 seconds.
+
+Every login is decided by the appliance's agent, not by OpenVPN: wrong passwords are limited to
+5 a minute per address and 10 per user name, and logins, failures and disconnects are in the
+audit trail. The clients' traffic enters the data plane on ovpn0, so the firewall policy, NAT,
+application identification and flow records apply as for any other zone.
+
+OpenVPN encrypts in software on one core: expect roughly 0.5 to 1 Gbit/s for all clients
+together (unverified on our hardware). For more, use IPsec or WireGuard. OpenVPN Connect on
+Windows and Android is still to be confirmed against a running appliance (unverified).
 
 ![VPN tunnels and IPsec connections](img/28-vpn.png)
 
@@ -2132,6 +2166,8 @@ Known limits of this release, with work planned:
   (see 6.4 for its limits). IPsec remote access
   authenticates users by password (EAP-MSCHAPv2) against the users on the VPN page; RADIUS and
   certificates come later. WireGuard peers are entered as IP addresses, not DNS names.
+  The OpenVPN server carries IPv4 only (a full tunnel blocks the clients' IPv6), runs one
+  server per appliance, and has no client certificates or fixed addresses per user yet.
 - **Bonds** (LACP, active-backup, static) are tested with the data plane but not yet against a
   physical switch. **Bridges** do not run the spanning tree protocol, and traffic between two
   ports of one bridge is not filtered.

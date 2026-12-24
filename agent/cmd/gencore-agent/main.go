@@ -64,6 +64,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/macmap"
 	"github.com/gencore/ngfw/agent/internal/notify"
+	"github.com/gencore/ngfw/agent/internal/openvpn"
 	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/radius"
@@ -350,6 +351,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	if dpLink != nil {
 		dpLink.access.running.Store(&runningNow)
 		go dpLink.access.serve(ctx, log)
+		dpLink.openvpn.running.Store(&runningNow)
 	}
 	if dpLink != nil {
 		go watchUserExpiry(ctx, func() *appconfig.Config { c, _ := store.Running(); return c }, dpLink, log)
@@ -550,7 +552,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink))
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink))
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -630,7 +632,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink) (func(context.Context) error, error) {
 	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
 	if err != nil {
 		return nil, err
@@ -663,6 +665,19 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		}
 		acc.audit.Store(&f)
 	}
+	if ovpn != nil {
+		// OpenVPN logins and disconnects (ADR-0113 §4).
+		f := func(action, user, client string, ok bool, detail string) {
+			res := audit.ResultSuccess
+			if !ok {
+				res = audit.ResultFailure
+			}
+			if _, err := auditLog.Append(audit.Entry{Actor: audit.Actor{Name: user, Method: "openvpn"}, SourceIP: client, Action: action, Result: res, Detail: audit.JSON(map[string]string{"detail": detail})}); err != nil {
+				log.Warn("audit append failed", "action", action, "err", err)
+			}
+		}
+		ovpn.audit.Store(&f)
+	}
 	if blocker != nil {
 		blocker.SetAudit(func(action, target string, detail any) {
 			if _, err := auditLog.Append(audit.Entry{Actor: audit.Actor{Name: "ids", Method: "system"}, Action: action, Target: target, Result: audit.ResultSuccess, Detail: audit.JSON(detail)}); err != nil {
@@ -691,6 +706,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Retention:       retentionSource(cfg, log),
 		Reports:         reportSrc.api(),
 		Access:          acc.api(),
+		OpenVPN:         ovpn.api(),
 		DeviceID:        deviceIDOrEmpty(cfg.DataDir),
 		Updates:         updates,
 		OS:              osAPI,
@@ -1094,6 +1110,7 @@ type dataplaneLink struct {
 	urlcats *urlcat.Manager
 	pppoe   *pppoeServerLink
 	access  *accessLink
+	openvpn *openvpnLink
 	current *atomic.Pointer[vpprender.GoVPP]
 	netns   string // path the agent opens
 	flows   bool
@@ -1199,7 +1216,9 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		HostRoutes: func(want []hostroute.Route, rules []hostroute.Rule) error {
 			return hostroute.SyncNetns(netnsPath(cfg), want, rules)
 		},
-		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
+		// OpenVPN's tun, which the agent keeps (ADR-0113 §3).
+		Tunnels: func(want []hostroute.Tunnel) error { return hostroute.SyncTunnels(netnsPath(cfg), want) },
+		Flows:   vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {
 				return g, nil
@@ -1453,7 +1472,10 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	go feeds.Run(context.Background())
 	go urlcats.Run(context.Background())
 	go acc.run(context.Background(), log, r, logins)
-	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, access: acc, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+	// OpenVPN (DP-20, ADR-0113): the agent decides every login over the management socket.
+	ovpn := newOpenVPNLink(cfg, log, logins)
+	go ovpn.run(context.Background())
+	return &dataplaneLink{r: r, wan: wan, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, access: acc, openvpn: ovpn, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
 }
 
 // wanMonitor probes the multi-WAN links the renderer last applied (ADR-0073 §2). A link going
@@ -1737,12 +1759,13 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 	kea := render.Kea{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns}
 	kea6 := render.Kea6{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns}
 	unbound := render.Unbound{RPZDir: unboundRPZDir}
+	ovpn := render.OpenVPN{Keys: func(o *appconfig.OpenVPNServer) (*render.OpenVPNKeys, error) { return openvpn.Keys(sec, o) }}
 	return render.New(render.Options{
 		Engines: []render.Engine{
 			// First: a service that is added is reachable when it starts, one that is removed is
 			// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
 			// listed here; one that is not is unreachable.
-			render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}, render.Portal{}}, IPFIXInterface: vpprender.ExportHostIf},
+			render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}, render.Portal{}, ovpn}, IPFIXInterface: vpprender.ExportHostIf},
 			// The host's own services (ADR-0070).
 			render.MgmtFilter{Off: cfg.API.HostFilter == "off", APIPort: apiPort, SSHPorts: sshPorts},
 			frr,
@@ -1762,6 +1785,8 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 			// IKE in strongSwan, ESP in VPP (ADR-0077): charon runs while IPsec is configured; the
 			// agent's IPsec service loads it over VICI.
 			render.StrongSwan{},
+			// OpenVPN in the namespace on the agent's tun; the agent decides logins (ADR-0113).
+			ovpn,
 			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, AlertDir: alertSpoolDir(cfg), Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
 				Memif: cfg.Dataplane.IPS.Transport == "memif", WorkerCPUs: cfg.Dataplane.IPS.WorkerCPUs, ManagementCPU: cfg.Dataplane.IPS.ManagementCPU},
 		},

@@ -1,9 +1,15 @@
 package hostroute
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
@@ -27,6 +33,146 @@ func SyncNetns(path string, want []Route, rules []Rule) error {
 	}
 	defer h.Close()
 	return Sync(&handleTable{h: h}, want, rules)
+}
+
+// SyncTunnels makes the agent's tunnel devices in the namespace at path those in want (ADR-0113
+// §3): each a persistent TUN with its address, up, forwarding to its peer with loose
+// reverse-path filtering. Devices the agent created (alias TunnelAlias) and no longer wants are
+// deleted; no other device is touched.
+func SyncTunnels(path string, want []Tunnel) error {
+	ns, err := netns.GetFromPath(path)
+	if err != nil {
+		return fmt.Errorf("tunnels: namespace %s: %w", path, err)
+	}
+	defer ns.Close()
+	// The tun ioctls and /proc/sys/net act on the calling thread's namespace.
+	done := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		orig, err := netns.Get()
+		if err != nil {
+			done <- err
+			return
+		}
+		defer orig.Close()
+		if err := netns.Set(ns); err != nil {
+			done <- err
+			return
+		}
+		err = syncTunnels(want)
+		if rerr := netns.Set(orig); rerr != nil {
+			done <- errors.Join(err, rerr)
+			return // the thread stays locked and is discarded with the goroutine
+		}
+		runtime.UnlockOSThread()
+		done <- err
+	}()
+	return <-done
+}
+
+func syncTunnels(want []Tunnel) error {
+	var errs []error
+	links, err := netlink.LinkList()
+	if err != nil {
+		return err
+	}
+	for _, l := range links {
+		if l.Attrs().Alias == TunnelAlias && !slices.ContainsFunc(want, func(t Tunnel) bool { return t.Name == l.Attrs().Name }) {
+			if err := netlink.LinkDel(l); err != nil {
+				errs = append(errs, fmt.Errorf("tunnel %s: delete: %w", l.Attrs().Name, err))
+			}
+		}
+	}
+	for _, t := range want {
+		if err := syncTunnel(t); err != nil {
+			errs = append(errs, fmt.Errorf("tunnel %s: %w", t.Name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func syncTunnel(t Tunnel) error {
+	if !reDev.MatchString(t.Name) || (t.Peer != "" && !reDev.MatchString(t.Peer)) {
+		return errors.New("invalid device name")
+	}
+	l, err := netlink.LinkByName(t.Name)
+	if err != nil {
+		tt := &netlink.Tuntap{LinkAttrs: netlink.LinkAttrs{Name: t.Name, MTU: t.MTU}, Mode: netlink.TUNTAP_MODE_TUN, Flags: netlink.TUNTAP_DEFAULTS | netlink.TUNTAP_NO_PI}
+		if err := netlink.LinkAdd(tt); err != nil {
+			return err
+		}
+		if l, err = netlink.LinkByName(t.Name); err != nil {
+			return err
+		}
+	} else if l.Attrs().Alias != TunnelAlias {
+		if _, ok := l.(*netlink.Tuntap); !ok {
+			return errors.New("a device of that name exists and is not a tunnel")
+		}
+	}
+	if l.Attrs().Alias != TunnelAlias {
+		if err := netlink.LinkSetAlias(l, TunnelAlias); err != nil {
+			return err
+		}
+	}
+	if t.MTU != 0 && l.Attrs().MTU != t.MTU {
+		if err := netlink.LinkSetMTU(l, t.MTU); err != nil {
+			return err
+		}
+	}
+	have, err := netlink.AddrList(l, netlink.FAMILY_V4)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, a := range have {
+		p, _ := netip.AddrFromSlice(a.IP)
+		ones, _ := a.Mask.Size()
+		if netip.PrefixFrom(p.Unmap(), ones) == t.Address {
+			found = true
+			continue
+		}
+		if err := netlink.AddrDel(l, &a); err != nil {
+			return err
+		}
+	}
+	if !found && t.Address.IsValid() {
+		a := &netlink.Addr{IPNet: &net.IPNet{IP: t.Address.Addr().AsSlice(), Mask: net.CIDRMask(t.Address.Bits(), 32)}}
+		if err := netlink.AddrAdd(l, a); err != nil {
+			return err
+		}
+	}
+	if l.Attrs().Flags&net.FlagUp == 0 {
+		if err := netlink.LinkSetUp(l); err != nil {
+			return err
+		}
+	}
+	for _, dev := range []string{t.Name, t.Peer} {
+		if dev == "" {
+			continue
+		}
+		if _, err := netlink.LinkByName(dev); err != nil {
+			continue // the peer appears with VPP; the next sync sets it
+		}
+		for _, kv := range [][2]string{{"forwarding", "1"}, {"rp_filter", "2"}, {"accept_redirects", "0"}, {"send_redirects", "0"}} {
+			if err := setConf(dev, kv[0], kv[1]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+var reDev = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$`)
+
+func setConf(dev, key, value string) error {
+	p := "/proc/sys/net/ipv4/conf/" + dev + "/" + key
+	if b, err := os.ReadFile(p); err == nil && strings.TrimSpace(string(b)) == value {
+		return nil
+	}
+	if err := os.WriteFile(p, []byte(value), 0o644); err != nil {
+		return fmt.Errorf("tunnel %s: %s: %w", dev, key, err)
+	}
+	return nil
 }
 
 type handleTable struct {
@@ -140,11 +286,18 @@ func (t *handleTable) Rules() ([]Rule, error) {
 	}
 	var out []Rule
 	for _, r := range rs {
-		if r.Protocol != Protocol || r.Src == nil {
+		if r.Protocol != Protocol {
 			continue
 		}
-		a, _ := netip.AddrFromSlice(r.Src.IP)
-		out = append(out, Rule{Src: a.Unmap(), Table: uint32(r.Table)})
+		switch {
+		case r.IifName != "" && r.Priority == RulePriority+1: // RuleList leaves Type unset: the blackhole's priority is its own
+			out = append(out, Rule{IIF: r.IifName, Blackhole: true})
+		case r.IifName != "":
+			out = append(out, Rule{IIF: r.IifName, Table: uint32(r.Table)})
+		case r.Src != nil:
+			a, _ := netip.AddrFromSlice(r.Src.IP)
+			out = append(out, Rule{Src: a.Unmap(), Table: uint32(r.Table)})
+		}
 	}
 	return out, nil
 }
@@ -152,9 +305,18 @@ func (t *handleTable) Rules() ([]Rule, error) {
 func (t *handleTable) rule(r Rule) *netlink.Rule {
 	nr := netlink.NewRule()
 	nr.Family = unix.AF_INET
-	nr.Src = &net.IPNet{IP: r.Src.AsSlice(), Mask: net.CIDRMask(32, 32)}
-	nr.Table = int(r.Table)
-	nr.Priority = RulePriority
+	switch {
+	case r.IIF != "":
+		nr.IifName = r.IIF
+	default:
+		nr.Src = &net.IPNet{IP: r.Src.AsSlice(), Mask: net.CIDRMask(32, 32)}
+	}
+	if r.Blackhole {
+		nr.Type = unix.FR_ACT_BLACKHOLE
+	} else {
+		nr.Table = int(r.Table)
+	}
+	nr.Priority = r.priority()
 	nr.Protocol = Protocol
 	return nr
 }

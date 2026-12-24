@@ -50,6 +50,12 @@ func NewNetInfo(cfg *appconfig.Config) *NetInfo {
 			add(ra.Interface, appconfig.IPConfig{Addresses: []string{netip.PrefixFrom(p.Addr().Next(), p.Bits()).String()}})
 		}
 	}
+	// OpenVPN's tun holds the server address in its pool (DP-20, ADR-0113 §3).
+	if o := cfg.VPN.OpenVPN; o != nil && !o.Disabled {
+		if a, ok := o.ServerAddress(); ok {
+			add(o.Interface, appconfig.IPConfig{Addresses: []string{a.String()}})
+		}
+	}
 	// The PPPoE server's anchor holds the server address (DP-17, ADR-0092). Not the notice
 	// address: the agent's notice DNS owns port 53 there (ADR-0093 §4).
 	if s := cfg.Network.PPPoEServer; s != nil && !s.Disabled {

@@ -116,3 +116,23 @@ func TestSyncLinkTable(t *testing.T) {
 		t.Fatalf("ops %q, want %q", f.ops, want)
 	}
 }
+
+func TestTunnelRules(t *testing.T) {
+	f := &fakeTable{}
+	in := Rule{IIF: "ovpn0", Table: 1194}
+	bh := Rule{IIF: "ovpn0", Blackhole: true}
+	def := Route{Table: 1194, Prefix: netip.MustParsePrefix("0.0.0.0/0"), Dev: "gc-ovpn0", Metric: 1}
+	if err := Sync(f, []Route{def}, []Rule{bh, in}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.rules) != 2 || in.priority() != RulePriority || bh.priority() != RulePriority+1 {
+		t.Fatalf("rules %v", f.rules)
+	}
+	if got := bh.String(); got != "iif ovpn0 blackhole" {
+		t.Fatalf("String %q", got)
+	}
+	// Removing the server removes both.
+	if err := Sync(f, nil, nil); err != nil || len(f.rules) != 0 {
+		t.Fatalf("left %v (%v)", f.rules, err)
+	}
+}

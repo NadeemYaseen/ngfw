@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **OpenVPN server** (Network › VPN; guide 6.4): users connect with OpenVPN Connect on
+  Windows, Android, macOS or iOS, by importing one downloadable profile and signing in with
+  their network user's password, or through your RADIUS server. Their traffic passes the
+  firewall policy like any other zone; disabled users are disconnected within seconds.
+
 - **Network access control and captive portal** (Policy › Users, Clients › Network access;
   guide 7.5): devices in chosen zones stay restricted to the appliance until an administrator
   approves them or their user signs in on the sign-in page, which phones and laptops open by

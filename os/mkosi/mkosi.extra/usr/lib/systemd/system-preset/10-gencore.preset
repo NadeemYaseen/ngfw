@@ -22,6 +22,9 @@ disable gencore-suricata.service
 disable gencore-agent.service
 disable gencore-capd.service
 disable gencore-portal.service
+# OpenVPN runs from the agent's unit while vpn.openvpn is configured (ADR-0113).
+disable gencore-openvpn.service
+disable openvpn.service
 enable gencore-geoip-update.timer
 # Loads the data-plane namespace filter at boot once it exists (ADR-0068).
 enable gencore-dp-filter.service

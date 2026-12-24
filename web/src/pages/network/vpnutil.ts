@@ -90,6 +90,14 @@ export function freeIPsecInterface(cfg: ApplianceConfig): string {
   return `ipsec${n}`
 }
 
+/** The first free ovpnN of the configuration. */
+export function freeOpenVPNInterface(cfg: ApplianceConfig): string {
+  const used = cfg.vpn?.openvpn?.interface
+  let n = 0
+  while (used === `ovpn${n}`) n++
+  return `ovpn${n}`
+}
+
 /** A /24 pool that overlaps no interface address: 10.97.0.0/24, else 10.98.0.0/24, … */
 export function defaultPool(cfg: ApplianceConfig): string {
   const addrs = (cfg.network.interfaces ?? []).flatMap((i) => i.addresses ?? [])
@@ -192,4 +200,26 @@ export function poolOk(pool: string): boolean {
   if (n === null || !Number.isInteger(bits) || bits < 16 || bits > 30) return false
   const mask = (0xffffffff << (32 - bits)) >>> 0
   return (n & mask) >>> 0 === n
+}
+
+/** 10.8.0.0/24 (OpenVPN's customary pool) unless an interface or the IPsec pool uses it. */
+export function openvpnPool(cfg: ApplianceConfig): string {
+  const used = [
+    ...(cfg.network.interfaces ?? []).flatMap((i) => i.addresses ?? []),
+    cfg.vpn?.ipsec_remote_access?.pool ?? '',
+  ].filter(Boolean)
+  for (let n = 8; n < 255; n++) {
+    const pool = `10.${n}.0.0/24`
+    if (!used.some((a) => inPrefix(a.split('/')[0], pool) || inPrefix(`10.${n}.0.1`, a)))
+      return pool
+  }
+  return '10.8.0.0/24'
+}
+
+/** A /16 to /29 IPv4 network. */
+export function openvpnPoolOk(pool: string): boolean {
+  const net = networkOf(pool)
+  if (!net || net !== pool) return false
+  const bits = Number(pool.split('/')[1])
+  return bits >= 16 && bits <= 29
 }

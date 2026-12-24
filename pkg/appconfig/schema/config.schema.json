@@ -587,7 +587,7 @@
         },
         "radius": {
           "items": {
-            "$ref": "#/$defs/PortalRADIUS"
+            "$ref": "#/$defs/RADIUSServer"
           },
           "type": "array",
           "maxItems": 2
@@ -1911,6 +1911,83 @@
         "interfaces"
       ]
     },
+    "OpenVPNServer": {
+      "properties": {
+        "disabled": {
+          "type": "boolean"
+        },
+        "interface": {
+          "type": "string",
+          "pattern": "^ovpn[0-9]{1,4}$",
+          "description": "Interface of the clients (zones and rules name it)"
+        },
+        "server_name": {
+          "type": "string",
+          "description": "DNS name or IP address the clients connect to"
+        },
+        "port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1,
+          "description": "Default 1194"
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "udp",
+            "tcp"
+          ],
+          "default": "udp"
+        },
+        "pool": {
+          "type": "string",
+          "description": "IPv4 prefix of the client addresses (/16 to /29); the server takes the first"
+        },
+        "dns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 2,
+          "description": "DNS servers given to the clients"
+        },
+        "networks": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Networks reached through the tunnel (split tunnel); empty: all traffic"
+        },
+        "directory_groups": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Directory groups whose users may connect (* = every directory user with the vpn service)"
+        },
+        "radius": {
+          "items": {
+            "$ref": "#/$defs/RADIUSServer"
+          },
+          "type": "array",
+          "maxItems": 2,
+          "description": "RADIUS servers checking other users (PAP)"
+        },
+        "max_clients": {
+          "type": "integer",
+          "maximum": 4096,
+          "minimum": 1,
+          "default": 250
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "interface",
+        "server_name",
+        "pool"
+      ]
+    },
     "PPPoE": {
       "properties": {
         "name": {
@@ -2231,30 +2308,6 @@
       "additionalProperties": false,
       "type": "object"
     },
-    "PortalRADIUS": {
-      "properties": {
-        "address": {
-          "type": "string",
-          "description": "IP address"
-        },
-        "port": {
-          "type": "integer",
-          "maximum": 65535,
-          "minimum": 1,
-          "description": "Default 1812"
-        },
-        "secret": {
-          "type": "string",
-          "description": "secret:// reference to the shared secret"
-        }
-      },
-      "additionalProperties": false,
-      "type": "object",
-      "required": [
-        "address",
-        "secret"
-      ]
-    },
     "Queue": {
       "properties": {
         "name": {
@@ -2353,6 +2406,30 @@
         },
         "description": {
           "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "address",
+        "secret"
+      ]
+    },
+    "RADIUSServer": {
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "IP address"
+        },
+        "port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1,
+          "description": "Default 1812"
+        },
+        "secret": {
+          "type": "string",
+          "description": "secret:// reference to the shared secret"
         }
       },
       "additionalProperties": false,
@@ -3419,6 +3496,9 @@
             "$ref": "#/$defs/WireGuardInterface"
           },
           "type": "array"
+        },
+        "openvpn": {
+          "$ref": "#/$defs/OpenVPNServer"
         }
       },
       "additionalProperties": false,

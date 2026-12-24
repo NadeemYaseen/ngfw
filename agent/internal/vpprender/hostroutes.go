@@ -80,7 +80,9 @@ func wanHostRoutes(st *State) ([]hostroute.Route, []hostroute.Rule) {
 		routes = append(routes, r)
 		rules = append(rules, hostroute.Rule{Src: w.Source, Table: w.Table})
 	}
-	return routes, rules
+	// OpenVPN's clients into VPP (ADR-0113 §3): tables and rules like the links'.
+	tr, trules := tunHostRoutes(st)
+	return append(routes, tr...), append(rules, trules...)
 }
 
 // keptHostRoutes are the host routes of cur that want keeps: mirrored before VPP changes, so a

@@ -57,14 +57,51 @@ const RulePriority = 1000
 // Rule sends what the namespace sends from Src to a table: a multi-WAN link's own address to
 // its link (ADR-0073 §2), so health probes, and replies to connections the appliance accepted
 // on the link, leave by the link.
+//
+// A rule by IIF instead takes what arrives on a device (OpenVPN's tun, ADR-0113 §3): to Table,
+// or, with Blackhole, nowhere (it comes after the table's rule, so a table without a usable
+// route never falls through to the main table).
 type Rule struct {
-	Src   netip.Addr
-	Table uint32
+	Src       netip.Addr
+	IIF       string
+	Table     uint32
+	Blackhole bool
 }
 
-func (r Rule) String() string { return fmt.Sprintf("from %s lookup %d", r.Src, r.Table) }
+func (r Rule) String() string {
+	from := "from " + r.Src.String()
+	if r.IIF != "" {
+		from = "iif " + r.IIF
+	}
+	if r.Blackhole {
+		return from + " blackhole"
+	}
+	return fmt.Sprintf("%s lookup %d", from, r.Table)
+}
 
-func compareRule(a, b Rule) int { return cmp.Or(a.Src.Compare(b.Src), cmp.Compare(a.Table, b.Table)) }
+// Tunnel is a TUN device the agent keeps in the namespace for a process that attaches to it
+// (OpenVPN, ADR-0113 §3), forwarding to and from Peer (its tap into VPP) and nothing else.
+type Tunnel struct {
+	Name    string
+	Address netip.Prefix
+	MTU     int
+	Peer    string
+}
+
+// TunnelAlias marks the tunnels the agent created (the interface alias).
+const TunnelAlias = "gencore-tunnel"
+
+// priority is the rule's: a blackhole after the lookups.
+func (r Rule) priority() int {
+	if r.Blackhole {
+		return RulePriority + 1
+	}
+	return RulePriority
+}
+
+func compareRule(a, b Rule) int {
+	return cmp.Or(a.Src.Compare(b.Src), cmp.Compare(a.IIF, b.IIF), cmp.Compare(a.Table, b.Table), cmp.Compare(fmt.Sprint(a.Blackhole), fmt.Sprint(b.Blackhole)))
+}
 
 func compare(a, b Route) int {
 	return cmp.Or(cmp.Compare(a.Table, b.Table), a.Prefix.Addr().Compare(b.Prefix.Addr()), cmp.Compare(a.Prefix.Bits(), b.Prefix.Bits()),

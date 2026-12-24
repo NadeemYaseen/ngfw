@@ -45,7 +45,7 @@ const (
 	// it hands over to it (patch 0009). It never appears on the wire: the plugin answers
 	// clients from their port's address.
 	PPPoEServerMAC    = "02:47:43:50:50:53"
-	pppoeServerTapID  = 4090
+	pppoeServerTapID  = 4088 // 4090 is the flow export's tap
 	sessionNameSuffix = ":"
 )
 

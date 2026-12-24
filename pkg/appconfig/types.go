@@ -1,6 +1,7 @@
 package appconfig
 
 import (
+	"net/netip"
 	"time"
 
 	"github.com/gencore/ngfw/pkg/policy"
@@ -80,11 +81,11 @@ type CaptivePortal struct {
 	// admits every such user. Empty: directory users cannot log in.
 	DirectoryGroups []string `json:"directory_groups,omitempty" jsonschema:"description=Network user groups admitted (* = all network users)"`
 	// RADIUS servers check other users (PAP), tried in order.
-	RADIUS []PortalRADIUS `json:"radius,omitempty" jsonschema:"maxItems=2"`
+	RADIUS []RADIUSServer `json:"radius,omitempty" jsonschema:"maxItems=2"`
 }
 
-// PortalRADIUS is an external RADIUS server for portal logins.
-type PortalRADIUS struct {
+// RADIUSServer is an external RADIUS authentication server (portal and OpenVPN logins, PAP).
+type RADIUSServer struct {
 	Address string `json:"address" jsonschema:"required,description=IP address"`
 	Port    int    `json:"port,omitempty" jsonschema:"minimum=1,maximum=65535,description=Default 1812"`
 	Secret  string `json:"secret" jsonschema:"required,description=secret:// reference to the shared secret"`
@@ -872,6 +873,59 @@ type VPN struct {
 	// iOS and Android (DP-19, ADR-0077).
 	IPsecRemoteAccess *IPsecRemoteAccess   `json:"ipsec_remote_access,omitempty"`
 	WireGuard         []WireGuardInterface `json:"wireguard,omitempty"`
+	// OpenVPN is the OpenVPN server for OpenVPN Connect clients (DP-20, ADR-0113).
+	OpenVPN *OpenVPNServer `json:"openvpn,omitempty"`
+}
+
+// OpenVPNServer is the OpenVPN 2.6 server (ADR-0113): user name and password logins checked by
+// the agent, clients on one interface that zones and rules name.
+type OpenVPNServer struct {
+	Disabled  bool   `json:"disabled,omitempty"`
+	Interface string `json:"interface" jsonschema:"required,pattern=^ovpn[0-9]{1\\,4}$,description=Interface of the clients (zones and rules name it)"`
+	// ServerName is what clients connect to: written into the server certificate and the
+	// profile.
+	ServerName string   `json:"server_name" jsonschema:"required,description=DNS name or IP address the clients connect to"`
+	Port       int      `json:"port,omitempty" jsonschema:"minimum=1,maximum=65535,description=Default 1194"`
+	Protocol   string   `json:"protocol,omitempty" jsonschema:"enum=udp,enum=tcp,default=udp"`
+	Pool       string   `json:"pool" jsonschema:"required,description=IPv4 prefix of the client addresses (/16 to /29); the server takes the first"`
+	DNS        []string `json:"dns,omitempty" jsonschema:"maxItems=2,description=DNS servers given to the clients"`
+	// Networks are what the clients reach through the tunnel; empty: all their traffic.
+	Networks        []string       `json:"networks,omitempty" jsonschema:"description=Networks reached through the tunnel (split tunnel); empty: all traffic"`
+	DirectoryGroups []string       `json:"directory_groups,omitempty" jsonschema:"description=Directory groups whose users may connect (* = every directory user with the vpn service)"`
+	RADIUS          []RADIUSServer `json:"radius,omitempty" jsonschema:"maxItems=2,description=RADIUS servers checking other users (PAP)"`
+	MaxClients      int            `json:"max_clients,omitempty" jsonschema:"minimum=1,maximum=4096,default=250"`
+}
+
+// OpenVPN defaults.
+const (
+	OpenVPNDefaultPort       = 1194
+	OpenVPNDefaultMaxClients = 250
+)
+
+// ListenPort is the port with its default.
+func (o *OpenVPNServer) ListenPort() int {
+	if o.Port == 0 {
+		return OpenVPNDefaultPort
+	}
+	return o.Port
+}
+
+// Proto is the transport with its default.
+func (o *OpenVPNServer) Proto() string {
+	if o.Protocol == "" {
+		return "udp"
+	}
+	return o.Protocol
+}
+
+// ServerAddress is the server's address in the pool (the first) with the pool's length.
+func (o *OpenVPNServer) ServerAddress() (netip.Prefix, bool) {
+	p, err := netip.ParsePrefix(o.Pool)
+	if err != nil || !p.Addr().Is4() {
+		return netip.Prefix{}, false
+	}
+	p = p.Masked()
+	return netip.PrefixFrom(p.Addr().Next(), p.Bits()), true
 }
 
 // IPsecRemoteAccess is the IKEv2 remote-access server: EAP-MSCHAPv2 users, an address pool and

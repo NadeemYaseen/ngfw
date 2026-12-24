@@ -317,6 +317,28 @@ export const secrets = {
     api<void>(`${base}/vpn/ipsec/clients/${encodeURIComponent(user)}/disconnect`, {
       method: 'POST',
     }),
+  openvpnStatus: () =>
+    api<{
+      configured: boolean
+      running: boolean
+      clients: Array<{
+        id: number
+        user: string
+        address: string
+        virtual?: string
+        bytes_in: number
+        bytes_out: number
+        since: string
+        cipher?: string
+      }>
+    }>(`${base}/vpn/openvpn`),
+  /** GET /vpn/openvpn/profile: the .ovpn every user imports (audited). */
+  openvpnProfile: async () => {
+    const res = await request(`${base}/vpn/openvpn/profile`)
+    return { blob: await res.blob(), name: attachmentName(res, 'gencore.ovpn') }
+  },
+  openvpnDisconnect: (id: number) =>
+    api<void>(`${base}/vpn/openvpn/clients/${id}/disconnect`, { method: 'POST' }),
   /** GET /network/pppoe-server/accounting?format=csv: the records of a period as CSV. */
   pppoeServerAccountingCSV: async (from: string, to: string) => {
     const q = new URLSearchParams({ from, to, format: 'csv' })

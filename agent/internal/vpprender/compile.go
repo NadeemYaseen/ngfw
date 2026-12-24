@@ -203,6 +203,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	probs = append(probs, compilePPPoEServer(cfg, st)...)
 	probs = append(probs, compileWireGuard(cfg, st, secret)...)
 	probs = append(probs, compileIPsec(cfg, st, secret)...)
+	probs = append(probs, compileOpenVPN(cfg, st)...)
 	for n, i := range st.Interfaces {
 		if i.Kind == KindWireGuard || i.Kind == KindIPsec {
 			i.MSS = uint16(i.MTU) - 40 // IPv4 and TCP headers

@@ -41,7 +41,7 @@ func TestAccessControlValidation(t *testing.T) {
 		{"nobody can log in", func(c *Config) { c.Identity.AccessControl.Portal.DirectoryGroups = nil }, "access.no_users"},
 		{"unknown group", func(c *Config) { c.Identity.AccessControl.Portal.DirectoryGroups = []string{"guests"} }, "access.group"},
 		{"plain RADIUS secret", func(c *Config) {
-			c.Identity.AccessControl.Portal.RADIUS = []PortalRADIUS{{Address: "10.0.0.5", Secret: "plain"}}
+			c.Identity.AccessControl.Portal.RADIUS = []RADIUSServer{{Address: "10.0.0.5", Secret: "plain"}}
 		}, "sys.secret_ref"},
 		{"short session", func(c *Config) { c.Identity.AccessControl.Portal.SessionMinutes = 2 }, "access.session"},
 		{"two-line title", func(c *Config) { c.Identity.AccessControl.Portal.Title = "a\nb" }, "access.title"},

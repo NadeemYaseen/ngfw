@@ -48,6 +48,9 @@ type fwCompiler struct {
 	bgp bool
 	// bfd is set when a BGP neighbor uses BFD (UDP 3784 must reach bfdd through NAT).
 	bfd bool
+	// openvpn is the OpenVPN server's listener (zero: none), which must reach it through NAT.
+	openvpnProto uint8
+	openvpnPort  uint16
 	// learned are the dynamically learned routes of the default table (ADR-0048).
 	learned []LearnedRoute
 	// users resolves rule users to the addresses they are logged in at (ADR-0050); identity
@@ -99,6 +102,12 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 		zoneOf: map[string]string{}, downOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
 		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: o.FQDN, mac: o.MAC, geo: o.Geo, feed: o.Feed,
 		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: o.Learned, users: o.Users, identity: identitySource(cfg)}
+	if ov := cfg.VPN.OpenVPN; ov != nil && !ov.Disabled {
+		c.openvpnProto, c.openvpnPort = protoUDP, uint16(ov.ListenPort())
+		if ov.Proto() == "tcp" {
+			c.openvpnProto = protoTCP
+		}
+	}
 	for i, p := range cfg.Security.IPSProfiles {
 		c.ipsMode[p.Name] = p.Mode
 		if p.Mode == "ips" && p.DropOnSeverity > 0 {

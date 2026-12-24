@@ -2,7 +2,6 @@ package access
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,9 +14,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/authn"
 	"github.com/gencore/ngfw/agent/internal/macmap"
 	"github.com/gencore/ngfw/agent/internal/radclient"
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -46,15 +45,14 @@ type Options struct {
 // portal process holds none.
 type Service struct {
 	o     Options
-	mu    sync.Mutex
-	fails map[string][]time.Time
+	check *authn.Checker
+	limit *authn.Limiter
 }
 
 // Failure limits per minute (ADR-0112 §4).
 const (
-	FailuresPerAddress = 5
-	FailuresPerUser    = 10
-	failWindow         = time.Minute
+	FailuresPerAddress = authn.FailuresPerAddress
+	FailuresPerUser    = authn.FailuresPerUser
 )
 
 // NewService creates the service.
@@ -68,7 +66,7 @@ func NewService(o Options) *Service {
 	if o.RADIUS == nil {
 		o.RADIUS = &radclient.Client{}
 	}
-	return &Service{o: o, fails: map[string][]time.Time{}}
+	return &Service{o: o, check: &authn.Checker{Secret: o.Secret, RADIUS: o.RADIUS, Now: o.Now, Log: o.Log}, limit: &authn.Limiter{Now: o.Now}}
 }
 
 // Request is one question from the portal.
@@ -184,16 +182,17 @@ func (s *Service) login(ctx context.Context, cfg *appconfig.Config, ac *appconfi
 		return fail("terms")
 	}
 	user := strings.TrimSpace(req.User)
-	if user == "" || len(user) > 64 || req.Password == "" || len(req.Password) > 128 || strings.ContainsFunc(user, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+	if !authn.ValidUser(user) || req.Password == "" || len(req.Password) > 128 {
 		return fail("credentials")
 	}
-	if !s.allow(addr, user) {
+	if !s.limit.Allow(addr, user) {
 		s.audit("portal.login", user, addr.String(), false, "rate limited")
 		return fail("rate_limited")
 	}
-	method, name, err := s.check(ctx, cfg, ac.Portal, user, req.Password, mac, addr)
+	method, name, err := s.check.Check(ctx, cfg, authn.Policy{Service: appconfig.ServicePortal, Groups: ac.Portal.DirectoryGroups, RADIUS: ac.Portal.RADIUS, NAS: cfg.System.Hostname},
+		authn.Attempt{User: user, Password: req.Password, CallingStation: strings.ToUpper(strings.ReplaceAll(mac, ":", "-")), Framed: addr})
 	if err != nil {
-		s.failed(addr, user)
+		s.limit.Failed(addr, user)
 		code := "credentials"
 		if errors.Is(err, radclient.ErrNoAnswer) {
 			code = "unavailable"
@@ -207,92 +206,6 @@ func (s *Service) login(ctx context.Context, cfg *appconfig.Config, ac *appconfi
 	}
 	s.audit("portal.login", name, addr.String(), true, method)
 	return Reply{}, false
-}
-
-var errCredentials = errors.New("wrong user name or password")
-
-// check verifies a password: directory users first (the name they are known by), then the
-// RADIUS servers.
-func (s *Service) check(ctx context.Context, cfg *appconfig.Config, p *appconfig.CaptivePortal, user, password, mac string, addr netip.Addr) (method, name string, err error) {
-	if len(p.DirectoryGroups) > 0 {
-		for _, u := range cfg.DirectoryUsers(appconfig.ServicePortal, p.DirectoryGroups, s.o.Now()) {
-			if !strings.EqualFold(u.Name, user) {
-				continue
-			}
-			if s.o.Secret == nil {
-				return "", "", errCredentials
-			}
-			want, err := s.o.Secret(u.Password)
-			if err != nil || subtle.ConstantTimeCompare([]byte(want), []byte(password)) != 1 {
-				return "", "", errCredentials
-			}
-			return MethodDirectory, u.Name, nil
-		}
-	}
-	if len(p.RADIUS) == 0 {
-		return "", "", errCredentials
-	}
-	var servers []radclient.Server
-	for _, r := range p.RADIUS {
-		a, err := netip.ParseAddr(r.Address)
-		if err != nil || s.o.Secret == nil {
-			continue
-		}
-		sec, err := s.o.Secret(r.Secret)
-		if err != nil {
-			s.o.Log.Warn("portal RADIUS server secret", "server", r.Address, "err", err)
-			continue
-		}
-		port := r.Port
-		if port == 0 {
-			port = 1812
-		}
-		servers = append(servers, radclient.Server{Addr: netip.AddrPortFrom(a, uint16(port)), Secret: []byte(sec)})
-	}
-	if len(servers) == 0 {
-		return "", "", radclient.ErrNoAnswer
-	}
-	nas := cfg.System.Hostname
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	err = s.o.RADIUS.Authenticate(ctx, servers, radclient.Request{User: user, Password: password, NASIdentifier: nas,
-		CallingStation: strings.ToUpper(strings.ReplaceAll(mac, ":", "-")), Framed: addr})
-	switch {
-	case err == nil:
-		return MethodRADIUS, user, nil
-	case errors.Is(err, radclient.ErrNoAnswer):
-		return "", "", err
-	default:
-		return "", "", errCredentials
-	}
-}
-
-// allow reports whether the address and the user are under their failure limits.
-func (s *Service) allow(addr netip.Addr, user string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.o.Now()
-	recent := func(k string) int {
-		ts := slices.DeleteFunc(s.fails[k], func(t time.Time) bool { return now.Sub(t) >= failWindow })
-		if len(ts) == 0 {
-			delete(s.fails, k)
-		} else {
-			s.fails[k] = ts
-		}
-		return len(ts)
-	}
-	return recent("a:"+addr.String()) < FailuresPerAddress && recent("u:"+strings.ToLower(user)) < FailuresPerUser
-}
-
-func (s *Service) failed(addr netip.Addr, user string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.o.Now()
-	for _, k := range []string{"a:" + addr.String(), "u:" + strings.ToLower(user)} {
-		if len(s.fails) < 100000 || s.fails[k] != nil { // bounded under a flood of names
-			s.fails[k] = append(s.fails[k], now)
-		}
-	}
 }
 
 func (s *Service) audit(action, user, client string, ok bool, detail string) {

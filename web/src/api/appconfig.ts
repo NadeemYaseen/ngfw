@@ -505,6 +505,7 @@ export interface ApplianceConfig {
     wireguard?: WireGuardInterface[]
     ipsec?: IPsecConnection[]
     ipsec_remote_access?: IPsecRemoteAccess
+    openvpn?: OpenVPNServer
   }
   security?: {
     ips_profiles?: IPSProfile[]
@@ -599,11 +600,37 @@ export interface AccessControl {
   portal?: CaptivePortal
 }
 
+/** An external RADIUS server (PAP): portal and OpenVPN logins. */
+export interface RADIUSServer {
+  address: string
+  port?: number
+  /** secret:// reference */
+  secret: string
+}
+
+/** vpn.openvpn: the OpenVPN server (DP-20, ADR-0113). */
+export interface OpenVPNServer {
+  disabled?: boolean
+  /** ovpnN */
+  interface: string
+  /** DNS name or IP the clients connect to (certificate and profile). */
+  server_name: string
+  port?: number
+  protocol?: 'udp' | 'tcp'
+  pool: string
+  dns?: string[]
+  /** Split tunnel; empty: all traffic. */
+  networks?: string[]
+  directory_groups?: string[]
+  radius?: RADIUSServer[]
+  max_clients?: number
+}
+
 export interface CaptivePortal {
   title?: string
   message?: string
   terms?: string
   session_minutes?: number
   directory_groups?: string[]
-  radius?: Array<{ address: string; port?: number; secret: string }>
+  radius?: RADIUSServer[]
 }

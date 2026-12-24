@@ -269,6 +269,10 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	for _, a := range afs {
 		hosts[a.SwIfIndex] = a.HostIfName
 	}
+	tuns, err := g.tunTaps(ctx)
+	if err != nil {
+		return nil, err
+	}
 	dhcpOn := map[interface_types.InterfaceIndex]bool{}
 	clients, err := dumpOptional(func() ([]*dhcp.DHCPClientDetails, error) {
 		dcs, err := dhcp.NewServiceClient(g.conn).DHCPClientDump(ctx, &dhcp.DHCPClientDump{})
@@ -447,6 +451,11 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			}
 		case hosts[d.SwIfIndex] != "":
 			i.Kind, i.Port, i.MTU = KindAFPacket, hosts[d.SwIfIndex], uint32(d.LinkMtu)
+		case tuns[d.SwIfIndex] != "":
+			i.Kind, i.Port, i.MAC = KindTun, tuns[d.SwIfIndex], "" // a TUN has no link-layer address
+			if len(d.Mtu) > 0 {
+				i.MTU = d.Mtu[0]
+			}
 		case tunnels.ipip[d.SwIfIndex] != nil:
 			t := tunnels.ipip[d.SwIfIndex]
 			i.Kind, i.TunSrc, i.TunDst = KindIPIP, fromAddress(t.Src), fromAddress(t.Dst)
@@ -1076,6 +1085,8 @@ func (g *GoVPP) addInterface(ctx context.Context, i Interface) error {
 		return g.addBridge(ctx, i)
 	case KindPPPoE:
 		return g.addPPPoESession(ctx, i)
+	case KindTun:
+		return g.addTun(ctx, i)
 	case KindLoopback:
 		lo, err := interfaces.NewServiceClient(g.conn).CreateLoopbackInstance(ctx, &interfaces.CreateLoopbackInstance{})
 		if err != nil {
@@ -1144,6 +1155,8 @@ func (g *GoVPP) delInterface(ctx context.Context, i Interface) error {
 		err = g.delPPPoESession(ctx, i)
 	case KindLoopback:
 		_, err = ic.DeleteLoopback(ctx, &interfaces.DeleteLoopback{SwIfIndex: sw})
+	case KindTun:
+		err = g.delTun(ctx, sw)
 	case KindBond: // releases the members
 		_, err = bond.NewServiceClient(g.conn).BondDelete(ctx, &bond.BondDelete{SwIfIndex: sw})
 	default: // a device stays in VPP; it is only released
@@ -1185,7 +1198,7 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 		return err
 	}
 	ic := interfaces.NewServiceClient(g.conn)
-	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec || i.Kind == KindBond || i.Kind == KindBridge || i.Kind == KindPPPoE || i.Kind == KindLoopback { // software interfaces: no hardware MTU
+	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec || i.Kind == KindBond || i.Kind == KindBridge || i.Kind == KindPPPoE || i.Kind == KindLoopback || i.Kind == KindTun { // software interfaces (and the TUN tap's IP MTU): no hardware MTU
 		_, err = ic.SwInterfaceSetMtu(ctx, &interfaces.SwInterfaceSetMtu{SwIfIndex: sw, Mtu: []uint32{i.MTU, 0, 0, 0}})
 	} else {
 		_, err = ic.HwInterfaceSetMtu(ctx, &interfaces.HwInterfaceSetMtu{SwIfIndex: sw, Mtu: uint16(i.MTU)})
@@ -1216,7 +1229,7 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 	if err := g.setDHCP(ctx, sw, i.DHCP); err != nil {
 		return fmt.Errorf("dhcp client on %s: %w", i.Name, err)
 	}
-	if i.Kind != KindBridge && i.Kind != KindWireGuard && i.Kind != KindIPsec && i.Kind != KindPPPoE {
+	if i.Kind != KindBridge && i.Kind != KindWireGuard && i.Kind != KindIPsec && i.Kind != KindPPPoE && i.Kind != KindTun {
 		if err := g.setBridgeMember(ctx, sw, i.Bridge); err != nil {
 			return fmt.Errorf("%s: %w", i.Name, err)
 		}

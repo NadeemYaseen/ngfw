@@ -97,14 +97,24 @@ func ensureCA(store SecretStore) (*rsa.PrivateKey, *x509.Certificate, error) {
 // ServerCredentials returns the server certificate (issued for name by the CA) and its key,
 // issuing a new one when there is none, the name changed, the CA changed or it expires soon.
 func ServerCredentials(store SecretStore, name string) (*Credentials, error) {
+	return serverCredentials(store, name, serverKeyID, serverCrtID, []asn1.ObjectIdentifier{oidIKEIntermediate})
+}
+
+// OpenVPNServerCredentials is the OpenVPN server's certificate from the same CA (ADR-0113 §5):
+// its own key, and server authentication only (clients check it with remote-cert-tls server).
+func OpenVPNServerCredentials(store SecretStore, name string) (*Credentials, error) {
+	return serverCredentials(store, name, "openvpn-server.key", "openvpn-server.crt", nil)
+}
+
+func serverCredentials(store SecretStore, name, keyID, crtID string, extraEKU []asn1.ObjectIdentifier) (*Credentials, error) {
 	pkiMu.Lock()
 	defer pkiMu.Unlock()
 	caKey, ca, err := ensureCA(store)
 	if err != nil {
-		return nil, fmt.Errorf("ipsec CA: %w", err)
+		return nil, fmt.Errorf("VPN CA: %w", err)
 	}
-	keyPEM, kerr := store.Get(serverKeyID)
-	certPEM, cerr := store.Get(serverCrtID)
+	keyPEM, kerr := store.Get(keyID)
+	certPEM, cerr := store.Get(crtID)
 	if kerr == nil && cerr == nil {
 		if _, cert, err := parsePair(keyPEM, certPEM); err == nil && cert.CheckSignatureFrom(ca) == nil &&
 			time.Until(cert.NotAfter) > renewBefore && cert.VerifyHostname(name) == nil {
@@ -122,7 +132,7 @@ func ServerCredentials(store SecretStore, name string) (*Credentials, error) {
 		NotAfter:           time.Now().Add(serverLifetime),
 		KeyUsage:           x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage:        []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		UnknownExtKeyUsage: []asn1.ObjectIdentifier{oidIKEIntermediate},
+		UnknownExtKeyUsage: extraEKU,
 	}
 	if ip := net.ParseIP(name); ip != nil {
 		tmpl.IPAddresses = []net.IP{ip}
@@ -137,10 +147,10 @@ func ServerCredentials(store SecretStore, name string) (*Credentials, error) {
 		CertPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
 		KeyPEM:  string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mustPKCS8(key)})),
 	}
-	if err := store.Set(serverKeyID, cred.KeyPEM); err != nil {
+	if err := store.Set(keyID, cred.KeyPEM); err != nil {
 		return nil, err
 	}
-	if err := store.Set(serverCrtID, cred.CertPEM); err != nil {
+	if err := store.Set(crtID, cred.CertPEM); err != nil {
 		return nil, err
 	}
 	return cred, nil

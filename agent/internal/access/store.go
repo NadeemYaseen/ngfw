@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/authn"
 	"github.com/gencore/ngfw/agent/internal/macmap"
 )
 
@@ -50,8 +51,8 @@ type PortalSession struct {
 
 // Methods of a session.
 const (
-	MethodDirectory = "directory"
-	MethodRADIUS    = "radius"
+	MethodDirectory = authn.MethodDirectory
+	MethodRADIUS    = authn.MethodRADIUS
 )
 
 type state struct {

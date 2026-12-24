@@ -130,6 +130,8 @@ type Options struct {
 	WANLinks func() WANLinksStatus
 	// IPsec manages strongSwan's remote-access CA and clients (ADR-0077); nil: unavailable.
 	IPsec IPsecControl
+	// OpenVPN is the OpenVPN server (ADR-0113); nil: unavailable.
+	OpenVPN OpenVPNControl
 	// LLDP reports the LLDP neighbours (ENG-06); nil: unavailable.
 	LLDP func(context.Context) (LLDPStatus, error)
 	// Resources reports host resources (uptime, load, memory, disks); nil: unavailable.

@@ -31,6 +31,7 @@ import { t } from '../../i18n'
 import { errorMessage } from '../system/util'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from './shared'
 import { RemoteAccessCard } from './IPsecRemoteAccess'
+import { OpenVPNCard } from './OpenVPN'
 import {
   allowsZone,
   downloadCert,
@@ -112,6 +113,7 @@ export function Vpn() {
           engineProblems={status.data?.ipsec_problems ?? []}
         />
       )}
+      {cfg && <OpenVPNCard cfg={cfg} canEdit={canEdit} problems={problems} />}
     </div>
   )
 }

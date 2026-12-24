@@ -632,6 +632,14 @@ func (v *validator) collectTunnels() {
 	if ra := v.c.VPN.IPsecRemoteAccess; ra != nil && strings.HasPrefix(ra.Interface, "ipsec") {
 		v.addIface("IPsec remote-access interface", ptr("vpn", "ipsec_remote_access"), ra.Interface, &IPConfig{Disabled: ra.Disabled})
 	}
+	// The OpenVPN clients' interface holds the server's address in the pool (ADR-0113 §3).
+	if o := v.c.VPN.OpenVPN; o != nil && strings.HasPrefix(o.Interface, "ovpn") {
+		ipc := &IPConfig{Disabled: o.Disabled}
+		if a, ok := o.ServerAddress(); ok {
+			ipc.Addresses = []string{a.String()}
+		}
+		v.addIface("OpenVPN interface", ptr("vpn", "openvpn"), o.Interface, ipc)
+	}
 	// The PPPoE server's sessions: zones and rules name the server (ADR-0092 §4).
 	if s := v.c.Network.PPPoEServer; s != nil {
 		var addrs []string
@@ -1856,6 +1864,7 @@ func (v *validator) vpn() {
 		}
 	}
 	v.remoteAccess()
+	v.openVPN()
 	v.pppoeServer()
 	ports := map[int]int{}
 	for i, w := range v.c.VPN.WireGuard {
@@ -2631,3 +2640,82 @@ func (v *validator) accessControl() {
 		v.err(pp, "access.no_users", "nobody can log in: set directory_groups or a RADIUS server")
 	}
 }
+
+// openVPN checks vpn.openvpn (DP-20, ADR-0113).
+func (v *validator) openVPN() {
+	o := v.c.VPN.OpenVPN
+	if o == nil {
+		return
+	}
+	p := ptr("vpn", "openvpn")
+	if !reTunnelOpenVPN.MatchString(o.Interface) {
+		v.err(p+"/interface", "vpn.if_name", "the OpenVPN interface is named ovpnN")
+	}
+	if !validHostOrIP(o.ServerName) {
+		v.err(p+"/server_name", "vpn.ovpn_server_name", "%q is not a DNS name or IP address", o.ServerName)
+	}
+	if o.Port < 0 || o.Port > 65535 {
+		v.err(p+"/port", "vpn.ovpn_port", "port %d is out of range", o.Port)
+	}
+	switch o.Protocol {
+	case "", "udp", "tcp":
+	default:
+		v.err(p+"/protocol", "vpn.ovpn_protocol", "protocol must be udp or tcp")
+	}
+	if o.MaxClients < 0 || o.MaxClients > 4096 {
+		v.err(p+"/max_clients", "vpn.ovpn_max_clients", "max_clients must be 1..4096")
+	}
+	pool, err := netip.ParsePrefix(o.Pool)
+	switch {
+	case err != nil || !pool.Addr().Is4():
+		v.err(p+"/pool", "vpn.ovpn_pool", "%q is not an IPv4 prefix", o.Pool)
+	case pool.Bits() < 16 || pool.Bits() > 29:
+		v.err(p+"/pool", "vpn.ovpn_pool", "the pool is a /16 to /29")
+	default:
+		pool = pool.Masked()
+		for name, i := range v.ifaces {
+			if i.ip == nil || name == o.Interface {
+				continue
+			}
+			for _, a := range i.ip.Addresses {
+				if q, err := netip.ParsePrefix(a); err == nil && q.Masked().Overlaps(pool) {
+					v.err(p+"/pool", "vpn.ovpn_pool_overlap", "the pool %s overlaps %s on %s", pool, q.Masked(), name)
+				}
+			}
+		}
+	}
+	if len(o.DNS) > 2 {
+		v.err(p+"/dns", "vpn.ovpn_dns", "at most 2 DNS servers")
+	}
+	for k, d := range o.DNS {
+		if a, err := netip.ParseAddr(d); err != nil || !a.Is4() {
+			v.err(p+ptr("dns", k), "vpn.ovpn_dns", "%q is not an IPv4 address", d)
+		}
+	}
+	for k, n := range o.Networks {
+		if q, err := netip.ParsePrefix(n); err != nil || !q.Addr().Is4() {
+			v.err(p+ptr("networks", k), "vpn.ts", "%q is not an IPv4 prefix", n)
+		}
+	}
+	if len(o.DirectoryGroups) == 0 && len(o.RADIUS) == 0 {
+		v.err(p+"/directory_groups", "vpn.ovpn_no_users", "nobody can connect: admit directory groups or add a RADIUS server")
+	}
+	v.directoryGroups(p, o.DirectoryGroups)
+	if len(o.RADIUS) > 2 {
+		v.err(p+"/radius", "vpn.ovpn_radius", "at most two RADIUS servers")
+	}
+	for k, r := range o.RADIUS {
+		rp := p + ptr("radius", k)
+		if _, err := netip.ParseAddr(r.Address); err != nil {
+			v.err(rp+"/address", "vpn.ovpn_radius", "%q is not an IP address", r.Address)
+		}
+		if r.Port < 0 || r.Port > 65535 {
+			v.err(rp+"/port", "vpn.ovpn_radius", "port out of range")
+		}
+		if !reSecretRef.MatchString(r.Secret) {
+			v.err(rp+"/secret", "sys.secret_ref", "the shared secret must be a secret:// reference")
+		}
+	}
+}
+
+var reTunnelOpenVPN = regexp.MustCompile(`^ovpn[0-9]{1,4}$`)

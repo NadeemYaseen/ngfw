@@ -64,6 +64,9 @@ const (
 	// KindLoopback is a loopback: the PPPoE server's anchor (ADR-0092 §4), which holds the
 	// server's address and a linux-cp TUN pair; its sessions are unnumbered to it.
 	KindLoopback Kind = "loopback"
+	// KindTun is a TUN-mode tap whose host side (Port) is in the data-plane namespace: OpenVPN's
+	// clients' interface (DP-20, ADR-0113 §3). No linux-cp pair.
+	KindTun Kind = "tun"
 )
 
 // Interface is the desired or observed state of one owned VPP interface.

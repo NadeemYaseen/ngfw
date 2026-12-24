@@ -91,6 +91,8 @@ type Options struct {
 	// reconcile: it is reported in Status and retried on the next resync. rules are the
 	// multi-WAN links' source rules (ADR-0073 §2).
 	HostRoutes func(want []hostroute.Route, rules []hostroute.Rule) error
+	// Tunnels keeps the namespace's tunnel devices (OpenVPN's tun, ADR-0113 §3); nil: none.
+	Tunnels func(want []hostroute.Tunnel) error
 }
 
 // Status is the renderer's last reconcile, for health checks and the API.
@@ -101,6 +103,8 @@ type Status struct {
 	DriftRepairs  int       `json:"drift_repairs"`
 	// HostRoutesError is why routes could not be mirrored for the appliance's own traffic.
 	HostRoutesError string `json:"host_routes_error,omitempty"`
+	// TunnelsError is why the namespace's tunnel devices could not be set up (ADR-0113 §3).
+	TunnelsError string `json:"tunnels_error,omitempty"`
 }
 
 // Renderer is the VPP stage of the configuration pipeline; it implements configstore.Applier.
@@ -345,6 +349,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			}
 			wr, wrules := wanHostRoutes(want)
 			r.wanHost, r.wanHostRules = wr, wrules
+			r.syncTunnels(tunnels(want))
 			r.syncHostRoutes(append(HostRoutes(cur), wr...), wrules)
 			infos := wanInfos(want, len(want.WAN.Links) > 0)
 			r.wan.Store(&infos)
@@ -401,6 +406,21 @@ func (r *Renderer) syncHostRoutes(want []hostroute.Route, rules []hostroute.Rule
 		r.log.Warn("routes for the appliance's own traffic are incomplete; retrying on the next resync", "error", msg)
 	}
 	r.status.HostRoutesError = msg
+}
+
+// syncTunnels keeps the namespace's tunnel devices; a failure is reported like the routes'.
+func (r *Renderer) syncTunnels(want []hostroute.Tunnel) {
+	if r.opts.Tunnels == nil {
+		return
+	}
+	msg := ""
+	if err := r.opts.Tunnels(want); err != nil {
+		msg = err.Error()
+	}
+	if msg != r.status.TunnelsError && msg != "" {
+		r.log.Warn("the namespace's tunnel devices are incomplete; retrying on the next resync", "error", msg)
+	}
+	r.status.TunnelsError = msg
 }
 
 // settleDelays are the pauses before each verification pass.
