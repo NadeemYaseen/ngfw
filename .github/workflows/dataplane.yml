@@ -37,6 +37,14 @@ jobs:
         run: df -h /
       - uses: actions/upload-artifact@v4
         with: { name: vpp-debs, path: dataplane/out/*.deb, retention-days: 14 }
+  gdpi-meta:
+    # gdpi's metadata extractors (DPI-08, ADR-0128): unit tests with the sanitizers, and the
+    # comparison with the pinned nDPI over its sample captures. Needs no VPP build.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: dataplane/test/meta.sh
   build-plugins:
     # Gencore VPP plugins (gfw, gdpi, gsteer, gshape) and libndpi, out of tree against the vpp-dev package just built.
     needs: build-vpp

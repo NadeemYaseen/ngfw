@@ -10,7 +10,7 @@ source "$here/VERSIONS"
 secs=${1:-60}
 shift || true
 targets=("$@")
-[ ${#targets[@]} -gt 0 ] || targets=(fuzz_url_lookup fuzz_url_db fuzz_gdpi_ndpi)
+[ ${#targets[@]} -gt 0 ] || targets=(fuzz_url_lookup fuzz_url_db fuzz_gdpi_ndpi fuzz_gdpi_meta)
 img=gencore-dp-fuzz
 docker build -q -f "$here/fuzz/Dockerfile" --build-arg NDPI_TAG="$NDPI_TAG" --build-arg NDPI_REPO="$NDPI_REPO" -t "$img" "$here" >/dev/null
 mkdir -p "$here/fuzz/out"

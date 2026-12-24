@@ -7,12 +7,13 @@ here were updated by hand to match (FW-12 and OS-01 done; QA-04 doing; FW-14 and
 doing until their lab runs; SEC-07 and DPI-06 started). After the merge: CEN-07 and UI-09
 done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; the two-appliance
 lab test is left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
-2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Regenerate it
+2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Then DPI-08 done
+(ADR-0128) and DPI-11 added. Regenerate it
 rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **163 tasks: 71 done, 61 doing, 30 todo, 1 blocked** (LAB-01). Each task
+The task table has **164 tasks: 72 done, 61 doing, 30 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -23,18 +24,17 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 34 | 17 | 6 | 0 | 23 |
 | M2 / 0.5 | 48 | 17 | 29 | 2 | 0 | 31 |
-| **M3 / 0.9 beta (current)** | 25 | 10 | 10 | 5 | 0 | **15** |
-| M4 / 1.0 GA | 14 | 0 | 2 | 12 | 0 | 14 |
+| **M3 / 0.9 beta (current)** | 25 | 11 | 10 | 4 | 0 | **14** |
+| M4 / 1.0 GA | 15 | 0 | 2 | 13 | 0 | 15 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **163** | **71** | **61** | **30** | **1** | **92** |
+| **Total** | **164** | **72** | **61** | **30** | **1** | **92** |
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
 is chaos testing (QA-05; HA itself, DP-09 and AGT-10, is built and needs its lab test), and security and docs
-(DOC-03, OS-09, IDS-10,
-DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11), an estimated
+(DOC-03, OS-09, IDS-10). M4 has not started. Its core is the session engine (FW-08..10, AGT-11), an estimated
 22 sessions.
 
 ## 2. Tasks not done, by milestone
@@ -42,7 +42,7 @@ DPI-08). M4 has not started. Its core is the session engine (FW-08..10, AGT-11),
 "Left" is taken from the task's own notes ("Open:", "Next:", "Left:"). "All" means the task
 has not started.
 
-### M3 / 0.9 beta (15 left)
+### M3 / 0.9 beta (14 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -59,13 +59,13 @@ has not started.
 | CAP-04 | Capture UI | doing | M | Alert → pcap on the lab (with CAP-01) |
 | DPI-06 | Custom app signatures from UI and Central | doing | S | Dataplane CI build and `TestLiveCustomApps` on the dev VPP |
 | IDS-10 | Optional Zeek sensor | todo | M | All |
-| DPI-08 | Gencore TLS/QUIC/DNS/DHCP metadata extractors | todo | L | All (phase 3; not named in the delivery plan) |
 | CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest (phase 3; not named in the plan) |
 
-### M4 / 1.0 GA (14 left)
+### M4 / 1.0 GA (15 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
+| DPI-11 | Move gdpi to nDPI 6.x's LGPL core | todo | M | All (new 2026-12-24, after DPI-08; phase 4) |
 | FW-08 | gfw v2 session plugin on SFDP | todo | XL | All |
 | FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | todo | L | All |
 | FW-10 | Cut-over to gfw v2 | todo | M | All |
@@ -240,16 +240,16 @@ This is a rough estimate, not a commitment.
 | Phase 0 | 4 | 0 | 4 |
 | M1 | 12 | 10 | ~22 |
 | M2 | 4 | 20.75 | ~25 |
-| M3 | 12 | 5.75 | ~18 |
-| M4 | 45 | 1 | ~46 |
+| M3 | 8 | 5.75 | ~14 |
+| M4 | 47 | 1 | ~48 |
 | Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **86** | **38.25** | **~124** |
+| **Total** | **84** | **38.25** | **~122** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;
   - PERF-02..04, PERF-06;
   - CAP-05, IDS-09.
-- **M3 software-complete** needs about 57 sessions: the M3 work plus the software remainders
+- **M3 software-complete** needs about 53 sessions: the M3 work plus the software remainders
   of Step 0, M1 and M2, without the hardware tasks.
 - The M4 session engine (FW-08..11, AGT-11) is about 22 sessions.
 - If every doing task counted at its full size, the total would be about 260 sessions.

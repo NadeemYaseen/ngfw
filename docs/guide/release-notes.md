@@ -4,6 +4,12 @@
 
 ### What is new and fixed
 
+- **Gencore's own traffic parsers** for site names and client fingerprints: the appliance now
+  reads TLS and QUIC client hellos, DNS queries and DHCP host names with its own code instead of
+  the DPI library's. Names and JA4 fingerprints are the same as before on the DPI library's
+  sample traffic; in addition, sites reached through a SOCKS proxy or after STARTTLS are
+  named, so URL category rules apply to them. Needs the next data-plane build.
+
 - **High availability** (System › High availability; guide 6.5): two appliances as an
   active/passive pair sharing virtual addresses (VRRP), with:
   - interface tracking, so a lost uplink hands the pair over;

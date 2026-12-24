@@ -71,6 +71,62 @@ static vlib_error_desc_t gdpi_error_counters[] = {
 #undef _
 };
 
+/* Gencore's extractors named the flow (ADR-0128): count how nDPI's names compare. Host names
+ * are compared as stored (lower case, cut to GDPI_HOST_LEN - 1). */
+static void
+gdpi_meta_compare (gdpi_per_thread_t *pt, gdpi_flow_t *f, const char *host, const char *ja4)
+{
+  char h[GDPI_HOST_LEN];
+  u32 n = 0;
+  for (; host && host[n] && n < GDPI_HOST_LEN - 1; n++)
+    h[n] = (host[n] >= 'A' && host[n] <= 'Z') ? host[n] + ('a' - 'A') : host[n];
+  h[n] = 0;
+  if (f->host[0] && h[0])
+    pt->meta[strcmp (f->host, h) ? GDPI_META_HOST_DIFFER : GDPI_META_HOST_SAME]++;
+  else if (f->host[0] || h[0])
+    pt->meta[f->host[0] ? GDPI_META_HOST_GENCORE : GDPI_META_HOST_NDPI]++;
+  if (f->ja4[0] && ja4)
+    pt->meta[strncmp (f->ja4, ja4, GDPI_JA4_LEN) ? GDPI_META_JA4_DIFFER : GDPI_META_JA4_SAME]++;
+  else if (f->ja4[0] || ja4)
+    pt->meta[f->ja4[0] ? GDPI_META_JA4_GENCORE : GDPI_META_JA4_NDPI]++;
+}
+
+/* A packet of a flow still classifying: Gencore's extractors (ADR-0128). On a result, its host
+ * name (and the URL categories of the whole name) and JA4 are the flow's. */
+static_always_inline void
+gdpi_meta_feed (gdpi_flow_t *f, const u8 *l3p, i32 avail, i32 l4, u16 l3_len, u8 dir, u8 proto)
+{
+  if (f->meta.state >= GM_FLOW_DONE || (proto != IP_PROTOCOL_TCP && proto != IP_PROTOCOL_UDP))
+    return;
+  i32 end = clib_min (avail, (i32) l3_len), pay;
+  u32 seq = 0;
+  if (proto == IP_PROTOCOL_TCP)
+    {
+      if (l4 + 20 > end)
+	return;
+      pay = l4 + (l3p[l4 + 12] >> 4) * 4;
+      seq = clib_net_to_host_u32 (*(u32u *) (l3p + l4 + 4));
+    }
+  else
+    pay = l4 + 8;
+  if (pay >= end)
+    return;
+  gm_hello_t h;
+  u16 sport = clib_net_to_host_u16 (*(u16u *) (l3p + l4)), dport = clib_net_to_host_u16 (*(u16u *) (l3p + l4 + 2));
+  if (gm_feed (&f->meta, dir, proto, sport, dport, seq, l3p + pay, (size_t) (end - pay), &h) != GM_FLOW_DONE)
+    return;
+  f->meta_done = 1;
+  f->host[0] = f->ja4[0] = 0;
+  if (h.host[0])
+    {
+      f->web_mask = gdpi_url_lookup (&gdpi_main, h.host);
+      strncpy (f->host, h.host, GDPI_HOST_LEN - 1);
+      f->host[GDPI_HOST_LEN - 1] = 0;
+    }
+  if (h.ja4[0])
+    clib_memcpy_fast (f->ja4, h.ja4, GDPI_JA4_LEN + 1);
+}
+
 static_always_inline void
 gdpi_finish (gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol p, u8 gave_up)
 {
@@ -93,25 +149,40 @@ gdpi_finish (gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol p, u8 gave_up)
   if (f->nf)
     {
       char *host = ndpi_get_flow_name (f->nf);
-      if (host && host[0])
-	{
-	  f->web_mask = gdpi_url_lookup (&gdpi_main, host); /* the whole name, before truncation */
-	  strncpy (f->host, host, GDPI_HOST_LEN - 1);
-	  f->host[GDPI_HOST_LEN - 1] = 0;
-	}
-      f->risk = f->nf->risk;
+      const char *ja4 = 0;
       /* protos is a union: tls_quic is only valid for protocols nDPI dissects as TLS or QUIC. */
       u16 m = f->master, a = f->app;
       if ((m == NDPI_PROTOCOL_TLS || m == NDPI_PROTOCOL_QUIC || m == NDPI_PROTOCOL_DTLS || a == NDPI_PROTOCOL_TLS ||
 	   a == NDPI_PROTOCOL_QUIC || a == NDPI_PROTOCOL_DTLS) &&
 	  f->nf->protos.tls_quic.client_hello_processed && f->nf->protos.tls_quic.ja4_client[0])
+	ja4 = f->nf->protos.tls_quic.ja4_client;
+      if (f->meta_done)
+	gdpi_meta_compare (pt, f, host, ja4);
+      else
 	{
-	  clib_memcpy_fast (f->ja4, f->nf->protos.tls_quic.ja4_client, GDPI_JA4_LEN);
-	  f->ja4[GDPI_JA4_LEN] = 0;
+	  /* Gencore's extractors found nothing (or are off): nDPI's names (ADR-0128). */
+	  if (host && host[0])
+	    {
+	      f->web_mask = gdpi_url_lookup (&gdpi_main, host); /* the whole name, before truncation */
+	      strncpy (f->host, host, GDPI_HOST_LEN - 1);
+	      f->host[GDPI_HOST_LEN - 1] = 0;
+	    }
+	  if (ja4)
+	    {
+	      clib_memcpy_fast (f->ja4, ja4, GDPI_JA4_LEN);
+	      f->ja4[GDPI_JA4_LEN] = 0;
+	    }
+	  if (!gdpi_main.meta_ndpi)
+	    {
+	      pt->meta[GDPI_META_HOST_NDPI] += f->host[0] != 0;
+	      pt->meta[GDPI_META_JA4_NDPI] += f->ja4[0] != 0;
+	    }
 	}
+      f->risk = f->nf->risk;
       ndpi_free_flow (f->nf);
       f->nf = 0;
     }
+  gm_flow_free (&f->meta);
   if (gave_up)
     pt->gave_up++;
   else
@@ -358,6 +429,8 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	{
 	  /* nDPI reads only this buffer: a chained jumbo frame is cut at the first segment. */
 	  u16 plen = is_ip6 ? gdpi_ndpi_len6 (l3p, avail) : gdpi_ndpi_len (l3p, avail);
+	  if (!gm->meta_ndpi) /* before nDPI, which may change an IPv6 header in place */
+	    gdpi_meta_feed (f, l3p, avail, l4, len, dir, proto);
 	  u16 was = is_ip6 ? gdpi_ip6_fit (l3p, plen) : 0;
 	  ndpi_protocol p = ndpi_detection_process_packet (pt->ndpi, f->nf, l3p, plen, now_ms, NULL);
 	  if (is_ip6)

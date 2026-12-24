@@ -3,6 +3,7 @@
 
 fuzz_gdpi_ndpi takes packets as a 2-byte length and an IPv4 packet; the seeds are flows nDPI
 classifies (TLS with SNI, HTTP with Host, DNS) so mutation starts deep in the dissectors.
+fuzz_gdpi_meta takes a selector byte and payloads, each after a 2-byte length.
 Test tooling only (CLAUDE.md: no Python in product paths).
 """
 import os
@@ -65,6 +66,17 @@ def dns_query(name):
     return struct.pack("!HHHHHH", 0x1234, 0x0100, 1, 0, 0, 0) + q
 
 
+def seg(payload):
+    return struct.pack("!H", len(payload)) + payload
+
+
+def dhcp_request(hostname):
+    """A DHCPREQUEST with a host name, vendor class and parameter request list."""
+    m = bytes([1, 1, 6, 0]) + bytes(24) + bytes.fromhex("021122334455") + bytes(10) + bytes(192)
+    m += bytes.fromhex("63825363") + bytes([53, 1, 3, 12, len(hostname)]) + hostname.encode()
+    return m + bytes([60, 8]) + b"MSFT 5.0" + bytes([55, 4, 1, 3, 6, 15, 255])
+
+
 def main(out):
     syn = ip4(6, tcp(40000, 443, 0x02))
     seeds = {
@@ -80,6 +92,14 @@ def main(out):
             "ext6": flow(ip6(17, udp(53000, 53, dns_query("example.com")),
                              exts=bytes([0]) + bytes([44, 0]) + bytes(6) + bytes([17, 0, 0, 1]) + bytes(4))),
             "icmp6": flow(ip6(58, bytes([128, 0, 0, 0, 0, 1, 0, 1]))),
+        },
+        # Selector byte (even: TCP, odd: UDP; bits 1-3 the port), then 2-byte-length payloads.
+        "fuzz_gdpi_meta": {
+            "tls": b"\x00" + seg(client_hello("www.example.com")),
+            "tls_split": b"\x00" + seg(client_hello("split.example")[:40]) + seg(client_hello("split.example")[40:]),
+            "dns": b"\x05" + seg(dns_query("example.com")),
+            "dns_tcp": b"\x04" + seg(struct.pack("!H", len(dns_query("example.com"))) + dns_query("example.com")),
+            "dhcp": b"\x07" + seg(dhcp_request("laptop1")),
         },
         "fuzz_url_lookup": {"name": b"www.Example.COM.:443", "deep": b"a.b.c.example.org"},
         "fuzz_url_db": {"empty": b"GURLCAT1" + struct.pack("<IIQ", 1, 0, 0) + b"gambling".ljust(32, b"\0") + bytes(63 * 32)},

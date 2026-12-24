@@ -7,7 +7,7 @@ ARG NDPI_REPO
 ARG GENCORE_REV=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential cmake ninja-build pkg-config autoconf automake libtool git ca-certificates \
-      python3 python3-ply libpcap-dev \
+      python3 python3-ply libpcap-dev libssl-dev \
  && rm -rf /var/lib/apt/lists/*
 # VPP headers, cmake package and libraries (the vpp postinst sets sysctls a build cannot).
 COPY vpp-debs/ /tmp/vpp-debs/
@@ -53,7 +53,7 @@ RUN set -e; out=/out; mkdir -p $out; \
     cp /src/nDPI/COPYING /stage/ndpi/usr/share/doc/gencore-libndpi/LGPL-3.0; \
     pkg gencore-libndpi "$ndpiver-$GENCORE_REV" /stage/ndpi "nDPI deep packet inspection library (LGPL-3.0, unmodified upstream $NDPI_TAG)" "libc6"; \
     pkg gencore-vpp-plugin-gdpi "$vppver-gencore$GENCORE_REV" /stage/gdpi "Gencore DPI plugin for VPP (nDPI in the graph)" \
-      "vpp (= $vppver), gencore-libndpi (>= $ndpiver)"; \
+      "vpp (= $vppver), gencore-libndpi (>= $ndpiver), libssl3t64 (>= 3.0)"; \
     pkg gencore-vpp-plugin-gfw "$vppver-gencore$GENCORE_REV" /stage/gfw "Gencore firewall plugin for VPP (denied-connection logging)" \
       "vpp (= $vppver), vpp-plugin-core (= $vppver)"; \
     pkg gencore-vpp-plugin-gsteer "$vppver-gencore$GENCORE_REV" /stage/gsteer "Gencore inline IPS steering plugin for VPP (Suricata)" \

@@ -33,6 +33,13 @@
 
 gdpi_main_t gdpi_main;
 
+/* Per-flow buffers of the metadata extractors (ADR-0128), from the main heap. */
+static void *
+gdpi_meta_alloc (size_t n)
+{
+  return clib_mem_alloc_or_null (n);
+}
+
 void
 gdpi_flow_free (gdpi_per_thread_t *pt, gdpi_flow_t *f)
 {
@@ -41,6 +48,7 @@ gdpi_flow_free (gdpi_per_thread_t *pt, gdpi_flow_t *f)
       ndpi_free_flow (f->nf);
       f->nf = 0;
     }
+  gm_flow_free (&f->meta);
   gdpi_client_flow_free (pt, f);
   pool_put (pt->flows, f);
 }
@@ -467,6 +475,25 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 		   "  blocked by alerts (ADR-0054): %llu flows by alert, %llu by address; "
 		   "%u blocked addresses",
 		   alert_blocked, addr_blocked, hash_elts (gm->blocked_addrs) + gm->n_blocked6);
+  u64 meta[GDPI_META_N] = { 0 };
+  vec_foreach (pt, gm->per_thread)
+    for (int i = 0; i < GDPI_META_N; i++)
+      meta[i] += pt->meta[i];
+  if (gm->meta_ndpi)
+    vlib_cli_output (vm, "  metadata (ADR-0128): nDPI's (startup.conf metadata ndpi)");
+  else
+    {
+      static const char *names[] = {
+#define _(sym, str) str,
+	foreach_gdpi_meta_counter
+#undef _
+      };
+      u8 *line = format (0, "  metadata (ADR-0128): Gencore's extractors, compared with nDPI:");
+      for (int i = 0; i < GDPI_META_N; i++)
+	line = format (line, "%s %llu %s", i ? "," : "", meta[i], names[i]);
+      vlib_cli_output (vm, "%v", line);
+      vec_free (line);
+    }
   if (gm->bypass_any)
     {
       vlib_cli_output (vm, "  IPS bypass (ADR-0090):");
@@ -526,6 +553,10 @@ gdpi_config (vlib_main_t *vm, unformat_input_t *input)
 	;
       else if (unformat (input, "no-export"))
 	gm->export_disabled_by_config = 1;
+      else if (unformat (input, "metadata ndpi")) /* fall back to nDPI's host names and JA4 */
+	gm->meta_ndpi = 1;
+      else if (unformat (input, "metadata gencore"))
+	gm->meta_ndpi = 0;
       else
 	return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
     }
@@ -552,6 +583,8 @@ gdpi_init (vlib_main_t *vm)
   if (!gm->pen)
     gm->pen = GDPI_LAB_PEN;
   gm->export_enabled = !gm->export_disabled_by_config;
+  gm_alloc_fn = gdpi_meta_alloc;
+  gm_free_fn = clib_mem_free;
   gm->blocked_addrs = hash_create (0, sizeof (uword));
   gdpi_addr_block6_init (gm);
   gm->addr_gen = 1; /* new flows start at 0: their endpoints are checked at the first packet */

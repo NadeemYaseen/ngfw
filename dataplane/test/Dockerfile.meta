@@ -1,0 +1,22 @@
+# Tests of gdpi's metadata extractors (DPI-08, ADR-0128): the unit tests, built with ASan and
+# UBSan, and the comparison with the pinned nDPI on nDPI's own test captures (test data, never
+# shipped). Run with dataplane/test/meta.sh.
+FROM debian:trixie
+ARG NDPI_TAG
+ARG NDPI_REPO
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      clang llvm libclang-rt-dev build-essential autoconf automake libtool pkg-config git ca-certificates libssl-dev libpcap-dev \
+ && rm -rf /var/lib/apt/lists/*
+ENV CC=clang
+ENV SAN="-fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g -O1"
+RUN git clone --depth 1 --branch "$NDPI_TAG" "$NDPI_REPO" /src/nDPI \
+ && cd /src/nDPI && ./autogen.sh --with-only-libndpi >/dev/null \
+ && ./configure --with-only-libndpi --disable-shared >/dev/null \
+ && make -j"$(nproc)" -C src/lib >/dev/null \
+ && mkdir -p /src/inc && ln -s /src/nDPI/src/include /src/inc/ndpi
+COPY plugins/gdpi/meta.h plugins/gdpi/meta.c /src/plugins/gdpi/
+COPY test/meta_test.c test/meta_compare.c /src/test/
+RUN cd /src/test \
+ && clang $SAN -Wall -Wextra -Werror -o /usr/local/bin/meta_test meta_test.c -lcrypto \
+ && clang -O1 -g -Wall -Werror -I/src/inc -o /usr/local/bin/meta_compare meta_compare.c ../plugins/gdpi/meta.c \
+      /src/nDPI/src/lib/libndpi.a -lpcap -lcrypto -lm -lpthread

@@ -1,6 +1,7 @@
 name: fuzz
 # SEC-03: every Go fuzz target, 5 minutes each, and the data-plane libFuzzer targets
-# (dataplane/fuzz: gdpi's URL category code and the pinned nDPI as gdpi drives it), 15 minutes
+# (dataplane/fuzz: gdpi's URL category code, its metadata extractors and the pinned nDPI as gdpi
+# drives it), 15 minutes
 # each, weekly (nightly would use most of the free Actions minutes of a private repository).
 # A failure uploads the crashing inputs; commit Go ones under <pkg>/testdata/fuzz/ with the fix
 # so they run as seeds in every `go test`, and C ones to dataplane/fuzz/seeds.py's corpus.
@@ -36,7 +37,7 @@ jobs:
           retention-days: 30
   dataplane:
     runs-on: ubuntu-latest
-    timeout-minutes: 75 # 3 targets × 15 min, plus building nDPI with the sanitizers
+    timeout-minutes: 90 # 4 targets × 15 min, plus building nDPI with the sanitizers
     steps:
       - uses: actions/checkout@v4
       - name: Restore data-plane corpus

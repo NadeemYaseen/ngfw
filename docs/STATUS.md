@@ -248,6 +248,34 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-24 (night) — DPI-08 done: Gencore's TLS, QUIC, DNS and DHCP extractors (Claude)
+
+- **Parsers** (`dataplane/plugins/gdpi/meta.{h,c}`, ADR-0128): plain C, bounds-checked,
+  with no VPP dependency.
+  - TLS ClientHello reassembled over TCP segments and records, up to 16 KB.
+  - JA4 computed from FoxIO's specification.
+  - QUIC Initial decryption (v1, v2, drafts 23–32, mvfst) using OpenSSL libcrypto, with CRYPTO
+    frames gathered across Initials and the first Initial's keys kept.
+  - DNS query and answers over UDP and TCP; DHCPv4 options.
+- **In gdpi:** host, URL categories and JA4 come from these parsers, with nDPI's as fallback.
+  `show gdpi` prints agreement counters; `gdpi { metadata ndpi }` turns the parsers off. The
+  package now depends on `libssl3t64`, registered in the licence policy.
+- **Tests:**
+  - `dataplane/test/meta.sh` runs the unit tests (ASan, UBSan) and the comparison with nDPI
+    over its 601 sample captures: 0 differences (451 host names, 411 JA4). Gencore also names
+    hellos after SOCKS and STARTTLS. It runs as a new CI job, `gdpi-meta`.
+  - `fuzz_gdpi_meta` joined the weekly fuzz job: 13 M runs with no finding.
+  - Plugin build OK. Live in the dev VPP: `TestLiveDPIEndRecord`'s JA4 came from the parser
+    and matched nDPI's.
+- **Mistakes caught by the comparison:**
+  - one wrong byte in the draft-23 salt (typed from memory; checked against nDPI's constant);
+  - keys taken from each Initial's own connection id instead of the first one's;
+  - direction-swapped flows.
+- **New task DPI-11:** the move to nDPI 6.x's LGPL core. TLS/QUIC application
+  classification must then come from our SNI.
+- **Open:** export of DNS answers and DHCP options (consumers TEL-07 and FQDN objects); a lab
+  run with the next data-plane build.
+
 ### 2026-12-24 — SEC-05: secrets and captures encrypted at rest (Claude)
 
 - **ADR-0124.** `agent/internal/keyring`: a 32-byte KEK in `<data_dir>/keys`, sealed to the

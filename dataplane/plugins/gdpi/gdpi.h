@@ -26,6 +26,7 @@
 
 #include <gdpi/capture.h>
 #include <gdpi/urldb.h>
+#include <gdpi/meta.h>
 #include <gdpi/pkt.h>
 
 #define GDPI_DEFAULT_MAX_PACKETS     32
@@ -48,6 +49,20 @@
 #define GDPI_CLIENT_RATES_MAX		 1000 /* the most clients one dump returns */
 #define GDPI_HOST_LEN		     64
 #define GDPI_JA4_LEN		     36 /* a JA4 TLS client fingerprint (ADR-0102) */
+
+/* Agreement of Gencore's extractors with nDPI when classification ends (DPI-08, ADR-0128):
+ * per field (host, JA4) both equal, both set and different, only Gencore, only nDPI. */
+#define foreach_gdpi_meta_counter                                                                 \
+  _ (HOST_SAME, "host same") _ (HOST_DIFFER, "host differs") _ (HOST_GENCORE, "host Gencore only")  \
+    _ (HOST_NDPI, "host nDPI only") _ (JA4_SAME, "JA4 same") _ (JA4_DIFFER, "JA4 differs")           \
+      _ (JA4_GENCORE, "JA4 Gencore only") _ (JA4_NDPI, "JA4 nDPI only")
+typedef enum
+{
+#define _(sym, str) GDPI_META_##sym,
+  foreach_gdpi_meta_counter
+#undef _
+    GDPI_META_N,
+} gdpi_meta_counter_t;
 #define GDPI_EXPORT_APP_LEN	     32
 #define GDPI_EXPORT_CAT_LEN	     24
 /* Set by gdpi-ip4-input on the packets it inspected, so gdpi-ip4-output on the egress interface
@@ -147,6 +162,8 @@ typedef struct
   u64 web_mask; /* URL categories of its host (ADR-0089), set when classification ends */
   u8 ips_bypass;     /* GDPI_BYPASS_*: no longer sent to Suricata (ADR-0090); 0 not bypassed */
   u8 bypass_checked; /* the profile's bypass applications were checked after classification */
+  u8 meta_done;	     /* host (and JA4) came from Gencore's extractors (ADR-0128) */
+  gm_flow_t meta;    /* their state while classifying (ADR-0128) */
 } gdpi_flow_t;
 
 /* A client's live counters on one thread (ADR-0064 §2). The table never grows, so the main
@@ -188,6 +205,7 @@ typedef struct
   clib_bihash_40_8_t table6; /* IPv6 flows (ADR-0098) */
   struct ndpi_detection_module_struct *ndpi;
   u64 created, classified, gave_up, expired, table_full, exported, blocked;
+  u64 meta[GDPI_META_N]; /* gdpi_meta_counter_t (ADR-0128) */
   u64 alert_blocked, addr_blocked; /* flows blocked by an alert, by a blocked address */
   u64 bypassed[2][GDPI_IPS_MAX_PROFILES]; /* flows bypassed by size, by application (ADR-0090) */
   u64 next_session;
@@ -326,6 +344,7 @@ typedef struct
 {
   gdpi_per_thread_t *per_thread;
   u32 max_packets;
+  u8 meta_ndpi; /* startup.conf "metadata ndpi": nDPI's host and JA4 only (ADR-0128) */
   u32 flows_per_thread;
   u32 clients_per_thread;
   volatile u32 clients_freed; /* bumped when slots are freed: full flows retry */
