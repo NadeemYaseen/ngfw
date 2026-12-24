@@ -41,8 +41,9 @@ type Suricata struct {
 	Recreated func() bool
 	Restarted func()
 	// Memif: with gsteer, capture over VPP memif with DPDK (net_memif, IDS-03) instead of the TAP
-	// pair; WorkerCPUs run its two packet threads (default the last two CPUs), ManagementCPU the
-	// rest (agent config dataplane.ips).
+	// pair: one interface Suricata echoes on, one packet thread and memif queue per WorkerCPUs
+	// entry (default the last two CPUs, ADR-0099), ManagementCPU the rest (agent config
+	// dataplane.ips).
 	Memif         bool
 	WorkerCPUs    []int
 	ManagementCPU int
@@ -65,13 +66,24 @@ const GsteerSocket = "/run/vpp/gsteer.sock"
 
 func (s Suricata) workers() []int {
 	if len(s.WorkerCPUs) > 0 {
-		return s.WorkerCPUs
+		return slices.Compact(slices.Sorted(slices.Values(s.WorkerCPUs)))
 	}
 	n := runtime.NumCPU()
 	if n < 3 {
-		return []int{0, n - 1} // one CPU per packet thread, shared on a tiny machine
+		return []int{n - 1} // one packet thread on a tiny machine
 	}
 	return []int{n - 2, n - 1}
+}
+
+// memifThreads is the number of packet threads, and so of memif queues (ADR-0099). VPP sends a
+// flow's packets on the queue of the worker that owns it in gdpi, so both directions reach one
+// Suricata thread. Without DPI, VPP handles each direction on the worker that received it, and
+// Suricata's stream tracking needs both in one thread: one queue then.
+func (s Suricata) memifThreads(c *Context) int {
+	if c.Config.Security.DPI.Disabled {
+		return 1
+	}
+	return len(s.workers())
 }
 
 func joinInts(v []int) string {
@@ -249,35 +261,32 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 		w("    file-prefix: gencore-suricata")
 		w("    no-huge:")
 		w("    m: 512")
-		w("    vdev: [\"net_memif0,role=client,socket=%s,socket-abstract=no,id=0\", \"net_memif1,role=client,socket=%s,socket-abstract=no,id=1\"]", GsteerSocket, GsteerSocket)
+		// One memif, echoed on itself (ADR-0099): a second interface for the way back would need
+		// as many threads again, busy polling (DPDK's memif has no receive interrupts), for a
+		// direction VPP never sends on.
+		w("    vdev: [\"net_memif0,role=client,socket=%s,socket-abstract=no,id=0\"]", GsteerSocket)
 		w("  interfaces:")
-		for _, pair := range [][2]string{{"net_memif0", "net_memif1"}, {"net_memif1", "net_memif0"}} {
-			w("    - interface: %s", pair[0])
-			w("      threads: 1")
-			w("      mempool-size: auto")
-			w("      mempool-cache-size: auto")
-			w("      rx-descriptors: 1024")
-			w("      tx-descriptors: 1024")
-			w("      copy-mode: ips")
-			w("      copy-iface: %s", pair[1])
-			w("      checksum-checks: false")
-		}
+		w("    - interface: net_memif0")
+		w("      threads: %d", s.memifThreads(c))
+		w("      mempool-size: auto")
+		w("      mempool-cache-size: auto")
+		w("      rx-descriptors: 1024")
+		w("      tx-descriptors: 1024")
+		w("      copy-mode: ips")
+		w("      copy-iface: net_memif0")
+		w("      checksum-checks: false")
 		w("stream:")
 		w("  inline: auto")
 		w("  midstream: true")
-		// The DPDK runmode needs pinned packet threads.
-		mode := "exclusive"
-		if w := s.workers(); len(w) < 2 || w[0] == w[1] {
-			mode = "balanced"
-		}
+		// The DPDK runmode needs pinned packet threads: one per CPU.
 		w("threading:")
 		w("  set-cpu-affinity: yes")
 		w("  cpu-affinity:")
 		w("    management-cpu-set:")
 		w("      cpu: [ %d ]", s.ManagementCPU)
 		w("    worker-cpu-set:")
-		w("      cpu: [ %s ]", joinInts(s.workers()))
-		w("      mode: %s", mode)
+		w("      cpu: [ %s ]", joinInts(s.workers()[:s.memifThreads(c)]))
+		w("      mode: exclusive")
 	}
 	// With memif there is no af-packet section: the unit waits for the interfaces it names.
 	switch {

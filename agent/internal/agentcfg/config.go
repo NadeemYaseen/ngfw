@@ -169,11 +169,13 @@ type Dataplane struct {
 }
 
 // DataplaneIPS selects gsteer's transport to Suricata. "tap" (default): a kernel TAP pair and
-// af-packet. "memif": shared-memory interfaces and Suricata's DPDK capture (net_memif), which
-// needs dedicated CPUs for Suricata's two packet threads.
+// af-packet. "memif": a shared-memory interface and Suricata's DPDK capture (net_memif), with a
+// dedicated CPU per Suricata packet thread, each with its own memif queue (ADR-0099).
 type DataplaneIPS struct {
 	Transport string `json:"transport"`
-	// WorkerCPUs are the CPUs of Suricata's packet threads (memif; default the last two).
+	// WorkerCPUs are the CPUs of Suricata's packet threads, one thread and memif queue each
+	// (memif; default the last two). As many as VPP has workers is the match: VPP sends on the
+	// queue of the worker that owns the flow.
 	WorkerCPUs []int `json:"worker_cpus,omitempty"`
 	// ManagementCPU runs Suricata's management threads (memif; default 0).
 	ManagementCPU int `json:"management_cpu,omitempty"`
@@ -422,9 +424,12 @@ func (c *Config) Validate() error {
 	default:
 		errs = append(errs, fmt.Errorf("dataplane.ips.transport %q must be tap or memif", c.Dataplane.IPS.Transport))
 	}
-	if n := len(c.Dataplane.IPS.WorkerCPUs); n == 1 {
-		// Suricata's DPDK capture runs one packet thread per memif and needs a CPU for each.
-		errs = append(errs, errors.New("dataplane.ips.worker_cpus needs at least two CPUs (one per memif packet thread)"))
+	if n := len(c.Dataplane.IPS.WorkerCPUs); n > 64 {
+		errs = append(errs, fmt.Errorf("dataplane.ips.worker_cpus names %d CPUs; at most 64 (one memif queue each)", n))
+	}
+	if slices.Contains(c.Dataplane.IPS.WorkerCPUs, c.Dataplane.IPS.ManagementCPU) && len(c.Dataplane.IPS.WorkerCPUs) > 0 {
+		// Packet threads are pinned one per CPU; a management thread there takes its time.
+		errs = append(errs, fmt.Errorf("dataplane.ips.management_cpu %d is also a worker CPU", c.Dataplane.IPS.ManagementCPU))
 	}
 	for _, cpu := range append(slices.Clone(c.Dataplane.IPS.WorkerCPUs), c.Dataplane.IPS.ManagementCPU) {
 		if cpu < 0 || cpu > 4095 {

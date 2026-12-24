@@ -50,16 +50,25 @@ func TestSuricataGolden(t *testing.T) {
 		t.Fatalf("gsteer capture:\n%s", y)
 	}
 
-	// The memif transport (IDS-03): DPDK capture on net_memif0/1, pinned workers, --dpdk.
+	// The memif transport (IDS-03, ADR-0099): DPDK capture on one memif echoed on itself, a thread
+	// (and queue) per worker CPU, pinned, --dpdk.
 	ms := Suricata{EVESocket: "/run/gencore/eve.sock", Gsteer: func() bool { return true }, Memif: true, WorkerCPUs: []int{2, 3}, ManagementCPU: 1}
 	out, err = ms.Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
 	if err != nil || !out.Enabled {
 		t.Fatalf("memif: %+v %v", out, err)
 	}
 	golden(t, "suricata-memif.yaml", out.Files[0].Content)
-	if y := string(out.Files[0].Content); strings.Contains(y, "af-packet:") || !strings.Contains(y, "socket=/run/vpp/gsteer.sock,socket-abstract=no,id=1") ||
+	if y := string(out.Files[0].Content); strings.Contains(y, "af-packet:") || strings.Contains(y, "net_memif1") ||
+		!strings.Contains(y, "copy-iface: net_memif0") || !strings.Contains(y, "threads: 2") ||
 		!strings.Contains(y, "cpu: [ 2, 3 ]") || string(out.Files[2].Content) != "GENCORE_SURICATA_CAPTURE=--dpdk\n" {
 		t.Fatalf("memif capture:\n%s\n%s", y, out.Files[2].Content)
+	}
+	// Without DPI a flow's directions may be on different VPP workers: one queue.
+	noDPI := *cfg
+	noDPI.Security.DPI.Disabled = true
+	out, err = ms.Render(&Context{Config: &noDPI, Net: NewNetInfo(&noDPI)})
+	if y := string(out.Files[0].Content); err != nil || !strings.Contains(y, "threads: 1") || !strings.Contains(y, "cpu: [ 2 ]") {
+		t.Fatalf("memif without DPI: %v\n%s", err, y)
 	}
 
 	// The EVE spool (ADR-0036): every record to rotated files, none to the socket.

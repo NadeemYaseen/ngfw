@@ -307,6 +307,18 @@ the rest need the lab appliance after the re-soak.
   echoes the copies, a tc drop is the verdict): fail-closed drops both families while the echo
   is off, IPv4 and IPv6 pass with it (held and released), a dropped connection fails while the
   others pass. Live suite (30 tests) and plugin tests pass on the build.
+- **IDS-03 several queues (ADR-0099):** the memif transport is now one memif that Suricata
+  echoes on, with one Suricata thread (and memif queue) per `dataplane.ips.worker_cpus` entry.
+  - Found on the dev VPP with the packaged Suricata 8.0.8: VPP's memif server takes the
+    client's ring count; DPDK's memif has no receive interrupts, so the old pair's return
+    threads would busy-poll a CPU each; Suricata accepts `copy-iface` naming its own
+    interface. gsteer now allows tx = rx.
+  - A flow stays on one queue because gdpi's owner worker sends both directions; without DPI,
+    one thread. The agent replaces the old memif pair on update.
+  - New `tools/vpp-dev/suricata-image.sh` and `TestLiveIPSSuricata` (real engine, rendered
+    config): two queues, IPv4 and IPv6 drops enforced and logged, both queues used,
+    fail-closed and reconnection. `TestLiveIPSMemifUpgrade`.
+  - Open: lab throughput per thread count (PERF-04).
 - **Next:** DPI-09 lab check with real sites; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 

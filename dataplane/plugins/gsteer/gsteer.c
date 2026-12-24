@@ -138,8 +138,10 @@ gsteer_set_transport (gsteer_main_t *gm, u32 tx_sw_if_index, u32 rx_sw_if_index,
     }
   if (tx_sw_if_index != ~0)
     {
+      /* tx == rx: one memif that Suricata echoes on (ADR-0099); copies are sent on it, and its
+       * receive path only carries echoes. */
       if (!vnet_sw_interface_is_valid (vnm, tx_sw_if_index) ||
-	  !vnet_sw_interface_is_valid (vnm, rx_sw_if_index) || tx_sw_if_index == rx_sw_if_index)
+	  !vnet_sw_interface_is_valid (vnm, rx_sw_if_index))
 	{
 	  *err = clib_error_return (0, "invalid interfaces");
 	  return -1;

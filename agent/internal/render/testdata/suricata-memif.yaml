@@ -48,19 +48,10 @@ dpdk:
     file-prefix: gencore-suricata
     no-huge:
     m: 512
-    vdev: ["net_memif0,role=client,socket=/run/vpp/gsteer.sock,socket-abstract=no,id=0", "net_memif1,role=client,socket=/run/vpp/gsteer.sock,socket-abstract=no,id=1"]
+    vdev: ["net_memif0,role=client,socket=/run/vpp/gsteer.sock,socket-abstract=no,id=0"]
   interfaces:
     - interface: net_memif0
-      threads: 1
-      mempool-size: auto
-      mempool-cache-size: auto
-      rx-descriptors: 1024
-      tx-descriptors: 1024
-      copy-mode: ips
-      copy-iface: net_memif1
-      checksum-checks: false
-    - interface: net_memif1
-      threads: 1
+      threads: 2
       mempool-size: auto
       mempool-cache-size: auto
       rx-descriptors: 1024

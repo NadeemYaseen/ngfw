@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- **Faster inline IPS on the memif transport**: Suricata now inspects with one packet thread
+  per CPU given to it (`dataplane.ips.worker_cpus`), where it used one. Appliances that use
+  the memif transport switch over when updated; Suricata restarts once.
 - **IPv6 inspection** (guide 7.2, 7.3, 8.3, 8.4): application identification, application and
   web-category rules, bandwidth limits, DSCP marking and priority, alert blocks, manual address
   blocks (Explore › Blocking), packet capture and attack inspection by the IDS/IPS now cover

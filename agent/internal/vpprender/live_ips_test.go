@@ -3,6 +3,7 @@ package vpprender
 import (
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -151,4 +152,67 @@ func TestLiveIPSInline(t *testing.T) {
 		t.Fatal("other connections stopped after a drop verdict")
 	}
 	t.Log(sh("vppctl -s /run/vpp/cli.sock show gsteer | head -20"))
+}
+
+// TestLiveIPSMemifUpgrade: the memif pair an agent before ADR-0099 made (ids 0 and 1, gsteer
+// sending on one and taking echoes on the other) is replaced by the one memif of ADR-0099.
+func TestLiveIPSMemifUpgrade(t *testing.T) {
+	ctx, vpp, _, _ := liveHosts(t, true)
+	ctr := os.Getenv("GENCORE_VPP_CONTAINER")
+	if s, err := vpp.SteerStatus(ctx); err != nil || s == nil {
+		t.Skipf("this VPP has no gsteer: %v", err)
+	}
+	vppctl := func(cmd string) string {
+		out, _ := exec.CommandContext(ctx, "docker", "exec", ctr, "vppctl", "-s", "/run/vpp/cli.sock", cmd).CombinedOutput()
+		return strings.TrimSpace(string(out))
+	}
+	if strings.Contains(vppctl("show node gsteer-ip6-input"), "unknown") {
+		t.Skip("this VPP's gsteer predates the one-memif transport (ADR-0099)")
+	}
+	// The old layout, as the agent made it.
+	for _, c := range []string{
+		"create memif socket id 4092 filename " + GsteerSocket,
+		"create interface memif id 0 socket-id 4092 master",
+		"create interface memif id 1 socket-id 4092 master",
+		"set interface tag memif4092/0 " + IPSTxTag,
+		"set interface tag memif4092/1 " + IPSRxTag,
+		"set interface state memif4092/0 up",
+		"set interface state memif4092/1 up",
+		"gsteer transport tx memif4092/0 rx memif4092/1",
+	} {
+		if out := vppctl(c); out != "" && !strings.HasPrefix(out, "memif4092/") {
+			t.Fatalf("%s: %s", c, out)
+		}
+	}
+	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}, Dataplane: func() (Dataplane, error) { return vpp, nil }, IPSMemif: true})
+	cfg := &appconfig.Config{}
+	cfg.Network.Interfaces = []appconfig.Interface{
+		{Name: "eth1", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.1.1/24"}}},
+		{Name: "eth2", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.2.1/24"}}},
+	}
+	cfg.Security.IPSProfiles = []appconfig.IPSProfile{{Name: "prevent", Mode: "ips"}}
+	cfg.Policy = &policy.Policy{SchemaVersion: 1,
+		Zones: []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
+		Rules: []policy.Rule{
+			{ID: "1", Name: "lan out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Action: policy.ActionAllow, IPSProfile: "prevent"},
+		},
+		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}}
+	if err := r.Apply(ctx, cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Apply(ctx, &appconfig.Config{}, nil) })
+	if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {
+		t.Fatalf("not idempotent: %v %v", ops, err)
+	}
+	m := vppctl("show memif")
+	if strings.Count(m, "interface memif") != 1 || !strings.Contains(m, "socket-id 4092 id 0") {
+		t.Fatalf("not one memif:\n%s", m)
+	}
+	g := vppctl("show gsteer")
+	if tr := regexp.MustCompile(`transport: tx (\S+) rx (\S+),`).FindStringSubmatch(g); tr == nil || tr[1] != tr[2] {
+		t.Fatalf("gsteer does not send and receive on the one memif:\n%s", g)
+	}
+	if st, err := vpp.Dump(ctx); err != nil || !st.IPS.Enabled || !st.IPS.Memif {
+		t.Fatalf("read back: enabled %t memif %t %v", st.IPS.Enabled, st.IPS.Memif, err)
+	}
 }
