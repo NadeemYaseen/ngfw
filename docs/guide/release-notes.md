@@ -4,6 +4,16 @@
 
 ### What is new and fixed
 
+- **High availability** (System › High availability; guide 6.5): two appliances as an
+  active/passive pair sharing virtual addresses (VRRP), with:
+  - interface tracking, so a lost uplink hands the pair over;
+  - DHCP lease sync, outbound NAT on the virtual address, and router advertisements only from
+    the active node;
+  - configuration sync from the primary to the secondary.
+
+  A takeover takes about three advertisement intervals; on two test data planes it took 0.3 s
+  with 100 ms advertisements. Not yet tested on two lab appliances or on VMware.
+
 - **Fleet reports in Central** (Central › Reports): the appliance reports for the whole fleet, a
   group or chosen appliances, with a new Appliances section comparing sites. Download them as
   PDF or CSV for any day, week or month, or have them mailed on a schedule in the report's time

@@ -88,7 +88,9 @@ control of the software, the data and the update chain.
 10. **Platform:**
     - GencoreOS, an immutable Debian-based image with A/B updates;
     - updates verified with TUF and RAUC signatures;
-    - health checks, support bundles and HA pairs.
+    - health checks and support bundles;
+    - active/passive HA pairs: VRRP in the data plane with interface tracking, DHCP lease sync
+      and configuration sync from the primary (ADR-0122).
 
 ## How it works
 

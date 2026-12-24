@@ -43,6 +43,7 @@ import { Hardware } from './pages/system/Hardware'
 import { About } from './pages/system/About'
 import { ManagementAccess } from './pages/system/ManagementAccess'
 import { Snmp } from './pages/system/Snmp'
+import { HighAvailability } from './pages/system/HighAvailability'
 import { Logging } from './pages/system/Logging'
 import { Retention } from './pages/system/Retention'
 import { Reports } from './pages/Reports'
@@ -107,6 +108,7 @@ export default function App() {
             <Route path="about" element={<About />} />
             <Route path="management" element={<ManagementAccess />} />
             <Route path="snmp" element={<Snmp />} />
+            <Route path="ha" element={<HighAvailability />} />
             <Route path="logging" element={<Logging />} />
             <Route path="retention" element={<Retention />} />
             <Route path="central" element={<CentralLink />} />

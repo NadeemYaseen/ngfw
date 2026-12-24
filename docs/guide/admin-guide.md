@@ -1040,6 +1040,64 @@ Windows and Android is still to be confirmed against a running appliance (unveri
 
 ![VPN tunnels and IPsec connections](img/28-vpn.png)
 
+### 6.5 High availability: two appliances as a pair
+
+Two appliances can share virtual addresses so that one takes over when the other fails or loses
+a link. One node is **active** and answers for the virtual addresses; the other is **standby**.
+Clients use the virtual addresses as their gateway and DNS server.
+
+**What you need:**
+
+- two appliances with the same interfaces, cabled to the same networks;
+- static addresses on the interfaces that carry virtual addresses (one address per node, plus
+  the virtual address in the same subnet);
+- a **sync link**: a data interface both nodes share, often a direct cable. Each node has its
+  own address on it.
+
+**Set it up** under System › High availability, on each node:
+
+1. Turn on **This appliance is one node of an active/passive pair**.
+2. **Role:** Primary on one node, Secondary on the other.
+3. **Peer address:** the other node's address on the sync link.
+4. **Pair key:** the same key on both nodes, at least 16 characters.
+5. **Add group** for each network: the interface, a VR ID (the same on both nodes, unique on
+   that network) and the virtual address with its prefix length, for example `10.0.1.1/24`.
+   IPv6 needs its own group.
+6. **Tracked interfaces** (optional): when one of them goes down, the node hands the group over,
+   for example the WAN interface in the LAN group.
+7. Save and commit on both nodes.
+
+**What the pair does:**
+
+- **Takeover:** the standby takes over about three advertisement intervals after the active
+  node stops (about 3 s with the default 1 s).
+- **Priorities:** the primary runs each group at its priority (default 200), the secondary 100
+  lower. The primary takes the groups back when it returns, unless preemption is turned off.
+- **DHCP** runs on both nodes with lease sync: the active node answers, and the standby takes
+  over with the leases. Router advertisements come only from the active node.
+- **Outbound NAT** on an interface with a group uses the virtual address, so replies reach
+  whichever node is active.
+- **VPN tunnels** should use a virtual address as their local address; the settings warn when
+  they do not.
+- **Configuration sync:** the primary pushes the shared settings to the secondary after every
+  commit, together with the secrets they use. Shared are policy, VPN, security, identity,
+  reports, DNS, DHCP, routing, shaping and the groups. The secondary keeps its own system
+  settings, interfaces and Central link. Make shared changes on the primary: changes on the
+  secondary are overwritten.
+
+**The pair state** at the top of the page shows Active, Standby or Split. Split means this
+node holds only some groups, because a tracked interface is down on each node. The page also
+shows each group's state and priority, and whether the configuration is in sync. Each change
+of state is an event (`ha.state`) for notifications.
+
+**Limits:**
+
+- Existing connections are not carried over: after a takeover, new connections work at once
+  and open TCP connections reconnect.
+- On **VMware**, the port groups need **MAC address changes** and **Forged transmits** set to
+  Accept (unverified). Where multicast is filtered, enter the other node's address under
+  **Unicast peers**.
+
 ## 7. Firewall policy
 
 **Policy** holds the zones, objects and rules. Rules are checked **top to bottom; the first
@@ -2188,7 +2246,8 @@ Known limits of this release, with work planned:
   ports of one bridge is not filtered.
 - **Dynamic routing** (BGP, OSPF) runs in the default routing table only. A zone that learns
   more than 1000 networks is treated as owning every address no other zone has.
-- **No high availability (second appliance)** yet.
+- **High availability** (6.5) is active/passive with two nodes; connections are not carried
+  over at a takeover, and a pair has not yet been tested on two lab appliances or on VMware.
 - **Updates** are applied by running the installer of the new bundle (10.5); there is no
   one-click update yet.
 - Packet capture (8.4) keeps connections of allow rules only; the files are not encrypted on
