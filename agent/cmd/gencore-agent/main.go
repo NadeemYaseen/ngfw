@@ -222,6 +222,15 @@ func run(args []string, stdout, stderr *os.File) int {
 		_, err := os.Stat(vpprender.GsteerPlugin)
 		return err == nil
 	}
+	// The key-encryption key first: the secret store and capture encryption need it (SEC-05).
+	kek, kerr := openKeyring(cfg, log)
+	if kerr != nil {
+		log.Error("cannot load the key-encryption key: secrets cannot be read", "err", kerr, "dir", keysDir(cfg))
+		return exitStartup
+	}
+	kst := kek.Status()
+	log.Info("key-encryption key loaded", "protection", kst.Protection, "tpm_present", kst.TPMPresent, "detail", kst.Detail)
+	migrateSecrets(cfg, log)
 	if cfg.Renderers.Enabled {
 		ids.gsteer = gsteerOn
 		pipeline, err = newRenderPipeline(cfg, log, ids)
@@ -266,7 +275,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	var blocker *alertblock.Blocker
 	var capTrigger *capture.Trigger
 	if dpLink != nil {
-		sec, _ := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+		sec, _ := openSecrets(cfg)
 		go logins.Serve(ctx, dpLink.netns, func() radius.Settings { return radiusSettings(store, sec, log) }, log)
 		blocker = alertblock.New(alertblock.Options{
 			VPP: func() alertblock.VPP {
@@ -491,7 +500,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
 func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus) (func(context.Context) error, error) {
-	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	sec, err := openSecrets(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -891,7 +900,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	fl := cfg.Dataplane.Flows
 	// WireGuard private and pre-shared keys are secret:// references (DP-07).
 	var secret vpprender.SecretFunc
-	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+	if sec, err := openSecrets(cfg); err == nil {
 		secret = sec.Resolve
 	} else {
 		log.Warn("secret store unavailable; WireGuard keys cannot be resolved", "err", err)
@@ -1356,7 +1365,7 @@ type idsHooks struct {
 }
 
 func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks) (*render.Pipeline, error) {
-	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	sec, err := openSecrets(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -1694,7 +1703,7 @@ func runSetPassword(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	sec, err := openSecrets(cfg)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitStartup
@@ -1731,7 +1740,7 @@ func clearPassword(cfg agentcfg.Config, user string, stdout, stderr *os.File) in
 			fmt.Fprintf(stderr, "user %q has an inline password_hash; nothing to clear\n", user)
 			return 1
 		}
-		sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+		sec, err := openSecrets(cfg)
 		if err == nil {
 			err = sec.Delete(id)
 		}
@@ -2046,7 +2055,7 @@ func runBackup(args []string, stdout, stderr *os.File) int {
 	var sec *secrets.Store
 	var keys *auth.APIKeys
 	if *withSecrets {
-		if sec, err = secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err != nil {
+		if sec, err = openSecrets(cfg); err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitStartup
 		}
@@ -2116,7 +2125,7 @@ func runRestore(args []string, stdout, stderr *os.File) int {
 		return exitStartup
 	}
 	defer store.Close()
-	sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets"))
+	sec, err := openSecrets(cfg)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitStartup
@@ -2210,7 +2219,7 @@ func unmapAddr(s string) string {
 // setupNotifier builds the e-mail notifier from the running configuration (AGT-12).
 func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, checks *health.Registry, fw api.FirewallSource, wan func() []wanmon.Status) *notify.Notifier {
 	var secret func(string) (string, error)
-	if sec, err := secrets.Open(filepath.Join(cfg.DataDir, "secrets")); err == nil {
+	if sec, err := openSecrets(cfg); err == nil {
 		secret = sec.Resolve
 	} else {
 		secret = func(string) (string, error) { return "", err }

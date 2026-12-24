@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gencore/ngfw/agent/internal/agentcfg"
 	"github.com/gencore/ngfw/agent/internal/auth"
-	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/openapi"
 )
@@ -66,9 +66,15 @@ func TestSetPasswordSubcommand(t *testing.T) {
 	if out := readAll(t, stdout); !strings.Contains(out, "secret://admin-password") {
 		t.Fatalf("stdout = %q", out)
 	}
-	sec, err := secrets.Open(filepath.Join(dir, "secrets"))
+	sec, err := openSecrets(agentcfg.Config{DataDir: dir})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "secrets", "admin-password")); bytes.Contains(raw, []byte("$argon2")) {
+		t.Fatal("password hash stored in the clear (SEC-05)")
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "keys", "kek.key")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("file KEK: %v %v", fi, err)
 	}
 	hash, err := sec.Get("admin-password")
 	if err != nil {
@@ -131,7 +137,7 @@ func TestBackupRestoreSubcommands(t *testing.T) {
 	if got := readAll(t, stdout); !strings.Contains(got, "as version 2") || !strings.Contains(got, "1 secret(s)") {
 		t.Fatalf("restore output = %q", got)
 	}
-	sec, _ := secrets.Open(filepath.Join(dir2, "secrets"))
+	sec, _ := openSecrets(agentcfg.Config{DataDir: dir2})
 	if hash, err := sec.Get("admin-password"); err != nil {
 		t.Fatal(err)
 	} else if ok, _ := auth.VerifyPassword(hash, "console-recovery-pass-1"); !ok {

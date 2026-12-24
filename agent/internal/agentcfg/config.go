@@ -211,6 +211,10 @@ type Config struct {
 	Renderers  Renderers `json:"renderers"`
 	Dataplane  Dataplane `json:"dataplane"`
 	Updates    Updates   `json:"updates"`
+	// KeyProtection is how the key-encryption key under <data_dir>/keys is kept (SEC-05,
+	// ADR-0124): "" or "auto" (sealed to the TPM 2.0 when present, else a root-only file),
+	// "tpm" (refuse to start without a TPM) or "file".
+	KeyProtection string `json:"key_protection,omitempty"`
 }
 
 var reNetns = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$`)
@@ -315,6 +319,7 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) error {
 	str("DATA_DIR", &c.DataDir)
 	str("LOG_LEVEL", &c.LogLevel)
 	str("LOG_FORMAT", &c.LogFormat)
+	str("KEY_PROTECTION", &c.KeyProtection)
 	str("VPP_API_SOCKET", &c.VPP.APISocket)
 	str("VPP_STATS_SOCKET", &c.VPP.StatsSocket)
 	if err := dur("VPP_RECONNECT_MIN", &c.VPP.ReconnectMin); err != nil {
@@ -402,6 +407,11 @@ func (c *Config) Validate() error {
 	case "json", "text":
 	default:
 		errs = append(errs, fmt.Errorf("log_format %q must be json or text", c.LogFormat))
+	}
+	switch c.KeyProtection {
+	case "", "auto", "tpm", "file":
+	default:
+		errs = append(errs, fmt.Errorf("key_protection %q must be auto, tpm or file", c.KeyProtection))
 	}
 	if c.VPP.APISocket == "" {
 		errs = append(errs, errors.New("vpp.api_socket must not be empty"))
