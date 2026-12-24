@@ -737,6 +737,7 @@ func (s *Store) commitLocked(ctx context.Context, doc *appconfig.Config, kind Ki
 	}
 
 	v.Result = ResultApplied
+	prevDegraded := s.degraded
 	s.degraded = nil
 	prevN := s.idx.Running
 	s.running = doc
@@ -747,7 +748,26 @@ func (s *Store) commitLocked(ctx context.Context, doc *appconfig.Config, kind Ki
 		s.timer = time.AfterFunc(opts.ConfirmTimeout, s.autoRevert)
 	}
 	if err := s.writeIndex(); err != nil {
-		return v, err
+		// Applied but not recorded (a full disk: QA-05 chaos test, 2026-12-24). The commit
+		// was reported as failed while the engines and the data plane ran it, and the next
+		// restart would have brought back the recorded version: undo it, so the appliance
+		// runs what the store says.
+		if s.timer != nil {
+			s.timer.Stop()
+			s.timer = nil
+		}
+		s.idx.Pending = nil
+		s.idx.Versions = s.idx.Versions[:len(s.idx.Versions)-1]
+		s.idx.Running = prevN
+		s.running = prev
+		s.degraded = prevDegraded
+		if rbErr := s.opts.Applier.Apply(ctx, prev, doc); rbErr != nil {
+			s.degraded = fmt.Errorf("configstore: version %d could not be recorded and rollback to %d failed: %w", n, prevN, rbErr)
+			s.log.Error("commit not recorded and rollback failed; appliance degraded", "version", n, "err", err, "rollback_err", rbErr)
+			return Version{}, fmt.Errorf("configstore: commit not recorded: %w; rollback failed: %v", err, rbErr)
+		}
+		s.log.Warn("commit not recorded; previous configuration restored", "version", n, "running", prevN, "err", err)
+		return Version{}, fmt.Errorf("configstore: commit not recorded, previous configuration restored: %w", err)
 	}
 	s.log.Info("configuration committed", "version", n, "kind", kind, "author", opts.Author, "source", opts.Source, "confirm_timeout", opts.ConfirmTimeout)
 	s.emit(EventCommitted, &v)
@@ -972,8 +992,11 @@ func (s *Store) writeIndex() error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(s.indexPath(), append(b, '\n'))
+	return writeIndexFile(s.indexPath(), append(b, '\n'))
 }
+
+// writeIndexFile writes the index (a seam for tests that simulate a full disk).
+var writeIndexFile = writeAtomic
 
 func (s *Store) loadIndex() error {
 	b, err := os.ReadFile(s.indexPath())

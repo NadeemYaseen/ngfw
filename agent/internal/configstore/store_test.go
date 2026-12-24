@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -573,5 +574,46 @@ func TestVersionFromOlderRelease(t *testing.T) {
 	_ = os.WriteFile(path, bad, 0o600)
 	if _, err := Open(Options{Dir: dir, Applier: &fakeApplier{}, Logger: quiet}); err == nil || !strings.Contains(err.Error(), "integrity") {
 		t.Fatalf("tampered version opened: %v", err)
+	}
+}
+
+// TestCommitNotRecordedIsUndone reproduces the chaos test's full disk (2026-12-24): the new
+// version's file was written, the engines and VPP applied it, then the index could not be
+// written. The commit was reported as failed while the appliance ran it, and the next restart
+// would have brought back the recorded version. A commit that cannot be recorded is undone.
+func TestCommitNotRecordedIsUndone(t *testing.T) {
+	dir := t.TempDir()
+	ap := &fakeApplier{}
+	s := open(t, dir, ap)
+	run, v0 := s.Running()
+	if err := s.SetCandidate(withHostname(run, "fw-full")); err != nil {
+		t.Fatal(err)
+	}
+	saved := writeIndexFile
+	writeIndexFile = func(string, []byte) error { return syscall.ENOSPC }
+	_, err := s.Commit(context.Background(), CommitOptions{Message: "on a full disk"})
+	writeIndexFile = saved
+	if !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("commit on a full disk = %v", err)
+	}
+	got, v := s.Running()
+	if v.N != v0.N || got.System.Hostname != run.System.Hostname {
+		t.Fatalf("running after the failed commit: version %d host %s, want %d %s", v.N, got.System.Hostname, v0.N, run.System.Hostname)
+	}
+	calls := ap.Calls()
+	if len(calls) != 2 || calls[0].desired != "fw-full" || calls[1].desired != run.System.Hostname {
+		t.Fatalf("apply calls = %+v, want the commit and its undo", calls)
+	}
+	// Space again: the same candidate commits, and survives a restart.
+	if err := s.SetCandidate(withHostname(run, "fw-full")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Commit(context.Background(), CommitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s2 := open(t, dir, nil)
+	if got, _ := s2.Running(); got.System.Hostname != "fw-full" {
+		t.Fatalf("after reopen: %s", got.System.Hostname)
 	}
 }
