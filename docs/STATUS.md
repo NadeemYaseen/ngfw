@@ -300,8 +300,14 @@ the rest need the lab appliance after the re-soak.
     IPv4 and IPv6; `TestLiveAlertBlockIPv6`; fuzz seeds for IPv6 (5 min, 6.1 M runs, clean);
     pg interfaces of the plugin tests are cleaned up after them (they had left an IPv6 address
     that `TestLiveIPv6WAN` saw).
-  - Still IPv4 (guide 12): IPS steering (gsteer, next), queues, live client rates, multi-WAN.
-- **Next:** gsteer IPv6 (ADR-0098 §5); DPI-09 lab check with real sites; then the roadmap
+  - Still IPv4 (guide 12): queues, live client rates, multi-WAN (ADR-0098 §6).
+- **gsteer IPv6 (ADR-0098 §5):** `gsteer-ip6-input`/`-output`, copies with ethertype 0x86dd,
+  `gsteer_key6`, the return path for both families; neighbour discovery is copied but never
+  held (it is IPv6's ARP). New `TestLiveIPSInline` (no Suricata needed: a tc mirred redirect
+  echoes the copies, a tc drop is the verdict): fail-closed drops both families while the echo
+  is off, IPv4 and IPv6 pass with it (held and released), a dropped connection fails while the
+  others pass. Live suite (30 tests) and plugin tests pass on the build.
+- **Next:** DPI-09 lab check with real sites; then the roadmap
   (DP-16 lab check, IDS-03, CEN-03..06, PERF-03/04).
 
 ### 2026-12-24 — DPI-09 stage 2: web categories blocked by the DNS resolver (Claude)

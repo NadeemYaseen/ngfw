@@ -1,7 +1,8 @@
 /*
  * gsteer graph nodes (ADR-0035):
- *   gsteer-ip4-input  (ip4-unicast arc) and gsteer-ip4-output (ip4-output arc): send copies to
- *                     Suricata, park inline originals, and pass released originals on;
+ *   gsteer-ip4-input  (ip4-unicast arc) and gsteer-ip4-output (ip4-output arc), and their IPv6
+ *                     twins gsteer-ip6-input/-output (ADR-0098): send copies to Suricata, park
+ *                     inline originals, and pass released originals on;
  *   gsteer-return     (receive path of the TAP from Suricata): match echoes, release originals;
  *   gsteer-timer      (input node on every thread while gsteer is on; an interrupt on the main
  *                     thread when there are workers): time out originals.
@@ -13,6 +14,7 @@
 #include <vnet/feature/feature.h>
 #include <vnet/ethernet/ethernet.h>
 #include <vnet/ip/ip4_packet.h>
+#include <vnet/ip/ip6_packet.h>
 #include <vnet/udp/udp_packet.h>
 #include <vppinfra/crc32.h>
 #include <vlib/buffer_node.h>
@@ -77,8 +79,17 @@ typedef enum
   GSTEER_RET_NEXT_DROP,
   GSTEER_RET_NEXT_INPUT,
   GSTEER_RET_NEXT_OUTPUT,
+  GSTEER_RET_NEXT_INPUT6,
+  GSTEER_RET_NEXT_OUTPUT6,
   GSTEER_RET_N_NEXT,
 } gsteer_ret_next_t;
+
+/* The node a released original goes back to. */
+static_always_inline u16
+gsteer_ret_next (u8 is_output, u8 is_ip6)
+{
+  return (is_ip6 ? GSTEER_RET_NEXT_INPUT6 : GSTEER_RET_NEXT_INPUT) + (is_output ? 1 : 0);
+}
 
 static const u8 gsteer_eth_header[14] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x02, /* dst */
 					  0x02, 0x00, 0x00, 0x00, 0x00, 0x01, /* src */
@@ -97,7 +108,8 @@ gsteer_trace (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_buffer_t *b, int 
 
 /* The copy for Suricata: the IP packet with a fixed Ethernet header, out of the TX TAP. */
 static_always_inline vlib_buffer_t *
-gsteer_make_copy (vlib_main_t *vm, gsteer_main_t *gm, vlib_buffer_t *b, u32 l3, u32 *ci)
+gsteer_make_copy (vlib_main_t *vm, gsteer_main_t *gm, vlib_buffer_t *b, u32 l3, int is_ip6,
+		  u32 *ci)
 {
   vlib_buffer_t *c = vlib_buffer_copy (vm, b);
   if (!c)
@@ -111,7 +123,10 @@ gsteer_make_copy (vlib_main_t *vm, gsteer_main_t *gm, vlib_buffer_t *b, u32 l3, 
       return 0;
     }
   vlib_buffer_advance (c, -(word) sizeof (gsteer_eth_header));
-  clib_memcpy_fast (vlib_buffer_get_current (c), gsteer_eth_header, sizeof (gsteer_eth_header));
+  u8 *eth = vlib_buffer_get_current (c);
+  clib_memcpy_fast (eth, gsteer_eth_header, sizeof (gsteer_eth_header));
+  if (is_ip6)
+    eth[12] = 0x86, eth[13] = 0xdd;
   c->flags &= ~(VNET_BUFFER_F_GSO | VNET_BUFFER_F_OFFLOAD | GSTEER_BUFFER_F_DONE |
 		VNET_BUFFER_F_L4_CHECKSUM_COMPUTED | VNET_BUFFER_F_L4_CHECKSUM_CORRECT);
   vnet_buffer (c)->sw_if_index[VLIB_TX] = gm->tx_sw_if_index;
@@ -121,7 +136,8 @@ gsteer_make_copy (vlib_main_t *vm, gsteer_main_t *gm, vlib_buffer_t *b, u32 l3, 
 }
 
 static_always_inline uword
-gsteer_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame, int is_output)
+gsteer_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame, int is_output,
+		    int is_ip6)
 {
   gsteer_main_t *gm = &gsteer_main;
   gsteer_per_thread_t *pt = vec_elt_at_index (gm->per_thread, vm->thread_index);
@@ -174,11 +190,17 @@ gsteer_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fr
 	goto pass;
 
       u32 l3 = is_output ? vnet_buffer (b0)->ip.save_rewrite_length : 0;
-      ip4_header_t *ip = (ip4_header_t *) ((u8 *) vlib_buffer_get_current (b0) + l3);
+      u8 *l3p = (u8 *) vlib_buffer_get_current (b0) + l3;
       i32 avail = (i32) b0->current_length - (i32) l3;
-      if (PREDICT_FALSE (avail < (i32) sizeof (ip4_header_t) ||
-			 (ip->ip_version_and_header_length & 0xf0) != 0x40))
+      if (PREDICT_FALSE (avail < (i32) (is_ip6 ? sizeof (ip6_header_t) : sizeof (ip4_header_t)) ||
+			 (l3p[0] & 0xf0) != (is_ip6 ? 0x60 : 0x40)))
 	goto pass;
+      /* Neighbour discovery (ICMPv6 133-137) is what ARP is for IPv4, which never reaches these
+       * arcs: Suricata gets a copy, but it is not held for a verdict, so a slow or stopped
+       * Suricata cannot cut IPv6 off (ADR-0098 §5). */
+      if (is_ip6 && mode == GSTEER_MODE_INLINE && avail > 40 && l3p[6] == 58 && l3p[40] >= 133 &&
+	  l3p[40] <= 137)
+	mode = GSTEER_MODE_COPY;
 
       b0->flags |= GSTEER_BUFFER_F_DONE;
       if (PREDICT_FALSE (b0->flags & VNET_BUFFER_F_GSO))
@@ -210,7 +232,7 @@ gsteer_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fr
 	}
 
       u32 ci;
-      vlib_buffer_t *c0 = gsteer_make_copy (vm, gm, b0, l3, &ci);
+      vlib_buffer_t *c0 = gsteer_make_copy (vm, gm, b0, l3, is_ip6, &ci);
       if (PREDICT_FALSE (!c0))
 	{
 	  pt->c.copy_fail++;
@@ -225,12 +247,15 @@ gsteer_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fr
 
       if (park && gsteer_buffer_index_ok (gm, bi0))
 	{
-	  u64 key = gsteer_key (ip, (u32) avail);
+	  u64 key = is_ip6 ? gsteer_key6 ((ip6_header_t *) l3p, (u32) avail) :
+			     gsteer_key ((ip4_header_t *) l3p, (u32) avail);
 	  u32 tag = ((u32) vm->thread_index << 24) | (++pt->seq & 0xffffff);
 	  if (PREDICT_FALSE (!(tag & 0xffffff)))
 	    tag = ((u32) vm->thread_index << 24) | (++pt->seq & 0xffffff);
 	  __atomic_store_n (&gm->claims[bi0], tag, __ATOMIC_RELEASE);
-	  clib_bihash_kv_8_8_t kv = { .key = key, .value = (u64) bi0 | ((u64) is_output << 32) };
+	  clib_bihash_kv_8_8_t kv = { .key = key,
+				      .value = (u64) bi0 | ((u64) is_output << 32) |
+					       ((u64) is_ip6 << 33) };
 	  if (clib_bihash_add_del_8_8 (&gm->parked, &kv, 2 /* add, do not overwrite */) != 0)
 	    {
 	      __atomic_store_n (&gm->claims[bi0], 0, __ATOMIC_RELEASE);
@@ -243,6 +268,7 @@ gsteer_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fr
 	  e->tag = tag;
 	  e->deadline = now + gm->timeout_ms * 1e-3;
 	  e->is_output = is_output;
+	  e->is_ip6 = is_ip6;
 	  pt->tail = tail + 1;
 	  __atomic_add_fetch (&gm->n_parked, 1, __ATOMIC_RELAXED);
 	  pt->c.parked++;
@@ -273,38 +299,44 @@ gsteer_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fr
 VLIB_NODE_FN (gsteer_ip4_input_node)
 (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
 {
-  return gsteer_node_inline (vm, node, frame, 0);
+  return gsteer_node_inline (vm, node, frame, 0, 0);
 }
 
 VLIB_NODE_FN (gsteer_ip4_output_node)
 (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
 {
-  return gsteer_node_inline (vm, node, frame, 1);
+  return gsteer_node_inline (vm, node, frame, 1, 0);
 }
 
-VLIB_REGISTER_NODE (gsteer_ip4_input_node) = {
-  .name = "gsteer-ip4-input",
-  .vector_size = sizeof (u32),
-  .format_trace = format_gsteer_trace,
-  .type = VLIB_NODE_TYPE_INTERNAL,
-  .n_errors = ARRAY_LEN (gsteer_error_counters),
-  .error_counters = gsteer_error_counters,
-  .n_next_nodes = GSTEER_N_NEXT,
-  .next_nodes = { [GSTEER_NEXT_DROP] = "error-drop",
-		  [GSTEER_NEXT_INTERFACE_OUTPUT] = "interface-output" },
-};
+VLIB_NODE_FN (gsteer_ip6_input_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gsteer_node_inline (vm, node, frame, 0, 1);
+}
 
-VLIB_REGISTER_NODE (gsteer_ip4_output_node) = {
-  .name = "gsteer-ip4-output",
-  .vector_size = sizeof (u32),
-  .format_trace = format_gsteer_trace,
-  .type = VLIB_NODE_TYPE_INTERNAL,
-  .n_errors = ARRAY_LEN (gsteer_error_counters),
-  .error_counters = gsteer_error_counters,
-  .n_next_nodes = GSTEER_N_NEXT,
-  .next_nodes = { [GSTEER_NEXT_DROP] = "error-drop",
-		  [GSTEER_NEXT_INTERFACE_OUTPUT] = "interface-output" },
-};
+VLIB_NODE_FN (gsteer_ip6_output_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gsteer_node_inline (vm, node, frame, 1, 1);
+}
+
+#define gsteer_steer_node(sym, nm)                                                                \
+  VLIB_REGISTER_NODE (sym) = {                                                                    \
+    .name = nm,                                                                                   \
+    .vector_size = sizeof (u32),                                                                  \
+    .format_trace = format_gsteer_trace,                                                          \
+    .type = VLIB_NODE_TYPE_INTERNAL,                                                              \
+    .n_errors = ARRAY_LEN (gsteer_error_counters),                                                \
+    .error_counters = gsteer_error_counters,                                                      \
+    .n_next_nodes = GSTEER_N_NEXT,                                                                \
+    .next_nodes = { [GSTEER_NEXT_DROP] = "error-drop",                                            \
+		    [GSTEER_NEXT_INTERFACE_OUTPUT] = "interface-output" },                        \
+  }
+
+gsteer_steer_node (gsteer_ip4_input_node, "gsteer-ip4-input");
+gsteer_steer_node (gsteer_ip4_output_node, "gsteer-ip4-output");
+gsteer_steer_node (gsteer_ip6_input_node, "gsteer-ip6-input");
+gsteer_steer_node (gsteer_ip6_output_node, "gsteer-ip6-output");
 
 /* After the firewall and gdpi on both arcs: only permitted traffic is inspected, and flows
  * blocked by application control never reach Suricata. */
@@ -319,6 +351,20 @@ VNET_FEATURE_INIT (gsteer_ip4_output_feat, static) = {
   .arc_name = "ip4-output",
   .node_name = "gsteer-ip4-output",
   .runs_after = VNET_FEATURES ("acl-plugin-out-ip4-fa", "gdpi-ip4-output"),
+  .runs_before = VNET_FEATURES ("interface-output"),
+};
+
+VNET_FEATURE_INIT (gsteer_ip6_input_feat, static) = {
+  .arc_name = "ip6-unicast",
+  .node_name = "gsteer-ip6-input",
+  .runs_after = VNET_FEATURES ("acl-plugin-in-ip6-fa", "gdpi-ip6-input"),
+  .runs_before = VNET_FEATURES ("ip6-lookup"),
+};
+
+VNET_FEATURE_INIT (gsteer_ip6_output_feat, static) = {
+  .arc_name = "ip6-output",
+  .node_name = "gsteer-ip6-output",
+  .runs_after = VNET_FEATURES ("acl-plugin-out-ip6-fa", "gdpi-ip6-output"),
   .runs_before = VNET_FEATURES ("interface-output"),
 };
 
@@ -364,24 +410,32 @@ VLIB_NODE_FN (gsteer_return_node)
       nexts[n_to++] = GSTEER_RET_NEXT_DROP; /* the echo itself is always freed */
 
       u8 *p = vlib_buffer_get_current (c0);
-      if (c0->current_length < 14 + sizeof (ip4_header_t) || p[12] != 0x08 || p[13] != 0x00)
+      if (c0->current_length < 14 + sizeof (ip4_header_t))
 	continue;
-      ip4_header_t *ip = (ip4_header_t *) (p + 14);
       u32 avail = c0->current_length - 14;
-      if (ip->src_address.as_u32 == clib_host_to_net_u32 (GSTEER_HB_SRC) &&
-	  ip->dst_address.as_u32 == clib_host_to_net_u32 (GSTEER_HB_DST))
+      clib_bihash_kv_8_8_t kv;
+      if (p[12] == 0x08 && p[13] == 0x00)
 	{
-	  pt->c.heartbeats++;
-	  continue;
+	  ip4_header_t *ip = (ip4_header_t *) (p + 14);
+	  if (ip->src_address.as_u32 == clib_host_to_net_u32 (GSTEER_HB_SRC) &&
+	      ip->dst_address.as_u32 == clib_host_to_net_u32 (GSTEER_HB_DST))
+	    {
+	      pt->c.heartbeats++;
+	      continue;
+	    }
+	  kv.key = gsteer_key (ip, avail);
 	}
-      clib_bihash_kv_8_8_t kv = { .key = gsteer_key (ip, avail) };
+      else if (p[12] == 0x86 && p[13] == 0xdd && avail >= sizeof (ip6_header_t))
+	kv.key = gsteer_key6 ((ip6_header_t *) (p + 14), avail);
+      else
+	continue;
       if (clib_bihash_search_8_8 (&gm->parked, &kv, &kv) != 0)
 	{
 	  pt->c.echo_unmatched++;
 	  continue;
 	}
       u32 bi = (u32) kv.value;
-      u8 is_output = kv.value >> 32;
+      u8 is_output = (kv.value >> 32) & 1, is_ip6 = (kv.value >> 33) & 1;
       if (!gsteer_buffer_index_ok (gm, bi))
 	continue;
       u32 tag = __atomic_load_n (&gm->claims[bi], __ATOMIC_ACQUIRE);
@@ -389,7 +443,7 @@ VLIB_NODE_FN (gsteer_return_node)
 	continue; /* timed out meanwhile */
       clib_bihash_add_del_8_8 (&gm->parked, &kv, 0 /* delete */);
       to[n_to] = bi;
-      nexts[n_to++] = is_output ? GSTEER_RET_NEXT_OUTPUT : GSTEER_RET_NEXT_INPUT;
+      nexts[n_to++] = gsteer_ret_next (is_output, is_ip6);
       pt->c.released++;
     }
 
@@ -407,7 +461,9 @@ VLIB_REGISTER_NODE (gsteer_return_node) = {
   .n_next_nodes = GSTEER_RET_N_NEXT,
   .next_nodes = { [GSTEER_RET_NEXT_DROP] = "error-drop",
 		  [GSTEER_RET_NEXT_INPUT] = "gsteer-ip4-input",
-		  [GSTEER_RET_NEXT_OUTPUT] = "gsteer-ip4-output" },
+		  [GSTEER_RET_NEXT_OUTPUT] = "gsteer-ip4-output",
+		  [GSTEER_RET_NEXT_INPUT6] = "gsteer-ip6-input",
+		  [GSTEER_RET_NEXT_OUTPUT6] = "gsteer-ip6-output" },
 };
 
 /* Timeouts: polls this thread's parking ring while gsteer is on. An original whose echo did not
@@ -446,7 +502,7 @@ VLIB_NODE_FN (gsteer_timer_node)
       to[n_to] = e->bi;
       if (release)
 	{
-	  nexts[n_to++] = e->is_output ? GSTEER_RET_NEXT_OUTPUT : GSTEER_RET_NEXT_INPUT;
+	  nexts[n_to++] = gsteer_ret_next (e->is_output, e->is_ip6);
 	  pt->c.released_unhealthy++;
 	}
       else
@@ -475,5 +531,7 @@ VLIB_REGISTER_NODE (gsteer_timer_node) = {
   .n_next_nodes = GSTEER_RET_N_NEXT,
   .next_nodes = { [GSTEER_RET_NEXT_DROP] = "error-drop",
 		  [GSTEER_RET_NEXT_INPUT] = "gsteer-ip4-input",
-		  [GSTEER_RET_NEXT_OUTPUT] = "gsteer-ip4-output" },
+		  [GSTEER_RET_NEXT_OUTPUT] = "gsteer-ip4-output",
+		  [GSTEER_RET_NEXT_INPUT6] = "gsteer-ip6-input",
+		  [GSTEER_RET_NEXT_OUTPUT6] = "gsteer-ip6-output" },
 };

@@ -1,7 +1,8 @@
 /*
  * gsteer: inline IPS steering in the VPP graph (ADR-0004, ADR-0035, IDS-02 stage 1).
  *
- * On an interface in inline mode, gsteer sends a copy of each IPv4 packet to Suricata and parks
+ * On an interface in inline mode, gsteer sends a copy of each IP packet (IPv4 and, since
+ * ADR-0098, IPv6) to Suricata and parks
  * the original buffer, which keeps its whole graph context (feature arc position, opaque data).
  * Suricata (af-packet, copy-mode ips) echoes the packets it passes; gsteer-return matches the
  * echo to the parked original by a 64-bit packet key and releases the original into the feature
@@ -89,6 +90,7 @@ typedef struct
   u32 tag;
   f64 deadline;
   u8 is_output;
+  u8 is_ip6;
 } gsteer_parked_t;
 
 typedef struct
@@ -109,7 +111,7 @@ typedef struct
   u32 timeout_ms;
   u8 fail_closed;      /* Suricata down: drop inline traffic (else forward uninspected) */
   u8 busy_fail_open; /* parking full or no buffer: forward uninspected (else drop) */
-  clib_bihash_8_8_t parked; /* key -> buffer index | is_output << 32 */
+  clib_bihash_8_8_t parked; /* key -> buffer index | is_output << 32 | is_ip6 << 33 */
   u32 *claims;		    /* by buffer index: tag of the parking, 0 = not parked */
   u32 n_parked;		    /* live parked originals (atomic) */
   u32 n_claims;
@@ -126,6 +128,8 @@ typedef struct
 extern gsteer_main_t gsteer_main;
 extern vlib_node_registration_t gsteer_ip4_input_node;
 extern vlib_node_registration_t gsteer_ip4_output_node;
+extern vlib_node_registration_t gsteer_ip6_input_node;
+extern vlib_node_registration_t gsteer_ip6_output_node;
 extern vlib_node_registration_t gsteer_return_node;
 extern vlib_node_registration_t gsteer_timer_node;
 extern vlib_node_registration_t gsteer_heartbeat_node;
@@ -146,6 +150,20 @@ gsteer_key (ip4_header_t *ip, u32 avail)
   u32 crc = clib_crc32c ((u8 *) ip, n);
   return ((u64) crc << 32) | ((u64) clib_net_to_host_u16 (ip->length) << 16) |
 	 clib_net_to_host_u16 (ip->checksum);
+}
+
+/* The same for IPv6 (ADR-0098), which has no header checksum: the CRC of the first 64 bytes (the
+ * L4 header with its checksum), the payload length, and the low 16 bits of the CRC of the first
+ * 128 bytes for more of the payload. */
+static_always_inline u64
+gsteer_key6 (ip6_header_t *ip, u32 avail)
+{
+  u32 len = sizeof (ip6_header_t) + clib_net_to_host_u16 (ip->payload_length);
+  u32 n = clib_min (avail, len);
+  u32 crc = clib_crc32c ((u8 *) ip, clib_min (n, 64));
+  u32 more = clib_crc32c ((u8 *) ip, clib_min (n, 128));
+  return ((u64) crc << 32) | ((u64) clib_net_to_host_u16 (ip->payload_length) << 16) |
+	 (more & 0xffff);
 }
 
 static_always_inline u32

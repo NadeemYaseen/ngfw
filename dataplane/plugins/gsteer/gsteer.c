@@ -75,13 +75,21 @@ gsteer_enable_disable (gsteer_main_t *gm, u32 sw_if_index, gsteer_mode_t mode, c
     }
   if (was != on)
     {
-      int rv = vnet_feature_enable_disable ("ip4-unicast", "gsteer-ip4-input", sw_if_index, on,
-					    0, 0);
-      if (rv == 0)
-	rv = vnet_feature_enable_disable ("ip4-output", "gsteer-ip4-output", sw_if_index, on, 0,
-					  0);
+      /* Both families on both arcs (ADR-0098); a failure undoes the ones done. */
+      static const char *const arcs[][2] = { { "ip4-unicast", "gsteer-ip4-input" },
+					     { "ip4-output", "gsteer-ip4-output" },
+					     { "ip6-unicast", "gsteer-ip6-input" },
+					     { "ip6-output", "gsteer-ip6-output" } };
+      int rv = 0;
+      u32 done = 0;
+      for (; done < ARRAY_LEN (arcs); done++)
+	if ((rv = vnet_feature_enable_disable (arcs[done][0], arcs[done][1], sw_if_index, on, 0,
+					       0)))
+	  break;
       if (rv)
 	{
+	  while (done--)
+	    vnet_feature_enable_disable (arcs[done][0], arcs[done][1], sw_if_index, !on, 0, 0);
 	  *err = clib_error_return (0, "feature enable/disable failed: %d", rv);
 	  return rv;
 	}

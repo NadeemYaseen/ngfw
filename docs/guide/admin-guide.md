@@ -1933,8 +1933,8 @@ Known limits of this release, with work planned:
   translation, until the data plane has sent its record formats. The destination of a translation
   is filled in from the session history, so it appears about two minutes after the connection.
 - **IPv6 inspection**: application identification, application and web-category blocking,
-  bandwidth limits, alert blocks and capture cover IPv6. The IPS (attack inspection) sees IPv4
-  connections only for now. Queues, live client rates and multi-WAN policy routes apply to IPv4.
+  bandwidth limits, attack inspection (IDS/IPS), alert blocks and capture cover IPv6. Queues,
+  live client rates and multi-WAN policy routes apply to IPv4.
 - **VPN**: IPsec site-to-site with pre-shared keys or certificates, without revocation checks
   (see 6.4 for its limits). IPsec remote access
   authenticates users by password (EAP-MSCHAPv2) against the users on the VPN page; RADIUS and
