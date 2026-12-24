@@ -449,15 +449,11 @@ func run(args []string, stdout, stderr *os.File) int {
 		// It runs in the background: an engine can wait for interfaces VPP creates only once the
 		// agent has connected (Suricata's capture TAPs; lab run 2026-11-26), and the health
 		// endpoint and the API must not wait for that.
-		go func() {
-			actx, acancel := context.WithTimeout(ctx, 2*time.Minute)
-			defer acancel()
-			if err := pipeline.Apply(actx, runningCfg, runningCfg); err != nil {
-				log.Error("applying the running configuration at startup failed", "version", running.N, "err", err)
-			} else {
-				log.Info("running configuration applied to engines", "version", running.N)
-			}
-		}()
+		// An engine that fails (a service that cannot bind an address VPP has not created yet)
+		// is tried again, and with it every engine after it (applyAtStartup).
+		go applyAtStartup(ctx, log, store.Running,
+			func(actx context.Context, c *appconfig.Config) error { return pipeline.Apply(actx, c, c) },
+			5*time.Second, time.Minute)
 	}
 
 	components := 2
