@@ -1,0 +1,493 @@
+From 5a1c79b370c8dcccbe381ee92d15336527133b12 Mon Sep 17 00:00:00 2001
+From: gencore <dev@gencore.invalid>
+Date: Fri, 25 Dec 2026 22:44:05 +0000
+Subject: [PATCH] nat: export and import nat44-ed sessions for HA session sync
+
+nat44-ed keeps no HA state (only nat44-ei has nat44_ei_ha_*). After a
+failover between two nodes, the new active node has none of the old
+one's NAT sessions: replies to the old outside endpoints find no
+translation and every running NAT'd connection breaks, even when the
+firewall state was synced.
+
+nat44_ed_ha_session_dump lists the live TCP and UDP sessions of every
+worker in one dump: inside, outside and external host endpoints, inside
+VRF, whether TCP is established, whether a static mapping made it.
+Twice-NAT and expired sessions are left out.
+
+nat44_ed_ha_session_add creates up to 1000 such sessions in one
+message, each as the in2out slow path would have made it from the
+connection's first packet, on the worker that owns its outside port:
+static mappings (also out2in-only ones, by their outside endpoint) and
+hairpinning come from the node's own configuration, and a static
+mapping must give the same outside endpoint. A session already there
+with the same outside endpoint is refreshed (and marked established if
+it now is); a connection or outside endpoint translated otherwise, an
+unknown VRF, a full table, or another protocol is refused. Established
+TCP sessions get the established timeout; a FIN or RST closes them as
+usual. No create event is logged: the node that made the session did.
+
+Type: feature
+Change-Id: I0000000000000000000000000000000000000013
+Signed-off-by: Gencore <dev@gencore.invalid>
+---
+ src/plugins/nat/nat44-ed/nat44_ed.api      |  98 +++++++++-
+ src/plugins/nat/nat44-ed/nat44_ed.h        |   7 +
+ src/plugins/nat/nat44-ed/nat44_ed_api.c    | 100 ++++++++++
+ src/plugins/nat/nat44-ed/nat44_ed_in2out.c | 202 +++++++++++++++++++++
+ 4 files changed, 406 insertions(+), 1 deletion(-)
+
+diff --git a/src/plugins/nat/nat44-ed/nat44_ed.api b/src/plugins/nat/nat44-ed/nat44_ed.api
+index 322260f..fee89d7 100644
+--- a/src/plugins/nat/nat44-ed/nat44_ed.api
++++ b/src/plugins/nat/nat44-ed/nat44_ed.api
+@@ -13,7 +13,7 @@
+  * limitations under the License.
+  */
+ 
+-option version = "5.5.0";
++option version = "5.6.0";
+ import "vnet/ip/ip_types.api";
+ import "vnet/interface_types.api";
+ import "plugins/nat/lib/nat_types.api";
+@@ -992,3 +992,99 @@ define nat44_user_session_v3_dump {
+   vl_api_ip4_address_t ip_address;
+   u32 vrf_id;
+ };
++
++/** \brief Dump the live TCP and UDP sessions of every worker, for session
++    sync between HA nodes (Gencore). Twice-NAT and expired sessions are
++    not listed.
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++*/
++define nat44_ed_ha_session_dump {
++  u32 client_index;
++  u32 context;
++};
++
++/** \brief One session of nat44_ed_ha_session_dump
++    @param context - sender context, to match reply w/ request
++    @param inside_ip_address - inside address
++    @param inside_port - inside port
++    @param outside_ip_address - outside address
++    @param outside_port - outside port
++    @param ext_host_address - external host address
++    @param ext_host_port - external host port
++    @param protocol - IP protocol (TCP or UDP)
++    @param vrf_id - inside VRF
++    @param tcp_established - TCP, through its handshake and not closing
++    @param is_static - made by a static mapping
++    @param idle_seconds - seconds since the session's last packet
++*/
++define nat44_ed_ha_session_details {
++  u32 context;
++  vl_api_ip4_address_t inside_ip_address;
++  u16 inside_port;
++  vl_api_ip4_address_t outside_ip_address;
++  u16 outside_port;
++  vl_api_ip4_address_t ext_host_address;
++  u16 ext_host_port;
++  u8 protocol;
++  u32 vrf_id;
++  bool tcp_established;
++  bool is_static;
++  u32 idle_seconds;
++};
++
++/** \brief A session for nat44_ed_ha_session_add
++    @param inside_ip_address - inside address
++    @param inside_port - inside port
++    @param outside_ip_address - outside address
++    @param outside_port - outside port
++    @param ext_host_address - external host address
++    @param ext_host_port - external host port
++    @param protocol - IP protocol (TCP or UDP)
++    @param vrf_id - inside VRF
++    @param tcp_established - TCP, through its handshake
++*/
++typedef nat44_ed_ha_session {
++  vl_api_ip4_address_t inside_ip_address;
++  u16 inside_port;
++  vl_api_ip4_address_t outside_ip_address;
++  u16 outside_port;
++  vl_api_ip4_address_t ext_host_address;
++  u16 ext_host_port;
++  u8 protocol;
++  u32 vrf_id;
++  bool tcp_established;
++};
++
++/** \brief Create sessions another HA node made (Gencore), each as this node
++    would have made it from the connection's first packet; static mappings
++    and hairpinning come from this node's configuration. A session already
++    there with the same outside endpoint is refreshed. A session whose
++    connection or outside endpoint has another translation here, whose VRF
++    is missing, or for which the table is full, is refused.
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++    @param n_sessions - number of sessions (at most 1000)
++    @param sessions - the sessions
++*/
++define nat44_ed_ha_session_add {
++  u32 client_index;
++  u32 context;
++  u32 n_sessions;
++  vl_api_nat44_ed_ha_session_t sessions[n_sessions];
++};
++
++/** \brief Reply to nat44_ed_ha_session_add
++    @param context - sender context, to match reply w/ request
++    @param retval - 0, or an error for the whole message
++    @param imported - sessions created
++    @param refreshed - sessions already there
++    @param refused - sessions refused
++*/
++define nat44_ed_ha_session_add_reply {
++  u32 context;
++  i32 retval;
++  u32 imported;
++  u32 refreshed;
++  u32 refused;
++};
+diff --git a/src/plugins/nat/nat44-ed/nat44_ed.h b/src/plugins/nat/nat44-ed/nat44_ed.h
+index 634599f..edf5977 100644
+--- a/src/plugins/nat/nat44-ed/nat44_ed.h
++++ b/src/plugins/nat/nat44-ed/nat44_ed.h
+@@ -918,6 +918,13 @@ void nat44_addresses_free (snat_address_t **addresses);
+ 
+ void nat44_ed_sessions_clear ();
+ 
++/* Gencore: HA session import (see nat44_ed_in2out.c). Ports in network
++ * byte order. */
++int nat44_ed_ha_session_add (ip4_address_t i_addr, u16 i_port,
++			     ip4_address_t o_addr, u16 o_port,
++			     ip4_address_t r_addr, u16 r_port, u8 proto,
++			     u32 vrf_id, u8 tcp_established, u8 *refreshed);
++
+ int nat44_ed_set_handoff_queue_size (u32 handoff_queue_size);
+ 
+ void nat_6t_l3_l4_csum_calc (nat_6t_flow_t *f);
+diff --git a/src/plugins/nat/nat44-ed/nat44_ed_api.c b/src/plugins/nat/nat44-ed/nat44_ed_api.c
+index f32df5a..e0c0a3f 100644
+--- a/src/plugins/nat/nat44-ed/nat44_ed_api.c
++++ b/src/plugins/nat/nat44-ed/nat44_ed_api.c
+@@ -1689,6 +1689,106 @@ vl_api_nat44_user_session_v3_dump_t_handler (
+     }
+ }
+ 
++/* Gencore: session sync between HA nodes */
++static void
++vl_api_nat44_ed_ha_session_dump_t_handler (
++  vl_api_nat44_ed_ha_session_dump_t *mp)
++{
++  snat_main_t *sm = &snat_main;
++  snat_main_per_thread_data_t *tsm;
++  vl_api_nat44_ed_ha_session_details_t *rmp;
++  vl_api_registration_t *reg;
++  f64 now = vlib_time_now (vlib_get_main ());
++  snat_session_t *s;
++
++  reg = vl_api_client_index_to_registration (mp->client_index);
++  if (!reg || !sm->enabled)
++    return;
++
++  vec_foreach (tsm, sm->per_thread_data)
++    {
++      pool_foreach (s, tsm->sessions)
++	{
++	  if (s->proto != IP_PROTOCOL_TCP && s->proto != IP_PROTOCOL_UDP)
++	    continue;
++	  if (nat44_ed_is_twice_nat_session (s) ||
++	      na44_ed_is_fwd_bypass_session (s))
++	    continue;
++	  if (now >= s->last_heard + (f64) nat44_session_get_timeout (sm, s))
++	    continue;
++	  rmp = vl_msg_api_alloc (sizeof (*rmp));
++	  clib_memset (rmp, 0, sizeof (*rmp));
++	  rmp->_vl_msg_id =
++	    ntohs (VL_API_NAT44_ED_HA_SESSION_DETAILS + sm->msg_id_base);
++	  rmp->context = mp->context;
++	  clib_memcpy (rmp->inside_ip_address, &s->in2out.addr, 4);
++	  rmp->inside_port = s->in2out.port;
++	  clib_memcpy (rmp->outside_ip_address, &s->out2in.addr, 4);
++	  rmp->outside_port = s->out2in.port;
++	  clib_memcpy (rmp->ext_host_address, &s->ext_host_addr, 4);
++	  rmp->ext_host_port = s->ext_host_port;
++	  rmp->protocol = s->proto;
++	  rmp->vrf_id = clib_host_to_net_u32 (
++	    fib_table_get_table_id (s->in2out.fib_index, FIB_PROTOCOL_IP4));
++	  rmp->tcp_established = nat44_ed_tcp_is_established (s->tcp_state);
++	  rmp->is_static = nat44_ed_is_session_static (s);
++	  rmp->idle_seconds = clib_host_to_net_u32 ((u32) (now - s->last_heard));
++	  vl_api_send_msg (reg, (u8 *) rmp);
++	}
++    }
++}
++
++static void
++vl_api_nat44_ed_ha_session_add_t_handler (
++  vl_api_nat44_ed_ha_session_add_t *mp)
++{
++  snat_main_t *sm = &snat_main;
++  vl_api_nat44_ed_ha_session_add_reply_t *rmp;
++  vl_api_nat44_ed_ha_session_t *e;
++  ip4_address_t i_addr, o_addr, r_addr;
++  u32 n = clib_net_to_host_u32 (mp->n_sessions), k;
++  u32 imported = 0, refreshed = 0, refused = 0;
++  u8 r;
++  int rv = 0;
++
++  if (n > 1000 ||
++      vl_msg_api_get_msg_length (mp) < sizeof (*mp) + n * sizeof (*e))
++    {
++      rv = VNET_API_ERROR_INVALID_VALUE;
++      goto done;
++    }
++  if (!sm->enabled)
++    {
++      rv = VNET_API_ERROR_FEATURE_DISABLED;
++      goto done;
++    }
++  for (k = 0; k < n; k++)
++    {
++      e = &mp->sessions[k];
++      memcpy (&i_addr.as_u8, e->inside_ip_address, 4);
++      memcpy (&o_addr.as_u8, e->outside_ip_address, 4);
++      memcpy (&r_addr.as_u8, e->ext_host_address, 4);
++      r = 0;
++      if (nat44_ed_ha_session_add (i_addr, e->inside_port, o_addr,
++				   e->outside_port, r_addr, e->ext_host_port,
++				   e->protocol,
++				   clib_net_to_host_u32 (e->vrf_id),
++				   e->tcp_established, &r))
++	refused++;
++      else if (r)
++	refreshed++;
++      else
++	imported++;
++    }
++
++done:
++  REPLY_MACRO2 (VL_API_NAT44_ED_HA_SESSION_ADD_REPLY, ({
++		  rmp->imported = clib_host_to_net_u32 (imported);
++		  rmp->refreshed = clib_host_to_net_u32 (refreshed);
++		  rmp->refused = clib_host_to_net_u32 (refused);
++		}));
++}
++
+ /* API definitions */
+ #include <vnet/format_fns.h>
+ #include <nat/nat44-ed/nat44_ed.api.c>
+diff --git a/src/plugins/nat/nat44-ed/nat44_ed_in2out.c b/src/plugins/nat/nat44-ed/nat44_ed_in2out.c
+index dc32014..58fcf03 100644
+--- a/src/plugins/nat/nat44-ed/nat44_ed_in2out.c
++++ b/src/plugins/nat/nat44-ed/nat44_ed_in2out.c
+@@ -1747,3 +1747,205 @@ VLIB_REGISTER_NODE (nat_pre_in2out_output_node) = {
+   .type = VLIB_NODE_TYPE_INTERNAL,
+   .n_errors = 0,
+ };
++
++#ifndef CLIB_MARCH_VARIANT
++/* Gencore: HA session import. Frees a session that is not in the flow
++ * hash, or only with its own out2in key (del_o2i): nat_ed_session_delete
++ * would delete keys by value, including another session's. */
++static void
++nat44_ed_ha_session_free (snat_main_t *sm, snat_session_t *s,
++			  u32 thread_index, int del_o2i)
++{
++  snat_main_per_thread_data_t *tsm =
++    vec_elt_at_index (sm->per_thread_data, thread_index);
++  if (del_o2i)
++    nat_ed_ses_o2i_flow_hash_add_del (sm, thread_index, s, 0);
++  clib_dlist_remove (tsm->lru_pool, s->lru_index);
++  pool_put_index (tsm->lru_pool, s->lru_index);
++  pool_put (tsm->sessions, s);
++  vlib_set_simple_counter (&sm->total_sessions, thread_index, 0,
++			   pool_elts (tsm->sessions));
++}
++
++/* Whether a static mapping translates to the inside endpoint i_addr:i_port
++ * (an address-only mapping keeps the port). */
++static int
++nat44_ed_ha_sm_has_local (snat_static_mapping_t *m, ip4_address_t i_addr,
++			  u16 i_port, u16 o_port)
++{
++  nat44_lb_addr_port_t *local;
++  if (!is_sm_lb (m->flags))
++    return m->local_addr.as_u32 == i_addr.as_u32 &&
++	   (is_sm_addr_only (m->flags) ? i_port == o_port :
++					 m->local_port == i_port);
++  pool_foreach (local, m->locals)
++    {
++      if (local->addr.as_u32 == i_addr.as_u32 && local->port == i_port)
++	return 1;
++    }
++  return 0;
++}
++
++/* As after a full handshake: a FIN or RST closes it as usual. */
++static void
++nat44_ed_ha_session_established (snat_main_per_thread_data_t *tsm,
++				 snat_session_t *s)
++{
++  s->tcp_flags[NAT44_ED_DIR_I2O] = TCP_FLAG_SYN | TCP_FLAG_ACK;
++  s->tcp_flags[NAT44_ED_DIR_O2I] = TCP_FLAG_SYN | TCP_FLAG_ACK;
++  s->tcp_state = NAT44_ED_TCP_STATE_ESTABLISHED;
++  clib_dlist_remove (tsm->lru_pool, s->lru_index);
++  s->lru_head_index = tsm->tcp_estab_lru_head_index;
++  clib_dlist_addtail (tsm->lru_pool, s->lru_head_index, s->lru_index);
++}
++
++/* Creates the session another node made for a TCP or UDP connection, as
++ * slow_path_ed would have made it from the connection's first packet:
++ * inside endpoint, the outside endpoint the other node chose, the external
++ * host (the connection's destination as the inside host sent it). Static
++ * mappings and hairpinning come from this node's own configuration; the
++ * static mapping must give the same outside endpoint. A session already
++ * there with the same outside endpoint is refreshed. Ports are in network
++ * byte order. Runs on the main thread with the workers stopped (the API
++ * message is not mp-safe). */
++int
++nat44_ed_ha_session_add (ip4_address_t i_addr, u16 i_port,
++			 ip4_address_t o_addr, u16 o_port,
++			 ip4_address_t r_addr, u16 r_port, u8 proto,
++			 u32 vrf_id, u8 tcp_established, u8 *refreshed)
++{
++  snat_main_t *sm = &snat_main;
++  vlib_main_t *vm = vlib_get_main ();
++  f64 now = vlib_time_now (vm);
++  snat_main_per_thread_data_t *tsm;
++  clib_bihash_kv_16_8_t kv, value;
++  ip4_address_t daddr = r_addr, sm_addr;
++  u16 dport = r_port, sm_port;
++  u32 sm_fib_index, rx_fib_index, tx_fib_index, thread_index;
++  lb_nat_type_t lb = 0;
++  u8 is_identity_nat = 0;
++  int is_sm = 0;
++  snat_static_mapping_t *m;
++  snat_session_t *s;
++
++  *refreshed = 0;
++  if (!sm->enabled)
++    return VNET_API_ERROR_FEATURE_DISABLED;
++  if (proto != IP_PROTOCOL_TCP && proto != IP_PROTOCOL_UDP)
++    return VNET_API_ERROR_UNSUPPORTED;
++  if (!i_port || !o_port || !r_port)
++    return VNET_API_ERROR_INVALID_VALUE;
++  rx_fib_index = fib_table_find (FIB_PROTOCOL_IP4, vrf_id);
++  if (rx_fib_index == ~0)
++    return VNET_API_ERROR_NO_SUCH_FIB;
++
++  init_ed_k (&kv, i_addr.as_u32, i_port, r_addr.as_u32, r_port, rx_fib_index,
++	     proto);
++  if (!clib_bihash_search_16_8 (&sm->flow_hash, &kv, &value))
++    {
++      thread_index = ed_value_get_thread_index (&value);
++      tsm = vec_elt_at_index (sm->per_thread_data, thread_index);
++      s = pool_elt_at_index (tsm->sessions,
++			     ed_value_get_session_index (&value));
++      if (s->out2in.addr.as_u32 != o_addr.as_u32 || s->out2in.port != o_port)
++	return VNET_API_ERROR_VALUE_EXIST;
++      if (proto == IP_PROTOCOL_TCP && tcp_established &&
++	  s->tcp_state != NAT44_ED_TCP_STATE_ESTABLISHED)
++	nat44_ed_ha_session_established (tsm, s);
++      s->last_heard = now;
++      *refreshed = 1;
++      return 0;
++    }
++
++  if (!snat_static_mapping_match (vm, i_addr, i_port, rx_fib_index, proto,
++				  &sm_addr, &sm_port, &sm_fib_index, 0, 0, 0,
++				  &lb, 0, &is_identity_nat, 0))
++    {
++      if (is_identity_nat)
++	return VNET_API_ERROR_UNSUPPORTED;
++      if (sm_addr.as_u32 != o_addr.as_u32 || sm_port != o_port)
++	return VNET_API_ERROR_VALUE_EXIST;
++      is_sm = 1;
++    }
++  else if ((m = nat44_ed_sm_o2i_lookup (sm, o_addr, o_port, 0, proto)) ||
++	   (m = nat44_ed_sm_o2i_lookup (sm, o_addr, 0, 0, 0)))
++    {
++      /* Out2in-only mappings (port forwards) have no inside lookup: the
++       * session of a connection from outside, by its outside endpoint. */
++      if (is_sm_identity_nat (m->flags) || is_sm_twice_nat (m->flags) ||
++	  is_sm_self_twice_nat (m->flags))
++	return VNET_API_ERROR_UNSUPPORTED;
++      if (!nat44_ed_ha_sm_has_local (m, i_addr, i_port, o_port))
++	return VNET_API_ERROR_VALUE_EXIST;
++      /* No affinity record is taken: the flag would unlock one. */
++      if (is_sm_lb (m->flags))
++	lb = LB_NAT;
++      is_sm = 1;
++    }
++
++  if (is_sm && sm->num_workers > 1)
++    {
++      ip4_header_t ip = { .src_address = i_addr };
++      thread_index =
++	nat44_ed_get_in2out_worker_index (0, &ip, rx_fib_index, 0);
++    }
++  else
++    thread_index = get_thread_idx_by_port (clib_net_to_host_u16 (o_port));
++  tsm = vec_elt_at_index (sm->per_thread_data, thread_index);
++
++  if (nat44_ed_maximum_sessions_exceeded (sm, rx_fib_index, thread_index))
++    return VNET_API_ERROR_LIMIT_EXCEEDED;
++
++  s = nat_ed_session_alloc (sm, thread_index, now, proto);
++  tx_fib_index = get_tx_fib_index (rx_fib_index, r_addr);
++  s->in2out.addr = i_addr;
++  s->in2out.port = i_port;
++  s->in2out.fib_index = rx_fib_index;
++  s->out2in.addr = o_addr;
++  s->out2in.port = o_port;
++  s->out2in.fib_index = tx_fib_index;
++  s->proto = proto;
++  if (is_sm)
++    s->flags |= SNAT_SESSION_FLAG_STATIC_MAPPING;
++  if (lb)
++    s->flags |= SNAT_SESSION_FLAG_LOAD_BALANCING;
++  if (nat44_ed_external_sm_lookup (sm, r_addr, r_port, proto, &daddr,
++				   &dport))
++    s->flags |= SNAT_SESSION_FLAG_HAIRPINNING;
++  s->ext_host_addr = r_addr;
++  s->ext_host_port = r_port;
++
++  nat_6t_o2i_flow_init (sm, thread_index, s, daddr, dport, o_addr, o_port,
++			tx_fib_index, proto);
++  nat_6t_flow_daddr_rewrite_set (&s->o2i, i_addr.as_u32);
++  nat_6t_flow_dport_rewrite_set (&s->o2i, i_port);
++  nat_6t_flow_txfib_rewrite_set (&s->o2i, rx_fib_index);
++  nat_6t_flow_saddr_rewrite_set (&s->o2i, r_addr.as_u32);
++  if (nat_ed_ses_o2i_flow_hash_add_del (sm, thread_index, s, 2))
++    {
++      /* the outside endpoint is taken here */
++      nat44_ed_ha_session_free (sm, s, thread_index, 0);
++      return VNET_API_ERROR_VALUE_EXIST;
++    }
++
++  nat_6t_i2o_flow_init (sm, thread_index, s, i_addr, i_port, r_addr, r_port,
++			rx_fib_index, proto);
++  nat_6t_flow_saddr_rewrite_set (&s->i2o, o_addr.as_u32);
++  nat_6t_flow_daddr_rewrite_set (&s->i2o, daddr.as_u32);
++  nat_6t_flow_sport_rewrite_set (&s->i2o, o_port);
++  nat_6t_flow_dport_rewrite_set (&s->i2o, dport);
++  nat_6t_flow_txfib_rewrite_set (&s->i2o, tx_fib_index);
++  if (nat_ed_ses_i2o_flow_hash_add_del (sm, thread_index, s, 1))
++    {
++      nat44_ed_ha_session_free (sm, s, thread_index, 1);
++      return VNET_API_ERROR_TABLE_TOO_BIG;
++    }
++
++  if (proto == IP_PROTOCOL_TCP && tcp_established)
++    nat44_ed_ha_session_established (tsm, s);
++  s->last_heard = now;
++  /* No create event: the node that made the session logged it. */
++  per_vrf_sessions_register_session (s, thread_index);
++  return 0;
++}
++#endif /* CLIB_MARCH_VARIANT */
+-- 
+2.43.0
+

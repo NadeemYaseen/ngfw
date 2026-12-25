@@ -174,11 +174,17 @@ func TestLiveNATSeveral(t *testing.T) {
 	if out, err := liveSh(ctx, `ip netns exec h1 sh -c 'p=20000; while [ $p -lt 21200 ]; do echo x | nc -u -w0 -p $p 10.0.2.2 9 2>/dev/null; p=$((p+1)); done'`); err != nil {
 		t.Fatalf("flows: %v %s", err, out)
 	}
-	out, _ := liveSh(ctx, "vppctl show nat44 summary")
-	if m := regexp.MustCompile(`total sessions: (\d+)`).FindStringSubmatch(out); m == nil {
-		t.Errorf("summary: %s", out)
-	} else if n, _ := strconv.Atoi(m[1]); n > 1000 || n < 900 {
-		t.Errorf("%d sessions with a limit of 1000\n%s", n, out)
+	// The limit holds per thread: with workers, the earlier connections' sessions may sit on
+	// another thread than these flows'.
+	out, _ := liveSh(ctx, "vppctl show nat44 sessions | grep -- '-------- thread'")
+	most := -1
+	for _, m := range regexp.MustCompile(`thread \d+ \S+: (\d+) sessions`).FindAllStringSubmatch(out, -1) {
+		if n, _ := strconv.Atoi(m[1]); n > most {
+			most = n
+		}
+	}
+	if most > 1000 || most < 900 {
+		t.Errorf("%d sessions on the fullest thread with a limit of 1000 per thread\n%s", most, out)
 	}
 	if errs, _ := liveSh(ctx, "vppctl show errors"); !strings.Contains(strings.ToLower(errs), "maximum sessions exceeded") {
 		t.Errorf("no drop for the session limit:\n%s", errs)

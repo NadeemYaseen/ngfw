@@ -9,7 +9,7 @@ done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; t
 lab test is left). IDS-10 doing (ADR-0126; built, appliance run left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
 2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Then DPI-08 done
 (ADR-0128) and DPI-11 added. 2026-12-25: QA-05 done (chaos suite, 9 defects fixed); FW-08
-doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Later: FW-10 doing (ADR-0139), CEN-09 and DPI-11 done (ADR-0136, ADR-0137; DPI-12 added, then done with ADR-0142), FW-11 doing (ADR-0140), AGT-11 doing (ADR-0141). The lab sign-off closed FW-10, SEC-04 and CAP-04. Then FW-09 and FW-05 done (ADR-0145). Regenerate it
+doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Later: FW-10 doing (ADR-0139), CEN-09 and DPI-11 done (ADR-0136, ADR-0137; DPI-12 added, then done with ADR-0142), FW-11 doing (ADR-0140), AGT-11 doing (ADR-0141). The lab sign-off closed FW-10, SEC-04 and CAP-04. Then FW-09 and FW-05 done (ADR-0145); AGT-11's NAT session sync built (ADR-0146). Regenerate it
 rather than edit it by hand next time.
 
 ## 1. Summary
@@ -40,7 +40,7 @@ check, a hardware measurement or a short list of open items. The M3 work that ha
 is docs and cloud images (DOC-03, OS-09); chaos testing (QA-05) is done, and HA (DP-09, AGT-10)
 is built but needs a lab host that holds two appliances. M4 has started: the session engine
 (FW-08..11, AGT-11) is built: v2 can enforce (FW-10), CGNAT (FW-11) and HA session sync
-(AGT-11) are built; lab runs, the det44 patch's CI build and NAT session sync are left.
+(AGT-11) are built; lab runs and the CI builds of the det44 and nat44-ed patches (0012, 0013) are left.
 
 ## 2. Tasks not done, by milestone
 
@@ -76,7 +76,7 @@ has not started.
 | FW-10 | Cut-over to gfw v2 | done | M | lab sign-off 2026-12-25: 28 traffic cases and 18 feature checks under v2; handoff and table sizing go to PERF-06 |
 | FW-05 | Session visibility | done | M | Done 2026-12-25 (ADR-0145, ClickHouse 015) |
 | FW-11 | CGNAT port blocks per subscriber | doing | L | det44 built (ADR-0140), patch 0010 built on CI; session limit in det44 (patch 0012, ADR-0144) needs the CI build; lab run with 10,000 subscribers |
-| AGT-11 | Session sync for gfw v2 | doing | L | built (ADR-0141); lab failover with two appliances, NAT'd connections (needs a VPP patch) |
+| AGT-11 | Session sync for gfw v2 | doing | L | built (ADR-0141); NAT'd connections built (ADR-0146, VPP patch 0013, needs its CI build); lab failover with two appliances |
 | IDS-09 | Zero-copy Suricata capture module | todo | XL | All; only if PERF-04 misses its target |
 | CAP-05 | Capture at 10 Gbit/s sustained | todo | M | All; hardware |
 | PERF-06 | GA targets validation, datasheet numbers | todo | L | All; hardware |

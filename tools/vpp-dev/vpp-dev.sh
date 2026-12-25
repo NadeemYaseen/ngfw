@@ -32,6 +32,9 @@ if [ -n "${GC_VPP_WORKERS:-}" ]; then
   sed -i "s/^cpu { main-core 0 }/cpu { main-core 0 workers $GC_VPP_WORKERS }/" "$ctx/startup.conf"
   # NAT allocates its session tables per thread (262 144 sessions each): 512M is too small.
   sed -i "s/main-heap-size 512M/main-heap-size 2G/" "$ctx/startup.conf"
+  # Counters are per thread too: SFDP's tenant counters (gfw v2) outgrow the default stats
+  # segment and VPP aborts out of memory; the product's startup.conf has 256M.
+  sed -i "s|^statseg { socket-name /run/vpp/stats.sock }|statseg { socket-name /run/vpp/stats.sock size 256M }|" "$ctx/startup.conf"
 fi
 cp "$debs"/libvppinfra_*.deb "$debs"/vpp_*.deb "$debs"/vpp-plugin-core_*.deb "$debs"/vpp-crypto-engines_*.deb "$ctx/"
 cp "$debs"/gencore-*.deb "$ctx/" 2>/dev/null || true

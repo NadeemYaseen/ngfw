@@ -97,3 +97,8 @@ What VPP 26.10 offers:
   1 million connections, that is about 2 MB of JSON every 30 s (unverified; to be measured in
   the lab).
 - Active-active (both nodes forwarding) is not covered; ADR-0122 has only active-passive.
+
+## Addendum 2026-12-25: NAT'd connections
+
+The gap named above is closed by ADR-0146. VPP patch 0013 exports and imports nat44-ed sessions,
+and the sync carries them beside the connections.

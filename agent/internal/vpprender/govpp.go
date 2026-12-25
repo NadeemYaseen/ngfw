@@ -1987,6 +1987,87 @@ func (g *GoVPP) CloseNATSession(ctx context.Context, proto uint8, inside, remote
 	return err
 }
 
+// ErrNoNATSync: the data plane's nat44-ed has no session export and import (VPP patch 0013).
+var ErrNoNATSync = errors.New("this data plane cannot sync NAT sessions (needs VPP patch 0013)")
+
+// NATSyncSession is a live TCP or UDP NAT session as the HA session sync carries it (AGT-11,
+// ADR-0146): the inside endpoint, the outside endpoint the node chose, the external host the
+// inside host sent to, and the inside VRF.
+type NATSyncSession struct {
+	Proto                   uint8
+	Inside, Outside, Remote netip.AddrPort
+	VRF                     uint32
+	Established, Static     bool
+	IdleSeconds             uint32
+}
+
+// NATSyncSessions lists nat44-ed's live TCP and UDP sessions of every worker in one dump.
+func (g *GoVPP) NATSyncSessions(ctx context.Context) ([]NATSyncSession, error) {
+	s, err := nat.NewServiceClient(g.conn).Nat44EdHaSessionDump(ctx, &nat.Nat44EdHaSessionDump{})
+	if isUnknownMsg(err) {
+		return nil, ErrNoNATSync
+	}
+	if err != nil {
+		return nil, fmt.Errorf("nat44_ed_ha_session_dump: %w", err)
+	}
+	ds, err := collect(s.Recv)
+	if isUnknownMsg(err) {
+		return nil, ErrNoNATSync
+	}
+	if err != nil {
+		return nil, fmt.Errorf("nat44_ed_ha_session_dump: %w", err)
+	}
+	out := make([]NATSyncSession, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, NATSyncSession{Proto: d.Protocol,
+			Inside:  netip.AddrPortFrom(netip.AddrFrom4(d.InsideIPAddress), d.InsidePort),
+			Outside: netip.AddrPortFrom(netip.AddrFrom4(d.OutsideIPAddress), d.OutsidePort),
+			Remote:  netip.AddrPortFrom(netip.AddrFrom4(d.ExtHostAddress), d.ExtHostPort),
+			VRF:     d.VrfID, Established: d.TCPEstablished, Static: d.IsStatic, IdleSeconds: d.IdleSeconds})
+	}
+	return out, nil
+}
+
+// NATSyncImport creates the HA peer's NAT sessions, 1000 to a message. It counts the new ones,
+// those already there (refreshed) and those refused: the connection or its outside endpoint is
+// translated otherwise here, its VRF is missing, or the table is full.
+func (g *GoVPP) NATSyncImport(ctx context.Context, in []NATSyncSession) (imported, refreshed, refused int, err error) {
+	c := nat.NewServiceClient(g.conn)
+	batch := make([]nat.Nat44EdHaSession, 0, min(len(in), 1000))
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
+		}
+		r, err := c.Nat44EdHaSessionAdd(ctx, &nat.Nat44EdHaSessionAdd{NSessions: uint32(len(batch)), Sessions: batch})
+		if isUnknownMsg(err) {
+			return ErrNoNATSync
+		}
+		if err != nil {
+			return fmt.Errorf("nat44_ed_ha_session_add: %w", err)
+		}
+		imported, refreshed, refused = imported+int(r.Imported), refreshed+int(r.Refreshed), refused+int(r.Refused)
+		batch = batch[:0]
+		return nil
+	}
+	for _, x := range in {
+		if !x.Inside.Addr().Is4() || !x.Outside.Addr().Is4() || !x.Remote.Addr().Is4() {
+			refused++
+			continue
+		}
+		batch = append(batch, nat.Nat44EdHaSession{
+			InsideIPAddress: x.Inside.Addr().As4(), InsidePort: x.Inside.Port(),
+			OutsideIPAddress: x.Outside.Addr().As4(), OutsidePort: x.Outside.Port(),
+			ExtHostAddress: x.Remote.Addr().As4(), ExtHostPort: x.Remote.Port(),
+			Protocol: x.Proto, VrfID: x.VRF, TCPEstablished: x.Established})
+		if len(batch) == 1000 {
+			if err := flush(); err != nil {
+				return imported, refreshed, refused, err
+			}
+		}
+	}
+	return imported, refreshed, refused, flush()
+}
+
 // ClientRate is one client's live rates from gdpi (ADR-0064 §2): bits and packets per second
 // over the last second, up = from the client.
 type ClientRate struct {

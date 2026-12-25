@@ -4,6 +4,12 @@
 
 ### What is new and fixed
 
+- **New: NAT'd connections survive an HA takeover (ADR-0146, VPP patch 0013).**
+  - The connection sync between the two nodes of a pair now carries the NAT sessions too, so a
+    masqueraded or port-forwarded connection keeps its outside address and port on the new
+    active node.
+  - System › High availability shows them under "NAT session sync", and says why when a node
+    cannot sync them.
 - **New: the session firewall (engine v2) logs the connections it denies (ADR-0145).**
   - A rule's log setting and the default action's log setting now work with engine v2 as with
     v1. Each denied connection gives one record in the session log, with the rule or "default",

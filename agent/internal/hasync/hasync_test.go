@@ -347,3 +347,142 @@ func TestSessionSync(t *testing.T) {
 		t.Fatalf("split: %+v", st)
 	}
 }
+
+type fakeNAT struct {
+	mu       sync.Mutex
+	export   []NATSession
+	err      error
+	imported map[NATSession]int
+}
+
+func (f *fakeNAT) ExportNAT(context.Context) ([]NATSession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.export), f.err
+}
+
+func (f *fakeNAT) ImportNAT(_ context.Context, in []NATSession) (ImportResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var r ImportResult
+	for _, s := range in {
+		if f.imported[s] > 0 {
+			r.Refreshed++
+		} else {
+			r.Imported++
+		}
+		f.imported[s]++
+	}
+	return r, nil
+}
+
+// ADR-0146: NAT sessions travel with the connections: new ones each step, all every
+// SessionFull; a peer without NAT sync refuses them and says so; an active node whose data
+// plane cannot export NAT sessions still syncs its connections.
+func TestNATSessionSync(t *testing.T) {
+	addrs := map[string]string{}
+	var amu sync.Mutex
+	listen := func(addr string) (net.Listener, error) {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err == nil {
+			amu.Lock()
+			addrs[addr] = l.Addr().String()
+			amu.Unlock()
+		}
+		return l, err
+	}
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		amu.Lock()
+		real, ok := addrs[addr]
+		amu.Unlock()
+		if !ok {
+			return nil, errors.New("no route")
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, network, real)
+	}
+	key := "a-long-pair-key-1234"
+	now := time.Unix(1_800_000_000, 0)
+	clock := func() time.Time { return now }
+	prim := &fakeNode{doc: nodeDoc(appconfig.HAPrimary, "10.9.0.2", "10.9.0.3"), secrets: map[string]string{"secret://ha-pair": key}}
+	sec := &fakeNode{doc: nodeDoc(appconfig.HASecondary, "10.9.0.3", "10.9.0.2"), secrets: map[string]string{"secret://ha-pair": key}}
+	ta, tb := &fakeTable{imported: map[Session]int{}}, &fakeTable{imported: map[Session]int{}}
+	na, nb := &fakeNAT{imported: map[NATSession]int{}}, &fakeNAT{imported: map[NATSession]int{}}
+	stA, stB := "active", "standby"
+	var bNAT NATTable = nb
+	a := New(Options{Running: prim.running, Commit: prim.commit, Secret: prim.secret, SetSecret: prim.setSecret, DeviceID: "dev-a",
+		Listen: listen, Dial: dial, StateFile: filepath.Join(t.TempDir(), "sync.json"), Now: clock,
+		Sessions: ta, NAT: na, HAState: func() string { return stA }, SessionFull: 30 * time.Second})
+	b := New(Options{Running: sec.running, Commit: sec.commit, Secret: sec.secret, SetSecret: sec.setSecret, DeviceID: "dev-b",
+		Listen: listen, Dial: dial, StateFile: filepath.Join(t.TempDir(), "sync.json"), Now: clock,
+		Sessions: tb, NAT: bNAT, HAState: func() string { return stB }, SessionFull: 30 * time.Second})
+	ctx := context.Background()
+	b.Step(ctx, false)
+	a.Step(ctx, false)
+	ap := netip.MustParseAddrPort
+	n1 := NATSession{Proto: 6, Inside: ap("10.0.1.5:40000"), Outside: ap("203.0.113.1:1025"), Remote: ap("198.51.100.7:443"), Established: true}
+	n2 := NATSession{Proto: 17, Inside: ap("10.0.1.5:5000"), Outside: ap("203.0.113.1:1026"), Remote: ap("198.51.100.7:53")}
+	na.export = []NATSession{n1}
+	a.StepSessions(ctx)
+	if st := a.SessionStatus(); st.Error != "" || st.NAT == nil || st.NAT.Sent != 1 || st.NAT.Known != 1 {
+		t.Fatalf("first step %+v %+v", st, st.NAT)
+	}
+	na.export = []NATSession{n1, n2}
+	a.StepSessions(ctx) // only the new one
+	if st := a.SessionStatus(); st.NAT.Sent != 1 || st.NAT.Known != 2 {
+		t.Fatalf("delta %+v", st.NAT)
+	}
+	if nb.imported[n1] != 1 || nb.imported[n2] != 1 {
+		t.Fatalf("imported %v", nb.imported)
+	}
+	// A TCP session that changes state is a new entry, sent again.
+	n1c := n1
+	n1c.Established = false
+	na.export = []NATSession{n1c, n2}
+	a.StepSessions(ctx)
+	if st := a.SessionStatus(); st.NAT.Sent != 1 {
+		t.Fatalf("state change %+v", st.NAT)
+	}
+	now = now.Add(31 * time.Second)
+	a.StepSessions(ctx) // all again
+	if st := a.SessionStatus(); st.NAT.Sent != 2 {
+		t.Fatalf("full %+v", st.NAT)
+	}
+	if st := b.SessionStatus(); st.NAT == nil || st.NAT.Received != 5 || st.NAT.Imported != 3 || st.NAT.Refreshed != 2 {
+		t.Fatalf("standby %+v", st.NAT)
+	}
+	// The data plane cannot export NAT sessions: connections still go, the error shows.
+	ta.export = []Session{{Zone: "lan", Proto: 6, Src: netip.MustParseAddr("10.0.1.5"), Dst: netip.MustParseAddr("10.0.2.7"), SPort: 40000, DPort: 443}}
+	na.err = errors.New("needs VPP patch 0013")
+	a.StepSessions(ctx)
+	if st := a.SessionStatus(); st.Error != "" || st.Sent != 1 || st.NAT.Error != "needs VPP patch 0013" {
+		t.Fatalf("no NAT export %+v %+v", st, st.NAT)
+	}
+	na.err = nil
+	// A standby that does not sync NAT sessions refuses them and says so.
+	b.o.NAT = nil
+	now = now.Add(31 * time.Second)
+	a.StepSessions(ctx)
+	if st := a.SessionStatus(); st.Error != "" || !strings.Contains(st.NAT.Error, "does not sync NAT") {
+		t.Fatalf("peer without NAT %+v %+v", st, st.NAT)
+	}
+}
+
+func TestSessionMessages(t *testing.T) {
+	s := make([]Session, sessionBatch+5)
+	n := make([]NATSession, sessionBatch)
+	for k := range s {
+		s[k].SPort = uint16(k)
+	}
+	ms := sessionMessages("a", false, s, n)
+	if len(ms) != 3 || len(ms[0].Sessions) != sessionBatch || len(ms[0].NAT) != 0 ||
+		len(ms[1].Sessions) != 5 || len(ms[1].NAT) != sessionBatch-5 || len(ms[2].NAT) != 5 {
+		t.Fatalf("split %d", len(ms))
+	}
+	if ms := sessionMessages("a", true, nil, nil); len(ms) != 1 || !ms[0].Full {
+		t.Fatalf("empty full step %+v", ms)
+	}
+	if ms := sessionMessages("a", false, nil, nil); len(ms) != 0 {
+		t.Fatalf("empty delta %+v", ms)
+	}
+}

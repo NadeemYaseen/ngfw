@@ -64,7 +64,9 @@ type Options struct {
 	// HAState is the node's HA state (hastate: active, standby, ...). SessionInterval is how
 	// often the active node sends new connections (default 1 s), SessionFull how often all
 	// of them (default 30 s).
-	Sessions                     SessionTable
+	Sessions SessionTable
+	// NAT is the NAT session table, synced with the connections (nil: not synced).
+	NAT                          NATTable
 	HAState                      func() string
 	SessionInterval, SessionFull time.Duration
 	Logger                       *slog.Logger
@@ -103,9 +105,10 @@ type Node struct {
 	pushedAt time.Time
 	applyMu  sync.Mutex // one push applied at a time
 	// Session sync: the connections last sent, when all were, and the status.
-	sent   map[Session]bool
-	fullAt time.Time
-	ss     SessionStatus
+	sent    map[Session]bool
+	natSent map[NATSession]bool
+	fullAt  time.Time
+	ss      SessionStatus
 }
 
 // New returns a Node; Run starts it.
@@ -163,7 +166,7 @@ func (n *Node) Run(ctx context.Context) {
 	t := time.NewTicker(n.o.Tick)
 	defer t.Stop()
 	defer n.closeListener()
-	if n.o.Sessions != nil {
+	if n.o.Sessions != nil || n.o.NAT != nil {
 		go n.runSessions(ctx)
 	}
 	kicked := true

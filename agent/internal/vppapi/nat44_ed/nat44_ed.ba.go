@@ -7,8 +7,8 @@
 //
 // Contents:
 // -  1 enum
-// -  1 struct
-// - 75 messages
+// -  2 structs
+// - 79 messages
 package nat44_ed
 
 import (
@@ -29,8 +29,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "nat44_ed"
-	APIVersion = "5.5.0"
-	VersionCrc = 0x6f9bc302
+	APIVersion = "5.6.0"
+	VersionCrc = 0xf19224a7
 )
 
 // Nat44ConfigFlags defines enum 'nat44_config_flags'.
@@ -86,6 +86,19 @@ func (x Nat44ConfigFlags) String() string {
 		return str(uint8(x))
 	}
 	return s
+}
+
+// Nat44EdHaSession defines type 'nat44_ed_ha_session'.
+type Nat44EdHaSession struct {
+	InsideIPAddress  ip_types.IP4Address `binapi:"ip4_address,name=inside_ip_address" json:"inside_ip_address,omitempty"`
+	InsidePort       uint16              `binapi:"u16,name=inside_port" json:"inside_port,omitempty"`
+	OutsideIPAddress ip_types.IP4Address `binapi:"ip4_address,name=outside_ip_address" json:"outside_ip_address,omitempty"`
+	OutsidePort      uint16              `binapi:"u16,name=outside_port" json:"outside_port,omitempty"`
+	ExtHostAddress   ip_types.IP4Address `binapi:"ip4_address,name=ext_host_address" json:"ext_host_address,omitempty"`
+	ExtHostPort      uint16              `binapi:"u16,name=ext_host_port" json:"ext_host_port,omitempty"`
+	Protocol         uint8               `binapi:"u8,name=protocol" json:"protocol,omitempty"`
+	VrfID            uint32              `binapi:"u32,name=vrf_id" json:"vrf_id,omitempty"`
+	TCPEstablished   bool                `binapi:"bool,name=tcp_established" json:"tcp_established,omitempty"`
 }
 
 // Nat44LbAddrPort defines type 'nat44_lb_addr_port'.
@@ -1182,6 +1195,262 @@ func (m *Nat44EdAddDelVrfTableReply) Marshal(b []byte) ([]byte, error) {
 func (m *Nat44EdAddDelVrfTableReply) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
 	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// Create sessions another HA node made (Gencore), each as this node
+//
+//	would have made it from the connection's first packet; static mappings
+//	and hairpinning come from this node's configuration. A session already
+//	there with the same outside endpoint is refreshed. A session whose
+//	connection or outside endpoint has another translation here, whose VRF
+//	is missing, or for which the table is full, is refused.
+//	- n_sessions - number of sessions (at most 1000)
+//	- sessions - the sessions
+//
+// Nat44EdHaSessionAdd defines message 'nat44_ed_ha_session_add'.
+type Nat44EdHaSessionAdd struct {
+	NSessions uint32             `binapi:"u32,name=n_sessions" json:"-"`
+	Sessions  []Nat44EdHaSession `binapi:"nat44_ed_ha_session[n_sessions],name=sessions" json:"sessions,omitempty"`
+}
+
+func (m *Nat44EdHaSessionAdd) Reset()               { *m = Nat44EdHaSessionAdd{} }
+func (*Nat44EdHaSessionAdd) GetMessageName() string { return "nat44_ed_ha_session_add" }
+func (*Nat44EdHaSessionAdd) GetCrcString() string   { return "54ddb8cd" }
+func (*Nat44EdHaSessionAdd) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *Nat44EdHaSessionAdd) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.NSessions
+	for j1 := 0; j1 < len(m.Sessions); j1++ {
+		var s1 Nat44EdHaSession
+		_ = s1
+		if j1 < len(m.Sessions) {
+			s1 = m.Sessions[j1]
+		}
+		size += 1 * 4 // s1.InsideIPAddress
+		size += 2     // s1.InsidePort
+		size += 1 * 4 // s1.OutsideIPAddress
+		size += 2     // s1.OutsidePort
+		size += 1 * 4 // s1.ExtHostAddress
+		size += 2     // s1.ExtHostPort
+		size += 1     // s1.Protocol
+		size += 4     // s1.VrfID
+		size += 1     // s1.TCPEstablished
+	}
+	return size
+}
+func (m *Nat44EdHaSessionAdd) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(len(m.Sessions)))
+	for j0 := 0; j0 < len(m.Sessions); j0++ {
+		var v0 Nat44EdHaSession // Sessions
+		if j0 < len(m.Sessions) {
+			v0 = m.Sessions[j0]
+		}
+		buf.EncodeBytes(v0.InsideIPAddress[:], 4)
+		buf.EncodeUint16(v0.InsidePort)
+		buf.EncodeBytes(v0.OutsideIPAddress[:], 4)
+		buf.EncodeUint16(v0.OutsidePort)
+		buf.EncodeBytes(v0.ExtHostAddress[:], 4)
+		buf.EncodeUint16(v0.ExtHostPort)
+		buf.EncodeUint8(v0.Protocol)
+		buf.EncodeUint32(v0.VrfID)
+		buf.EncodeBool(v0.TCPEstablished)
+	}
+	return buf.Bytes(), nil
+}
+func (m *Nat44EdHaSessionAdd) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.NSessions = buf.DecodeUint32()
+	m.Sessions = make([]Nat44EdHaSession, m.NSessions)
+	for j0 := 0; j0 < len(m.Sessions); j0++ {
+		copy(m.Sessions[j0].InsideIPAddress[:], buf.DecodeBytes(4))
+		m.Sessions[j0].InsidePort = buf.DecodeUint16()
+		copy(m.Sessions[j0].OutsideIPAddress[:], buf.DecodeBytes(4))
+		m.Sessions[j0].OutsidePort = buf.DecodeUint16()
+		copy(m.Sessions[j0].ExtHostAddress[:], buf.DecodeBytes(4))
+		m.Sessions[j0].ExtHostPort = buf.DecodeUint16()
+		m.Sessions[j0].Protocol = buf.DecodeUint8()
+		m.Sessions[j0].VrfID = buf.DecodeUint32()
+		m.Sessions[j0].TCPEstablished = buf.DecodeBool()
+	}
+	return nil
+}
+
+// Reply to nat44_ed_ha_session_add
+//   - retval - 0, or an error for the whole message
+//   - imported - sessions created
+//   - refreshed - sessions already there
+//   - refused - sessions refused
+//
+// Nat44EdHaSessionAddReply defines message 'nat44_ed_ha_session_add_reply'.
+type Nat44EdHaSessionAddReply struct {
+	Retval    int32  `binapi:"i32,name=retval" json:"retval,omitempty"`
+	Imported  uint32 `binapi:"u32,name=imported" json:"imported,omitempty"`
+	Refreshed uint32 `binapi:"u32,name=refreshed" json:"refreshed,omitempty"`
+	Refused   uint32 `binapi:"u32,name=refused" json:"refused,omitempty"`
+}
+
+func (m *Nat44EdHaSessionAddReply) Reset()               { *m = Nat44EdHaSessionAddReply{} }
+func (*Nat44EdHaSessionAddReply) GetMessageName() string { return "nat44_ed_ha_session_add_reply" }
+func (*Nat44EdHaSessionAddReply) GetCrcString() string   { return "73cbc40a" }
+func (*Nat44EdHaSessionAddReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *Nat44EdHaSessionAddReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	size += 4 // m.Imported
+	size += 4 // m.Refreshed
+	size += 4 // m.Refused
+	return size
+}
+func (m *Nat44EdHaSessionAddReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	buf.EncodeUint32(m.Imported)
+	buf.EncodeUint32(m.Refreshed)
+	buf.EncodeUint32(m.Refused)
+	return buf.Bytes(), nil
+}
+func (m *Nat44EdHaSessionAddReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	m.Imported = buf.DecodeUint32()
+	m.Refreshed = buf.DecodeUint32()
+	m.Refused = buf.DecodeUint32()
+	return nil
+}
+
+// One session of nat44_ed_ha_session_dump
+//   - inside_ip_address - inside address
+//   - inside_port - inside port
+//   - outside_ip_address - outside address
+//   - outside_port - outside port
+//   - ext_host_address - external host address
+//   - ext_host_port - external host port
+//   - protocol - IP protocol (TCP or UDP)
+//   - vrf_id - inside VRF
+//   - tcp_established - TCP, through its handshake and not closing
+//   - is_static - made by a static mapping
+//   - idle_seconds - seconds since the session's last packet
+//
+// Nat44EdHaSessionDetails defines message 'nat44_ed_ha_session_details'.
+type Nat44EdHaSessionDetails struct {
+	InsideIPAddress  ip_types.IP4Address `binapi:"ip4_address,name=inside_ip_address" json:"inside_ip_address,omitempty"`
+	InsidePort       uint16              `binapi:"u16,name=inside_port" json:"inside_port,omitempty"`
+	OutsideIPAddress ip_types.IP4Address `binapi:"ip4_address,name=outside_ip_address" json:"outside_ip_address,omitempty"`
+	OutsidePort      uint16              `binapi:"u16,name=outside_port" json:"outside_port,omitempty"`
+	ExtHostAddress   ip_types.IP4Address `binapi:"ip4_address,name=ext_host_address" json:"ext_host_address,omitempty"`
+	ExtHostPort      uint16              `binapi:"u16,name=ext_host_port" json:"ext_host_port,omitempty"`
+	Protocol         uint8               `binapi:"u8,name=protocol" json:"protocol,omitempty"`
+	VrfID            uint32              `binapi:"u32,name=vrf_id" json:"vrf_id,omitempty"`
+	TCPEstablished   bool                `binapi:"bool,name=tcp_established" json:"tcp_established,omitempty"`
+	IsStatic         bool                `binapi:"bool,name=is_static" json:"is_static,omitempty"`
+	IdleSeconds      uint32              `binapi:"u32,name=idle_seconds" json:"idle_seconds,omitempty"`
+}
+
+func (m *Nat44EdHaSessionDetails) Reset()               { *m = Nat44EdHaSessionDetails{} }
+func (*Nat44EdHaSessionDetails) GetMessageName() string { return "nat44_ed_ha_session_details" }
+func (*Nat44EdHaSessionDetails) GetCrcString() string   { return "f8ec5b67" }
+func (*Nat44EdHaSessionDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *Nat44EdHaSessionDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 * 4 // m.InsideIPAddress
+	size += 2     // m.InsidePort
+	size += 1 * 4 // m.OutsideIPAddress
+	size += 2     // m.OutsidePort
+	size += 1 * 4 // m.ExtHostAddress
+	size += 2     // m.ExtHostPort
+	size += 1     // m.Protocol
+	size += 4     // m.VrfID
+	size += 1     // m.TCPEstablished
+	size += 1     // m.IsStatic
+	size += 4     // m.IdleSeconds
+	return size
+}
+func (m *Nat44EdHaSessionDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBytes(m.InsideIPAddress[:], 4)
+	buf.EncodeUint16(m.InsidePort)
+	buf.EncodeBytes(m.OutsideIPAddress[:], 4)
+	buf.EncodeUint16(m.OutsidePort)
+	buf.EncodeBytes(m.ExtHostAddress[:], 4)
+	buf.EncodeUint16(m.ExtHostPort)
+	buf.EncodeUint8(m.Protocol)
+	buf.EncodeUint32(m.VrfID)
+	buf.EncodeBool(m.TCPEstablished)
+	buf.EncodeBool(m.IsStatic)
+	buf.EncodeUint32(m.IdleSeconds)
+	return buf.Bytes(), nil
+}
+func (m *Nat44EdHaSessionDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	copy(m.InsideIPAddress[:], buf.DecodeBytes(4))
+	m.InsidePort = buf.DecodeUint16()
+	copy(m.OutsideIPAddress[:], buf.DecodeBytes(4))
+	m.OutsidePort = buf.DecodeUint16()
+	copy(m.ExtHostAddress[:], buf.DecodeBytes(4))
+	m.ExtHostPort = buf.DecodeUint16()
+	m.Protocol = buf.DecodeUint8()
+	m.VrfID = buf.DecodeUint32()
+	m.TCPEstablished = buf.DecodeBool()
+	m.IsStatic = buf.DecodeBool()
+	m.IdleSeconds = buf.DecodeUint32()
+	return nil
+}
+
+// Dump the live TCP and UDP sessions of every worker, for session
+//
+//	sync between HA nodes (Gencore). Twice-NAT and expired sessions are
+//	not listed.
+//
+// Nat44EdHaSessionDump defines message 'nat44_ed_ha_session_dump'.
+type Nat44EdHaSessionDump struct{}
+
+func (m *Nat44EdHaSessionDump) Reset()               { *m = Nat44EdHaSessionDump{} }
+func (*Nat44EdHaSessionDump) GetMessageName() string { return "nat44_ed_ha_session_dump" }
+func (*Nat44EdHaSessionDump) GetCrcString() string   { return "51077d14" }
+func (*Nat44EdHaSessionDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *Nat44EdHaSessionDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *Nat44EdHaSessionDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *Nat44EdHaSessionDump) Unmarshal(b []byte) error {
 	return nil
 }
 
@@ -3651,6 +3920,10 @@ func file_nat44_ed_binapi_init() {
 	api.RegisterMessage((*Nat44EdAddDelVrfRouteReply)(nil), "nat44_ed_add_del_vrf_route_reply_e8d4e804")
 	api.RegisterMessage((*Nat44EdAddDelVrfTable)(nil), "nat44_ed_add_del_vrf_table_08330904")
 	api.RegisterMessage((*Nat44EdAddDelVrfTableReply)(nil), "nat44_ed_add_del_vrf_table_reply_e8d4e804")
+	api.RegisterMessage((*Nat44EdHaSessionAdd)(nil), "nat44_ed_ha_session_add_54ddb8cd")
+	api.RegisterMessage((*Nat44EdHaSessionAddReply)(nil), "nat44_ed_ha_session_add_reply_73cbc40a")
+	api.RegisterMessage((*Nat44EdHaSessionDetails)(nil), "nat44_ed_ha_session_details_f8ec5b67")
+	api.RegisterMessage((*Nat44EdHaSessionDump)(nil), "nat44_ed_ha_session_dump_51077d14")
 	api.RegisterMessage((*Nat44EdOutputInterfaceDetails)(nil), "nat44_ed_output_interface_details_0b45011c")
 	api.RegisterMessage((*Nat44EdOutputInterfaceGet)(nil), "nat44_ed_output_interface_get_f75ba505")
 	api.RegisterMessage((*Nat44EdOutputInterfaceGetReply)(nil), "nat44_ed_output_interface_get_reply_53b48f5d")
@@ -3731,6 +4004,10 @@ func AllMessages() []api.Message {
 		(*Nat44EdAddDelVrfRouteReply)(nil),
 		(*Nat44EdAddDelVrfTable)(nil),
 		(*Nat44EdAddDelVrfTableReply)(nil),
+		(*Nat44EdHaSessionAdd)(nil),
+		(*Nat44EdHaSessionAddReply)(nil),
+		(*Nat44EdHaSessionDetails)(nil),
+		(*Nat44EdHaSessionDump)(nil),
 		(*Nat44EdOutputInterfaceDetails)(nil),
 		(*Nat44EdOutputInterfaceGet)(nil),
 		(*Nat44EdOutputInterfaceGetReply)(nil),

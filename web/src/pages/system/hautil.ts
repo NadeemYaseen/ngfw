@@ -61,6 +61,16 @@ export interface HAStatus {
     refused: number
     last_received?: string
     error?: string
+    /** NAT sessions synced with the connections (ADR-0146). */
+    nat?: {
+      known: number
+      sent: number
+      received: number
+      imported: number
+      refreshed: number
+      refused: number
+      error?: string
+    }
   }
 }
 

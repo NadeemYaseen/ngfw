@@ -1178,8 +1178,14 @@ of state is an event (`ha.state`) for notifications.
 
 **Limits:**
 
-- Existing connections are not carried over: after a takeover, new connections work at once
-  and open TCP connections reconnect.
+- **Connection sync** carries running connections over, with firewall engine v2 (the
+  default). The active node sends its TCP and UDP connections to the standby over the sync
+  link: new ones each second, all of them every 30 s. Their NAT sessions go with them, so a
+  masqueraded or port-forwarded connection keeps its outside address and port. The page shows
+  both counts under **Connection sync** and **NAT session sync**. Not carried over: ICMP,
+  CGNAT (its port blocks are fixed per subscriber, but its connections start again) and
+  connections opened in the last second before the takeover, which may lose a few packets
+  until TCP resends them. With engine v1, open connections reconnect after a takeover.
 - On **VMware**, the port groups need **MAC address changes** and **Forged transmits** set to
   Accept (unverified). Where multicast is filtered, enter the other node's address under
   **Unicast peers**.
@@ -2678,8 +2684,9 @@ Known limits of this release, with work planned:
   ports of one bridge is not filtered.
 - **Dynamic routing** (BGP, OSPF) runs in the default routing table only. A zone that learns
   more than 1000 networks is treated as owning every address no other zone has.
-- **High availability** (6.5) is active/passive with two nodes; connections are not carried
-  over at a takeover, and a pair has not yet been tested on two lab appliances or on VMware.
+- **High availability** (6.5) is active/passive with two nodes. Connections and their NAT
+  sessions are carried over with firewall engine v2 only, and a pair has not yet been tested
+  on two lab appliances or on VMware.
 - **Updates** are applied by running the installer of the new bundle (10.5); there is no
   one-click update yet.
 - Packet capture (8.4) keeps connections of allow rules only; the files are not encrypted on

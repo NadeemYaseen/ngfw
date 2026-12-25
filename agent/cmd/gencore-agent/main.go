@@ -1819,7 +1819,7 @@ func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store,
 		return nil, err
 	}
 	return hasync.New(hasync.Options{Logger: log, DeviceID: id, StateFile: filepath.Join(cfg.DataDir, "ha-sync.json"),
-		Sessions: v2Sessions{dp},
+		Sessions: v2Sessions{dp}, NAT: natSessions{dp},
 		HAState: func() string {
 			if dp.ha == nil {
 				return ""
@@ -1907,6 +1907,42 @@ func (s v2Sessions) Import(ctx context.Context, in []hasync.Session) (hasync.Imp
 	i, r, f, err := g.GfwV2Import(ctx, batch)
 	res.Imported, res.Refreshed, res.Refused = i, r, res.Refused+f
 	return res, err
+}
+
+// natSessions is nat44-ed's session table for the HA session sync (AGT-11, ADR-0146).
+type natSessions struct{ dp *dataplaneLink }
+
+// ExportNAT lists the live TCP and UDP NAT sessions.
+func (s natSessions) ExportNAT(ctx context.Context) ([]hasync.NATSession, error) {
+	g := s.dp.current.Load()
+	if g == nil {
+		return nil, errors.New("data plane not connected")
+	}
+	ss, err := g.NATSyncSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]hasync.NATSession, 0, len(ss))
+	for _, x := range ss {
+		out = append(out, hasync.NATSession{Proto: x.Proto, Inside: x.Inside, Outside: x.Outside, Remote: x.Remote, VRF: x.VRF,
+			Established: x.Established})
+	}
+	return out, nil
+}
+
+// ImportNAT creates the peer's NAT sessions from this node's NAT configuration.
+func (s natSessions) ImportNAT(ctx context.Context, in []hasync.NATSession) (hasync.ImportResult, error) {
+	g := s.dp.current.Load()
+	if g == nil {
+		return hasync.ImportResult{Refused: len(in)}, errors.New("data plane not connected")
+	}
+	batch := make([]vpprender.NATSyncSession, len(in))
+	for k, x := range in {
+		batch[k] = vpprender.NATSyncSession{Proto: x.Proto, Inside: x.Inside, Outside: x.Outside, Remote: x.Remote, VRF: x.VRF,
+			Established: x.Established}
+	}
+	i, r, f, err := g.NATSyncImport(ctx, batch)
+	return hasync.ImportResult{Imported: i, Refreshed: r, Refused: f}, err
 }
 
 // haHeartbeat is the HA state reported to Central (nil standalone).

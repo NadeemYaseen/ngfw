@@ -168,6 +168,25 @@ function StatusCard({ status, error }: { status?: HAStatus; error: unknown }) {
                   <dd>{sessions.error}</dd>
                 </>
               )}
+              {sessions.nat && (
+                <>
+                  <dt>{t('ha.natSessions')}</dt>
+                  <dd>
+                    {sessions.nat.error ? (
+                      <Badge tone="warning">{t('ha.natNotSynced')}</Badge>
+                    ) : null}{' '}
+                    {status.state === 'active'
+                      ? t('ha.natActive', { n: sessions.nat.known })
+                      : t('ha.natStandby', { n: sessions.nat.imported, r: sessions.nat.refused })}
+                  </dd>
+                  {sessions.nat.error && (
+                    <>
+                      <dt>{t('ha.syncProblem')}</dt>
+                      <dd>{sessions.nat.error}</dd>
+                    </>
+                  )}
+                </>
+              )}
             </dl>
           )}
           {status.role === 'secondary' && <Alert tone="info">{t('ha.secondaryNote')}</Alert>}

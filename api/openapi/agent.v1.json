@@ -13018,6 +13018,33 @@
           "type"
         ]
       },
+      "NATSyncStatus": {
+        "properties": {
+          "known": {
+            "type": "integer"
+          },
+          "sent": {
+            "type": "integer"
+          },
+          "received": {
+            "type": "integer"
+          },
+          "imported": {
+            "type": "integer"
+          },
+          "refreshed": {
+            "type": "integer"
+          },
+          "refused": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "NATTranslate": {
         "properties": {
           "address": {
@@ -15880,6 +15907,9 @@
           },
           "error": {
             "type": "string"
+          },
+          "nat": {
+            "$ref": "#/components/schemas/NATSyncStatus"
           }
         },
         "additionalProperties": false,

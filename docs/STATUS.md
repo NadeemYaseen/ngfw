@@ -23,6 +23,46 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: NAT session sync between HA nodes (AGT-11, ADR-0146, VPP patch 0013)
+
+- **Why:** nat44-ed keeps no HA state, so after a failover every masqueraded or port-forwarded
+  connection broke on the new active node, even with gfw v2's connections synced (ADR-0141).
+- **VPP patch 0013** (`0013-nat44-ed-ha-session-export-import`, nat44_ed API 5.6.0):
+  - `nat44_ed_ha_session_dump` lists the live TCP and UDP sessions of every worker in one dump;
+  - `nat44_ed_ha_session_add` imports up to 1000 sessions per message (one barrier per batch).
+    Each session is rebuilt as the in2out slow path would make it, on the worker that owns
+    its outside port. Static mappings, port forwards (found by their outside endpoint) and
+    hairpinning come from the node's own configuration. Re-imports refresh, and clashes are
+    refused.
+  - Built out of tree against the CI's vpp-dev (`natbuild` in the scratchpad, sources v26.10
+    plus 0001, 0004 and 0013) and loaded with `GC_VPP_PLUGIN_OVERRIDES`. Bindings regenerated:
+    additions only.
+- **Agent:**
+  - `vpprender.NATSyncSessions` and `NATSyncImport` (`ErrNoNATSync` without the patch);
+  - hasync carries a `nat` list beside the connections, with the same deltas, full syncs and
+    batches (20,000 entries of both kinds), and its own status;
+  - a peer or data plane without the patch shows the reason;
+  - HA page: "NAT session sync".
+- **Tests:**
+  - `TestNATSessionSync` and `TestSessionMessages` (unit);
+  - `TestLiveNATSync`: a held masqueraded connection and a held port-forwarded one survive
+    their NAT session's removal plus import, and the control breaks. 4 of 4 runs passed with
+    2 workers; also passed in the main-thread suite.
+  - `TestLiveNATSeveral` now checks the session limit per thread. It assumed a single thread
+    and failed with workers.
+- **Dev tool:** `vpp-dev.sh` with `GC_VPP_WORKERS` sets the stats segment to 256M, as the
+  product does. With the default, SFDP's tenant counters ran VPP out of memory (abort in
+  `sfdp_tenant_add_del`) as soon as gfw v2 zones were set.
+- **Docs:**
+  - ADR-0146, plus an addendum to ADR-0141;
+  - admin guide 6.5: connections and their NAT sessions are carried over with engine v2 (the
+    old text said no connections were);
+  - release notes; patches README; tasks and remaining work.
+- **Next:**
+  - the dataplane CI build with patch 0013, then the live suite on its packages;
+  - the AGT-11 lab failover with two appliances;
+  - PERF-06 and the other hardware items.
+
 ## 2026-12-25: FW-09 and FW-05 done (ADR-0145)
 
 - **FW-09, per-session logging from gfw v2's verdicts:**
