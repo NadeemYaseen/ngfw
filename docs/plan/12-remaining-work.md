@@ -9,12 +9,12 @@ done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; t
 lab test is left). IDS-10 doing (ADR-0126; built, appliance run left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
 2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Then DPI-08 done
 (ADR-0128) and DPI-11 added. 2026-12-25: QA-05 done (chaos suite, 9 defects fixed); FW-08
-doing (ADR-0130, gfw v2 in shadow mode). Regenerate it
+doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left). Regenerate it
 rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **164 tasks: 73 done, 63 doing, 27 todo, 1 blocked** (LAB-01). Each task
+The task table has **164 tasks: 75 done, 63 doing, 25 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -24,12 +24,12 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Step 0 (0.0.3) | 4 | 1 | 3 | 0 | 0 | 3 |
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 34 | 17 | 6 | 0 | 23 |
-| M2 / 0.5 | 48 | 17 | 29 | 2 | 0 | 31 |
+| M2 / 0.5 | 48 | 18 | 28 | 2 | 0 | 30 |
 | **M3 / 0.9 beta (current)** | 25 | 12 | 11 | 2 | 0 | **13** |
-| M4 / 1.0 GA | 15 | 0 | 3 | 12 | 0 | 15 |
+| M4 / 1.0 GA | 15 | 1 | 4 | 10 | 0 | 14 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **164** | **73** | **63** | **27** | **1** | **91** |
+| **Total** | **164** | **75** | **63** | **25** | **1** | **89** |
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
@@ -61,7 +61,7 @@ has not started.
 | IDS-10 | Optional Zeek sensor | doing | M | The sandboxed unit and the bundled package on an appliance; throughput (lab) |
 | CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest (phase 3; not named in the plan) |
 
-### M4 / 1.0 GA (15 left)
+### M4 / 1.0 GA (14 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -77,8 +77,7 @@ has not started.
 | PERF-06 | GA targets validation, datasheet numbers | todo | L | All; hardware |
 | SEC-06 | External penetration test and remediation | todo | M | All; external party |
 | OS-10 | UEFI Secure Boot and TPM2-sealed `/data` | todo | L | All |
-| DOC-04 | Entitlement and licensing system | todo | M | All |
-| DOC-05 | Support processes | todo | S | All |
+| DOC-04 | Entitlement and licensing system | doing | M | The production licence key (OPEN-Q24) |
 
 ### Phase 5+ and recurring (3 left)
 
@@ -132,7 +131,7 @@ has not started.
 | SEC-08 | Hardening of network-facing services | doing | M | Agent privilege (OS-06 A/B), Suricata profile |
 | DOC-01 | Docs site | doing | M | Static versioned site, rendered API reference, HCL (OS-07) |
 
-### Carried over: M2 / 0.5 (31 left)
+### Carried over: M2 / 0.5 (30 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -242,7 +241,7 @@ This is a rough estimate, not a commitment.
 | M3 | 4 | 6.25 | ~10 |
 | M4 | 39 | 3 | ~42 |
 | Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **72** | **40.75** | **~113** |
+| **Total** | **69** | **40.75** | **~110** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;
