@@ -50,11 +50,11 @@ func newFake(t *testing.T) (*fakeServer, net.Conn) {
 	return f, b
 }
 
+// send writes one notification in one write, as OpenVPN does: written line by line, the
+// status answer the server goroutine writes could land inside it.
 func (f *fakeServer) send(lines ...string) {
-	for _, l := range lines {
-		if _, err := f.conn.Write([]byte(l + "\r\n")); err != nil {
-			f.t.Fatal(err)
-		}
+	if _, err := f.conn.Write([]byte(strings.Join(lines, "\r\n") + "\r\n")); err != nil {
+		f.t.Fatal(err)
 	}
 }
 
