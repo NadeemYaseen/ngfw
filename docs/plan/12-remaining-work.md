@@ -98,7 +98,7 @@ has not started.
 | --- | --- | --- | --- | --- |
 | DP-13 | PPPoE WAN client | doing | M | Lab run (VLAN uplink, reconnect after server restart); ISP DNS for the resolver; dial-on-demand |
 | IDS-05 | EVE consumer in the agent | doing | M | `fileinfo` table (schema v2); end-to-end check with Suricata 8 in the lab |
-| QA-04 | Upgrade and rollback matrix per release | doing | S | N-2 → N; upgrade from the site's hand-patched 0.0.2 on a VMware-like VM; then per release |
+| QA-04 | Upgrade and rollback matrix per release | doing | S | N-2 → N (0.0.1 → 0.0.3); then per release. The site's hand-patched 0.0.2 → master on a VMware-like VM passed 2026-12-25 |
 
 ### Carried over: Phase 0 (3 left)
 

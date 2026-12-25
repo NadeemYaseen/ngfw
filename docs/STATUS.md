@@ -39,9 +39,15 @@ Update at the end of every working session. Newest entry first.
   and reloads again; a refusal or a Suricata that does not return still restores. Re-run of
   QA-04 with bundle v0.0.2-271-g7ecd1e2 started on the lab host (log `/root/qa04-vmware.log`;
   the first run's log is `/root/qa04-vmware-run1.log`).
+- **QA-04 passed** on the VMware-like VM after two more fixes: the 0.0.2 installer's VPP start
+  could be refused by systemd's start limit, because the package's own start failed before the
+  hugepages (fixed 50a820e; the lab retries it as a site would, d8e009a). Run 4 with bundle
+  v0.0.2-271-g7ecd1e2: install, forced rollback, upgrade, upgrade from kept settings, reboot and
+  smoke all passed (ET Open 53,291 rules installed, iperf3 1.98 Gbit/s). Logs on the lab host:
+  `/root/qa04-vmware.log`, earlier runs `-run1` to `-run3`.
 - Noticed, not fixed: Suricata takes more than the unit's stop timeout to stop on the 4 GB VM
   (killed by SIGKILL after 15 s); harmless for the ruleset now, worth a look with OS-06.
-- Next: QA-04 re-run result; restore the lab appliance (fresh install of d686057's bundle
+- Next: restore the lab appliance (fresh install of d686057's bundle
   without `LAB_VMWARE`); push a799df8..7ecd1e2 and watch CI (patch 0013's dataplane build);
   AGT-11 lab failover; FW-11 at scale; OS-06 steps A and B; TEL-06 sessions card.
 
