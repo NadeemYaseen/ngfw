@@ -90,6 +90,9 @@ func TestLiveDPIEndRecord(t *testing.T) {
 		}
 	}
 
+	// Only flows from here on are this test's: other tests' flows to the same ports end on the
+	// idle timeout while this one runs, and their end records arrive here too.
+	began := time.Now().Add(-time.Second)
 	if !tcp("h1", "10.0.2.2", "5000") {
 		t.Fatal("allowed port unreachable")
 	}
@@ -122,7 +125,7 @@ func TestLiveDPIEndRecord(t *testing.T) {
 		decode()
 		clear(byPort)
 		for _, e := range ends {
-			if e.Src == netip.MustParseAddr("10.0.1.2") && e.Dst == netip.MustParseAddr("10.0.2.2") {
+			if e.Src == netip.MustParseAddr("10.0.1.2") && e.Dst == netip.MustParseAddr("10.0.2.2") && !e.FlowStart.Before(began) {
 				byPort[e.DstPort] = e
 			}
 		}
@@ -184,7 +187,7 @@ func TestLiveDPIEndRecord(t *testing.T) {
 	// Each flow ended once.
 	n := 0
 	for _, e := range ends {
-		if e.DstPort == 5000 && e.Src == fin.Src && e.SrcPort == fin.SrcPort {
+		if e.DstPort == 5000 && e.Src == fin.Src && e.SrcPort == fin.SrcPort && !e.FlowStart.Before(began) {
 			n++
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -80,19 +81,37 @@ func TestLiveCapture(t *testing.T) {
 	// Ports new to gdpi's flow table on every run (flows outlive a run by the idle timeout).
 	port := 20000 + int(time.Now().Unix()%20000)*2
 	alertPort, quietPort := strconv.Itoa(port), strconv.Itoa(port+1)
+	// The packets gdpi saw of the alerted flow, from its flow table: a probe can be lost before
+	// it reaches VPP (seen once on CI: 4 of 5), and the window must hold what gdpi saw.
+	flowRe := regexp.MustCompile(`10\.0\.1\.2:` + alertPort + ` -> 10\.0\.2\.2:5300 .*pkts (\d+)/`)
+	seen := func() int {
+		m := flowRe.FindStringSubmatch(sh("vppctl show gdpi flows verbose max 10000"))
+		if m == nil {
+			return 0
+		}
+		n, _ := strconv.Atoi(m[1])
+		return n
+	}
 	probe(alertPort, 5)
 	probe(quietPort, 4)
+	before := seen()
+	if before < 3 {
+		t.Fatalf("gdpi saw %d of the 5 probes", before)
+	} else if before != 5 {
+		t.Logf("gdpi saw %d of the 5 probes before the alert", before)
+	}
 	found, captured, window, session, err := vpp.CaptureFlow(ctx, 17, netip.MustParseAddr("10.0.1.2"), netip.MustParseAddr("10.0.2.2"), uint16(port), 5300)
-	if err != nil || !found || !captured || window != 5 || session == 0 {
-		t.Fatalf("capture flow: found %v captured %v window %d session %d err %v", found, captured, window, session, err)
+	if err != nil || !found || !captured || int(window) != before || session == 0 {
+		t.Fatalf("capture flow: found %v captured %v window %d (gdpi saw %d) session %d err %v", found, captured, window, before, session, err)
 	}
 	probe(alertPort, 3)
+	total := seen()
 	// The lan-out flow is tracked but has no profile.
 	if found, captured, _, _, err := vpp.CaptureFlow(ctx, 6, netip.MustParseAddr("10.0.2.2"), netip.MustParseAddr("10.0.1.2"), 5001, 0); err != nil || captured {
 		t.Fatalf("lan out: found %v captured %v %v", found, captured, err)
 	}
 	cs, err := vpp.CaptureStats(ctx)
-	if err != nil || !cs.Available || cs.Alerts != 1 || cs.WindowPackets != 5 || cs.Records < 6+5+3 || cs.Dropped != 0 {
+	if err != nil || !cs.Available || cs.Alerts != 1 || int(cs.WindowPackets) != before || cs.Records < uint64(6+total) || cs.Dropped != 0 {
 		t.Fatalf("stats %+v %v", cs, err)
 	}
 	t.Logf("gdpi capture: %+v", cs)
@@ -139,8 +158,8 @@ func TestLiveCapture(t *testing.T) {
 	if web == nil || web.Trigger != "policy" || web.Packets < 6 {
 		t.Fatalf("policy capture: %+v", web)
 	}
-	if alerted == nil || alerted.Trigger != "alert" || alerted.Packets != 8 || alerted.SessionID != session {
-		t.Fatalf("alert capture: %+v (session %d)", alerted, session)
+	if alerted == nil || alerted.Trigger != "alert" || alerted.Packets != uint64(total) || alerted.SessionID != session {
+		t.Fatalf("alert capture: %+v (session %d, gdpi saw %d packets)", alerted, session, total)
 	}
 	var pcap bytes.Buffer
 	n, err := store.WritePcap(&pcap, web.SessionID)
