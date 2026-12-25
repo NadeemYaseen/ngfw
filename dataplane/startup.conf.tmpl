@@ -27,4 +27,6 @@ plugins {
   plugin default { disable }
 {{range .Plugins}}  plugin {{.}} { enable }
 {{end}}}
+# SFDP's session table for gfw v2 (ADR-0130): 2^18 sessions, about 90 MB of the main heap.
+sfdp { sessions-log2 18 }
 logging { default-log-level notice default-syslog-log-level notice }

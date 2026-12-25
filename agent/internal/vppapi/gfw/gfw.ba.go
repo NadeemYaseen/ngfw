@@ -25,7 +25,7 @@ const _ = api.GoVppAPIPackageIsVersion2
 const (
 	APIFile    = "gfw"
 	APIVersion = "0.2.0"
-	VersionCrc = 0xc9d536c9
+	VersionCrc = 0x8b762a6d
 )
 
 // GfwDenyLogGet defines message 'gfw_deny_log_get'.
@@ -574,9 +574,14 @@ func (m *GfwV2Get) Unmarshal(b []byte) error {
 }
 
 // Mode, timeouts and counters summed over the workers.
+//   - sfdp_ready - SFDP's services (sfdp_services_plugin.so) are loaded: v2 can run
+//   - max_sessions - SFDP's session table size (startup.conf sfdp { sessions-log2 })
+//
 // GfwV2GetReply defines message 'gfw_v2_get_reply'.
 type GfwV2GetReply struct {
 	Retval         int32  `binapi:"i32,name=retval" json:"retval,omitempty"`
+	SfdpReady      bool   `binapi:"bool,name=sfdp_ready" json:"sfdp_ready,omitempty"`
+	MaxSessions    uint32 `binapi:"u32,name=max_sessions" json:"max_sessions,omitempty"`
 	Mode           uint8  `binapi:"u8,name=mode" json:"mode,omitempty"`
 	Established    uint32 `binapi:"u32,name=established" json:"established,omitempty"`
 	TCPEstablished uint32 `binapi:"u32,name=tcp_established" json:"tcp_established,omitempty"`
@@ -593,7 +598,7 @@ type GfwV2GetReply struct {
 
 func (m *GfwV2GetReply) Reset()               { *m = GfwV2GetReply{} }
 func (*GfwV2GetReply) GetMessageName() string { return "gfw_v2_get_reply" }
-func (*GfwV2GetReply) GetCrcString() string   { return "8f6815c6" }
+func (*GfwV2GetReply) GetCrcString() string   { return "72794385" }
 func (*GfwV2GetReply) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -603,6 +608,8 @@ func (m *GfwV2GetReply) Size() (size int) {
 		return 0
 	}
 	size += 4 // m.Retval
+	size += 1 // m.SfdpReady
+	size += 4 // m.MaxSessions
 	size += 1 // m.Mode
 	size += 4 // m.Established
 	size += 4 // m.TCPEstablished
@@ -623,6 +630,8 @@ func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
 	}
 	buf := codec.NewBuffer(b)
 	buf.EncodeInt32(m.Retval)
+	buf.EncodeBool(m.SfdpReady)
+	buf.EncodeUint32(m.MaxSessions)
 	buf.EncodeUint8(m.Mode)
 	buf.EncodeUint32(m.Established)
 	buf.EncodeUint32(m.TCPEstablished)
@@ -640,6 +649,8 @@ func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
 func (m *GfwV2GetReply) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
 	m.Retval = buf.DecodeInt32()
+	m.SfdpReady = buf.DecodeBool()
+	m.MaxSessions = buf.DecodeUint32()
 	m.Mode = buf.DecodeUint8()
 	m.Established = buf.DecodeUint32()
 	m.TCPEstablished = buf.DecodeUint32()
@@ -864,7 +875,7 @@ func (m *GfwV2PairDump) Unmarshal(b []byte) error {
 
 // A zone pair's policy: the ACL whose first match decides (~0: none) and the action
 //
-//	when nothing matches. dst_zone 63 is the appliance itself. is_add 0 removes it.
+//	when nothing matches. Zones are 0 .. 62. is_add 0 removes it.
 //
 // GfwV2PairSet defines message 'gfw_v2_pair_set'.
 type GfwV2PairSet struct {
@@ -1045,7 +1056,7 @@ func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwV2DeniedDetails)(nil), "gfw_v2_denied_details_f964ee18")
 	api.RegisterMessage((*GfwV2DeniedDump)(nil), "gfw_v2_denied_dump_51077d14")
 	api.RegisterMessage((*GfwV2Get)(nil), "gfw_v2_get_51077d14")
-	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_8f6815c6")
+	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_72794385")
 	api.RegisterMessage((*GfwV2InterfaceDetails)(nil), "gfw_v2_interface_details_3809b9c0")
 	api.RegisterMessage((*GfwV2InterfaceDump)(nil), "gfw_v2_interface_dump_51077d14")
 	api.RegisterMessage((*GfwV2InterfaceSet)(nil), "gfw_v2_interface_set_b9a7a571")

@@ -452,8 +452,9 @@ plugins="  plugin default { disable }
   plugin mss_clamp_plugin.so { enable }
   plugin lacp_plugin.so { enable }
   plugin pppoe_plugin.so { enable }"
-# gfw logs denied connections (ADR-0056).
+# gfw logs denied connections (ADR-0056); gfw v2 runs on SFDP's services (ADR-0130).
 [ "$gfw" = 1 ] && plugins="$plugins
+  plugin sfdp_services_plugin.so { enable }
   plugin gfw_plugin.so { enable }"
 [ "$gdpi" = 1 ] && plugins="$plugins
   plugin gdpi_plugin.so { enable }"
@@ -493,6 +494,9 @@ plugins {
 $plugins
 }
 linux-cp { default netns dataplane lcp-sync }
+# SFDP's session table for gfw v2 (ADR-0130): 2^18 sessions, about 90 MB of the main heap, taken
+# only once security.firewall_engine turns v2 on.
+sfdp { sessions-log2 18 }
 logging { default-log-level notice default-syslog-log-level notice }
 EOF
 # Machine-independent files, drop-ins and unit states, shared with the GencoreOS image (ADR-0062).

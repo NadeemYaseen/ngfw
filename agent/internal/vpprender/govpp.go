@@ -2955,6 +2955,9 @@ func (g *GoVPP) dumpGfwV2(ctx context.Context, st *State) error {
 	if err != nil {
 		return fmt.Errorf("gfw_v2_get: %w", err)
 	}
+	if !r.SfdpReady {
+		st.NoGfwV2 = true // gfw has v2, but sfdp_services_plugin.so is not loaded
+	}
 	st.GfwV2.Mode, st.GfwV2.Timeouts = r.Mode, [3]uint32{r.Established, r.TCPEstablished, r.Security}
 	zs, err := func() ([]*gfw.GfwV2InterfaceDetails, error) {
 		s, err := c.GfwV2InterfaceDump(ctx, &gfw.GfwV2InterfaceDump{})
@@ -3001,7 +3004,8 @@ func (g *GoVPP) dumpGfwV2(ctx context.Context, st *State) error {
 
 // GfwV2Stats is gfw v2's mode and counters (ADR-0130), summed over the workers.
 type GfwV2Stats struct {
-	Available                                 bool
+	Available                                 bool   // gfw has v2 and SFDP is loaded
+	MaxSessions                               uint32 // SFDP session table size
 	Mode                                      uint8
 	Judged, AllowRule, AllowDefault, DenyRule uint64
 	DenyDefault, ToSelf, NoDstZone, Rejudged  uint64
@@ -3027,7 +3031,7 @@ func (g *GoVPP) GfwV2Stats(ctx context.Context) (GfwV2Stats, error) {
 	if err != nil {
 		return GfwV2Stats{}, fmt.Errorf("gfw_v2_get: %w", err)
 	}
-	return GfwV2Stats{Available: true, Mode: r.Mode, Judged: r.Judged, AllowRule: r.AllowRule, AllowDefault: r.AllowDefault, DenyRule: r.DenyRule,
+	return GfwV2Stats{Available: r.SfdpReady, MaxSessions: r.MaxSessions, Mode: r.Mode, Judged: r.Judged, AllowRule: r.AllowRule, AllowDefault: r.AllowDefault, DenyRule: r.DenyRule,
 		DenyDefault: r.DenyDefault, ToSelf: r.ToSelf, NoDstZone: r.NoDstZone, Rejudged: r.Rejudged}, nil
 }
 

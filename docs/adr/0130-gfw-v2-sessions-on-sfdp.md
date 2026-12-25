@@ -173,3 +173,21 @@ Vendors replacing an engine run the new one beside the old and compare before th
 - Shadow mode costs a session lookup per packet. Its throughput cost is measured with PERF
   tasks on hardware (unverified until then).
 - SFDP's API is young. A VPP upgrade must pass the live tests before it ships.
+
+## Addendum 2026-12-25: SFDP sizing and appliances without SFDP
+
+- **Memory.** SFDP allocates its tables when gfw creates its first tenant. Measured on the dev
+  VPP:
+  - the default 2^19 sessions took about 180 MB of the main heap;
+  - 2^18 sessions took about 92 MB.
+  - The appliance's main heap is 1 GB, so the installer and the hwprofile template set
+    `sfdp { sessions-log2 18 }`: 262,144 sessions.
+  - gfw's own record adds 32 bytes per session.
+  - Larger tables, tied to RAM and heap size in the hardware profile, come with the FW-10
+    cut-over and PERF measurements.
+- **Appliances without SFDP.** The installer now loads `sfdp_services_plugin.so` next to gfw.
+  - An appliance installed earlier (the customer's 0.0.2) does not load it until its
+    startup.conf is generated again.
+  - `gfw_v2_get` reports `sfdp_ready`. When it is false, the agent treats v2 as absent:
+    v2-shadow is not applied, a warning is logged, and v1 enforces alone. A missing plugin
+    therefore never fails the reconcile.

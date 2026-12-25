@@ -138,6 +138,7 @@ clib_error_t *gfw_v2_set_mode (u8 mode);
 clib_error_t *gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone);
 clib_error_t *gfw_v2_pair_set (u8 src_zone, u8 dst_zone, u32 acl_index, u8 default_allow, u8 is_add);
 void gfw_v2_rematch (void);
+int gfw_v2_sfdp_available (void);
 void gfw_v2_counters (gfw_v2_counters_t *sum);
 format_function_t format_gfw_v2_verdict;
 format_function_t format_gfw_v2_zone;

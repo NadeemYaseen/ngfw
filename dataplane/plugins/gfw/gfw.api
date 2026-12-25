@@ -116,11 +116,15 @@ define gfw_v2_get
   u32 context;
 };
 
-/** \brief Mode, timeouts and counters summed over the workers. */
+/** \brief Mode, timeouts and counters summed over the workers.
+    @param sfdp_ready - SFDP's services (sfdp_services_plugin.so) are loaded: v2 can run
+    @param max_sessions - SFDP's session table size (startup.conf sfdp { sessions-log2 }) */
 define gfw_v2_get_reply
 {
   u32 context;
   i32 retval;
+  bool sfdp_ready;
+  u32 max_sessions;
   u8 mode;
   u32 established;
   u32 tcp_established;

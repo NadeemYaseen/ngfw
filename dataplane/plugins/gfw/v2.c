@@ -503,6 +503,17 @@ gfw_v2_sfdp_ready (gfw_v2_main_t *vm2)
   return 0;
 }
 
+/* SFDP's services are there (their plugin is loaded): v2 can build its chains. */
+int
+gfw_v2_sfdp_available (void)
+{
+  clib_error_t *e = gfw_v2_sfdp_ready (&gfw_v2_main);
+  if (!e)
+    return 1;
+  clib_error_free (e);
+  return 0;
+}
+
 static_always_inline u32
 gfw_v2_tenant_id (u8 zone, u8 is_ip6)
 {

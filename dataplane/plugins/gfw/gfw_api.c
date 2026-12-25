@@ -11,6 +11,7 @@
 
 #include <gfw/gfw.h>
 #include <gfw/v2.h>
+#include <vnet/sfdp/sfdp.h>
 #include <vnet/ip/ip_types_api.h>
 #include <vnet/ip/ip_format_fns.h>
 #include <gfw/gfw.api_enum.h>
@@ -136,6 +137,8 @@ vl_api_gfw_v2_set_t_handler (vl_api_gfw_v2_set_t *mp)
 static void
 gfw_v2_get_fill (vl_api_gfw_v2_get_reply_t *rmp, gfw_v2_main_t *vm2, gfw_v2_counters_t *c)
 {
+  rmp->sfdp_ready = gfw_v2_sfdp_available ();
+  rmp->max_sessions = htonl (sfdp_num_sessions ());
   rmp->mode = vm2->mode;
   rmp->established = htonl (vm2->timeouts[0]);
   rmp->tcp_established = htonl (vm2->timeouts[1]);
