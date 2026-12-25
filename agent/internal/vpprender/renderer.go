@@ -324,6 +324,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 	// Other writers change VPP asynchronously: linux-nl replays the host links when the first
 	// linux-cp pair opens its netlink socket and can overwrite an MTU just set. So read back after
 	// applying and repeat until VPP matches (ADR-0026 §5).
+	var withdrawn []hostroute.Route // kernel routes taken out in this reconcile (settleKernelRoutes)
 	for pass := range len(settleDelays) + 1 {
 		cur, err := dp.Dump(ctx)
 		if err != nil {
@@ -392,6 +393,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			r.wanHost, r.wanHostRules = wr, wrules
 			r.syncTunnels(tunnels(want))
 			r.syncHostRoutes(append(HostRoutes(cur), wr...), wrules)
+			if left, err := settleKernelRoutes(ctx, dp, withdrawn); len(left) > 0 || err != nil {
+				r.log.Warn("linux-cp still holds withdrawn kernel routes in VPP", "routes", left, "error", err)
+			}
 			infos := wanInfos(want, len(want.WAN.Links) > 0)
 			r.wan.Store(&infos)
 			r.v6watch = v6Watched(want)
@@ -406,7 +410,10 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			wr, wrules := wanHostRoutes(want)
 			wr = slices.DeleteFunc(slices.Clone(r.wanHost), func(x hostroute.Route) bool { return !slices.Contains(wr, x) })
 			wrules = slices.DeleteFunc(slices.Clone(r.wanHostRules), func(x hostroute.Rule) bool { return !slices.Contains(wrules, x) })
-			r.syncHostRoutes(append(keptHostRoutes(cur, want), wr...), wrules)
+			kept := keptHostRoutes(cur, want)
+			r.syncHostRoutes(append(kept, wr...), wrules)
+			withdrawn = slices.DeleteFunc(HostRoutes(cur), func(x hostroute.Route) bool { return slices.Contains(kept, x) })
+			withdrawn = append(withdrawn, slices.DeleteFunc(slices.Clone(r.wanHost), func(x hostroute.Route) bool { return slices.Contains(wr, x) })...)
 		}
 		if pass == len(settleDelays) {
 			detail := ""

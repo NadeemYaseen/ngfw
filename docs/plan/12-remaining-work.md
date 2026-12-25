@@ -75,7 +75,7 @@ has not started.
 | FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | doing | L | Per-session logging from v2's verdicts (with FW-10) |
 | FW-10 | Cut-over to gfw v2 | done | M | lab sign-off 2026-12-25: 28 traffic cases and 18 feature checks under v2; handoff and table sizing go to PERF-06 |
 | FW-05 | Session visibility | doing | M | Non-NAT live connections and per-connection deny logs (FW-08); hit history in ClickHouse |
-| FW-11 | CGNAT port blocks per subscriber | doing | L | det44 built (ADR-0140); patch 0010 CI build, lab run with 10,000 subscribers |
+| FW-11 | CGNAT port blocks per subscriber | doing | L | det44 built (ADR-0140), patch 0010 built on CI; the session limit erodes when re-applied (to fix); lab run with 10,000 subscribers |
 | AGT-11 | Session sync for gfw v2 | doing | L | built (ADR-0141); lab failover with two appliances, NAT'd connections (needs a VPP patch) |
 | IDS-09 | Zero-copy Suricata capture module | todo | XL | All; only if PERF-04 misses its target |
 | CAP-05 | Capture at 10 Gbit/s sustained | todo | M | All; hardware |

@@ -377,7 +377,10 @@ func TestLivePPPoEServer(t *testing.T) {
 		t.Fatalf("VPP drifted in notice mode: %v\n%s", err, plan(ops))
 	}
 	if pingFrom("h1", "10.0.2.2") || tcp("h1", "10.0.2.2", "5001") {
-		t.Error("a subscriber in notice mode reached the internet")
+		// What enforces notice mode (ADR-0093 §4): the session's ACLs, and one ping's path.
+		dump, _ := sh("vppctl show acl-plugin interface; vppctl show acl-plugin acl | grep -E 'acl-index|applied'; " +
+			"vppctl clear trace; vppctl trace add af-packet-input 4; ip netns exec h1 ping -c1 -W1 10.0.2.2 >/dev/null; vppctl show trace max 2")
+		t.Errorf("a subscriber in notice mode reached the internet\n%s", dump)
 	}
 	// Any name resolves to the notice address, whose page says why (h1's resolver: the notice address).
 	must("mkdir -p /etc/netns/h1 && echo 'nameserver 100.64.255.2' > /etc/netns/h1/resolv.conf")

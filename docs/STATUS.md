@@ -58,8 +58,20 @@ Update at the end of every working session. Newest entry first.
     pass. TestLiveCGNAT and TestLivePPPoEServer fail because those patches are missing.
     TestLiveDPIEndRecord failed once in the full run; it then passed four times, alone and
     after the certificate test.
+- **Live run on 477fdc0, from its log:** four tests failed. On the dataplane CI packages:
+  - TestLiveDPIEndRecord took another test's flow to port 5002 for its own; TestLiveCapture
+    expected all 5 probes to arrive (fixed in the tests);
+  - TestLiveCGNAT: the PPPoE server test left 100.64.0.0/24 as a drop in VPP. linux-cp keeps
+    a special drop path of every attached kernel route it copied in once the route is
+    withdrawn; the agent now removes that leftover (ADR-0143). It also happens in production
+    when a pool or a WAN link is removed;
+  - TestLivePPPoEServer: a subscriber in notice mode reached the internet in 3 local runs and
+    on CI, then passed 10 times. The notice ACLs were bound correctly. Cause not found; the
+    test now dumps the ACLs and a packet trace when it fails;
+  - found on the way: the CGNAT per-subscriber session limit erodes when the test reruns on the
+    same VPP (FW-11, open).
 - **Next:**
-  - the failing test in the live run on 477fdc0 (its log, from the user);
+  - fix the CGNAT session-limit counting (FW-11);
   - the user fetches the dataplane run's packages so that FW-11 (TestLiveCGNAT) runs on them;
   - the product image rebuild for ClickHouse 26.8;
   - AGT-11 lab failover, PERF-06, DP-13.
