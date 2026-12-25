@@ -14,6 +14,36 @@ function csrf(): string | null {
   return null
 }
 
+/** The header naming the tenant a provider principal works in (ADR-0136). */
+export const TENANT_HEADER = 'X-Gencore-Tenant'
+const TENANT_KEY = 'gc_tenant'
+
+function readTenant(): string | null {
+  try {
+    return sessionStorage.getItem(TENANT_KEY)
+  } catch {
+    return null
+  }
+}
+
+let selectedTenant: string | null = readTenant()
+
+/** The tenant a provider principal chose (null: the default tenant). */
+export function currentTenant(): string | null {
+  return selectedTenant
+}
+
+/** Chooses the tenant later calls run in (null: the default tenant); kept for the browser tab. */
+export function selectTenant(id: string | null): void {
+  selectedTenant = id
+  try {
+    if (id) sessionStorage.setItem(TENANT_KEY, id)
+    else sessionStorage.removeItem(TENANT_KEY)
+  } catch {
+    // Storage unavailable: the choice lasts until the page reloads.
+  }
+}
+
 export interface CallOptions {
   method?: string
   body?: unknown
@@ -25,6 +55,7 @@ export interface CallOptions {
 export async function call<T>(path: string, opts: CallOptions = {}): Promise<T> {
   const method = (opts.method ?? 'GET').toUpperCase()
   const headers: Record<string, string> = { Accept: 'application/json' }
+  if (selectedTenant) headers[TENANT_HEADER] = selectedTenant
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && method !== 'HEAD') {
     const token = csrf()
@@ -75,7 +106,41 @@ export interface Me {
   totp_enabled?: boolean
   security_keys?: number
   restricted: boolean
+  /** A principal of the provider operating Central (not bound to one tenant). */
+  provider?: boolean
+  /** The tenant a tenant principal belongs to; null for provider principals. */
+  tenant_id?: string | null
+  /** The tenant this session works in now. */
+  tenant?: string
+  /** The tenants the caller may work in. */
+  tenants?: TenantRef[]
 }
+
+export interface TenantRef {
+  id: string
+  name: string
+  default: boolean
+  disabled: boolean
+}
+
+/** A customer of the provider operating Central (ADR-0136). */
+export interface Tenant extends TenantRef {
+  description: string
+  created_by: string
+  created_at: string
+  updated_at: string
+  devices: number
+  users: number
+}
+
+export interface TenantInput {
+  name: string
+  description?: string
+  disabled?: boolean
+}
+
+/** User and token routes: the current tenant's, or the provider's own accounts. */
+const accounts = (provider: boolean) => (provider ? '/api/v1/provider' : '/api/v1')
 
 /** A registered WebAuthn security key (ADR-0024). */
 export interface SecurityKey {
@@ -368,6 +433,8 @@ export interface User {
   locked_until: string | null
   last_login: string | null
   bindings: Binding[]
+  /** The tenant of a tenant user; null for the provider's own users. */
+  tenant_id?: string | null
 }
 
 export interface AuditEntry {
@@ -410,11 +477,42 @@ export interface Compliance {
   saml_cert_expiring: boolean
 }
 
-/** URL of a filtered audit export (downloaded by the browser with the session cookie). */
-export function auditExportUrl(format: 'csv' | 'ndjson', filter: AuditQuery): string {
+/** URL of a filtered audit export: the current tenant's chain, or the provider's own. */
+export function auditExportUrl(
+  format: 'csv' | 'ndjson',
+  filter: AuditQuery,
+  provider = false,
+): string {
   const qs = new URLSearchParams({ format })
   for (const [k, v] of Object.entries(filter)) if (v) qs.set(k, v)
-  return `/api/v1/audit/export?${qs}`
+  return `${accounts(provider)}/audit/export?${qs}`
+}
+
+/**
+ * Downloads an audit export. It is fetched rather than linked so the request carries the
+ * tenant header of a provider principal working in another tenant.
+ */
+export async function downloadAuditExport(
+  format: 'csv' | 'ndjson',
+  filter: AuditQuery,
+  provider = false,
+): Promise<void> {
+  const headers: Record<string, string> = {}
+  if (selectedTenant) headers[TENANT_HEADER] = selectedTenant
+  const res = await fetch(auditExportUrl(format, filter, provider), {
+    headers,
+    credentials: 'same-origin',
+  })
+  if (!res.ok) {
+    const data: unknown = await res.json().catch(() => undefined)
+    throw new ApiError(res.status, data as ApiProblem | undefined, res.statusText)
+  }
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `audit.${format === 'csv' ? 'csv' : 'ndjson'}`
+  a.click()
+  URL.revokeObjectURL(url)
 }
 
 export interface Firing {
@@ -818,7 +916,13 @@ export const api = {
       body: { message },
     }),
 
-  users: () => call<User[]>('/api/v1/users'),
+  tenants: () => call<Tenant[]>('/api/v1/tenants'),
+  createTenant: (body: TenantInput) => call<Tenant>('/api/v1/tenants', { method: 'POST', body }),
+  updateTenant: (id: string, body: TenantInput) =>
+    call<Tenant>(`/api/v1/tenants/${id}`, { method: 'PUT', body }),
+  deleteTenant: (id: string) => call<void>(`/api/v1/tenants/${id}`, { method: 'DELETE' }),
+
+  users: (provider = false) => call<User[]>(`${accounts(provider)}/users`),
   oidcProviders: () => call<OIDCProvider[]>('/api/v1/oidc-providers'),
   saveOIDCProvider: (id: string | null, body: OIDCProviderInput) =>
     id
@@ -844,21 +948,28 @@ export const api = {
       : call<SAMLProvider>('/api/v1/saml-providers', { method: 'POST', body }),
   deleteSAMLProvider: (id: string) =>
     call<void>(`/api/v1/saml-providers/${id}`, { method: 'DELETE' }),
-  createUser: (body: {
-    username: string
-    display_name: string
-    password: string
-    bindings: Binding[]
-  }) => call<User>('/api/v1/users', { method: 'POST', body }),
-  setUserDisabled: (id: string, disabled: boolean) =>
-    call<User>(`/api/v1/users/${id}`, { method: 'PATCH', body: { disabled } }),
-  setBindings: (id: string, bindings: Binding[]) =>
-    call<User>(`/api/v1/users/${id}/bindings`, { method: 'PUT', body: bindings }),
-  resetMfa: (id: string) => call<void>(`/api/v1/users/${id}/mfa`, { method: 'DELETE' }),
-  deleteUser: (id: string) => call<void>(`/api/v1/users/${id}`, { method: 'DELETE' }),
+  createUser: (
+    body: {
+      username: string
+      display_name: string
+      password: string
+      bindings: Binding[]
+    },
+    provider = false,
+  ) => call<User>(`${accounts(provider)}/users`, { method: 'POST', body }),
+  setUserDisabled: (id: string, disabled: boolean, provider = false) =>
+    call<User>(`${accounts(provider)}/users/${id}`, { method: 'PATCH', body: { disabled } }),
+  setBindings: (id: string, bindings: Binding[], provider = false) =>
+    call<User>(`${accounts(provider)}/users/${id}/bindings`, { method: 'PUT', body: bindings }),
+  resetMfa: (id: string, provider = false) =>
+    call<void>(`${accounts(provider)}/users/${id}/mfa`, { method: 'DELETE' }),
+  deleteUser: (id: string, provider = false) =>
+    call<void>(`${accounts(provider)}/users/${id}`, { method: 'DELETE' }),
 
-  audit: (before?: number, filter: AuditQuery = {}) =>
-    call<{ entries: AuditEntry[] }>('/api/v1/audit', { query: { before, limit: 100, ...filter } }),
+  audit: (before?: number, filter: AuditQuery = {}, provider = false) =>
+    call<{ entries: AuditEntry[] }>(`${accounts(provider)}/audit`, {
+      query: { before, limit: 100, ...filter },
+    }),
   compliance: () => call<Compliance>('/api/v1/compliance'),
   activeAlerts: () => call<Firing[]>('/api/v1/alerts'),
   alertEvents: () => call<AlertEvent[]>('/api/v1/alerts/events', { query: { limit: 200 } }),
@@ -917,8 +1028,8 @@ export const api = {
     call<Rollout>('/api/v1/rollouts', { method: 'POST', body }),
   transitionRollout: (id: string, action: 'pause' | 'resume' | 'cancel') =>
     call<Rollout>(`/api/v1/rollouts/${id}/${action}`, { method: 'POST' }),
-  verifyAudit: () =>
-    call<{ entries: number; valid: boolean; error?: string }>('/api/v1/audit/verify'),
+  verifyAudit: (provider = false) =>
+    call<{ entries: number; valid: boolean; error?: string }>(`${accounts(provider)}/audit/verify`),
 }
 
 /** Parses JSON typed by an operator; returns an error message instead of throwing. */

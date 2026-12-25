@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
-import { api, UNAUTHORIZED_EVENT } from './api'
+import { api, currentTenant, selectTenant, UNAUTHORIZED_EVENT } from './api'
 import type { Me } from './api'
 import { getAssertion } from './webauthn'
 
@@ -21,6 +21,8 @@ interface AuthState {
   loginWithPasskey: () => Promise<void>
   logout: () => Promise<void>
   refresh: () => Promise<void>
+  /** Switches a provider principal to another tenant (null: the default tenant). */
+  switchTenant: (id: string | null) => Promise<void>
 }
 
 const Ctx = createContext<AuthState | null>(null)
@@ -33,7 +35,15 @@ export function CentralAuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const m = await api.me()
+      let m: Me
+      try {
+        m = await api.me()
+      } catch (e) {
+        // A remembered tenant that is gone or not ours: fall back to the default tenant.
+        if (!currentTenant() || !(e instanceof ApiError) || !e.code.startsWith('tenant.')) throw e
+        selectTenant(null)
+        m = await api.me()
+      }
       setMe(m)
       setStatus('authenticated')
     } catch {
@@ -98,15 +108,26 @@ export function CentralAuthProvider({ children }: { children: ReactNode }) {
     } finally {
       // A SAML session also ends at the identity provider, which returns to the login page.
       if (next && /^https:\/\//.test(next)) window.location.assign(next)
+      selectTenant(null)
       setMe(null)
       setStatus('anonymous')
       qc.clear()
     }
   }, [qc])
 
+  const switchTenant = useCallback(
+    async (id: string | null) => {
+      selectTenant(id)
+      // Every cached answer belongs to the tenant it was fetched in.
+      qc.clear()
+      await refresh()
+    },
+    [qc, refresh],
+  )
+
   const value = useMemo(
-    () => ({ status, me, login, loginWithKey, loginWithPasskey, logout, refresh }),
-    [status, me, login, loginWithKey, loginWithPasskey, logout, refresh],
+    () => ({ status, me, login, loginWithKey, loginWithPasskey, logout, refresh, switchTenant }),
+    [status, me, login, loginWithKey, loginWithPasskey, logout, refresh, switchTenant],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
