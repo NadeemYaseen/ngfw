@@ -155,7 +155,8 @@ type Op struct {
 	// DenyLog is the content of OpSetDenyLog on AppKey (ADR-0056); OpDenyLogOn uses On.
 	DenyLog DenyLogPoint
 	// GfwV2 carries the mode and timeouts of OpSetGfwV2; V2Zone the zone of OpSetV2Zone on
-	// Interface; V2Key and V2Pair the pair of OpSetV2Pair/OpDelV2Pair (ADR-0130).
+	// Interface (On: judged after NAT, ADR-0139); V2Key and V2Pair the pair of
+	// OpSetV2Pair/OpDelV2Pair (ADR-0130).
 	GfwV2  GfwV2
 	V2Zone uint8
 	V2Key  GfwV2PairKey
@@ -401,7 +402,7 @@ func (o Op) String() string {
 	case OpSetGfwV2:
 		return fmt.Sprintf("%s mode %d timeouts %v alg-off %d", o.Kind, o.GfwV2.Mode, o.GfwV2.Timeouts, o.GfwV2.ALGOff)
 	case OpSetV2Zone:
-		return fmt.Sprintf("%s %s %d", o.Kind, o.Interface.Name, o.V2Zone)
+		return fmt.Sprintf("%s %s %d after-nat %t", o.Kind, o.Interface.Name, o.V2Zone, o.On)
 	case OpSetV2Pair, OpDelV2Pair:
 		return fmt.Sprintf("%s %d>%d %q default-allow %t", o.Kind, o.V2Key.Src, o.V2Key.Dst, o.V2Pair.ACL, o.V2Pair.DefaultAllow)
 	case OpSetV2Flood:
@@ -1005,8 +1006,8 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpSetGfwV2, GfwV2: GfwV2{Mode: want.GfwV2.Mode, Timeouts: want.GfwV2.Timeouts, ALGOff: want.GfwV2.ALGOff}})
 		}
 		for _, n := range slices.Sorted(maps.Keys(want.GfwV2.Zones)) {
-			if z, ok := cur.GfwV2.Zones[n]; !ok || z != want.GfwV2.Zones[n] || recreate[n] {
-				add(Op{Kind: OpSetV2Zone, Interface: want.Interfaces[n], V2Zone: want.GfwV2.Zones[n]})
+			if z, ok := cur.GfwV2.Zones[n]; !ok || z != want.GfwV2.Zones[n] || cur.GfwV2.AfterNAT[n] != want.GfwV2.AfterNAT[n] || recreate[n] {
+				add(Op{Kind: OpSetV2Zone, Interface: want.Interfaces[n], V2Zone: want.GfwV2.Zones[n], On: want.GfwV2.AfterNAT[n]})
 			}
 		}
 		for _, k := range sortedPairKeys(want.GfwV2.Pairs) {

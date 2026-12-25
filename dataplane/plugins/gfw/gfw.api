@@ -5,7 +5,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.3.0";
+option version = "0.4.0";
 
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
@@ -120,7 +120,8 @@ define gfw_v2_get
 
 /** \brief Mode, timeouts and counters summed over the workers.
     @param sfdp_ready - SFDP's services (sfdp_services_plugin.so) are loaded: v2 can run
-    @param max_sessions - SFDP's session table size (startup.conf sfdp { sessions-log2 }) */
+    @param max_sessions - SFDP's session table size (startup.conf sfdp { sessions-log2 })
+    Verdict 6: deny, a TCP connection whose first packet was not a SYN (enforce, ADR-0139). */
 define gfw_v2_get_reply
 {
   u32 context;
@@ -147,15 +148,20 @@ define gfw_v2_get_reply
   u64 alg_expected;
   u64 alg_allowed;
   u64 alg_refused;
+  u64 deny_state;
+  u64 sp_judged;
+  u64 sp_denied;
 };
 
-/** \brief Bind an interface to a zone (0 .. 62); 255 unbinds it. */
+/** \brief Bind an interface to a zone (0 .. 62); 255 unbinds it. after_nat: IPv4 arriving on it
+    is judged after nat44-ed translates it (its NAT outside interfaces, ADR-0139). */
 autoreply define gfw_v2_interface_set
 {
   u32 client_index;
   u32 context;
   vl_api_interface_index_t sw_if_index;
   u8 zone;
+  bool after_nat;
 };
 
 define gfw_v2_interface_dump
@@ -169,6 +175,7 @@ define gfw_v2_interface_details
   u32 context;
   vl_api_interface_index_t sw_if_index;
   u8 zone;
+  bool after_nat;
 };
 
 /** \brief A zone pair's policy: the ACL whose first match decides (~0: none) and the action

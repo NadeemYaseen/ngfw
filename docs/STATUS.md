@@ -52,6 +52,15 @@ Update at the end of every working session. Newest entry first.
   - per-zone SYN, UDP and ICMP flood thresholds with random early drop;
   - concurrent sessions per source;
   - live-tested (a 300-SYN burst at a 40/s maximum let 29 through).
+- **FW-10 (ADR-0139):**
+  - engine `v2`: gfw v2 enforces alone; stage 1 is cut down to the DHCP relay guard;
+  - NAT outside interfaces are judged after nat44-ed;
+  - enforce-mode slow-path verdicts, and TCP that does not open with a SYN is denied;
+  - `make conformance-v2-enforce` passes every suite;
+  - open: perf parity and NAT-reply counters on the lab.
+- **Merged:** lab FW-08 shadow checks (installer schema split, port-forward judging), FW-03/ENG-02
+  (1:1 NAT, extra addresses, several SNAT rules, session limit, DHCP relay), CEN-09 stage 1
+  (tenant data model, RLS).
 - **FW-09 (ADR-0138):**
   - FTP and TFTP ALGs on expectations in gfw v2, with bounce refusal;
   - `policy.defaults.disabled_algs`;

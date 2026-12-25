@@ -189,6 +189,8 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
         no_zone: 0,
         rejudged: 0,
         unjudged: { icmp_errors: 2, fragments: 0, other: 5, table_full: 0 },
+        deny_state: 0,
+        stateless: { judged: 0, denied: 0 },
         flood: [
           {
             zone: 'wan',

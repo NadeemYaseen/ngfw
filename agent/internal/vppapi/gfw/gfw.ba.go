@@ -24,8 +24,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gfw"
-	APIVersion = "0.3.0"
-	VersionCrc = 0x1befe85b
+	APIVersion = "0.4.0"
+	VersionCrc = 0x9882ee6c
 )
 
 // GfwDenyLogGet defines message 'gfw_deny_log_get'.
@@ -859,6 +859,7 @@ func (m *GfwV2Get) Unmarshal(b []byte) error {
 // Mode, timeouts and counters summed over the workers.
 //   - sfdp_ready - SFDP's services (sfdp_services_plugin.so) are loaded: v2 can run
 //   - max_sessions - SFDP's session table size (startup.conf sfdp { sessions-log2 })
+//     Verdict 6: deny, a TCP connection whose first packet was not a SYN (enforce, ADR-0139).
 //
 // GfwV2GetReply defines message 'gfw_v2_get_reply'.
 type GfwV2GetReply struct {
@@ -885,11 +886,14 @@ type GfwV2GetReply struct {
 	AlgExpected       uint64 `binapi:"u64,name=alg_expected" json:"alg_expected,omitempty"`
 	AlgAllowed        uint64 `binapi:"u64,name=alg_allowed" json:"alg_allowed,omitempty"`
 	AlgRefused        uint64 `binapi:"u64,name=alg_refused" json:"alg_refused,omitempty"`
+	DenyState         uint64 `binapi:"u64,name=deny_state" json:"deny_state,omitempty"`
+	SpJudged          uint64 `binapi:"u64,name=sp_judged" json:"sp_judged,omitempty"`
+	SpDenied          uint64 `binapi:"u64,name=sp_denied" json:"sp_denied,omitempty"`
 }
 
 func (m *GfwV2GetReply) Reset()               { *m = GfwV2GetReply{} }
 func (*GfwV2GetReply) GetMessageName() string { return "gfw_v2_get_reply" }
-func (*GfwV2GetReply) GetCrcString() string   { return "953055dd" }
+func (*GfwV2GetReply) GetCrcString() string   { return "21183624" }
 func (*GfwV2GetReply) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -921,6 +925,9 @@ func (m *GfwV2GetReply) Size() (size int) {
 	size += 8 // m.AlgExpected
 	size += 8 // m.AlgAllowed
 	size += 8 // m.AlgRefused
+	size += 8 // m.DenyState
+	size += 8 // m.SpJudged
+	size += 8 // m.SpDenied
 	return size
 }
 func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
@@ -951,6 +958,9 @@ func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint64(m.AlgExpected)
 	buf.EncodeUint64(m.AlgAllowed)
 	buf.EncodeUint64(m.AlgRefused)
+	buf.EncodeUint64(m.DenyState)
+	buf.EncodeUint64(m.SpJudged)
+	buf.EncodeUint64(m.SpDenied)
 	return buf.Bytes(), nil
 }
 func (m *GfwV2GetReply) Unmarshal(b []byte) error {
@@ -978,6 +988,9 @@ func (m *GfwV2GetReply) Unmarshal(b []byte) error {
 	m.AlgExpected = buf.DecodeUint64()
 	m.AlgAllowed = buf.DecodeUint64()
 	m.AlgRefused = buf.DecodeUint64()
+	m.DenyState = buf.DecodeUint64()
+	m.SpJudged = buf.DecodeUint64()
+	m.SpDenied = buf.DecodeUint64()
 	return nil
 }
 
@@ -985,11 +998,12 @@ func (m *GfwV2GetReply) Unmarshal(b []byte) error {
 type GfwV2InterfaceDetails struct {
 	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
 	Zone      uint8                          `binapi:"u8,name=zone" json:"zone,omitempty"`
+	AfterNat  bool                           `binapi:"bool,name=after_nat" json:"after_nat,omitempty"`
 }
 
 func (m *GfwV2InterfaceDetails) Reset()               { *m = GfwV2InterfaceDetails{} }
 func (*GfwV2InterfaceDetails) GetMessageName() string { return "gfw_v2_interface_details" }
-func (*GfwV2InterfaceDetails) GetCrcString() string   { return "3809b9c0" }
+func (*GfwV2InterfaceDetails) GetCrcString() string   { return "8d79c5c5" }
 func (*GfwV2InterfaceDetails) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -1000,6 +1014,7 @@ func (m *GfwV2InterfaceDetails) Size() (size int) {
 	}
 	size += 4 // m.SwIfIndex
 	size += 1 // m.Zone
+	size += 1 // m.AfterNat
 	return size
 }
 func (m *GfwV2InterfaceDetails) Marshal(b []byte) ([]byte, error) {
@@ -1009,12 +1024,14 @@ func (m *GfwV2InterfaceDetails) Marshal(b []byte) ([]byte, error) {
 	buf := codec.NewBuffer(b)
 	buf.EncodeUint32(uint32(m.SwIfIndex))
 	buf.EncodeUint8(m.Zone)
+	buf.EncodeBool(m.AfterNat)
 	return buf.Bytes(), nil
 }
 func (m *GfwV2InterfaceDetails) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
 	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
 	m.Zone = buf.DecodeUint8()
+	m.AfterNat = buf.DecodeBool()
 	return nil
 }
 
@@ -1045,16 +1062,20 @@ func (m *GfwV2InterfaceDump) Unmarshal(b []byte) error {
 	return nil
 }
 
-// Bind an interface to a zone (0 .. 62); 255 unbinds it.
+// Bind an interface to a zone (0 .. 62); 255 unbinds it. after_nat: IPv4 arriving on it
+//
+//	is judged after nat44-ed translates it (its NAT outside interfaces, ADR-0139).
+//
 // GfwV2InterfaceSet defines message 'gfw_v2_interface_set'.
 type GfwV2InterfaceSet struct {
 	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
 	Zone      uint8                          `binapi:"u8,name=zone" json:"zone,omitempty"`
+	AfterNat  bool                           `binapi:"bool,name=after_nat" json:"after_nat,omitempty"`
 }
 
 func (m *GfwV2InterfaceSet) Reset()               { *m = GfwV2InterfaceSet{} }
 func (*GfwV2InterfaceSet) GetMessageName() string { return "gfw_v2_interface_set" }
-func (*GfwV2InterfaceSet) GetCrcString() string   { return "b9a7a571" }
+func (*GfwV2InterfaceSet) GetCrcString() string   { return "2a3ea745" }
 func (*GfwV2InterfaceSet) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -1065,6 +1086,7 @@ func (m *GfwV2InterfaceSet) Size() (size int) {
 	}
 	size += 4 // m.SwIfIndex
 	size += 1 // m.Zone
+	size += 1 // m.AfterNat
 	return size
 }
 func (m *GfwV2InterfaceSet) Marshal(b []byte) ([]byte, error) {
@@ -1074,12 +1096,14 @@ func (m *GfwV2InterfaceSet) Marshal(b []byte) ([]byte, error) {
 	buf := codec.NewBuffer(b)
 	buf.EncodeUint32(uint32(m.SwIfIndex))
 	buf.EncodeUint8(m.Zone)
+	buf.EncodeBool(m.AfterNat)
 	return buf.Bytes(), nil
 }
 func (m *GfwV2InterfaceSet) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
 	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
 	m.Zone = buf.DecodeUint8()
+	m.AfterNat = buf.DecodeBool()
 	return nil
 }
 
@@ -1526,10 +1550,10 @@ func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwV2FloodSet)(nil), "gfw_v2_flood_set_4a35d00f")
 	api.RegisterMessage((*GfwV2FloodSetReply)(nil), "gfw_v2_flood_set_reply_e8d4e804")
 	api.RegisterMessage((*GfwV2Get)(nil), "gfw_v2_get_51077d14")
-	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_953055dd")
-	api.RegisterMessage((*GfwV2InterfaceDetails)(nil), "gfw_v2_interface_details_3809b9c0")
+	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_21183624")
+	api.RegisterMessage((*GfwV2InterfaceDetails)(nil), "gfw_v2_interface_details_8d79c5c5")
 	api.RegisterMessage((*GfwV2InterfaceDump)(nil), "gfw_v2_interface_dump_51077d14")
-	api.RegisterMessage((*GfwV2InterfaceSet)(nil), "gfw_v2_interface_set_b9a7a571")
+	api.RegisterMessage((*GfwV2InterfaceSet)(nil), "gfw_v2_interface_set_2a3ea745")
 	api.RegisterMessage((*GfwV2InterfaceSetReply)(nil), "gfw_v2_interface_set_reply_e8d4e804")
 	api.RegisterMessage((*GfwV2PairDetails)(nil), "gfw_v2_pair_details_ed049470")
 	api.RegisterMessage((*GfwV2PairDump)(nil), "gfw_v2_pair_dump_51077d14")

@@ -10654,7 +10654,7 @@
           },
           "origin": {
             "type": "string",
-            "description": "The rule id, default / intra:\u003czone\u003e for the zone default, or alg for a data connection an ALG let through"
+            "description": "The rule id, default / intra:\u003czone\u003e for the zone default, alg for a data connection an ALG let through, or state for a TCP connection not opened by a SYN"
           },
           "rule_name": {
             "type": "string"
@@ -10683,6 +10683,18 @@
           "truncated": {
             "type": "boolean",
             "description": "More connections exist than limit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "GfwV2Stateless": {
+        "properties": {
+          "judged": {
+            "type": "integer"
+          },
+          "denied": {
+            "type": "integer"
           }
         },
         "additionalProperties": false,
@@ -10745,6 +10757,12 @@
           },
           "alg": {
             "$ref": "#/components/schemas/GfwV2ALG"
+          },
+          "deny_state": {
+            "type": "integer"
+          },
+          "stateless": {
+            "$ref": "#/components/schemas/GfwV2Stateless"
           },
           "denied": {
             "items": {
@@ -14957,9 +14975,10 @@
             "type": "string",
             "enum": [
               "v1",
-              "v2-shadow"
+              "v2-shadow",
+              "v2"
             ],
-            "description": "Session firewall engine: v1 (ACL plugin) or v2-shadow (v1 enforces; gfw v2 judges every connection by zone pair and records what it would deny)",
+            "description": "Session firewall engine: v1 (ACL plugin), v2-shadow (v1 enforces; gfw v2 judges every connection by zone pair and records what it would deny) or v2 (gfw v2 enforces alone)",
             "default": "v1"
           },
           "ips_profiles": {

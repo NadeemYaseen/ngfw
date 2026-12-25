@@ -604,10 +604,14 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if _, ok := st.Interfaces[op.Interface.Name]; !ok {
 			return fmt.Errorf("gfw v2 zone: interface %s missing", op.Interface.Name)
 		}
+		delete(st.GfwV2.AfterNAT, op.Interface.Name)
 		if op.V2Zone == GfwV2ZoneNone {
 			delete(st.GfwV2.Zones, op.Interface.Name)
 		} else {
 			st.GfwV2.Zones[op.Interface.Name] = op.V2Zone
+			if op.On {
+				st.GfwV2.AfterNAT[op.Interface.Name] = true
+			}
 		}
 	case OpSetV2Pair:
 		if st.NoGfwV2 {

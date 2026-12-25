@@ -976,6 +976,10 @@ export interface GfwV2Status {
   rejudged: number
   /** Packets left to the current firewall without a v2 verdict. */
   unjudged: { icmp_errors: number; fragments: number; other: number; table_full: number }
+  /** TCP connections refused for not starting with a SYN (ADR-0139). */
+  deny_state: number
+  /** Enforcing: packets without a session judged one by one, and of those denied. */
+  stateless: { judged: number; denied: number }
   /** The zones' flood protection (ADR-0134). */
   flood: ZoneFlood[]
   denied: GfwV2Connection[]

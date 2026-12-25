@@ -166,7 +166,7 @@ vl_api_gfw_v2_interface_set_t_handler (vl_api_gfw_v2_interface_set_t *mp)
   vl_api_gfw_v2_interface_set_reply_t *rmp;
   int rv = 0;
   VALIDATE_SW_IF_INDEX (mp);
-  clib_error_t *err = gfw_v2_interface_zone_set (ntohl (mp->sw_if_index), mp->zone);
+  clib_error_t *err = gfw_v2_interface_zone_set (ntohl (mp->sw_if_index), mp->zone, mp->after_nat);
   if (err)
     {
       rv = VNET_API_ERROR_INVALID_VALUE;
@@ -192,6 +192,7 @@ vl_api_gfw_v2_interface_dump_t_handler (vl_api_gfw_v2_interface_dump_t *mp)
       rmp->context = mp->context;
       rmp->sw_if_index = htonl (i);
       rmp->zone = vm2->zone_by_sw_if[i];
+      rmp->after_nat = i < vec_len (vm2->post_nat_by_sw_if) && vm2->post_nat_by_sw_if[i];
       vl_api_send_msg (reg, (u8 *) rmp);
     }
 }

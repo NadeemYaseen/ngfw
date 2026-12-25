@@ -2059,9 +2059,9 @@ func (v *validator) security() {
 		v.err(ptr("security", "capture_profiles"), "sec.capture_profiles", "%d capture profiles; at most %d", n, MaxCaptureProfiles)
 	}
 	switch v.c.Security.FirewallEngine {
-	case "", FirewallEngineV1, FirewallEngineV2Shadow:
+	case "", FirewallEngineV1, FirewallEngineV2Shadow, FirewallEngineV2:
 	default:
-		v.err(ptr("security", "firewall_engine"), "sec.firewall_engine", "firewall_engine %q: v1 or v2-shadow (enforcing v2 is the FW-10 cut-over)", v.c.Security.FirewallEngine)
+		v.err(ptr("security", "firewall_engine"), "sec.firewall_engine", "firewall_engine %q: v1, v2-shadow or v2", v.c.Security.FirewallEngine)
 	}
 	if d := v.c.Security.CaptureDiskPercent; d != 0 && (d < 1 || d > 80) {
 		v.err(ptr("security", "capture_disk_percent"), "sec.capture_disk_percent", "capture_disk_percent out of range 1..80")

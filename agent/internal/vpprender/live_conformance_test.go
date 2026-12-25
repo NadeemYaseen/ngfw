@@ -90,12 +90,13 @@ type conformanceCase struct {
 // when the behaviour changes it fails, so the entry is removed on purpose with the fix.
 var knownGaps = map[string]struct{ task, today string }{}
 
-// v2Judging, on the v2-shadow engine, checks that gfw v2 judged the connections of the cases
-// run between it and the returned check: shadow mode must see the traffic without changing
-// any verdict.
+// v2Judging, on the v2-shadow and v2 engines, checks that gfw v2 judged the connections of the
+// cases run between it and the returned check: shadow mode must see the traffic without
+// changing any verdict, and v2 alone must give stage 1's verdicts (FW-10, ADR-0139).
 func v2Judging(t *testing.T, ctx context.Context, vpp *GoVPP) func() {
 	t.Helper()
-	if conformanceEngine() != appconfig.FirewallEngineV2Shadow {
+	mode := map[string]uint8{appconfig.FirewallEngineV2Shadow: GfwV2Shadow, appconfig.FirewallEngineV2: GfwV2Enforce}[conformanceEngine()]
+	if mode == GfwV2Off {
 		return func() {}
 	}
 	before, err := vpp.GfwV2Stats(ctx)
@@ -108,12 +109,13 @@ func v2Judging(t *testing.T, ctx context.Context, vpp *GoVPP) func() {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if after.Mode != GfwV2Shadow || after.Judged <= before.Judged {
+		if after.Mode != mode || after.Judged <= before.Judged {
 			t.Errorf("gfw v2: mode %d, judged %d → %d: it did not see the traffic", after.Mode, before.Judged, after.Judged)
 		}
-		t.Logf("gfw v2 shadow: judged %d, would deny %d, unjudged ICMP errors %d, other %d",
-			after.Judged-before.Judged, after.DenyRule+after.DenyDefault-before.DenyRule-before.DenyDefault,
-			after.UnjudgedICMPError-before.UnjudgedICMPError, after.UnjudgedOther-before.UnjudgedOther)
+		t.Logf("gfw v2 mode %d: judged %d, (would) deny %d, out of state %d, ICMP errors %d, other %d, judged without a session %d (denied %d)",
+			mode, after.Judged-before.Judged, after.DenyRule+after.DenyDefault-before.DenyRule-before.DenyDefault,
+			after.DenyState-before.DenyState, after.UnjudgedICMPError-before.UnjudgedICMPError, after.UnjudgedOther-before.UnjudgedOther,
+			after.SPJudged-before.SPJudged, after.SPDenied-before.SPDenied)
 	}
 }
 

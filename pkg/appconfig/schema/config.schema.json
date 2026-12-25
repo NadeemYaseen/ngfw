@@ -3103,9 +3103,10 @@
           "type": "string",
           "enum": [
             "v1",
-            "v2-shadow"
+            "v2-shadow",
+            "v2"
           ],
-          "description": "Session firewall engine: v1 (ACL plugin) or v2-shadow (v1 enforces; gfw v2 judges every connection by zone pair and records what it would deny)",
+          "description": "Session firewall engine: v1 (ACL plugin), v2-shadow (v1 enforces; gfw v2 judges every connection by zone pair and records what it would deny) or v2 (gfw v2 enforces alone)",
           "default": "v1"
         },
         "ips_profiles": {

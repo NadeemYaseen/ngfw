@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **The session firewall v2 can enforce (FW-10, ADR-0139).** Engine "v2" on Policy ›
+  Defaults lets v2 decide alone; it passes the whole firewall conformance suite. Switch after
+  running shadow mode. On NAT outside interfaces v2 now judges after NAT, so NAT replies, port
+  forwards and 1:1 mappings are seen as the connections they belong to (shadow mode too).
+
 - **FTP and TFTP gateways in the session firewall v2 (FW-09, ADR-0138).** v2 reads FTP control
   connections and TFTP requests, and lets through the data connection they announce (active
   and passive FTP, a TFTP server's answer), even where the zone default would deny it. A PORT

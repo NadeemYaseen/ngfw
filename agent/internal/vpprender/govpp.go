@@ -998,7 +998,7 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		if err != nil {
 			return err
 		}
-		if _, err := gfw.NewServiceClient(g.conn).GfwV2InterfaceSet(ctx, &gfw.GfwV2InterfaceSet{SwIfIndex: sw, Zone: op.V2Zone}); err != nil {
+		if _, err := gfw.NewServiceClient(g.conn).GfwV2InterfaceSet(ctx, &gfw.GfwV2InterfaceSet{SwIfIndex: sw, Zone: op.V2Zone, AfterNat: op.On}); err != nil {
 			return fmt.Errorf("gfw v2 zone %s: %w", op.Interface.Name, err)
 		}
 		return nil
@@ -3038,6 +3038,9 @@ func (g *GoVPP) dumpGfwV2(ctx context.Context, st *State) error {
 	for _, z := range zs {
 		if n := g.Name(uint32(z.SwIfIndex)); n != "" {
 			st.GfwV2.Zones[n] = z.Zone
+			if z.AfterNat {
+				st.GfwV2.AfterNAT[n] = true
+			}
 		}
 	}
 	ps, err := func() ([]*gfw.GfwV2PairDetails, error) {
@@ -3125,6 +3128,9 @@ type GfwV2Stats struct {
 	// ALGs (ADR-0138): data connections announced, allowed as announced, and announcements
 	// refused (another address than the control connection's).
 	ALGExpected, ALGAllowed, ALGRefused uint64
+	// Enforcing (ADR-0139): TCP connections refused for not starting with a SYN, and packets
+	// without a session judged one by one, and of those denied.
+	DenyState, SPJudged, SPDenied uint64
 }
 
 // GfwV2Denied is a connection gfw v2 denied, or in shadow mode would have denied.
@@ -3191,7 +3197,8 @@ func (g *GoVPP) GfwV2Stats(ctx context.Context) (GfwV2Stats, error) {
 	return GfwV2Stats{Available: r.SfdpReady, MaxSessions: r.MaxSessions, Mode: r.Mode, Judged: r.Judged, AllowRule: r.AllowRule, AllowDefault: r.AllowDefault, DenyRule: r.DenyRule,
 		DenyDefault: r.DenyDefault, ToSelf: r.ToSelf, NoDstZone: r.NoDstZone, Rejudged: r.Rejudged,
 		UnjudgedICMPError: r.UnjudgedICMPError, UnjudgedFragment: r.UnjudgedFragment, UnjudgedOther: r.UnjudgedOther, UnjudgedOverflow: r.UnjudgedOverflow,
-		ALGExpected: r.AlgExpected, ALGAllowed: r.AlgAllowed, ALGRefused: r.AlgRefused}, nil
+		ALGExpected: r.AlgExpected, ALGAllowed: r.AlgAllowed, ALGRefused: r.AlgRefused,
+		DenyState: r.DenyState, SPJudged: r.SpJudged, SPDenied: r.SpDenied}, nil
 }
 
 // GfwV2Denied lists the latest denied (or would-be denied) connections, oldest first per

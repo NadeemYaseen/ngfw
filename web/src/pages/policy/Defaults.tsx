@@ -125,13 +125,17 @@ function FirewallV2Card({ config }: { config: ApplianceConfig }) {
         <Select
           label={t('policy.v2Engine')}
           value={engine}
-          onChange={(e) => setEngine(e.target.value as 'v1' | 'v2-shadow')}
+          onChange={(e) => setEngine(e.target.value as 'v1' | 'v2-shadow' | 'v2')}
           disabled={!canEdit}
           options={[
             { value: 'v1', label: t('policy.v2EngineV1') },
             { value: 'v2-shadow', label: t('policy.v2EngineShadow') },
+            { value: 'v2', label: t('policy.v2EngineEnforce') },
           ]}
         />
+        {engine === 'v2' && current !== 'v2' && (
+          <Alert tone="info">{t('policy.v2EnforceHint')}</Alert>
+        )}
         {canEdit && engine !== current && (
           <div className="gc-form__actions">
             <Button
@@ -154,7 +158,7 @@ function FirewallV2Card({ config }: { config: ApplianceConfig }) {
           </div>
         )}
       </div>
-      {s && current === 'v2-shadow' && !s.available && (
+      {s && current !== 'v1' && !s.available && (
         <Alert tone="warning">{t('policy.v2Unavailable')}</Alert>
       )}
       {s && s.available && s.mode !== 'off' && (
@@ -174,10 +178,20 @@ function FirewallV2Card({ config }: { config: ApplianceConfig }) {
             <dd>
               {formatNumber(s.allow_rule)} / {formatNumber(s.allow_default)}
             </dd>
-            <dt>{t('policy.v2Denied')}</dt>
+            <dt>{t(s.mode === 'enforce' ? 'policy.v2DeniedEnforce' : 'policy.v2Denied')}</dt>
             <dd>
               {formatNumber(s.deny_rule)} / {formatNumber(s.deny_default)}
             </dd>
+            {s.mode === 'enforce' && (
+              <>
+                <dt>{t('policy.v2DenyState')}</dt>
+                <dd>{formatNumber(s.deny_state)}</dd>
+                <dt>{t('policy.v2Stateless')}</dt>
+                <dd>
+                  {formatNumber(s.stateless.judged)} / {formatNumber(s.stateless.denied)}
+                </dd>
+              </>
+            )}
             <dt>{t('policy.v2NoZone')}</dt>
             <dd>{formatNumber(s.no_zone)}</dd>
             <dt>{t('policy.v2Table')}</dt>

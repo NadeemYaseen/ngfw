@@ -231,3 +231,46 @@ func TestGfwV2PortForwards(t *testing.T) {
 		}
 	}
 }
+
+// Engine v2 (FW-10, ADR-0139): v2 enforces, NAT outside interfaces are judged after NAT, and
+// stage 1 leaves the zoned interfaces once VPP is known to have v2; without v2 they keep it.
+func TestGfwV2Enforce(t *testing.T) {
+	cfg := natConfig()
+	cfg.Security.FirewallEngine = appconfig.FirewallEngineV2
+	want, probs := Compile(cfg, fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	if want.GfwV2.Mode != GfwV2Enforce {
+		t.Fatalf("mode %d", want.GfwV2.Mode)
+	}
+	if len(want.GfwV2.AfterNAT) == 0 {
+		t.Fatalf("no interface judged after NAT (outputs %v, inside %v)", want.NAT.Outputs, want.NAT.Inside)
+	}
+	for n := range want.GfwV2.AfterNAT {
+		if !want.NAT.Outputs[n] || want.NAT.Inside[n] {
+			t.Errorf("%s judged after NAT but not only NAT outside", n)
+		}
+	}
+	fallback := want.Clone()
+	if lowerGfwV2(fallback, true) != true {
+		t.Fatal("not lowered without v2")
+	}
+	for n := range want.GfwV2.Zones {
+		if fallback.Interfaces[n].InACL == "" || len(fallback.ACLs[fallback.Interfaces[n].InACL]) == 0 {
+			t.Errorf("%s: no stage-1 ACL without v2", n)
+		}
+	}
+	lowerGfwV2(want, false)
+	for n := range want.GfwV2.Zones {
+		i := want.Interfaces[n]
+		if i.InACL != "" || i.OutACL != "" {
+			t.Errorf("%s: stage 1 kept under v2: in %q out %q", n, i.InACL, i.OutACL)
+		}
+	}
+	for _, p := range want.GfwV2.Pairs {
+		if p.ACL != "" && len(want.ACLs[p.ACL]) == 0 {
+			t.Errorf("pair ACL %s missing", p.ACL)
+		}
+	}
+}

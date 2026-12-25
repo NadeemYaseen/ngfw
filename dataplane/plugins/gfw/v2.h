@@ -42,7 +42,8 @@ typedef enum
   _ (ALLOW_DEFAULT, "allow (zone default)")                                                         \
   _ (DENY_RULE, "deny (rule)")                                                                      \
   _ (DENY_DEFAULT, "deny (zone default)")                                                          \
-  _ (ALLOW_ALG, "allow (data connection an ALG expected)")
+  _ (ALLOW_ALG, "allow (data connection an ALG expected)")                                         \
+  _ (DENY_STATE, "deny (TCP connection not opened by a SYN)")
 typedef enum
 {
 #define _(sym, str) GFW_V2_VERDICT_##sym,
@@ -165,10 +166,13 @@ typedef struct
   _ (unjudged_icmp_error, "ICMP errors passed to stage 1 unjudged")                                 \
   _ (unjudged_fragment, "fragments passed to stage 1 unjudged")                                     \
   _ (unjudged_other, "other protocols and ICMP messages passed to stage 1 unjudged")                \
-  _ (unjudged_overflow, "session table full: passed to stage 1 unjudged")                           \
+  _ (unjudged_overflow, "session table full: passed to stage 1 unjudged (enforce: dropped)")                           \
   _ (alg_expected, "data connections an ALG announced")                                             \
   _ (alg_allowed, "data connections allowed as expected by an ALG")                                 \
-  _ (alg_refused, "ALG announcements refused (another address: bounce)")
+  _ (alg_refused, "ALG announcements refused (another address: bounce)")                            \
+  _ (deny_state, "denied: a TCP connection's first packet was not a SYN")                           \
+  _ (sp_judged, "enforce: packets without a session judged one by one (other protocols, fragments)") \
+  _ (sp_denied, "enforce: of those, denied")
 
 typedef struct
 {
@@ -206,6 +210,7 @@ typedef struct
   u32 *tenant_idx_by_sw_if[2];	/* [is_ip6] vec by sw_if_index: SFDP tenant index, ~0 */
   u32 acl_user_id;		/* our ACL plugin user module, ~0 before the first pair */
   u8 *zone_by_sw_if;		/* vec by sw_if_index, GFW_V2_ZONE_NONE when unzoned */
+  u8 *post_nat_by_sw_if;	/* vec by sw_if_index: 1 when IPv4 is judged after NAT (ADR-0139) */
   gfw_v2_pair_t pairs[GFW_V2_MAX_ZONES][GFW_V2_MAX_ZONES];
   gfw_v2_session_t *sessions;	/* vec, sfdp_num_sessions () long once enabled */
   gfw_v2_per_thread_t *per_thread;
@@ -227,7 +232,7 @@ extern gfw_v2_main_t gfw_v2_main;
 
 clib_error_t *gfw_v2_set (u8 mode, u32 established, u32 tcp_established, u32 security, u8 alg_off);
 clib_error_t *gfw_v2_set_mode (u8 mode);
-clib_error_t *gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone);
+clib_error_t *gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone, u8 post_nat);
 clib_error_t *gfw_v2_pair_set (u8 src_zone, u8 dst_zone, u32 acl_index, u8 default_allow, u8 is_add);
 void gfw_v2_rematch (void);
 int gfw_v2_sfdp_available (void);

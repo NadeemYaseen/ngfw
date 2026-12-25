@@ -11,6 +11,7 @@
 #include <vnet/dpo/load_balance.h>
 #include <vnet/adj/adj.h>
 #include <vnet/dpo/receive_dpo.h>
+#include <vnet/tcp/tcp_packet.h>
 #include <vnet/sfdp/sfdp.h>
 #include <vnet/sfdp/service.h>
 #include <vnet/sfdp/sfdp_funcs.h>
@@ -549,6 +550,39 @@ gfw_v2_ftp_packet (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt,
     }
 }
 
+/* The zone pair's verdict for a 5-tuple: its first matching entry, else its default (within
+ * one zone traffic is allowed unless set). */
+static_always_inline u8
+gfw_v2_pair_verdict (gfw_v2_main_t *vm2, u8 src, u8 dst, fa_5tuple_t *t, u8 is_ip6, u32 *acl_index, u32 *rule_index)
+{
+  gfw_main_t *gm = &gfw_main;
+  gfw_v2_pair_t *p = &vm2->pairs[src][dst];
+  if (p->lc_index != ~0)
+    {
+      u8 action = 0;
+      u32 acl_pos = ~0, acl = ~0, rule = ~0, trace = 0;
+      if (gm->acl.match_5tuple (p->lc_index, (fa_5tuple_opaque_t *) t, is_ip6, &action, &acl_pos, &acl, &rule, &trace))
+	{
+	  *acl_index = acl;
+	  *rule_index = rule;
+	  return action ? GFW_V2_VERDICT_ALLOW_RULE : GFW_V2_VERDICT_DENY_RULE;
+	}
+    }
+  u8 allow = p->is_set ? p->default_allow : src == dst;
+  return allow ? GFW_V2_VERDICT_ALLOW_DEFAULT : GFW_V2_VERDICT_DENY_DEFAULT;
+}
+
+/* A TCP first packet that is not an initial SYN (SYN without ACK) opens no connection, as
+ * stage 1's reflect entries (FW-07). To the appliance it is let through as the preamble does:
+ * a reply to a translated connection or the appliance's own TCP stack decides. */
+static_always_inline u8
+gfw_v2_out_of_state (const fa_5tuple_t *t)
+{
+  if (t->l4.proto != IP_PROTOCOL_TCP || !t->pkt.tcp_flags_valid)
+    return 0;
+  return (t->pkt.tcp_flags & (TCP_FLAG_SYN | TCP_FLAG_ACK | TCP_FLAG_RST | TCP_FLAG_FIN)) != TCP_FLAG_SYN;
+}
+
 /* Judge one session (its first packet, or the first after a policy change). */
 static_always_inline void
 gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib_buffer_t *b, sfdp_session_t *s,
@@ -596,29 +630,7 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
       r->verdict = GFW_V2_VERDICT_DENY_DEFAULT;
     }
   else
-    {
-      gfw_v2_pair_t *p = &vm2->pairs[src][dst];
-      u8 action = 0, matched = 0;
-      if (p->lc_index != ~0)
-	{
-	  u32 acl_pos = ~0, acl = ~0, rule = ~0, trace = 0;
-	  matched = gm->acl.match_5tuple (p->lc_index, (fa_5tuple_opaque_t *) &t, is_ip6, &action, &acl_pos, &acl,
-					  &rule, &trace);
-	  if (matched)
-	    {
-	      r->acl_index = acl;
-	      r->rule_index = rule;
-	    }
-	}
-      if (matched)
-	r->verdict = action ? GFW_V2_VERDICT_ALLOW_RULE : GFW_V2_VERDICT_DENY_RULE;
-      else
-	{
-	  /* No rule: the pair's default; within one zone traffic is allowed unless set. */
-	  u8 allow = p->is_set ? p->default_allow : src == dst;
-	  r->verdict = allow ? GFW_V2_VERDICT_ALLOW_DEFAULT : GFW_V2_VERDICT_DENY_DEFAULT;
-	}
-    }
+    r->verdict = gfw_v2_pair_verdict (vm2, src, dst, &t, is_ip6, &r->acl_index, &r->rule_index);
 
   /* A data connection an ALG announced: allowed whatever the pair says (its control
    * connection was). */
@@ -629,6 +641,16 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
       r->verdict = GFW_V2_VERDICT_ALLOW_ALG;
       r->acl_index = r->rule_index = ~0;
       pt->c.alg_allowed += expected == 1;
+    }
+  /* Out of state: only an initial SYN opens a TCP connection (not after a policy change: the
+   * connection is running). */
+  if (!again && dir == SFDP_FLOW_FORWARD && !to_self && r->verdict != GFW_V2_VERDICT_DENY_RULE &&
+      r->verdict != GFW_V2_VERDICT_DENY_DEFAULT && gfw_v2_out_of_state (&t))
+    {
+      r->verdict = GFW_V2_VERDICT_DENY_STATE;
+      r->acl_index = r->rule_index = ~0;
+      pt->c.deny_state++;
+      return;
     }
   switch (r->verdict)
     {
@@ -688,7 +710,8 @@ gfw_v2_policy_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *
       sfdp_session_t *s = sfdp_session_at_index (si);
       gfw_v2_session_t scratch, *r = si < vec_len (vm2->sessions) ? &vm2->sessions[si] : &scratch;
       gfw_v2_judge (vm, vm2, pt, b[0], s, si, dir, r);
-      u8 deny = r->verdict == GFW_V2_VERDICT_DENY_RULE || r->verdict == GFW_V2_VERDICT_DENY_DEFAULT;
+      u8 deny = r->verdict == GFW_V2_VERDICT_DENY_RULE || r->verdict == GFW_V2_VERDICT_DENY_DEFAULT ||
+		r->verdict == GFW_V2_VERDICT_DENY_STATE;
       if ((deny && enforce) || r->protect)
 	{
 	  /* Dropped in both directions for the session's life (or until a policy change). */
@@ -743,9 +766,11 @@ VLIB_REGISTER_NODE (gfw_v2_policy_node) = {
 typedef enum
 {
   GFW_V2_INPUT_ERROR_SYN_FLOOD,
+  GFW_V2_INPUT_ERROR_SP_DENY,
   GFW_V2_INPUT_N_ERROR,
 } gfw_v2_input_error_t;
-static char *gfw_v2_input_error_strings[] = { "dropped: SYN flood protection" };
+static char *gfw_v2_input_error_strings[] = { "dropped: SYN flood protection",
+					      "dropped: denied without a session (enforce)" };
 
 /* A TCP SYN (a new connection) arriving on a zone with SYN flood protection, over its rate. */
 static_always_inline int
@@ -834,6 +859,25 @@ VLIB_REGISTER_NODE (gfw_v2_input_ip4_node) = {
   .next_nodes = { [0] = "sfdp-lookup-ip4", [GFW_V2_INPUT_NEXT_DROP] = "error-drop" },
 };
 
+/* The input after NAT, for interfaces where nat44-ed translates arriving packets (its outside):
+ * gfw sees a reply to a translated connection with the addresses of the connection it belongs
+ * to, so it finds that connection's session, and a port forward or 1:1 mapping as the
+ * connection it becomes (ADR-0139). Siblings share one set of next nodes. */
+VLIB_NODE_FN (gfw_v2_input_ip4_nat_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gfw_v2_input_inline (vm, node, frame, 0);
+}
+
+VLIB_REGISTER_NODE (gfw_v2_input_ip4_nat_node) = {
+  .name = "gfw-input-ip4-nat",
+  .vector_size = sizeof (u32),
+  .type = VLIB_NODE_TYPE_INTERNAL,
+  .n_errors = GFW_V2_INPUT_N_ERROR,
+  .error_strings = gfw_v2_input_error_strings,
+  .sibling_of = "gfw-input-ip4",
+};
+
 VLIB_REGISTER_NODE (gfw_v2_input_ip6_node) = {
   .name = "gfw-input-ip6",
   .vector_size = sizeof (u32),
@@ -849,6 +893,14 @@ VNET_FEATURE_INIT (gfw_v2_input_ip4_feat, static) = {
   .arc_name = "ip4-unicast",
   .node_name = "gfw-input-ip4",
   .runs_before = VNET_FEATURES ("acl-plugin-in-ip4-fa", "nat44-ed-out2in", "nat44-ed-in2out"),
+};
+
+VNET_FEATURE_INIT (gfw_v2_input_ip4_nat_feat, static) = {
+  .arc_name = "ip4-unicast",
+  .node_name = "gfw-input-ip4-nat",
+  .runs_after = VNET_FEATURES ("acl-plugin-in-ip4-fa", "nat-pre-out2in", "nat44-ed-out2in", "nat44-out2in-worker-handoff",
+			       "nat44-ed-classify", "nat44-handoff-classify"),
+  .runs_before = VNET_FEATURES ("flowprobe-input-ip4", "gdpi-ip4-input", "gsteer-ip4-input"),
 };
 
 VNET_FEATURE_INIT (gfw_v2_input_ip6_feat, static) = {
@@ -942,31 +994,73 @@ gfw_v2_sp_class (vlib_buffer_t *b, u8 is_ip6)
   return 2;
 }
 
+/* Enforcing, a packet SFDP keeps no session for is judged by itself, as stage 1 judges what its
+ * sessions do not cover: the arrival zone's pair toward the destination zone (the arrival zone
+ * itself where the FIB names none, such as link-local multicast). 1: allowed. */
+static_always_inline u8
+gfw_v2_sp_judge (gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib_buffer_t *b, u8 is_ip6)
+{
+  gfw_main_t *gm = &gfw_main;
+  u8 to_self = 0;
+  u8 src = gfw_v2_zone_of (vm2, vnet_buffer (b)->sw_if_index[VLIB_RX]);
+  if (src == GFW_V2_ZONE_NONE)
+    return 1; /* not a zone's interface: v2 does not judge it */
+  u8 dst = gfw_v2_dst_zone (vm2, b, is_ip6, &to_self);
+  if (dst == GFW_V2_ZONE_NONE)
+    dst = src;
+  fa_5tuple_t t;
+  clib_memset (&t, 0, sizeof (t));
+  gm->acl.fill_5tuple (0, b, is_ip6, 1 /* is_input */, 0 /* is_l2_path */, (fa_5tuple_opaque_t *) &t);
+  u32 acl = ~0, rule = ~0;
+  u8 v = gfw_v2_pair_verdict (vm2, src, dst, &t, is_ip6, &acl, &rule);
+  pt->c.sp_judged++;
+  if (v == GFW_V2_VERDICT_DENY_RULE || v == GFW_V2_VERDICT_DENY_DEFAULT)
+    {
+      pt->c.sp_denied++;
+      return 0;
+    }
+  return 1;
+}
+
 static_always_inline uword
 gfw_v2_sp_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame, u8 is_ip6)
 {
-  gfw_v2_per_thread_t *pt = vec_elt_at_index (gfw_v2_main.per_thread, vm->thread_index);
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  gfw_v2_per_thread_t *pt = vec_elt_at_index (vm2->per_thread, vm->thread_index);
+  u8 enforce = vm2->mode == GFW_V2_MODE_ENFORCE;
   vlib_buffer_t *bufs[VLIB_FRAME_SIZE], **b = bufs;
   u16 nexts[VLIB_FRAME_SIZE], *next = nexts;
   u32 *from = vlib_frame_vector_args (frame), n_left = frame->n_vectors;
   vlib_get_buffers (vm, from, bufs, n_left);
   while (n_left)
     {
+      u8 pass = 1;
       switch (gfw_v2_sp_class (b[0], is_ip6))
 	{
 	case 0:
+	  /* ICMP errors pass in both modes, as stage 1's preamble lets them (ADR-0027). */
 	  pt->c.unjudged_icmp_error++;
 	  break;
 	case 1:
 	  pt->c.unjudged_fragment++;
+	  pass = !enforce || gfw_v2_sp_judge (vm2, pt, b[0], is_ip6);
 	  break;
 	case 2:
 	  pt->c.unjudged_other++;
+	  pass = !enforce || gfw_v2_sp_judge (vm2, pt, b[0], is_ip6);
 	  break;
 	default:
+	  /* The session table is full: enforcing, new connections are refused (fail closed). */
 	  pt->c.unjudged_overflow++;
+	  pass = !enforce;
 	}
-      vnet_feature_next_u16 (next, b[0]);
+      if (pass)
+	vnet_feature_next_u16 (next, b[0]);
+      else
+	{
+	  next[0] = GFW_V2_INPUT_NEXT_DROP;
+	  b[0]->error = node->errors[GFW_V2_INPUT_ERROR_SP_DENY];
+	}
       b++, next++, n_left--;
     }
   vlib_buffer_enqueue_to_next (vm, node, from, nexts, frame->n_vectors);
@@ -989,6 +1083,8 @@ VLIB_REGISTER_NODE (gfw_v2_sp_ip4_node) = {
   .name = "gfw-sp-ip4",
   .vector_size = sizeof (u32),
   .type = VLIB_NODE_TYPE_INTERNAL,
+  .n_errors = GFW_V2_INPUT_N_ERROR,
+  .error_strings = gfw_v2_input_error_strings,
   .sibling_of = "gfw-input-ip4",
 };
 
@@ -996,6 +1092,8 @@ VLIB_REGISTER_NODE (gfw_v2_sp_ip6_node) = {
   .name = "gfw-sp-ip6",
   .vector_size = sizeof (u32),
   .type = VLIB_NODE_TYPE_INTERNAL,
+  .n_errors = GFW_V2_INPUT_N_ERROR,
+  .error_strings = gfw_v2_input_error_strings,
   .sibling_of = "gfw-input-ip6",
 };
 
@@ -1276,7 +1374,7 @@ gfw_v2_set_mode (u8 mode)
 /* Bind an interface to a zone: its packets (IPv4 and IPv6) enter SFDP as the zone's tenants.
  * GFW_V2_ZONE_NONE unbinds it. */
 clib_error_t *
-gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone)
+gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone, u8 post_nat)
 {
   gfw_v2_main_t *vm2 = &gfw_v2_main;
   clib_error_t *err;
@@ -1288,8 +1386,10 @@ gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone)
     return err;
   gfw_v2_alloc (vm2);
   vec_validate_init_empty (vm2->zone_by_sw_if, sw_if_index, GFW_V2_ZONE_NONE);
-  u8 old = vm2->zone_by_sw_if[sw_if_index];
-  if (old == zone)
+  vec_validate_init_empty (vm2->post_nat_by_sw_if, sw_if_index, 0);
+  u8 old = vm2->zone_by_sw_if[sw_if_index], old_post = vm2->post_nat_by_sw_if[sw_if_index];
+  post_nat = zone != GFW_V2_ZONE_NONE && post_nat;
+  if (old == zone && old_post == post_nat)
     return 0;
   if (zone != GFW_V2_ZONE_NONE)
     {
@@ -1301,7 +1401,9 @@ gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone)
     }
   for (u8 v = 0; v < 2; v++)
     {
-      static const char *arc[] = { "ip4-unicast", "ip6-unicast" }, *feat[] = { "gfw-input-ip4", "gfw-input-ip6" };
+      static const char *arc[] = { "ip4-unicast", "ip6-unicast" };
+      const char *feat_old = v ? "gfw-input-ip6" : old_post ? "gfw-input-ip4-nat" : "gfw-input-ip4";
+      const char *feat_new = v ? "gfw-input-ip6" : post_nat ? "gfw-input-ip4-nat" : "gfw-input-ip4";
       vec_validate_init_empty (vm2->tenant_idx_by_sw_if[v], sw_if_index, ~0);
       if (old != GFW_V2_ZONE_NONE)
 	vm2->tenants[old][v].n_if--;
@@ -1315,10 +1417,15 @@ gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone)
 	}
       else
 	vm2->tenant_idx_by_sw_if[v][sw_if_index] = ~0;
-      if ((old == GFW_V2_ZONE_NONE) != (zone == GFW_V2_ZONE_NONE))
-	vnet_feature_enable_disable (arc[v], feat[v], sw_if_index, zone != GFW_V2_ZONE_NONE, 0, 0);
+      u8 was_on = old != GFW_V2_ZONE_NONE, on = zone != GFW_V2_ZONE_NONE;
+      u8 same = feat_old == feat_new || !strcmp (feat_old, feat_new);
+      if (was_on && (!on || !same))
+	vnet_feature_enable_disable (arc[v], feat_old, sw_if_index, 0, 0, 0);
+      if (on && (!was_on || !same))
+	vnet_feature_enable_disable (arc[v], feat_new, sw_if_index, 1, 0, 0);
     }
   vm2->zone_by_sw_if[sw_if_index] = zone;
+  vm2->post_nat_by_sw_if[sw_if_index] = post_nat;
   gfw_v2_rematch ();
   return 0;
 }
@@ -1512,9 +1619,9 @@ gfw_v2_set_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd
   if (unformat (input, "mode enforce"))
     return gfw_v2_set_mode (GFW_V2_MODE_ENFORCE);
   if (unformat (input, "interface %U zone %u", unformat_vnet_sw_interface, vnm, &sw_if_index, &zone))
-    return gfw_v2_interface_zone_set (sw_if_index, (u8) zone);
+    return gfw_v2_interface_zone_set (sw_if_index, (u8) zone, unformat (input, "after-nat"));
   if (unformat (input, "interface %U none", unformat_vnet_sw_interface, vnm, &sw_if_index))
-    return gfw_v2_interface_zone_set (sw_if_index, GFW_V2_ZONE_NONE);
+    return gfw_v2_interface_zone_set (sw_if_index, GFW_V2_ZONE_NONE, 0);
   if (unformat (input, "pair %u", &src))
     {
       if (!unformat (input, "%u", &dst))

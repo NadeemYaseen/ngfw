@@ -43,6 +43,19 @@ type GfwV2 struct {
 	Flood map[uint8]GfwV2Flood
 	// ALGOff are the ALGs turned off (GfwV2ALGFTP, GfwV2ALGTFTP; ADR-0138).
 	ALGOff uint8
+	// AfterNAT are the zoned interfaces whose arriving IPv4 gfw judges after nat44-ed
+	// translates it: NAT outside interfaces (ADR-0139 §2).
+	AfterNAT map[string]bool
+	// StageOne is what stage 1 keeps on each zoned interface while v2 enforces (ADR-0139 §3):
+	// the entries v2 has no equivalent for, ahead of a permit for the rest; an interface
+	// without any is not in it (compile only; not read back).
+	StageOne map[string]stageOneACL
+}
+
+// stageOneACL is an interface's reduced input ACL under engine v2.
+type stageOneACL struct {
+	rules  []ACLRule
+	origin []string
 }
 
 // gfw v2's ALGs, as gfw.api's alg_off has them.
@@ -56,6 +69,13 @@ const GfwV2VerdictALG uint8 = 5
 
 // OriginALG names that verdict's origin.
 const OriginALG = "alg"
+
+// GfwV2VerdictState is gfw v2's verdict for a TCP connection whose first packet was not a SYN
+// (ADR-0139); OriginState names it.
+const (
+	GfwV2VerdictState = 6
+	OriginState       = "state"
+)
 
 // GfwV2Flood is a zone's flood protection as gfw.api has it: [0] SYN, [1] UDP, [2] ICMP;
 // Maximum 0 turns a class off.
@@ -74,7 +94,7 @@ type GfwV2Pair struct {
 }
 
 func newGfwV2() GfwV2 {
-	return GfwV2{Zones: map[string]uint8{}, Pairs: map[GfwV2PairKey]GfwV2Pair{}, Flood: map[uint8]GfwV2Flood{}}
+	return GfwV2{Zones: map[string]uint8{}, Pairs: map[GfwV2PairKey]GfwV2Pair{}, Flood: map[uint8]GfwV2Flood{}, AfterNAT: map[string]bool{}}
 }
 
 // v2Flood lowers a zone's flood protection; ok is false when it has none.
@@ -97,7 +117,8 @@ func v2Flood(p *policy.ZoneProtection) (f GfwV2Flood, ok bool) {
 }
 
 func (g GfwV2) clone() GfwV2 {
-	return GfwV2{Mode: g.Mode, Timeouts: g.Timeouts, Zones: maps.Clone(g.Zones), Pairs: maps.Clone(g.Pairs), ZoneNames: slices.Clone(g.ZoneNames), Flood: maps.Clone(g.Flood), ALGOff: g.ALGOff}
+	return GfwV2{Mode: g.Mode, Timeouts: g.Timeouts, Zones: maps.Clone(g.Zones), Pairs: maps.Clone(g.Pairs), ZoneNames: slices.Clone(g.ZoneNames), Flood: maps.Clone(g.Flood), ALGOff: g.ALGOff,
+		AfterNAT: maps.Clone(g.AfterNAT), StageOne: maps.Clone(g.StageOne)}
 }
 
 // v2Tag is a zone pair's ACL tag.
@@ -146,7 +167,8 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 			flood = true
 		}
 	}
-	if cfg.Security.FirewallEngine != appconfig.FirewallEngineV2Shadow && !flood {
+	engine := cfg.Security.FirewallEngine
+	if engine != appconfig.FirewallEngineV2Shadow && engine != appconfig.FirewallEngineV2 && !flood {
 		return
 	}
 	// Zones with an interface, by their place in the policy.
@@ -185,8 +207,24 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 		}
 		table[z] = t
 		st.GfwV2.Zones[n] = idx[z]
+		// nat44-ed translates what arrives on its outside interfaces (output-feature
+		// interfaces too) before gfw there (ADR-0139 §2); an interface that is also inside
+		// keeps gfw first, for hairpinning.
+		if st.NAT.Outputs[n] && !st.NAT.Inside[n] {
+			st.GfwV2.AfterNAT[n] = true
+		}
 	}
 	st.GfwV2.Mode = GfwV2Shadow
+	if engine == appconfig.FirewallEngineV2 {
+		st.GfwV2.Mode = GfwV2Enforce
+		c.stageOneUnderV2()
+		for _, n := range st.ordered() {
+			if i := st.Interfaces[n]; c.zoneOf[n] == "" && !i.l2() && len(i.Addresses) > 0 {
+				c.probs = append(c.probs, warning("/security/firewall_engine", "dataplane.v2_unzoned",
+					"interface %s has no zone: with engine v2, connections between it and the zones are denied (ADR-0139)", n))
+			}
+		}
+	}
 	st.GfwV2.Timeouts = v2Timeouts(c.pol)
 	for _, a := range c.pol.Defaults.DisabledALGs {
 		switch a {
@@ -323,8 +361,53 @@ func (r *Renderer) GfwV2ZoneName(i uint8) string {
 	return ""
 }
 
-// lowerGfwV2 drops gfw v2 when VPP has none: v1 enforces as before, nothing is compared.
+// stageOneUnderV2 computes what stage 1 keeps on the zoned interfaces once v2 enforces
+// (ADR-0139 §3): only the DHCP relay guard, which is per interface where v2 is per zone. The
+// interfaces' full ACLs stay in the state until lowering knows VPP has v2.
+func (c *fwCompiler) stageOneUnderV2() {
+	any := []netip.Prefix{all4, all6}
+	c.st.GfwV2.StageOne = map[string]stageOneACL{}
+	for n := range c.st.GfwV2.Zones {
+		guard := c.relayGuard(c.st.Interfaces[n])
+		if len(guard) == 0 {
+			continue
+		}
+		rules, origin := flatten(append(guard, aclPiece{origin: OriginPreamble, rules: emit(nil, ACLPermit, any, any, anyService)}))
+		c.st.GfwV2.StageOne[n] = stageOneACL{rules: rules, origin: origin}
+	}
+}
+
+// cutStageOne replaces the zoned interfaces' stage-1 ACLs by what stage 1 keeps under v2
+// (ADR-0139 §3): v2 enforces alone, as one engine. Interfaces without a zone keep theirs.
+func cutStageOne(want *State) {
+	for n := range want.GfwV2.Zones {
+		i, ok := want.Interfaces[n]
+		if !ok {
+			continue
+		}
+		for _, tag := range []string{i.InACL, i.OutACL} {
+			if tag != "" {
+				delete(want.ACLs, tag)
+				delete(want.ACLOrigins, tag)
+			}
+		}
+		i.InACL, i.OutACL = "", ""
+		if s, ok := want.GfwV2.StageOne[n]; ok {
+			i.InACL = inTag(n)
+			want.ACLs[i.InACL], want.ACLOrigins[i.InACL] = s.rules, s.origin
+		}
+		want.Interfaces[n] = i
+	}
+}
+
+// lowerGfwV2 drops gfw v2 when VPP has none: v1 enforces as before, nothing is compared (with
+// engine v2 too: the interfaces keep their full stage-1 ACLs). With v2 in VPP and engine v2,
+// stage 1 is cut down to what v2 does not cover.
 func lowerGfwV2(want *State, noV2 bool) bool {
+	if !noV2 && want.GfwV2.Mode == GfwV2Enforce {
+		cutStageOne(want)
+		return false
+	}
 	if !noV2 || want.GfwV2.Mode == GfwV2Off {
 		return false
 	}
