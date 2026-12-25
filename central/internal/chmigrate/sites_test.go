@@ -12,6 +12,7 @@ import (
 
 	"github.com/gencore/ngfw/central/migrations"
 	"github.com/gencore/ngfw/pkg/chschema"
+	"github.com/gencore/ngfw/pkg/chtest"
 )
 
 // TestSitesAddressFixIntegration checks migration 014 on data the old sites_1h view wrote: an
@@ -27,6 +28,7 @@ func TestSitesAddressFixIntegration(t *testing.T) {
 	if u == "" {
 		t.Skip("GENCORE_CH_URL not set")
 	}
+	chtest.Lock(t, u)
 	ctx := context.Background()
 	cfg := Config{URL: u, Cluster: c}
 	q := func(sql string) string {

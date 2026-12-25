@@ -11,6 +11,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/db"
 	"github.com/gencore/ngfw/central/migrations"
 	"github.com/gencore/ngfw/pkg/chschema"
+	"github.com/gencore/ngfw/pkg/chtest"
 )
 
 func TestStatements(t *testing.T) {
@@ -26,6 +27,7 @@ func TestMigrateIntegration(t *testing.T) {
 	if u == "" {
 		t.Skip("GENCORE_CH_URL not set")
 	}
+	chtest.Lock(t, u)
 	ctx := context.Background()
 	cfg := Config{URL: u}
 	if _, err := cfg.exec(ctx, "DROP DATABASE IF EXISTS gencore SYNC"); err != nil {
@@ -106,6 +108,7 @@ func TestMigrateClusterIntegration(t *testing.T) {
 	if u == "" || c == "" {
 		t.Skip("GENCORE_CH_CLUSTER_URL / GENCORE_CH_CLUSTER not set")
 	}
+	chtest.Lock(t, u)
 	ctx := context.Background()
 	cfg := Config{URL: u, Cluster: c}
 	for _, d := range []string{"gencore", chschema.LocalDB} {

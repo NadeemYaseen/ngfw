@@ -19,6 +19,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/central/migrations"
+	"github.com/gencore/ngfw/pkg/chtest"
 )
 
 func TestQueryParams(t *testing.T) {
@@ -95,6 +96,7 @@ func TestTelemetryQueryRules(t *testing.T) {
 	if base == "" {
 		t.Skip("GENCORE_CH_URL not set")
 	}
+	chtest.Lock(t, base)
 	ctx := tenancy.Default(context.Background())
 	st := store.New(pgtest.Migrated(t))
 	chExec(t, base, "DROP DATABASE IF EXISTS gencore SYNC")

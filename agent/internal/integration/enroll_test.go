@@ -130,20 +130,30 @@ func startCentral(t *testing.T, extraEnv ...string) (c *centralProc, devAddr, ca
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
+	exited := make(chan struct{})
+	go func() { _ = srv.Wait(); close(exited) }()
 	t.Cleanup(func() {
 		_ = srv.Process.Signal(os.Interrupt)
-		_ = srv.Wait()
+		<-exited
 		if t.Failed() {
 			t.Logf("central log:\n%s", srvLog.String())
 		}
 	})
-	for i := 0; ; i++ {
+	// Central is ready once its migrations are applied: on a fresh 2x2 ClickHouse cluster that
+	// takes about 16 s (measured 2026-12-25), each DDL statement waiting for every replica.
+	deadline := time.Now().Add(60 * time.Second)
+	for {
 		if resp, err := http.Get(c.api + "/readyz"); err == nil && resp.StatusCode == 200 {
 			resp.Body.Close()
 			break
 		}
-		if i > 100 {
-			t.Fatal("central did not become ready")
+		select {
+		case <-exited:
+			t.Fatal("central exited before it became ready")
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("central did not become ready in 60 s")
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

@@ -1,5 +1,6 @@
 # Gencore NGFW — top-level developer entry points
-GO      ?= $(HOME)/.local/go/bin/go
+# go on PATH (CI's setup-go), else the local toolchain under ~/.local/go.
+GO      ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/go/bin/go)
 PNPM    ?= pnpm
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \

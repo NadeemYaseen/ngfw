@@ -16,6 +16,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/reporting"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/central/internal/tenancy"
+	"github.com/gencore/ngfw/pkg/chtest"
 )
 
 // TestReportTemplatesAPI covers validation, roles, schedule restarts and (with GENCORE_CH_URL,
@@ -25,6 +26,7 @@ func TestReportTemplatesAPI(t *testing.T) {
 	ctx := tenancy.Default(context.Background())
 	svc := &reporting.Service{St: st}
 	if u := os.Getenv("GENCORE_CH_URL"); u != "" {
+		chtest.Lock(t, u) // reads gencore, which other packages' tests recreate
 		svc.CH = &reporting.ClickHouse{URL: u}
 	}
 	ts := httptest.NewServer(New(Options{Backend: st, Reports: svc, Logger: slog.New(slog.DiscardHandler), Version: "test"}))

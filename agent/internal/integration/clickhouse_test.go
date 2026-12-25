@@ -28,6 +28,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/pkg/chschema"
+	"github.com/gencore/ngfw/pkg/chtest"
 )
 
 func chURL(t *testing.T) string {
@@ -35,6 +36,7 @@ func chURL(t *testing.T) string {
 	if u == "" {
 		t.Skip("GENCORE_CH_URL not set")
 	}
+	chtest.Lock(t, u)
 	return u
 }
 
