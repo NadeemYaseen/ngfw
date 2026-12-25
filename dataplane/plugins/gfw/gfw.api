@@ -116,11 +116,15 @@ define gfw_v2_get
   u32 context;
 };
 
-/** \brief Mode, timeouts and counters summed over the workers. */
+/** \brief Mode, timeouts and counters summed over the workers.
+    @param sfdp_ready - SFDP's services (sfdp_services_plugin.so) are loaded: v2 can run
+    @param max_sessions - SFDP's session table size (startup.conf sfdp { sessions-log2 }) */
 define gfw_v2_get_reply
 {
   u32 context;
   i32 retval;
+  bool sfdp_ready;
+  u32 max_sessions;
   u8 mode;
   u32 established;
   u32 tcp_established;
@@ -133,6 +137,10 @@ define gfw_v2_get_reply
   u64 to_self;
   u64 no_dst_zone;
   u64 rejudged;
+  u64 unjudged_icmp_error;
+  u64 unjudged_fragment;
+  u64 unjudged_other;
+  u64 unjudged_overflow;
 };
 
 /** \brief Bind an interface to a zone (0 .. 62); 255 unbinds it. */
@@ -210,4 +218,39 @@ define gfw_v2_denied_details
   u32 acl_index;
   u32 rule_index;
   f64 at;
+};
+
+/** \brief Live sessions gfw v2 judged, from SFDP's session index start on, at most max (0: 1000).
+    Page by asking again from the last index + 1 while max came back. */
+define gfw_v2_session_dump
+{
+  u32 client_index;
+  u32 context;
+  u32 start;
+  u32 max;
+};
+
+/** @param index - SFDP's session index
+    @param state - SFDP's session state: 0 embryonic, 1 established, 2 time-wait (sfdp.h)
+    @param verdict - 1 allow by rule, 2 allow by the zone default, 3 deny by rule, 4 deny by the
+                   zone default
+    @param judged_at - unix time */
+define gfw_v2_session_details
+{
+  u32 context;
+  u32 index;
+  u64 session_id;
+  u16 thread_index;
+  u8 state;
+  vl_api_address_t src;
+  vl_api_address_t dst;
+  u16 sport;
+  u16 dport;
+  u8 proto;
+  u8 src_zone;
+  u8 dst_zone;
+  u8 verdict;
+  u32 acl_index;
+  u32 rule_index;
+  f64 judged_at;
 };

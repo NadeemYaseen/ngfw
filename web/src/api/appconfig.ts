@@ -521,6 +521,8 @@ export interface ApplianceConfig {
     openvpn?: OpenVPNServer
   }
   security?: {
+    /** Session firewall engine (ADR-0130): v1 (default) or v2-shadow. */
+    firewall_engine?: 'v1' | 'v2-shadow'
     ips_profiles?: IPSProfile[]
     feeds?: Feed[]
     /** The operator's own Suricata rules, installed as written (IDS-06). */

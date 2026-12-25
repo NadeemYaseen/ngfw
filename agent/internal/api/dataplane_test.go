@@ -126,9 +126,18 @@ type fakeFirewall struct {
 	FirewallSource // unused methods panic
 	conns          []Connection
 	closed         []ConnectionKey
+	v2             []GfwV2Connection
+	max            int
 }
 
 func (f *fakeFirewall) Connections(context.Context) ([]Connection, error) { return f.conns, nil }
+func (f *fakeFirewall) GfwV2(context.Context) (GfwV2Status, error) {
+	return GfwV2Status{Available: true, Mode: "shadow", Judged: 3}, nil
+}
+func (f *fakeFirewall) GfwV2Sessions(_ context.Context, max int) ([]GfwV2Connection, error) {
+	f.max = max
+	return f.v2, nil
+}
 func (f *fakeFirewall) CloseConnection(_ context.Context, k ConnectionKey) error {
 	if k.Remote == "198.51.100.9:443" {
 		return errors.New("no such session") // ended on its own meanwhile
@@ -232,4 +241,26 @@ func TestManualBlockEndpoints(t *testing.T) {
 		t.Fatal("user not unblocked")
 	}
 	env.login("aud", audPW).expect(http.MethodPost, path, map[string]any{"addr": "10.0.1.20"}, 403)
+}
+
+func TestGfwV2Endpoints(t *testing.T) {
+	env := newEnv(t, true)
+	fw := &fakeFirewall{v2: []GfwV2Connection{{Src: "10.0.1.2:40000", Dst: "10.0.2.2:5001", Proto: 6, SrcZone: "lan", DstZone: "wan", Verdict: "deny", Origin: "r1"},
+		{Src: "10.0.1.2:40001", Dst: "10.0.2.2:5000", Proto: 6, SrcZone: "lan", DstZone: "wan", Verdict: "allow", Origin: "r2"}}}
+	env.srv.opts.Firewall = fw
+	aud := env.login("aud", audPW)
+	st := decode[GfwV2Status](t, aud.expect(http.MethodGet, "/api/v1/firewall/v2", nil, 200))
+	if !st.Available || st.Mode != "shadow" || st.Denied == nil {
+		t.Fatalf("status %+v", st)
+	}
+	aud.expect(http.MethodGet, "/api/v1/firewall/v2/sessions?limit=0", nil, 400)
+	r := decode[GfwV2Sessions](t, aud.expect(http.MethodGet, "/api/v1/firewall/v2/sessions?limit=1", nil, 200))
+	if len(r.Sessions) != 1 || !r.Truncated || fw.max != 2 || r.Sessions[0].Origin != "r1" {
+		t.Fatalf("sessions %+v (asked %d)", r, fw.max)
+	}
+	r = decode[GfwV2Sessions](t, aud.expect(http.MethodGet, "/api/v1/firewall/v2/sessions", nil, 200))
+	if len(r.Sessions) != 2 || r.Truncated || fw.max != 1001 {
+		t.Fatalf("sessions %+v (asked %d)", r, fw.max)
+	}
+	env.anon().expect(http.MethodGet, "/api/v1/firewall/v2", nil, 401)
 }

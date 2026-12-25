@@ -175,6 +175,44 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
         inspect_skipped: 0,
         unexported: 0,
       }),
+    'GET /api/v1/firewall/v2': () =>
+      json({
+        available: true,
+        mode: 'shadow',
+        max_sessions: 262144,
+        judged: 4200,
+        allow_rule: 4000,
+        allow_default: 50,
+        deny_rule: 30,
+        deny_default: 120,
+        to_appliance: 10,
+        no_zone: 0,
+        rejudged: 0,
+        unjudged: { icmp_errors: 2, fragments: 0, other: 5, table_full: 0 },
+        denied: [
+          {
+            src: '10.0.1.20:50000',
+            dst: '192.0.2.10:23',
+            proto: 6,
+            src_zone: 'lan',
+            dst_zone: 'wan',
+            verdict: 'deny',
+            origin: 'r9',
+            rule_name: 'no telnet',
+            at: '2026-12-25T10:00:00Z',
+          },
+          {
+            src: '198.51.100.7',
+            dst: '10.0.1.20',
+            proto: 1,
+            src_zone: 'wan',
+            dst_zone: 'lan',
+            verdict: 'deny',
+            origin: 'default',
+            at: '2026-12-25T10:00:01Z',
+          },
+        ],
+      }),
     'GET /api/v1/firewall/bandwidth': () =>
       json({
         available: true,
@@ -620,6 +658,22 @@ describe('Policy pages', () => {
       within(card as HTMLElement).getByText(/above 1,000 records per second/),
     ).toBeInTheDocument()
     expect(screen.getByText(/Logs connections denied by the default action/)).toBeInTheDocument()
+  })
+
+  it('switches the session firewall to v2 shadow and shows what v2 would deny', async () => {
+    const patches = setup(true, true, { security: { firewall_engine: 'v2-shadow' } })
+    const user = userEvent.setup()
+    renderAt('/policy/defaults')
+    const card = ((await screen.findByText('Session firewall v2')).closest('section') ??
+      document.body) as HTMLElement
+    expect(await within(card).findByText('no telnet')).toBeInTheDocument()
+    expect(within(card).getByText('zone default')).toBeInTheDocument()
+    expect(within(card).getByText('30 / 120')).toBeInTheDocument()
+    expect(within(card).getByText(/10.0.1.20:50000 → 192.0.2.10:23 \(TCP\)/)).toBeInTheDocument()
+    await user.selectOptions(within(card).getByLabelText('Engine'), 'v1')
+    await user.click(within(card).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches.length).toBe(1))
+    expect(patches[0]).toEqual([{ op: 'remove', path: '/security/firewall_engine' }])
   })
 
   it('sets connection timeouts, keeping the defaults for empty fields', async () => {

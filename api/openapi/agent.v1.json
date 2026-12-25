@@ -4292,6 +4292,76 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/firewall/v2": {
+      "get": {
+        "operationId": "firewall.v2",
+        "summary": "Session firewall v2: mode, verdicts and denials",
+        "description": "gfw v2 (ADR-0130) judges every connection once by zone pair. In shadow mode (security.firewall_engine v2-shadow) the current firewall still enforces and v2 records what it would deny: compare these denials with the firewall's own. available=false when VPP has no gfw v2 or SFDP.",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GfwV2Status"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
+    "/api/v1/firewall/v2/sessions": {
+      "get": {
+        "operationId": "firewall.v2_sessions",
+        "summary": "Live connections judged by the session firewall v2",
+        "description": "Each live connection with its zones, verdict and the rule that decided it (ADR-0130). limit: 1 to 100000, default 1000.",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GfwV2Sessions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/ha": {
       "get": {
         "operationId": "ha.status",
@@ -10444,6 +10514,145 @@
             "minimum": 1,
             "description": "1 = every packet",
             "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "GfwV2Connection": {
+        "properties": {
+          "src": {
+            "type": "string",
+            "description": "address:port of the side that opened it"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "proto": {
+            "type": "integer"
+          },
+          "src_zone": {
+            "type": "string"
+          },
+          "dst_zone": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "description": "The rule id, or default / intra:\u003czone\u003e for the zone default"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "Sessions only: embryonic, established or time-wait"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was judged"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "GfwV2Sessions": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/GfwV2Connection"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More connections exist than limit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "GfwV2Status": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "VPP's gfw has v2 and SFDP is loaded"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "shadow",
+              "enforce"
+            ]
+          },
+          "max_sessions": {
+            "type": "integer",
+            "description": "Size of the session table"
+          },
+          "judged": {
+            "type": "integer",
+            "description": "Connections judged (once each, again after a policy change)"
+          },
+          "allow_rule": {
+            "type": "integer"
+          },
+          "allow_default": {
+            "type": "integer"
+          },
+          "deny_rule": {
+            "type": "integer"
+          },
+          "deny_default": {
+            "type": "integer"
+          },
+          "to_appliance": {
+            "type": "integer",
+            "description": "Connections to the appliance's own addresses"
+          },
+          "no_zone": {
+            "type": "integer",
+            "description": "Connections whose destination zone was not found (no route or an unzoned interface): denied by default"
+          },
+          "rejudged": {
+            "type": "integer",
+            "description": "Live connections judged again after policy changes"
+          },
+          "unjudged": {
+            "$ref": "#/components/schemas/GfwV2Unjudged"
+          },
+          "denied": {
+            "items": {
+              "$ref": "#/components/schemas/GfwV2Connection"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "GfwV2Unjudged": {
+        "properties": {
+          "icmp_errors": {
+            "type": "integer"
+          },
+          "fragments": {
+            "type": "integer"
+          },
+          "other": {
+            "type": "integer"
+          },
+          "table_full": {
+            "type": "integer",
+            "description": "Non-zero means the session table is too small for the traffic"
           }
         },
         "additionalProperties": false,

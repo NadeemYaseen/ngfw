@@ -1082,6 +1082,80 @@ func (f firewallSource) DenyLog(ctx context.Context) (api.DenyLogStatus, error) 
 		NotLogged: s.NotLogged, InspectSkipped: s.InspectSkipped, Unexported: s.Unexported}, nil
 }
 
+func (f firewallSource) GfwV2(ctx context.Context) (api.GfwV2Status, error) {
+	g, err := f.vpp()
+	if err != nil {
+		return api.GfwV2Status{}, err
+	}
+	s, err := g.GfwV2Stats(ctx)
+	if err != nil {
+		return api.GfwV2Status{}, err
+	}
+	out := api.GfwV2Status{Available: s.Available, Mode: gfwV2Mode(s.Mode), MaxSessions: s.MaxSessions, Judged: s.Judged, AllowRule: s.AllowRule,
+		AllowDefault: s.AllowDefault, DenyRule: s.DenyRule, DenyDefault: s.DenyDefault, ToAppliance: s.ToSelf, NoZone: s.NoDstZone, Rejudged: s.Rejudged,
+		Unjudged: api.GfwV2Unjudged{ICMPErrors: s.UnjudgedICMPError, Fragments: s.UnjudgedFragment, Other: s.UnjudgedOther, TableFull: s.UnjudgedOverflow}}
+	if !s.Available {
+		return out, nil
+	}
+	ds, err := g.GfwV2Denied(ctx)
+	if err != nil {
+		return api.GfwV2Status{}, err
+	}
+	for _, d := range ds {
+		c := f.gfwV2Conn(g, d.Src, d.Dst, d.SrcPort, d.DstPort, d.Proto, d.SrcZone, d.DstZone, d.ACLIndex, d.Entry, d.At)
+		c.Verdict = "deny"
+		out.Denied = append(out.Denied, c)
+	}
+	return out, nil
+}
+
+func (f firewallSource) GfwV2Sessions(ctx context.Context, max int) ([]api.GfwV2Connection, error) {
+	g, err := f.vpp()
+	if err != nil {
+		return nil, err
+	}
+	ss, err := g.GfwV2Sessions(ctx, max)
+	if err != nil {
+		return nil, err
+	}
+	states := []string{"embryonic", "established", "time-wait"}
+	out := make([]api.GfwV2Connection, 0, len(ss))
+	for _, x := range ss {
+		c := f.gfwV2Conn(g, x.Src, x.Dst, x.SrcPort, x.DstPort, x.Proto, x.SrcZone, x.DstZone, x.ACLIndex, x.Entry, x.JudgedAt)
+		c.Verdict = "allow"
+		if x.Verdict >= 3 {
+			c.Verdict = "deny"
+		}
+		if int(x.State) < len(states) {
+			c.State = states[x.State]
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// gfwV2Conn names a gfw v2 verdict by the applied configuration's zones and rules.
+func (f firewallSource) gfwV2Conn(g *vpprender.GoVPP, src, dst netip.Addr, sport, dport uint16, proto, sz, dz uint8, acl, entry uint32, at time.Time) api.GfwV2Connection {
+	c := api.GfwV2Connection{Src: netip.AddrPortFrom(src, sport).String(), Dst: netip.AddrPortFrom(dst, dport).String(), Proto: proto, At: at.UTC()}
+	if proto == 1 || proto == 58 { // ICMP: the ACL plugin's "ports" are type and code
+		c.Src, c.Dst = src.String(), dst.String()
+	}
+	if f.dp != nil && f.dp.r != nil {
+		c.SrcZone, c.DstZone, c.Origin, c.RuleName = f.dp.r.GfwV2Verdict(sz, dz, acl, entry, g.ACLIndex)
+	}
+	return c
+}
+
+func gfwV2Mode(m uint8) string {
+	switch m {
+	case vpprender.GfwV2Shadow:
+		return "shadow"
+	case vpprender.GfwV2Enforce:
+		return "enforce"
+	}
+	return "off"
+}
+
 func (f firewallSource) Bandwidth(ctx context.Context) (api.BandwidthStatus, error) {
 	g, err := f.vpp()
 	if err != nil {

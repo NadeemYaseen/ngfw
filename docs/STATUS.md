@@ -335,11 +335,18 @@ the rest need the lab appliance after the re-soak.
   - TestLiveGfwV2 and the unit tests pass; `go test ./...` passes and lint reports 0 issues.
 - `sfdp_services_plugin.so` was added to the dev VPP's `startup.conf`; the appliance's
   allowlist already had it.
+- **Later the same day:**
+  - SFDP is sized to 2^18 sessions (about 92 MB of main heap, measured), and the installer loads
+    sfdp_services; without SFDP the agent lowers v2 instead of failing;
+  - `GET /api/v1/firewall/v2` and `/firewall/v2/sessions`, and a Policy › Defaults card (engine
+    switch, counters, would-be denials named by rule and zones), all tested live.
+  - the FW-07 conformance suite runs with v2 in shadow mode (`make conformance-v2`, in CI). It
+    found that SFDP's slow paths drop ICMP errors, ICMPv6 neighbour discovery, fragments and
+    table overflow. These now return to stage 1 unjudged and counted (ADR-0130 addendum). The
+    whole suite passes, IPv6 included.
 - **Open:**
-  - SFDP session table sizing in hwprofile;
-  - the dataplane CI build, then a lab run in shadow mode;
-  - IPv6 live;
-  - FW-05's live session list from SFDP;
+  - the dataplane CI build, then a lab run in shadow mode (the lab agent);
+  - per-hardware table sizing;
   - the cut-over is FW-10.
 
 ### 2026-12-25 — QA-05 done: chaos tests on the lab appliance (Claude)

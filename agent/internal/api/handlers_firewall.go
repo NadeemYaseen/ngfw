@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"time"
 )
 
@@ -23,6 +24,103 @@ type FirewallSource interface {
 	DenyLog(ctx context.Context) (DenyLogStatus, error)
 	// Bandwidth returns the bandwidth limits in force and their counters (ADR-0057).
 	Bandwidth(ctx context.Context) (BandwidthStatus, error)
+	// GfwV2 returns gfw v2's state, counters and latest denials (ADR-0130).
+	GfwV2(ctx context.Context) (GfwV2Status, error)
+	// GfwV2Sessions lists up to max live connections gfw v2 judged.
+	GfwV2Sessions(ctx context.Context, max int) ([]GfwV2Connection, error)
+}
+
+// GfwV2Status is the session firewall v2 (ADR-0130): in shadow mode it judges every
+// connection beside the enforcing firewall and records what it would deny.
+type GfwV2Status struct {
+	Available   bool   `json:"available" jsonschema:"description=VPP's gfw has v2 and SFDP is loaded"`
+	Mode        string `json:"mode" jsonschema:"enum=off,enum=shadow,enum=enforce"`
+	MaxSessions uint32 `json:"max_sessions" jsonschema:"description=Size of the session table"`
+	// Counters since VPP started.
+	Judged       uint64 `json:"judged" jsonschema:"description=Connections judged (once each\\, again after a policy change)"`
+	AllowRule    uint64 `json:"allow_rule"`
+	AllowDefault uint64 `json:"allow_default"`
+	DenyRule     uint64 `json:"deny_rule"`
+	DenyDefault  uint64 `json:"deny_default"`
+	ToAppliance  uint64 `json:"to_appliance" jsonschema:"description=Connections to the appliance's own addresses"`
+	NoZone       uint64 `json:"no_zone" jsonschema:"description=Connections whose destination zone was not found (no route or an unzoned interface): denied by default"`
+	Rejudged     uint64 `json:"rejudged" jsonschema:"description=Live connections judged again after policy changes"`
+	// Packets v2 does not judge and leaves to the current firewall: ICMP errors, fragments,
+	// other protocols (ICMPv6 neighbour discovery among them), and when the table is full.
+	Unjudged GfwV2Unjudged `json:"unjudged"`
+	// Denied are the latest connections denied (in shadow mode: that would have been), up to 64
+	// per worker, newest last.
+	Denied []GfwV2Connection `json:"denied"`
+}
+
+// GfwV2Unjudged counts packets gfw v2 passes to the current firewall without a verdict.
+type GfwV2Unjudged struct {
+	ICMPErrors uint64 `json:"icmp_errors"`
+	Fragments  uint64 `json:"fragments"`
+	Other      uint64 `json:"other"`
+	TableFull  uint64 `json:"table_full" jsonschema:"description=Non-zero means the session table is too small for the traffic"`
+}
+
+// GfwV2Connection is a connection as gfw v2 judged it.
+type GfwV2Connection struct {
+	Src      string    `json:"src" jsonschema:"description=address:port of the side that opened it"`
+	Dst      string    `json:"dst"`
+	Proto    uint8     `json:"proto"`
+	SrcZone  string    `json:"src_zone"`
+	DstZone  string    `json:"dst_zone"`
+	Verdict  string    `json:"verdict" jsonschema:"enum=allow,enum=deny"`
+	Origin   string    `json:"origin" jsonschema:"description=The rule id\\, or default / intra:<zone> for the zone default"`
+	RuleName string    `json:"rule_name,omitempty"`
+	State    string    `json:"state,omitempty" jsonschema:"description=Sessions only: embryonic\\, established or time-wait"`
+	At       time.Time `json:"at" jsonschema:"description=When it was judged"`
+}
+
+func (s *Server) handleGfwV2(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	fw, err := s.firewall()
+	if err != nil {
+		return nil, err
+	}
+	st, err := fw.GfwV2(r.Context())
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%v", err)
+	}
+	if st.Denied == nil {
+		st.Denied = []GfwV2Connection{}
+	}
+	return st, nil
+}
+
+// GfwV2Sessions is a page of gfw v2's live connections.
+type GfwV2Sessions struct {
+	Sessions  []GfwV2Connection `json:"sessions"`
+	Truncated bool              `json:"truncated" jsonschema:"description=More connections exist than limit"`
+}
+
+func (s *Server) handleGfwV2Sessions(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	fw, err := s.firewall()
+	if err != nil {
+		return nil, err
+	}
+	limit := 1000
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 100000 {
+			return nil, errf(http.StatusBadRequest, "request.invalid", "limit must be 1 to 100000")
+		}
+		limit = n
+	}
+	cs, err := fw.GfwV2Sessions(r.Context(), limit+1)
+	if err != nil {
+		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%v", err)
+	}
+	out := GfwV2Sessions{Sessions: cs}
+	if len(cs) > limit {
+		out.Sessions, out.Truncated = cs[:limit], true
+	}
+	if out.Sessions == nil {
+		out.Sessions = []GfwV2Connection{}
+	}
+	return out, nil
 }
 
 // BandwidthStatus is the bandwidth limits and DSCP marking the data plane enforces (ADR-0057).

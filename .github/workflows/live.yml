@@ -77,6 +77,14 @@ jobs:
             GENCORE_VPP_CONTAINER=gc-vpp GENCORE_VPP_SOCKET="$(sudo tools/vpp-dev/vpp-dev.sh socket)" \
             go test -count=1 -v -run 'TestLive' ./agent/internal/vpprender/ 2>&1 | grep -v 'level=' | tee live.log
           grep -q '^ok' live.log
+      - name: Conformance with gfw v2 in shadow mode (FW-08, ADR-0130)
+        if: steps.gate.outputs.skip != 'true'
+        # The same verdicts with v2 judging alongside: shadow mode must change nothing.
+        run: |
+          sudo --preserve-env=PATH,HOME,GOPATH,GOMODCACHE,GOCACHE,GOFLAGS env \
+            GENCORE_CONFORMANCE_ENGINE=v2-shadow GENCORE_VPP_CONTAINER=gc-vpp GENCORE_VPP_SOCKET="$(sudo tools/vpp-dev/vpp-dev.sh socket)" \
+            go test -count=1 -v -run 'TestLiveConformance' ./agent/internal/vpprender/ 2>&1 | grep -v 'level=' | tee conformance-v2.log
+          grep -q '^ok' conformance-v2.log
       - name: Plugin API and node tests (QA-02, ADR-0096)
         if: steps.gate.outputs.skip != 'true'
         run: |

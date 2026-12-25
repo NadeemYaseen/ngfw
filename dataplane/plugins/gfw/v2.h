@@ -54,12 +54,15 @@ typedef enum
 typedef struct
 {
   u64 session_id; /* the SFDP session it belongs to; a reused index has another id */
-  u32 acl_index;  /* the matched ACL and entry, ~0 when the zone default decided */
-  u32 rule_index;
-  f64 judged_at;
+  ip46_address_t src, dst; /* the connection, as its first packet had it */
+  u16 sport, dport;	   /* host order, as the ACL plugin's tuple holds them */
+  u8 proto;
   u8 src_zone, dst_zone;
   u8 verdict; /* gfw_v2_verdict_t */
   u8 is_ip6;
+  u32 acl_index; /* the matched ACL and entry, ~0 when the zone default decided */
+  u32 rule_index;
+  f64 judged_at; /* unix time */
 } gfw_v2_session_t;
 
 /* A zone pair's policy. */
@@ -90,7 +93,11 @@ typedef struct
   _ (deny_default, "denied by the zone default")                                                    \
   _ (to_self, "to the appliance")                                                                   \
   _ (no_dst_zone, "destination zone not resolved")                                                  \
-  _ (rejudged, "sessions judged again after a policy change")
+  _ (rejudged, "sessions judged again after a policy change")                                       \
+  _ (unjudged_icmp_error, "ICMP errors passed to stage 1 unjudged")                                 \
+  _ (unjudged_fragment, "fragments passed to stage 1 unjudged")                                     \
+  _ (unjudged_other, "other protocols and ICMP messages passed to stage 1 unjudged")                \
+  _ (unjudged_overflow, "session table full: passed to stage 1 unjudged")
 
 typedef struct
 {
@@ -138,6 +145,7 @@ clib_error_t *gfw_v2_set_mode (u8 mode);
 clib_error_t *gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone);
 clib_error_t *gfw_v2_pair_set (u8 src_zone, u8 dst_zone, u32 acl_index, u8 default_allow, u8 is_add);
 void gfw_v2_rematch (void);
+int gfw_v2_sfdp_available (void);
 void gfw_v2_counters (gfw_v2_counters_t *sum);
 format_function_t format_gfw_v2_verdict;
 format_function_t format_gfw_v2_zone;
