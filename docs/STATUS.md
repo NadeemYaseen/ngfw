@@ -23,6 +23,28 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: TEL-01 done, dashboard countries, QA-04 on a VMware-like VM, IDS reload fix
+
+- **TEL-01 done** (cd15723): gfw v2's counters on `/metrics` (`gencore_gfw_v2_*`), checked
+  against the dev VPP (`TestLiveGfwV2`); `TestLiveExporter` reads a running VPP's stats segment.
+- **UI-05** (9fffde8): ClickHouse 016 `country_stats_1m` (by the far end's country, view plus
+  one-time backfill, retention "stats"), `top_countries` in the dashboard query, "Top countries"
+  card. Checked on ClickHouse 26.8 (`tools/ch-validate.sh`). Open: sessions (TEL-06).
+- **QA-04** (7ecd1e2): `LAB_VMWARE=1` (VMXNET3 on root-bus slots, 39-bit vIOMMU) and
+  `LAB_INSTALLER_SED` (the site's hand patches) in the lab tooling. The site's hand-patched
+  0.0.2 → master a799df8 passed install, forced rollback, upgrade, upgrade from kept settings and
+  reboot; the last smoke test failed the ruleset install: Suricata was restarted (capture TAPs
+  recreated) during the reload, the reload read EOF and restored the previous ruleset.
+- **Fix** (028c6f3): a closed command socket during a reload now waits for Suricata (3 min)
+  and reloads again; a refusal or a Suricata that does not return still restores. Re-run of
+  QA-04 with bundle v0.0.2-271-g7ecd1e2 started on the lab host (log `/root/qa04-vmware.log`;
+  the first run's log is `/root/qa04-vmware-run1.log`).
+- Noticed, not fixed: Suricata takes more than the unit's stop timeout to stop on the 4 GB VM
+  (killed by SIGKILL after 15 s); harmless for the ruleset now, worth a look with OS-06.
+- Next: QA-04 re-run result; restore the lab appliance (fresh install of d686057's bundle
+  without `LAB_VMWARE`); push a799df8..7ecd1e2 and watch CI (patch 0013's dataplane build);
+  AGT-11 lab failover; FW-11 at scale; OS-06 steps A and B; TEL-06 sessions card.
+
 ## 2026-12-25: NAT session sync between HA nodes (AGT-11, ADR-0146, VPP patch 0013)
 
 - **Why:** nat44-ed keeps no HA state, so after a failover every masqueraded or port-forwarded
