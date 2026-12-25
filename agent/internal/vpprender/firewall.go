@@ -89,6 +89,9 @@ type fwCompiler struct {
 	// sources: approved and logged-in devices, and the exempt objects.
 	nac     map[string]bool
 	allowed []netip.Prefix
+	// cgnatSources are the per-subscriber session limits of cgnat rules below det44's own 1000,
+	// by subscriber zone: gfw v2 enforces them per source (ADR-0140).
+	cgnatSources map[string]uint32
 }
 
 // compileFirewall adds the ACLs for cfg.Policy to st (ADR-0027). No policy means no ACLs:
@@ -100,7 +103,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 	}
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, downOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
-		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: o.FQDN, mac: o.MAC, geo: o.Geo, feed: o.Feed,
+		cgnatSources: map[string]uint32{}, ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: o.FQDN, mac: o.MAC, geo: o.Geo, feed: o.Feed,
 		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: o.Learned, users: o.Users, identity: identitySource(cfg)}
 	if ov := cfg.VPN.OpenVPN; ov != nil && !ov.Disabled {
 		c.openvpnProto, c.openvpnPort = protoUDP, uint16(ov.ListenPort())

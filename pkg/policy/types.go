@@ -287,6 +287,7 @@ const (
 	NATDest   NATType = "dnat"   // destination NAT / port forward
 	NATStatic NATType = "static" // 1:1 bidirectional
 	NAT64     NATType = "nat64"  // IPv6 clients to IPv4 servers
+	NATCGNAT  NATType = "cgnat"  // carrier-grade NAT: deterministic port blocks per subscriber (FW-11)
 )
 
 // NATMatch selects the traffic a NAT rule applies to.
@@ -309,13 +310,28 @@ type NATTranslate struct {
 
 // NATRule is one NAT policy entry.
 type NATRule struct {
-	ID          string       `json:"id" jsonschema:"required,format=uuid"`
-	Name        string       `json:"name" jsonschema:"required,minLength=1,maxLength=128"`
-	Enabled     bool         `json:"enabled"`
-	Type        NATType      `json:"type" jsonschema:"required,enum=snat,enum=dnat,enum=static,enum=nat64"`
-	Match       NATMatch     `json:"match"`
-	Translate   NATTranslate `json:"translate"`
-	Description string       `json:"description,omitempty"`
+	ID        string       `json:"id" jsonschema:"required,format=uuid"`
+	Name      string       `json:"name" jsonschema:"required,minLength=1,maxLength=128"`
+	Enabled   bool         `json:"enabled"`
+	Type      NATType      `json:"type" jsonschema:"required,enum=snat,enum=dnat,enum=static,enum=nat64,enum=cgnat"`
+	Match     NATMatch     `json:"match"`
+	Translate NATTranslate `json:"translate"`
+	// CGNAT holds a cgnat rule's per-subscriber settings (FW-11, ADR-0140).
+	CGNAT       *CGNATOptions `json:"cgnat,omitempty"`
+	Description string        `json:"description,omitempty"`
+}
+
+// CGNATOptions are a cgnat rule's per-subscriber settings (ADR-0140). A cgnat rule maps the
+// subscriber prefix (match.src) deterministically onto the outside pool (translate.pool), RFC
+// 7422: each subscriber owns a fixed block of ports on one pool address, so the mapping itself is
+// the log and no per-session records are needed.
+type CGNATOptions struct {
+	// PortsPerSubscriber, when set, must equal the block size the prefixes give (64512 divided by
+	// the sharing ratio, subscribers per pool address); it guards against a pool of the wrong size.
+	PortsPerSubscriber uint16 `json:"ports_per_subscriber,omitempty" jsonschema:"maximum=64512,description=Expected ports per subscriber (the block size); must match what the subscriber prefix and pool give"`
+	// SessionLimit caps the concurrent sessions of one subscriber; the data plane holds at most
+	// 1000 (det44). Below 1000 it is enforced by gfw v2's per-source limit on the subscriber zone.
+	SessionLimit uint16 `json:"session_limit,omitempty" jsonschema:"maximum=1000,description=Concurrent sessions per subscriber (1 to 1000); empty: 1000"`
 }
 
 // WANRule sends the Internet connections it matches by one multi-WAN link (ADR-0073 §3). The

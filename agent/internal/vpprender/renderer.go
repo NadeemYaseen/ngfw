@@ -53,6 +53,10 @@ type Options struct {
 	OnIDSCreated func()
 	// OnZeekCreated is OnIDSCreated for the Zeek sensor's TAP (ADR-0126).
 	OnZeekCreated func()
+	// OnCGNATMapping is called for each det44 mapping added to or removed from VPP: RFC 7422
+	// §3 requires a record whenever the deterministic mapping changes (ADR-0140). It runs with
+	// the renderer's lock held and must return quickly.
+	OnCGNATMapping func(add bool, m policy.CGNATMapping)
 	// IPSMemif selects the memif transport for gsteer (Suricata DPDK, IDS-03) instead of the TAP
 	// pair (agent config dataplane.ips.transport).
 	IPSMemif bool
@@ -421,6 +425,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			}
 			r.opsTotal.Inc()
 			ops = append(ops, op)
+			if op.NAT.Kind == NATDetMap && r.opts.OnCGNATMapping != nil {
+				r.opts.OnCGNATMapping(op.Kind == OpAddNAT, policy.CGNATMapping{Inside: op.NAT.Prefix, Outside: op.NAT.Pool})
+			}
 		}
 		select {
 		case <-ctx.Done():

@@ -161,7 +161,7 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 	st.GfwV2 = newGfwV2()
 	// Flood protection rides on v2's sessions (ADR-0134): configured on a zone, it runs v2 in
 	// shadow mode even with engine v1.
-	flood := false
+	flood := len(c.cgnatSources) > 0 // a CGNAT session limit is a per-source limit (ADR-0140)
 	for _, z := range c.pol.Zones {
 		if _, ok := v2Flood(z.Protection); ok {
 			flood = true
@@ -213,6 +213,11 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 		if st.NAT.Outputs[n] && !st.NAT.Inside[n] {
 			st.GfwV2.AfterNAT[n] = true
 		}
+		// det44's outside interface likewise: patch 0010 runs det44-out2in before
+		// gfw-input-ip4-nat (ADR-0140). Its inside interfaces keep gfw first, on the subscriber.
+		if st.NAT.Det.Outside[n] {
+			st.GfwV2.AfterNAT[n] = true
+		}
 	}
 	st.GfwV2.Mode = GfwV2Shadow
 	if engine == appconfig.FirewallEngineV2 {
@@ -236,7 +241,11 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 	}
 	st.GfwV2.ZoneNames = names
 	for _, z := range names {
-		if f, ok := v2Flood(c.zones[z].Protection); ok {
+		f, ok := v2Flood(c.zones[z].Protection)
+		if l := c.cgnatSources[z]; l != 0 && (f.MaxPerSource == 0 || l < f.MaxPerSource) {
+			f.MaxPerSource, ok = l, true
+		}
+		if ok {
 			st.GfwV2.Flood[idx[z]] = f
 		}
 	}

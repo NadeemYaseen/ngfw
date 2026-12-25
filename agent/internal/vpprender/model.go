@@ -559,7 +559,23 @@ type NAT struct {
 	// SessionLimit is the most sessions per thread in the default VRF (FW-03); set whenever NAT
 	// is enabled (natSessions by default).
 	SessionLimit uint32
+	// Det is CGNAT on det44, VPP's deterministic NAT44 (FW-11, ADR-0140).
+	Det DetNAT
 }
+
+// DetNAT is the det44 configuration (ADR-0140): the agent owns all of it. Inside interfaces
+// translate their subscribers' traffic on input (in2out), the outside interface translates the
+// replies back (out2in); VPP patch 0010 passes everything else untranslated.
+type DetNAT struct {
+	Enabled  bool
+	Timeouts NATTimeouts
+	Inside   map[string]bool
+	Outside  map[string]bool
+	// Maps are subscriber prefix → outside pool prefix (RFC 7422).
+	Maps map[netip.Prefix]netip.Prefix
+}
+
+func (d DetNAT) used() bool { return len(d.Inside)+len(d.Outside)+len(d.Maps) > 0 }
 
 // StaticMapping is one port forward.
 type StaticMapping struct {
@@ -575,7 +591,8 @@ type StaticMapping struct {
 }
 
 func newNAT() NAT {
-	return NAT{Outputs: map[string]bool{}, Inside: map[string]bool{}, IfAddrs: map[string]bool{}, Pool: map[netip.Addr]bool{}, Statics: map[string]StaticMapping{}}
+	return NAT{Outputs: map[string]bool{}, Inside: map[string]bool{}, IfAddrs: map[string]bool{}, Pool: map[netip.Addr]bool{}, Statics: map[string]StaticMapping{},
+		Det: DetNAT{Inside: map[string]bool{}, Outside: map[string]bool{}, Maps: map[netip.Prefix]netip.Prefix{}}}
 }
 
 // used reports whether any NAT is configured.
@@ -601,6 +618,10 @@ func (n NAT) clone() NAT {
 	for k, v := range n.Statics {
 		c.Statics[k] = v
 	}
+	c.Det.Enabled, c.Det.Timeouts = n.Det.Enabled, n.Det.Timeouts
+	maps.Copy(c.Det.Inside, n.Det.Inside)
+	maps.Copy(c.Det.Outside, n.Det.Outside)
+	maps.Copy(c.Det.Maps, n.Det.Maps)
 	return c
 }
 

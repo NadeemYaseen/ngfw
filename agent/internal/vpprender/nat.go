@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
 )
 
@@ -43,6 +44,7 @@ func compileNAT(c *fwCompiler) {
 		return out
 	}
 	var snats []snatPlan
+	var cgnats []int
 	claimed := map[string]int{} // egress interface → the source NAT rule translating it
 	for k, r := range pol.NATRules {
 		if !r.Enabled {
@@ -136,11 +138,14 @@ func compileNAT(c *fwCompiler) {
 			c.compileStatic(&nat, k, r, ifacesOf, fail)
 		case policy.NATDest:
 			c.compileDNAT(&nat, k, r, ifacesOf, fail)
+		case policy.NATCGNAT:
+			cgnats = append(cgnats, k)
 		default:
 			fail("type", "%s rules are not supported by the stage-1 data plane yet", r.Type)
 		}
 	}
 	c.emitSNAT(&nat, snats)
+	c.compileCGNAT(&nat, cgnats, ifacesOf)
 	c.checkNATAddresses(&nat)
 	// Tunnel listeners on a NAT outside address need an identity mapping, or nat44-ed drops
 	// their packets as untranslated (DP-07; lab, 2026-11-27).
@@ -198,7 +203,7 @@ func compileNAT(c *fwCompiler) {
 	if forwards {
 		for _, n := range st.ordered() {
 			i := st.Interfaces[n]
-			if nat.Outputs[n] || i.l2() || i.Table != 0 || c.zoneOf[n] == "" {
+			if nat.Outputs[n] || nat.Det.Inside[n] || nat.Det.Outside[n] || i.l2() || i.Table != 0 || c.zoneOf[n] == "" {
 				continue
 			}
 			nat.Inside[n] = true
@@ -212,6 +217,11 @@ func compileNAT(c *fwCompiler) {
 		if l := pol.Defaults.NATSessionLimit; l != 0 {
 			nat.SessionLimit = min(l, natSessions)
 		}
+	}
+	if nat.Det.used() {
+		t := pol.Defaults.SessionTimeouts.Resolved()
+		nat.Det.Enabled = true
+		nat.Det.Timeouts = NATTimeouts{UDP: t.UDP, TCPEstablished: t.TCPEstablished, TCPTransitory: t.TCPClosing, ICMP: t.ICMP}
 	}
 	st.NAT = nat
 }
@@ -672,6 +682,169 @@ func addrRuns(addrs []netip.Addr) []netip.Prefix {
 		}
 		out = append(out, rangePrefixes(addrs[i], addrs[j])...)
 		i = j + 1
+	}
+	return out
+}
+
+// compileCGNAT compiles the cgnat rules onto det44 (FW-11, ADR-0140). Each rule maps its
+// subscriber prefix deterministically onto its pool (RFC 7422): the subscriber zone's interfaces
+// are det44 inside interfaces, the outside zone's one interface the det44 outside interface.
+// VPP patch 0010 passes what det44 does not translate: other sources, traffic to the appliance,
+// and traffic not leaving by the outside interface. The pools join the appliance's own addresses,
+// like nat44-ed pools (checkNATAddresses), and a session limit below det44's 1000 per subscriber
+// becomes the subscriber zone's per-source limit in gfw v2 (ADR-0134).
+func (c *fwCompiler) compileCGNAT(nat *NAT, rules []int, ifacesOf func(string) []string) {
+	st, pol := c.st, c.pol
+	outside := ""
+	var pools []netip.Prefix
+	for _, k := range rules {
+		r := pol.NATRules[k]
+		path := fmt.Sprintf("/policy/nat_rules/%d", k)
+		fail := func(field, format string, a ...any) {
+			c.probs = append(c.probs, problem(path+"/"+field, "dataplane.unsupported", "NAT rule %q: "+format, append([]any{r.Name}, a...)...))
+		}
+		in, out := c.addresses([]string{r.Match.Src}), c.addresses([]string{r.Translate.Pool})
+		if len(in) != 1 || len(out) != 1 {
+			fail("match/src", "CGNAT needs one subscriber prefix and one pool prefix")
+			continue
+		}
+		m, err := policy.NewCGNATMapping(in[0], out[0])
+		if err != nil {
+			fail("translate/pool", "%v", err)
+			continue
+		}
+		subs, outs := ifacesOf(r.Match.FromZone), ifacesOf(r.Match.ToZone)
+		if len(outs) != 1 {
+			if len(outs) == 0 && c.zoneHasDown(r.Match.ToZone) {
+				continue
+			}
+			fail("match/to_zone", "CGNAT needs exactly one interface in the outside zone %q (det44 publishes the pool on one outside interface); it has %d", r.Match.ToZone, len(outs))
+			continue
+		}
+		if outside != "" && outs[0] != outside {
+			fail("match/to_zone", "all CGNAT rules must share one outside interface (%s), not %s", outside, outs[0])
+			continue
+		}
+		if len(subs) == 0 {
+			if !c.zoneHasDown(r.Match.FromZone) {
+				fail("match/from_zone", "zone %q has no data-plane interface", r.Match.FromZone)
+			}
+			continue
+		}
+		ok := true
+		for _, n := range append(slices.Clone(subs), outs...) {
+			i := st.Interfaces[n]
+			switch {
+			case i.Table != 0:
+				fail("match/from_zone", "interface %s is not in the default VRF", n)
+				ok = false
+			case nat.Outputs[n]:
+				fail("match/to_zone", "interface %s is also a source NAT, port forward or 1:1 NAT interface; det44 and nat44-ed cannot translate on the same interface", n)
+				ok = false
+			case n == outs[0] && nat.Det.Inside[n], n != outs[0] && nat.Det.Outside[n]:
+				fail("match/from_zone", "interface %s would be both a CGNAT subscriber and outside interface", n)
+				ok = false
+			}
+		}
+		if !ok {
+			continue
+		}
+		// The pool is published on the outside interface, so it must be no interface's address
+		// and must not belong to another zone (as extraAddress checks for one address).
+		pool := m.Outside
+		for _, p := range c.own[0] {
+			if pool.Overlaps(p) {
+				fail("translate/pool", "the pool %s holds the appliance's address %s", pool, p.Addr())
+				ok = false
+				break
+			}
+		}
+		if z := c.zoneOfAddr(0, pool.Addr()); ok && z != "" && z != r.Match.ToZone {
+			fail("translate/pool", "the pool %s is in zone %q, not in the outside zone %q", pool, z, r.Match.ToZone)
+			ok = false
+		}
+		if !ok {
+			continue
+		}
+		if z := c.zoneOfAddr(0, m.Inside.Addr()); z != "" && z != r.Match.FromZone {
+			c.probs = append(c.probs, warning(path+"/match/src", "dataplane.cgnat_subscribers",
+				"NAT rule %q: the subscriber prefix %s is in zone %q, not in the subscriber zone %q: those hosts are not translated", r.Name, m.Inside, z, r.Match.FromZone))
+		}
+		outside = outs[0]
+		nat.Det.Outside[outside] = true
+		for _, n := range subs {
+			nat.Det.Inside[n] = true
+		}
+		nat.Det.Maps[m.Inside] = m.Outside
+		pools = append(pools, m.Outside)
+		if o := r.CGNAT; o != nil && o.SessionLimit != 0 && o.SessionLimit < policy.CGNATMaxSessions {
+			if cur := c.cgnatSources[r.Match.FromZone]; cur == 0 || uint32(o.SessionLimit) < cur {
+				c.cgnatSources[r.Match.FromZone] = uint32(o.SessionLimit)
+			}
+		}
+	}
+	for _, p := range pools {
+		if !slices.Contains(c.own[0], p) {
+			c.own[0] = append(c.own[0], p)
+		}
+	}
+	// det44 sizes its session table per subscriber when the mapping is added (ADR-0140).
+	subs := 0
+	for p := range nat.Det.Maps {
+		subs += 1 << (32 - p.Bits())
+	}
+	if subs > 4096 {
+		c.probs = append(c.probs, warning("/policy/nat_rules", "dataplane.cgnat_memory",
+			"CGNAT holds %d subscribers: det44 takes about %d MB of the data plane's main heap for them; the appliance's 2 GB heap leaves room for at most %d (ADR-0140 sizing)",
+			subs, subs*policy.CGNATHeapPerSubscriber>>20, policy.CGNATMaxSubscribers))
+	}
+}
+
+// CGNATRule is a cgnat rule of the running policy with its mapping (GET /api/v1/nat/cgnat).
+type CGNATRule struct {
+	Rule         string
+	ID           string
+	Mapping      policy.CGNATMapping
+	SessionLimit int
+}
+
+// CGNATRules lists the enabled cgnat rules of a configuration whose prefixes are valid. Whether
+// the data plane holds them is the caller's question (Det44Maps).
+func CGNATRules(cfg *appconfig.Config) []CGNATRule {
+	if cfg == nil || cfg.Policy == nil {
+		return nil
+	}
+	objs := map[string]policy.AddressObject{}
+	for _, a := range cfg.Policy.AddressObjects {
+		objs[a.Name] = a
+	}
+	one := func(name string) (netip.Prefix, bool) {
+		a, ok := objs[name]
+		if !ok || a.Type != policy.AddressPrefix || len(a.Values) != 1 {
+			return netip.Prefix{}, false
+		}
+		p, err := netip.ParsePrefix(strings.TrimSpace(a.Values[0]))
+		return p, err == nil
+	}
+	var out []CGNATRule
+	for _, r := range cfg.Policy.NATRules {
+		if !r.Enabled || r.Type != policy.NATCGNAT {
+			continue
+		}
+		in, ok1 := one(r.Match.Src)
+		pool, ok2 := one(r.Translate.Pool)
+		if !ok1 || !ok2 {
+			continue
+		}
+		m, err := policy.NewCGNATMapping(in, pool)
+		if err != nil {
+			continue
+		}
+		limit := policy.CGNATMaxSessions
+		if r.CGNAT != nil && r.CGNAT.SessionLimit != 0 {
+			limit = int(r.CGNAT.SessionLimit)
+		}
+		out = append(out, CGNATRule{Rule: r.Name, ID: r.ID, Mapping: m, SessionLimit: limit})
 	}
 	return out
 }

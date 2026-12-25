@@ -245,6 +245,13 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		delete(st.WGPeers, op.WGPeer.Key())
 	case OpEnableNAT:
 		st.NAT.Enabled = true
+	case OpEnableDet44:
+		st.NAT.Det.Enabled = true
+	case OpDet44Timeouts:
+		if !st.NAT.Det.Enabled {
+			return fmt.Errorf("det44 timeouts: det44 is not enabled")
+		}
+		st.NAT.Det.Timeouts = op.NATTimeouts
 	case OpNATForward:
 		if !st.NAT.Enabled {
 			return fmt.Errorf("nat44-ed is not enabled")
@@ -801,7 +808,7 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 				}
 			}
 		}
-		if st.NAT.Outputs[i.Name] || st.NAT.Inside[i.Name] || st.NAT.IfAddrs[i.Name] {
+		if st.NAT.Outputs[i.Name] || st.NAT.Inside[i.Name] || st.NAT.IfAddrs[i.Name] || st.NAT.Det.Inside[i.Name] || st.NAT.Det.Outside[i.Name] {
 			return fmt.Errorf("interface %s is still used by NAT", i.Name)
 		}
 		if st.Flows.Observe[i.Name] {
@@ -917,8 +924,12 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 
 func (f *FakeDataplane) natOp(op Op) error {
 	n, o, add := &f.st.NAT, op.NAT, op.Kind == OpAddNAT
-	if add && !n.Enabled {
+	det := o.Kind == NATDetInside || o.Kind == NATDetOutside || o.Kind == NATDetMap
+	if add && !det && !n.Enabled {
 		return fmt.Errorf("nat44-ed is not enabled")
+	}
+	if add && det && !n.Det.Enabled {
+		return fmt.Errorf("det44 is not enabled")
 	}
 	if o.Interface != "" {
 		if _, ok := f.st.Interfaces[o.Interface]; !ok {
@@ -952,6 +963,19 @@ func (f *FakeDataplane) natOp(op Op) error {
 	case NATStatic:
 		_, ok := n.Statics[o.Tag]
 		return set(ok, func() { n.Statics[o.Tag] = o.Static }, func() { delete(n.Statics, o.Tag) })
+	case NATDetInside, NATDetOutside:
+		// det44 refuses an interface in both roles, as VPP does (det44_interface_add_del).
+		mine, other := n.Det.Inside, n.Det.Outside
+		if o.Kind == NATDetOutside {
+			mine, other = other, mine
+		}
+		if add && other[o.Interface] {
+			return fmt.Errorf("nat %s: interface has the other det44 role", o)
+		}
+		return set(mine[o.Interface], func() { mine[o.Interface] = true }, func() { delete(mine, o.Interface) })
+	case NATDetMap:
+		_, ok := n.Det.Maps[o.Prefix]
+		return set(ok, func() { n.Det.Maps[o.Prefix] = o.Pool }, func() { delete(n.Det.Maps, o.Prefix) })
 	}
 	return fmt.Errorf("unknown nat object %s", o.Kind)
 }
