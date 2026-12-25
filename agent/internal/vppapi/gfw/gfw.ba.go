@@ -25,7 +25,7 @@ const _ = api.GoVppAPIPackageIsVersion2
 const (
 	APIFile    = "gfw"
 	APIVersion = "0.2.0"
-	VersionCrc = 0xd618a660
+	VersionCrc = 0xa62ef71d
 )
 
 // GfwDenyLogGet defines message 'gfw_deny_log_get'.
@@ -579,26 +579,30 @@ func (m *GfwV2Get) Unmarshal(b []byte) error {
 //
 // GfwV2GetReply defines message 'gfw_v2_get_reply'.
 type GfwV2GetReply struct {
-	Retval         int32  `binapi:"i32,name=retval" json:"retval,omitempty"`
-	SfdpReady      bool   `binapi:"bool,name=sfdp_ready" json:"sfdp_ready,omitempty"`
-	MaxSessions    uint32 `binapi:"u32,name=max_sessions" json:"max_sessions,omitempty"`
-	Mode           uint8  `binapi:"u8,name=mode" json:"mode,omitempty"`
-	Established    uint32 `binapi:"u32,name=established" json:"established,omitempty"`
-	TCPEstablished uint32 `binapi:"u32,name=tcp_established" json:"tcp_established,omitempty"`
-	Security       uint32 `binapi:"u32,name=security" json:"security,omitempty"`
-	Judged         uint64 `binapi:"u64,name=judged" json:"judged,omitempty"`
-	AllowRule      uint64 `binapi:"u64,name=allow_rule" json:"allow_rule,omitempty"`
-	AllowDefault   uint64 `binapi:"u64,name=allow_default" json:"allow_default,omitempty"`
-	DenyRule       uint64 `binapi:"u64,name=deny_rule" json:"deny_rule,omitempty"`
-	DenyDefault    uint64 `binapi:"u64,name=deny_default" json:"deny_default,omitempty"`
-	ToSelf         uint64 `binapi:"u64,name=to_self" json:"to_self,omitempty"`
-	NoDstZone      uint64 `binapi:"u64,name=no_dst_zone" json:"no_dst_zone,omitempty"`
-	Rejudged       uint64 `binapi:"u64,name=rejudged" json:"rejudged,omitempty"`
+	Retval            int32  `binapi:"i32,name=retval" json:"retval,omitempty"`
+	SfdpReady         bool   `binapi:"bool,name=sfdp_ready" json:"sfdp_ready,omitempty"`
+	MaxSessions       uint32 `binapi:"u32,name=max_sessions" json:"max_sessions,omitempty"`
+	Mode              uint8  `binapi:"u8,name=mode" json:"mode,omitempty"`
+	Established       uint32 `binapi:"u32,name=established" json:"established,omitempty"`
+	TCPEstablished    uint32 `binapi:"u32,name=tcp_established" json:"tcp_established,omitempty"`
+	Security          uint32 `binapi:"u32,name=security" json:"security,omitempty"`
+	Judged            uint64 `binapi:"u64,name=judged" json:"judged,omitempty"`
+	AllowRule         uint64 `binapi:"u64,name=allow_rule" json:"allow_rule,omitempty"`
+	AllowDefault      uint64 `binapi:"u64,name=allow_default" json:"allow_default,omitempty"`
+	DenyRule          uint64 `binapi:"u64,name=deny_rule" json:"deny_rule,omitempty"`
+	DenyDefault       uint64 `binapi:"u64,name=deny_default" json:"deny_default,omitempty"`
+	ToSelf            uint64 `binapi:"u64,name=to_self" json:"to_self,omitempty"`
+	NoDstZone         uint64 `binapi:"u64,name=no_dst_zone" json:"no_dst_zone,omitempty"`
+	Rejudged          uint64 `binapi:"u64,name=rejudged" json:"rejudged,omitempty"`
+	UnjudgedICMPError uint64 `binapi:"u64,name=unjudged_icmp_error" json:"unjudged_icmp_error,omitempty"`
+	UnjudgedFragment  uint64 `binapi:"u64,name=unjudged_fragment" json:"unjudged_fragment,omitempty"`
+	UnjudgedOther     uint64 `binapi:"u64,name=unjudged_other" json:"unjudged_other,omitempty"`
+	UnjudgedOverflow  uint64 `binapi:"u64,name=unjudged_overflow" json:"unjudged_overflow,omitempty"`
 }
 
 func (m *GfwV2GetReply) Reset()               { *m = GfwV2GetReply{} }
 func (*GfwV2GetReply) GetMessageName() string { return "gfw_v2_get_reply" }
-func (*GfwV2GetReply) GetCrcString() string   { return "72794385" }
+func (*GfwV2GetReply) GetCrcString() string   { return "632e3ca4" }
 func (*GfwV2GetReply) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -622,6 +626,10 @@ func (m *GfwV2GetReply) Size() (size int) {
 	size += 8 // m.ToSelf
 	size += 8 // m.NoDstZone
 	size += 8 // m.Rejudged
+	size += 8 // m.UnjudgedICMPError
+	size += 8 // m.UnjudgedFragment
+	size += 8 // m.UnjudgedOther
+	size += 8 // m.UnjudgedOverflow
 	return size
 }
 func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
@@ -644,6 +652,10 @@ func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint64(m.ToSelf)
 	buf.EncodeUint64(m.NoDstZone)
 	buf.EncodeUint64(m.Rejudged)
+	buf.EncodeUint64(m.UnjudgedICMPError)
+	buf.EncodeUint64(m.UnjudgedFragment)
+	buf.EncodeUint64(m.UnjudgedOther)
+	buf.EncodeUint64(m.UnjudgedOverflow)
 	return buf.Bytes(), nil
 }
 func (m *GfwV2GetReply) Unmarshal(b []byte) error {
@@ -663,6 +675,10 @@ func (m *GfwV2GetReply) Unmarshal(b []byte) error {
 	m.ToSelf = buf.DecodeUint64()
 	m.NoDstZone = buf.DecodeUint64()
 	m.Rejudged = buf.DecodeUint64()
+	m.UnjudgedICMPError = buf.DecodeUint64()
+	m.UnjudgedFragment = buf.DecodeUint64()
+	m.UnjudgedOther = buf.DecodeUint64()
+	m.UnjudgedOverflow = buf.DecodeUint64()
 	return nil
 }
 
@@ -1198,7 +1214,7 @@ func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwV2DeniedDetails)(nil), "gfw_v2_denied_details_f964ee18")
 	api.RegisterMessage((*GfwV2DeniedDump)(nil), "gfw_v2_denied_dump_51077d14")
 	api.RegisterMessage((*GfwV2Get)(nil), "gfw_v2_get_51077d14")
-	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_72794385")
+	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_632e3ca4")
 	api.RegisterMessage((*GfwV2InterfaceDetails)(nil), "gfw_v2_interface_details_3809b9c0")
 	api.RegisterMessage((*GfwV2InterfaceDump)(nil), "gfw_v2_interface_dump_51077d14")
 	api.RegisterMessage((*GfwV2InterfaceSet)(nil), "gfw_v2_interface_set_b9a7a571")

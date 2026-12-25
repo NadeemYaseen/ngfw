@@ -93,7 +93,11 @@ typedef struct
   _ (deny_default, "denied by the zone default")                                                    \
   _ (to_self, "to the appliance")                                                                   \
   _ (no_dst_zone, "destination zone not resolved")                                                  \
-  _ (rejudged, "sessions judged again after a policy change")
+  _ (rejudged, "sessions judged again after a policy change")                                       \
+  _ (unjudged_icmp_error, "ICMP errors passed to stage 1 unjudged")                                 \
+  _ (unjudged_fragment, "fragments passed to stage 1 unjudged")                                     \
+  _ (unjudged_other, "other protocols and ICMP messages passed to stage 1 unjudged")                \
+  _ (unjudged_overflow, "session table full: passed to stage 1 unjudged")
 
 typedef struct
 {

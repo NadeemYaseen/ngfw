@@ -57,8 +57,14 @@ func conformanceHosts(t *testing.T, withRouteBack bool) (context.Context, *GoVPP
 	return ctx, vpp, run
 }
 
+// conformanceEngine is the firewall engine the suite runs on (FW-07 runs against any engine):
+// GENCORE_CONFORMANCE_ENGINE=v2-shadow adds gfw v2 beside stage 1 (ADR-0130), which must
+// change no verdict.
+func conformanceEngine() string { return os.Getenv("GENCORE_CONFORMANCE_ENGINE") }
+
 func conformanceConfig(p *policy.Policy) *appconfig.Config {
 	c := &appconfig.Config{}
+	c.Security.FirewallEngine = conformanceEngine()
 	c.Network.Interfaces = []appconfig.Interface{
 		{Name: "eth1", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.1.1/24"}}},
 		{Name: "eth2", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.2.1/24"}}},
@@ -82,6 +88,33 @@ type conformanceCase struct {
 // and the answer seen today. Such a case is reported, not failed, while it answers as recorded;
 // when the behaviour changes it fails, so the entry is removed on purpose with the fix.
 var knownGaps = map[string]struct{ task, today string }{}
+
+// v2Judging, on the v2-shadow engine, checks that gfw v2 judged the connections of the cases
+// run between it and the returned check: shadow mode must see the traffic without changing
+// any verdict.
+func v2Judging(t *testing.T, ctx context.Context, vpp *GoVPP) func() {
+	t.Helper()
+	if conformanceEngine() != appconfig.FirewallEngineV2Shadow {
+		return func() {}
+	}
+	before, err := vpp.GfwV2Stats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		after, err := vpp.GfwV2Stats(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.Mode != GfwV2Shadow || after.Judged <= before.Judged {
+			t.Errorf("gfw v2: mode %d, judged %d → %d: it did not see the traffic", after.Mode, before.Judged, after.Judged)
+		}
+		t.Logf("gfw v2 shadow: judged %d, would deny %d, unjudged ICMP errors %d, other %d",
+			after.Judged-before.Judged, after.DenyRule+after.DenyDefault-before.DenyRule-before.DenyDefault,
+			after.UnjudgedICMPError-before.UnjudgedICMPError, after.UnjudgedOther-before.UnjudgedOther)
+	}
+}
 
 func runCases(t *testing.T, stage string, cases []conformanceCase) {
 	t.Helper()
@@ -125,6 +158,8 @@ func TestLiveConformanceStateful(t *testing.T) {
 	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
 	apply(conformanceConfig(pol(true)))
 
+	judged := v2Judging(t, ctx, vpp)
+	defer judged()
 	runCases(t, "stateful", []conformanceCase{
 		// Outbound and the replies of its sessions.
 		{"lan→wan TCP, no address translation", func() string { return probe("h1", "tcp", "10.0.2.2:5002") }, `ok from 10\.0\.1\.2:\d+`},
@@ -322,6 +357,8 @@ func TestLiveConformanceIPv6(t *testing.T) {
 	if err := r.Apply(ctx, c, nil); err != nil {
 		t.Fatal(err)
 	}
+	judged := v2Judging(t, ctx, vpp)
+	defer judged()
 	runCases(t, "IPv6", []conformanceCase{
 		{"lan→wan TCP", func() string { return probe("h1", "tcp", "[2001:db8:2::2]:5002") }, `ok from \[2001:db8:1::2\]:\d+`},
 		{"lan→wan UDP, reply through the session", func() string { return probe("h1", "udp", "[2001:db8:2::2]:6000") }, `ok from \[2001:db8:1::2\]:\d+`},

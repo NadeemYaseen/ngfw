@@ -454,6 +454,103 @@ VLIB_REGISTER_NODE (gfw_v2_continue_ip6_node) = {
   .sibling_of = "gfw-input-ip6",
 };
 
+/* SFDP's slow paths, which by default drop: ICMP errors (SFDP's own node drops those about a
+ * connection without a session, such as the appliance's own), protocols other than TCP, UDP
+ * and ping (ICMPv6 neighbour discovery among them), fragments it would reassemble, and packets
+ * for which the session table is full. gfw sends all of them back onto the arc unjudged, counted
+ * by class, so stage 1 decides them as it does without v2 (ADR-0130). */
+static_always_inline u8
+gfw_v2_sp_class (vlib_buffer_t *b, u8 is_ip6)
+{
+  u8 pr, type = 0, is_frag;
+  void *l4;
+  if (is_ip6)
+    {
+      ip6_header_t *ip = vlib_buffer_get_current (b);
+      pr = ip->protocol;
+      is_frag = pr == IP_PROTOCOL_IPV6_FRAGMENTATION;
+      l4 = ip + 1;
+    }
+  else
+    {
+      ip4_header_t *ip = vlib_buffer_get_current (b);
+      pr = ip->protocol;
+      is_frag = ip4_is_fragment (ip);
+      l4 = (u8 *) ip + ip4_header_bytes (ip);
+    }
+  if (is_frag)
+    return 1;
+  if (pr == IP_PROTOCOL_TCP || pr == IP_PROTOCOL_UDP)
+    return 3;
+  if (pr != (is_ip6 ? IP_PROTOCOL_ICMP6 : IP_PROTOCOL_ICMP))
+    return 2;
+  type = ((icmp46_header_t *) l4)->type;
+  if (is_ip6 ? (type == ICMP6_echo_request || type == ICMP6_echo_reply) :
+	       (type == ICMP4_echo_request || type == ICMP4_echo_reply))
+    return 3;
+  if (is_ip6 ? (type == ICMP6_destination_unreachable || type == ICMP6_time_exceeded || type == ICMP6_redirect) :
+	       (type == ICMP4_destination_unreachable || type == ICMP4_redirect || type == ICMP4_time_exceeded))
+    return 0;
+  return 2;
+}
+
+static_always_inline uword
+gfw_v2_sp_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame, u8 is_ip6)
+{
+  gfw_v2_per_thread_t *pt = vec_elt_at_index (gfw_v2_main.per_thread, vm->thread_index);
+  vlib_buffer_t *bufs[VLIB_FRAME_SIZE], **b = bufs;
+  u16 nexts[VLIB_FRAME_SIZE], *next = nexts;
+  u32 *from = vlib_frame_vector_args (frame), n_left = frame->n_vectors;
+  vlib_get_buffers (vm, from, bufs, n_left);
+  while (n_left)
+    {
+      switch (gfw_v2_sp_class (b[0], is_ip6))
+	{
+	case 0:
+	  pt->c.unjudged_icmp_error++;
+	  break;
+	case 1:
+	  pt->c.unjudged_fragment++;
+	  break;
+	case 2:
+	  pt->c.unjudged_other++;
+	  break;
+	default:
+	  pt->c.unjudged_overflow++;
+	}
+      vnet_feature_next_u16 (next, b[0]);
+      b++, next++, n_left--;
+    }
+  vlib_buffer_enqueue_to_next (vm, node, from, nexts, frame->n_vectors);
+  return frame->n_vectors;
+}
+
+VLIB_NODE_FN (gfw_v2_sp_ip4_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gfw_v2_sp_inline (vm, node, frame, 0);
+}
+
+VLIB_NODE_FN (gfw_v2_sp_ip6_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gfw_v2_sp_inline (vm, node, frame, 1);
+}
+
+VLIB_REGISTER_NODE (gfw_v2_sp_ip4_node) = {
+  .name = "gfw-sp-ip4",
+  .vector_size = sizeof (u32),
+  .type = VLIB_NODE_TYPE_INTERNAL,
+  .sibling_of = "gfw-input-ip4",
+};
+
+VLIB_REGISTER_NODE (gfw_v2_sp_ip6_node) = {
+  .name = "gfw-sp-ip6",
+  .vector_size = sizeof (u32),
+  .type = VLIB_NODE_TYPE_INTERNAL,
+  .sibling_of = "gfw-input-ip6",
+};
+
 SFDP_SERVICE_DEFINE (gfw_policy) = {
   .node_name = "gfw-policy",
   .runs_before = SFDP_SERVICES ("gfw-continue-ip4", "gfw-continue-ip6", "ip4-lookup", "ip6-lookup",
@@ -586,6 +683,10 @@ gfw_v2_tenant_ensure (gfw_v2_main_t *vm2, u8 zone, u8 is_ip6, u32 ctx)
   t->context = ctx;
   for (u8 dir = 0; dir < SFDP_FLOW_F_B_N; dir++)
     if ((err = sfdp_set_services (sfdp, tid, vm2->chain[is_ip6], dir)))
+      return err;
+  u32 sp = is_ip6 ? gfw_v2_sp_ip6_node.index : gfw_v2_sp_ip4_node.index;
+  for (u32 k = 0; k < SFDP_N_SP_NODES; k++)
+    if ((err = sfdp_set_sp_node (sfdp, tid, k, sp)))
       return err;
   gfw_v2_tenant_timeouts (vm2, zone, is_ip6);
   return 0;

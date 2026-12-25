@@ -10477,11 +10477,33 @@
             "type": "integer",
             "description": "Live connections judged again after policy changes"
           },
+          "unjudged": {
+            "$ref": "#/components/schemas/GfwV2Unjudged"
+          },
           "denied": {
             "items": {
               "$ref": "#/components/schemas/GfwV2Connection"
             },
             "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "GfwV2Unjudged": {
+        "properties": {
+          "icmp_errors": {
+            "type": "integer"
+          },
+          "fragments": {
+            "type": "integer"
+          },
+          "other": {
+            "type": "integer"
+          },
+          "table_full": {
+            "type": "integer",
+            "description": "Non-zero means the session table is too small for the traffic"
           }
         },
         "additionalProperties": false,
