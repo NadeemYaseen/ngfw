@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"time"
 
@@ -31,6 +32,12 @@ const (
 	// KindEnd is gdpi's end-of-flow record (ADR-0101): the session context and application, why
 	// and when the flow ended, and each direction's totals.
 	KindEnd
+	// KindDHCP is gdpi's record of one DHCP message (ADR-0129): a client's discover, request
+	// or inform with its fingerprint, or a server's ack.
+	KindDHCP
+	// KindDNS is gdpi's record of one DNS response to an A or AAAA question (ADR-0129). Src is
+	// the client, Dst the server.
+	KindDNS
 )
 
 func (k Kind) String() string {
@@ -47,6 +54,10 @@ func (k Kind) String() string {
 		return "deny"
 	case KindEnd:
 		return "end"
+	case KindDHCP:
+		return "dhcp"
+	case KindDNS:
+		return "dns"
 	}
 	return "unknown"
 }
@@ -119,6 +130,32 @@ type Record struct {
 	RiskBitmap    uint64
 	DPIState      uint8
 	HasApp        bool
+
+	// DHCP message (ADR-0129).
+	DHCP *DHCPMessage
+	DNS  *DNSAnswer
+}
+
+// DHCPMessage is what gdpi's DHCP record carries.
+type DHCPMessage struct {
+	MsgType   uint8            // option 53: 1 discover, 3 request, 5 ack, 8 inform
+	MAC       net.HardwareAddr // chaddr
+	Hostname  string           // option 12, else option 81's name
+	Vendor    string           // option 60
+	Params    []byte           // option 55, in order
+	Requested netip.Addr       // option 50 (invalid when absent)
+	Ciaddr    netip.Addr       // the client's address (invalid when 0.0.0.0)
+	Yiaddr    netip.Addr       // the address an ack gives (invalid when 0.0.0.0)
+}
+
+// DNSAnswer is what gdpi's DNS record carries.
+type DNSAnswer struct {
+	Query   string
+	QType   uint16
+	Rcode   uint8
+	TTL     uint32 // lowest TTL of the answers
+	Answers []netip.Addr
+	CNAME   string
 }
 
 // Message is a decoded IPFIX packet.
@@ -281,6 +318,10 @@ func (d *Decoder) mapRecord(rec netflow.DataRecord, templateID uint16) Record {
 		}
 	}
 	switch {
+	case r.DHCP != nil:
+		r.Kind = KindDHCP
+	case r.DNS != nil:
+		r.Kind = KindDNS
 	case r.HasNATEvent:
 		r.Kind = KindNAT
 	case r.HasACL && hasPackets && r.HasTuple:
@@ -350,7 +391,67 @@ func (d *Decoder) mapGencore(r *Record, ie uint16, v []byte) {
 		r.HasACL = true
 	case geACLEntry:
 		r.ACLEntry = uint32(u64(v))
+	case geDHCPMsgType, geDHCPHwAddr, geDHCPHostname, geDHCPVendor, geDHCPParams, geDHCPRequested, geDHCPCiaddr, geDHCPYiaddr:
+		if r.DHCP == nil {
+			r.DHCP = &DHCPMessage{}
+		}
+		mapDHCP(r.DHCP, ie, v)
+	case geDNSQName, geDNSQType, geDNSRcode, geDNSTTL, geDNSAnswers, geDNSCname:
+		if r.DNS == nil {
+			r.DNS = &DNSAnswer{}
+		}
+		mapDNS(r.DNS, ie, v)
 	}
+}
+
+func mapDHCP(m *DHCPMessage, ie uint16, v []byte) {
+	switch ie {
+	case geDHCPMsgType:
+		m.MsgType = uint8(u64(v))
+	case geDHCPHwAddr:
+		if len(v) == 6 {
+			m.MAC = net.HardwareAddr(append([]byte(nil), v...))
+		}
+	case geDHCPHostname:
+		m.Hostname = str(v, 255)
+	case geDHCPVendor:
+		m.Vendor = str(v, 255)
+	case geDHCPParams:
+		m.Params = append([]byte(nil), v...)
+	case geDHCPRequested:
+		m.Requested = addr4(v)
+	case geDHCPCiaddr:
+		m.Ciaddr = addr4(v)
+	case geDHCPYiaddr:
+		m.Yiaddr = addr4(v)
+	}
+}
+
+func mapDNS(d *DNSAnswer, ie uint16, v []byte) {
+	switch ie {
+	case geDNSQName:
+		d.Query = str(v, 255)
+	case geDNSQType:
+		d.QType = uint16(u64(v))
+	case geDNSRcode:
+		d.Rcode = uint8(u64(v))
+	case geDNSTTL:
+		d.TTL = uint32(u64(v))
+	case geDNSAnswers:
+		for i := 0; i+16 <= len(v) && i < 16*16; i += 16 {
+			d.Answers = append(d.Answers, netip.AddrFrom16([16]byte(v[i:i+16])).Unmap())
+		}
+	case geDNSCname:
+		d.CNAME = str(v, 255)
+	}
+}
+
+// addr4 is an IPv4 address field; 0.0.0.0 (absent) is the invalid address.
+func addr4(b []byte) netip.Addr {
+	if len(b) != 4 || (b[0]|b[1]|b[2]|b[3]) == 0 {
+		return netip.Addr{}
+	}
+	return netip.AddrFrom4([4]byte(b))
 }
 
 // u64 reads a big-endian unsigned integer of 1..8 bytes (reduced-size encoding, RFC 7011 §6.2).

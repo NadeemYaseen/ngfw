@@ -7585,6 +7585,8 @@
                 "capture_index",
                 "client_identity",
                 "device_health",
+                "dhcp_events",
+                "dns_answers",
                 "dns_events",
                 "flows",
                 "http_events",

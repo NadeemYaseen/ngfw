@@ -285,3 +285,127 @@ func TestClientDetailQueries(t *testing.T) {
 		t.Fatalf("flows of another session = %+v", fl)
 	}
 }
+
+// TestDHCPAndDNSQueries checks gdpi's DHCP and DNS rows (migration 013, ADR-0129): the device
+// rollup per MAC, the client page's DHCP identity and classification, the clients list's device
+// type, and the DNS answers.
+func TestDHCPAndDNSQueries(t *testing.T) {
+	base := strings.TrimRight(chURL(t), "/")
+	applySchema(t, base)
+	sink, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{URL: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Now().UTC()
+	at := func(d time.Duration) string { return now.Add(d).Format("2006-01-02T15:04:05.000Z07:00") }
+	write := func(table string, rows ...any) {
+		t.Helper()
+		var b strings.Builder
+		for _, r := range rows {
+			j, _ := json.Marshal(r)
+			b.Write(j)
+			b.WriteByte('\n')
+		}
+		if err := sink.Write(ctx, table, []byte(b.String()), len(rows)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const win, iphone = "1,3,6,15,31,33,43,44,46,47,119,121,249,252", "1,121,3,6,15,108,114,119,252"
+	dhcp := func(d time.Duration, mac, typ, host, vendor, fp, addr string) ipfix.DHCPRow {
+		return ipfix.DHCPRow{TS: at(d), DeviceID: "dev-1", MAC: mac, MsgType: typ, Hostname: host, VendorClass: vendor, Fingerprint: fp,
+			Addr: addr, RequestedAddr: "::", SrcAddr: "::ffff:0.0.0.0", DstAddr: "::ffff:255.255.255.255", Exporter: "vpp"}
+	}
+	write("dhcp_events",
+		// A Windows laptop with a lease (identity by MAC), seen two days ago and now.
+		dhcp(-48*time.Hour, "00:1b:21:12:34:56", "discover", "OLDNAME", "MSFT 5.0", win, "::"),
+		dhcp(-time.Minute, "00:1b:21:12:34:56", "request", "DESKTOP-4F7QK2M", "MSFT 5.0", win, "::"),
+		dhcp(-time.Minute+time.Second, "00:1b:21:12:34:56", "ack", "", "", "", "::ffff:10.0.0.7"),
+		// An iPhone with a private MAC and no identity row: found by the address its ack gave.
+		dhcp(-time.Minute, "8a:1f:00:11:22:33", "request", "phone", "", iphone, "::"),
+		dhcp(-time.Minute+time.Second, "8a:1f:00:11:22:33", "ack", "", "", "", "::ffff:10.0.0.8"),
+	)
+	ms := at(0)
+	flow := func(src string) ipfix.FlowRow {
+		return ipfix.FlowRow{TS: ms, FlowStart: ms, FlowEnd: ms, DeviceID: "dev-1", Direction: "fwd", IPVersion: 4, Proto: 6,
+			SrcAddr: "::ffff:" + src, DstAddr: "::ffff:1.1.1.1", SrcPort: 51000, DstPort: 443, NATSrcAddr: "::", NATDstAddr: "::",
+			Packets: 1, Bytes: 100, Verdict: "allow", DPIRisks: []string{}, Exporter: "vpp"}
+	}
+	write("flows", flow("10.0.0.7"), flow("10.0.0.8"))
+	id := identity.Row{DeviceID: "dev-1", IP: "::ffff:10.0.0.7", UpdatedAt: ms, MAC: "00:1b:21:12:34:56", UserSource: "dhcp", ValidUntil: ms}
+	write("client_identity", id)
+	write("dns_answers",
+		ipfix.DNSAnswerRow{TS: at(-time.Second), DeviceID: "dev-1", ClientAddr: "::ffff:10.0.0.7", ClientPort: 40000, ServerAddr: "::ffff:1.1.1.1",
+			Query: "www.example.com", QType: "A", Rcode: "NOERROR", Answers: []string{"::ffff:93.184.215.14"}, CNAME: "edge.example.net", TTL: 300, Exporter: "vpp"},
+		ipfix.DNSAnswerRow{TS: at(0), DeviceID: "dev-1", ClientAddr: "::ffff:10.0.0.8", ClientPort: 40001, ServerAddr: "::ffff:1.1.1.1",
+			Query: "nx.example.com", QType: "AAAA", Rcode: "NXDOMAIN", Answers: []string{}, Exporter: "vpp"},
+	)
+	ac, err := analytics.New(analytics.Config{URL: base, DeviceID: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	devs, err := ac.DHCPDevices(ctx, analytics.Filter{Window: "7d"})
+	if err != nil || len(devs) != 2 {
+		t.Fatalf("dhcp devices = %+v %v", devs, err)
+	}
+	var w analytics.DHCPDevice
+	for _, d := range devs {
+		if d.MAC == "00:1b:21:12:34:56" {
+			w = d
+		}
+	}
+	if w.Hostname != "DESKTOP-4F7QK2M" || w.VendorClass != "MSFT 5.0" || w.Fingerprint != win || w.Addr != "10.0.0.7" || w.Messages != 3 ||
+		w.OSFamily != "Windows" || w.DeviceType != "computer" || w.LastSeen-w.FirstSeen < int64(47*time.Hour/time.Millisecond) {
+		t.Fatalf("windows device = %+v", w)
+	}
+	if d, _ := ac.DHCPDevices(ctx, analytics.Filter{Window: "7d", Text: "desktop"}); len(d) != 1 || d[0].MAC != w.MAC {
+		t.Fatalf("dhcp devices by name = %+v", d)
+	}
+	if d, _ := ac.DHCPDevices(ctx, analytics.Filter{Window: "7d", IP: "10.0.0.8"}); len(d) != 1 || d[0].OSFamily != "iOS" {
+		t.Fatalf("dhcp devices by address = %+v", d)
+	}
+
+	// The client page: by the identity's MAC, and by the ack's address without an identity.
+	cd, err := ac.ClientDetail(ctx, "10.0.0.7", "1h")
+	if err != nil || cd.DHCP == nil || cd.DHCP.Hostname != "DESKTOP-4F7QK2M" || cd.Identity == nil || cd.Identity.DHCPFingerprint != win ||
+		cd.Device.OS != "Windows" || cd.Device.Type != "computer" || cd.Device.Confidence != "high" {
+		t.Fatalf("client 10.0.0.7 = %+v %+v %+v %v", cd, cd.DHCP, cd.Device, err)
+	}
+	cd, err = ac.ClientDetail(ctx, "10.0.0.8", "1h")
+	if err != nil || cd.DHCP == nil || cd.DHCP.MAC != "8a:1f:00:11:22:33" || cd.Device.OS != "iOS" || cd.Device.Vendor != "Apple" || !cd.Device.RandomMAC {
+		t.Fatalf("client 10.0.0.8 = %+v %+v %v", cd.DHCP, cd.Device, err)
+	}
+
+	// The clients list: type and OS, the DHCP host name (by MAC or by address).
+	cl, err := ac.Clients(ctx, analytics.Filter{Window: "1h"})
+	if err != nil || len(cl) != 2 {
+		t.Fatalf("clients = %+v %v", cl, err)
+	}
+	byIP := map[string]analytics.ClientStat{}
+	for _, c := range cl {
+		byIP[c.IP] = c
+	}
+	if c := byIP["10.0.0.7"]; c.DHCPHostname != "DESKTOP-4F7QK2M" || c.OS != "Windows" || c.DeviceType != "computer" || c.MAC != w.MAC {
+		t.Fatalf("client list 10.0.0.7 = %+v", c)
+	}
+	if c := byIP["10.0.0.8"]; c.DHCPHostname != "phone" || c.OS != "iOS" || c.MAC != "8a:1f:00:11:22:33" {
+		t.Fatalf("client list 10.0.0.8 = %+v", c)
+	}
+	if c, _ := ac.Clients(ctx, analytics.Filter{Window: "1h", Text: "desktop-4f"}); len(c) != 1 || c[0].IP != "10.0.0.7" {
+		t.Fatalf("clients by DHCP name = %+v", c)
+	}
+
+	// DNS answers: by client, by answer address, by name.
+	ans, err := ac.DNSAnswers(ctx, analytics.Filter{Window: "1h"})
+	if err != nil || len(ans) != 2 || ans[0].Query != "nx.example.com" || ans[0].Rcode != "NXDOMAIN" || ans[0].Answers == nil {
+		t.Fatalf("dns answers = %+v %v", ans, err)
+	}
+	if a, _ := ac.DNSAnswers(ctx, analytics.Filter{Window: "1h", IP: "93.184.215.14"}); len(a) != 1 || a[0].Client != "10.0.0.7" ||
+		a[0].Answers[0] != "93.184.215.14" || a[0].CNAME != "edge.example.net" || a[0].TTL != 300 || a[0].QType != "A" {
+		t.Fatalf("dns answers by address = %+v", a)
+	}
+	if a, _ := ac.DNSAnswers(ctx, analytics.Filter{Window: "1h", Text: "EDGE.example"}); len(a) != 1 {
+		t.Fatalf("dns answers by cname = %+v", a)
+	}
+}

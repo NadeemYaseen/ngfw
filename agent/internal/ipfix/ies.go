@@ -68,6 +68,21 @@ const (
 	// gfw deny records (ADR-0056): the ACL and entry that denied the packet.
 	geACLIndex uint16 = 18
 	geACLEntry uint16 = 19
+	// gdpi DHCP and DNS records (ADR-0129).
+	geDHCPMsgType   uint16 = 20
+	geDHCPHwAddr    uint16 = 21
+	geDHCPHostname  uint16 = 22
+	geDHCPVendor    uint16 = 23
+	geDHCPParams    uint16 = 24
+	geDHCPRequested uint16 = 25
+	geDHCPCiaddr    uint16 = 26
+	geDHCPYiaddr    uint16 = 27
+	geDNSQName      uint16 = 28
+	geDNSQType      uint16 = 29
+	geDNSRcode      uint16 = 30
+	geDNSTTL        uint16 = 31
+	geDNSAnswers    uint16 = 32
+	geDNSCname      uint16 = 33
 )
 
 // LabPEN is the placeholder enterprise number used until IANA assigns Gencore's PEN. It must

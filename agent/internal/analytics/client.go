@@ -73,6 +73,9 @@ type ClientDetail struct {
 	// user agents and applications (ADR-0100); classified on each request, so better rules
 	// apply to past data.
 	Device devclass.Result `json:"device"`
+	// DHCP is the client's DHCP identity (ADR-0129): by its MAC, else by the address DHCP last
+	// gave; null when gdpi saw no DHCP message of it.
+	DHCP *DHCPDevice `json:"dhcp"`
 	// DetailWindow is the period destinations, risks and fingerprints cover when shorter than
 	// Window (flows are kept 30 days); empty when they cover Window.
 	DetailWindow string `json:"detail_window,omitempty"`
@@ -207,9 +210,30 @@ func (c *Client) ClientDetail(ctx context.Context, ip, window string) (*ClientDe
 	if d.Alerts, err = c.Alerts(ctx, f); err != nil {
 		return nil, err
 	}
-	ev := devclass.Evidence{UserAgents: d.UserAgents}
+	dp := map[string]string{"ip": p["ip"], "mac": ""}
 	if d.Identity != nil {
-		ev.Hostname, ev.MAC = d.Identity.Hostname, d.Identity.MAC
+		dp["mac"] = d.Identity.MAC
+	}
+	var dhcp []DHCPDevice
+	if err := c.query(ctx, qClientDHCP, dp, &dhcp); err != nil {
+		return nil, err
+	}
+	ev := devclass.Evidence{UserAgents: d.UserAgents}
+	if len(dhcp) > 0 {
+		dhcp[0].finish()
+		d.DHCP = &dhcp[0]
+		ev.Hostname, ev.MAC, ev.DHCPVendor, ev.DHCPParams = d.DHCP.Hostname, d.DHCP.MAC, d.DHCP.VendorClass, d.DHCP.Fingerprint
+		if d.Identity != nil && d.Identity.DHCPFingerprint == "" {
+			d.Identity.DHCPFingerprint = d.DHCP.Fingerprint
+		}
+	}
+	if d.Identity != nil {
+		if d.Identity.Hostname != "" {
+			ev.Hostname = d.Identity.Hostname
+		}
+		if d.Identity.MAC != "" {
+			ev.MAC = d.Identity.MAC
+		}
 	}
 	for _, a := range d.Apps {
 		ev.Apps = append(ev.Apps, a.App)
