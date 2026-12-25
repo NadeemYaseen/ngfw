@@ -136,6 +136,22 @@
         "name"
       ]
     },
+    "CGNATOptions": {
+      "properties": {
+        "ports_per_subscriber": {
+          "type": "integer",
+          "maximum": 64512,
+          "description": "Expected ports per subscriber (the block size); must match what the subscriber prefix and pool give"
+        },
+        "session_limit": {
+          "type": "integer",
+          "maximum": 1000,
+          "description": "Concurrent sessions per subscriber (1 to 1000); empty: 1000"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
     "Defaults": {
       "properties": {
         "inter_zone_action": {
@@ -276,7 +292,8 @@
             "snat",
             "dnat",
             "static",
-            "nat64"
+            "nat64",
+            "cgnat"
           ]
         },
         "match": {
@@ -284,6 +301,9 @@
         },
         "translate": {
           "$ref": "#/$defs/NATTranslate"
+        },
+        "cgnat": {
+          "$ref": "#/$defs/CGNATOptions"
         },
         "description": {
           "type": "string"

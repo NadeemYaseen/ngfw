@@ -875,9 +875,129 @@ func (v *validator) checkNATRules() {
 					v.errf("%s: nat64 translate.pool %q must contain only IPv4 addresses", where, t.Pool)
 				}
 			}
+		case NATCGNAT:
+			v.checkCGNAT(where, n)
 		default:
 			v.errf("%s: invalid nat type %q", where, n.Type)
 		}
+		if n.CGNAT != nil && n.Type != NATCGNAT {
+			v.errf("%s: cgnat options are only for cgnat rules", where)
+		}
+	}
+	v.checkCGNATOverlaps()
+}
+
+// onePrefix4 is the single IPv4 prefix of a prefix object; ok is false otherwise.
+func (v *validator) onePrefix4(name string) (netip.Prefix, bool) {
+	a, ok := v.addrs[name]
+	if !ok || a.Type != AddressPrefix || len(a.Values) != 1 {
+		return netip.Prefix{}, false
+	}
+	p, err := netip.ParsePrefix(strings.TrimSpace(a.Values[0]))
+	if err != nil || !p.Addr().Is4() {
+		return netip.Prefix{}, false
+	}
+	return p.Masked(), true
+}
+
+// checkCGNAT checks a cgnat rule (FW-11, ADR-0140): subscriber zone and prefix, outside zone and
+// pool, each prefix a single IPv4 prefix, and a block size det44 can give.
+func (v *validator) checkCGNAT(where string, n NATRule) {
+	m, t := n.Match, n.Translate
+	for _, z := range []struct{ field, zone string }{{"match.from_zone", m.FromZone}, {"match.to_zone", m.ToZone}} {
+		if z.zone == "" || z.zone == AnyZone {
+			v.errf("%s: cgnat requires %s (subscriber zone and outside zone)", where, z.field)
+		}
+	}
+	if m.FromZone != "" && m.FromZone == m.ToZone {
+		v.errf("%s: cgnat subscriber and outside zones must differ", where)
+	}
+	if m.Dst != "" || m.Service != "" {
+		v.errf("%s: cgnat translates every destination and service: match.dst and match.service are not used", where)
+	}
+	if t.Address != "" || t.Interface != "" || t.Port != 0 || t.PortRange != nil {
+		v.errf("%s: cgnat only uses translate.pool (the block size follows from the prefixes)", where)
+	}
+	in, inOK := v.onePrefix4(m.Src)
+	if m.Src == "" || (!inOK && v.addrs[m.Src] != nil) {
+		v.errf("%s: cgnat requires match.src, a prefix object holding one IPv4 prefix (the subscribers)", where)
+	}
+	out, outOK := v.onePrefix4(t.Pool)
+	if t.Pool == "" || (!outOK && v.addrs[t.Pool] != nil) {
+		v.errf("%s: cgnat requires translate.pool, a prefix object holding one IPv4 prefix (the outside pool)", where)
+	}
+	o := n.CGNAT
+	if o != nil && o.SessionLimit > CGNATMaxSessions {
+		v.errf("%s: cgnat.session_limit %d is above %d", where, o.SessionLimit, CGNATMaxSessions)
+	}
+	if !inOK || !outOK {
+		return
+	}
+	cm, err := NewCGNATMapping(in, out)
+	if err != nil {
+		v.errf("%s: cgnat: %v", where, err)
+		return
+	}
+	if cm.Subscribers() > CGNATMaxSubscribers {
+		v.errf("%s: cgnat subscriber prefix %s holds %d subscribers; at most %d (/%d)", where, in, cm.Subscribers(), CGNATMaxSubscribers, 32-14)
+	}
+	if o != nil && o.PortsPerSubscriber != 0 && int(o.PortsPerSubscriber) != cm.Ports() {
+		v.errf("%s: cgnat gives %d ports per subscriber with pool %s, not ports_per_subscriber %d%s", where, cm.Ports(), out, o.PortsPerSubscriber, poolHint(in, int(o.PortsPerSubscriber)))
+	}
+}
+
+// poolHint names the pool size that gives a wanted block size, when one does.
+func poolHint(in netip.Prefix, ports int) string {
+	for bits := in.Bits(); bits <= 32 && bits <= in.Bits()+10; bits++ {
+		if CGNATPorts>>(bits-in.Bits()) == ports {
+			return fmt.Sprintf(" (that needs a /%d pool)", bits)
+		}
+	}
+	return fmt.Sprintf(" (possible: 64512 divided by a power of two up to %d, e.g. 1008 or 2016)", CGNATMaxRatio)
+}
+
+// checkCGNATOverlaps refuses cgnat rules whose subscriber prefixes or pools overlap each other,
+// and a total above the data plane's subscriber budget.
+func (v *validator) checkCGNATOverlaps() {
+	type seen struct {
+		name string
+		p    netip.Prefix
+	}
+	var ins, outs []seen
+	total := 0
+	for i, n := range v.p.NATRules {
+		if n.Type != NATCGNAT || !n.Enabled {
+			continue
+		}
+		in, ok1 := v.onePrefix4(n.Match.Src)
+		out, ok2 := v.onePrefix4(n.Translate.Pool)
+		if !ok1 || !ok2 {
+			continue
+		}
+		where := fmt.Sprintf("nat_rules[%d] (%q)", i, n.Name)
+		for _, s := range ins {
+			if s.p.Overlaps(in) {
+				v.errf("%s: cgnat subscriber prefix %s overlaps that of rule %q", where, in, s.name)
+			}
+		}
+		for _, s := range append(slices.Clone(outs), ins...) {
+			if s.p.Overlaps(out) {
+				v.errf("%s: cgnat pool %s overlaps a prefix of rule %q", where, out, s.name)
+			}
+		}
+		for _, s := range outs {
+			if s.p.Overlaps(in) {
+				v.errf("%s: cgnat subscriber prefix %s overlaps the pool of rule %q", where, in, s.name)
+			}
+		}
+		if in.Overlaps(out) {
+			v.errf("%s: cgnat pool %s overlaps the subscriber prefix %s", where, out, in)
+		}
+		ins, outs = append(ins, seen{n.Name, in}), append(outs, seen{n.Name, out})
+		total += 1 << (32 - in.Bits())
+	}
+	if len(ins) > 1 && total > CGNATMaxSubscribers {
+		v.errf("nat_rules: cgnat rules hold %d subscribers; the data plane holds at most %d", total, CGNATMaxSubscribers)
 	}
 }
 

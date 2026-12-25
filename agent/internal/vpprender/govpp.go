@@ -24,6 +24,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/acl_types"
 	afpacket "github.com/gencore/ngfw/agent/internal/vppapi/af_packet"
 	"github.com/gencore/ngfw/agent/internal/vppapi/bond"
+	"github.com/gencore/ngfw/agent/internal/vppapi/det44"
 	"github.com/gencore/ngfw/agent/internal/vppapi/dhcp"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ethernet_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/fib"
@@ -738,6 +739,24 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 	case OpEnableNAT:
 		_, err := nat.NewServiceClient(g.conn).Nat44EdPluginEnableDisable(ctx, &nat.Nat44EdPluginEnableDisable{Enable: true, Sessions: natSessions})
 		return err
+	case OpEnableDet44:
+		// Inside and outside in the default VRF (ADR-0140). det44 answers 1 when it is already
+		// enabled: it has no state to read back, so the read-back infers it from its objects.
+		_, err := det44.NewServiceClient(g.conn).Det44PluginEnableDisable(ctx, &det44.Det44PluginEnableDisable{Enable: true})
+		if errors.Is(err, api.VPPApiError(1)) {
+			err = nil
+		}
+		if err != nil {
+			return fmt.Errorf("det44_plugin_enable_disable: %w", err)
+		}
+		return nil
+	case OpDet44Timeouts:
+		t := op.NATTimeouts
+		if _, err := det44.NewServiceClient(g.conn).Det44SetTimeouts(ctx, &det44.Det44SetTimeouts{UDP: t.UDP, TCPEstablished: t.TCPEstablished,
+			TCPTransitory: t.TCPTransitory, ICMP: t.ICMP}); err != nil {
+			return fmt.Errorf("det44_set_timeouts: %w", err)
+		}
+		return nil
 	case OpSetURPF:
 		return g.setURPF(ctx, op.Interface.Name, op.URPF)
 	case OpSetCoPP:
@@ -1450,6 +1469,9 @@ func (g *GoVPP) bindACL(ctx context.Context, i Interface) error {
 const natSessions = 1 << 18
 
 func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
+	if err := g.dumpDet44(ctx, st); err != nil {
+		return err
+	}
 	nc := nat.NewServiceClient(g.conn)
 	cfg, err := nc.Nat44ShowRunningConfig(ctx, &nat.Nat44ShowRunningConfig{})
 	if err != nil || cfg.Sessions == 0 {
@@ -1559,6 +1581,115 @@ func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
 	return nil
 }
 
+// dumpDet44 reads det44 back (CGNAT, ADR-0140): interfaces, mappings and timeouts. Without the
+// plugin there is nothing to read. det44 cannot report whether it is enabled; it is taken as
+// enabled when it holds an object, and enabling again is harmless.
+func (g *GoVPP) dumpDet44(ctx context.Context, st *State) error {
+	dc := det44.NewServiceClient(g.conn)
+	ifs, err := dumpOptional(func() ([]*det44.Det44InterfaceDetails, error) {
+		s, err := dc.Det44InterfaceDump(ctx, &det44.Det44InterfaceDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("det44_interface_dump: %w", err)
+	}
+	maps, err := dumpOptional(func() ([]*det44.Det44MapDetails, error) {
+		s, err := dc.Det44MapDump(ctx, &det44.Det44MapDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("det44_map_dump: %w", err)
+	}
+	d := &st.NAT.Det
+	for _, i := range ifs {
+		n, ok := g.names[i.SwIfIndex]
+		if !ok {
+			continue
+		}
+		if i.IsInside {
+			d.Inside[n] = true
+		}
+		if i.IsOutside {
+			d.Outside[n] = true
+		}
+	}
+	for _, m := range maps {
+		d.Maps[netip.PrefixFrom(netip.AddrFrom4(m.InAddr), int(m.InPlen))] = netip.PrefixFrom(netip.AddrFrom4(m.OutAddr), int(m.OutPlen))
+	}
+	if !d.used() {
+		return nil
+	}
+	d.Enabled = true
+	if t, err := dc.Det44GetTimeouts(ctx, &det44.Det44GetTimeouts{}); err == nil {
+		d.Timeouts = NATTimeouts{UDP: t.UDP, TCPEstablished: t.TCPEstablished, TCPTransitory: t.TCPTransitory, ICMP: t.ICMP}
+	}
+	return nil
+}
+
+// Det44Map is one det44 mapping as VPP reports it, with its live session count.
+type Det44Map struct {
+	Inside, Outside netip.Prefix
+	PortsPerHost    uint16
+	SharingRatio    uint32
+	Sessions        uint32
+}
+
+// Det44Maps lists det44's mappings (GET /api/v1/nat/cgnat); ok is false without the plugin.
+func (g *GoVPP) Det44Maps(ctx context.Context) (maps []Det44Map, ok bool, err error) {
+	ms, err := func() ([]*det44.Det44MapDetails, error) {
+		s, err := det44.NewServiceClient(g.conn).Det44MapDump(ctx, &det44.Det44MapDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	}()
+	if isUnknownMsg(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("det44_map_dump: %w", err)
+	}
+	out := make([]Det44Map, 0, len(ms))
+	for _, m := range ms {
+		out = append(out, Det44Map{Inside: netip.PrefixFrom(netip.AddrFrom4(m.InAddr), int(m.InPlen)), Outside: netip.PrefixFrom(netip.AddrFrom4(m.OutAddr), int(m.OutPlen)),
+			PortsPerHost: m.PortsPerHost, SharingRatio: m.SharingRatio, Sessions: m.SesNum})
+	}
+	return out, true, nil
+}
+
+// Det44Session is one live det44 session of a subscriber.
+type Det44Session struct {
+	InsidePort, OutsidePort uint16
+	Remote                  netip.AddrPort
+	State                   uint8
+	Expire                  uint32
+}
+
+// Det44Sessions lists a subscriber's live det44 sessions.
+func (g *GoVPP) Det44Sessions(ctx context.Context, sub netip.Addr) ([]Det44Session, error) {
+	ss, err := dumpOptional(func() ([]*det44.Det44SessionDetails, error) {
+		s, err := det44.NewServiceClient(g.conn).Det44SessionDump(ctx, &det44.Det44SessionDump{UserAddr: sub.As4()})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("det44_session_dump: %w", err)
+	}
+	out := make([]Det44Session, 0, len(ss))
+	for _, s := range ss {
+		out = append(out, Det44Session{InsidePort: s.InPort, OutsidePort: s.OutPort, Remote: netip.AddrPortFrom(netip.AddrFrom4(s.ExtAddr), s.ExtPort), State: s.State, Expire: s.Expire})
+	}
+	return out, nil
+}
+
 func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 	nc := nat.NewServiceClient(g.conn)
 	var sw interface_types.InterfaceIndex
@@ -1570,6 +1701,11 @@ func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 	}
 	var err error
 	switch o.Kind {
+	case NATDetInside, NATDetOutside:
+		_, err = det44.NewServiceClient(g.conn).Det44InterfaceAddDelFeature(ctx, &det44.Det44InterfaceAddDelFeature{IsAdd: add, IsInside: o.Kind == NATDetInside, SwIfIndex: sw})
+	case NATDetMap:
+		_, err = det44.NewServiceClient(g.conn).Det44AddDelMap(ctx, &det44.Det44AddDelMap{IsAdd: add, InAddr: o.Prefix.Addr().As4(), InPlen: uint8(o.Prefix.Bits()),
+			OutAddr: o.Pool.Addr().As4(), OutPlen: uint8(o.Pool.Bits())})
 	case NATOutput:
 		_, err = nc.Nat44EdAddDelOutputInterface(ctx, &nat.Nat44EdAddDelOutputInterface{IsAdd: add, SwIfIndex: sw})
 	case NATInside:

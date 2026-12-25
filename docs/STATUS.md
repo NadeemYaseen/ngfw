@@ -108,6 +108,30 @@ Update at the end of every working session. Newest entry first.
   - merge; the lab and appliance run with the next data-plane build;
   - DPI-12 (certificate names);
   - regenerate `12-remaining-work.md`.
+## 2026-12-25: CGNAT on det44, deterministic port blocks (FW-11, ADR-0140, in progress)
+
+- **Decision (ADR-0140):** deterministic NAT per RFC 7422 on VPP's det44, not port-block
+  allocation on nat44-ed.
+  - nat44-ed 26.10 has no port blocks and no per-subscriber limit (API read, measured).
+  - det44 maps a subscriber prefix onto a pool with fixed blocks and caps 1000 sessions per
+    subscriber (*measured*: 1100 flows left 1000).
+  - It needs no log per connection or per block: the mapping is the record, and every change is
+    audited.
+- **VPP patch 0010:** det44 shipped usable only on dedicated interfaces. It dropped other
+  sources, the appliance's own traffic and BGP/IKE on the WAN address, and skipped the rest of
+  the feature arc. It now passes untranslated traffic and runs inside gfw v2, gdpi, flowprobe
+  and gsteer. Verified out of tree.
+- **Built:**
+  - NAT rule type `cgnat`, validator and compiler refusals, renderer/read-back/diff/fake;
+  - a session limit below 1000 via gfw v2's per-source limit;
+  - `GET /api/v1/nat/cgnat` (lookup both ways, block table);
+  - UI option and lookup card;
+  - guide 7.4 with a sizing table.
+- **Tests:** `TestLiveCGNAT` passes on a dev VPP of its own, with patched det44 and current
+  plugins. With det44 loaded, the conformance suite on engine v2 also passes (Stateful, NAT,
+  IPv6, UsersSchedules, AccessControl), as do TestLiveNAT, NATStatic and NATSeveral.
+- **Next:** CI build with patch 0010, a lab run with 10,000 simulated subscribers, and NAT log
+  search over the mapping history.
 
 ## 2026-12-25: Multi-tenancy stage 1, data model (CEN-09, in progress)
 

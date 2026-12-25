@@ -130,7 +130,7 @@ export interface Rule {
   tags?: string[]
 }
 
-export type NATType = 'snat' | 'dnat' | 'static' | 'nat64'
+export type NATType = 'snat' | 'dnat' | 'static' | 'nat64' | 'cgnat'
 
 export interface NATRule {
   id: string
@@ -145,6 +145,8 @@ export interface NATRule {
     port?: number
     port_range?: { start: number; end: number }
   }
+  /** cgnat rules (FW-11, ADR-0140): deterministic port blocks per subscriber. */
+  cgnat?: { ports_per_subscriber?: number; session_limit?: number }
   description?: string
 }
 

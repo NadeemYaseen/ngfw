@@ -4431,6 +4431,83 @@
         "x-gencore-permission": "config:read"
       }
     },
+    "/api/v1/nat/cgnat": {
+      "get": {
+        "operationId": "nat.cgnat",
+        "summary": "CGNAT: deterministic subscriber mappings and lookup (RFC 7422)",
+        "description": "The cgnat rules' mappings with their RFC 7422 parameters (FW-11, ADR-0140). Each subscriber owns one block of ports on one pool address, computed from the mapping, so no per-session log exists: ?subscriber=\u003cIPv4\u003e gives the subscriber's address, port block and live sessions; ?address=\u003cIPv4\u003e\u0026port=\u003cn\u003e names the subscriber that owned a public address and port (as long as the mapping was the same at that time: the configuration history and the mapping log record every change); ?blocks=true lists every subscriber's block. 404 cgnat.not_found when no subscriber matches. Lookups are audited.",
+        "tags": [
+          "firewall"
+        ],
+        "parameters": [
+          {
+            "description": "Subscriber (inside) address",
+            "in": "query",
+            "name": "subscriber",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Public (pool) address",
+            "in": "query",
+            "name": "address",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Public port, with address",
+            "in": "query",
+            "name": "port",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "true lists every subscriber's block",
+            "in": "query",
+            "name": "blocks",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CGNATStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "analytics:read",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/network/bonds": {
       "get": {
         "operationId": "network.bonds",
@@ -9016,6 +9093,142 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "CGNATBlock": {
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "subscriber": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "first_port": {
+            "type": "integer"
+          },
+          "last_port": {
+            "type": "integer"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/CGNATSession"
+            },
+            "type": "array",
+            "description": "The subscriber's live sessions (lookup by subscriber only)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CGNATMapping": {
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "subscribers": {
+            "type": "string",
+            "description": "Subscriber prefix"
+          },
+          "pool": {
+            "type": "string",
+            "description": "Outside pool prefix"
+          },
+          "subscriber_count": {
+            "type": "integer"
+          },
+          "per_address": {
+            "type": "integer",
+            "description": "Subscribers sharing one pool address"
+          },
+          "ports_per_subscriber": {
+            "type": "integer"
+          },
+          "first_port": {
+            "type": "integer"
+          },
+          "session_limit": {
+            "type": "integer",
+            "description": "Concurrent sessions per subscriber"
+          },
+          "installed": {
+            "type": "boolean",
+            "description": "det44 holds the mapping"
+          },
+          "sessions": {
+            "type": "integer",
+            "description": "Live det44 sessions of the mapping"
+          },
+          "sessions_per_subscriber_max": {
+            "type": "integer",
+            "description": "det44's own cap per subscriber (1000)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CGNATOptions": {
+        "properties": {
+          "ports_per_subscriber": {
+            "type": "integer",
+            "maximum": 64512,
+            "description": "Expected ports per subscriber (the block size); must match what the subscriber prefix and pool give"
+          },
+          "session_limit": {
+            "type": "integer",
+            "maximum": 1000,
+            "description": "Concurrent sessions per subscriber (1 to 1000); empty: 1000"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CGNATSession": {
+        "properties": {
+          "inside_port": {
+            "type": "integer"
+          },
+          "outside_port": {
+            "type": "integer"
+          },
+          "remote": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CGNATStatus": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "VPP has det44 (deterministic NAT44)"
+          },
+          "mappings": {
+            "items": {
+              "$ref": "#/components/schemas/CGNATMapping"
+            },
+            "type": "array"
+          },
+          "lookup": {
+            "$ref": "#/components/schemas/CGNATBlock"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/CGNATBlock"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "CPU": {
         "properties": {
           "id": {
@@ -12703,7 +12916,8 @@
               "snat",
               "dnat",
               "static",
-              "nat64"
+              "nat64",
+              "cgnat"
             ]
           },
           "match": {
@@ -12711,6 +12925,9 @@
           },
           "translate": {
             "$ref": "#/components/schemas/NATTranslate"
+          },
+          "cgnat": {
+            "$ref": "#/components/schemas/CGNATOptions"
           },
           "description": {
             "type": "string"

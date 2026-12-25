@@ -293,6 +293,19 @@ func (s *Server) routeTable() []Route {
 			Summary:     "Live connections judged by the session firewall v2",
 			Description: "Each live connection with its zones, verdict and the rule that decided it (ADR-0130). limit: 1 to 100000, default 1000.",
 			Response:    GfwV2Sessions{}, Handler: s.handleGfwV2Sessions},
+		{Method: http.MethodGet, Path: "/api/v1/nat/cgnat", OperationID: "nat.cgnat", Tag: "firewall", Permission: PermAnalyticsRead, Audit: true,
+			Summary: "CGNAT: deterministic subscriber mappings and lookup (RFC 7422)",
+			Description: "The cgnat rules' mappings with their RFC 7422 parameters (FW-11, ADR-0140). Each subscriber owns one block of ports on one pool address, " +
+				"computed from the mapping, so no per-session log exists: ?subscriber=<IPv4> gives the subscriber's address, port block and live sessions; " +
+				"?address=<IPv4>&port=<n> names the subscriber that owned a public address and port (as long as the mapping was the same at that time: " +
+				"the configuration history and the mapping log record every change); ?blocks=true lists every subscriber's block. 404 cgnat.not_found when no subscriber matches. Lookups are audited.",
+			Params: []Param{
+				{Name: "subscriber", In: "query", Description: "Subscriber (inside) address", Schema: map[string]any{"type": "string"}},
+				{Name: "address", In: "query", Description: "Public (pool) address", Schema: map[string]any{"type": "string"}},
+				{Name: "port", In: "query", Description: "Public port, with address", Schema: map[string]any{"type": "integer"}},
+				{Name: "blocks", In: "query", Description: "true lists every subscriber's block", Schema: map[string]any{"type": "boolean"}},
+			},
+			Response: CGNATStatus{}, Handler: s.handleCGNAT},
 		{Method: http.MethodGet, Path: "/api/v1/firewall/connections", OperationID: "firewall.connections", Tag: "firewall", Permission: PermAnalyticsRead,
 			Summary:     "Live connections tracked by the data plane, with NAT translations",
 			Description: "Stage 1 lists connections through NAT (nat44-ed sessions); see note (ADR-0030 §3).",

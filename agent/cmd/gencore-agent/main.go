@@ -96,6 +96,7 @@ import (
 	"github.com/gencore/ngfw/pkg/correlate"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/geoip"
+	"github.com/gencore/ngfw/pkg/policy"
 	"github.com/gencore/ngfw/pkg/syslogfwd"
 	"github.com/gencore/ngfw/pkg/tufrepo"
 	webui "github.com/gencore/ngfw/web"
@@ -730,6 +731,25 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		}
 		ovpn.audit.Store(&f)
 	}
+	var cgnat api.CGNATSource
+	if f, ok := firewall.(firewallSource); ok {
+		cgnat = f
+		// RFC 7422 §3: a record whenever the deterministic mapping changes, with its parameters
+		// (inside and outside prefix and mask, subscribers per address, ports each, first port;
+		// no reserved ports). The audit log is hash-chained and forwarded to syslog (ADR-0140).
+		rec := func(add bool, m policy.CGNATMapping) {
+			action := "nat.cgnat_mapping_removed"
+			if add {
+				action = "nat.cgnat_mapping_added"
+			}
+			detail := map[string]any{"inside": m.Inside.String(), "outside": m.Outside.String(), "inside_mask": m.Inside.Bits(), "outside_mask": m.Outside.Bits(),
+				"sharing_ratio": m.Ratio(), "ports_per_subscriber": m.Ports(), "first_port": policy.CGNATFirstPort, "reserved_ports": []int{}}
+			if _, err := auditLog.Append(audit.Entry{Actor: audit.Actor{Name: "dataplane", Method: "system"}, Action: action, Target: m.Inside.String(), Result: audit.ResultSuccess, Detail: audit.JSON(detail)}); err != nil {
+				log.Warn("audit append failed", "action", action, "err", err)
+			}
+		}
+		f.dp.cgnatRecord.Store(&rec)
+	}
 	if blocker != nil {
 		blocker.SetAudit(func(action, target string, detail any) {
 			if _, err := auditLog.Append(audit.Entry{Actor: audit.Actor{Name: "ids", Method: "system"}, Action: action, Target: target, Result: audit.ResultSuccess, Detail: audit.JSON(detail)}); err != nil {
@@ -770,6 +790,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Updates:         updates,
 		OS:              osAPI,
 		Firewall:        firewall,
+		CGNAT:           cgnat,
 		LiveClients:     liveClientsFor(firewall),
 		Blocks:          blocksFor(blocker),
 		Notifier:        notifier,
@@ -1275,6 +1296,9 @@ type dataplaneLink struct {
 	current *atomic.Pointer[vpprender.GoVPP]
 	netns   string // path the agent opens
 	flows   bool
+	// cgnatRecord records det44 mapping changes in the audit log (RFC 7422 §3, ADR-0140); set
+	// once the audit log is open.
+	cgnatRecord *atomic.Pointer[func(add bool, m policy.CGNATMapping)]
 }
 
 func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted, zeekTAPCreated func(), logins *radius.Table, sessions *pppoe.Watcher, pppoeSrv *pppoeServerLink) *dataplaneLink {
@@ -1283,6 +1307,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host}
 	}
 	current := &atomic.Pointer[vpprender.GoVPP]{}
+	cgnatRecord := &atomic.Pointer[func(bool, policy.CGNATMapping)]{}
 	fl := cfg.Dataplane.Flows
 	// WireGuard private and pre-shared keys are secret:// references (DP-07).
 	var secret vpprender.SecretFunc
@@ -1406,6 +1431,12 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			}()
 		},
 		OnZeekCreated: zeekTAPCreated,
+		OnCGNATMapping: func(add bool, m policy.CGNATMapping) {
+			log.Info("CGNAT mapping changed", "added", add, "subscribers", m.Inside, "pool", m.Outside, "per_address", m.Ratio(), "ports", m.Ports(), "first_port", policy.CGNATFirstPort)
+			if f := cgnatRecord.Load(); f != nil {
+				(*f)(add, m)
+			}
+		},
 		OnDrift: func(ops []vpprender.Op) {
 			names := make([]string, 0, len(ops))
 			for _, o := range ops {
@@ -1699,7 +1730,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	// OpenVPN (DP-20, ADR-0113): the agent decides every login over the management socket.
 	ovpn := newOpenVPNLink(cfg, log, logins)
 	go ovpn.run(context.Background())
-	return &dataplaneLink{r: r, wan: wan, ha: ha, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, access: acc, openvpn: ovpn, current: current, netns: netnsPath(cfg), flows: !fl.Disabled}
+	return &dataplaneLink{r: r, wan: wan, ha: ha, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, access: acc, openvpn: ovpn, current: current, netns: netnsPath(cfg), flows: !fl.Disabled, cgnatRecord: cgnatRecord}
 }
 
 // haMonitor follows this node's part in an HA pair (AGT-10, ADR-0122): ha.state events, the
@@ -3659,4 +3690,53 @@ func reloadUnboundZones(log *slog.Logger) func(zones []string) {
 			log.Info("resolver zone reloaded", "zone", z)
 		}
 	}
+}
+
+// CGNAT serves GET /api/v1/nat/cgnat from the running policy and det44 (FW-11, ADR-0140).
+func (f firewallSource) CGNAT(ctx context.Context) (api.CGNATStatus, error) {
+	var out api.CGNATStatus
+	rules := vpprender.CGNATRules(f.dp.r.RunningConfig())
+	held := map[netip.Prefix]vpprender.Det44Map{}
+	if g, err := f.vpp(); err == nil {
+		ms, ok, err := g.Det44Maps(ctx)
+		if err != nil {
+			return out, err
+		}
+		out.Available = ok
+		for _, m := range ms {
+			held[m.Inside] = m
+		}
+	}
+	for _, r := range rules {
+		m := r.Mapping
+		h, ok := held[m.Inside]
+		ok = ok && h.Outside == m.Outside
+		out.Mappings = append(out.Mappings, api.CGNATMapping{Rule: r.Rule, RuleID: r.ID, Subscribers: m.Inside.String(), Pool: m.Outside.String(),
+			SubscriberCount: m.Subscribers(), PerAddress: m.Ratio(), PortsPerSub: m.Ports(), FirstPort: policy.CGNATFirstPort, SessionLimit: r.SessionLimit,
+			Installed: ok, Sessions: h.Sessions, SessionsPerSubMax: policy.CGNATMaxSessions})
+	}
+	return out, nil
+}
+
+// det44 session states (det44.h, snat_det_session_state).
+var det44States = []string{"unknown", "udp-active", "tcp-syn-sent", "tcp-established", "tcp-fin-wait", "tcp-close-wait", "tcp-closing", "tcp-last-ack", "tcp-closed", "icmp-active"}
+
+func (f firewallSource) CGNATSessions(ctx context.Context, sub netip.Addr) ([]api.CGNATSession, error) {
+	g, err := f.vpp()
+	if err != nil {
+		return nil, err
+	}
+	ss, err := g.Det44Sessions(ctx, sub)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.CGNATSession, 0, len(ss))
+	for _, s := range ss {
+		st := "unknown"
+		if int(s.State) < len(det44States) {
+			st = det44States[s.State]
+		}
+		out = append(out, api.CGNATSession{InsidePort: s.InsidePort, OutsidePort: s.OutsidePort, Remote: s.Remote.String(), State: st})
+	}
+	return out, nil
 }

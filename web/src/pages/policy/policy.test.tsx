@@ -231,6 +231,39 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
           },
         ],
       }),
+    'GET /api/v1/nat/cgnat': ({ url }) => {
+      const mapping = {
+        rule: 'cgn',
+        rule_id: 'c',
+        subscribers: '100.64.0.0/22',
+        pool: '198.51.100.0/26',
+        subscriber_count: 1024,
+        per_address: 16,
+        ports_per_subscriber: 4032,
+        first_port: 1024,
+        session_limit: 1000,
+        installed: true,
+        sessions: 12,
+        sessions_per_subscriber_max: 1000,
+      }
+      const port = url.searchParams.get('port')
+      if (port === '80') return problem(404, 'cgnat.not_found', 'no subscriber')
+      return json({
+        available: true,
+        mappings: [mapping],
+        ...(port
+          ? {
+              lookup: {
+                rule: 'cgn',
+                subscriber: '100.64.0.1',
+                address: '198.51.100.0',
+                first_port: 5056,
+                last_port: 9087,
+              },
+            }
+          : {}),
+      })
+    },
     'GET /api/v1/firewall/bandwidth': () =>
       json({
         available: true,
@@ -1373,6 +1406,87 @@ describe('Policy pages', () => {
         translate: { interface: 'wan0' },
       },
     ])
+  })
+
+  it('adds a CGNAT rule with its block size and looks up a public port', async () => {
+    const cgPolicy = {
+      ...policy,
+      address_objects: [
+        ...policy.address_objects,
+        { name: 'subs', type: 'prefix', values: ['100.64.0.0/22'] },
+        { name: 'cgn-pool', type: 'prefix', values: ['198.51.100.0/26'] },
+        { name: 'big-pool', type: 'prefix', values: ['198.51.96.0/21'] },
+      ],
+      nat_rules: [
+        {
+          id: RULE_A,
+          name: 'existing cgn',
+          enabled: true,
+          type: 'cgnat',
+          match: { from_zone: 'lan', to_zone: 'wan', src: 'subs' },
+          translate: { pool: 'cgn-pool' },
+        },
+      ],
+    }
+    const patches = setup(true, true, { policy: cgPolicy })
+    const user = userEvent.setup()
+    renderAt('/policy/nat')
+    // The lookup card: a public endpoint names its subscriber; an unowned port none.
+    const query = await screen.findByLabelText('Public address:port or subscriber address')
+    expect(await screen.findByText(/100.64.0.0\/22 → 198.51.100.0\/26/)).toBeInTheDocument()
+    await user.type(query, '198.51.100.0:5100')
+    await user.click(screen.getByRole('button', { name: 'Look up' }))
+    expect(
+      await screen.findByText('Subscriber 100.64.0.1 → 198.51.100.0 ports 5056–9087 (rule cgn)'),
+    ).toBeInTheDocument()
+    await user.clear(query)
+    await user.type(query, '198.51.100.0:80')
+    await user.click(screen.getByRole('button', { name: 'Look up' }))
+    expect(await screen.findByText('No CGNAT subscriber matches.')).toBeInTheDocument()
+    await user.clear(query)
+    await user.type(query, 'nope')
+    await user.click(screen.getByRole('button', { name: 'Look up' }))
+    expect(screen.getByText('Enter an IPv4 address, or address:port.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Add NAT rule' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'cgn2')
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'cgnat')
+    await user.selectOptions(within(dialog).getByLabelText('From zone'), 'lan')
+    await user.selectOptions(within(dialog).getByLabelText('To zone'), 'wan')
+    await user.selectOptions(within(dialog).getByLabelText('Subscribers'), 'subs')
+    // Only single-prefix objects are offered; a /21 pool for a /22 is more than det44 can use.
+    await user.selectOptions(within(dialog).getByLabelText('Outside pool'), 'big-pool')
+    expect(
+      within(dialog).getByText(/more addresses than there are subscribers/),
+    ).toBeInTheDocument()
+    const save = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    expect(save).toBeDisabled()
+    await user.selectOptions(within(dialog).getByLabelText('Outside pool'), 'cgn-pool')
+    expect(
+      within(dialog).getByText(/16 subscribers per address, 4032 ports each/),
+    ).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText(/Ports per subscriber/), '2016')
+    expect(
+      within(dialog).getByText('These prefixes give 4032 ports per subscriber.'),
+    ).toBeInTheDocument()
+    expect(save).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText(/Ports per subscriber/))
+    await user.type(within(dialog).getByLabelText(/Ports per subscriber/), '4032')
+    await user.type(within(dialog).getByLabelText(/Sessions per subscriber/), '300')
+    await user.click(save)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    const [op] = patches[0] as Array<{ op: string; path: string; value: unknown }>
+    expect(op.path).toBe('/policy/nat_rules/-')
+    expect(op.value).toEqual({
+      id: expect.stringMatching(UUID),
+      name: 'cgn2',
+      enabled: true,
+      type: 'cgnat',
+      match: { from_zone: 'lan', to_zone: 'wan', src: 'subs' },
+      translate: { pool: 'cgn-pool' },
+      cgnat: { ports_per_subscriber: 4032, session_limit: 300 },
+    })
   })
 
   it('shows data-plane hits per rule and the default action', async () => {

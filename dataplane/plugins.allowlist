@@ -12,6 +12,8 @@ linux_nl_plugin.so
 acl_plugin.so
 nat_plugin.so
 nat64_plugin.so
+# CGNAT, deterministic NAT44 (ADR-0140)
+det44_plugin.so
 abf_plugin.so
 ikev2_plugin.so
 # ipip carries route-based IPsec tunnels (ADR-0042)
