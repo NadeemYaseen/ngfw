@@ -1,6 +1,7 @@
 package vpprender
 
 import (
+	"net/netip"
 	"slices"
 	"testing"
 
@@ -170,6 +171,63 @@ func TestGfwV2Reconcile(t *testing.T) {
 		switch op.Kind {
 		case OpSetGfwV2, OpSetV2Zone, OpSetV2Pair:
 			t.Fatalf("gfw v2 programmed without v2: %s", op)
+		}
+	}
+}
+
+// v2Judge is gfw-policy's verdict for a connection's first packet: the pair's ACL, first match,
+// else the pair's default (ADR-0130 §2).
+func v2Judge(st *State, src, dst string, p pkt) (allow bool, origin string) {
+	idx := map[string]uint8{}
+	for i, z := range st.GfwV2.ZoneNames {
+		idx[z] = uint8(i)
+	}
+	pair := st.GfwV2.Pairs[GfwV2PairKey{idx[src], idx[dst]}]
+	for k, r := range st.ACLs[pair.ACL] {
+		if match(r, p) {
+			return r.Action != ACLDeny, st.ACLOrigins[pair.ACL][k]
+		}
+	}
+	return pair.DefaultAllow, OriginDefault
+}
+
+// TestGfwV2PortForwards judges a port forward as the connection it becomes. gfw sees the packet
+// before nat44-ed, with the public destination: a receive address in the zone of the interface
+// that owns it. Stage 1 decides forwards after the translation (the inside interface's output
+// ACL, or the hairpin entries); without forward entries ahead of the preamble, which admits
+// anything to the appliance, v2 allowed every port forward (lab, 2026-12-25).
+func TestGfwV2PortForwards(t *testing.T) {
+	cfg := natConfig()
+	cfg.Security.FirewallEngine = appconfig.FirewallEngineV2Shadow
+	st, probs := Compile(cfg, fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	pub, ext := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("198.51.100.7")
+	lanHost := netip.MustParseAddr("10.0.1.50")
+	for _, c := range []struct {
+		name   string
+		src    string
+		p      pkt
+		allow  bool
+		origin string
+	}{
+		{"forward a rule allows (443 to web)", "wan", pkt{ext, pub, protoTCP, 40000, 443}, true, "2"},
+		{"forward to another port a rule allows (8443 to web:443)", "wan", pkt{ext, pub, protoTCP, 40000, 8443}, true, "2"},
+		{"forward no rule allows (80 to web)", "wan", pkt{ext, pub, protoTCP, 40000, 80}, false, OriginDefault},
+		{"hairpin from the LAN, no lan>dmz rule", "lan", pkt{lanHost, pub, protoTCP, 40000, 443}, false, OriginDefault},
+		{"the appliance itself, not forwarded", "wan", pkt{ext, pub, protoTCP, 40000, 22}, true, OriginPreamble},
+	} {
+		allow, origin := v2Judge(st, c.src, "wan", c.p)
+		if allow != c.allow || origin != c.origin {
+			t.Errorf("%s: allow %t origin %s, want %t %s", c.name, allow, origin, c.allow, c.origin)
+		}
+	}
+	for _, p := range st.GfwV2.Pairs {
+		for _, e := range st.ACLs[p.ACL] {
+			if e.Action == ACLReflect || e.TCPFlagsMask != 0 {
+				t.Fatalf("%s: %+v", p.ACL, e)
+			}
 		}
 	}
 }

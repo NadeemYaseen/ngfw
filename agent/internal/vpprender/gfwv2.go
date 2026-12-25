@@ -226,6 +226,9 @@ func (c *fwCompiler) pairACL(src, dst string, table uint32) (rules []ACLRule, or
 			pieces = append(pieces, aclPiece{origin: OriginProtection, rules: emit(nil, ACLDeny, s, any, anyService)})
 		}
 	}
+	// Port forwards whose public address is in the destination zone, ahead of the preamble
+	// (which admits anything to the appliance): gfw sees them before nat44-ed translates.
+	pieces = append(pieces, c.forwardPieces(src, table, func(a netip.Addr) bool { return c.zoneOfAddr(table, a) == dst }, ACLPermit, false)...)
 	pieces = append(pieces, aclPiece{origin: OriginPreamble, rules: permits(c.preamble(table, true))})
 	for k := range c.pol.Rules {
 		r := &c.pol.Rules[k]
