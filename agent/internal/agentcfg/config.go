@@ -219,6 +219,10 @@ type Config struct {
 	// ADR-0124): "" or "auto" (sealed to the TPM 2.0 when present, else a root-only file),
 	// "tpm" (refuse to start without a TPM) or "file".
 	KeyProtection string `json:"key_protection,omitempty"`
+	// LicenseDevKeysFile names development licence-signing public keys (labs and tests;
+	// DOC-04, ADR-0132 §7). Honoured only while no production key is compiled in or in a
+	// development build.
+	LicenseDevKeysFile string `json:"license_dev_keys_file,omitempty"`
 }
 
 var reNetns = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$`)
@@ -324,6 +328,7 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) error {
 	str("LOG_LEVEL", &c.LogLevel)
 	str("LOG_FORMAT", &c.LogFormat)
 	str("KEY_PROTECTION", &c.KeyProtection)
+	str("LICENSE_DEV_KEYS_FILE", &c.LicenseDevKeysFile)
 	str("VPP_API_SOCKET", &c.VPP.APISocket)
 	str("VPP_STATS_SOCKET", &c.VPP.StatsSocket)
 	if err := dur("VPP_RECONNECT_MIN", &c.VPP.ReconnectMin); err != nil {

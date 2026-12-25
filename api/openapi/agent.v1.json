@@ -5964,6 +5964,140 @@
         "x-gencore-permission": "system:read"
       }
     },
+    "/api/v1/system/license": {
+      "delete": {
+        "operationId": "system.license_remove",
+        "summary": "Remove the locally installed licence",
+        "description": "404 license.none when no local licence is installed. A licence Central assigns is removed in Central. Admin only.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true
+      },
+      "get": {
+        "operationId": "system.license",
+        "summary": "The appliance's licence: state, term, entitlements and warnings",
+        "description": "The licence in effect comes from Gencore Central when Central assigns one, else from the file installed here (DOC-04, ADR-0132). It is verified offline against Gencore's keys. Expiry never stops traffic: past expiry and the grace period, only ruleset, threat feed and GeoIP updates stop. With no licence nothing is withheld (enforced=false).",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      },
+      "put": {
+        "operationId": "system.license_install",
+        "summary": "Install a licence file",
+        "description": "Verifies the file's signature, that it is an appliance licence bound to no other appliance, and that it has started and is not past its grace period (422 license.signature, license.format or license.invalid otherwise), then replaces the local licence. A licence Central assigns takes precedence. Admin only.",
+        "tags": [
+          "system"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LicenseInstallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/system/notices": {
       "get": {
         "operationId": "system.notices",
@@ -10019,6 +10153,21 @@
           "to"
         ]
       },
+      "Entitlement": {
+        "properties": {
+          "feature": {
+            "type": "string"
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Error": {
         "properties": {
           "type": {
@@ -11433,6 +11582,20 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "LicenseInstallRequest": {
+        "properties": {
+          "license": {
+            "type": "string",
+            "maxLength": 65536,
+            "minLength": 2
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "license"
+        ]
       },
       "Link": {
         "properties": {
@@ -15108,46 +15271,135 @@
       },
       "Status": {
         "properties": {
-          "compatible": {
+          "state": {
             "type": "string",
-            "description": "RAUC compatible string of this appliance (empty when RAUC is unavailable)"
+            "enum": [
+              "unlicensed",
+              "not_yet_valid",
+              "valid",
+              "expiring",
+              "grace",
+              "expired"
+            ]
           },
-          "agent_version": {
-            "type": "string"
+          "days_left": {
+            "type": "integer"
           },
-          "classes": {
+          "grace_days_left": {
+            "type": "integer"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grace_ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "warnings": {
             "items": {
               "type": "string"
             },
-            "type": "array",
-            "description": "Artefact classes this appliance can install"
+            "type": "array"
           },
-          "installed": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "local",
+              "central",
+              ""
+            ]
+          },
+          "license": {
+            "$ref": "#/components/schemas/Summary"
+          },
+          "local": {
+            "$ref": "#/components/schemas/Summary"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "entitlements": {
             "items": {
-              "$ref": "#/components/schemas/InstalledClass"
+              "$ref": "#/components/schemas/Entitlement"
             },
             "type": "array"
           },
-          "current": {
-            "$ref": "#/components/schemas/Progress"
-          },
-          "reboot_pending": {
+          "enforced": {
             "type": "boolean"
           },
-          "can_reboot": {
-            "type": "boolean",
-            "description": "A reboot command is configured"
-          },
-          "history": {
+          "errors": {
             "items": {
-              "$ref": "#/components/schemas/OfferResult"
+              "type": "string"
             },
-            "type": "array",
-            "description": "Last outcome per offer"
+            "type": "array"
           },
-          "booted_at": {
+          "clock_held": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Summary": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "customer": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "appliances": {
+            "type": "integer"
+          },
+          "device_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "issued_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "not_before": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grace_days": {
+            "type": "integer"
+          },
+          "dev": {
+            "type": "boolean"
+          },
+          "dev_key": {
+            "type": "boolean",
+            "description": "Signed by a development key"
+          },
+          "note": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -15624,6 +15876,53 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "UpdaterStatus": {
+        "properties": {
+          "compatible": {
+            "type": "string",
+            "description": "RAUC compatible string of this appliance (empty when RAUC is unavailable)"
+          },
+          "agent_version": {
+            "type": "string"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Artefact classes this appliance can install"
+          },
+          "installed": {
+            "items": {
+              "$ref": "#/components/schemas/InstalledClass"
+            },
+            "type": "array"
+          },
+          "current": {
+            "$ref": "#/components/schemas/Progress"
+          },
+          "reboot_pending": {
+            "type": "boolean"
+          },
+          "can_reboot": {
+            "type": "boolean",
+            "description": "A reboot command is configured"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/OfferResult"
+            },
+            "type": "array",
+            "description": "Last outcome per offer"
+          },
+          "booted_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "UpdatesInfo": {
         "properties": {
           "enabled": {
@@ -15633,7 +15932,7 @@
             "type": "string"
           },
           "status": {
-            "$ref": "#/components/schemas/Status"
+            "$ref": "#/components/schemas/UpdaterStatus"
           },
           "mirror": {
             "$ref": "#/components/schemas/MirrorStatus"

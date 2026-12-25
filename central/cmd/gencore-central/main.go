@@ -61,6 +61,7 @@ import (
 	"github.com/gencore/ngfw/central/migrations"
 	"github.com/gencore/ngfw/pkg/authn"
 	"github.com/gencore/ngfw/pkg/enroll"
+	"github.com/gencore/ngfw/pkg/license"
 	"github.com/gencore/ngfw/pkg/syslogfwd"
 	webui "github.com/gencore/ngfw/web"
 )
@@ -396,8 +397,13 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 		}
 		heartbeat = d
 	}
+	// Licence files are verified with Gencore's keys, plus development keys in labs (ADR-0132 §7).
+	licKeys, err := license.TrustedKeys(os.Getenv("GENCORE_CENTRAL_LICENSE_DEV_KEYS_FILE"), version == "dev")
+	if err != nil {
+		log.Warn("licence keys", "err", err)
+	}
 	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel, Reports: rep,
-		HeartbeatInterval: heartbeat, FIDOMetadataURL: os.Getenv("GENCORE_CENTRAL_FIDO_MDS_URL"), Flows: flowOpts})
+		HeartbeatInterval: heartbeat, FIDOMetadataURL: os.Getenv("GENCORE_CENTRAL_FIDO_MDS_URL"), Flows: flowOpts, LicenseKeys: licKeys})
 	// The FIDO metadata, when the attestation policy wants it downloaded (ADR-0115): at start and
 	// daily; every replica tries, the store keeps the newest.
 	go func() {

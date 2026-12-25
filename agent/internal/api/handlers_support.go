@@ -111,6 +111,9 @@ func (s *Server) supportItems() []support.Item {
 		support.JSONItem("audit/tail.json", func(context.Context) (any, error) { return s.opts.Audit.Tail(1000, 0) }),
 		support.JSONItem("hardware.json", func(context.Context) (any, error) { return s.hardware() }),
 	}
+	if s.opts.License != nil {
+		items = append(items, support.JSONItem("license.json", func(context.Context) (any, error) { return s.opts.License.Status(), nil }))
+	}
 	if s.opts.Dataplane != nil {
 		items = append(items, support.JSONItem("dataplane.json", func(ctx context.Context) (any, error) { return s.opts.Dataplane.Snapshot(ctx) }))
 	}

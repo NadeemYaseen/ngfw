@@ -352,6 +352,9 @@ type Client struct {
 	cfgState   configState
 	updater    UpdateHandler
 	override   *enroll.LocalOverride // ADR-0023; nil = off
+	license    LicenseSink           // ADR-0132; nil = not followed
+	// licenseRefused is the hash of a licence file the sink refused (not fetched again).
+	licenseRefused string
 }
 
 // UpdateHandler installs offered updates (agent/internal/updater, ADR-0022 §6).
@@ -585,6 +588,9 @@ func (c *Client) Run(ctx context.Context, report func(context.Context) enroll.He
 			}
 			if err := c.Sync(ctx, reply); err != nil {
 				c.log.Warn("configuration sync failed", "err", err)
+			}
+			if err := c.SyncLicense(ctx, reply.LicenseHash); err != nil {
+				c.log.Warn("licence from Central not taken", "err", err)
 			}
 			for _, o := range reply.Updates {
 				if override != nil {

@@ -226,7 +226,7 @@ func (s *Store) Enroll(ctx context.Context, req enroll.Request, sign Signer) (En
 func issue(ctx context.Context, tx pgx.Tx, deviceID, csr, reason string, sign Signer) (string, error) {
 	iss, err := sign(csr, deviceID)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
+		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE devices SET cert_pem = $2, cert_serial = $3, cert_not_after = $4, prev_cert_serial = NULL,
 		pending_csr = NULL, status = 'active', enrolled_at = now(), updated_at = now() WHERE id = $1`, deviceID, iss.PEM, iss.Serial, iss.NotAfter); err != nil {

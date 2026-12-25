@@ -156,6 +156,8 @@ type Options struct {
 	URLCategories URLCategorySource
 	// Central is the device channel when the appliance is enrolled (nil = not enrolled).
 	Central CentralLink
+	// License is the appliance's licence (DOC-04, ADR-0132); nil: the routes answer 503.
+	License LicenseSource
 }
 
 // UpdatesSource is the updater as the API sees it; *updater.Updater implements it.
