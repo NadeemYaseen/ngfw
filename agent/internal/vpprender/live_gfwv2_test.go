@@ -2,8 +2,13 @@ package vpprender
 
 import (
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/gencore/ngfw/agent/internal/vppmetrics"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
@@ -71,6 +76,21 @@ func TestLiveGfwV2(t *testing.T) {
 	}
 	if after.ToSelf <= before.ToSelf {
 		t.Fatalf("connection to the appliance not seen: %+v", after)
+	}
+	// The Prometheus exporter reads the same counters (TEL-01).
+	exp := `
+# HELP gencore_gfw_v2_mode 1 for the engine's current mode.
+# TYPE gencore_gfw_v2_mode gauge
+gencore_gfw_v2_mode{mode="enforce"} 0
+gencore_gfw_v2_mode{mode="off"} 0
+gencore_gfw_v2_mode{mode="shadow"} 1
+`
+	col := vppmetrics.NewGfwCollector(vpp.GfwCounters)
+	if err := testutil.CollectAndCompare(col, strings.NewReader(exp), "gencore_gfw_v2_mode"); err != nil {
+		t.Errorf("exporter: %v", err)
+	}
+	if n := testutil.CollectAndCount(col, "gencore_gfw_v2_verdicts_total"); n != 7 {
+		t.Errorf("exporter: %d verdict series, want 7", n)
 	}
 	denied, err := vpp.GfwV2Denied(ctx)
 	if err != nil {

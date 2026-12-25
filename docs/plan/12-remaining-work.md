@@ -9,7 +9,7 @@ done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; t
 lab test is left). IDS-10 doing (ADR-0126; built, appliance run left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
 2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Then DPI-08 done
 (ADR-0128) and DPI-11 added. 2026-12-25: QA-05 done (chaos suite, 9 defects fixed); FW-08
-doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Later: FW-10 doing (ADR-0139), CEN-09 and DPI-11 done (ADR-0136, ADR-0137; DPI-12 added, then done with ADR-0142), FW-11 doing (ADR-0140), AGT-11 doing (ADR-0141). The lab sign-off closed FW-10, SEC-04 and CAP-04. Then FW-09 and FW-05 done (ADR-0145); AGT-11's NAT session sync built (ADR-0146). Regenerate it
+doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Later: FW-10 doing (ADR-0139), CEN-09 and DPI-11 done (ADR-0136, ADR-0137; DPI-12 added, then done with ADR-0142), FW-11 doing (ADR-0140), AGT-11 doing (ADR-0141). The lab sign-off closed FW-10, SEC-04 and CAP-04. Then FW-09 and FW-05 done (ADR-0145); AGT-11's NAT session sync built (ADR-0146); TEL-01 done (the M1 count and the totals below are not updated for it). Regenerate it
 rather than edit it by hand next time.
 
 ## 1. Summary
@@ -121,7 +121,6 @@ has not started.
 | DP-19 | IKEv2 remote access | doing | M | Four native clients on the lab; RADIUS servers; user certificates |
 | FW-02 | gfw compiler | doing | L | ACL size reduction for large source-zone sets; dynamic-route zones |
 | FW-03 | NAT compiler | doing | M | Static 1:1 and extra public addresses, NAT64, several SNAT rules, session limits |
-| TEL-01 | VPP stats exporter | doing | S | Session counters (gfw); check against a running VPP |
 | TEL-03 | IPFIX collector | doing | M | sFlow, IPv6 flows, real ClickHouse check, production PEN (Q7) |
 | ENG-01 | FRR renderer | doing | L | General route maps, BFD for OSPF |
 | ENG-02 | Kea renderer | doing | M | DHCP relay renderer (config and UI exist, the agent does not apply it) |

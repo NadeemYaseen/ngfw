@@ -1770,7 +1770,11 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	// OpenVPN (DP-20, ADR-0113): the agent decides every login over the management socket.
 	ovpn := newOpenVPNLink(cfg, log, logins)
 	go ovpn.run(context.Background())
-	return &dataplaneLink{r: r, wan: wan, ha: ha, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, access: acc, openvpn: ovpn, current: current, netns: netnsPath(cfg), flows: !fl.Disabled, cgnatRecord: cgnatRecord}
+	dp := &dataplaneLink{r: r, wan: wan, ha: ha, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, access: acc, openvpn: ovpn, current: current, netns: netnsPath(cfg), flows: !fl.Disabled, cgnatRecord: cgnatRecord}
+	if reg != nil {
+		reg.MustRegister(vppmetrics.NewGfwCollector(gfwCounters(dp)))
+	}
+	return dp
 }
 
 // haMonitor follows this node's part in an HA pair (AGT-10, ADR-0122): ha.state events, the
@@ -1907,6 +1911,17 @@ func (s v2Sessions) Import(ctx context.Context, in []hasync.Session) (hasync.Imp
 	i, r, f, err := g.GfwV2Import(ctx, batch)
 	res.Imported, res.Refreshed, res.Refused = i, r, res.Refused+f
 	return res, err
+}
+
+// gfwCounters reads gfw v2's counters for the Prometheus exporter (TEL-01).
+func gfwCounters(dp *dataplaneLink) vppmetrics.GfwSource {
+	return func(ctx context.Context) (vppmetrics.GfwCounters, error) {
+		g := dp.current.Load()
+		if g == nil {
+			return vppmetrics.GfwCounters{}, errors.New("data plane not connected")
+		}
+		return g.GfwCounters(ctx)
+	}
 }
 
 // natSessions is nat44-ed's session table for the HA session sync (AGT-11, ADR-0146).

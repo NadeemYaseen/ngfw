@@ -4,6 +4,10 @@
 
 ### What is new and fixed
 
+- **New: the session firewall's counters on the metrics endpoint.** `/metrics` has
+  `gencore_gfw_v2_*`: the engine's mode, its verdicts by kind (allowed by rule or default,
+  denied by rule, default or state), packets passed unjudged, ALG events and HA connection-sync
+  events.
 - **New: NAT'd connections survive an HA takeover (ADR-0146, VPP patch 0013).**
   - The connection sync between the two nodes of a pair now carries the NAT sessions too, so a
     masqueraded or port-forwarded connection keeps its outside address and port on the new

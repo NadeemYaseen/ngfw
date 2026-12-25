@@ -54,6 +54,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/urpf"
 	"github.com/gencore/ngfw/agent/internal/vppapi/vlib"
 	wg "github.com/gencore/ngfw/agent/internal/vppapi/wireguard"
+	"github.com/gencore/ngfw/agent/internal/vppmetrics"
 	"github.com/gencore/ngfw/pkg/policy"
 )
 
@@ -3526,6 +3527,30 @@ func (g *GoVPP) GfwV2Stats(ctx context.Context) (GfwV2Stats, error) {
 		ALGExpected: r.AlgExpected, ALGAllowed: r.AlgAllowed, ALGRefused: r.AlgRefused,
 		DenyState: r.DenyState, SPJudged: r.SpJudged, SPDenied: r.SpDenied,
 		Imported: r.Imported, ImportRefreshed: r.ImportRefreshed, ImportFailed: r.ImportFailed, ImportTookOver: r.ImportTookOver, Adopted: r.Adopted}, nil
+}
+
+// GfwCounters reads gfw v2's counters as the Prometheus exporter labels them (TEL-01).
+func (g *GoVPP) GfwCounters(ctx context.Context) (vppmetrics.GfwCounters, error) {
+	s, err := g.GfwV2Stats(ctx)
+	if err != nil {
+		return vppmetrics.GfwCounters{}, err
+	}
+	mode := "off"
+	switch s.Mode {
+	case GfwV2Shadow:
+		mode = "shadow"
+	case GfwV2Enforce:
+		mode = "enforce"
+	}
+	return vppmetrics.GfwCounters{Available: s.Available, Mode: mode, MaxSessions: s.MaxSessions,
+		Judged: s.Judged, Rejudged: s.Rejudged, SingleJudged: s.SPJudged, SingleDenied: s.SPDenied,
+		Verdicts: map[string]uint64{"allow_rule": s.AllowRule, "allow_default": s.AllowDefault, "deny_rule": s.DenyRule,
+			"deny_default": s.DenyDefault, "deny_state": s.DenyState, "to_self": s.ToSelf, "no_dst_zone": s.NoDstZone},
+		Unjudged: map[string]uint64{"icmp_error": s.UnjudgedICMPError, "fragment": s.UnjudgedFragment, "other": s.UnjudgedOther,
+			"overflow": s.UnjudgedOverflow},
+		ALG:  map[string]uint64{"expected": s.ALGExpected, "allowed": s.ALGAllowed, "refused": s.ALGRefused},
+		Sync: map[string]uint64{"imported": s.Imported, "refreshed": s.ImportRefreshed, "failed": s.ImportFailed, "took_over": s.ImportTookOver, "adopted": s.Adopted},
+	}, nil
 }
 
 // GfwV2Denied lists the latest denied (or would-be denied) connections, oldest first per
