@@ -25,6 +25,7 @@ const (
 	OpDelIPS            OpKind = "del-ips"
 	OpDelExport         OpKind = "del-export"
 	OpDelNAT            OpKind = "del-nat"
+	OpDelDHCPRelay      OpKind = "del-dhcp-relay"
 	OpDelLCP            OpKind = "del-lcp"
 	OpDelAddress        OpKind = "del-address"
 	OpDelInterface      OpKind = "del-interface"
@@ -54,6 +55,7 @@ const (
 	OpAddWGPeer         OpKind = "add-wg-peer"
 	OpDelWGPeer         OpKind = "del-wg-peer"
 	OpAddNAT            OpKind = "add-nat"
+	OpAddDHCPRelay      OpKind = "add-dhcp-relay"
 	OpAddExport         OpKind = "add-export"
 	OpFlowParams        OpKind = "flow-params"
 	OpAddFlowprobe      OpKind = "add-flowprobe"
@@ -119,6 +121,8 @@ type Op struct {
 	Rules []ACLRule
 	// NAT is the object of OpAddNAT/OpDelNAT.
 	NAT NATObject
+	// DHCPRelay is the relay server of OpAddDHCPRelay/OpDelDHCPRelay (ADR-0133).
+	DHCPRelay DHCPRelay
 	// Flows carries the timers of OpFlowParams.
 	Flows FlowExport
 	// AppIndex and AppRule are the rule of OpSetAppRule/OpDelAppRule; AppKey and Segments the
@@ -285,6 +289,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s", o.Kind, o.ACL)
 	case OpAddNAT, OpDelNAT:
 		return fmt.Sprintf("%s %s", o.Kind, o.NAT)
+	case OpAddDHCPRelay, OpDelDHCPRelay:
+		return fmt.Sprintf("%s %s", o.Kind, o.DHCPRelay)
 	case OpEnableNAT, OpAddExport, OpDelExport:
 		return string(o.Kind)
 	case OpAddPPPoESrvCP, OpSetPPPoESrvCP, OpDelPPPoESrvCP:
@@ -484,6 +490,8 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpDelNAT, NAT: o})
 		}
 	}
+	// 1b'. DHCP relay servers no longer wanted (ADR-0133).
+	dhcpRelayDiff(cur, want, true, add)
 	// 1c. Flow export (ADR-0029): flowprobe timers cannot change while any interface has the
 	// feature, so a timer change removes every feature first.
 	retime := want.Flows.Enabled && cur.Flows.Enabled && (cur.Flows.Active != want.Flows.Active || cur.Flows.Passive != want.Flows.Passive)
@@ -856,6 +864,8 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpAddNAT, NAT: o})
 		}
 	}
+	// 9b'. DHCP relay servers, once the relay interfaces have their addresses (ADR-0133).
+	dhcpRelayDiff(cur, want, false, add)
 	// 9c. Flow export, then flowprobe on the observed interfaces.
 	if want.Flows.Enabled {
 		if !cur.Flows.Enabled {

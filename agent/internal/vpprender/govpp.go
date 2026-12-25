@@ -543,6 +543,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpNAT(ctx, st); err != nil {
 		return nil, err
 	}
+	if err := g.dumpDHCPRelay(ctx, st); err != nil {
+		return nil, err
+	}
 	if err := g.dumpFlows(ctx, st); err != nil {
 		return nil, err
 	}
@@ -832,6 +835,14 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return nil
 	case OpAddNAT, OpDelNAT:
 		return g.natOp(ctx, op.NAT, op.Kind == OpAddNAT)
+	case OpAddDHCPRelay, OpDelDHCPRelay:
+		r := op.DHCPRelay
+		_, err := dhcp.NewServiceClient(g.conn).DHCPProxyConfig(ctx, &dhcp.DHCPProxyConfig{RxVrfID: r.Table, ServerVrfID: r.Table,
+			IsAdd: op.Kind == OpAddDHCPRelay, DHCPServer: toAddress(r.Server), DHCPSrcAddress: toAddress(r.Source)})
+		if err != nil {
+			return fmt.Errorf("dhcp relay %s: %w", r, err)
+		}
+		return nil
 	case OpAddExport:
 		return g.addExport(ctx)
 	case OpDelExport:
@@ -1585,6 +1596,34 @@ func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 	}
 	if err != nil {
 		return fmt.Errorf("nat %s: %w", o, err)
+	}
+	return nil
+}
+
+// ---- DHCP relay (ADR-0133)
+
+// dumpDHCPRelay reads VPP's DHCPv4 relays; without the dhcp plugin there are none.
+func (g *GoVPP) dumpDHCPRelay(ctx context.Context, st *State) error {
+	ps, err := dumpOptional(func() ([]*dhcp.DHCPProxyDetails, error) {
+		s, err := dhcp.NewServiceClient(g.conn).DHCPProxyDump(ctx, &dhcp.DHCPProxyDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("dhcp_proxy_dump: %w", err)
+	}
+	for _, p := range ps {
+		if p.IsIPv6 {
+			continue
+		}
+		for _, sv := range p.Servers {
+			if st.DHCPRelay == nil {
+				st.DHCPRelay = map[DHCPRelay]bool{}
+			}
+			st.DHCPRelay[DHCPRelay{Table: p.RxVrfID, Server: fromAddress(sv.DHCPServer), Source: fromAddress(p.DHCPSrcAddress)}] = true
+		}
 	}
 	return nil
 }

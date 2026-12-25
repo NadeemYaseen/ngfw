@@ -262,6 +262,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	compileRA(cfg, st)
 	compileLLDP(cfg, st)
 	compileVRRP(cfg, st)
+	probs = append(probs, compileDHCPRelay(cfg, st)...)
 	if !probs.HasErrors() {
 		probs = append(probs, compileFirewall(cfg, st, o)...)
 		compileWANNAT(st)

@@ -30,6 +30,7 @@ export function DhcpRelayCard({ net, problems }: { net: Network; problems: Probl
       served={[...(net.dhcp?.server?.subnets ?? []), ...(net.dhcp?.server6?.subnets ?? [])].map(
         (s) => s.interface,
       )}
+      served4={(net.dhcp?.server?.subnets ?? []).map((s) => s.interface)}
       problems={problemsUnder(problems, '/network/dhcp/relay')}
     />
   )
@@ -39,11 +40,13 @@ function RelayForm({
   relay,
   candidates,
   served,
+  served4,
   problems,
 }: {
   relay?: DHCPRelay
   candidates: string[]
   served: string[]
+  served4: string[]
   problems: Problem[]
 }) {
   const canEdit = useCanEdit()
@@ -99,6 +102,11 @@ function RelayForm({
             {both.length > 0 && (
               <Alert tone="warning">{t('dhcp.relayServed', { ifaces: both.join(', ') })}</Alert>
             )}
+            {served4.length > 0 && (
+              <Alert tone="warning">
+                {t('dhcp.relayWithServer', { ifaces: [...new Set(served4)].join(', ') })}
+              </Alert>
+            )}
             <Textarea
               label={t('dhcp.relayServers')}
               hint={t('dhcp.relayServersHint')}
@@ -108,6 +116,7 @@ function RelayForm({
               disabled={!canEdit}
               error={badServer ? t('dhcp.relayBadServer', { value: badServer }) : undefined}
             />
+            <p className="gc-note">{t('dhcp.relayNote')}</p>
           </>
         )}
         {canEdit && (
