@@ -129,11 +129,20 @@ packet (const uint8_t *ip, size_t len, uint64_t ts_ms)
   int named;
   int classified = pay < len && gdpi_appid_packet (nd, f->nf, &f->gm, !client, proto, sport, dport, seq, ip + pay,
 						    len - pay, &h, &named, &f->p);
-  if (pay < len && named)
+  if (pay < len && named == 1)
     memcpy (f->host, h.host, sizeof (f->host));
+  else if (pay < len && named == 2 && !f->host[0])
+    memcpy (f->host, h.host, sizeof (f->host)); /* the certificate's name, without an SNI */
   if (classified)
     {
       f->done = 1;
+      return;
+    }
+  if (gdpi_appid_waiting (&f->gm))
+    {
+      /* Waiting for the server's certificate: nDPI does not see the packet (gdpi's node). */
+      if (f->packets >= MAX_PACKETS && gdpi_appid_pending (nd, &f->gm, &f->p))
+	f->done = 1;
       return;
     }
 #endif
@@ -148,7 +157,12 @@ static void
 dump (const char *file, flow_t *f)
 {
   if (!f->done)
-    f->p = ndpi_detection_giveup (nd, f->nf);
+    {
+#ifdef GDPI_APPID
+      if (!gdpi_appid_pending (nd, &f->gm, &f->p))
+#endif
+	f->p = ndpi_detection_giveup (nd, f->nf);
+    }
   char name[64];
   ndpi_protocol2name (nd, f->p.proto, name, sizeof (name));
   const char *host = ndpi_get_flow_name (f->nf);

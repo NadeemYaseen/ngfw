@@ -85,13 +85,57 @@ appid_tls_upgrade (struct ndpi_flow_struct *nf)
     }
 }
 
-int
-gdpi_appid_from_meta (struct ndpi_detection_module_struct *nd, struct ndpi_flow_struct *nf,
-		      const gm_hello_t *h, uint16_t sport, uint16_t dport, ndpi_protocol *p)
+/* Gencore's addition to its LGPL-core libndpi (dataplane/ndpi/gencore_lgpl_core.c): nDPI's
+ * list of certificate subjects. */
+u_int16_t gencore_match_cert_subject (struct ndpi_detection_module_struct *ndpi_struct, const char *dn,
+				      u_int dn_len);
+
+/* Fills *p for a TLS or DTLS flow that its certificate named (or not): the first subjectAltName
+ * DNS name nDPI's host lists know, in the certificate's order, else the subject on nDPI's list
+ * of certificate subjects, the order nDPI 5.0's TLS dissector tried them in (only when the
+ * client hello's name matched nothing). */
+static void
+appid_from_cert (struct ndpi_detection_module_struct *nd, struct ndpi_flow_struct *nf, u_int16_t master,
+		 const gm_hello_t *h, ndpi_protocol *p)
+{
+  ndpi_protocol_match_result m;
+  memset (&m, 0, sizeof (m));
+  for (const char *n = h->names; *n && m.protocol_id == NDPI_PROTOCOL_UNKNOWN; n += strlen (n) + 1)
+    {
+      memset (&m, 0, sizeof (m));
+      ndpi_match_host_subprotocol (nd, nf, (char *) n, (u_int) strlen (n), &m, master, 0);
+    }
+  if (m.protocol_id == NDPI_PROTOCOL_UNKNOWN && h->subject[0])
+    {
+      u_int16_t app = gencore_match_cert_subject (nd, h->subject, (u_int) strlen (h->subject));
+      if (app != NDPI_PROTOCOL_UNKNOWN)
+	{
+	  appid_set (nd, p, master, app, NDPI_PROTOCOL_CATEGORY_UNSPECIFIED, NDPI_PROTOCOL_UNRATED);
+	  return;
+	}
+    }
+  int mail = master == NDPI_PROTOCOL_MAIL_SMTPS || master == NDPI_PROTOCOL_MAIL_POPS ||
+	     master == NDPI_PROTOCOL_MAIL_IMAPS;
+  appid_set (nd, p, master, (u_int16_t) m.protocol_id, mail ? NDPI_PROTOCOL_CATEGORY_UNSPECIFIED : m.protocol_category,
+	     m.protocol_breed);
+}
+
+/* gdpi_appid_from_meta; with fl, a TLS or DTLS hello whose name matches nothing leaves the
+ * flow waiting for the server's certificate (gm_flow_cert) and returns 0. */
+static int
+appid_meta (struct ndpi_detection_module_struct *nd, struct ndpi_flow_struct *nf, gm_flow_t *fl,
+	    const gm_hello_t *h, uint16_t sport, uint16_t dport, ndpi_protocol *p)
 {
   u_int16_t master;
   switch (h->kind)
     {
+    case 'u':
+      /* A DTLS flow nDPI has named (STUN, RTP carrying DTLS) stays nDPI's. */
+      if (nf && (ndpi_get_flow_appprotocol (nf) != NDPI_PROTOCOL_UNKNOWN ||
+		 ndpi_get_flow_masterprotocol (nf) != NDPI_PROTOCOL_UNKNOWN))
+	return 0;
+      master = NDPI_PROTOCOL_DTLS;
+      break;
     case 't':
       master = appid_tls_upgrade (nf);
       if (master == NDPI_PROTOCOL_RDP)
@@ -144,6 +188,14 @@ gdpi_appid_from_meta (struct ndpi_detection_module_struct *nd, struct ndpi_flow_
       else if (h->kind == 't' && h->host[0] && appid_tor_name (nd, nf, h->host))
 	m.protocol_id = NDPI_PROTOCOL_TOR;
     }
+  /* Nothing named a TLS (TCP) or DTLS flow, not even a category (nDPI 5.0 classified the flow
+   * at its hello then): its certificate may (TLS 1.2 and older, DPI-12). */
+  if (m.protocol_id == NDPI_PROTOCOL_UNKNOWN && m.protocol_category == NDPI_PROTOCOL_CATEGORY_UNSPECIFIED && fl &&
+      (h->kind == 't' || h->kind == 'u'))
+    {
+      gm_flow_cert (fl, h->kind, master);
+      return 0;
+    }
   /* A named service over the protocol ("TLS.YouTube"), else the protocol alone. The match's
    * category and breed include nDPI's custom categories; mail keeps the mail category, as in
    * nDPI. */
@@ -151,6 +203,26 @@ gdpi_appid_from_meta (struct ndpi_detection_module_struct *nd, struct ndpi_flow_
 	     master == NDPI_PROTOCOL_MAIL_IMAPS;
   appid_set (nd, p, master, (u_int16_t) m.protocol_id,
 	     mail ? NDPI_PROTOCOL_CATEGORY_UNSPECIFIED : m.protocol_category, m.protocol_breed);
+  return 1;
+}
+
+int
+gdpi_appid_from_meta (struct ndpi_detection_module_struct *nd, struct ndpi_flow_struct *nf,
+		      const gm_hello_t *h, uint16_t sport, uint16_t dport, ndpi_protocol *p)
+{
+  if (h->kind == 'c')
+    return 0;
+  return appid_meta (nd, nf, 0, h, sport, dport, p);
+}
+
+int
+gdpi_appid_pending (struct ndpi_detection_module_struct *nd, gm_flow_t *fl, ndpi_protocol *p)
+{
+  if (!gdpi_appid_waiting (fl))
+    return 0;
+  appid_set (nd, p, fl->tag, NDPI_PROTOCOL_UNKNOWN, NDPI_PROTOCOL_CATEGORY_UNSPECIFIED, NDPI_PROTOCOL_UNRATED);
+  gm_flow_free (fl);
+  fl->state = GM_FLOW_NONE;
   return 1;
 }
 
@@ -255,17 +327,47 @@ gdpi_appid_packet (struct ndpi_detection_module_struct *nd, struct ndpi_flow_str
   *named = 0;
   if (!len)
     return 0;
-  if (fl->state < GM_FLOW_DONE &&
-      gm_feed (fl, dir, proto, sport, dport, seq, payload, len, h) == GM_FLOW_DONE)
+  if (fl->state < GM_FLOW_DONE)
     {
-      *named = 1;
-      return gdpi_appid_from_meta (nd, nf, h, sport, dport, p);
+      int cert = fl->state == GM_FLOW_CERT;
+      gm_flow_state_t s = gm_feed (fl, dir, proto, sport, dport, seq, payload, len, h);
+      u_int16_t master = fl->tag;
+      if (s == GM_FLOW_DONE && h->kind == 'c')
+	{
+	  /* The certificate: its name is the flow's when the hello had none. Without a hello
+	   * (tag 0): TLS, or the mail protocol on its TLS port; DTLS. */
+	  *named = 2;
+	  if (!master)
+	    {
+	      /* A flow nDPI has named (STUN or RTP carrying DTLS) stays nDPI's. */
+	      if (nf && (ndpi_get_flow_appprotocol (nf) != NDPI_PROTOCOL_UNKNOWN ||
+			 ndpi_get_flow_masterprotocol (nf) != NDPI_PROTOCOL_UNKNOWN))
+		return 0;
+	      master = proto == 17 ? NDPI_PROTOCOL_DTLS : appid_tls_master (sport, dport);
+	    }
+	  appid_from_cert (nd, nf, master, h, p);
+	  return 1;
+	}
+      if (cert && master)
+	{
+	  if (s == GM_FLOW_CERT)
+	    return 0;
+	  /* No certificate to read (TLS 1.3, a resumed session): the protocol alone. */
+	  appid_set (nd, p, master, NDPI_PROTOCOL_UNKNOWN, NDPI_PROTOCOL_CATEGORY_UNSPECIFIED, NDPI_PROTOCOL_UNRATED);
+	  return 1;
+	}
+      if (s == GM_FLOW_DONE)
+	{
+	  *named = 1;
+	  return appid_meta (nd, nf, fl, h, sport, dport, p);
+	}
     }
   /* Nothing named: the record layers, unless the extractors are collecting a hello. */
   int waiting = fl->state < GM_FLOW_DONE;
   if (proto == 17)
-    return fl->state != GM_FLOW_QUIC && appid_udp (nd, nf, sport, dport, payload, len, waiting, p);
-  if (proto != 6 || fl->state == GM_FLOW_TLS || !appid_tls_record (payload, len) ||
+    return fl->state != GM_FLOW_QUIC && fl->state != GM_FLOW_CERT &&
+	   appid_udp (nd, nf, sport, dport, payload, len, waiting, p);
+  if (proto != 6 || fl->state == GM_FLOW_TLS || fl->state == GM_FLOW_CERT || !appid_tls_record (payload, len) ||
       ndpi_get_flow_appprotocol (nf) != NDPI_PROTOCOL_UNKNOWN || ndpi_get_flow_masterprotocol (nf) != NDPI_PROTOCOL_UNKNOWN)
     return 0;
   /* TLS records without a hello: TLS, or the mail protocol on its TLS port. */

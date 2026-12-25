@@ -94,3 +94,19 @@ char *ndpi_quic_version2str(char *buf, int buf_len, u_int32_t version) {
   snprintf(buf, (size_t)buf_len, "0x%08X", version);
   return(buf);
 }
+
+/* Gencore addition (DPI-12): a certificate subject's distinguished name ("C=US, O=Example,
+   CN=example.com", the attributes in the certificate's order) matched against nDPI's list of
+   certificate subjects (tls_certificate_match in ndpi_content_match.c.inc), so that a caller
+   reading certificates itself classifies them as nDPI's TLS dissector would. Returns the
+   protocol id, or NDPI_PROTOCOL_UNKNOWN when nothing matches. */
+u_int16_t gencore_match_cert_subject(struct ndpi_detection_module_struct *ndpi_struct,
+                                     const char *dn, u_int dn_len) {
+  u_int32_t val = 0;
+
+  if(!ndpi_struct || !ndpi_struct->tls_cert_subject_automa.ac_automa || !dn || !dn_len)
+    return NDPI_PROTOCOL_UNKNOWN;
+  if(ndpi_match_string_value(ndpi_struct->tls_cert_subject_automa.ac_automa, (char *)dn, dn_len, &val) != 0)
+    return NDPI_PROTOCOL_UNKNOWN;
+  return (u_int16_t)val;
+}

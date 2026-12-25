@@ -18,8 +18,8 @@ check (const gm_hello_t *h)
   if (strnlen (h->host, sizeof (h->host)) == sizeof (h->host) || strnlen (h->alpn, sizeof (h->alpn)) == sizeof (h->alpn))
     abort ();
   size_t j = strnlen (h->ja4, sizeof (h->ja4));
-  /* TLS and QUIC hellos have a JA4; a gQUIC CHLO ('q' too) has none. */
-  if (h->kind == 't' ? j != GM_JA4_LEN : h->kind == 'q' ? (j != GM_JA4_LEN && j != 0) : j != 0)
+  /* TLS, DTLS and QUIC hellos have a JA4; a gQUIC CHLO ('q' too) and a certificate none. */
+  if ((h->kind == 't' || h->kind == 'u') ? j != GM_JA4_LEN : h->kind == 'q' ? (j != GM_JA4_LEN && j != 0) : j != 0)
     abort ();
 }
 
@@ -69,8 +69,13 @@ LLVMFuzzerTestOneInput (const uint8_t *data, size_t size)
       if (st == GM_FLOW_DONE)
 	{
 	  check (&h);
-	  free (p);
-	  break;
+	  if (h.kind == 't' || h.kind == 'u')
+	    gm_flow_cert (&fl, h.kind, 91); /* then the server's certificate (DPI-12) */
+	  else
+	    {
+	      free (p);
+	      break;
+	    }
 	}
       seq[dir] += (uint32_t) n - (uint32_t) (k % 5 == 4 ? n / 2 : 0); /* sometimes overlap */
       free (p);

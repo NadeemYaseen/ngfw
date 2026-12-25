@@ -542,6 +542,262 @@ test_gquic (void)
   CHECK (gm_quic_version_decrypted (0xfaceb001u) && !gm_quic_version_decrypted (0x51303530u));
 }
 
+/* --- server certificate (DPI-12) ------------------------------------------------------------ */
+
+/* A self-signed P-256 certificate, test data made with openssl for this test: subject C=US,
+ * O=Example Inc, CN=example.com; subjectAltName DNS:www.example.com, DNS:*.Example.org,
+ * IP:192.0.2.1. */
+static const char cert_hex[] =
+  "308201f9308201a0a00302010202144e20cd7846a55317cd0a4b3d6db0743dd991b4b6300a06082a8648ce3d04030230"
+  "39310b300906035504061302555331143012060355040a0c0b4578616d706c6520496e633114301206035504030c0b65"
+  "78616d706c652e636f6d301e170d3236313232353131343834325a170d3336313232323131343834325a3039310b3009"
+  "06035504061302555331143012060355040a0c0b4578616d706c6520496e633114301206035504030c0b6578616d706c"
+  "652e636f6d3059301306072a8648ce3d020106082a8648ce3d0301070342000421cdffeaba6911e7093bd4f3944e67df"
+  "69187b09576c478b5c2b35d8bf1d2a6579499330479bbe16138de3e38c74f7e467f8cbba3a87b9e1ef4cfbfa1638de51"
+  "a38185308182301d0603551d0e04160414dd5a8a80f62779d461822f8a03930f595d3d258d301f0603551d2304183016"
+  "8014dd5a8a80f62779d461822f8a03930f595d3d258d300f0603551d130101ff040530030101ff302f0603551d110428"
+  "3026820f7777772e6578616d706c652e636f6d820d2a2e4578616d706c652e6f72678704c0000201300a06082a8648ce"
+  "3d040302034700304402200136cecfa500716d30fc3bc08ff8483a59a914ef83a0ac5eb80adc6bf5d16570022013d1f7"
+  "e5d462f559160aa818b40699fabfe73bf981e6a642687640ca0bc20b71";
+
+static size_t
+cert_der (uint8_t *out)
+{
+  size_t n = strlen (cert_hex) / 2;
+  hex (cert_hex, out, n);
+  return n;
+}
+
+/* ServerHello (version, with supported_versions when sv) and a Certificate message holding the
+ * test certificate and a second one, as handshake messages. */
+static void
+server_flight_msgs (buf_t *b, uint16_t version, uint16_t sv)
+{
+  b->n = 0;
+  put8 (b, 2);
+  size_t hl = b->n;
+  put8 (b, 0), put16 (b, 0);
+  put16 (b, version);
+  for (int i = 0; i < 32; i++)
+    put8 (b, i);
+  put8 (b, 0);	       /* session id */
+  put16 (b, 0xc02b);   /* cipher */
+  put8 (b, 0);	       /* compression */
+  if (sv)
+    put16 (b, 6), put16 (b, 0x002b), put16 (b, 2), put16 (b, sv);
+  else
+    put16 (b, 0);
+  patch24 (b, hl, b->n - hl - 3);
+  uint8_t der[1024];
+  size_t n = cert_der (der);
+  put8 (b, 11);
+  size_t cl = b->n;
+  put8 (b, 0), put16 (b, 0);
+  put8 (b, 0), put16 (b, 2 * (n + 3)); /* certificate_list */
+  for (int k = 0; k < 2; k++)
+    put8 (b, 0), put16 (b, n), put (b, der, n);
+  patch24 (b, cl, b->n - cl - 3);
+}
+
+/* Handshake messages in TLS records of at most max bytes each. */
+static void
+records (buf_t *out, const buf_t *hs, size_t max)
+{
+  out->n = 0;
+  for (size_t at = 0; at < hs->n; at += max)
+    {
+      size_t k = hs->n - at < max ? hs->n - at : max;
+      put8 (out, 0x16), put16 (out, 0x0303), put16 (out, k), put (out, hs->b + at, k);
+    }
+}
+
+static int
+names_are (const char *list, const char *const *want, int n)
+{
+  const char *p = list;
+  for (int i = 0; i < n; i++, p += strlen (p) + 1)
+    if (strcmp (p, want[i]))
+      return 0;
+  return *p == 0;
+}
+
+static void
+test_cert (void)
+{
+  static const char *const sans[] = { "www.example.com", "*.example.org" };
+  uint8_t der[1024];
+  size_t n = cert_der (der);
+  gm_hello_t h;
+  memset (&h, 0, sizeof (h));
+  CHECK (x509_names (rd (der, n), &h) == 0);
+  CHECK_STR (h.host, "example.com");
+  CHECK (names_are (h.names, sans, 2)); /* lower case; the IP address is not a DNS name */
+  CHECK_STR (h.subject, "C=US, O=Example Inc, CN=example.com");
+  for (size_t k = 0; k < n; k++)
+    {
+      memset (&h, 0, sizeof (h));
+      (void) x509_names (rd (der, k), &h); /* cut anywhere: no read past the end (ASan) */
+    }
+
+  buf_t hs, rec;
+  server_flight_msgs (&hs, 0x0303, 0);
+  records (&rec, &hs, 300); /* the Certificate spans records */
+  CHECK (gm_tls_server (rec.b, rec.n, 't', &h) == GM_OK);
+  CHECK (h.kind == 'c' && h.version == 0x0303);
+  CHECK_STR (h.host, "example.com");
+  CHECK (names_are (h.names, sans, 2));
+  CHECK (gm_tls_server (hs.b, hs.n, 'h', &h) == GM_OK);
+  /* Cut before the first certificate ends: more; the second one is not needed. */
+  CHECK (gm_tls_server (rec.b, 400, 't', &h) == GM_MORE);
+  size_t first_end = 0;
+  for (size_t k = 1; k <= rec.n; k++)
+    if (gm_tls_server (rec.b, k, 't', &h) == GM_OK)
+      {
+	first_end = k;
+	break;
+      }
+  CHECK (first_end > 0 && first_end < rec.n);
+  /* TLS 1.3 (supported_versions) encrypts the certificate. */
+  server_flight_msgs (&hs, 0x0303, 0x0304);
+  records (&rec, &hs, 16384);
+  CHECK (gm_tls_server (rec.b, rec.n, 't', &h) == GM_NOT);
+  /* A resumed session: ServerHello, then ChangeCipherSpec. */
+  server_flight_msgs (&hs, 0x0303, 0);
+  size_t sh = 4 + ((size_t) hs.b[1] << 16 | (size_t) hs.b[2] << 8 | hs.b[3]);
+  hs.n = sh;
+  records (&rec, &hs, 16384);
+  put8 (&rec, 0x14), put16 (&rec, 0x0303), put16 (&rec, 1), put8 (&rec, 1);
+  CHECK (gm_tls_server (rec.b, rec.n, 't', &h) == GM_NOT);
+  /* A client hello is not a server flight. */
+  buf_t ch;
+  hello (&ch, "www.example.com", 0, 0, 0, 0);
+  record (&rec, &ch);
+  CHECK (gm_tls_server (rec.b, rec.n, 't', &h) == GM_NOT);
+}
+
+static void
+test_cert_flow (void)
+{
+  static const char *const sans[] = { "www.example.com", "*.example.org" };
+  buf_t ch, crec, hs, srec;
+  gm_hello_t h;
+  hello (&ch, 0, 0, 0, 0, 0); /* no SNI */
+  record (&crec, &ch);
+  server_flight_msgs (&hs, 0x0303, 0);
+  records (&srec, &hs, 16384);
+
+  gm_flow_t fl = { 0 };
+  CHECK (gm_feed (&fl, 0, 6, 50000, 443, 1000, crec.b, crec.n, &h) == GM_FLOW_DONE && h.kind == 't');
+  gm_flow_cert (&fl, h.kind, 91);
+  CHECK (fl.state == GM_FLOW_CERT && fl.dir == 1 && fl.tag == 91);
+  CHECK (gm_feed (&fl, 0, 6, 50000, 443, 1000 + (uint32_t) crec.n, (const uint8_t *) "x", 1, &h) == GM_FLOW_CERT);
+  size_t half = 300; /* before the first certificate ends */
+  CHECK (gm_feed (&fl, 1, 6, 443, 50000, 7000, srec.b, half, &h) == GM_FLOW_CERT);
+  CHECK (gm_feed (&fl, 1, 6, 443, 50000, 7000, srec.b, half, &h) == GM_FLOW_CERT); /* retransmitted */
+  CHECK (gm_feed (&fl, 1, 6, 443, 50000, 7000 + (uint32_t) half, srec.b + half, srec.n - half, &h) == GM_FLOW_DONE);
+  CHECK (h.kind == 'c' && names_are (h.names, sans, 2) && fl.buf == 0);
+  CHECK_STR (h.host, "example.com");
+
+  /* A gap in the server's segments: given up. */
+  gm_flow_t g = { 0 };
+  CHECK (gm_feed (&g, 0, 6, 50000, 443, 1, crec.b, crec.n, &h) == GM_FLOW_DONE);
+  gm_flow_cert (&g, 't', 91);
+  CHECK (gm_feed (&g, 1, 6, 443, 50000, 1, srec.b, 100, &h) == GM_FLOW_CERT);
+  CHECK (gm_feed (&g, 1, 6, 443, 50000, 1 + 200, srec.b + 200, 100, &h) == GM_FLOW_NONE);
+  /* The server's first bytes are not a TLS record: none. */
+  gm_flow_t x = { 0 };
+  CHECK (gm_feed (&x, 0, 6, 50000, 443, 1, crec.b, crec.n, &h) == GM_FLOW_DONE);
+  gm_flow_cert (&x, 't', 91);
+  CHECK (gm_feed (&x, 1, 6, 443, 50000, 1, (const uint8_t *) "HTTP/1.1 400", 12, &h) == GM_FLOW_NONE);
+
+  /* A flow first seen at the server's flight (its hello not seen): the certificate, tag 0. */
+  gm_flow_t s = { 0 };
+  CHECK (gm_feed (&s, 1, 6, 443, 50000, 7000, srec.b, half, &h) == GM_FLOW_CERT && s.tag == 0);
+  CHECK (gm_feed (&s, 1, 6, 443, 50000, 7000 + (uint32_t) half, srec.b + half, srec.n - half, &h) == GM_FLOW_DONE);
+  CHECK (h.kind == 'c' && names_are (h.names, sans, 2));
+  /* ... or at its Certificate message alone. */
+  buf_t cm, cr;
+  cm.n = 0;
+  size_t sh = 4 + ((size_t) hs.b[1] << 16 | (size_t) hs.b[2] << 8 | hs.b[3]);
+  put (&cm, hs.b + sh, hs.n - sh);
+  records (&cr, &cm, 16384);
+  gm_flow_t c = { 0 };
+  CHECK (gm_feed (&c, 1, 6, 443, 50000, 1, cr.b, cr.n, &h) == GM_FLOW_DONE && h.kind == 'c');
+}
+
+/* One DTLS record holding a handshake fragment: type, total length, message_seq, offset, the
+ * fragment's bytes. */
+static void
+dtls_frag (buf_t *out, uint8_t type, size_t total, uint16_t seq, size_t off, const uint8_t *frag, size_t n)
+{
+  put8 (out, 0x16), put16 (out, 0xfefd), put16 (out, 0);
+  for (int i = 0; i < 6; i++)
+    put8 (out, 0);
+  put16 (out, 12 + n);
+  put8 (out, type);
+  put8 (out, (uint8_t) (total >> 16)), put16 (out, total & 0xffff);
+  put16 (out, seq);
+  put8 (out, (uint8_t) (off >> 16)), put16 (out, off & 0xffff);
+  put8 (out, (uint8_t) (n >> 16)), put16 (out, n & 0xffff);
+  put (out, frag, n);
+}
+
+static void
+test_dtls (void)
+{
+  static const char *const sans[] = { "www.example.com", "*.example.org" };
+  gm_hello_t h;
+  /* A DTLS 1.2 client hello: a cookie after the session id. Built from the TLS one. */
+  buf_t ch, body, dg;
+  hello (&ch, "dtls.example.com", 0, 0, 0, 0);
+  body.n = 0;
+  put (&body, ch.b + 4, 2 + 32 + 1 + 32); /* version, random, session id */
+  body.b[0] = 0xfe, body.b[1] = 0xfd;
+  put8 (&body, 4), put (&body, "\x01\x02\x03\x04", 4); /* cookie */
+  put (&body, ch.b + 4 + 67, ch.n - 4 - 67);
+  dg.n = 0;
+  dtls_frag (&dg, 1, body.n, 0, 0, body.b, body.n);
+  CHECK (gm_tls_hello (dg.b, dg.n, 'u', &h) == GM_OK);
+  CHECK (h.kind == 'u' && h.version == 0xfefd);
+  CHECK_STR (h.host, "dtls.example.com");
+  CHECK (!strncmp (h.ja4, "dd2d", 4)); /* JA4: DTLS, 1.2, SNI */
+  for (size_t k = 0; k < dg.n; k++)
+    (void) gm_tls_hello (dg.b, k, 'u', &h);
+  /* Fragmented hellos are not parsed. */
+  buf_t fr;
+  fr.n = 0;
+  dtls_frag (&fr, 1, body.n, 0, 0, body.b, 40);
+  CHECK (gm_tls_hello (fr.b, fr.n, 'u', &h) == GM_NOT);
+
+  gm_flow_t fl = { 0 };
+  CHECK (gm_feed (&fl, 0, 17, 50000, 4433, 0, dg.b, dg.n, &h) == GM_FLOW_DONE && h.kind == 'u');
+  gm_flow_cert (&fl, 'u', 30);
+  /* The server: HelloVerifyRequest (seq 0), then ServerHello (seq 1) and the Certificate (seq
+   * 2) in fragments over two datagrams, the second fragment first. */
+  buf_t hs, d1, d2;
+  server_flight_msgs (&hs, 0xfefd, 0);
+  size_t sh = 4 + ((size_t) hs.b[1] << 16 | (size_t) hs.b[2] << 8 | hs.b[3]);
+  size_t cn = hs.n - sh - 4, split = 300;
+  d1.n = 0;
+  dtls_frag (&d1, 3, 3, 0, 0, (const uint8_t *) "\xfe\xfd\x00", 3);
+  CHECK (gm_feed (&fl, 1, 17, 4433, 50000, 0, d1.b, d1.n, &h) == GM_FLOW_CERT);
+  d1.n = d2.n = 0;
+  dtls_frag (&d1, 11, cn, 2, split, hs.b + sh + 4 + split, cn - split);
+  dtls_frag (&d2, 2, sh - 4, 1, 0, hs.b + 4, sh - 4);
+  dtls_frag (&d2, 11, cn, 2, 0, hs.b + sh + 4, split);
+  CHECK (gm_feed (&fl, 1, 17, 4433, 50000, 0, d1.b, d1.n, &h) == GM_FLOW_CERT); /* where it goes is not known yet */
+  CHECK (gm_feed (&fl, 1, 17, 4433, 50000, 0, d2.b, d2.n, &h) == GM_FLOW_CERT);
+  CHECK (gm_feed (&fl, 1, 17, 4433, 50000, 0, d1.b, d1.n, &h) == GM_FLOW_DONE); /* the retransmission */
+  CHECK (h.kind == 'c' && h.version == 0xfefd && names_are (h.names, sans, 2));
+  /* An encrypted record (epoch 1) before the certificate: none. */
+  gm_flow_t e = { 0 };
+  CHECK (gm_feed (&e, 0, 17, 50000, 4433, 0, dg.b, dg.n, &h) == GM_FLOW_DONE);
+  gm_flow_cert (&e, 'u', 30);
+  uint8_t enc[20] = { 0x17, 0xfe, 0xfd, 0x00, 0x01 };
+  enc[12] = 7;
+  CHECK (gm_feed (&e, 1, 17, 4433, 50000, 0, enc, sizeof (enc), &h) == GM_FLOW_NONE);
+}
+
 int
 main (void)
 {
@@ -552,6 +808,9 @@ main (void)
   test_dns ();
   test_dhcp ();
   test_gquic ();
+  test_cert ();
+  test_cert_flow ();
+  test_dtls ();
   if (failures)
     {
       fprintf (stderr, "meta_test: %d failures\n", failures);

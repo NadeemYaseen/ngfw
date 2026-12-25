@@ -209,3 +209,10 @@ The losses listed in this ADR's context were measured as follows:
   flows that 5.0 named from the certificate;
 - LLMNR and mDNS: recovered, no flow lost;
 - DHCP without a host name: recovered, no flow lost.
+
+## Addendum 2026-12-25: certificates (DPI-12)
+
+ADR-0142 adds the follow-up that the `loss-cert` and `loss-dtls-app` rows above name. gdpi now
+reads the server's certificate under TLS 1.2 and older, and parses DTLS hellos and
+certificates. 77 of those 86 flows match nDPI 5.0 again, and parity rises to 97.6%. The other 9
+were not certificate cases and are listed under their real reasons in `appid_expected.tsv`.

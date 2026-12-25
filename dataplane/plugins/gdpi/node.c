@@ -121,7 +121,17 @@ gdpi_meta_feed (gdpi_per_thread_t *pt, gdpi_flow_t *f, const u8 *l3p, i32 avail,
   u16 sport = clib_net_to_host_u16 (*(u16u *) (l3p + l4)), dport = clib_net_to_host_u16 (*(u16u *) (l3p + l4 + 2));
   int classified = gdpi_appid_packet (pt->ndpi, f->nf, &f->meta, dir, proto, sport, dport, seq, l3p + pay,
 				      (size_t) (end - pay), &h, &named, p);
-  if (named)
+  if (named == 2)
+    {
+      /* The server's certificate named the flow (DPI-12): its name when the hello had none. */
+      if (!f->host[0] && h.host[0])
+	{
+	  f->web_mask = gdpi_url_lookup (&gdpi_main, h.host);
+	  strncpy (f->host, h.host, GDPI_HOST_LEN - 1);
+	  f->host[GDPI_HOST_LEN - 1] = 0;
+	}
+    }
+  else if (named)
     {
       f->meta_done = 1;
       f->host[0] = f->ja4[0] = 0;
@@ -202,8 +212,14 @@ gdpi_finish (gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol p, u8 gave_up)
 void
 gdpi_flow_giveup (gdpi_per_thread_t *pt, gdpi_flow_t *f)
 {
+  ndpi_protocol p;
   if (!f->done && f->nf)
-    gdpi_finish (pt, f, ndpi_detection_giveup (pt->ndpi, f->nf), 1);
+    {
+      if (gdpi_appid_pending (pt->ndpi, &f->meta, &p))
+	gdpi_finish (pt, f, p, 0); /* waiting for the certificate: the protocol the hello named */
+      else
+	gdpi_finish (pt, f, ndpi_detection_giveup (pt->ndpi, f->nf), 1);
+    }
 }
 
 /* A DHCP message or DNS response (ADR-0129): exported as its own record, whether or not the flow
@@ -253,8 +269,14 @@ void
 gdpi_flow_settle (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
 {
   u32 exported = 0;
+  ndpi_protocol p;
   if (!f->done && f->nf)
-    gdpi_done (vm, pt, f, ndpi_detection_giveup (pt->ndpi, f->nf), 1, &exported);
+    {
+      if (gdpi_appid_pending (pt->ndpi, &f->meta, &p))
+	gdpi_done (vm, pt, f, p, 0, &exported);
+      else
+	gdpi_done (vm, pt, f, ndpi_detection_giveup (pt->ndpi, f->nf), 1, &exported);
+    }
 }
 
 static_always_inline void
@@ -470,6 +492,12 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	   * classify the flow (TLS, QUIC, DNS, DHCP), nDPI does not see the packet. */
 	  if (gdpi_meta_feed (pt, f, l3p, avail, l4, len, dir, proto, &p))
 	    gdpi_done (vm, pt, f, p, 0, &exported);
+	  else if (gdpi_appid_waiting (&f->meta))
+	    {
+	      /* Waiting for the server's certificate (DPI-12): nDPI has nothing to add. */
+	      if (f->packets[0] + f->packets[1] >= gm->max_packets && gdpi_appid_pending (pt->ndpi, &f->meta, &p))
+		gdpi_done (vm, pt, f, p, 0, &exported);
+	    }
 	  else
 	    {
 	      u16 was = is_ip6 ? gdpi_ip6_fit (l3p, plen) : 0;

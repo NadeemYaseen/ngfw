@@ -224,6 +224,8 @@ hello_body (rd_t r, char transport, gm_hello_t *out)
   uint32_t legacy = rd_u16 (&r), best = 0;
   rd_sub (&r, 32); /* random */
   rd_sub (&r, rd_u8 (&r)); /* session id */
+  if (transport == 'u')
+    rd_sub (&r, rd_u8 (&r)); /* DTLS: cookie (RFC 6347 §4.2.1) */
   rd_t cs = rd_sub (&r, rd_u16 (&r));
   if (r.bad || cs.n % 2)
     return GM_BAD;
@@ -299,8 +301,10 @@ hello_body (rd_t r, char transport, gm_hello_t *out)
 		while (l.n >= 2)
 		  {
 		    uint32_t v = rd_u16 (&l);
-		    /* DTLS numbers count down; this parser does TLS and QUIC only */
-		    if (!is_grease (v) && v > best && v < 0xfe00)
+		    /* DTLS numbers count down (1.2 0xfefd, 1.3 0xfefc) */
+		    if (is_grease (v))
+		      continue;
+		    if (transport == 'u' ? v >= 0xfe00 && (!best || v < best) : v > best && v < 0xfe00)
 		      best = v;
 		  }
 		break;
@@ -325,7 +329,7 @@ hello_body (rd_t r, char transport, gm_hello_t *out)
 	  alpn2[0] = hx[f >> 4], alpn2[1] = hx[l & 0xf];
 	}
     }
-  snprintf (a, sizeof (a), "%c%s%c%02u%02u%s", transport, ja4_version (best), have_sni ? 'd' : 'i',
+  snprintf (a, sizeof (a), "%c%s%c%02u%02u%s", transport == 'u' ? 'd' : transport, ja4_version (best), have_sni ? 'd' : 'i',
 	    (unsigned) (n_ciphers > 99 ? 99 : n_ciphers), (unsigned) (n_exts > 99 ? 99 : n_exts), alpn2);
 
   /* Part b: sorted cipher suites. Part c: sorted extensions without SNI and ALPN, then the
@@ -367,6 +371,25 @@ gm_tls_hello (const uint8_t *data, size_t len, char transport, gm_hello_t *out)
       return hello_body (rd (r.p, n), transport, out);
     }
 
+  if (transport == 'u')
+    {
+      /* DTLS: one record of the datagram, the hello in one fragment (RFC 6347 §4.1, §4.2.2). */
+      rd_t r = rd (data, len);
+      if (len < 13 || data[0] != 0x16 || data[1] != 0xfe || (data[2] != 0xff && data[2] != 0xfd))
+	return GM_NOT;
+      rd_sub (&r, 11); /* type, version, epoch, sequence number */
+      rd_t rec = rd_sub (&r, rd_u16 (&r));
+      if (r.bad || rec.n < 12 || rec.p[0] != 1)
+	return GM_NOT;
+      rd_u8 (&rec);
+      uint32_t n = rd_u24 (&rec);
+      rd_u16 (&rec); /* message_seq */
+      uint32_t frag_off = rd_u24 (&rec), frag_len = rd_u24 (&rec);
+      if (frag_off || frag_len != n || rec.n < n)
+	return GM_NOT; /* fragmented: not parsed */
+      return hello_body (rd (rec.p, n), 'u', out);
+    }
+
   /* TCP: the handshake message may span records; gather it. */
   static __thread uint8_t hs[GM_BUF_MAX];
   size_t have = 0;
@@ -401,6 +424,264 @@ gm_tls_hello (const uint8_t *data, size_t len, char transport, gm_hello_t *out)
 	}
     }
   return GM_MORE;
+}
+
+/* --- Server certificate (TLS 1.2 and older, DPI-12) ---------------------------------------- */
+
+/* A DER element (X.690 §8.1): a one-byte tag and a definite length of at most 3 bytes (no
+ * certificate needs more); its content in *c. Returns the tag, or -1. */
+static int
+der (rd_t *r, rd_t *c)
+{
+  uint32_t tag = rd_u8 (r), n = rd_u8 (r);
+  if (r->bad)
+    return -1;
+  if (n & 0x80)
+    {
+      uint32_t k = n & 0x7f;
+      if (!k || k > 3)
+	{
+	  r->bad = 1;
+	  return -1;
+	}
+      for (n = 0; k--;)
+	n = n << 8 | rd_u8 (r);
+    }
+  *c = rd_sub (r, n);
+  return r->bad ? -1 : (int) tag;
+}
+
+static int
+oid_is (rd_t o, const uint8_t *v, size_t n)
+{
+  return o.n == n && !memcmp (o.p, v, n);
+}
+
+/* Append a name to a NUL-separated list ended by an empty name; one that does not fit is left
+ * out. */
+static void
+names_add (char *list, const uint8_t *src, size_t n)
+{
+  char h[GM_HOST_MAX + 1];
+  size_t k = copy_host (h, src, n), pos = 0;
+  if (!k)
+    return;
+  while (pos < GM_NAMES_MAX && list[pos])
+    pos += strlen (list + pos) + 1;
+  if (pos + k + 2 > GM_NAMES_MAX)
+    return;
+  memcpy (list + pos, h, k + 1);
+  list[pos + k + 1] = 0;
+}
+
+/* Append "label=value" to the subject string (", " between attributes). */
+static void
+subject_add (char *subject, const char *label, rd_t v)
+{
+  char val[64];
+  size_t n = v.n < sizeof (val) - 1 ? v.n : sizeof (val) - 1;
+  for (size_t i = 0; i < n; i++)
+    {
+      if (v.p[i] < 0x20 || v.p[i] >= 0x7f)
+	return; /* not printable: left out */
+      val[i] = (char) v.p[i];
+    }
+  val[n] = 0;
+  size_t at = strlen (subject);
+  int k = snprintf (subject + at, GM_SUBJECT_MAX - at, "%s%s=%s", at ? ", " : "", label, val);
+  if (k < 0 || (size_t) k >= GM_SUBJECT_MAX - at)
+    subject[at] = 0; /* does not fit: left out */
+}
+
+/* The subject (its common name, and the subject string) and the subjectAltName DNS names of a
+ * DER certificate (RFC 5280 §4.1, §4.1.2.6, §4.2.1.6). 0 when parsed. */
+static int
+x509_names (rd_t r, gm_hello_t *out)
+{
+  static const uint8_t oid_cn[] = { 0x55, 0x04, 0x03 }, oid_san[] = { 0x55, 0x1d, 0x11 };
+  rd_t cert, tbs, e, subj;
+  if (der (&r, &cert) != 0x30 || der (&cert, &tbs) != 0x30)
+    return -1;
+  int t = der (&tbs, &e);
+  if (t == 0xa0) /* version */
+    t = der (&tbs, &e);
+  if (t != 0x02 /* serialNumber */ || der (&tbs, &e) != 0x30 /* signature */ ||
+      der (&tbs, &e) != 0x30 /* issuer */ || der (&tbs, &e) != 0x30 /* validity */ ||
+      der (&tbs, &subj) != 0x30)
+    return -1;
+  while (subj.n)
+    {
+      rd_t set, atv, oid, val;
+      if (der (&subj, &set) != 0x31)
+	return -1;
+      while (set.n)
+	{
+	  if (der (&set, &atv) != 0x30 || der (&atv, &oid) != 0x06)
+	    return -1;
+	  int vt = der (&atv, &val);
+	  if (vt < 0)
+	    return -1;
+	  /* UTF8String, PrintableString, TeletexString, IA5String */
+	  if (oid_is (oid, oid_cn, sizeof (oid_cn)) && !out->host[0] &&
+	      (vt == 0x0c || vt == 0x13 || vt == 0x14 || vt == 0x16))
+	    copy_host (out->host, val.p, val.n);
+	  /* id-at: 2.5.4.3 CN, .6 C, .7 L, .8 ST, .10 O, .11 OU */
+	  if (oid.n == 3 && oid.p[0] == 0x55 && oid.p[1] == 0x04)
+	    {
+	      static const char *const label[12] = { [3] = "CN", [6] = "C", [7] = "L", [8] = "ST", [10] = "O", [11] = "OU" };
+	      if (oid.p[2] < 12 && label[oid.p[2]])
+		subject_add (out->subject, label[oid.p[2]], val);
+	    }
+	}
+    }
+  if (der (&tbs, &e) != 0x30) /* subjectPublicKeyInfo */
+    return -1;
+  while (tbs.n)
+    {
+      if ((t = der (&tbs, &e)) < 0)
+	return -1;
+      if (t != 0xa3) /* issuerUniqueID, subjectUniqueID */
+	continue;
+      rd_t exts;
+      if (der (&e, &exts) != 0x30)
+	return -1;
+      while (exts.n)
+	{
+	  rd_t ext, oid, v, gn;
+	  if (der (&exts, &ext) != 0x30 || der (&ext, &oid) != 0x06)
+	    return -1;
+	  int vt = der (&ext, &v);
+	  if (vt == 0x01) /* critical */
+	    vt = der (&ext, &v);
+	  if (vt != 0x04)
+	    return -1;
+	  if (!oid_is (oid, oid_san, sizeof (oid_san)))
+	    continue;
+	  if (der (&v, &gn) != 0x30)
+	    return -1;
+	  while (gn.n)
+	    {
+	      rd_t name;
+	      int nt = der (&gn, &name);
+	      if (nt < 0)
+		return -1;
+	      if (nt == 0x82) /* dNSName */
+		names_add (out->names, name.p, name.n);
+	    }
+	}
+    }
+  return 0;
+}
+
+static gm_rv_t server_certificate (const uint8_t *hs, size_t have, size_t p, uint32_t ver, gm_hello_t *out);
+
+/* The ServerHello and the first certificate of the Certificate message that follows, from
+ * handshake messages with 4-byte headers; or a Certificate message alone (the flow was first
+ * seen after its ServerHello). */
+static gm_rv_t
+server_flight (const uint8_t *hs, size_t have, gm_hello_t *out)
+{
+  if (have < 4)
+    return GM_MORE;
+  if (hs[0] == 11)
+    return server_certificate (hs, have, 0, 0, out); /* a flow seen after its ServerHello */
+  if (hs[0] != 2)
+    return GM_NOT;
+  uint32_t n = (uint32_t) hs[1] << 16 | (uint32_t) hs[2] << 8 | hs[3];
+  if (have < 4 + (size_t) n)
+    return n + 4 > GM_BUF_MAX ? GM_BAD : GM_MORE;
+  rd_t r = rd (hs + 4, n);
+  uint32_t ver = rd_u16 (&r);
+  rd_sub (&r, 32);	   /* random */
+  rd_sub (&r, rd_u8 (&r)); /* session id */
+  rd_u16 (&r);		   /* cipher suite */
+  rd_u8 (&r);		   /* compression method */
+  if (r.bad)
+    return GM_BAD;
+  if (r.n)
+    {
+      rd_t ex = rd_sub (&r, rd_u16 (&r));
+      while (ex.n && !ex.bad)
+	{
+	  uint32_t type = rd_u16 (&ex);
+	  rd_t e = rd_sub (&ex, rd_u16 (&ex));
+	  if (type == 0x002b && e.n == 2) /* supported_versions: the one chosen */
+	    ver = rd_u16 (&e);
+	}
+    }
+  /* TLS 1.3, its drafts (0x7fxx) and DTLS 1.3 encrypt the certificate. */
+  if (ver == 0x0304 || (ver >> 8) == 0x7f || ver == 0xfefc)
+    return GM_NOT;
+  return server_certificate (hs, have, 4 + (size_t) n, ver, out);
+}
+
+/* The Certificate message at hs + p. */
+static gm_rv_t
+server_certificate (const uint8_t *hs, size_t have, size_t p, uint32_t ver, gm_hello_t *out)
+{
+  if (have < p + 4)
+    return GM_MORE;
+  if (hs[p] != 11) /* no Certificate: anonymous or PSK key exchange */
+    return GM_NOT;
+  uint32_t m = (uint32_t) hs[p + 1] << 16 | (uint32_t) hs[p + 2] << 8 | hs[p + 3];
+  rd_t c = rd (hs + p + 4, have - p - 4);
+  if (c.n < 6)
+    return GM_MORE;
+  uint32_t list = rd_u24 (&c), k = rd_u24 (&c);
+  if (!list || !k || k + 3 > list || list + 3 > m)
+    return k ? GM_BAD : GM_NOT;
+  if (c.n < k)
+    return p + 10 + k > GM_BUF_MAX ? GM_NOT : GM_MORE;
+  memset (out, 0, sizeof (*out));
+  out->kind = 'c';
+  out->version = (uint16_t) ver;
+  if (x509_names (rd (c.p, k), out))
+    return GM_BAD;
+  /* The flow's name: the common name, else the first DNS name, without a leading "*.". */
+  if (!out->host[0] && out->names[0])
+    memcpy (out->host, out->names, strlen (out->names) + 1);
+  if (out->host[0] == '*' && out->host[1] == '.')
+    memmove (out->host, out->host + 2, strlen (out->host + 2) + 1);
+  return GM_OK;
+}
+
+gm_rv_t
+gm_tls_server (const uint8_t *data, size_t len, char transport, gm_hello_t *out)
+{
+  if (transport == 'h')
+    return server_flight (data, len, out);
+  /* TCP: gather the handshake messages from the records, up to the first record of another
+   * kind (ChangeCipherSpec of a resumed session, an alert). */
+  static __thread uint8_t hs[GM_BUF_MAX];
+  size_t have = 0;
+  int ended = 0;
+  rd_t r = rd (data, len);
+  while (r.n && !ended)
+    {
+      if (r.n >= 2 && r.p[1] != 0x03)
+	return GM_NOT;
+      if (r.p[0] != 0x16)
+	{
+	  if (!have)
+	    return GM_NOT;
+	  ended = 1;
+	  break;
+	}
+      if (r.n < 5)
+	break;
+      rd_u8 (&r);
+      uint32_t ver = rd_u16 (&r), rlen = rd_u16 (&r);
+      if (ver > 0x0304 || rlen == 0 || rlen > 16384 + 256)
+	return GM_NOT;
+      size_t take = rlen < r.n ? rlen : r.n;
+      if (have + take > sizeof (hs))
+	take = sizeof (hs) - have;
+      memcpy (hs + have, r.p, take);
+      have += take;
+      r.p += take, r.n -= take;
+    }
+  gm_rv_t rv = server_flight (hs, have, out);
+  return rv == GM_MORE && ended ? GM_NOT : rv;
 }
 
 /* --- QUIC Initial --------------------------------------------------------------------------- */
@@ -910,18 +1191,176 @@ flow_done_dns (gm_flow_t *fl, const uint8_t *p, size_t len, gm_hello_t *out)
   return flow_end (fl, GM_FLOW_DONE);
 }
 
+/* Append a TCP segment to fl->buf in sequence order; a retransmission may overlap what is
+ * there. -1 on a gap (segments out of order) or when the buffer is full, else 0. */
+static int
+tcp_append (gm_flow_t *fl, uint32_t seq, const uint8_t *payload, size_t len)
+{
+  int32_t ahead = (int32_t) (seq - fl->next_seq);
+  if (ahead > 0)
+    return -1;
+  size_t skip = (size_t) -ahead;
+  if (skip >= len)
+    return 0; /* all of it seen */
+  size_t add = len - skip;
+  if (fl->len + add > GM_BUF_MAX)
+    return -1;
+  memcpy ((uint8_t *) fl->buf + fl->len, payload + skip, add);
+  fl->len = (uint16_t) (fl->len + add);
+  fl->next_seq += (uint32_t) add;
+  return 0;
+}
+
+static void
+dtls_mark (gm_dtls_t *d, size_t off, size_t n)
+{
+  for (size_t i = off; i < off + n; i++)
+    d->have_mask[i >> 3] |= (uint8_t) (1u << (i & 7));
+  while (d->have < GM_BUF_MAX && (d->have_mask[d->have >> 3] >> (d->have & 7) & 1))
+    d->have++;
+}
+
+/* The handshake fragments of one datagram from the server (RFC 6347 §4.1, §4.2.2), placed from
+ * its ServerHello on. Returns 1 when the datagram ends the clear-text handshake (a
+ * ChangeCipherSpec, or a record of a later epoch), -1 when it is not DTLS, else 0. */
+static int
+dtls_add (gm_dtls_t *d, const uint8_t *data, size_t len)
+{
+  rd_t r = rd (data, len);
+  while (r.n >= 13)
+    {
+      uint8_t type = r.p[0];
+      if (r.p[1] != 0xfe && !(r.p[1] == 0x01 && r.p[2] == 0x00))
+	return -1;
+      int epoch = r.p[3] << 8 | r.p[4];
+      rd_sub (&r, 11);
+      rd_t rec = rd_sub (&r, rd_u16 (&r));
+      if (r.bad)
+	return -1;
+      if (type == 0x14 || epoch)
+	return 1;
+      if (type != 0x16)
+	continue;
+      while (rec.n >= 12)
+	{
+	  uint32_t ht = rd_u8 (&rec), n = rd_u24 (&rec), seq = rd_u16 (&rec);
+	  uint32_t foff = rd_u24 (&rec), flen = rd_u24 (&rec);
+	  rd_t body = rd_sub (&rec, flen);
+	  if (rec.bad)
+	    return -1;
+	  if (ht == 3)
+	    continue; /* HelloVerifyRequest: the client sends its hello again, with the cookie */
+	  if (!d->started)
+	    {
+	      if (ht != 2 && !(ht == 11 && foff == 0))
+		continue; /* until the ServerHello (or the Certificate's start, seen without it) */
+	      d->started = 1;
+	      d->first_seq = (uint16_t) seq;
+	      d->off[0] = 0;
+	    }
+	  uint32_t k = (uint16_t) (seq - d->first_seq);
+	  if (k >= GM_DTLS_MSGS || d->off[k] == ~0u || foff + flen > n)
+	    continue; /* past the messages kept, or where it goes is not known yet */
+	  size_t at = d->off[k];
+	  if (at + 4 > GM_BUF_MAX)
+	    continue;
+	  d->hs[at] = (uint8_t) ht;
+	  d->hs[at + 1] = (uint8_t) (n >> 16), d->hs[at + 2] = (uint8_t) (n >> 8), d->hs[at + 3] = (uint8_t) n;
+	  dtls_mark (d, at, 4);
+	  d->off[k + 1] = at + 4 + n <= GM_BUF_MAX ? (uint32_t) (at + 4 + n) : ~0u;
+	  size_t from = at + 4 + foff;
+	  if (from >= GM_BUF_MAX)
+	    continue;
+	  size_t take = flen < GM_BUF_MAX - from ? flen : GM_BUF_MAX - from;
+	  memcpy (d->hs + from, body.p, take);
+	  dtls_mark (d, from, take);
+	}
+    }
+  return 0;
+}
+
+void
+gm_flow_cert (gm_flow_t *fl, char kind, uint16_t tag)
+{
+  gm_flow_free (fl);
+  fl->state = GM_FLOW_CERT;
+  fl->dir = (uint8_t) !fl->dir;
+  fl->proto = kind == 'u' ? 17 : 6;
+  fl->tag = tag;
+  fl->packets = 0;
+}
+
+static gm_flow_state_t feed_cert (gm_flow_t *fl, uint32_t seq, const uint8_t *payload, size_t len, gm_hello_t *out);
+
+/* A server's flight on a flow whose client hello was not seen (the flow is older, or only one
+ * direction passes here): its certificate, with tag 0. */
+static gm_flow_state_t
+cert_first (gm_flow_t *fl, uint8_t proto, uint32_t seq, const uint8_t *payload, size_t len, gm_hello_t *out)
+{
+  fl->state = GM_FLOW_CERT;
+  fl->proto = proto;
+  fl->tag = 0;
+  fl->packets = 0;
+  return feed_cert (fl, seq, payload, len, out);
+}
+
+/* GM_FLOW_CERT: a packet from the server. */
+static gm_flow_state_t
+feed_cert (gm_flow_t *fl, uint32_t seq, const uint8_t *payload, size_t len, gm_hello_t *out)
+{
+  gm_rv_t rv;
+  if (fl->proto == 6)
+    {
+      if (!fl->buf)
+	{
+	  /* The server's first bytes: they must start a TLS record. */
+	  if (payload[0] != 0x16 || len > GM_BUF_MAX || !(fl->buf = gm_alloc_fn (GM_BUF_MAX)))
+	    return flow_end (fl, GM_FLOW_NONE);
+	  memcpy (fl->buf, payload, len);
+	  fl->len = (uint16_t) len;
+	  fl->next_seq = seq + (uint32_t) len;
+	}
+      else if (tcp_append (fl, seq, payload, len))
+	return flow_end (fl, GM_FLOW_NONE);
+      rv = gm_tls_server (fl->buf, fl->len, 't', out);
+    }
+  else
+    {
+      if (!fl->buf)
+	{
+	  if (!(fl->buf = gm_alloc_fn (sizeof (gm_dtls_t))))
+	    return flow_end (fl, GM_FLOW_NONE);
+	  gm_dtls_t *d = fl->buf;
+	  memset (d, 0, sizeof (*d));
+	  memset (d->off, 0xff, sizeof (d->off));
+	}
+      gm_dtls_t *d = fl->buf;
+      int end = dtls_add (d, payload, len);
+      if (end < 0)
+	return flow_end (fl, GM_FLOW_NONE);
+      rv = d->have ? gm_tls_server (d->hs, d->have, 'h', out) : GM_MORE;
+      if (rv == GM_MORE && end)
+	rv = GM_NOT;
+    }
+  return rv == GM_OK ? flow_end (fl, GM_FLOW_DONE) : rv == GM_MORE ? GM_FLOW_CERT : flow_end (fl, GM_FLOW_NONE);
+}
+
 gm_flow_state_t
 gm_feed (gm_flow_t *fl, int dir, uint8_t proto, uint16_t sport, uint16_t dport, uint32_t seq, const uint8_t *payload,
 	 size_t len, gm_hello_t *out)
 {
   if (fl->state >= GM_FLOW_DONE || !len)
     return (gm_flow_state_t) fl->state;
-  if (fl->state != GM_FLOW_NEW && dir != fl->dir)
+  if (fl->state == GM_FLOW_NEW)
+    fl->dir = (uint8_t) dir; /* the side the hello comes from, when it is found */
+  else if (dir != fl->dir)
     return (gm_flow_state_t) fl->state; /* the other side, while a hello is collected */
   /* Looking for a start: a few packets. Collecting a hello: bounded by GM_BUF_MAX, and by a
    * packet count that a 16 KB hello in small segments stays within. */
   if (++fl->packets > (fl->state == GM_FLOW_NEW ? GM_FLOW_PACKETS : GM_FLOW_PACKETS + 32))
     return flow_end (fl, GM_FLOW_NONE);
+  if (fl->state == GM_FLOW_CERT)
+    return proto == fl->proto ? feed_cert (fl, seq, payload, len, out) : flow_end (fl, GM_FLOW_NONE);
 
   if (proto == 6)
     {
@@ -935,6 +1374,8 @@ gm_feed (gm_flow_t *fl, int dir, uint8_t proto, uint16_t sport, uint16_t dport, 
 	  gm_rv_t rv = gm_tls_hello (payload, len, 't', out);
 	  if (rv == GM_OK)
 	    return flow_end (fl, GM_FLOW_DONE);
+	  if (rv == GM_NOT && len > 5 && payload[0] == 0x16 && payload[1] == 0x03 && (payload[5] == 2 || payload[5] == 11))
+	    return cert_first (fl, 6, seq, payload, len, out); /* the server's flight, without the hello */
 	  if (rv == GM_NOT)
 	    return GM_FLOW_NEW; /* not a hello (a server's first bytes, a banner): try the next */
 	  if (rv != GM_MORE || len > GM_BUF_MAX || !(fl->buf = gm_alloc_fn (GM_BUF_MAX)))
@@ -947,18 +1388,11 @@ gm_feed (gm_flow_t *fl, int dir, uint8_t proto, uint16_t sport, uint16_t dport, 
 	  return GM_FLOW_TLS;
 	}
       /* GM_FLOW_TLS: append in order; a retransmission may overlap what we have. */
-      int32_t ahead = (int32_t) (seq - fl->next_seq);
-      if (ahead > 0)
-	return flow_end (fl, GM_FLOW_NONE); /* a gap: segments out of order */
-      size_t skip = (size_t) -ahead;
-      if (skip >= len)
+      uint16_t had = fl->len;
+      if (tcp_append (fl, seq, payload, len))
+	return flow_end (fl, GM_FLOW_NONE); /* a gap (segments out of order), or too long */
+      if (fl->len == had)
 	return GM_FLOW_TLS; /* all of it seen */
-      size_t add = len - skip;
-      if (fl->len + add > GM_BUF_MAX)
-	return flow_end (fl, GM_FLOW_NONE);
-      memcpy ((uint8_t *) fl->buf + fl->len, payload + skip, add);
-      fl->len = (uint16_t) (fl->len + add);
-      fl->next_seq += (uint32_t) add;
       gm_rv_t rv = gm_tls_hello (fl->buf, fl->len, 't', out);
       return rv == GM_OK ? flow_end (fl, GM_FLOW_DONE) : rv == GM_MORE ? GM_FLOW_TLS : flow_end (fl, GM_FLOW_NONE);
     }
@@ -979,6 +1413,16 @@ gm_feed (gm_flow_t *fl, int dir, uint8_t proto, uint16_t sport, uint16_t dport, 
 	  out->kind = 'h';
 	  memcpy (out->host, d.hostname, sizeof (out->host));
 	  return flow_end (fl, GM_FLOW_DONE);
+	}
+      if (len >= 13 && payload[0] == 0x16 && payload[1] == 0xfe)
+	{
+	  /* DTLS: a client hello; the server's flight, without the hello; else (a fragmented
+	   * hello) the next datagram */
+	  if (gm_tls_hello (payload, len, 'u', out) == GM_OK)
+	    return flow_end (fl, GM_FLOW_DONE);
+	  if (len > 25 && (payload[13] == 2 || payload[13] == 11))
+	    return cert_first (fl, 17, 0, payload, len, out);
+	  return GM_FLOW_NEW;
 	}
       if (gm_gquic_chlo (payload, len, out) == GM_OK)
 	return flow_end (fl, GM_FLOW_DONE); /* gQUIC with its client hello in the clear */

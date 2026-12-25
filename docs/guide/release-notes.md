@@ -4,6 +4,14 @@
 
 ### What is new and fixed
 
+- **Applications recognised from the server certificate (DPI-12, ADR-0142).**
+  - **What changed:** with this release's move to nDPI 6, the server's certificate is still
+    used to recognise connections that send no server name, or a name the application list
+    does not know. This works under TLS 1.2 and older and DTLS, as nDPI 5.0 did. Examples are
+    Webex, Waze, AnyDesk, FortiClient, Windscribe and Rockstar Games.
+  - **TLS 1.3:** certificates are encrypted, so these connections stay plain TLS.
+  - **Timing:** such connections are classified one round trip later.
+
 - **Security: ClickHouse 26.8 LTS (CVE-2026-111497).**
   - **What was wrong:** ClickHouse 25.8, used for traffic analytics on the appliance and in
     Central, is out of support. Its last release contains a Brotli decoder with a critical

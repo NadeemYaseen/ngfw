@@ -28,6 +28,7 @@ RUN mkdir -p /out && cd /src/fuzz \
  && for t in fuzz_url_lookup fuzz_url_db; do \
       clang $SAN -fsanitize=fuzzer -I/src/inc -o /out/$t $t.c || exit 1; done \
  && clang $SAN -fsanitize=fuzzer -I/src/inc -o /out/fuzz_gdpi_meta fuzz_gdpi_meta.c /src/inc/gdpi/meta.c -lcrypto \
+ && clang $SAN -fsanitize=fuzzer -I/src/inc -o /out/fuzz_gdpi_cert fuzz_gdpi_cert.c /src/inc/gdpi/meta.c -lcrypto \
  && ln -s /src/nDPI/src/include /src/inc/ndpi \
  && clang $SAN -fsanitize=fuzzer -I/src/inc -o /out/fuzz_gdpi_ndpi fuzz_gdpi_ndpi.c /src/inc/gdpi/appid.c \
       /src/inc/gdpi/meta.c /src/nDPI/src/lib/libndpi.a -lcrypto -lm \

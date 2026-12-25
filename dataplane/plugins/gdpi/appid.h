@@ -27,7 +27,7 @@
  * Returns 1 when the flow is classified: *p is filled (state NDPI_STATE_CLASSIFIED) and nDPI
  * need not see the packet. *named is set to 1 when the extractors produced their result on this
  * packet (*h then holds the host name and JA4, which the caller keeps, ADR-0128), whether or not
- * the flow is classified. nf is the flow's nDPI state: the host match may mark risks on it (a
+ * the flow is classified; 2 when the server's certificate named it (DPI-12, below). nf is the flow's nDPI state: the host match may mark risks on it (a
  * risky domain, a punycode name), as nDPI's dissectors did.
  */
 int gdpi_appid_packet (struct ndpi_detection_module_struct *nd, struct ndpi_flow_struct *nf, gm_flow_t *fl,
@@ -41,5 +41,26 @@ int gdpi_appid_packet (struct ndpi_detection_module_struct *nd, struct ndpi_flow
  */
 int gdpi_appid_from_meta (struct ndpi_detection_module_struct *nd, struct ndpi_flow_struct *nf,
 			  const gm_hello_t *h, uint16_t sport, uint16_t dport, ndpi_protocol *p);
+
+/*
+ * TLS 1.2 and older and DTLS send the server's certificate in the clear (DPI-12). When a TLS or
+ * DTLS client hello's name matches nothing, gdpi_appid_packet returns 0 and the flow waits for
+ * the certificate (gdpi_appid_waiting): nDPI need not see its packets. On the certificate it
+ * classifies the flow by the first of its subjectAltName DNS names nDPI's host lists know, and
+ * sets *named to 2 (*h's host is the certificate's name, the flow's when the hello had none);
+ * without one (TLS 1.3, a resumed session), as the protocol alone.
+ */
+static inline int
+gdpi_appid_waiting (const gm_flow_t *fl)
+{
+  return fl->state == GM_FLOW_CERT && fl->tag; /* tag 0: a certificate without a hello, nDPI's too */
+}
+
+/*
+ * The flow ends, or reaches the packet limit, while it waits for the certificate: returns 1 with
+ * *p the protocol the hello named (TLS, a mail protocol over TLS, DTLS) and stops waiting; 0
+ * when the flow is not waiting.
+ */
+int gdpi_appid_pending (struct ndpi_detection_module_struct *nd, gm_flow_t *fl, ndpi_protocol *p);
 
 #endif /* included_gdpi_appid_h */

@@ -37,7 +37,7 @@ jobs:
           retention-days: 30
   dataplane:
     runs-on: ubuntu-latest
-    timeout-minutes: 90 # 4 targets × 15 min, plus building nDPI with the sanitizers
+    timeout-minutes: 105 # 5 targets × 15 min, plus building nDPI with the sanitizers
     steps:
       - uses: actions/checkout@v4
       - name: Restore data-plane corpus

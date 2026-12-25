@@ -23,6 +23,47 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: CI fixes, ClickHouse 26.8, sites_1h migration, DPI-12 done
+
+- **CI on c9214d4:** dataplane passed (patch 0010, plugins). The other runs failed and are fixed
+  (pushed as 477fdc0):
+  - ci: data race in the installer schema test, and 122 markdownlint errors;
+  - security: ClickHouse 25.8 is end of life and bundles a Brotli decoder affected by
+    CVE-2026-111497. Moved to 26.8.75.5 LTS (ADR-0087 addendum, SEC-07); a dated
+    false-positive exception covers NVD's too-wide range. The product image rebuild with
+    `os/test-image.sh --product` is still to do;
+  - live: the suite outgrew go test's 10-minute default; now 60 minutes, job 80.
+- **CI on 477fdc0:** security and the `go` job pass. Three ci jobs failed on c9214d4 as well,
+  so the ClickHouse move did not cause them; all three are fixed:
+  - e2e: the Makefile's `GO` defaulted to this dev box's `~/.local/go`; it now uses `go` on
+    PATH first;
+  - central-postgres: the ClickHouse test packages recreated the shared `gencore` database
+    at the same time (`go test ./central/...` runs packages in parallel). The new `pkg/chtest`
+    lock makes them take turns;
+  - clickhouse-cluster: the macros were written into running nodes and reloaded, which raced
+    with the server's start (CANNOT_LOAD_CONFIG). They are now mounted from the start. The
+    test helper also waits 60 s for Central to become ready, where 10 s was too short for a
+    fresh cluster schema (16 s measured).
+  - live on 477fdc0 failed in the test step. The log needs authentication, so the failing
+    test is not known yet.
+- **TEL-07:** ClickHouse migration 014: `sites_1h` keeps an IP address or a single label as
+  its own site, and rebuilds the misnamed hours still in `flows` (ADR-0110 addendum). Tested on
+  one server and the 2×2 cluster.
+- **DPI-12 done (ADR-0142):**
+  - gdpi reads the server's certificate under TLS 1.2 and older and DTLS, and DTLS hellos;
+  - nDPI's certificate-subject list is reached through a Gencore LGPL accessor in libndpi;
+  - parity with nDPI 5.0 rose from 96.9% to 97.6%, with 77 of the 86 lost flows recovered;
+  - unit tests, `fuzz_gdpi_cert` and `TestLiveDPICertificate` pass;
+  - full live suite on the new gdpi (local VPP packages, without patches 0009 and 0010): 44
+    pass. TestLiveCGNAT and TestLivePPPoEServer fail because those patches are missing.
+    TestLiveDPIEndRecord failed once in the full run; it then passed four times, alone and
+    after the certificate test.
+- **Next:**
+  - the failing test in the live run on 477fdc0 (its log, from the user);
+  - the user fetches the dataplane run's packages so that FW-11 (TestLiveCGNAT) runs on them;
+  - the product image rebuild for ClickHouse 26.8;
+  - AGT-11 lab failover, PERF-06, DP-13.
+
 ## 2026-12-25: gfw v2 session sync between HA nodes (AGT-11, in progress)
 
 - ADR-0141. Running connections survive a failover: the active node exports allowed TCP/UDP
