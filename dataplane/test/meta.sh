@@ -21,6 +21,8 @@ docker run --rm "$img" meta_test
 # Every flow (with -v) or the differences go to the log; the differences and totals are shown.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# Expanded in the container, in the capture directory.
+# shellcheck disable=SC2016
 pcaps='$(ls | grep -E "\.(pcap|pcapng|cap)$")'
 rc=0
 docker run --rm "$img" sh -c "cd /src/nDPI-ref/tests/cfgs/default/pcap && meta_compare ${1:-} $pcaps" >"$work/meta.log" || rc=$?
