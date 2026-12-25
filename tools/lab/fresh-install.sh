@@ -111,6 +111,12 @@ if ! on "cd $name && sudo ./install.sh install.conf" >"$ilog" 2>&1; then
   if grep -q "VPP has no port" "$ilog" && on "sudo vppctl show interface" | grep -q '^lan '; then
     log "known race of installers up to 0.0.2 (VPP port check under pipefail): running the installer again"
     on "cd $name && sudo ./install.sh install.conf" >>"$ilog" 2>&1 || { tail -30 "$ilog" | sed 's/^/    /'; exit 1; }
+  # Installers up to 0.0.2 could find VPP's start refused: the package's own start, before the
+  # hugepages, failed five times and used up systemd's start limit (fixed 2026-12-25). Running
+  # the installer again gets past it, as on a site.
+  elif grep -q "start of the service was attempted too often" "$ilog"; then
+    log "known race of installers up to 0.0.2 (VPP start limit): running the installer again"
+    on "cd $name && sudo ./install.sh install.conf" >>"$ilog" 2>&1 || { tail -30 "$ilog" | sed 's/^/    /'; exit 1; }
   else
     tail -30 "$ilog" | sed 's/^/    /'
     echo "the installer failed (full output: $ilog)" >&2
