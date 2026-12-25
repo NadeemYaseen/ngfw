@@ -9,12 +9,12 @@ done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; t
 lab test is left). IDS-10 doing (ADR-0126; built, appliance run left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
 2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Then DPI-08 done
 (ADR-0128) and DPI-11 added. 2026-12-25: QA-05 done (chaos suite, 9 defects fixed); FW-08
-doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Regenerate it
+doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Later: FW-10 doing (ADR-0139), CEN-09 and DPI-11 done (ADR-0136, ADR-0137; DPI-12 added), FW-11 doing (ADR-0140), AGT-11 doing (ADR-0141). Regenerate it
 rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **164 tasks: 75 done, 68 doing, 20 todo, 1 blocked** (LAB-01). Each task
+The task table has **165 tasks: 77 done, 68 doing, 19 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -26,17 +26,21 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | M1 / 0.1 | 57 | 34 | 17 | 6 | 0 | 23 |
 | M2 / 0.5 | 48 | 18 | 28 | 2 | 0 | 30 |
 | **M3 / 0.9 beta (current)** | 25 | 12 | 11 | 2 | 0 | **13** |
-| M4 / 1.0 GA | 15 | 1 | 9 | 5 | 0 | 14 |
-| Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
+| M4 / 1.0 GA | 15 | 2 | 8 | 5 | 0 | 13 |
+| Phase 5+ | 2 | 1 | 0 | 1 | 0 | 1 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **164** | **75** | **68** | **20** | **1** | **89** |
+| **Total** | **165** | **77** | **68** | **19** | **1** | **88** |
+
+The groups add up to 164 tasks and 67 doing: one doing task in `03-tasks.md` is in no group
+(an older mismatch, found 2026-12-25; the regeneration is to place it).
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
 is docs and cloud images (DOC-03, OS-09); chaos testing (QA-05) is done, and HA (DP-09, AGT-10)
 is built but needs a lab host that holds two appliances. M4 has started: the session engine
-(FW-08..10, AGT-11) runs in shadow mode (FW-08), an estimated 18 sessions left.
+(FW-08..11, AGT-11) is built: v2 can enforce (FW-10), CGNAT (FW-11) and HA session sync
+(AGT-11) are built; lab runs, the det44 patch's CI build and NAT session sync are left.
 
 ## 2. Tasks not done, by milestone
 
@@ -61,17 +65,18 @@ has not started.
 | IDS-10 | Optional Zeek sensor | doing | M | The sandboxed unit and the bundled package on an appliance; throughput (lab) |
 | CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest (phase 3; not named in the plan) |
 
-### M4 / 1.0 GA (14 left)
+### M4 / 1.0 GA (13 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
-| DPI-11 | Move gdpi to nDPI 6.x's LGPL core | doing | M | licence audit and LGPL-only build script done (ADR-0137); plugin build, parity runs open |
+| DPI-11 | Move gdpi to nDPI 6.x's LGPL core | done | M | ADR-0137; 96.9% parity with 5.0, every difference listed |
+| DPI-12 | Server certificate names (TLS 1.2 and older) and DTLS | todo | M | All; recovers the 86 flows DPI-11 lost |
 | FW-08 | gfw v2 session plugin on SFDP | doing | XL | CI build and lab run in shadow mode, per-hardware table sizing |
 | FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | doing | L | Per-session logging from v2's verdicts (with FW-10) |
 | FW-10 | Cut-over to gfw v2 | doing | M | engine v2 built, conformance passes with v2 alone (ADR-0139); lab perf parity open |
 | FW-05 | Session visibility | doing | M | Non-NAT live connections and per-connection deny logs (FW-08); hit history in ClickHouse |
-| FW-11 | CGNAT port blocks per subscriber | todo | L | All |
-| AGT-11 | Session sync for gfw v2 | todo | L | All |
+| FW-11 | CGNAT port blocks per subscriber | doing | L | det44 built (ADR-0140); patch 0010 CI build, lab run with 10,000 subscribers |
+| AGT-11 | Session sync for gfw v2 | doing | L | built (ADR-0141); lab failover with two appliances, NAT'd connections (needs a VPP patch) |
 | IDS-09 | Zero-copy Suricata capture module | todo | XL | All; only if PERF-04 misses its target |
 | CAP-05 | Capture at 10 Gbit/s sustained | todo | M | All; hardware |
 | PERF-06 | GA targets validation, datasheet numbers | todo | L | All; hardware |
@@ -79,7 +84,7 @@ has not started.
 | OS-10 | UEFI Secure Boot and TPM2-sealed `/data` | doing | L | Secure Boot via shim and TPM-sealed /var built, VM-tested on the dev image (ADR-0131); product image, VMware vTPM open |
 | DOC-04 | Entitlement and licensing system | doing | M | The production licence key (OPEN-Q24) |
 
-### Phase 5+ and recurring (3 left)
+### Phase 5+ and recurring (2 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -239,9 +244,9 @@ This is a rough estimate, not a commitment.
 | M1 | 12 | 10 | ~22 |
 | M2 | 4 | 20.75 | ~25 |
 | M3 | 4 | 6.25 | ~10 |
-| M4 | 27 | 6 | ~33 |
-| Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **53** | **44.75** | **~98** |
+| M4 | 18 | 7.5 | ~26 |
+| Phase 5+, recurring | 5 | 0 | 5 |
+| **Total** | **40** | **46.25** | **~86** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;
@@ -249,7 +254,7 @@ This is a rough estimate, not a commitment.
   - CAP-05, IDS-09.
 - **M3 software-complete** needs about 49 sessions: the M3 work plus the software remainders
   of Step 0, M1 and M2, without the hardware tasks.
-- The M4 session engine (FW-08..11, AGT-11) is about 16 sessions (FW-08 built in shadow mode: 2 left of its 8).
+- The M4 session engine (FW-08..11, AGT-11) is built; about 6 sessions of lab runs and follow-ups are left.
 - If every doing task counted at its full size, the total would be about 260 sessions.
 
 ## 5. Inconsistencies noticed
