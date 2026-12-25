@@ -695,9 +695,15 @@ func TestLiveGfwV2Import(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	src, dst := netip.MustParseAddr("10.0.1.2"), netip.MustParseAddr("10.0.2.2")
-	imp := func(sport uint16) (int, int) {
+	// Crafted connections go to a port nothing else uses, from client ports drawn per run (below
+	// the ephemeral range): sessions of an earlier run on the same VPP live on (their timeout is
+	// the established one) and must not meet this run's.
+	const crafted = 5007
+	base := uint16(20000 + time.Now().UnixNano()%10000)
+	p0, p1, p2, p3 := base, base+1, base+2, base+3
+	imp := func(sport, dport uint16) (int, int) {
 		t.Helper()
-		n, again, refused, err := vpp.GfwV2Import(ctx, []GfwV2Import{{Zone: lan, Proto: protoTCP, Src: src, Dst: dst, SrcPort: sport, DstPort: 5002}})
+		n, again, refused, err := vpp.GfwV2Import(ctx, []GfwV2Import{{Zone: lan, Proto: protoTCP, Src: src, Dst: dst, SrcPort: sport, DstPort: dport}})
 		if err != nil || refused != 0 {
 			t.Fatalf("import %d: refused %d, %v", sport, refused, err)
 		}
@@ -713,45 +719,50 @@ func TestLiveGfwV2Import(t *testing.T) {
 	if got := probe("h1", "udp", "10.0.2.2:6000"); !strings.HasPrefix(got, "ok") {
 		t.Fatalf("lan→wan UDP first: %s", got)
 	}
-	if n, _ := imp(43101); n != 1 {
-		t.Fatal("43101 not imported")
+	if n, _ := imp(p1, crafted); n != 1 {
+		t.Fatalf("%d not imported", p1)
 	}
-	if n, _ := imp(43102); n != 1 {
-		t.Fatal("43102 not imported")
+	if n, _ := imp(p2, crafted); n != 1 {
+		t.Fatalf("%d not imported", p2)
 	}
-	if n, again := imp(43101); n != 0 || again != 1 { // the peer's full export again
-		t.Fatalf("43101 again: %d imported, %d refreshed", n, again)
+	if n, again := imp(p1, crafted); n != 0 || again != 1 { // the peer's full export again
+		t.Fatalf("%d again: %d imported, %d refreshed", p1, n, again)
 	}
-	segment := func(sniffHost, port, craftHost, from, to string) string {
+	segment := func(sniffHost string, port uint16, craftHost, from, to string) string {
 		got := make(chan string, 1)
-		go func() { got <- probe(sniffHost, "sniff-tcp", port, "A", "1500") }()
+		go func() { got <- probe(sniffHost, "sniff-tcp", fmt.Sprint(port), "A", "1500") }()
 		time.Sleep(300 * time.Millisecond)
 		probe(craftHost, "craft-tcp", from, to, "A")
 		return <-got
 	}
+	lanEnd := func(p uint16) string { return fmt.Sprintf("10.0.1.2:%d", p) }
+	wanEnd := fmt.Sprintf("10.0.2.2:%d", crafted)
 	runCases(t, "imported before its packets", []conformanceCase{
-		{"lan→wan ACK, not imported: out of state", func() string { return segment("h2", "5002", "h1", "10.0.1.2:43100", "10.0.2.2:5002") }, `nothing`},
-		{"lan→wan ACK of an imported connection", func() string { return segment("h2", "5002", "h1", "10.0.1.2:43101", "10.0.2.2:5002") }, `seen A from 10\.0\.1\.2:43101`},
-		{"wan→lan ACK of an imported connection (its reply side first)", func() string { return segment("h1", "43102", "h2", "10.0.2.2:5002", "10.0.1.2:43102") }, `seen A from 10\.0\.2\.2:5002`},
+		{"lan→wan ACK, not imported: out of state", func() string { return segment("h2", crafted, "h1", lanEnd(p0), wanEnd) }, `nothing`},
+		{"lan→wan ACK of an imported connection", func() string { return segment("h2", crafted, "h1", lanEnd(p1), wanEnd) }, `seen A from 10\.0\.1\.2:` + fmt.Sprint(p1)},
+		{"wan→lan ACK of an imported connection (its reply side first)", func() string { return segment("h1", p2, "h2", wanEnd, lanEnd(p2)) }, `seen A from 10\.0\.2\.2:` + fmt.Sprint(crafted)},
 	})
 	// The CLI (support) does the same.
-	if a, b := vppctl("gfw", "v2", "import", "zone", fmt.Sprint(lan), "tcp", "10.0.1.2", "43103", "10.0.2.2", "5002"),
-		vppctl("gfw", "v2", "import", "zone", fmt.Sprint(lan), "tcp", "10.0.1.2", "43103", "10.0.2.2", "5002"); a != "imported" || b != "refreshed" {
+	cliImport := func() string {
+		return vppctl("gfw", "v2", "import", "zone", fmt.Sprint(lan), "tcp", "10.0.1.2", fmt.Sprint(p3), "10.0.2.2", fmt.Sprint(crafted))
+	}
+	if a, b := cliImport(), cliImport(); a != "imported" || b != "refreshed" {
 		t.Errorf("CLI import: %q then %q", a, b)
 	}
 
-	// held runs a connection lan→wan for 5 s (a request every 200 ms); 1 s in, during(session,
-	// client port) acts on its session.
+	// held runs a connection lan→wan for 5 s (a request every 200 ms); 1 s in, during acts on its
+	// session: the one judged since the hold started.
 	held := func(during func(x GfwV2Session)) string {
 		got := make(chan string, 1)
+		start := time.Now().Add(-100 * time.Millisecond)
 		go func() { got <- probe("h1", "hold", "10.0.2.2:5002", "5") }()
 		time.Sleep(time.Second)
-		ss, err := vpp.GfwV2Sessions(ctx, 1000)
+		ss, err := vpp.GfwV2Sessions(ctx, 1<<16)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, x := range ss {
-			if x.Proto == protoTCP && x.DstPort == 5002 && x.Dst == dst && (x.SrcPort < 43100 || x.SrcPort > 43103) && x.State == 1 {
+			if x.Proto == protoTCP && x.DstPort == 5002 && x.Dst == dst && x.State == 1 && x.JudgedAt.After(start) {
 				during(x)
 				return <-got
 			}
@@ -764,7 +775,7 @@ func TestLiveGfwV2Import(t *testing.T) {
 	removed := func(x GfwV2Session) bool {
 		vppctl("kill", "sfdp", "session", "index", fmt.Sprint(x.Index))
 		for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-			ss, _ := vpp.GfwV2Sessions(ctx, 1000)
+			ss, _ := vpp.GfwV2Sessions(ctx, 1<<16)
 			for _, y := range ss {
 				if y.Proto == protoTCP && y.SrcPort == x.SrcPort && y.DstPort == 5002 && y.Verdict == GfwV2VerdictState {
 					return true
@@ -783,7 +794,7 @@ func TestLiveGfwV2Import(t *testing.T) {
 		{"its session removed, then imported: the connection keeps going", func() string {
 			return held(func(x GfwV2Session) {
 				if removed(x) {
-					if n, _ := imp(x.SrcPort); n != 1 {
+					if n, _ := imp(x.SrcPort, 5002); n != 1 {
 						t.Errorf("late import of %d not taken", x.SrcPort)
 					}
 				}
