@@ -9,12 +9,12 @@ done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; t
 lab test is left). IDS-10 doing (ADR-0126; built, appliance run left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
 2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Then DPI-08 done
 (ADR-0128) and DPI-11 added. 2026-12-25: QA-05 done (chaos suite, 9 defects fixed); FW-08
-doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Later: FW-10 doing (ADR-0139), CEN-09 and DPI-11 done (ADR-0136, ADR-0137; DPI-12 added), FW-11 doing (ADR-0140), AGT-11 doing (ADR-0141). Regenerate it
+doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Later: FW-10 doing (ADR-0139), CEN-09 and DPI-11 done (ADR-0136, ADR-0137; DPI-12 added), FW-11 doing (ADR-0140), AGT-11 doing (ADR-0141). The lab sign-off closed FW-10, SEC-04 and CAP-04. Regenerate it
 rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **165 tasks: 77 done, 68 doing, 19 todo, 1 blocked** (LAB-01). Each task
+The task table has **165 tasks: 80 done, 65 doing, 19 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -23,15 +23,15 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | --- | --- | --- | --- | --- | --- | --- |
 | Step 0 (0.0.3) | 4 | 1 | 3 | 0 | 0 | 3 |
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
-| M1 / 0.1 | 57 | 34 | 17 | 6 | 0 | 23 |
+| M1 / 0.1 | 57 | 35 | 16 | 6 | 0 | 22 |
 | M2 / 0.5 | 48 | 18 | 28 | 2 | 0 | 30 |
-| **M3 / 0.9 beta (current)** | 25 | 12 | 11 | 2 | 0 | **13** |
-| M4 / 1.0 GA | 15 | 2 | 8 | 5 | 0 | 13 |
+| **M3 / 0.9 beta (current)** | 25 | 13 | 10 | 2 | 0 | **12** |
+| M4 / 1.0 GA | 15 | 3 | 7 | 5 | 0 | 12 |
 | Phase 5+ | 2 | 1 | 0 | 1 | 0 | 1 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **165** | **77** | **68** | **19** | **1** | **88** |
+| **Total** | **165** | **80** | **65** | **19** | **1** | **85** |
 
-The groups add up to 164 tasks and 67 doing: one doing task in `03-tasks.md` is in no group
+The groups add up to 164 tasks and 64 doing: one doing task in `03-tasks.md` is in no group
 (an older mismatch, found 2026-12-25; the regeneration is to place it).
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
@@ -47,7 +47,7 @@ is built but needs a lab host that holds two appliances. M4 has started: the ses
 "Left" is taken from the task's own notes ("Open:", "Next:", "Left:"). "All" means the task
 has not started.
 
-### M3 / 0.9 beta (13 left)
+### M3 / 0.9 beta (12 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -60,12 +60,12 @@ has not started.
 | OS-09 | Cloud images (AWS, Azure, GCP) with cloud-init | todo | M | All; OPEN-Q11 (at GA or later) |
 | DOC-03 | Datasheet, whitepaper, positioning | todo | M | All; datasheet numbers need PERF-02 (hardware) |
 | CAP-01 | Capture profiles and pre-alert ring in gdpi | doing | L | Lab check of alert-triggered capture with Suricata |
-| CAP-04 | Capture UI | doing | M | Alert → pcap on the lab (with CAP-01) |
+| CAP-04 | Capture UI | done | M | alert → pcap checked on the lab with v2 enforcing (2026-12-25) |
 | DPI-06 | Custom app signatures from UI and Central | doing | S | Dataplane CI build and `TestLiveCustomApps` on the dev VPP |
 | IDS-10 | Optional Zeek sensor | doing | M | The sandboxed unit and the bundled package on an appliance; throughput (lab) |
 | CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest (phase 3; not named in the plan) |
 
-### M4 / 1.0 GA (13 left)
+### M4 / 1.0 GA (12 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -73,7 +73,7 @@ has not started.
 | DPI-12 | Server certificate names (TLS 1.2 and older) and DTLS | todo | M | All; recovers the 86 flows DPI-11 lost |
 | FW-08 | gfw v2 session plugin on SFDP | doing | XL | CI build and lab run in shadow mode, per-hardware table sizing |
 | FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | doing | L | Per-session logging from v2's verdicts (with FW-10) |
-| FW-10 | Cut-over to gfw v2 | doing | M | engine v2 built, conformance passes with v2 alone (ADR-0139); lab perf parity open |
+| FW-10 | Cut-over to gfw v2 | done | M | lab sign-off 2026-12-25: 28 traffic cases and 18 feature checks under v2; handoff and table sizing go to PERF-06 |
 | FW-05 | Session visibility | doing | M | Non-NAT live connections and per-connection deny logs (FW-08); hit history in ClickHouse |
 | FW-11 | CGNAT port blocks per subscriber | doing | L | det44 built (ADR-0140); patch 0010 CI build, lab run with 10,000 subscribers |
 | AGT-11 | Session sync for gfw v2 | doing | L | built (ADR-0141); lab failover with two appliances, NAT'd connections (needs a VPP patch) |
@@ -108,7 +108,7 @@ has not started.
 | LAB-02 | TRex install and profiles | todo | S | All; needs LAB-01 |
 | LAB-03 | Out-of-band management, PXE | todo | S | All; needs LAB-01 |
 
-### Carried over: M1 / 0.1 (23 left)
+### Carried over: M1 / 0.1 (22 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -132,7 +132,7 @@ has not started.
 | PERF-02 | Phase-1 targets validation | todo | M | All; hardware |
 | QA-03 | Conformance and VPN/routing interop | todo | L | All; needs third-party devices |
 | SEC-02 | Key ceremony and signing policy | doing | S | The ceremony itself (owner, Q23) |
-| SEC-04 | Management-plane hardening | doing | S | Lab check (port scan of WAN, LAN, management; lockout recovery) |
+| SEC-04 | Management-plane hardening | done | S | commit-confirmed lockout recovery checked on the lab (2026-12-25) |
 | SEC-08 | Hardening of network-facing services | doing | M | Agent privilege (OS-06 A/B), Suricata profile |
 | DOC-01 | Docs site | doing | M | Static versioned site, rendered API reference, HCL (OS-07) |
 
@@ -241,12 +241,12 @@ This is a rough estimate, not a commitment.
 | --- | --- | --- | --- |
 | Step 0 | 0 | 1.25 | ~1 |
 | Phase 0 | 4 | 0 | 4 |
-| M1 | 12 | 10 | ~22 |
+| M1 | 12 | 9.75 | ~22 |
 | M2 | 4 | 20.75 | ~25 |
-| M3 | 4 | 6.25 | ~10 |
-| M4 | 18 | 7.5 | ~26 |
+| M3 | 4 | 5.75 | ~10 |
+| M4 | 18 | 7 | ~25 |
 | Phase 5+, recurring | 5 | 0 | 5 |
-| **Total** | **40** | **46.25** | **~86** |
+| **Total** | **40** | **45** | **~85** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;
