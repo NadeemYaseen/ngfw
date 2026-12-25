@@ -16,6 +16,7 @@
 #include <strings.h>
 
 #include <gdpi/gdpi.h>
+#include <gdpi/appid.h>
 
 typedef struct
 {
@@ -40,7 +41,7 @@ format_gdpi_trace (u8 *s, va_list *args)
 }
 
 #define foreach_gdpi_error                                                                        \
-  _ (INSPECTED, inspected, INFO, "packets inspected by nDPI")                                     \
+  _ (INSPECTED, inspected, INFO, "packets inspected (extractors, nDPI)")                         \
   _ (BYPASSED, bypassed, INFO, "packets of classified flows")                                     \
   _ (NEW_FLOW, new_flow, INFO, "new flows")                                                       \
   _ (TABLE_FULL, table_full, WARN, "flow table full, not tracked")                                \
@@ -93,39 +94,48 @@ gdpi_meta_compare (gdpi_per_thread_t *pt, gdpi_flow_t *f, const char *host, cons
 }
 
 /* A packet of a flow still classifying: Gencore's extractors (ADR-0128). On a result, its host
- * name (and the URL categories of the whole name) and JA4 are the flow's. */
-static_always_inline void
-gdpi_meta_feed (gdpi_flow_t *f, const u8 *l3p, i32 avail, i32 l4, u16 l3_len, u8 dir, u8 proto)
+ * name (and the URL categories of the whole name) and JA4 are the flow's, and for TLS, QUIC, DNS
+ * and DHCP the result is the classification (DPI-11, ADR-0137: the nDPI gdpi links has no
+ * dissectors for them). Returns 1 with *p filled when the flow is classified. */
+static_always_inline int
+gdpi_meta_feed (gdpi_per_thread_t *pt, gdpi_flow_t *f, const u8 *l3p, i32 avail, i32 l4, u16 l3_len, u8 dir,
+		u8 proto, ndpi_protocol *p)
 {
   if (f->meta.state >= GM_FLOW_DONE || (proto != IP_PROTOCOL_TCP && proto != IP_PROTOCOL_UDP))
-    return;
+    return 0;
   i32 end = clib_min (avail, (i32) l3_len), pay;
   u32 seq = 0;
   if (proto == IP_PROTOCOL_TCP)
     {
       if (l4 + 20 > end)
-	return;
+	return 0;
       pay = l4 + (l3p[l4 + 12] >> 4) * 4;
       seq = clib_net_to_host_u32 (*(u32u *) (l3p + l4 + 4));
     }
   else
     pay = l4 + 8;
   if (pay >= end)
-    return;
+    return 0;
   gm_hello_t h;
+  int named;
   u16 sport = clib_net_to_host_u16 (*(u16u *) (l3p + l4)), dport = clib_net_to_host_u16 (*(u16u *) (l3p + l4 + 2));
-  if (gm_feed (&f->meta, dir, proto, sport, dport, seq, l3p + pay, (size_t) (end - pay), &h) != GM_FLOW_DONE)
-    return;
-  f->meta_done = 1;
-  f->host[0] = f->ja4[0] = 0;
-  if (h.host[0])
+  int classified = gdpi_appid_packet (pt->ndpi, f->nf, &f->meta, dir, proto, sport, dport, seq, l3p + pay,
+				      (size_t) (end - pay), &h, &named, p);
+  if (named)
     {
-      f->web_mask = gdpi_url_lookup (&gdpi_main, h.host);
-      strncpy (f->host, h.host, GDPI_HOST_LEN - 1);
-      f->host[GDPI_HOST_LEN - 1] = 0;
+      f->meta_done = 1;
+      f->host[0] = f->ja4[0] = 0;
+      if (h.host[0])
+	{
+	  f->web_mask = gdpi_url_lookup (&gdpi_main, h.host);
+	  strncpy (f->host, h.host, GDPI_HOST_LEN - 1);
+	  f->host[GDPI_HOST_LEN - 1] = 0;
+	}
+      if (h.ja4[0])
+	clib_memcpy_fast (f->ja4, h.ja4, GDPI_JA4_LEN + 1);
     }
-  if (h.ja4[0])
-    clib_memcpy_fast (f->ja4, h.ja4, GDPI_JA4_LEN + 1);
+  pt->meta[GDPI_META_APPID] += classified;
+  return classified;
 }
 
 static_always_inline void
@@ -173,11 +183,8 @@ gdpi_finish (gdpi_per_thread_t *pt, gdpi_flow_t *f, ndpi_protocol p, u8 gave_up)
 	      clib_memcpy_fast (f->ja4, ja4, GDPI_JA4_LEN);
 	      f->ja4[GDPI_JA4_LEN] = 0;
 	    }
-	  if (!gdpi_main.meta_ndpi)
-	    {
-	      pt->meta[GDPI_META_HOST_NDPI] += f->host[0] != 0;
-	      pt->meta[GDPI_META_JA4_NDPI] += f->ja4[0] != 0;
-	    }
+	  pt->meta[GDPI_META_HOST_NDPI] += f->host[0] != 0;
+	  pt->meta[GDPI_META_JA4_NDPI] += f->ja4[0] != 0;
 	}
       f->risk = f->nf->risk;
       ndpi_free_flow (f->nf);
@@ -457,17 +464,23 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	{
 	  /* nDPI reads only this buffer: a chained jumbo frame is cut at the first segment. */
 	  u16 plen = is_ip6 ? gdpi_ndpi_len6 (l3p, avail) : gdpi_ndpi_len (l3p, avail);
-	  if (!gm->meta_ndpi) /* before nDPI, which may change an IPv6 header in place */
-	    gdpi_meta_feed (f, l3p, avail, l4, len, dir, proto);
-	  u16 was = is_ip6 ? gdpi_ip6_fit (l3p, plen) : 0;
-	  ndpi_protocol p = ndpi_detection_process_packet (pt->ndpi, f->nf, l3p, plen, now_ms, NULL);
-	  if (is_ip6)
-	    gdpi_ip6_unfit (l3p, was);
+	  ndpi_protocol p;
 	  inspected++;
-	  if (p.state == NDPI_STATE_CLASSIFIED || p.state == NDPI_STATE_MONITORING)
+	  /* Gencore's extractors before nDPI, which may change an IPv6 header in place. When they
+	   * classify the flow (TLS, QUIC, DNS, DHCP), nDPI does not see the packet. */
+	  if (gdpi_meta_feed (pt, f, l3p, avail, l4, len, dir, proto, &p))
 	    gdpi_done (vm, pt, f, p, 0, &exported);
-	  else if (f->packets[0] + f->packets[1] >= gm->max_packets)
-	    gdpi_done (vm, pt, f, ndpi_detection_giveup (pt->ndpi, f->nf), 1, &exported);
+	  else
+	    {
+	      u16 was = is_ip6 ? gdpi_ip6_fit (l3p, plen) : 0;
+	      p = ndpi_detection_process_packet (pt->ndpi, f->nf, l3p, plen, now_ms, NULL);
+	      if (is_ip6)
+		gdpi_ip6_unfit (l3p, was);
+	      if (p.state == NDPI_STATE_CLASSIFIED || p.state == NDPI_STATE_MONITORING)
+		gdpi_done (vm, pt, f, p, 0, &exported);
+	      else if (f->packets[0] + f->packets[1] >= gm->max_packets)
+		gdpi_done (vm, pt, f, ndpi_detection_giveup (pt->ndpi, f->nf), 1, &exported);
+	    }
 	}
       else
 	bypassed++;

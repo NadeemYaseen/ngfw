@@ -75,11 +75,11 @@
     },
     {
       "name": "nDPI",
-      "version": "5.0",
+      "version": "6.0",
       "license": "LGPL-3.0-or-later",
       "packages": ["gencore-libndpi"],
-      "source": "https://github.com/ntop/nDPI (tag 5.0, commit 375f99ef9fb4999d778b57bbeece171b3fa9fba6)",
-      "modified": "Unmodified. Gencore software links to it dynamically; you may replace the library with a modified version.",
+      "source": "https://github.com/ntop/nDPI (tag 6.0, commit 1a5293396337f9a72dfee1fa070b2c4b0a0a3aaf)",
+      "modified": "Modified: built from nDPI's LGPL-3.0 core without the dissectors ntop licenses under its dual licence (src/lib/protocols/tls.c, quic.c, dns.c, dhcp.c), with Gencore's file gencore_lgpl_core.c (LGPL-3.0-or-later) in their place. The changes are in /usr/share/doc/gencore-libndpi/gencore-changes/. Gencore software links to it dynamically; you may replace the library with a modified version.",
       "offer": true,
       "texts": ["ndpi.COPYING", "gpl-3.0.txt"]
     },

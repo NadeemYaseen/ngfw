@@ -11,9 +11,9 @@ ctx=$(mktemp -d)
 trap 'rm -rf "$ctx"' EXIT
 mkdir -p "$ctx/vpp-debs" "$ctx/dataplane"
 cp "$debs"/libvppinfra_*.deb "$debs"/libvppinfra-dev_*.deb "$debs"/vpp_*.deb "$debs"/vpp-dev_*.deb "$ctx/vpp-debs/"
-cp -r "$here/plugins" "$here/packaging" "$ctx/dataplane/"
+cp -r "$here/plugins" "$here/packaging" "$here/ndpi" "$ctx/dataplane/"
 mkdir -p "$here/out"
 docker build -f "$here/Dockerfile.plugins" --target export \
-  --build-arg NDPI_TAG="$NDPI_TAG" --build-arg NDPI_REPO="$NDPI_REPO" \
+  --build-arg NDPI_TAG="$NDPI_TAG" --build-arg NDPI_COMMIT="$NDPI_COMMIT" --build-arg NDPI_REPO="$NDPI_REPO" \
   -o "$here/out" "$ctx"
 ls -l "$here/out"/gencore-*.deb

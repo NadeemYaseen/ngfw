@@ -5,14 +5,16 @@ VPP_REPO=https://github.com/FDio/vpp
 # DPDK_VERSION is informational, for CVE monitoring (tools/cvewatch, SEC-07); the build does not
 # read it. Check it against VPP's build/external/packages/dpdk.mk at each VPP upgrade (DP-10).
 DPDK_VERSION=26.07
-# nDPI: 5.0 only (ADR-0031) until DPI-11 (ADR-0137) is finished: 6.x makes the TLS/QUIC/DNS/DHCP
-# dissectors dual-licensed (commercial for for-profit use).
-NDPI_TAG=5.0
+# nDPI: 6.0's LGPL core (DPI-11, ADR-0137). dataplane/ndpi/prepare.sh audits the tree and removes
+# the TLS/QUIC/DNS/DHCP dissectors, which 6.x puts under ntop's dual licence (commercial for
+# for-profit use); gdpi classifies those protocols from Gencore's extractors (ADR-0128). The build
+# checks out NDPI_TAG and fails unless it is NDPI_COMMIT.
+NDPI_TAG=6.0
+NDPI_COMMIT=1a5293396337f9a72dfee1fa070b2c4b0a0a3aaf
 NDPI_REPO=https://github.com/ntop/nDPI
-# DPI-11 target, not built yet: 6.0's LGPL core (dataplane/ndpi/prepare.sh removes the dual-licensed
-# dissectors). Tag 6.0 = commit 1a5293396337f9a72dfee1fa070b2c4b0a0a3aaf.
-NDPI_NEXT_TAG=6.0
-NDPI_NEXT_COMMIT=1a5293396337f9a72dfee1fa070b2c4b0a0a3aaf
+# Test oracle only, never shipped: nDPI 5.0 (LGPL throughout, ADR-0031), against which the
+# extractors (meta_compare) and the classification (appid_dump) are compared in dataplane/test.
+NDPI_REF_TAG=5.0
 SURICATA_TAG=suricata-8.0.8
 SURICATA_REPO=https://github.com/OISF/suricata
 # Release tarball (bundles the vendored Rust crates); signature checked against the OISF release

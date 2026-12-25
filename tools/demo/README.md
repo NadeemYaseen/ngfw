@@ -83,7 +83,7 @@ tunnel to show the UIs from another machine.
 6. **`apps`: application visibility (Demo B part 1, ADR-0032).**
    - The LAN client opens real TLS sessions with SNI (YouTube, GitHub, Netflix, Zoom) and an
      HTTP request with a Host header.
-   - gdpi (nDPI 5.0 inside the VPP graph) classifies each flow, for example `TLS.YouTube`,
+   - gdpi (nDPI 6.0's LGPL core inside the VPP graph) classifies each flow, for example `TLS.YouTube`,
      category Media.
    - gdpi exports the result over IPFIX. The agent joins it to the flow records, and
      ClickHouse shows app, category and SNI per flow.
