@@ -690,6 +690,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 				}
 			}
 		}
+		for k, p := range st.IPSPolicy {
+			if p.ACL == op.ACL {
+				return fmt.Errorf("acl %s still in the ips policy of %s", op.ACL, k.Interface)
+			}
+		}
 		for k, p := range st.DenyLog.Points {
 			if p.ACL == op.ACL {
 				return fmt.Errorf("acl %s still in the deny log of %s", op.ACL, k.Interface)

@@ -378,27 +378,43 @@ func (c *fwCompiler) stageOneUnderV2() {
 }
 
 // cutStageOne replaces the zoned interfaces' stage-1 ACLs by what stage 1 keeps under v2
-// (ADR-0139 §3): v2 enforces alone, as one engine. Interfaces without a zone keep theirs.
+// (ADR-0139 §3): the DHCP relay guard, under a tag of its own. A full ACL that gdpi matches
+// flows against in a lookup context of its own (IPS profiles, QoS classes, deny logging) stays,
+// unbound: those features name rules through it, and the ACL plugin refuses to delete an ACL a
+// lookup context uses.
 func cutStageOne(want *State) {
+	inspected := map[string]bool{}
+	for _, p := range want.IPSPolicy {
+		inspected[p.ACL] = true
+	}
+	for _, tag := range want.QoS.Points {
+		inspected[tag] = true
+	}
+	for _, p := range want.DenyLog.Points {
+		inspected[p.ACL] = true
+	}
 	for n := range want.GfwV2.Zones {
 		i, ok := want.Interfaces[n]
 		if !ok {
 			continue
 		}
 		for _, tag := range []string{i.InACL, i.OutACL} {
-			if tag != "" {
+			if tag != "" && !inspected[tag] {
 				delete(want.ACLs, tag)
 				delete(want.ACLOrigins, tag)
 			}
 		}
 		i.InACL, i.OutACL = "", ""
 		if s, ok := want.GfwV2.StageOne[n]; ok {
-			i.InACL = inTag(n)
+			i.InACL = guardTag(n)
 			want.ACLs[i.InACL], want.ACLOrigins[i.InACL] = s.rules, s.origin
 		}
 		want.Interfaces[n] = i
 	}
 }
+
+// guardTag is the ACL stage 1 keeps on a zoned interface under v2 (the DHCP relay guard).
+func guardTag(iface string) string { return TagPrefix + "guard:" + iface }
 
 // lowerGfwV2 drops gfw v2 when VPP has none: v1 enforces as before, nothing is compared (with
 // engine v2 too: the interfaces keep their full stage-1 ACLs). With v2 in VPP and engine v2,
