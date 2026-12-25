@@ -760,6 +760,48 @@ export interface LocalOverride {
   reason?: string
 }
 
+/** Licence states (DOC-04, ADR-0132). */
+export type LicenseState =
+  'unlicensed' | 'not_yet_valid' | 'valid' | 'expiring' | 'grace' | 'expired'
+
+/** A licence's signed payload as the appliance shows it. */
+export interface LicenseSummary {
+  id: string
+  customer: string
+  kind: 'appliance' | 'fleet'
+  tier: string
+  appliances: number
+  device_ids?: string[]
+  features: string[]
+  issued_at: string
+  not_before: string
+  expires_at: string
+  grace_days: number
+  dev?: boolean
+  dev_key?: boolean
+  note?: string
+  key_id: string
+  sha256: string
+}
+
+/** GET /system/license (DOC-04, ADR-0132). */
+export interface LicenseStatus {
+  state: LicenseState
+  days_left?: number
+  grace_days_left?: number
+  expires_at?: string
+  grace_ends_at?: string
+  warnings: string[]
+  source?: 'local' | 'central' | ''
+  license?: LicenseSummary
+  local?: LicenseSummary
+  device_id: string
+  entitlements: Array<{ feature: string; allowed: boolean; reason?: string }>
+  enforced: boolean
+  errors: string[]
+  clock_held?: boolean
+}
+
 /** GET /system/central (AGT-07). */
 export interface CentralInfo {
   enrolled: boolean

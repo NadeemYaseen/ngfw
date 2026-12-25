@@ -10,6 +10,7 @@ import { ConfigObjects } from './pages/ConfigObjects'
 import { Enrollment } from './pages/Enrollment'
 import { GroupDetail } from './pages/GroupDetail'
 import { Groups } from './pages/Groups'
+import { Licenses } from './pages/Licenses'
 import { CentralLogin } from './pages/Login'
 import { Releases } from './pages/Releases'
 import { FlowSourceDetail } from './pages/FlowSourceDetail'
@@ -42,6 +43,7 @@ export function CentralApp() {
         <Route path="releases" element={<Releases />} />
         <Route path="releases/rollouts/:id" element={<RolloutDetail />} />
         <Route path="enrollment" element={<Enrollment />} />
+        <Route path="licenses" element={<Licenses />} />
         <Route path="*" element={<p className="gc-empty">{t('app.notFound')}</p>} />
       </Route>
     </Routes>

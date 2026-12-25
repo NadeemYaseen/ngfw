@@ -635,6 +635,53 @@ async function runReport(
   return { blob: await res.blob(), name: m ? m[1] : fallback }
 }
 
+/** Licence states (DOC-04, ADR-0132). */
+export type LicenseState =
+  'unlicensed' | 'not_yet_valid' | 'valid' | 'expiring' | 'grace' | 'expired'
+
+/** A licence file Central holds, with its state now (GET /api/v1/licenses). */
+export interface CentralLicense {
+  id: string
+  kind: 'appliance' | 'fleet'
+  customer: string
+  tier: string
+  appliances: number
+  device_ids: string[]
+  features: string[]
+  issued_at: string
+  not_before: string
+  expires_at: string
+  grace_days: number
+  dev: boolean
+  dev_key: boolean
+  key_id: string
+  sha256: string
+  uploaded_at: string
+  uploaded_by: string
+  assigned: number
+  status: { state: LicenseState; days_left?: number; warnings: string[] }
+}
+
+/** GET /api/v1/licensing: Central's own licence position. */
+export interface LicensingStatus {
+  state: LicenseState
+  enforced: boolean
+  capacity?: number
+  managed: number
+  fleet: string[]
+  warnings: string[]
+  device_licenses: Record<string, number>
+  unlicensed: number
+}
+
+export interface LicenseAssignment {
+  device_id: string
+  device_name: string
+  license_id: string
+  assigned_at: string
+  assigned_by: string
+}
+
 export const api = {
   me: () => call<Me>('/api/v1/auth/me', { quiet401: true }),
   login: (username: string, password: string, otp?: string) =>
@@ -690,6 +737,20 @@ export const api = {
   createGroup: (name: string, description: string) =>
     call<Group>('/api/v1/groups', { method: 'POST', body: { name, description } }),
   devices: () => call<Device[]>('/api/v1/devices'),
+  licensing: () => call<LicensingStatus>('/api/v1/licensing'),
+  licenses: () => call<CentralLicense[]>('/api/v1/licenses'),
+  addLicense: (license: string) =>
+    call<CentralLicense>('/api/v1/licenses', { method: 'POST', body: { license } }),
+  deleteLicense: (id: string) =>
+    call<void>(`/api/v1/licenses/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  licenseAssignments: () => call<LicenseAssignment[]>('/api/v1/license-assignments'),
+  assignLicense: (deviceId: string, licenseId: string) =>
+    call<LicenseAssignment>(`/api/v1/devices/${deviceId}/license`, {
+      method: 'PUT',
+      body: { license_id: licenseId },
+    }),
+  unassignLicense: (deviceId: string) =>
+    call<void>(`/api/v1/devices/${deviceId}/license`, { method: 'DELETE' }),
   device: (id: string) => call<Device>(`/api/v1/devices/${id}`),
   approve: (id: string) => call<Device>(`/api/v1/devices/${id}/approve`, { method: 'POST' }),
   setDeviceStatus: (id: string, status: 'active' | 'disabled') =>
