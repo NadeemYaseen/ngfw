@@ -4,6 +4,25 @@
 
 ### What is new and fixed
 
+- **Security: connections no longer survive a firewall change that ends them.**
+  - **What was wrong:** when an interface's firewall rules were swapped for a different set,
+    the data plane ended only the first 100 open connections of each kind (UDP, TCP). The rest
+    kept passing traffic the new rules deny. For example, a PPPoE subscriber sent to the notice
+    page for an exhausted quota could still reach the internet through connections opened
+    before.
+  - **What changed:** every connection of the interface is ended (VPP patch 0011).
+  - **Unchanged:** editing a policy's rules still keeps established connections, as documented.
+
+- **Fixed: removing a PPPoE server, pool or WAN link no longer leaves a black hole
+  (ADR-0143).** Traffic to the removed pool's or link's addresses was dropped afterwards,
+  including when the addresses were used again elsewhere. The agent now removes what the data
+  plane kept of those routes.
+
+- **Fixed (Central): device enrolment no longer stalls on small servers.** On a server with
+  two CPUs, Central's background services held most database connections, and enrolment
+  waited until the appliance gave up. Many appliances enrolling at once could stall it on any
+  server.
+
 - **Applications recognised from the server certificate (DPI-12, ADR-0142).**
   - **What changed:** with this release's move to nDPI 6, the server's certificate is still
     used to recognise connections that send no server name, or a name the application list

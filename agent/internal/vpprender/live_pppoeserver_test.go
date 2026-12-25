@@ -354,6 +354,9 @@ func TestLivePPPoEServer(t *testing.T) {
 	if !pingFrom("h1", "10.0.2.2") {
 		t.Error("the moved subscriber lost the internet")
 	}
+	// More connections than the ACL plugin clears in one pass (100 per timeout list): each of
+	// them must end with notice mode (patch 0011), or it keeps reaching the internet.
+	must("ip netns exec h1 bash -c 'for p in $(seq 20000 20299); do echo x > /dev/udp/10.0.2.2/$p; done'; true")
 	u := svc.UsageReport()
 	t.Logf("usage after the move: %+v", u)
 	if len(u) == 0 || u[0].User != "alice" || u[0].DayBytes < 1_000_000 || u[0].Current != "slow" {
@@ -375,6 +378,18 @@ func TestLivePPPoEServer(t *testing.T) {
 	}
 	if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {
 		t.Fatalf("VPP drifted in notice mode: %v\n%s", err, plan(ops))
+	}
+	// The connections of the session before are gone: notice mode starts with none.
+	live := func() string {
+		out, _ := sh("sw=$(vppctl show int | awk '/^pppoe_session/{print $2; exit}'); " +
+			"vppctl show acl-plugin sessions | grep -E \"^ +sw_if_index $sw:\" | sed 's/.*= *\\([0-9]*\\);.*/\\1/'")
+		return strings.TrimSpace(out)
+	}
+	for deadline := time.Now().Add(3 * time.Second); live() != "0" && time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if n := live(); n != "0" {
+		t.Errorf("%s ACL sessions of the session before notice mode are still open", n)
 	}
 	if pingFrom("h1", "10.0.2.2") || tcp("h1", "10.0.2.2", "5001") {
 		// What enforces notice mode (ADR-0093 §4): the session's ACLs, and one ping's path.

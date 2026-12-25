@@ -1,0 +1,43 @@
+From 958df361389d6003f24f72fe3eeb4f887cfa16f8 Mon Sep 17 00:00:00 2001
+From: gencore <dev@gencore.invalid>
+Date: Fri, 25 Dec 2026 18:50:58 +0000
+Subject: [PATCH] acl: clearing an interface's sessions sweeps every timeout
+ list
+
+When an interface's ACLs change, the session cleaner removes the
+interface's sessions by swiping the timeout lists, at most
+fa_max_deleted_sessions_per_interval (100) sessions per list per pass,
+and keeps swiping while a list head is older than the swipe's end time.
+The loop that checks this stopped at the first empty list. List 0
+(ACL_TIMEOUT_UNUSED) is always empty, so every clear ended after its
+first pass: with more than 100 sessions in a list, the newer sessions of
+the interface survived the ACL change and kept forwarding traffic the
+new ACLs deny.
+
+Skip empty lists instead of stopping at them.
+
+Type: fix
+Change-Id: I0000000000000000000000000000000000000011
+Signed-off-by: Gencore <dev@gencore.invalid>
+---
+ src/plugins/acl/sess_mgmt_node.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/plugins/acl/sess_mgmt_node.c b/src/plugins/acl/sess_mgmt_node.c
+index e536357..44601a5 100644
+--- a/src/plugins/acl/sess_mgmt_node.c
++++ b/src/plugins/acl/sess_mgmt_node.c
+@@ -212,8 +212,9 @@ acl_fa_check_idle_sessions (acl_main_t *am, clib_thread_index_t thread_index,
+     for (tt = 0; tt < ACL_N_TIMEOUTS; tt++)
+       {
+ 	u32 session_index = pw->fa_conn_list_head[tt];
++	/* an empty list has nothing to swipe: look at the next one */
+ 	if (session_index == FA_SESSION_BOGUS_INDEX)
+-	  break;
++	  continue;
+ 	fa_session_t *sess =
+ 	  get_session_ptr (am, thread_index, session_index);
+ 	n_pending_swipes += sess->link_enqueue_time <= pw->swipe_end_time;
+-- 
+2.43.0
+

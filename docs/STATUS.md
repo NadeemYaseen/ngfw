@@ -78,12 +78,21 @@ Update at the end of every working session. Newest entry first.
   both: leader locks use a connection of their own outside the pool, and the store's reads in
   a Signer run on the caller's transaction. The same stall would have hit a fleet enrolling
   many appliances at once. Regression test TestEnrollOneConnection (one-connection pool).
-- **PPPoE notice-mode leak, reproduced in the full live suite:** the ping was admitted by an
-  existing ACL session (`acl -1`) on the reused PPPoE session interface, not by a rule. The
-  notice ACLs were bound. VPP's PPPoE plugin reuses session interfaces, and the session from
-  the subscriber's earlier, unrestricted connection survived. Next to fix (security).
+- **PPPoE notice-mode leak: a VPP ACL plugin bug, fixed by patch 0011.** When an interface's
+  ACL list changes, the plugin clears its sessions at most 100 per timeout list per pass. A
+  bug ended every clear after its first pass (the check stopped at list 0, which is always
+  empty), so past 100 sessions the rest survived and kept passing traffic the new ACLs deny.
+  In the live suite, earlier tests left enough sessions for alice's old connections to survive
+  notice mode. Upstream master has the same code.
+  - **Verified out of tree:** the ACL plugin built from v26.10 plus the patch against the CI's
+    vpp-dev, loaded with `GC_VPP_PLUGIN_OVERRIDES`. One ACL change on 251 sessions left 151
+    unpatched and none patched.
+  - **Test:** TestLivePPPoEServer opens 300 UDP flows before notice mode and counts the
+    sessions left: 101 unpatched, 0 patched. The conformance tests (established connections
+    survive in-place policy edits) pass on the patched plugin.
+  - **Needs:** a dataplane CI build to ship it in the packages.
 - **Next:**
-  - stop ACL sessions surviving on a reused PPPoE session interface (notice mode);
+  - the dataplane CI build with patch 0011, then the live run on its packages;
   - fix the CGNAT session-limit counting (FW-11);
   - the user fetches the dataplane run's packages so that FW-11 (TestLiveCGNAT) runs on them;
   - the product image rebuild for ClickHouse 26.8;
