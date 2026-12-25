@@ -446,6 +446,7 @@ static void
 test_dhcp (void)
 {
   uint8_t m[300] = { 1, 1, 6, 0 };
+  memcpy (m + 12, "\xc0\xa8\x01\x0b", 4); /* ciaddr */
   memcpy (m + 28, "\x02\x11\x22\x33\x44\x55", 6);
   memcpy (m + 236, "\x63\x82\x53\x63", 4);
   size_t k = 240;
@@ -462,6 +463,16 @@ test_dhcp (void)
   CHECK_STR (d.vendor, "MSFT 5.0");
   CHECK (memcmp (&d.requested_ip, "\xc0\xa8\x01\x0a", 4) == 0);
   CHECK (d.chaddr[5] == 0x55);
+  CHECK (d.op == 1 && d.yiaddr == 0 && memcmp (&d.ciaddr, "\xc0\xa8\x01\x0b", 4) == 0);
+
+  /* An ack from the server: the address it gives the client. */
+  uint8_t a[300] = { 2, 1, 6, 0 };
+  memcpy (a + 16, "\x0a\x00\x01\x63", 4); /* yiaddr */
+  memcpy (a + 28, "\x02\x11\x22\x33\x44\x55", 6);
+  memcpy (a + 236, "\x63\x82\x53\x63\x35\x01\x05\xff", 8);
+  CHECK (gm_dhcp (a, 244, &d) == 0);
+  CHECK (d.op == 2 && d.msg_type == 5 && d.ciaddr == 0 && memcmp (&d.yiaddr, "\x0a\x00\x01\x63", 4) == 0);
+  CHECK (d.n_prl == 0 && !d.hostname[0]);
 
   /* FQDN option only, in wire format. */
   k = 240;

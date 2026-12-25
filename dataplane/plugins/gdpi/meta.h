@@ -85,8 +85,11 @@ int gm_dns (const uint8_t *data, size_t len, gm_dns_t *out); /* 0 when parsed */
 /* DHCPv4: one BOOTP message with the DHCP magic cookie. */
 typedef struct
 {
+  uint8_t op;	    /* 1 BOOTREQUEST (from a client), 2 BOOTREPLY */
   uint8_t msg_type; /* option 53, 0 when absent */
   uint8_t chaddr[6];
+  uint32_t ciaddr; /* the client's address (renewals, inform), network order */
+  uint32_t yiaddr; /* the address a server gives (offer, ack), network order */
   char hostname[GM_HOST_MAX + 1]; /* option 12, else the FQDN of option 81 */
   char vendor[GM_HOST_MAX + 1];	  /* option 60 vendor class */
   uint8_t prl[64];		  /* option 55 parameter request list, in order */

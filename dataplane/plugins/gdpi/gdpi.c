@@ -479,6 +479,11 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
   vec_foreach (pt, gm->per_thread)
     for (int i = 0; i < GDPI_META_N; i++)
       meta[i] += pt->meta[i];
+  u64 meta_exported[2] = { 0 };
+  vec_foreach (pt, gm->per_thread)
+    meta_exported[0] += pt->meta_exported[0], meta_exported[1] += pt->meta_exported[1];
+  vlib_cli_output (vm, "  DHCP and DNS records (ADR-0129): %llu DHCP, %llu DNS exported", meta_exported[0],
+		   meta_exported[1]);
   if (gm->meta_ndpi)
     vlib_cli_output (vm, "  metadata (ADR-0128): nDPI's (startup.conf metadata ndpi)");
   else

@@ -12,6 +12,10 @@
  * reason it ended and the bytes and packets of each direction, as standard IEs. Its own template
  * per family, on the same stream.
  *
+ * DHCP and DNS messages (ADR-0129) are records of their own, written as the packet passes: a
+ * DHCP record (IPv4) per discover, request, inform and ack, and a DNS record per family for each
+ * response to an A or AAAA question. Their names are variable-length fields (RFC 7011 §7).
+ *
  * The template callback follows vnet_flow_rewrite_generic_callback (VPP, Apache-2.0) but writes
  * enterprise field specifiers, which the generic callback cannot.
  *
@@ -39,6 +43,23 @@
 #define GE_JA4		  7
 #define GE_DPI_RISK	  8
 #define GE_DPI_STATE	  16
+/* DHCP and DNS records (ADR-0129). */
+#define GE_DHCP_MSG_TYPE  20
+#define GE_DHCP_HWADDR	  21
+#define GE_DHCP_HOSTNAME  22
+#define GE_DHCP_VENDOR	  23
+#define GE_DHCP_PARAMS	  24
+#define GE_DHCP_REQUESTED 25
+#define GE_DHCP_CIADDR	  26
+#define GE_DHCP_YIADDR	  27
+#define GE_DNS_QNAME	  28
+#define GE_DNS_QTYPE	  29
+#define GE_DNS_RCODE	  30
+#define GE_DNS_TTL	  31
+#define GE_DNS_ANSWERS	  32
+#define GE_DNS_CNAME	  33
+
+#define GDPI_VARLEN 65535 /* a variable-length field (RFC 7011 §7) */
 
 typedef struct
 {
@@ -83,32 +104,107 @@ static const gdpi_ie_t gdpi_ies6_addrs[] = {
   { 28, 16, 0 }, /* destinationIPv6Address */
 };
 
+/* The DHCP record (ADR-0129): the packet's tuple and the flow's session, then the message. */
+static const gdpi_ie_t gdpi_ies_dhcp[] = {
+  { 8, 4, 0 },
+  { 12, 4, 0 },
+  { 7, 2, 0 },
+  { 11, 2, 0 },
+  { 4, 1, 0 },
+  { GE_SESSION_ID, 8, 1 },
+  { GE_DHCP_MSG_TYPE, 1, 1 },
+  { GE_DHCP_HWADDR, 6, 1 },
+  { GE_DHCP_HOSTNAME, GDPI_VARLEN, 1 },
+  { GE_DHCP_VENDOR, GDPI_VARLEN, 1 },
+  { GE_DHCP_PARAMS, GDPI_VARLEN, 1 },
+  { GE_DHCP_REQUESTED, 4, 1 },
+  { GE_DHCP_CIADDR, 4, 1 },
+  { GE_DHCP_YIADDR, 4, 1 },
+};
+
+/* The DNS record (ADR-0129): the client (the response's destination), the server, their ports,
+ * the flow's session, then the answer. The IPv6 template differs in its first two elements. */
+static const gdpi_ie_t gdpi_ies_dns[] = {
+  { 8, 4, 0 },
+  { 12, 4, 0 },
+  { 7, 2, 0 },
+  { 11, 2, 0 },
+  { 4, 1, 0 },
+  { GE_SESSION_ID, 8, 1 },
+  { GE_DNS_QNAME, GDPI_VARLEN, 1 },
+  { GE_DNS_QTYPE, 2, 1 },
+  { GE_DNS_RCODE, 1, 1 },
+  { GE_DNS_TTL, 4, 1 },
+  { GE_DNS_ANSWERS, GDPI_VARLEN, 1 },
+  { GE_DNS_CNAME, GDPI_VARLEN, 1 },
+};
+
 /* A record: the two addresses (4 or 16 bytes each), then the same fields for both families. */
 #define GDPI_RECORD_TAIL                                                                          \
   (2 + 2 + 1 + 8 + 4 + GDPI_EXPORT_APP_LEN + GDPI_EXPORT_CAT_LEN + 1 + GDPI_HOST_LEN + GDPI_JA4_LEN + 8 + 1)
 #define GDPI_RECORD_SIZE(is_ip6, is_end)                                                          \
   (((is_ip6) ? 32 : 8) + GDPI_RECORD_TAIL + ((is_end) ? GDPI_END_TAIL : 0))
 
-static_always_inline const gdpi_ie_t *
-gdpi_ie (u32 i, int is_ip6)
+/* The reports (templates), all on one stream: classification and end records per family
+ * (index is_end * 2 + is_ip6), then the DHCP and DNS records. */
+enum
 {
-  if (i >= ARRAY_LEN (gdpi_ies))
-    return &gdpi_ies_end[i - ARRAY_LEN (gdpi_ies)];
-  return is_ip6 && i < ARRAY_LEN (gdpi_ies6_addrs) ? &gdpi_ies6_addrs[i] : &gdpi_ies[i];
+  GDPI_R_CLS4,
+  GDPI_R_CLS6,
+  GDPI_R_END4,
+  GDPI_R_END6,
+  GDPI_R_DNS4,
+  GDPI_R_DNS6,
+  GDPI_R_DHCP,
+  GDPI_R_N,
+};
+
+/* The elements of a report's template, in order. */
+static u32
+gdpi_report_ies (int kind, gdpi_ie_t *out)
+{
+  u32 n = 0;
+  int is_ip6 = kind == GDPI_R_CLS6 || kind == GDPI_R_END6 || kind == GDPI_R_DNS6;
+  if (kind == GDPI_R_DHCP)
+    {
+      clib_memcpy (out, gdpi_ies_dhcp, sizeof (gdpi_ies_dhcp));
+      return ARRAY_LEN (gdpi_ies_dhcp);
+    }
+  if (kind == GDPI_R_DNS4 || kind == GDPI_R_DNS6)
+    {
+      clib_memcpy (out, gdpi_ies_dns, sizeof (gdpi_ies_dns));
+      n = ARRAY_LEN (gdpi_ies_dns);
+    }
+  else
+    {
+      clib_memcpy (out, gdpi_ies, sizeof (gdpi_ies));
+      n = ARRAY_LEN (gdpi_ies);
+      if (kind == GDPI_R_END4 || kind == GDPI_R_END6)
+	{
+	  clib_memcpy (out + n, gdpi_ies_end, sizeof (gdpi_ies_end));
+	  n += ARRAY_LEN (gdpi_ies_end);
+	}
+    }
+  if (is_ip6)
+    clib_memcpy (out, gdpi_ies6_addrs, sizeof (gdpi_ies6_addrs));
+  return n;
 }
+
+#define GDPI_MAX_IES 32
 
 static u8 *
 gdpi_rewrite (ipfix_exporter_t *exp, flow_report_t *fr, u16 collector_port, u32 *stream_indexp,
-	      int is_ip6, int is_end)
+	      int kind)
 {
   gdpi_main_t *gm = &gdpi_main;
   flow_report_stream_t *stream = &exp->streams[fr->stream_index];
   if (stream_indexp) /* NULL when the report was added without one (ours) */
     *stream_indexp = fr->stream_index;
-  u32 n_ies = ARRAY_LEN (gdpi_ies) + (is_end ? ARRAY_LEN (gdpi_ies_end) : 0);
+  gdpi_ie_t ies[GDPI_MAX_IES];
+  u32 n_ies = gdpi_report_ies (kind, ies);
   u32 n_ent = 0;
   for (u32 i = 0; i < n_ies; i++)
-    n_ent += gdpi_ie (i, is_ip6)->enterprise;
+    n_ent += ies[i].enterprise;
   u32 size = sizeof (ip4_ipfix_template_packet_t) + n_ies * sizeof (ipfix_field_specifier_t) +
 	     n_ent * sizeof (u32);
   u8 *rewrite = 0;
@@ -132,7 +228,7 @@ gdpi_rewrite (ipfix_exporter_t *exp, flow_report_t *fr, u16 collector_port, u32 
   h->domain_id = clib_host_to_net_u32 (stream->domain_id);
   for (u32 i = 0; i < n_ies; i++)
     {
-      const gdpi_ie_t *ie = gdpi_ie (i, is_ip6);
+      const gdpi_ie_t *ie = &ies[i];
       ipfix_field_specifier_t *f = (ipfix_field_specifier_t *) p;
       f->e_id_length = ipfix_e_id_length (ie->enterprise, ie->id, ie->size);
       p += sizeof (*f);
@@ -151,24 +247,26 @@ gdpi_rewrite (ipfix_exporter_t *exp, flow_report_t *fr, u16 collector_port, u32 
   return rewrite;
 }
 
-#define _(name, is_ip6, is_end)                                                                   \
+#define _(name, kind)                                                                             \
   static u8 *name (ipfix_exporter_t *exp, flow_report_t *fr, u16 collector_port,                 \
 		   ipfix_report_element_t *elts, u32 n_elts, u32 *stream_indexp)                  \
   {                                                                                               \
-    return gdpi_rewrite (exp, fr, collector_port, stream_indexp, is_ip6, is_end);                 \
+    return gdpi_rewrite (exp, fr, collector_port, stream_indexp, kind);                           \
   }
-_ (gdpi_rewrite_callback, 0, 0)
-_ (gdpi_rewrite_callback6, 1, 0)
-_ (gdpi_rewrite_callback_end, 0, 1)
-_ (gdpi_rewrite_callback_end6, 1, 1)
+_ (gdpi_rewrite_callback, GDPI_R_CLS4)
+_ (gdpi_rewrite_callback6, GDPI_R_CLS6)
+_ (gdpi_rewrite_callback_end, GDPI_R_END4)
+_ (gdpi_rewrite_callback_end6, GDPI_R_END6)
+_ (gdpi_rewrite_callback_dns, GDPI_R_DNS4)
+_ (gdpi_rewrite_callback_dns6, GDPI_R_DNS6)
+_ (gdpi_rewrite_callback_dhcp, GDPI_R_DHCP)
 #undef _
 
-/* The reports: index is_end * 2 + is_ip6. */
-static vnet_flow_rewrite_callback_t *const gdpi_callbacks[4] = {
-  gdpi_rewrite_callback,
-  gdpi_rewrite_callback6,
-  gdpi_rewrite_callback_end,
-  gdpi_rewrite_callback_end6,
+/* The reports, by kind. */
+static vnet_flow_rewrite_callback_t *const gdpi_callbacks[GDPI_R_N] = {
+  gdpi_rewrite_callback,     gdpi_rewrite_callback6,	 gdpi_rewrite_callback_end,
+  gdpi_rewrite_callback_end6, gdpi_rewrite_callback_dns, gdpi_rewrite_callback_dns6,
+  gdpi_rewrite_callback_dhcp,
 };
 
 /* Data is sent as flows are classified; nothing is held for the periodic callback. */
@@ -179,11 +277,11 @@ gdpi_data_callback (flow_report_main_t *frm, ipfix_exporter_t *exp, flow_report_
   return f;
 }
 
-/* The report (template) of one family's classification or end records. */
+/* The report (template) of one kind of record. */
 static flow_report_t *
-gdpi_report (ipfix_exporter_t *exp, int is_ip6, int is_end)
+gdpi_report (ipfix_exporter_t *exp, int kind)
 {
-  vnet_flow_rewrite_callback_t *cb = gdpi_callbacks[is_end * 2 + is_ip6];
+  vnet_flow_rewrite_callback_t *cb = gdpi_callbacks[kind];
   flow_report_t *fr;
   vec_foreach (fr, exp->reports)
     if (fr->rewrite_callback == cb)
@@ -207,12 +305,12 @@ gdpi_export_update (gdpi_main_t *gm)
       gm->export_ready = 0;
       return;
     }
-  /* Per family a classification and an end report, on the same stream (domain, source port). */
+  /* Per family a classification, an end and a DNS report, and the DHCP report, all on the same
+   * stream (domain, source port). */
   int ready = 1;
-  for (int k = 0; k < 4; k++)
+  for (int k = 0; k < GDPI_R_N; k++)
     {
-      int is_ip6 = k & 1;
-      if (gdpi_report (exp, is_ip6, k >> 1))
+      if (gdpi_report (exp, k))
 	continue;
       vnet_flow_report_add_del_args_t a = {
 	.rewrite_callback = gdpi_callbacks[k],
@@ -225,8 +323,7 @@ gdpi_export_update (gdpi_main_t *gm)
       int rv = vnet_flow_report_add_del (exp, &a, &template_id);
       if (rv)
 	{
-	  clib_warning ("gdpi: IPFIX report (ip%u%s) not added: %d", is_ip6 ? 6 : 4,
-			k >> 1 ? ", end" : "", rv);
+	  clib_warning ("gdpi: IPFIX report %d not added: %d", k, rv);
 	  ready = 0;
 	}
     }
@@ -260,7 +357,7 @@ gdpi_export_record (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f, u8 r
     return;
   int is_end = reason != 0;
   ipfix_exporter_t *exp = pool_elt_at_index (flow_report_main.exporters, 0);
-  flow_report_t *fr = gdpi_report (exp, f->is_ip6, is_end);
+  flow_report_t *fr = gdpi_report (exp, is_end * 2 + f->is_ip6);
   if (!fr)
     return;
   u32 ti = vm->thread_index;
@@ -352,9 +449,9 @@ gdpi_export_flush (vlib_main_t *vm)
     return;
   ipfix_exporter_t *exp = pool_elt_at_index (flow_report_main.exporters, 0);
   u32 ti = vm->thread_index;
-  for (int k = 0; k < 4; k++)
+  for (int k = 0; k < GDPI_R_N; k++)
     {
-      flow_report_t *fr = gdpi_report (exp, k & 1, k >> 1);
+      flow_report_t *fr = gdpi_report (exp, k);
       if (!fr)
 	continue;
       flow_report_per_thread_t *ptd = &fr->per_thread_data[ti];
@@ -363,4 +460,153 @@ gdpi_export_flush (vlib_main_t *vm)
       vnet_ipfix_exp_send_buffer (vm, exp, fr, &exp->streams[fr->stream_index], ti, ptd->buffer);
       ptd->n_data_records = 0; /* the stream sequence already counted them */
     }
+}
+
+/* --- DHCP and DNS records (ADR-0129) -------------------------------------------------------- */
+
+/* A variable-length field (RFC 7011 §7): one length byte, or 255 and two bytes from 255 on. */
+static_always_inline u8 *
+gdpi_put_var (u8 *p, const void *v, u32 len)
+{
+  if (len < 255)
+    *p++ = (u8) len;
+  else
+    {
+      *p++ = 255;
+      *p++ = (u8) (len >> 8);
+      *p++ = (u8) len;
+    }
+  memcpy (p, v, len); /* not clib_memcpy_fast: its 16-byte loads trip -Warray-bounds on short fields */
+  return p + len;
+}
+
+/* Append one record of rec_len bytes to the calling thread's buffer of report fr. */
+static void
+gdpi_export_append (vlib_main_t *vm, ipfix_exporter_t *exp, flow_report_t *fr, const u8 *rec,
+		    u32 rec_len)
+{
+  u32 ti = vm->thread_index;
+  flow_report_per_thread_t *ptd = &fr->per_thread_data[ti];
+  vlib_buffer_t *b = vnet_ipfix_exp_get_buffer (vm, exp, fr, ti);
+  if (!b)
+    return;
+  if (ptd->next_data_offset + rec_len > exp->path_mtu)
+    {
+      gdpi_export_flush (vm);
+      b = vnet_ipfix_exp_get_buffer (vm, exp, fr, ti);
+      if (!b)
+	return;
+    }
+  clib_memcpy_fast (b->data + ptd->next_data_offset, rec, rec_len);
+  ptd->next_data_offset += rec_len;
+  b->current_length = ptd->next_data_offset;
+  ptd->n_data_records++;
+}
+
+/* The longest record: IPv6 tuple, session, a 255-byte name and CNAME, 8 answers. */
+#define GDPI_META_REC_MAX 1024
+
+/*
+ * Worker context: a UDP packet of flow f with port 53 as its source, or 67/68 on both sides
+ * (the caller checked the ports, host order here). l3p is the IP header, payload the UDP
+ * payload of len bytes. Exports a DHCP client message or ack, or a response to an A/AAAA
+ * question, as its own record. Returns 1 when a record was written.
+ */
+int
+gdpi_export_meta (vlib_main_t *vm, gdpi_flow_t *f, const u8 *l3p, int is_ip6, u16 sport, u16 dport,
+		  const u8 *payload, u32 len)
+{
+  gdpi_main_t *gm = &gdpi_main;
+  if (!gm->export_ready)
+    return 0;
+  ipfix_exporter_t *exp = pool_elt_at_index (flow_report_main.exporters, 0);
+  u8 rec[GDPI_META_REC_MAX], *p = rec;
+  flow_report_t *fr;
+  if (sport == 53)
+    {
+      gm_dns_t d;
+      if (gm_dns (payload, len, &d) || !d.response || (d.qtype != 1 && d.qtype != 28))
+	return 0;
+      if (!(fr = gdpi_report (exp, is_ip6 ? GDPI_R_DNS6 : GDPI_R_DNS4)))
+	return 0;
+      /* The client is the response's destination. */
+      if (is_ip6)
+	{
+	  const ip6_header_t *ip6 = (const ip6_header_t *) l3p;
+	  clib_memcpy_fast (p, &ip6->dst_address, 16);
+	  clib_memcpy_fast (p + 16, &ip6->src_address, 16);
+	  p += 32;
+	}
+      else
+	{
+	  const ip4_header_t *ip = (const ip4_header_t *) l3p;
+	  clib_memcpy_fast (p, &ip->dst_address, 4);
+	  clib_memcpy_fast (p + 4, &ip->src_address, 4);
+	  p += 8;
+	}
+      u16 cp = clib_host_to_net_u16 (dport), sp = clib_host_to_net_u16 (sport);
+      clib_memcpy_fast (p, &cp, 2);
+      clib_memcpy_fast (p + 2, &sp, 2);
+      p[4] = IP_PROTOCOL_UDP;
+      p += 5;
+      p = gdpi_put_u64 (p, f->session_id);
+      p = gdpi_put_var (p, d.qname, strnlen (d.qname, GM_HOST_MAX));
+      u16 qt = clib_host_to_net_u16 (d.qtype);
+      clib_memcpy_fast (p, &qt, 2);
+      p += 2;
+      *p++ = d.rcode;
+      u32 ttl = clib_host_to_net_u32 (d.ttl_min);
+      clib_memcpy_fast (p, &ttl, 4);
+      p += 4;
+      u8 answers[GM_DNS_ADDRS * 16];
+      for (u32 i = 0; i < d.n_addrs; i++)
+	{
+	  u8 *a = answers + i * 16;
+	  if (d.addr_len[i] == 16)
+	    clib_memcpy_fast (a, d.addr[i], 16);
+	  else
+	    {
+	      /* IPv4-mapped (::ffff:a.b.c.d), as the agent's tables store addresses. */
+	      clib_memset (a, 0, 10);
+	      a[10] = a[11] = 0xff;
+	      clib_memcpy_fast (a + 12, d.addr[i], 4);
+	    }
+	}
+      p = gdpi_put_var (p, answers, d.n_addrs * 16);
+      p = gdpi_put_var (p, d.cname, strnlen (d.cname, GM_HOST_MAX));
+    }
+  else
+    {
+      gm_dhcp_t d;
+      if (is_ip6 || gm_dhcp (payload, len, &d))
+	return 0;
+      /* Client messages that carry its fingerprint (discover, request, inform), and acks. */
+      if (!(d.op == 1 && (d.msg_type == 1 || d.msg_type == 3 || d.msg_type == 8)) &&
+	  !(d.op == 2 && d.msg_type == 5))
+	return 0;
+      if (!(fr = gdpi_report (exp, GDPI_R_DHCP)))
+	return 0;
+      const ip4_header_t *ip = (const ip4_header_t *) l3p;
+      clib_memcpy_fast (p, &ip->src_address, 4);
+      clib_memcpy_fast (p + 4, &ip->dst_address, 4);
+      p += 8;
+      u16 a = clib_host_to_net_u16 (sport), b = clib_host_to_net_u16 (dport);
+      clib_memcpy_fast (p, &a, 2);
+      clib_memcpy_fast (p + 2, &b, 2);
+      p[4] = IP_PROTOCOL_UDP;
+      p += 5;
+      p = gdpi_put_u64 (p, f->session_id);
+      *p++ = d.msg_type;
+      clib_memcpy_fast (p, d.chaddr, 6);
+      p += 6;
+      p = gdpi_put_var (p, d.hostname, strnlen (d.hostname, GM_HOST_MAX));
+      p = gdpi_put_var (p, d.vendor, strnlen (d.vendor, GM_HOST_MAX));
+      p = gdpi_put_var (p, d.prl, d.n_prl);
+      clib_memcpy_fast (p, &d.requested_ip, 4);
+      clib_memcpy_fast (p + 4, &d.ciaddr, 4);
+      clib_memcpy_fast (p + 8, &d.yiaddr, 4);
+      p += 12;
+    }
+  gdpi_export_append (vm, exp, fr, rec, p - rec);
+  return 1;
 }

@@ -206,6 +206,7 @@ typedef struct
   struct ndpi_detection_module_struct *ndpi;
   u64 created, classified, gave_up, expired, table_full, exported, blocked;
   u64 meta[GDPI_META_N]; /* gdpi_meta_counter_t (ADR-0128) */
+  u64 meta_exported[2];	 /* DHCP and DNS records exported (ADR-0129) */
   u64 alert_blocked, addr_blocked; /* flows blocked by an alert, by a blocked address */
   u64 bypassed[2][GDPI_IPS_MAX_PROFILES]; /* flows bypassed by size, by application (ADR-0090) */
   u64 next_session;
@@ -568,6 +569,8 @@ void gdpi_export_update (gdpi_main_t *gm);
 void gdpi_export_flow (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f);
 void gdpi_export_end (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f, u8 reason);
 void gdpi_export_flush (vlib_main_t *vm);
+int gdpi_export_meta (vlib_main_t *vm, gdpi_flow_t *f, const u8 *l3p, int is_ip6, u16 sport, u16 dport,
+		      const u8 *payload, u32 len);
 void gdpi_flow_giveup (gdpi_per_thread_t *pt, gdpi_flow_t *f);
 int gdpi_ips_bypass_set (gdpi_main_t *gm, u32 profile, u64 bytes, const char *apps,
 			 clib_error_t **err);
