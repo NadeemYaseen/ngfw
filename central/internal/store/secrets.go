@@ -62,7 +62,7 @@ func (s *Store) ListSecrets(ctx context.Context) ([]Secret, error) {
 func (s *Store) PutSecret(ctx context.Context, name, sealed, description, by string) (Secret, error) {
 	var x Secret
 	err := s.pool.QueryRow(ctx, `INSERT INTO central_secrets (name, sealed, description, updated_by) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (name) DO UPDATE SET sealed = EXCLUDED.sealed, description = EXCLUDED.description,
+		ON CONFLICT (tenant_id, name) DO UPDATE SET sealed = EXCLUDED.sealed, description = EXCLUDED.description,
 			version = central_secrets.version + 1, epoch = nextval('central_secrets_epoch'), updated_at = now(), updated_by = EXCLUDED.updated_by
 		RETURNING name, description, version, updated_at, updated_by`, name, sealed, description, by).
 		Scan(&x.Name, &x.Description, &x.Version, &x.UpdatedAt, &x.UpdatedBy)
