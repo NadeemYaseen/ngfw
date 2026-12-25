@@ -812,9 +812,7 @@ func (c *fwCompiler) compileCGNAT(nat *NAT, rules []int, ifacesOf func(string) [
 		nat.Det.Maps[m.Inside] = m.Outside
 		pools = append(pools, m.Outside)
 		if o := r.CGNAT; o != nil && o.SessionLimit != 0 && o.SessionLimit < policy.CGNATMaxSessions {
-			if cur := c.cgnatSources[r.Match.FromZone]; cur == 0 || uint32(o.SessionLimit) < cur {
-				c.cgnatSources[r.Match.FromZone] = uint32(o.SessionLimit)
-			}
+			nat.Det.Limits[m.Inside] = uint16(o.SessionLimit)
 		}
 	}
 	for _, p := range pools {

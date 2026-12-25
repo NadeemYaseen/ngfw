@@ -573,6 +573,9 @@ type DetNAT struct {
 	Outside  map[string]bool
 	// Maps are subscriber prefix → outside pool prefix (RFC 7422).
 	Maps map[netip.Prefix]netip.Prefix
+	// Limits are the sessions each subscriber of a mapping may hold, below det44's own 1000
+	// (VPP patch 0012, ADR-0144); a mapping without one has 1000.
+	Limits map[netip.Prefix]uint16
 }
 
 func (d DetNAT) used() bool { return len(d.Inside)+len(d.Outside)+len(d.Maps) > 0 }
@@ -592,7 +595,7 @@ type StaticMapping struct {
 
 func newNAT() NAT {
 	return NAT{Outputs: map[string]bool{}, Inside: map[string]bool{}, IfAddrs: map[string]bool{}, Pool: map[netip.Addr]bool{}, Statics: map[string]StaticMapping{},
-		Det: DetNAT{Inside: map[string]bool{}, Outside: map[string]bool{}, Maps: map[netip.Prefix]netip.Prefix{}}}
+		Det: DetNAT{Inside: map[string]bool{}, Outside: map[string]bool{}, Maps: map[netip.Prefix]netip.Prefix{}, Limits: map[netip.Prefix]uint16{}}}
 }
 
 // used reports whether any NAT is configured.
@@ -622,6 +625,7 @@ func (n NAT) clone() NAT {
 	maps.Copy(c.Det.Inside, n.Det.Inside)
 	maps.Copy(c.Det.Outside, n.Det.Outside)
 	maps.Copy(c.Det.Maps, n.Det.Maps)
+	maps.Copy(c.Det.Limits, n.Det.Limits)
 	return c
 }
 

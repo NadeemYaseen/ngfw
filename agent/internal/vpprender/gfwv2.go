@@ -161,7 +161,7 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 	st.GfwV2 = newGfwV2()
 	// Flood protection rides on v2's sessions (ADR-0134): configured on a zone, it runs v2 in
 	// shadow mode even with engine v1.
-	flood := len(c.cgnatSources) > 0 // a CGNAT session limit is a per-source limit (ADR-0140)
+	flood := false
 	for _, z := range c.pol.Zones {
 		if _, ok := v2Flood(z.Protection); ok {
 			flood = true
@@ -241,11 +241,7 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 	}
 	st.GfwV2.ZoneNames = names
 	for _, z := range names {
-		f, ok := v2Flood(c.zones[z].Protection)
-		if l := c.cgnatSources[z]; l != 0 && (f.MaxPerSource == 0 || l < f.MaxPerSource) {
-			f.MaxPerSource, ok = l, true
-		}
-		if ok {
+		if f, ok := v2Flood(c.zones[z].Protection); ok {
 			st.GfwV2.Flood[idx[z]] = f
 		}
 	}

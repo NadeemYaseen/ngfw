@@ -4,6 +4,17 @@
 
 ### What is new and fixed
 
+- **Fixed: the CGNAT session limit per subscriber holds (ADR-0144).**
+  - **What was wrong:** a `session_limit` below 1000 was counted by the firewall. The firewall
+    forgets connections that get no reply after a few seconds, but the NAT keeps them, and
+    their ports, for its UDP timeout. A subscriber sending such traffic, a scan for example,
+    could hold up to 1000 sessions whatever the limit.
+  - **What changed:** the NAT holds the limit itself, per subscriber (VPP patch 0012), and
+    counts exactly the sessions that hold ports. The firewall's session engine no longer runs
+    for it.
+  - **Lowering the limit** does not end connections a subscriber already holds above it; they
+    expire as usual.
+
 - **Security: connections no longer survive a firewall change that ends them.**
   - **What was wrong:** when an interface's firewall rules were swapped for a different set,
     the data plane ended only the first 100 open connections of each kind (UDP, TCP). The rest

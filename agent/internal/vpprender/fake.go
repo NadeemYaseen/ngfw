@@ -929,7 +929,7 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 
 func (f *FakeDataplane) natOp(op Op) error {
 	n, o, add := &f.st.NAT, op.NAT, op.Kind == OpAddNAT
-	det := o.Kind == NATDetInside || o.Kind == NATDetOutside || o.Kind == NATDetMap
+	det := o.Kind == NATDetInside || o.Kind == NATDetOutside || o.Kind == NATDetMap || o.Kind == NATDetLimit
 	if add && !det && !n.Enabled {
 		return fmt.Errorf("nat44-ed is not enabled")
 	}
@@ -980,7 +980,17 @@ func (f *FakeDataplane) natOp(op Op) error {
 		return set(mine[o.Interface], func() { mine[o.Interface] = true }, func() { delete(mine, o.Interface) })
 	case NATDetMap:
 		_, ok := n.Det.Maps[o.Prefix]
+		if !add && n.Det.Limits[o.Prefix] != 0 {
+			return fmt.Errorf("nat %s: the mapping still has a session limit", o)
+		}
 		return set(ok, func() { n.Det.Maps[o.Prefix] = o.Pool }, func() { delete(n.Det.Maps, o.Prefix) })
+	case NATDetLimit:
+		// det44_map_set_session_limit needs the mapping (VNET_API_ERROR_NO_SUCH_ENTRY).
+		if _, ok := n.Det.Maps[o.Prefix]; !ok {
+			return fmt.Errorf("nat %s: no such mapping", o)
+		}
+		_, ok := n.Det.Limits[o.Prefix]
+		return set(ok, func() { n.Det.Limits[o.Prefix] = o.Limit }, func() { delete(n.Det.Limits, o.Prefix) })
 	}
 	return fmt.Errorf("unknown nat object %s", o.Kind)
 }

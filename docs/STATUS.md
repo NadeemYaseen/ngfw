@@ -91,9 +91,21 @@ Update at the end of every working session. Newest entry first.
     sessions left: 101 unpatched, 0 patched. The conformance tests (established connections
     survive in-place policy edits) pass on the patched plugin.
   - **Needs:** a dataplane CI build to ship it in the packages.
+- **CGNAT session limit: moved into det44 (ADR-0144, VPP patch 0012).** The rerun failure
+  (153 to 199 sessions under a limit of 100) was not a counting bug. gfw v2 counts its own
+  sessions, and SFDP ends one-way flows after the embryonic timeout, while det44 keeps their
+  sessions and ports for 120 s. det44 now holds the limit per mapping by bounding its slot
+  search; the agent sets it as a `det44-limit` object and no longer runs gfw v2 for it.
+  - **Verified out of tree:** the det44 plugin built from v26.10 with 0010 and 0012, loaded with
+    `GC_VPP_PLUGIN_OVERRIDES`. Exactly 100 in three TestLiveCGNAT runs in a row. The test skips
+    its limit part on a VPP without 0012 (checked on the CI packages).
+  - **Bindings:** agent/internal/vppapi/det44 regenerated from the patched det44.api.json
+    (only additions; the existing messages keep their CRCs).
+  - **How to test a patched core VPP plugin without the CI build:** build it out of tree
+    against the CI's vpp-dev in a throwaway container (add_vpp_plugin with the plugin's
+    sources from the pinned tag plus the patches), then load it with `GC_VPP_PLUGIN_OVERRIDES`.
 - **Next:**
-  - the dataplane CI build with patch 0011, then the live run on its packages;
-  - fix the CGNAT session-limit counting (FW-11);
+  - the dataplane CI build with patches 0011 and 0012, then the live run on its packages;
   - the user fetches the dataplane run's packages so that FW-11 (TestLiveCGNAT) runs on them;
   - the product image rebuild for ClickHouse 26.8;
   - AGT-11 lab failover, PERF-06, DP-13.

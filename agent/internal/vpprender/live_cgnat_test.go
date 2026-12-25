@@ -100,18 +100,25 @@ func TestLiveCGNAT(t *testing.T) {
 	if n != policy.CGNATMaxSessions {
 		t.Errorf("100.64.0.12 holds %d sessions after 1100 flows; want %d", n, policy.CGNATMaxSessions)
 	}
-	// A lower limit: 100 per subscriber, enforced by gfw v2 per source before det44.
+	// A lower limit: 100 per subscriber, held by det44 on the mapping (patch 0012, ADR-0144).
+	if out, _ := liveSh(ctx, "vppctl -s /run/vpp/cli.sock show det44 mappings"); !strings.Contains(out, "sessions per inside host") {
+		t.Skip("this VPP's det44 has no per-subscriber session limit (patch 0012)")
+	}
 	cfg.Policy.NATRules[0].CGNAT.SessionLimit = 100
 	apply(cfg)
-	// gfw v2 runs (shadow mode) for the limit; on the outside interface after det44 (patch 0010).
-	feats, _ := liveSh(ctx, "vppctl -s /run/vpp/cli.sock show interface features host-veth-b | sed -n '/^ip4-unicast:/,/^$/p'")
-	if i, j := strings.Index(feats, "det44-out2in"), strings.Index(feats, "gfw-input-ip4-nat"); i < 0 || j < 0 || i > j {
-		t.Errorf("outside interface features: det44-out2in must run before gfw-input-ip4-nat:\n%s", feats)
+	if st, err := vpp.Dump(ctx); err != nil || len(st.NAT.Det.Limits) != 1 {
+		t.Fatalf("det44 limits read back: %v %v", st.NAT.Det.Limits, err)
 	}
+	// One-way UDP, as a scan or a dead peer sends: each flow holds its det44 session (and its
+	// port) for det44's UDP timeout, so the limit counts exactly those.
 	n = flows("100.64.0.13", 300)
 	t.Logf("100.64.0.13: %d det44 sessions after 300 UDP flows with session_limit 100", n)
-	if n > 100 || n < 90 {
-		t.Errorf("100.64.0.13 holds %d sessions after 300 flows; want 100 (or a few less, count-min sketch)", n)
+	if n != 100 {
+		t.Errorf("100.64.0.13 holds %d sessions after 300 flows; want 100", n)
+	}
+	// Once more: the limit holds while the sessions live, whatever else expired.
+	if n = flows("100.64.0.13", 300); n != 100 {
+		t.Errorf("100.64.0.13 holds %d sessions after 300 more flows; want 100", n)
 	}
 	if !tcpFrom("100.64.0.10") {
 		t.Error("100.64.0.10 lost its connectivity under the session limit")

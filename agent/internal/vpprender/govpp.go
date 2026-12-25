@@ -54,6 +54,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/urpf"
 	"github.com/gencore/ngfw/agent/internal/vppapi/vlib"
 	wg "github.com/gencore/ngfw/agent/internal/vppapi/wireguard"
+	"github.com/gencore/ngfw/pkg/policy"
 )
 
 // RouteSource is the FIB source the agent's static routes use. Priority 15 is above linux-cp's
@@ -1658,6 +1659,24 @@ func (g *GoVPP) dumpDet44(ctx context.Context, st *State) error {
 	if !d.used() {
 		return nil
 	}
+	// The session limits (patch 0012); a VPP without it has none, det44's own 1000.
+	if len(maps) > 0 {
+		v2, err := dumpOptional(func() ([]*det44.Det44MapV2Details, error) {
+			s, err := dc.Det44MapV2Dump(ctx, &det44.Det44MapV2Dump{})
+			if err != nil {
+				return nil, err
+			}
+			return collect(s.Recv)
+		})
+		if err != nil {
+			return fmt.Errorf("det44_map_v2_dump: %w", err)
+		}
+		for _, m := range v2 {
+			if m.SessionLimit != 0 && m.SessionLimit < policy.CGNATMaxSessions {
+				d.Limits[netip.PrefixFrom(netip.AddrFrom4(m.InAddr), int(m.InPlen))] = m.SessionLimit
+			}
+		}
+	}
 	d.Enabled = true
 	if t, err := dc.Det44GetTimeouts(ctx, &det44.Det44GetTimeouts{}); err == nil {
 		d.Timeouts = NATTimeouts{UDP: t.UDP, TCPEstablished: t.TCPEstablished, TCPTransitory: t.TCPTransitory, ICMP: t.ICMP}
@@ -1739,6 +1758,15 @@ func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 	case NATDetMap:
 		_, err = det44.NewServiceClient(g.conn).Det44AddDelMap(ctx, &det44.Det44AddDelMap{IsAdd: add, InAddr: o.Prefix.Addr().As4(), InPlen: uint8(o.Prefix.Bits()),
 			OutAddr: o.Pool.Addr().As4(), OutPlen: uint8(o.Pool.Bits())})
+	case NATDetLimit:
+		limit := o.Limit
+		if !add {
+			limit = 0 // det44's own 1000
+		}
+		_, err = det44.NewServiceClient(g.conn).Det44MapSetSessionLimit(ctx, &det44.Det44MapSetSessionLimit{InAddr: o.Prefix.Addr().As4(), InPlen: uint8(o.Prefix.Bits()), SessionLimit: limit})
+		if isUnknownMsg(err) {
+			return fmt.Errorf("det44 %s: this VPP has no per-subscriber session limit (patch 0012)", o.Prefix)
+		}
 	case NATOutput:
 		_, err = nc.Nat44EdAddDelOutputInterface(ctx, &nat.Nat44EdAddDelOutputInterface{IsAdd: add, SwIfIndex: sw})
 	case NATInside:

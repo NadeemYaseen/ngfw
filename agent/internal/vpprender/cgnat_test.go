@@ -145,25 +145,62 @@ func TestCGNATReconcile(t *testing.T) {
 // TestCGNATSessionLimit: a limit below det44's 1000 becomes the subscriber zone's per-source
 // limit in gfw v2, which then runs (shadow mode with engine v1), taking the lower of the two.
 func TestCGNATSessionLimit(t *testing.T) {
+	sub := netip.MustParsePrefix("100.64.0.0/22")
 	cfg := cgnatConfig()
 	cfg.Policy.NATRules[0].CGNAT.SessionLimit = 200
 	st, probs := Compile(cfg, fwPorts)
 	if probs.HasErrors() {
 		t.Fatal(probs)
 	}
-	lan := st.GfwV2.Zones["eth1"]
-	if st.GfwV2.Mode != GfwV2Shadow || st.GfwV2.Flood[lan].MaxPerSource != 200 || !st.GfwV2.AfterNAT["eth2"] || st.GfwV2.AfterNAT["eth1"] {
-		t.Fatalf("v2: mode %v flood %+v after-nat %v", st.GfwV2.Mode, st.GfwV2.Flood, st.GfwV2.AfterNAT)
+	// det44 holds the limit on the mapping (patch 0012, ADR-0144): gfw v2 is not needed for it.
+	if st.NAT.Det.Limits[sub] != 200 || st.GfwV2.Mode != 0 {
+		t.Fatalf("limits %v, v2 mode %v", st.NAT.Det.Limits, st.GfwV2.Mode)
 	}
+	// A zone's own per-source limit stays gfw v2's (ADR-0134), independent of the mapping's.
 	cfg.Policy.Zones[0].Protection = &policy.ZoneProtection{Flood: &policy.FloodProtection{MaxSessionsPerSource: 50}}
 	st, _ = Compile(cfg, fwPorts)
-	if st.GfwV2.Flood[lan].MaxPerSource != 50 {
-		t.Fatalf("lower zone limit: %+v", st.GfwV2.Flood)
+	if lan := st.GfwV2.Zones["eth1"]; st.GfwV2.Flood[lan].MaxPerSource != 50 || st.NAT.Det.Limits[sub] != 200 {
+		t.Fatalf("zone limit: %+v, mapping %v", st.GfwV2.Flood, st.NAT.Det.Limits)
 	}
-	// 1000 (det44's own) needs no v2.
+	// 1000 is det44's own: no limit object.
 	cfg = cgnatConfig()
 	cfg.Policy.NATRules[0].CGNAT.SessionLimit = 1000
-	if st, _ = Compile(cfg, fwPorts); st.GfwV2.Mode != 0 {
-		t.Fatalf("v2 on without a lower limit: %v", st.GfwV2.Mode)
+	if st, _ = Compile(cfg, fwPorts); len(st.NAT.Det.Limits) != 0 {
+		t.Fatalf("limit at det44's own: %v", st.NAT.Det.Limits)
+	}
+
+	// On the data plane: set after the mapping, changed without touching it, removed before it.
+	fake := NewFakeDataplane("eth1", "eth2")
+	apply := func(limit uint16, cgnat bool) []string {
+		t.Helper()
+		c := cgnatConfig()
+		c.Policy.NATRules[0].CGNAT.SessionLimit = limit
+		if !cgnat {
+			c = &appconfig.Config{Network: c.Network}
+		}
+		want, probs := Compile(c, fwPorts)
+		if probs.HasErrors() {
+			t.Fatal(probs)
+		}
+		cur, _ := fake.Dump(t.Context())
+		var got []string
+		for _, op := range Diff(cur, want) {
+			if err := fake.Exec(t.Context(), op); err != nil {
+				t.Fatalf("%s: %v", op, err)
+			}
+			if op.NAT.Kind == NATDetMap || op.NAT.Kind == NATDetLimit {
+				got = append(got, op.String())
+			}
+		}
+		return got
+	}
+	if got := strings.Join(apply(100, true), "\n"); got != "add-nat det44-map 100.64.0.0/22 -> 198.51.100.0/26\nadd-nat det44-limit 100.64.0.0/22 100 sessions" {
+		t.Fatalf("first apply:\n%s", got)
+	}
+	if got := strings.Join(apply(300, true), "\n"); got != "del-nat det44-limit 100.64.0.0/22 100 sessions\nadd-nat det44-limit 100.64.0.0/22 300 sessions" {
+		t.Fatalf("new limit:\n%s", got)
+	}
+	if got := strings.Join(apply(0, false), "\n"); got != "del-nat det44-limit 100.64.0.0/22 300 sessions\ndel-nat det44-map 100.64.0.0/22 -> 198.51.100.0/26" {
+		t.Fatalf("removed:\n%s", got)
 	}
 }

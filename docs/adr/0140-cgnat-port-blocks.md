@@ -211,3 +211,10 @@ Measured on the dev VPP, with the API files of the 26.10 packages and the v26.10
   - NAT log search (TEL-12) that answers deterministic mappings from the mapping history, not
     only from session records;
   - IPv6 subscribers (NAT64 or DS-Lite AFTR) are out of scope.
+
+## Addendum 2026-12-25: the session limit moved to det44
+
+§4's lower `session_limit` in gfw v2 is superseded by
+[ADR-0144](0144-cgnat-session-limit-in-det44.md). gfw counted its own sessions, which end
+early for one-way flows while det44 keeps theirs, so subscribers exceeded the limit. det44 now
+holds the limit on each mapping (VPP patch 0012).

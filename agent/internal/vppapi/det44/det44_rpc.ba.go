@@ -21,6 +21,8 @@ type RPCService interface {
 	Det44InterfaceAddDelFeature(ctx context.Context, in *Det44InterfaceAddDelFeature) (*Det44InterfaceAddDelFeatureReply, error)
 	Det44InterfaceDump(ctx context.Context, in *Det44InterfaceDump) (RPCService_Det44InterfaceDumpClient, error)
 	Det44MapDump(ctx context.Context, in *Det44MapDump) (RPCService_Det44MapDumpClient, error)
+	Det44MapSetSessionLimit(ctx context.Context, in *Det44MapSetSessionLimit) (*Det44MapSetSessionLimitReply, error)
+	Det44MapV2Dump(ctx context.Context, in *Det44MapV2Dump) (RPCService_Det44MapV2DumpClient, error)
 	Det44PluginEnableDisable(ctx context.Context, in *Det44PluginEnableDisable) (*Det44PluginEnableDisableReply, error)
 	Det44Reverse(ctx context.Context, in *Det44Reverse) (*Det44ReverseReply, error)
 	Det44SessionDump(ctx context.Context, in *Det44SessionDump) (RPCService_Det44SessionDumpClient, error)
@@ -170,6 +172,58 @@ func (c *serviceClient_Det44MapDumpClient) Recv() (*Det44MapDetails, error) {
 	}
 	switch m := msg.(type) {
 	case *Det44MapDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) Det44MapSetSessionLimit(ctx context.Context, in *Det44MapSetSessionLimit) (*Det44MapSetSessionLimitReply, error) {
+	out := new(Det44MapSetSessionLimitReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) Det44MapV2Dump(ctx context.Context, in *Det44MapV2Dump) (RPCService_Det44MapV2DumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_Det44MapV2DumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_Det44MapV2DumpClient interface {
+	Recv() (*Det44MapV2Details, error)
+	api.Stream
+}
+
+type serviceClient_Det44MapV2DumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_Det44MapV2DumpClient) Recv() (*Det44MapV2Details, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *Det44MapV2Details:
 		return m, nil
 	case *memclnt.ControlPingReply:
 		err = c.Stream.Close()

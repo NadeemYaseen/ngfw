@@ -1581,10 +1581,13 @@ entered.
 
 **Sessions per subscriber.** At most 1000 concurrent sessions, the data plane's own limit.
 
-- A lower value is enforced by the session firewall v2 per source address in the subscriber
-  zone (ADR-0134). v2 then runs, in shadow mode if you have not chosen it.
+- A lower value (`session_limit` on the rule) is held by the NAT itself, per subscriber of the
+  rule's mapping (ADR-0144). It counts the translations that hold the subscriber's ports,
+  including connections that never got a reply, until they expire.
 - A subscriber at the limit gets "host unreachable" for new connections. When NAT logging is
-  on, the NAT log records a "quota exceeded" event.
+  on, the NAT log records a "quota exceeded" event with the limit.
+- Lowering the limit does not end connections a subscriber already holds above it: they
+  expire as usual.
 
 **No connection log is needed.** The mapping itself tells who used an address and port.
 

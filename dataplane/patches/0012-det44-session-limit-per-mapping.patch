@@ -1,0 +1,293 @@
+From 461599cae3d4a029fc3732ce52362e850a2483f0 Mon Sep 17 00:00:00 2001
+From: gencore <dev@gencore.invalid>
+Date: Fri, 25 Dec 2026 19:20:26 +0000
+Subject: [PATCH] det44: session limit per mapping
+
+A det44 host may hold DET44_SES_PER_USER (1000) sessions, a compile-time
+constant. A CGNAT operator needs a lower, configurable limit per
+subscriber, counted where the ports are taken: limiting the sessions in
+a firewall ahead of det44 misses one-way flows, which the firewall ends
+early while det44 keeps their sessions and ports for its UDP timeout.
+
+det44_map_set_session_limit sets how many sessions each host of a
+mapping may hold (1 to 1000; 0 for 1000). A host's sessions take the
+first slots of its range, so session creation searches only the first
+limit slots; lookups are unchanged. The RFC 8158 "maximum entries per
+user" event reports the limit. Sessions above a lowered limit stay until
+they expire. det44_map_v2_dump reads the mappings back with their limit;
+show det44 mappings prints it and set det44 session-limit sets it.
+
+Type: feature
+Change-Id: I0000000000000000000000000000000000000012
+Signed-off-by: Gencore <dev@gencore.invalid>
+---
+ src/plugins/nat/det44/det44.api   | 49 ++++++++++++++++++++++++++++++-
+ src/plugins/nat/det44/det44.c     | 30 +++++++++++++++++++
+ src/plugins/nat/det44/det44.h     | 12 ++++++--
+ src/plugins/nat/det44/det44_api.c | 46 +++++++++++++++++++++++++++++
+ src/plugins/nat/det44/det44_cli.c | 33 +++++++++++++++++++++
+ 5 files changed, 166 insertions(+), 4 deletions(-)
+
+diff --git a/src/plugins/nat/det44/det44.api b/src/plugins/nat/det44/det44.api
+index ddb9c49..c1aee03 100644
+--- a/src/plugins/nat/det44/det44.api
++++ b/src/plugins/nat/det44/det44.api
+@@ -13,7 +13,7 @@
+  * limitations under the License.
+  */
+ 
+-option version = "1.0.0";
++option version = "1.1.0";
+ import "vnet/ip/ip_types.api";
+ import "vnet/interface_types.api";
+ import "plugins/nat/lib/nat_types.api";
+@@ -176,6 +176,53 @@ define det44_map_details {
+   u32 ses_num;
+ };
+ 
++/** \brief Set the sessions each host of a DET44 mapping may hold
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++    @param in_addr - inside IPv4 address of the mapping
++    @param in_plen - inside IPv4 address prefix length of the mapping
++    @param session_limit - 1 to 1000; 0 restores the default, 1000
++*/
++autoreply define det44_map_set_session_limit {
++  u32 client_index;
++  u32 context;
++  vl_api_ip4_address_t in_addr;
++  u8 in_plen;
++  u16 session_limit;
++};
++
++/** \brief Dump DET44 mappings with their session limit
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++*/
++define det44_map_v2_dump {
++  u32 client_index;
++  u32 context;
++};
++
++/** \brief DET44 mapping with its session limit
++    @param context - sender context, to match reply w/ request
++    @param in_addr - inside IPv4 address
++    @param in_plen - inside IPv4 address prefix length
++    @param out_addr - outside IPv4 address
++    @param out_plen - outside IPv4 address prefix length
++    @param sharing_ratio - outside to inside address sharing ratio
++    @param ports_per_host - number of ports available to a host
++    @param ses_num - number of sessions belonging to this mapping
++    @param session_limit - sessions a host may hold
++*/
++define det44_map_v2_details {
++  u32 context;
++  vl_api_ip4_address_t in_addr;
++  u8 in_plen;
++  vl_api_ip4_address_t out_addr;
++  u8 out_plen;
++  u32 sharing_ratio;
++  u16 ports_per_host;
++  u32 ses_num;
++  u16 session_limit;
++};
++
+ /** \brief Close DET44 session by outside address and port
+     @param client_index - opaque cookie to identify the sender
+     @param context - sender context, to match reply w/ request
+diff --git a/src/plugins/nat/det44/det44.c b/src/plugins/nat/det44/det44.c
+index 199a96a..988e46d 100644
+--- a/src/plugins/nat/det44/det44.c
++++ b/src/plugins/nat/det44/det44.c
+@@ -91,6 +91,36 @@ det44_add_del_addr_to_fib (ip4_address_t * addr, u8 p_len, u32 sw_if_index,
+  * @param out_plen Outside network prefix length.
+  * @param is_add   If 0 delete, otherwise add.
+  */
++/**
++ * @brief Set the number of sessions each host of a mapping may hold.
++ *
++ * @param in_addr Inside network address of the mapping.
++ * @param in_plen Inside network prefix length of the mapping.
++ * @param limit   1 to DET44_SES_PER_USER; 0 restores DET44_SES_PER_USER.
++ *
++ * Sessions a host already holds above a lower limit stay until they expire.
++ */
++int
++det44_set_session_limit (ip4_address_t *in_addr, u8 in_plen, u16 limit)
++{
++  det44_main_t *dm = &det44_main;
++  snat_det_map_t *mp;
++  ip4_address_t in_cmp;
++
++  if (in_plen > 32 || limit > DET44_SES_PER_USER)
++    return VNET_API_ERROR_INVALID_VALUE;
++  in_cmp.as_u32 = in_addr->as_u32 & ip4_main.fib_masks[in_plen];
++  pool_foreach (mp, dm->det_maps)
++    {
++      if (mp->in_addr.as_u32 == in_cmp.as_u32 && mp->in_plen == in_plen)
++	{
++	  mp->ses_per_user = limit;
++	  return 0;
++	}
++    }
++  return VNET_API_ERROR_NO_SUCH_ENTRY;
++}
++
+ int
+ snat_det_add_map (ip4_address_t * in_addr, u8 in_plen,
+ 		  ip4_address_t * out_addr, u8 out_plen, int is_add)
+diff --git a/src/plugins/nat/det44/det44.h b/src/plugins/nat/det44/det44.h
+index 943a2a6..5b8f780 100644
+--- a/src/plugins/nat/det44/det44.h
++++ b/src/plugins/nat/det44/det44.h
+@@ -102,6 +102,8 @@ typedef struct
+   u32 sharing_ratio;
+   /* number of ports available to internal host */
+   u16 ports_per_host;
++  /* sessions a host may hold, 1 to DET44_SES_PER_USER; 0: DET44_SES_PER_USER */
++  u16 ses_per_user;
+   /* session counter */
+   u32 ses_num;
+   /* vector of sessions */
+@@ -223,6 +225,8 @@ void det44_reset_timeouts ();
+ /* format functions */
+ format_function_t format_det_map_ses;
+ 
++int det44_set_session_limit (ip4_address_t *in_addr, u8 in_plen,
++			     u16 limit);
+ int snat_det_add_map (ip4_address_t * in_addr, u8 in_plen,
+ 		      ip4_address_t * out_addr, u8 out_plen, int is_add);
+ 
+@@ -365,9 +369,12 @@ snat_det_ses_create (u32 thread_index, snat_det_map_t * dm,
+   u32 user_offset;
+   u16 i;
+ 
++  u16 limit = dm->ses_per_user ? dm->ses_per_user : DET44_SES_PER_USER;
++
+   user_offset = snat_det_user_ses_offset (in_addr, dm->in_plen);
+ 
+-  for (i = 0; i < DET44_SES_PER_USER; i++)
++  /* A host's sessions take the first slots of its range: a lower limit leaves the rest free. */
++  for (i = 0; i < limit; i++)
+     {
+       if (!dm->sessions[i + user_offset].in_port)
+ 	{
+@@ -383,8 +390,7 @@ snat_det_ses_create (u32 thread_index, snat_det_map_t * dm,
+ 	}
+     }
+ 
+-  nat_ipfix_logging_max_entries_per_user (thread_index,
+-					  DET44_SES_PER_USER,
++  nat_ipfix_logging_max_entries_per_user (thread_index, limit,
+ 					  in_addr->as_u32);
+   return 0;
+ }
+diff --git a/src/plugins/nat/det44/det44_api.c b/src/plugins/nat/det44/det44_api.c
+index 4da0e76..41f3a2a 100644
+--- a/src/plugins/nat/det44/det44_api.c
++++ b/src/plugins/nat/det44/det44_api.c
+@@ -128,6 +128,52 @@ vl_api_det44_map_dump_t_handler (vl_api_det44_map_dump_t * mp)
+     sent_det44_map_details(m, reg, mp->context);
+ }
+ 
++static void
++vl_api_det44_map_set_session_limit_t_handler (
++  vl_api_det44_map_set_session_limit_t *mp)
++{
++  det44_main_t *dm = &det44_main;
++  vl_api_det44_map_set_session_limit_reply_t *rmp;
++  ip4_address_t in_addr;
++  int rv;
++
++  clib_memcpy (&in_addr, mp->in_addr, 4);
++  rv = det44_set_session_limit (&in_addr, mp->in_plen,
++				ntohs (mp->session_limit));
++  REPLY_MACRO (VL_API_DET44_MAP_SET_SESSION_LIMIT_REPLY);
++}
++
++static void
++vl_api_det44_map_v2_dump_t_handler (vl_api_det44_map_v2_dump_t *mp)
++{
++  det44_main_t *dm = &det44_main;
++  vl_api_det44_map_v2_details_t *rmp;
++  vl_api_registration_t *reg;
++  snat_det_map_t *m;
++
++  reg = vl_api_client_index_to_registration (mp->client_index);
++  if (!reg)
++    return;
++
++  pool_foreach (m, dm->det_maps)
++    {
++      rmp = vl_msg_api_alloc (sizeof (*rmp));
++      clib_memset (rmp, 0, sizeof (*rmp));
++      rmp->_vl_msg_id = ntohs (VL_API_DET44_MAP_V2_DETAILS + dm->msg_id_base);
++      clib_memcpy (rmp->in_addr, &m->in_addr, 4);
++      rmp->in_plen = m->in_plen;
++      clib_memcpy (rmp->out_addr, &m->out_addr, 4);
++      rmp->out_plen = m->out_plen;
++      rmp->sharing_ratio = htonl (m->sharing_ratio);
++      rmp->ports_per_host = htons (m->ports_per_host);
++      rmp->ses_num = htonl (m->ses_num);
++      rmp->session_limit =
++	htons (m->ses_per_user ? m->ses_per_user : DET44_SES_PER_USER);
++      rmp->context = mp->context;
++      vl_api_send_msg (reg, (u8 *) rmp);
++    }
++}
++
+ static void
+ vl_api_det44_close_session_out_t_handler (vl_api_det44_close_session_out_t
+ 					  * mp)
+diff --git a/src/plugins/nat/det44/det44_cli.c b/src/plugins/nat/det44/det44_cli.c
+index 50844f3..db21c80 100644
+--- a/src/plugins/nat/det44/det44_cli.c
++++ b/src/plugins/nat/det44/det44_cli.c
+@@ -76,11 +76,44 @@ det44_show_mappings_command_fn (vlib_main_t * vm,
+                      mp->sharing_ratio);
+     vlib_cli_output (vm, "  number of ports per inside host: %d\n",
+                      mp->ports_per_host);
++    vlib_cli_output (vm, "  sessions per inside host: %d\n",
++                     mp->ses_per_user ? mp->ses_per_user : DET44_SES_PER_USER);
+     vlib_cli_output (vm, "  sessions number: %d\n", mp->ses_num);
+   }
+   return 0;
+ }
+ 
++static clib_error_t *
++det44_set_session_limit_command_fn (vlib_main_t *vm, unformat_input_t *input,
++				    vlib_cli_command_t *cmd)
++{
++  ip4_address_t in_addr;
++  u32 in_plen, limit;
++  int rv;
++
++  if (!unformat (input, "in %U/%u %u", unformat_ip4_address, &in_addr,
++		 &in_plen, &limit) ||
++      limit > 0xffff)
++    return clib_error_return (0, "expected: in <inside prefix> <sessions>");
++  rv = det44_set_session_limit (&in_addr, in_plen, limit);
++  if (rv)
++    return clib_error_return (0, "set session limit failed: %d", rv);
++  return 0;
++}
++
++/*?
++ * @cliexpar
++ * @cliexstart{set det44 session-limit}
++ * Set the sessions each inside host of a mapping may hold (1 to 1000; 0 for 1000):
++ * vpp# set det44 session-limit in 10.0.0.0/24 100
++ * @cliexend
++?*/
++VLIB_CLI_COMMAND (det44_set_session_limit_command, static) = {
++  .path = "set det44 session-limit",
++  .short_help = "set det44 session-limit in <addr>/<plen> <sessions>",
++  .function = det44_set_session_limit_command_fn,
++};
++
+ static clib_error_t *
+ det44_forward_command_fn (vlib_main_t * vm,
+ 			  unformat_input_t * input, vlib_cli_command_t * cmd)
+-- 
+2.43.0
+

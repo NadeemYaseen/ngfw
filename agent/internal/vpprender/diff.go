@@ -213,6 +213,7 @@ const (
 	NATDetInside  NATKind = "det44-inside"  // det44 inside feature on Interface
 	NATDetOutside NATKind = "det44-outside" // det44 outside feature on Interface
 	NATDetMap     NATKind = "det44-map"     // mapping Prefix → Pool
+	NATDetLimit   NATKind = "det44-limit"   // Limit sessions per subscriber of mapping Prefix
 )
 
 // NATObject identifies one nat44-ed object.
@@ -224,6 +225,8 @@ type NATObject struct {
 	Static    StaticMapping
 	// Prefix and Pool are a det44 mapping's subscriber prefix and outside pool.
 	Prefix, Pool netip.Prefix
+	// Limit is a det44 mapping's sessions per subscriber.
+	Limit uint16
 }
 
 func (n NATObject) String() string {
@@ -238,6 +241,8 @@ func (n NATObject) String() string {
 		return fmt.Sprintf("static %s proto %d %s:%d -> %s:%d", n.Tag, m.Proto, m.External, m.ExternalPort, m.Local, m.LocalPort)
 	case NATDetMap:
 		return fmt.Sprintf("det44-map %s -> %s", n.Prefix, n.Pool)
+	case NATDetLimit:
+		return fmt.Sprintf("det44-limit %s %d sessions", n.Prefix, n.Limit)
 	}
 	return fmt.Sprintf("%s %s", n.Kind, n.Interface)
 }
@@ -280,6 +285,12 @@ func natObjects(n NAT) []NATObject {
 	slices.SortFunc(prefixes, netip.Prefix.Compare)
 	for _, p := range prefixes {
 		out = append(out, NATObject{Kind: NATDetMap, Prefix: p, Pool: n.Det.Maps[p]})
+	}
+	// After their mappings: a limit is set on a mapping that exists, and removed before it.
+	for _, p := range prefixes {
+		if l, ok := n.Det.Limits[p]; ok {
+			out = append(out, NATObject{Kind: NATDetLimit, Prefix: p, Limit: l})
+		}
 	}
 	return out
 }

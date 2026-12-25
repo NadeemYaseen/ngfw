@@ -6,7 +6,7 @@
 // Package det44 contains generated bindings for API file det44.api.
 //
 // Contents:
-// - 38 messages
+// - 42 messages
 package det44
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "det44"
-	APIVersion = "1.0.0"
-	VersionCrc = 0x6d6e88dd
+	APIVersion = "1.1.0"
+	VersionCrc = 0x3921cb05
 )
 
 // Add/delete DET44 mapping
@@ -703,6 +703,186 @@ func (m *Det44MapDump) Marshal(b []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 func (m *Det44MapDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// Set the sessions each host of a DET44 mapping may hold
+//   - in_addr - inside IPv4 address of the mapping
+//   - in_plen - inside IPv4 address prefix length of the mapping
+//   - session_limit - 1 to 1000; 0 restores the default, 1000
+//
+// Det44MapSetSessionLimit defines message 'det44_map_set_session_limit'.
+type Det44MapSetSessionLimit struct {
+	InAddr       ip_types.IP4Address `binapi:"ip4_address,name=in_addr" json:"in_addr,omitempty"`
+	InPlen       uint8               `binapi:"u8,name=in_plen" json:"in_plen,omitempty"`
+	SessionLimit uint16              `binapi:"u16,name=session_limit" json:"session_limit,omitempty"`
+}
+
+func (m *Det44MapSetSessionLimit) Reset()               { *m = Det44MapSetSessionLimit{} }
+func (*Det44MapSetSessionLimit) GetMessageName() string { return "det44_map_set_session_limit" }
+func (*Det44MapSetSessionLimit) GetCrcString() string   { return "a61ee8d3" }
+func (*Det44MapSetSessionLimit) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *Det44MapSetSessionLimit) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 * 4 // m.InAddr
+	size += 1     // m.InPlen
+	size += 2     // m.SessionLimit
+	return size
+}
+func (m *Det44MapSetSessionLimit) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBytes(m.InAddr[:], 4)
+	buf.EncodeUint8(m.InPlen)
+	buf.EncodeUint16(m.SessionLimit)
+	return buf.Bytes(), nil
+}
+func (m *Det44MapSetSessionLimit) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	copy(m.InAddr[:], buf.DecodeBytes(4))
+	m.InPlen = buf.DecodeUint8()
+	m.SessionLimit = buf.DecodeUint16()
+	return nil
+}
+
+// Det44MapSetSessionLimitReply defines message 'det44_map_set_session_limit_reply'.
+type Det44MapSetSessionLimitReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *Det44MapSetSessionLimitReply) Reset() { *m = Det44MapSetSessionLimitReply{} }
+func (*Det44MapSetSessionLimitReply) GetMessageName() string {
+	return "det44_map_set_session_limit_reply"
+}
+func (*Det44MapSetSessionLimitReply) GetCrcString() string { return "e8d4e804" }
+func (*Det44MapSetSessionLimitReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *Det44MapSetSessionLimitReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *Det44MapSetSessionLimitReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *Det44MapSetSessionLimitReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// DET44 mapping with its session limit
+//   - in_addr - inside IPv4 address
+//   - in_plen - inside IPv4 address prefix length
+//   - out_addr - outside IPv4 address
+//   - out_plen - outside IPv4 address prefix length
+//   - sharing_ratio - outside to inside address sharing ratio
+//   - ports_per_host - number of ports available to a host
+//   - ses_num - number of sessions belonging to this mapping
+//   - session_limit - sessions a host may hold
+//
+// Det44MapV2Details defines message 'det44_map_v2_details'.
+type Det44MapV2Details struct {
+	InAddr       ip_types.IP4Address `binapi:"ip4_address,name=in_addr" json:"in_addr,omitempty"`
+	InPlen       uint8               `binapi:"u8,name=in_plen" json:"in_plen,omitempty"`
+	OutAddr      ip_types.IP4Address `binapi:"ip4_address,name=out_addr" json:"out_addr,omitempty"`
+	OutPlen      uint8               `binapi:"u8,name=out_plen" json:"out_plen,omitempty"`
+	SharingRatio uint32              `binapi:"u32,name=sharing_ratio" json:"sharing_ratio,omitempty"`
+	PortsPerHost uint16              `binapi:"u16,name=ports_per_host" json:"ports_per_host,omitempty"`
+	SesNum       uint32              `binapi:"u32,name=ses_num" json:"ses_num,omitempty"`
+	SessionLimit uint16              `binapi:"u16,name=session_limit" json:"session_limit,omitempty"`
+}
+
+func (m *Det44MapV2Details) Reset()               { *m = Det44MapV2Details{} }
+func (*Det44MapV2Details) GetMessageName() string { return "det44_map_v2_details" }
+func (*Det44MapV2Details) GetCrcString() string   { return "fae73c91" }
+func (*Det44MapV2Details) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *Det44MapV2Details) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 * 4 // m.InAddr
+	size += 1     // m.InPlen
+	size += 1 * 4 // m.OutAddr
+	size += 1     // m.OutPlen
+	size += 4     // m.SharingRatio
+	size += 2     // m.PortsPerHost
+	size += 4     // m.SesNum
+	size += 2     // m.SessionLimit
+	return size
+}
+func (m *Det44MapV2Details) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBytes(m.InAddr[:], 4)
+	buf.EncodeUint8(m.InPlen)
+	buf.EncodeBytes(m.OutAddr[:], 4)
+	buf.EncodeUint8(m.OutPlen)
+	buf.EncodeUint32(m.SharingRatio)
+	buf.EncodeUint16(m.PortsPerHost)
+	buf.EncodeUint32(m.SesNum)
+	buf.EncodeUint16(m.SessionLimit)
+	return buf.Bytes(), nil
+}
+func (m *Det44MapV2Details) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	copy(m.InAddr[:], buf.DecodeBytes(4))
+	m.InPlen = buf.DecodeUint8()
+	copy(m.OutAddr[:], buf.DecodeBytes(4))
+	m.OutPlen = buf.DecodeUint8()
+	m.SharingRatio = buf.DecodeUint32()
+	m.PortsPerHost = buf.DecodeUint16()
+	m.SesNum = buf.DecodeUint32()
+	m.SessionLimit = buf.DecodeUint16()
+	return nil
+}
+
+// Dump DET44 mappings with their session limit
+// Det44MapV2Dump defines message 'det44_map_v2_dump'.
+type Det44MapV2Dump struct{}
+
+func (m *Det44MapV2Dump) Reset()               { *m = Det44MapV2Dump{} }
+func (*Det44MapV2Dump) GetMessageName() string { return "det44_map_v2_dump" }
+func (*Det44MapV2Dump) GetCrcString() string   { return "51077d14" }
+func (*Det44MapV2Dump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *Det44MapV2Dump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *Det44MapV2Dump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *Det44MapV2Dump) Unmarshal(b []byte) error {
 	return nil
 }
 
@@ -1701,6 +1881,10 @@ func file_det44_binapi_init() {
 	api.RegisterMessage((*Det44InterfaceDump)(nil), "det44_interface_dump_51077d14")
 	api.RegisterMessage((*Det44MapDetails)(nil), "det44_map_details_ad91dc83")
 	api.RegisterMessage((*Det44MapDump)(nil), "det44_map_dump_51077d14")
+	api.RegisterMessage((*Det44MapSetSessionLimit)(nil), "det44_map_set_session_limit_a61ee8d3")
+	api.RegisterMessage((*Det44MapSetSessionLimitReply)(nil), "det44_map_set_session_limit_reply_e8d4e804")
+	api.RegisterMessage((*Det44MapV2Details)(nil), "det44_map_v2_details_fae73c91")
+	api.RegisterMessage((*Det44MapV2Dump)(nil), "det44_map_v2_dump_51077d14")
 	api.RegisterMessage((*Det44PluginEnableDisable)(nil), "det44_plugin_enable_disable_617b6bf8")
 	api.RegisterMessage((*Det44PluginEnableDisableReply)(nil), "det44_plugin_enable_disable_reply_e8d4e804")
 	api.RegisterMessage((*Det44Reverse)(nil), "det44_reverse_a7573fe1")
@@ -1744,6 +1928,10 @@ func AllMessages() []api.Message {
 		(*Det44InterfaceDump)(nil),
 		(*Det44MapDetails)(nil),
 		(*Det44MapDump)(nil),
+		(*Det44MapSetSessionLimit)(nil),
+		(*Det44MapSetSessionLimitReply)(nil),
+		(*Det44MapV2Details)(nil),
+		(*Det44MapV2Dump)(nil),
 		(*Det44PluginEnableDisable)(nil),
 		(*Det44PluginEnableDisableReply)(nil),
 		(*Det44Reverse)(nil),
