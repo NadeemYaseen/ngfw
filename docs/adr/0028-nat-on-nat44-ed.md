@@ -152,3 +152,86 @@ The constraints above are met as follows:
 Verified on the dev VPP with 0 and 2 workers: the FW-07 hairpin case (to its own forwarded
 port, remapped 8080 → 5002), hairpin denied when the client zone is not allowed, and
 masquerade traffic untranslated on LAN input (packet trace). The whole live suite passes.
+
+## Addendum 2026-12-25: 1:1 NAT, extra public addresses, several source NAT rules, session limit; NAT64 measured (FW-03)
+
+Built on VPP 26.10 and verified on the dev VPP (`TestLiveNATStatic`, `TestLiveNATSeveral`; the
+FW-07 suite and `TestLiveNAT`/`TestLiveFirewall` unchanged).
+
+1. **Extra public addresses** are addresses no interface holds, such as a block the ISP routes
+   to the appliance or further addresses of the WAN subnet.
+   - nat44-ed adds a /32 receive entry for every pool address and static mapping external
+     address on each output-feature interface (`nat44_ed_add_fib_entry_reg`). VPP therefore
+     answers ARP for them without proxy ARP. *Measured:* h2 resolved 10.0.2.50 and reached the
+     1:1 host behind it.
+   - The addresses NAT translates to join the appliance's own addresses in the compiler: pools,
+     1:1 public addresses and port-forward public addresses. The preamble admits traffic to them
+     on input and from them on output, as it does for interface addresses (ADR-0027 §4). The
+     policy still decides on the translated address (§1).
+
+     Before this, a pool of addresses no interface held depended on the policy happening to
+     allow the WAN's traffic to them.
+   - A public address no interface holds must not be an appliance address, and must lie in the
+     zone it is published in (that zone's subnet, or no other zone's set). Port forwards (§3) now
+     accept such addresses too.
+2. **1:1 NAT** (`static`) becomes an address-only static mapping without `out2in-only`: every
+   protocol and port of the public address belongs to the inside host, both ways, and the host's
+   own connections leave with the public address and their own ports (*measured*).
+   - The rule names either:
+     - the inside host (`match.src`), with the public side `match.to_zone` and the public
+       address in `translate.address`; or
+     - the public address (`match.dst`), with the public side `match.from_zone` and the inside
+       host in `translate.address`.
+   - Refused:
+     - an interface address as the public address;
+     - both forms at once, or a service;
+     - one address mapped twice;
+     - an inside host mapped twice;
+     - a public address that is also a pool address or a port forward's.
+   - Hairpinning does not cover 1:1 mappings. Patch 0004 treats only port mappings and pool
+     addresses as hairpin, so an inside host reaching a 1:1 address is delivered to the
+     appliance and dropped. Split DNS is the way, as before.
+3. **Several source NAT rules: one per egress interface.**
+   - A later rule whose egress interfaces an earlier one already translates is refused.
+   - With one rule, nothing changes.
+   - With several, nat44-ed must choose the address by the egress interface. It does that only
+     for pool addresses that an output-feature interface holds, which it binds to that
+     interface (`nat_ed_alloc_addr_and_port`, ADR-0073 spike). Interface addresses
+     (`nat44_add_del_interface_addr`) and addresses no interface holds are chosen by a hash of
+     the source, whichever rule they come from. So:
+     - a masquerade becomes the interface's static IPv4 addresses as pool addresses (a
+       multi-WAN link's come from lowerWAN, as in ADR-0073 §4);
+     - a pool may hold only addresses of its egress interfaces;
+     - every egress interface needs one of its rule's addresses;
+     - masquerade by a DHCP or PPPoE address, or by an HA virtual address, is refused when
+       there are several rules.
+   - *Measured* with two links (eth2 masquerade, eth3 by its address), four LAN sources: every
+     connection left with its own link's address. With the old placement (interface address
+     plus pool), all connections through eth2 left with eth3's address and got no answer.
+   - Selection by source (different pools for different LAN subnets on one egress interface) is
+     not possible with the output feature: nat44-ed has no per-source pool.
+4. **Session limit.** `policy.defaults.nat_session_limit` (1000 to 262144, per data-plane
+   thread; default the table size, `natSessions`) is set with `nat44_set_session_limit` for the
+   default VRF.
+   - It applies to new sessions and does not clear the table.
+   - VPP cannot read it back, so the agent sets it once per connection, as it does the
+     timeouts.
+   - *Measured:* with 1000, 1200 new UDP flows left at most 1000 sessions, and VPP counted
+     "maximum sessions exceeded" drops.
+   - Per-subscriber and per-source limits are FW-11 and FW-06 (FW-08).
+5. **NAT64 measured: not usable on a shared interface without a VPP patch.** `nat64_plugin.so`
+   is in the allowlist, and the dev VPP now loads it.
+   - The outside feature (`nat64-out2in`) drops every IPv4 packet without a NAT64 translation
+     ("no translation"), except DHCP replies. *Measured:* a ping to the appliance's own WAN
+     address stopped once the interface was a NAT64 outside interface. So a WAN carrying NAT44,
+     VPN or management traffic cannot be one.
+   - The inside feature (`nat64-in2out`) translates every IPv6 packet not addressed to the
+     interface itself, not only the NAT64 prefix (`nat64_in2out.c`, read). It runs **before**
+     `acl-plugin-in-ip6-fa` on `ip6-unicast` (*measured*, `show interface features`) and sends
+     translated packets straight to `ip4-lookup`. The IPv6 input ACL would never see them.
+   - NAT64 therefore stays refused (`dataplane.unsupported`). It needs a carried patch:
+     - in2out translates only the configured NAT64 prefix and runs after the input ACL;
+     - out2in passes, by `vnet_feature_next`, packets not addressed to a NAT64 pool address;
+
+     plus the `nat64` binding (`tools/gen-binapi.sh`) and the compiler: the prefix in the
+     outside zone's IPv6 set, and the pool among the appliance's addresses.
