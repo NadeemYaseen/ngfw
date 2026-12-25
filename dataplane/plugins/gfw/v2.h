@@ -54,12 +54,15 @@ typedef enum
 typedef struct
 {
   u64 session_id; /* the SFDP session it belongs to; a reused index has another id */
-  u32 acl_index;  /* the matched ACL and entry, ~0 when the zone default decided */
-  u32 rule_index;
-  f64 judged_at;
+  ip46_address_t src, dst; /* the connection, as its first packet had it */
+  u16 sport, dport;	   /* host order, as the ACL plugin's tuple holds them */
+  u8 proto;
   u8 src_zone, dst_zone;
   u8 verdict; /* gfw_v2_verdict_t */
   u8 is_ip6;
+  u32 acl_index; /* the matched ACL and entry, ~0 when the zone default decided */
+  u32 rule_index;
+  f64 judged_at; /* unix time */
 } gfw_v2_session_t;
 
 /* A zone pair's policy. */

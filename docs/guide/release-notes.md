@@ -9,8 +9,9 @@
   data path) beside the current one. It judges every connection once, by its source and
   destination zone and the zone pair's rules, and records the connections it would deny. The
   current firewall still decides everything, so traffic is unchanged. The default stays `v1`.
-  Enforcing with v2 comes with a later release, after shadow mode has run without
-  unexplained differences.
+  Policy › Defaults has the switch and shows what v2 judged, and the latest connections it
+  would deny with the rule or zone default behind each. Enforcing with v2 comes with a later
+  release, after shadow mode has run without unexplained differences.
 - **Devices recognised from their DHCP requests** (Clients; guide 9.4): the Clients list now
   shows each client's device type and operating system, and the host name its DHCP request
   gave. The client page shows its DHCP identity (host name, vendor class, fingerprint, first and

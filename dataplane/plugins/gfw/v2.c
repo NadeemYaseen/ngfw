@@ -120,6 +120,24 @@ gfw_v2_swap (fa_5tuple_t *t, u8 is_ip6)
   t->l4.port[1] = p;
 }
 
+static_always_inline void
+gfw_v2_tuple_store (gfw_v2_session_t *r, const fa_5tuple_t *t, u8 is_ip6)
+{
+  if (is_ip6)
+    {
+      r->src.ip6 = t->ip6_addr[0];
+      r->dst.ip6 = t->ip6_addr[1];
+    }
+  else
+    {
+      ip46_address_set_ip4 (&r->src, &t->ip4_addr[0]);
+      ip46_address_set_ip4 (&r->dst, &t->ip4_addr[1]);
+    }
+  r->sport = t->l4.port[0];
+  r->dport = t->l4.port[1];
+  r->proto = t->l4.proto;
+}
+
 static void
 gfw_v2_note_denied (gfw_v2_per_thread_t *pt, const fa_5tuple_t *t, u8 is_ip6, const gfw_v2_session_t *r)
 {
@@ -190,13 +208,17 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
   r->src_zone = src;
   r->dst_zone = dst;
   r->is_ip6 = is_ip6;
-  r->judged_at = vlib_time_now (vm);
+  r->judged_at = unix_time_now ();
   pt->c.judged++;
   pt->c.to_self += to_self;
 
+  /* The connection as its first packet had it (a reply judged again is turned around). */
   fa_5tuple_t t;
   clib_memset (&t, 0, sizeof (t));
-  u8 have_tuple = 0;
+  gm->acl.fill_5tuple (0, b, is_ip6, 1 /* is_input */, 0 /* is_l2_path */, (fa_5tuple_opaque_t *) &t);
+  if (dir == SFDP_FLOW_REVERSE)
+    gfw_v2_swap (&t, is_ip6);
+  gfw_v2_tuple_store (r, &t, is_ip6);
   if (src == GFW_V2_ZONE_NONE || dst == GFW_V2_ZONE_NONE)
     {
       pt->c.no_dst_zone += dst == GFW_V2_ZONE_NONE;
@@ -209,10 +231,6 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
       if (p->lc_index != ~0)
 	{
 	  u32 acl_pos = ~0, acl = ~0, rule = ~0, trace = 0;
-	  gm->acl.fill_5tuple (p->lc_index, b, is_ip6, 1 /* is_input */, 0 /* is_l2_path */, (fa_5tuple_opaque_t *) &t);
-	  if (dir == SFDP_FLOW_REVERSE)
-	    gfw_v2_swap (&t, is_ip6);
-	  have_tuple = 1;
 	  matched = gm->acl.match_5tuple (p->lc_index, (fa_5tuple_opaque_t *) &t, is_ip6, &action, &acl_pos, &acl,
 					  &rule, &trace);
 	  if (matched)
@@ -247,15 +265,7 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
       break;
     }
   if (r->verdict == GFW_V2_VERDICT_DENY_RULE || r->verdict == GFW_V2_VERDICT_DENY_DEFAULT)
-    {
-      if (!have_tuple)
-	{
-	  gm->acl.fill_5tuple (0, b, is_ip6, 1, 0, (fa_5tuple_opaque_t *) &t);
-	  if (dir == SFDP_FLOW_REVERSE)
-	    gfw_v2_swap (&t, is_ip6);
-	}
-      gfw_v2_note_denied (pt, &t, is_ip6, r);
-    }
+    gfw_v2_note_denied (pt, &t, is_ip6, r);
 }
 
 static_always_inline uword

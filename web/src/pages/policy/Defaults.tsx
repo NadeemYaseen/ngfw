@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import type { Action, LogMode, SessionTimeouts } from '../../api/policy'
 import type { ApplianceConfig } from '../../api/appconfig'
-import { useDenyLog } from '../../api/hooks'
+import { useDenyLog, useGfwV2 } from '../../api/hooks'
+import type { GfwV2Connection } from '../../api/types'
 import { useAuth } from '../../auth/AuthProvider'
-import { Alert, Button, Card, Checkbox, Input, Select } from '../../design/components'
-import { formatNumber, t } from '../../i18n'
+import { Alert, Button, Card, Checkbox, DataTable, Input, Select } from '../../design/components'
+import type { Column } from '../../design/components/DataTable'
+import { formatNumber, formatTime, t } from '../../i18n'
 import { useCanEdit, useSave } from '../network/shared'
 import { ACTIONS, LOG_MODES, usePolicy } from './common'
 
@@ -21,6 +23,7 @@ export function Defaults() {
         initial={d.session_timeouts ?? {}}
       />
       <DenyLogCard />
+      <FirewallV2Card key={data.config.security?.firewall_engine ?? 'v1'} config={data.config} />
       <ControlPlaneForm key={JSON.stringify(cp ?? {})} config={data.config} />
     </div>
   )
@@ -59,6 +62,127 @@ function DenyLogCard() {
             <dt>{t('policy.denyLogNotLogged')}</dt>
             <dd>{formatNumber(s.not_logged)}</dd>
           </dl>
+        </>
+      )}
+    </Card>
+  )
+}
+
+const v2Columns: Column<GfwV2Connection>[] = [
+  {
+    id: 'conn',
+    header: t('policy.v2Connection'),
+    accessor: (c) => `${c.src} → ${c.dst}`,
+    cell: (c) => (
+      <span className="mono">
+        {c.src} → {c.dst} (
+        {c.proto === 6
+          ? 'TCP'
+          : c.proto === 17
+            ? 'UDP'
+            : c.proto === 1 || c.proto === 58
+              ? 'ICMP'
+              : c.proto}
+        )
+      </span>
+    ),
+  },
+  { id: 'zones', header: t('policy.v2Zones'), accessor: (c) => `${c.src_zone} → ${c.dst_zone}` },
+  {
+    id: 'origin',
+    header: t('policy.v2Origin'),
+    accessor: (c) => c.rule_name || c.origin,
+    cell: (c) =>
+      c.origin === 'default' || c.origin.startsWith('intra:')
+        ? t('policy.v2Default')
+        : c.rule_name || c.origin,
+  },
+  {
+    id: 'at',
+    header: t('policy.v2When'),
+    accessor: (c) => c.at,
+    cell: (c) => formatTime(c.at),
+    sortable: true,
+  },
+]
+
+/** The session firewall v2 (ADR-0130): the engine setting (security.firewall_engine) and, in
+ *  shadow mode, what v2 judged and would deny while v1 enforces. */
+function FirewallV2Card({ config }: { config: ApplianceConfig }) {
+  const canEdit = useCanEdit()
+  const q = useGfwV2(useAuth().can('analytics:read'))
+  const s = q.data
+  const [engine, setEngine] = useState(config.security?.firewall_engine ?? 'v1')
+  const [saved, setSaved] = useState(false)
+  const { save, busy, error } = useSave(() => setSaved(true))
+  const current = config.security?.firewall_engine ?? 'v1'
+  return (
+    <Card title={t('policy.v2')} subtitle={t('policy.v2Sub')}>
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        {saved && !error && <Alert tone="success">{t('network.savedToCandidate')}</Alert>}
+        <Select
+          label={t('policy.v2Engine')}
+          value={engine}
+          onChange={(e) => setEngine(e.target.value as 'v1' | 'v2-shadow')}
+          disabled={!canEdit}
+          options={[
+            { value: 'v1', label: t('policy.v2EngineV1') },
+            { value: 'v2-shadow', label: t('policy.v2EngineShadow') },
+          ]}
+        />
+        {canEdit && engine !== current && (
+          <div className="gc-form__actions">
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => {
+                setSaved(false)
+                const value = engine === 'v1' ? undefined : engine
+                save([
+                  config.security
+                    ? value
+                      ? { op: 'add', path: '/security/firewall_engine', value }
+                      : { op: 'remove', path: '/security/firewall_engine' }
+                    : { op: 'add', path: '/security', value: { firewall_engine: value } },
+                ])
+              }}
+            >
+              {t('network.saveToCandidate')}
+            </Button>
+          </div>
+        )}
+      </div>
+      {s && current === 'v2-shadow' && !s.available && (
+        <Alert tone="warning">{t('policy.v2Unavailable')}</Alert>
+      )}
+      {s && s.available && s.mode !== 'off' && (
+        <>
+          <dl className="gc-kv">
+            <dt>{t('policy.v2Judged')}</dt>
+            <dd>{formatNumber(s.judged)}</dd>
+            <dt>{t('policy.v2Allowed')}</dt>
+            <dd>
+              {formatNumber(s.allow_rule)} / {formatNumber(s.allow_default)}
+            </dd>
+            <dt>{t('policy.v2Denied')}</dt>
+            <dd>
+              {formatNumber(s.deny_rule)} / {formatNumber(s.deny_default)}
+            </dd>
+            <dt>{t('policy.v2NoZone')}</dt>
+            <dd>{formatNumber(s.no_zone)}</dd>
+            <dt>{t('policy.v2Table')}</dt>
+            <dd>{formatNumber(s.max_sessions)}</dd>
+          </dl>
+          <h4>{t('policy.v2DeniedTitle')}</h4>
+          <DataTable
+            columns={v2Columns}
+            rows={s.denied}
+            rowKey={(c) => `${c.src}-${c.dst}-${c.proto}-${c.at}`}
+            emptyMessage={t('policy.v2DeniedEmpty')}
+            initialSort={{ column: 'at', dir: 'desc' }}
+            maxHeight={320}
+          />
         </>
       )}
     </Card>

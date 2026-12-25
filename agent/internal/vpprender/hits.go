@@ -50,11 +50,13 @@ type appliedRules struct {
 	queueLens  []int // prefix lengths in the table, longest first
 	// The IPS profile names by index (ADR-0054, ADR-0090).
 	profiles []string
+	// gfw v2's zone names by index (ADR-0130).
+	v2Zones []string
 }
 
 func newAppliedRules(cfg *appconfig.Config, st *State) *appliedRules {
 	a := &appliedRules{origins: st.ACLOrigins, names: map[string]string{}, acls: st.ACLs, inACL: map[string]string{}, apps: map[string]bool{},
-		qos: st.QoS.Classes, qosRules: st.QoS.Rules, queues: st.QoS.Queues, queueNames: map[uint16]string{}}
+		qos: st.QoS.Classes, qosRules: st.QoS.Rules, queues: st.QoS.Queues, queueNames: map[uint16]string{}, v2Zones: st.GfwV2.ZoneNames}
 	for n, i := range st.QoS.QueueClass {
 		a.queueNames[i] = n
 	}

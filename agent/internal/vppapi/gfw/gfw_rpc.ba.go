@@ -23,6 +23,7 @@ type RPCService interface {
 	GfwV2InterfaceSet(ctx context.Context, in *GfwV2InterfaceSet) (*GfwV2InterfaceSetReply, error)
 	GfwV2PairDump(ctx context.Context, in *GfwV2PairDump) (RPCService_GfwV2PairDumpClient, error)
 	GfwV2PairSet(ctx context.Context, in *GfwV2PairSet) (*GfwV2PairSetReply, error)
+	GfwV2SessionDump(ctx context.Context, in *GfwV2SessionDump) (RPCService_GfwV2SessionDumpClient, error)
 	GfwV2Set(ctx context.Context, in *GfwV2Set) (*GfwV2SetReply, error)
 }
 
@@ -258,6 +259,49 @@ func (c *serviceClient) GfwV2PairSet(ctx context.Context, in *GfwV2PairSet) (*Gf
 		return nil, err
 	}
 	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GfwV2SessionDump(ctx context.Context, in *GfwV2SessionDump) (RPCService_GfwV2SessionDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GfwV2SessionDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GfwV2SessionDumpClient interface {
+	Recv() (*GfwV2SessionDetails, error)
+	api.Stream
+}
+
+type serviceClient_GfwV2SessionDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GfwV2SessionDumpClient) Recv() (*GfwV2SessionDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GfwV2SessionDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
 }
 
 func (c *serviceClient) GfwV2Set(ctx context.Context, in *GfwV2Set) (*GfwV2SetReply, error) {
