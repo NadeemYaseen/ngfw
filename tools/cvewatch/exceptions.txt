@@ -5,3 +5,4 @@
 # Remove the line when the fix ships. An expired line counts as no exception.
 # Example:
 #   CVE-2026-00000 2027-01-31 not reachable: the HTTP/2 parser is disabled in suricata.yaml; NGFW-123
+CVE-2026-111497 2027-03-31 false positive for 26.8.75.5: NVD's range "<= 26.10.2.103" ignores the LTS backport; ClickHouse's contrib/brotli is at 2d9c9b61f4 ("ClickHouse/v1.2.1", fixed upstream release) from v26.8.75.5-lts and v26.10.41.13 on, 63be8a9940 (2021, vulnerable) in 25.8.33.6, which the pin left on 2026-12-25; ADR-0087 addendum, SEC-07

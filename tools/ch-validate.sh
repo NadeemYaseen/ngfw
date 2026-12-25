@@ -2,7 +2,7 @@
 # Apply ClickHouse migrations to a throwaway container and run smoke queries (TEL-04 acceptance).
 set -euo pipefail
 name=gencore-ch-validate
-img=${CH_IMAGE:-clickhouse/clickhouse-server:25.8.33.6}
+img=${CH_IMAGE:-clickhouse/clickhouse-server:26.8.75.5}
 docker rm -f $name >/dev/null 2>&1 || true
 docker run -d --name $name --ulimit nofile=262144:262144 -e CLICKHOUSE_SKIP_USER_SETUP=1 $img >/dev/null
 trap 'docker rm -f $name >/dev/null' EXIT

@@ -4,9 +4,10 @@
 # ClickHouse (ADR-0087): the release the Gencore schema is tested with (also CI's and
 # tools/ch-validate.sh's server, and install.sh's online install). Checksums from the LTS
 # repository's Packages index, whose InRelease signature was checked against ClickHouse's
-# repository key (885E2BDCF96B0B45ABF058453E4AD4719DDE9A38) on 2026-12-23.
-CLICKHOUSE_VERSION=25.8.33.6
+# repository key (885E2BDCF96B0B45ABF058453E4AD4719DDE9A38) on 2026-12-25 (26.8 LTS; 25.8 is end of
+# life and its last release bundles the Brotli of CVE-2026-111497).
+CLICKHOUSE_VERSION=26.8.75.5
 CLICKHOUSE_POOL=https://packages.clickhouse.com/deb/pool/main/c/clickhouse
-CLICKHOUSE_SHA256_clickhouse_common_static=408699f29c30bb2c2f1478e7dc9d3df745db220d1c4df29209d5691f7bdf396a
-CLICKHOUSE_SHA256_clickhouse_server=0b759b5e053b5bc220250e9f5abdd654a96ee54b062d2261931f83c537d17275
-CLICKHOUSE_SHA256_clickhouse_client=a8bd051d24744ca82dc748bc9c03ade596700ed860e6e3092d7984a4f6ed6cab
+CLICKHOUSE_SHA256_clickhouse_common_static=b1c6bb0f4951c832873e357e7579451d359e3e83e348ad2766bf1d85a33eba72
+CLICKHOUSE_SHA256_clickhouse_server=efd32fff5602919b2b98c23345ca995805ea554490ca749ac17b46aa1fc794dc
+CLICKHOUSE_SHA256_clickhouse_client=37db10b93c606f85e4363d847b01b5fe99a495cacdd73649452e555bc8342716

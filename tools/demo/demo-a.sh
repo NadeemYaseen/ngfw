@@ -44,7 +44,7 @@ PG=gc-demo-pg
 PG_PORT=55433
 CH=gc-demo-ch
 CH_PORT=18125
-CH_IMAGE=clickhouse/clickhouse-server:25.8.33.6
+CH_IMAGE=clickhouse/clickhouse-server:26.8.75.5
 ADMIN_PASSWORD='demo-admin-password-42'
 VPP="docker exec gc-vpp vppctl -s /run/vpp/cli.sock"
 

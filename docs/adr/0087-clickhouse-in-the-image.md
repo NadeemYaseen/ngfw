@@ -87,3 +87,31 @@ belong to someone else.
 - **systemd-sysusers with fixed IDs before the packages install.** Better in principle, but
   Debian's maintainer scripts call `adduser` themselves; pre-creating each user means tracking
   every package's script. The check gives the same guarantee and stays small.
+
+## Addendum 2026-12-25: 26.8 LTS (CVE-2026-111497)
+
+The pin moves from 25.8.33.6 to **26.8.75.5**. 25.8 is out of support: its last release
+(25.8.33.6, 2026-08-26) bundles a 2021 Brotli (`contrib/brotli` at 63be8a9940), affected by
+CVE-2026-111497 (critical, a buffer overflow in the decoder, reachable through Brotli-compressed
+HTTP request bodies). 26.8 is the current LTS line, and from v26.8.75.5-lts its `contrib/brotli`
+is ClickHouse's fork at 2d9c9b61f4 ("ClickHouse/v1.2.1", the fixed upstream release). NVD's range
+for ClickHouse ("up to 26.10.2.103") ignores LTS backports, so `tools/cvewatch` lists the CVE
+against 26.8.75.5 too. It is recorded as a false positive in `tools/cvewatch/exceptions.txt`,
+with an expiry, until NVD narrows the range.
+
+- **Exposure before the move.** The appliance's ClickHouse listens on 127.0.0.1 only (only the
+  agent and local users can reach it). Central's ClickHouse is reachable from Central's own
+  network.
+- **Checks.** The checksums come from the LTS repository's Packages index; its InRelease
+  signature was checked against the repository key (885E2BDCF96B0B45ABF058453E4AD4719DDE9A38).
+  `os/fetch-clickhouse.sh` checked the downloaded packages against them. On 26.8.75.5:
+  - `tools/ch-validate.sh` passes;
+  - every Go test that uses ClickHouse passes (`agent/internal/integration`,
+    `central/internal/{chmigrate,flows,api,alerting,correlator,reporting}`);
+  - the cluster tests pass on 2 shards × 2 replicas (`tools/ch-cluster`).
+- **Upgrade in place.** A data directory written by 25.8.33.6 (all migrations plus 3,000
+  flows) opens under 26.8.75.5: the 8 materialized views are present, the summaries are intact,
+  and rerunning every migration changes nothing. Customer appliances and Central go from 25.8 to
+  26.8 by the package upgrade.
+- **Open.** `os/VERSIONS` requires a rebuilt image passing `os/test-image.sh --product`. That
+  rebuild has not been run for this change and belongs with the next image build.

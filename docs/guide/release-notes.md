@@ -4,6 +4,15 @@
 
 ### What is new and fixed
 
+- **Security: ClickHouse 26.8 LTS (CVE-2026-111497).**
+  - **What was wrong:** ClickHouse 25.8, used for traffic analytics on the appliance and in
+    Central, is out of support. Its last release contains a Brotli decoder with a critical
+    buffer overflow.
+  - **What changed:** the appliance image, the installer and Central's deployment files now
+    use 26.8.75.5, which contains the fixed decoder.
+  - **Upgrading:** existing data is kept; ClickHouse upgrades it in place.
+  - **Exposure before the fix:** on the appliance, ClickHouse accepts local connections only.
+
 - **Gencore Central serves several customers: tenants (CEN-09, ADR-0136).**
   - **What each tenant gets:** its own appliances, groups, policy, secrets, alerts, reports,
     rollouts, flow sources, licences, users, API tokens and audit chain. One tenant cannot

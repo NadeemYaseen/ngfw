@@ -116,7 +116,7 @@ tunnel to show the UIs from another machine.
 
 ## What it does not show yet
 
-- **ClickHouse on CPUs that cannot run it.** `up` starts ClickHouse 25.8.33.6 with the
+- **ClickHouse on CPUs that cannot run it.** `up` starts ClickHouse 26.8.75.5 with the
   `central/migrations/clickhouse` schema, and `flows` then reads `gencore.flows` and the
   `client_stats_1m` view the dashboards use. `GENCORE_DEMO_CLICKHOUSE=http://host:8123` uses an
   existing server instead. ClickHouse needs SSE4.2 and PCLMULQDQ: in a VM with a generic virtual

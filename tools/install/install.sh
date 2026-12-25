@@ -535,7 +535,7 @@ if [ "$CLICKHOUSE" = local ]; then
       curl -fsSL https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key | gpg --dearmor -o /usr/share/keyrings/clickhouse-keyring.gpg
       echo "deb [signed-by=/usr/share/keyrings/clickhouse-keyring.gpg] https://packages.clickhouse.com/deb lts main" > /etc/apt/sources.list.d/clickhouse.list
       # The version the Gencore schema is tested with (dataplane/VERSIONS-style pin).
-      v=25.8.33.6
+      v=26.8.75.5
       apt-get update -qq && apt-get install -y -qq "clickhouse-common-static=$v" "clickhouse-server=$v" "clickhouse-client=$v" >/dev/null
       apt-mark hold clickhouse-common-static clickhouse-server clickhouse-client >/dev/null
     fi

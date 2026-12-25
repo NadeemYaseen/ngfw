@@ -19,7 +19,7 @@ services:
   # Telemetry store for the ingest gateway (ADR-0020). Start with `--profile telemetry` and set
   # CENTRAL_CLICKHOUSE_URL=http://clickhouse:8123; Central creates the schema at start-up.
   clickhouse:
-    image: clickhouse/clickhouse-server:25.8
+    image: clickhouse/clickhouse-server:26.8
     profiles: [telemetry]
     restart: unless-stopped
     environment:
