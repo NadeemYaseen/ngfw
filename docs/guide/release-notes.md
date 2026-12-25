@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **Fixed: a packet capture on a quiet interface failed.** Diagnostics › Capture answered an
+  error when no packet matched; it now downloads an empty capture.
+- **Fixed: the IPS rulesets showed 0 rules after an agent restart** (and after every upgrade)
+  until the ruleset was rebuilt, about a minute later, though Suricata kept its rules. The
+  installed ruleset's counts are now shown at once.
 - **Fixed: the installer could stop at "start of the service was attempted too often".** The
   VPP package starts the data plane as soon as it is installed, before the installer has
   reserved its memory; the failed starts used up systemd's limit and the installer's own start

@@ -3,9 +3,11 @@ package vpprender
 import (
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"math"
 	"net/netip"
@@ -3170,9 +3172,29 @@ func (g *GoVPP) Capture(ctx context.Context, iface string, host netip.Addr, maxP
 	case <-ctx.Done():
 	}
 	if _, err := g.cli(context.Background(), "pcap trace off"); err != nil {
+		// With no packet captured VPP stops the capture and then reports "No packets
+		// captured..." as an error (VNET_API_ERROR_NO_SUCH_ENTRY, which the API reply turns into
+		// -1 without the text), and writes no file. A quiet interface is an empty capture, not a
+		// failure (lab, 2026-12-25: a 3 s capture on an idle WAN answered 400).
+		st, serr := g.cli(context.Background(), "pcap trace status")
+		if _, ferr := os.Stat(path); serr == nil && strings.Contains(st, "disabled") && errors.Is(ferr, fs.ErrNotExist) {
+			return emptyPcap(), nil
+		}
 		return nil, err
 	}
 	return os.ReadFile(path)
+}
+
+// emptyPcap is a pcap file without packets: the global header VPP writes (microsecond
+// timestamps, snap length 65536, Ethernet: as vppinfra's pcap_write).
+func emptyPcap() []byte {
+	h := make([]byte, 24)
+	binary.LittleEndian.PutUint32(h[0:], 0xa1b2c3d4)
+	binary.LittleEndian.PutUint16(h[4:], 2)
+	binary.LittleEndian.PutUint16(h[6:], 4)
+	binary.LittleEndian.PutUint32(h[16:], 1<<16)
+	binary.LittleEndian.PutUint32(h[20:], 1)
+	return h
 }
 
 // Alert-driven blocking (ADR-0054). Each call stops VPP's workers briefly (the gdpi handlers
