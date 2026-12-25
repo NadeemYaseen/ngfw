@@ -18,7 +18,8 @@ check (const gm_hello_t *h)
   if (strnlen (h->host, sizeof (h->host)) == sizeof (h->host) || strnlen (h->alpn, sizeof (h->alpn)) == sizeof (h->alpn))
     abort ();
   size_t j = strnlen (h->ja4, sizeof (h->ja4));
-  if ((h->kind == 't' || h->kind == 'q') ? j != GM_JA4_LEN : j != 0)
+  /* TLS and QUIC hellos have a JA4; a gQUIC CHLO ('q' too) has none. */
+  if (h->kind == 't' ? j != GM_JA4_LEN : h->kind == 'q' ? (j != GM_JA4_LEN && j != 0) : j != 0)
     abort ();
 }
 
@@ -41,6 +42,8 @@ LLVMFuzzerTestOneInput (const uint8_t *data, size_t size)
   gm_dhcp_t c;
   if (gm_dhcp (data, size, &c) == 0 && (c.n_prl > sizeof (c.prl) || strnlen (c.hostname, sizeof (c.hostname)) == sizeof (c.hostname)))
     abort ();
+  if (gm_gquic_chlo (data, size, &h) == GM_OK)
+    check (&h);
   gm_quic_t *q = calloc (1, sizeof (*q));
   (void) gm_quic_initial (data, size, q);
   if (q->have > GM_BUF_MAX)

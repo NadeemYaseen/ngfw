@@ -77,6 +77,18 @@ def dhcp_request(hostname):
     return m + bytes([60, 8]) + b"MSFT 5.0" + bytes([55, 4, 1, 3, 6, 15, 255])
 
 
+def gquic_chlo(sni):
+    """A Google QUIC Q043 client packet with a CHLO in the clear (DPI-11)."""
+    vals = [(b"PAD\0", b"----"), (b"SNI\0", sni.encode()), (b"VER\0", b"Q043")]
+    table, end = b"", 0
+    for tag, v in vals:
+        end += len(v)
+        table += tag + struct.pack("<I", end)
+    chlo = b"CHLO" + struct.pack("<HH", len(vals), 0) + table + b"".join(v for _, v in vals)
+    return (b"\x0d" + bytes(range(1, 9)) + b"Q043" + b"\x01" + bytes(12) + b"\xa0\x01\x00"
+            + struct.pack("<H", len(chlo)) + chlo)
+
+
 def main(out):
     syn = ip4(6, tcp(40000, 443, 0x02))
     seeds = {
@@ -92,6 +104,14 @@ def main(out):
             "ext6": flow(ip6(17, udp(53000, 53, dns_query("example.com")),
                              exts=bytes([0]) + bytes([44, 0]) + bytes(6) + bytes([17, 0, 0, 1]) + bytes(4))),
             "icmp6": flow(ip6(58, bytes([128, 0, 0, 0, 0, 1, 0, 1]))),
+            # Classified by Gencore's code on the LGPL core (DPI-11): gQUIC, a QUIC version
+            # negotiation, DTLS and TLS records without a hello, mDNS.
+            "gquic": flow(ip4(17, udp(50000, 443, gquic_chlo("www.example.com")))),
+            "quic_vn": flow(ip4(17, udp(443, 50000, b"\x80\x00\x00\x00\x00\x08" + bytes(8) + b"\x08" + bytes(8)
+                                         + b"\x00\x00\x00\x01"))),
+            "dtls": flow(ip4(17, udp(50000, 4433, b"\x17\xfe\xfd" + bytes(8) + b"\x00\x04abcd"))),
+            "tls_records": flow(ip4(6, tcp(40000, 443, 0x18, b"\x17\x03\x03\x00\x04abcd", seq=5000))),
+            "mdns": flow(ip4(17, udp(5353, 5353, dns_query("printer.local")))),
         },
         # Selector byte (even: TCP, odd: UDP; bits 1-3 the port), then 2-byte-length payloads.
         "fuzz_gdpi_meta": {
@@ -100,6 +120,7 @@ def main(out):
             "dns": b"\x05" + seg(dns_query("example.com")),
             "dns_tcp": b"\x04" + seg(struct.pack("!H", len(dns_query("example.com"))) + dns_query("example.com")),
             "dhcp": b"\x07" + seg(dhcp_request("laptop1")),
+            "gquic": b"\x01" + seg(gquic_chlo("www.example.com")),
         },
         "fuzz_url_lookup": {"name": b"www.Example.COM.:443", "deep": b"a.b.c.example.org"},
         "fuzz_url_db": {"empty": b"GURLCAT1" + struct.pack("<IIQ", 1, 0, 0) + b"gambling".ljust(32, b"\0") + bytes(63 * 32)},

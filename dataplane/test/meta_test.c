@@ -490,6 +490,58 @@ test_dhcp (void)
   CHECK (gm_dhcp (m, 239, &d) != 0);
 }
 
+/* Google QUIC Q043: public header, then a CHLO with SNI and ALPN tags (DPI-11). */
+static void
+test_gquic (void)
+{
+  uint8_t b[200];
+  size_t n = 0;
+  b[n++] = 0x0d; /* public flags: version, 8-byte connection id, 1-byte packet number */
+  memcpy (b + n, "\x11\x22\x33\x44\x55\x66\x77\x88", 8), n += 8;
+  memcpy (b + n, "Q043", 4), n += 4;
+  b[n++] = 1;		  /* packet number */
+  memset (b + n, 0xaa, 12), n += 12; /* message authentication hash */
+  b[n++] = 0xa0, b[n++] = 0x01, b[n++] = 0x00, b[n++] = 0x40; /* stream frame, stream 1 */
+  memcpy (b + n, "CHLO", 4), n += 4;
+  b[n++] = 3, b[n++] = 0, b[n++] = 0, b[n++] = 0; /* 3 tags, padding */
+  static const struct
+  {
+    const char tag[5];
+    uint32_t end;
+  } tags[] = { { "PAD", 4 }, { "SNI", 4 + 15 }, { "ALPN", 4 + 15 + 4 } };
+  for (int i = 0; i < 3; i++)
+    {
+      memcpy (b + n, tags[i].tag, 4), n += 4;
+      uint32_t e = tags[i].end;
+      b[n++] = (uint8_t) e, b[n++] = (uint8_t) (e >> 8), b[n++] = (uint8_t) (e >> 16), b[n++] = (uint8_t) (e >> 24);
+    }
+  memcpy (b + n, "----www.EXAMPLE.comh3-Q", 23), n += 23;
+  gm_hello_t h;
+  CHECK (gm_gquic_chlo (b, n, &h) == GM_OK);
+  CHECK (h.kind == 'q');
+  CHECK_STR (h.host, "www.example.com");
+  CHECK_STR (h.alpn, "h3-Q");
+  CHECK_STR (h.ja4, "");
+  /* Cut inside the values: the table no longer fits. */
+  CHECK (gm_gquic_chlo (b, n - 5, &h) == GM_NOT);
+  /* An end offset that goes backwards. */
+  uint8_t c[200];
+  memcpy (c, b, n);
+  c[n - 23 - 8 + 4] = 1;
+  CHECK (gm_gquic_chlo (c, n, &h) == GM_NOT);
+  /* Q050 encrypts its hello: not read. */
+  memcpy (c, b, n);
+  memcpy (c + 9, "Q050", 4);
+  CHECK (gm_gquic_chlo (c, n, &h) == GM_NOT);
+  /* Through the flow driver, UDP 443. */
+  gm_flow_t fl = { 0 };
+  CHECK (gm_feed (&fl, 0, 17, 50000, 443, 0, b, n, &h) == GM_FLOW_DONE);
+  CHECK_STR (h.host, "www.example.com");
+  gm_flow_free (&fl);
+  CHECK (gm_quic_version_decrypted (1) && gm_quic_version_decrypted (0x6b3343cfu));
+  CHECK (gm_quic_version_decrypted (0xfaceb001u) && !gm_quic_version_decrypted (0x51303530u));
+}
+
 int
 main (void)
 {
@@ -499,6 +551,7 @@ main (void)
   test_quic ();
   test_dns ();
   test_dhcp ();
+  test_gquic ();
   if (failures)
     {
       fprintf (stderr, "meta_test: %d failures\n", failures);
