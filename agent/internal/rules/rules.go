@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -23,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -696,7 +698,6 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 	if sc, derr := m.dial(ctx); derr == nil {
 		// A running Suricata loads and checks the ruleset itself (no second process).
 		err = m.installLive(ctx, sc, final, text, prune)
-		_ = sc.Close()
 	} else {
 		err = m.installChecked(ctx, final, text, prune)
 	}
@@ -812,25 +813,84 @@ func (m *Manager) dial(ctx context.Context) (*scConn, error) {
 	return dialSC(dctx, m.opts.CommandSocket)
 }
 
+// engineRestartWait is how long a reload waits for Suricata to come back after it stopped
+// mid-reload (a restart): ET Open takes about a minute to load on the lab's 4 GB VM.
+var engineRestartWait = 3 * time.Minute
+
+// engineGone tells whether a command failed because Suricata closed its command socket (it
+// stopped), not because it refused the command.
+func engineGone(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
+}
+
+// redial waits for Suricata's command socket to answer again, up to engineRestartWait.
+func (m *Manager) redial(ctx context.Context) (*scConn, error) {
+	deadline := time.Now().Add(engineRestartWait)
+	for {
+		sc, err := m.dial(ctx)
+		if err == nil {
+			return sc, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(engineRestartWait / 60):
+		}
+	}
+}
+
 // installLive writes the ruleset and has the running Suricata reload it. Rules it fails to load
-// are pruned and the reload repeated; a failed reload restores the previous file.
+// are pruned and the reload repeated; a failed reload restores the previous file. It closes sc.
+//
+// Suricata can stop during the reload: the agent restarts it when the IDS capture TAPs are
+// recreated, as after an upgrade (lab, QA-04, 2026-12-25: the reload read EOF and the previous
+// ruleset was restored, so the new feed's rules were not installed). The new Suricata reads the
+// file on disk as it starts, so the new file stays: the reload waits for it to answer and asks
+// again, which also reports the rules it could not load.
 func (m *Manager) installLive(ctx context.Context, sc *scConn, final string, text func() []byte, prune func([]int) bool) error {
+	defer func() {
+		if sc != nil {
+			_ = sc.Close()
+		}
+	}()
+	reload := func() error {
+		for attempt := 0; ; attempt++ {
+			rctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			err := reloadRules(rctx, sc)
+			cancel()
+			if err == nil || !engineGone(err) || attempt == 2 {
+				return err
+			}
+			m.log.Info("Suricata stopped during the ruleset reload; waiting for it to restart", "err", err)
+			_ = sc.Close()
+			nsc, derr := m.redial(ctx)
+			if derr != nil {
+				sc = nil
+				return fmt.Errorf("%w; Suricata did not come back: %w", err, derr)
+			}
+			sc = nsc
+		}
+	}
 	prev, prevErr := os.ReadFile(final)
 	restore := func() {
 		if prevErr == nil {
 			_ = writeAtomic(final, prev, 0o644)
-			rctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-			_ = reloadRules(rctx, sc)
-			cancel()
+			if sc != nil {
+				rctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+				_ = reloadRules(rctx, sc)
+				cancel()
+			}
 		}
 	}
 	for round := 0; ; round++ {
 		if err := writeAtomic(final, text(), 0o644); err != nil {
 			return err
 		}
-		rctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-		err := reloadRules(rctx, sc)
-		cancel()
+		err := reload()
 		if err != nil {
 			restore()
 			return fmt.Errorf("ruleset reload failed, previous ruleset restored: %w", err)

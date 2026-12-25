@@ -252,12 +252,17 @@ func TestUnparsableRulesSkipped(t *testing.T) {
 // reports rules containing "newkeyword" as failed, with their line.
 func fakeSuricata(t *testing.T, rulesFile string) (string, *int) {
 	t.Helper()
-	return fakeSuricataBusy(t, rulesFile, 0)
+	return fakeSuricataFlaky(t, rulesFile, 0, 0)
 }
 
-// fakeSuricataBusy is fakeSuricata refusing the first busy reloads as Suricata does while it
-// reloads already.
 func fakeSuricataBusy(t *testing.T, rulesFile string, busy int) (string, *int) {
+	return fakeSuricataFlaky(t, rulesFile, busy, 0)
+}
+
+// fakeSuricataFlaky is fakeSuricata refusing the first busy reloads as Suricata does while it
+// reloads already, and closing the connection on the next drop ones as a Suricata stopping
+// mid-reload does.
+func fakeSuricataFlaky(t *testing.T, rulesFile string, busy, drop int) (string, *int) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "sc") // short: unix socket path limit
 	if err != nil {
@@ -272,6 +277,7 @@ func fakeSuricataBusy(t *testing.T, rulesFile string, busy int) (string, *int) {
 	t.Cleanup(func() { _ = ln.Close() })
 	reloads := 0
 	var failed []failedRule
+	var mu sync.Mutex // the counters, shared by the connections
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -288,6 +294,7 @@ func fakeSuricataBusy(t *testing.T, rulesFile string, busy int) (string, *int) {
 					}
 					var msg map[string]any
 					_ = json.Unmarshal(line, &msg)
+					mu.Lock()
 					reply := map[string]any{"return": "OK", "message": "done"}
 					switch msg["command"] {
 					case "ruleset-reload-rules":
@@ -295,6 +302,11 @@ func fakeSuricataBusy(t *testing.T, rulesFile string, busy int) (string, *int) {
 							busy--
 							reply = map[string]any{"return": "NOK", "message": "Reload already in progress"}
 							break
+						}
+						if drop > 0 {
+							drop--
+							mu.Unlock()
+							return
 						}
 						reloads++
 						failed = nil
@@ -308,6 +320,7 @@ func fakeSuricataBusy(t *testing.T, rulesFile string, busy int) (string, *int) {
 						reply["message"] = failed
 					}
 					out, _ := json.Marshal(reply)
+					mu.Unlock()
 					_, _ = c.Write(append(out, '\n'))
 				}
 			}()
@@ -355,6 +368,40 @@ func TestLiveReloadWaitsWhileSuricataReloads(t *testing.T) {
 	st := m.Status()[0]
 	if st.Error != "" || st.Rules == 0 || *reloads != 1 {
 		t.Fatalf("reloads %d, status %+v", *reloads, st)
+	}
+}
+
+// Suricata stopping during the reload (the agent restarts it when it recreates the IDS capture
+// TAPs, as after an upgrade) keeps the new ruleset: the new Suricata reads it as it starts, and
+// the reload is asked again once it answers. Before this the EOF restored the previous ruleset
+// (lab, QA-04, 2026-12-25).
+func TestLiveReloadSurvivesSuricataRestart(t *testing.T) {
+	m, _, url, _ := setup(t)
+	defer func(d time.Duration) { engineRestartWait = d }(engineRestartWait)
+	engineRestartWait = time.Second
+	sock, reloads := fakeSuricataFlaky(t, filepath.Join(m.opts.RulesDir, FileName), 0, 1)
+	m.opts.CommandSocket = sock
+	ctx := context.Background()
+	_ = m.Apply(ctx, cfgWith(url, appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	m.Refresh(ctx)
+	st := m.Status()[0]
+	if st.Error != "" || st.Rules == 0 || *reloads != 1 || !strings.Contains(installed(t, m), "ET MALWARE") {
+		t.Fatalf("reloads %d, status %+v", *reloads, st)
+	}
+}
+
+// A Suricata that does not come back leaves the previous ruleset and says so.
+func TestLiveReloadSuricataGone(t *testing.T) {
+	m, _, url, _ := setup(t)
+	defer func(d time.Duration) { engineRestartWait = d }(engineRestartWait)
+	engineRestartWait = 300 * time.Millisecond
+	sock, _ := fakeSuricataFlaky(t, filepath.Join(m.opts.RulesDir, FileName), 0, 100)
+	m.opts.CommandSocket = sock
+	ctx := context.Background()
+	_ = m.Apply(ctx, cfgWith(url, appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+	m.Refresh(ctx)
+	if e := m.Status()[0].Error; !strings.Contains(e, "previous ruleset restored") {
+		t.Fatalf("error %q", e)
 	}
 }
 
