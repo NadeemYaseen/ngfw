@@ -23,6 +23,19 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: gfw v2 session sync between HA nodes (AGT-11, in progress)
+
+- ADR-0141. Running connections survive a failover: the active node exports allowed TCP/UDP
+  connections to the standby over the sealed sync link; VPP imports them (`gfw_v2_import`, CLI
+  `gfw v2 import`), takes them over on traffic and judges them again.
+- Found and avoided a VPP 26.10 crash with unbound SFDP sessions; new `gfw-synced` service in
+  place of SFDP's TCP check for mid-stream connections; a late import takes over an
+  out-of-state denial.
+- Tests: hasync unit test, `TestLiveGfwV2Import` (3 runs), the v2/firewall/NAT live tests,
+  conformance (shadow and enforce), lint and web all pass.
+- Next: lab failover with a real pair; merge the FW-11 and CEN-09 agents' branches (both
+  finished, not merged yet); NAT session sync needs a VPP patch.
+
 ## 2026-12-25: Multi-tenancy stage 1, data model (CEN-09, in progress)
 
 - Migration 025: `tenants` and the default tenant; every existing row belongs to it, existing

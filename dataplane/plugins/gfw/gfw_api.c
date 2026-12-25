@@ -161,6 +161,36 @@ vl_api_gfw_v2_get_t_handler (vl_api_gfw_v2_get_t *mp)
 }
 
 static void
+vl_api_gfw_v2_import_t_handler (vl_api_gfw_v2_import_t *mp)
+{
+  vl_api_gfw_v2_import_reply_t *rmp;
+  vlib_main_t *vm = vlib_get_main ();
+  int rv = 0;
+  u32 n = ntohl (mp->count), done[3] = { 0 };
+  if (!gfw_v2_sfdp_available ())
+    rv = VNET_API_ERROR_FEATURE_DISABLED;
+  else
+    for (u32 i = 0; i < n; i++)
+      {
+	vl_api_gfw_v2_import_entry_t *e = &mp->entries[i];
+	ip46_address_t src, dst;
+	ip46_type_t t1 = ip_address_decode (&e->src, &src), t2 = ip_address_decode (&e->dst, &dst);
+	if (t1 != t2)
+	  {
+	    done[2]++;
+	    continue;
+	  }
+	int r = gfw_v2_import (vm, e->zone, t1 == IP46_TYPE_IP6, e->proto, &src, &dst, ntohs (e->sport), ntohs (e->dport));
+	done[r < 0 ? 2 : r]++;
+      }
+  REPLY_MACRO2 (VL_API_GFW_V2_IMPORT_REPLY, ({
+		  rmp->imported = htonl (done[0]);
+		  rmp->refreshed = htonl (done[1]);
+		  rmp->refused = htonl (done[2]);
+		}));
+}
+
+static void
 vl_api_gfw_v2_interface_set_t_handler (vl_api_gfw_v2_interface_set_t *mp)
 {
   vl_api_gfw_v2_interface_set_reply_t *rmp;

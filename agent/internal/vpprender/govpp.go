@@ -3131,6 +3131,10 @@ type GfwV2Stats struct {
 	// Enforcing (ADR-0139): TCP connections refused for not starting with a SYN, and packets
 	// without a session judged one by one, and of those denied.
 	DenyState, SPJudged, SPDenied uint64
+	// Session sync (AGT-11): imported, imported again, refused, imported over a session this
+	// node had denied as out of state (the export came after the connection's packets), and
+	// taken over by traffic.
+	Imported, ImportRefreshed, ImportFailed, ImportTookOver, Adopted uint64
 }
 
 // GfwV2Denied is a connection gfw v2 denied, or in shadow mode would have denied.
@@ -3185,6 +3189,34 @@ func (g *GoVPP) GfwV2Sessions(ctx context.Context, max int) ([]GfwV2Session, err
 	return out, nil
 }
 
+// GfwV2Import is a connection to import into gfw v2 (AGT-11): its opener's zone index.
+type GfwV2Import struct {
+	Zone     uint8
+	Proto    uint8
+	Src, Dst netip.Addr
+	SrcPort  uint16
+	DstPort  uint16
+}
+
+// GfwV2Import imports connections the HA peer exported, in batches; it returns how many were
+// new, already there (refreshed), and refused.
+func (g *GoVPP) GfwV2Import(ctx context.Context, in []GfwV2Import) (imported, refreshed, refused int, err error) {
+	c := gfw.NewServiceClient(g.conn)
+	for start := 0; start < len(in); start += 1000 {
+		batch := in[start:min(start+1000, len(in))]
+		req := &gfw.GfwV2Import{Count: uint32(len(batch)), Entries: make([]gfw.GfwV2ImportEntry, len(batch))}
+		for k, x := range batch {
+			req.Entries[k] = gfw.GfwV2ImportEntry{Zone: x.Zone, Proto: x.Proto, Src: toAddress(x.Src), Dst: toAddress(x.Dst), Sport: x.SrcPort, Dport: x.DstPort}
+		}
+		r, err := c.GfwV2Import(ctx, req)
+		if err != nil {
+			return imported, refreshed, refused, fmt.Errorf("gfw_v2_import: %w", err)
+		}
+		imported, refreshed, refused = imported+int(r.Imported), refreshed+int(r.Refreshed), refused+int(r.Refused)
+	}
+	return imported, refreshed, refused, nil
+}
+
 // GfwV2Stats reads gfw v2's counters; Available is false without v2.
 func (g *GoVPP) GfwV2Stats(ctx context.Context) (GfwV2Stats, error) {
 	r, err := gfw.NewServiceClient(g.conn).GfwV2Get(ctx, &gfw.GfwV2Get{})
@@ -3198,7 +3230,8 @@ func (g *GoVPP) GfwV2Stats(ctx context.Context) (GfwV2Stats, error) {
 		DenyDefault: r.DenyDefault, ToSelf: r.ToSelf, NoDstZone: r.NoDstZone, Rejudged: r.Rejudged,
 		UnjudgedICMPError: r.UnjudgedICMPError, UnjudgedFragment: r.UnjudgedFragment, UnjudgedOther: r.UnjudgedOther, UnjudgedOverflow: r.UnjudgedOverflow,
 		ALGExpected: r.AlgExpected, ALGAllowed: r.AlgAllowed, ALGRefused: r.AlgRefused,
-		DenyState: r.DenyState, SPJudged: r.SpJudged, SPDenied: r.SpDenied}, nil
+		DenyState: r.DenyState, SPJudged: r.SpJudged, SPDenied: r.SpDenied,
+		Imported: r.Imported, ImportRefreshed: r.ImportRefreshed, ImportFailed: r.ImportFailed, ImportTookOver: r.ImportTookOver, Adopted: r.Adopted}, nil
 }
 
 // GfwV2Denied lists the latest denied (or would-be denied) connections, oldest first per

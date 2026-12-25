@@ -99,6 +99,7 @@ function StatusCard({ status, error }: { status?: HAStatus; error: unknown }) {
     )
   }
   const sync = status.sync
+  const sessions = status.sessions
   return (
     <Card title={t('ha.status')} subtitle={t('ha.statusSubtitle')}>
       <p>
@@ -144,6 +145,27 @@ function StatusCard({ status, error }: { status?: HAStatus; error: unknown }) {
                 <>
                   <dt>{t('ha.syncProblem')}</dt>
                   <dd>{sync.error}</dd>
+                </>
+              )}
+            </dl>
+          )}
+          {sessions && (
+            <dl className="gc-kv">
+              <dt>{t('ha.sessions')}</dt>
+              <dd>
+                {sessions.error ? <Badge tone="danger">{t('ha.syncError')}</Badge> : null}{' '}
+                {status.state === 'active'
+                  ? t('ha.sessionsActive', { n: sessions.known, at: when(sessions.last_full) })
+                  : t('ha.sessionsStandby', {
+                      n: sessions.imported,
+                      r: sessions.refused,
+                      at: when(sessions.last_received),
+                    })}
+              </dd>
+              {sessions.error && (
+                <>
+                  <dt>{t('ha.syncProblem')}</dt>
+                  <dd>{sessions.error}</dd>
                 </>
               )}
             </dl>

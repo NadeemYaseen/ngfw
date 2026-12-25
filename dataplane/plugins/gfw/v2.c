@@ -11,7 +11,6 @@
 #include <vnet/dpo/load_balance.h>
 #include <vnet/adj/adj.h>
 #include <vnet/dpo/receive_dpo.h>
-#include <vnet/tcp/tcp_packet.h>
 #include <vnet/sfdp/sfdp.h>
 #include <vnet/sfdp/service.h>
 #include <vnet/sfdp/sfdp_funcs.h>
@@ -20,6 +19,8 @@
 #include <vppinfra/random.h>
 #include <vppinfra/xxhash.h>
 #include <vnet/tcp/tcp_packet.h>
+#include <vnet/udp/udp_packet.h>
+#include <vnet/sfdp/lookup/lookup_inlines.h>
 
 #include <gfw/gfw.h>
 #include <gfw/v2.h>
@@ -31,6 +32,7 @@ SFDP_SERVICE_DECLARE (gfw_policy)
 SFDP_SERVICE_DECLARE (gfw_continue_ip4)
 SFDP_SERVICE_DECLARE (gfw_continue_ip6)
 SFDP_SERVICE_DECLARE (gfw_alg)
+SFDP_SERVICE_DECLARE (gfw_synced)
 
 u8 *
 format_gfw_v2_verdict (u8 *s, va_list *args)
@@ -601,12 +603,20 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
 
   /* Judged before (a policy change): its protection outcome stands. */
   u8 again = r->session_id == s->session_id && r->verdict != GFW_V2_VERDICT_NONE;
-  u8 protect = again ? r->protect : 0, counted = again ? r->counted : 0;
+  /* A session the HA peer exported, taken over by its first packet here after a failover: the
+   * connection is running, judged as after a policy change (AGT-11). */
+  if (r->imported && r->session_id == s->session_id)
+    {
+      pt->c.adopted++;
+      again = 1;
+    }
+  u8 protect = again ? r->protect : 0, counted = again ? r->counted : 0, synced = again ? r->synced : 0;
   u8 was_alg = again && r->verdict == GFW_V2_VERDICT_ALLOW_ALG;
   clib_memset (r, 0, sizeof (*r));
   r->session_id = s->session_id;
   r->protect = protect;
   r->counted = counted;
+  r->synced = synced;
   r->acl_index = r->rule_index = ~0;
   r->src_zone = src;
   r->dst_zone = dst;
@@ -1139,7 +1149,69 @@ SFDP_SERVICE_DEFINE (gfw_alg) = {
   .node_name = "gfw-alg",
   .runs_before = SFDP_SERVICES ("gfw-continue-ip4", "gfw-continue-ip6", "ip4-lookup", "ip6-lookup",
 				"sfdp-nat-output", "sfdp-nat-early-rewrite"),
-  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-policy"),
+  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-synced", "gfw-policy"),
+  .is_terminal = 0,
+};
+
+/* gfw-synced (AGT-11): the timer of a TCP connection taken over mid-stream, in place of SFDP's
+ * TCP check: the established timeout while it runs; after a FIN or RST, the embryonic one, so
+ * the last segments pass and the session ends soon after. */
+static_always_inline uword
+gfw_v2_synced_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  sfdp_main_t *sfdp = &sfdp_main;
+  sfdp_timer_per_thread_data_t *tptd = sfdp_timer_get_per_thread_data (vm->thread_index);
+  vlib_buffer_t *bufs[VLIB_FRAME_SIZE], **b = bufs;
+  u16 nexts[VLIB_FRAME_SIZE], *next = nexts;
+  u32 *from = vlib_frame_vector_args (frame), n_left = frame->n_vectors;
+  vlib_get_buffers (vm, from, bufs, n_left);
+  while (n_left)
+    {
+      sfdp_session_t *s = sfdp_session_at_index (sfdp_session_from_flow_index (b[0]->flow_id));
+      sfdp_tenant_t *t = sfdp_tenant_at_index (sfdp, s->tenant_idx);
+      u8 *l3 = vlib_buffer_get_current (b[0]);
+      tcp_header_t *tcp = 0;
+      if (s->type == SFDP_SESSION_TYPE_IP4 && b[0]->current_length >= sizeof (ip4_header_t) + sizeof (tcp_header_t))
+	{
+	  ip4_header_t *ip = (ip4_header_t *) l3;
+	  u16 hl = ip4_header_bytes (ip);
+	  if (ip->protocol == IP_PROTOCOL_TCP && b[0]->current_length >= hl + sizeof (tcp_header_t))
+	    tcp = (tcp_header_t *) (l3 + hl);
+	}
+      else if (s->type == SFDP_SESSION_TYPE_IP6 && b[0]->current_length >= sizeof (ip6_header_t) + sizeof (tcp_header_t))
+	{
+	  ip6_header_t *ip = (ip6_header_t *) l3;
+	  if (ip->protocol == IP_PROTOCOL_TCP) /* no extension headers: sp nodes judge those */
+	    tcp = (tcp_header_t *) (ip + 1);
+	}
+      u8 ending = tcp && (tcp->flags & (TCP_FLAG_FIN | TCP_FLAG_RST));
+      sfdp_session_timer_update_maybe_past (&tptd->wheel, SFDP_SESSION_TIMER (s), tptd->current_time,
+					    t->timeouts[ending ? SFDP_TIMEOUT_INDEX (EMBRYONIC) :
+								 SFDP_TIMEOUT_INDEX (TCP_ESTABLISHED)]);
+      sfdp_next (b[0], next);
+      b++, next++, n_left--;
+    }
+  vlib_buffer_enqueue_to_next (vm, node, from, nexts, frame->n_vectors);
+  return frame->n_vectors;
+}
+
+VLIB_NODE_FN (gfw_v2_synced_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gfw_v2_synced_inline (vm, node, frame);
+}
+
+VLIB_REGISTER_NODE (gfw_v2_synced_node) = {
+  .name = "gfw-synced",
+  .vector_size = sizeof (u32),
+  .type = VLIB_NODE_TYPE_INTERNAL,
+};
+
+SFDP_SERVICE_DEFINE (gfw_synced) = {
+  .node_name = "gfw-synced",
+  .runs_before = SFDP_SERVICES ("gfw-policy", "gfw-alg", "gfw-continue-ip4", "gfw-continue-ip6", "ip4-lookup",
+				"ip6-lookup", "sfdp-nat-output", "sfdp-nat-early-rewrite"),
+  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check"),
   .is_terminal = 0,
 };
 
@@ -1147,21 +1219,21 @@ SFDP_SERVICE_DEFINE (gfw_policy) = {
   .node_name = "gfw-policy",
   .runs_before = SFDP_SERVICES ("gfw-continue-ip4", "gfw-continue-ip6", "ip4-lookup", "ip6-lookup",
 				"sfdp-nat-output", "sfdp-nat-early-rewrite"),
-  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check"),
+  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-synced"),
   .is_terminal = 0,
 };
 
 SFDP_SERVICE_DEFINE (gfw_continue_ip4) = {
   .node_name = "gfw-continue-ip4",
   .runs_before = SFDP_SERVICES (0),
-  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-policy", "gfw-alg"),
+  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-synced", "gfw-policy", "gfw-alg"),
   .is_terminal = 1,
 };
 
 SFDP_SERVICE_DEFINE (gfw_continue_ip6) = {
   .node_name = "gfw-continue-ip6",
   .runs_before = SFDP_SERVICES (0),
-  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-policy", "gfw-alg"),
+  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-synced", "gfw-policy", "gfw-alg"),
   .is_terminal = 1,
 };
 
@@ -1201,6 +1273,7 @@ gfw_v2_sfdp_ready (gfw_v2_main_t *vm2)
 	return clib_error_return (0, "SFDP service %s missing: is sfdp_services_plugin.so loaded?", chain[k]);
       base |= 1ULL << p[0];
     }
+  vm2->sfdp_tcp_mask = base; /* both follow a TCP connection from its SYN */
   base |= SFDP_SERVICE_MASK (gfw_policy);
   vm2->chain[0] = base | SFDP_SERVICE_MASK (gfw_continue_ip4);
   vm2->chain[1] = base | SFDP_SERVICE_MASK (gfw_continue_ip6);
@@ -1472,6 +1545,19 @@ gfw_v2_pair_set (u8 src, u8 dst, u32 acl_index, u8 default_allow, u8 is_add)
   return 0;
 }
 
+/* A TCP connection taken over mid-stream (AGT-11): SFDP's lifecycle and TCP check, which follow
+ * a connection from its SYN (the check removes one whose first packet is no SYN; the lifecycle
+ * adds the check on a TCP session's first packet), give way to gfw-synced, which keeps the
+ * session's timer. UDP keeps SFDP's lifecycle: it has no SYN to miss. */
+static_always_inline void
+gfw_v2_synced_chain (gfw_v2_main_t *vm2, sfdp_session_t *s)
+{
+  if (s->proto != IP_PROTOCOL_TCP)
+    return;
+  for (u8 d = 0; d < SFDP_FLOW_F_B_N; d++)
+    s->bitmaps[d] = (s->bitmaps[d] & ~vm2->sfdp_tcp_mask) | SFDP_SERVICE_MASK (gfw_synced);
+}
+
 /* Put gfw-policy back on every live session of a tenant that uses it, with the tenant's full
  * chains (a session dropped by a deny may be allowed now): each is judged again on its next
  * packet. Under the barrier. */
@@ -1492,11 +1578,181 @@ gfw_v2_rematch_now (void)
 	continue;
       s->bitmaps[SFDP_FLOW_FORWARD] = t->bitmaps[SFDP_FLOW_FORWARD];
       s->bitmaps[SFDP_FLOW_REVERSE] = t->bitmaps[SFDP_FLOW_REVERSE];
+      /* What gfw added to or took from a session's chain stays: an FTP control connection
+       * keeps its ALG, an imported one goes on without SFDP's TCP check (AGT-11). */
+      u32 si = s - sfdp->sessions;
+      gfw_v2_session_t *r = si < vec_len (gfw_v2_main.sessions) ? &gfw_v2_main.sessions[si] : 0;
+      if (r && r->session_id == s->session_id)
+	{
+	  if (r->alg == GFW_V2_ALG_FTP)
+	    for (u8 d = 0; d < SFDP_FLOW_F_B_N; d++)
+	      s->bitmaps[d] |= SFDP_SERVICE_MASK (gfw_alg);
+	  if (r->synced)
+	    gfw_v2_synced_chain (&gfw_v2_main, s);
+	}
       n++;
     }
   if (gfw_v2_main.per_thread)
     gfw_v2_main.per_thread[0].c.rejudged += n;
 }
+
+/* Import a session the HA peer exported (AGT-11): created in SFDP and owned by a worker (picked
+ * by the connection's hash; traffic arriving at another worker is handed to it), with SFDP's
+ * TCP check left out (the connection is running) and gfw's judgement pending: the first packet
+ * after a failover is judged as after a policy change. An imported session no traffic takes
+ * ends after its tenant's established timeout unless the peer exports it again.
+ * The session's timer runs on the owner's wheel with the established timeout.
+ * SFDP's sessions bound to no worker are not used: VPP 26.10's binding of them reads its
+ * compare-and-swap's success as a failure and hands the packet to thread ~0 (crash, found by
+ * TestLiveGfwV2Import). Main thread, workers stopped (API barrier). Returns 0 imported,
+ * 1 refreshed, -1 refused. */
+int
+gfw_v2_import (vlib_main_t *vm, u8 zone, u8 is_ip6, u8 proto, const ip46_address_t *src, const ip46_address_t *dst,
+	       u16 sport, u16 dport)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  sfdp_main_t *sfdp = &sfdp_main;
+  if (!vec_len (vm2->per_thread))
+    return -1;
+  gfw_v2_per_thread_t *pt = vec_elt_at_index (vm2->per_thread, 0);
+  if (zone >= GFW_V2_ZONE_SELF || !vm2->tenants[zone][is_ip6].created ||
+      (proto != IP_PROTOCOL_TCP && proto != IP_PROTOCOL_UDP))
+    goto refused;
+  clib_bihash_kv_8_8_t tkv = { .key = gfw_v2_tenant_id (zone, is_ip6) };
+  if (clib_bihash_search_inline_8_8 (&sfdp->tenant_idx_by_id, &tkv))
+    goto refused;
+  u32 ti = tkv.value;
+  sfdp_tenant_t *tenant = sfdp_tenant_at_index (sfdp, ti);
+
+  /* A packet of the connection, as its opener sent it, for SFDP's key. */
+  u32 bi;
+  if (vlib_buffer_alloc (vm, &bi, 1) != 1)
+    goto refused;
+  vlib_buffer_t *b = vlib_get_buffer (vm, bi);
+  u8 *p = vlib_buffer_get_current (b);
+  u16 l3 = is_ip6 ? sizeof (ip6_header_t) : sizeof (ip4_header_t);
+  u16 len = l3 + sizeof (tcp_header_t);
+  clib_memset (p, 0, len);
+  if (is_ip6)
+    {
+      ip6_header_t *ip = (ip6_header_t *) p;
+      ip->ip_version_traffic_class_and_flow_label = clib_host_to_net_u32 (0x60000000);
+      ip->payload_length = clib_host_to_net_u16 (sizeof (tcp_header_t));
+      ip->protocol = proto;
+      ip->hop_limit = 64;
+      ip->src_address = src->ip6;
+      ip->dst_address = dst->ip6;
+    }
+  else
+    {
+      ip4_header_t *ip = (ip4_header_t *) p;
+      ip->ip_version_and_header_length = 0x45;
+      ip->length = clib_host_to_net_u16 (len);
+      ip->ttl = 64;
+      ip->protocol = proto;
+      ip->src_address = src->ip4;
+      ip->dst_address = dst->ip4;
+    }
+  udp_header_t *l4 = (udp_header_t *) (p + l3); /* TCP's ports are at the same place */
+  l4->src_port = clib_host_to_net_u16 (sport);
+  l4->dst_port = clib_host_to_net_u16 (dport);
+  b->current_length = len;
+  vnet_buffer (b)->sw_if_index[VLIB_RX] = 0;
+
+  u32 n_workers = vlib_num_workers ();
+  u32 thread = n_workers ? 1 + (u32) (clib_xxhash (src->as_u64[1] ^ dst->as_u64[1] ^ ((u64) sport << 16 | dport)) % n_workers) : 0;
+  u32 si = ~0;
+  int err = sfdp_create_session (vm, b, tenant->context_id, thread, ti, &si, is_ip6);
+  /* On a collision SFDP does not return the index: find the session by its key. */
+  u64 lv = 0, h = 0;
+  i16 off = 0;
+  int found;
+  if (is_ip6)
+    {
+      sfdp_session_ip6_key_t k6 = {};
+      sfdp_calc_key_v6 (b, tenant->context_id, &k6, &lv, &h, &off, 0);
+      clib_bihash_kv_48_8_t kv;
+      clib_memcpy_fast (&kv.key, &k6, sizeof (kv.key));
+      found = !clib_bihash_search_inline_48_8 (&sfdp->table6, &kv);
+      lv = kv.value;
+    }
+  else
+    {
+      sfdp_session_ip4_key_t k4 = {};
+      sfdp_calc_key_v4 (b, tenant->context_id, &k4, &lv, &h, &off, 0);
+      clib_bihash_kv_24_8_t kv;
+      clib_memcpy_fast (&kv.key, &k4, sizeof (kv.key));
+      found = !clib_bihash_search_inline_24_8 (&sfdp->table4, &kv);
+      lv = kv.value;
+    }
+  vlib_buffer_free (vm, &bi, 1);
+  if (err == 1 || !found)
+    goto refused;
+  si = sfdp_session_index_from_lookup (lv);
+  sfdp_session_t *s = sfdp_session_at_index (si);
+  f64 now = vlib_time_now (vm);
+  u32 timeout = tenant->timeouts[proto == IP_PROTOCOL_TCP ? SFDP_TIMEOUT_INDEX (TCP_ESTABLISHED) :
+							    SFDP_TIMEOUT_INDEX (ESTABLISHED)];
+  gfw_v2_session_t *r = si < vec_len (vm2->sessions) ? &vm2->sessions[si] : 0;
+  u8 mine_r = r && r->session_id == s->session_id;
+  if (err == 2 && !(mine_r && r->verdict == GFW_V2_VERDICT_DENY_STATE && !r->imported))
+    {
+      /* Already here: an earlier import not taken yet by traffic gets its end moved; a session
+       * of this node's own stays as it is. */
+      if (mine_r && r->imported)
+	sfdp_session_timer_update_maybe_past (&sfdp_timer_get_per_thread_data (s->owning_thread_index)->wheel,
+					      SFDP_SESSION_TIMER (s), now, timeout);
+      pt->c.import_refreshed++;
+      return 1;
+    }
+  if (err == 2)
+    {
+      /* The connection's packets came before the peer's export (a failover within the sync
+       * interval): this node denied them as out of state. The import takes the session over:
+       * its chain back, without the TCP check, the timer from the embryonic timeout to the
+       * established one, and the judgement pending (r keeps its id; adopted on the next packet). */
+      s->state = SFDP_SESSION_STATE_ESTABLISHED;
+      sfdp_tenant_t *st = sfdp_tenant_at_index (sfdp, s->tenant_idx);
+      for (u8 d = 0; d < SFDP_FLOW_F_B_N; d++)
+	s->bitmaps[d] = st->bitmaps[d];
+      gfw_v2_synced_chain (vm2, s);
+      sfdp_session_timer_t *tm = SFDP_SESSION_TIMER (s);
+      sfdp_session_timer_update_maybe_past (&sfdp_timer_get_per_thread_data (s->owning_thread_index)->wheel, tm,
+					    now, timeout);
+      r->imported = r->synced = 1;
+      pt->c.imported++;
+      pt->c.import_took_over++;
+      return 0;
+    }
+  s->state = SFDP_SESSION_STATE_ESTABLISHED;
+  gfw_v2_synced_chain (vm2, s);
+  /* SFDP started its embryonic timer on this thread's wheel: it belongs on the owner's, with
+   * the established timeout; with no traffic SFDP ends the session then. */
+  sfdp_session_timer_t *timer = SFDP_SESSION_TIMER (s);
+  sfdp_timer_per_thread_data_t *mine = sfdp_timer_get_per_thread_data (vm->thread_index);
+  sfdp_timer_per_thread_data_t *owner = sfdp_timer_get_per_thread_data (thread);
+  if (owner != mine)
+    {
+      sfdp_session_timer_stop (&mine->wheel, timer);
+      sfdp_session_timer_start (&owner->wheel, timer, si, now, timeout);
+    }
+  else
+    sfdp_session_timer_update_maybe_past (&mine->wheel, timer, now, timeout);
+  vec_validate (vm2->sessions, si);
+  r = &vm2->sessions[si];
+  clib_memset (r, 0, sizeof (*r));
+  r->session_id = s->session_id;
+  r->imported = r->synced = 1;
+  r->src_zone = zone;
+  r->acl_index = r->rule_index = ~0;
+  pt->c.imported++;
+  return 0;
+
+refused:
+  pt->c.import_failed++;
+  return -1;
+}
+
 
 /* Configuration changes ask for a rematch; this process runs one walk for a burst of them (an
  * agent commit sets many pairs), 50 ms after the last. */
@@ -1649,6 +1905,42 @@ VLIB_CLI_COMMAND (gfw_v2_set_command, static) = {
   .short_help = "set gfw v2 mode <off|shadow|enforce> | interface <if> <zone <n>|none> | pair <src> <dst> [acl "
 		"<n>] [default <allow|deny>] [del]",
   .function = gfw_v2_set_fn,
+};
+
+/* What the HA sync API does, by hand (AGT-11): support and the conformance test, which removes
+ * a running connection's session and imports it in one CLI script, as a failover does. */
+static clib_error_t *
+gfw_v2_import_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
+{
+  u32 zone = ~0, sport = 0, dport = 0;
+  u8 proto = 0;
+  ip46_address_t src = {}, dst = {};
+  if (!unformat (input, "zone %u", &zone))
+    return clib_error_return (0, "zone expected");
+  if (unformat (input, "tcp"))
+    proto = IP_PROTOCOL_TCP;
+  else if (unformat (input, "udp"))
+    proto = IP_PROTOCOL_UDP;
+  else
+    return clib_error_return (0, "tcp or udp expected");
+  if (!unformat (input, "%U %u %U %u", unformat_ip46_address, &src, IP46_TYPE_ANY, &sport, unformat_ip46_address,
+		 &dst, IP46_TYPE_ANY, &dport) ||
+      sport > 65535 || dport > 65535)
+    return clib_error_return (0, "<src> <sport> <dst> <dport> expected");
+  u8 is_ip6 = !ip46_address_is_ip4 (&src);
+  if (is_ip6 == ip46_address_is_ip4 (&dst) || zone > 255)
+    return clib_error_return (0, "addresses of one family and a zone expected");
+  int r = gfw_v2_import (vm, (u8) zone, is_ip6, proto, &src, &dst, (u16) sport, (u16) dport);
+  if (r < 0)
+    return clib_error_return (0, "refused (no such zone, or the session table is full)");
+  vlib_cli_output (vm, r ? "refreshed" : "imported");
+  return 0;
+}
+
+VLIB_CLI_COMMAND (gfw_v2_import_command, static) = {
+  .path = "gfw v2 import",
+  .short_help = "gfw v2 import zone <n> <tcp|udp> <src> <sport> <dst> <dport>",
+  .function = gfw_v2_import_fn,
 };
 
 static clib_error_t *

@@ -21,6 +21,7 @@ type RPCService interface {
 	GfwV2FloodDump(ctx context.Context, in *GfwV2FloodDump) (RPCService_GfwV2FloodDumpClient, error)
 	GfwV2FloodSet(ctx context.Context, in *GfwV2FloodSet) (*GfwV2FloodSetReply, error)
 	GfwV2Get(ctx context.Context, in *GfwV2Get) (*GfwV2GetReply, error)
+	GfwV2Import(ctx context.Context, in *GfwV2Import) (*GfwV2ImportReply, error)
 	GfwV2InterfaceDump(ctx context.Context, in *GfwV2InterfaceDump) (RPCService_GfwV2InterfaceDumpClient, error)
 	GfwV2InterfaceSet(ctx context.Context, in *GfwV2InterfaceSet) (*GfwV2InterfaceSetReply, error)
 	GfwV2PairDump(ctx context.Context, in *GfwV2PairDump) (RPCService_GfwV2PairDumpClient, error)
@@ -204,6 +205,15 @@ func (c *serviceClient) GfwV2FloodSet(ctx context.Context, in *GfwV2FloodSet) (*
 
 func (c *serviceClient) GfwV2Get(ctx context.Context, in *GfwV2Get) (*GfwV2GetReply, error) {
 	out := new(GfwV2GetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GfwV2Import(ctx context.Context, in *GfwV2Import) (*GfwV2ImportReply, error) {
+	out := new(GfwV2ImportReply)
 	err := c.conn.Invoke(ctx, in, out)
 	if err != nil {
 		return nil, err

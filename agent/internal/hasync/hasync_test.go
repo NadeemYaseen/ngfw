@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -238,5 +240,110 @@ func TestPair(t *testing.T) {
 	s.Step(ctx, false)
 	if s.Status().Listening != "" {
 		t.Fatal("listening standalone")
+	}
+}
+
+type fakeTable struct {
+	mu       sync.Mutex
+	export   []Session
+	imported map[Session]int
+}
+
+func (f *fakeTable) Export(context.Context) ([]Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.export), nil
+}
+
+func (f *fakeTable) Import(_ context.Context, in []Session) (ImportResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var r ImportResult
+	for _, s := range in {
+		if s.Zone == "unknown" {
+			r.Refused++
+			continue
+		}
+		if f.imported[s] > 0 {
+			r.Refreshed++
+		} else {
+			r.Imported++
+		}
+		f.imported[s]++
+	}
+	return r, nil
+}
+
+// AGT-11: the active node sends new connections each step and all of them every SessionFull;
+// the standby imports; an active node refuses imports.
+func TestSessionSync(t *testing.T) {
+	addrs := map[string]string{}
+	var amu sync.Mutex
+	listen := func(addr string) (net.Listener, error) {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err == nil {
+			amu.Lock()
+			addrs[addr] = l.Addr().String()
+			amu.Unlock()
+		}
+		return l, err
+	}
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		amu.Lock()
+		real, ok := addrs[addr]
+		amu.Unlock()
+		if !ok {
+			return nil, errors.New("no route")
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, network, real)
+	}
+	key := "a-long-pair-key-1234"
+	now := time.Unix(1_800_000_000, 0)
+	clock := func() time.Time { return now }
+	prim := &fakeNode{doc: nodeDoc(appconfig.HAPrimary, "10.9.0.2", "10.9.0.3"), secrets: map[string]string{"secret://ha-pair": key}}
+	sec := &fakeNode{doc: nodeDoc(appconfig.HASecondary, "10.9.0.3", "10.9.0.2"), secrets: map[string]string{"secret://ha-pair": key}}
+	ta, tb := &fakeTable{imported: map[Session]int{}}, &fakeTable{imported: map[Session]int{}}
+	stA, stB := "active", "standby"
+	mk := func(f *fakeNode, id string, tab *fakeTable, st *string) *Node {
+		return New(Options{Running: f.running, Commit: f.commit, Secret: f.secret, SetSecret: f.setSecret, DeviceID: id,
+			Listen: listen, Dial: dial, StateFile: filepath.Join(t.TempDir(), "sync.json"), Now: clock,
+			Sessions: tab, HAState: func() string { return *st }, SessionFull: 30 * time.Second})
+	}
+	a, b := mk(prim, "dev-a", ta, &stA), mk(sec, "dev-b", tb, &stB)
+	ctx := context.Background()
+	b.Step(ctx, false)
+	a.Step(ctx, false)
+	s1 := Session{Zone: "lan", Proto: 6, Src: netip.MustParseAddr("10.0.1.5"), Dst: netip.MustParseAddr("10.0.2.7"), SPort: 40000, DPort: 443}
+	s2 := Session{Zone: "lan", Proto: 17, Src: netip.MustParseAddr("10.0.1.5"), Dst: netip.MustParseAddr("10.0.2.7"), SPort: 5000, DPort: 53}
+	ta.export = []Session{s1}
+	a.StepSessions(ctx)
+	if st := a.SessionStatus(); st.Error != "" || st.Sent != 1 || st.LastFull == nil {
+		t.Fatalf("first step %+v", st)
+	}
+	ta.export = []Session{s1, s2}
+	a.StepSessions(ctx) // only the new one
+	if st := a.SessionStatus(); st.Sent != 1 || st.Known != 2 {
+		t.Fatalf("delta %+v", st)
+	}
+	if tb.imported[s1] != 1 || tb.imported[s2] != 1 {
+		t.Fatalf("imported %v", tb.imported)
+	}
+	now = now.Add(31 * time.Second)
+	a.StepSessions(ctx) // all again
+	if st := a.SessionStatus(); st.Sent != 2 {
+		t.Fatalf("full %+v", st)
+	}
+	if st := b.SessionStatus(); st.Imported != 2 || st.Refreshed != 2 || st.Received != 4 {
+		t.Fatalf("standby %+v", st)
+	}
+	// A standby sends nothing; an active peer refuses.
+	stA, stB = "standby", "active"
+	b.StepSessions(ctx)
+	stA, stB = "active", "active"
+	now = now.Add(31 * time.Second)
+	a.StepSessions(ctx)
+	if st := a.SessionStatus(); !strings.Contains(st.Error, "this node is active") {
+		t.Fatalf("split: %+v", st)
 	}
 }

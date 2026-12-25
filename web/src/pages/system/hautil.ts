@@ -50,6 +50,18 @@ export interface HAStatus {
     last_applied_version?: number
     error?: string
   }
+  /** Connection (session) sync, gfw v2 (AGT-11). */
+  sessions?: {
+    known: number
+    sent: number
+    last_full?: string
+    received: number
+    imported: number
+    refreshed: number
+    refused: number
+    last_received?: string
+    error?: string
+  }
 }
 
 /** A group as edited: lists as text. */

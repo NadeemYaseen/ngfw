@@ -319,7 +319,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		return exitStartup
 	}
 	if dpLink != nil {
-		n, err := haSyncNode(cfg, log, store, dpLink.netns)
+		n, err := haSyncNode(cfg, log, store, dpLink)
 		if err != nil {
 			log.Error("HA configuration sync unavailable", "err", err)
 		} else {
@@ -1737,7 +1737,8 @@ var haSync atomic.Pointer[hasync.Node]
 
 // haSyncNode builds the configuration sync (ADR-0122 §4): it listens and dials in the
 // data-plane namespace, where the sync link is.
-func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, ns string) (*hasync.Node, error) {
+func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, dp *dataplaneLink) (*hasync.Node, error) {
+	ns := dp.netns
 	sec, err := openSecrets(cfg)
 	if err != nil {
 		return nil, err
@@ -1747,6 +1748,13 @@ func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store,
 		return nil, err
 	}
 	return hasync.New(hasync.Options{Logger: log, DeviceID: id, StateFile: filepath.Join(cfg.DataDir, "ha-sync.json"),
+		Sessions: v2Sessions{dp},
+		HAState: func() string {
+			if dp.ha == nil {
+				return ""
+			}
+			return dp.ha.Status().State
+		},
 		Running: func() (*appconfig.Config, uint64) {
 			doc, v := store.Running()
 			return doc, v.N
@@ -1781,6 +1789,55 @@ func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store,
 	}), nil
 }
 
+// v2Sessions is gfw v2's session table for the HA session sync (AGT-11, ADR-0141).
+type v2Sessions struct{ dp *dataplaneLink }
+
+// Export lists the established TCP and UDP connections gfw v2 allowed.
+func (s v2Sessions) Export(ctx context.Context) ([]hasync.Session, error) {
+	g := s.dp.current.Load()
+	if g == nil {
+		return nil, errors.New("data plane not connected")
+	}
+	ss, err := g.GfwV2Sessions(ctx, 1<<20)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]hasync.Session, 0, len(ss))
+	for _, x := range ss {
+		allowed := x.Verdict == 1 || x.Verdict == 2 || x.Verdict == vpprender.GfwV2VerdictALG
+		if x.State != 1 || !allowed || (x.Proto != 6 && x.Proto != 17) {
+			continue
+		}
+		z := s.dp.r.GfwV2ZoneName(x.SrcZone)
+		if z == "" {
+			continue
+		}
+		out = append(out, hasync.Session{Zone: z, Proto: x.Proto, Src: x.Src, Dst: x.Dst, SPort: x.SrcPort, DPort: x.DstPort})
+	}
+	return out, nil
+}
+
+// Import creates the peer's connections in gfw v2, by this node's zone indexes.
+func (s v2Sessions) Import(ctx context.Context, in []hasync.Session) (hasync.ImportResult, error) {
+	g := s.dp.current.Load()
+	if g == nil {
+		return hasync.ImportResult{}, errors.New("data plane not connected")
+	}
+	var res hasync.ImportResult
+	batch := make([]vpprender.GfwV2Import, 0, len(in))
+	for _, x := range in {
+		z, ok := s.dp.r.GfwV2ZoneIndex(x.Zone)
+		if !ok {
+			res.Refused++
+			continue
+		}
+		batch = append(batch, vpprender.GfwV2Import{Zone: z, Proto: x.Proto, Src: x.Src, Dst: x.Dst, SrcPort: x.SPort, DstPort: x.DPort})
+	}
+	i, r, f, err := g.GfwV2Import(ctx, batch)
+	res.Imported, res.Refreshed, res.Refused = i, r, res.Refused+f
+	return res, err
+}
+
 // haHeartbeat is the HA state reported to Central (nil standalone).
 func haHeartbeat(dp *dataplaneLink) *enroll.HAState {
 	if dp == nil || dp.ha == nil {
@@ -1808,6 +1865,8 @@ func haFor(dp *dataplaneLink) func() api.HAStatus {
 		if dp.sync != nil && out.Mode != hastate.Standalone {
 			st := dp.sync.Status()
 			out.Sync = &st
+			ss := dp.sync.SessionStatus()
+			out.Sessions = &ss
 		}
 		return out
 	}

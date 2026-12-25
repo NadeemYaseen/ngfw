@@ -353,6 +353,18 @@ func (r *Renderer) GfwV2Verdict(srcZone, dstZone uint8, aclIndex, entry uint32, 
 	return src, dst, origin, a.names[origin]
 }
 
+// GfwV2ZoneIndex is a zone's gfw v2 index in the applied configuration.
+func (r *Renderer) GfwV2ZoneIndex(name string) (uint8, bool) {
+	if a := r.origins.Load(); a != nil {
+		for i, z := range a.v2Zones {
+			if z == name {
+				return uint8(i), true
+			}
+		}
+	}
+	return 0, false
+}
+
 // GfwV2ZoneName names a gfw v2 zone index in the applied configuration ("" when unknown).
 func (r *Renderer) GfwV2ZoneName(i uint8) string {
 	if a := r.origins.Load(); a != nil && int(i) < len(a.v2Zones) {

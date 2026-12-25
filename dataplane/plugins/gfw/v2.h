@@ -69,6 +69,8 @@ typedef struct
   u8 protect;	 /* gfw_v2_protect_t: dropped by flood protection, in either mode */
   u8 counted;	 /* counted against its source's session limit */
   u8 alg;	 /* GFW_V2_ALG_FTP: an FTP control connection gfw reads */
+  u8 imported;	 /* created from the HA peer's export, not judged yet here (AGT-11) */
+  u8 synced;	 /* came from the HA peer: gfw-synced in place of SFDP's TCP services, also after a rematch */
 } gfw_v2_session_t;
 
 /* ALGs (FW-09, ADR-0138): a control connection announces a data connection, which is then
@@ -172,7 +174,12 @@ typedef struct
   _ (alg_refused, "ALG announcements refused (another address: bounce)")                            \
   _ (deny_state, "denied: a TCP connection's first packet was not a SYN")                           \
   _ (sp_judged, "enforce: packets without a session judged one by one (other protocols, fragments)") \
-  _ (sp_denied, "enforce: of those, denied")
+  _ (sp_denied, "enforce: of those, denied")                                                       \
+  _ (imported, "sessions imported from the HA peer")                                                \
+  _ (import_refreshed, "imports of sessions already here (their end moved)")                        \
+  _ (import_failed, "imports refused (no zone, table full)")                                        \
+  _ (import_took_over, "imports of connections this node had denied as out of state")             \
+  _ (adopted, "imported sessions taken over by traffic (judged here)")
 
 typedef struct
 {
@@ -205,6 +212,7 @@ typedef struct
   u8 mode;			/* gfw_v2_mode_t */
   u32 timeouts[3];		/* SFDP established, tcp-established, security; 0: SFDP's default */
   u64 chain[2];			/* the tenants' service bitmap, [is_ip6] */
+  u64 sfdp_tcp_mask;		/* SFDP's lifecycle and TCP check: TCP sessions taken over skip them */
   gfw_v2_tenant_t tenants[GFW_V2_MAX_ZONES][2];
   u8 sfdp_ready;		/* chain[] resolved */
   u32 *tenant_idx_by_sw_if[2];	/* [is_ip6] vec by sw_if_index: SFDP tenant index, ~0 */
@@ -232,6 +240,8 @@ extern gfw_v2_main_t gfw_v2_main;
 
 clib_error_t *gfw_v2_set (u8 mode, u32 established, u32 tcp_established, u32 security, u8 alg_off);
 clib_error_t *gfw_v2_set_mode (u8 mode);
+int gfw_v2_import (vlib_main_t *vm, u8 zone, u8 is_ip6, u8 proto, const ip46_address_t *src, const ip46_address_t *dst,
+		   u16 sport, u16 dport);
 clib_error_t *gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone, u8 post_nat);
 clib_error_t *gfw_v2_pair_set (u8 src_zone, u8 dst_zone, u32 acl_index, u8 default_allow, u8 is_add);
 void gfw_v2_rematch (void);

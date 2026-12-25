@@ -5,7 +5,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.4.0";
+option version = "0.5.0";
 
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
@@ -151,6 +151,44 @@ define gfw_v2_get_reply
   u64 deny_state;
   u64 sp_judged;
   u64 sp_denied;
+  u64 imported;
+  u64 import_refreshed;
+  u64 import_failed;
+  u64 import_took_over;
+  u64 adopted;
+};
+
+/** \brief A connection the HA peer exported (AGT-11): its opener's zone and addresses. TCP and
+    UDP only. */
+typedef gfw_v2_import_entry
+{
+  u8 zone;
+  u8 proto;
+  vl_api_address_t src;
+  vl_api_address_t dst;
+  u16 sport;
+  u16 dport;
+};
+
+/** \brief Import sessions from the HA peer (AGT-11). Each becomes an SFDP session no worker owns
+    yet by traffic; the first packet after a failover takes it, and gfw judges it then as a
+    running connection. One not taken ends after its zone's established timeout unless
+    imported again (refreshed). */
+define gfw_v2_import
+{
+  u32 client_index;
+  u32 context;
+  u32 count;
+  vl_api_gfw_v2_import_entry_t entries[count];
+};
+
+define gfw_v2_import_reply
+{
+  u32 context;
+  i32 retval;
+  u32 imported;
+  u32 refreshed;
+  u32 refused;
 };
 
 /** \brief Bind an interface to a zone (0 .. 62); 255 unbinds it. after_nat: IPv4 arriving on it

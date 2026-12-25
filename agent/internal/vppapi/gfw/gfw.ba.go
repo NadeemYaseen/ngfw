@@ -6,7 +6,8 @@
 // Package gfw contains generated bindings for API file gfw.api.
 //
 // Contents:
-// - 28 messages
+// -  1 struct
+// - 30 messages
 package gfw
 
 import (
@@ -24,9 +25,19 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gfw"
-	APIVersion = "0.4.0"
-	VersionCrc = 0x9882ee6c
+	APIVersion = "0.5.0"
+	VersionCrc = 0x37d51b95
 )
+
+// GfwV2ImportEntry defines type 'gfw_v2_import_entry'.
+type GfwV2ImportEntry struct {
+	Zone  uint8            `binapi:"u8,name=zone" json:"zone,omitempty"`
+	Proto uint8            `binapi:"u8,name=proto" json:"proto,omitempty"`
+	Src   ip_types.Address `binapi:"address,name=src" json:"src,omitempty"`
+	Dst   ip_types.Address `binapi:"address,name=dst" json:"dst,omitempty"`
+	Sport uint16           `binapi:"u16,name=sport" json:"sport,omitempty"`
+	Dport uint16           `binapi:"u16,name=dport" json:"dport,omitempty"`
+}
 
 // GfwDenyLogGet defines message 'gfw_deny_log_get'.
 type GfwDenyLogGet struct{}
@@ -889,11 +900,16 @@ type GfwV2GetReply struct {
 	DenyState         uint64 `binapi:"u64,name=deny_state" json:"deny_state,omitempty"`
 	SpJudged          uint64 `binapi:"u64,name=sp_judged" json:"sp_judged,omitempty"`
 	SpDenied          uint64 `binapi:"u64,name=sp_denied" json:"sp_denied,omitempty"`
+	Imported          uint64 `binapi:"u64,name=imported" json:"imported,omitempty"`
+	ImportRefreshed   uint64 `binapi:"u64,name=import_refreshed" json:"import_refreshed,omitempty"`
+	ImportFailed      uint64 `binapi:"u64,name=import_failed" json:"import_failed,omitempty"`
+	ImportTookOver    uint64 `binapi:"u64,name=import_took_over" json:"import_took_over,omitempty"`
+	Adopted           uint64 `binapi:"u64,name=adopted" json:"adopted,omitempty"`
 }
 
 func (m *GfwV2GetReply) Reset()               { *m = GfwV2GetReply{} }
 func (*GfwV2GetReply) GetMessageName() string { return "gfw_v2_get_reply" }
-func (*GfwV2GetReply) GetCrcString() string   { return "21183624" }
+func (*GfwV2GetReply) GetCrcString() string   { return "669de3c8" }
 func (*GfwV2GetReply) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -928,6 +944,11 @@ func (m *GfwV2GetReply) Size() (size int) {
 	size += 8 // m.DenyState
 	size += 8 // m.SpJudged
 	size += 8 // m.SpDenied
+	size += 8 // m.Imported
+	size += 8 // m.ImportRefreshed
+	size += 8 // m.ImportFailed
+	size += 8 // m.ImportTookOver
+	size += 8 // m.Adopted
 	return size
 }
 func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
@@ -961,6 +982,11 @@ func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint64(m.DenyState)
 	buf.EncodeUint64(m.SpJudged)
 	buf.EncodeUint64(m.SpDenied)
+	buf.EncodeUint64(m.Imported)
+	buf.EncodeUint64(m.ImportRefreshed)
+	buf.EncodeUint64(m.ImportFailed)
+	buf.EncodeUint64(m.ImportTookOver)
+	buf.EncodeUint64(m.Adopted)
 	return buf.Bytes(), nil
 }
 func (m *GfwV2GetReply) Unmarshal(b []byte) error {
@@ -991,6 +1017,136 @@ func (m *GfwV2GetReply) Unmarshal(b []byte) error {
 	m.DenyState = buf.DecodeUint64()
 	m.SpJudged = buf.DecodeUint64()
 	m.SpDenied = buf.DecodeUint64()
+	m.Imported = buf.DecodeUint64()
+	m.ImportRefreshed = buf.DecodeUint64()
+	m.ImportFailed = buf.DecodeUint64()
+	m.ImportTookOver = buf.DecodeUint64()
+	m.Adopted = buf.DecodeUint64()
+	return nil
+}
+
+// Import sessions from the HA peer (AGT-11). Each becomes an SFDP session no worker owns
+//
+//	yet by traffic; the first packet after a failover takes it, and gfw judges it then as a
+//	running connection. One not taken ends after its zone's established timeout unless
+//	imported again (refreshed).
+//
+// GfwV2Import defines message 'gfw_v2_import'.
+type GfwV2Import struct {
+	Count   uint32             `binapi:"u32,name=count" json:"-"`
+	Entries []GfwV2ImportEntry `binapi:"gfw_v2_import_entry[count],name=entries" json:"entries,omitempty"`
+}
+
+func (m *GfwV2Import) Reset()               { *m = GfwV2Import{} }
+func (*GfwV2Import) GetMessageName() string { return "gfw_v2_import" }
+func (*GfwV2Import) GetCrcString() string   { return "8a9ce53a" }
+func (*GfwV2Import) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GfwV2Import) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Count
+	for j1 := 0; j1 < len(m.Entries); j1++ {
+		var s1 GfwV2ImportEntry
+		_ = s1
+		if j1 < len(m.Entries) {
+			s1 = m.Entries[j1]
+		}
+		size += 1      // s1.Zone
+		size += 1      // s1.Proto
+		size += 1      // s1.Src.Af
+		size += 1 * 16 // s1.Src.Un
+		size += 1      // s1.Dst.Af
+		size += 1 * 16 // s1.Dst.Un
+		size += 2      // s1.Sport
+		size += 2      // s1.Dport
+	}
+	return size
+}
+func (m *GfwV2Import) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(len(m.Entries)))
+	for j0 := 0; j0 < len(m.Entries); j0++ {
+		var v0 GfwV2ImportEntry // Entries
+		if j0 < len(m.Entries) {
+			v0 = m.Entries[j0]
+		}
+		buf.EncodeUint8(v0.Zone)
+		buf.EncodeUint8(v0.Proto)
+		buf.EncodeUint8(uint8(v0.Src.Af))
+		buf.EncodeBytes(v0.Src.Un.XXX_UnionData[:], 16)
+		buf.EncodeUint8(uint8(v0.Dst.Af))
+		buf.EncodeBytes(v0.Dst.Un.XXX_UnionData[:], 16)
+		buf.EncodeUint16(v0.Sport)
+		buf.EncodeUint16(v0.Dport)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GfwV2Import) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Count = buf.DecodeUint32()
+	m.Entries = make([]GfwV2ImportEntry, m.Count)
+	for j0 := 0; j0 < len(m.Entries); j0++ {
+		m.Entries[j0].Zone = buf.DecodeUint8()
+		m.Entries[j0].Proto = buf.DecodeUint8()
+		m.Entries[j0].Src.Af = ip_types.AddressFamily(buf.DecodeUint8())
+		copy(m.Entries[j0].Src.Un.XXX_UnionData[:], buf.DecodeBytes(16))
+		m.Entries[j0].Dst.Af = ip_types.AddressFamily(buf.DecodeUint8())
+		copy(m.Entries[j0].Dst.Un.XXX_UnionData[:], buf.DecodeBytes(16))
+		m.Entries[j0].Sport = buf.DecodeUint16()
+		m.Entries[j0].Dport = buf.DecodeUint16()
+	}
+	return nil
+}
+
+// GfwV2ImportReply defines message 'gfw_v2_import_reply'.
+type GfwV2ImportReply struct {
+	Retval    int32  `binapi:"i32,name=retval" json:"retval,omitempty"`
+	Imported  uint32 `binapi:"u32,name=imported" json:"imported,omitempty"`
+	Refreshed uint32 `binapi:"u32,name=refreshed" json:"refreshed,omitempty"`
+	Refused   uint32 `binapi:"u32,name=refused" json:"refused,omitempty"`
+}
+
+func (m *GfwV2ImportReply) Reset()               { *m = GfwV2ImportReply{} }
+func (*GfwV2ImportReply) GetMessageName() string { return "gfw_v2_import_reply" }
+func (*GfwV2ImportReply) GetCrcString() string   { return "73cbc40a" }
+func (*GfwV2ImportReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GfwV2ImportReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	size += 4 // m.Imported
+	size += 4 // m.Refreshed
+	size += 4 // m.Refused
+	return size
+}
+func (m *GfwV2ImportReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	buf.EncodeUint32(m.Imported)
+	buf.EncodeUint32(m.Refreshed)
+	buf.EncodeUint32(m.Refused)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2ImportReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	m.Imported = buf.DecodeUint32()
+	m.Refreshed = buf.DecodeUint32()
+	m.Refused = buf.DecodeUint32()
 	return nil
 }
 
@@ -1550,7 +1706,9 @@ func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwV2FloodSet)(nil), "gfw_v2_flood_set_4a35d00f")
 	api.RegisterMessage((*GfwV2FloodSetReply)(nil), "gfw_v2_flood_set_reply_e8d4e804")
 	api.RegisterMessage((*GfwV2Get)(nil), "gfw_v2_get_51077d14")
-	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_21183624")
+	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_669de3c8")
+	api.RegisterMessage((*GfwV2Import)(nil), "gfw_v2_import_8a9ce53a")
+	api.RegisterMessage((*GfwV2ImportReply)(nil), "gfw_v2_import_reply_73cbc40a")
 	api.RegisterMessage((*GfwV2InterfaceDetails)(nil), "gfw_v2_interface_details_8d79c5c5")
 	api.RegisterMessage((*GfwV2InterfaceDump)(nil), "gfw_v2_interface_dump_51077d14")
 	api.RegisterMessage((*GfwV2InterfaceSet)(nil), "gfw_v2_interface_set_2a3ea745")
@@ -1584,6 +1742,8 @@ func AllMessages() []api.Message {
 		(*GfwV2FloodSetReply)(nil),
 		(*GfwV2Get)(nil),
 		(*GfwV2GetReply)(nil),
+		(*GfwV2Import)(nil),
+		(*GfwV2ImportReply)(nil),
 		(*GfwV2InterfaceDetails)(nil),
 		(*GfwV2InterfaceDump)(nil),
 		(*GfwV2InterfaceSet)(nil),

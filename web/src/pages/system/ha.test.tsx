@@ -141,11 +141,23 @@ describe('High availability (ADR-0122)', () => {
           },
         ],
         sync: { in_sync: true, last_received: '2026-12-24T10:01:00Z', last_applied_version: 12 },
+        sessions: {
+          known: 31,
+          sent: 2,
+          last_full: '2026-12-24T10:01:00Z',
+          received: 40,
+          imported: 31,
+          refreshed: 9,
+          refused: 0,
+          last_received: '2026-12-24T10:01:00Z',
+        },
       },
     )
     expect(await screen.findByText('Active')).toBeInTheDocument()
     expect(screen.getByText('Master')).toBeInTheDocument()
     expect(screen.getByText('In sync')).toBeInTheDocument()
+    expect(screen.getByText('Connection sync')).toBeInTheDocument()
+    expect(screen.getByText(/31 connections sent to the standby/)).toBeInTheDocument()
     expect(screen.getByText(/version 12/)).toBeInTheDocument()
     expect(screen.getByText(/This is the secondary/)).toBeInTheDocument()
     // The stored key is kept unless a new one is typed.

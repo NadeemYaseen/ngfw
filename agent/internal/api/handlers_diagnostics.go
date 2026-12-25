@@ -206,6 +206,8 @@ func (s *Server) handleWANLinks(_ http.ResponseWriter, _ *http.Request, _ *Princ
 type HAStatus struct {
 	hastate.Status
 	Sync *hasync.Status `json:"sync,omitempty"`
+	// Sessions is the session sync of gfw v2's connections (AGT-11, ADR-0141).
+	Sessions *hasync.SessionStatus `json:"sessions,omitempty"`
 }
 
 func (s *Server) handleHA(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {

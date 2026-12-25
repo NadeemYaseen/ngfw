@@ -11168,6 +11168,9 @@
           },
           "sync": {
             "$ref": "#/components/schemas/HasyncStatus"
+          },
+          "sessions": {
+            "$ref": "#/components/schemas/SessionStatus"
           }
         },
         "additionalProperties": false,
@@ -15506,6 +15509,41 @@
           "since": {
             "type": "string",
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "SessionStatus": {
+        "properties": {
+          "known": {
+            "type": "integer"
+          },
+          "sent": {
+            "type": "integer"
+          },
+          "last_full": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "received": {
+            "type": "integer"
+          },
+          "imported": {
+            "type": "integer"
+          },
+          "refreshed": {
+            "type": "integer"
+          },
+          "refused": {
+            "type": "integer"
+          },
+          "last_received": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

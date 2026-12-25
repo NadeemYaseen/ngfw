@@ -60,8 +60,15 @@ type Options struct {
 	// Interval is how often the primary pushes when nothing changed (default 1 min); Tick how
 	// often the node checks its configuration (default 10 s).
 	Interval, Tick time.Duration
-	Logger         *slog.Logger
-	Now            func() time.Time
+	// Sessions is gfw v2's session table for session sync (AGT-11; nil: no session sync);
+	// HAState is the node's HA state (hastate: active, standby, ...). SessionInterval is how
+	// often the active node sends new connections (default 1 s), SessionFull how often all
+	// of them (default 30 s).
+	Sessions                     SessionTable
+	HAState                      func() string
+	SessionInterval, SessionFull time.Duration
+	Logger                       *slog.Logger
+	Now                          func() time.Time
 }
 
 // Status is the sync state of the node.
@@ -95,6 +102,10 @@ type Node struct {
 	lastSeq  map[string]uint64 // per primary
 	pushedAt time.Time
 	applyMu  sync.Mutex // one push applied at a time
+	// Session sync: the connections last sent, when all were, and the status.
+	sent   map[Session]bool
+	fullAt time.Time
+	ss     SessionStatus
 }
 
 // New returns a Node; Run starts it.
@@ -110,6 +121,15 @@ func New(o Options) *Node {
 	}
 	if o.Now == nil {
 		o.Now = time.Now
+	}
+	if o.SessionInterval <= 0 {
+		o.SessionInterval = time.Second
+	}
+	if o.SessionFull <= 0 {
+		o.SessionFull = 30 * time.Second
+	}
+	if o.HAState == nil {
+		o.HAState = func() string { return "" }
 	}
 	if o.Listen == nil {
 		o.Listen = func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) }
@@ -143,6 +163,9 @@ func (n *Node) Run(ctx context.Context) {
 	t := time.NewTicker(n.o.Tick)
 	defer t.Stop()
 	defer n.closeListener()
+	if n.o.Sessions != nil {
+		go n.runSessions(ctx)
+	}
 	kicked := true
 	for {
 		n.Step(ctx, kicked)
@@ -304,9 +327,10 @@ func (n *Node) Push(ctx context.Context) error {
 	return nil
 }
 
-// handler serves POST /v1/sync.
+// handler serves POST /v1/sync and POST /v1/sessions.
 func (n *Node) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/sessions", n.sessionsHandler)
 	mux.HandleFunc("POST /v1/sync", func(w http.ResponseWriter, r *http.Request) {
 		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 		if err != nil {
