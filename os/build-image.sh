@@ -11,7 +11,11 @@
 #   authority, os/release/rauc-keyring.pem). The bundle is written as
 #   gencoreos-<version>.unsigned.raucb, signed later on the offline machine
 #   (tools/release/sign-os-bundle.sh, docs/security/release-key-ceremony.md).
-# Without either, a development authority is made in <output dir>/rauc-dev (kept between builds,
+# --secureboot <dir>: the Secure Boot image signing key and the TPM policy key (ADR-0131): db.key,
+#   db.crt, db.der, pcr.key, pcr.pub.pem. Without it, development keys are made in
+#   <output dir>/secureboot-dev (os/image/secureboot-keys.sh; kept between builds, never in the
+#   repository), and the version is marked -dev.
+# Without --rauc or --keyring, a development authority is made in <output dir>/rauc-dev (kept between builds,
 #   never in the repository), and the version is marked -dev: such images and bundles must not
 #   reach a customer.
 #
@@ -29,6 +33,7 @@ bundle=()
 version=$(git -C "$here" describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
 keys=
 keyring=
+sbkeys=
 while [ $# -gt 0 ]; do
   case "$1" in
     --bundle)
@@ -46,17 +51,19 @@ while [ $# -gt 0 ]; do
       ;;
     --rauc) keys=$(cd "${2:?--rauc needs a directory}" && pwd); shift 2 ;;
     --keyring) keyring=$(realpath "${2:?--keyring needs a file}"); shift 2 ;;
+    --secureboot) sbkeys=$(cd "${2:?--secureboot needs a directory}" && pwd); shift 2 ;;
     *) break ;;
   esac
 done
-docker image inspect gencore-os-build >/dev/null 2>&1 || docker build -q -t gencore-os-build -f "$here/Dockerfile.build" "$here"
+. "$here/build-env.sh"
+img=$(os_build_image)
 
 if [ -z "$keys" ]; then
   keys=$out/rauc-dev
   [ -n "$keyring" ] || version=$version-dev
   if [ ! -s "$keys/signing.key.pem" ]; then
     mkdir -p "$keys"
-    docker run --rm -v "$keys:/k" --entrypoint sh gencore-os-build -c '
+    docker run --rm -v "$keys:/k" --entrypoint sh "$img" -c '
       set -e
       cd /k
       openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
@@ -75,13 +82,27 @@ fi
 for f in ca.cert.pem signing.cert.pem signing.key.pem; do
   [ -s "$keys/$f" ] || { echo "$keys/$f missing" >&2; exit 1; }
 done
+if [ -z "$sbkeys" ]; then
+  sbkeys=$out/secureboot-dev
+  case "$version" in *-dev) ;; *) version=$version-dev ;; esac
+  docker run --rm -v "$here/image:/i:ro" -v "$(mkdir -p "$sbkeys" && cd "$sbkeys" && pwd):/k" \
+    --entrypoint /i/secureboot-keys.sh "$img" /k
+fi
+for f in db.key db.crt db.der pcr.key pcr.pub.pem; do
+  [ -s "$sbkeys/$f" ] || { echo "$sbkeys/$f missing" >&2; exit 1; }
+done
 
 trusted=${keyring:-$keys/ca.cert.pem}
 mkdir -p "$out/cache"
+# The image carries the update authority, the TPM policy key (the data partition is sealed to it,
+# ADR-0131 §4) and the image signing certificate (for MOK enrolment, §2).
 docker run --rm --privileged -v "$here/..:/src" "${bundle[@]}" -v "$out:/out" -v "$out/cache:/cache" \
-  -v "$trusted:/keys/ca.cert.pem:ro" gencore-os-build \
+  -v "$trusted:/keys/ca.cert.pem:ro" -v "$sbkeys/pcr.pub.pem:/keys/pcr.pub.pem:ro" \
+  -v "$sbkeys/db.der:/keys/db.der:ro" "$img" \
   "$@" --extra-tree=/keys/ca.cert.pem:/etc/rauc/keyring.pem \
+  --extra-tree=/keys/pcr.pub.pem:/usr/lib/gencore-os/tpm2-pcr-public-key.pem \
+  --extra-tree=/keys/db.der:/usr/lib/gencore-os/secureboot/gencore-db.der \
   --output-directory /out --cache-directory /cache -f build
-docker run --rm -v "$here/..:/src:ro" -v "$out:/out" -v "$keys:/keys:ro" \
+docker run --rm -v "$here/..:/src:ro" -v "$out:/out" -v "$keys:/keys:ro" -v "$sbkeys:/sbkeys:ro" \
   -e BUNDLE_SUFFIX="${keyring:+.unsigned}" --entrypoint /src/os/image/assemble.sh \
-  gencore-os-build /out "$version" /keys/signing.cert.pem /keys/signing.key.pem
+  "$img" /out "$version" /keys/signing.cert.pem /keys/signing.key.pem /sbkeys

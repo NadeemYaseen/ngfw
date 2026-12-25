@@ -1,0 +1,188 @@
+#!/bin/bash
+# GencoreOS data partition, in the initrd (ADR-0062 §2, ADR-0131 §3-§6). Run by systemd-repart.service
+# (drop-in 10-gencore.conf) once the verified root is mounted at /sysroot, before /var is mounted.
+#
+# - No data partition yet (first boot, or after a factory reset): create it with systemd-repart.
+#   With a TPM 2.0, and unless the answers on the ESP say DATA_ENCRYPTION=off, it is a LUKS2
+#   volume whose key is sealed to the TPM: PCR 7 (Secure Boot state and the certificates that
+#   verified the boot) and PCR 11 through a policy signed by the image's PCR key, which every
+#   release's kernel image carries a signature of. A recovery key is enrolled as well and handed
+#   to the running system (/run/gencore-os/recovery-key.new) for the administrator.
+# - An existing partition: grow it to the disk (repart); if it is a LUKS2 volume, open it with the
+#   TPM. If the TPM refuses (PCR 7 changed: Secure Boot turned on or off, keys or firmware changed;
+#   the disk in another machine; the TPM cleared or removed), ask for the recovery key on the
+#   console and the serial line, then seal the key to the TPM again for the measurements of this
+#   boot. ERASE instead of the key deletes the data partition and starts over (factory reset).
+#
+# The outcome is in /run/gencore-os/data.env for the agent (KEY=value lines).
+set -u
+root=/sysroot
+part=/dev/disk/by-partlabel/gencore-var
+name=gencore-var
+run=/run/gencore-os
+pub=$root/usr/lib/gencore-os/tpm2-pcr-public-key.pem
+tpm2=(--tpm2-device=auto --tpm2-pcrs=7 "--tpm2-public-key=$pub" --tpm2-public-key-pcrs=11)
+mkdir -p "$run"
+chmod 0755 "$run"
+
+log() { echo "<5>gencore-data: $*" >/dev/kmsg; }
+# Messages for whoever is at the machine: the console and the serial line (headless servers).
+say() {
+  local c
+  for c in /dev/console /dev/ttyS0; do
+    [ -c "$c" ] && printf '%s\n' "$*" >"$c" 2>/dev/null
+  done
+  log "$*"
+}
+
+STATE=plain UNLOCK=none CREATED=no POLICY=auto TPM=no RESEALED=no RECOVERY_KEY=no DETAIL=
+status() {
+  {
+    printf 'STATE=%s\nUNLOCK=%s\nCREATED=%s\nPOLICY=%s\nTPM=%s\nRESEALED=%s\nRECOVERY_KEY=%s\n' \
+      "$STATE" "$UNLOCK" "$CREATED" "$POLICY" "$TPM" "$RESEALED" "$RECOVERY_KEY"
+    printf 'DETAIL=%s\n' "$(printf '%s' "$DETAIL" | tr -d '\n')"
+  } >"$run/data.env.new" && mv "$run/data.env.new" "$run/data.env"
+}
+
+# A TPM 2.0 the kernel found (systemd's tpm2.target waits for it when the firmware reports one).
+[ -c /dev/tpmrm0 ] && [ "$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null)" = 2 ] && TPM=yes
+
+# DATA_ENCRYPTION in the installer's answers on the ESP (gencore/install.conf): auto or off.
+read_policy() {
+  local esp=/dev/disk/by-partlabel/gc-esp v i
+  for i in $(seq 50); do [ -e "$esp" ] && break; sleep 0.2; done
+  [ -e "$esp" ] || return 0
+  mkdir -p /run/gencore-esp
+  mount -t vfat -o ro "$esp" /run/gencore-esp 2>/dev/null || return 0
+  v=$(sed -n "s/^DATA_ENCRYPTION=['\"]\{0,1\}\([a-z]*\).*/\1/p" /run/gencore-esp/gencore/install.conf 2>/dev/null | tail -1)
+  umount /run/gencore-esp
+  case "$v" in
+    auto | off) POLICY=$v ;;
+    "") ;;
+    *) log "DATA_ENCRYPTION=$v is not auto or off; using auto" ;;
+  esac
+}
+
+create() {
+  read_policy
+  if [ "$POLICY" = auto ] && [ "$TPM" = yes ]; then
+    if systemd-repart --dry-run=no --root="$root" --definitions="$root/usr/lib/gencore-os/repart-tpm2.d" "${tpm2[@]}"; then
+      CREATED=yes
+      return 0
+    fi
+    DETAIL="the TPM could not seal the data partition's key, so it was made unencrypted"
+    say "GencoreOS: $DETAIL"
+  fi
+  [ "$TPM" = yes ] || DETAIL="no TPM 2.0: the data partition is not encrypted"
+  [ "$POLICY" = off ] && DETAIL="DATA_ENCRYPTION=off: the data partition is not encrypted"
+  systemd-repart --dry-run=no --root="$root" || { say "GencoreOS: the data partition could not be created"; exit 1; }
+  CREATED=yes
+}
+
+# The key asked for on every console: systemd's console agent on /dev/console, and one on the
+# serial line when that is not the console.
+ask() { # <prompt>
+  local agent= out
+  if [ -c /dev/ttyS0 ] && [ "$(readlink -f /dev/console)" != /dev/ttyS0 ]; then
+    systemd-tty-ask-password-agent --watch --console=/dev/ttyS0 &
+    agent=$!
+  fi
+  out=$(systemd-ask-password --no-tty --timeout=0 --id="$name:recovery" "$1")
+  [ -n "$agent" ] && kill "$agent" 2>/dev/null
+  printf '%s' "$out"
+}
+
+reseal() { # <key file>
+  if [ "$TPM" != yes ]; then
+    RESEALED=no
+    DETAIL="no TPM 2.0: the data partition needs its recovery key at every start"
+    return
+  fi
+  if systemd-cryptenroll --unlock-key-file="$1" --wipe-slot=tpm2 "${tpm2[@]}" "$part" >/dev/null 2>"$run/reseal.err"; then
+    RESEALED=yes
+    DETAIL="opened with the recovery key; the key is sealed to the TPM again for this boot's measurements"
+    say "GencoreOS: the data partition's key is sealed to the TPM again."
+  else
+    RESEALED=failed
+    DETAIL="opened with the recovery key; sealing to the TPM failed: $(tail -1 "$run/reseal.err")"
+    say "GencoreOS: $DETAIL"
+  fi
+}
+
+recover() {
+  local key keyfile=$run/recovery.key confirm
+  say ""
+  say "GencoreOS: the TPM did not release the data partition's key. The boot measurements changed"
+  say "(Secure Boot turned on or off, firmware or keys changed), the disk is in another machine,"
+  say "or the TPM was cleared. Enter the data partition's recovery key to continue, or ERASE to"
+  say "delete all data on the appliance and start again with a new configuration."
+  while :; do
+    key=$(ask "GencoreOS data partition recovery key (or ERASE):" | tr -d ' \t\r\n')
+    if [ "$key" = ERASE ]; then
+      confirm=$(ask "Type ERASE-ALL-DATA to delete the data partition (configuration, logs, captures):" | tr -d ' \t\r\n')
+      if [ "$confirm" = ERASE-ALL-DATA ]; then
+        say "GencoreOS: deleting the data partition."
+        systemd-repart --dry-run=no --root="$root" --factory-reset=yes >/dev/null 2>&1 || true
+        udevadm settle
+        return 1
+      fi
+      continue
+    fi
+    [ -n "$key" ] || continue
+    (umask 077 && printf '%s' "$key" >"$keyfile")
+    if systemd-cryptsetup attach "$name" "$part" "$keyfile" headless=true >/dev/null 2>&1; then
+      UNLOCK=recovery-key
+      say "GencoreOS: data partition opened with the recovery key."
+      reseal "$keyfile"
+      rm -f "$keyfile"
+      return 0
+    fi
+    rm -f "$keyfile"
+    say "GencoreOS: that is not the data partition's recovery key."
+  done
+}
+
+udevadm settle
+for attempt in 1 2; do
+  if [ ! -e "$part" ]; then
+    create
+    udevadm settle
+  else
+    # Grows the partition to a disk that was enlarged; does not touch what is in it.
+    systemd-repart --dry-run=no --root="$root" >/dev/null || log "systemd-repart could not check the data partition"
+  fi
+  if [ "$(blkid -p -s TYPE -o value "$part" 2>/dev/null)" != crypto_LUKS ]; then
+    STATE=plain
+    [ -n "$DETAIL" ] || DETAIL="the data partition is not encrypted"
+    status
+    exit 0
+  fi
+  STATE=encrypted
+  if [ "$TPM" = yes ] && systemd-cryptsetup attach "$name" "$part" - tpm2-device=auto,headless=true >/dev/null 2>"$run/unlock.err"; then
+    UNLOCK=tpm2
+    DETAIL="opened by the TPM"
+    break
+  fi
+  [ "$TPM" = yes ] && log "TPM unlock failed: $(tail -1 "$run/unlock.err")"
+  recover && break
+  # ERASE: the partition is gone; create it again.
+  STATE=plain UNLOCK=none CREATED=no RESEALED=no DETAIL=
+done
+[ "$UNLOCK" != none ] || { say "GencoreOS: the data partition could not be opened"; status; exit 1; }
+
+# A new volume: enrol a recovery key while the TPM still releases the key (PCR 11 is extended when
+# the initrd ends) and leave it for the running system, which keeps it until an administrator
+# has recorded it (ADR-0131 §5).
+if [ "$CREATED" = yes ] && [ "$UNLOCK" = tpm2 ]; then
+  if (umask 077 && systemd-cryptenroll --unlock-tpm2-device=auto --recovery-key "$part" >"$run/recovery-key.new" 2>"$run/enroll.err"); then
+    RECOVERY_KEY=new
+  else
+    rm -f "$run/recovery-key.new"
+    DETAIL="opened by the TPM; no recovery key could be enrolled: $(tail -1 "$run/enroll.err")"
+    say "GencoreOS: $DETAIL"
+  fi
+fi
+# Without arguments, systemd-cryptenroll lists the volume's key slots ("1 recovery", "2 tpm2").
+[ "$RECOVERY_KEY" = no ] && systemd-cryptenroll "$part" 2>/dev/null | grep -qw recovery && RECOVERY_KEY=yes
+status
+exit 0

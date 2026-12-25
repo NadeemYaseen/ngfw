@@ -29,8 +29,9 @@ version=$(cat "$out/assemble/version")
 go=$(command -v go || echo "$HOME/.local/go/bin/go")
 mkdir -p "$out/iso-work"
 (cd "$here/.." && CGO_ENABLED=0 "$go" build -trimpath -ldflags "-s -w" -o "$out/iso-work/gencore-installer" ./os/installer)
-docker build -q -t gencore-os-build -f "$here/Dockerfile.build" "$here" >/dev/null
+. "$here/build-env.sh"
+img=$(os_build_image)
 mounts=(-v "$here:/os:ro" -v "$out:/out")
 args=()
 if [ -n "$answers" ]; then mounts+=(-v "$answers:/answers.conf:ro"); args=(/answers.conf); fi
-docker run --rm "${mounts[@]}" --entrypoint bash gencore-os-build /os/iso/build-iso.sh /out "$version" "$default" "${args[@]}"
+docker run --rm "${mounts[@]}" --entrypoint bash "$img" /os/iso/build-iso.sh /out "$version" "$default" "${args[@]}"

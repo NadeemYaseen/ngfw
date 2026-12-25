@@ -19,8 +19,8 @@ rm -rf "$work" && mkdir -p "$work"
 cp --sparse=always "$img" "$work/disk.raw"
 truncate -s ${disk_gb}G "$work/disk.raw"
 
-docker image inspect gencore-os-build >/dev/null 2>&1 || docker build -q -t gencore-os-build -f "$here/Dockerfile.build" "$here"
-docker run --rm -v "$work:/w" -v "$out:/o" --entrypoint sh gencore-os-build -c "
+. "$here/build-env.sh"
+docker run --rm -v "$work:/w" -v "$out:/o" --entrypoint sh "$(os_build_image)" -c "
   set -e
   qemu-img convert -c -O qcow2 /w/disk.raw /o/$name.qcow2
   qemu-img convert -O vmdk -o subformat=streamOptimized,adapter_type=lsilogic /w/disk.raw /w/$name-disk1.vmdk"

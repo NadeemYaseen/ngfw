@@ -1,6 +1,13 @@
 #!/bin/sh
 # Every GencoreOS image (ADR-0081): the ESP's mount point on the read-only root, and the boot
-# deadline timer.
+# deadline timer. ADR-0131: the unit that keeps a new data partition's recovery key.
 set -e
 mkdir -p /efi
 systemctl enable gencore-boot-check.timer
+systemctl enable gencore-recovery-key.service
+# ADR-0131: the data partition is sealed to PCR 7 and the signed PCR 11 policy, not to a pcrlock
+# policy; systemd-pcrlock's units fail on boots with a TPM (the policy maker under Secure Boot,
+# the Secure Boot policy measurement without it).
+for u in /usr/lib/systemd/system/systemd-pcrlock*.service; do
+  if [ -e "$u" ]; then systemctl mask "$(basename "$u")"; fi
+done

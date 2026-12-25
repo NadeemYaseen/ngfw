@@ -5724,6 +5724,161 @@
         "x-gencore-permission": "system:backup"
       }
     },
+    "/api/v1/system/boot-security": {
+      "get": {
+        "operationId": "system.boot_security",
+        "summary": "Boot security: Secure Boot, kernel lockdown, the TPM, the machine owner key and the data partition's encryption",
+        "description": "Read from the firmware's variables, sysfs and the initrd's report on the data partition (ADR-0131): whether it is a LUKS2 volume sealed to the TPM, how it was opened on this boot (tpm2, recovery-key), whether it was sealed again after a recovery, and whether a new recovery key waits to be recorded. notes say what to do. On the software edition data.managed is false.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootsecStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:read"
+      }
+    },
+    "/api/v1/system/boot-security/esp": {
+      "post": {
+        "operationId": "system.boot_security_esp",
+        "summary": "Replace the ESP's boot loaders with the running release's (shim, GRUB, MokManager)",
+        "description": "For an appliance installed before Secure Boot support (ADR-0131 §8): updates never change the ESP, so its GRUB cannot start signed kernel images. Do this before turning Secure Boot on. Each step leaves an ESP that boots. 409 on the software edition. Admin session only, audited.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ESPUpdateResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/system/boot-security/recovery-key": {
+      "delete": {
+        "operationId": "system.boot_security_recovery_key_confirm",
+        "summary": "Confirm that the recovery key was recorded",
+        "description": "Deletes the appliance's copy; the key stays enrolled in the volume. Admin session only, audited.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      },
+      "get": {
+        "operationId": "system.boot_security_recovery_key",
+        "summary": "Show the data partition's new recovery key",
+        "description": "Only while it waits to be recorded (404 otherwise): the appliance keeps it, on the encrypted partition, from first boot until DELETE confirms that it was recorded. Keep it away from the appliance; it is typed at the console when the TPM refuses the key (Secure Boot or firmware changed, disk in another machine). Admin session only, audited.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryKeyInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "system:reset",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
     "/api/v1/system/central": {
       "get": {
         "operationId": "system.central",
@@ -8727,6 +8882,45 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "BootsecStatus": {
+        "properties": {
+          "uefi": {
+            "type": "boolean"
+          },
+          "secure_boot": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off",
+              "setup",
+              "unknown"
+            ]
+          },
+          "lockdown": {
+            "type": "string"
+          },
+          "mok_enrolled": {
+            "type": "boolean"
+          },
+          "shim_on_esp": {
+            "type": "boolean"
+          },
+          "tpm": {
+            "$ref": "#/components/schemas/TPM"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DataPart"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Bridge": {
         "properties": {
           "name": {
@@ -9929,6 +10123,48 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "DataPart": {
+        "properties": {
+          "managed": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "encrypted",
+              "plain"
+            ]
+          },
+          "unlock": {
+            "type": "string",
+            "enum": [
+              "tpm2",
+              "recovery-key",
+              "none"
+            ]
+          },
+          "policy": {
+            "type": "string"
+          },
+          "created_this_boot": {
+            "type": "boolean"
+          },
+          "resealed": {
+            "type": "string"
+          },
+          "recovery_key": {
+            "type": "string"
+          },
+          "recovery_key_pending": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "DataplaneSnapshot": {
         "properties": {
           "taken_at": {
@@ -10190,6 +10426,15 @@
         "type": "string",
         "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
         "description": "Go duration string, e.g. 30s, 12h"
+      },
+      "ESPUpdateResult": {
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "EmailNotifications": {
         "properties": {
@@ -14052,6 +14297,16 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "RecoveryKeyInfo": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The systemd recovery key (eight groups of eight letters). Typed at the console when the TPM refuses to release the data partition's key."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Recurring": {
         "properties": {
           "days": {
@@ -15906,6 +16161,18 @@
             "type": "array"
           },
           "heartbeat": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "TPM": {
+        "properties": {
+          "present": {
+            "type": "boolean"
+          },
+          "version": {
             "type": "integer"
           }
         },

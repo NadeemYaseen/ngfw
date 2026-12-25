@@ -185,6 +185,31 @@ Update at the end of every working session. Newest entry first.
     relay.
   - Lab checks of both.
 
+## 2026-12-25: Secure Boot and the TPM-sealed data partition (OS-10, ADR-0131)
+
+- **Boot chain:** Debian's Microsoft-signed shim → our signed GRUB (Debian build; SBAT copied
+  from Debian's signed GRUB, version-checked) → one signed UKI per slot in each boot partition,
+  with the slot's command line (root hash, slot) built in and a signed PCR 11 policy. Our
+  certificate is enrolled as a MOK with MokManager (`gencore/secureboot.der` on the ESP). The
+  initrd was trimmed (modules, zstd 19, no hwdb/perl): UKI 50 MB; shim refused 64 MB and more
+  (measured; cause in shim not found).
+- **Data partition:** first boot with a TPM 2.0 makes `/var` LUKS2 via systemd-repart
+  `Encrypt=tpm2`, PCR 7 + signed PCR 11 (`enter-initrd`); recovery key enrolled in the initrd and
+  kept until an admin records it; recovery prompt on console and serial when the TPM refuses,
+  then resealed; `ERASE` resets the data. `DATA_ENCRYPTION=off` in the answers opts out. Old ESPs
+  keep booting (kernel+initrd fallback); updates never encrypt existing data.
+- **Agent:** `GET /api/v1/system/boot-security`, recovery key `GET`/`DELETE`,
+  `POST .../esp` (replaces an old ESP's loaders).
+- **Tested:** unit tests (bootsec, API); `os/test-secureboot.sh` on the dev image in QEMU (OVMF
+  with Microsoft keys, swtpm) passed: SB on without MOK → MokManager; SB on with MOK → boots,
+  lockdown integrity, LUKS2 + TPM unlock + recovery key; reboot unattended; tampered UKI refused;
+  SB off → recovery key typed on the serial line → resealed; next boot unattended.
+- **Unverified / open:** product image under SB (CPU isolation arguments are not applied under
+  SB: runtime isolation follow-up), `os/test-image.sh` A/B and ISO tests not re-run on the new
+  image, ESP replacement script, VMware vTPM and hardware TPMs, ISO installer under SB, offline
+  UKI signing and release keys (SEC-02), agent refusal of bundles without `meta.gencore` on
+  encrypted appliances, web UI page.
+
 ## 2026-12-25: DHCP fingerprints and DNS answers (TEL-07, DPI-08 follow-up, ADR-0129)
 
 - **gdpi** exports each DHCP discover/request/inform/ack and each DNS answer to an A/AAAA

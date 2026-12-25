@@ -57,6 +57,14 @@
   appliance's own DHCPv4 server; while that is configured, the relay is not applied and the
   commit warns. Verified on a test data plane with a Kea server; not yet tested on an
   appliance or with a Windows DHCP server.
+
+- **Secure Boot and an encrypted data partition for the GencoreOS image (OS-10, ADR-0131).**
+  The image boots through Microsoft-signed shim, our signed GRUB and a signed kernel image per
+  slot; with Secure Boot on, a changed kernel, initrd or command line is refused. On first boot
+  with a TPM 2.0, the data partition becomes a LUKS2 volume sealed to the TPM, with a recovery
+  key you record from the web API (guide 4.7). Existing appliances keep booting as before;
+  nothing is encrypted by the update. The software edition (bundle on your Debian) is
+  unchanged and only reports the state. Not yet tested on VMware's vTPM or a physical TPM.
 - **Session firewall v2, shadow mode (FW-08, ADR-0130).** A new setting, Security ›
   `firewall_engine: v2-shadow`, runs Gencore's session firewall (gfw v2, on VPP's session
   data path) beside the current one. It judges every connection once, by its source and
