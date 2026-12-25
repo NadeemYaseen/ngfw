@@ -101,7 +101,7 @@ func TestLiveDPIEndRecord(t *testing.T) {
 	t.Cleanup(func() { _ = sh("pkill -x openssl; true") })
 	_ = sh("pkill -x openssl; true")
 	if b, err := exec.CommandContext(ctx, "docker", "exec", "-d", ctr, "ip", "netns", "exec", "h2",
-		"openssl", "s_server", "-quiet", "-accept", "8443", "-cert", "/tmp/live-tls.pem", "-naccept", "1").CombinedOutput(); err != nil {
+		"openssl", "s_server", "-quiet", "-accept", "8443", "-cert", "/tmp/live-tls.pem", "-naccept", "2").CombinedOutput(); err != nil {
 		t.Fatalf("s_server: %v %s", err, b)
 	}
 	for range 20 {
@@ -110,8 +110,12 @@ func TestLiveDPIEndRecord(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if out := sh("echo | timeout 5 ip netns exec h1 openssl s_client -connect 10.0.2.2:8443 -servername ja4.example 2>&1"); !strings.Contains(out, "Certificate chain") {
-		t.Fatalf("TLS handshake: %s", out)
+	// A second one names a service: on nDPI 6's LGPL core the application comes from Gencore's
+	// server name through nDPI's host lists (DPI-11, ADR-0137).
+	for _, name := range []string{"ja4.example", "www.youtube.com"} {
+		if out := sh("echo | timeout 5 ip netns exec h1 openssl s_client -connect 10.0.2.2:8443 -servername " + name + " 2>&1"); !strings.Contains(out, "Certificate chain") {
+			t.Fatalf("TLS handshake (%s): %s", name, out)
+		}
 	}
 	byPort := map[uint16]ipfix.Record{}
 	for deadline := time.Now().Add(25 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
@@ -128,17 +132,33 @@ func TestLiveDPIEndRecord(t *testing.T) {
 	}
 	// JA4: t (TCP), version, d (a server name), cipher and extension counts, ALPN, two hashes.
 	ja4 := regexp.MustCompile(`^t1[0-3]d\d{4}[0-9a-z]{2}_[0-9a-f]{12}_[0-9a-f]{12}$`)
-	var tls ipfix.Record
+	var tls, youtube ipfix.Record
 	for _, c := range classified {
 		if c.DstPort == 8443 && c.SNI == "ja4.example" {
 			tls = c
 		}
+		if c.DstPort == 8443 && c.SNI == "www.youtube.com" {
+			youtube = c
+		}
 	}
-	if !ja4.MatchString(tls.JA4) {
-		t.Fatalf("classification record of the TLS connection: JA4 %q (%+v)", tls.JA4, tls)
+	if !ja4.MatchString(tls.JA4) || tls.AppName != "TLS" {
+		t.Fatalf("classification record of the TLS connection: JA4 %q, application %q (%+v)", tls.JA4, tls.AppName, tls)
 	}
-	if e, ok := byPort[8443]; !ok || e.JA4 != tls.JA4 {
-		t.Fatalf("end record of the TLS connection: %+v", e)
+	if youtube.AppName != "TLS.YouTube" || !ja4.MatchString(youtube.JA4) {
+		t.Fatalf("classification record of the TLS connection to www.youtube.com: application %q (%+v)", youtube.AppName, youtube)
+	}
+	// The end record of the first TLS connection (two ended on port 8443).
+	var tlsEnd ipfix.Record
+	for deadline := time.Now().Add(10 * time.Second); tlsEnd.SrcPort == 0 && time.Now().Before(deadline); time.Sleep(time.Second) {
+		decode()
+		for _, e := range ends {
+			if e.DstPort == 8443 && e.SrcPort == tls.SrcPort {
+				tlsEnd = e
+			}
+		}
+	}
+	if tlsEnd.JA4 != tls.JA4 {
+		t.Fatalf("end record of the TLS connection: %+v", tlsEnd)
 	}
 	for _, c := range classified {
 		if c.DstPort == 5000 && c.JA4 != "" {
@@ -176,7 +196,6 @@ func TestLiveDPIEndRecord(t *testing.T) {
 	// with the counters.
 	stats := vppconn.NewStats(filepath.Join(filepath.Dir(os.Getenv("GENCORE_VPP_SOCKET")), "stats.sock"))
 	t.Cleanup(stats.Close)
-	tlsEnd := byPort[8443]
 	var tlsApp vppconn.AppCounter
 	apps, err := stats.AppCounters(ctx)
 	for _, a := range apps {

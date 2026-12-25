@@ -4,10 +4,11 @@
  *   - against nDPI 5.0 (the reference, NDPI_REF_TAG): nDPI alone, as gdpi did before DPI-11;
  *   - with -DGDPI_APPID against the LGPL-core nDPI 6 that gdpi links: Gencore's extractors
  *     before nDPI on each packet, and gdpi_appid_from_meta when they name the flow.
- * One line per flow: file, flow number, protocol ("master.app" names), category. Flows are
+ * One line per flow: file, flow number, protocol ("master.app" names), category, breed, host name. Flows are
  * numbered in the same order by both builds.
  *
  *   appid_dump file.pcap...
+ *   appid_dump -m host...      (the application nDPI's host lists give each name)
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
@@ -33,6 +34,7 @@ typedef struct
   ndpi_protocol p;
 #ifdef GDPI_APPID
   gm_flow_t gm;
+  char host[GM_HOST_MAX + 1]; /* the extractors' name, as gdpi keeps it */
 #endif
 } flow_t;
 
@@ -122,11 +124,14 @@ packet (const uint8_t *ip, size_t len, uint64_t ts_ms)
   if (f->done)
     return;
 #ifdef GDPI_APPID
-  /* As gdpi's node: the extractors first, then nDPI; an extractor result ends classification. */
+  /* As gdpi's node (gdpi_meta_feed): the extractors first, then nDPI unless they classify. */
   gm_hello_t h;
-  if (f->gm.state < GM_FLOW_DONE &&
-      gm_feed (&f->gm, !client, proto, sport, dport, seq, ip + pay, len - pay, &h) == GM_FLOW_DONE &&
-      gdpi_appid_from_meta (nd, f->nf, &h, &f->p))
+  int named;
+  int classified = pay < len && gdpi_appid_packet (nd, f->nf, &f->gm, !client, proto, sport, dport, seq, ip + pay,
+						    len - pay, &h, &named, &f->p);
+  if (pay < len && named)
+    memcpy (f->host, h.host, sizeof (f->host));
+  if (classified)
     {
       f->done = 1;
       return;
@@ -146,7 +151,13 @@ dump (const char *file, flow_t *f)
     f->p = ndpi_detection_giveup (nd, f->nf);
   char name[64];
   ndpi_protocol2name (nd, f->p.proto, name, sizeof (name));
-  printf ("%s\t%d\t%s\t%s\n", file, (int) (f - flows), name, ndpi_category_get_name (nd, f->p.category));
+  const char *host = ndpi_get_flow_name (f->nf);
+#ifdef GDPI_APPID
+  if (f->host[0])
+    host = f->host;
+#endif
+  printf ("%s\t%d\t%s\t%s\t%s\t%s\n", file, (int) (f - flows), name, ndpi_category_get_name (nd, f->p.category),
+	  ndpi_get_proto_breed_name (f->p.breed), host ? host : "");
   ndpi_free_flow (f->nf);
 #ifdef GDPI_APPID
   gm_flow_free (&f->gm);
@@ -163,6 +174,21 @@ main (int argc, char **argv)
 #endif
   if (!nd || ndpi_finalize_initialization (nd) != 0)
     return 2;
+  if (argc > 1 && !strcmp (argv[1], "-m"))
+    {
+      /* Host match only: for each name, the application nDPI's host lists give it over TLS. */
+      for (int i = 2; i < argc; i++)
+	{
+	  ndpi_protocol_match_result m;
+	  struct ndpi_flow_struct *nf = ndpi_flow_malloc (SIZEOF_FLOW_STRUCT);
+	  memset (nf, 0, SIZEOF_FLOW_STRUCT);
+	  memset (&m, 0, sizeof (m));
+	  ndpi_match_host_subprotocol (nd, nf, argv[i], (u_int) strlen (argv[i]), &m, NDPI_PROTOCOL_TLS, 0);
+	  printf ("%s\t%s\n", argv[i], m.protocol_id ? ndpi_get_proto_name (nd, (u_int16_t) m.protocol_id) : "");
+	  ndpi_free_flow (nf);
+	}
+      return 0;
+    }
   for (int i = 1; i < argc; i++)
     {
       char err[PCAP_ERRBUF_SIZE];

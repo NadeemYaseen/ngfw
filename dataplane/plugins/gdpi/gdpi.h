@@ -51,11 +51,13 @@
 #define GDPI_JA4_LEN		     36 /* a JA4 TLS client fingerprint (ADR-0102) */
 
 /* Agreement of Gencore's extractors with nDPI when classification ends (DPI-08, ADR-0128):
- * per field (host, JA4) both equal, both set and different, only Gencore, only nDPI. */
+ * per field (host, JA4) both equal, both set and different, only Gencore, only nDPI; and the
+ * flows the extractors classified (TLS, QUIC, DNS, DHCP; DPI-11, ADR-0137). */
 #define foreach_gdpi_meta_counter                                                                 \
   _ (HOST_SAME, "host same") _ (HOST_DIFFER, "host differs") _ (HOST_GENCORE, "host Gencore only")  \
     _ (HOST_NDPI, "host nDPI only") _ (JA4_SAME, "JA4 same") _ (JA4_DIFFER, "JA4 differs")           \
-      _ (JA4_GENCORE, "JA4 Gencore only") _ (JA4_NDPI, "JA4 nDPI only")
+      _ (JA4_GENCORE, "JA4 Gencore only") _ (JA4_NDPI, "JA4 nDPI only")                             \
+	_ (APPID, "classified by Gencore")
 typedef enum
 {
 #define _(sym, str) GDPI_META_##sym,
@@ -345,7 +347,6 @@ typedef struct
 {
   gdpi_per_thread_t *per_thread;
   u32 max_packets;
-  u8 meta_ndpi; /* startup.conf "metadata ndpi": nDPI's host and JA4 only (ADR-0128) */
   u32 flows_per_thread;
   u32 clients_per_thread;
   volatile u32 clients_freed; /* bumped when slots are freed: full flows retry */

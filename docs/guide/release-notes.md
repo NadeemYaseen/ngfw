@@ -20,7 +20,20 @@
     - provider users, API tokens and the provider's audit chain moved to
       `/api/v1/provider/users`, `/api/v1/provider/tokens` and `/api/v1/provider/audit`;
     - `/api/v1/users`, `/api/v1/tokens` and `/api/v1/audit` now list the current tenant's.
+- **Application recognition on nDPI 6.0 (DPI-11, ADR-0137).** The data plane's DPI library
+  moves from nDPI 5.0 to 6.0, built from its LGPL part only: nDPI 6 licenses its TLS, QUIC, DNS
+  and DHCP code commercially, so those parts are left out. Gencore's own code now recognises
+  these protocols and names the application from the server name, as before (for example
+  `TLS.YouTube`). Against 5.0 on nDPI's 9,999 sample flows, 96.9% get the same protocol.
+  Differences:
+  - 6.0 adds protocols and updates its name lists;
+  - about 1% of flows lose their application, mostly TLS connections without a known server
+    name, which 5.0 named from the server certificate, and DTLS inside STUN calls, which is now
+    shown as STUN.
 
+  Application rules keep working. A rule for an application that was recognised only from
+  certificates matches fewer connections. Verified on a test data plane; not yet on an
+  appliance.
 - **The session firewall v2 can enforce (FW-10, ADR-0139).** Engine "v2" on Policy ›
   Defaults lets v2 decide alone; it passes the whole firewall conformance suite. Switch after
   running shadow mode. On NAT outside interfaces v2 now judges after NAT, so NAT replies, port
@@ -38,7 +51,6 @@
   above maximum, all are. A zone can also cap the concurrent sessions per source address.
   These limits use the session firewall v2, which runs in shadow mode for them if the
   firewall engine is still v1. Policy › Defaults shows rates, alarms and drops.
-
 
 - **Licences (DOC-04, ADR-0132; guide 10.9).** System › Licence shows the appliance's
   licence: its state, term, days left and the subscription services it entitles. An admin

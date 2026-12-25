@@ -484,21 +484,18 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
     meta_exported[0] += pt->meta_exported[0], meta_exported[1] += pt->meta_exported[1];
   vlib_cli_output (vm, "  DHCP and DNS records (ADR-0129): %llu DHCP, %llu DNS exported", meta_exported[0],
 		   meta_exported[1]);
-  if (gm->meta_ndpi)
-    vlib_cli_output (vm, "  metadata (ADR-0128): nDPI's (startup.conf metadata ndpi)");
-  else
-    {
-      static const char *names[] = {
+  {
+    static const char *names[] = {
 #define _(sym, str) str,
-	foreach_gdpi_meta_counter
+      foreach_gdpi_meta_counter
 #undef _
-      };
-      u8 *line = format (0, "  metadata (ADR-0128): Gencore's extractors, compared with nDPI:");
-      for (int i = 0; i < GDPI_META_N; i++)
-	line = format (line, "%s %llu %s", i ? "," : "", meta[i], names[i]);
-      vlib_cli_output (vm, "%v", line);
-      vec_free (line);
-    }
+    };
+    u8 *line = format (0, "  metadata (ADR-0128, ADR-0137): Gencore's extractors, compared with nDPI:");
+    for (int i = 0; i < GDPI_META_N; i++)
+      line = format (line, "%s %llu %s", i ? "," : "", meta[i], names[i]);
+    vlib_cli_output (vm, "%v", line);
+    vec_free (line);
+  }
   if (gm->bypass_any)
     {
       vlib_cli_output (vm, "  IPS bypass (ADR-0090):");
@@ -558,10 +555,14 @@ gdpi_config (vlib_main_t *vm, unformat_input_t *input)
 	;
       else if (unformat (input, "no-export"))
 	gm->export_disabled_by_config = 1;
-      else if (unformat (input, "metadata ndpi")) /* fall back to nDPI's host names and JA4 */
-	gm->meta_ndpi = 1;
+      else if (unformat (input, "metadata ndpi"))
+	/* ADR-0128's fallback to nDPI's names: the LGPL-core nDPI has none for TLS, QUIC, DNS and
+	 * DHCP (ADR-0137), so Gencore's extractors always run. Accepted, so an old startup.conf
+	 * still starts. */
+	clib_warning ("gdpi: 'metadata ndpi' is ignored: nDPI 6's LGPL core has no TLS, QUIC, DNS or "
+		      "DHCP dissector (ADR-0137)");
       else if (unformat (input, "metadata gencore"))
-	gm->meta_ndpi = 0;
+	;
       else
 	return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
     }

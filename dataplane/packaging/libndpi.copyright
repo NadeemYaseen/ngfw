@@ -5,7 +5,15 @@ Source: @REPO@ (tag @TAG@, commit @COMMIT@)
 Files: *
 Copyright: ntop.org and the nDPI contributors
 License: LGPL-3.0-or-later
- This package contains libndpi built without modification from the source named above. Gencore
- software links to it dynamically only. The full licence text is in LGPL-3.0 in this directory.
- Gencore provides the corresponding source of this library, and of any change Gencore makes to
- it, on request and at the source location above (ADR-0005, ADR-0031).
+ This package contains libndpi built from nDPI's LGPL-3.0 core, from the source named above
+ with Gencore's changes (ADR-0137): the four dissectors that ntop licenses under its dual
+ (LGPLv3 and commercial) licence, src/lib/protocols/tls.c, quic.c, dns.c and dhcp.c, are left
+ out, and gencore_lgpl_core.c is added in their place. The complete changes are in
+ gencore-changes/ in this directory: prepare.sh and configure.sh (how the source is changed and
+ configured) and gencore_lgpl_core.c. Gencore software links to this library dynamically only.
+ The full licence text is in LGPL-3.0 in this directory. Gencore provides the corresponding
+ source of this library on request and at the source location above (ADR-0005, ADR-0031).
+
+Files: gencore-changes/gencore_lgpl_core.c
+Copyright: 2026 Gencore
+License: LGPL-3.0-or-later

@@ -39,7 +39,8 @@ jobs:
         with: { name: vpp-debs, path: dataplane/out/*.deb, retention-days: 14 }
   gdpi-meta:
     # gdpi's metadata extractors (DPI-08, ADR-0128): unit tests with the sanitizers, and the
-    # comparison with the pinned nDPI over its sample captures. Needs no VPP build.
+    # comparison with nDPI 5.0 over its sample captures; the licence audit of the pinned nDPI and
+    # gdpi's classification on its LGPL core against 5.0's (DPI-11, ADR-0137). Needs no VPP build.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -56,6 +57,20 @@ jobs:
         with: { name: vpp-debs, path: dataplane/out }
       - name: Build plugin packages
         run: dataplane/scripts/build-plugins.sh dataplane/out
+      - name: Shipped libndpi is nDPI's LGPL core (ADR-0137)
+        # No function of the removed dual-licensed dissectors (dataplane/ndpi/removed-symbols.txt),
+        # Gencore's stubs present, nothing linked beyond libc and libm, and the package depends
+        # on libc6 only and carries the LGPL text and Gencore's changes.
+        run: |
+          root=$(mktemp -d)
+          deb=$(ls dataplane/out/gencore-libndpi_*.deb)
+          dpkg-deb -x "$deb" "$root"
+          lib=$(ls "$root"/usr/lib/x86_64-linux-gnu/libndpi.so.*.*.*)
+          dataplane/ndpi/prepare.sh --check-lib "$lib"
+          [ "$(dpkg-deb -f "$deb" Depends)" = "libc6" ]
+          doc=$root/usr/share/doc/gencore-libndpi
+          ls "$doc/LGPL-3.0" "$doc/copyright" "$doc/gencore-changes/prepare.sh" "$doc/gencore-changes/gencore_lgpl_core.c"
+          ! ls "$root"/usr/lib/x86_64-linux-gnu/*.a 2>/dev/null
       - name: Go bindings match the plugin API (else run tools/gen-binapi.sh)
         run: |
           for p in gfw gdpi gsteer gshape; do

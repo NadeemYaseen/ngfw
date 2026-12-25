@@ -49,7 +49,7 @@ typedef enum
 gm_rv_t gm_tls_hello (const uint8_t *data, size_t len, char transport, gm_hello_t *out);
 
 /*
- * QUIC: one UDP payload, a client Initial (QUIC v1, RFC 9001; v2, RFC 9369; drafts 27 to 32
+ * QUIC: one UDP payload, a client Initial (QUIC v1, RFC 9001; v2, RFC 9369; drafts 22 to 32
  * and mvfst's, still seen from old clients) possibly coalesced with other packets. Removes
  * header protection, decrypts it with the keys derived from the first Initial's destination
  * connection id (RFC 9001 §5.2: they stay when the client changes its destination id; after a
@@ -66,6 +66,15 @@ typedef struct
   uint8_t dcid_len;
 } gm_quic_t;
 gm_rv_t gm_quic_initial (const uint8_t *data, size_t len, gm_quic_t *q);
+/* Whether gm_quic_initial decrypts this QUIC version. */
+int gm_quic_version_decrypted (uint32_t version);
+
+/*
+ * Google QUIC (gQUIC) versions Q020 to Q046, whose client hello (CHLO) travels in the clear: one
+ * UDP payload. GM_OK with kind 'q', the SNI and the first ALPN tag (no JA4, the message is not
+ * TLS); GM_NOT when the payload is not such a packet or carries no complete CHLO tag table.
+ */
+gm_rv_t gm_gquic_chlo (const uint8_t *data, size_t len, gm_hello_t *out);
 
 /* DNS: one message (UDP payload, or a TCP payload after its 2-byte length). */
 typedef struct

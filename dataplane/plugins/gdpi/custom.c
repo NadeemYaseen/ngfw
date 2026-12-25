@@ -13,7 +13,9 @@
 static clib_error_t *
 gdpi_ndpi_new (const char *path, struct ndpi_detection_module_struct **out)
 {
-  struct ndpi_detection_module_struct *nd = ndpi_init_detection_module (NULL);
+  /* nDPI's LGPL dissectors only (ADR-0137): the build has no others, and the switch keeps it so if
+   * one were ever added back. */
+  struct ndpi_detection_module_struct *nd = ndpi_init_detection_module (NULL, NDPI_LICENSE_FOR_PROFIT_LGPL);
   *out = 0;
   if (!nd)
     return clib_error_return (0, "nDPI: cannot create the detection module");

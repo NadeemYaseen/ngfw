@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build and run the gdpi libFuzzer targets (SEC-03) in a container.
 #   dataplane/fuzz/run.sh [seconds per target, default 60] [target ...]
+# GC_FUZZ_IMAGE names the image (default gencore-dp-fuzz).
 # A crash fails the run and leaves its input in dataplane/fuzz/out/<target>/; the corpus grows
 # in dataplane/fuzz/out/<target>/corpus across runs (CI caches it).
 set -euo pipefail
@@ -11,8 +12,9 @@ secs=${1:-60}
 shift || true
 targets=("$@")
 [ ${#targets[@]} -gt 0 ] || targets=(fuzz_url_lookup fuzz_url_db fuzz_gdpi_ndpi fuzz_gdpi_meta)
-img=gencore-dp-fuzz
-docker build -q -f "$here/fuzz/Dockerfile" --build-arg NDPI_TAG="$NDPI_TAG" --build-arg NDPI_REPO="$NDPI_REPO" -t "$img" "$here" >/dev/null
+img=${GC_FUZZ_IMAGE:-gencore-dp-fuzz}
+docker build -q -f "$here/fuzz/Dockerfile" --build-arg NDPI_TAG="$NDPI_TAG" --build-arg NDPI_COMMIT="$NDPI_COMMIT" \
+  --build-arg NDPI_REPO="$NDPI_REPO" -t "$img" "$here" >/dev/null
 mkdir -p "$here/fuzz/out"
 fail=0
 for t in "${targets[@]}"; do

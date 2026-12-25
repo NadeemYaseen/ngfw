@@ -418,6 +418,9 @@ static const uint8_t salt_d29[20] = { 0xaf, 0xbf, 0xec, 0x28, 0x99, 0x93, 0xd2, 
 				      0x86, 0xf1, 0x9c, 0x61, 0x11, 0xe0, 0x43, 0x90, 0xa8, 0x99 };
 static const uint8_t salt_d23[20] = { 0xc3, 0xee, 0xf7, 0x12, 0xc7, 0x2e, 0xbb, 0x5a, 0x11, 0xa7,
 				      0xd2, 0x43, 0x2b, 0xb4, 0x63, 0x65, 0xbe, 0xf9, 0xf5, 0x02 };
+/* draft-ietf-quic-tls-22 (draft 22, and mvfst's draft-22 version 0xfaceb001). */
+static const uint8_t salt_d22[20] = { 0x7f, 0xbc, 0xdb, 0x0e, 0x7c, 0x66, 0xbb, 0xe9, 0x19, 0x3a,
+				      0x96, 0xcd, 0x21, 0x51, 0x9e, 0xbd, 0x7a, 0x02, 0x64, 0x4a };
 
 /* The Initial salt of a version, or 0 for one we do not decrypt. */
 static const uint8_t *
@@ -431,7 +434,15 @@ quic_salt (uint32_t v)
     return salt_d29;
   if ((v >= 0xff000017u && v <= 0xff00001cu) || v == 0xfaceb002u || v == 0xfaceb00eu)
     return salt_d23;
+  if (v == 0xff000016u || v == 0xfaceb001u)
+    return salt_d22;
   return 0;
+}
+
+int
+gm_quic_version_decrypted (uint32_t version)
+{
+  return quic_salt (version) != 0;
 }
 
 /* HKDF-Expand-Label (RFC 8446 §7.1) with an empty context, output of at most 32 bytes. */
@@ -790,6 +801,74 @@ gm_dhcp (const uint8_t *data, size_t len, gm_dhcp_t *out)
   return 0;
 }
 
+/* --- Google QUIC (gQUIC) client hello ------------------------------------------------------ */
+
+/* Whether a UDP payload is a gQUIC client packet of a version that sends its client hello in
+ * the clear (Q020 to Q046; Q050 and the T05x versions encrypt it): the version is the "Q0dd" tag
+ * after the flags and the 8-byte connection id (public header, up to Q043), or after the first
+ * byte of the long header (Q046). */
+static int
+gquic_clear_version (const uint8_t *p, size_t len)
+{
+  for (size_t at = 1; at <= 9; at += 8)
+    if (len >= at + 4 && p[at] == 'Q' && p[at + 1] == '0' && p[at + 2] >= '0' && p[at + 2] <= '4' &&
+	p[at + 3] >= '0' && p[at + 3] <= '9')
+      {
+	if (at == 9 && (p[0] & 0x09) != 0x09) /* public flags: version and 8-byte connection id */
+	  continue;
+	if (at == 1 && (p[0] & 0xc0) != 0xc0) /* long header */
+	  continue;
+	int v = (p[at + 2] - '0') * 10 + (p[at + 3] - '0');
+	return v >= 20 && v <= 46;
+      }
+  return 0;
+}
+
+gm_rv_t
+gm_gquic_chlo (const uint8_t *data, size_t len, gm_hello_t *out)
+{
+  if (!gquic_clear_version (data, len))
+    return GM_NOT;
+  /* The CHLO message is the data of the first stream frame. Rather than decode the frames of
+   * every version, find the message tag and check its tag table, which is self-describing: a
+   * count, then (tag, end offset) pairs with non-decreasing ends within the message. */
+  for (size_t at = 13; at + 8 <= len; at++)
+    {
+      if (memcmp (data + at, "CHLO", 4))
+	continue;
+      size_t n = (size_t) data[at + 4] | (size_t) data[at + 5] << 8; /* little endian */
+      size_t table = at + 8, values = table + 8 * n;
+      if (!n || n > 64 || values > len)
+	continue;
+      memset (out, 0, sizeof (*out));
+      out->kind = 'q';
+      uint32_t prev = 0;
+      int ok = 1;
+      for (size_t i = 0; i < n && ok; i++)
+	{
+	  const uint8_t *e = data + table + 8 * i;
+	  uint32_t end = (uint32_t) e[4] | (uint32_t) e[5] << 8 | (uint32_t) e[6] << 16 | (uint32_t) e[7] << 24;
+	  if (end < prev || end > len - values)
+	    {
+	      ok = 0;
+	      break;
+	    }
+	  if (!memcmp (e, "SNI", 4)) /* the tag "SNI\0" */
+	    copy_host (out->host, data + values + prev, end - prev);
+	  else if (!memcmp (e, "ALPN", 4) && !out->alpn[0])
+	    {
+	      /* ALPN is a list of 4-byte tags (e.g. "h3-Q"); the first is kept. */
+	      size_t k = end - prev < 4 ? end - prev : 4;
+	      copy_text (out->alpn, data + values + prev, k);
+	    }
+	  prev = end;
+	}
+      if (ok)
+	return GM_OK;
+    }
+  return GM_NOT;
+}
+
 /* --- Per-flow driver ------------------------------------------------------------------------ */
 
 void
@@ -901,6 +980,8 @@ gm_feed (gm_flow_t *fl, int dir, uint8_t proto, uint16_t sport, uint16_t dport, 
 	  memcpy (out->host, d.hostname, sizeof (out->host));
 	  return flow_end (fl, GM_FLOW_DONE);
 	}
+      if (gm_gquic_chlo (payload, len, out) == GM_OK)
+	return flow_end (fl, GM_FLOW_DONE); /* gQUIC with its client hello in the clear */
       if (!quic_initial_start (payload, len))
 	return GM_FLOW_NEW; /* not yet: a version negotiation probe, or not QUIC */
       if (!(fl->buf = gm_alloc_fn (sizeof (gm_quic_t))))
