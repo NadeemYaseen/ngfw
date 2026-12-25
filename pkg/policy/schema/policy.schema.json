@@ -167,6 +167,12 @@
           "type": "array",
           "uniqueItems": true,
           "description": "ALGs turned off: ftp, tftp. An ALG lets the data connection its control connection announces through (FTP PORT/PASV, a TFTP server's answer)"
+        },
+        "nat_session_limit": {
+          "type": "integer",
+          "maximum": 262144,
+          "minimum": 0,
+          "description": "Most NAT sessions per data-plane thread (1000 to 262144); empty: the table size, 262144"
         }
       },
       "additionalProperties": false,

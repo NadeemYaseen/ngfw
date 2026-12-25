@@ -122,6 +122,48 @@ Update at the end of every working session. Newest entry first.
 - **Lab:** base configuration committed again (version 15, engine v1). The test listeners and
   IPv6 addresses were removed.
 
+## 2026-12-25: NAT remainders and the DHCP relay (FW-03, ENG-02, ADR-0028 addendum, ADR-0133)
+
+- **NAT (FW-03, ADR-0028 addendum 2026-12-25):**
+  - static 1:1 rules become nat44-ed address-only mappings (inside host by `match.src` or the
+    public address by `match.dst`);
+  - port forwards, 1:1 and pools may use extra public addresses (no interface holds them;
+    nat44-ed answers ARP), and the NAT addresses join the preamble's own addresses;
+  - several source NAT rules, one per egress interface: their addresses become pool addresses
+    the interface holds, which nat44-ed chooses by egress interface;
+  - `policy.defaults.nat_session_limit` (per thread) through `nat44_set_session_limit`;
+  - UI: 1:1 labels and hint, a NAT session limit card on Policy › Defaults.
+- **NAT64 measured, still refused.**
+  - `nat64-out2in` drops every packet of the outside interface that NAT64 does not translate,
+    so a ping to the WAN address stopped.
+  - `nat64-in2out` translates all IPv6 and runs before the IPv6 input ACL.
+  - It needs a VPP patch; the design is in the addendum.
+- **DHCP relay (ENG-02, ADR-0133):** rendered on VPP's DHCPv4 relay (`dhcp_proxy_config` per
+  table, from the first relay interface's address; the link selection tells the server the
+  subnet).
+  - The other interfaces of a relaying table drop DHCP requests in their input ACL.
+  - It is not applied while the DHCPv4 server runs, because VPP then takes UDP 67 in every
+    table (warning).
+  - UI warning and note.
+- **Dev VPP:** the image carries `kea-dhcp4-server`, and `nat64_plugin.so` is loaded as on the
+  appliance.
+- **Tested:**
+  - Go unit tests (`go test ./...`, PostgreSQL in a private container), golangci-lint 0
+    issues; web tsc, vitest, prettier, lint (the 3 old warnings).
+  - Live on a private dev VPP (`gc-vpp-nat`): TestLiveNATStatic, TestLiveNATSeveral (the old
+    address placement fails it), TestLiveDHCPRelay (leases for clients on two relay
+    interfaces from Kea behind eth2). The whole live suite passes otherwise (FW-07
+    conformance, TestLiveNAT, TestLiveFirewall and the rest). The exceptions are TestLivePPPoE
+    (redial) and TestLivePPPoEServer, because the dev VPP's packages lack patches 0007 and 0009,
+    as noted before.
+- **Note:** the shared deb directory's newer `gencore-vpp-plugin-gfw` (gfw v2 work in progress)
+  made `gfw_v2_get` hang on a fresh VPP. The live runs above used the CI gfw plugin.
+- **Next:**
+  - NAT64: VPP patch, `nat64` binding, compiler.
+  - The relay: a VPP patch so it can relay per interface beside the DHCPv4 server; a DHCPv6
+    relay.
+  - Lab checks of both.
+
 ## 2026-12-25: DHCP fingerprints and DNS answers (TEL-07, DPI-08 follow-up, ADR-0129)
 
 - **gdpi** exports each DHCP discover/request/inform/ack and each DNS answer to an A/AAAA

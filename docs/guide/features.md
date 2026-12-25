@@ -29,6 +29,7 @@ of the administrator guide.
 | Dynamic routing: OSPF | Exchanges routes with internal routers. | 0.0.1 | 6.2 | Default routing table only |
 | Appliance's own traffic routed | The appliance's own connections (DNS upstreams, NTP, updates) follow the static and default routes, like forwarded traffic. | 0.0.2 | 6.2 | |
 | DHCP server | Hands out addresses on the LAN (range, gateway, DNS, reservations by MAC). The active-lease table shows every device, and one click turns a lease into a reservation. | 0.0.1 | 6.3 | |
+| DHCP relay | Forwards the DHCP requests of chosen interfaces to central DHCP servers, several subnets through one relay. | next | 6.3 | IPv4; not together with the appliance's own DHCPv4 server |
 | DNS resolver with filtering | Answers DNS for the LAN and blocks domains with response-policy (RPZ) lists. | 0.0.1 | 6.3 | |
 | WireGuard remote access | VPN for users' laptops and phones; the appliance creates each client's configuration, as text and QR code. | 0.0.1 | 6.4 | |
 | IPsec site-to-site | Connects branch offices or a partner network over IKEv2 with pre-shared keys. | 0.0.1 | 6.4 | Pre-shared keys only; peers by IP address |
@@ -54,6 +55,8 @@ of the administrator guide.
 | Source NAT (masquerade) | LAN clients reach the Internet behind the appliance's public address. | 0.0.1 | 7.4 | |
 | Port forwarding (destination NAT) | Publishes an internal server on the public address, for example WAN TCP 443 to the web server. | 0.0.1 | 7.4 | |
 | Hairpin NAT | Inside clients reach a published server by its public address, decided by the rules from their own zone. | 0.0.2 | 7.4 | IPv4 TCP and UDP |
+| Static 1:1 NAT | Gives an inside host a public address of its own, all ports, both ways, on an extra public address. | next | 7.4 | Not reachable from inside by the public address |
+| Several source NAT rules | One translation per Internet link, each by that link's own addresses; port forwards and pools on extra public addresses; a NAT session limit. | next | 7.4 | One rule per egress interface |
 | ICMP errors through the firewall | Path-MTU discovery, traceroute and "port unreachable" answers work through the firewall, so TCP does not stall over links with a smaller MTU. | 0.0.2 | 7.3 | |
 
 ## Application control

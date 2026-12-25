@@ -186,6 +186,8 @@ export interface PolicyDefaults {
   session_timeouts?: SessionTimeouts
   /** ALGs turned off (ADR-0138); FTP and TFTP are on by default. */
   disabled_algs?: Array<'ftp' | 'tftp'>
+  /** Most NAT sessions per data-plane thread (FW-03); unset: the table size. */
+  nat_session_limit?: number
 }
 
 /** Idle seconds before a connection is forgotten (ADR-0065); unset: the default. */

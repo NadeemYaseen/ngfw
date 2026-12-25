@@ -69,13 +69,18 @@ func TestCompileNAT(t *testing.T) {
 func TestCompileNATRefusals(t *testing.T) {
 	cases := map[string]func(*policy.Policy){
 		"/policy/nat_rules/3/type dataplane.unsupported": func(p *policy.Policy) { p.NATRules[3].Enabled = true },
+		// A public address in another zone (a LAN address), or another interface's address.
 		"/policy/nat_rules/1/match/dst dataplane.unsupported": func(p *policy.Policy) {
-			p.AddressObjects = append(p.AddressObjects, policy.AddressObject{Name: "other", Type: policy.AddressPrefix, Values: []string{"203.0.113.5/32"}})
+			p.AddressObjects = append(p.AddressObjects, policy.AddressObject{Name: "other", Type: policy.AddressPrefix, Values: []string{"10.0.1.50/32"}})
 			p.NATRules[1].Match.Dst = "other"
+		},
+		"/policy/nat_rules/2/match/dst dataplane.unsupported": func(p *policy.Policy) {
+			p.AddressObjects = append(p.AddressObjects, policy.AddressObject{Name: "lan-gw", Type: policy.AddressPrefix, Values: []string{"10.0.1.1/32"}})
+			p.NATRules[2].Match.Dst = "lan-gw"
 		},
 		"/policy/nat_rules/1/match/from_zone dataplane.unsupported": func(p *policy.Policy) { p.NATRules[1].Match.FromZone = "any" },
 		"/policy/nat_rules/2/translate/port dataplane.unsupported":  func(p *policy.Policy) { p.NATRules[2].Match.Service = "web-pub" },
-		"/policy/nat_rules/4 dataplane.unsupported": func(p *policy.Policy) {
+		"/policy/nat_rules/4/match/to_zone dataplane.unsupported": func(p *policy.Policy) {
 			p.NATRules = append(p.NATRules, policy.NATRule{ID: "n5", Name: "second snat", Enabled: true, Type: policy.NATSource,
 				Match: policy.NATMatch{ToZone: "wan"}, Translate: policy.NATTranslate{Interface: "eth2"}})
 		},
@@ -281,5 +286,199 @@ func TestNATOnVirtualAddress(t *testing.T) {
 	}
 	if st.NAT.IfAddrs["eth2"] || !st.NAT.Pool[vip] || len(st.NAT.Pool) != 1 || !st.NAT.Outputs["eth2"] {
 		t.Fatalf("NAT %+v", st.NAT)
+	}
+}
+
+// twoWANs is natConfig with a second Internet link: eth3 (198.51.100.1/24) in zone wan2.
+func twoWANs() *appconfig.Config {
+	cfg := natConfig()
+	cfg.Network.Interfaces = append(cfg.Network.Interfaces, appconfig.Interface{Name: "eth3", IPConfig: appconfig.IPConfig{Addresses: []string{"198.51.100.1/24", "198.51.100.2/24"}}})
+	cfg.Policy.Zones = append(cfg.Policy.Zones, policy.Zone{Name: "wan2", Interfaces: []string{"eth3"}})
+	cfg.Policy.AddressObjects = append(cfg.Policy.AddressObjects, policy.AddressObject{Name: "wan2-pool", Type: policy.AddressRange, Values: []string{"198.51.100.1-198.51.100.2"}})
+	cfg.Policy.NATRules = append(cfg.Policy.NATRules[:3], policy.NATRule{ID: "n5", Name: "wan2 out", Enabled: true, Type: policy.NATSource,
+		Match: policy.NATMatch{ToZone: "wan2"}, Translate: policy.NATTranslate{Pool: "wan2-pool"}})
+	return cfg
+}
+
+var wan3Ports = map[string]Port{"eth1": {}, "eth2": {}, "eth3": {}}
+
+// TestSeveralSNAT: with several source NAT rules, each egress interface is translated by its
+// own rule's addresses, as pool addresses that interface holds (nat44-ed binds them to it).
+func TestSeveralSNAT(t *testing.T) {
+	st, probs := Compile(twoWANs(), wan3Ports)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	n := st.NAT
+	pool := fmt.Sprint(sortedAddrs(n.Pool))
+	if pool != "[192.0.2.1 198.51.100.1 198.51.100.2]" || len(n.IfAddrs) != 0 || fmt.Sprint(sortedKeys(n.Outputs)) != "[eth2 eth3]" {
+		t.Fatalf("nat: pool %s ifaddrs %v outputs %v", pool, n.IfAddrs, n.Outputs)
+	}
+	// One rule keeps masquerade by the interface address.
+	cfg := twoWANs()
+	cfg.Policy.NATRules[3].Enabled = false
+	if st, _ := Compile(cfg, wan3Ports); fmt.Sprint(sortedKeys(st.NAT.IfAddrs)) != "[eth2]" || len(st.NAT.Pool) != 0 {
+		t.Fatalf("one rule: %+v", st.NAT)
+	}
+
+	cases := map[string]func(*appconfig.Config){
+		// A pool address no egress interface holds cannot be chosen by egress interface.
+		"/policy/nat_rules/3/translate/pool": func(c *appconfig.Config) { c.Policy.NATRules[3].Translate = policy.NATTranslate{Pool: "pool"} },
+		// Masquerade by a DHCP address is only known at run time.
+		"/policy/nat_rules/0/translate/interface": func(c *appconfig.Config) {
+			c.Network.Interfaces[1].IPConfig = appconfig.IPConfig{DHCPClient: true}
+			c.Policy.NATRules = c.Policy.NATRules[:1]
+			c.Policy.NATRules = append(c.Policy.NATRules, twoWANs().Policy.NATRules[3])
+		},
+		// eth4 in zone wan2 has none of the rule's addresses.
+		"/policy/nat_rules/3/match/to_zone": func(c *appconfig.Config) {
+			c.Network.Interfaces = append(c.Network.Interfaces, appconfig.Interface{Name: "eth4", IPConfig: appconfig.IPConfig{Addresses: []string{"203.0.113.1/24"}}})
+			c.Policy.Zones[3].Interfaces = append(c.Policy.Zones[3].Interfaces, "eth4")
+		},
+	}
+	for want, mutate := range cases {
+		cfg := twoWANs()
+		mutate(cfg)
+		_, probs := Compile(cfg, map[string]Port{"eth1": {}, "eth2": {}, "eth3": {}, "eth4": {}})
+		var got []string
+		for _, p := range probs.Errors() {
+			got = append(got, p.Path)
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("want %s, got %v", want, probs.Errors())
+		}
+	}
+}
+
+// TestStaticNAT: 1:1 rules in both forms become address-only mappings on an extra public
+// address, which the preamble admits; the policy decides on the inside host (ADR-0028 §1).
+func TestStaticNAT(t *testing.T) {
+	base := func() *appconfig.Config {
+		cfg := natConfig()
+		pol := cfg.Policy
+		pol.AddressObjects = append(pol.AddressObjects,
+			policy.AddressObject{Name: "cam", Type: policy.AddressPrefix, Values: []string{"10.0.1.40/32"}},
+			policy.AddressObject{Name: "pub-web", Type: policy.AddressPrefix, Values: []string{"192.0.2.20/32"}})
+		pol.NATRules = append(pol.NATRules,
+			policy.NATRule{ID: "n5", Name: "cam 1:1", Enabled: true, Type: policy.NATStatic, Match: policy.NATMatch{Src: "cam", ToZone: "wan"},
+				Translate: policy.NATTranslate{Address: "192.0.2.21"}},
+			policy.NATRule{ID: "n6", Name: "web 1:1", Enabled: true, Type: policy.NATStatic, Match: policy.NATMatch{Dst: "pub-web", FromZone: "wan"},
+				Translate: policy.NATTranslate{Address: "10.20.0.11"}})
+		return cfg
+	}
+	st, probs := Compile(base(), fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	var got []string
+	for _, o := range natObjects(st.NAT) {
+		if o.Kind == NATStatic && o.Static.AddrOnly {
+			got = append(got, o.String())
+		}
+	}
+	if strings.Join(got, ",") != "static gc:nat:4:0 1:1 192.0.2.21 -> 10.0.1.40,static gc:nat:5:0 1:1 192.0.2.20 -> 10.20.0.11" {
+		t.Fatalf("1:1: %v", got)
+	}
+	// 1:1 mappings are not port forwards: no hairpin entries for them.
+	for _, r := range st.ACLs[inTag("eth1")] {
+		if r.Dst == netip.MustParsePrefix("192.0.2.20/32") {
+			t.Fatalf("hairpin entry for a 1:1 address: %+v", r)
+		}
+	}
+	// The preamble admits the public address on the WAN input; the policy then decides on the
+	// inside host at the DMZ output (rule 2 publishes 10.20.0.10 only).
+	ip := netip.MustParseAddr
+	if !(&aclSim{st: st, sessions: map[string]bool{}}).check("eth2", st.Interfaces["eth2"].InACL, pkt{ip("203.0.113.9"), ip("192.0.2.20"), protoTCP, 40000, 443}) {
+		t.Error("WAN input drops traffic to the 1:1 public address")
+	}
+	if (&aclSim{st: st, sessions: map[string]bool{}}).check("eth1.20", st.Interfaces["eth1.20"].OutACL, pkt{ip("203.0.113.9"), ip("10.20.0.11"), protoTCP, 40000, 443}) {
+		t.Error("the policy does not decide translated 1:1 traffic")
+	}
+	// The host's own connections leave with its public address: the WAN output admits it.
+	if !(&aclSim{st: st, sessions: map[string]bool{}}).check("eth2", st.Interfaces["eth2"].OutACL, pkt{ip("192.0.2.21"), ip("203.0.113.9"), protoTCP, 40000, 443}) {
+		t.Error("WAN output drops the 1:1 public source")
+	}
+
+	cases := map[string]func(*policy.Policy){
+		"/policy/nat_rules/4/translate/address": func(p *policy.Policy) { p.NATRules[4].Translate.Address = "192.0.2.1" }, // an interface address
+		"/policy/nat_rules/4/match/dst":         func(p *policy.Policy) { p.NATRules[4].Match.Dst = "pub-web" },           // both forms
+		"/policy/nat_rules/4/match/service":     func(p *policy.Policy) { p.NATRules[4].Match.Service = "alt" },           // ports
+		"/policy/nat_rules/4/match/to_zone":     func(p *policy.Policy) { p.NATRules[4].Match.ToZone = "" },               // public side
+		"/policy/nat_rules/4/match/src":         func(p *policy.Policy) { p.NATRules[4].Match.Src = "pool" },              // not one address
+		"/policy/nat_rules/5/match/dst": func(p *policy.Policy) { // a public address in zone lan
+			p.NATRules[5].Match.Dst = "cam"
+		},
+		"/policy/nat_rules/5": func(p *policy.Policy) { // the same public address twice
+			p.AddressObjects = append(p.AddressObjects, policy.AddressObject{Name: "cam-pub", Type: policy.AddressPrefix, Values: []string{"192.0.2.21/32"}})
+			p.NATRules[5].Match.Dst = "cam-pub"
+		},
+		"/policy/nat_rules/1/match/dst": func(p *policy.Policy) { // a forward on a 1:1 address
+			p.AddressObjects = append(p.AddressObjects, policy.AddressObject{Name: "cam-pub", Type: policy.AddressPrefix, Values: []string{"192.0.2.21/32"}})
+			p.NATRules[1].Match.Dst = "cam-pub"
+		},
+	}
+	for want, mutate := range cases {
+		cfg := base()
+		mutate(cfg.Policy)
+		_, probs := Compile(cfg, fwPorts)
+		var got []string
+		for _, p := range probs.Errors() {
+			got = append(got, p.Path)
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("want %s, got %v", want, probs.Errors())
+		}
+	}
+}
+
+// TestNATExtraAddress: a port forward and a pool on addresses no interface holds; the
+// preamble admits them.
+func TestNATExtraAddress(t *testing.T) {
+	cfg := natConfig()
+	cfg.Policy.AddressObjects = append(cfg.Policy.AddressObjects, policy.AddressObject{Name: "extra", Type: policy.AddressPrefix, Values: []string{"192.0.2.30/32"}})
+	cfg.Policy.NATRules[1].Match.Dst = "extra"
+	cfg.Policy.NATRules[0].Translate = policy.NATTranslate{Pool: "pool"}
+	st, probs := Compile(cfg, fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	ip := netip.MustParseAddr
+	for _, dst := range []string{"192.0.2.30", "198.51.100.12"} {
+		if !(&aclSim{st: st, sessions: map[string]bool{}}).check("eth2", st.Interfaces["eth2"].InACL, pkt{ip("203.0.113.9"), ip(dst), protoTCP, 40000, 80}) {
+			t.Errorf("WAN input drops traffic to NAT address %s", dst)
+		}
+	}
+	if got := fmt.Sprint(addrRuns([]netip.Addr{ip("198.51.100.13"), ip("198.51.100.10"), ip("198.51.100.11"), ip("198.51.100.12"), ip("192.0.2.30")})); got != "[192.0.2.30/32 198.51.100.10/31 198.51.100.12/31]" {
+		t.Errorf("runs %s", got)
+	}
+}
+
+// TestNATSessionLimit: the limit reaches nat44-ed (the table size by default) and changes in
+// place.
+func TestNATSessionLimit(t *testing.T) {
+	cfg := natConfig()
+	if st, _ := Compile(cfg, fwPorts); st.NAT.SessionLimit != natSessions {
+		t.Fatalf("default limit %d", st.NAT.SessionLimit)
+	}
+	fake := NewFakeDataplane("eth1", "eth2")
+	apply := func(cfg *appconfig.Config) []Op {
+		want, probs := Compile(cfg, fwPorts)
+		if probs.HasErrors() {
+			t.Fatal(probs)
+		}
+		cur, _ := fake.Dump(t.Context())
+		ops := Diff(cur, want)
+		for _, op := range ops {
+			if err := fake.Exec(t.Context(), op); err != nil {
+				t.Fatalf("%s: %v", op, err)
+			}
+		}
+		return ops
+	}
+	apply(cfg)
+	cfg.Policy.Defaults.NATSessionLimit = 50000
+	ops := apply(cfg)
+	if len(ops) != 1 || ops[0].String() != "nat-session-limit 50000" {
+		t.Fatalf("ops %s", plan(ops))
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/gencore/ngfw/pkg/policy"
 )
@@ -26,12 +27,12 @@ func (c *fwCompiler) zoneHasDown(zone string) bool {
 
 func natTag(rule, n int) string { return fmt.Sprintf("%snat:%d:%d", TagPrefix, rule, n) }
 
-// compileNAT fills st.NAT from the policy's NAT rules (ADR-0028). Port-forward external
-// addresses are interface addresses in stage 1, so the firewall preamble already admits them.
+// compileNAT fills st.NAT from the policy's NAT rules (ADR-0028). The addresses NAT translates
+// to (pools, 1:1 and port-forward public addresses) count as the appliance's own, so the
+// firewall preamble admits them as it does interface addresses (ADR-0028 addendum 2026-12-25).
 func compileNAT(c *fwCompiler) {
 	st, pol := c.st, c.pol
 	nat := newNAT()
-	snats := 0
 	ifacesOf := func(zone string) []string {
 		var out []string
 		for _, n := range st.ordered() {
@@ -41,6 +42,8 @@ func compileNAT(c *fwCompiler) {
 		}
 		return out
 	}
+	var snats []snatPlan
+	claimed := map[string]int{} // egress interface → the source NAT rule translating it
 	for k, r := range pol.NATRules {
 		if !r.Enabled {
 			continue
@@ -55,11 +58,6 @@ func compileNAT(c *fwCompiler) {
 		}
 		switch r.Type {
 		case policy.NATSource:
-			snats++
-			if snats > 1 {
-				fail("", "only one source NAT rule is supported by the stage-1 data plane")
-				continue
-			}
 			if r.Match.ToZone == "" || r.Match.ToZone == policy.AnyZone {
 				fail("match/to_zone", "source NAT needs the egress zone (match.to_zone)")
 				continue
@@ -76,11 +74,15 @@ func compileNAT(c *fwCompiler) {
 				if st.Interfaces[n].Table != 0 {
 					fail("match/to_zone", "interface %s is not in the default VRF", n)
 					ok = false
+				} else if o, dup := claimed[n]; dup {
+					fail("match/to_zone", "interface %s is already translated by NAT rule %q: one source NAT rule per egress interface", n, pol.NATRules[o].Name)
+					ok = false
 				}
 			}
 			if !ok {
 				continue
 			}
+			plan := snatPlan{k: k, r: r, path: path, egress: egress, fail: fail}
 			t := r.Translate
 			switch {
 			case t.Interface != "":
@@ -90,14 +92,7 @@ func compileNAT(c *fwCompiler) {
 					}
 					continue // down (a PPPoE interface without a session): its address comes with the session
 				}
-				// In an HA pair the interface's virtual address, so the replies reach whichever
-				// node is active (ADR-0122 §3). The standby holds it as a pool address too; VPP
-				// answers ARP for it only through VRRP, on the master.
-				if vip, ok := vrrpVIP4(st, t.Interface); ok {
-					nat.Pool[vip] = true
-					break
-				}
-				nat.IfAddrs[t.Interface] = true
+				plan.masq = t.Interface
 			default:
 				var prefixes []netip.Prefix
 				if t.Address != "" {
@@ -117,7 +112,7 @@ func compileNAT(c *fwCompiler) {
 						break
 					}
 					for a := p.Masked().Addr(); p.Contains(a) && n <= maxPoolAddresses; a = a.Next() {
-						nat.Pool[a] = true
+						plan.pool = append(plan.pool, a)
 						n++
 					}
 				}
@@ -127,8 +122,9 @@ func compileNAT(c *fwCompiler) {
 				}
 			}
 			for _, n := range egress {
-				nat.Outputs[n] = true
+				claimed[n] = k
 			}
+			snats = append(snats, plan)
 			if (r.Match.FromZone != "" && r.Match.FromZone != policy.AnyZone) || r.Match.Src != "" {
 				c.probs = append(c.probs, warning(path+"/match", "dataplane.snat_scope",
 					"NAT rule %q: source NAT applies to all traffic leaving zone %q, not only the matched sources; the firewall policy still decides access", r.Name, r.Match.ToZone))
@@ -136,12 +132,16 @@ func compileNAT(c *fwCompiler) {
 			if t.PortRange != nil {
 				c.probs = append(c.probs, warning(path+"/translate/port_range", "dataplane.not_enforced", "NAT rule %q: port_range has no effect yet", r.Name))
 			}
+		case policy.NATStatic:
+			c.compileStatic(&nat, k, r, ifacesOf, fail)
 		case policy.NATDest:
 			c.compileDNAT(&nat, k, r, ifacesOf, fail)
 		default:
 			fail("type", "%s rules are not supported by the stage-1 data plane yet", r.Type)
 		}
 	}
+	c.emitSNAT(&nat, snats)
+	c.checkNATAddresses(&nat)
 	// Tunnel listeners on a NAT outside address need an identity mapping, or nat44-ed drops
 	// their packets as untranslated (DP-07; lab, 2026-11-27).
 	if len(nat.Outputs) > 0 {
@@ -193,7 +193,7 @@ func compileNAT(c *fwCompiler) {
 	// the firewall decides them in the client's input ACL (hairpinPieces).
 	forwards := false
 	for _, m := range nat.Statics {
-		forwards = forwards || !m.Identity
+		forwards = forwards || !m.Identity && !m.AddrOnly
 	}
 	if forwards {
 		for _, n := range st.ordered() {
@@ -208,6 +208,10 @@ func compileNAT(c *fwCompiler) {
 		nat.Enabled, nat.Forwarding = true, true
 		t := pol.Defaults.SessionTimeouts.Resolved()
 		nat.Timeouts = NATTimeouts{UDP: t.UDP, TCPEstablished: t.TCPEstablished, TCPTransitory: t.TCPClosing, ICMP: t.ICMP}
+		nat.SessionLimit = natSessions
+		if l := pol.Defaults.NATSessionLimit; l != 0 {
+			nat.SessionLimit = min(l, natSessions)
+		}
 	}
 	st.NAT = nat
 }
@@ -242,7 +246,7 @@ func (c *fwCompiler) forwardPieces(zone string, table uint32, owned func(netip.A
 	var out []aclPiece
 	for _, tag := range sortedKeys(c.st.NAT.Statics) {
 		m := c.st.NAT.Statics[tag]
-		if m.Identity || !m.Local.Is4() || !owned(m.External) {
+		if m.Identity || m.AddrOnly || !m.Local.Is4() || !owned(m.External) {
 			continue
 		}
 		to := c.zoneOfAddr(table, m.Local)
@@ -343,8 +347,7 @@ func (c *fwCompiler) compileDNAT(nat *NAT, k int, r policy.NATRule, ifacesOf fun
 			onIface = onIface || a.Addr() == external
 		}
 	}
-	if !onIface {
-		fail("match/dst", "the public address %s must be an address of a zone %q interface in stage 1", external, r.Match.FromZone)
+	if !onIface && !c.extraAddress(external, r.Match.FromZone, "match/dst", "a port forward's public address is an address of a zone %q interface or one no interface holds", fail) {
 		return
 	}
 	local, err := netip.ParseAddr(r.Translate.Address)
@@ -394,4 +397,281 @@ func (c *fwCompiler) compileDNAT(nat *NAT, k int, r policy.NATRule, ifacesOf fun
 	for _, n := range outside {
 		nat.Outputs[n] = true
 	}
+}
+
+// snatPlan is one source NAT rule before its addresses are placed (emitSNAT).
+type snatPlan struct {
+	k      int
+	r      policy.NATRule
+	path   string
+	egress []string
+	// masq is the masquerade interface; pool the addresses otherwise.
+	masq string
+	pool []netip.Addr
+	fail func(field, format string, a ...any)
+}
+
+// emitSNAT places the source NAT rules' addresses (ADR-0028 §2). One rule keeps the stage-1
+// form: masquerade by the interface's address, whichever it has, or a pool of any addresses.
+// With several rules, each translating the egress interfaces it claimed, nat44-ed must choose
+// the address by egress interface: it does so only for pool addresses that an output-feature
+// interface holds (`nat_ed_alloc_addr_and_port`; ADR-0073 spike). Interface addresses and
+// addresses no interface holds are chosen by a hash of the source, whichever rule they belong
+// to. So with several rules a masquerade becomes the interface's static addresses as pool
+// addresses (multi-WAN links get theirs from lowerWAN), a pool may hold only addresses of its
+// egress interfaces, and every egress interface needs one (ADR-0028 addendum 2026-12-25).
+func (c *fwCompiler) emitSNAT(nat *NAT, plans []snatPlan) {
+	st := c.st
+	link := map[string]bool{}
+	for _, l := range st.WAN.Links {
+		link[l.Interface] = true
+	}
+	v4 := func(n string) []netip.Addr {
+		var out []netip.Addr
+		for _, a := range st.Interfaces[n].Addresses {
+			if a.Addr().Is4() {
+				out = append(out, a.Addr())
+			}
+		}
+		return out
+	}
+	for _, p := range plans {
+		if len(plans) == 1 {
+			if p.masq != "" {
+				// In an HA pair the interface's virtual address, so the replies reach whichever
+				// node is active (ADR-0122 §3). The standby holds it as a pool address too; VPP
+				// answers ARP for it only through VRRP, on the master.
+				if vip, ok := vrrpVIP4(st, p.masq); ok {
+					nat.Pool[vip] = true
+				} else {
+					nat.IfAddrs[p.masq] = true
+				}
+			}
+			for _, a := range p.pool {
+				nat.Pool[a] = true
+			}
+			for _, n := range p.egress {
+				nat.Outputs[n] = true
+			}
+			continue
+		}
+		var addrs []netip.Addr
+		bound := map[string]bool{} // egress interfaces that hold one of addrs
+		switch i := st.Interfaces[p.masq]; {
+		case p.masq == "":
+			for _, a := range p.pool {
+				holder := ""
+				for _, n := range p.egress {
+					if slices.Contains(v4(n), a) {
+						holder = n
+					}
+				}
+				if holder == "" {
+					p.fail("translate/pool", "with several source NAT rules, a pool may hold only addresses of its egress interfaces (nat44-ed chooses the address by egress interface only for those); %s is not one", a)
+					addrs = nil
+					break
+				}
+				bound[holder] = true
+				addrs = append(addrs, a)
+			}
+			if len(addrs) == 0 {
+				continue
+			}
+		case link[p.masq]:
+			nat.IfAddrs[p.masq] = true // compileWANNAT and lowerWAN add the link's address
+			bound[p.masq] = true
+		case func() bool { _, ok := vrrpVIP4(st, p.masq); return ok }():
+			p.fail("translate/interface", "with several source NAT rules, masquerade by an HA virtual address is not supported yet")
+			continue
+		case i.DHCP || i.Kind == KindPPPoE || len(v4(p.masq)) == 0:
+			p.fail("translate/interface", "with several source NAT rules, masquerade needs a static IPv4 address on %s (or a multi-WAN link)", p.masq)
+			continue
+		default:
+			addrs = v4(p.masq)
+			bound[p.masq] = true
+		}
+		ok := true
+		for _, n := range p.egress {
+			if !bound[n] && (p.masq == "" || !link[n] || !link[p.masq]) {
+				p.fail("match/to_zone", "with several source NAT rules, egress interface %s needs an address of its own in the rule (nat44-ed chooses the address by egress interface)", n)
+				ok = false
+			}
+		}
+		if !ok {
+			continue
+		}
+		for _, a := range addrs {
+			nat.Pool[a] = true
+		}
+		for _, n := range p.egress {
+			nat.Outputs[n] = true
+		}
+	}
+}
+
+// compileStatic compiles a 1:1 rule (type static) into an address-only static mapping: the
+// public address is the inside host's for every protocol and port, both ways, and the host's
+// own connections leave with it (FW-03). The rule names the inside host (match.src, public side
+// match.to_zone) or the public address (match.dst, public side match.from_zone); translate.address
+// is the other. As with port forwards, the policy decides incoming connections on the internal
+// address (ADR-0028 §1).
+func (c *fwCompiler) compileStatic(nat *NAT, k int, r policy.NATRule, ifacesOf func(string) []string, fail func(string, string, ...any)) {
+	st, m := c.st, r.Match
+	other, err := netip.ParseAddr(r.Translate.Address)
+	if err != nil || !other.Is4() {
+		fail("translate/address", "1:1 NAT maps IPv4 addresses")
+		return
+	}
+	single := func(field, name string) (netip.Addr, bool) {
+		ps := c.addresses([]string{name})
+		if len(ps) != 1 || !ps[0].Addr().Is4() || ps[0].Bits() != 32 {
+			fail(field, "1:1 NAT maps one address: %s must be a single IPv4 address", name)
+			return netip.Addr{}, false
+		}
+		return ps[0].Addr(), true
+	}
+	var local, external netip.Addr
+	var zone, zoneField, extField string
+	switch {
+	case m.Src != "" && m.Dst != "":
+		fail("match/dst", "1:1 NAT names the inside host (match.src) or the public address (match.dst), not both")
+		return
+	case m.Src != "":
+		a, ok := single("match/src", m.Src)
+		if !ok {
+			return
+		}
+		local, external, zone, zoneField, extField = a, other, m.ToZone, "match/to_zone", "translate/address"
+	default:
+		a, ok := single("match/dst", m.Dst)
+		if !ok {
+			return
+		}
+		local, external, zone, zoneField, extField = other, a, m.FromZone, "match/from_zone", "match/dst"
+	}
+	if m.Service != "" {
+		fail("match/service", "1:1 NAT maps every port; a port forward (dnat) maps services")
+		return
+	}
+	if zone == "" || zone == policy.AnyZone {
+		fail(zoneField, "1:1 NAT needs the zone of the public side (%s)", strings.ReplaceAll(zoneField, "/", "."))
+		return
+	}
+	outside := ifacesOf(zone)
+	if len(outside) == 0 {
+		if !c.zoneHasDown(zone) {
+			fail(zoneField, "zone %q has no data-plane interface", zone)
+		}
+		return
+	}
+	for _, n := range outside {
+		if st.Interfaces[n].Table != 0 {
+			fail(zoneField, "interface %s is not in the default VRF", n)
+			return
+		}
+	}
+	if !c.extraAddress(external, zone, extField, "1:1 NAT needs a public address no interface holds (an extra public address), here of zone %q", fail) {
+		return
+	}
+	if c.isOwn(local) {
+		fail("translate/address", "the inside host %s is an address of the appliance", local)
+		return
+	}
+	nat.Statics[natTag(k, 0)] = StaticMapping{Local: local, External: external, AddrOnly: true}
+	for _, n := range outside {
+		nat.Outputs[n] = true
+	}
+}
+
+// isOwn reports whether a is an address of an interface (default VRF).
+func (c *fwCompiler) isOwn(a netip.Addr) bool {
+	return slices.Contains(c.own[0], netip.PrefixFrom(a, a.BitLen()))
+}
+
+// extraAddress checks a public address that no interface holds (an extra public address):
+// it must not be the appliance's and must belong to the zone it is published in (that zone's
+// subnet, or a block the ISP routes to the appliance). nat44-ed answers ARP for it on the
+// output-feature interfaces (a receive entry per interface, `nat44_ed_add_fib_entry_reg`).
+func (c *fwCompiler) extraAddress(a netip.Addr, zone, field, hint string, fail func(string, string, ...any)) bool {
+	if c.isOwn(a) {
+		fail(field, "the public address %s is an interface address: "+hint, a, zone)
+		return false
+	}
+	if z := c.zoneOfAddr(0, a); z != "" && z != zone {
+		fail(field, "the public address %s is in zone %q, not in zone %q it is published in", a, z, zone)
+		return false
+	}
+	return true
+}
+
+// checkNATAddresses refuses addresses two NAT objects would both own, and adds the addresses
+// NAT translates to (pools, 1:1 and forward public addresses) to the appliance's own, so the
+// preamble admits the traffic to them before nat44-ed translates it (ADR-0028 addendum
+// 2026-12-25): the policy decides on the translated address, as for port forwards.
+func (c *fwCompiler) checkNATAddresses(nat *NAT) {
+	ruleOf := func(tag string) (int, bool) {
+		var k, n int
+		_, err := fmt.Sscanf(tag, TagPrefix+"nat:%d:%d", &k, &n)
+		return k, err == nil
+	}
+	oneToOne := map[netip.Addr]int{} // public address → rule
+	inside := map[netip.Addr]int{}
+	for _, tag := range sortedKeys(nat.Statics) {
+		m := nat.Statics[tag]
+		k, ok := ruleOf(tag)
+		if !ok || !m.AddrOnly {
+			continue
+		}
+		path := fmt.Sprintf("/policy/nat_rules/%d", k)
+		name := c.pol.NATRules[k].Name
+		switch {
+		case nat.Pool[m.External]:
+			c.probs = append(c.probs, problem(path, "dataplane.unsupported", "NAT rule %q: the public address %s is also a source NAT pool address", name, m.External))
+		case oneToOne[m.External] != 0:
+			c.probs = append(c.probs, problem(path, "dataplane.unsupported", "NAT rule %q: the public address %s is already mapped by NAT rule %q", name, m.External, c.pol.NATRules[oneToOne[m.External]-1].Name))
+		case inside[m.Local] != 0:
+			c.probs = append(c.probs, problem(path, "dataplane.unsupported", "NAT rule %q: the inside host %s is already mapped by NAT rule %q", name, m.Local, c.pol.NATRules[inside[m.Local]-1].Name))
+		}
+		oneToOne[m.External], inside[m.Local] = k+1, k+1
+	}
+	for _, tag := range sortedKeys(nat.Statics) {
+		m := nat.Statics[tag]
+		if k, ok := ruleOf(tag); ok && !m.AddrOnly {
+			if o := oneToOne[m.External]; o != 0 {
+				c.probs = append(c.probs, problem(fmt.Sprintf("/policy/nat_rules/%d/match/dst", k), "dataplane.unsupported",
+					"NAT rule %q: the public address %s is mapped 1:1 by NAT rule %q", c.pol.NATRules[k].Name, m.External, c.pol.NATRules[o-1].Name))
+				delete(oneToOne, m.External) // reported once
+			}
+		}
+	}
+	var addrs []netip.Addr
+	for a := range nat.Pool {
+		addrs = append(addrs, a)
+	}
+	for _, m := range nat.Statics {
+		if !m.Identity {
+			addrs = append(addrs, m.External)
+		}
+	}
+	for _, p := range addrRuns(addrs) {
+		if !slices.Contains(c.own[0], p) {
+			c.own[0] = append(c.own[0], p)
+		}
+	}
+}
+
+// addrRuns covers a set of IPv4 addresses with the fewest prefixes (consecutive runs).
+func addrRuns(addrs []netip.Addr) []netip.Prefix {
+	slices.SortFunc(addrs, netip.Addr.Compare)
+	addrs = slices.Compact(addrs)
+	var out []netip.Prefix
+	for i := 0; i < len(addrs); {
+		j := i
+		for j+1 < len(addrs) && addrs[j].Next() == addrs[j+1] {
+			j++
+		}
+		out = append(out, rangePrefixes(addrs[i], addrs[j])...)
+		i = j + 1
+	}
+	return out
 }

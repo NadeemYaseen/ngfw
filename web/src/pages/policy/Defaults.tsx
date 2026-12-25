@@ -22,6 +22,7 @@ export function Defaults() {
         key={JSON.stringify(d.session_timeouts ?? {})}
         initial={d.session_timeouts ?? {}}
       />
+      <NatLimitForm key={d.nat_session_limit ?? 0} initial={d.nat_session_limit} />
       <DenyLogCard />
       <FirewallV2Card key={data.config.security?.firewall_engine ?? 'v1'} config={data.config} />
       <ControlPlaneForm key={JSON.stringify(cp ?? {})} config={data.config} />
@@ -456,6 +457,68 @@ function TimeoutsForm({ initial }: { initial: SessionTimeouts }) {
                     ? [{ op: 'add', path: '/policy/defaults/session_timeouts', value }]
                     : initial && Object.keys(initial).length
                       ? [{ op: 'remove', path: '/policy/defaults/session_timeouts' }]
+                      : [],
+                )
+              }}
+            >
+              {t('network.saveToCandidate')}
+            </Button>
+          </div>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+const NAT_LIMIT = { min: 1000, max: 262144 }
+
+/** NAT session limit (FW-03): policy.defaults.nat_session_limit, per data-plane thread. */
+function NatLimitForm({ initial }: { initial?: number }) {
+  const canEdit = useCanEdit()
+  const [val, setVal] = useState(initial ? String(initial) : '')
+  const [saved, setSaved] = useState(false)
+  const { save, busy, error } = useSave(() => setSaved(true))
+  const bad = val !== '' && (Number(val) < NAT_LIMIT.min || Number(val) > NAT_LIMIT.max)
+  return (
+    <Card title={t('policy.natLimit')} subtitle={t('policy.natLimitSub')}>
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        {saved && !error && <Alert tone="success">{t('network.savedToCandidate')}</Alert>}
+        <Input
+          label={t('policy.natLimitLabel')}
+          inputMode="numeric"
+          value={val}
+          placeholder={String(NAT_LIMIT.max)}
+          onChange={(e) => setVal(e.target.value.replace(/\D/g, ''))}
+          error={
+            bad
+              ? t('policy.natLimitRange', {
+                  min: formatNumber(NAT_LIMIT.min),
+                  max: formatNumber(NAT_LIMIT.max),
+                })
+              : undefined
+          }
+          disabled={!canEdit}
+        />
+        <p className="gc-note">{t('policy.natLimitNote')}</p>
+        {canEdit && (
+          <div className="gc-form__actions">
+            <Button
+              variant="primary"
+              disabled={busy || bad}
+              onClick={() => {
+                setSaved(false)
+                save(
+                  val !== ''
+                    ? [
+                        {
+                          op: 'add',
+                          path: '/policy/defaults/nat_session_limit',
+                          value: Number(val),
+                        },
+                      ]
+                    : initial
+                      ? [{ op: 'remove', path: '/policy/defaults/nat_session_limit' }]
                       : [],
                 )
               }}

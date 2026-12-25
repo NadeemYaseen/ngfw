@@ -255,6 +255,29 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("nat44-ed is not enabled")
 		}
 		st.NAT.Timeouts = op.NATTimeouts
+	case OpAddDHCPRelay:
+		if st.DHCPRelay == nil {
+			st.DHCPRelay = map[DHCPRelay]bool{}
+		}
+		if st.DHCPRelay[op.DHCPRelay] {
+			return fmt.Errorf("dhcp relay %s exists", op.DHCPRelay)
+		}
+		for r := range st.DHCPRelay {
+			if r.Table == op.DHCPRelay.Table && r.Source != op.DHCPRelay.Source {
+				return fmt.Errorf("dhcp relay %s: table %d relays from %s", op.DHCPRelay, r.Table, r.Source)
+			}
+		}
+		st.DHCPRelay[op.DHCPRelay] = true
+	case OpDelDHCPRelay:
+		if !st.DHCPRelay[op.DHCPRelay] {
+			return fmt.Errorf("dhcp relay %s missing", op.DHCPRelay)
+		}
+		delete(st.DHCPRelay, op.DHCPRelay)
+	case OpNATSessionLimit:
+		if !st.NAT.Enabled {
+			return fmt.Errorf("nat44-ed is not enabled")
+		}
+		st.NAT.SessionLimit = op.Rate
 	case OpNATLogging:
 		if op.On && !st.NAT.Enabled {
 			return fmt.Errorf("nat44-ed is not enabled")

@@ -103,8 +103,10 @@ type GoVPP struct {
 	// dump, ADR-0079); dhcp6On whether the DHCPv6 clients were enabled (under mu).
 	v6auto  map[interface_types.InterfaceIndex]bool
 	dhcp6On bool
-	// natTimeouts are the session timeouts this connection set (VPP has no getter).
-	natTimeouts NATTimeouts
+	// natTimeouts are the session timeouts this connection set (VPP has no getter), and
+	// natSessionLimit the session limit.
+	natTimeouts     NATTimeouts
+	natSessionLimit uint32
 	// wgPeers maps WGPeer keys to VPP peer indexes.
 	wgPeers map[string]uint32
 	// ipsecSrc is the FIB source of the remote-access client routes (ipsecSource; under mu).
@@ -541,6 +543,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpNAT(ctx, st); err != nil {
 		return nil, err
 	}
+	if err := g.dumpDHCPRelay(ctx, st); err != nil {
+		return nil, err
+	}
 	if err := g.dumpFlows(ctx, st); err != nil {
 		return nil, err
 	}
@@ -813,6 +818,13 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		}
 		g.natTimeouts = t
 		return nil
+	case OpNATSessionLimit:
+		// Per thread, in the default VRF; it applies to new sessions and does not clear the table.
+		if _, err := nat.NewServiceClient(g.conn).Nat44SetSessionLimit(ctx, &nat.Nat44SetSessionLimit{SessionLimit: op.Rate}); err != nil {
+			return err
+		}
+		g.natSessionLimit = op.Rate
+		return nil
 	case OpNATLogging:
 		// nat_ipfix_enable_disable is marked deprecated in 26.10 but has no replacement yet. A
 		// domain of its own keeps NAT template ids apart from flowprobe's (ADR-0039).
@@ -823,6 +835,14 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return nil
 	case OpAddNAT, OpDelNAT:
 		return g.natOp(ctx, op.NAT, op.Kind == OpAddNAT)
+	case OpAddDHCPRelay, OpDelDHCPRelay:
+		r := op.DHCPRelay
+		_, err := dhcp.NewServiceClient(g.conn).DHCPProxyConfig(ctx, &dhcp.DHCPProxyConfig{RxVrfID: r.Table, ServerVrfID: r.Table,
+			IsAdd: op.Kind == OpAddDHCPRelay, DHCPServer: toAddress(r.Server), DHCPSrcAddress: toAddress(r.Source)})
+		if err != nil {
+			return fmt.Errorf("dhcp relay %s: %w", r, err)
+		}
+		return nil
 	case OpAddExport:
 		return g.addExport(ctx)
 	case OpDelExport:
@@ -1441,6 +1461,7 @@ func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
 	// connect, which re-asserts it once. Enable and disable are idempotent in VPP (ADR-0039).
 	st.NAT.Logging = g.natLogging
 	st.NAT.Timeouts = g.natTimeouts
+	st.NAT.SessionLimit = g.natSessionLimit
 	st.NAT.Forwarding = cfg.ForwardingEnabled
 	outs, err := nc.Nat44EdOutputInterfaceGet(ctx, &nat.Nat44EdOutputInterfaceGet{Cursor: noInterface})
 	if err != nil {
@@ -1514,8 +1535,12 @@ func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
 	}
 	for _, d := range statics {
 		if strings.HasPrefix(d.Tag, TagPrefix) {
-			st.NAT.Statics[d.Tag] = StaticMapping{Local: netip.AddrFrom4(d.LocalIPAddress), External: netip.AddrFrom4(d.ExternalIPAddress),
+			m := StaticMapping{Local: netip.AddrFrom4(d.LocalIPAddress), External: netip.AddrFrom4(d.ExternalIPAddress),
 				Proto: d.Protocol, LocalPort: d.LocalPort, ExternalPort: d.ExternalPort}
+			if d.Flags&nat_types.NAT_IS_ADDR_ONLY != 0 {
+				m = StaticMapping{Local: m.Local, External: m.External, AddrOnly: true}
+			}
+			st.NAT.Statics[d.Tag] = m
 		}
 	}
 	is, err := nc.Nat44IdentityMappingDump(ctx, &nat.Nat44IdentityMappingDump{})
@@ -1561,6 +1586,12 @@ func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 				Port: m.ExternalPort, SwIfIndex: interface_types.InterfaceIndex(noInterface), Tag: o.Tag})
 			break
 		}
+		if m.AddrOnly {
+			// 1:1 (FW-03): both directions, every protocol and port.
+			_, err = nc.Nat44AddDelStaticMappingV2(ctx, &nat.Nat44AddDelStaticMappingV2{IsAdd: add, Flags: nat_types.NAT_IS_ADDR_ONLY,
+				LocalIPAddress: m.Local.As4(), ExternalIPAddress: m.External.As4(), ExternalSwIfIndex: interface_types.InterfaceIndex(noInterface), Tag: o.Tag})
+			break
+		}
 		// OUT2IN_ONLY: a port forward only admits incoming connections (the server's own outbound
 		// traffic goes through source NAT), and nat44-ed then allows several public ports to
 		// forward to the same internal address and port (measured, ADR-0028 §3).
@@ -1572,6 +1603,34 @@ func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 	}
 	if err != nil {
 		return fmt.Errorf("nat %s: %w", o, err)
+	}
+	return nil
+}
+
+// ---- DHCP relay (ADR-0133)
+
+// dumpDHCPRelay reads VPP's DHCPv4 relays; without the dhcp plugin there are none.
+func (g *GoVPP) dumpDHCPRelay(ctx context.Context, st *State) error {
+	ps, err := dumpOptional(func() ([]*dhcp.DHCPProxyDetails, error) {
+		s, err := dhcp.NewServiceClient(g.conn).DHCPProxyDump(ctx, &dhcp.DHCPProxyDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("dhcp_proxy_dump: %w", err)
+	}
+	for _, p := range ps {
+		if p.IsIPv6 {
+			continue
+		}
+		for _, sv := range p.Servers {
+			if st.DHCPRelay == nil {
+				st.DHCPRelay = map[DHCPRelay]bool{}
+			}
+			st.DHCPRelay[DHCPRelay{Table: p.RxVrfID, Server: fromAddress(sv.DHCPServer), Source: fromAddress(p.DHCPSrcAddress)}] = true
+		}
 	}
 	return nil
 }

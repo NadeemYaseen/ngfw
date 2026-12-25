@@ -952,6 +952,9 @@ func (v *validator) checkDefaults() {
 			}
 		}
 	}
+	if l := v.p.Defaults.NATSessionLimit; l != 0 && (l < MinNATSessions || l > MaxNATSessions) {
+		v.errf("defaults.nat_session_limit %d is out of range (%d to %d)", l, MinNATSessions, MaxNATSessions)
+	}
 }
 
 func validAction(a Action) bool {

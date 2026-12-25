@@ -350,12 +350,22 @@ type Defaults struct {
 	SessionTimeouts *SessionTimeouts `json:"session_timeouts,omitempty"`
 	// DisabledALGs turns application-level gateways off (ADR-0138); FTP and TFTP are on.
 	DisabledALGs []string `json:"disabled_algs,omitempty" jsonschema:"uniqueItems=true,description=ALGs turned off: ftp\\, tftp. An ALG lets the data connection its control connection announces through (FTP PORT/PASV\\, a TFTP server's answer)"`
+	// NATSessionLimit caps the NAT translation table per data-plane thread (FW-03); when it is
+	// full, new connections that need NAT are dropped and existing ones go on. Zero or absent:
+	// the table size.
+	NATSessionLimit uint32 `json:"nat_session_limit,omitempty" jsonschema:"minimum=0,maximum=262144,description=Most NAT sessions per data-plane thread (1000 to 262144); empty: the table size\\, 262144"`
 }
 
 // The ALGs (ADR-0138).
 const (
 	ALGFTP  = "ftp"
 	ALGTFTP = "tftp"
+)
+
+// NAT session limit bounds (FW-03): the nat44-ed table holds MaxNATSessions per thread.
+const (
+	MinNATSessions = 1000
+	MaxNATSessions = 1 << 18
 )
 
 // SessionTimeouts are the idle times, in seconds, after which the data plane forgets a

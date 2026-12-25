@@ -875,6 +875,19 @@ link after a recovery, and policy routes do not apply; the Multi-WAN card says s
   DHCPv6*. In every mode, clients may ask the DHCPv6 server for the DNS servers and search
   domains. A fixed address is given by the client's DUID, a DHCPv6 client identifier; the
   Active leases table shows it, and **Reserve** turns an IPv6 lease into a reservation.
+- **Network › DHCP › DHCP relay**: forwards the DHCP requests of clients on the chosen
+  interfaces to DHCP servers elsewhere in the network, for example a central Windows or Kea
+  server.
+  - The data plane relays from the first chosen interface's address and tells the server each
+    client's own subnet (relay agent information, link selection), so one relay serves several
+    subnets. The server must route that address back to the appliance and serve the clients'
+    subnets.
+  - Clients renew their leases directly with the server: allow UDP port 67 from the relayed
+    zones to the servers in the policy.
+  - Requests on the other interfaces are not relayed.
+  - The relay and the appliance's own DHCPv4 server cannot run at the same time. While the
+    DHCPv4 server is configured, the relay is not applied and the commit warns. After turning
+    the relay off, restart the appliance before turning the DHCPv4 server on. IPv4 servers only.
 - **Network › DNS resolver**: the firewall can answer DNS queries for the LAN and block domains
   with response-policy (RPZ) lists.
 
@@ -1474,6 +1487,31 @@ On a full link, voice should wait a few milliseconds; if best effort waits more 
     such a connection separately, so they are partial for it. Internal DNS that gives inside
     clients the internal address avoids the detour and keeps them complete.
   - IPv4 TCP and UDP only.
+- **Static 1:1**: give one inside host a public address of its own, for every port and
+  protocol, both ways. Its own connections leave with that address. Either name the host as
+  the source and the public address under *Public address* (the destination zone is the public
+  side), or name the public address as the destination and the host as the internal address
+  (the source zone is the public side).
+  - Use an address no interface has, for example an extra address the ISP gave you in the WAN
+    subnet or a block it routes to you. The appliance answers ARP for it by itself.
+  - As for port forwards, the firewall rules decide on the inside host: allow *from wan to* its
+    zone what may reach it.
+  - Inside clients cannot reach a 1:1 host by its public address. Use internal DNS.
+- **Extra public addresses for port forwards and pools.** A port forward may use a public
+  address no interface has, as 1:1 does, and a source NAT pool may hold such addresses.
+- **Several source NAT rules**, for example one per Internet link: each rule translates the
+  traffic leaving its *to* zone's interfaces, one rule per interface. With more than one rule:
+  - each rule's addresses must be addresses of its own interfaces (masquerade, or a pool or
+    address the interface has);
+  - masquerade then needs a static address, unless the interface is a multi-WAN link (6.2).
+
+  A connection leaves with the address of the link it takes. Different addresses for different
+  LAN subnets on the same link are not possible.
+- **NAT session limit** (Policy › Defaults): the most translated connections per data-plane
+  thread. Empty means the table size, 262,144. When the table is full, new connections that need
+  NAT are dropped and existing ones go on.
+- NAT64 rules are refused for now: the data plane's NAT64 needs a change before it can share
+  the WAN with other traffic.
 
 ![NAT rules](img/10-nat.png)
 

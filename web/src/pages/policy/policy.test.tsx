@@ -770,6 +770,25 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('sets the NAT session limit within its range', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/defaults')
+    const card = ((await screen.findByText('NAT session limit')).closest('section') ??
+      document.body) as HTMLElement
+    const input = within(card).getByLabelText('Sessions per thread')
+    expect(input).toHaveAttribute('placeholder', '262144')
+    await user.type(input, '500')
+    expect(within(card).getByText(/^Between 1,000 and 262,144/)).toBeInTheDocument()
+    await user.clear(input)
+    await user.type(input, '50000')
+    await user.click(within(card).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches.length).toBe(1))
+    expect(patches[0]).toEqual([
+      { op: 'add', path: '/policy/defaults/nat_session_limit', value: 50000 },
+    ])
+  })
+
   it('adds a RADIUS identity source with its secret in the secret store', async () => {
     const patches = setup()
     const user = userEvent.setup()

@@ -25,6 +25,7 @@ const (
 	OpDelIPS            OpKind = "del-ips"
 	OpDelExport         OpKind = "del-export"
 	OpDelNAT            OpKind = "del-nat"
+	OpDelDHCPRelay      OpKind = "del-dhcp-relay"
 	OpDelLCP            OpKind = "del-lcp"
 	OpDelAddress        OpKind = "del-address"
 	OpDelInterface      OpKind = "del-interface"
@@ -39,6 +40,7 @@ const (
 	OpNATLogging        OpKind = "nat-logging"
 	OpNATForward        OpKind = "nat-forwarding"
 	OpNATTimeouts       OpKind = "nat-timeouts"
+	OpNATSessionLimit   OpKind = "nat-session-limit"
 	OpSetURPF           OpKind = "set-urpf"
 	OpSetCoPP           OpKind = "set-copp"
 	OpSetLLDP           OpKind = "set-lldp"
@@ -53,6 +55,7 @@ const (
 	OpAddWGPeer         OpKind = "add-wg-peer"
 	OpDelWGPeer         OpKind = "del-wg-peer"
 	OpAddNAT            OpKind = "add-nat"
+	OpAddDHCPRelay      OpKind = "add-dhcp-relay"
 	OpAddExport         OpKind = "add-export"
 	OpFlowParams        OpKind = "flow-params"
 	OpAddFlowprobe      OpKind = "add-flowprobe"
@@ -119,6 +122,8 @@ type Op struct {
 	Rules []ACLRule
 	// NAT is the object of OpAddNAT/OpDelNAT.
 	NAT NATObject
+	// DHCPRelay is the relay server of OpAddDHCPRelay/OpDelDHCPRelay (ADR-0133).
+	DHCPRelay DHCPRelay
 	// Flows carries the timers of OpFlowParams.
 	Flows FlowExport
 	// AppIndex and AppRule are the rule of OpSetAppRule/OpDelAppRule; AppKey and Segments the
@@ -163,7 +168,7 @@ type Op struct {
 	WGPeer WGPeer
 	// URPF is the mode of OpSetURPF on Interface ("" = off).
 	URPF string
-	// Rate is OpSetCoPP's packets per second (0 = off).
+	// Rate is OpSetCoPP's packets per second (0 = off) and OpNATSessionLimit's sessions.
 	Rate uint32
 	// LLDPName is OpSetLLDP's system name; LLDPPort OpSetLLDPPort's announcement (with On).
 	LLDPName string
@@ -218,6 +223,9 @@ func (n NATObject) String() string {
 		return fmt.Sprintf("pool %s", n.Address)
 	case NATStatic:
 		m := n.Static
+		if m.AddrOnly {
+			return fmt.Sprintf("static %s 1:1 %s -> %s", n.Tag, m.External, m.Local)
+		}
 		return fmt.Sprintf("static %s proto %d %s:%d -> %s:%d", n.Tag, m.Proto, m.External, m.ExternalPort, m.Local, m.LocalPort)
 	}
 	return fmt.Sprintf("%s %s", n.Kind, n.Interface)
@@ -284,6 +292,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s", o.Kind, o.ACL)
 	case OpAddNAT, OpDelNAT:
 		return fmt.Sprintf("%s %s", o.Kind, o.NAT)
+	case OpAddDHCPRelay, OpDelDHCPRelay:
+		return fmt.Sprintf("%s %s", o.Kind, o.DHCPRelay)
 	case OpEnableNAT, OpAddExport, OpDelExport:
 		return string(o.Kind)
 	case OpAddPPPoESrvCP, OpSetPPPoESrvCP, OpDelPPPoESrvCP:
@@ -297,6 +307,8 @@ func (o Op) String() string {
 	case OpNATTimeouts:
 		t := o.NATTimeouts
 		return fmt.Sprintf("%s tcp %d/%d udp %d icmp %d", o.Kind, t.TCPEstablished, t.TCPTransitory, t.UDP, t.ICMP)
+	case OpNATSessionLimit:
+		return fmt.Sprintf("%s %d", o.Kind, o.Rate)
 	case OpDelIKE:
 		return fmt.Sprintf("%s %s (%s)", o.Kind, o.IKE.Conn, o.IKE.Name)
 	case OpSetCoPP:
@@ -483,6 +495,8 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpDelNAT, NAT: o})
 		}
 	}
+	// 1b'. DHCP relay servers no longer wanted (ADR-0133).
+	dhcpRelayDiff(cur, want, true, add)
 	// 1c. Flow export (ADR-0029): flowprobe timers cannot change while any interface has the
 	// feature, so a timer change removes every feature first.
 	retime := want.Flows.Enabled && cur.Flows.Enabled && (cur.Flows.Active != want.Flows.Active || cur.Flows.Passive != want.Flows.Passive)
@@ -846,6 +860,9 @@ func Diff(cur, want *State) []Op {
 	if want.NAT.Enabled && want.NAT.Timeouts != cur.NAT.Timeouts {
 		add(Op{Kind: OpNATTimeouts, NATTimeouts: want.NAT.Timeouts})
 	}
+	if want.NAT.Enabled && want.NAT.SessionLimit != cur.NAT.SessionLimit {
+		add(Op{Kind: OpNATSessionLimit, Rate: want.NAT.SessionLimit})
+	}
 	have := map[NATObject]bool{}
 	for _, o := range curNAT {
 		if !natGone(o) {
@@ -857,6 +874,8 @@ func Diff(cur, want *State) []Op {
 			add(Op{Kind: OpAddNAT, NAT: o})
 		}
 	}
+	// 9b'. DHCP relay servers, once the relay interfaces have their addresses (ADR-0133).
+	dhcpRelayDiff(cur, want, false, add)
 	// 9c. Flow export, then flowprobe on the observed interfaces.
 	if want.Flows.Enabled {
 		if !cur.Flows.Enabled {

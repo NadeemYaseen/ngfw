@@ -666,6 +666,7 @@ func (c *fwCompiler) interfacePieces(i Interface) (in, out []aclPiece) {
 		}
 	}
 	in = append(in, c.hairpinPieces(i, zone)...)
+	in = append(in, c.relayGuard(i)...)
 	in = append(in, aclPiece{origin: OriginPreamble, rules: c.preamble(i.Table, true)})
 	out = append(out, aclPiece{origin: OriginPreamble, rules: c.preamble(i.Table, false)})
 	any := []netip.Prefix{all4, all6}

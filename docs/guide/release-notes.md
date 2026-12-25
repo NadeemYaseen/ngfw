@@ -34,6 +34,24 @@
   writes the support bundle when the web page cannot be opened. Bundles now include the
   licence state. Severities, response times and how to send a bundle are in the new support
   process.
+
+- **More NAT** (Policy › NAT; guide 7.4):
+  - **static 1:1 NAT** gives an inside host a public address of its own, for every port, both
+    ways;
+  - port forwards and source NAT pools can use **extra public addresses**, ones no interface
+    has, such as further addresses from the ISP;
+  - **several source NAT rules**, one per Internet link, each translating by its own link's
+    address;
+  - a **NAT session limit** under Policy › Defaults.
+
+  Verified on a test data plane. NAT64 rules are still refused: the data plane's NAT64 needs a
+  change first.
+- **DHCP relay** (Network › DHCP; guide 6.3): DHCP requests on the chosen interfaces are
+  forwarded by the data plane to your central DHCP servers, several subnets through one relay.
+  Until now the relay could be configured but did nothing. It cannot run together with the
+  appliance's own DHCPv4 server; while that is configured, the relay is not applied and the
+  commit warns. Verified on a test data plane with a Kea server; not yet tested on an
+  appliance or with a Windows DHCP server.
 - **Session firewall v2, shadow mode (FW-08, ADR-0130).** A new setting, Security ›
   `firewall_engine: v2-shadow`, runs Gencore's session firewall (gfw v2, on VPP's session
   data path) beside the current one. It judges every connection once, by its source and
