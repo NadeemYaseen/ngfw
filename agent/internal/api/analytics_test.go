@@ -75,6 +75,19 @@ func (f *fakeAnalytics) L2Events(_ context.Context, fl analytics.Filter, severit
 	return []analytics.L2Event{{TS: 9, Kind: "flip_flop", Severity: "critical"}}, f.err
 }
 
+func (f *fakeAnalytics) DHCPDevices(_ context.Context, fl analytics.Filter) ([]analytics.DHCPDevice, error) {
+	f.filter = fl
+	return []analytics.DHCPDevice{{MAC: "02:11:22:33:44:55", LastSeen: 11, OSFamily: "Windows"}}, f.err
+}
+
+func (f *fakeAnalytics) DNSAnswers(_ context.Context, fl analytics.Filter) ([]analytics.DNSAnswer, error) {
+	f.filter = fl
+	if fl.IP == "bad" {
+		return nil, analytics.ErrBadFilter
+	}
+	return []analytics.DNSAnswer{{TS: 12, Query: "www.example.com", Answers: []string{"192.0.2.1"}}}, f.err
+}
+
 func (f *fakeAnalytics) ZeekLogs(_ context.Context, fl analytics.Filter, log, uid string) ([]analytics.ZeekRecord, error) {
 	f.filter = fl
 	f.window = log + "/" + uid
@@ -216,6 +229,24 @@ func TestL2EventsEndpoint(t *testing.T) {
 	}
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/l2-events?level=bogus", nil, 400); errCode(t, body) != "request.bad_query" {
 		t.Fatalf("bad level: %s", body)
+	}
+}
+
+func TestDHCPAndDNSEndpoints(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	fa := &fakeAnalytics{}
+	env.srv.opts.Analytics = fa
+	p := decode[DHCPDevicePage](t, aud.expect(http.MethodGet, "/api/v1/analytics/dhcp-devices?q=desktop&window=365d&limit=1", nil, 200))
+	if len(p.Devices) != 1 || p.Devices[0].OSFamily != "Windows" || fa.filter.Text != "desktop" || fa.filter.Window != "365d" || p.NextBefore != 11 {
+		t.Fatalf("dhcp page = %+v, filter %+v", p, fa.filter)
+	}
+	d := decode[DNSAnswerPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/dns-answers?ip=192.0.2.1&q=example", nil, 200))
+	if len(d.Answers) != 1 || d.Answers[0].Query != "www.example.com" || fa.filter.IP != "192.0.2.1" || fa.filter.Text != "example" || d.NextBefore != 0 {
+		t.Fatalf("dns page = %+v, filter %+v", d, fa.filter)
+	}
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/dns-answers?ip=bad", nil, 400); errCode(t, body) != "request.bad_query" {
+		t.Fatalf("bad ip: %s", body)
 	}
 }
 

@@ -190,7 +190,9 @@ export function ClientDetail() {
         </Card>
         <Card title={t('clientDetail.identity')}>
           {d?.device && <DeviceKind device={d.device} />}
-          {d && !d.identity && <p className="gc-empty">{t('clientDetail.noIdentity')}</p>}
+          {d && !d.identity && !d.dhcp && (
+            <p className="gc-empty">{t('clientDetail.noIdentity')}</p>
+          )}
           {d?.identity && (
             <dl className="gc-kv">
               <dt>{t('clients.host')}</dt>
@@ -205,31 +207,35 @@ export function ClientDetail() {
               <dd>{d.identity.zone || '–'}</dd>
             </dl>
           )}
-          {d && (d.ja4.length > 0 || d.user_agents.length > 0 || d.identity?.dhcp_fingerprint) && (
-            <>
-              <h3>{t('clientDetail.fingerprints')}</h3>
-              <dl className="gc-kv">
-                {d.identity?.dhcp_fingerprint && (
-                  <>
-                    <dt>DHCP</dt>
-                    <dd className="mono">{d.identity.dhcp_fingerprint}</dd>
-                  </>
-                )}
-                {d.ja4.length > 0 && (
-                  <>
-                    <dt>JA4</dt>
-                    <dd className="mono">{d.ja4.join(', ')}</dd>
-                  </>
-                )}
-                {d.user_agents.length > 0 && (
-                  <>
-                    <dt>User-Agent</dt>
-                    <dd>{d.user_agents.join(' · ')}</dd>
-                  </>
-                )}
-              </dl>
-            </>
-          )}
+          {d?.dhcp && <DHCPIdentity dhcp={d.dhcp} showMAC={!d.identity?.mac} />}
+          {d &&
+            (d.ja4.length > 0 ||
+              d.user_agents.length > 0 ||
+              (d.identity?.dhcp_fingerprint && !d.dhcp)) && (
+              <>
+                <h3>{t('clientDetail.fingerprints')}</h3>
+                <dl className="gc-kv">
+                  {d.identity?.dhcp_fingerprint && !d.dhcp && (
+                    <>
+                      <dt>DHCP</dt>
+                      <dd className="mono">{d.identity.dhcp_fingerprint}</dd>
+                    </>
+                  )}
+                  {d.ja4.length > 0 && (
+                    <>
+                      <dt>JA4</dt>
+                      <dd className="mono">{d.ja4.join(', ')}</dd>
+                    </>
+                  )}
+                  {d.user_agents.length > 0 && (
+                    <>
+                      <dt>User-Agent</dt>
+                      <dd>{d.user_agents.join(' · ')}</dd>
+                    </>
+                  )}
+                </dl>
+              </>
+            )}
         </Card>
       </div>
       <div className="gc-grid gc-grid--2">
@@ -287,6 +293,41 @@ export function ClientDetail() {
         </Card>
       </div>
       <p className="gc-note">{t('overview.attribution')}</p>
+    </>
+  )
+}
+
+type DHCP = NonNullable<AnalyticsClientDetail['dhcp']>
+
+/** What the client's DHCP request said (ADR-0129). */
+function DHCPIdentity({ dhcp: v, showMAC }: { dhcp: DHCP; showMAC: boolean }) {
+  return (
+    <>
+      <h3>{t('clientDetail.dhcp')}</h3>
+      <dl className="gc-kv">
+        {showMAC && (
+          <>
+            <dt>MAC</dt>
+            <dd className="mono">{v.mac}</dd>
+          </>
+        )}
+        <dt>{t('clientDetail.dhcpHost')}</dt>
+        <dd>{v.hostname || '–'}</dd>
+        <dt>{t('clientDetail.dhcpVendor')}</dt>
+        <dd className="mono">{v.vendor_class || '–'}</dd>
+        <dt>{t('clientDetail.dhcpFingerprint')}</dt>
+        <dd className="mono">{v.fingerprint || '–'}</dd>
+        {v.addr && (
+          <>
+            <dt>{t('clientDetail.dhcpAddr')}</dt>
+            <dd className="mono">{v.addr}</dd>
+          </>
+        )}
+        <dt>{t('clientDetail.dhcpSeen')}</dt>
+        <dd>
+          {formatDateTimeMs(v.first_seen)} – {formatDateTimeMs(v.last_seen)}
+        </dd>
+      </dl>
     </>
   )
 }

@@ -731,6 +731,9 @@ gm_dhcp (const uint8_t *data, size_t len, gm_dhcp_t *out)
     return -1;
   if (data[236] != 0x63 || data[237] != 0x82 || data[238] != 0x53 || data[239] != 0x63)
     return -1;
+  out->op = data[0];
+  memcpy (&out->ciaddr, data + 12, 4);
+  memcpy (&out->yiaddr, data + 16, 4);
   memcpy (out->chaddr, data + 28, 6);
   char fqdn[GM_HOST_MAX + 1] = "";
   size_t p = 240;

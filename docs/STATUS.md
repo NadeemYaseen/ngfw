@@ -23,6 +23,26 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: DHCP fingerprints and DNS answers (TEL-07, DPI-08 follow-up, ADR-0129)
+
+- **gdpi** exports each DHCP discover/request/inform/ack and each DNS answer to an A/AAAA
+  question as its own IPFIX record (new templates: DHCP, DNS per family; Gencore IEs 20-33).
+  No per-flow memory added. `show gdpi` counts the records. The meta comparison with nDPI now
+  ignores case (DHCP names were all counted as "differs").
+- **Agent:** decoder kinds `dhcp` and `dns`; tables `dhcp_events`, `dhcp_devices` (materialized
+  view per MAC) and `dns_answers` (migration 013; retention "web" and "stats"; Central ingest);
+  DHCP option 55/60 rules in `devclass`; `GET /api/v1/analytics/dhcp-devices` and
+  `/dns-answers`; the client detail's `dhcp`; device type, OS and DHCP host name in the clients
+  list.
+- **UI:** a Device column and the DHCP host name in Clients, a DHCP block on the client page.
+- **Tested:** unit tests (decoder, collector, classifier, API, vitest), `meta.sh`, ClickHouse
+  integration (`TestDHCPAndDNSQueries`), live in a dev VPP container with the built plugins
+  (`TestLiveDHCPAndDNSRecords`; `TestLiveDPIEndRecord`, URL category and custom application live
+  tests still pass).
+- **Unverified:** the DHCP rules on real devices, the export cost at high DNS rates (PERF-04),
+  which of the appliance's own DHCP/DNS replies gdpi sees through linux-cp on the lab.
+- **Next:** data-plane CI build and a lab run; FQDN address objects from `dns_answers`.
+
 ## Snapshot of 2026-12-08 (superseded by the one above; kept for reference)
 
 - **Release:** 0.0.1 delivered to the first customer site on 2026-12-02 (tag `v0.0.1`, bundle

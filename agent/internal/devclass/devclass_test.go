@@ -41,6 +41,24 @@ func TestClassify(t *testing.T) {
 		// QEMU's prefix is locally administered too: flagged, but names nothing.
 		{"virtual machine", Evidence{MAC: "52:54:00:12:34:56"}, "", "", "", "", true},
 		// A desktop-mode browser on a phone: the phone's name and its other user agents outvote it.
+		// DHCP (ADR-0129): the vendor class and the parameter request list.
+		{"Windows DHCP", Evidence{DHCPVendor: "MSFT 5.0", DHCPParams: "1,3,6,15,31,33,43,44,46,47,119,121,249,252"},
+			Computer, "Windows", "", "high", false},
+		{"Windows vendor class only", Evidence{DHCPVendor: "MSFT 5.0"}, Computer, "Windows", "", "medium", false},
+		{"iPhone with a private MAC and a generic name", Evidence{Hostname: "phone", MAC: "8a:1f:00:11:22:33",
+			DHCPParams: "1,121,3,6,15,108,114,119,252"}, "", "iOS", "Apple", "medium", true},
+		{"Mac", Evidence{DHCPParams: "1,121,3,6,15,119,252,95,44,46"}, Computer, "macOS", "Apple", "medium", false},
+		{"newer Mac", Evidence{DHCPParams: "1,121,3,6,15,108,114,119,252,95,44,46"}, Computer, "macOS", "Apple", "medium", false},
+		{"Android vendor class and name", Evidence{Hostname: "android-1a2b3c4d5e6f", DHCPVendor: "android-dhcp-13",
+			DHCPParams: "1,3,6,15,26,28,51,58,59,43,114,108"}, Phone, "Android", "", "high", false},
+		{"Raspberry Pi", Evidence{DHCPVendor: "dhcpcd-9.4.1:Linux-6.1.21-v8+:aarch64:Raspberry Pi 4 Model B Rev 1.4"},
+			Computer, "Linux", "Raspberry Pi", "medium", false},
+		{"Linux dhclient", Evidence{DHCPParams: "1,28,2,3,15,6,119,12,44,47,26,121,42"}, "", "Linux", "", "medium", false},
+		{"BusyBox device", Evidence{DHCPVendor: "udhcp 1.36.1"}, IoT, "Linux", "", "medium", false},
+		{"HP printer by DHCP", Evidence{DHCPVendor: "Hewlett-Packard JetDirect", Hostname: "HP3C2AF4"}, Printer, "", "HP", "high", false},
+		{"IP phone", Evidence{DHCPVendor: "Cisco Systems, Inc. IP Phone CP-8841"}, VoIP, "", "", "medium", false},
+		{"access point", Evidence{DHCPVendor: "ubnt"}, Network, "", "Ubiquiti", "medium", false},
+		{"unknown DHCP client", Evidence{DHCPVendor: "acme-thing", DHCPParams: "1,3,6"}, "", "", "", "", false},
 		{"phone name, desktop UA", Evidence{Hostname: "Galaxy-S23", UserAgents: []string{linuxUA, galaxyUA}}, Phone, "Android", "Samsung", "high", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

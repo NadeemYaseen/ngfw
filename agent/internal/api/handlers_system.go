@@ -152,6 +152,18 @@ type L2EventPage struct {
 	NextBefore int64               `json:"next_before,omitempty"`
 }
 
+// DHCPDevicePage is a page of DHCP identities per MAC, most recently seen first (ADR-0129).
+type DHCPDevicePage struct {
+	Devices    []analytics.DHCPDevice `json:"devices"`
+	NextBefore int64                  `json:"next_before,omitempty"`
+}
+
+// DNSAnswerPage is a page of DNS answers, newest first (ADR-0129).
+type DNSAnswerPage struct {
+	Answers    []analytics.DNSAnswer `json:"answers"`
+	NextBefore int64                 `json:"next_before,omitempty"`
+}
+
 // NATLogPage is the NAT translations active in the requested range, newest first (ADR-0039).
 type NATLogPage struct {
 	Translations []analytics.NATTranslation `json:"translations"`
@@ -283,6 +295,36 @@ func (s *Server) handleL2Events(_ http.ResponseWriter, r *http.Request, _ *Princ
 			return nil, err
 		}
 		page := L2EventPage{Events: rows}
+		if n := len(rows); n > 0 && n == limitOr(f.Limit) {
+			page.NextBefore = rows[n-1].TS
+		}
+		return page, nil
+	})
+}
+
+// handleDHCPDevices lists the DHCP identities gdpi saw, per MAC (TEL-07, ADR-0129).
+func (s *Server) handleDHCPDevices(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		rows, err := s.opts.Analytics.DHCPDevices(r.Context(), f)
+		if err != nil {
+			return nil, err
+		}
+		page := DHCPDevicePage{Devices: rows}
+		if n := len(rows); n > 0 && n == limitOr(f.Limit) {
+			page.NextBefore = rows[n-1].LastSeen
+		}
+		return page, nil
+	})
+}
+
+// handleDNSAnswers lists the DNS answers gdpi saw (ADR-0129).
+func (s *Server) handleDNSAnswers(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		rows, err := s.opts.Analytics.DNSAnswers(r.Context(), f)
+		if err != nil {
+			return nil, err
+		}
+		page := DNSAnswerPage{Answers: rows}
 		if n := len(rows); n > 0 && n == limitOr(f.Limit) {
 			page.NextBefore = rows[n-1].TS
 		}

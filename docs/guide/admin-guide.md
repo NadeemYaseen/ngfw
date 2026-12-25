@@ -1877,7 +1877,11 @@ for. Live rates need the data plane with DPI.
   configured themselves, the MAC from the appliance's neighbour tables);
 - the user logged in at it, when an identity source reports logins (**Policy › Users**);
 - data volume and number of connections;
-- applications used, the top application, and the last activity.
+- applications used, the top application, and the last activity;
+- the **device**: its type (phone, computer, printer, IP phone, network device and so on) and
+  operating system, where its DHCP request or its name tells them. A client without a host
+  name from the leases shows the name its DHCP request gave; point at a host name to see the
+  DHCP request's name when the two differ. Search finds clients by that name too.
 
 ![Clients](img/13-clients.png)
 
@@ -1899,9 +1903,16 @@ for. Live rates need the data plane with DPI.
 - its alerts;
 - **what the device is**: phone, tablet, computer, TV, game console, printer or smart device,
   with its operating system and maker where they are known. The appliance infers them from the
-  device's name, the browsers and applications it uses, and its MAC address; **certain**,
+  device's name, its DHCP request, the browsers and applications it uses, and its MAC
+  address; **certain**,
   **likely** or **a guess** says how sure. Point at it to see the reasons. **Private MAC**
   means the device uses a random MAC address for this network, as phones and recent laptops do;
+- its **DHCP** identity, when the appliance saw the device's DHCP requests: the host name, the
+  vendor class (for example `MSFT 5.0` or `android-dhcp-14`), the fingerprint (the options the
+  device asks for, in order, such as `1,121,3,6,15,108,114,119,252`; each DHCP client
+  software asks in its own order, so it names the operating system even when the MAC is
+  private and the name generic), the last address DHCP gave it, and when the MAC was first and
+  last seen;
 - its **web activity**: the sites it visited, newest first, with their web categories (7.2),
   first and last visit, volume, and how many connections the policy blocked. Search by name or
   pick a category. Sites are known by the name the browser connected to: for HTTPS the page
@@ -1910,6 +1921,18 @@ for. Live rates need the data plane with DPI.
 
 For periods longer than 30 days, destinations, risks, fingerprints and web activity cover the last 30 days
 (connection details are kept that long); the traffic figures cover the whole period.
+
+The DHCP and DNS details come from the data plane's DPI (needs the data plane with DPI), which
+reads every DHCP request, DHCP acknowledgement and DNS answer (to A and AAAA questions, over
+UDP) that passes the firewall's interfaces, wherever the DHCP or DNS server is. They are kept
+like the other web events (**System › Data retention**, *Web*: 30 days by default); each
+device's DHCP identity is kept a year after it was last seen (*Statistics*). Host names and MAC
+addresses are personal data: set those retentions shorter where policy requires. Nothing is sent
+outside the appliance (and Central, if it is managed). The API lists them at
+`GET /api/v1/analytics/dhcp-devices` and `GET /api/v1/analytics/dns-answers`; DNS answers will
+feed address objects by name in a later release. The device rules are Gencore's own and not yet
+checked against many real devices: a wrong or missing type is worth reporting with the
+fingerprint and vendor class shown.
 
 **Block** on a client's page cuts it off at once: every connection of the address through the
 firewall is dropped, open ones included, whatever the firewall rules allow. Choose how long (1

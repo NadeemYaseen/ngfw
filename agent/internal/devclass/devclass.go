@@ -1,6 +1,7 @@
 // Package devclass classifies client devices from passive evidence (TEL-07, ADR-0100): the host
-// name a device gave DHCP, the HTTP user agents seen from its address, the applications it used
-// and its MAC address. The rules are Gencore's own; no third-party fingerprint database is used.
+// name a device gave DHCP, its DHCP request's vendor class and parameter request list
+// (ADR-0129), the HTTP user agents seen from its address, the applications it used and its MAC
+// address. The rules are Gencore's own; no third-party fingerprint database is used.
 package devclass
 
 import (
@@ -19,6 +20,8 @@ const (
 	GameConsole = "game-console"
 	Printer     = "printer"
 	IoT         = "iot"
+	VoIP        = "voip"    // desk IP phones
+	Network     = "network" // access points, switches, routers
 )
 
 // Evidence is what is known about one client.
@@ -27,6 +30,10 @@ type Evidence struct {
 	MAC        string
 	UserAgents []string
 	Apps       []string // application names (nDPI, "TLS.AppleiCloud" or "AppleiCloud")
+	// DHCPVendor is the vendor class (option 60) of the device's DHCP request (ADR-0129).
+	DHCPVendor string
+	// DHCPParams is its parameter request list (option 55) in order, as "1,3,6,15".
+	DHCPParams string
 }
 
 // Result is the classification. Empty fields are unknown.
@@ -63,6 +70,10 @@ const (
 	wUA   = 3
 	wHost = 2
 	wApp  = 1
+	// The DHCP client names itself in its vendor class; the order of its parameter request
+	// list is fixed by the client software, so it names that software's OS family (ADR-0129).
+	wDHCPVendor = 3
+	wDHCPParams = 2
 )
 
 // userAgentRules are tried in order; the first match wins for each user agent.
@@ -131,6 +142,42 @@ var hostnameRules = []rule{
 	r(`^(echo|amazon-)`, IoT, "", "Amazon"),
 	r(`^(sonos|sonoszp)`, IoT, "", "Sonos"),
 	r(`raspberrypi`, Computer, "Linux", "Raspberry Pi"),
+}
+
+// dhcpVendorRules match the DHCP vendor class identifier (option 60). Written from public
+// descriptions of these DHCP clients; unverified against a customer network (ADR-0129).
+var dhcpVendorRules = []rule{
+	r(`^msft (5\.0|98)`, Computer, "Windows", ""),
+	r(`^android-dhcp`, "", "Android", ""),
+	r(`^dhcpcd.*raspberry pi`, Computer, "Linux", "Raspberry Pi"),
+	r(`^dhcpcd-`, "", "Linux", ""), // also Android before 9, which used dhcpcd
+	r(`^udhcpc?\b`, IoT, "Linux", ""),
+	r(`jetdirect|^hewlett-packard|^hp printer`, Printer, "", "HP"),
+	r(`^(canon|epson|brother|xerox|lexmark|ricoh|kyocera)`, Printer, "", ""),
+	r(`^cisco.*ip phone|^(polycom|aastra|yealink|grandstream|snom)`, VoIP, "", ""),
+	r(`^(ubnt|ubiquiti)`, Network, "", "Ubiquiti"),
+	r(`^cisco ap|^airespace`, Network, "", "Cisco"),
+	r(`^aruba`, Network, "", "Aruba"),
+	r(`^mikrotik`, Network, "", "MikroTik"),
+	r(`^pxeclient`, Computer, "", ""),
+	r(`^playstation`, GameConsole, "", "Sony"),
+	r(`^nintendo`, GameConsole, "", "Nintendo"),
+	r(`^sonos`, IoT, "", "Sonos"),
+}
+
+// dhcpParamsRules match the parameter request list (option 55, "1,3,6,15"): the orders the
+// common DHCP clients send. Unverified against a customer network (ADR-0129).
+var dhcpParamsRules = []struct {
+	rule
+	name string // what the evidence says
+}{
+	{r(`^1,3,6,15,31,33,43,44,46,47,119,121,249,252`, Computer, "Windows", ""), "Windows 10/11"},
+	{r(`^1,15,3,6,44,46,47,31,33,121,249,43`, Computer, "Windows", ""), "Windows 7/8"},
+	// Apple's client: macOS also asks for LDAP (95) and NetBIOS (44, 46); iOS and iPadOS do not.
+	{r(`^1,121,3,6,15,(108,114,)?119,252(,.*)?,(95|44|46)(,|$)`, Computer, "macOS", "Apple"), "macOS"},
+	{r(`^1,121,3,6,15,(108,114,)?119,252`, "", "iOS", "Apple"), "iOS/iPadOS"},
+	{r(`^1,3,6,15,26,28,51,58,59,43`, "", "Android", ""), "Android"},
+	{r(`^1,28,2,3,15,6,119,12,44,47,26,121,42`, "", "Linux", ""), "ISC dhclient (Linux)"},
 }
 
 // appRules: applications that only one platform uses (nDPI names).
@@ -207,6 +254,22 @@ func Classify(e Evidence) Result {
 			}
 		}
 	}
+	if v := strings.TrimSpace(e.DHCPVendor); v != "" {
+		for _, x := range dhcpVendorRules {
+			if x.re.MatchString(v) {
+				vote(x.g, wDHCPVendor, "DHCP vendor class: "+v)
+				break
+			}
+		}
+	}
+	if p := strings.ReplaceAll(e.DHCPParams, " ", ""); p != "" {
+		for _, x := range dhcpParamsRules {
+			if x.re.MatchString(p) {
+				vote(x.g, wDHCPParams, "DHCP fingerprint: "+x.name)
+				break
+			}
+		}
+	}
 	for _, a := range e.Apps {
 		a = a[strings.LastIndexByte(a, '.')+1:] // "TLS.AppleiCloud": the application, not the protocol
 		for _, x := range appRules {
@@ -220,9 +283,11 @@ func Classify(e Evidence) Result {
 		res.RandomMAC = true
 		res.Evidence = append(res.Evidence, "private (randomized) MAC address")
 	}
-	var nType int
+	var nType, nOS int
 	res.Type, nType = types.best()
-	res.OS, _ = oses.best()
+	res.OS, nOS = oses.best()
+	// A DHCP client may name only the OS family: its weight counts as well.
+	nType = max(nType, nOS)
 	res.Vendor, _ = vendors.best()
 	// The OS implies the vendor for the platforms one maker builds.
 	if res.Vendor == "" {

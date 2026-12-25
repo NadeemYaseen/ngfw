@@ -240,6 +240,8 @@ type Collector struct {
 	natTable *telemetry.Table
 	// endTable receives the data plane's session ends (ADR-0101; nil like natTable).
 	endTable *telemetry.Table
+	// dhcpTable and dnsTable receive gdpi's DHCP messages and DNS answers (ADR-0129).
+	dhcpTable, dnsTable *telemetry.Table
 
 	mPackets  prometheus.Counter
 	mRecords  *prometheus.CounterVec
@@ -305,18 +307,32 @@ const (
 // Name implements telemetry.Source.
 func (c *Collector) Name() string { return "ipfix" }
 
-// Run implements telemetry.Source: it binds the UDP socket and feeds the flows table until ctx ends.
-func (c *Collector) Run(ctx context.Context, p *telemetry.Pipeline) error {
-	table, err := p.Table("flows", c.opts.Policy)
-	if err != nil {
-		return err
-	}
+// UseTables registers the tables other than flows (NAT events, session ends, DHCP messages and
+// DNS answers) on p. Run calls it; callers that feed Handle themselves call it first.
+func (c *Collector) UseTables(p *telemetry.Pipeline) error {
+	var err error
 	// NAT events are evidence (who used a public address and port, when), so they are never
 	// the first to be dropped under pressure: oldest-first like the other tables, separate cap.
 	if c.natTable, err = p.Table("nat_events", telemetry.Policy{MaxRows: 10000, MaxBytes: 4 << 20, FlushEvery: 2 * time.Second}); err != nil {
 		return err
 	}
 	if c.endTable, err = p.Table("session_ends", c.opts.Policy); err != nil {
+		return err
+	}
+	if c.dhcpTable, err = p.Table("dhcp_events", c.opts.Policy); err != nil {
+		return err
+	}
+	c.dnsTable, err = p.Table("dns_answers", c.opts.Policy)
+	return err
+}
+
+// Run implements telemetry.Source: it binds the UDP socket and feeds the flows table until ctx ends.
+func (c *Collector) Run(ctx context.Context, p *telemetry.Pipeline) error {
+	table, err := p.Table("flows", c.opts.Policy)
+	if err != nil {
+		return err
+	}
+	if err := c.UseTables(p); err != nil {
 		return err
 	}
 	var conn *net.UDPConn
@@ -427,6 +443,18 @@ func (c *Collector) emit(msg *Message, exporter, deviceID string, table *telemet
 			}
 			if c.endTable != nil {
 				if err := c.endTable.Push(c.endRow(r, exporter, deviceID)); err != nil {
+					c.mErrors.WithLabelValues("push").Inc()
+				}
+			}
+		case KindDHCP:
+			if c.dhcpTable != nil {
+				if err := c.dhcpTable.Push(c.dhcpRow(r, exporter, deviceID)); err != nil {
+					c.mErrors.WithLabelValues("push").Inc()
+				}
+			}
+		case KindDNS:
+			if c.dnsTable != nil {
+				if err := c.dnsTable.Push(c.dnsRow(r, exporter, deviceID)); err != nil {
 					c.mErrors.WithLabelValues("push").Inc()
 				}
 			}

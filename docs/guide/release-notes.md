@@ -11,7 +11,12 @@
   current firewall still decides everything, so traffic is unchanged. The default stays `v1`.
   Enforcing with v2 comes with a later release, after shadow mode has run without
   unexplained differences.
-
+- **Devices recognised from their DHCP requests** (Clients; guide 9.4): the Clients list now
+  shows each client's device type and operating system, and the host name its DHCP request
+  gave. The client page shows its DHCP identity (host name, vendor class, fingerprint, first and
+  last seen), and the device classification uses it, so phones with private MAC addresses and
+  generic names are recognised too. DNS answers are recorded for later address objects by name.
+  Needs the next data-plane build; the device rules are not yet checked on many real devices.
 - **Gencore's own traffic parsers** for site names and client fingerprints: the appliance now
   reads TLS and QUIC client hellos, DNS queries and DHCP host names with its own code instead of
   the DPI library's. Names and JA4 fingerprints are the same as before on the DPI library's

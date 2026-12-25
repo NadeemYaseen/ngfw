@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/gencore/ngfw/agent/internal/devclass"
 )
 
 // Filter narrows explorer queries. Every field is validated here and sent as a bound parameter;
@@ -153,6 +155,15 @@ type ClientStat struct {
 	Hostname string  `json:"hostname"`
 	User     string  `json:"user"`
 	Zone     string  `json:"zone"`
+	// DHCPHostname is the host name the client's DHCP request gave (ADR-0129), by its MAC or
+	// address; it may differ from Hostname (the lease's or the neighbor table's).
+	DHCPHostname string `json:"dhcp_hostname"`
+	// DeviceType and OS are the device classification (ADR-0100, ADR-0129) from the host name,
+	// MAC and DHCP fingerprint; the client page adds user agents and applications.
+	DeviceType      string `json:"device_type"`
+	OS              string `json:"os"`
+	DHCPVendor      string `json:"dhcp_vendor"`
+	DHCPFingerprint string `json:"dhcp_fingerprint"`
 }
 
 const qSessions = `SELECT toString(session_id) AS session_id, toUnixTimestamp64Milli(start_ts) AS start, toUnixTimestamp64Milli(end_ts) AS end, closed,
@@ -189,7 +200,8 @@ ORDER BY ids_alerts.ts DESC
 LIMIT {limit:UInt16}`
 
 const qClients = `SELECT IPv6NumToString(c.src_addr) AS ip, toFloat64(c.total_bytes) AS bytes, toFloat64(c.total_flows) AS flows, c.apps, c.top_app,
-  toUnixTimestamp(c.last_ts) * 1000 AS last_seen, i.mac, i.hostname, if(u.usr != '', u.usr, i.usr) AS user, i.zone
+  toUnixTimestamp(c.last_ts) * 1000 AS last_seen, if(i.mac != '', i.mac, da.mac) AS mac, i.hostname, if(u.usr != '', u.usr, i.usr) AS user, i.zone,
+  if(dm.mac != '', dm.h, da.h) AS dhcp_hostname, if(dm.mac != '', dm.v, da.v) AS dhcp_vendor, if(dm.mac != '', dm.fp, da.fp) AS dhcp_fingerprint
 FROM (
   SELECT src_addr, sum(bytes) AS total_bytes, sum(flows) AS total_flows, toUInt32(uniqExactIf(app, app != '')) AS apps,
          argMaxIf(app, bytes, app != '') AS top_app, max(ts) AS last_ts
@@ -210,8 +222,22 @@ LEFT JOIN (
   WHERE device_id = {device:String} AND ts >= now() - toIntervalMinute({minutes:UInt32})
   GROUP BY client_addr
 ) AS u ON u.client_addr = c.src_addr
-WHERE ({text:String} = '' OR positionCaseInsensitive(i.hostname, {text:String}) > 0 OR positionCaseInsensitive(i.mac, {text:String}) > 0
-       OR positionCaseInsensitive(user, {text:String}) > 0)
+LEFT JOIN (
+  -- The DHCP identity (ADR-0129): by the identity's MAC, else by the address DHCP last gave.
+  SELECT mac, argMaxMerge(hostname) AS h, argMaxMerge(vendor_class) AS v, argMaxMerge(fingerprint) AS fp
+  FROM dhcp_devices WHERE device_id = {device:String} GROUP BY mac
+) AS dm ON dm.mac = i.mac
+LEFT JOIN (
+  -- A MAC per address: the one seen last.
+  SELECT a, argMax(mac, l) AS mac, argMax(h, l) AS h, argMax(v, l) AS v, argMax(fp, l) AS fp
+  FROM (SELECT mac, max(last_seen) AS l, argMaxMerge(addr) AS a, argMaxMerge(hostname) AS h, argMaxMerge(vendor_class) AS v,
+               argMaxMerge(fingerprint) AS fp
+        FROM dhcp_devices WHERE device_id = {device:String} GROUP BY mac)
+  WHERE a != toIPv6('::')
+  GROUP BY a
+) AS da ON da.a = c.src_addr
+WHERE ({text:String} = '' OR positionCaseInsensitive(i.hostname, {text:String}) > 0 OR positionCaseInsensitive(mac, {text:String}) > 0
+       OR positionCaseInsensitive(user, {text:String}) > 0 OR positionCaseInsensitive(dhcp_hostname, {text:String}) > 0)
   AND ({user:String} = '' OR user = {user:String})
 ORDER BY c.total_bytes DESC
 LIMIT {limit:UInt16}`
@@ -310,7 +336,14 @@ func (c *Client) Clients(ctx context.Context, f Filter) ([]ClientStat, error) {
 		return nil, err
 	}
 	for i := range out {
-		out[i].IP = unmap(out[i].IP)
+		s := &out[i]
+		s.IP = unmap(s.IP)
+		host := s.Hostname
+		if host == "" {
+			host = s.DHCPHostname
+		}
+		r := devclass.Classify(devclass.Evidence{Hostname: host, MAC: s.MAC, DHCPVendor: s.DHCPVendor, DHCPParams: s.DHCPFingerprint})
+		s.DeviceType, s.OS = r.Type, r.OS
 	}
 	return out, nil
 }
