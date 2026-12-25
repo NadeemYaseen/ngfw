@@ -62,7 +62,7 @@ func (f *fakeCH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(query, "FROM ids_alerts") && strings.Contains(query, "signature"):
 		_, _ = w.Write([]byte(`{"data":[{"ts":1763283600123,"severity":1,"signature":"ET EXPLOIT x","category":"Attempted Admin","src":"::ffff:203.0.113.9","dst":"::ffff:10.20.10.5","dst_port":445,"action":"blocked","sid":2024217}]}`))
 	default:
-		_, _ = w.Write([]byte(`{"data":[{"bytes_window":5010,"flows_window":12,"alerts_24h":1,"blocked_24h":7,"active_clients":2}]}`))
+		_, _ = w.Write([]byte(`{"data":[{"bytes_window":5010,"flows_window":12,"sessions_window":6,"alerts_24h":1,"blocked_24h":7,"active_clients":2}]}`))
 	}
 }
 
@@ -93,7 +93,7 @@ func TestDashboard(t *testing.T) {
 	if len(d.Alerts) != 1 || d.Alerts[0].Src != "203.0.113.9" || d.Alerts[0].Action != "blocked" {
 		t.Fatalf("alerts = %+v", d.Alerts)
 	}
-	if d.Totals.Blocked24h != 7 || d.Totals.Alerts24h != 1 || d.Totals.BytesWindow != 5010 || d.Totals.ActiveClients != 2 {
+	if d.Totals.Blocked24h != 7 || d.Totals.Alerts24h != 1 || d.Totals.BytesWindow != 5010 || d.Totals.ActiveClients != 2 || d.Totals.SessionsWindow != 6 {
 		t.Fatalf("totals = %+v", d.Totals)
 	}
 	// Every query is a GET (read-only) bound to this device, with no caller text in the SQL.

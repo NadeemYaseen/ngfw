@@ -16692,6 +16692,9 @@
           "flows_window": {
             "type": "number"
           },
+          "sessions_window": {
+            "type": "number"
+          },
           "alerts_24h": {
             "type": "number"
           },

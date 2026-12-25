@@ -168,6 +168,14 @@ func TestTelemetryRowsAndDashboardQueries(t *testing.T) {
 	if d.Totals.BytesWindow != 10060 || d.Totals.FlowsWindow != 3 || d.Totals.Alerts24h != 1 || d.Totals.Blocked24h != 1 || d.Totals.ActiveClients != 2 {
 		t.Fatalf("totals = %+v", d.Totals)
 	}
+	// Sessions (TEL-06) count once whatever their versions; countries come from their table
+	// (its view from flows is checked by tools/ch-validate.sh).
+	exec(t, base, "INSERT INTO gencore.sessions (session_id, device_id, version, start_ts, end_ts, closed) VALUES (77, 'dev-1', 1, now64(3), now64(3), 0), (77, 'dev-1', 2, now64(3), now64(3), 1)")
+	exec(t, base, "INSERT INTO gencore.country_stats_1m (ts, device_id, country, bytes, flows) VALUES (toStartOfMinute(now()), 'dev-1', 'US', 700, 1), (toStartOfMinute(now()), 'dev-1', 'GB', 300, 1)")
+	d, err = c.Dashboard(ctx, "1h")
+	if err != nil || d.Totals.SessionsWindow != 1 || len(d.TopCountries) != 2 || d.TopCountries[0].Label != "US" || d.TopCountries[0].Value != 700 {
+		t.Fatalf("sessions %v, countries %+v, %v", d.Totals.SessionsWindow, d.TopCountries, err)
+	}
 	zones := map[string]bool{}
 	for _, s := range d.Traffic {
 		zones[s.Name] = true

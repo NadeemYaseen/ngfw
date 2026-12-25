@@ -66,6 +66,7 @@ const dashboard = {
   totals: {
     bytes_window: 10060,
     flows_window: 3,
+    sessions_window: 4321,
     alerts_24h: 1,
     blocked_24h: 1,
     current_bps: 900,
@@ -422,6 +423,7 @@ describe('Dashboard', () => {
     )
     // The tile sums what every interface received: 3 Mbps + 1 kbps.
     expect(screen.getAllByText('3 Mbps')[0]).toBeInTheDocument()
+    expect(screen.getByText('4,321')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Live traffic, wan' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'lan' })).toBeInTheDocument()
     await waitFor(

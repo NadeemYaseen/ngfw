@@ -13,8 +13,8 @@
   during a ruleset reload (as it does after an upgrade, when the capture interfaces are
   recreated), the reload failed with "EOF" and the previous ruleset was put back. The update now
   waits for Suricata to come back and checks the new ruleset then.
-- **New: "Top countries" on the dashboard.** Traffic by the country of the far end, for the
-  dashboard's period. It counts flows with a public address that the GeoIP data places in a
+- **New: "Top countries" and "Sessions" on the dashboard.** Traffic by the country of the far
+  end, and the number of sessions started, for the dashboard's period. It counts flows with a public address that the GeoIP data places in a
   country; earlier flows still kept are counted after the upgrade.
 - **New: the session firewall's counters on the metrics endpoint.** `/metrics` has
   `gencore_gfw_v2_*`: the engine's mode, its verdicts by kind (allowed by rule or default,

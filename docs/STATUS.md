@@ -29,7 +29,8 @@ Update at the end of every working session. Newest entry first.
   against the dev VPP (`TestLiveGfwV2`); `TestLiveExporter` reads a running VPP's stats segment.
 - **UI-05** (9fffde8): ClickHouse 016 `country_stats_1m` (by the far end's country, view plus
   one-time backfill, retention "stats"), `top_countries` in the dashboard query, "Top countries"
-  card. Checked on ClickHouse 26.8 (`tools/ch-validate.sh`). Open: sessions (TEL-06).
+  card, and a Sessions tile (correlated sessions started in the period). **UI-05 done.** Checked on
+  ClickHouse 26.8 (`tools/ch-validate.sh`, `TestTelemetryRowsAndDashboardQueries`).
 - **QA-04** (7ecd1e2): `LAB_VMWARE=1` (VMXNET3 on root-bus slots, 39-bit vIOMMU) and
   `LAB_INSTALLER_SED` (the site's hand patches) in the lab tooling. The site's hand-patched
   0.0.2 → master a799df8 passed install, forced rollback, upgrade, upgrade from kept settings and
@@ -49,7 +50,7 @@ Update at the end of every working session. Newest entry first.
   (killed by SIGKILL after 15 s); harmless for the ruleset now, worth a look with OS-06.
 - Next: restore the lab appliance (fresh install of d686057's bundle
   without `LAB_VMWARE`); push a799df8..7ecd1e2 and watch CI (patch 0013's dataplane build);
-  AGT-11 lab failover; FW-11 at scale; OS-06 steps A and B; TEL-06 sessions card.
+  AGT-11 lab failover; FW-11 at scale; OS-06 steps A and B.
 
 ## 2026-12-25: NAT session sync between HA nodes (AGT-11, ADR-0146, VPP patch 0013)
 

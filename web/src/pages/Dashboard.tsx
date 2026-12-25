@@ -331,6 +331,16 @@ export function Dashboard() {
           loading={q.isLoading}
         />
         <StatTile
+          label={t('dashboard.sessions')}
+          value={
+            d && d.totals.sessions_window !== undefined
+              ? formatNumber(d.totals.sessions_window)
+              : '—'
+          }
+          meta={label}
+          loading={q.isLoading}
+        />
+        <StatTile
           label={t('dashboard.activeClients')}
           value={d ? formatNumber(d.totals.active_clients) : '—'}
           meta={t('dashboard.last5m')}

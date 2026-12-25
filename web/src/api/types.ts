@@ -358,6 +358,8 @@ export interface AnalyticsDashboard {
   totals: {
     bytes_window: number
     flows_window: number
+    /** Correlated sessions started in the window; absent from older agents. */
+    sessions_window?: number
     alerts_24h: number
     blocked_24h: number
     current_bps: number

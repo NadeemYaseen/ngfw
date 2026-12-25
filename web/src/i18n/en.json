@@ -26,6 +26,7 @@
   "dashboard.topApps": "Top applications",
   "dashboard.topClients": "Top clients",
   "dashboard.topCountries": "Top countries",
+  "dashboard.sessions": "Sessions",
   "dashboard.recentAlerts": "Recent alerts",
   "common.loading": "Loading…",
   "common.error": "Something went wrong",

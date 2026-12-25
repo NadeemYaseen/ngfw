@@ -165,12 +165,15 @@ type Alert struct {
 
 // Totals are the dashboard counters.
 type Totals struct {
-	BytesWindow   float64 `json:"bytes_window"`
-	FlowsWindow   float64 `json:"flows_window"`
-	Alerts24h     float64 `json:"alerts_24h"`
-	Blocked24h    float64 `json:"blocked_24h"`
-	CurrentBps    float64 `json:"current_bps"`
-	ActiveClients float64 `json:"active_clients"`
+	BytesWindow float64 `json:"bytes_window"`
+	FlowsWindow float64 `json:"flows_window"`
+	// SessionsWindow: correlated sessions (TEL-06) that started in the window, each counted once
+	// (the table keeps several versions of a session until they merge).
+	SessionsWindow float64 `json:"sessions_window"`
+	Alerts24h      float64 `json:"alerts_24h"`
+	Blocked24h     float64 `json:"blocked_24h"`
+	CurrentBps     float64 `json:"current_bps"`
+	ActiveClients  float64 `json:"active_clients"`
 }
 
 // Dashboard is everything the dashboard page shows.
@@ -220,6 +223,7 @@ ORDER BY ids_alerts.ts DESC LIMIT {limit:UInt16}`
 	qTotals = `SELECT
   (SELECT toFloat64(sum(bytes)) FROM app_stats_1m WHERE device_id = {device:String} AND ts >= now() - toIntervalMinute({minutes:UInt32})) AS bytes_window,
   (SELECT toFloat64(sum(flows)) FROM app_stats_1m WHERE device_id = {device:String} AND ts >= now() - toIntervalMinute({minutes:UInt32})) AS flows_window,
+  (SELECT toFloat64(uniqExact(session_id)) FROM sessions WHERE device_id = {device:String} AND start_ts >= now() - toIntervalMinute({minutes:UInt32})) AS sessions_window,
   (SELECT toFloat64(count()) FROM ids_alerts WHERE device_id = {device:String} AND ts >= now() - INTERVAL 1 DAY) AS alerts_24h,
   (SELECT toFloat64(count()) FROM flows WHERE device_id = {device:String} AND ts >= now() - INTERVAL 1 DAY AND verdict IN ('deny', 'reject')) AS blocked_24h,
   (SELECT toFloat64(uniqExact(src_addr)) FROM client_stats_1m WHERE device_id = {device:String} AND ts >= now() - INTERVAL 5 MINUTE) AS active_clients`
