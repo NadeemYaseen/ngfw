@@ -36,6 +36,16 @@ resolved, so the list has gaps.
     download, but its redistribution terms are not verified. Until then, makers come only from
     user agents and host names. Needs a check of IEEE's terms of use, not a purchase.
 
+24. **Licence signing key and support contacts** (ADR-0132, DOC-05). Two things only Gencore
+    can provide; neither needs a purchase:
+    - at the release key ceremony (Q23), the same key holder also runs
+      `go run ./tools/license keygen` on the offline laptop. The private key is kept with the
+      release key, and its public line goes into `pkg/license/keys.go`. Gencore then issues
+      the current customer's licence with `tools/license issue`. Until then no licence exists,
+      and appliances run unlicensed with nothing withheld;
+    - the support e-mail address, telephone number and business hours. They fill the
+      placeholders in `docs/plan/13-support-processes.md` §2.
+
 ## Resolved
 
 - 2026-12-24: numbering fixed. The release key ceremony was added on 2026-12-09 as a second

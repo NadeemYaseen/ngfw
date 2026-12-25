@@ -4,6 +4,22 @@
 
 ### What is new and fixed
 
+- **Licences (DOC-04, ADR-0132; guide 10.9).** System › Licence shows the appliance's
+  licence: its state, term, days left and the subscription services it entitles. An admin
+  installs a licence file there, and the appliance checks Gencore's signature itself, offline.
+  - Expiry never stops traffic. After a grace period (normally 30 days), only ruleset, threat
+    feed, URL category and GeoIP updates from Gencore stop. GencoreOS updates continue.
+  - Without a licence nothing changes; the page says "No licence".
+  - In Central, **Licences** holds the licence files and assigns them to appliances, which
+    receive them with the next heartbeat. A fleet licence sets how many appliances Central
+    may manage.
+  - Licences are not tied to the VM, so clones and snapshots are not affected.
+  - Licence files are issued once Gencore's signing key is created; until then no appliance
+    has a licence.
+- **Support bundle from the console** (guide 10.6): `sudo gencore-agent support-bundle`
+  writes the support bundle when the web page cannot be opened. Bundles now include the
+  licence state. Severities, response times and how to send a bundle are in the new support
+  process.
 - **Session firewall v2, shadow mode (FW-08, ADR-0130).** A new setting, Security ›
   `firewall_engine: v2-shadow`, runs Gencore's session firewall (gfw v2, on VPP's session
   data path) beside the current one. It judges every connection once, by its source and

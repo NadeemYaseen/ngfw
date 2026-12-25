@@ -2296,7 +2296,19 @@ and the database settings of the service).
 ### 10.6 Support bundle
 
 **System › Support bundle** downloads a file with versions, health, logs, the configuration
-(passwords removed) and the management agent's memory profile, for Gencore support.
+(passwords removed), the licence state and the management agent's memory profile, for Gencore
+support.
+
+When the web page cannot be opened, take the bundle from the console:
+
+```sh
+sudo gencore-agent support-bundle -config /etc/gencore/agent.json
+# support bundle written to /var/tmp/gencore-support-<host>-<time>.tar.gz
+```
+
+`-out <file>` writes it elsewhere. The command works while the agent runs, and it is recorded
+in the audit log. How to send a bundle, the severities and the response times are in the
+support process (`docs/plan/13-support-processes.md`).
 
 ### 10.7 Diagnostics: ping, traceroute, packet capture
 
@@ -2319,6 +2331,60 @@ and notice of every open-source component in the appliance, and how to get the s
 its GPL and LGPL parts (Suricata, nDPI). The same file is in the bundle
 (`THIRD-PARTY-NOTICES.txt`) and on the appliance in `/usr/share/doc/gencore/`. IP geolocation
 data is by DB-IP, under CC BY 4.0.
+
+### 10.9 Licence
+
+Gencore issues each appliance a **licence file** (`.lic`). It names the customer, the tier,
+the subscription term and the subscription services:
+
+- IDS/IPS ruleset updates;
+- threat feeds and URL categories;
+- GeoIP updates;
+- management by Gencore Central;
+- Gencore support.
+
+The appliance checks the file's signature itself, against Gencore's key. Nothing is sent
+anywhere, so this works without Internet access.
+
+**System › Licence** shows:
+
+- the state: Valid, Expiring (60 days or fewer left), Grace period, Expired, Not yet valid or
+  No licence;
+- the term and the days left;
+- each subscription service and whether it is entitled;
+- this appliance's **device id**. Give it to Gencore if the licence should be bound to this
+  appliance.
+
+To install or renew, an admin pastes the file, or chooses it, and selects **Install
+licence**. A file that was changed, is for another appliance, has already passed its grace
+period, or is a fleet licence (those are installed in Central) is refused with the reason.
+**Remove local licence** deletes it.
+
+What expiry does:
+
+- **Traffic is never stopped.** Forwarding, the firewall, NAT, VPN, routing and IDS/IPS with
+  the rules already installed keep working, with or without a licence.
+- From 60 days before expiry, the page, the API and the agent's log warn every day.
+- After expiry, a **grace period** (normally 30 days) keeps everything as before.
+- After the grace period, the appliance stops installing ruleset, threat feed, URL category
+  and GeoIP updates from Gencore's update service. Central's rollout shows them as
+  "rejected: licence …". Renewing starts them again with the next offer.
+- GencoreOS updates are not stopped, so security fixes always arrive.
+- Feeds you configure with your own URL are not affected.
+- Without any licence, nothing is withheld; the page says "No licence".
+
+**With Gencore Central**, upload the licences under **Licences** in Central and assign them to
+appliances there:
+
+- an appliance licence goes to one appliance; a fleet licence to as many as it covers;
+- the appliance receives the licence with its next heartbeat and checks it itself;
+- while assigned, it replaces a licence installed on the appliance;
+- a fleet licence also sets how many appliances Central may manage. When they are used up,
+  or the licence is past its grace period, new appliances cannot enrol. Those already
+  managed are not affected.
+
+Licences are not bound to the hardware or the VM. Cloning, restoring a snapshot or moving a VM
+to another host does not affect them.
 
 ## 11. Troubleshooting
 
@@ -2397,6 +2463,7 @@ clickhouse-client -q "SELECT ts, event, IPv6NumToString(src_addr), src_port FROM
   WHERE nat_src_addr = toIPv6('203.0.113.2') AND nat_src_port = 40000 ORDER BY ts"   # NAT log by hand
 sudo gencore-agent backup -config /etc/gencore/agent.json -include-history -out /root/backup.tar.gz
 sudo gencore-agent set-password -config /etc/gencore/agent.json admin   # reset a password
+sudo gencore-agent support-bundle -config /etc/gencore/agent.json   # support bundle without the web UI (10.6)
 sudo ./install.sh --upgrade                 # update, from the new bundle's directory (10.5)
 sudo gencore-rollback                       # undo the last update (10.5)
 cat /sys/devices/system/cpu/isolated        # the data plane's isolated worker CPUs
