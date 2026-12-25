@@ -36,7 +36,6 @@
   These limits use the session firewall v2, which runs in shadow mode for them if the
   firewall engine is still v1. Policy › Defaults shows rates, alarms and drops.
 
-
 - **Licences (DOC-04, ADR-0132; guide 10.9).** System › Licence shows the appliance's
   licence: its state, term, days left and the subscription services it entitles. An admin
   installs a licence file there, and the appliance checks Gencore's signature itself, offline.

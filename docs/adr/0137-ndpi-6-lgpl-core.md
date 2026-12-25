@@ -167,6 +167,7 @@ protocol over TLS, 2,207 (94.5%) get the same protocol name. Before the recovery
 extractors and the host match only), 413 flows had a different protocol; now 313 do.
 
 The same build passed:
+
 - meta_compare (host 1,335 same and JA4 972 same, 0 unexplained);
 - the unit tests;
 - the four fuzz targets, 60 s each with ASan/UBSan, the nDPI one on the LGPL core;
@@ -175,6 +176,7 @@ The same build passed:
   DHCP and DNS records.
 
 Better (88):
+
 - 83 DNS flows (`badpackets.pcap`) whose messages 5.0 rejected for their lengths;
 - 3 flows where the extractor reads a client hello 5.0 missed (a hello in a TCP ACK, and a
   name 6.0's list knows);
@@ -200,6 +202,7 @@ guess (ApplePush, AWS).
 | `loss-starttls` | 1 | `SMTPS.Google`: the TLS dissector ran after STARTTLS. | nDPI 6's SMTP dissector had not named the flow SMTP by the time the hello came, so it is `TLS`. The other STARTTLS captures (SMTP, POP3, FTP) are recovered. |
 
 The losses listed in this ADR's context were measured as follows:
+
 - TLS from certificates: 82 flows plus 4 DTLS;
 - DTLS in STUN: 12;
 - Tor and AnyDesk heuristics: recovered from the SNI and ALPN, except 2 Tor and 3 AnyDesk
