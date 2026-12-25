@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **164 tasks: 75 done, 64 doing, 24 todo, 1 blocked** (LAB-01). Each task
+The task table has **164 tasks: 75 done, 68 doing, 20 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -26,10 +26,10 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | M1 / 0.1 | 57 | 34 | 17 | 6 | 0 | 23 |
 | M2 / 0.5 | 48 | 18 | 28 | 2 | 0 | 30 |
 | **M3 / 0.9 beta (current)** | 25 | 12 | 11 | 2 | 0 | **13** |
-| M4 / 1.0 GA | 15 | 1 | 5 | 9 | 0 | 14 |
+| M4 / 1.0 GA | 15 | 1 | 9 | 5 | 0 | 14 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **164** | **75** | **64** | **24** | **1** | **89** |
+| **Total** | **164** | **75** | **68** | **20** | **1** | **89** |
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
@@ -65,10 +65,10 @@ has not started.
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
-| DPI-11 | Move gdpi to nDPI 6.x's LGPL core | todo | M | All (new 2026-12-24, after DPI-08; phase 4) |
+| DPI-11 | Move gdpi to nDPI 6.x's LGPL core | doing | M | licence audit and LGPL-only build script done (ADR-0137); plugin build, parity runs open |
 | FW-08 | gfw v2 session plugin on SFDP | doing | XL | CI build and lab run in shadow mode, per-hardware table sizing |
 | FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | doing | L | Per-session logging from v2's verdicts (with FW-10) |
-| FW-10 | Cut-over to gfw v2 | todo | M | All |
+| FW-10 | Cut-over to gfw v2 | doing | M | engine v2 built, conformance passes with v2 alone (ADR-0139); lab perf parity open |
 | FW-05 | Session visibility | doing | M | Non-NAT live connections and per-connection deny logs (FW-08); hit history in ClickHouse |
 | FW-11 | CGNAT port blocks per subscriber | todo | L | All |
 | AGT-11 | Session sync for gfw v2 | todo | L | All |
@@ -76,7 +76,7 @@ has not started.
 | CAP-05 | Capture at 10 Gbit/s sustained | todo | M | All; hardware |
 | PERF-06 | GA targets validation, datasheet numbers | todo | L | All; hardware |
 | SEC-06 | External penetration test and remediation | todo | M | All; external party |
-| OS-10 | UEFI Secure Boot and TPM2-sealed `/data` | todo | L | All |
+| OS-10 | UEFI Secure Boot and TPM2-sealed `/data` | doing | L | Secure Boot via shim and TPM-sealed /var built, VM-tested on the dev image (ADR-0131); product image, VMware vTPM open |
 | DOC-04 | Entitlement and licensing system | doing | M | The production licence key (OPEN-Q24) |
 
 ### Phase 5+ and recurring (3 left)
@@ -84,7 +84,7 @@ has not started.
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DPI-10 | TLS inspection | todo | L | All; after legal and privacy review |
-| CEN-09 | Multi-tenancy (MSSP) | todo | L | All |
+| CEN-09 | Multi-tenancy (MSSP) | doing | L | stage 1: tenant data model, RLS (migration 025); scoped store, API, UI open |
 | DP-10 | VPP upgrade cadence | todo | S | Recurring |
 
 ### Carried over: Step 0 (0.0.3, 3 left)
@@ -239,9 +239,9 @@ This is a rough estimate, not a commitment.
 | M1 | 12 | 10 | ~22 |
 | M2 | 4 | 20.75 | ~25 |
 | M3 | 4 | 6.25 | ~10 |
-| M4 | 39 | 3 | ~42 |
+| M4 | 27 | 6 | ~33 |
 | Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **65** | **41.75** | **~107** |
+| **Total** | **53** | **44.75** | **~98** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;
