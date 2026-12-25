@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -345,22 +344,10 @@ func (g *GoVPP) readPPPoEServer(ctx context.Context, st *State) error {
 // lcpHosts maps each linux-cp pair's host interface (VPP side) to its phy interface.
 func (g *GoVPP) lcpHosts(ctx context.Context) (map[interface_types.InterfaceIndex]interface_types.InterfaceIndex, error) {
 	out := map[interface_types.InterfaceIndex]interface_types.InterfaceIndex{}
-	ls, err := lcp.NewServiceClient(g.conn).LcpItfPairGet(ctx, &lcp.LcpItfPairGet{Cursor: noInterface})
-	if err != nil {
+	if err := g.lcpPairs(ctx, func(d *lcp.LcpItfPairDetails) { out[d.HostSwIfIndex] = d.PhySwIfIndex }); err != nil {
 		return nil, err
 	}
-	for {
-		d, _, err := ls.Recv()
-		if errors.Is(err, io.EOF) {
-			return out, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("lcp_itf_pair_get: %w", err)
-		}
-		if d != nil {
-			out[d.HostSwIfIndex] = d.PhySwIfIndex
-		}
-	}
+	return out, nil
 }
 
 // setPunt redirects IPv4 punted on i to the host side of i.Punt's linux-cp pair (or removes

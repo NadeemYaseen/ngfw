@@ -218,6 +218,42 @@ func collect[T any](recv func() (*T, error)) ([]*T, error) {
 	}
 }
 
+// errRetryCursor is VPP's VNET_API_ERROR_EAGAIN: a cursor-paged dump (REPLY_AND_DETAILS_MACRO)
+// stopped early, because it ran past its time slice or the client's queue filled, and its
+// reply carries the cursor to resume from.
+const errRetryCursor = api.VPPApiError(-165)
+
+// paged reads a cursor-paged dump to its end: open starts the stream at a cursor, cursorOf
+// reads the reply's cursor. A busy VPP answers part of the dump with errRetryCursor (seen on
+// the lab appliance as "lcp_itf_pair_get: Retry stream call with cursor", which failed a
+// commit), and the rest comes from calling again at the cursor.
+func paged[D, R any](open func(cursor uint32) (func() (*D, *R, error), error), cursorOf func(*R) uint32, each func(*D)) error {
+	cursor := noInterface
+	for range 1 << 16 {
+		recv, err := open(cursor)
+		if err != nil {
+			return err
+		}
+		for {
+			d, r, err := recv()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if errors.Is(err, errRetryCursor) && r != nil {
+				cursor = cursorOf(r)
+				break
+			}
+			if err != nil {
+				return err
+			}
+			if d != nil {
+				each(d)
+			}
+		}
+	}
+	return fmt.Errorf("dump did not end after %d retries at a cursor", 1<<16)
+}
+
 // ---- Dump
 
 // Dump implements Dataplane (ADR-0026 §3: tagged interfaces, gc: tables, routes of our source).
@@ -344,21 +380,8 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		return nil, err
 	}
 	lcpOn := map[interface_types.InterfaceIndex]bool{}
-	ls, err := lcp.NewServiceClient(g.conn).LcpItfPairGet(ctx, &lcp.LcpItfPairGet{Cursor: noInterface})
-	if err != nil {
+	if err := g.lcpPairs(ctx, func(d *lcp.LcpItfPairDetails) { lcpOn[d.PhySwIfIndex] = true }); err != nil {
 		return nil, err
-	}
-	for {
-		d, _, err := ls.Recv()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("lcp_itf_pair_get: %w", err)
-		}
-		if d != nil {
-			lcpOn[d.PhySwIfIndex] = true
-		}
 	}
 
 	// ACLs tagged gc: and the per-interface bindings (ADR-0027 §7).
@@ -1444,6 +1467,21 @@ func (g *GoVPP) bindACL(ctx context.Context, i Interface) error {
 	return err
 }
 
+// lcpPairs calls each for every linux-cp interface pair.
+func (g *GoVPP) lcpPairs(ctx context.Context, each func(*lcp.LcpItfPairDetails)) error {
+	err := paged(func(c uint32) (func() (*lcp.LcpItfPairDetails, *lcp.LcpItfPairGetReply, error), error) {
+		s, err := lcp.NewServiceClient(g.conn).LcpItfPairGet(ctx, &lcp.LcpItfPairGet{Cursor: c})
+		if err != nil {
+			return nil, err
+		}
+		return s.Recv, nil
+	}, func(r *lcp.LcpItfPairGetReply) uint32 { return r.Cursor }, each)
+	if err != nil {
+		return fmt.Errorf("lcp_itf_pair_get: %w", err)
+	}
+	return nil
+}
+
 // ---- nat44-ed (ADR-0028)
 
 // natSessions sizes the nat44-ed session table per worker. DP-03 tunes it per hardware profile.
@@ -1463,24 +1501,19 @@ func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
 	st.NAT.Timeouts = g.natTimeouts
 	st.NAT.SessionLimit = g.natSessionLimit
 	st.NAT.Forwarding = cfg.ForwardingEnabled
-	outs, err := nc.Nat44EdOutputInterfaceGet(ctx, &nat.Nat44EdOutputInterfaceGet{Cursor: noInterface})
-	if err != nil {
-		return err
-	}
-	for {
-		d, _, err := outs.Recv()
-		if errors.Is(err, io.EOF) {
-			break
-		}
+	err = paged(func(c uint32) (func() (*nat.Nat44EdOutputInterfaceDetails, *nat.Nat44EdOutputInterfaceGetReply, error), error) {
+		s, err := nc.Nat44EdOutputInterfaceGet(ctx, &nat.Nat44EdOutputInterfaceGet{Cursor: c})
 		if err != nil {
-			return fmt.Errorf("nat44_ed_output_interface_get: %w", err)
+			return nil, err
 		}
-		if d == nil {
-			continue
-		}
+		return s.Recv, nil
+	}, func(r *nat.Nat44EdOutputInterfaceGetReply) uint32 { return r.Cursor }, func(d *nat.Nat44EdOutputInterfaceDetails) {
 		if n, ok := g.names[d.SwIfIndex]; ok {
 			st.NAT.Outputs[n] = true
 		}
+	})
+	if err != nil {
+		return fmt.Errorf("nat44_ed_output_interface_get: %w", err)
 	}
 	ifs, err := nc.Nat44InterfaceDump(ctx, &nat.Nat44InterfaceDump{})
 	if err != nil {
@@ -2805,27 +2838,22 @@ func (g *GoVPP) VPNStatus(ctx context.Context) (*VPNStatus, error) {
 // dumpMSS reads TCP MSS clamping per interface (IPv4 MSS where both directions are clamped).
 func (g *GoVPP) dumpMSS(ctx context.Context) (map[interface_types.InterfaceIndex]uint16, error) {
 	out := map[interface_types.InterfaceIndex]uint16{}
-	s, err := mss_clamp.NewServiceClient(g.conn).MssClampGet(ctx, &mss_clamp.MssClampGet{Cursor: noInterface, SwIfIndex: interface_types.InterfaceIndex(noInterface)})
-	if isUnknownMsg(err) {
-		return out, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	for {
-		d, _, err := s.Recv()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if isUnknownMsg(err) {
-			return out, nil
-		}
+	err := paged(func(c uint32) (func() (*mss_clamp.MssClampDetails, *mss_clamp.MssClampGetReply, error), error) {
+		s, err := mss_clamp.NewServiceClient(g.conn).MssClampGet(ctx, &mss_clamp.MssClampGet{Cursor: c, SwIfIndex: interface_types.InterfaceIndex(noInterface)})
 		if err != nil {
-			return nil, fmt.Errorf("mss_clamp_get: %w", err)
+			return nil, err
 		}
-		if d != nil && d.IPv4Direction == mss_clamp.MSS_CLAMP_DIR_RX|mss_clamp.MSS_CLAMP_DIR_TX {
+		return s.Recv, nil
+	}, func(r *mss_clamp.MssClampGetReply) uint32 { return r.Cursor }, func(d *mss_clamp.MssClampDetails) {
+		if d.IPv4Direction == mss_clamp.MSS_CLAMP_DIR_RX|mss_clamp.MSS_CLAMP_DIR_TX {
 			out[d.SwIfIndex] = d.IPv4Mss
 		}
+	})
+	if isUnknownMsg(err) {
+		return map[interface_types.InterfaceIndex]uint16{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("mss_clamp_get: %w", err)
 	}
 	return out, nil
 }
