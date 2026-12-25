@@ -12,6 +12,12 @@
 //	                                → "ok from …" (the second connection) | "refused" | "timeout"
 //	probe udp HOST:PORT [SRC] [MS]  → "ok from …" | "unreachable" | "timeout" (SRC: local port)
 //	probe hold HOST:PORT SECONDS    keep a TCP connection busy → "alive N" | "broken after N: ERR"
+//	probe ftp-serve PORT            a minimal FTP server: 220, then PASV (227, one data
+//	                                connection that receives "data") and PORT (200, connects
+//	                                back and sends "data")
+//	probe ftp-pasv HOST:PORT        PASV, then fetch from the data port → "ok data" | "timeout"
+//	probe ftp-port HOST:PORT [ADDR] PORT naming this host (or ADDR), wait for the server's data
+//	                                connection → "ok data" | "timeout"
 //	probe burst HOST:PORT N MS      open N TCP connections at once (each allowed 500 ms, so a
 //	                                dropped SYN is not retried), hold them MS → "ok K of N""
 //	probe craft-tcp SRC:PORT DST:PORT FLAGS
@@ -65,6 +71,15 @@ func main() {
 	case "sniff-tcp":
 		port, _ := strconv.Atoi(os.Args[2])
 		fmt.Println(sniffTCP(port, arg(3, "S"), ms(arg(4, "1500"))))
+	case "ftp-serve":
+		ftpServe(os.Args[2])
+		return
+	case "ftp-pasv":
+		fmt.Println(ftpPasv(os.Args[2]))
+		return
+	case "ftp-port":
+		fmt.Println(ftpPort(os.Args[2], arg(3, "")))
+		return
 	case "burst":
 		n, _ := strconv.Atoi(arg(3, "10"))
 		fmt.Println(burst(os.Args[2], n, ms(arg(4, "1000"))))
@@ -185,6 +200,144 @@ func udpProbe(addr, src string, timeout time.Duration) string {
 		}
 	}
 	return "timeout"
+}
+
+func ftpServe(port string) {
+	l, err := net.Listen("tcp", ":"+port)
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer c.Close()
+			fmt.Fprint(c, "220 probe ready\r\n")
+			sc := bufio.NewScanner(c)
+			for sc.Scan() {
+				cmd := strings.TrimSpace(sc.Text())
+				switch {
+				case strings.EqualFold(cmd, "PASV"):
+					local := c.LocalAddr().(*net.TCPAddr).IP.To4()
+					dl, err := net.Listen("tcp", net.JoinHostPort(local.String(), "0"))
+					if err != nil {
+						fmt.Fprint(c, "425 no\r\n")
+						continue
+					}
+					p := dl.Addr().(*net.TCPAddr).Port
+					fmt.Fprintf(c, "227 Entering Passive Mode (%d,%d,%d,%d,%d,%d)\r\n", local[0], local[1], local[2], local[3], p>>8, p&255)
+					go func() {
+						defer dl.Close()
+						_ = dl.(*net.TCPListener).SetDeadline(time.Now().Add(5 * time.Second))
+						if d, err := dl.Accept(); err == nil {
+							fmt.Fprint(d, "data\n")
+							d.Close()
+						}
+					}()
+				case len(cmd) > 5 && strings.EqualFold(cmd[:5], "PORT "):
+					var h [6]int
+					if _, err := fmt.Sscanf(cmd[5:], "%d,%d,%d,%d,%d,%d", &h[0], &h[1], &h[2], &h[3], &h[4], &h[5]); err != nil {
+						fmt.Fprint(c, "501 no\r\n")
+						continue
+					}
+					fmt.Fprint(c, "200 ok\r\n")
+					go func() {
+						to := fmt.Sprintf("%d.%d.%d.%d:%d", h[0], h[1], h[2], h[3], h[4]<<8|h[5])
+						if d, err := net.DialTimeout("tcp", to, 3*time.Second); err == nil {
+							fmt.Fprint(d, "data\n")
+							d.Close()
+						}
+					}()
+				case strings.EqualFold(cmd, "QUIT"):
+					fmt.Fprint(c, "221 bye\r\n")
+					return
+				}
+			}
+		}()
+	}
+}
+
+func ftpControl(addr string) (net.Conn, *bufio.Reader, error) {
+	c, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		return nil, nil, err
+	}
+	_ = c.SetDeadline(time.Now().Add(8 * time.Second))
+	r := bufio.NewReader(c)
+	if _, err := r.ReadString('\n'); err != nil { // 220
+		c.Close()
+		return nil, nil, err
+	}
+	return c, r, nil
+}
+
+func ftpPasv(addr string) string {
+	c, r, err := ftpControl(addr)
+	if err != nil {
+		return "timeout"
+	}
+	defer c.Close()
+	fmt.Fprint(c, "PASV\r\n")
+	line, err := r.ReadString('\n')
+	if err != nil {
+		return "timeout"
+	}
+	var h [6]int
+	i := strings.IndexByte(line, '(')
+	if i < 0 {
+		return "bad reply " + strings.TrimSpace(line)
+	}
+	if _, err := fmt.Sscanf(line[i+1:], "%d,%d,%d,%d,%d,%d", &h[0], &h[1], &h[2], &h[3], &h[4], &h[5]); err != nil {
+		return "bad reply " + strings.TrimSpace(line)
+	}
+	d, err := net.DialTimeout("tcp", fmt.Sprintf("%d.%d.%d.%d:%d", h[0], h[1], h[2], h[3], h[4]<<8|h[5]), 2*time.Second)
+	if err != nil {
+		return "timeout"
+	}
+	defer d.Close()
+	_ = d.SetReadDeadline(time.Now().Add(2 * time.Second))
+	got, err := bufio.NewReader(d).ReadString('\n')
+	if err != nil {
+		return "timeout"
+	}
+	return "ok " + strings.TrimSpace(got)
+}
+
+func ftpPort(addr, announce string) string {
+	c, r, err := ftpControl(addr)
+	if err != nil {
+		return "timeout"
+	}
+	defer c.Close()
+	local := c.LocalAddr().(*net.TCPAddr).IP.To4()
+	l, err := net.Listen("tcp", net.JoinHostPort(local.String(), "0"))
+	if err != nil {
+		return err.Error()
+	}
+	defer l.Close()
+	if announce != "" {
+		local = net.ParseIP(announce).To4()
+	}
+	p := l.Addr().(*net.TCPAddr).Port
+	fmt.Fprintf(c, "PORT %d,%d,%d,%d,%d,%d\r\n", local[0], local[1], local[2], local[3], p>>8, p&255)
+	if _, err := r.ReadString('\n'); err != nil {
+		return "timeout"
+	}
+	_ = l.(*net.TCPListener).SetDeadline(time.Now().Add(4 * time.Second))
+	d, err := l.Accept()
+	if err != nil {
+		return "timeout"
+	}
+	defer d.Close()
+	_ = d.SetReadDeadline(time.Now().Add(2 * time.Second))
+	got, err := bufio.NewReader(d).ReadString('\n')
+	if err != nil {
+		return "timeout"
+	}
+	return "ok " + strings.TrimSpace(got)
 }
 
 func burst(addr string, n int, hold time.Duration) string {

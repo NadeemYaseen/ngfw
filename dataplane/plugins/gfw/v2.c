@@ -29,6 +29,7 @@ SFDP_SERVICE_DECLARE (drop)
 SFDP_SERVICE_DECLARE (gfw_policy)
 SFDP_SERVICE_DECLARE (gfw_continue_ip4)
 SFDP_SERVICE_DECLARE (gfw_continue_ip6)
+SFDP_SERVICE_DECLARE (gfw_alg)
 
 u8 *
 format_gfw_v2_verdict (u8 *s, va_list *args)
@@ -308,6 +309,246 @@ SFDP_REGISTER_DELETED_SESSIONS_CALLBACK (gfw_v2_deleted) = {
   .fun = gfw_v2_sessions_deleted,
 };
 
+/* --- ALGs (FW-09, ADR-0138) ------------------------------------------------------------------- */
+
+static_always_inline u32
+gfw_v2_expect_hash (const ip46_address_t *init, const ip46_address_t *resp, u16 port, u8 proto)
+{
+  u64 h = init->as_u64[0] ^ init->as_u64[1] ^ (resp->as_u64[0] * 31) ^ (resp->as_u64[1] * 131) ^
+	  ((u64) port << 8 | proto);
+  return clib_xxhash (h) & (GFW_V2_EXPECT_SLOTS - 1);
+}
+
+/* An ALG announced a data connection: allow it once, for GFW_V2_EXPECT_SECONDS. */
+static void
+gfw_v2_expect_add (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, const ip46_address_t *init,
+		   const ip46_address_t *resp, u16 port, u8 proto)
+{
+  f64 now = vlib_time_now (vm), exp = now + GFW_V2_EXPECT_SECONDS;
+  u32 h = gfw_v2_expect_hash (init, resp, port, proto);
+  gfw_v2_expect_t *free = 0;
+  clib_spinlock_lock (&vm2->expect_lock);
+  for (u32 k = 0; k < GFW_V2_EXPECT_PROBE; k++)
+    {
+      gfw_v2_expect_t *e = &vm2->expect[(h + k) & (GFW_V2_EXPECT_SLOTS - 1)];
+      if (e->used && e->expires > now && e->port == port && e->proto == proto && ip46_address_is_equal (&e->init, init) &&
+	  ip46_address_is_equal (&e->resp, resp))
+	{
+	  free = e; /* announced again: refresh */
+	  break;
+	}
+      if (!free && (!e->used || e->expires <= now))
+	free = e;
+    }
+  if (free)
+    {
+      u8 hits = free->used && free->expires > now ? free->hits : 0;
+      *free = (gfw_v2_expect_t){ .init = *init, .resp = *resp, .port = port, .proto = proto, .used = 1, .hits = hits, .expires = exp };
+      if (exp > vm2->expect_until)
+	vm2->expect_until = exp;
+      pt->c.alg_expected++;
+    }
+  clib_spinlock_unlock (&vm2->expect_lock);
+}
+
+/* Whether a new connection is one an ALG expects: 1 on its first match, 2 on a later one. The
+ * expectation lasts until it expires: its key (both addresses, the responder's port and the
+ * protocol) names one data connection, and SFDP may open that connection's session again for
+ * a retransmitted SYN. */
+static_always_inline int
+gfw_v2_expect_take (vlib_main_t *vm, gfw_v2_main_t *vm2, const gfw_v2_session_t *r)
+{
+  f64 now = vlib_time_now (vm);
+  if (PREDICT_TRUE (now >= vm2->expect_until))
+    return 0;
+  u32 h = gfw_v2_expect_hash (&r->src, &r->dst, r->dport, r->proto);
+  int found = 0;
+  clib_spinlock_lock (&vm2->expect_lock);
+  for (u32 k = 0; k < GFW_V2_EXPECT_PROBE && !found; k++)
+    {
+      gfw_v2_expect_t *e = &vm2->expect[(h + k) & (GFW_V2_EXPECT_SLOTS - 1)];
+      if (e->used && e->expires > now && e->port == r->dport && e->proto == r->proto &&
+	  ip46_address_is_equal (&e->init, &r->src) && ip46_address_is_equal (&e->resp, &r->dst))
+	{
+	  found = e->hits ? 2 : 1;
+	  if (e->hits < 255)
+	    e->hits++;
+	}
+    }
+  clib_spinlock_unlock (&vm2->expect_lock);
+  return found;
+}
+
+/* Reads a decimal number of at most max from p (up to end); returns the position after it, or
+ * 0 when there is none. */
+static_always_inline const u8 *
+gfw_v2_num (const u8 *p, const u8 *end, u32 max, u32 *v)
+{
+  u32 n = 0;
+  const u8 *start = p;
+  while (p < end && *p >= '0' && *p <= '9' && p - start < 6)
+    n = n * 10 + (*p++ - '0');
+  if (p == start || n > max)
+    return 0;
+  *v = n;
+  return p;
+}
+
+/* "h1,h2,h3,h4,p1,p2" (PORT, 227): the address and port. */
+static_always_inline int
+gfw_v2_ftp_hostport (const u8 *p, const u8 *end, ip4_address_t *a, u16 *port)
+{
+  u32 v[6];
+  for (int i = 0; i < 6; i++)
+    {
+      if (!(p = gfw_v2_num (p, end, 255, &v[i])))
+	return 0;
+      if (i < 5)
+	{
+	  if (p >= end || *p != ',')
+	    return 0;
+	  p++;
+	}
+    }
+  for (int i = 0; i < 4; i++)
+    a->as_u8[i] = v[i];
+  *port = v[4] << 8 | v[5];
+  return *port != 0;
+}
+
+static_always_inline int
+gfw_v2_prefix (const u8 *p, const u8 *end, const char *s)
+{
+  for (; *s; s++, p++)
+    if (p >= end || (*p | 0x20) != (*s | 0x20))
+      return 0;
+  return 1;
+}
+
+/* One line of an FTP control connection (RFC 959, RFC 2428). From the client, PORT and EPRT
+ * announce a data connection from the server to the client; from the server, 227 (PASV) and
+ * 229 (EPSV) one from the client to the server. The announced address must be the control
+ * connection's own (no bounce, RFC 2577); the server's address in a 227 is not used. */
+static void
+gfw_v2_ftp_line (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, gfw_v2_session_t *r, u8 dir,
+		 const u8 *p, const u8 *end)
+{
+  u16 port = 0;
+  if (dir == SFDP_FLOW_FORWARD)
+    {
+      ip46_address_t a;
+      ip46_address_reset (&a);
+      if (gfw_v2_prefix (p, end, "PORT "))
+	{
+	  if (r->is_ip6 || !gfw_v2_ftp_hostport (p + 5, end, &a.ip4, &port))
+	    return;
+	}
+      else if (gfw_v2_prefix (p, end, "EPRT "))
+	{
+	  /* EPRT <d>af<d>addr<d>port<d> */
+	  p += 5;
+	  if (p + 3 > end)
+	    return;
+	  u8 d = *p++, af = *p++;
+	  if (*p++ != d || (af != '1' && af != '2') || (af == '2') != r->is_ip6)
+	    return;
+	  const u8 *q = p;
+	  while (q < end && *q != d)
+	    q++;
+	  if (q >= end || q - p >= 46)
+	    return;
+	  u8 txt[48];
+	  u32 tl = q - p;
+	  for (u32 i = 0; i < tl; i++)
+	    txt[i] = p[i];
+	  txt[tl] = 0;
+	  unformat_input_t in;
+	  unformat_init_string (&in, (char *) txt, tl);
+	  int ok = af == '1' ? unformat (&in, "%U", unformat_ip4_address, &a.ip4) :
+			       unformat (&in, "%U", unformat_ip6_address, &a.ip6);
+	  unformat_free (&in);
+	  u32 v;
+	  if (!ok || !(q = gfw_v2_num (q + 1, end, 65535, &v)) || q >= end || *q != d || !v)
+	    return;
+	  port = v;
+	}
+      else
+	return;
+      if (!ip46_address_is_equal (&a, &r->src))
+	{
+	  pt->c.alg_refused++;
+	  return;
+	}
+      gfw_v2_expect_add (vm, vm2, pt, &r->dst, &r->src, port, IP_PROTOCOL_TCP);
+      return;
+    }
+  if (gfw_v2_prefix (p, end, "227 "))
+    {
+      ip4_address_t a;
+      while (p < end && *p != '(')
+	p++;
+      if (r->is_ip6 || p >= end || !gfw_v2_ftp_hostport (p + 1, end, &a, &port))
+	return;
+    }
+  else if (gfw_v2_prefix (p, end, "229 "))
+    {
+      /* 229 ... (<d><d><d>port<d>) */
+      while (p < end && *p != '(')
+	p++;
+      if (p + 4 >= end)
+	return;
+      u8 d = p[1];
+      u32 v;
+      if (p[2] != d || p[3] != d || !(p = gfw_v2_num (p + 4, end, 65535, &v)) || p >= end || *p != d || !v)
+	return;
+      port = v;
+    }
+  else
+    return;
+  gfw_v2_expect_add (vm, vm2, pt, &r->src, &r->dst, port, IP_PROTOCOL_TCP);
+}
+
+/* The FTP control connection's segments: each line in one segment (commands and these replies
+ * are short and sent whole; a line split across segments is not read). */
+static_always_inline void
+gfw_v2_ftp_packet (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, gfw_v2_session_t *r, u8 dir,
+		   vlib_buffer_t *b)
+{
+  u8 *l4;
+  u32 len;
+  if (r->is_ip6)
+    {
+      ip6_header_t *ip = vlib_buffer_get_current (b);
+      if (ip->protocol != IP_PROTOCOL_TCP)
+	return;
+      l4 = (u8 *) (ip + 1);
+      len = clib_net_to_host_u16 (ip->payload_length);
+    }
+  else
+    {
+      ip4_header_t *ip = vlib_buffer_get_current (b);
+      l4 = (u8 *) ip + ip4_header_bytes (ip);
+      len = clib_net_to_host_u16 (ip->length) - ip4_header_bytes (ip);
+    }
+  u32 avail = b->current_length - (l4 - (u8 *) vlib_buffer_get_current (b));
+  len = clib_min (len, avail);
+  if (len < sizeof (tcp_header_t))
+    return;
+  u32 th = tcp_header_bytes ((tcp_header_t *) l4);
+  if (th >= len)
+    return;
+  const u8 *p = l4 + th, *end = l4 + len;
+  while (p < end)
+    {
+      const u8 *eol = p;
+      while (eol < end && *eol != '\n')
+	eol++;
+      if (eol < end)
+	gfw_v2_ftp_line (vm, vm2, pt, r, dir, p, eol);
+      p = eol + 1;
+    }
+}
+
 /* Judge one session (its first packet, or the first after a policy change). */
 static_always_inline void
 gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib_buffer_t *b, sfdp_session_t *s,
@@ -327,6 +568,7 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
   /* Judged before (a policy change): its protection outcome stands. */
   u8 again = r->session_id == s->session_id && r->verdict != GFW_V2_VERDICT_NONE;
   u8 protect = again ? r->protect : 0, counted = again ? r->counted : 0;
+  u8 was_alg = again && r->verdict == GFW_V2_VERDICT_ALLOW_ALG;
   clib_memset (r, 0, sizeof (*r));
   r->session_id = s->session_id;
   r->protect = protect;
@@ -378,8 +620,20 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
 	}
     }
 
+  /* A data connection an ALG announced: allowed whatever the pair says (its control
+   * connection was). */
+  u8 denied = r->verdict == GFW_V2_VERDICT_DENY_RULE || r->verdict == GFW_V2_VERDICT_DENY_DEFAULT;
+  int expected = denied && !was_alg && !again ? gfw_v2_expect_take (vm, vm2, r) : 0;
+  if (denied && (was_alg || expected))
+    {
+      r->verdict = GFW_V2_VERDICT_ALLOW_ALG;
+      r->acl_index = r->rule_index = ~0;
+      pt->c.alg_allowed += expected == 1;
+    }
   switch (r->verdict)
     {
+    case GFW_V2_VERDICT_ALLOW_ALG:
+      break;
     case GFW_V2_VERDICT_ALLOW_RULE:
       pt->c.allow_rule++;
       break;
@@ -395,6 +649,24 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
     }
   if (r->verdict == GFW_V2_VERDICT_DENY_RULE || r->verdict == GFW_V2_VERDICT_DENY_DEFAULT)
     gfw_v2_note_denied (pt, &t, is_ip6, r);
+}
+
+/* An allowed connection an ALG reads: FTP control connections get gfw-alg in their chain (this
+ * packet included); a TFTP request announces the server's answer, which comes from another
+ * port (RFC 1350). */
+static_always_inline void
+gfw_v2_alg_start (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib_buffer_t *b, sfdp_session_t *s,
+		  gfw_v2_session_t *r)
+{
+  if (r->proto == IP_PROTOCOL_TCP && r->dport == 21 && !(vm2->alg_off & GFW_V2_ALG_FTP))
+    {
+      r->alg = GFW_V2_ALG_FTP;
+      s->bitmaps[SFDP_FLOW_FORWARD] |= SFDP_SERVICE_MASK (gfw_alg);
+      s->bitmaps[SFDP_FLOW_REVERSE] |= SFDP_SERVICE_MASK (gfw_alg);
+      sfdp_buffer (b)->service_bitmap |= SFDP_SERVICE_MASK (gfw_alg);
+    }
+  else if (r->proto == IP_PROTOCOL_UDP && r->dport == 69 && !(vm2->alg_off & GFW_V2_ALG_TFTP))
+    gfw_v2_expect_add (vm, vm2, pt, &r->dst, &r->src, r->sport, IP_PROTOCOL_UDP);
 }
 
 static_always_inline uword
@@ -433,6 +705,8 @@ gfw_v2_policy_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *
 	  /* Judged: later packets of the session skip us. */
 	  s->bitmaps[SFDP_FLOW_FORWARD] &= ~SFDP_SERVICE_MASK (gfw_policy);
 	  s->bitmaps[SFDP_FLOW_REVERSE] &= ~SFDP_SERVICE_MASK (gfw_policy);
+	  if (!deny && dir == SFDP_FLOW_FORWARD)
+	    gfw_v2_alg_start (vm, vm2, pt, b[0], s, r);
 	}
       sfdp_next (b[0], next);
       if (PREDICT_FALSE ((node->flags & VLIB_NODE_FLAG_TRACE) && (b[0]->flags & VLIB_BUFFER_IS_TRACED)))
@@ -725,6 +999,52 @@ VLIB_REGISTER_NODE (gfw_v2_sp_ip6_node) = {
   .sibling_of = "gfw-input-ip6",
 };
 
+/* The ALG service: reads an FTP control connection's commands and replies (ADR-0138). */
+static_always_inline uword
+gfw_v2_alg_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  gfw_v2_per_thread_t *pt = vec_elt_at_index (vm2->per_thread, vm->thread_index);
+  vlib_buffer_t *bufs[VLIB_FRAME_SIZE], **b = bufs;
+  u16 nexts[VLIB_FRAME_SIZE], *next = nexts;
+  u32 *from = vlib_frame_vector_args (frame), n_left = frame->n_vectors;
+  vlib_get_buffers (vm, from, bufs, n_left);
+  while (n_left)
+    {
+      u32 si = sfdp_session_from_flow_index (b[0]->flow_id);
+      if (si < vec_len (vm2->sessions))
+	{
+	  gfw_v2_session_t *r = &vm2->sessions[si];
+	  if (r->alg == GFW_V2_ALG_FTP && r->session_id == sfdp_session_at_index (si)->session_id)
+	    gfw_v2_ftp_packet (vm, vm2, pt, r, sfdp_direction_from_flow_index (b[0]->flow_id), b[0]);
+	}
+      sfdp_next (b[0], next);
+      b++, next++, n_left--;
+    }
+  vlib_buffer_enqueue_to_next (vm, node, from, nexts, frame->n_vectors);
+  return frame->n_vectors;
+}
+
+VLIB_NODE_FN (gfw_v2_alg_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gfw_v2_alg_inline (vm, node, frame);
+}
+
+VLIB_REGISTER_NODE (gfw_v2_alg_node) = {
+  .name = "gfw-alg",
+  .vector_size = sizeof (u32),
+  .type = VLIB_NODE_TYPE_INTERNAL,
+};
+
+SFDP_SERVICE_DEFINE (gfw_alg) = {
+  .node_name = "gfw-alg",
+  .runs_before = SFDP_SERVICES ("gfw-continue-ip4", "gfw-continue-ip6", "ip4-lookup", "ip6-lookup",
+				"sfdp-nat-output", "sfdp-nat-early-rewrite"),
+  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-policy"),
+  .is_terminal = 0,
+};
+
 SFDP_SERVICE_DEFINE (gfw_policy) = {
   .node_name = "gfw-policy",
   .runs_before = SFDP_SERVICES ("gfw-continue-ip4", "gfw-continue-ip6", "ip4-lookup", "ip6-lookup",
@@ -736,14 +1056,14 @@ SFDP_SERVICE_DEFINE (gfw_policy) = {
 SFDP_SERVICE_DEFINE (gfw_continue_ip4) = {
   .node_name = "gfw-continue-ip4",
   .runs_before = SFDP_SERVICES (0),
-  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-policy"),
+  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-policy", "gfw-alg"),
   .is_terminal = 1,
 };
 
 SFDP_SERVICE_DEFINE (gfw_continue_ip6) = {
   .node_name = "gfw-continue-ip6",
   .runs_before = SFDP_SERVICES (0),
-  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-policy"),
+  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-policy", "gfw-alg"),
   .is_terminal = 1,
 };
 
@@ -757,6 +1077,8 @@ gfw_v2_alloc (gfw_v2_main_t *vm2)
   vec_validate_aligned (vm2->per_thread, vlib_get_n_threads () - 1, CLIB_CACHE_LINE_BYTES);
   for (u32 i = 0; i < vec_len (vm2->per_thread); i++)
     vm2->per_thread[i].seed = 0x9e3779b9 ^ (i * 2654435761u) ^ (u32) clib_cpu_time_now ();
+  vec_validate (vm2->expect, GFW_V2_EXPECT_SLOTS - 1);
+  clib_spinlock_init (&vm2->expect_lock);
   vec_validate (vm2->src_count[0], GFW_V2_SRC_SLOTS - 1);
   vec_validate (vm2->src_count[1], GFW_V2_SRC_SLOTS - 1);
   vec_validate (vm2->sessions, sfdp_num_sessions () - 1);
@@ -923,7 +1245,7 @@ gfw_v2_flood_read (u8 zone, u32 rate[GFW_V2_FLOOD_N], u8 alarm[GFW_V2_FLOOD_N], 
 }
 
 clib_error_t *
-gfw_v2_set (u8 mode, u32 established, u32 tcp_established, u32 security)
+gfw_v2_set (u8 mode, u32 established, u32 tcp_established, u32 security, u8 alg_off)
 {
   if (mode > GFW_V2_MODE_ENFORCE)
     return clib_error_return (0, "mode %u unknown", mode);
@@ -934,6 +1256,7 @@ gfw_v2_set (u8 mode, u32 established, u32 tcp_established, u32 security)
   vm2->timeouts[0] = established;
   vm2->timeouts[1] = tcp_established;
   vm2->timeouts[2] = security;
+  vm2->alg_off = alg_off;
   for (int z = 0; z < GFW_V2_ZONE_SELF; z++)
     for (u8 v = 0; v < 2; v++)
       if (vm2->tenants[z][v].created)
@@ -947,7 +1270,7 @@ clib_error_t *
 gfw_v2_set_mode (u8 mode)
 {
   gfw_v2_main_t *vm2 = &gfw_v2_main;
-  return gfw_v2_set (mode, vm2->timeouts[0], vm2->timeouts[1], vm2->timeouts[2]);
+  return gfw_v2_set (mode, vm2->timeouts[0], vm2->timeouts[1], vm2->timeouts[2], vm2->alg_off);
 }
 
 /* Bind an interface to a zone: its packets (IPv4 and IPv6) enter SFDP as the zone's tenants.

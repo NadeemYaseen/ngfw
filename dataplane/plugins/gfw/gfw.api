@@ -99,7 +99,8 @@ define gfw_deny_log_interface_details
     @param mode - 0 off, 1 shadow (judge and count; stage 1 enforces), 2 enforce
     @param established - UDP and ICMP idle timeout in seconds (SFDP established), 0: default
     @param tcp_established - TCP established idle timeout, 0: default
-    @param security - TCP closing timeout (SFDP security), 0: default */
+    @param security - TCP closing timeout (SFDP security), 0: default
+    @param alg_off - ALGs turned off (ADR-0138): bit 0 FTP, bit 1 TFTP; 0 keeps both on */
 autoreply define gfw_v2_set
 {
   u32 client_index;
@@ -108,6 +109,7 @@ autoreply define gfw_v2_set
   u32 established;
   u32 tcp_established;
   u32 security;
+  u8 alg_off;
 };
 
 define gfw_v2_get
@@ -129,6 +131,7 @@ define gfw_v2_get_reply
   u32 established;
   u32 tcp_established;
   u32 security;
+  u8 alg_off;
   u64 judged;
   u64 allow_rule;
   u64 allow_default;
@@ -141,6 +144,9 @@ define gfw_v2_get_reply
   u64 unjudged_fragment;
   u64 unjudged_other;
   u64 unjudged_overflow;
+  u64 alg_expected;
+  u64 alg_allowed;
+  u64 alg_refused;
 };
 
 /** \brief Bind an interface to a zone (0 .. 62); 255 unbinds it. */
@@ -233,7 +239,7 @@ define gfw_v2_session_dump
 /** @param index - SFDP's session index
     @param state - SFDP's session state: 0 embryonic, 1 established, 2 time-wait (sfdp.h)
     @param verdict - 1 allow by rule, 2 allow by the zone default, 3 deny by rule, 4 deny by the
-                   zone default
+                   zone default, 5 allow as a data connection an ALG expected
     @param judged_at - unix time */
 define gfw_v2_session_details
 {

@@ -724,6 +724,33 @@ describe('Policy pages', () => {
     expect(patches[0]).toEqual([{ op: 'remove', path: '/security/firewall_engine' }])
   })
 
+  it('turns the FTP gateway off, keeping the session timeouts', async () => {
+    const patches = setup(true, true, {
+      policy: {
+        ...policy,
+        defaults: { inter_zone_action: 'deny', session_timeouts: { udp: 300 } },
+      },
+    })
+    const user = userEvent.setup()
+    renderAt('/policy/defaults')
+    const card = ((await screen.findByText('Application gateways (ALGs)')).closest('section') ??
+      document.body) as HTMLElement
+    await user.click(within(card).getByLabelText('FTP (PORT, EPRT, PASV, EPSV)'))
+    await user.click(within(card).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches.length).toBe(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'replace',
+        path: '/policy/defaults',
+        value: {
+          inter_zone_action: 'deny',
+          session_timeouts: { udp: 300 },
+          disabled_algs: ['ftp'],
+        },
+      },
+    ])
+  })
+
   it('sets connection timeouts, keeping the defaults for empty fields', async () => {
     const patches = setup()
     const user = userEvent.setup()

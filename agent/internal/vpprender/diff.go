@@ -387,7 +387,7 @@ func (o Op) String() string {
 	case OpDenyLogOn:
 		return fmt.Sprintf("%s %t", o.Kind, o.On)
 	case OpSetGfwV2:
-		return fmt.Sprintf("%s mode %d timeouts %v", o.Kind, o.GfwV2.Mode, o.GfwV2.Timeouts)
+		return fmt.Sprintf("%s mode %d timeouts %v alg-off %d", o.Kind, o.GfwV2.Mode, o.GfwV2.Timeouts, o.GfwV2.ALGOff)
 	case OpSetV2Zone:
 		return fmt.Sprintf("%s %s %d", o.Kind, o.Interface.Name, o.V2Zone)
 	case OpSetV2Pair, OpDelV2Pair:
@@ -982,8 +982,8 @@ func Diff(cur, want *State) []Op {
 	// their ACLs are there. A pair whose ACL changed is set again, so gfw judges its live
 	// sessions again.
 	if !cur.NoGfwV2 && want.GfwV2.Mode != GfwV2Off {
-		if cur.GfwV2.Mode != want.GfwV2.Mode || cur.GfwV2.Timeouts != want.GfwV2.Timeouts {
-			add(Op{Kind: OpSetGfwV2, GfwV2: GfwV2{Mode: want.GfwV2.Mode, Timeouts: want.GfwV2.Timeouts}})
+		if cur.GfwV2.Mode != want.GfwV2.Mode || cur.GfwV2.Timeouts != want.GfwV2.Timeouts || cur.GfwV2.ALGOff != want.GfwV2.ALGOff {
+			add(Op{Kind: OpSetGfwV2, GfwV2: GfwV2{Mode: want.GfwV2.Mode, Timeouts: want.GfwV2.Timeouts, ALGOff: want.GfwV2.ALGOff}})
 		}
 		for _, n := range slices.Sorted(maps.Keys(want.GfwV2.Zones)) {
 			if z, ok := cur.GfwV2.Zones[n]; !ok || z != want.GfwV2.Zones[n] || recreate[n] {

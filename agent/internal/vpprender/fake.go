@@ -573,7 +573,7 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		if st.NoGfwV2 {
 			return fmt.Errorf("gfw v2: not in VPP")
 		}
-		st.GfwV2.Mode, st.GfwV2.Timeouts = op.GfwV2.Mode, op.GfwV2.Timeouts
+		st.GfwV2.Mode, st.GfwV2.Timeouts, st.GfwV2.ALGOff = op.GfwV2.Mode, op.GfwV2.Timeouts, op.GfwV2.ALGOff
 	case OpSetV2Zone:
 		if st.NoGfwV2 {
 			return fmt.Errorf("gfw v2: not in VPP")

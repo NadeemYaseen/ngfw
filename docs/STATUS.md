@@ -40,6 +40,11 @@ Update at the end of every working session. Newest entry first.
   - per-zone SYN, UDP and ICMP flood thresholds with random early drop;
   - concurrent sessions per source;
   - live-tested (a 300-SYN burst at a 40/s maximum let 29 through).
+- **FW-09 (ADR-0138):**
+  - FTP and TFTP ALGs on expectations in gfw v2, with bounce refusal;
+  - `policy.defaults.disabled_algs`;
+  - live-tested;
+  - also fixed: the Defaults form no longer drops the session timeouts when saved.
 - **Flaky test fixed:** OpenVPN's `TestService`. The fake server wrote notifications line by
   line.
 - **Next:**

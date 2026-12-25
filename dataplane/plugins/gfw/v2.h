@@ -20,6 +20,7 @@
 #include <vlib/vlib.h>
 #include <vnet/vnet.h>
 #include <vnet/ip/ip46_address.h>
+#include <vppinfra/lock.h>
 
 #define GFW_V2_MAX_ZONES    64	 /* zone indexes 0 .. GFW_V2_MAX_ZONES - 2 */
 #define GFW_V2_ZONE_SELF    (GFW_V2_MAX_ZONES - 1) /* first index out of range */
@@ -40,7 +41,8 @@ typedef enum
   _ (ALLOW_RULE, "allow (rule)")                                                                    \
   _ (ALLOW_DEFAULT, "allow (zone default)")                                                         \
   _ (DENY_RULE, "deny (rule)")                                                                      \
-  _ (DENY_DEFAULT, "deny (zone default)")
+  _ (DENY_DEFAULT, "deny (zone default)")                                                          \
+  _ (ALLOW_ALG, "allow (data connection an ALG expected)")
 typedef enum
 {
 #define _(sym, str) GFW_V2_VERDICT_##sym,
@@ -65,7 +67,27 @@ typedef struct
   f64 judged_at; /* unix time */
   u8 protect;	 /* gfw_v2_protect_t: dropped by flood protection, in either mode */
   u8 counted;	 /* counted against its source's session limit */
+  u8 alg;	 /* GFW_V2_ALG_FTP: an FTP control connection gfw reads */
 } gfw_v2_session_t;
+
+/* ALGs (FW-09, ADR-0138): a control connection announces a data connection, which is then
+ * allowed once, within GFW_V2_EXPECT_SECONDS. */
+#define GFW_V2_ALG_FTP	       (1 << 0)
+#define GFW_V2_ALG_TFTP	       (1 << 1)
+#define GFW_V2_EXPECT_SECONDS 30.0
+#define GFW_V2_EXPECT_SLOTS   4096 /* a power of two */
+#define GFW_V2_EXPECT_PROBE   16
+
+/* A data connection an ALG expects: from initiator to responder's port. */
+typedef struct
+{
+  ip46_address_t init, resp;
+  u16 port;
+  u8 proto, used;
+  u8 hits;     /* data connections matched: a retransmitted SYN can make SFDP open the
+		* session again, which is judged again within the same expectation */
+  f64 expires; /* vlib time */
+} gfw_v2_expect_t;
 
 typedef enum
 {
@@ -143,7 +165,10 @@ typedef struct
   _ (unjudged_icmp_error, "ICMP errors passed to stage 1 unjudged")                                 \
   _ (unjudged_fragment, "fragments passed to stage 1 unjudged")                                     \
   _ (unjudged_other, "other protocols and ICMP messages passed to stage 1 unjudged")                \
-  _ (unjudged_overflow, "session table full: passed to stage 1 unjudged")
+  _ (unjudged_overflow, "session table full: passed to stage 1 unjudged")                           \
+  _ (alg_expected, "data connections an ALG announced")                                             \
+  _ (alg_allowed, "data connections allowed as expected by an ALG")                                 \
+  _ (alg_refused, "ALG announcements refused (another address: bounce)")
 
 typedef struct
 {
@@ -189,11 +214,18 @@ typedef struct
   /* Sessions per (source, zone): a count-min sketch of two rows, shared by the workers. It
    * can only overcount, when both of a source's slots are shared with busy sources. */
   u32 *src_count[2];
+  u8 alg_off; /* GFW_V2_ALG_* turned off */
+  /* Expected data connections, shared by the workers under expect_lock. Announcements come at
+   * control-connection rate; a new session looks here only while one may be live (now before
+   * expect_until). */
+  gfw_v2_expect_t *expect; /* vec of GFW_V2_EXPECT_SLOTS */
+  clib_spinlock_t expect_lock;
+  f64 expect_until;
 } gfw_v2_main_t;
 
 extern gfw_v2_main_t gfw_v2_main;
 
-clib_error_t *gfw_v2_set (u8 mode, u32 established, u32 tcp_established, u32 security);
+clib_error_t *gfw_v2_set (u8 mode, u32 established, u32 tcp_established, u32 security, u8 alg_off);
 clib_error_t *gfw_v2_set_mode (u8 mode);
 clib_error_t *gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone);
 clib_error_t *gfw_v2_pair_set (u8 src_zone, u8 dst_zone, u32 acl_index, u8 default_allow, u8 is_add);

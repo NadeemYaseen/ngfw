@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Action, LogMode, SessionTimeouts } from '../../api/policy'
+import type { Action, LogMode, PolicyDefaults, SessionTimeouts } from '../../api/policy'
 import type { ApplianceConfig } from '../../api/appconfig'
 import { useDenyLog, useGfwV2 } from '../../api/hooks'
 import type { FloodClass, GfwV2Connection, ZoneFlood } from '../../api/types'
@@ -17,7 +17,7 @@ export function Defaults() {
   const cp = data.config.security?.control_plane
   return (
     <div className="gc-stack">
-      <DefaultsForm key={JSON.stringify(d)} action={d.inter_zone_action} log={d.log ?? 'none'} />
+      <DefaultsForm key={JSON.stringify(d)} defaults={d} />
       <TimeoutsForm
         key={JSON.stringify(d.session_timeouts ?? {})}
         initial={d.session_timeouts ?? {}}
@@ -307,19 +307,22 @@ function ControlPlaneForm({ config }: { config: ApplianceConfig }) {
   )
 }
 
-function DefaultsForm({
-  action: initialAction,
-  log: initialLog,
-}: {
-  action: Action
-  log: LogMode
-}) {
+function DefaultsForm({ defaults }: { defaults: PolicyDefaults }) {
   const canEdit = useCanEdit()
+  const initialAction = defaults.inter_zone_action
+  const initialLog = defaults.log ?? 'none'
+  const initialOff = defaults.disabled_algs ?? []
   const [action, setAction] = useState<Action>(initialAction)
   const [log, setLog] = useState<LogMode>(initialLog)
+  const [algOff, setAlgOff] = useState<Array<'ftp' | 'tftp'>>(initialOff)
   const [saved, setSaved] = useState(false)
   const { save, busy, error } = useSave(() => setSaved(true))
-  const changed = action !== initialAction || log !== initialLog
+  const changed =
+    action !== initialAction ||
+    log !== initialLog ||
+    [...algOff].sort().join() !== [...initialOff].sort().join()
+  const toggleAlg = (a: 'ftp' | 'tftp', on: boolean) =>
+    setAlgOff(on ? algOff.filter((x) => x !== a) : [...algOff, a])
   return (
     <Card title={t('policy.defaults')} subtitle={t('policy.defaultsSub')}>
       <div className="gc-form">
@@ -343,6 +346,22 @@ function DefaultsForm({
             hint={t('policy.logDefaultHint')}
           />
         </div>
+        <fieldset className="gc-fieldset">
+          <legend>{t('policy.algs')}</legend>
+          <p className="gc-note">{t('policy.algsHint')}</p>
+          <Checkbox
+            label={t('policy.algFtp')}
+            checked={!algOff.includes('ftp')}
+            onChange={(e) => toggleAlg('ftp', e.target.checked)}
+            disabled={!canEdit}
+          />
+          <Checkbox
+            label={t('policy.algTftp')}
+            checked={!algOff.includes('tftp')}
+            onChange={(e) => toggleAlg('tftp', e.target.checked)}
+            disabled={!canEdit}
+          />
+        </fieldset>
         {canEdit && (
           <div className="gc-form__actions">
             <Button
@@ -350,14 +369,20 @@ function DefaultsForm({
               disabled={busy || !changed}
               onClick={() => {
                 setSaved(false)
+                // The other defaults (session timeouts) are kept as they are.
+                const rest = { ...defaults }
+                delete rest.log
+                delete rest.disabled_algs
                 save([
                   {
                     op: 'replace',
                     path: '/policy/defaults',
-                    value:
-                      log === 'none'
-                        ? { inter_zone_action: action }
-                        : { inter_zone_action: action, log },
+                    value: {
+                      ...rest,
+                      inter_zone_action: action,
+                      ...(log === 'none' ? {} : { log }),
+                      ...(algOff.length ? { disabled_algs: algOff } : {}),
+                    },
                   },
                 ])
               }}

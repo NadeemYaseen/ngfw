@@ -969,7 +969,7 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return nil
 	case OpSetGfwV2:
 		t := op.GfwV2.Timeouts
-		if _, err := gfw.NewServiceClient(g.conn).GfwV2Set(ctx, &gfw.GfwV2Set{Mode: op.GfwV2.Mode, Established: t[0], TCPEstablished: t[1], Security: t[2]}); err != nil {
+		if _, err := gfw.NewServiceClient(g.conn).GfwV2Set(ctx, &gfw.GfwV2Set{Mode: op.GfwV2.Mode, Established: t[0], TCPEstablished: t[1], Security: t[2], AlgOff: op.GfwV2.ALGOff}); err != nil {
 			return fmt.Errorf("gfw v2 mode %d: %w", op.GfwV2.Mode, err)
 		}
 		return nil
@@ -2965,7 +2965,7 @@ func (g *GoVPP) dumpGfwV2(ctx context.Context, st *State) error {
 	if !r.SfdpReady {
 		st.NoGfwV2 = true // gfw has v2, but sfdp_services_plugin.so is not loaded
 	}
-	st.GfwV2.Mode, st.GfwV2.Timeouts = r.Mode, [3]uint32{r.Established, r.TCPEstablished, r.Security}
+	st.GfwV2.Mode, st.GfwV2.Timeouts, st.GfwV2.ALGOff = r.Mode, [3]uint32{r.Established, r.TCPEstablished, r.Security}, r.AlgOff
 	zs, err := func() ([]*gfw.GfwV2InterfaceDetails, error) {
 		s, err := c.GfwV2InterfaceDump(ctx, &gfw.GfwV2InterfaceDump{})
 		if err != nil {
@@ -3063,6 +3063,9 @@ type GfwV2Stats struct {
 	// Passed to stage 1 unjudged (SFDP's slow paths): ICMP errors, fragments, other protocols
 	// (ICMPv6 neighbour discovery among them), and a full session table.
 	UnjudgedICMPError, UnjudgedFragment, UnjudgedOther, UnjudgedOverflow uint64
+	// ALGs (ADR-0138): data connections announced, allowed as announced, and announcements
+	// refused (another address than the control connection's).
+	ALGExpected, ALGAllowed, ALGRefused uint64
 }
 
 // GfwV2Denied is a connection gfw v2 denied, or in shadow mode would have denied.
@@ -3128,7 +3131,8 @@ func (g *GoVPP) GfwV2Stats(ctx context.Context) (GfwV2Stats, error) {
 	}
 	return GfwV2Stats{Available: r.SfdpReady, MaxSessions: r.MaxSessions, Mode: r.Mode, Judged: r.Judged, AllowRule: r.AllowRule, AllowDefault: r.AllowDefault, DenyRule: r.DenyRule,
 		DenyDefault: r.DenyDefault, ToSelf: r.ToSelf, NoDstZone: r.NoDstZone, Rejudged: r.Rejudged,
-		UnjudgedICMPError: r.UnjudgedICMPError, UnjudgedFragment: r.UnjudgedFragment, UnjudgedOther: r.UnjudgedOther, UnjudgedOverflow: r.UnjudgedOverflow}, nil
+		UnjudgedICMPError: r.UnjudgedICMPError, UnjudgedFragment: r.UnjudgedFragment, UnjudgedOther: r.UnjudgedOther, UnjudgedOverflow: r.UnjudgedOverflow,
+		ALGExpected: r.AlgExpected, ALGAllowed: r.AlgAllowed, ALGRefused: r.AlgRefused}, nil
 }
 
 // GfwV2Denied lists the latest denied (or would-be denied) connections, oldest first per

@@ -975,6 +975,14 @@
         },
         "session_timeouts": {
           "$ref": "#/$defs/SessionTimeouts"
+        },
+        "disabled_algs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true,
+          "description": "ALGs turned off: ftp, tftp. An ALG lets the data connection its control connection announces through (FTP PORT/PASV, a TFTP server's answer)"
         }
       },
       "additionalProperties": false,

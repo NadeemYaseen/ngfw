@@ -1093,7 +1093,8 @@ func (f firewallSource) GfwV2(ctx context.Context) (api.GfwV2Status, error) {
 	}
 	out := api.GfwV2Status{Available: s.Available, Mode: gfwV2Mode(s.Mode), MaxSessions: s.MaxSessions, Judged: s.Judged, AllowRule: s.AllowRule,
 		AllowDefault: s.AllowDefault, DenyRule: s.DenyRule, DenyDefault: s.DenyDefault, ToAppliance: s.ToSelf, NoZone: s.NoDstZone, Rejudged: s.Rejudged,
-		Unjudged: api.GfwV2Unjudged{ICMPErrors: s.UnjudgedICMPError, Fragments: s.UnjudgedFragment, Other: s.UnjudgedOther, TableFull: s.UnjudgedOverflow}}
+		Unjudged: api.GfwV2Unjudged{ICMPErrors: s.UnjudgedICMPError, Fragments: s.UnjudgedFragment, Other: s.UnjudgedOther, TableFull: s.UnjudgedOverflow},
+		ALG:      api.GfwV2ALG{Expected: s.ALGExpected, Allowed: s.ALGAllowed, Refused: s.ALGRefused}}
 	if !s.Available {
 		return out, nil
 	}
@@ -1139,8 +1140,11 @@ func (f firewallSource) GfwV2Sessions(ctx context.Context, max int) ([]api.GfwV2
 	for _, x := range ss {
 		c := f.gfwV2Conn(g, x.Src, x.Dst, x.SrcPort, x.DstPort, x.Proto, x.SrcZone, x.DstZone, x.ACLIndex, x.Entry, x.JudgedAt)
 		c.Verdict = "allow"
-		if x.Verdict >= 3 {
+		switch x.Verdict {
+		case 3, 4:
 			c.Verdict = "deny"
+		case vpprender.GfwV2VerdictALG:
+			c.Origin, c.RuleName = vpprender.OriginALG, ""
 		}
 		if int(x.State) < len(states) {
 			c.State = states[x.State]

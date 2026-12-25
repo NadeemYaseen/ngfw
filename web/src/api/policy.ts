@@ -177,11 +177,15 @@ export interface Policy {
   rules: Rule[]
   nat_rules?: NATRule[]
   wan_rules?: WANRule[]
-  defaults: {
-    inter_zone_action: Action
-    log?: LogMode
-    session_timeouts?: SessionTimeouts
-  }
+  defaults: PolicyDefaults
+}
+
+export interface PolicyDefaults {
+  inter_zone_action: Action
+  log?: LogMode
+  session_timeouts?: SessionTimeouts
+  /** ALGs turned off (ADR-0138); FTP and TFTP are on by default. */
+  disabled_algs?: Array<'ftp' | 'tftp'>
 }
 
 /** Idle seconds before a connection is forgotten (ADR-0065); unset: the default. */

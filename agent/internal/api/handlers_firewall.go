@@ -50,6 +50,8 @@ type GfwV2Status struct {
 	Unjudged GfwV2Unjudged `json:"unjudged"`
 	// Flood is the zones' flood protection and its state (FW-06, ADR-0134).
 	Flood []ZoneFlood `json:"flood"`
+	// ALG counts the ALGs' data connections (ADR-0138).
+	ALG GfwV2ALG `json:"alg"`
 	// Denied are the latest connections denied (in shadow mode: that would have been), up to 64
 	// per worker, newest last.
 	Denied []GfwV2Connection `json:"denied"`
@@ -75,6 +77,13 @@ type FloodClass struct {
 	Dropped  uint64 `json:"dropped" jsonschema:"description=New connections dropped (at random above activate\\, all above maximum)"`
 }
 
+// GfwV2ALG counts what the FTP and TFTP ALGs did since VPP started.
+type GfwV2ALG struct {
+	Expected uint64 `json:"expected" jsonschema:"description=Data connections a control connection announced"`
+	Allowed  uint64 `json:"allowed" jsonschema:"description=Data connections allowed only because they were announced"`
+	Refused  uint64 `json:"refused" jsonschema:"description=Announcements naming another address than the control connection's (FTP bounce)"`
+}
+
 // GfwV2Unjudged counts packets gfw v2 passes to the current firewall without a verdict.
 type GfwV2Unjudged struct {
 	ICMPErrors uint64 `json:"icmp_errors"`
@@ -91,7 +100,7 @@ type GfwV2Connection struct {
 	SrcZone  string    `json:"src_zone"`
 	DstZone  string    `json:"dst_zone"`
 	Verdict  string    `json:"verdict" jsonschema:"enum=allow,enum=deny"`
-	Origin   string    `json:"origin" jsonschema:"description=The rule id\\, or default / intra:<zone> for the zone default"`
+	Origin   string    `json:"origin" jsonschema:"description=The rule id\\, default / intra:<zone> for the zone default\\, or alg for a data connection an ALG let through"`
 	RuleName string    `json:"rule_name,omitempty"`
 	State    string    `json:"state,omitempty" jsonschema:"description=Sessions only: embryonic\\, established or time-wait"`
 	At       time.Time `json:"at" jsonschema:"description=When it was judged"`

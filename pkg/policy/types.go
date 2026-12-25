@@ -348,7 +348,15 @@ type Defaults struct {
 	Log             LogMode `json:"log,omitempty" jsonschema:"enum=none,enum=start,enum=end,enum=both,default=none"`
 	// SessionTimeouts are how long an idle connection is kept (ADR-0065).
 	SessionTimeouts *SessionTimeouts `json:"session_timeouts,omitempty"`
+	// DisabledALGs turns application-level gateways off (ADR-0138); FTP and TFTP are on.
+	DisabledALGs []string `json:"disabled_algs,omitempty" jsonschema:"uniqueItems=true,description=ALGs turned off: ftp\\, tftp. An ALG lets the data connection its control connection announces through (FTP PORT/PASV\\, a TFTP server's answer)"`
 }
+
+// The ALGs (ADR-0138).
+const (
+	ALGFTP  = "ftp"
+	ALGTFTP = "tftp"
+)
 
 // SessionTimeouts are the idle times, in seconds, after which the data plane forgets a
 // connection and its translation (ADR-0065). Zero or absent: the default.

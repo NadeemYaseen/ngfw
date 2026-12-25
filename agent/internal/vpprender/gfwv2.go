@@ -41,7 +41,21 @@ type GfwV2 struct {
 	ZoneNames []string
 	// Flood is the zones' flood protection, by zone index (FW-06, ADR-0134).
 	Flood map[uint8]GfwV2Flood
+	// ALGOff are the ALGs turned off (GfwV2ALGFTP, GfwV2ALGTFTP; ADR-0138).
+	ALGOff uint8
 }
+
+// gfw v2's ALGs, as gfw.api's alg_off has them.
+const (
+	GfwV2ALGFTP  uint8 = 1 << 0
+	GfwV2ALGTFTP uint8 = 1 << 1
+)
+
+// GfwV2VerdictALG is the verdict of a data connection an ALG expected.
+const GfwV2VerdictALG uint8 = 5
+
+// OriginALG names that verdict's origin.
+const OriginALG = "alg"
 
 // GfwV2Flood is a zone's flood protection as gfw.api has it: [0] SYN, [1] UDP, [2] ICMP;
 // Maximum 0 turns a class off.
@@ -83,7 +97,7 @@ func v2Flood(p *policy.ZoneProtection) (f GfwV2Flood, ok bool) {
 }
 
 func (g GfwV2) clone() GfwV2 {
-	return GfwV2{Mode: g.Mode, Timeouts: g.Timeouts, Zones: maps.Clone(g.Zones), Pairs: maps.Clone(g.Pairs), ZoneNames: slices.Clone(g.ZoneNames), Flood: maps.Clone(g.Flood)}
+	return GfwV2{Mode: g.Mode, Timeouts: g.Timeouts, Zones: maps.Clone(g.Zones), Pairs: maps.Clone(g.Pairs), ZoneNames: slices.Clone(g.ZoneNames), Flood: maps.Clone(g.Flood), ALGOff: g.ALGOff}
 }
 
 // v2Tag is a zone pair's ACL tag.
@@ -174,6 +188,14 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 	}
 	st.GfwV2.Mode = GfwV2Shadow
 	st.GfwV2.Timeouts = v2Timeouts(c.pol)
+	for _, a := range c.pol.Defaults.DisabledALGs {
+		switch a {
+		case policy.ALGFTP:
+			st.GfwV2.ALGOff |= GfwV2ALGFTP
+		case policy.ALGTFTP:
+			st.GfwV2.ALGOff |= GfwV2ALGTFTP
+		}
+	}
 	st.GfwV2.ZoneNames = names
 	for _, z := range names {
 		if f, ok := v2Flood(c.zones[z].Protection); ok {

@@ -25,7 +25,7 @@ const _ = api.GoVppAPIPackageIsVersion2
 const (
 	APIFile    = "gfw"
 	APIVersion = "0.3.0"
-	VersionCrc = 0x7262cd7e
+	VersionCrc = 0x1befe85b
 )
 
 // GfwDenyLogGet defines message 'gfw_deny_log_get'.
@@ -869,6 +869,7 @@ type GfwV2GetReply struct {
 	Established       uint32 `binapi:"u32,name=established" json:"established,omitempty"`
 	TCPEstablished    uint32 `binapi:"u32,name=tcp_established" json:"tcp_established,omitempty"`
 	Security          uint32 `binapi:"u32,name=security" json:"security,omitempty"`
+	AlgOff            uint8  `binapi:"u8,name=alg_off" json:"alg_off,omitempty"`
 	Judged            uint64 `binapi:"u64,name=judged" json:"judged,omitempty"`
 	AllowRule         uint64 `binapi:"u64,name=allow_rule" json:"allow_rule,omitempty"`
 	AllowDefault      uint64 `binapi:"u64,name=allow_default" json:"allow_default,omitempty"`
@@ -881,11 +882,14 @@ type GfwV2GetReply struct {
 	UnjudgedFragment  uint64 `binapi:"u64,name=unjudged_fragment" json:"unjudged_fragment,omitempty"`
 	UnjudgedOther     uint64 `binapi:"u64,name=unjudged_other" json:"unjudged_other,omitempty"`
 	UnjudgedOverflow  uint64 `binapi:"u64,name=unjudged_overflow" json:"unjudged_overflow,omitempty"`
+	AlgExpected       uint64 `binapi:"u64,name=alg_expected" json:"alg_expected,omitempty"`
+	AlgAllowed        uint64 `binapi:"u64,name=alg_allowed" json:"alg_allowed,omitempty"`
+	AlgRefused        uint64 `binapi:"u64,name=alg_refused" json:"alg_refused,omitempty"`
 }
 
 func (m *GfwV2GetReply) Reset()               { *m = GfwV2GetReply{} }
 func (*GfwV2GetReply) GetMessageName() string { return "gfw_v2_get_reply" }
-func (*GfwV2GetReply) GetCrcString() string   { return "632e3ca4" }
+func (*GfwV2GetReply) GetCrcString() string   { return "953055dd" }
 func (*GfwV2GetReply) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -901,6 +905,7 @@ func (m *GfwV2GetReply) Size() (size int) {
 	size += 4 // m.Established
 	size += 4 // m.TCPEstablished
 	size += 4 // m.Security
+	size += 1 // m.AlgOff
 	size += 8 // m.Judged
 	size += 8 // m.AllowRule
 	size += 8 // m.AllowDefault
@@ -913,6 +918,9 @@ func (m *GfwV2GetReply) Size() (size int) {
 	size += 8 // m.UnjudgedFragment
 	size += 8 // m.UnjudgedOther
 	size += 8 // m.UnjudgedOverflow
+	size += 8 // m.AlgExpected
+	size += 8 // m.AlgAllowed
+	size += 8 // m.AlgRefused
 	return size
 }
 func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
@@ -927,6 +935,7 @@ func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint32(m.Established)
 	buf.EncodeUint32(m.TCPEstablished)
 	buf.EncodeUint32(m.Security)
+	buf.EncodeUint8(m.AlgOff)
 	buf.EncodeUint64(m.Judged)
 	buf.EncodeUint64(m.AllowRule)
 	buf.EncodeUint64(m.AllowDefault)
@@ -939,6 +948,9 @@ func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint64(m.UnjudgedFragment)
 	buf.EncodeUint64(m.UnjudgedOther)
 	buf.EncodeUint64(m.UnjudgedOverflow)
+	buf.EncodeUint64(m.AlgExpected)
+	buf.EncodeUint64(m.AlgAllowed)
+	buf.EncodeUint64(m.AlgRefused)
 	return buf.Bytes(), nil
 }
 func (m *GfwV2GetReply) Unmarshal(b []byte) error {
@@ -950,6 +962,7 @@ func (m *GfwV2GetReply) Unmarshal(b []byte) error {
 	m.Established = buf.DecodeUint32()
 	m.TCPEstablished = buf.DecodeUint32()
 	m.Security = buf.DecodeUint32()
+	m.AlgOff = buf.DecodeUint8()
 	m.Judged = buf.DecodeUint64()
 	m.AllowRule = buf.DecodeUint64()
 	m.AllowDefault = buf.DecodeUint64()
@@ -962,6 +975,9 @@ func (m *GfwV2GetReply) Unmarshal(b []byte) error {
 	m.UnjudgedFragment = buf.DecodeUint64()
 	m.UnjudgedOther = buf.DecodeUint64()
 	m.UnjudgedOverflow = buf.DecodeUint64()
+	m.AlgExpected = buf.DecodeUint64()
+	m.AlgAllowed = buf.DecodeUint64()
+	m.AlgRefused = buf.DecodeUint64()
 	return nil
 }
 
@@ -1261,7 +1277,7 @@ func (m *GfwV2PairSetReply) Unmarshal(b []byte) error {
 // - index - SFDP's session index
 //   - state - SFDP's session state: 0 embryonic, 1 established, 2 time-wait (sfdp.h)
 //   - verdict - 1 allow by rule, 2 allow by the zone default, 3 deny by rule, 4 deny by the
-//     zone default
+//     zone default, 5 allow as a data connection an ALG expected
 //   - judged_at - unix time
 //
 // GfwV2SessionDetails defines message 'gfw_v2_session_details'.
@@ -1409,6 +1425,7 @@ func (m *GfwV2SessionDump) Unmarshal(b []byte) error {
 //   - established - UDP and ICMP idle timeout in seconds (SFDP established), 0: default
 //   - tcp_established - TCP established idle timeout, 0: default
 //   - security - TCP closing timeout (SFDP security), 0: default
+//   - alg_off - ALGs turned off (ADR-0138): bit 0 FTP, bit 1 TFTP; 0 keeps both on
 //
 // GfwV2Set defines message 'gfw_v2_set'.
 type GfwV2Set struct {
@@ -1416,11 +1433,12 @@ type GfwV2Set struct {
 	Established    uint32 `binapi:"u32,name=established" json:"established,omitempty"`
 	TCPEstablished uint32 `binapi:"u32,name=tcp_established" json:"tcp_established,omitempty"`
 	Security       uint32 `binapi:"u32,name=security" json:"security,omitempty"`
+	AlgOff         uint8  `binapi:"u8,name=alg_off" json:"alg_off,omitempty"`
 }
 
 func (m *GfwV2Set) Reset()               { *m = GfwV2Set{} }
 func (*GfwV2Set) GetMessageName() string { return "gfw_v2_set" }
-func (*GfwV2Set) GetCrcString() string   { return "915b2697" }
+func (*GfwV2Set) GetCrcString() string   { return "87e28e07" }
 func (*GfwV2Set) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -1433,6 +1451,7 @@ func (m *GfwV2Set) Size() (size int) {
 	size += 4 // m.Established
 	size += 4 // m.TCPEstablished
 	size += 4 // m.Security
+	size += 1 // m.AlgOff
 	return size
 }
 func (m *GfwV2Set) Marshal(b []byte) ([]byte, error) {
@@ -1444,6 +1463,7 @@ func (m *GfwV2Set) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint32(m.Established)
 	buf.EncodeUint32(m.TCPEstablished)
 	buf.EncodeUint32(m.Security)
+	buf.EncodeUint8(m.AlgOff)
 	return buf.Bytes(), nil
 }
 func (m *GfwV2Set) Unmarshal(b []byte) error {
@@ -1452,6 +1472,7 @@ func (m *GfwV2Set) Unmarshal(b []byte) error {
 	m.Established = buf.DecodeUint32()
 	m.TCPEstablished = buf.DecodeUint32()
 	m.Security = buf.DecodeUint32()
+	m.AlgOff = buf.DecodeUint8()
 	return nil
 }
 
@@ -1505,7 +1526,7 @@ func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwV2FloodSet)(nil), "gfw_v2_flood_set_4a35d00f")
 	api.RegisterMessage((*GfwV2FloodSetReply)(nil), "gfw_v2_flood_set_reply_e8d4e804")
 	api.RegisterMessage((*GfwV2Get)(nil), "gfw_v2_get_51077d14")
-	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_632e3ca4")
+	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_953055dd")
 	api.RegisterMessage((*GfwV2InterfaceDetails)(nil), "gfw_v2_interface_details_3809b9c0")
 	api.RegisterMessage((*GfwV2InterfaceDump)(nil), "gfw_v2_interface_dump_51077d14")
 	api.RegisterMessage((*GfwV2InterfaceSet)(nil), "gfw_v2_interface_set_b9a7a571")
@@ -1516,7 +1537,7 @@ func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwV2PairSetReply)(nil), "gfw_v2_pair_set_reply_e8d4e804")
 	api.RegisterMessage((*GfwV2SessionDetails)(nil), "gfw_v2_session_details_ad5ca137")
 	api.RegisterMessage((*GfwV2SessionDump)(nil), "gfw_v2_session_dump_a8a42479")
-	api.RegisterMessage((*GfwV2Set)(nil), "gfw_v2_set_915b2697")
+	api.RegisterMessage((*GfwV2Set)(nil), "gfw_v2_set_87e28e07")
 	api.RegisterMessage((*GfwV2SetReply)(nil), "gfw_v2_set_reply_e8d4e804")
 }
 

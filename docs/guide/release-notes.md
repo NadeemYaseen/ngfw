@@ -4,6 +4,12 @@
 
 ### What is new and fixed
 
+- **FTP and TFTP gateways in the session firewall v2 (FW-09, ADR-0138).** v2 reads FTP control
+  connections and TFTP requests, and lets through the data connection they announce (active
+  and passive FTP, a TFTP server's answer), even where the zone default would deny it. A PORT
+  naming another host is refused. Both are on by default; Policy › Defaults can turn them
+  off. In shadow mode they show as "alg" verdicts.
+
 - **Zone flood protection (FW-06, ADR-0134).** A zone's protection can now limit new
   connections arriving on it. TCP SYN, UDP and ICMP each have alarm, activate and maximum
   rates per second. Between activate and maximum, new connections are dropped at random;

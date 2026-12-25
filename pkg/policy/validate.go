@@ -920,6 +920,16 @@ func (v *validator) checkOptAddr(where, field, n string) {
 }
 
 func (v *validator) checkDefaults() {
+	seenALG := map[string]bool{}
+	for _, a := range v.p.Defaults.DisabledALGs {
+		if a != ALGFTP && a != ALGTFTP {
+			v.errf("defaults.disabled_algs: unknown ALG %q (ftp|tftp)", a)
+		}
+		if seenALG[a] {
+			v.errf("defaults.disabled_algs: %q listed twice", a)
+		}
+		seenALG[a] = true
+	}
 	if !validAction(v.p.Defaults.InterZoneAction) {
 		v.errf("defaults.inter_zone_action %q is invalid (allow|deny|reject)", v.p.Defaults.InterZoneAction)
 	}

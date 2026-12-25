@@ -125,7 +125,7 @@ vl_api_gfw_v2_set_t_handler (vl_api_gfw_v2_set_t *mp)
 {
   vl_api_gfw_v2_set_reply_t *rmp;
   int rv = 0;
-  clib_error_t *err = gfw_v2_set (mp->mode, ntohl (mp->established), ntohl (mp->tcp_established), ntohl (mp->security));
+  clib_error_t *err = gfw_v2_set (mp->mode, ntohl (mp->established), ntohl (mp->tcp_established), ntohl (mp->security), mp->alg_off);
   if (err)
     {
       rv = VNET_API_ERROR_INVALID_VALUE;
@@ -143,6 +143,7 @@ gfw_v2_get_fill (vl_api_gfw_v2_get_reply_t *rmp, gfw_v2_main_t *vm2, gfw_v2_coun
   rmp->established = htonl (vm2->timeouts[0]);
   rmp->tcp_established = htonl (vm2->timeouts[1]);
   rmp->security = htonl (vm2->timeouts[2]);
+  rmp->alg_off = vm2->alg_off;
 #define _(n, s) rmp->n = clib_host_to_net_u64 (c->n);
   foreach_gfw_v2_counter
 #undef _

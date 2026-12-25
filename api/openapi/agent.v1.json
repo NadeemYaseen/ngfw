@@ -10018,6 +10018,14 @@
           },
           "session_timeouts": {
             "$ref": "#/components/schemas/SessionTimeouts"
+          },
+          "disabled_algs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "description": "ALGs turned off: ftp, tftp. An ALG lets the data connection its control connection announces through (FTP PORT/PASV, a TFTP server's answer)"
           }
         },
         "additionalProperties": false,
@@ -10595,6 +10603,24 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "GfwV2ALG": {
+        "properties": {
+          "expected": {
+            "type": "integer",
+            "description": "Data connections a control connection announced"
+          },
+          "allowed": {
+            "type": "integer",
+            "description": "Data connections allowed only because they were announced"
+          },
+          "refused": {
+            "type": "integer",
+            "description": "Announcements naming another address than the control connection's (FTP bounce)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "GfwV2Connection": {
         "properties": {
           "src": {
@@ -10622,7 +10648,7 @@
           },
           "origin": {
             "type": "string",
-            "description": "The rule id, or default / intra:\u003czone\u003e for the zone default"
+            "description": "The rule id, default / intra:\u003czone\u003e for the zone default, or alg for a data connection an ALG let through"
           },
           "rule_name": {
             "type": "string"
@@ -10710,6 +10736,9 @@
               "$ref": "#/components/schemas/ZoneFlood"
             },
             "type": "array"
+          },
+          "alg": {
+            "$ref": "#/components/schemas/GfwV2ALG"
           },
           "denied": {
             "items": {

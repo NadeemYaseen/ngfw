@@ -585,3 +585,74 @@ func TestLiveFloodProtection(t *testing.T) {
 		t.Fatalf("lan flood state %+v", fs[0])
 	}
 }
+
+// TestLiveGfwV2ALG: the FTP ALG (ADR-0138) in shadow mode. Passive FTP works as before; in
+// active mode the server's data connection, which the zone default denies, is judged by v2 as
+// an ALG allow (stage 1, which has no ALG, still drops it until v2 enforces, FW-10); a PORT
+// naming another host (bounce) is refused; disabled_algs turns the ALG off.
+func TestLiveGfwV2ALG(t *testing.T) {
+	ctx, vpp, probe := conformanceHosts(t, true)
+	if s, err := vpp.GfwV2Stats(ctx); err != nil || !s.Available {
+		t.Skip("this VPP's gfw has no v2 (ADR-0130)")
+	}
+	ctr := os.Getenv("GENCORE_VPP_CONTAINER")
+	if out, err := exec.Command("docker", "exec", "-d", ctr, "ip", "netns", "exec", "h2", "probe", "ftp-serve", "21").CombinedOutput(); err != nil {
+		t.Fatalf("ftp server: %v %s", err, out)
+	}
+	time.Sleep(200 * time.Millisecond)
+	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}, Dataplane: func() (Dataplane, error) { return vpp, nil }})
+	pol := &policy.Policy{SchemaVersion: 1,
+		Zones:    []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
+		Rules:    []policy.Rule{{ID: "out", Name: "lan out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Action: policy.ActionAllow}},
+		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}}
+	c := conformanceConfig(pol)
+	c.Security.FirewallEngine = appconfig.FirewallEngineV2Shadow
+	if err := r.Apply(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
+	before, _ := vpp.GfwV2Stats(ctx)
+
+	if got := probe("h1", "ftp-pasv", "10.0.2.2:21"); got != "ok data" {
+		t.Fatalf("passive FTP: %q", got)
+	}
+	// Active: stage 1 (no ALG) drops the server's connection; v2 allows it as expected.
+	if got := probe("h1", "ftp-port", "10.0.2.2:21"); got != "timeout" {
+		t.Fatalf("active FTP under stage 1: %q, want timeout", got)
+	}
+	sessions, err := vpp.GfwV2Sessions(ctx, 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h1, h2 := netip.MustParseAddr("10.0.1.2"), netip.MustParseAddr("10.0.2.2")
+	found := false
+	for _, x := range sessions {
+		if x.Src == h2 && x.Dst == h1 && x.Proto == 6 && x.Verdict == GfwV2VerdictALG {
+			found = true
+		}
+	}
+	if !found {
+		now, _ := vpp.GfwV2Stats(ctx)
+		t.Fatalf("no ALG-allowed data connection among %d sessions %+v; stats %+v", len(sessions), sessions, now)
+	}
+	// A PORT naming another host is refused.
+	_ = probe("h1", "ftp-port", "10.0.2.2:21", "10.0.1.99")
+	after, _ := vpp.GfwV2Stats(ctx)
+	if after.ALGExpected-before.ALGExpected != 2 || after.ALGAllowed-before.ALGAllowed != 1 || after.ALGRefused-before.ALGRefused != 1 {
+		t.Fatalf("ALG counters: expected %d allowed %d refused %d", after.ALGExpected-before.ALGExpected,
+			after.ALGAllowed-before.ALGAllowed, after.ALGRefused-before.ALGRefused)
+	}
+
+	// Turned off: nothing is announced.
+	pol.Defaults.DisabledALGs = []string{policy.ALGFTP}
+	if err := r.Apply(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {
+		t.Fatalf("not idempotent: %v %v", ops, err)
+	}
+	_ = probe("h1", "ftp-port", "10.0.2.2:21")
+	if off, _ := vpp.GfwV2Stats(ctx); off.ALGExpected != after.ALGExpected {
+		t.Fatalf("ALG off still announced %d", off.ALGExpected-after.ALGExpected)
+	}
+}
