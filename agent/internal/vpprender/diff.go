@@ -93,6 +93,7 @@ const (
 	OpSetV2Zone         OpKind = "set-gfw-v2-zone"
 	OpSetV2Pair         OpKind = "set-gfw-v2-pair"
 	OpDelV2Pair         OpKind = "del-gfw-v2-pair"
+	OpSetV2Flood        OpKind = "set-gfw-v2-flood"
 	OpAddRoute          OpKind = "add-route"
 	OpDelACL            OpKind = "del-acl"
 	OpDelTable          OpKind = "del-table"
@@ -154,6 +155,8 @@ type Op struct {
 	V2Zone uint8
 	V2Key  GfwV2PairKey
 	V2Pair GfwV2Pair
+	// V2Flood is the flood protection of OpSetV2Flood for zone V2Zone (zero: off; ADR-0134).
+	V2Flood GfwV2Flood
 	// On is the target state of OpNATLogging.
 	On bool
 	// WGPeer is the peer of OpAddWGPeer/OpDelWGPeer.
@@ -389,6 +392,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s %d", o.Kind, o.Interface.Name, o.V2Zone)
 	case OpSetV2Pair, OpDelV2Pair:
 		return fmt.Sprintf("%s %d>%d %q default-allow %t", o.Kind, o.V2Key.Src, o.V2Key.Dst, o.V2Pair.ACL, o.V2Pair.DefaultAllow)
+	case OpSetV2Flood:
+		return fmt.Sprintf("%s zone %d %+v", o.Kind, o.V2Zone, o.V2Flood)
 	case OpSetIPSFail:
 		if o.FailClosed {
 			return string(o.Kind) + " closed"
@@ -526,6 +531,11 @@ func Diff(cur, want *State) []Op {
 		for _, n := range slices.Sorted(maps.Keys(cur.GfwV2.Zones)) {
 			if z, ok := want.GfwV2.Zones[n]; !ok || z != cur.GfwV2.Zones[n] || gone(n) {
 				add(Op{Kind: OpSetV2Zone, Interface: cur.Interfaces[n], V2Zone: GfwV2ZoneNone})
+			}
+		}
+		for _, z := range slices.Sorted(maps.Keys(cur.GfwV2.Flood)) {
+			if _, ok := want.GfwV2.Flood[z]; !ok {
+				add(Op{Kind: OpSetV2Flood, V2Zone: z})
 			}
 		}
 		if cur.GfwV2.Mode != GfwV2Off && want.GfwV2.Mode == GfwV2Off {
@@ -985,6 +995,11 @@ func Diff(cur, want *State) []Op {
 			c, ok := cur.GfwV2.Pairs[k]
 			if !ok || c != w || w.ACL != "" && !slices.Equal(cur.ACLs[w.ACL], want.ACLs[w.ACL]) {
 				add(Op{Kind: OpSetV2Pair, V2Key: k, V2Pair: w})
+			}
+		}
+		for _, z := range slices.Sorted(maps.Keys(want.GfwV2.Flood)) {
+			if c, ok := cur.GfwV2.Flood[z]; !ok || c != want.GfwV2.Flood[z] {
+				add(Op{Kind: OpSetV2Flood, V2Zone: z, V2Flood: want.GfwV2.Flood[z]})
 			}
 		}
 	}

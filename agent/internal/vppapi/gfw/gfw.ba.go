@@ -6,7 +6,7 @@
 // Package gfw contains generated bindings for API file gfw.api.
 //
 // Contents:
-// - 24 messages
+// - 28 messages
 package gfw
 
 import (
@@ -24,8 +24,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gfw"
-	APIVersion = "0.2.0"
-	VersionCrc = 0xa62ef71d
+	APIVersion = "0.3.0"
+	VersionCrc = 0x7262cd7e
 )
 
 // GfwDenyLogGet defines message 'gfw_deny_log_get'.
@@ -546,6 +546,289 @@ func (m *GfwV2DeniedDump) Unmarshal(b []byte) error {
 	return nil
 }
 
+// - rate - current new connections per second, summed over the workers
+//   - alarm - the rate passed the alarm threshold in the last 10 seconds
+//   - red_drops - dropped at random between activate and maximum, since VPP started
+//   - max_drops - dropped above maximum
+//   - source_drops - new sessions refused: their source was at max_sessions_per_source
+//
+// GfwV2FloodDetails defines message 'gfw_v2_flood_details'.
+type GfwV2FloodDetails struct {
+	Zone                 uint8    `binapi:"u8,name=zone" json:"zone,omitempty"`
+	AlarmRate            []uint32 `binapi:"u32[3],name=alarm_rate" json:"alarm_rate,omitempty"`
+	Activate             []uint32 `binapi:"u32[3],name=activate" json:"activate,omitempty"`
+	Maximum              []uint32 `binapi:"u32[3],name=maximum" json:"maximum,omitempty"`
+	MaxSessionsPerSource uint32   `binapi:"u32,name=max_sessions_per_source" json:"max_sessions_per_source,omitempty"`
+	Rate                 []uint32 `binapi:"u32[3],name=rate" json:"rate,omitempty"`
+	Alarm                []bool   `binapi:"bool[3],name=alarm" json:"alarm,omitempty"`
+	RedDrops             []uint64 `binapi:"u64[3],name=red_drops" json:"red_drops,omitempty"`
+	MaxDrops             []uint64 `binapi:"u64[3],name=max_drops" json:"max_drops,omitempty"`
+	SourceDrops          uint64   `binapi:"u64,name=source_drops" json:"source_drops,omitempty"`
+}
+
+func (m *GfwV2FloodDetails) Reset()               { *m = GfwV2FloodDetails{} }
+func (*GfwV2FloodDetails) GetMessageName() string { return "gfw_v2_flood_details" }
+func (*GfwV2FloodDetails) GetCrcString() string   { return "49c9283a" }
+func (*GfwV2FloodDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GfwV2FloodDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1     // m.Zone
+	size += 4 * 3 // m.AlarmRate
+	size += 4 * 3 // m.Activate
+	size += 4 * 3 // m.Maximum
+	size += 4     // m.MaxSessionsPerSource
+	size += 4 * 3 // m.Rate
+	size += 1 * 3 // m.Alarm
+	size += 8 * 3 // m.RedDrops
+	size += 8 * 3 // m.MaxDrops
+	size += 8     // m.SourceDrops
+	return size
+}
+func (m *GfwV2FloodDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(m.Zone)
+	for i := 0; i < 3; i++ {
+		var x uint32
+		if i < len(m.AlarmRate) {
+			x = uint32(m.AlarmRate[i])
+		}
+		buf.EncodeUint32(x)
+	}
+	for i := 0; i < 3; i++ {
+		var x uint32
+		if i < len(m.Activate) {
+			x = uint32(m.Activate[i])
+		}
+		buf.EncodeUint32(x)
+	}
+	for i := 0; i < 3; i++ {
+		var x uint32
+		if i < len(m.Maximum) {
+			x = uint32(m.Maximum[i])
+		}
+		buf.EncodeUint32(x)
+	}
+	buf.EncodeUint32(m.MaxSessionsPerSource)
+	for i := 0; i < 3; i++ {
+		var x uint32
+		if i < len(m.Rate) {
+			x = uint32(m.Rate[i])
+		}
+		buf.EncodeUint32(x)
+	}
+	for i := 0; i < 3; i++ {
+		var x bool
+		if i < len(m.Alarm) {
+			x = bool(m.Alarm[i])
+		}
+		buf.EncodeBool(x)
+	}
+	for i := 0; i < 3; i++ {
+		var x uint64
+		if i < len(m.RedDrops) {
+			x = uint64(m.RedDrops[i])
+		}
+		buf.EncodeUint64(x)
+	}
+	for i := 0; i < 3; i++ {
+		var x uint64
+		if i < len(m.MaxDrops) {
+			x = uint64(m.MaxDrops[i])
+		}
+		buf.EncodeUint64(x)
+	}
+	buf.EncodeUint64(m.SourceDrops)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2FloodDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Zone = buf.DecodeUint8()
+	m.AlarmRate = make([]uint32, 3)
+	for i := 0; i < len(m.AlarmRate); i++ {
+		m.AlarmRate[i] = buf.DecodeUint32()
+	}
+	m.Activate = make([]uint32, 3)
+	for i := 0; i < len(m.Activate); i++ {
+		m.Activate[i] = buf.DecodeUint32()
+	}
+	m.Maximum = make([]uint32, 3)
+	for i := 0; i < len(m.Maximum); i++ {
+		m.Maximum[i] = buf.DecodeUint32()
+	}
+	m.MaxSessionsPerSource = buf.DecodeUint32()
+	m.Rate = make([]uint32, 3)
+	for i := 0; i < len(m.Rate); i++ {
+		m.Rate[i] = buf.DecodeUint32()
+	}
+	m.Alarm = make([]bool, 3)
+	for i := 0; i < len(m.Alarm); i++ {
+		m.Alarm[i] = buf.DecodeBool()
+	}
+	m.RedDrops = make([]uint64, 3)
+	for i := 0; i < len(m.RedDrops); i++ {
+		m.RedDrops[i] = buf.DecodeUint64()
+	}
+	m.MaxDrops = make([]uint64, 3)
+	for i := 0; i < len(m.MaxDrops); i++ {
+		m.MaxDrops[i] = buf.DecodeUint64()
+	}
+	m.SourceDrops = buf.DecodeUint64()
+	return nil
+}
+
+// The zones with flood protection and their state.
+// GfwV2FloodDump defines message 'gfw_v2_flood_dump'.
+type GfwV2FloodDump struct{}
+
+func (m *GfwV2FloodDump) Reset()               { *m = GfwV2FloodDump{} }
+func (*GfwV2FloodDump) GetMessageName() string { return "gfw_v2_flood_dump" }
+func (*GfwV2FloodDump) GetCrcString() string   { return "51077d14" }
+func (*GfwV2FloodDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GfwV2FloodDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GfwV2FloodDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2FloodDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// A zone's flood protection (FW-06, ADR-0134), in new connections per second arriving
+//
+//	on the zone, [0] TCP SYN, [1] UDP, [2] ICMP and ICMPv6. Above activate, new connections are
+//	dropped at random, more the nearer the rate is to maximum; above maximum, all are. maximum 0
+//	turns a class off; activate 0 means maximum. Enforced in shadow mode too.
+//	- max_sessions_per_source - concurrent sessions one source address may open from the
+//	                                 zone, 0 for no limit
+//
+// GfwV2FloodSet defines message 'gfw_v2_flood_set'.
+type GfwV2FloodSet struct {
+	Zone                 uint8    `binapi:"u8,name=zone" json:"zone,omitempty"`
+	Alarm                []uint32 `binapi:"u32[3],name=alarm" json:"alarm,omitempty"`
+	Activate             []uint32 `binapi:"u32[3],name=activate" json:"activate,omitempty"`
+	Maximum              []uint32 `binapi:"u32[3],name=maximum" json:"maximum,omitempty"`
+	MaxSessionsPerSource uint32   `binapi:"u32,name=max_sessions_per_source" json:"max_sessions_per_source,omitempty"`
+}
+
+func (m *GfwV2FloodSet) Reset()               { *m = GfwV2FloodSet{} }
+func (*GfwV2FloodSet) GetMessageName() string { return "gfw_v2_flood_set" }
+func (*GfwV2FloodSet) GetCrcString() string   { return "4a35d00f" }
+func (*GfwV2FloodSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GfwV2FloodSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1     // m.Zone
+	size += 4 * 3 // m.Alarm
+	size += 4 * 3 // m.Activate
+	size += 4 * 3 // m.Maximum
+	size += 4     // m.MaxSessionsPerSource
+	return size
+}
+func (m *GfwV2FloodSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(m.Zone)
+	for i := 0; i < 3; i++ {
+		var x uint32
+		if i < len(m.Alarm) {
+			x = uint32(m.Alarm[i])
+		}
+		buf.EncodeUint32(x)
+	}
+	for i := 0; i < 3; i++ {
+		var x uint32
+		if i < len(m.Activate) {
+			x = uint32(m.Activate[i])
+		}
+		buf.EncodeUint32(x)
+	}
+	for i := 0; i < 3; i++ {
+		var x uint32
+		if i < len(m.Maximum) {
+			x = uint32(m.Maximum[i])
+		}
+		buf.EncodeUint32(x)
+	}
+	buf.EncodeUint32(m.MaxSessionsPerSource)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2FloodSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Zone = buf.DecodeUint8()
+	m.Alarm = make([]uint32, 3)
+	for i := 0; i < len(m.Alarm); i++ {
+		m.Alarm[i] = buf.DecodeUint32()
+	}
+	m.Activate = make([]uint32, 3)
+	for i := 0; i < len(m.Activate); i++ {
+		m.Activate[i] = buf.DecodeUint32()
+	}
+	m.Maximum = make([]uint32, 3)
+	for i := 0; i < len(m.Maximum); i++ {
+		m.Maximum[i] = buf.DecodeUint32()
+	}
+	m.MaxSessionsPerSource = buf.DecodeUint32()
+	return nil
+}
+
+// GfwV2FloodSetReply defines message 'gfw_v2_flood_set_reply'.
+type GfwV2FloodSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GfwV2FloodSetReply) Reset()               { *m = GfwV2FloodSetReply{} }
+func (*GfwV2FloodSetReply) GetMessageName() string { return "gfw_v2_flood_set_reply" }
+func (*GfwV2FloodSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GfwV2FloodSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GfwV2FloodSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GfwV2FloodSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2FloodSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
 // GfwV2Get defines message 'gfw_v2_get'.
 type GfwV2Get struct{}
 
@@ -998,11 +1281,12 @@ type GfwV2SessionDetails struct {
 	ACLIndex    uint32           `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
 	RuleIndex   uint32           `binapi:"u32,name=rule_index" json:"rule_index,omitempty"`
 	JudgedAt    float64          `binapi:"f64,name=judged_at" json:"judged_at,omitempty"`
+	Protect     uint8            `binapi:"u8,name=protect" json:"protect,omitempty"`
 }
 
 func (m *GfwV2SessionDetails) Reset()               { *m = GfwV2SessionDetails{} }
 func (*GfwV2SessionDetails) GetMessageName() string { return "gfw_v2_session_details" }
-func (*GfwV2SessionDetails) GetCrcString() string   { return "0ee9ddbc" }
+func (*GfwV2SessionDetails) GetCrcString() string   { return "ad5ca137" }
 func (*GfwV2SessionDetails) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -1028,6 +1312,7 @@ func (m *GfwV2SessionDetails) Size() (size int) {
 	size += 4      // m.ACLIndex
 	size += 4      // m.RuleIndex
 	size += 8      // m.JudgedAt
+	size += 1      // m.Protect
 	return size
 }
 func (m *GfwV2SessionDetails) Marshal(b []byte) ([]byte, error) {
@@ -1052,6 +1337,7 @@ func (m *GfwV2SessionDetails) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint32(m.ACLIndex)
 	buf.EncodeUint32(m.RuleIndex)
 	buf.EncodeFloat64(m.JudgedAt)
+	buf.EncodeUint8(m.Protect)
 	return buf.Bytes(), nil
 }
 func (m *GfwV2SessionDetails) Unmarshal(b []byte) error {
@@ -1073,6 +1359,7 @@ func (m *GfwV2SessionDetails) Unmarshal(b []byte) error {
 	m.ACLIndex = buf.DecodeUint32()
 	m.RuleIndex = buf.DecodeUint32()
 	m.JudgedAt = buf.DecodeFloat64()
+	m.Protect = buf.DecodeUint8()
 	return nil
 }
 
@@ -1213,6 +1500,10 @@ func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwDenyLogSetReply)(nil), "gfw_deny_log_set_reply_e8d4e804")
 	api.RegisterMessage((*GfwV2DeniedDetails)(nil), "gfw_v2_denied_details_f964ee18")
 	api.RegisterMessage((*GfwV2DeniedDump)(nil), "gfw_v2_denied_dump_51077d14")
+	api.RegisterMessage((*GfwV2FloodDetails)(nil), "gfw_v2_flood_details_49c9283a")
+	api.RegisterMessage((*GfwV2FloodDump)(nil), "gfw_v2_flood_dump_51077d14")
+	api.RegisterMessage((*GfwV2FloodSet)(nil), "gfw_v2_flood_set_4a35d00f")
+	api.RegisterMessage((*GfwV2FloodSetReply)(nil), "gfw_v2_flood_set_reply_e8d4e804")
 	api.RegisterMessage((*GfwV2Get)(nil), "gfw_v2_get_51077d14")
 	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_632e3ca4")
 	api.RegisterMessage((*GfwV2InterfaceDetails)(nil), "gfw_v2_interface_details_3809b9c0")
@@ -1223,7 +1514,7 @@ func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwV2PairDump)(nil), "gfw_v2_pair_dump_51077d14")
 	api.RegisterMessage((*GfwV2PairSet)(nil), "gfw_v2_pair_set_9ce15469")
 	api.RegisterMessage((*GfwV2PairSetReply)(nil), "gfw_v2_pair_set_reply_e8d4e804")
-	api.RegisterMessage((*GfwV2SessionDetails)(nil), "gfw_v2_session_details_0ee9ddbc")
+	api.RegisterMessage((*GfwV2SessionDetails)(nil), "gfw_v2_session_details_ad5ca137")
 	api.RegisterMessage((*GfwV2SessionDump)(nil), "gfw_v2_session_dump_a8a42479")
 	api.RegisterMessage((*GfwV2Set)(nil), "gfw_v2_set_915b2697")
 	api.RegisterMessage((*GfwV2SetReply)(nil), "gfw_v2_set_reply_e8d4e804")
@@ -1242,6 +1533,10 @@ func AllMessages() []api.Message {
 		(*GfwDenyLogSetReply)(nil),
 		(*GfwV2DeniedDetails)(nil),
 		(*GfwV2DeniedDump)(nil),
+		(*GfwV2FloodDetails)(nil),
+		(*GfwV2FloodDump)(nil),
+		(*GfwV2FloodSet)(nil),
+		(*GfwV2FloodSetReply)(nil),
 		(*GfwV2Get)(nil),
 		(*GfwV2GetReply)(nil),
 		(*GfwV2InterfaceDetails)(nil),

@@ -995,6 +995,13 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 			return fmt.Errorf("gfw v2 pair %d>%d: %w", op.V2Key.Src, op.V2Key.Dst, err)
 		}
 		return nil
+	case OpSetV2Flood:
+		f := op.V2Flood
+		req := &gfw.GfwV2FloodSet{Zone: op.V2Zone, Alarm: f.Alarm[:], Activate: f.Activate[:], Maximum: f.Maximum[:], MaxSessionsPerSource: f.MaxPerSource}
+		if _, err := gfw.NewServiceClient(g.conn).GfwV2FloodSet(ctx, req); err != nil {
+			return fmt.Errorf("gfw v2 flood zone %d: %w", op.V2Zone, err)
+		}
+		return nil
 	case OpDenyLogOn:
 		// The limits keep gfw's defaults (ADR-0056 §3).
 		if _, err := gfw.NewServiceClient(g.conn).GfwDenyLogSet(ctx, &gfw.GfwDenyLogSet{Enable: op.On}); err != nil {
@@ -2999,7 +3006,51 @@ func (g *GoVPP) dumpGfwV2(ctx context.Context, st *State) error {
 		}
 		st.GfwV2.Pairs[GfwV2PairKey{p.SrcZone, p.DstZone}] = pair
 	}
+	fs, err := g.GfwV2Flood(ctx)
+	if err != nil {
+		return err
+	}
+	for _, f := range fs {
+		st.GfwV2.Flood[f.Zone] = f.GfwV2Flood
+	}
 	return nil
+}
+
+// GfwV2FloodState is a zone's flood protection and its state (ADR-0134); [0] SYN, [1] UDP,
+// [2] ICMP.
+type GfwV2FloodState struct {
+	Zone uint8
+	GfwV2Flood
+	Rate               [3]uint32 // new connections per second now
+	Alarming           [3]bool   // the rate passed the alarm threshold in the last 10 s
+	RedDrops, MaxDrops [3]uint64
+	SourceDrops        uint64
+}
+
+// GfwV2Flood reads the zones with flood protection.
+func (g *GoVPP) GfwV2Flood(ctx context.Context) ([]GfwV2FloodState, error) {
+	s, err := gfw.NewServiceClient(g.conn).GfwV2FloodDump(ctx, &gfw.GfwV2FloodDump{})
+	if err != nil {
+		return nil, fmt.Errorf("gfw_v2_flood_dump: %w", err)
+	}
+	ds, err := collect(s.Recv)
+	if err != nil {
+		return nil, fmt.Errorf("gfw_v2_flood_dump: %w", err)
+	}
+	out := make([]GfwV2FloodState, 0, len(ds))
+	for _, d := range ds {
+		f := GfwV2FloodState{Zone: d.Zone, SourceDrops: d.SourceDrops}
+		f.MaxPerSource = d.MaxSessionsPerSource
+		copy(f.Alarm[:], d.AlarmRate)
+		copy(f.Activate[:], d.Activate)
+		copy(f.Maximum[:], d.Maximum)
+		copy(f.Rate[:], d.Rate)
+		copy(f.Alarming[:], d.Alarm)
+		copy(f.RedDrops[:], d.RedDrops)
+		copy(f.MaxDrops[:], d.MaxDrops)
+		out = append(out, f)
+	}
+	return out, nil
 }
 
 // GfwV2Stats is gfw v2's mode and counters (ADR-0130), summed over the workers.

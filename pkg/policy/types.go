@@ -67,6 +67,27 @@ type ZoneProtection struct {
 	// BlockPrivate drops private sources (RFC 1918, shared address space RFC 6598, ULA): for an
 	// Internet zone whose upstream does not itself use private addresses.
 	BlockPrivate bool `json:"block_private,omitempty" jsonschema:"description=Drop private source addresses (RFC 1918\\, RFC 6598\\, IPv6 ULA); only for zones facing the public Internet"`
+	// Flood limits new connections arriving on the zone and the sessions one source may hold
+	// (ADR-0134). It needs the session firewall v2, which then runs in at least shadow mode.
+	Flood *FloodProtection `json:"flood,omitempty"`
+}
+
+// FloodProtection is a zone's protection against connection floods (FW-06, ADR-0134).
+type FloodProtection struct {
+	SYN  *FloodThreshold `json:"syn,omitempty" jsonschema:"description=New TCP connections (SYN packets) per second"`
+	UDP  *FloodThreshold `json:"udp,omitempty" jsonschema:"description=New UDP sessions per second"`
+	ICMP *FloodThreshold `json:"icmp,omitempty" jsonschema:"description=New ICMP and ICMPv6 sessions per second"`
+	// MaxSessionsPerSource caps the concurrent sessions one source address opens from the zone.
+	MaxSessionsPerSource uint32 `json:"max_sessions_per_source,omitempty" jsonschema:"minimum=1,maximum=1000000,description=Concurrent sessions one source address may hold; new ones beyond are dropped"`
+}
+
+// FloodThreshold is a rate of new connections per second arriving on a zone. Above activate,
+// new connections are dropped at random (random early drop), more the nearer the rate is to
+// maximum; above maximum, all are. Alarm only raises the zone's flood alarm.
+type FloodThreshold struct {
+	Alarm    uint32 `json:"alarm,omitempty" jsonschema:"maximum=100000000,description=Rate that raises the alarm (0: none)"`
+	Activate uint32 `json:"activate,omitempty" jsonschema:"maximum=100000000,description=Rate from which new connections are dropped at random (default: maximum)"`
+	Maximum  uint32 `json:"maximum" jsonschema:"required,minimum=1,maximum=100000000,description=Rate above which every new connection is dropped"`
 }
 
 // AddressType enumerates address object kinds.

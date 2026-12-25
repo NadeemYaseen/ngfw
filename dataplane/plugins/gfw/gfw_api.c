@@ -271,6 +271,60 @@ vl_api_gfw_v2_denied_dump_t_handler (vl_api_gfw_v2_denied_dump_t *mp)
 }
 
 static void
+vl_api_gfw_v2_flood_set_t_handler (vl_api_gfw_v2_flood_set_t *mp)
+{
+  vl_api_gfw_v2_flood_set_reply_t *rmp;
+  gfw_v2_flood_rate_t r[GFW_V2_FLOOD_N];
+  for (int c = 0; c < GFW_V2_FLOOD_N; c++)
+    r[c] = (gfw_v2_flood_rate_t){ .alarm = ntohl (mp->alarm[c]), .activate = ntohl (mp->activate[c]),
+				  .maximum = ntohl (mp->maximum[c]) };
+  int rv = 0;
+  clib_error_t *e = gfw_v2_flood_set (mp->zone, r, ntohl (mp->max_sessions_per_source));
+  if (e)
+    {
+      clib_error_report (e);
+      rv = VNET_API_ERROR_INVALID_VALUE;
+    }
+  REPLY_MACRO (VL_API_GFW_V2_FLOOD_SET_REPLY);
+}
+
+static void
+vl_api_gfw_v2_flood_dump_t_handler (vl_api_gfw_v2_flood_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  for (u8 z = 0; z < GFW_V2_ZONE_SELF; z++)
+    {
+      if (!vm2->flood_on[z])
+	continue;
+      gfw_v2_flood_t *f = &vm2->flood[z];
+      u32 rate[GFW_V2_FLOOD_N];
+      u8 alarm[GFW_V2_FLOOD_N];
+      gfw_v2_flood_thread_t sum;
+      gfw_v2_flood_read (z, rate, alarm, &sum);
+      vl_api_gfw_v2_flood_details_t *rmp = vl_msg_api_alloc_zero (sizeof (*rmp));
+      rmp->_vl_msg_id = htons (VL_API_GFW_V2_FLOOD_DETAILS + gfw_main.msg_id_base);
+      rmp->context = mp->context;
+      rmp->zone = z;
+      for (int c = 0; c < GFW_V2_FLOOD_N; c++)
+	{
+	  rmp->alarm_rate[c] = htonl (f->rate[c].alarm);
+	  rmp->activate[c] = htonl (f->rate[c].activate);
+	  rmp->maximum[c] = htonl (f->rate[c].maximum);
+	  rmp->rate[c] = htonl (rate[c]);
+	  rmp->alarm[c] = alarm[c];
+	  rmp->red_drops[c] = clib_host_to_net_u64 (sum.red_drops[c]);
+	  rmp->max_drops[c] = clib_host_to_net_u64 (sum.max_drops[c]);
+	}
+      rmp->max_sessions_per_source = htonl (f->max_per_source);
+      rmp->source_drops = clib_host_to_net_u64 (sum.source_drops);
+      vl_api_send_msg (reg, (u8 *) rmp);
+    }
+}
+
+static void
 vl_api_gfw_v2_session_dump_t_handler (vl_api_gfw_v2_session_dump_t *mp)
 {
   vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
@@ -310,6 +364,7 @@ vl_api_gfw_v2_session_dump_t_handler (vl_api_gfw_v2_session_dump_t *mp)
       rmp->acl_index = htonl (r->acl_index);
       rmp->rule_index = htonl (r->rule_index);
       rmp->judged_at = clib_host_to_net_f64 (r->judged_at);
+      rmp->protect = r->protect;
       vl_api_send_msg (reg, (u8 *) rmp);
       sent++;
     }

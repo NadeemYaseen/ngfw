@@ -140,10 +140,27 @@ func TestGfwV2Reconcile(t *testing.T) {
 	if count(ops, OpSetV2Pair) != 1 || count(ops, OpDelV2Pair) != 0 {
 		t.Fatalf("rule change:\n%s", plan(ops))
 	}
+	// Flood protection (ADR-0134) on wan, with engine v1: v2 runs in shadow mode for it.
+	cfg.Security.FirewallEngine = ""
+	cfg.Policy.Zones[2].Protection = &policy.ZoneProtection{Flood: &policy.FloodProtection{
+		SYN: &policy.FloodThreshold{Alarm: 500, Activate: 1000, Maximum: 2000}, UDP: &policy.FloodThreshold{Maximum: 5000}, MaxSessionsPerSource: 300}}
+	ops = apply(cfg)
+	if count(ops, OpSetV2Flood) != 1 {
+		t.Fatalf("flood not set:\n%s", plan(ops))
+	}
+	st, _ := fake.Dump(t.Context())
+	if want := (GfwV2Flood{Alarm: [3]uint32{500}, Activate: [3]uint32{1000, 5000}, Maximum: [3]uint32{2000, 5000}, MaxPerSource: 300}); st.GfwV2.Mode != GfwV2Shadow || st.GfwV2.Flood[2] != want {
+		t.Fatalf("flood: mode %d %+v, want %+v", st.GfwV2.Mode, st.GfwV2.Flood, want)
+	}
+	cfg.Policy.Zones[2].Protection = nil
+	ops = apply(cfg)
+	if count(ops, OpSetV2Flood) != 1 {
+		t.Fatalf("flood not cleared:\n%s", plan(ops))
+	}
 	// Back to v1: pairs, zones and mode go before their ACLs (the fake refuses otherwise).
 	cfg.Security.FirewallEngine = ""
 	apply(cfg)
-	st, _ := fake.Dump(t.Context())
+	st, _ = fake.Dump(t.Context())
 	if st.GfwV2.Mode != GfwV2Off || len(st.GfwV2.Zones) != 0 || len(st.GfwV2.Pairs) != 0 {
 		t.Fatalf("gfw v2 left: %v", st.GfwV2)
 	}

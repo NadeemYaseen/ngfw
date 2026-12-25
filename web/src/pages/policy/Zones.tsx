@@ -1,7 +1,13 @@
 import { useState } from 'react'
 import { compact, ptr } from '../../api/appconfig'
 import type { PatchOp } from '../../api/appconfig'
-import type { Action, Zone, ZoneProtection } from '../../api/policy'
+import type {
+  Action,
+  FloodProtection,
+  FloodThreshold,
+  Zone,
+  ZoneProtection,
+} from '../../api/policy'
 import {
   Alert,
   Badge,
@@ -168,6 +174,9 @@ function ZoneDialog({
   const [spoof, setSpoof] = useState<string>(z?.protection?.anti_spoofing ?? '')
   const [bogons, setBogons] = useState(!!z?.protection?.block_bogons)
   const [priv, setPriv] = useState(!!z?.protection?.block_private)
+  const [flood, setFlood] = useState<FloodForm>(() => floodForm(z?.protection?.flood))
+  const floodBad = floodErrors(flood)
+  const floodValue = floodProtection(flood)
   const { save, busy, error } = useSave(onClose)
   const nameBad = !/^[a-zA-Z0-9_-]{1,32}$/.test(name)
   const dup = !row && names.includes(name)
@@ -187,11 +196,12 @@ function ZoneDialog({
       intra_zone_action: intra === 'allow' ? undefined : intra,
       description: description.trim() || undefined,
       protection:
-        spoof || bogons || priv
+        spoof || bogons || priv || floodValue
           ? compact<ZoneProtection>({
               anti_spoofing: (spoof || undefined) as ZoneProtection['anti_spoofing'],
               block_bogons: bogons || undefined,
               block_private: priv || undefined,
+              flood: floodValue,
             })
           : undefined,
     })
@@ -230,7 +240,11 @@ function ZoneDialog({
           <Button variant="ghost" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" onClick={submit} disabled={busy || nameBad || dup}>
+          <Button
+            variant="primary"
+            onClick={submit}
+            disabled={busy || nameBad || dup || floodBad.size > 0}
+          >
             {t('network.saveToCandidate')}
           </Button>
         </>
@@ -285,6 +299,37 @@ function ZoneDialog({
             onChange={(e) => setPriv(e.target.checked)}
           />
         </fieldset>
+        <fieldset className="gc-fieldset">
+          <legend>{t('policy.flood')}</legend>
+          <p className="gc-note">{t('policy.floodHint')}</p>
+          {FLOOD_CLASSES.map((c) => (
+            <div className="gc-grid gc-grid--3" key={c}>
+              {(['alarm', 'activate', 'maximum'] as const).map((f) => (
+                <Input
+                  key={f}
+                  label={t(`policy.flood_${c}_${f}`)}
+                  inputMode="numeric"
+                  value={flood[c][f]}
+                  onChange={(e) =>
+                    setFlood({
+                      ...flood,
+                      [c]: { ...flood[c], [f]: e.target.value.replace(/\D/g, '') },
+                    })
+                  }
+                  error={floodBad.has(`${c}.${f}`) ? t(`policy.floodBad_${f}`) : undefined}
+                />
+              ))}
+            </div>
+          ))}
+          <Input
+            label={t('policy.floodPerSource')}
+            inputMode="numeric"
+            value={flood.perSource}
+            onChange={(e) => setFlood({ ...flood, perSource: e.target.value.replace(/\D/g, '') })}
+            hint={t('policy.floodPerSourceHint')}
+            error={floodBad.has('perSource') ? t('policy.floodBadPerSource') : undefined}
+          />
+        </fieldset>
         <Input
           label={t('network.description')}
           value={description}
@@ -296,12 +341,65 @@ function ZoneDialog({
   )
 }
 
+const FLOOD_CLASSES = ['syn', 'udp', 'icmp'] as const
+type FloodClassName = (typeof FLOOD_CLASSES)[number]
+type FloodForm = Record<FloodClassName, { alarm: string; activate: string; maximum: string }> & {
+  perSource: string
+}
+
+function floodForm(f?: FloodProtection): FloodForm {
+  const s = (n?: number) => (n ? String(n) : '')
+  const c = (x?: FloodThreshold) => ({
+    alarm: s(x?.alarm),
+    activate: s(x?.activate),
+    maximum: s(x?.maximum),
+  })
+  return {
+    syn: c(f?.syn),
+    udp: c(f?.udp),
+    icmp: c(f?.icmp),
+    perSource: s(f?.max_sessions_per_source),
+  }
+}
+
+/** The fields in error, as class.field or perSource. */
+function floodErrors(f: FloodForm): Set<string> {
+  const bad = new Set<string>()
+  const LIMIT = 100_000_000
+  for (const c of FLOOD_CLASSES) {
+    const v = f[c]
+    const max = Number(v.maximum || 0)
+    if ((v.alarm || v.activate) && !v.maximum) bad.add(`${c}.maximum`)
+    if (max > LIMIT) bad.add(`${c}.maximum`)
+    if (v.activate && Number(v.activate) > max) bad.add(`${c}.activate`)
+    if (Number(v.alarm || 0) > LIMIT) bad.add(`${c}.alarm`)
+  }
+  if (Number(f.perSource || 0) > 1_000_000) bad.add('perSource')
+  return bad
+}
+
+function floodProtection(f: FloodForm): FloodProtection | undefined {
+  const out: FloodProtection = {}
+  for (const c of FLOOD_CLASSES) {
+    const v = f[c]
+    if (v.maximum)
+      out[c] = compact<FloodThreshold>({
+        alarm: v.alarm ? Number(v.alarm) : undefined,
+        activate: v.activate ? Number(v.activate) : undefined,
+        maximum: Number(v.maximum),
+      })
+  }
+  if (f.perSource && Number(f.perSource) > 0) out.max_sessions_per_source = Number(f.perSource)
+  return Object.keys(out).length ? out : undefined
+}
+
 function protectionSummary(p?: ZoneProtection): string {
   if (!p) return ''
   return [
     p.anti_spoofing && t('policy.antiSpoofingShort', { mode: p.anti_spoofing }),
     p.block_bogons && t('policy.bogonsShort'),
     p.block_private && t('policy.privateShort'),
+    p.flood && t('policy.floodShort'),
   ]
     .filter(Boolean)
     .join(', ')

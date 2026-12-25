@@ -4,6 +4,13 @@
 
 ### What is new and fixed
 
+- **Zone flood protection (FW-06, ADR-0134).** A zone's protection can now limit new
+  connections arriving on it. TCP SYN, UDP and ICMP each have alarm, activate and maximum
+  rates per second. Between activate and maximum, new connections are dropped at random;
+  above maximum, all are. A zone can also cap the concurrent sessions per source address.
+  These limits use the session firewall v2, which runs in shadow mode for them if the
+  firewall engine is still v1. Policy › Defaults shows rates, alarms and drops.
+
 - **Session firewall v2, shadow mode (FW-08, ADR-0130).** A new setting, Security ›
   `firewall_engine: v2-shadow`, runs Gencore's session firewall (gfw v2, on VPP's session
   data path) beside the current one. It judges every connection once, by its source and

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Action, LogMode, SessionTimeouts } from '../../api/policy'
 import type { ApplianceConfig } from '../../api/appconfig'
 import { useDenyLog, useGfwV2 } from '../../api/hooks'
-import type { GfwV2Connection } from '../../api/types'
+import type { FloodClass, GfwV2Connection, ZoneFlood } from '../../api/types'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, Button, Card, Checkbox, DataTable, Input, Select } from '../../design/components'
 import type { Column } from '../../design/components/DataTable'
@@ -182,6 +182,7 @@ function FirewallV2Card({ config }: { config: ApplianceConfig }) {
             <dt>{t('policy.v2Table')}</dt>
             <dd>{formatNumber(s.max_sessions)}</dd>
           </dl>
+          {s.flood.length > 0 && <FloodState zones={s.flood} />}
           <h4>{t('policy.v2DeniedTitle')}</h4>
           <DataTable
             columns={v2Columns}
@@ -194,6 +195,59 @@ function FirewallV2Card({ config }: { config: ApplianceConfig }) {
         </>
       )}
     </Card>
+  )
+}
+
+const FLOOD_LABEL = { syn: 'TCP SYN', udp: 'UDP', icmp: 'ICMP' } as const
+
+/** The zones' flood protection now (FW-06, ADR-0134): alarms first, then each zone's classes. */
+function FloodState({ zones }: { zones: ZoneFlood[] }) {
+  const cls = (z: ZoneFlood) =>
+    (['syn', 'udp', 'icmp'] as const)
+      .map((k) => [k, z[k]] as [keyof typeof FLOOD_LABEL, FloodClass])
+      .filter(([, c]) => c.maximum)
+  return (
+    <>
+      <h4>{t('policy.v2Flood')}</h4>
+      {zones.flatMap((z) =>
+        cls(z)
+          .filter(([, c]) => c.alarming)
+          .map(([k, c]) => (
+            <Alert tone="warning" key={`${z.zone}-${k}`}>
+              {t('policy.v2FloodAlarm', {
+                zone: z.zone,
+                cls: FLOOD_LABEL[k],
+                rate: formatNumber(c.alarm ?? 0),
+              })}
+            </Alert>
+          )),
+      )}
+      <dl className="gc-kv">
+        {zones.map((z) => (
+          <div key={z.zone} style={{ display: 'contents' }}>
+            {cls(z).map(([k, c]) => (
+              <div key={k} style={{ display: 'contents' }}>
+                <dt>
+                  {z.zone}: {FLOOD_LABEL[k]}
+                </dt>
+                <dd>
+                  {formatNumber(c.rate)} / {formatNumber(c.maximum ?? 0)} ·{' '}
+                  {t('policy.v2FloodDropped')} {formatNumber(c.dropped)}
+                </dd>
+              </div>
+            ))}
+            {z.max_sessions_per_source ? (
+              <>
+                <dt>
+                  {z.zone}: {t('policy.v2FloodSource')}
+                </dt>
+                <dd>{formatNumber(z.source_drops)}</dd>
+              </>
+            ) : null}
+          </div>
+        ))}
+      </dl>
+    </>
   )
 }
 

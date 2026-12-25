@@ -5,7 +5,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.2.0";
+option version = "0.3.0";
 
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
@@ -253,4 +253,49 @@ define gfw_v2_session_details
   u32 acl_index;
   u32 rule_index;
   f64 judged_at;
+  u8 protect;
+};
+
+/** \brief A zone's flood protection (FW-06, ADR-0134), in new connections per second arriving
+    on the zone, [0] TCP SYN, [1] UDP, [2] ICMP and ICMPv6. Above activate, new connections are
+    dropped at random, more the nearer the rate is to maximum; above maximum, all are. maximum 0
+    turns a class off; activate 0 means maximum. Enforced in shadow mode too.
+    @param max_sessions_per_source - concurrent sessions one source address may open from the
+                                     zone, 0 for no limit */
+autoreply define gfw_v2_flood_set
+{
+  u32 client_index;
+  u32 context;
+  u8 zone;
+  u32 alarm[3];
+  u32 activate[3];
+  u32 maximum[3];
+  u32 max_sessions_per_source;
+};
+
+/** \brief The zones with flood protection and their state. */
+define gfw_v2_flood_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** @param rate - current new connections per second, summed over the workers
+    @param alarm - the rate passed the alarm threshold in the last 10 seconds
+    @param red_drops - dropped at random between activate and maximum, since VPP started
+    @param max_drops - dropped above maximum
+    @param source_drops - new sessions refused: their source was at max_sessions_per_source */
+define gfw_v2_flood_details
+{
+  u32 context;
+  u8 zone;
+  u32 alarm_rate[3];
+  u32 activate[3];
+  u32 maximum[3];
+  u32 max_sessions_per_source;
+  u32 rate[3];
+  bool alarm[3];
+  u64 red_drops[3];
+  u64 max_drops[3];
+  u64 source_drops;
 };

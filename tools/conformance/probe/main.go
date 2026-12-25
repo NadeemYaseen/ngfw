@@ -12,6 +12,8 @@
 //	                                → "ok from …" (the second connection) | "refused" | "timeout"
 //	probe udp HOST:PORT [SRC] [MS]  → "ok from …" | "unreachable" | "timeout" (SRC: local port)
 //	probe hold HOST:PORT SECONDS    keep a TCP connection busy → "alive N" | "broken after N: ERR"
+//	probe burst HOST:PORT N MS      open N TCP connections at once (each allowed 500 ms, so a
+//	                                dropped SYN is not retried), hold them MS → "ok K of N""
 //	probe craft-tcp SRC:PORT DST:PORT FLAGS
 //	                                send one raw TCP segment (IPv4; FLAGS from S, A, F, R, P,
 //	                                e.g. SA) with SRC as the address in the checksum → "sent"
@@ -63,6 +65,10 @@ func main() {
 	case "sniff-tcp":
 		port, _ := strconv.Atoi(os.Args[2])
 		fmt.Println(sniffTCP(port, arg(3, "S"), ms(arg(4, "1500"))))
+	case "burst":
+		n, _ := strconv.Atoi(arg(3, "10"))
+		fmt.Println(burst(os.Args[2], n, ms(arg(4, "1000"))))
+		return
 	case "hold":
 		secs, _ := strconv.Atoi(arg(3, "5"))
 		fmt.Println(hold(os.Args[2], time.Duration(secs)*time.Second))
@@ -179,6 +185,31 @@ func udpProbe(addr, src string, timeout time.Duration) string {
 		}
 	}
 	return "timeout"
+}
+
+func burst(addr string, n int, hold time.Duration) string {
+	ok := make(chan bool, n)
+	for range n {
+		go func() {
+			c, err := net.DialTimeout("tcp", addr, 500*time.Millisecond)
+			if err != nil {
+				ok <- false
+				return
+			}
+			defer c.Close()
+			_ = c.SetReadDeadline(time.Now().Add(time.Second))
+			_, err = bufio.NewReader(c).ReadString('\n') // the greeting
+			ok <- err == nil
+			time.Sleep(hold)
+		}()
+	}
+	k := 0
+	for range n {
+		if <-ok {
+			k++
+		}
+	}
+	return fmt.Sprintf("ok %d of %d", k, n)
 }
 
 func hold(addr string, d time.Duration) string {

@@ -70,7 +70,6 @@ has not started.
 | FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | todo | L | All |
 | FW-10 | Cut-over to gfw v2 | todo | M | All |
 | FW-05 | Session visibility | doing | M | Non-NAT live connections and per-connection deny logs (FW-08); hit history in ClickHouse |
-| FW-06 | DoS protection | doing | M | SYN-flood and per-source session limits (needs FW-08) |
 | FW-11 | CGNAT port blocks per subscriber | todo | L | All |
 | AGT-11 | Session sync for gfw v2 | todo | L | All |
 | IDS-09 | Zero-copy Suricata capture module | todo | XL | All; only if PERF-04 misses its target |

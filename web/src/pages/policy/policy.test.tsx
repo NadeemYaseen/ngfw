@@ -189,6 +189,22 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
         no_zone: 0,
         rejudged: 0,
         unjudged: { icmp_errors: 2, fragments: 0, other: 5, table_full: 0 },
+        flood: [
+          {
+            zone: 'wan',
+            syn: {
+              alarm: 500,
+              activate: 1000,
+              maximum: 2000,
+              rate: 2400,
+              alarming: true,
+              dropped: 9000,
+            },
+            udp: { rate: 0, alarming: false, dropped: 0 },
+            icmp: { rate: 0, alarming: false, dropped: 0 },
+            source_drops: 0,
+          },
+        ],
         denied: [
           {
             src: '10.0.1.20:50000',
@@ -491,6 +507,37 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('sets the flood limits of a zone, checking activate against maximum', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/zones')
+    await user.click(await screen.findByRole('button', { name: 'Add zone' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'internet')
+    await user.type(within(dialog).getByLabelText('TCP SYN: activate'), '3000')
+    expect(within(dialog).getByText('Required, 1 to 100,000,000')).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText('TCP SYN: maximum'), '2000')
+    expect(within(dialog).getByText('Must not exceed maximum')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Save to candidate' })).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText('TCP SYN: activate'))
+    await user.type(within(dialog).getByLabelText('TCP SYN: activate'), '1000')
+    await user.type(within(dialog).getByLabelText('Sessions per source address'), '500')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/policy/zones/-',
+        value: {
+          name: 'internet',
+          protection: {
+            flood: { syn: { activate: 1000, maximum: 2000 }, max_sessions_per_source: 500 },
+          },
+        },
+      },
+    ])
+  })
+
   it('refuses to delete referenced objects', async () => {
     const patches = setup()
     const user = userEvent.setup()
@@ -669,6 +716,7 @@ describe('Policy pages', () => {
     expect(await within(card).findByText('no telnet')).toBeInTheDocument()
     expect(within(card).getByText('zone default')).toBeInTheDocument()
     expect(within(card).getByText('30 / 120')).toBeInTheDocument()
+    expect(within(card).getByText('Alarm: wan TCP SYN above 500 per second')).toBeInTheDocument()
     expect(within(card).getByText(/10.0.1.20:50000 → 192.0.2.10:23 \(TCP\)/)).toBeInTheDocument()
     await user.selectOptions(within(card).getByLabelText('Engine'), 'v1')
     await user.click(within(card).getByRole('button', { name: 'Save to candidate' }))

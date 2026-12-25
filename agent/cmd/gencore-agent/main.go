@@ -1090,6 +1090,22 @@ func (f firewallSource) GfwV2(ctx context.Context) (api.GfwV2Status, error) {
 	if err != nil {
 		return api.GfwV2Status{}, err
 	}
+	fs, err := g.GfwV2Flood(ctx)
+	if err != nil {
+		return api.GfwV2Status{}, err
+	}
+	for _, z := range fs {
+		class := func(i int) api.FloodClass {
+			return api.FloodClass{Alarm: z.Alarm[i], Activate: z.Activate[i], Maximum: z.Maximum[i], Rate: z.Rate[i], Alarming: z.Alarming[i],
+				Dropped: z.RedDrops[i] + z.MaxDrops[i]}
+		}
+		name := ""
+		if f.dp != nil && f.dp.r != nil {
+			name = f.dp.r.GfwV2ZoneName(z.Zone)
+		}
+		out.Flood = append(out.Flood, api.ZoneFlood{Zone: name, SYN: class(0), UDP: class(1), ICMP: class(2),
+			MaxSessionsPerSource: z.MaxPerSource, SourceDrops: z.SourceDrops})
+	}
 	for _, d := range ds {
 		c := f.gfwV2Conn(g, d.Src, d.Dst, d.SrcPort, d.DstPort, d.Proto, d.SrcZone, d.DstZone, d.ACLIndex, d.Entry, d.At)
 		c.Verdict = "deny"

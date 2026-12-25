@@ -48,9 +48,31 @@ type GfwV2Status struct {
 	// Packets v2 does not judge and leaves to the current firewall: ICMP errors, fragments,
 	// other protocols (ICMPv6 neighbour discovery among them), and when the table is full.
 	Unjudged GfwV2Unjudged `json:"unjudged"`
+	// Flood is the zones' flood protection and its state (FW-06, ADR-0134).
+	Flood []ZoneFlood `json:"flood"`
 	// Denied are the latest connections denied (in shadow mode: that would have been), up to 64
 	// per worker, newest last.
 	Denied []GfwV2Connection `json:"denied"`
+}
+
+// ZoneFlood is a zone's flood protection: thresholds as configured, and since VPP started.
+type ZoneFlood struct {
+	Zone                 string     `json:"zone"`
+	SYN                  FloodClass `json:"syn"`
+	UDP                  FloodClass `json:"udp"`
+	ICMP                 FloodClass `json:"icmp"`
+	MaxSessionsPerSource uint32     `json:"max_sessions_per_source,omitempty"`
+	SourceDrops          uint64     `json:"source_drops" jsonschema:"description=New sessions refused: their source held max_sessions_per_source"`
+}
+
+// FloodClass is one class of new connections arriving on a zone; Maximum 0 means off.
+type FloodClass struct {
+	Alarm    uint32 `json:"alarm,omitempty"`
+	Activate uint32 `json:"activate,omitempty"`
+	Maximum  uint32 `json:"maximum,omitempty"`
+	Rate     uint32 `json:"rate" jsonschema:"description=New connections per second now"`
+	Alarming bool   `json:"alarming" jsonschema:"description=The rate passed the alarm threshold in the last 10 seconds"`
+	Dropped  uint64 `json:"dropped" jsonschema:"description=New connections dropped (at random above activate\\, all above maximum)"`
 }
 
 // GfwV2Unjudged counts packets gfw v2 passes to the current firewall without a verdict.
@@ -86,6 +108,9 @@ func (s *Server) handleGfwV2(_ http.ResponseWriter, r *http.Request, _ *Principa
 	}
 	if st.Denied == nil {
 		st.Denied = []GfwV2Connection{}
+	}
+	if st.Flood == nil {
+		st.Flood = []ZoneFlood{}
 	}
 	return st, nil
 }

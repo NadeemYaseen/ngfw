@@ -126,6 +126,29 @@ func (v *validator) collectZones() {
 		if p := z.Protection; p != nil && p.AntiSpoofing != "" && p.AntiSpoofing != "strict" && p.AntiSpoofing != "loose" {
 			v.errf("zone %q: anti_spoofing must be strict or loose", z.Name)
 		}
+		if p := z.Protection; p != nil && p.Flood != nil {
+			f := p.Flood
+			for _, c := range []struct {
+				name string
+				t    *FloodThreshold
+			}{{"syn", f.SYN}, {"udp", f.UDP}, {"icmp", f.ICMP}} {
+				if c.t == nil {
+					continue
+				}
+				if c.t.Maximum == 0 || c.t.Maximum > 100_000_000 {
+					v.errf("zone %q: flood.%s.maximum must be 1 to 100000000 connections per second", z.Name, c.name)
+				}
+				if c.t.Activate > c.t.Maximum {
+					v.errf("zone %q: flood.%s.activate must not exceed maximum", z.Name, c.name)
+				}
+				if c.t.Alarm > 100_000_000 {
+					v.errf("zone %q: flood.%s.alarm must be at most 100000000", z.Name, c.name)
+				}
+			}
+			if f.MaxSessionsPerSource > 1_000_000 {
+				v.errf("zone %q: flood.max_sessions_per_source must be at most 1000000", z.Name)
+			}
+		}
 		if z.IntraZoneAction != "" && !validAction(z.IntraZoneAction) {
 			v.errf("zone %q: invalid intra_zone_action %q", z.Name, z.IntraZoneAction)
 		}

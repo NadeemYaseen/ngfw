@@ -10227,6 +10227,82 @@
           "type"
         ]
       },
+      "FloodClass": {
+        "properties": {
+          "alarm": {
+            "type": "integer"
+          },
+          "activate": {
+            "type": "integer"
+          },
+          "maximum": {
+            "type": "integer"
+          },
+          "rate": {
+            "type": "integer",
+            "description": "New connections per second now"
+          },
+          "alarming": {
+            "type": "boolean",
+            "description": "The rate passed the alarm threshold in the last 10 seconds"
+          },
+          "dropped": {
+            "type": "integer",
+            "description": "New connections dropped (at random above activate, all above maximum)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "FloodProtection": {
+        "properties": {
+          "syn": {
+            "$ref": "#/components/schemas/FloodThreshold",
+            "description": "New TCP connections (SYN packets) per second"
+          },
+          "udp": {
+            "$ref": "#/components/schemas/FloodThreshold",
+            "description": "New UDP sessions per second"
+          },
+          "icmp": {
+            "$ref": "#/components/schemas/FloodThreshold",
+            "description": "New ICMP and ICMPv6 sessions per second"
+          },
+          "max_sessions_per_source": {
+            "type": "integer",
+            "maximum": 1000000,
+            "minimum": 1,
+            "description": "Concurrent sessions one source address may hold; new ones beyond are dropped"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "FloodThreshold": {
+        "properties": {
+          "alarm": {
+            "type": "integer",
+            "maximum": 100000000,
+            "description": "Rate that raises the alarm (0: none)"
+          },
+          "activate": {
+            "type": "integer",
+            "maximum": 100000000,
+            "description": "Rate from which new connections are dropped at random (default: maximum)"
+          },
+          "maximum": {
+            "type": "integer",
+            "maximum": 100000000,
+            "minimum": 1,
+            "description": "Rate above which every new connection is dropped"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "maximum"
+        ]
+      },
       "FlowPage": {
         "properties": {
           "flows": {
@@ -10479,6 +10555,12 @@
           },
           "unjudged": {
             "$ref": "#/components/schemas/GfwV2Unjudged"
+          },
+          "flood": {
+            "items": {
+              "$ref": "#/components/schemas/ZoneFlood"
+            },
+            "type": "array"
           },
           "denied": {
             "items": {
@@ -16894,6 +16976,31 @@
           "name"
         ]
       },
+      "ZoneFlood": {
+        "properties": {
+          "zone": {
+            "type": "string"
+          },
+          "syn": {
+            "$ref": "#/components/schemas/FloodClass"
+          },
+          "udp": {
+            "$ref": "#/components/schemas/FloodClass"
+          },
+          "icmp": {
+            "$ref": "#/components/schemas/FloodClass"
+          },
+          "max_sessions_per_source": {
+            "type": "integer"
+          },
+          "source_drops": {
+            "type": "integer",
+            "description": "New sessions refused: their source held max_sessions_per_source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "ZoneProtection": {
         "properties": {
           "anti_spoofing": {
@@ -16911,6 +17018,9 @@
           "block_private": {
             "type": "boolean",
             "description": "Drop private source addresses (RFC 1918, RFC 6598, IPv6 ULA); only for zones facing the public Internet"
+          },
+          "flood": {
+            "$ref": "#/components/schemas/FloodProtection"
           }
         },
         "additionalProperties": false,

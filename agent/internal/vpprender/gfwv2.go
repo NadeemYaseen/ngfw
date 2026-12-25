@@ -39,6 +39,15 @@ type GfwV2 struct {
 	Pairs map[GfwV2PairKey]GfwV2Pair
 	// ZoneNames names the zone indexes (compile only; not read back).
 	ZoneNames []string
+	// Flood is the zones' flood protection, by zone index (FW-06, ADR-0134).
+	Flood map[uint8]GfwV2Flood
+}
+
+// GfwV2Flood is a zone's flood protection as gfw.api has it: [0] SYN, [1] UDP, [2] ICMP;
+// Maximum 0 turns a class off.
+type GfwV2Flood struct {
+	Alarm, Activate, Maximum [3]uint32
+	MaxPerSource             uint32
 }
 
 // GfwV2PairKey is a source and destination zone.
@@ -51,11 +60,30 @@ type GfwV2Pair struct {
 }
 
 func newGfwV2() GfwV2 {
-	return GfwV2{Zones: map[string]uint8{}, Pairs: map[GfwV2PairKey]GfwV2Pair{}}
+	return GfwV2{Zones: map[string]uint8{}, Pairs: map[GfwV2PairKey]GfwV2Pair{}, Flood: map[uint8]GfwV2Flood{}}
+}
+
+// v2Flood lowers a zone's flood protection; ok is false when it has none.
+func v2Flood(p *policy.ZoneProtection) (f GfwV2Flood, ok bool) {
+	if p == nil || p.Flood == nil {
+		return f, false
+	}
+	for i, t := range []*policy.FloodThreshold{p.Flood.SYN, p.Flood.UDP, p.Flood.ICMP} {
+		if t != nil && t.Maximum > 0 {
+			act := t.Activate
+			if act == 0 {
+				act = t.Maximum
+			}
+			f.Alarm[i], f.Activate[i], f.Maximum[i] = t.Alarm, act, t.Maximum
+			ok = true
+		}
+	}
+	f.MaxPerSource = p.Flood.MaxSessionsPerSource
+	return f, ok || f.MaxPerSource > 0
 }
 
 func (g GfwV2) clone() GfwV2 {
-	return GfwV2{Mode: g.Mode, Timeouts: g.Timeouts, Zones: maps.Clone(g.Zones), Pairs: maps.Clone(g.Pairs), ZoneNames: slices.Clone(g.ZoneNames)}
+	return GfwV2{Mode: g.Mode, Timeouts: g.Timeouts, Zones: maps.Clone(g.Zones), Pairs: maps.Clone(g.Pairs), ZoneNames: slices.Clone(g.ZoneNames), Flood: maps.Clone(g.Flood)}
 }
 
 // v2Tag is a zone pair's ACL tag.
@@ -96,7 +124,15 @@ func v2Timeouts(p *policy.Policy) [3]uint32 {
 func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 	st := c.st
 	st.GfwV2 = newGfwV2()
-	if cfg.Security.FirewallEngine != appconfig.FirewallEngineV2Shadow {
+	// Flood protection rides on v2's sessions (ADR-0134): configured on a zone, it runs v2 in
+	// shadow mode even with engine v1.
+	flood := false
+	for _, z := range c.pol.Zones {
+		if _, ok := v2Flood(z.Protection); ok {
+			flood = true
+		}
+	}
+	if cfg.Security.FirewallEngine != appconfig.FirewallEngineV2Shadow && !flood {
 		return
 	}
 	// Zones with an interface, by their place in the policy.
@@ -139,6 +175,11 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 	st.GfwV2.Mode = GfwV2Shadow
 	st.GfwV2.Timeouts = v2Timeouts(c.pol)
 	st.GfwV2.ZoneNames = names
+	for _, z := range names {
+		if f, ok := v2Flood(c.zones[z].Protection); ok {
+			st.GfwV2.Flood[idx[z]] = f
+		}
+	}
 	for _, src := range names {
 		for _, dst := range names {
 			rules, origin, def := c.pairACL(src, dst, table[src])
@@ -247,6 +288,14 @@ func (r *Renderer) GfwV2Verdict(srcZone, dstZone uint8, aclIndex, entry uint32, 
 	}
 	origin = r.DeniedRule(aclIndex, entry, index)
 	return src, dst, origin, a.names[origin]
+}
+
+// GfwV2ZoneName names a gfw v2 zone index in the applied configuration ("" when unknown).
+func (r *Renderer) GfwV2ZoneName(i uint8) string {
+	if a := r.origins.Load(); a != nil && int(i) < len(a.v2Zones) {
+		return a.v2Zones[i]
+	}
+	return ""
 }
 
 // lowerGfwV2 drops gfw v2 when VPP has none: v1 enforces as before, nothing is compared.

@@ -596,6 +596,15 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			}
 		}
 		st.GfwV2.Pairs[op.V2Key] = op.V2Pair
+	case OpSetV2Flood:
+		if st.NoGfwV2 {
+			return fmt.Errorf("gfw v2: not in VPP")
+		}
+		if op.V2Flood == (GfwV2Flood{}) {
+			delete(st.GfwV2.Flood, op.V2Zone)
+		} else {
+			st.GfwV2.Flood[op.V2Zone] = op.V2Flood
+		}
 	case OpDelV2Pair:
 		if _, ok := st.GfwV2.Pairs[op.V2Key]; !ok {
 			return fmt.Errorf("gfw v2 pair %d>%d: none", op.V2Key.Src, op.V2Key.Dst)

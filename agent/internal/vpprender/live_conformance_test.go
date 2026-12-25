@@ -2,6 +2,7 @@ package vpprender
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -524,4 +525,63 @@ func TestLiveConformanceAccessControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	runCases(t, "revoked, another device approved", []conformanceCase{{"lan→wan TCP", web, `timeout`}})
+}
+
+// TestLiveFloodProtection: zone flood protection (FW-06, ADR-0134) with engine v1, which runs
+// gfw v2 in shadow mode for it: a SYN flood into the wan zone is cut to its maximum rate, and a
+// lan source cannot hold more sessions than its limit.
+func TestLiveFloodProtection(t *testing.T) {
+	ctx, vpp, probe := conformanceHosts(t, true)
+	if s, err := vpp.GfwV2Stats(ctx); err != nil || !s.Available {
+		t.Skip("this VPP's gfw has no v2 (ADR-0130)")
+	}
+	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}, Dataplane: func() (Dataplane, error) { return vpp, nil }})
+	c := conformanceConfig(&policy.Policy{SchemaVersion: 1,
+		Zones: []policy.Zone{
+			{Name: "lan", Interfaces: []string{"eth1"}, Protection: &policy.ZoneProtection{Flood: &policy.FloodProtection{MaxSessionsPerSource: 4}}},
+			{Name: "wan", Interfaces: []string{"eth2"}, Protection: &policy.ZoneProtection{Flood: &policy.FloodProtection{
+				SYN: &policy.FloodThreshold{Alarm: 10, Activate: 20, Maximum: 40}}}},
+		},
+		ServiceObjects: []policy.ServiceObject{tcpSvc("pub", "5002")},
+		Rules: []policy.Rule{
+			{ID: "pub", Name: "publish 5002", Enabled: true, From: []string{"wan"}, To: []string{"lan"}, Services: []string{"pub"}, Action: policy.ActionAllow},
+			{ID: "out", Name: "lan out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Action: policy.ActionAllow},
+		},
+		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}})
+	if err := r.Apply(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
+	if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {
+		t.Fatalf("not idempotent: %v %v", ops, err)
+	}
+	if got := probe("h1", "tcp", "10.0.2.2:5002"); !strings.HasPrefix(got, "ok") {
+		t.Fatalf("lan → wan before any flood: %q", got)
+	}
+
+	// 300 connections at once into wan: about the maximum rate gets through.
+	got := probe("h2", "burst", "10.0.1.2:5002", "300", "200")
+	var k, n int
+	if _, err := fmt.Sscanf(got, "ok %d of %d", &k, &n); err != nil || k < 1 || k > 120 {
+		t.Fatalf("SYN flood: %q, want a few dozen of 300 through", got)
+	}
+	fs, err := vpp.GfwV2Flood(ctx)
+	if err != nil || len(fs) != 2 {
+		t.Fatalf("flood state: %+v %v", fs, err)
+	}
+	wan := fs[1]
+	if wan.Maximum[0] != 40 || wan.MaxDrops[0]+wan.RedDrops[0] == 0 || !wan.Alarming[0] {
+		t.Fatalf("wan flood state %+v", wan)
+	}
+	t.Logf("SYN flood: %d of %d through; dropped %d at random, %d over the maximum", k, n, wan.RedDrops[0], wan.MaxDrops[0])
+
+	// A lan source holds 4 sessions at most (the one above may still be closing).
+	got = probe("h1", "burst", "10.0.2.2:5003", "8", "1500")
+	if got != "ok 3 of 8" && got != "ok 4 of 8" {
+		t.Fatalf("per-source limit: %q, want 3 or 4 of 8", got)
+	}
+	fs, _ = vpp.GfwV2Flood(ctx)
+	if fs[0].MaxPerSource != 4 || fs[0].SourceDrops < 4 {
+		t.Fatalf("lan flood state %+v", fs[0])
+	}
 }

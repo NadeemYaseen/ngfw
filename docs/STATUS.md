@@ -23,6 +23,30 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: FW-08 visibility and shadow fixes; FW-06 flood protection (ADR-0130, ADR-0134)
+
+- **gfw v2 visibility:**
+  - `GET /api/v1/firewall/v2` (mode, counters, would-be denials named by zone and rule) and
+    `/firewall/v2/sessions`;
+  - a Policy › Defaults card with the engine switch.
+- **Shadow-mode fix:**
+  - the FW-07 conformance suite now also runs with v2 in shadow mode (`make conformance-v2`,
+    in CI);
+  - it found SFDP's slow paths dropping ICMP errors, ICMPv6 neighbour discovery, fragments and
+    traffic arriving with the session table full;
+  - these now pass to stage 1 unjudged and counted (ADR-0130 addendum), and the suite passes,
+    IPv6 included.
+- **FW-06 done (ADR-0134):**
+  - per-zone SYN, UDP and ICMP flood thresholds with random early drop;
+  - concurrent sessions per source;
+  - live-tested (a 300-SYN burst at a 40/s maximum let 29 through).
+- **Flaky test fixed:** OpenVPN's `TestService`. The fake server wrote notifications line by
+  line.
+- **Next:**
+  - merge the agents' branches (DOC-04/05 is in);
+  - lab run of v2 shadow mode;
+  - FW-09.
+
 ## 2026-12-25: DHCP fingerprints and DNS answers (TEL-07, DPI-08 follow-up, ADR-0129)
 
 - **gdpi** exports each DHCP discover/request/inform/ack and each DNS answer to an A/AAAA

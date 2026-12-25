@@ -63,7 +63,53 @@ typedef struct
   u32 acl_index; /* the matched ACL and entry, ~0 when the zone default decided */
   u32 rule_index;
   f64 judged_at; /* unix time */
+  u8 protect;	 /* gfw_v2_protect_t: dropped by flood protection, in either mode */
+  u8 counted;	 /* counted against its source's session limit */
 } gfw_v2_session_t;
+
+typedef enum
+{
+  GFW_V2_PROTECT_NONE = 0,
+  GFW_V2_PROTECT_FLOOD = 1,
+  GFW_V2_PROTECT_SOURCE = 2,
+} gfw_v2_protect_t;
+
+/* Flood protection (FW-06, ADR-0134): new connections arriving on a zone, by class. */
+#define GFW_V2_FLOOD_SYN  0
+#define GFW_V2_FLOOD_UDP  1
+#define GFW_V2_FLOOD_ICMP 2
+#define GFW_V2_FLOOD_N	  3
+#define GFW_V2_SRC_SLOTS  (1 << 16) /* per row of the per-source count sketch */
+
+/* Thresholds in new connections per second; maximum 0: off. Above activate, new connections
+ * are dropped at random, more the nearer the rate is to maximum; above maximum, all are. */
+typedef struct
+{
+  u32 alarm, activate, maximum;
+} gfw_v2_flood_rate_t;
+
+typedef struct
+{
+  gfw_v2_flood_rate_t rate[GFW_V2_FLOOD_N]; /* appliance-wide, as configured */
+  gfw_v2_flood_rate_t per_worker[GFW_V2_FLOOD_N];
+  u32 max_per_source; /* concurrent sessions from one address; 0: no limit */
+} gfw_v2_flood_t;
+
+/* A one-second sliding-window rate. */
+typedef struct
+{
+  f64 start;
+  u32 cur, prev;
+} gfw_v2_meter_t;
+
+typedef struct
+{
+  gfw_v2_meter_t meter[GFW_V2_FLOOD_N];
+  f64 alarm_at[GFW_V2_FLOOD_N];
+  u64 red_drops[GFW_V2_FLOOD_N]; /* dropped at random between activate and maximum */
+  u64 max_drops[GFW_V2_FLOOD_N]; /* dropped above maximum */
+  u64 source_drops;		 /* over max_per_source */
+} gfw_v2_flood_thread_t;
 
 /* A zone pair's policy. */
 typedef struct
@@ -113,6 +159,8 @@ typedef struct
   gfw_v2_denied_t denied[GFW_V2_DENIED_RING];
   u32 denied_next; /* ring position; entries written = denied_n */
   u64 denied_n;
+  u32 seed; /* random early drop */
+  gfw_v2_flood_thread_t flood[GFW_V2_MAX_ZONES];
 } gfw_v2_per_thread_t;
 
 /* A zone's SFDP tenant for one IP version. */
@@ -136,6 +184,11 @@ typedef struct
   gfw_v2_pair_t pairs[GFW_V2_MAX_ZONES][GFW_V2_MAX_ZONES];
   gfw_v2_session_t *sessions;	/* vec, sfdp_num_sessions () long once enabled */
   gfw_v2_per_thread_t *per_thread;
+  gfw_v2_flood_t flood[GFW_V2_MAX_ZONES];
+  u8 flood_on[GFW_V2_MAX_ZONES]; /* some threshold or limit set */
+  /* Sessions per (source, zone): a count-min sketch of two rows, shared by the workers. It
+   * can only overcount, when both of a source's slots are shared with busy sources. */
+  u32 *src_count[2];
 } gfw_v2_main_t;
 
 extern gfw_v2_main_t gfw_v2_main;
@@ -147,6 +200,9 @@ clib_error_t *gfw_v2_pair_set (u8 src_zone, u8 dst_zone, u32 acl_index, u8 defau
 void gfw_v2_rematch (void);
 int gfw_v2_sfdp_available (void);
 void gfw_v2_counters (gfw_v2_counters_t *sum);
+clib_error_t *gfw_v2_flood_set (u8 zone, const gfw_v2_flood_rate_t rate[GFW_V2_FLOOD_N], u32 max_per_source);
+/* A zone's flood state summed over the workers: current rates, alarms in the last 10 s. */
+void gfw_v2_flood_read (u8 zone, u32 rate[GFW_V2_FLOOD_N], u8 alarm[GFW_V2_FLOOD_N], gfw_v2_flood_thread_t *sum);
 format_function_t format_gfw_v2_verdict;
 format_function_t format_gfw_v2_zone;
 

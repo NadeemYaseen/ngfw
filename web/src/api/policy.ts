@@ -16,6 +16,23 @@ export interface ZoneProtection {
   anti_spoofing?: 'strict' | 'loose'
   block_bogons?: boolean
   block_private?: boolean
+  /** Connection-flood limits (FW-06, ADR-0134); runs the session firewall v2 in shadow mode. */
+  flood?: FloodProtection
+}
+
+/** New connections per second arriving on the zone: random drops above activate, all above
+ *  maximum; alarm only raises the zone's flood alarm. */
+export interface FloodThreshold {
+  alarm?: number
+  activate?: number
+  maximum: number
+}
+
+export interface FloodProtection {
+  syn?: FloodThreshold
+  udp?: FloodThreshold
+  icmp?: FloodThreshold
+  max_sessions_per_source?: number
 }
 
 export type AddressType = 'prefix' | 'range' | 'fqdn' | 'geo' | 'mac' | 'feed' | 'group'

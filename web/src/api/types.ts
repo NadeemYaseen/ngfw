@@ -885,6 +885,25 @@ export interface RulesetsInfo {
   note?: string
 }
 
+/** One class of new connections arriving on a zone; maximum absent: off. */
+export interface FloodClass {
+  alarm?: number
+  activate?: number
+  maximum?: number
+  rate: number
+  alarming: boolean
+  dropped: number
+}
+
+export interface ZoneFlood {
+  zone: string
+  syn: FloodClass
+  udp: FloodClass
+  icmp: FloodClass
+  max_sessions_per_source?: number
+  source_drops: number
+}
+
 /** A connection as gfw v2 judged it (ADR-0130). */
 export interface GfwV2Connection {
   src: string
@@ -915,6 +934,8 @@ export interface GfwV2Status {
   rejudged: number
   /** Packets left to the current firewall without a v2 verdict. */
   unjudged: { icmp_errors: number; fragments: number; other: number; table_full: number }
+  /** The zones' flood protection (ADR-0134). */
+  flood: ZoneFlood[]
   denied: GfwV2Connection[]
 }
 

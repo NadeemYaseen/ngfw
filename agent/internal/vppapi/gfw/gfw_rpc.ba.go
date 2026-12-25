@@ -18,6 +18,8 @@ type RPCService interface {
 	GfwDenyLogInterfaceSet(ctx context.Context, in *GfwDenyLogInterfaceSet) (*GfwDenyLogInterfaceSetReply, error)
 	GfwDenyLogSet(ctx context.Context, in *GfwDenyLogSet) (*GfwDenyLogSetReply, error)
 	GfwV2DeniedDump(ctx context.Context, in *GfwV2DeniedDump) (RPCService_GfwV2DeniedDumpClient, error)
+	GfwV2FloodDump(ctx context.Context, in *GfwV2FloodDump) (RPCService_GfwV2FloodDumpClient, error)
+	GfwV2FloodSet(ctx context.Context, in *GfwV2FloodSet) (*GfwV2FloodSetReply, error)
 	GfwV2Get(ctx context.Context, in *GfwV2Get) (*GfwV2GetReply, error)
 	GfwV2InterfaceDump(ctx context.Context, in *GfwV2InterfaceDump) (RPCService_GfwV2InterfaceDumpClient, error)
 	GfwV2InterfaceSet(ctx context.Context, in *GfwV2InterfaceSet) (*GfwV2InterfaceSetReply, error)
@@ -146,6 +148,58 @@ func (c *serviceClient_GfwV2DeniedDumpClient) Recv() (*GfwV2DeniedDetails, error
 	default:
 		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
 	}
+}
+
+func (c *serviceClient) GfwV2FloodDump(ctx context.Context, in *GfwV2FloodDump) (RPCService_GfwV2FloodDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GfwV2FloodDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GfwV2FloodDumpClient interface {
+	Recv() (*GfwV2FloodDetails, error)
+	api.Stream
+}
+
+type serviceClient_GfwV2FloodDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GfwV2FloodDumpClient) Recv() (*GfwV2FloodDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GfwV2FloodDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) GfwV2FloodSet(ctx context.Context, in *GfwV2FloodSet) (*GfwV2FloodSetReply, error) {
+	out := new(GfwV2FloodSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
 }
 
 func (c *serviceClient) GfwV2Get(ctx context.Context, in *GfwV2Get) (*GfwV2GetReply, error) {

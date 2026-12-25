@@ -1067,6 +1067,55 @@
         "type"
       ]
     },
+    "FloodProtection": {
+      "properties": {
+        "syn": {
+          "$ref": "#/$defs/FloodThreshold",
+          "description": "New TCP connections (SYN packets) per second"
+        },
+        "udp": {
+          "$ref": "#/$defs/FloodThreshold",
+          "description": "New UDP sessions per second"
+        },
+        "icmp": {
+          "$ref": "#/$defs/FloodThreshold",
+          "description": "New ICMP and ICMPv6 sessions per second"
+        },
+        "max_sessions_per_source": {
+          "type": "integer",
+          "maximum": 1000000,
+          "minimum": 1,
+          "description": "Concurrent sessions one source address may hold; new ones beyond are dropped"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "FloodThreshold": {
+      "properties": {
+        "alarm": {
+          "type": "integer",
+          "maximum": 100000000,
+          "description": "Rate that raises the alarm (0: none)"
+        },
+        "activate": {
+          "type": "integer",
+          "maximum": 100000000,
+          "description": "Rate from which new connections are dropped at random (default: maximum)"
+        },
+        "maximum": {
+          "type": "integer",
+          "maximum": 100000000,
+          "minimum": 1,
+          "description": "Rate above which every new connection is dropped"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "maximum"
+      ]
+    },
     "Flows": {
       "properties": {
         "disabled": {
@@ -3989,6 +4038,9 @@
         "block_private": {
           "type": "boolean",
           "description": "Drop private source addresses (RFC 1918, RFC 6598, IPv6 ULA); only for zones facing the public Internet"
+        },
+        "flood": {
+          "$ref": "#/$defs/FloodProtection"
         }
       },
       "additionalProperties": false,

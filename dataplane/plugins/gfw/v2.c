@@ -16,6 +16,9 @@
 #include <vnet/sfdp/sfdp_funcs.h>
 #include <vnet/sfdp/timer/timer.h>
 #include <vppinfra/unix.h>
+#include <vppinfra/random.h>
+#include <vppinfra/xxhash.h>
+#include <vnet/tcp/tcp_packet.h>
 
 #include <gfw/gfw.h>
 #include <gfw/v2.h>
@@ -186,6 +189,125 @@ format_gfw_v2_policy_trace (u8 *s, va_list *args)
 		 (i32) t->acl_index, (i32) t->rule_index, t->enforce ? "" : " [shadow]");
 }
 
+/* --- Flood protection (FW-06, ADR-0134) ----------------------------------------------------- */
+
+/* Counts one new connection and returns the rate over the last second, this one included. */
+static_always_inline u32
+gfw_v2_meter_hit (gfw_v2_meter_t *m, f64 now)
+{
+  f64 d = now - m->start;
+  if (PREDICT_FALSE (d >= 1.0))
+    {
+      m->prev = d < 2.0 ? m->cur : 0;
+      m->cur = 0;
+      m->start = d < 2.0 ? m->start + 1.0 : now;
+      d = now - m->start;
+    }
+  m->cur++;
+  return (u32) (m->prev * (1.0 - d)) + m->cur;
+}
+
+static_always_inline u32
+gfw_v2_meter_rate (const gfw_v2_meter_t *m, f64 now)
+{
+  f64 d = now - m->start;
+  if (d < 1.0)
+    return (u32) (m->prev * (1.0 - d)) + m->cur;
+  if (d < 2.0)
+    return (u32) (m->cur * (2.0 - d));
+  return 0;
+}
+
+/* Whether a new connection of class cls arriving on zone is dropped as part of a flood. */
+static_always_inline int
+gfw_v2_flood_drop (gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, u8 zone, u8 cls, f64 now)
+{
+  const gfw_v2_flood_rate_t *c = &vm2->flood[zone].per_worker[cls];
+  if (!c->maximum)
+    return 0;
+  gfw_v2_flood_thread_t *ft = &pt->flood[zone];
+  u32 r = gfw_v2_meter_hit (&ft->meter[cls], now);
+  if (c->alarm && r > c->alarm)
+    ft->alarm_at[cls] = now;
+  if (r > c->maximum)
+    {
+      ft->max_drops[cls]++;
+      return 1;
+    }
+  if (r > c->activate && c->activate < c->maximum &&
+      random_f64 (&pt->seed) < (f64) (r - c->activate) / (f64) (c->maximum - c->activate))
+    {
+      ft->red_drops[cls]++;
+      return 1;
+    }
+  return 0;
+}
+
+static_always_inline void
+gfw_v2_src_slots (const gfw_v2_session_t *r, u32 slot[2])
+{
+  u64 a = r->src.as_u64[0] ^ ((u64) r->src_zone << 56), b = r->src.as_u64[1];
+  slot[0] = clib_xxhash (a ^ clib_xxhash (b)) & (GFW_V2_SRC_SLOTS - 1);
+  slot[1] = clib_xxhash (b ^ 0x9e3779b97f4a7c15ULL ^ clib_xxhash (a)) & (GFW_V2_SRC_SLOTS - 1);
+}
+
+/* A new session's protection: the UDP and ICMP flood thresholds (TCP's SYNs are metered at
+ * input, before SFDP creates a session) and the per-source session limit. */
+static_always_inline void
+gfw_v2_protect (gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, gfw_v2_session_t *r, f64 now)
+{
+  u8 z = r->src_zone;
+  u8 cls = r->proto == IP_PROTOCOL_UDP ? GFW_V2_FLOOD_UDP :
+	   (r->proto == IP_PROTOCOL_ICMP || r->proto == IP_PROTOCOL_ICMP6) ? GFW_V2_FLOOD_ICMP :
+									      GFW_V2_FLOOD_N;
+  if (cls != GFW_V2_FLOOD_N && gfw_v2_flood_drop (vm2, pt, z, cls, now))
+    {
+      r->protect = GFW_V2_PROTECT_FLOOD;
+      return;
+    }
+  u32 max = vm2->flood[z].max_per_source;
+  if (!max)
+    return;
+  u32 slot[2];
+  gfw_v2_src_slots (r, slot);
+  u32 n = clib_min (vm2->src_count[0][slot[0]], vm2->src_count[1][slot[1]]);
+  if (n >= max)
+    {
+      pt->flood[z].source_drops++;
+      r->protect = GFW_V2_PROTECT_SOURCE;
+      return;
+    }
+  clib_atomic_fetch_add_relax (&vm2->src_count[0][slot[0]], 1);
+  clib_atomic_fetch_add_relax (&vm2->src_count[1][slot[1]], 1);
+  r->counted = 1;
+}
+
+/* SFDP removes sessions (expired, evicted or killed): their sources may open new ones. On the
+ * sessions' thread, before their state goes. */
+static u32
+gfw_v2_sessions_deleted (const u32 *si, u32 n)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  for (u32 k = 0; k < n; k++)
+    {
+      if (si[k] >= vec_len (vm2->sessions))
+	continue;
+      gfw_v2_session_t *r = &vm2->sessions[si[k]];
+      if (!r->counted || r->session_id != sfdp_session_at_index (si[k])->session_id)
+	continue;
+      u32 slot[2];
+      gfw_v2_src_slots (r, slot);
+      clib_atomic_fetch_sub_relax (&vm2->src_count[0][slot[0]], 1);
+      clib_atomic_fetch_sub_relax (&vm2->src_count[1][slot[1]], 1);
+      r->counted = 0;
+    }
+  return 0;
+}
+
+SFDP_REGISTER_DELETED_SESSIONS_CALLBACK (gfw_v2_deleted) = {
+  .fun = gfw_v2_sessions_deleted,
+};
+
 /* Judge one session (its first packet, or the first after a policy change). */
 static_always_inline void
 gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib_buffer_t *b, sfdp_session_t *s,
@@ -202,8 +324,13 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
   else /* a reply judged again after a policy change: it comes from the destination zone */
     dst = gfw_v2_zone_of (vm2, vnet_buffer (b)->sw_if_index[VLIB_RX]);
 
+  /* Judged before (a policy change): its protection outcome stands. */
+  u8 again = r->session_id == s->session_id && r->verdict != GFW_V2_VERDICT_NONE;
+  u8 protect = again ? r->protect : 0, counted = again ? r->counted : 0;
   clib_memset (r, 0, sizeof (*r));
   r->session_id = s->session_id;
+  r->protect = protect;
+  r->counted = counted;
   r->acl_index = r->rule_index = ~0;
   r->src_zone = src;
   r->dst_zone = dst;
@@ -219,6 +346,8 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
   if (dir == SFDP_FLOW_REVERSE)
     gfw_v2_swap (&t, is_ip6);
   gfw_v2_tuple_store (r, &t, is_ip6);
+  if (!again && dir == SFDP_FLOW_FORWARD && src < GFW_V2_ZONE_SELF && vm2->flood_on[src])
+    gfw_v2_protect (vm2, pt, r, vlib_time_now (vm));
   if (src == GFW_V2_ZONE_NONE || dst == GFW_V2_ZONE_NONE)
     {
       pt->c.no_dst_zone += dst == GFW_V2_ZONE_NONE;
@@ -288,7 +417,7 @@ gfw_v2_policy_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *
       gfw_v2_session_t scratch, *r = si < vec_len (vm2->sessions) ? &vm2->sessions[si] : &scratch;
       gfw_v2_judge (vm, vm2, pt, b[0], s, si, dir, r);
       u8 deny = r->verdict == GFW_V2_VERDICT_DENY_RULE || r->verdict == GFW_V2_VERDICT_DENY_DEFAULT;
-      if (deny && enforce)
+      if ((deny && enforce) || r->protect)
 	{
 	  /* Dropped in both directions for the session's life (or until a policy change). */
 	  s->bitmaps[SFDP_FLOW_FORWARD] = s->bitmaps[SFDP_FLOW_REVERSE] = SFDP_SERVICE_MASK (drop);
@@ -336,6 +465,42 @@ VLIB_REGISTER_NODE (gfw_v2_policy_node) = {
   .type = VLIB_NODE_TYPE_INTERNAL,
 };
 
+#define GFW_V2_INPUT_NEXT_DROP 1
+typedef enum
+{
+  GFW_V2_INPUT_ERROR_SYN_FLOOD,
+  GFW_V2_INPUT_N_ERROR,
+} gfw_v2_input_error_t;
+static char *gfw_v2_input_error_strings[] = { "dropped: SYN flood protection" };
+
+/* A TCP SYN (a new connection) arriving on a zone with SYN flood protection, over its rate. */
+static_always_inline int
+gfw_v2_syn_flood (vlib_main_t *vm, gfw_v2_main_t *vm2, vlib_buffer_t *b, u32 rx, u8 is_ip6)
+{
+  u8 z = gfw_v2_zone_of (vm2, rx);
+  if (z >= GFW_V2_ZONE_SELF || !vm2->flood[z].per_worker[GFW_V2_FLOOD_SYN].maximum)
+    return 0;
+  tcp_header_t *tcp;
+  if (is_ip6)
+    {
+      ip6_header_t *ip = vlib_buffer_get_current (b);
+      if (ip->protocol != IP_PROTOCOL_TCP)
+	return 0;
+      tcp = (tcp_header_t *) (ip + 1);
+    }
+  else
+    {
+      ip4_header_t *ip = vlib_buffer_get_current (b);
+      if (ip->protocol != IP_PROTOCOL_TCP || ip4_get_fragment_offset (ip))
+	return 0;
+      tcp = (tcp_header_t *) ((u8 *) ip + ip4_header_bytes (ip));
+    }
+  if ((tcp->flags & (TCP_FLAG_SYN | TCP_FLAG_ACK)) != TCP_FLAG_SYN)
+    return 0;
+  gfw_v2_per_thread_t *pt = vec_elt_at_index (vm2->per_thread, vm->thread_index);
+  return gfw_v2_flood_drop (vm2, pt, z, GFW_V2_FLOOD_SYN, vlib_time_now (vm));
+}
+
 /* The start: a zoned interface's packets enter SFDP as its zone's tenant (as sfdp_services'
  * interface input does, whose symbols are not exported). */
 static_always_inline uword
@@ -355,6 +520,11 @@ gfw_v2_input_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *f
       u32 ti = rx < vec_len (by_if) ? by_if[rx] : ~0;
       if (PREDICT_FALSE (ti == ~0))
 	vnet_feature_next_u16 (next, b[0]);
+      else if (PREDICT_FALSE (gfw_v2_syn_flood (vm, vm2, b[0], rx, is_ip6)))
+	{
+	  next[0] = GFW_V2_INPUT_NEXT_DROP;
+	  b[0]->error = node->errors[GFW_V2_INPUT_ERROR_SYN_FLOOD];
+	}
       else
 	{
 	  b[0]->flow_id = sfdp_tenant_at_index (sfdp, ti)->context_id;
@@ -384,16 +554,20 @@ VLIB_REGISTER_NODE (gfw_v2_input_ip4_node) = {
   .name = "gfw-input-ip4",
   .vector_size = sizeof (u32),
   .type = VLIB_NODE_TYPE_INTERNAL,
-  .n_next_nodes = 1,
-  .next_nodes = { [0] = "sfdp-lookup-ip4" },
+  .n_errors = GFW_V2_INPUT_N_ERROR,
+  .error_strings = gfw_v2_input_error_strings,
+  .n_next_nodes = 2,
+  .next_nodes = { [0] = "sfdp-lookup-ip4", [GFW_V2_INPUT_NEXT_DROP] = "error-drop" },
 };
 
 VLIB_REGISTER_NODE (gfw_v2_input_ip6_node) = {
   .name = "gfw-input-ip6",
   .vector_size = sizeof (u32),
   .type = VLIB_NODE_TYPE_INTERNAL,
-  .n_next_nodes = 1,
-  .next_nodes = { [0] = "sfdp-lookup-ip6" },
+  .n_errors = GFW_V2_INPUT_N_ERROR,
+  .error_strings = gfw_v2_input_error_strings,
+  .n_next_nodes = 2,
+  .next_nodes = { [0] = "sfdp-lookup-ip6", [GFW_V2_INPUT_NEXT_DROP] = "error-drop" },
 };
 
 /* Before stage 1's ACL and NAT: gfw sees the packet as it arrived. */
@@ -581,6 +755,10 @@ gfw_v2_alloc (gfw_v2_main_t *vm2)
   if (vm2->per_thread)
     return;
   vec_validate_aligned (vm2->per_thread, vlib_get_n_threads () - 1, CLIB_CACHE_LINE_BYTES);
+  for (u32 i = 0; i < vec_len (vm2->per_thread); i++)
+    vm2->per_thread[i].seed = 0x9e3779b9 ^ (i * 2654435761u) ^ (u32) clib_cpu_time_now ();
+  vec_validate (vm2->src_count[0], GFW_V2_SRC_SLOTS - 1);
+  vec_validate (vm2->src_count[1], GFW_V2_SRC_SLOTS - 1);
   vec_validate (vm2->sessions, sfdp_num_sessions () - 1);
   for (int i = 0; i < GFW_V2_MAX_ZONES; i++)
     for (int j = 0; j < GFW_V2_MAX_ZONES; j++)
@@ -690,6 +868,58 @@ gfw_v2_tenant_ensure (gfw_v2_main_t *vm2, u8 zone, u8 is_ip6, u32 ctx)
       return err;
   gfw_v2_tenant_timeouts (vm2, zone, is_ip6);
   return 0;
+}
+
+clib_error_t *
+gfw_v2_flood_set (u8 zone, const gfw_v2_flood_rate_t rate[GFW_V2_FLOOD_N], u32 max_per_source)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  if (zone >= GFW_V2_ZONE_SELF)
+    return clib_error_return (0, "zone %u out of range", zone);
+  gfw_v2_alloc (vm2);
+  gfw_v2_flood_t *f = &vm2->flood[zone];
+  /* Each worker meters the connections RSS gives it: its share of the thresholds. */
+  u32 workers = clib_max (1, vlib_num_workers ());
+  u8 on = max_per_source != 0;
+  for (int c = 0; c < GFW_V2_FLOOD_N; c++)
+    {
+      gfw_v2_flood_rate_t r = rate[c];
+      if (r.maximum && (r.activate == 0 || r.activate > r.maximum))
+	r.activate = r.maximum;
+      f->rate[c] = r;
+      f->per_worker[c] = (gfw_v2_flood_rate_t){ .alarm = r.alarm ? clib_max (1, (r.alarm + workers - 1) / workers) : 0,
+						.activate = clib_max (1, (r.activate + workers - 1) / workers),
+						.maximum = r.maximum ? clib_max (1, (r.maximum + workers - 1) / workers) : 0 };
+      on |= r.maximum != 0;
+    }
+  f->max_per_source = max_per_source;
+  vm2->flood_on[zone] = on;
+  return 0;
+}
+
+void
+gfw_v2_flood_read (u8 zone, u32 rate[GFW_V2_FLOOD_N], u8 alarm[GFW_V2_FLOOD_N], gfw_v2_flood_thread_t *sum)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  f64 now = vlib_time_now (vlib_get_main ());
+  clib_memset (sum, 0, sizeof (*sum));
+  for (int c = 0; c < GFW_V2_FLOOD_N; c++)
+    rate[c] = alarm[c] = 0;
+  if (zone >= GFW_V2_ZONE_SELF)
+    return;
+  gfw_v2_per_thread_t *pt;
+  vec_foreach (pt, vm2->per_thread)
+    {
+      gfw_v2_flood_thread_t *ft = &pt->flood[zone];
+      for (int c = 0; c < GFW_V2_FLOOD_N; c++)
+	{
+	  rate[c] += gfw_v2_meter_rate (&ft->meter[c], now);
+	  alarm[c] |= ft->alarm_at[c] != 0 && now - ft->alarm_at[c] < 10.0;
+	  sum->red_drops[c] += ft->red_drops[c];
+	  sum->max_drops[c] += ft->max_drops[c];
+	}
+      sum->source_drops += ft->source_drops;
+    }
 }
 
 clib_error_t *
