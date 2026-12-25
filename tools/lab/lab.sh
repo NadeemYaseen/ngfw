@@ -185,7 +185,18 @@ render_domain() {
       sed -e "s|__NAME__|$(vm_name "$vm")|g" -e "s|__MEM_MB__|$APPLIANCE_MEM_MB|g" -e "s|__VCPUS__|$APPLIANCE_VCPUS|g" \
           -e "s|__LASTCPU__|$((APPLIANCE_VCPUS - 1))|g" -e "s|__QUEUES__|$APPLIANCE_QUEUES|g" \
           -e "s|__MAC_MGMT__|$(mac "$vm" 1)|g" -e "s|__MAC_LAN__|$(mac "$vm" 2)|g" -e "s|__MAC_WAN__|$(mac "$vm" 3)|g" \
-          -e "s|__EMULATOR__|$EMULATOR|g" -e "s|__DISK__|$disk|g" -e "s|__SEED__|$seed|g" "$tmpl" > "$out";;
+          -e "s|__EMULATOR__|$EMULATOR|g" -e "s|__DISK__|$disk|g" -e "s|__SEED__|$seed|g" "$tmpl" > "$out"
+      # LAB_VMWARE=1: the appliance as the customer's VMware VM is (QA-04): VMXNET3 ports and a
+      # virtual IOMMU 39 bits wide (VMware's, narrower than DPDK's IOVA-as-VA needs). The vhost
+      # driver options are virtio's. QEMU's VMXNET3 is a conventional PCI device, which a PCIe
+      # root port does not take: the ports sit on the root bus, mgmt 00:10.0, lan 00:11.0 and
+      # wan 00:12.0 (the install.conf names these).
+      if [ -n "${LAB_VMWARE:-}" ]; then
+        sed -i -e "s|aw_bits='48'|aw_bits='39'|" -e "s|<model type='virtio'/>|<model type='vmxnet3'/>|" \
+            -e "/<driver name='vhost'/d" \
+            -e "s|bus='0x01' slot='0x00'|bus='0x00' slot='0x10'|" -e "s|bus='0x02' slot='0x00'|bus='0x00' slot='0x11'|" \
+            -e "s|bus='0x03' slot='0x00'|bus='0x00' slot='0x12'|" "$out"
+      fi;;
     trex) tmpl="$here/domains/trex.xml.tmpl"
       sed -e "s|__NAME__|$(vm_name "$vm")|g" -e "s|__MEM_MB__|$TREX_MEM_MB|g" -e "s|__VCPUS__|$TREX_VCPUS|g" \
           -e "s|__QUEUES__|$APPLIANCE_QUEUES|g" \

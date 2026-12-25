@@ -113,6 +113,11 @@ log "copying and checking both bundles"
 # shellcheck disable=SC2086
 scp -q $SSH_OPTS "$prev" "$new" "$conf" "gencore@$ip:"
 on "tar xzf $pname.tar.gz && tar xzf $nname.tar.gz && (cd $nname && sha256sum -c SHA256SUMS --quiet) && cp $(basename "$conf") $pname/install.conf"
+# The previous release's directory is as the administrator left it: with the hand patch
+# fresh-install.sh applied (LAB_INSTALLER_SED; the rollback runs that installer).
+if [ -n "${LAB_INSTALLER_SED:-}" ]; then
+  printf '%s\n' "$LAB_INSTALLER_SED" | on "cat > $pname/hand-patch.sed && sed -i -f $pname/hand-patch.sed $pname/install.sh"
+fi
 new_version=$(on "$nname/bin/gencore-agent -version" | awk '{print $2}')
 # The previous release kept no settings (0.0.1): its install.conf and bundle are named once.
 upgrade="cd $nname && sudo ./install.sh --upgrade ../$pname/install.conf --previous ../$pname"

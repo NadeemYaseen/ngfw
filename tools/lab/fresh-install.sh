@@ -81,6 +81,12 @@ name=$(basename "$bundle" .tar.gz)
 # the installer asks for, and the repair run after it needs the bundle.
 scp -q $SSH_OPTS "$bundle" "$conf" "gencore@$ip:"
 on "rm -rf $name && tar xzf $name.tar.gz && cd $name && sha256sum -c SHA256SUMS --quiet && cp ../$(basename "$conf") install.conf"
+# LAB_INSTALLER_SED=<sed script>: an administrator's hand patch to the unpacked installer, after
+# the checksum check, as the customer's site ran 0.0.2 (QA-04).
+if [ -n "${LAB_INSTALLER_SED:-}" ]; then
+  log "hand-patching the installer: $LAB_INSTALLER_SED"
+  printf '%s\n' "$LAB_INSTALLER_SED" | on "cat > $name/hand-patch.sed && sed -i -f $name/hand-patch.sed $name/install.sh"
+fi
 
 # Installers up to 0.0.1 did not wait for Debian's automatic updates, which start shortly after
 # the first boot, also while the installer runs, and hold the apt and dpkg locks. 0.0.2 and later
