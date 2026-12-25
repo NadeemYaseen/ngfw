@@ -56,6 +56,7 @@ of the administrator guide.
 | Port forwarding (destination NAT) | Publishes an internal server on the public address, for example WAN TCP 443 to the web server. | 0.0.1 | 7.4 | |
 | Hairpin NAT | Inside clients reach a published server by its public address, decided by the rules from their own zone. | 0.0.2 | 7.4 | IPv4 TCP and UDP |
 | Static 1:1 NAT | Gives an inside host a public address of its own, all ports, both ways, on an extra public address. | next | 7.4 | Not reachable from inside by the public address |
+| Carrier-grade NAT (CGNAT) | Puts many subscribers behind few public addresses: each subscriber gets one address and a fixed block of ports (deterministic, RFC 7422), with a session limit per subscriber and a lookup from public address and port to subscriber instead of a connection log. | next | 7.4 | IPv4; up to 16,384 subscribers; one outside interface |
 | Several source NAT rules | One translation per Internet link, each by that link's own addresses; port forwards and pools on extra public addresses; a NAT session limit. | next | 7.4 | One rule per egress interface |
 | ICMP errors through the firewall | Path-MTU discovery, traceroute and "port unreachable" answers work through the firewall, so TCP does not stall over links with a smaller MTU. | 0.0.2 | 7.3 | |
 

@@ -4,6 +4,15 @@
 
 ### What is new and fixed
 
+- **Carrier-grade NAT (FW-11, ADR-0140; guide 7.4).** A new NAT rule type, CGNAT, maps a
+  subscriber prefix onto a pool deterministically: each subscriber gets one public address and
+  a fixed block of ports. The dialog shows the block size.
+  - At most 1000 sessions per subscriber, or a lower limit of your own.
+  - No connection log is needed: Policy › NAT › CGNAT lookup answers which subscriber used a
+    public address and port. Every lookup and every mapping change is in the audit log.
+  - Up to 16,384 subscribers. The appliance's own services on the CGNAT interfaces keep
+    working.
+
 - **The session firewall v2 can enforce (FW-10, ADR-0139).** Engine "v2" on Policy ›
   Defaults lets v2 decide alone; it passes the whole firewall conformance suite. Switch after
   running shadow mode. On NAT outside interfaces v2 now judges after NAT, so NAT replies, port

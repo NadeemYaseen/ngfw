@@ -1550,6 +1550,64 @@ On a full link, voice should wait a few milliseconds; if best effort waits more 
 
 ![NAT rules](img/10-nat.png)
 
+#### Carrier-grade NAT (CGNAT)
+
+For an ISP or campus that puts many subscribers behind few public addresses, a **CGNAT** rule
+gives each subscriber one public address and a fixed block of ports on it (deterministic NAT,
+RFC 7422, ADR-0140).
+
+**What it needs:**
+- an address object of type *prefix* holding one IPv4 prefix for the subscribers, usually from
+  the shared address space 100.64.0.0/10 (RFC 6598);
+- one for the outside pool;
+- the subscriber zone as *From zone*;
+- the outside zone as *To zone*. The outside zone must have exactly one interface, and the
+  ISP must route the pool to the appliance on it.
+
+**Block size.** The block follows from the two prefixes:
+- 2^(pool bits − subscriber bits) subscribers share one pool address;
+- each subscriber gets 64,512 ports divided by that number, from port 1024.
+
+The dialog shows the result. *Ports per subscriber* is an optional check: the commit fails if
+the prefixes give a different block, and names the pool size that would give the one you
+entered.
+
+**Sessions per subscriber.** At most 1000 concurrent sessions, the data plane's own limit.
+- A lower value is enforced by the session firewall v2 per source address in the subscriber
+  zone (ADR-0134). v2 then runs, in shadow mode if you have not chosen it.
+- A subscriber at the limit gets "host unreachable" for new connections. When NAT logging is
+  on, the NAT log records a "quota exceeded" event.
+
+**No connection log is needed.** The mapping itself tells who used an address and port.
+- **Policy › NAT › CGNAT lookup** answers *address:port → subscriber* and *subscriber →
+  address and ports* (API `GET /api/v1/nat/cgnat`; `?blocks=true` exports the whole table).
+- Every lookup is audited.
+- Every change of a mapping writes an audit entry, `nat.cgnat_mapping_added` or
+  `nat.cgnat_mapping_removed`, with all its parameters (10.4). It is forwarded to syslog when
+  forwarding is on.
+- Keep the audit log and the configuration history for as long as you must answer such
+  requests. A lookup for a past time is only right if the mapping was the same then.
+
+**Constraints:**
+- A CGNAT interface cannot also carry source NAT, port forwards or 1:1 NAT. Subscribers cannot
+  reach port forwards by their public address (hairpinning).
+- Traffic from other sources, traffic to the appliance itself, and traffic leaving by other
+  interfaces passes untranslated. Another source NAT rule on those other interfaces still
+  applies.
+- IPv4 only.
+
+**Sizing:**
+
+| Subscribers | Example prefixes | Pool addresses | Ports each | Data-plane memory |
+| --- | --- | --- | --- | --- |
+| 1,024 | 100.64.0.0/22 onto a /26 | 64 | 4,032 | about 24 MB |
+| 4,096 | 100.64.0.0/20 onto a /25 | 128 | 2,016 | about 94 MB |
+| 10,000 | 100.64.0.0/18 onto a /22 | 1,024 | 4,032 | about 375 MB |
+| 16,384 (most) | 100.64.0.0/18 onto a /24 | 256 | 1,008 | about 375 MB |
+
+Above 4,096 subscribers, the commit warns about memory. The data plane's 2 GB heap also holds
+the NAT, firewall and DPI tables.
+
 ### 7.5 Network access control and the captive portal
 
 With network access control, a device in a chosen zone (guest Wi-Fi, a staff LAN) gets no
