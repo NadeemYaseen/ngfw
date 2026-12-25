@@ -46,7 +46,12 @@ const webWhere = clientFlowWhere + ` AND sni != ''
   AND ({text:String} = '' OR positionCaseInsensitive(sni, {text:String}) > 0)
   AND ({category:String} = '' OR has(web_categories, {category:String}))`
 
-const qWebSites = `SELECT if(cutToFirstSignificantSubdomain(sni) = '', sni, cutToFirstSignificantSubdomain(sni)) AS site,
+// siteExpr names a flow's site: the registrable domain of its name, or the name itself when it
+// has none (a single label) or is an address. cutToFirstSignificantSubdomain makes "0.10" of
+// 10.2.0.10 (an HTTP Host header that is an address; lab 2026-12-25).
+const siteExpr = `if(isIPv4String(sni) OR isIPv6String(trim(BOTH '[]' FROM sni)) OR cutToFirstSignificantSubdomain(sni) = '', sni, cutToFirstSignificantSubdomain(sni))`
+
+const qWebSites = `SELECT ` + siteExpr + ` AS site,
   groupUniqArray(5)(sni) AS hosts, arraySort(groupUniqArrayArray(web_categories)) AS categories,
   toUnixTimestamp64Milli(min(ts)) AS first, toUnixTimestamp64Milli(max(ts)) AS last,
   toFloat64(sum(bytes)) AS bytes, toFloat64(countIf(direction = 'fwd')) AS flows,
