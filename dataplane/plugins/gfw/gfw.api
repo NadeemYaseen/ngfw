@@ -5,9 +5,10 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.1.0";
+option version = "0.2.0";
 
 import "vnet/interface_types.api";
+import "vnet/ip/ip_types.api";
 
 /** \brief Turn deny logging on or off and set its limits. A limit of 0 keeps the default
     (1000 records/s for the appliance, burst of 2 s, 10 s deduplication, 100000 inspections/s
@@ -90,4 +91,123 @@ define gfw_deny_log_interface_details
   u32 acl_index;
   u32 n_entries;
   u32 entries[n_entries];
+};
+
+/* --- gfw v2: zone-pair sessions on SFDP (FW-08, ADR-0130) --- */
+
+/** \brief The engine's mode and session timeouts.
+    @param mode - 0 off, 1 shadow (judge and count; stage 1 enforces), 2 enforce
+    @param established - UDP and ICMP idle timeout in seconds (SFDP established), 0: default
+    @param tcp_established - TCP established idle timeout, 0: default
+    @param security - TCP closing timeout (SFDP security), 0: default */
+autoreply define gfw_v2_set
+{
+  u32 client_index;
+  u32 context;
+  u8 mode;
+  u32 established;
+  u32 tcp_established;
+  u32 security;
+};
+
+define gfw_v2_get
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** \brief Mode, timeouts and counters summed over the workers. */
+define gfw_v2_get_reply
+{
+  u32 context;
+  i32 retval;
+  u8 mode;
+  u32 established;
+  u32 tcp_established;
+  u32 security;
+  u64 judged;
+  u64 allow_rule;
+  u64 allow_default;
+  u64 deny_rule;
+  u64 deny_default;
+  u64 to_self;
+  u64 no_dst_zone;
+  u64 rejudged;
+};
+
+/** \brief Bind an interface to a zone (0 .. 62); 255 unbinds it. */
+autoreply define gfw_v2_interface_set
+{
+  u32 client_index;
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  u8 zone;
+};
+
+define gfw_v2_interface_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gfw_v2_interface_details
+{
+  u32 context;
+  vl_api_interface_index_t sw_if_index;
+  u8 zone;
+};
+
+/** \brief A zone pair's policy: the ACL whose first match decides (~0: none) and the action
+    when nothing matches. Zones are 0 .. 62. is_add 0 removes it. */
+autoreply define gfw_v2_pair_set
+{
+  u32 client_index;
+  u32 context;
+  u8 src_zone;
+  u8 dst_zone;
+  u32 acl_index;
+  bool default_allow;
+  bool is_add;
+};
+
+define gfw_v2_pair_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+define gfw_v2_pair_details
+{
+  u32 context;
+  u8 src_zone;
+  u8 dst_zone;
+  u32 acl_index;
+  bool default_allow;
+};
+
+/** \brief The latest sessions denied (or, in shadow mode, that would have been), per worker. */
+define gfw_v2_denied_dump
+{
+  u32 client_index;
+  u32 context;
+};
+
+/** @param verdict - 3 deny by rule, 4 deny by the zone default
+    @param acl_index, rule_index - the matching ACL entry, ~0 for the zone default
+    @param at - unix time */
+define gfw_v2_denied_details
+{
+  u32 context;
+  u32 thread_index;
+  vl_api_address_t src;
+  vl_api_address_t dst;
+  u16 sport;
+  u16 dport;
+  u8 proto;
+  u8 src_zone;
+  u8 dst_zone;
+  u8 verdict;
+  u32 acl_index;
+  u32 rule_index;
+  f64 at;
 };

@@ -1,0 +1,256 @@
+package vpprender
+
+import (
+	"fmt"
+	"maps"
+	"net/netip"
+	"slices"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/policy"
+)
+
+// gfw v2: zone-pair sessions on VPP's SFDP (FW-08, ADR-0130). In v2-shadow, stage 1 (the
+// interface ACLs) keeps enforcing; gfw judges every connection once, by its zone pair, and
+// records what it would have denied.
+
+// GfwV2 modes, as gfw.api has them.
+const (
+	GfwV2Off     uint8 = 0
+	GfwV2Shadow  uint8 = 1
+	GfwV2Enforce uint8 = 2
+)
+
+// GfwV2MaxZones is the number of zones gfw v2 holds (indexes 0 .. 62).
+const GfwV2MaxZones = 63
+
+// GfwV2ZoneNone unbinds an interface (gfw.api).
+const GfwV2ZoneNone uint8 = 255
+
+// GfwV2 is gfw v2's configuration.
+type GfwV2 struct {
+	Mode uint8
+	// Timeouts are SFDP's established (UDP, ICMP), tcp-established and security (TCP closing)
+	// timeouts in seconds.
+	Timeouts [3]uint32
+	// Zones maps zoned interfaces to their zone index.
+	Zones map[string]uint8
+	// Pairs are the zone pairs' policies.
+	Pairs map[GfwV2PairKey]GfwV2Pair
+	// ZoneNames names the zone indexes (compile only; not read back).
+	ZoneNames []string
+}
+
+// GfwV2PairKey is a source and destination zone.
+type GfwV2PairKey struct{ Src, Dst uint8 }
+
+// GfwV2Pair is a zone pair's ACL (tag; "" for none) and its action when nothing matches.
+type GfwV2Pair struct {
+	ACL          string
+	DefaultAllow bool
+}
+
+func newGfwV2() GfwV2 {
+	return GfwV2{Zones: map[string]uint8{}, Pairs: map[GfwV2PairKey]GfwV2Pair{}}
+}
+
+func (g GfwV2) clone() GfwV2 {
+	return GfwV2{Mode: g.Mode, Timeouts: g.Timeouts, Zones: maps.Clone(g.Zones), Pairs: maps.Clone(g.Pairs), ZoneNames: slices.Clone(g.ZoneNames)}
+}
+
+// v2Tag is a zone pair's ACL tag.
+func v2Tag(src, dst string) string { return TagPrefix + "v2:" + src + ">" + dst }
+
+func sortedPairKeys(m map[GfwV2PairKey]GfwV2Pair) []GfwV2PairKey {
+	keys := slices.Collect(maps.Keys(m))
+	slices.SortFunc(keys, func(a, b GfwV2PairKey) int {
+		if a.Src != b.Src {
+			return int(a.Src) - int(b.Src)
+		}
+		return int(a.Dst) - int(b.Dst)
+	})
+	return keys
+}
+
+// v2Timeouts maps ADR-0065's timeouts onto SFDP's: UDP and ICMP share "established" (the longer
+// of the two), TCP closing is "security".
+func v2Timeouts(p *policy.Policy) [3]uint32 {
+	t := policy.SessionTimeouts{}
+	if p.Defaults.SessionTimeouts != nil {
+		t = *p.Defaults.SessionTimeouts
+	}
+	or := func(v, d uint32) uint32 {
+		if v == 0 {
+			return d
+		}
+		return v
+	}
+	return [3]uint32{max(or(t.UDP, policy.DefaultUDP), or(t.ICMP, policy.DefaultICMP)),
+		or(t.TCPEstablished, policy.DefaultTCPEstablished), or(t.TCPClosing, policy.DefaultTCPClosing)}
+}
+
+// compileGfwV2 compiles the zone pairs (ADR-0130 §2). It runs after the interface ACLs, with
+// the same compiler: each pair's ACL holds what the source zone's input ACL holds for traffic
+// to the destination zone (protection, preamble, the rules from the one zone to the other, in
+// policy order), so verdicts compare one to one in shadow mode.
+func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
+	st := c.st
+	st.GfwV2 = newGfwV2()
+	if cfg.Security.FirewallEngine != appconfig.FirewallEngineV2Shadow {
+		return
+	}
+	// Zones with an interface, by their place in the policy.
+	idx := map[string]uint8{}
+	var names []string
+	for _, z := range c.pol.Zones {
+		used := false
+		for _, n := range st.ordered() {
+			if c.zoneOf[n] == z.Name {
+				used = true
+				break
+			}
+		}
+		if !used {
+			continue
+		}
+		if len(names) == GfwV2MaxZones {
+			c.probs = append(c.probs, problem("/security/firewall_engine", "dataplane.v2_zones", "gfw v2 holds at most %d zones", GfwV2MaxZones))
+			return
+		}
+		idx[z.Name] = uint8(len(names))
+		names = append(names, z.Name)
+	}
+	// Each zone's table: SFDP keys sessions by routing context, one per zone (ADR-0130 §1).
+	table := map[string]uint32{}
+	for _, n := range st.ordered() {
+		z := c.zoneOf[n]
+		if z == "" {
+			continue
+		}
+		t := st.Interfaces[n].Table
+		if prev, ok := table[z]; ok && prev != t {
+			c.probs = append(c.probs, problem("/security/firewall_engine", "dataplane.v2_zone_tables",
+				"zone %s has interfaces in routing tables %d and %d; gfw v2 needs each zone in one table", z, prev, t))
+			return
+		}
+		table[z] = t
+		st.GfwV2.Zones[n] = idx[z]
+	}
+	st.GfwV2.Mode = GfwV2Shadow
+	st.GfwV2.Timeouts = v2Timeouts(c.pol)
+	st.GfwV2.ZoneNames = names
+	for _, src := range names {
+		for _, dst := range names {
+			rules, origin, def := c.pairACL(src, dst, table[src])
+			p := GfwV2Pair{DefaultAllow: def}
+			if len(rules) > 0 {
+				p.ACL = v2Tag(src, dst)
+				st.ACLs[p.ACL], st.ACLOrigins[p.ACL] = rules, origin
+			}
+			st.GfwV2.Pairs[GfwV2PairKey{idx[src], idx[dst]}] = p
+		}
+	}
+}
+
+// pairACL is one zone pair's ACL and default action. Allows are plain permits: gfw judges a
+// connection on its first packet, and SFDP's TCP check refuses connections that do not start
+// with a SYN.
+func (c *fwCompiler) pairACL(src, dst string, table uint32) (rules []ACLRule, origin []string, defaultAllow bool) {
+	any := []netip.Prefix{all4, all6}
+	var pieces []aclPiece
+	if p := c.zones[src].Protection; p != nil {
+		if s := protectedSources(p.BlockBogons, p.BlockPrivate); len(s) > 0 {
+			pieces = append(pieces, aclPiece{origin: OriginProtection, rules: emit(nil, ACLDeny, s, any, anyService)})
+		}
+	}
+	pieces = append(pieces, aclPiece{origin: OriginPreamble, rules: permits(c.preamble(table, true))})
+	for k := range c.pol.Rules {
+		r := &c.pol.Rules[k]
+		if !r.Enabled || !inZones(r.From, src) || !inZones(r.To, dst) {
+			continue
+		}
+		var app *policy.Rule
+		if len(r.Apps) > 0 {
+			app = r
+		}
+		act := ACLDeny
+		if r.Action == policy.ActionAllow {
+			act = ACLPermit
+		}
+		s, d := c.addresses(r.Src), c.addresses(r.Dst)
+		if len(r.Users) > 0 {
+			s = intersect(s, c.userPrefixes(r.Users))
+		}
+		if c.nac[src] {
+			s = intersect(s, c.allowed)
+		}
+		if len(s) == 0 {
+			continue
+		}
+		pieces = append(pieces, aclPiece{origin: r.ID, rules: emit(nil, act, s, d, c.services(r.Services)), app: app})
+	}
+	intra := c.zones[src].IntraZoneAction == "" || c.zones[src].IntraZoneAction == policy.ActionAllow
+	inter := c.pol.Defaults.InterZoneAction == policy.ActionAllow
+	if src == dst {
+		defaultAllow = intra
+	} else {
+		defaultAllow = inter
+	}
+	if c.nac[src] {
+		// Unauthorized devices of a controlled zone reach their own zone only (ADR-0112 §3).
+		if src != dst {
+			def := ACLDeny
+			if inter {
+				def = ACLPermit
+			}
+			if len(c.allowed) > 0 {
+				pieces = append(pieces, aclPiece{origin: OriginDefault, rules: emit(nil, def, c.allowed, any, anyService)})
+			}
+			pieces = append(pieces, aclPiece{origin: OriginAccess, rules: emit(nil, ACLDeny, any, any, anyService)})
+		}
+	}
+	rules, origin = flatten(pieces)
+	return rules, origin, defaultAllow
+}
+
+// permits turns reflect entries into permits (see pairACL).
+func permits(rules []ACLRule) []ACLRule {
+	out := slices.Clone(rules)
+	for k := range out {
+		if out[k].Action == ACLReflect {
+			out[k].Action = ACLPermit
+		}
+	}
+	return out
+}
+
+// GfwV2Origin is the policy origin of a gfw v2 verdict: the rule id of the matching entry, or
+// for the zone default, default or intra:<zone>. "" when unknown.
+func (r *Renderer) GfwV2Origin(srcZone, dstZone string, aclIndex, entry uint32, index func(tag string) (uint32, bool)) string {
+	if aclIndex == ^uint32(0) {
+		if srcZone == dstZone && srcZone != "" {
+			return OriginIntra + srcZone
+		}
+		return OriginDefault
+	}
+	return r.DeniedRule(aclIndex, entry, index)
+}
+
+// lowerGfwV2 drops gfw v2 when VPP has none: v1 enforces as before, nothing is compared.
+func lowerGfwV2(want *State, noV2 bool) bool {
+	if !noV2 || want.GfwV2.Mode == GfwV2Off {
+		return false
+	}
+	for _, p := range want.GfwV2.Pairs {
+		if p.ACL != "" {
+			delete(want.ACLs, p.ACL)
+			delete(want.ACLOrigins, p.ACL)
+		}
+	}
+	want.GfwV2 = newGfwV2()
+	return true
+}
+
+func (g GfwV2) String() string {
+	return fmt.Sprintf("mode %d, %d interfaces, %d pairs", g.Mode, len(g.Zones), len(g.Pairs))
+}

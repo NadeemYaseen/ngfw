@@ -14158,6 +14158,15 @@
       },
       "Security": {
         "properties": {
+          "firewall_engine": {
+            "type": "string",
+            "enum": [
+              "v1",
+              "v2-shadow"
+            ],
+            "description": "Session firewall engine: v1 (ACL plugin) or v2-shadow (v1 enforces; gfw v2 judges every connection by zone pair and records what it would deny)",
+            "default": "v1"
+          },
           "ips_profiles": {
             "items": {
               "$ref": "#/components/schemas/IPSProfile"

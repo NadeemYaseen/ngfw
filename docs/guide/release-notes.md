@@ -4,6 +4,14 @@
 
 ### What is new and fixed
 
+- **Session firewall v2, shadow mode (FW-08, ADR-0130).** A new setting, Security ›
+  `firewall_engine: v2-shadow`, runs Gencore's session firewall (gfw v2, on VPP's session
+  data path) beside the current one. It judges every connection once, by its source and
+  destination zone and the zone pair's rules, and records the connections it would deny. The
+  current firewall still decides everything, so traffic is unchanged. The default stays `v1`.
+  Enforcing with v2 comes with a later release, after shadow mode has run without
+  unexplained differences.
+
 - **Gencore's own traffic parsers** for site names and client fingerprints: the appliance now
   reads TLS and QUIC client hellos, DNS queries and DHCP host names with its own code instead of
   the DPI library's. Names and JA4 fingerprints are the same as before on the DPI library's

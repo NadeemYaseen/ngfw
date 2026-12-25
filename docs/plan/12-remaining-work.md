@@ -8,12 +8,13 @@ doing until their lab runs; SEC-07 and DPI-06 started). After the merge: CEN-07 
 done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; the two-appliance
 lab test is left). IDS-10 doing (ADR-0126; built, appliance run left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
 2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Then DPI-08 done
-(ADR-0128) and DPI-11 added. Regenerate it
+(ADR-0128) and DPI-11 added. 2026-12-25: QA-05 done (chaos suite, 9 defects fixed); FW-08
+doing (ADR-0130, gfw v2 in shadow mode). Regenerate it
 rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **164 tasks: 72 done, 62 doing, 29 todo, 1 blocked** (LAB-01). Each task
+The task table has **164 tasks: 73 done, 63 doing, 27 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -24,34 +25,33 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 34 | 17 | 6 | 0 | 23 |
 | M2 / 0.5 | 48 | 17 | 29 | 2 | 0 | 31 |
-| **M3 / 0.9 beta (current)** | 25 | 11 | 11 | 3 | 0 | **14** |
-| M4 / 1.0 GA | 15 | 0 | 2 | 13 | 0 | 15 |
+| **M3 / 0.9 beta (current)** | 25 | 12 | 11 | 2 | 0 | **13** |
+| M4 / 1.0 GA | 15 | 0 | 3 | 12 | 0 | 15 |
 | Phase 5+ | 2 | 0 | 0 | 2 | 0 | 2 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **164** | **72** | **62** | **29** | **1** | **92** |
+| **Total** | **164** | **73** | **63** | **27** | **1** | **91** |
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
-is chaos testing (QA-05; HA itself, DP-09 and AGT-10, is built and needs its lab test), and security and docs
-(DOC-03, OS-09). M4 has not started. Its core is the session engine (FW-08..10, AGT-11), an estimated
-22 sessions.
+is docs and cloud images (DOC-03, OS-09); chaos testing (QA-05) is done, and HA (DP-09, AGT-10)
+is built but needs a lab host that holds two appliances. M4 has started: the session engine
+(FW-08..10, AGT-11) runs in shadow mode (FW-08), an estimated 18 sessions left.
 
 ## 2. Tasks not done, by milestone
 
 "Left" is taken from the task's own notes ("Open:", "Next:", "Left:"). "All" means the task
 has not started.
 
-### M3 / 0.9 beta (14 left)
+### M3 / 0.9 beta (13 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DP-20 | OpenVPN server as a separate process | doing | M | OpenVPN Connect on Windows and Android against an appliance (lab or site) |
 | FW-14 | ARP spoofing and loop alerts | doing | M | Lab run with arpspoof and real switches |
 | FW-15 | Network access control and captive portal | doing | L | A phone through the portal on an appliance; the sandboxed unit there |
-| AGT-10 | HA pair: discovery, config sync, VRRP, failover | doing | L | Failover test on two lab appliances (QA-05) |
+| AGT-10 | HA pair: discovery, config sync, VRRP, failover | doing | L | Failover test on two lab appliances: needs a lab host with about 12 cores and 16 GB (QA-05 report) |
 | DP-09 | VRRP with interface tracking | doing | S | Link-state tracking on DPDK NICs and VMware (lab) |
-| QA-05 | Chaos tests (process kills, NIC flaps, disk, clock) | todo | M | All; needs AGT-10 |
 | SEC-07 | Vulnerability disclosure policy, CVE monitoring SLA | doing | S | Owner's reporting address and PGP key; triage of the first findings (ClickHouse CVE-2026-111497) |
 | OS-09 | Cloud images (AWS, Azure, GCP) with cloud-init | todo | M | All; OPEN-Q11 (at GA or later) |
 | DOC-03 | Datasheet, whitepaper, positioning | todo | M | All; datasheet numbers need PERF-02 (hardware) |
@@ -66,7 +66,7 @@ has not started.
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DPI-11 | Move gdpi to nDPI 6.x's LGPL core | todo | M | All (new 2026-12-24, after DPI-08; phase 4) |
-| FW-08 | gfw v2 session plugin on SFDP | todo | XL | All |
+| FW-08 | gfw v2 session plugin on SFDP | doing | XL | SFDP table sizing, CI build and lab run in shadow mode, IPv6 live, live session list |
 | FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | todo | L | All |
 | FW-10 | Cut-over to gfw v2 | todo | M | All |
 | FW-05 | Session visibility | doing | M | Non-NAT live connections and per-connection deny logs (FW-08); hit history in ClickHouse |
@@ -240,18 +240,18 @@ This is a rough estimate, not a commitment.
 | Phase 0 | 4 | 0 | 4 |
 | M1 | 12 | 10 | ~22 |
 | M2 | 4 | 20.75 | ~25 |
-| M3 | 6 | 6.25 | ~12 |
-| M4 | 47 | 1 | ~48 |
+| M3 | 4 | 6.25 | ~10 |
+| M4 | 39 | 3 | ~42 |
 | Phase 5+, recurring | 9 | 0 | 9 |
-| **Total** | **82** | **38.75** | **~121** |
+| **Total** | **72** | **40.75** | **~113** |
 
 - About 29 of these sessions are hardware-bound and cannot start without LAB-01:
   - LAB-01..03, DP-03, OS-07, INF-06;
   - PERF-02..04, PERF-06;
   - CAP-05, IDS-09.
-- **M3 software-complete** needs about 51 sessions: the M3 work plus the software remainders
+- **M3 software-complete** needs about 49 sessions: the M3 work plus the software remainders
   of Step 0, M1 and M2, without the hardware tasks.
-- The M4 session engine (FW-08..11, AGT-11) is about 22 sessions.
+- The M4 session engine (FW-08..11, AGT-11) is about 16 sessions (FW-08 built in shadow mode: 2 left of its 8).
 - If every doing task counted at its full size, the total would be about 260 sessions.
 
 ## 5. Inconsistencies noticed

@@ -1,0 +1,879 @@
+/*
+ * gfw v2: zone-pair sessions on VPP's SFDP (FW-08, ADR-0130). See v2.h.
+ *
+ * Copyright (c) 2026 Gencore. All rights reserved.
+ */
+#include <vlib/vlib.h>
+#include <vnet/vnet.h>
+#include <vnet/feature/feature.h>
+#include <vnet/fib/ip4_fib.h>
+#include <vnet/fib/ip6_fib.h>
+#include <vnet/dpo/load_balance.h>
+#include <vnet/adj/adj.h>
+#include <vnet/dpo/receive_dpo.h>
+#include <vnet/sfdp/sfdp.h>
+#include <vnet/sfdp/service.h>
+#include <vnet/sfdp/sfdp_funcs.h>
+#include <vnet/sfdp/timer/timer.h>
+#include <vppinfra/unix.h>
+
+#include <gfw/gfw.h>
+#include <gfw/v2.h>
+
+gfw_v2_main_t gfw_v2_main;
+
+SFDP_SERVICE_DECLARE (drop)
+SFDP_SERVICE_DECLARE (gfw_policy)
+SFDP_SERVICE_DECLARE (gfw_continue_ip4)
+SFDP_SERVICE_DECLARE (gfw_continue_ip6)
+
+u8 *
+format_gfw_v2_verdict (u8 *s, va_list *args)
+{
+  u32 v = va_arg (*args, u32);
+  static const char *names[] = {
+#define _(sym, str) str,
+    foreach_gfw_v2_verdict
+#undef _
+  };
+  return format (s, "%s", v < GFW_V2_N_VERDICT ? names[v] : "?");
+}
+
+u8 *
+format_gfw_v2_zone (u8 *s, va_list *args)
+{
+  u32 z = va_arg (*args, u32);
+  if (z == GFW_V2_ZONE_NONE)
+    return format (s, "-");
+  return format (s, "%u", z);
+}
+
+static_always_inline u8
+gfw_v2_zone_of (gfw_v2_main_t *vm2, u32 sw_if_index)
+{
+  return sw_if_index < vec_len (vm2->zone_by_sw_if) ? vm2->zone_by_sw_if[sw_if_index] : GFW_V2_ZONE_NONE;
+}
+
+/* The destination zone of a session's first packet: the zone of the interface the FIB sends it
+ * out of (for the appliance's own addresses, the zone of the interface owning the address). The first bucket of a load balance is
+ * taken (ECMP paths of one destination are in one zone in practice); recursive routes are
+ * followed a few levels. */
+static_always_inline u8
+gfw_v2_dst_zone (gfw_v2_main_t *vm2, vlib_buffer_t *b, u8 is_ip6, u8 *to_self)
+{
+  u32 rx = vnet_buffer (b)->sw_if_index[VLIB_RX];
+  u32 fib_index = vnet_buffer (b)->sw_if_index[VLIB_TX];
+  if (fib_index == ~0)
+    fib_index = is_ip6 ? ip6_fib_table_get_index_for_sw_if_index (rx) : ip4_fib_table_get_index_for_sw_if_index (rx);
+  index_t lbi;
+  if (is_ip6)
+    lbi = ip6_fib_table_fwding_lookup (fib_index, &((ip6_header_t *) vlib_buffer_get_current (b))->dst_address);
+  else
+    lbi = ip4_fib_forwarding_lookup (fib_index, &((ip4_header_t *) vlib_buffer_get_current (b))->dst_address);
+  for (int depth = 0; depth < 4; depth++)
+    {
+      const load_balance_t *lb = load_balance_get (lbi);
+      const dpo_id_t *dpo = load_balance_get_bucket_i (lb, 0);
+      switch (dpo->dpoi_type)
+	{
+	case DPO_RECEIVE:
+	  {
+	    /* The appliance: the zone of the interface owning the address, as stage 1 places
+	     * its addresses in their interfaces' zones (ADR-0027 §2); else the arrival zone. */
+	    u32 sw = receive_dpo_get (dpo->dpoi_index)->rd_sw_if_index;
+	    u8 z = sw != ~0 ? gfw_v2_zone_of (vm2, sw) : GFW_V2_ZONE_NONE;
+	    *to_self = 1;
+	    return z != GFW_V2_ZONE_NONE ? z : gfw_v2_zone_of (vm2, rx);
+	  }
+	case DPO_ADJACENCY:
+	case DPO_ADJACENCY_INCOMPLETE:
+	case DPO_ADJACENCY_MIDCHAIN:
+	case DPO_ADJACENCY_GLEAN:
+	  return gfw_v2_zone_of (vm2, adj_get (dpo->dpoi_index)->rewrite_header.sw_if_index);
+	case DPO_LOAD_BALANCE:
+	  lbi = dpo->dpoi_index;
+	  continue;
+	default:
+	  return GFW_V2_ZONE_NONE;
+	}
+    }
+  return GFW_V2_ZONE_NONE;
+}
+
+static_always_inline void
+gfw_v2_swap (fa_5tuple_t *t, u8 is_ip6)
+{
+  if (is_ip6)
+    {
+      ip6_address_t a = t->ip6_addr[0];
+      t->ip6_addr[0] = t->ip6_addr[1];
+      t->ip6_addr[1] = a;
+    }
+  else
+    {
+      ip4_address_t a = t->ip4_addr[0];
+      t->ip4_addr[0] = t->ip4_addr[1];
+      t->ip4_addr[1] = a;
+    }
+  u16 p = t->l4.port[0];
+  t->l4.port[0] = t->l4.port[1];
+  t->l4.port[1] = p;
+}
+
+static void
+gfw_v2_note_denied (gfw_v2_per_thread_t *pt, const fa_5tuple_t *t, u8 is_ip6, const gfw_v2_session_t *r)
+{
+  gfw_v2_denied_t *d = &pt->denied[pt->denied_next];
+  pt->denied_next = (pt->denied_next + 1) % GFW_V2_DENIED_RING;
+  pt->denied_n++;
+  clib_memset (d, 0, sizeof (*d));
+  if (is_ip6)
+    {
+      d->src.ip6 = t->ip6_addr[0];
+      d->dst.ip6 = t->ip6_addr[1];
+    }
+  else
+    {
+      d->src.ip4 = t->ip4_addr[0];
+      d->dst.ip4 = t->ip4_addr[1];
+    }
+  d->sport = t->l4.port[0];
+  d->dport = t->l4.port[1];
+  d->proto = t->l4.proto;
+  d->is_ip6 = is_ip6;
+  d->src_zone = r->src_zone;
+  d->dst_zone = r->dst_zone;
+  d->verdict = r->verdict;
+  d->acl_index = r->acl_index;
+  d->rule_index = r->rule_index;
+  d->at = unix_time_now ();
+}
+
+typedef struct
+{
+  u32 flow_id;
+  u8 src_zone, dst_zone, verdict, enforce;
+  u32 acl_index, rule_index;
+} gfw_v2_policy_trace_t;
+
+static u8 *
+format_gfw_v2_policy_trace (u8 *s, va_list *args)
+{
+  CLIB_UNUSED (vlib_main_t * vm) = va_arg (*args, vlib_main_t *);
+  CLIB_UNUSED (vlib_node_t * node) = va_arg (*args, vlib_node_t *);
+  gfw_v2_policy_trace_t *t = va_arg (*args, gfw_v2_policy_trace_t *);
+  return format (s, "gfw-policy: session %u %s, zones %U -> %U, %U (acl %d entry %d)%s", t->flow_id >> 1,
+		 (t->flow_id & 1) ? "reverse" : "forward", format_gfw_v2_zone, (u32) t->src_zone,
+		 format_gfw_v2_zone, (u32) t->dst_zone, format_gfw_v2_verdict, (u32) t->verdict,
+		 (i32) t->acl_index, (i32) t->rule_index, t->enforce ? "" : " [shadow]");
+}
+
+/* Judge one session (its first packet, or the first after a policy change). */
+static_always_inline void
+gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib_buffer_t *b, sfdp_session_t *s,
+	      u32 session_index, u8 dir, gfw_v2_session_t *r)
+{
+  sfdp_main_t *sfdp = &sfdp_main;
+  gfw_main_t *gm = &gfw_main;
+  u8 is_ip6 = s->type == SFDP_SESSION_TYPE_IP6, to_self = 0;
+  sfdp_tenant_t *tenant = sfdp_tenant_at_index (sfdp, s->tenant_idx);
+  u32 zid = (tenant->tenant_id - GFW_V2_TENANT_BASE) >> 1;
+  u8 src = zid < GFW_V2_ZONE_SELF ? (u8) zid : GFW_V2_ZONE_NONE, dst;
+  if (dir == SFDP_FLOW_FORWARD)
+    dst = gfw_v2_dst_zone (vm2, b, is_ip6, &to_self);
+  else /* a reply judged again after a policy change: it comes from the destination zone */
+    dst = gfw_v2_zone_of (vm2, vnet_buffer (b)->sw_if_index[VLIB_RX]);
+
+  clib_memset (r, 0, sizeof (*r));
+  r->session_id = s->session_id;
+  r->acl_index = r->rule_index = ~0;
+  r->src_zone = src;
+  r->dst_zone = dst;
+  r->is_ip6 = is_ip6;
+  r->judged_at = vlib_time_now (vm);
+  pt->c.judged++;
+  pt->c.to_self += to_self;
+
+  fa_5tuple_t t;
+  clib_memset (&t, 0, sizeof (t));
+  u8 have_tuple = 0;
+  if (src == GFW_V2_ZONE_NONE || dst == GFW_V2_ZONE_NONE)
+    {
+      pt->c.no_dst_zone += dst == GFW_V2_ZONE_NONE;
+      r->verdict = GFW_V2_VERDICT_DENY_DEFAULT;
+    }
+  else
+    {
+      gfw_v2_pair_t *p = &vm2->pairs[src][dst];
+      u8 action = 0, matched = 0;
+      if (p->lc_index != ~0)
+	{
+	  u32 acl_pos = ~0, acl = ~0, rule = ~0, trace = 0;
+	  gm->acl.fill_5tuple (p->lc_index, b, is_ip6, 1 /* is_input */, 0 /* is_l2_path */, (fa_5tuple_opaque_t *) &t);
+	  if (dir == SFDP_FLOW_REVERSE)
+	    gfw_v2_swap (&t, is_ip6);
+	  have_tuple = 1;
+	  matched = gm->acl.match_5tuple (p->lc_index, (fa_5tuple_opaque_t *) &t, is_ip6, &action, &acl_pos, &acl,
+					  &rule, &trace);
+	  if (matched)
+	    {
+	      r->acl_index = acl;
+	      r->rule_index = rule;
+	    }
+	}
+      if (matched)
+	r->verdict = action ? GFW_V2_VERDICT_ALLOW_RULE : GFW_V2_VERDICT_DENY_RULE;
+      else
+	{
+	  /* No rule: the pair's default; within one zone traffic is allowed unless set. */
+	  u8 allow = p->is_set ? p->default_allow : src == dst;
+	  r->verdict = allow ? GFW_V2_VERDICT_ALLOW_DEFAULT : GFW_V2_VERDICT_DENY_DEFAULT;
+	}
+    }
+
+  switch (r->verdict)
+    {
+    case GFW_V2_VERDICT_ALLOW_RULE:
+      pt->c.allow_rule++;
+      break;
+    case GFW_V2_VERDICT_ALLOW_DEFAULT:
+      pt->c.allow_default++;
+      break;
+    case GFW_V2_VERDICT_DENY_RULE:
+      pt->c.deny_rule++;
+      break;
+    default:
+      pt->c.deny_default++;
+      break;
+    }
+  if (r->verdict == GFW_V2_VERDICT_DENY_RULE || r->verdict == GFW_V2_VERDICT_DENY_DEFAULT)
+    {
+      if (!have_tuple)
+	{
+	  gm->acl.fill_5tuple (0, b, is_ip6, 1, 0, (fa_5tuple_opaque_t *) &t);
+	  if (dir == SFDP_FLOW_REVERSE)
+	    gfw_v2_swap (&t, is_ip6);
+	}
+      gfw_v2_note_denied (pt, &t, is_ip6, r);
+    }
+}
+
+static_always_inline uword
+gfw_v2_policy_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  gfw_v2_per_thread_t *pt = vec_elt_at_index (vm2->per_thread, vm->thread_index);
+  vlib_buffer_t *bufs[VLIB_FRAME_SIZE], **b = bufs;
+  u16 nexts[VLIB_FRAME_SIZE], *next = nexts;
+  u32 *from = vlib_frame_vector_args (frame), n_left = frame->n_vectors;
+  u8 enforce = vm2->mode == GFW_V2_MODE_ENFORCE;
+  sfdp_timer_per_thread_data_t *tptd = sfdp_timer_get_per_thread_data (vm->thread_index);
+  vlib_get_buffers (vm, from, bufs, n_left);
+
+  while (n_left)
+    {
+      u32 si = sfdp_session_from_flow_index (b[0]->flow_id);
+      u8 dir = sfdp_direction_from_flow_index (b[0]->flow_id);
+      sfdp_session_t *s = sfdp_session_at_index (si);
+      gfw_v2_session_t scratch, *r = si < vec_len (vm2->sessions) ? &vm2->sessions[si] : &scratch;
+      gfw_v2_judge (vm, vm2, pt, b[0], s, si, dir, r);
+      u8 deny = r->verdict == GFW_V2_VERDICT_DENY_RULE || r->verdict == GFW_V2_VERDICT_DENY_DEFAULT;
+      if (deny && enforce)
+	{
+	  /* Dropped in both directions for the session's life (or until a policy change). */
+	  s->bitmaps[SFDP_FLOW_FORWARD] = s->bitmaps[SFDP_FLOW_REVERSE] = SFDP_SERVICE_MASK (drop);
+	  sfdp_buffer (b[0])->service_bitmap = SFDP_SERVICE_MASK (drop);
+	  /* No service refreshes its timer now: it ends after the embryonic timeout, which also
+	   * frees an established session whose allow was revoked. */
+	  sfdp_session_timer_update_maybe_past (&tptd->wheel, SFDP_SESSION_TIMER (s), tptd->current_time,
+						sfdp_tenant_at_index (&sfdp_main, s->tenant_idx)
+						  ->timeouts[SFDP_TIMEOUT_INDEX (EMBRYONIC)]);
+	}
+      else
+	{
+	  /* Judged: later packets of the session skip us. */
+	  s->bitmaps[SFDP_FLOW_FORWARD] &= ~SFDP_SERVICE_MASK (gfw_policy);
+	  s->bitmaps[SFDP_FLOW_REVERSE] &= ~SFDP_SERVICE_MASK (gfw_policy);
+	}
+      sfdp_next (b[0], next);
+      if (PREDICT_FALSE ((node->flags & VLIB_NODE_FLAG_TRACE) && (b[0]->flags & VLIB_BUFFER_IS_TRACED)))
+	{
+	  gfw_v2_policy_trace_t *t = vlib_add_trace (vm, node, b[0], sizeof (*t));
+	  t->flow_id = b[0]->flow_id;
+	  t->src_zone = r->src_zone;
+	  t->dst_zone = r->dst_zone;
+	  t->verdict = r->verdict;
+	  t->acl_index = r->acl_index;
+	  t->rule_index = r->rule_index;
+	  t->enforce = enforce;
+	}
+      b++, next++, n_left--;
+    }
+  vlib_buffer_enqueue_to_next (vm, node, from, nexts, frame->n_vectors);
+  return frame->n_vectors;
+}
+
+VLIB_NODE_FN (gfw_v2_policy_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gfw_v2_policy_inline (vm, node, frame);
+}
+
+VLIB_REGISTER_NODE (gfw_v2_policy_node) = {
+  .name = "gfw-policy",
+  .vector_size = sizeof (u32),
+  .format_trace = format_gfw_v2_policy_trace,
+  .type = VLIB_NODE_TYPE_INTERNAL,
+};
+
+/* The start: a zoned interface's packets enter SFDP as its zone's tenant (as sfdp_services'
+ * interface input does, whose symbols are not exported). */
+static_always_inline uword
+gfw_v2_input_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame, u8 is_ip6)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  sfdp_main_t *sfdp = &sfdp_main;
+  vlib_combined_counter_main_t *cm = &sfdp->tenant_data_ctr[SFDP_TENANT_DATA_COUNTER_INCOMING];
+  vlib_buffer_t *bufs[VLIB_FRAME_SIZE], **b = bufs;
+  u16 nexts[VLIB_FRAME_SIZE], *next = nexts;
+  u32 *from = vlib_frame_vector_args (frame), n_left = frame->n_vectors;
+  u32 *by_if = vm2->tenant_idx_by_sw_if[is_ip6];
+  vlib_get_buffers (vm, from, bufs, n_left);
+  while (n_left)
+    {
+      u32 rx = vnet_buffer (b[0])->sw_if_index[VLIB_RX];
+      u32 ti = rx < vec_len (by_if) ? by_if[rx] : ~0;
+      if (PREDICT_FALSE (ti == ~0))
+	vnet_feature_next_u16 (next, b[0]);
+      else
+	{
+	  b[0]->flow_id = sfdp_tenant_at_index (sfdp, ti)->context_id;
+	  sfdp_buffer (b[0])->tenant_index = ti;
+	  next[0] = 0; /* sfdp-lookup */
+	  vlib_increment_combined_counter (cm, vm->thread_index, ti, 1, vlib_buffer_length_in_chain (vm, b[0]));
+	}
+      b++, next++, n_left--;
+    }
+  vlib_buffer_enqueue_to_next (vm, node, from, nexts, frame->n_vectors);
+  return frame->n_vectors;
+}
+
+VLIB_NODE_FN (gfw_v2_input_ip4_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gfw_v2_input_inline (vm, node, frame, 0);
+}
+
+VLIB_NODE_FN (gfw_v2_input_ip6_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gfw_v2_input_inline (vm, node, frame, 1);
+}
+
+VLIB_REGISTER_NODE (gfw_v2_input_ip4_node) = {
+  .name = "gfw-input-ip4",
+  .vector_size = sizeof (u32),
+  .type = VLIB_NODE_TYPE_INTERNAL,
+  .n_next_nodes = 1,
+  .next_nodes = { [0] = "sfdp-lookup-ip4" },
+};
+
+VLIB_REGISTER_NODE (gfw_v2_input_ip6_node) = {
+  .name = "gfw-input-ip6",
+  .vector_size = sizeof (u32),
+  .type = VLIB_NODE_TYPE_INTERNAL,
+  .n_next_nodes = 1,
+  .next_nodes = { [0] = "sfdp-lookup-ip6" },
+};
+
+/* Before stage 1's ACL and NAT: gfw sees the packet as it arrived. */
+VNET_FEATURE_INIT (gfw_v2_input_ip4_feat, static) = {
+  .arc_name = "ip4-unicast",
+  .node_name = "gfw-input-ip4",
+  .runs_before = VNET_FEATURES ("acl-plugin-in-ip4-fa", "nat44-ed-out2in", "nat44-ed-in2out"),
+};
+
+VNET_FEATURE_INIT (gfw_v2_input_ip6_feat, static) = {
+  .arc_name = "ip6-unicast",
+  .node_name = "gfw-input-ip6",
+  .runs_before = VNET_FEATURES ("acl-plugin-in-ip6-fa"),
+};
+
+/* The end of the chain: back onto the feature arc after gfw-input, so stage 1 (in
+ * shadow mode), nat44-ed, gdpi and gsteer see the packet as before. Siblings of the input
+ * nodes, whose next-node tables hold the arc's features. */
+static_always_inline uword
+gfw_v2_continue_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  vlib_buffer_t *bufs[VLIB_FRAME_SIZE], **b = bufs;
+  u16 nexts[VLIB_FRAME_SIZE], *next = nexts;
+  u32 *from = vlib_frame_vector_args (frame), n_left = frame->n_vectors;
+  vlib_get_buffers (vm, from, bufs, n_left);
+  while (n_left)
+    {
+      vnet_feature_next_u16 (next, b[0]);
+      b++, next++, n_left--;
+    }
+  vlib_buffer_enqueue_to_next (vm, node, from, nexts, frame->n_vectors);
+  return frame->n_vectors;
+}
+
+VLIB_NODE_FN (gfw_v2_continue_ip4_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gfw_v2_continue_inline (vm, node, frame);
+}
+
+VLIB_NODE_FN (gfw_v2_continue_ip6_node)
+(vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *frame)
+{
+  return gfw_v2_continue_inline (vm, node, frame);
+}
+
+VLIB_REGISTER_NODE (gfw_v2_continue_ip4_node) = {
+  .name = "gfw-continue-ip4",
+  .vector_size = sizeof (u32),
+  .type = VLIB_NODE_TYPE_INTERNAL,
+  .sibling_of = "gfw-input-ip4",
+};
+
+VLIB_REGISTER_NODE (gfw_v2_continue_ip6_node) = {
+  .name = "gfw-continue-ip6",
+  .vector_size = sizeof (u32),
+  .type = VLIB_NODE_TYPE_INTERNAL,
+  .sibling_of = "gfw-input-ip6",
+};
+
+SFDP_SERVICE_DEFINE (gfw_policy) = {
+  .node_name = "gfw-policy",
+  .runs_before = SFDP_SERVICES ("gfw-continue-ip4", "gfw-continue-ip6", "ip4-lookup", "ip6-lookup",
+				"sfdp-nat-output", "sfdp-nat-early-rewrite"),
+  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check"),
+  .is_terminal = 0,
+};
+
+SFDP_SERVICE_DEFINE (gfw_continue_ip4) = {
+  .node_name = "gfw-continue-ip4",
+  .runs_before = SFDP_SERVICES (0),
+  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-policy"),
+  .is_terminal = 1,
+};
+
+SFDP_SERVICE_DEFINE (gfw_continue_ip6) = {
+  .node_name = "gfw-continue-ip6",
+  .runs_before = SFDP_SERVICES (0),
+  .runs_after = SFDP_SERVICES ("sfdp-drop", "sfdp-l4-lifecycle", "sfdp-tcp-check", "gfw-policy"),
+  .is_terminal = 1,
+};
+
+/* --- Configuration (main thread, under the barrier: API handlers and CLI) -------------------- */
+
+static void
+gfw_v2_alloc (gfw_v2_main_t *vm2)
+{
+  if (vm2->per_thread)
+    return;
+  vec_validate_aligned (vm2->per_thread, vlib_get_n_threads () - 1, CLIB_CACHE_LINE_BYTES);
+  vec_validate (vm2->sessions, sfdp_num_sessions () - 1);
+  for (int i = 0; i < GFW_V2_MAX_ZONES; i++)
+    for (int j = 0; j < GFW_V2_MAX_ZONES; j++)
+      vm2->pairs[i][j] = (gfw_v2_pair_t){ .acl_index = ~0, .lc_index = ~0 };
+}
+
+/* The SFDP services of the chain, found by name: they live in another plugin. */
+static clib_error_t *
+gfw_v2_sfdp_ready (gfw_v2_main_t *vm2)
+{
+  if (vm2->sfdp_ready)
+    return 0;
+  sfdp_service_main_t *sm = &sfdp_service_main;
+  static const char *chain[] = { "sfdp-l4-lifecycle", "sfdp-tcp-check" };
+  sfdp_bitmap_t base = 0;
+  for (int k = 0; k < ARRAY_LEN (chain); k++)
+    {
+      uword *p = hash_get_mem (sm->service_index_by_name, chain[k]);
+      if (!p)
+	return clib_error_return (0, "SFDP service %s missing: is sfdp_services_plugin.so loaded?", chain[k]);
+      base |= 1ULL << p[0];
+    }
+  base |= SFDP_SERVICE_MASK (gfw_policy);
+  vm2->chain[0] = base | SFDP_SERVICE_MASK (gfw_continue_ip4);
+  vm2->chain[1] = base | SFDP_SERVICE_MASK (gfw_continue_ip6);
+  vm2->sfdp_ready = 1;
+  return 0;
+}
+
+static_always_inline u32
+gfw_v2_tenant_id (u8 zone, u8 is_ip6)
+{
+  return GFW_V2_TENANT_BASE + 2 * (u32) zone + is_ip6;
+}
+
+static void
+gfw_v2_tenant_timeouts (gfw_v2_main_t *vm2, u8 zone, u8 is_ip6)
+{
+  sfdp_main_t *sfdp = &sfdp_main;
+  u32 tid = gfw_v2_tenant_id (zone, is_ip6);
+  u32 idx[] = { SFDP_TIMEOUT_INDEX (ESTABLISHED), SFDP_TIMEOUT_INDEX (TCP_ESTABLISHED), SFDP_TIMEOUT_INDEX (SECURITY) };
+  for (int k = 0; k < ARRAY_LEN (idx); k++)
+    {
+      u32 v = vm2->timeouts[k] ? vm2->timeouts[k] : sfdp->timeouts[idx[k]].val;
+      clib_error_t *e = sfdp_set_timeout (sfdp, tid, idx[k], v);
+      if (e)
+	clib_error_report (e);
+    }
+}
+
+/* Make sure zone's tenant for one IP version exists in routing context ctx. A tenant whose
+ * context must change is recreated once it has no interface and no session left; until then
+ * the binding fails and the agent retries. */
+static clib_error_t *
+gfw_v2_tenant_ensure (gfw_v2_main_t *vm2, u8 zone, u8 is_ip6, u32 ctx)
+{
+  sfdp_main_t *sfdp = &sfdp_main;
+  gfw_v2_tenant_t *t = &vm2->tenants[zone][is_ip6];
+  u32 tid = gfw_v2_tenant_id (zone, is_ip6);
+  clib_error_t *err;
+  if (t->created && t->context == ctx)
+    return 0;
+  if (t->created)
+    {
+      if (t->n_if)
+	return clib_error_return (0, "zone %u has interfaces in two routing tables (%u, %u)", zone, t->context, ctx);
+      sfdp_session_t *s;
+      u32 live = 0, tidx = ~0;
+      clib_bihash_kv_8_8_t kv = { .key = tid };
+      if (!clib_bihash_search_inline_8_8 (&sfdp->tenant_idx_by_id, &kv))
+	tidx = kv.value;
+      pool_foreach (s, sfdp->sessions)
+	{
+	  if (s->state != SFDP_SESSION_STATE_FREE && s->tenant_idx == tidx)
+	    {
+	      sfdp_kill_session (sfdp, s - sfdp->sessions, 0);
+	      live++;
+	    }
+	}
+      if (live)
+	return clib_error_return (0, "zone %u: %u sessions of the old routing table are closing, retry", zone, live);
+      if ((err = sfdp_tenant_add_del (sfdp, tid, 0, 1 /* is_del */)))
+	return err;
+      t->created = 0;
+    }
+  if ((err = sfdp_tenant_add_del (sfdp, tid, ctx, 0)))
+    return err;
+  t->created = 1;
+  t->context = ctx;
+  for (u8 dir = 0; dir < SFDP_FLOW_F_B_N; dir++)
+    if ((err = sfdp_set_services (sfdp, tid, vm2->chain[is_ip6], dir)))
+      return err;
+  gfw_v2_tenant_timeouts (vm2, zone, is_ip6);
+  return 0;
+}
+
+clib_error_t *
+gfw_v2_set (u8 mode, u32 established, u32 tcp_established, u32 security)
+{
+  if (mode > GFW_V2_MODE_ENFORCE)
+    return clib_error_return (0, "mode %u unknown", mode);
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  gfw_v2_alloc (vm2);
+  u8 was = vm2->mode;
+  vm2->mode = mode;
+  vm2->timeouts[0] = established;
+  vm2->timeouts[1] = tcp_established;
+  vm2->timeouts[2] = security;
+  for (int z = 0; z < GFW_V2_ZONE_SELF; z++)
+    for (u8 v = 0; v < 2; v++)
+      if (vm2->tenants[z][v].created)
+	gfw_v2_tenant_timeouts (vm2, z, v);
+  if (was != mode)
+    gfw_v2_rematch (); /* shadow verdicts become drops, or drops go */
+  return 0;
+}
+
+clib_error_t *
+gfw_v2_set_mode (u8 mode)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  return gfw_v2_set (mode, vm2->timeouts[0], vm2->timeouts[1], vm2->timeouts[2]);
+}
+
+/* Bind an interface to a zone: its packets (IPv4 and IPv6) enter SFDP as the zone's tenants.
+ * GFW_V2_ZONE_NONE unbinds it. */
+clib_error_t *
+gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  clib_error_t *err;
+  if (zone != GFW_V2_ZONE_NONE && zone >= GFW_V2_ZONE_SELF)
+    return clib_error_return (0, "zone %u out of range", zone);
+  if (!vnet_sw_interface_is_valid (vnet_get_main (), sw_if_index))
+    return clib_error_return (0, "interface %u does not exist", sw_if_index);
+  if ((err = gfw_v2_sfdp_ready (vm2)))
+    return err;
+  gfw_v2_alloc (vm2);
+  vec_validate_init_empty (vm2->zone_by_sw_if, sw_if_index, GFW_V2_ZONE_NONE);
+  u8 old = vm2->zone_by_sw_if[sw_if_index];
+  if (old == zone)
+    return 0;
+  if (zone != GFW_V2_ZONE_NONE)
+    {
+      u32 ctx[2] = { ip4_fib_table_get_index_for_sw_if_index (sw_if_index),
+		     ip6_fib_table_get_index_for_sw_if_index (sw_if_index) };
+      for (u8 v = 0; v < 2; v++)
+	if ((err = gfw_v2_tenant_ensure (vm2, zone, v, ctx[v])))
+	  return err;
+    }
+  for (u8 v = 0; v < 2; v++)
+    {
+      static const char *arc[] = { "ip4-unicast", "ip6-unicast" }, *feat[] = { "gfw-input-ip4", "gfw-input-ip6" };
+      vec_validate_init_empty (vm2->tenant_idx_by_sw_if[v], sw_if_index, ~0);
+      if (old != GFW_V2_ZONE_NONE)
+	vm2->tenants[old][v].n_if--;
+      if (zone != GFW_V2_ZONE_NONE)
+	{
+	  clib_bihash_kv_8_8_t kv = { .key = gfw_v2_tenant_id (zone, v) };
+	  if (clib_bihash_search_inline_8_8 (&sfdp_main.tenant_idx_by_id, &kv))
+	    return clib_error_return (0, "zone %u: SFDP tenant missing", zone);
+	  vm2->tenant_idx_by_sw_if[v][sw_if_index] = kv.value;
+	  vm2->tenants[zone][v].n_if++;
+	}
+      else
+	vm2->tenant_idx_by_sw_if[v][sw_if_index] = ~0;
+      if ((old == GFW_V2_ZONE_NONE) != (zone == GFW_V2_ZONE_NONE))
+	vnet_feature_enable_disable (arc[v], feat[v], sw_if_index, zone != GFW_V2_ZONE_NONE, 0, 0);
+    }
+  vm2->zone_by_sw_if[sw_if_index] = zone;
+  gfw_v2_rematch ();
+  return 0;
+}
+
+clib_error_t *
+gfw_v2_pair_set (u8 src, u8 dst, u32 acl_index, u8 default_allow, u8 is_add)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  gfw_main_t *gm = &gfw_main;
+  if (src >= GFW_V2_ZONE_SELF || dst >= GFW_V2_ZONE_SELF)
+    return clib_error_return (0, "zone pair %u -> %u out of range", src, dst);
+  clib_error_t *err = gfw_acl_ready (gm);
+  if (err)
+    return err;
+  gfw_v2_alloc (vm2);
+  if (vm2->acl_user_id == ~0)
+    vm2->acl_user_id = gm->acl.register_user_module ("gfw-v2", "src_zone", "dst_zone");
+  gfw_v2_pair_t *p = &vm2->pairs[src][dst];
+  if (is_add && acl_index != ~0 && !gm->acl.acl_exists (acl_index))
+    return clib_error_return (0, "ACL %u does not exist", acl_index);
+  if (p->lc_index != ~0 && (!is_add || acl_index == ~0))
+    {
+      gm->acl.put_lookup_context_index (p->lc_index);
+      p->lc_index = ~0;
+    }
+  if (is_add && acl_index != ~0)
+    {
+      if (p->lc_index == ~0)
+	{
+	  int lc = gm->acl.get_lookup_context_index (vm2->acl_user_id, src, dst);
+	  if (lc < 0)
+	    return clib_error_return (0, "no ACL lookup context: %d", lc);
+	  p->lc_index = lc;
+	}
+      u32 *acls = 0;
+      vec_add1 (acls, acl_index);
+      gm->acl.set_acl_vec_for_context (p->lc_index, acls);
+      vec_free (acls);
+    }
+  p->acl_index = is_add ? acl_index : ~0;
+  p->default_allow = is_add && default_allow;
+  p->is_set = is_add;
+  gfw_v2_rematch ();
+  return 0;
+}
+
+/* Put gfw-policy back on every live session of a tenant that uses it, with the tenant's full
+ * chains (a session dropped by a deny may be allowed now): each is judged again on its next
+ * packet. Under the barrier. */
+static void
+gfw_v2_rematch_now (void)
+{
+  sfdp_main_t *sfdp = &sfdp_main;
+  sfdp_session_t *s;
+  if (!sfdp->sessions)
+    return;
+  u64 n = 0;
+  pool_foreach (s, sfdp->sessions)
+    {
+      if (s->state == SFDP_SESSION_STATE_FREE)
+	continue;
+      sfdp_tenant_t *t = sfdp_tenant_at_index (sfdp, s->tenant_idx);
+      if (!((t->bitmaps[SFDP_FLOW_FORWARD] | t->bitmaps[SFDP_FLOW_REVERSE]) & SFDP_SERVICE_MASK (gfw_policy)))
+	continue;
+      s->bitmaps[SFDP_FLOW_FORWARD] = t->bitmaps[SFDP_FLOW_FORWARD];
+      s->bitmaps[SFDP_FLOW_REVERSE] = t->bitmaps[SFDP_FLOW_REVERSE];
+      n++;
+    }
+  if (gfw_v2_main.per_thread)
+    gfw_v2_main.per_thread[0].c.rejudged += n;
+}
+
+/* Configuration changes ask for a rematch; this process runs one walk for a burst of them (an
+ * agent commit sets many pairs), 50 ms after the last. */
+static uword
+gfw_v2_rematch_process (vlib_main_t *vm, vlib_node_runtime_t *rt, vlib_frame_t *f)
+{
+  uword *data = 0;
+  while (1)
+    {
+      vlib_process_wait_for_event (vm);
+      vlib_process_get_events (vm, &data);
+      vec_reset_length (data);
+      /* Coalesce: keep waiting while requests keep coming. */
+      while (vlib_process_wait_for_event_or_clock (vm, 0.05) != ~0)
+	{
+	  vlib_process_get_events (vm, &data);
+	  vec_reset_length (data);
+	}
+      vlib_worker_thread_barrier_sync (vm);
+      gfw_v2_rematch_now ();
+      vlib_worker_thread_barrier_release (vm);
+    }
+  return 0;
+}
+
+VLIB_REGISTER_NODE (gfw_v2_rematch_node) = {
+  .function = gfw_v2_rematch_process,
+  .type = VLIB_NODE_TYPE_PROCESS,
+  .name = "gfw-v2-rematch",
+};
+
+void
+gfw_v2_rematch (void)
+{
+  vlib_process_signal_event (vlib_get_main (), gfw_v2_rematch_node.index, 1, 0);
+}
+
+void
+gfw_v2_counters (gfw_v2_counters_t *sum)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  clib_memset (sum, 0, sizeof (*sum));
+  gfw_v2_per_thread_t *pt;
+  vec_foreach (pt, vm2->per_thread)
+    {
+#define _(n, s) sum->n += pt->c.n;
+      foreach_gfw_v2_counter
+#undef _
+    }
+}
+
+/* --- CLI ------------------------------------------------------------------------------------- */
+
+static clib_error_t *
+gfw_v2_show_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  u8 denied = 0;
+  while (unformat_check_input (input) != UNFORMAT_END_OF_INPUT)
+    {
+      if (unformat (input, "denied"))
+	denied = 1;
+      else
+	return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
+    }
+  static const char *modes[] = { "off", "shadow", "enforce" };
+  vlib_cli_output (vm, "gfw v2 (ADR-0130): %s", modes[vm2->mode]);
+  if (!vm2->per_thread)
+    return 0;
+  gfw_v2_counters_t c;
+  gfw_v2_counters (&c);
+#define _(n, s) vlib_cli_output (vm, "  %-40s %llu", s, c.n);
+  foreach_gfw_v2_counter
+#undef _
+  for (u32 i = 0; i < vec_len (vm2->zone_by_sw_if); i++)
+    if (vm2->zone_by_sw_if[i] != GFW_V2_ZONE_NONE)
+      vlib_cli_output (vm, "  %U: zone %u", format_vnet_sw_if_index_name, vnet_get_main (), i,
+		       (u32) vm2->zone_by_sw_if[i]);
+  for (int i = 0; i < GFW_V2_MAX_ZONES; i++)
+    for (int j = 0; j < GFW_V2_MAX_ZONES; j++)
+      if (vm2->pairs[i][j].is_set)
+	vlib_cli_output (vm, "  pair %U -> %U: acl %d, default %s", format_gfw_v2_zone, (u32) i, format_gfw_v2_zone,
+			 (u32) j, (i32) vm2->pairs[i][j].acl_index, vm2->pairs[i][j].default_allow ? "allow" : "deny");
+  if (!denied)
+    return 0;
+  gfw_v2_per_thread_t *pt;
+  vec_foreach (pt, vm2->per_thread)
+    {
+      u32 n = pt->denied_n < GFW_V2_DENIED_RING ? (u32) pt->denied_n : GFW_V2_DENIED_RING;
+      for (u32 k = 0; k < n; k++)
+	{
+	  gfw_v2_denied_t *d = &pt->denied[(pt->denied_next + GFW_V2_DENIED_RING - n + k) % GFW_V2_DENIED_RING];
+	  ip46_type_t ty = d->is_ip6 ? IP46_TYPE_IP6 : IP46_TYPE_IP4;
+	  vlib_cli_output (vm, "  [%u] %U %U:%u -> %U:%u zones %U -> %U %U (acl %d entry %d)",
+			   (u32) (pt - vm2->per_thread), format_ip_protocol, d->proto, format_ip46_address, &d->src, ty,
+			   (u32) d->sport, format_ip46_address, &d->dst, ty, (u32) d->dport, format_gfw_v2_zone, (u32) d->src_zone, format_gfw_v2_zone,
+			   (u32) d->dst_zone, format_gfw_v2_verdict, (u32) d->verdict, (i32) d->acl_index,
+			   (i32) d->rule_index);
+	}
+    }
+  return 0;
+}
+
+VLIB_CLI_COMMAND (gfw_v2_show_command, static) = {
+  .path = "show gfw v2",
+  .short_help = "show gfw v2 [denied]",
+  .function = gfw_v2_show_fn,
+};
+
+static clib_error_t *
+gfw_v2_set_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
+{
+  u32 sw_if_index = ~0, zone = ~0, src = ~0, dst = ~0, acl = ~0;
+  u8 is_del = 0, allow = 0;
+  vnet_main_t *vnm = vnet_get_main ();
+  if (unformat (input, "mode off"))
+    return gfw_v2_set_mode (GFW_V2_MODE_OFF);
+  if (unformat (input, "mode shadow"))
+    return gfw_v2_set_mode (GFW_V2_MODE_SHADOW);
+  if (unformat (input, "mode enforce"))
+    return gfw_v2_set_mode (GFW_V2_MODE_ENFORCE);
+  if (unformat (input, "interface %U zone %u", unformat_vnet_sw_interface, vnm, &sw_if_index, &zone))
+    return gfw_v2_interface_zone_set (sw_if_index, (u8) zone);
+  if (unformat (input, "interface %U none", unformat_vnet_sw_interface, vnm, &sw_if_index))
+    return gfw_v2_interface_zone_set (sw_if_index, GFW_V2_ZONE_NONE);
+  if (unformat (input, "pair %u", &src))
+    {
+      if (!unformat (input, "%u", &dst))
+	return clib_error_return (0, "destination zone expected");
+      while (unformat_check_input (input) != UNFORMAT_END_OF_INPUT)
+	{
+	  if (unformat (input, "acl %u", &acl))
+	    ;
+	  else if (unformat (input, "default allow"))
+	    allow = 1;
+	  else if (unformat (input, "default deny"))
+	    allow = 0;
+	  else if (unformat (input, "del"))
+	    is_del = 1;
+	  else
+	    return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
+	}
+      return gfw_v2_pair_set ((u8) src, (u8) dst, acl, allow, !is_del);
+    }
+  return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
+}
+
+VLIB_CLI_COMMAND (gfw_v2_set_command, static) = {
+  .path = "set gfw v2",
+  .short_help = "set gfw v2 mode <off|shadow|enforce> | interface <if> <zone <n>|none> | pair <src> <dst> [acl "
+		"<n>] [default <allow|deny>] [del]",
+  .function = gfw_v2_set_fn,
+};
+
+static clib_error_t *
+gfw_v2_init (vlib_main_t *vm)
+{
+  gfw_v2_main.acl_user_id = ~0;
+  return 0;
+}
+
+VLIB_INIT_FUNCTION (gfw_v2_init);

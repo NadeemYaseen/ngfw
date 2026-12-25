@@ -569,6 +569,38 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del shaper %s: none", op.ShaperKey)
 		}
 		delete(st.Shapers, op.ShaperKey)
+	case OpSetGfwV2:
+		if st.NoGfwV2 {
+			return fmt.Errorf("gfw v2: not in VPP")
+		}
+		st.GfwV2.Mode, st.GfwV2.Timeouts = op.GfwV2.Mode, op.GfwV2.Timeouts
+	case OpSetV2Zone:
+		if st.NoGfwV2 {
+			return fmt.Errorf("gfw v2: not in VPP")
+		}
+		if _, ok := st.Interfaces[op.Interface.Name]; !ok {
+			return fmt.Errorf("gfw v2 zone: interface %s missing", op.Interface.Name)
+		}
+		if op.V2Zone == GfwV2ZoneNone {
+			delete(st.GfwV2.Zones, op.Interface.Name)
+		} else {
+			st.GfwV2.Zones[op.Interface.Name] = op.V2Zone
+		}
+	case OpSetV2Pair:
+		if st.NoGfwV2 {
+			return fmt.Errorf("gfw v2: not in VPP")
+		}
+		if op.V2Pair.ACL != "" {
+			if _, ok := st.ACLs[op.V2Pair.ACL]; !ok {
+				return fmt.Errorf("gfw v2 pair %d>%d: acl %s missing", op.V2Key.Src, op.V2Key.Dst, op.V2Pair.ACL)
+			}
+		}
+		st.GfwV2.Pairs[op.V2Key] = op.V2Pair
+	case OpDelV2Pair:
+		if _, ok := st.GfwV2.Pairs[op.V2Key]; !ok {
+			return fmt.Errorf("gfw v2 pair %d>%d: none", op.V2Key.Src, op.V2Key.Dst)
+		}
+		delete(st.GfwV2.Pairs, op.V2Key)
 	case OpDenyLogOn:
 		if st.NoGFW {
 			return fmt.Errorf("deny log: no gfw")
@@ -625,6 +657,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		for k, p := range st.DenyLog.Points {
 			if p.ACL == op.ACL {
 				return fmt.Errorf("acl %s still in the deny log of %s", op.ACL, k.Interface)
+			}
+		}
+		for k, p := range st.GfwV2.Pairs {
+			if p.ACL == op.ACL {
+				return fmt.Errorf("acl %s still in gfw v2 pair %d>%d", op.ACL, k.Src, k.Dst)
 			}
 		}
 		for k, p := range st.QoS.Points {
@@ -716,6 +753,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			if k.Interface == i.Name {
 				return fmt.Errorf("interface %s is still shaped", i.Name)
 			}
+		}
+		if _, ok := st.GfwV2.Zones[i.Name]; ok {
+			return fmt.Errorf("interface %s is still in a gfw v2 zone", i.Name)
 		}
 		if cur.Kind == KindBridge { // deleting a bridge releases its members (as GoVPP does)
 			for n, x := range st.Interfaces {

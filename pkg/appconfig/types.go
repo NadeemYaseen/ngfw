@@ -1005,9 +1005,20 @@ type WireGuardPeer struct {
 	Keepalive    int      `json:"keepalive,omitempty" jsonschema:"minimum=0,maximum=65535"`
 }
 
+// Firewall engines (ADR-0130).
+const (
+	FirewallEngineV1       = "v1"
+	FirewallEngineV2Shadow = "v2-shadow"
+)
+
 // Security groups IDS/IPS, capture, feeds and DPI settings.
 type Security struct {
-	IPSProfiles []IPSProfile `json:"ips_profiles,omitempty"`
+	// FirewallEngine selects the session firewall (ADR-0130): v1 (default) is the ACL-plugin
+	// compile of ADR-0027; v2-shadow also runs gfw v2 on SFDP, which judges every connection
+	// by zone pair and records what it would deny while v1 keeps enforcing. Enforcement by v2 is
+	// the FW-10 cut-over.
+	FirewallEngine string       `json:"firewall_engine,omitempty" jsonschema:"enum=v1,enum=v2-shadow,default=v1,description=Session firewall engine: v1 (ACL plugin) or v2-shadow (v1 enforces; gfw v2 judges every connection by zone pair and records what it would deny)"`
+	IPSProfiles    []IPSProfile `json:"ips_profiles,omitempty"`
 	// IPSFailClosed drops inline-inspected traffic while Suricata passes nothing; the default
 	// forwards it uninspected (fail-open, ADR-0035).
 	IPSFailClosed bool `json:"ips_fail_closed,omitempty" jsonschema:"description=While the IPS engine is down: drop inline-inspected traffic (true) or forward it uninspected (false\\, default)"`

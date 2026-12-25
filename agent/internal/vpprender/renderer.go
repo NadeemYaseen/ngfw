@@ -124,6 +124,7 @@ type Renderer struct {
 	noQoS     atomic.Bool   // warned that rules limit bandwidth but gdpi cannot
 	noQueues  atomic.Bool   // warned that queues are configured but gdpi predates them
 	noGFW     atomic.Bool   // warned that deny logging is configured but VPP has no gfw plugin
+	noGfwV2   atomic.Bool   // warned that gfw v2 is configured but VPP has none
 	noLLDP    atomic.Bool   // warned that LLDP is configured but VPP has no lldp plugin
 	noVRRP    atomic.Bool   // warned that HA is configured but VPP has no vrrp plugin
 	noShape   atomic.Bool   // warned that shapers are configured but VPP has no gshape plugin
@@ -365,6 +366,9 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		}
 		if lowerDenyLog(want, cur.NoGFW) && !r.noGFW.Swap(true) {
 			r.log.Warn("rules log denied connections, but VPP has no gfw plugin (gencore-vpp-plugin-gfw); denies are enforced but not logged")
+		}
+		if lowerGfwV2(want, cur.NoGfwV2) && !r.noGfwV2.Swap(true) {
+			r.log.Warn("security.firewall_engine is v2-shadow, but VPP's gfw plugin has no v2 (gencore-vpp-plugin-gfw 0.2); v1 enforces alone and nothing is compared")
 		}
 		if probs := lowerInspection(want, cur.NoSteer); probs != nil {
 			return ops, probs

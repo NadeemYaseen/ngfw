@@ -6,11 +6,12 @@
 // Package gfw contains generated bindings for API file gfw.api.
 //
 // Contents:
-// -  8 messages
+// - 22 messages
 package gfw
 
 import (
 	interface_types "github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
+	ip_types "github.com/gencore/ngfw/agent/internal/vppapi/ip_types"
 	api "go.fd.io/govpp/api"
 	codec "go.fd.io/govpp/codec"
 )
@@ -23,8 +24,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gfw"
-	APIVersion = "0.1.0"
-	VersionCrc = 0x7040e165
+	APIVersion = "0.2.0"
+	VersionCrc = 0xc9d536c9
 )
 
 // GfwDenyLogGet defines message 'gfw_deny_log_get'.
@@ -430,6 +431,607 @@ func (m *GfwDenyLogSetReply) Unmarshal(b []byte) error {
 	return nil
 }
 
+// - verdict - 3 deny by rule, 4 deny by the zone default
+//   - acl_index, rule_index - the matching ACL entry, ~0 for the zone default
+//   - at - unix time
+//
+// GfwV2DeniedDetails defines message 'gfw_v2_denied_details'.
+type GfwV2DeniedDetails struct {
+	ThreadIndex uint32           `binapi:"u32,name=thread_index" json:"thread_index,omitempty"`
+	Src         ip_types.Address `binapi:"address,name=src" json:"src,omitempty"`
+	Dst         ip_types.Address `binapi:"address,name=dst" json:"dst,omitempty"`
+	Sport       uint16           `binapi:"u16,name=sport" json:"sport,omitempty"`
+	Dport       uint16           `binapi:"u16,name=dport" json:"dport,omitempty"`
+	Proto       uint8            `binapi:"u8,name=proto" json:"proto,omitempty"`
+	SrcZone     uint8            `binapi:"u8,name=src_zone" json:"src_zone,omitempty"`
+	DstZone     uint8            `binapi:"u8,name=dst_zone" json:"dst_zone,omitempty"`
+	Verdict     uint8            `binapi:"u8,name=verdict" json:"verdict,omitempty"`
+	ACLIndex    uint32           `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	RuleIndex   uint32           `binapi:"u32,name=rule_index" json:"rule_index,omitempty"`
+	At          float64          `binapi:"f64,name=at" json:"at,omitempty"`
+}
+
+func (m *GfwV2DeniedDetails) Reset()               { *m = GfwV2DeniedDetails{} }
+func (*GfwV2DeniedDetails) GetMessageName() string { return "gfw_v2_denied_details" }
+func (*GfwV2DeniedDetails) GetCrcString() string   { return "f964ee18" }
+func (*GfwV2DeniedDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GfwV2DeniedDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4      // m.ThreadIndex
+	size += 1      // m.Src.Af
+	size += 1 * 16 // m.Src.Un
+	size += 1      // m.Dst.Af
+	size += 1 * 16 // m.Dst.Un
+	size += 2      // m.Sport
+	size += 2      // m.Dport
+	size += 1      // m.Proto
+	size += 1      // m.SrcZone
+	size += 1      // m.DstZone
+	size += 1      // m.Verdict
+	size += 4      // m.ACLIndex
+	size += 4      // m.RuleIndex
+	size += 8      // m.At
+	return size
+}
+func (m *GfwV2DeniedDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.ThreadIndex)
+	buf.EncodeUint8(uint8(m.Src.Af))
+	buf.EncodeBytes(m.Src.Un.XXX_UnionData[:], 16)
+	buf.EncodeUint8(uint8(m.Dst.Af))
+	buf.EncodeBytes(m.Dst.Un.XXX_UnionData[:], 16)
+	buf.EncodeUint16(m.Sport)
+	buf.EncodeUint16(m.Dport)
+	buf.EncodeUint8(m.Proto)
+	buf.EncodeUint8(m.SrcZone)
+	buf.EncodeUint8(m.DstZone)
+	buf.EncodeUint8(m.Verdict)
+	buf.EncodeUint32(m.ACLIndex)
+	buf.EncodeUint32(m.RuleIndex)
+	buf.EncodeFloat64(m.At)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2DeniedDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.ThreadIndex = buf.DecodeUint32()
+	m.Src.Af = ip_types.AddressFamily(buf.DecodeUint8())
+	copy(m.Src.Un.XXX_UnionData[:], buf.DecodeBytes(16))
+	m.Dst.Af = ip_types.AddressFamily(buf.DecodeUint8())
+	copy(m.Dst.Un.XXX_UnionData[:], buf.DecodeBytes(16))
+	m.Sport = buf.DecodeUint16()
+	m.Dport = buf.DecodeUint16()
+	m.Proto = buf.DecodeUint8()
+	m.SrcZone = buf.DecodeUint8()
+	m.DstZone = buf.DecodeUint8()
+	m.Verdict = buf.DecodeUint8()
+	m.ACLIndex = buf.DecodeUint32()
+	m.RuleIndex = buf.DecodeUint32()
+	m.At = buf.DecodeFloat64()
+	return nil
+}
+
+// The latest sessions denied (or, in shadow mode, that would have been), per worker.
+// GfwV2DeniedDump defines message 'gfw_v2_denied_dump'.
+type GfwV2DeniedDump struct{}
+
+func (m *GfwV2DeniedDump) Reset()               { *m = GfwV2DeniedDump{} }
+func (*GfwV2DeniedDump) GetMessageName() string { return "gfw_v2_denied_dump" }
+func (*GfwV2DeniedDump) GetCrcString() string   { return "51077d14" }
+func (*GfwV2DeniedDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GfwV2DeniedDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GfwV2DeniedDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2DeniedDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// GfwV2Get defines message 'gfw_v2_get'.
+type GfwV2Get struct{}
+
+func (m *GfwV2Get) Reset()               { *m = GfwV2Get{} }
+func (*GfwV2Get) GetMessageName() string { return "gfw_v2_get" }
+func (*GfwV2Get) GetCrcString() string   { return "51077d14" }
+func (*GfwV2Get) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GfwV2Get) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GfwV2Get) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2Get) Unmarshal(b []byte) error {
+	return nil
+}
+
+// Mode, timeouts and counters summed over the workers.
+// GfwV2GetReply defines message 'gfw_v2_get_reply'.
+type GfwV2GetReply struct {
+	Retval         int32  `binapi:"i32,name=retval" json:"retval,omitempty"`
+	Mode           uint8  `binapi:"u8,name=mode" json:"mode,omitempty"`
+	Established    uint32 `binapi:"u32,name=established" json:"established,omitempty"`
+	TCPEstablished uint32 `binapi:"u32,name=tcp_established" json:"tcp_established,omitempty"`
+	Security       uint32 `binapi:"u32,name=security" json:"security,omitempty"`
+	Judged         uint64 `binapi:"u64,name=judged" json:"judged,omitempty"`
+	AllowRule      uint64 `binapi:"u64,name=allow_rule" json:"allow_rule,omitempty"`
+	AllowDefault   uint64 `binapi:"u64,name=allow_default" json:"allow_default,omitempty"`
+	DenyRule       uint64 `binapi:"u64,name=deny_rule" json:"deny_rule,omitempty"`
+	DenyDefault    uint64 `binapi:"u64,name=deny_default" json:"deny_default,omitempty"`
+	ToSelf         uint64 `binapi:"u64,name=to_self" json:"to_self,omitempty"`
+	NoDstZone      uint64 `binapi:"u64,name=no_dst_zone" json:"no_dst_zone,omitempty"`
+	Rejudged       uint64 `binapi:"u64,name=rejudged" json:"rejudged,omitempty"`
+}
+
+func (m *GfwV2GetReply) Reset()               { *m = GfwV2GetReply{} }
+func (*GfwV2GetReply) GetMessageName() string { return "gfw_v2_get_reply" }
+func (*GfwV2GetReply) GetCrcString() string   { return "8f6815c6" }
+func (*GfwV2GetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GfwV2GetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	size += 1 // m.Mode
+	size += 4 // m.Established
+	size += 4 // m.TCPEstablished
+	size += 4 // m.Security
+	size += 8 // m.Judged
+	size += 8 // m.AllowRule
+	size += 8 // m.AllowDefault
+	size += 8 // m.DenyRule
+	size += 8 // m.DenyDefault
+	size += 8 // m.ToSelf
+	size += 8 // m.NoDstZone
+	size += 8 // m.Rejudged
+	return size
+}
+func (m *GfwV2GetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	buf.EncodeUint8(m.Mode)
+	buf.EncodeUint32(m.Established)
+	buf.EncodeUint32(m.TCPEstablished)
+	buf.EncodeUint32(m.Security)
+	buf.EncodeUint64(m.Judged)
+	buf.EncodeUint64(m.AllowRule)
+	buf.EncodeUint64(m.AllowDefault)
+	buf.EncodeUint64(m.DenyRule)
+	buf.EncodeUint64(m.DenyDefault)
+	buf.EncodeUint64(m.ToSelf)
+	buf.EncodeUint64(m.NoDstZone)
+	buf.EncodeUint64(m.Rejudged)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2GetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	m.Mode = buf.DecodeUint8()
+	m.Established = buf.DecodeUint32()
+	m.TCPEstablished = buf.DecodeUint32()
+	m.Security = buf.DecodeUint32()
+	m.Judged = buf.DecodeUint64()
+	m.AllowRule = buf.DecodeUint64()
+	m.AllowDefault = buf.DecodeUint64()
+	m.DenyRule = buf.DecodeUint64()
+	m.DenyDefault = buf.DecodeUint64()
+	m.ToSelf = buf.DecodeUint64()
+	m.NoDstZone = buf.DecodeUint64()
+	m.Rejudged = buf.DecodeUint64()
+	return nil
+}
+
+// GfwV2InterfaceDetails defines message 'gfw_v2_interface_details'.
+type GfwV2InterfaceDetails struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	Zone      uint8                          `binapi:"u8,name=zone" json:"zone,omitempty"`
+}
+
+func (m *GfwV2InterfaceDetails) Reset()               { *m = GfwV2InterfaceDetails{} }
+func (*GfwV2InterfaceDetails) GetMessageName() string { return "gfw_v2_interface_details" }
+func (*GfwV2InterfaceDetails) GetCrcString() string   { return "3809b9c0" }
+func (*GfwV2InterfaceDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GfwV2InterfaceDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.SwIfIndex
+	size += 1 // m.Zone
+	return size
+}
+func (m *GfwV2InterfaceDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeUint8(m.Zone)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2InterfaceDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.Zone = buf.DecodeUint8()
+	return nil
+}
+
+// GfwV2InterfaceDump defines message 'gfw_v2_interface_dump'.
+type GfwV2InterfaceDump struct{}
+
+func (m *GfwV2InterfaceDump) Reset()               { *m = GfwV2InterfaceDump{} }
+func (*GfwV2InterfaceDump) GetMessageName() string { return "gfw_v2_interface_dump" }
+func (*GfwV2InterfaceDump) GetCrcString() string   { return "51077d14" }
+func (*GfwV2InterfaceDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GfwV2InterfaceDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GfwV2InterfaceDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2InterfaceDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// Bind an interface to a zone (0 .. 62); 255 unbinds it.
+// GfwV2InterfaceSet defines message 'gfw_v2_interface_set'.
+type GfwV2InterfaceSet struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	Zone      uint8                          `binapi:"u8,name=zone" json:"zone,omitempty"`
+}
+
+func (m *GfwV2InterfaceSet) Reset()               { *m = GfwV2InterfaceSet{} }
+func (*GfwV2InterfaceSet) GetMessageName() string { return "gfw_v2_interface_set" }
+func (*GfwV2InterfaceSet) GetCrcString() string   { return "b9a7a571" }
+func (*GfwV2InterfaceSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GfwV2InterfaceSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.SwIfIndex
+	size += 1 // m.Zone
+	return size
+}
+func (m *GfwV2InterfaceSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeUint8(m.Zone)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2InterfaceSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.Zone = buf.DecodeUint8()
+	return nil
+}
+
+// GfwV2InterfaceSetReply defines message 'gfw_v2_interface_set_reply'.
+type GfwV2InterfaceSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GfwV2InterfaceSetReply) Reset()               { *m = GfwV2InterfaceSetReply{} }
+func (*GfwV2InterfaceSetReply) GetMessageName() string { return "gfw_v2_interface_set_reply" }
+func (*GfwV2InterfaceSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GfwV2InterfaceSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GfwV2InterfaceSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GfwV2InterfaceSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2InterfaceSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// GfwV2PairDetails defines message 'gfw_v2_pair_details'.
+type GfwV2PairDetails struct {
+	SrcZone      uint8  `binapi:"u8,name=src_zone" json:"src_zone,omitempty"`
+	DstZone      uint8  `binapi:"u8,name=dst_zone" json:"dst_zone,omitempty"`
+	ACLIndex     uint32 `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	DefaultAllow bool   `binapi:"bool,name=default_allow" json:"default_allow,omitempty"`
+}
+
+func (m *GfwV2PairDetails) Reset()               { *m = GfwV2PairDetails{} }
+func (*GfwV2PairDetails) GetMessageName() string { return "gfw_v2_pair_details" }
+func (*GfwV2PairDetails) GetCrcString() string   { return "ed049470" }
+func (*GfwV2PairDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GfwV2PairDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 // m.SrcZone
+	size += 1 // m.DstZone
+	size += 4 // m.ACLIndex
+	size += 1 // m.DefaultAllow
+	return size
+}
+func (m *GfwV2PairDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(m.SrcZone)
+	buf.EncodeUint8(m.DstZone)
+	buf.EncodeUint32(m.ACLIndex)
+	buf.EncodeBool(m.DefaultAllow)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2PairDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SrcZone = buf.DecodeUint8()
+	m.DstZone = buf.DecodeUint8()
+	m.ACLIndex = buf.DecodeUint32()
+	m.DefaultAllow = buf.DecodeBool()
+	return nil
+}
+
+// GfwV2PairDump defines message 'gfw_v2_pair_dump'.
+type GfwV2PairDump struct{}
+
+func (m *GfwV2PairDump) Reset()               { *m = GfwV2PairDump{} }
+func (*GfwV2PairDump) GetMessageName() string { return "gfw_v2_pair_dump" }
+func (*GfwV2PairDump) GetCrcString() string   { return "51077d14" }
+func (*GfwV2PairDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GfwV2PairDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *GfwV2PairDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2PairDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// A zone pair's policy: the ACL whose first match decides (~0: none) and the action
+//
+//	when nothing matches. dst_zone 63 is the appliance itself. is_add 0 removes it.
+//
+// GfwV2PairSet defines message 'gfw_v2_pair_set'.
+type GfwV2PairSet struct {
+	SrcZone      uint8  `binapi:"u8,name=src_zone" json:"src_zone,omitempty"`
+	DstZone      uint8  `binapi:"u8,name=dst_zone" json:"dst_zone,omitempty"`
+	ACLIndex     uint32 `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	DefaultAllow bool   `binapi:"bool,name=default_allow" json:"default_allow,omitempty"`
+	IsAdd        bool   `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+}
+
+func (m *GfwV2PairSet) Reset()               { *m = GfwV2PairSet{} }
+func (*GfwV2PairSet) GetMessageName() string { return "gfw_v2_pair_set" }
+func (*GfwV2PairSet) GetCrcString() string   { return "9ce15469" }
+func (*GfwV2PairSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GfwV2PairSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 // m.SrcZone
+	size += 1 // m.DstZone
+	size += 4 // m.ACLIndex
+	size += 1 // m.DefaultAllow
+	size += 1 // m.IsAdd
+	return size
+}
+func (m *GfwV2PairSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(m.SrcZone)
+	buf.EncodeUint8(m.DstZone)
+	buf.EncodeUint32(m.ACLIndex)
+	buf.EncodeBool(m.DefaultAllow)
+	buf.EncodeBool(m.IsAdd)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2PairSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SrcZone = buf.DecodeUint8()
+	m.DstZone = buf.DecodeUint8()
+	m.ACLIndex = buf.DecodeUint32()
+	m.DefaultAllow = buf.DecodeBool()
+	m.IsAdd = buf.DecodeBool()
+	return nil
+}
+
+// GfwV2PairSetReply defines message 'gfw_v2_pair_set_reply'.
+type GfwV2PairSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GfwV2PairSetReply) Reset()               { *m = GfwV2PairSetReply{} }
+func (*GfwV2PairSetReply) GetMessageName() string { return "gfw_v2_pair_set_reply" }
+func (*GfwV2PairSetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GfwV2PairSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GfwV2PairSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GfwV2PairSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2PairSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// The engine's mode and session timeouts.
+//   - mode - 0 off, 1 shadow (judge and count; stage 1 enforces), 2 enforce
+//   - established - UDP and ICMP idle timeout in seconds (SFDP established), 0: default
+//   - tcp_established - TCP established idle timeout, 0: default
+//   - security - TCP closing timeout (SFDP security), 0: default
+//
+// GfwV2Set defines message 'gfw_v2_set'.
+type GfwV2Set struct {
+	Mode           uint8  `binapi:"u8,name=mode" json:"mode,omitempty"`
+	Established    uint32 `binapi:"u32,name=established" json:"established,omitempty"`
+	TCPEstablished uint32 `binapi:"u32,name=tcp_established" json:"tcp_established,omitempty"`
+	Security       uint32 `binapi:"u32,name=security" json:"security,omitempty"`
+}
+
+func (m *GfwV2Set) Reset()               { *m = GfwV2Set{} }
+func (*GfwV2Set) GetMessageName() string { return "gfw_v2_set" }
+func (*GfwV2Set) GetCrcString() string   { return "915b2697" }
+func (*GfwV2Set) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GfwV2Set) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 // m.Mode
+	size += 4 // m.Established
+	size += 4 // m.TCPEstablished
+	size += 4 // m.Security
+	return size
+}
+func (m *GfwV2Set) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(m.Mode)
+	buf.EncodeUint32(m.Established)
+	buf.EncodeUint32(m.TCPEstablished)
+	buf.EncodeUint32(m.Security)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2Set) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Mode = buf.DecodeUint8()
+	m.Established = buf.DecodeUint32()
+	m.TCPEstablished = buf.DecodeUint32()
+	m.Security = buf.DecodeUint32()
+	return nil
+}
+
+// GfwV2SetReply defines message 'gfw_v2_set_reply'.
+type GfwV2SetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GfwV2SetReply) Reset()               { *m = GfwV2SetReply{} }
+func (*GfwV2SetReply) GetMessageName() string { return "gfw_v2_set_reply" }
+func (*GfwV2SetReply) GetCrcString() string   { return "e8d4e804" }
+func (*GfwV2SetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GfwV2SetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GfwV2SetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2SetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
 func init() { file_gfw_binapi_init() }
 func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwDenyLogGet)(nil), "gfw_deny_log_get_51077d14")
@@ -440,6 +1042,20 @@ func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwDenyLogInterfaceSetReply)(nil), "gfw_deny_log_interface_set_reply_e8d4e804")
 	api.RegisterMessage((*GfwDenyLogSet)(nil), "gfw_deny_log_set_8280f861")
 	api.RegisterMessage((*GfwDenyLogSetReply)(nil), "gfw_deny_log_set_reply_e8d4e804")
+	api.RegisterMessage((*GfwV2DeniedDetails)(nil), "gfw_v2_denied_details_f964ee18")
+	api.RegisterMessage((*GfwV2DeniedDump)(nil), "gfw_v2_denied_dump_51077d14")
+	api.RegisterMessage((*GfwV2Get)(nil), "gfw_v2_get_51077d14")
+	api.RegisterMessage((*GfwV2GetReply)(nil), "gfw_v2_get_reply_8f6815c6")
+	api.RegisterMessage((*GfwV2InterfaceDetails)(nil), "gfw_v2_interface_details_3809b9c0")
+	api.RegisterMessage((*GfwV2InterfaceDump)(nil), "gfw_v2_interface_dump_51077d14")
+	api.RegisterMessage((*GfwV2InterfaceSet)(nil), "gfw_v2_interface_set_b9a7a571")
+	api.RegisterMessage((*GfwV2InterfaceSetReply)(nil), "gfw_v2_interface_set_reply_e8d4e804")
+	api.RegisterMessage((*GfwV2PairDetails)(nil), "gfw_v2_pair_details_ed049470")
+	api.RegisterMessage((*GfwV2PairDump)(nil), "gfw_v2_pair_dump_51077d14")
+	api.RegisterMessage((*GfwV2PairSet)(nil), "gfw_v2_pair_set_9ce15469")
+	api.RegisterMessage((*GfwV2PairSetReply)(nil), "gfw_v2_pair_set_reply_e8d4e804")
+	api.RegisterMessage((*GfwV2Set)(nil), "gfw_v2_set_915b2697")
+	api.RegisterMessage((*GfwV2SetReply)(nil), "gfw_v2_set_reply_e8d4e804")
 }
 
 // Messages returns list of all messages in this module.
@@ -453,5 +1069,19 @@ func AllMessages() []api.Message {
 		(*GfwDenyLogInterfaceSetReply)(nil),
 		(*GfwDenyLogSet)(nil),
 		(*GfwDenyLogSetReply)(nil),
+		(*GfwV2DeniedDetails)(nil),
+		(*GfwV2DeniedDump)(nil),
+		(*GfwV2Get)(nil),
+		(*GfwV2GetReply)(nil),
+		(*GfwV2InterfaceDetails)(nil),
+		(*GfwV2InterfaceDump)(nil),
+		(*GfwV2InterfaceSet)(nil),
+		(*GfwV2InterfaceSetReply)(nil),
+		(*GfwV2PairDetails)(nil),
+		(*GfwV2PairDump)(nil),
+		(*GfwV2PairSet)(nil),
+		(*GfwV2PairSetReply)(nil),
+		(*GfwV2Set)(nil),
+		(*GfwV2SetReply)(nil),
 	}
 }

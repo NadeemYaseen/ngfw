@@ -89,6 +89,10 @@ const (
 	OpSetDenyLog        OpKind = "set-deny-log"
 	OpDelDenyLog        OpKind = "del-deny-log"
 	OpDenyLogOn         OpKind = "deny-log-enable"
+	OpSetGfwV2          OpKind = "set-gfw-v2"
+	OpSetV2Zone         OpKind = "set-gfw-v2-zone"
+	OpSetV2Pair         OpKind = "set-gfw-v2-pair"
+	OpDelV2Pair         OpKind = "del-gfw-v2-pair"
 	OpAddRoute          OpKind = "add-route"
 	OpDelACL            OpKind = "del-acl"
 	OpDelTable          OpKind = "del-table"
@@ -144,6 +148,12 @@ type Op struct {
 	WAN WAN
 	// DenyLog is the content of OpSetDenyLog on AppKey (ADR-0056); OpDenyLogOn uses On.
 	DenyLog DenyLogPoint
+	// GfwV2 carries the mode and timeouts of OpSetGfwV2; V2Zone the zone of OpSetV2Zone on
+	// Interface; V2Key and V2Pair the pair of OpSetV2Pair/OpDelV2Pair (ADR-0130).
+	GfwV2  GfwV2
+	V2Zone uint8
+	V2Key  GfwV2PairKey
+	V2Pair GfwV2Pair
 	// On is the target state of OpNATLogging.
 	On bool
 	// WGPeer is the peer of OpAddWGPeer/OpDelWGPeer.
@@ -373,6 +383,12 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %q (%d entries)", o.Kind, o.WAN.RouteACL, len(o.WAN.Routes))
 	case OpDenyLogOn:
 		return fmt.Sprintf("%s %t", o.Kind, o.On)
+	case OpSetGfwV2:
+		return fmt.Sprintf("%s mode %d timeouts %v", o.Kind, o.GfwV2.Mode, o.GfwV2.Timeouts)
+	case OpSetV2Zone:
+		return fmt.Sprintf("%s %s %d", o.Kind, o.Interface.Name, o.V2Zone)
+	case OpSetV2Pair, OpDelV2Pair:
+		return fmt.Sprintf("%s %d>%d %q default-allow %t", o.Kind, o.V2Key.Src, o.V2Key.Dst, o.V2Pair.ACL, o.V2Pair.DefaultAllow)
 	case OpSetIPSFail:
 		if o.FailClosed {
 			return string(o.Kind) + " closed"
@@ -497,6 +513,23 @@ func Diff(cur, want *State) []Op {
 		}
 		if cur.DenyLog.Enabled && !want.DenyLog.Enabled {
 			add(Op{Kind: OpDenyLogOn, On: false})
+		}
+	}
+	// 1d. gfw v2 (ADR-0130): pairs that go or change ACL, before ACLs are deleted (a lookup
+	// context holds them); interfaces that leave their zone or go away, before they are deleted.
+	if !cur.NoGfwV2 {
+		for _, k := range sortedPairKeys(cur.GfwV2.Pairs) {
+			if w, ok := want.GfwV2.Pairs[k]; !ok || w.ACL != cur.GfwV2.Pairs[k].ACL {
+				add(Op{Kind: OpDelV2Pair, V2Key: k, V2Pair: cur.GfwV2.Pairs[k]})
+			}
+		}
+		for _, n := range slices.Sorted(maps.Keys(cur.GfwV2.Zones)) {
+			if z, ok := want.GfwV2.Zones[n]; !ok || z != cur.GfwV2.Zones[n] || gone(n) {
+				add(Op{Kind: OpSetV2Zone, Interface: cur.Interfaces[n], V2Zone: GfwV2ZoneNone})
+			}
+		}
+		if cur.GfwV2.Mode != GfwV2Off && want.GfwV2.Mode == GfwV2Off {
+			add(Op{Kind: OpSetGfwV2, GfwV2: GfwV2{Mode: GfwV2Off, Timeouts: cur.GfwV2.Timeouts}})
 		}
 	}
 	// 1d. Shapers (ADR-0059) no longer wanted or on interfaces that go away (queued packets are
@@ -933,6 +966,26 @@ func Diff(cur, want *State) []Op {
 		}
 		if want.DenyLog.Enabled && !cur.DenyLog.Enabled {
 			add(Op{Kind: OpDenyLogOn, On: true})
+		}
+	}
+	// 9d'''. gfw v2 (ADR-0130): mode and timeouts, the interfaces' zones, then the pairs, once
+	// their ACLs are there. A pair whose ACL changed is set again, so gfw judges its live
+	// sessions again.
+	if !cur.NoGfwV2 && want.GfwV2.Mode != GfwV2Off {
+		if cur.GfwV2.Mode != want.GfwV2.Mode || cur.GfwV2.Timeouts != want.GfwV2.Timeouts {
+			add(Op{Kind: OpSetGfwV2, GfwV2: GfwV2{Mode: want.GfwV2.Mode, Timeouts: want.GfwV2.Timeouts}})
+		}
+		for _, n := range slices.Sorted(maps.Keys(want.GfwV2.Zones)) {
+			if z, ok := cur.GfwV2.Zones[n]; !ok || z != want.GfwV2.Zones[n] || recreate[n] {
+				add(Op{Kind: OpSetV2Zone, Interface: want.Interfaces[n], V2Zone: want.GfwV2.Zones[n]})
+			}
+		}
+		for _, k := range sortedPairKeys(want.GfwV2.Pairs) {
+			w := want.GfwV2.Pairs[k]
+			c, ok := cur.GfwV2.Pairs[k]
+			if !ok || c != w || w.ACL != "" && !slices.Equal(cur.ACLs[w.ACL], want.ACLs[w.ACL]) {
+				add(Op{Kind: OpSetV2Pair, V2Key: k, V2Pair: w})
+			}
 		}
 	}
 	// 9e. IDS mirror TAP, then SPAN of the inspected interfaces into it.

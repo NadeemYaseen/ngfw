@@ -1,0 +1,175 @@
+# ADR-0130: gfw v2: zone-pair sessions on VPP's SFDP, shadow mode first
+
+- Status: accepted
+- Date: 2026-12-24
+- Deciders: Gencore (product owner, via the industry-practice rule), Claude (contractor)
+
+## Context
+
+ADR-0003 planned two stages for the firewall. Stage 1 (ADR-0027) compiles the zone policy
+onto VPP's ACL plugin. It works, but it has the costs ADR-0027 records:
+
+- **Sessions are per interface**, so every allowed connection holds two ACL sessions.
+- **The destination zone is guessed** from address sets built out of the routing table. A
+  route change re-guesses every set.
+- **Some features have no place to live:** per-session logging and rule identity (FW-05,
+  FW-09), session limits and SYN-flood protection (FW-06), ALGs, and HA session sync
+  (AGT-11).
+
+Stage 2 is a Gencore engine on VPP's Session-based Fast Data Path (SFDP). It is part of VPP
+26.10 (`src/vnet/sfdp`, Apache-2.0) and was read at that tag. SFDP provides:
+
+- **One session table** of 5-tuple sessions, each owned by a worker, with handoff to the
+  owning thread.
+- **Tenants.** A packet's tenant comes from an input service: `sfdp_services`'
+  interface-input maps an interface to a tenant, and several interfaces may share one.
+- **Per-tenant service chains** for each direction: bitmaps of graph nodes the packet visits
+  in order. A service may change the chain of its session: drop it, or skip itself from then
+  on.
+- **Per-tenant timeouts** (embryonic, established, TCP established, security) driven by
+  timer wheels, plus a TCP state tracker (`sfdp-tcp-check`).
+- **Session dump and kill APIs.**
+
+What SFDP lacks:
+
+- Its NAT service does source NAT to a pool only: no port forwards, static mappings, ALGs or
+  port blocks. Our NAT is nat44-ed (ADR-0027, ADR-0065), with all of those.
+- Its sample ACL service matches every packet until a permit+reflect, and keeps no rule
+  identity.
+- It is new and its API may change.
+
+Industry practice is a session-first firewall: Palo Alto, Fortinet, Juniper SRX, Linux
+conntrack plus nftables. The policy is looked up once, on the first packet of a connection.
+The verdict and the rule are kept in the session, and later packets match the session only.
+Vendors replacing an engine run the new one beside the old and compare before they cut over.
+
+## Decision
+
+1. **Zones are SFDP tenants; routing tables are SFDP contexts. gfw builds them.**
+   - **A tenant per zone and IP version:** tenant id = 1 + 2 × zone + is_ip6. SFDP has one
+     service chain per tenant, but the feature arc to resume differs per IP version, so each
+     version's chain ends in its own terminal (§3).
+   - **The tenant's context is its routing table**, the same for every zone of a VRF. SFDP's
+     session key is the 5-tuple plus the context. On the dev VPP (2026-12-24), a context per
+     zone gave each direction of one TCP connection its own embryonic session; replies
+     arriving through the other zone did not match. One context per table gave a single
+     session in the creator's tenant (the source zone), established with its TCP timeout.
+     So the session belongs to the source zone, and its reverse chain handles the replies. A
+     zone with interfaces in two tables is refused (problem `dataplane.v2_zone_tables`).
+   - **gfw's own input node, `gfw-input-ip4/6`**, on `ip4-unicast` and `ip6-unicast` before
+     the ACL plugin and nat44-ed, maps an interface to its zone's tenant and hands the packet
+     to `sfdp-lookup`. sfdp_services' interface input does the same, but its plugin exports
+     no symbols, so gfw cannot drive it. Unzoned interfaces do not get the feature.
+   - **gfw creates the tenants, sets their chains and timeouts, and binds the interfaces.**
+     The agent talks to gfw's API only (`gfw_v2_*` in gfw.api 0.2.0), which keeps SFDP's young
+     API out of the agent. The chain is `sfdp-l4-lifecycle`, `sfdp-tcp-check`, `gfw-policy`,
+     `gfw-continue-ip4|6`. The two SFDP services are looked up by name, since they live in
+     another plugin.
+   - Timeouts are set per tenant from ADR-0065's `session_timeouts`:
+     - TCP established → `tcp-established`;
+     - UDP and ICMP → `established`, which is the longer of the two;
+     - TCP closing → `security`;
+     - embryonic stays at SFDP's 5 s.
+2. **A Gencore policy service, `gfw-policy`, in the gfw plugin.** It runs on a session's
+   first packet, after `sfdp-tcp-check`:
+   - **Source zone:** the session's tenant.
+   - **Destination zone:** the egress interface from a FIB lookup in the packet's table,
+     mapped to its zone. For the appliance's own addresses (a receive DPO), it is the zone of
+     the interface that owns the address, as stage 1 places those addresses in their
+     interfaces' zones (ADR-0027 §2). Such connections are counted as "to the appliance".
+   - **Rule match:** the zone pair's ACL with the ACL plugin's exported matcher, as gdpi does
+     (ADR-0034), one lookup context per pair. The agent compiles each pair's ACL
+     (`gc:v2:<src>><dst>`) with the stage-1 compiler, so verdicts compare one to one:
+     - first the source zone's protection entries, then the preamble (infrastructure
+       traffic);
+     - then the enabled rules from the one zone to the other, in policy order, with users and
+       network access control applied as stage 1 does;
+     - allows are plain permits: the connection is judged once, and `sfdp-tcp-check` refuses
+       a TCP session that does not start with a SYN.
+   - **No match:** the pair's default action. Inside a zone it is the intra-zone action,
+     allow when unset; across zones it is `inter_zone_action`. `reject` counts as deny; v2
+     sends no reset yet.
+   - **The verdict is kept for the session's life**, in gfw's per-session record indexed by
+     SFDP's session index: rule, zone pair, verdict and time.
+     - **Allow:** `gfw-policy` takes itself off both directions' chains, so later packets
+       never reach it.
+     - **Deny, in enforce mode:** both chains become `sfdp-drop`, and the session timer drops
+       to the embryonic timeout, so a revoked established session frees its slot within
+       seconds.
+     - **Every deny** goes into a per-worker ring of the latest 64. `show gfw v2 denied` and
+       `gfw_v2_denied_dump` list them.
+   - **Policy changes are judged again (rematch, as PAN-OS does after a commit).** A pair,
+     zone or mode change puts `gfw-policy` back on every live session's chains. One walk of
+     the session table, under the barrier, serves a burst of changes: a process node runs it
+     50 ms after the last change. The agent re-sends a pair whose ACL content changed, so an
+     edited rule is judged again too. Measured on the dev VPP: revoking an allow stopped an
+     established TCP connection mid-stream (3 of 8 lines arrived).
+3. **Modes.**
+   - **Configuration:** `security.firewall_engine`, appliance config rather than policy. The
+     engine is a data-plane choice per appliance, and policy is shared by Central.
+     - `v1` is the default.
+     - `v2-shadow` also runs gfw v2.
+     - Enforcing v2 is not offered in the configuration until the FW-10 cut-over. gfw's API
+       and CLI already have the enforce mode, measured on the dev VPP (§2).
+   - **Shadow:** stage 1 keeps enforcing. SFDP's chain ends in `gfw-continue-ip4|6`, a
+     terminal service that resumes the feature arc after `gfw-input`.
+     - The arc position is the buffer's `current_config_index`, which SFDP leaves alone.
+     - Feature next-indices belong to the arc node, so the continue nodes are siblings of
+       `gfw-input-ip4|6` and share their next-node tables.
+     - The ACL plugin, nat44-ed, gdpi and gsteer then run as before. Measured on the dev VPP:
+       with a stage-1 ACL denying a port, that port stayed blocked behind `gfw-continue`.
+     - `gfw-policy` judges each session without dropping. It counts verdicts and records the
+       sessions it would have denied. Where those differ from stage 1, that is the comparison
+       evidence for FW-10.
+     - **Cost:** one SFDP lookup per packet, and a handoff when the session's owner differs
+       from the receiving worker (unverified until measured on hardware, PERF).
+   - **Enforce (FW-10):** `gfw-policy` drops denied sessions, and stage 1's ACLs are no longer
+     attached. NAT stays nat44-ed after `gfw-continue`. Moving NAT into the session (one
+     table, HA export) is FW-09/FW-11's decision; it needs DNAT, static mappings and ALGs,
+     which SFDP's NAT does not have.
+   - **Without v2:** a VPP whose gfw has no v2 messages leaves the setting unapplied, with a
+     warning; v1 enforces alone.
+4. **Visibility.** FW-08 delivers counters (`gfw_v2_get`), the denied ring and their origins:
+   the rule id of the matching entry, or `default` / `intra:<zone>`. Listing every live session
+   with its rule (FW-05's connections from SFDP's session dump plus gfw's record) comes with
+   the cut-over.
+5. **Out of FW-08:**
+   - ALGs, per-session logging records, session limits and HA export (FW-09, FW-06,
+     AGT-11);
+   - the cut-over and removal of stage 1 (FW-10);
+   - the check of the header embedded in ICMP errors (the preamble still lets errors pass).
+   IPv6 is in scope: SFDP supports it for lookup and sessions, and gfw builds IPv6 tenants.
+   It is not yet measured live.
+6. **SFDP is used through its API and service registration only. VPP is not patched.** The
+   VPP version stays pinned (`dataplane/VERSIONS`). The live test `TestLiveGfwV2` on the dev
+   VPP covers the service chain and its verdicts, and guards upgrades. The dev VPP and the
+   appliance load `sfdp_services_plugin.so` (`plugins.allowlist`).
+
+## Alternatives considered
+
+- **Extend stage 1 (ACL plugin) further:** rejected. Rule identity per session, limits and
+  session sync need a session table we own.
+- **Our own session table in gfw, without SFDP:** rejected. It means redoing what SFDP
+  already has upstream (Apache-2.0): handoff, timers, TCP tracking, dump and kill. We would
+  also carry that code alone.
+- **SFDP's sample ACL service as is:** rejected. It matches per packet until a reflect and
+  keeps no rule. We need one lookup per session and the rule in the session.
+- **Cut straight to `v2` without a shadow mode:** rejected. The customer runs the appliance
+  in production, and vendors compare a new engine against the old one before switching.
+- **Move NAT into SFDP in FW-08:** rejected for now. SFDP's NAT has no DNAT or static
+  mappings; it would block FW-08 on NAT work that belongs to FW-09/FW-11.
+
+## Consequences
+
+- FW-08 delivers:
+  - gfw's input, policy and continue nodes, its per-session records, and the tenants, chains
+    and timeouts it builds;
+  - gfw.api 0.2.0;
+  - the agent's per-zone-pair compile, ops and read-back;
+  - the engine setting, the counters and the denied list;
+  - unit and live tests.
+- FW-10 cuts over after shadow mode has run on the lab and at the site without unexplained
+  differences.
+- Shadow mode costs a session lookup per packet. Its throughput cost is measured with PERF
+  tasks on hardware (unverified until then).
+- SFDP's API is young. A VPP upgrade must pass the live tests before it ships.

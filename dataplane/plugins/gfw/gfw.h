@@ -85,6 +85,7 @@ clib_error_t *gfw_interface_set (gfw_main_t *gm, u32 sw_if_index, u8 is_output, 
 				 u32 acl_index, u32 *entries);
 void gfw_counters (gfw_main_t *gm, gfw_counters_t *sum);
 clib_error_t *gfw_api_hookup (vlib_main_t *vm);
+clib_error_t *gfw_acl_ready (gfw_main_t *gm);
 
 /* export.c */
 void gfw_export_update (gfw_main_t *gm);

@@ -17,6 +17,13 @@ type RPCService interface {
 	GfwDenyLogInterfaceDump(ctx context.Context, in *GfwDenyLogInterfaceDump) (RPCService_GfwDenyLogInterfaceDumpClient, error)
 	GfwDenyLogInterfaceSet(ctx context.Context, in *GfwDenyLogInterfaceSet) (*GfwDenyLogInterfaceSetReply, error)
 	GfwDenyLogSet(ctx context.Context, in *GfwDenyLogSet) (*GfwDenyLogSetReply, error)
+	GfwV2DeniedDump(ctx context.Context, in *GfwV2DeniedDump) (RPCService_GfwV2DeniedDumpClient, error)
+	GfwV2Get(ctx context.Context, in *GfwV2Get) (*GfwV2GetReply, error)
+	GfwV2InterfaceDump(ctx context.Context, in *GfwV2InterfaceDump) (RPCService_GfwV2InterfaceDumpClient, error)
+	GfwV2InterfaceSet(ctx context.Context, in *GfwV2InterfaceSet) (*GfwV2InterfaceSetReply, error)
+	GfwV2PairDump(ctx context.Context, in *GfwV2PairDump) (RPCService_GfwV2PairDumpClient, error)
+	GfwV2PairSet(ctx context.Context, in *GfwV2PairSet) (*GfwV2PairSetReply, error)
+	GfwV2Set(ctx context.Context, in *GfwV2Set) (*GfwV2SetReply, error)
 }
 
 type serviceClient struct {
@@ -90,6 +97,171 @@ func (c *serviceClient) GfwDenyLogInterfaceSet(ctx context.Context, in *GfwDenyL
 
 func (c *serviceClient) GfwDenyLogSet(ctx context.Context, in *GfwDenyLogSet) (*GfwDenyLogSetReply, error) {
 	out := new(GfwDenyLogSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GfwV2DeniedDump(ctx context.Context, in *GfwV2DeniedDump) (RPCService_GfwV2DeniedDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GfwV2DeniedDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GfwV2DeniedDumpClient interface {
+	Recv() (*GfwV2DeniedDetails, error)
+	api.Stream
+}
+
+type serviceClient_GfwV2DeniedDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GfwV2DeniedDumpClient) Recv() (*GfwV2DeniedDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GfwV2DeniedDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) GfwV2Get(ctx context.Context, in *GfwV2Get) (*GfwV2GetReply, error) {
+	out := new(GfwV2GetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GfwV2InterfaceDump(ctx context.Context, in *GfwV2InterfaceDump) (RPCService_GfwV2InterfaceDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GfwV2InterfaceDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GfwV2InterfaceDumpClient interface {
+	Recv() (*GfwV2InterfaceDetails, error)
+	api.Stream
+}
+
+type serviceClient_GfwV2InterfaceDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GfwV2InterfaceDumpClient) Recv() (*GfwV2InterfaceDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GfwV2InterfaceDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) GfwV2InterfaceSet(ctx context.Context, in *GfwV2InterfaceSet) (*GfwV2InterfaceSetReply, error) {
+	out := new(GfwV2InterfaceSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GfwV2PairDump(ctx context.Context, in *GfwV2PairDump) (RPCService_GfwV2PairDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_GfwV2PairDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_GfwV2PairDumpClient interface {
+	Recv() (*GfwV2PairDetails, error)
+	api.Stream
+}
+
+type serviceClient_GfwV2PairDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_GfwV2PairDumpClient) Recv() (*GfwV2PairDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *GfwV2PairDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) GfwV2PairSet(ctx context.Context, in *GfwV2PairSet) (*GfwV2PairSetReply, error) {
+	out := new(GfwV2PairSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GfwV2Set(ctx context.Context, in *GfwV2Set) (*GfwV2SetReply, error) {
+	out := new(GfwV2SetReply)
 	err := c.conn.Invoke(ctx, in, out)
 	if err != nil {
 		return nil, err

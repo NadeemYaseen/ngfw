@@ -1,0 +1,158 @@
+package vpprender
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/policy"
+)
+
+func v2Config() *appconfig.Config {
+	cfg := fwConfig()
+	cfg.Security.FirewallEngine = appconfig.FirewallEngineV2Shadow
+	return cfg
+}
+
+// TestGfwV2Compile checks the zone pairs (ADR-0130 §2): one per ordered pair of zones with
+// interfaces; rules from the source to the destination zone, in policy order, after the
+// preamble; the intra-zone action inside a zone and the inter-zone default across zones.
+func TestGfwV2Compile(t *testing.T) {
+	st, probs := Compile(fwConfig(), fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	if st.GfwV2.Mode != GfwV2Off || len(st.GfwV2.Pairs) != 0 {
+		t.Fatalf("v1 compiled gfw v2: %v", st.GfwV2)
+	}
+	st, probs = Compile(v2Config(), fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	g := st.GfwV2
+	if g.Mode != GfwV2Shadow || !slices.Equal(g.ZoneNames, []string{"lan", "dmz", "wan"}) {
+		t.Fatalf("mode %d zones %v", g.Mode, g.ZoneNames)
+	}
+	if g.Zones["eth1"] != 0 || g.Zones["eth1.20"] != 1 || g.Zones["eth2"] != 2 {
+		t.Fatalf("interface zones %v", g.Zones)
+	}
+	if len(g.Pairs) != 9 {
+		t.Fatalf("%d pairs, want 9", len(g.Pairs))
+	}
+	rulesOf := func(src, dst uint8) []string {
+		p := g.Pairs[GfwV2PairKey{src, dst}]
+		var ids []string
+		for _, o := range st.ACLOrigins[p.ACL] {
+			if o != OriginPreamble && o != OriginProtection && (len(ids) == 0 || ids[len(ids)-1] != o) {
+				ids = append(ids, o)
+			}
+		}
+		return ids
+	}
+	for _, c := range []struct {
+		src, dst uint8
+		rules    []string
+		allow    bool
+	}{
+		{0, 2, []string{"1"}, false},      // lan > wan
+		{2, 1, []string{"2"}, false},      // wan > dmz
+		{0, 1, []string{"3"}, false},      // lan > dmz
+		{1, 2, []string{"4", "5"}, false}, // dmz > wan: the deny first, as in the policy
+		{1, 0, []string{"4"}, false},      // dmz > lan: "to any"
+		{2, 0, nil, false},                // wan > lan: rule 6 is disabled
+		{0, 0, nil, true},                 // inside a zone: the intra-zone default (allow)
+	} {
+		if got := rulesOf(c.src, c.dst); !slices.Equal(got, c.rules) {
+			t.Errorf("pair %d>%d rules %v, want %v", c.src, c.dst, got, c.rules)
+		}
+		if p := g.Pairs[GfwV2PairKey{c.src, c.dst}]; p.DefaultAllow != c.allow {
+			t.Errorf("pair %d>%d default allow %t", c.src, c.dst, p.DefaultAllow)
+		}
+	}
+	// Allows are permits (judged once per connection), never reflect entries with TCP flags.
+	for _, p := range g.Pairs {
+		for _, e := range st.ACLs[p.ACL] {
+			if e.Action == ACLReflect || e.TCPFlagsMask != 0 {
+				t.Fatalf("%s: %+v", p.ACL, e)
+			}
+		}
+	}
+	// Timeouts: UDP and ICMP share SFDP's established timeout (the longer).
+	if g.Timeouts != [3]uint32{policy.DefaultUDP, policy.DefaultTCPEstablished, policy.DefaultTCPClosing} {
+		t.Fatalf("timeouts %v", g.Timeouts)
+	}
+	cfg := v2Config()
+	cfg.Policy.Defaults.SessionTimeouts = &policy.SessionTimeouts{ICMP: 300, TCPClosing: 30}
+	st, _ = Compile(cfg, fwPorts)
+	if st.GfwV2.Timeouts != [3]uint32{300, policy.DefaultTCPEstablished, 30} {
+		t.Fatalf("timeouts %v", st.GfwV2.Timeouts)
+	}
+}
+
+// TestGfwV2ZoneTables refuses a zone over two routing tables: SFDP keys sessions by one
+// routing context per zone (ADR-0130 §1).
+func TestGfwV2ZoneTables(t *testing.T) {
+	cfg := v2Config()
+	cfg.Network.VRFs = []appconfig.VRF{{Name: "blue", TableID: 10}}
+	cfg.Network.VLANs[0].VRF = "blue"
+	cfg.Policy.Zones[1].Interfaces = nil
+	cfg.Policy.Zones[0].Interfaces = []string{"eth1", "eth1.20"}
+	_, probs := Compile(cfg, fwPorts)
+	if !slices.ContainsFunc(probs, func(p appconfig.Problem) bool { return p.Code == "dataplane.v2_zone_tables" }) {
+		t.Fatalf("no v2_zone_tables problem: %v", probs)
+	}
+}
+
+func TestGfwV2Reconcile(t *testing.T) {
+	fake := NewFakeDataplane("eth1", "eth2")
+	apply := func(cfg *appconfig.Config) []Op {
+		t.Helper()
+		want, probs := Compile(cfg, fwPorts)
+		if probs.HasErrors() {
+			t.Fatal(probs)
+		}
+		cur, _ := fake.Dump(t.Context())
+		lowerGfwV2(want, cur.NoGfwV2)
+		ops := Diff(cur, want)
+		for _, op := range ops {
+			if err := fake.Exec(t.Context(), op); err != nil {
+				t.Fatalf("%s: %v\n%s", op, err, plan(ops))
+			}
+		}
+		after, _ := fake.Dump(t.Context())
+		if again := Diff(after, want); len(again) != 0 {
+			t.Fatalf("not converged:\n%s", plan(again))
+		}
+		return ops
+	}
+	count := func(ops []Op, k OpKind) int {
+		return len(slices.DeleteFunc(slices.Clone(ops), func(o Op) bool { return o.Kind != k }))
+	}
+	cfg := v2Config()
+	ops := apply(cfg)
+	if count(ops, OpSetGfwV2) != 1 || count(ops, OpSetV2Zone) != 3 || count(ops, OpSetV2Pair) != 9 {
+		t.Fatalf("not programmed:\n%s", plan(ops))
+	}
+	// A rule change replaces its ACLs and sets their pairs again (gfw judges live sessions
+	// again), and only those.
+	cfg.Policy.Rules[2].Services = []string{"https"} // admin ssh, lan > dmz
+	ops = apply(cfg)
+	if count(ops, OpSetV2Pair) != 1 || count(ops, OpDelV2Pair) != 0 {
+		t.Fatalf("rule change:\n%s", plan(ops))
+	}
+	// Back to v1: pairs, zones and mode go before their ACLs (the fake refuses otherwise).
+	cfg.Security.FirewallEngine = ""
+	apply(cfg)
+	st, _ := fake.Dump(t.Context())
+	if st.GfwV2.Mode != GfwV2Off || len(st.GfwV2.Zones) != 0 || len(st.GfwV2.Pairs) != 0 {
+		t.Fatalf("gfw v2 left: %v", st.GfwV2)
+	}
+	// Without gfw v2 in VPP: nothing programmed, v1 still is.
+	fake.Mutate(func(s *State) { s.NoGfwV2 = true })
+	for _, op := range apply(v2Config()) {
+		switch op.Kind {
+		case OpSetGfwV2, OpSetV2Zone, OpSetV2Pair:
+			t.Fatalf("gfw v2 programmed without v2: %s", op)
+		}
+	}
+}

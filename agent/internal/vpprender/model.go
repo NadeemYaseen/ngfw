@@ -291,6 +291,10 @@ type State struct {
 	DenyLog DenyLog
 	// NoGFW is read back: VPP has no gfw plugin, so denied connections are not logged.
 	NoGFW bool
+	// GfwV2 is gfw v2, the session firewall on SFDP (FW-08, ADR-0130). NoGfwV2 is read back:
+	// gfw has no v2 messages, or SFDP's services are not loaded.
+	GfwV2   GfwV2
+	NoGfwV2 bool
 	// Shapers are gshape's shaped directions (ADR-0059); NoShape is read back: VPP has no gshape
 	// plugin.
 	Shapers map[ShaperKey]Shaper
@@ -594,7 +598,7 @@ func (n NAT) clone() NAT {
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
 		IDS: IDSMirror{Mirror: map[string]bool{}}, Zeek: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, Bypass: map[uint8]IPSBypass{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}, V6Dynamic: map[string][]netip.Prefix{},
-		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}, WAN: newWAN()}
+		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}, GfwV2: newGfwV2(), WAN: newWAN()}
 }
 
 // Clone returns a deep copy.
@@ -635,6 +639,7 @@ func (s *State) Clone() *State {
 	c.NoQueues = s.NoQueues
 	c.QueueTargets = slices.Clone(s.QueueTargets)
 	c.DenyLog, c.NoGFW = s.DenyLog.clone(), s.NoGFW
+	c.GfwV2, c.NoGfwV2 = s.GfwV2.clone(), s.NoGfwV2
 	c.Shapers, c.NoShape = cloneShapers(s.Shapers), s.NoShape
 	c.Capture, c.NoCapture = s.Capture.clone(), s.NoCapture
 	c.URLDB, c.NoURLDB = s.URLDB, s.NoURLDB

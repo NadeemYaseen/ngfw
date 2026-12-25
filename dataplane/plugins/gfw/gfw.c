@@ -55,6 +55,13 @@ gfw_init_acl (gfw_main_t *gm)
   return 0;
 }
 
+/* For gfw v2 (v2.c): the ACL plugin's methods, loaded once. */
+clib_error_t *
+gfw_acl_ready (gfw_main_t *gm)
+{
+  return gfw_init_acl (gm);
+}
+
 static void
 gfw_feature_all (gfw_main_t *gm, u8 enable)
 {

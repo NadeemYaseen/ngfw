@@ -1,0 +1,145 @@
+/*
+ * gfw v2: zone-pair sessions on VPP's SFDP (FW-08, ADR-0130).
+ *
+ * Zones are SFDP tenants, one per IP version (tenant id = GFW_V2_TENANT_BASE + 2 * zone +
+ * is_ip6), routing tables are their contexts. gfw builds the tenants, their chains and
+ * timeouts, and binds the interfaces itself, so the agent talks to gfw only. The gfw-policy service judges a session on its first packet: the source zone is
+ * the session's tenant, the destination zone that of the FIB's egress interface (for the
+ * appliance's addresses, of the interface owning the address),
+ * and the zone pair's ACL (the ACL plugin's matcher) gives the rule. The verdict is kept in
+ * gfw's record of the session and the service leaves the session's chains. gfw-continue ends
+ * the chain by resuming the feature arc (shadow mode, and NAT/DPI after the verdict). A policy
+ * change puts gfw-policy back on every session's chains (in one walk per burst of changes),
+ * so each is judged again on its next packet (rematch, as PAN-OS does after a commit): a revoked allow ends established sessions.
+ *
+ * Copyright (c) 2026 Gencore. All rights reserved.
+ */
+#ifndef included_gfw_v2_h
+#define included_gfw_v2_h
+
+#include <vlib/vlib.h>
+#include <vnet/vnet.h>
+#include <vnet/ip/ip46_address.h>
+
+#define GFW_V2_MAX_ZONES    64	 /* zone indexes 0 .. GFW_V2_MAX_ZONES - 2 */
+#define GFW_V2_ZONE_SELF    (GFW_V2_MAX_ZONES - 1) /* first index out of range */
+#define GFW_V2_ZONE_NONE    0xff /* unzoned interface, no route, or not resolved */
+#define GFW_V2_TENANT_BASE  1	 /* SFDP tenant id of zone 0 */
+#define GFW_V2_DENIED_RING  64	 /* would-be-denied sessions kept per thread */
+
+typedef enum
+{
+  GFW_V2_MODE_OFF = 0,
+  GFW_V2_MODE_SHADOW = 1,  /* judge and count; stage 1 enforces */
+  GFW_V2_MODE_ENFORCE = 2, /* denied sessions are dropped */
+} gfw_v2_mode_t;
+
+/* How a session was judged. */
+#define foreach_gfw_v2_verdict                                                                      \
+  _ (NONE, "none")                                                                                  \
+  _ (ALLOW_RULE, "allow (rule)")                                                                    \
+  _ (ALLOW_DEFAULT, "allow (zone default)")                                                         \
+  _ (DENY_RULE, "deny (rule)")                                                                      \
+  _ (DENY_DEFAULT, "deny (zone default)")
+typedef enum
+{
+#define _(sym, str) GFW_V2_VERDICT_##sym,
+  foreach_gfw_v2_verdict
+#undef _
+    GFW_V2_N_VERDICT,
+} gfw_v2_verdict_t;
+
+/* gfw's record of an SFDP session, indexed by the session's index. Written by the session's
+ * owning thread only. */
+typedef struct
+{
+  u64 session_id; /* the SFDP session it belongs to; a reused index has another id */
+  u32 acl_index;  /* the matched ACL and entry, ~0 when the zone default decided */
+  u32 rule_index;
+  f64 judged_at;
+  u8 src_zone, dst_zone;
+  u8 verdict; /* gfw_v2_verdict_t */
+  u8 is_ip6;
+} gfw_v2_session_t;
+
+/* A zone pair's policy. */
+typedef struct
+{
+  u32 acl_index; /* ~0: none, the default decides */
+  u32 lc_index;	 /* the ACL plugin lookup context for acl_index, ~0 */
+  u8 is_set;
+  u8 default_allow;
+} gfw_v2_pair_t;
+
+/* A session that was (or in shadow mode would have been) denied. */
+typedef struct
+{
+  ip46_address_t src, dst;
+  u16 sport, dport; /* host order, as the ACL plugin's tuple holds them */
+  u8 proto, is_ip6;
+  u8 src_zone, dst_zone, verdict;
+  u32 acl_index, rule_index;
+  f64 at; /* unix time */
+} gfw_v2_denied_t;
+
+#define foreach_gfw_v2_counter                                                                      \
+  _ (judged, "sessions judged")                                                                     \
+  _ (allow_rule, "allowed by a rule")                                                               \
+  _ (allow_default, "allowed by the zone default")                                                  \
+  _ (deny_rule, "denied by a rule")                                                                 \
+  _ (deny_default, "denied by the zone default")                                                    \
+  _ (to_self, "to the appliance")                                                                   \
+  _ (no_dst_zone, "destination zone not resolved")                                                  \
+  _ (rejudged, "sessions judged again after a policy change")
+
+typedef struct
+{
+#define _(n, s) u64 n;
+  foreach_gfw_v2_counter
+#undef _
+} gfw_v2_counters_t;
+
+typedef struct
+{
+  CLIB_CACHE_LINE_ALIGN_MARK (cacheline0);
+  gfw_v2_counters_t c;
+  gfw_v2_denied_t denied[GFW_V2_DENIED_RING];
+  u32 denied_next; /* ring position; entries written = denied_n */
+  u64 denied_n;
+} gfw_v2_per_thread_t;
+
+/* A zone's SFDP tenant for one IP version. */
+typedef struct
+{
+  u32 context; /* the routing table (FIB index) of the zone's interfaces */
+  u32 n_if;    /* interfaces bound */
+  u8 created;
+} gfw_v2_tenant_t;
+
+typedef struct
+{
+  u8 mode;			/* gfw_v2_mode_t */
+  u32 timeouts[3];		/* SFDP established, tcp-established, security; 0: SFDP's default */
+  u64 chain[2];			/* the tenants' service bitmap, [is_ip6] */
+  gfw_v2_tenant_t tenants[GFW_V2_MAX_ZONES][2];
+  u8 sfdp_ready;		/* chain[] resolved */
+  u32 *tenant_idx_by_sw_if[2];	/* [is_ip6] vec by sw_if_index: SFDP tenant index, ~0 */
+  u32 acl_user_id;		/* our ACL plugin user module, ~0 before the first pair */
+  u8 *zone_by_sw_if;		/* vec by sw_if_index, GFW_V2_ZONE_NONE when unzoned */
+  gfw_v2_pair_t pairs[GFW_V2_MAX_ZONES][GFW_V2_MAX_ZONES];
+  gfw_v2_session_t *sessions;	/* vec, sfdp_num_sessions () long once enabled */
+  gfw_v2_per_thread_t *per_thread;
+} gfw_v2_main_t;
+
+extern gfw_v2_main_t gfw_v2_main;
+
+clib_error_t *gfw_v2_set (u8 mode, u32 established, u32 tcp_established, u32 security);
+clib_error_t *gfw_v2_set_mode (u8 mode);
+clib_error_t *gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone);
+clib_error_t *gfw_v2_pair_set (u8 src_zone, u8 dst_zone, u32 acl_index, u8 default_allow, u8 is_add);
+void gfw_v2_rematch (void);
+void gfw_v2_counters (gfw_v2_counters_t *sum);
+format_function_t format_gfw_v2_verdict;
+format_function_t format_gfw_v2_zone;
+
+#endif /* included_gfw_v2_h */

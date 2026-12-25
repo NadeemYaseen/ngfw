@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -543,6 +544,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if err := g.dumpFlows(ctx, st); err != nil {
 		return nil, err
 	}
+	if err := g.dumpGfwV2(ctx, st); err != nil {
+		return nil, err
+	}
 	if err := g.dumpDenyLog(ctx, st); err != nil {
 		return nil, err
 	}
@@ -961,6 +965,34 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		}
 		if _, err := gfw.NewServiceClient(g.conn).GfwDenyLogInterfaceSet(ctx, req); err != nil {
 			return fmt.Errorf("gfw deny log %s: %w", op.AppKey.Interface, err)
+		}
+		return nil
+	case OpSetGfwV2:
+		t := op.GfwV2.Timeouts
+		if _, err := gfw.NewServiceClient(g.conn).GfwV2Set(ctx, &gfw.GfwV2Set{Mode: op.GfwV2.Mode, Established: t[0], TCPEstablished: t[1], Security: t[2]}); err != nil {
+			return fmt.Errorf("gfw v2 mode %d: %w", op.GfwV2.Mode, err)
+		}
+		return nil
+	case OpSetV2Zone:
+		sw, err := g.idx(op.Interface.Name)
+		if err != nil {
+			return err
+		}
+		if _, err := gfw.NewServiceClient(g.conn).GfwV2InterfaceSet(ctx, &gfw.GfwV2InterfaceSet{SwIfIndex: sw, Zone: op.V2Zone}); err != nil {
+			return fmt.Errorf("gfw v2 zone %s: %w", op.Interface.Name, err)
+		}
+		return nil
+	case OpSetV2Pair, OpDelV2Pair:
+		req := &gfw.GfwV2PairSet{SrcZone: op.V2Key.Src, DstZone: op.V2Key.Dst, ACLIndex: ^uint32(0), DefaultAllow: op.V2Pair.DefaultAllow, IsAdd: op.Kind == OpSetV2Pair}
+		if op.Kind == OpSetV2Pair && op.V2Pair.ACL != "" {
+			idx, ok := g.aclIndex(op.V2Pair.ACL)
+			if !ok {
+				return fmt.Errorf("gfw v2 pair: acl %s not in VPP", op.V2Pair.ACL)
+			}
+			req.ACLIndex = idx
+		}
+		if _, err := gfw.NewServiceClient(g.conn).GfwV2PairSet(ctx, req); err != nil {
+			return fmt.Errorf("gfw v2 pair %d>%d: %w", op.V2Key.Src, op.V2Key.Dst, err)
 		}
 		return nil
 	case OpDenyLogOn:
@@ -2910,6 +2942,114 @@ func (g *GoVPP) dumpDenyLog(ctx context.Context, st *State) error {
 		st.DenyLog.Points[AppPolicyKey{Interface: n, Output: p.IsOutput}] = DenyLogPoint{ACL: tag, Entries: slices.Clone(p.Entries)}
 	}
 	return nil
+}
+
+// dumpGfwV2 reads gfw v2 back (ADR-0130); a gfw without v2 messages sets NoGfwV2.
+func (g *GoVPP) dumpGfwV2(ctx context.Context, st *State) error {
+	c := gfw.NewServiceClient(g.conn)
+	r, err := c.GfwV2Get(ctx, &gfw.GfwV2Get{})
+	if isUnknownMsg(err) {
+		st.NoGfwV2 = true
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("gfw_v2_get: %w", err)
+	}
+	st.GfwV2.Mode, st.GfwV2.Timeouts = r.Mode, [3]uint32{r.Established, r.TCPEstablished, r.Security}
+	zs, err := func() ([]*gfw.GfwV2InterfaceDetails, error) {
+		s, err := c.GfwV2InterfaceDump(ctx, &gfw.GfwV2InterfaceDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	}()
+	if err != nil {
+		return fmt.Errorf("gfw_v2_interface_dump: %w", err)
+	}
+	for _, z := range zs {
+		if n := g.Name(uint32(z.SwIfIndex)); n != "" {
+			st.GfwV2.Zones[n] = z.Zone
+		}
+	}
+	ps, err := func() ([]*gfw.GfwV2PairDetails, error) {
+		s, err := c.GfwV2PairDump(ctx, &gfw.GfwV2PairDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	}()
+	if err != nil {
+		return fmt.Errorf("gfw_v2_pair_dump: %w", err)
+	}
+	g.mu.Lock()
+	tagOf := make(map[uint32]string, len(g.acls))
+	for t, i := range g.acls {
+		tagOf[i] = t
+	}
+	g.mu.Unlock()
+	for _, p := range ps {
+		pair := GfwV2Pair{DefaultAllow: p.DefaultAllow}
+		if p.ACLIndex != ^uint32(0) {
+			if pair.ACL = tagOf[p.ACLIndex]; pair.ACL == "" {
+				pair.ACL = fmt.Sprintf("(foreign acl %d)", p.ACLIndex)
+			}
+		}
+		st.GfwV2.Pairs[GfwV2PairKey{p.SrcZone, p.DstZone}] = pair
+	}
+	return nil
+}
+
+// GfwV2Stats is gfw v2's mode and counters (ADR-0130), summed over the workers.
+type GfwV2Stats struct {
+	Available                                 bool
+	Mode                                      uint8
+	Judged, AllowRule, AllowDefault, DenyRule uint64
+	DenyDefault, ToSelf, NoDstZone, Rejudged  uint64
+}
+
+// GfwV2Denied is a connection gfw v2 denied, or in shadow mode would have denied.
+type GfwV2Denied struct {
+	Src, Dst         netip.Addr
+	SrcPort, DstPort uint16
+	Proto            uint8
+	SrcZone, DstZone uint8
+	ByRule           bool // a rule's entry, else the zone default
+	ACLIndex, Entry  uint32
+	At               time.Time
+}
+
+// GfwV2Stats reads gfw v2's counters; Available is false without v2.
+func (g *GoVPP) GfwV2Stats(ctx context.Context) (GfwV2Stats, error) {
+	r, err := gfw.NewServiceClient(g.conn).GfwV2Get(ctx, &gfw.GfwV2Get{})
+	if isUnknownMsg(err) {
+		return GfwV2Stats{}, nil
+	}
+	if err != nil {
+		return GfwV2Stats{}, fmt.Errorf("gfw_v2_get: %w", err)
+	}
+	return GfwV2Stats{Available: true, Mode: r.Mode, Judged: r.Judged, AllowRule: r.AllowRule, AllowDefault: r.AllowDefault, DenyRule: r.DenyRule,
+		DenyDefault: r.DenyDefault, ToSelf: r.ToSelf, NoDstZone: r.NoDstZone, Rejudged: r.Rejudged}, nil
+}
+
+// GfwV2Denied lists the latest denied (or would-be denied) connections, oldest first per
+// worker.
+func (g *GoVPP) GfwV2Denied(ctx context.Context) ([]GfwV2Denied, error) {
+	s, err := gfw.NewServiceClient(g.conn).GfwV2DeniedDump(ctx, &gfw.GfwV2DeniedDump{})
+	if err != nil {
+		return nil, fmt.Errorf("gfw_v2_denied_dump: %w", err)
+	}
+	ds, err := collect(s.Recv)
+	if err != nil {
+		return nil, fmt.Errorf("gfw_v2_denied_dump: %w", err)
+	}
+	out := make([]GfwV2Denied, 0, len(ds))
+	for _, d := range ds {
+		sec, frac := math.Modf(d.At)
+		out = append(out, GfwV2Denied{Src: fromAddress(d.Src), Dst: fromAddress(d.Dst), SrcPort: d.Sport, DstPort: d.Dport, Proto: d.Proto,
+			SrcZone: d.SrcZone, DstZone: d.DstZone, ByRule: d.Verdict == 3, ACLIndex: d.ACLIndex, Entry: d.RuleIndex,
+			At: time.Unix(int64(sec), int64(frac*1e9))})
+	}
+	return out, nil
 }
 
 // DenyLogStats is gfw's deny-log state and counters (ADR-0056), summed over the workers.

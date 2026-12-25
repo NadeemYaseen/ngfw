@@ -248,6 +248,37 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-25 — FW-08 doing: gfw v2 on SFDP, shadow mode (Claude)
+
+- **ADR-0130.** gfw v2 runs on VPP 26.10's SFDP with no VPP patch:
+  - a tenant per zone and IP version, with the routing table as context: one session per
+    connection, owned by the source zone;
+  - gfw's own input node (sfdp_services exports no symbols);
+  - `gfw-policy` judges a session once by zone pair with the ACL plugin's matcher;
+  - `gfw-continue` resumes the feature arc, so stage 1, NAT, gdpi and gsteer still run;
+  - rematch of live sessions after every policy change, in one coalesced walk;
+  - ADR-0065 timeouts per tenant;
+  - gfw.api 0.2.0.
+- **Agent:**
+  - `security.firewall_engine` (v1 default, v2-shadow);
+  - per-zone-pair ACLs `gc:v2:<src>><dst>` from the stage-1 compiler;
+  - ops, read-back, a warning when VPP has no v2;
+  - `GfwV2Stats` and `GfwV2Denied` with rule origins.
+- **Measured on the dev VPP:**
+  - shadow mode keeps stage 1's verdicts: a port denied by a stage-1 ACL stayed blocked
+    behind gfw;
+  - the enforce mode (CLI/API only) allows and denies per rule and zone default;
+  - a revoked rule stops an established connection mid-stream (3 of 8 lines arrived);
+  - TestLiveGfwV2 and the unit tests pass; `go test ./...` passes and lint reports 0 issues.
+- `sfdp_services_plugin.so` was added to the dev VPP's `startup.conf`; the appliance's
+  allowlist already had it.
+- **Open:**
+  - SFDP session table sizing in hwprofile;
+  - the dataplane CI build, then a lab run in shadow mode;
+  - IPv6 live;
+  - FW-05's live session list from SFDP;
+  - the cut-over is FW-10.
+
 ### 2026-12-25 — QA-05 done: chaos tests on the lab appliance (Claude)
 
 - **Suite:** `tests/chaos` (`lab.sh chaos <install.conf> [case ...]`), 13 cases: kill -9 of the

@@ -10,6 +10,9 @@
 #include <vnet/interface.h>
 
 #include <gfw/gfw.h>
+#include <gfw/v2.h>
+#include <vnet/ip/ip_types_api.h>
+#include <vnet/ip/ip_format_fns.h>
 #include <gfw/gfw.api_enum.h>
 #include <gfw/gfw.api_types.h>
 
@@ -112,6 +115,156 @@ vl_api_gfw_deny_log_interface_dump_t_handler (vl_api_gfw_deny_log_interface_dump
 	vl_api_send_msg (reg, (u8 *) rmp);
       }
   vec_free (entries);
+}
+
+/* --- gfw v2 (ADR-0130) --- */
+
+static void
+vl_api_gfw_v2_set_t_handler (vl_api_gfw_v2_set_t *mp)
+{
+  vl_api_gfw_v2_set_reply_t *rmp;
+  int rv = 0;
+  clib_error_t *err = gfw_v2_set (mp->mode, ntohl (mp->established), ntohl (mp->tcp_established), ntohl (mp->security));
+  if (err)
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  REPLY_MACRO (VL_API_GFW_V2_SET_REPLY);
+}
+
+static void
+gfw_v2_get_fill (vl_api_gfw_v2_get_reply_t *rmp, gfw_v2_main_t *vm2, gfw_v2_counters_t *c)
+{
+  rmp->mode = vm2->mode;
+  rmp->established = htonl (vm2->timeouts[0]);
+  rmp->tcp_established = htonl (vm2->timeouts[1]);
+  rmp->security = htonl (vm2->timeouts[2]);
+#define _(n, s) rmp->n = clib_host_to_net_u64 (c->n);
+  foreach_gfw_v2_counter
+#undef _
+}
+
+static void
+vl_api_gfw_v2_get_t_handler (vl_api_gfw_v2_get_t *mp)
+{
+  vl_api_gfw_v2_get_reply_t *rmp;
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  int rv = 0;
+  gfw_v2_counters_t c;
+  gfw_v2_counters (&c);
+  REPLY_MACRO2_ZERO (VL_API_GFW_V2_GET_REPLY, ({ gfw_v2_get_fill (rmp, vm2, &c); }));
+}
+
+static void
+vl_api_gfw_v2_interface_set_t_handler (vl_api_gfw_v2_interface_set_t *mp)
+{
+  vl_api_gfw_v2_interface_set_reply_t *rmp;
+  int rv = 0;
+  VALIDATE_SW_IF_INDEX (mp);
+  clib_error_t *err = gfw_v2_interface_zone_set (ntohl (mp->sw_if_index), mp->zone);
+  if (err)
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  BAD_SW_IF_INDEX_LABEL;
+  REPLY_MACRO (VL_API_GFW_V2_INTERFACE_SET_REPLY);
+}
+
+static void
+vl_api_gfw_v2_interface_dump_t_handler (vl_api_gfw_v2_interface_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  for (u32 i = 0; i < vec_len (vm2->zone_by_sw_if); i++)
+    {
+      if (vm2->zone_by_sw_if[i] == GFW_V2_ZONE_NONE)
+	continue;
+      vl_api_gfw_v2_interface_details_t *rmp = vl_msg_api_alloc_zero (sizeof (*rmp));
+      rmp->_vl_msg_id = htons (VL_API_GFW_V2_INTERFACE_DETAILS + gfw_main.msg_id_base);
+      rmp->context = mp->context;
+      rmp->sw_if_index = htonl (i);
+      rmp->zone = vm2->zone_by_sw_if[i];
+      vl_api_send_msg (reg, (u8 *) rmp);
+    }
+}
+
+static void
+vl_api_gfw_v2_pair_set_t_handler (vl_api_gfw_v2_pair_set_t *mp)
+{
+  vl_api_gfw_v2_pair_set_reply_t *rmp;
+  int rv = 0;
+  clib_error_t *err = gfw_v2_pair_set (mp->src_zone, mp->dst_zone, ntohl (mp->acl_index), mp->default_allow, mp->is_add);
+  if (err)
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE;
+      clib_error_report (err);
+    }
+  REPLY_MACRO (VL_API_GFW_V2_PAIR_SET_REPLY);
+}
+
+static void
+vl_api_gfw_v2_pair_dump_t_handler (vl_api_gfw_v2_pair_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  if (!vm2->per_thread)
+    return;
+  for (int i = 0; i < GFW_V2_MAX_ZONES; i++)
+    for (int j = 0; j < GFW_V2_MAX_ZONES; j++)
+      {
+	gfw_v2_pair_t *p = &vm2->pairs[i][j];
+	if (!p->is_set)
+	  continue;
+	vl_api_gfw_v2_pair_details_t *rmp = vl_msg_api_alloc_zero (sizeof (*rmp));
+	rmp->_vl_msg_id = htons (VL_API_GFW_V2_PAIR_DETAILS + gfw_main.msg_id_base);
+	rmp->context = mp->context;
+	rmp->src_zone = i;
+	rmp->dst_zone = j;
+	rmp->acl_index = htonl (p->acl_index);
+	rmp->default_allow = p->default_allow;
+	vl_api_send_msg (reg, (u8 *) rmp);
+      }
+}
+
+static void
+vl_api_gfw_v2_denied_dump_t_handler (vl_api_gfw_v2_denied_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  gfw_v2_per_thread_t *pt;
+  vec_foreach (pt, vm2->per_thread)
+    {
+      u32 n = pt->denied_n < GFW_V2_DENIED_RING ? (u32) pt->denied_n : GFW_V2_DENIED_RING;
+      for (u32 k = 0; k < n; k++)
+	{
+	  gfw_v2_denied_t *d = &pt->denied[(pt->denied_next + GFW_V2_DENIED_RING - n + k) % GFW_V2_DENIED_RING];
+	  vl_api_gfw_v2_denied_details_t *rmp = vl_msg_api_alloc_zero (sizeof (*rmp));
+	  rmp->_vl_msg_id = htons (VL_API_GFW_V2_DENIED_DETAILS + gfw_main.msg_id_base);
+	  rmp->context = mp->context;
+	  rmp->thread_index = htonl (pt - vm2->per_thread);
+	  ip46_type_t ty = d->is_ip6 ? IP46_TYPE_IP6 : IP46_TYPE_IP4;
+	  ip_address_encode (&d->src, ty, &rmp->src);
+	  ip_address_encode (&d->dst, ty, &rmp->dst);
+	  rmp->sport = htons (d->sport);
+	  rmp->dport = htons (d->dport);
+	  rmp->proto = d->proto;
+	  rmp->src_zone = d->src_zone;
+	  rmp->dst_zone = d->dst_zone;
+	  rmp->verdict = d->verdict;
+	  rmp->acl_index = htonl (d->acl_index);
+	  rmp->rule_index = htonl (d->rule_index);
+	  rmp->at = clib_host_to_net_f64 (d->at);
+	  vl_api_send_msg (reg, (u8 *) rmp);
+	}
+    }
 }
 
 #include <gfw/gfw.api.c>

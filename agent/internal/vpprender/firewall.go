@@ -171,6 +171,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 	c.compileApps(cfg)
 	c.compileProtection()
 	c.compileWANRules(cfg)
+	c.compileGfwV2(cfg)
 	return c.probs
 }
 
