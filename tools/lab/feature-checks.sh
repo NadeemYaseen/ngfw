@@ -42,10 +42,10 @@ api_login "${1:-}" || exit 1
 commit() { # commit <config file> <message>
   local r
   r=$(api PUT /api/v1/config/candidate "$1")
-  if grep -q '"error"' <<<"$r"; then echo "candidate refused: $r" >&2; return 1; fi
+  if grep -qE '"error"|"status":[45][0-9][0-9]' <<<"$r"; then echo "candidate refused: $r" >&2; return 1; fi
   printf '{"message":"%s"}' "$2" >"$work/commit.json"
   r=$(api POST /api/v1/config/commit "$work/commit.json")
-  if grep -q '"error"' <<<"$r"; then echo "commit refused: $r" >&2; return 1; fi
+  if grep -qE '"error"|"status":[45][0-9][0-9]' <<<"$r"; then echo "commit refused: $r" >&2; return 1; fi
   sleep 5 # the renderers apply it
 }
 

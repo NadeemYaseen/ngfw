@@ -85,6 +85,12 @@ func TestCompileNATRefusals(t *testing.T) {
 				Match: policy.NATMatch{ToZone: "wan"}, Translate: policy.NATTranslate{Interface: "eth2"}})
 		},
 		"/policy/nat_rules/0/translate/interface dataplane.unsupported": func(p *policy.Policy) { p.NATRules[0].Translate.Interface = "eth1" },
+		// A second forward of a public port already forwarded: nat44-ed refuses the second
+		// mapping at apply time (VPPApiError -81, lab 2026-12-25), so the commit must refuse it.
+		"/policy/nat_rules/4/match/service dataplane.unsupported": func(p *policy.Policy) {
+			p.NATRules = append(p.NATRules, policy.NATRule{ID: "n5", Name: "web again", Enabled: true, Type: policy.NATDest,
+				Match: policy.NATMatch{FromZone: "wan", Dst: "wan-ip", Service: "alt"}, Translate: policy.NATTranslate{Address: "10.20.0.11"}})
+		},
 	}
 	for want, mutate := range cases {
 		cfg := natConfig()

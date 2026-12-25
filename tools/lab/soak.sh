@@ -84,10 +84,10 @@ PY
       none) echo "no rule uses an IPS profile: the soak would not inspect anything (SOAK_IPS=asis to go on)" >&2; exit 1 ;;
       unchanged) log "IPS profiles already inline" ;;
       *) r=$(api PUT /api/v1/config/candidate "$tmp/cand.json")
-         grep -q '"error"' <<<"$r" && { echo "candidate refused: $r" >&2; exit 1; }
+         grep -qE '"error"|"status":[45][0-9][0-9]' <<<"$r" && { echo "candidate refused: $r" >&2; exit 1; }
          echo '{"message":"soak: IPS profiles inline (Prevent, severity 1)"}' >"$tmp/commit.json"
          r=$(api POST /api/v1/config/commit "$tmp/commit.json")
-         grep -q '"error"' <<<"$r" && { echo "commit refused: $r" >&2; exit 1; }
+         grep -qE '"error"|"status":[45][0-9][0-9]' <<<"$r" && { echo "commit refused: $r" >&2; exit 1; }
          log "IPS profiles set to Prevent, severity 1: $out"
          sleep 30 ;; # Suricata restarts in IPS mode
     esac

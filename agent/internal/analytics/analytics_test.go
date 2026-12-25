@@ -142,6 +142,11 @@ func TestClientWeb(t *testing.T) {
 	if w.DetailWindow != "30d" || ch.params[0]["minutes"] != "43200" || ch.params[0]["text"] != "casino" || ch.params[0]["category"] != "gambling" {
 		t.Fatalf("params = %v detail %q", ch.params[0], w.DetailWindow)
 	}
+	// An address as the name is its own site, not the last two octets (checked in clickhouse
+	// local 25.8: 10.2.0.10 → 10.2.0.10, www.example.co.uk → example.co.uk, localhost → localhost).
+	if q := ch.queries[0]; !strings.Contains(q, "isIPv4String(sni)") || !strings.Contains(q, "isIPv6String(") {
+		t.Fatalf("site of an address not kept whole: %s", q)
+	}
 	if _, err := c.ClientWeb(context.Background(), "10.20.0.7", "24h", "", "x'); DROP", 0); !errors.Is(err, ErrBadFilter) {
 		t.Fatalf("bad category: %v", err)
 	}

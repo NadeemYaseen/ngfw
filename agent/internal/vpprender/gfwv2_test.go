@@ -274,3 +274,51 @@ func TestGfwV2Enforce(t *testing.T) {
 		}
 	}
 }
+
+// TestGfwV2CutOverKeepsInspection switches a running configuration with per-rule inspection
+// from v1 to v2 and back. gdpi matches flows against the interfaces' stage-1 ACLs in lookup
+// contexts of its own (IPS profiles, ADR-0038; QoS, ADR-0057; deny logging, ADR-0056), and the
+// ACL plugin refuses to delete an ACL a lookup context uses: the lab's first switch to v2
+// failed with "del-acl gc:in:lan: ACL in use by a lookup context" (2026-12-25). Under v2 those
+// ACLs stay, unbound; the relay guard has a tag of its own.
+func TestGfwV2CutOverKeepsInspection(t *testing.T) {
+	ctx := t.Context()
+	fake := NewFakeDataplane("eth1", "eth2")
+	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }})
+	cfg := idsConfig("ids")
+	if err := r.Apply(ctx, cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := fake.Dump(ctx)
+	if len(before.IPSPolicy) == 0 {
+		t.Fatal("no IPS policy under v1")
+	}
+	cfg.Security.FirewallEngine = appconfig.FirewallEngineV2
+	if err := r.Apply(ctx, cfg, nil); err != nil {
+		t.Fatalf("v1 to v2: %v", err)
+	}
+	st, _ := fake.Dump(ctx)
+	if st.GfwV2.Mode != GfwV2Enforce {
+		t.Fatalf("mode %d", st.GfwV2.Mode)
+	}
+	for n := range st.GfwV2.Zones {
+		if i := st.Interfaces[n]; i.InACL == inTag(n) || i.OutACL != "" {
+			t.Errorf("%s: stage 1 still bound under v2: in %q out %q", n, i.InACL, i.OutACL)
+		}
+	}
+	for k, p := range before.IPSPolicy {
+		if got, ok := st.IPSPolicy[k]; !ok || !slices.Equal(st.ACLs[got.ACL], before.ACLs[p.ACL]) {
+			t.Errorf("%v: IPS policy lost or changed under v2", k)
+		}
+	}
+	cfg.Security.FirewallEngine = appconfig.FirewallEngineV1
+	if err := r.Apply(ctx, cfg, nil); err != nil {
+		t.Fatalf("v2 to v1: %v", err)
+	}
+	st, _ = fake.Dump(ctx)
+	for n := range before.Interfaces {
+		if st.Interfaces[n].InACL != before.Interfaces[n].InACL || st.Interfaces[n].OutACL != before.Interfaces[n].OutACL {
+			t.Errorf("%s: bindings not restored", n)
+		}
+	}
+}
