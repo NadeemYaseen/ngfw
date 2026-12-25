@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **Fixed: the installer could stop at "start of the service was attempted too often".** The
+  VPP package starts the data plane as soon as it is installed, before the installer has
+  reserved its memory; the failed starts used up systemd's limit and the installer's own start
+  was then refused. It happened on fast machines only, and a second run of the installer got
+  past it. The installer now clears the count before it starts VPP.
 - **Fixed: a ruleset update could be undone by an IDS restart.** When Suricata restarted
   during a ruleset reload (as it does after an upgrade, when the capture interfaces are
   recreated), the reload failed with "EOF" and the previous ruleset was put back. The update now

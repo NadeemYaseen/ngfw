@@ -504,6 +504,11 @@ EOF
 systemctl daemon-reload
 systemctl stop gencore-agent 2>/dev/null || true
 systemctl enable vpp >/dev/null 2>&1
+# The VPP package starts vpp.service as it installs, before the hugepages and ports are set up:
+# it fails at once, systemd restarts it five times in two seconds, and its start limit (5 in
+# 10 s) then refused this start when the steps above took less than 10 s (lab, QA-04 on a
+# VMware-like VM, 2026-12-25). Clear that count first.
+systemctl reset-failed vpp 2>/dev/null || true
 systemctl restart vpp
 for _ in $(seq 60); do vppctl show version >/dev/null 2>&1 && break; sleep 1; done
 vppctl show version >/dev/null 2>&1 || die "VPP did not start: journalctl -u vpp, /var/log/vpp/vpp.log"
