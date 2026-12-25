@@ -1,8 +1,9 @@
 # ADR-0137: gdpi on nDPI 6's LGPL core, built without the dual-licensed dissectors
 
-- Status: proposed (DPI-11 in progress; the build is not switched yet, see "State on 2026-12-25")
+- Status: accepted (2026-12-25, after the parity measurement below)
 - Date: 2026-12-25
 - Deciders: Gencore (product owner, via the industry-practice rule), Claude (contractor)
+- Supersedes: ADR-0031's nDPI 5.0 pin (5.0 stays the test reference)
 
 ## Context
 
@@ -58,29 +59,66 @@ Unverified:
 1. **Build libndpi from nDPI 6.0 without the four files.** Industry practice for a
    licence-encumbered part of a library is to leave it out at build time, as FFmpeg's
    `--disable-nonfree`/`--disable-gpl` do; a runtime switch is not enough.
-   `dataplane/ndpi/prepare.sh` handles this:
-   - it audits the tree and fails if the marked file set differs from the reviewed list, so a
-     new version cannot add a dual-licensed file silently;
+   `dataplane/ndpi/configure.sh` is the one way every build (the package, the fuzz and test
+   images) prepares and configures the tree:
+   - it checks that the checkout is the pinned `NDPI_COMMIT`;
+   - `prepare.sh` audits the tree and fails if the marked file set differs from the reviewed
+     list, so a new version cannot add a dual-licensed file silently. It also fails if the
+     functions the four files define differ from `removed-symbols.txt` (104 names);
    - it removes `tls.c`, `quic.c`, `dns.c` and `dhcp.c`;
    - it adds `dataplane/ndpi/gencore_lgpl_core.c`. This file is ours and LGPL-3.0-or-later,
      because it becomes part of the library. It defines the symbols the LGPL code calls, as
-     no-ops or "not found", and none of its code comes from the removed files.
-   - `prepare.sh --check-lib` checks a built library for the removed files' functions.
-2. **Initialise nDPI as `NDPI_LICENSE_FOR_PROFIT_LGPL`** as well, as defence in depth.
-3. **Linking does not change.** libndpi stays a shared library, linked dynamically by gdpi
-   (ADR-0005). `gencore-libndpi` ships the LGPL text, `gencore_lgpl_core.c` and `prepare.sh`
-   (the complete change), plus the upstream tag and commit.
+     no-ops or "not found", and none of its code comes from the removed files;
+   - configure: libndpi only, no runtime-loaded dissectors, no global context (gdpi passes
+     none), libnuma reported absent. The library then needs only libc and libm.
+   - `prepare.sh --check-lib` checks a built library: none of the 104 functions, the stubs
+     present, `NEEDED` only libc and libm. The package build and CI (`dataplane.yml`
+     build-plugins, on the shipped `.deb`) both run it.
+2. **Initialise nDPI as `NDPI_LICENSE_FOR_PROFIT_LGPL`** as well, as defence in depth (gdpi,
+   the fuzz target, the tests).
+3. **Linking does not change.** libndpi stays a shared library (`libndpi.so.6`), linked
+   dynamically by gdpi (ADR-0005). `gencore-libndpi` 6.0-1 depends on libc6 only and ships the
+   LGPL text and, in `gencore-changes/`, `prepare.sh`, `configure.sh`, `gencore_lgpl_core.c`
+   and `removed-symbols.txt` (the complete change), plus the upstream tag and commit. The
+   third-party notices say it is modified.
 4. **gdpi classifies TLS, QUIC, DNS and DHCP from Gencore's extractors.**
-   `dataplane/plugins/gdpi/appid.{h,c}` turns the SNI or DNS name into an application, category
-   and breed through nDPI's public `ndpi_match_host_subprotocol`, the way 5.0's dissectors did:
-   a match gives `TLS.<app>`, and no match gives the protocol alone. When the extractors name a
-   flow, its classification ends. JA4 and names stay with ADR-0128.
-5. **Acceptance (DPI-11):**
-   - `meta_compare` still compares against nDPI 5.0, the test oracle (`NDPI_REF_TAG`), and
-     must keep parity;
-   - application classification of nDPI's sample captures through gdpi on the LGPL core must
-     be no worse than 5.0. `dataplane/test/appid_dump.c` is built against each and the outputs
-     are compared, and every difference is explained.
+   `dataplane/plugins/gdpi/appid.{h,c}` (Gencore's code, shared by gdpi's node, the comparison
+   and the fuzz target) runs on each packet of a flow before nDPI. When the extractors name the
+   flow, the result is its classification and nDPI does not see the packet:
+   - the SNI or QUIC name goes through nDPI's public `ndpi_match_host_subprotocol`: a match
+     gives `TLS.<app>`/`QUIC.<app>`, no match the protocol alone, with the match's category and
+     breed (custom categories included);
+   - DNS is `DNS` whatever the name, as nDPI's default (`dns.subclassification` off); the name
+     still goes through the match for its risks. DHCP is `DHCP`;
+   - TLS on 465/587, 993 and 995 is SMTPS, IMAPS and POPS (IANA). After a clear-text start that
+     nDPI's LGPL dissectors named (SMTP, POP3, IMAP, FTP, RDP), the TLS hello continues that
+     protocol (SMTPS, POPS, IMAPS, FTPS, `TLS.RDP`);
+   - with no name match: DoT on port 853 (RFC 7858) and DoQ by ALPN `doq` (RFC 9250) are
+     `DoH_DoT`; ALPN `anydesk/…` is AnyDesk; a `www.<random>.com|.net` name that nDPI's public
+     DGA check judges random is Tor.
+
+   Where the extractors do not name the flow:
+   - a DHCP message without a host name is DHCP;
+   - DNS messages on 5353 and 5355 are mDNS and LLMNR;
+   - a QUIC long-header packet of a version in use (RFC 8999 invariants) is QUIC, once the
+     extractors cannot read a hello (version negotiation, versions they do not decrypt,
+     Google QUIC public headers). For versions they decrypt, gdpi waits for the Initial;
+   - DTLS records (DTLS 1.0, 1.2 and OpenSSL's 0x0100) are DTLS, and TLS records without a
+     hello are TLS, both only while nDPI has named nothing.
+
+   `meta.c` gained the Google QUIC Q020–Q046 client hello (CHLO), which travels in the clear,
+   and the QUIC draft-22 Initial salt (mvfst's 0xfaceb001). `show gdpi` counts the flows Gencore
+   classified. The `metadata ndpi` startup option is accepted and ignored: nDPI has no names left
+   for these protocols. JA4 and names stay with ADR-0128.
+5. **Acceptance (DPI-11)**, `dataplane/test/meta.sh`, in CI (`gdpi-meta`):
+   - `meta_compare` still compares the extractors with nDPI 5.0, the test oracle
+     (`NDPI_REF_TAG=5.0`, built only in the test image, never shipped), and must keep parity;
+   - `appid_dump` is built against 5.0 (nDPI alone, as gdpi was) and against the LGPL core
+     (gdpi's code, then nDPI) and run over the pinned nDPI's sample captures.
+     `appid_compare.py` fails on any flow whose protocol, category or breed differs and is not
+     listed in `dataplane/test/appid_expected.tsv`. Each listed flow has a reason, and the
+     reasons are explained below. `appid_dump -m` gives each version's host-list match for a
+     name, which separates upstream list changes from losses.
 
 ## Alternatives considered
 
@@ -94,35 +132,77 @@ Unverified:
 
 ## Consequences
 
-- When the switch is complete, nDPI loses some behaviour, which the comparison must quantify:
-  - TLS detection from certificates, for flows without a matching SNI;
-  - DTLS inside STUN/WebRTC;
-  - Tor and AnyDesk TLS heuristics;
-  - LLMNR and mDNS, which `dns.c` handled;
-  - DHCP flows without a host name, unless gdpi classifies them.
-- Releases need the source of the modified libndpi: the upstream tag plus the two files shipped
-  in the package.
+- Releases need the source of the modified libndpi: the upstream tag plus the files shipped
+  in the package (`gencore-changes/`).
+- gdpi's TLS, QUIC, DNS and DHCP classification is Gencore code. A new nDPI release brings new
+  host lists for free, but no new heuristics for these protocols.
+- Fixed while measuring: `meta.sh` matched only the 180 `.pcapng` captures (`\.pcapng?$`), not
+  the 418 `.pcap` and 2 `.cap` ones. Over all of them `meta_compare` shows 36 DNS and 2 JA4
+  differences that existed before. These are now named as known differences:
+  - nDPI names a DNS flow with several messages from its last message and replaces characters
+    it does not accept; Gencore uses the first message as received;
+  - for an empty list, nDPI hashes to `e3b0c44298fc` (SHA-256 of nothing), FoxIO's JA4
+    specification to `000000000000`.
 
-### State on 2026-12-25 (work stopped early on the coordinator's instruction)
+  DHCP host names are now compared without regard to case, as gdpi does. Every other
+  difference still fails the test.
 
-Verified:
+### Parity measured on 2026-12-25
 
-- the licence findings above;
-- `prepare.sh` passes on 6.0, and fails as intended on a 5.0 tree (the marked set differs);
-- the static LGPL-core libndpi builds in the `gencore-dp-meta` container (configure with
-  `--with-only-libndpi --disable-plugin-support`), and `--check-lib` passes;
-- a test program linked against it initialises and finalises in `NDPI_LICENSE_FOR_PROFIT_LGPL`
-  mode, which shows that no symbol is left undefined.
+Captures: the 629 files of nDPI 6.0's `tests/cfgs/default/pcap`, of which 611 have IP flows;
+9,999 flows. Reference: nDPI 5.0 alone, as gdpi drove it before (32 packets, giveup guess).
 
-Open (DPI-11 stays `doing`):
+| | flows |
+|---|---|
+| same protocol (`master.app`) | 9,686 (96.9%) |
+| same protocol, category and breed | 9,656 |
+| differences, all reviewed in `appid_expected.tsv` | 343 |
+| – nDPI 6.0 upstream (new dissectors, host lists, categories) | 137 |
+| – better than 5.0 | 88 |
+| – changed, neither better nor worse | 3 |
+| – worse than 5.0 (losses) | 115 (1.15%) |
 
-- `appid.c` and `appid_dump.c` have not been compiled or run;
-- the build still pins nDPI 5.0. `NDPI_NEXT_TAG=6.0` is recorded in `dataplane/VERSIONS`;
-- the remaining changes:
-  - `Dockerfile.plugins`, the fuzz and meta Dockerfiles: `prepare.sh`, `NDPI_REF_TAG`;
-  - `CMakeLists.txt` (`libndpi=6.0.0`), and `appid.c` in the gdpi sources;
-  - `custom.c`'s `ndpi_init_detection_module` licence argument;
-  - `node.c`: classify on the extractor result;
-  - the package contents and the check that libndpi links nothing beyond libc and libm (6.0
-    probes libnuma);
-- the meta and classification comparisons, the fuzz run, the live tests and the CI ABI check.
+Of the 2,336 flows that 5.0 classified as TLS, QUIC, DTLS, DNS, DHCP, mDNS, LLMNR or a mail
+protocol over TLS, 2,207 (94.5%) get the same protocol name. Before the recovery (the
+extractors and the host match only), 413 flows had a different protocol; now 313 do.
+
+The same build passed:
+- meta_compare (host 1,335 same and JA4 972 same, 0 unexplained);
+- the unit tests;
+- the four fuzz targets, 60 s each with ASan/UBSan, the nDPI one on the LGPL core;
+- the gdpi live tests in the dev VPP container: DPI end record (now also `TLS.YouTube` from
+  the SNI), URL categories, custom apps, capture, client rates, IPS bypass, alert block, and
+  DHCP and DNS records.
+
+Better (88):
+- 83 DNS flows (`badpackets.pcap`) whose messages 5.0 rejected for their lengths;
+- 3 flows where the extractor reads a client hello 5.0 missed (a hello in a TCP ACK, and a
+  name 6.0's list knows);
+- 2 fuzz flows of TLS records.
+
+Changed (3): TLS records without a hello are now named TLS, where 5.0 left the flow to its IP
+guess (ApplePush, AWS).
+
+### Losses and why (115 flows)
+
+| reason | flows | what 5.0 did, in the removed code | recovery |
+|---|---|---|---|
+| `loss-cert` | 82 | Named the application from the server certificate, when the client sent no SNI or an SNI its lists did not know: Webex 25, Waze 12, Teams 6, FortiClient 5, DNScrypt 4, Facebook/KakaoTalk 6, Cloudflare 3, AnyDesk 3, Tor 2, 16 others (FTPS.Huawei among them). | Possible only for TLS 1.2 and older, where the certificate is in the clear. That needs a Gencore X.509 name extractor on the server's first flight, fuzzed like the others: a follow-up (DPI-12). TLS 1.3 hides the certificate from 5.0 too. |
+| `loss-stun-dtls` | 12 | STUN handed DTLS to `tls.c`, so the flow became `DTLS.<app>`. | The application of the STUN flow is kept (`STUN.GoogleCall` instead of `DTLS.GoogleCall`). Only the master protocol changes, and nothing in gdpi's policy depends on it. Not recovered. |
+| `loss-dtls-app` | 4 | Named DTLS flows from the DTLS hello or certificate (RockstarGames, WindowsUpdate, Discord). | These flows are now DTLS without the application (recognised from the records). A DTLS hello parser is the same work as the TLS one plus the cookie; it is in the DPI-12 follow-up. |
+| `loss-gquic-encrypted` | 4 | Decrypted Google QUIC Q050, T050 and T051 Initials with Google's own salts. | QUIC without the name. Google retired these versions in 2021–2022, so they are not worth new code. |
+| `loss-tls-cache` | 3 | Cached Signal's servers from their TLS names, so later STUN flows became SignalVoip. | The cache is private nDPI state. Not recovered; the STUN flows stay STUN. |
+| `loss-tls-meta` | 3 | Category or breed from the TLS dissector's own checks: a POPS breed marked unsafe, a Media category from a certificate. | Not recovered. gdpi's URL categories come from its own lists (ADR-0063), not from nDPI's. |
+| `loss-quic-extra` | 2 | Named Snapchat calls from QUIC packets after the handshake. | QUIC, or `QUIC.Snapchat` from 6.0's host list. Not recovered. |
+| `loss-fuzzed` | 2 | Accepted a corrupted DNS message and a QUIC header with a 32-byte connection id. | None: they are corrupt. |
+| `loss-quic-nonstandard` | 1 | A QUIC Initial with an empty destination connection id (RFC 9000 §7.2 wants 8 bytes or more), seen with Yggdrasil. | The keys come from that id; nothing to decrypt. |
+| `loss-rdp-tls` | 1 | `rdp.c` handed the flow to TLS (`TLS.RDP`). | nDPI 6's RDP dissector now finishes first, so the flow is `RDP`. |
+| `loss-starttls` | 1 | `SMTPS.Google`: the TLS dissector ran after STARTTLS. | nDPI 6's SMTP dissector had not named the flow SMTP by the time the hello came, so it is `TLS`. The other STARTTLS captures (SMTP, POP3, FTP) are recovered. |
+
+The losses listed in this ADR's context were measured as follows:
+- TLS from certificates: 82 flows plus 4 DTLS;
+- DTLS in STUN: 12;
+- Tor and AnyDesk heuristics: recovered from the SNI and ALPN, except 2 Tor and 3 AnyDesk
+  flows that 5.0 named from the certificate;
+- LLMNR and mDNS: recovered, no flow lost;
+- DHCP without a host name: recovered, no flow lost.

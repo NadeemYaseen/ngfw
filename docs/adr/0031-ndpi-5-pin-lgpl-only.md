@@ -1,6 +1,6 @@
 # ADR-0031: Pin nDPI 5.0; nDPI 6.0's dual-licensed dissectors are not usable
 
-- Status: accepted (stage 1); the long-term path is an open question for the product owner (Q14)
+- Status: superseded by ADR-0137 (2026-12-25: gdpi on nDPI 6.0's LGPL core; 5.0 stays the test reference). Was: accepted (stage 1); the long-term path is an open question for the product owner (Q14)
 - Date: 2026-11-26
 - Deciders: Nadeem Yaseen (contractor), pending product-owner review
 

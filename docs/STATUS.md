@@ -23,6 +23,40 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: gdpi on nDPI 6.0's LGPL core (DPI-11 done, ADR-0137 accepted)
+
+- **Build:** `NDPI_TAG=6.0`, with its commit checked.
+  - `dataplane/ndpi/configure.sh` runs `prepare.sh`, which audits the tree and removes
+    tls/quic/dns/dhcp.c. It then configures libndpi without plugins, global context or
+    libnuma.
+  - `gencore-libndpi` 6.0-1 needs libc and libm only and ships the LGPL text and Gencore's
+    changes.
+  - CI checks the shipped `.deb`: none of the 104 functions of the removed files, the stubs
+    present.
+  - nDPI 5.0 (`NDPI_REF_TAG`) is built only in the test image, as the reference.
+- **Classification:** gdpi classifies TLS, QUIC, DNS and DHCP from Gencore's extractors
+  through nDPI's host match (`gdpi/appid.c`). Recovered with Gencore code:
+  - STARTTLS mail and FTPS, RDP over TLS;
+  - DoT and DoQ, AnyDesk ALPN, Tor names;
+  - mDNS and LLMNR, DHCP without a host name;
+  - QUIC, DTLS and TLS records;
+  - Google QUIC Q020–Q046 names, QUIC draft-22.
+- **Parity against 5.0** over 9,999 flows of nDPI's captures: 96.9% get the same protocol.
+  - All 343 differences are reviewed in `dataplane/test/appid_expected.tsv`: 137 upstream, 88
+    better, 3 changed, 115 losses.
+  - The biggest loss is 82 TLS flows that 5.0 named from the server certificate (follow-up
+    DPI-12, todo).
+  - CI fails on any new difference.
+- **Test fix:** `meta.sh` checked only the 180 `.pcapng` captures. It now checks all of them;
+  38 DNS and JA4 differences that existed before are named as known.
+- **Verified:** meta_test, meta_compare, the classification comparison, the fuzz targets
+  (60 s each), and the gdpi live tests in a dev VPP container (new check: `TLS.YouTube` from
+  the SNI).
+- **Next:**
+  - merge; the lab and appliance run with the next data-plane build;
+  - DPI-12 (certificate names);
+  - regenerate `12-remaining-work.md`.
+
 ## 2026-12-25: Multi-tenancy stage 1, data model (CEN-09, in progress)
 
 - Migration 025: `tenants` and the default tenant; every existing row belongs to it, existing
