@@ -214,9 +214,157 @@ throughout.
   - the first shadow feature run had the unexplained IPS failure;
   - the NAT reply churn is open.
 
-## Not run in this session
+## FW-10: gfw v2 enforcing (second session, bundle d686057)
 
-These checks were not started. They are left for the next lab session on bundle b08fea5 or
+This session ran checks 1–3 of FW-10 and the open checks listed below under "Not run". Raw
+results are under `results/lab1225/fw10/` on the lab host: the case outputs, the configurations
+committed, the perf runs with their `show runtime` dumps, and the feature-check logs
+`results/features-*-v2.log`.
+
+### Bundle, install and agent builds
+
+- Bundle `gencore-ngfw-v0.0.2-223-gd686057` (master d686057), built with
+  `tools/install/bundle.sh /root/work/.vpp-debs-ci/vpp-1215`. The Gencore plugins were built
+  locally against the same `vpp-1215` packages the bundle installs (not the older `vpp`
+  directory, whose headers do not match the VPP that runs); Zeek 9.0.2 from
+  `engines/zeek/fetch.sh`.
+- `fresh-install.sh`: **SMOKE TEST PASSED** (`results/fresh-d686057.log`).
+- The fixes below were tested by replacing `/usr/local/bin/gencore-agent` with a build of the
+  branch (the installed one is kept as `gencore-agent.d686057`): d3ed105, then 2eb950e, and at
+  the end c33fe04. No plugin changed.
+- The lab's client and server had lost their IPv6 addresses (fd00:1::10, fd00:2::10); they were
+  added again for the run and removed at the end.
+
+### Defects found and fixed
+
+Each fix has a test that fails without it.
+
+| # | Defect | Fix | Test |
+| --- | --- | --- | --- |
+| 3 | **Switching a running configuration from v1 to v2 failed** whenever it had an IPS profile (the installer's base configuration has one): `del-acl gc:in:lan: ACL in use by a lookup context (-149)`, and the commit rolled back. gdpi matches flows against the interfaces' stage-1 ACLs in lookup contexts of its own (IPS profiles, QoS classes, deny logging); `cutStageOne` deleted those ACLs while the points stayed. Without the fix no customer configuration could move to v2. | d3ed105: such ACLs stay in VPP, unbound; the DHCP relay guard gets its own tag (`gc:guard:<if>`). The fake refuses to delete an ACL an IPS policy uses, as VPP does. ADR-0139 addendum. | `TestGfwV2CutOverKeepsInspection` (v1 → v2 → v1 with an IPS profile) |
+| 4 | Two port forwards of the same public port (10.2.0.1:8085) passed validation; the apply then failed with `VPPApiError: Value already exists (-81)` and rolled back. | 6d35b7b: the compiler refuses the later rule, also against the appliance's own identity mappings (VPN, BGP). | `TestCompileNATRefusals` case |
+| 5 | A commit failed while reading VPP's state back: `lcp_itf_pair_get: Retry stream call with cursor (-165)`. VPP's cursor-paged dumps stop past their time slice or when the client's queue fills, and return the cursor to resume from. | b5f63c5: `paged()` resumes at the cursor; used for linux-cp pairs, NAT output interfaces and MSS clamps. | `TestPagedResumes` |
+| 6 | `feature-checks.sh` (and `soak.sh`) carried on after their test configuration was refused: the agent answers with problem+json (`status`, `code`), not an `error` field. Every feature was then reported failed. | 2eb950e | none (a lab script); the matched pattern was checked against the refusal bodies above |
+| 7 | The client's web view named the site of 10.2.0.10 (an HTTP Host that is an address) "0.10". | c33fe04: addresses and single labels are their own site in the agent's query. Central's `sites_1h` view (migration 010) still has it: open. | `TestClientWeb`; expression checked in `clickhouse local` 25.8 |
+
+### Check 1: the 26 traffic cases with v2 enforcing
+
+The test policy of FW-08 (rules `t deny tcp9`, `t deny udp5353`, `t forward allowed`, `t hairpin`,
+the three port forwards, IPv6 on lan and wan) was committed with `firewall_engine` v1 and then
+v2 (`fw10/test-v1.json`, `fw10/test-v2.json`), and `results/lab1225/fw10-cases.sh` ran the 26
+cases of FW-08 plus J6f and I6 (28). A UDP check (`fw10-udpobs.sh`) captured on the server what
+arrives of udp 5353 (denied) and udp 5354 (allowed), since the client cannot see a UDP drop.
+
+**Every result is the same in v1 and v2** (`fw10/cases-v1.txt`, `fw10/cases-v2.txt`):
+
+| Case | v1 = v2 | What v2 judged (enforce) |
+| --- | --- | --- |
+| A lan → wan tcp 8080 | 200 | allow (rule), judged once |
+| B lan → wan tcp 9 | refused | deny (rule), **judged once** (shadow mode judged a retransmitted SYN twice) |
+| H, H2 lan → wan udp 5353 | 0 packets reach the server in both; udp 5354 does | deny (rule) |
+| A2 ping | ok | allow |
+| C, C2 wan → lan tcp 22, ping | refused / lost | deny (default) |
+| D wan → forward 8090, rule | 200 | allow (rule) |
+| E, E2 wan → forward 8091 / 8085, no rule | refused | deny (default), recorded as **10.1.0.10:8091 / :8086**: judged after NAT, on the internal host (ADR-0139 §2) |
+| F, F2 hairpin 8085 / 8091 | 200 | allow, "to the appliance" (the forward entries) |
+| G–G6 to the appliance | same | allow, to the appliance |
+| I, I2, I6 traceroutes | 2 hops | ICMP errors pass (`unjudged.icmp_errors`) |
+| J6, J6b–J6f IPv6 | same | rules and defaults as v1; neighbour discovery judged per packet (`stateless.judged`) |
+| K 3000-byte ping (fragments) | lost in both (the v1 finding of FW-08) | `stateless.judged` +3 |
+
+- `deny_state` stayed 0: no TCP connection of the cases or the iperf3 runs was refused as out of
+  state.
+- The denied list names rule and zones for every deny; port forwards appear with the internal
+  address.
+
+**Stage 1 is gone from the zoned interfaces** (`fw10/acl-v2-base.txt`): `show acl-plugin
+interface` lists no ACL on any interface. `show acl-plugin lookup context` has gfw-v2's four zone
+pairs and gdpi's IPS contexts on lan (on the unbound `gc:in:lan` and `gc:out:lan`, defect 3).
+`show gfw v2` reports **enforce**.
+
+**Feature checks with engine v2** (base configuration with `firewall_engine: v2`,
+`results/features-2eb950e-v2.log`): **18 of 18 passed**:
+
+- bandwidth 4.8/4.8 Mbit/s; shaper 37.3 Mbit/s;
+- deny logging; hairpin;
+- policy capture (pcap of 46,742 bytes);
+- alert blocking and unblocking;
+- inline IPS: the attack dropped, its alert recorded as blocked, gsteer released and dropped by
+  verdict; `vpp_main` 12 % busy.
+
+The two earlier runs (`features-d3ed105-v2.log`) failed 10 checks because their test configuration
+was never applied (defects 4 and 6: the running configuration already had the 8085 forward), not
+because of v2.
+
+### Check 2: NAT replies
+
+The FW-08 measurement again: six 15-second iperf3 runs with 4 streams (24 data connections plus
+6 control connections), `GET /api/v1/firewall/v2` before and after (`fw10/perf-*.txt`):
+
+| Engine | `judged` before → after | Increase | FW-08 (before ADR-0139) |
+| --- | --- | --- | --- |
+| v2 (run 1) | 48 → 84 | +36 | — |
+| v2 (run 2) | 121 → 156 | +35 | — |
+| v2-shadow | 84 → 121 | +37 | 79 → 6,127 (+6,048) |
+
+About one judgement per connection (30), plus a few to the appliance. The NAT outside interface
+`wan` has `gfw-input-ip4-nat` after `nat44-out2in-worker-handoff` (`show interface features wan`,
+`fw10/features-v2.txt`); lan has `gfw-input-ip4` ahead of `nat44-in2out-worker-handoff`.
+gfw-policy ran 5–6 times per 15-second run (it ran 1,689 times in FW-08).
+
+### Check 3: performance, v1 against v2-shadow and v2 (virtual lab only)
+
+**These numbers are from the virtual lab only and are unverified for hardware.**
+
+Same method as FW-08 (`fw10-perf.sh`; clocks per packet as in FW-08, `rtsum2.py` splits out the
+ACL plugin's nodes). v1 and v2 ran twice, three runs per direction each time; the second round
+(v1 first, then v2) was slower for both engines, so compare within a round.
+
+| Direction | Engine | Gbit/s | Mean | clk/pkt, all active nodes (mean) | firewall nodes clk/pkt |
+| --- | --- | --- | --- | --- | --- |
+| client → server | v1 | 4.37, 4.25, 4.09 · 3.05, 3.08, 3.19 | 3.67 | 8,859 | ACL 345–491 |
+| client → server | v2-shadow | 4.41, 4.24, 4.36 | 4.34 | 8,152 | ACL 353–375 + gfw/SFDP 452–573 |
+| client → server | v2 | 3.74, 3.82, 4.28 · 3.24, 3.19, 3.32 | 3.60 | 8,854 | gfw/SFDP 474–785 |
+| server → client | v1 | 4.73, 4.85, 5.29 · 3.60, 3.24, 3.47 | 4.20 | 8,213 | ACL 341–473 |
+| server → client | v2-shadow | 5.17, 5.50, 4.83 | 5.17 | 7,448 | ACL 321–359 + gfw/SFDP 417–437 |
+| server → client | v2 | 4.70, 5.28, 5.46 · 3.56, 4.41, 4.77 | 4.70 | 7,651 | gfw/SFDP 365–749 |
+
+- **Throughput and the total per-packet work are at parity** within the lab's noise (the
+  differences between rounds are larger than between engines).
+- **The firewall's own nodes cost more under v2** than the ACL plugin's under v1: about 550
+  against 410 clocks per packet on average (+30 %). Per node (`rt-v2-2.txt`):
+  `sfdp-lookup-ip4` 140–280 clk/vector, `sfdp-tcp-check` about 110, `sfdp-handoff` about 170 on
+  a third to a half of the packets, `gfw-input` and `gfw-continue` 35–65; `gfw-policy` almost
+  nothing (once per connection).
+- `sfdp-handoff` moves packets to the worker that owns the session, and NAT hands off again
+  (`nat44-*-worker-handoff`). Aligning SFDP's session owner with NAT's worker would remove one
+  handoff. Left for PERF-06 on hardware, with the session-table sizing.
+
+### Open checks from the first session
+
+All on bundle d686057 with the fixed agent; the policy for CAP-04 and DPI-08 ran with engine v2.
+
+| Check | Result |
+| --- | --- |
+| SEC-04 commit-confirmed lockout recovery | **Passed.** `system.api.allowed_cidrs: [192.0.2.0/24]` committed with `confirm_timeout: 60s` from 10.99.0.1: API and SSH stopped answering at once; version 19 `auto-revert: version 18 not confirmed` came 60.3 s after the commit, and API and SSH answered again. |
+| IDS-10 Zeek on the appliance | **Passed.** `security.zeek` on zone lan: `gencore-zeek.service` active as a dynamic user (`MemoryDenyWriteExecute=yes`, no restarts), Zeek on `af_packet::gc-zeek`; three HTTP requests and a DNS query gave conn 4, http 3, files 3, dns 1 in `GET /security/zeek`, and the records (method, URI, user agent, status) in `GET /analytics/zeek`. Not measured: throughput. |
+| CAP-01 / CAP-04 alert → pcap | **Passed, with v2 enforcing.** A rule lan → wan tcp 8084 with a Detect profile and an `on_alert_only` capture profile: the alert "GPL ATTACK_RESPONSE id check returned root" (src 10.2.0.10:8084, dst 10.1.0.10:50466) matches the captured session 10.1.0.10:50466 ↔ 10.2.0.10:8084 (`trigger: alert`) the way the Threats page matches it; its pcap (1,029 bytes) holds the connection from SYN to the last ACK, payload included. The minor finding of 2026-12-24 is still there: older captures are listed under the current profile at their index. |
+| DPI-08 TLS SNI and JA4 | **Passed.** Four TLS connections to `openssl s_server` on the server (SNI tls.lab.example and other.lab.example, TLS 1.3 and 1.2): `show gdpi` agreement +4 host same, +4 JA4 same, 0 differs; the client's web view lists the names and the client detail two JA4s (`t13d3013h2_…`, `t12d2708h1_…`). QUIC not checked (no QUIC server in the lab). "35 host nDPI only" are HTTP Host headers, which Gencore's extractors do not cover. |
+| TEL-07 DHCP and DNS records | **Passed in part.** With Kea and Unbound on lan: nmap's DHCP discover gave an offer (10.1.0.100, router and DNS 10.1.0.1) and a `dhcp_devices` row (its MAC and option 55); Unbound's answers to the client came through linux-cp into `dns_answers` (localhost A 127.0.0.1, and a SERVFAIL). The data-plane namespace has no route to the Internet in the lab (its default route is the server), so names outside could not be resolved. Not checked: a real DHCP client's device type in Clients (the client VM has no DHCP client installed). |
+
+### Lab state at the end of the session
+
+- The appliance runs bundle d686057 with the agent of c33fe04 (`/usr/local/bin/gencore-agent`;
+  the bundle's agent is kept as `gencore-agent.d686057`).
+- Configuration: the installer's base configuration (version 24, identical to version 2),
+  engine v1; `show gfw v2` reports `off`. Zeek, Kea and Unbound are off again.
+- The listeners and servers started for the checks were stopped by PID; the IPv6 addresses
+  added on client and server were removed.
+
+## Not run in the first session
+
+These checks were not started in the first session. The second session (FW-10 above) ran
+TEL-07, DPI-08, IDS-10, SEC-04 and CAP-01/CAP-04; DP-13 is still open. They are left for the next lab session on bundle b08fea5 or
 later:
 
 - TEL-07 / ADR-0129: gdpi and the appliance's own Kea and Unbound replies through linux-cp;

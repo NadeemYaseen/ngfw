@@ -23,6 +23,47 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: FW-10 lab sign-off, gfw v2 enforcing (ADR-0139 addendum)
+
+- **Lab run** (bundle d686057, plugins built locally against vpp-1215; report in
+  `docs/lab/2026-12-25-lab-checks.md`, FW-10 section). Fresh install: smoke test passed.
+  - **Check 1:** the 26 FW-08 traffic cases (28 with J6f and I6) give v1's results with v2
+    enforcing. Zoned interfaces have no stage-1 ACL, `show gfw v2` reports enforce, and the
+    feature checks pass 18/18 with engine v2.
+  - **Check 2 (NAT replies):** `judged` rose by 35–37 for 30 iperf3 connections, in both v2 and
+    v2-shadow; FW-08 had +6,048. `gfw-input-ip4-nat` runs after nat44 out2in on wan.
+  - **Check 3 (perf, virtual lab only, unverified for hardware):** throughput and total
+    clocks/packet are at parity within noise. gfw and SFDP's nodes cost about 30 % more than
+    v1's ACL nodes (SFDP lookup, TCP check, handoff). This is a PERF-06 follow-up.
+  - **FW-10 done.**
+- **Defects fixed** (each with a test that fails without it):
+  - v1 → v2 failed for every configuration with an IPS profile: gdpi's lookup contexts hold the
+    stage-1 ACLs. They now stay unbound, and the relay guard is tagged `gc:guard:`.
+  - Two forwards of one public port are now refused at commit; before, the apply failed.
+  - Cursor-paged VPP dumps are resumed on EAGAIN. A commit had failed on `lcp_itf_pair_get`.
+  - The lab scripts stop on a refused commit.
+  - An address host is no longer shown as site "0.10" in the client web view. Central's
+    `sites_1h` still does it and needs a migration.
+- **Open checks from the first lab session:**
+  - SEC-04 commit-confirmed lockout recovery passed (**SEC-04 done**);
+  - CAP-04 alert → pcap passed with v2 enforcing (**CAP-04 done**);
+  - IDS-10: Zeek runs on the installed appliance and its records reach ClickHouse and the API;
+  - DPI-08: TLS SNI and JA4 agree with nDPI;
+  - TEL-07: `dhcp_devices` and `dns_answers` come from Kea and Unbound. A real client's device
+    type and Internet names could not be checked in the lab.
+- **Not done:**
+  - the dev-VPP conformance suites were not re-run after the cut-over fix: gc-vpp belongs to
+    another session;
+  - DP-13 PPPoE;
+  - the branch is not merged with master's AGT-11/DPI-11/FW-11.
+- **Lab state:** installer base configuration, engine v1, with the agent of this branch
+  (c33fe04).
+- **Next:**
+  - merge this branch;
+  - a CI dataplane build;
+  - PERF-06: SFDP handoff and session-table sizing;
+  - a migration for `sites_1h` site names.
+
 ## 2026-12-25: Multi-tenancy stage 1, data model (CEN-09, in progress)
 
 - Migration 025: `tenants` and the default tenant; every existing row belongs to it, existing

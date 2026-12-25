@@ -89,3 +89,26 @@ that safely needs four answers.
   for later, because v1 behaves the same way.
 - Not covered: traffic between an unzoned interface and a zoned one is denied under v2. The
   appliance validator should warn about it.
+
+## Addendum 2026-12-25: stage-1 ACLs that gdpi uses, and the lab results
+
+- **Defect found on the lab.** Decision §3 removed the zoned interfaces' stage-1 ACLs. gdpi,
+  however, matches new flows against those ACLs in lookup contexts of its own, to find the rule
+  a flow belongs to: IPS profiles (ADR-0038), QoS classes and capture (ADR-0057, ADR-0060), and
+  deny logging (ADR-0056). The ACL plugin refuses to delete an ACL a lookup context uses. So
+  switching any configuration with an IPS profile from v1 to v2 failed and rolled back.
+- **Now:** an interface's full stage-1 ACL that one of those points uses stays in VPP,
+  **unbound**. It no longer filters anything; it only names rules for gdpi. The DHCP relay guard
+  that stage 1 keeps (§3) is bound under a tag of its own, `gc:guard:<interface>`, so it never
+  takes the place of the ACL gdpi reads. Per-rule hit counters of stage 1 (FW-05) stay at zero
+  under v2.
+- **Lab, 2026-12-25** (`docs/lab/2026-12-25-lab-checks.md`, FW-10 section; virtual lab, not
+  hardware):
+  - the FW-08 traffic cases give v1's results;
+  - the release feature checks pass with v2 (inline IPS, alert blocking, capture, QoS,
+    shaping, deny logging, hairpin);
+  - NAT replies: about one judgement per connection (was about 200);
+  - throughput and total per-packet work are at parity with v1, but gfw and SFDP's nodes cost
+    about 30 % more clocks per packet than the ACL plugin's. Most of it is `sfdp-lookup`,
+    `sfdp-tcp-check` and `sfdp-handoff`, which moves a third to a half of the packets to the
+    session's worker before NAT hands them off again. This is PERF-06 work on hardware.
