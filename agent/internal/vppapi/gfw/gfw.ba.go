@@ -7,7 +7,7 @@
 //
 // Contents:
 // -  1 struct
-// - 30 messages
+// - 32 messages
 package gfw
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gfw"
-	APIVersion = "0.5.0"
-	VersionCrc = 0x37d51b95
+	APIVersion = "0.6.0"
+	VersionCrc = 0x810b2b56
 )
 
 // GfwV2ImportEntry defines type 'gfw_v2_import_entry'.
@@ -1298,15 +1298,18 @@ func (m *GfwV2InterfaceSetReply) Unmarshal(b []byte) error {
 
 // GfwV2PairDetails defines message 'gfw_v2_pair_details'.
 type GfwV2PairDetails struct {
-	SrcZone      uint8  `binapi:"u8,name=src_zone" json:"src_zone,omitempty"`
-	DstZone      uint8  `binapi:"u8,name=dst_zone" json:"dst_zone,omitempty"`
-	ACLIndex     uint32 `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
-	DefaultAllow bool   `binapi:"bool,name=default_allow" json:"default_allow,omitempty"`
+	SrcZone      uint8    `binapi:"u8,name=src_zone" json:"src_zone,omitempty"`
+	DstZone      uint8    `binapi:"u8,name=dst_zone" json:"dst_zone,omitempty"`
+	ACLIndex     uint32   `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	DefaultAllow bool     `binapi:"bool,name=default_allow" json:"default_allow,omitempty"`
+	LogDefault   bool     `binapi:"bool,name=log_default" json:"log_default,omitempty"`
+	NLogged      uint32   `binapi:"u32,name=n_logged" json:"-"`
+	Logged       []uint32 `binapi:"u32[n_logged],name=logged" json:"logged,omitempty"`
 }
 
 func (m *GfwV2PairDetails) Reset()               { *m = GfwV2PairDetails{} }
 func (*GfwV2PairDetails) GetMessageName() string { return "gfw_v2_pair_details" }
-func (*GfwV2PairDetails) GetCrcString() string   { return "ed049470" }
+func (*GfwV2PairDetails) GetCrcString() string   { return "3e3bb40d" }
 func (*GfwV2PairDetails) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -1315,10 +1318,13 @@ func (m *GfwV2PairDetails) Size() (size int) {
 	if m == nil {
 		return 0
 	}
-	size += 1 // m.SrcZone
-	size += 1 // m.DstZone
-	size += 4 // m.ACLIndex
-	size += 1 // m.DefaultAllow
+	size += 1                 // m.SrcZone
+	size += 1                 // m.DstZone
+	size += 4                 // m.ACLIndex
+	size += 1                 // m.DefaultAllow
+	size += 1                 // m.LogDefault
+	size += 4                 // m.NLogged
+	size += 4 * len(m.Logged) // m.Logged
 	return size
 }
 func (m *GfwV2PairDetails) Marshal(b []byte) ([]byte, error) {
@@ -1330,6 +1336,15 @@ func (m *GfwV2PairDetails) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint8(m.DstZone)
 	buf.EncodeUint32(m.ACLIndex)
 	buf.EncodeBool(m.DefaultAllow)
+	buf.EncodeBool(m.LogDefault)
+	buf.EncodeUint32(uint32(len(m.Logged)))
+	for i := 0; i < len(m.Logged); i++ {
+		var x uint32
+		if i < len(m.Logged) {
+			x = uint32(m.Logged[i])
+		}
+		buf.EncodeUint32(x)
+	}
 	return buf.Bytes(), nil
 }
 func (m *GfwV2PairDetails) Unmarshal(b []byte) error {
@@ -1338,6 +1353,12 @@ func (m *GfwV2PairDetails) Unmarshal(b []byte) error {
 	m.DstZone = buf.DecodeUint8()
 	m.ACLIndex = buf.DecodeUint32()
 	m.DefaultAllow = buf.DecodeBool()
+	m.LogDefault = buf.DecodeBool()
+	m.NLogged = buf.DecodeUint32()
+	m.Logged = make([]uint32, m.NLogged)
+	for i := 0; i < len(m.Logged); i++ {
+		m.Logged[i] = buf.DecodeUint32()
+	}
 	return nil
 }
 
@@ -1371,19 +1392,24 @@ func (m *GfwV2PairDump) Unmarshal(b []byte) error {
 // A zone pair's policy: the ACL whose first match decides (~0: none) and the action
 //
 //	when nothing matches. Zones are 0 .. 62. is_add 0 removes it.
+//	- log_default - while v2 enforces, log a deny by the default (FW-09)
+//	- logged - while v2 enforces, log denies by these entries of acl_index
 //
 // GfwV2PairSet defines message 'gfw_v2_pair_set'.
 type GfwV2PairSet struct {
-	SrcZone      uint8  `binapi:"u8,name=src_zone" json:"src_zone,omitempty"`
-	DstZone      uint8  `binapi:"u8,name=dst_zone" json:"dst_zone,omitempty"`
-	ACLIndex     uint32 `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
-	DefaultAllow bool   `binapi:"bool,name=default_allow" json:"default_allow,omitempty"`
-	IsAdd        bool   `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+	SrcZone      uint8    `binapi:"u8,name=src_zone" json:"src_zone,omitempty"`
+	DstZone      uint8    `binapi:"u8,name=dst_zone" json:"dst_zone,omitempty"`
+	ACLIndex     uint32   `binapi:"u32,name=acl_index" json:"acl_index,omitempty"`
+	DefaultAllow bool     `binapi:"bool,name=default_allow" json:"default_allow,omitempty"`
+	IsAdd        bool     `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+	LogDefault   bool     `binapi:"bool,name=log_default" json:"log_default,omitempty"`
+	NLogged      uint32   `binapi:"u32,name=n_logged" json:"-"`
+	Logged       []uint32 `binapi:"u32[n_logged],name=logged" json:"logged,omitempty"`
 }
 
 func (m *GfwV2PairSet) Reset()               { *m = GfwV2PairSet{} }
 func (*GfwV2PairSet) GetMessageName() string { return "gfw_v2_pair_set" }
-func (*GfwV2PairSet) GetCrcString() string   { return "9ce15469" }
+func (*GfwV2PairSet) GetCrcString() string   { return "4368d928" }
 func (*GfwV2PairSet) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -1392,11 +1418,14 @@ func (m *GfwV2PairSet) Size() (size int) {
 	if m == nil {
 		return 0
 	}
-	size += 1 // m.SrcZone
-	size += 1 // m.DstZone
-	size += 4 // m.ACLIndex
-	size += 1 // m.DefaultAllow
-	size += 1 // m.IsAdd
+	size += 1                 // m.SrcZone
+	size += 1                 // m.DstZone
+	size += 4                 // m.ACLIndex
+	size += 1                 // m.DefaultAllow
+	size += 1                 // m.IsAdd
+	size += 1                 // m.LogDefault
+	size += 4                 // m.NLogged
+	size += 4 * len(m.Logged) // m.Logged
 	return size
 }
 func (m *GfwV2PairSet) Marshal(b []byte) ([]byte, error) {
@@ -1409,6 +1438,15 @@ func (m *GfwV2PairSet) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint32(m.ACLIndex)
 	buf.EncodeBool(m.DefaultAllow)
 	buf.EncodeBool(m.IsAdd)
+	buf.EncodeBool(m.LogDefault)
+	buf.EncodeUint32(uint32(len(m.Logged)))
+	for i := 0; i < len(m.Logged); i++ {
+		var x uint32
+		if i < len(m.Logged) {
+			x = uint32(m.Logged[i])
+		}
+		buf.EncodeUint32(x)
+	}
 	return buf.Bytes(), nil
 }
 func (m *GfwV2PairSet) Unmarshal(b []byte) error {
@@ -1418,6 +1456,12 @@ func (m *GfwV2PairSet) Unmarshal(b []byte) error {
 	m.ACLIndex = buf.DecodeUint32()
 	m.DefaultAllow = buf.DecodeBool()
 	m.IsAdd = buf.DecodeBool()
+	m.LogDefault = buf.DecodeBool()
+	m.NLogged = buf.DecodeUint32()
+	m.Logged = make([]uint32, m.NLogged)
+	for i := 0; i < len(m.Logged); i++ {
+		m.Logged[i] = buf.DecodeUint32()
+	}
 	return nil
 }
 
@@ -1449,6 +1493,80 @@ func (m *GfwV2PairSetReply) Marshal(b []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 func (m *GfwV2PairSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// End one live session (FW-05): the one at index (gfw_v2_session_details), if its
+//
+//	session_id is still that; otherwise the reply is VNET_API_ERROR_NO_SUCH_ENTRY.
+//
+// GfwV2SessionClose defines message 'gfw_v2_session_close'.
+type GfwV2SessionClose struct {
+	Index     uint32 `binapi:"u32,name=index" json:"index,omitempty"`
+	SessionID uint64 `binapi:"u64,name=session_id" json:"session_id,omitempty"`
+}
+
+func (m *GfwV2SessionClose) Reset()               { *m = GfwV2SessionClose{} }
+func (*GfwV2SessionClose) GetMessageName() string { return "gfw_v2_session_close" }
+func (*GfwV2SessionClose) GetCrcString() string   { return "32f0bdcf" }
+func (*GfwV2SessionClose) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GfwV2SessionClose) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Index
+	size += 8 // m.SessionID
+	return size
+}
+func (m *GfwV2SessionClose) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.Index)
+	buf.EncodeUint64(m.SessionID)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2SessionClose) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Index = buf.DecodeUint32()
+	m.SessionID = buf.DecodeUint64()
+	return nil
+}
+
+// GfwV2SessionCloseReply defines message 'gfw_v2_session_close_reply'.
+type GfwV2SessionCloseReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GfwV2SessionCloseReply) Reset()               { *m = GfwV2SessionCloseReply{} }
+func (*GfwV2SessionCloseReply) GetMessageName() string { return "gfw_v2_session_close_reply" }
+func (*GfwV2SessionCloseReply) GetCrcString() string   { return "e8d4e804" }
+func (*GfwV2SessionCloseReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GfwV2SessionCloseReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GfwV2SessionCloseReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GfwV2SessionCloseReply) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
 	m.Retval = buf.DecodeInt32()
 	return nil
@@ -1713,10 +1831,12 @@ func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwV2InterfaceDump)(nil), "gfw_v2_interface_dump_51077d14")
 	api.RegisterMessage((*GfwV2InterfaceSet)(nil), "gfw_v2_interface_set_2a3ea745")
 	api.RegisterMessage((*GfwV2InterfaceSetReply)(nil), "gfw_v2_interface_set_reply_e8d4e804")
-	api.RegisterMessage((*GfwV2PairDetails)(nil), "gfw_v2_pair_details_ed049470")
+	api.RegisterMessage((*GfwV2PairDetails)(nil), "gfw_v2_pair_details_3e3bb40d")
 	api.RegisterMessage((*GfwV2PairDump)(nil), "gfw_v2_pair_dump_51077d14")
-	api.RegisterMessage((*GfwV2PairSet)(nil), "gfw_v2_pair_set_9ce15469")
+	api.RegisterMessage((*GfwV2PairSet)(nil), "gfw_v2_pair_set_4368d928")
 	api.RegisterMessage((*GfwV2PairSetReply)(nil), "gfw_v2_pair_set_reply_e8d4e804")
+	api.RegisterMessage((*GfwV2SessionClose)(nil), "gfw_v2_session_close_32f0bdcf")
+	api.RegisterMessage((*GfwV2SessionCloseReply)(nil), "gfw_v2_session_close_reply_e8d4e804")
 	api.RegisterMessage((*GfwV2SessionDetails)(nil), "gfw_v2_session_details_ad5ca137")
 	api.RegisterMessage((*GfwV2SessionDump)(nil), "gfw_v2_session_dump_a8a42479")
 	api.RegisterMessage((*GfwV2Set)(nil), "gfw_v2_set_87e28e07")
@@ -1752,6 +1872,8 @@ func AllMessages() []api.Message {
 		(*GfwV2PairDump)(nil),
 		(*GfwV2PairSet)(nil),
 		(*GfwV2PairSetReply)(nil),
+		(*GfwV2SessionClose)(nil),
+		(*GfwV2SessionCloseReply)(nil),
 		(*GfwV2SessionDetails)(nil),
 		(*GfwV2SessionDump)(nil),
 		(*GfwV2Set)(nil),

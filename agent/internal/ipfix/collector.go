@@ -208,10 +208,10 @@ type Options struct {
 	// Zone maps a resolved interface name to its policy zone for in_zone/out_zone; nil leaves
 	// them to the session context (Gencore IEs) or the correlation engine.
 	Zone func(ifName string) string
-	// Rule attributes a new connection to the policy rule it matched at the input of its
-	// ingress interface (vpprender.Renderer.MatchRule); nil leaves rule_id to the session
-	// context.
-	Rule func(inIf string, proto uint8, src, dst netip.Addr, sport, dport uint16) string
+	// Rule attributes a new connection to the policy rule it matched: at the input of its
+	// ingress interface, or by its zone pair while gfw v2 enforces, from the egress interface's
+	// zone (vpprender.Renderer.MatchRule); nil leaves rule_id to the session context.
+	Rule func(inIf, outIf string, proto uint8, src, dst netip.Addr, sport, dport uint16) string
 	// DenyRule maps the ACL entry of a gfw deny record to its policy rule id, or default,
 	// intra:<zone> (vpprender.Renderer.DeniedRule, ADR-0056); nil leaves rule_id empty.
 	DenyRule func(aclIndex, entry uint32) string
@@ -486,7 +486,7 @@ func (c *Collector) emit(msg *Message, exporter, deviceID string, table *telemet
 		row := c.row(r, exporter, deviceID)
 		row.Direction = c.orient.direction(r)
 		if row.RuleID == "" && row.Direction == "fwd" && c.opts.Rule != nil {
-			row.RuleID = c.opts.Rule(row.InIf, r.Proto, r.Src, r.Dst, r.SrcPort, r.DstPort)
+			row.RuleID = c.opts.Rule(row.InIf, row.OutIf, r.Proto, r.Src, r.Dst, r.SrcPort, r.DstPort)
 		}
 		if row.ClientUser == "" && c.opts.User != nil {
 			// The client is the initiator: the source of fwd records, the destination of rev.

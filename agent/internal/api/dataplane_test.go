@@ -154,15 +154,27 @@ func TestCloseClientConnections(t *testing.T) {
 		{ConnectionKey: ConnectionKey{Proto: 6, Inside: "10.0.1.20:50002", Remote: "198.51.100.9:443"}},
 		{ConnectionKey: ConnectionKey{Proto: 6, Inside: "10.0.1.200:50000", Remote: "142.250.1.1:443"}},
 		{ConnectionKey: ConnectionKey{Proto: 6, Inside: "10.0.1.20:22", Remote: "0.0.0.0:0"}, Static: true},
+		{ConnectionKey: ConnectionKey{Proto: 1, Inside: "10.0.1.20", Remote: "10.0.2.2", Session: SessionHandle(7, 0xabc)}, Source: "firewall"},
 	}}
 	env.srv.opts.Firewall = fw
 	adm := env.login("admin", adminPW)
 	adm.expect(http.MethodPost, "/api/v1/firewall/connections/close-client", map[string]any{"ip": "nope"}, 422)
 	r := decode[CloseClientResult](t, adm.expect(http.MethodPost, "/api/v1/firewall/connections/close-client", map[string]any{"ip": "10.0.1.20"}, 200))
-	if r.Closed != 2 || r.Failed != 1 || len(fw.closed) != 2 || fw.closed[1].Remote != "1.1.1.1:53" {
+	if r.Closed != 3 || r.Failed != 1 || len(fw.closed) != 3 || fw.closed[1].Remote != "1.1.1.1:53" || fw.closed[2].Session != "7:abc" {
 		t.Fatalf("result %+v, closed %+v", r, fw.closed)
 	}
 	env.login("aud", audPW).expect(http.MethodPost, "/api/v1/firewall/connections/close-client", map[string]any{"ip": "10.0.1.20"}, 403)
+
+	// One connection the session firewall v2 lists (FW-05): closed by its handle, IPv6 too.
+	fw.closed = nil
+	adm.expect(http.MethodPost, "/api/v1/firewall/connections/close", map[string]any{"proto": 6, "inside": "[2001:db8::2]:40000", "remote": "[2001:db8:1::5]:443", "session": "x"}, 422)
+	adm.expect(http.MethodPost, "/api/v1/firewall/connections/close", map[string]any{"proto": 6, "inside": "[2001:db8::2]:40000", "remote": "[2001:db8:1::5]:443", "session": "12:ff"}, 204)
+	if len(fw.closed) != 1 || fw.closed[0].Session != "12:ff" {
+		t.Fatalf("closed %+v", fw.closed)
+	}
+	if i, id, ok := ParseSessionHandle(SessionHandle(4294967295, 1<<63)); !ok || i != 4294967295 || id != 1<<63 {
+		t.Fatalf("handle round trip: %d %x %v", i, id, ok)
+	}
 }
 
 func TestNetZones(t *testing.T) {

@@ -324,6 +324,21 @@ export interface AnalyticsApplication {
   clients: number
 }
 
+/** A rule's use in a window (GET /analytics/rule-hits, FW-05). */
+export interface RuleHitHistory {
+  rule_id: string
+  connections: number
+  denied: number
+  bytes: number
+  last_hit: string
+}
+
+export interface RuleHistory {
+  window: string
+  generated_at: string
+  rules: RuleHitHistory[]
+}
+
 export interface AnalyticsApplications {
   window: string
   generated_at: string
@@ -1144,9 +1159,13 @@ export interface ConnectionKey {
   inside: string
   /** Remote (external) address:port */
   remote: string
+  /** Source firewall: the session to close. */
+  session?: string
 }
 
-/** One live connection through NAT (GET /api/v1/firewall/connections). */
+/** One live connection (GET /api/v1/firewall/connections): through NAT, or, with the session
+ * firewall v2, any other (source firewall: no translation or counters; inside is the side that
+ * opened it). */
 export interface Connection extends ConnectionKey {
   outside: string
   packets: number
@@ -1154,7 +1173,13 @@ export interface Connection extends ConnectionKey {
   idle_seconds: number
   /** Port forward (static mapping). */
   static: boolean
-  source: 'nat'
+  source: 'nat' | 'firewall'
+  src_zone?: string
+  dst_zone?: string
+  /** Rule id, default / intra:<zone>, or alg. */
+  rule?: string
+  rule_name?: string
+  state?: string
 }
 
 export interface ConnectionsInfo {

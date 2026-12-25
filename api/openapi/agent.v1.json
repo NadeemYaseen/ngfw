@@ -1357,6 +1357,58 @@
         "x-gencore-permission": "system:read"
       }
     },
+    "/api/v1/analytics/rule-hits": {
+      "get": {
+        "operationId": "analytics.rule_hits",
+        "summary": "Each policy rule's connections, denials, bytes and last hit in a window",
+        "description": "From the hourly rule summary (kept with the other summaries, two years by default; FW-05). A rule not listed was not hit in the window.",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "24h, 7d, 30d (default), 90d or 365d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleHistory"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/analytics/sessions": {
       "get": {
         "operationId": "analytics.sessions",
@@ -9799,11 +9851,15 @@
           },
           "inside": {
             "type": "string",
-            "description": "Inside address:port"
+            "description": "Inside address:port (source firewall: the side that opened it)"
           },
           "remote": {
             "type": "string",
-            "description": "Remote (external) address:port"
+            "description": "Remote (external) address:port (source firewall: the side it was opened to)"
+          },
+          "session": {
+            "type": "string",
+            "description": "Source firewall: the connection's session handle from the list; closes that session"
           },
           "outside": {
             "type": "string",
@@ -9825,9 +9881,26 @@
           "source": {
             "type": "string",
             "enum": [
-              "nat"
+              "nat",
+              "firewall"
             ],
-            "description": "Where the data plane tracks it"
+            "description": "Where the data plane tracks it: nat44 (with counters) or the session firewall v2 (connections without NAT; no counters)"
+          },
+          "src_zone": {
+            "type": "string"
+          },
+          "dst_zone": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string",
+            "description": "The rule id, default / intra:\u003czone\u003e for the zone default, or alg"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -9845,11 +9918,15 @@
           },
           "inside": {
             "type": "string",
-            "description": "Inside address:port"
+            "description": "Inside address:port (source firewall: the side that opened it)"
           },
           "remote": {
             "type": "string",
-            "description": "Remote (external) address:port"
+            "description": "Remote (external) address:port (source firewall: the side it was opened to)"
+          },
+          "session": {
+            "type": "string",
+            "description": "Source firewall: the connection's session handle from the list; closes that session"
           }
         },
         "additionalProperties": false,
@@ -15145,6 +15222,25 @@
           "action"
         ]
       },
+      "RuleHistory": {
+        "properties": {
+          "window": {
+            "type": "string"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleHitHistory"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "RuleHit": {
         "properties": {
           "id": {
@@ -15172,6 +15268,29 @@
           "app_blocked": {
             "type": "integer",
             "description": "Flows this application rule blocked once DPI classified them (ADR-0034); flows, not packets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RuleHitHistory": {
+        "properties": {
+          "rule_id": {
+            "type": "string",
+            "description": "Rule id, or default / intra:\u003czone\u003e for the zone defaults"
+          },
+          "connections": {
+            "type": "integer"
+          },
+          "denied": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "last_hit": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": false,

@@ -84,6 +84,8 @@ clib_error_t *gfw_deny_log_set (gfw_main_t *gm, u8 enable, u32 rps, u32 burst, u
 clib_error_t *gfw_interface_set (gfw_main_t *gm, u32 sw_if_index, u8 is_output, u8 is_add,
 				 u32 acl_index, u32 *entries);
 void gfw_counters (gfw_main_t *gm, gfw_counters_t *sum);
+int gfw_deny_log_v2 (vlib_main_t *vm, vlib_buffer_t *b, fa_5tuple_t *t, u8 is_ip6, u32 sw_if_index,
+		     u32 acl_index, u32 entry);
 clib_error_t *gfw_api_hookup (vlib_main_t *vm);
 clib_error_t *gfw_acl_ready (gfw_main_t *gm);
 

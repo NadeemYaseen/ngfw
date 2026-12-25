@@ -1015,15 +1015,43 @@ func (f firewallSource) Connections(ctx context.Context) ([]api.Connection, erro
 		return nil, err
 	}
 	out := make([]api.Connection, 0, len(sessions))
+	type key struct {
+		proto    uint8
+		src, dst netip.AddrPort
+	}
+	natted := map[key]bool{}
 	for _, s := range sessions {
 		if s.TimedOut {
 			continue
 		}
+		natted[key{s.Proto, s.Inside, s.Remote}], natted[key{s.Proto, s.Remote, s.Inside}] = true, true
 		out = append(out, api.Connection{ConnectionKey: api.ConnectionKey{Proto: s.Proto, Inside: s.Inside.String(), Remote: s.Remote.String()},
 			Outside: s.Outside.String(), Packets: s.Packets, Bytes: s.Bytes, IdleSeconds: s.IdleSeconds, Static: s.Static, Source: "nat"})
 	}
+	// The session firewall v2 tracks every connection (FW-05): those NAT does not list, which it
+	// allowed. A connection judged on the inside has NAT's inside and remote; one judged after
+	// NAT on the outside (ADR-0139) the remote side first.
+	if st, err := g.GfwV2Stats(ctx); err != nil || !st.Available || st.Mode == vpprender.GfwV2Off {
+		return out, nil
+	}
+	ss, err := g.GfwV2Sessions(ctx, connectionsMax)
+	if err != nil {
+		return nil, err
+	}
+	v2 := f.gfwV2Conns(g, ss)
+	for k, x := range ss {
+		if v2[k].Verdict != "allow" || natted[key{x.Proto, netip.AddrPortFrom(x.Src, x.SrcPort), netip.AddrPortFrom(x.Dst, x.DstPort)}] {
+			continue
+		}
+		c := v2[k]
+		out = append(out, api.Connection{ConnectionKey: api.ConnectionKey{Proto: c.Proto, Inside: c.Src, Remote: c.Dst, Session: api.SessionHandle(x.Index, x.SessionID)},
+			Source: "firewall", SrcZone: c.SrcZone, DstZone: c.DstZone, Rule: c.Origin, RuleName: c.RuleName, State: c.State})
+	}
 	return out, nil
 }
+
+// connectionsMax bounds the connections gfw v2 lists on the Connections page.
+const connectionsMax = 20000
 
 func (f firewallSource) VPN(ctx context.Context) (api.VPNStatus, error) {
 	out := api.VPNStatus{IPsec: []api.IPsecConnStatus{}, WireGuard: []api.WGPeerStatus{}, IPsecClients: []api.IPsecClient{}, IPsecProblems: []string{},
@@ -1157,6 +1185,11 @@ func (f firewallSource) GfwV2Sessions(ctx context.Context, max int) ([]api.GfwV2
 	if err != nil {
 		return nil, err
 	}
+	return f.gfwV2Conns(g, ss), nil
+}
+
+// gfwV2Conns names gfw v2's sessions by the applied configuration, one for one.
+func (f firewallSource) gfwV2Conns(g *vpprender.GoVPP, ss []vpprender.GfwV2Session) []api.GfwV2Connection {
 	states := []string{"embryonic", "established", "time-wait"}
 	out := make([]api.GfwV2Connection, 0, len(ss))
 	for _, x := range ss {
@@ -1175,7 +1208,7 @@ func (f firewallSource) GfwV2Sessions(ctx context.Context, max int) ([]api.GfwV2
 		}
 		out = append(out, c)
 	}
-	return out, nil
+	return out
 }
 
 // gfwV2Conn names a gfw v2 verdict by the applied configuration's zones and rules.
@@ -1266,6 +1299,13 @@ func (f firewallSource) CloseConnection(ctx context.Context, k api.ConnectionKey
 	g, err := f.vpp()
 	if err != nil {
 		return err
+	}
+	if k.Session != "" {
+		index, id, ok := api.ParseSessionHandle(k.Session)
+		if !ok {
+			return fmt.Errorf("session %q: not a session handle", k.Session)
+		}
+		return g.GfwV2SessionClose(ctx, index, id)
 	}
 	in, err := netip.ParseAddrPort(k.Inside)
 	if err != nil {

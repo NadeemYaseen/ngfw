@@ -232,12 +232,24 @@ vl_api_gfw_v2_pair_set_t_handler (vl_api_gfw_v2_pair_set_t *mp)
 {
   vl_api_gfw_v2_pair_set_reply_t *rmp;
   int rv = 0;
-  clib_error_t *err = gfw_v2_pair_set (mp->src_zone, mp->dst_zone, ntohl (mp->acl_index), mp->default_allow, mp->is_add);
+  u32 *logged = 0, n = ntohl (mp->n_logged);
+  clib_error_t *err = 0;
+  if (vl_msg_api_get_msg_length (mp) < sizeof (*mp) + (u64) n * sizeof (u32))
+    {
+      rv = VNET_API_ERROR_INVALID_VALUE_2;
+      goto done;
+    }
+  for (u32 i = 0; i < n; i++)
+    vec_add1 (logged, ntohl (mp->logged[i]));
+  err = gfw_v2_pair_set (mp->src_zone, mp->dst_zone, ntohl (mp->acl_index), mp->default_allow, mp->is_add,
+			 mp->log_default, logged);
+  vec_free (logged);
   if (err)
     {
       rv = VNET_API_ERROR_INVALID_VALUE;
       clib_error_report (err);
     }
+done:
   REPLY_MACRO (VL_API_GFW_V2_PAIR_SET_REPLY);
 }
 
@@ -256,13 +268,19 @@ vl_api_gfw_v2_pair_dump_t_handler (vl_api_gfw_v2_pair_dump_t *mp)
 	gfw_v2_pair_t *p = &vm2->pairs[i][j];
 	if (!p->is_set)
 	  continue;
-	vl_api_gfw_v2_pair_details_t *rmp = vl_msg_api_alloc_zero (sizeof (*rmp));
+	u32 n = clib_bitmap_count_set_bits (p->logged);
+	vl_api_gfw_v2_pair_details_t *rmp = vl_msg_api_alloc_zero (sizeof (*rmp) + n * sizeof (u32));
 	rmp->_vl_msg_id = htons (VL_API_GFW_V2_PAIR_DETAILS + gfw_main.msg_id_base);
 	rmp->context = mp->context;
 	rmp->src_zone = i;
 	rmp->dst_zone = j;
 	rmp->acl_index = htonl (p->acl_index);
 	rmp->default_allow = p->default_allow;
+	rmp->log_default = p->log_default;
+	rmp->n_logged = htonl (n);
+	u32 k = 0, e;
+	clib_bitmap_foreach (e, p->logged)
+	  rmp->logged[k++] = htonl (e);
 	vl_api_send_msg (reg, (u8 *) rmp);
       }
 }
@@ -354,6 +372,30 @@ vl_api_gfw_v2_flood_dump_t_handler (vl_api_gfw_v2_flood_dump_t *mp)
       rmp->source_drops = clib_host_to_net_u64 (sum.source_drops);
       vl_api_send_msg (reg, (u8 *) rmp);
     }
+}
+
+/* Ends one connection gfw v2 tracks (FW-05): the session at index, if it is still the one with
+ * session_id (an index is reused once its session is gone). SFDP expires it at once; its worker
+ * removes it. */
+static void
+vl_api_gfw_v2_session_close_t_handler (vl_api_gfw_v2_session_close_t *mp)
+{
+  vl_api_gfw_v2_session_close_reply_t *rmp;
+  int rv = 0;
+  u32 index = ntohl (mp->index);
+  sfdp_session_t *s = gfw_v2_main.sfdp_ready ? sfdp_session_at_index_if_valid (index) : 0;
+  if (!s || s->session_id != clib_net_to_host_u64 (mp->session_id))
+    rv = VNET_API_ERROR_NO_SUCH_ENTRY;
+  else
+    {
+      clib_error_t *err = sfdp_kill_session (&sfdp_main, index, 0);
+      if (err)
+	{
+	  rv = VNET_API_ERROR_UNSPECIFIED;
+	  clib_error_free (err);
+	}
+    }
+  REPLY_MACRO (VL_API_GFW_V2_SESSION_CLOSE_REPLY);
 }
 
 static void

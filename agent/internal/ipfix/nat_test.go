@@ -131,7 +131,7 @@ func TestRuleAttribution(t *testing.T) {
 	}
 	var asked []string
 	c := New(Options{Logger: slog.New(slog.DiscardHandler), Registerer: prometheus.NewRegistry(), Resolver: func(i uint32) string { return "eth1" },
-		Rule: func(inIf string, proto uint8, src, dst netip.Addr, sport, dport uint16) string {
+		Rule: func(inIf, _ string, proto uint8, src, dst netip.Addr, sport, dport uint16) string {
 			asked = append(asked, src.String())
 			return "rule-1"
 		}})

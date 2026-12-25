@@ -106,6 +106,18 @@ func (r *Renderer) DeniedRule(aclIndex, entry uint32, index func(tag string) (ui
 	if a == nil {
 		return ""
 	}
+	// gfw v2 denies by a pair's default without an entry (FW-09): the zones name it.
+	if entry == ^uint32(0) {
+		for tag, zs := range a.v2PairOf {
+			if i, ok := index(tag); ok && i == aclIndex {
+				if zs[0] == zs[1] {
+					return OriginIntra + zs[0]
+				}
+				return OriginDefault
+			}
+		}
+		return OriginDefault
+	}
 	for tag, origins := range a.origins {
 		if i, ok := index(tag); ok && i == aclIndex {
 			if int(entry) < len(origins) {

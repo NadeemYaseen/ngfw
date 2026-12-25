@@ -26,6 +26,7 @@ type RPCService interface {
 	GfwV2InterfaceSet(ctx context.Context, in *GfwV2InterfaceSet) (*GfwV2InterfaceSetReply, error)
 	GfwV2PairDump(ctx context.Context, in *GfwV2PairDump) (RPCService_GfwV2PairDumpClient, error)
 	GfwV2PairSet(ctx context.Context, in *GfwV2PairSet) (*GfwV2PairSetReply, error)
+	GfwV2SessionClose(ctx context.Context, in *GfwV2SessionClose) (*GfwV2SessionCloseReply, error)
 	GfwV2SessionDump(ctx context.Context, in *GfwV2SessionDump) (RPCService_GfwV2SessionDumpClient, error)
 	GfwV2Set(ctx context.Context, in *GfwV2Set) (*GfwV2SetReply, error)
 }
@@ -318,6 +319,15 @@ func (c *serviceClient_GfwV2PairDumpClient) Recv() (*GfwV2PairDetails, error) {
 
 func (c *serviceClient) GfwV2PairSet(ctx context.Context, in *GfwV2PairSet) (*GfwV2PairSetReply, error) {
 	out := new(GfwV2PairSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) GfwV2SessionClose(ctx context.Context, in *GfwV2SessionClose) (*GfwV2SessionCloseReply, error) {
+	out := new(GfwV2SessionCloseReply)
 	err := c.conn.Invoke(ctx, in, out)
 	if err != nil {
 		return nil, err

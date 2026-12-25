@@ -21,6 +21,7 @@ export const keys = {
   dashboard: (window: string) => ['analytics', 'dashboard', window] as const,
   audit: (before?: number) => ['audit', before ?? 0] as const,
   ruleHits: ['firewall', 'rule-hits'] as const,
+  ruleHistory: ['analytics', 'rule-hits'] as const,
   connections: ['firewall', 'connections'] as const,
   inspection: ['firewall', 'inspection'] as const,
   denyLog: ['firewall', 'deny-log'] as const,
@@ -168,6 +169,17 @@ export const useRuleHits = (enabled: boolean) =>
     enabled,
     retry: false,
     refetchInterval: 10_000,
+  })
+
+/** Each rule's use in the last 30 days, from the analytics store (FW-05); refreshed every 5
+ * minutes. Not retried: without the store the column is left out. */
+export const useRuleHistory = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.ruleHistory,
+    queryFn: () => analytics.ruleHits('30d'),
+    enabled,
+    retry: false,
+    refetchInterval: 300_000,
   })
 
 /** IDS/IPS inspection state in the data plane (gsteer, ADR-0035); refreshed every 10 s. */

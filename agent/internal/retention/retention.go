@@ -47,7 +47,7 @@ var Datasets = []Dataset{
 	{ID: "stats", Tables: []Table{{"client_stats_1m", "ts"}, {"app_stats_1m", "ts"}, {"user_stats_1m", "ts"},
 		{"dhcp_devices", "toDateTime(last_seen)"}}, days: func(r appconfig.Retention) int { return r.StatsDays }},
 	{ID: "traffic", Tables: []Table{{"client_traffic_1h", "ts"}}, days: func(r appconfig.Retention) int { return r.TrafficDays }},
-	{ID: "summaries", Tables: []Table{{"usage_1h", "ts"}, {"sites_1h", "ts"}}, days: func(r appconfig.Retention) int { return r.SummaryDays }},
+	{ID: "summaries", Tables: []Table{{"usage_1h", "ts"}, {"sites_1h", "ts"}, {"rule_hits_1h", "ts"}}, days: func(r appconfig.Retention) int { return r.SummaryDays }},
 	{ID: "health", Tables: []Table{{"device_health", "ts"}}, days: func(r appconfig.Retention) int { return r.HealthDays }},
 	// The Zeek sensor's logs (IDS-10, ADR-0126).
 	{ID: "zeek", Tables: []Table{{"zeek_conn", "toDateTime(ts)"}, {"zeek_dns", "toDateTime(ts)"}, {"zeek_http", "toDateTime(ts)"}, {"zeek_ssl", "toDateTime(ts)"},

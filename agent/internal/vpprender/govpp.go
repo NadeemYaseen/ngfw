@@ -1046,7 +1046,8 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		}
 		return nil
 	case OpSetV2Pair, OpDelV2Pair:
-		req := &gfw.GfwV2PairSet{SrcZone: op.V2Key.Src, DstZone: op.V2Key.Dst, ACLIndex: ^uint32(0), DefaultAllow: op.V2Pair.DefaultAllow, IsAdd: op.Kind == OpSetV2Pair}
+		req := &gfw.GfwV2PairSet{SrcZone: op.V2Key.Src, DstZone: op.V2Key.Dst, ACLIndex: ^uint32(0), DefaultAllow: op.V2Pair.DefaultAllow, IsAdd: op.Kind == OpSetV2Pair,
+			LogDefault: op.V2Pair.LogDefault, NLogged: uint32(len(op.V2Pair.Logged)), Logged: op.V2Pair.Logged}
 		if op.Kind == OpSetV2Pair && op.V2Pair.ACL != "" {
 			idx, ok := g.aclIndex(op.V2Pair.ACL)
 			if !ok {
@@ -3252,7 +3253,10 @@ func (g *GoVPP) dumpGfwV2(ctx context.Context, st *State) error {
 	}
 	g.mu.Unlock()
 	for _, p := range ps {
-		pair := GfwV2Pair{DefaultAllow: p.DefaultAllow}
+		pair := GfwV2Pair{DefaultAllow: p.DefaultAllow, LogDefault: p.LogDefault}
+		if len(p.Logged) > 0 {
+			pair.Logged = slices.Clone(p.Logged)
+		}
 		if p.ACLIndex != ^uint32(0) {
 			if pair.ACL = tagOf[p.ACLIndex]; pair.ACL == "" {
 				pair.ACL = fmt.Sprintf("(foreign acl %d)", p.ACLIndex)
@@ -3343,7 +3347,8 @@ type GfwV2Denied struct {
 // GfwV2Session is a live connection gfw v2 judged (ADR-0130).
 type GfwV2Session struct {
 	Index            uint32
-	State            uint8 // SFDP: 0 embryonic, 1 established, 2 time-wait
+	SessionID        uint64 // SFDP's; with Index, names the session for GfwV2SessionClose
+	State            uint8  // SFDP: 0 embryonic, 1 established, 2 time-wait
 	Src, Dst         netip.Addr
 	SrcPort, DstPort uint16
 	Proto            uint8
@@ -3369,7 +3374,7 @@ func (g *GoVPP) GfwV2Sessions(ctx context.Context, max int) ([]GfwV2Session, err
 		}
 		for _, d := range ds {
 			sec, frac := math.Modf(d.JudgedAt)
-			out = append(out, GfwV2Session{Index: d.Index, State: d.State, Src: fromAddress(d.Src), Dst: fromAddress(d.Dst), SrcPort: d.Sport, DstPort: d.Dport,
+			out = append(out, GfwV2Session{Index: d.Index, SessionID: d.SessionID, State: d.State, Src: fromAddress(d.Src), Dst: fromAddress(d.Dst), SrcPort: d.Sport, DstPort: d.Dport,
 				Proto: d.Proto, SrcZone: d.SrcZone, DstZone: d.DstZone, Verdict: d.Verdict, ACLIndex: d.ACLIndex, Entry: d.RuleIndex,
 				JudgedAt: time.Unix(int64(sec), int64(frac*1e9))})
 		}
@@ -3379,6 +3384,22 @@ func (g *GoVPP) GfwV2Sessions(ctx context.Context, max int) ([]GfwV2Session, err
 		start = ds[len(ds)-1].Index + 1
 	}
 	return out, nil
+}
+
+// ErrSessionGone: the session to close has ended (or its index names another one now).
+var ErrSessionGone = errors.New("the connection has ended")
+
+// GfwV2SessionClose ends one live connection gfw v2 tracks (FW-05): the session at index, if it
+// still has sessionID.
+func (g *GoVPP) GfwV2SessionClose(ctx context.Context, index uint32, sessionID uint64) error {
+	_, err := gfw.NewServiceClient(g.conn).GfwV2SessionClose(ctx, &gfw.GfwV2SessionClose{Index: index, SessionID: sessionID})
+	if errors.Is(err, api.VPPApiError(api.NO_SUCH_ENTRY)) {
+		return ErrSessionGone
+	}
+	if err != nil {
+		return fmt.Errorf("gfw_v2_session_close: %w", err)
+	}
+	return nil
 }
 
 // GfwV2Import is a connection to import into gfw v2 (AGT-11): its opener's zone index.

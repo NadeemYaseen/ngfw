@@ -106,6 +106,23 @@ const connections = [
     static: true,
     source: 'nat',
   },
+  {
+    proto: 6,
+    inside: '[2001:db8::5]:40000',
+    outside: '',
+    remote: '[2001:db8:1::9]:22',
+    packets: 0,
+    bytes: 0,
+    idle_seconds: 0,
+    static: false,
+    source: 'firewall',
+    session: '12:ff',
+    src_zone: 'lan',
+    dst_zone: 'dmz',
+    rule: 'r-ssh',
+    rule_name: 'admin ssh',
+    state: 'established',
+  },
 ]
 
 function setup(withPolicy = true, dataplane = true, extra: Record<string, unknown> = {}) {
@@ -160,6 +177,22 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
             ],
           })
         : problem(503, 'dataplane.unavailable', 'renderer off'),
+    'GET /api/v1/analytics/rule-hits': () =>
+      dataplane
+        ? json({
+            window: '30d',
+            generated_at: '2026-11-26T10:00:00Z',
+            rules: [
+              {
+                rule_id: RULE_A,
+                connections: 1200,
+                denied: 0,
+                bytes: 9000,
+                last_hit: '2026-11-26T09:00:00Z',
+              },
+            ],
+          })
+        : problem(503, 'analytics.unavailable', 'no store'),
     'GET /api/v1/firewall/deny-log': () =>
       json({
         available: true,
@@ -1500,6 +1533,13 @@ describe('Policy pages', () => {
       within(screen.getByRole('row', { name: /block rest/ })).getByText('0'),
     ).toBeInTheDocument()
     expect(screen.getByText(/Default action: 7/)).toBeInTheDocument()
+    // Hit history (FW-05): the 30 days' connections and last hit; a rule not hit is marked.
+    expect(await screen.findByRole('columnheader', { name: '30 days' })).toBeInTheDocument()
+    expect(within(row).getByText('1,200')).toBeInTheDocument()
+    expect(within(row).getByText(/^last /)).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('row', { name: /block rest/ })).getByText('not hit'),
+    ).toBeInTheDocument()
   })
 
   it('hides the hits column when the data plane is off', async () => {
@@ -1507,6 +1547,7 @@ describe('Policy pages', () => {
     renderAt('/policy')
     expect(await screen.findByRole('row', { name: /lan to internet/ })).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Hits' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: '30 days' })).not.toBeInTheDocument()
   })
 
   it('lists live connections and closes one after confirmation', async () => {
@@ -1527,6 +1568,26 @@ describe('Policy pages', () => {
     await waitFor(() => expect(closed).toHaveLength(1))
     expect(closed[0]).toEqual({ proto: 6, inside: '10.20.0.5:51000', remote: '198.51.100.10:443' })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    // A connection without NAT, listed by the session firewall v2 (FW-05): its rule and zones,
+    // closed by its session.
+    expect(screen.getByText('admin ssh')).toBeInTheDocument()
+    expect(screen.getByText('lan → dmz')).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Close connection [2001:db8::5]:40000 → [2001:db8:1::9]:22',
+      }),
+    )
+    const dialog2 = screen.getByRole('dialog')
+    expect(within(dialog2).getByText(/session firewall forgets it/)).toBeInTheDocument()
+    await user.click(within(dialog2).getByRole('button', { name: 'Close connection' }))
+    await waitFor(() => expect(closed).toHaveLength(2))
+    expect(closed[1]).toEqual({
+      proto: 6,
+      inside: '[2001:db8::5]:40000',
+      remote: '[2001:db8:1::9]:22',
+      session: '12:ff',
+    })
   })
 })
 

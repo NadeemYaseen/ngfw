@@ -54,4 +54,15 @@ got=$(docker exec $name clickhouse-client -q "SELECT site, sum(bytes), sum(denie
 [ "$got" = "$(printf 'youtube.com\t3060\t1')" ] || { echo "sites_1h: got '$got'"; exit 1; }
 got=$(docker exec $name clickhouse-client -q "SELECT arrayJoin(categories) AS c, sum(bytes) FROM gencore.sites_1h WHERE client_addr = toIPv6('10.9.0.5') GROUP BY c ORDER BY c FORMAT TSV")
 [ "$got" = "$(printf 'streaming\t3000\nvideo\t3000')" ] || { echo "sites_1h categories: got '$got'"; exit 1; }
+# Rule hits (015): a connection's repeated records count once, a denied attempt as denied;
+# a second run adds nothing.
+docker exec $name clickhouse-client -n -q "
+INSERT INTO gencore.flows (ts, flow_start, flow_end, device_id, in_zone, out_zone, direction, ip_version, proto, src_addr, dst_addr, src_port, dst_port, packets, bytes, verdict, rule_id, exporter)
+VALUES (now64(3), toDateTime64('2026-12-25 10:00:00', 3), now64(3), 'dev-r', 'lan', 'wan', 'fwd', 4, 6, toIPv6('10.0.1.5'), toIPv6('8.8.8.8'), 50000, 443, 5, 500, 'allow', 'r-out', 'vpp'),
+       (now64(3), toDateTime64('2026-12-25 10:00:00', 3), now64(3), 'dev-r', 'lan', 'wan', 'fwd', 4, 6, toIPv6('10.0.1.5'), toIPv6('8.8.8.8'), 50000, 443, 5, 500, 'allow', 'r-out', 'vpp'),
+       (now64(3), toDateTime64('2026-12-25 10:00:00', 3), now64(3), 'dev-r', 'wan', 'lan', 'rev', 4, 6, toIPv6('8.8.8.8'), toIPv6('10.0.1.5'), 443, 50000, 9, 9000, 'allow', 'r-out', 'vpp'),
+       (now64(3), now64(3), now64(3), 'dev-r', 'lan', 'wan', 'fwd', 4, 6, toIPv6('10.0.1.5'), toIPv6('8.8.8.8'), 50001, 23, 1, 60, 'deny', 'r-telnet', 'vpp');"
+docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/015_rule_hits_1h.sql
+got=$(docker exec $name clickhouse-client -q "SELECT rule_id, uniqMerge(connections), uniqMerge(denied), sum(bytes) FROM gencore.rule_hits_1h WHERE device_id = 'dev-r' GROUP BY rule_id ORDER BY rule_id FORMAT TSV")
+[ "$got" = "$(printf 'r-out\t1\t0\t10000\nr-telnet\t0\t1\t60')" ] || { echo "rule_hits_1h: got '$got'"; exit 1; }
 echo "ClickHouse schema OK"

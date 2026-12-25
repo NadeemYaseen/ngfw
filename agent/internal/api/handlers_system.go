@@ -451,6 +451,13 @@ func (s *Server) handleApplications(_ http.ResponseWriter, r *http.Request, _ *P
 	})
 }
 
+// handleRuleHitHistory is the rules' use over a window (FW-05).
+func (s *Server) handleRuleHitHistory(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		return s.opts.Analytics.RuleHits(r.Context(), r.URL.Query().Get("window"))
+	})
+}
+
 func (s *Server) handleClientDetail(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	return s.explore(r, func(f analytics.Filter) (any, error) {
 		return s.opts.Analytics.ClientDetail(r.Context(), r.PathValue("ip"), f.Window)

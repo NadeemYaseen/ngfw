@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type React from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
-import { useRuleHits } from '../../api/hooks'
+import { useRuleHistory, useRuleHits } from '../../api/hooks'
 import type { PatchOp } from '../../api/appconfig'
 import { newID, priorities } from '../../api/policy'
 import type { Action, LogMode, Policy, Priority, Rule } from '../../api/policy'
@@ -18,7 +18,7 @@ import {
   Select,
 } from '../../design/components'
 import type { Column } from '../../design/components'
-import { formatNumber, t } from '../../i18n'
+import { formatNumber, formatTime, t } from '../../i18n'
 import { useAuth } from '../../auth/AuthProvider'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
 import { ACTIONS, ActionBadge, LOG_MODES, Names, usePolicy } from './common'
@@ -64,6 +64,11 @@ export function Rules() {
   const hitsByID = useMemo(
     () => new Map((hits.data?.rules ?? []).map((h) => [h.id, h])),
     [hits.data],
+  )
+  const history = useRuleHistory(canReadHits)
+  const historyByID = useMemo(
+    () => new Map((history.data?.rules ?? []).map((h) => [h.rule_id, h])),
+    [history.data],
   )
   const policy = data?.policy
   const problems = data?.problems ?? []
@@ -326,6 +331,32 @@ export function Rules() {
           } satisfies Column<Row>,
         ]
       : []),
+    ...(history.data
+      ? [
+          {
+            id: 'history',
+            header: t('policy.history'),
+            numeric: true,
+            width: 120,
+            accessor: (r: Row) => {
+              const h = historyByID.get(r.rule.id)
+              return (h?.connections ?? 0) + (h?.denied ?? 0)
+            },
+            cell: (r: Row) => {
+              const h = historyByID.get(r.rule.id)
+              if (!h) return <span className="gc-note">{t('policy.historyNever')}</span>
+              return (
+                <>
+                  {formatNumber(h.connections + h.denied)}
+                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
+                    {t('policy.historyLast', { at: formatTime(h.last_hit) })}
+                  </div>
+                </>
+              )
+            },
+          } satisfies Column<Row>,
+        ]
+      : []),
     {
       id: 'action',
       header: t('table.action'),
@@ -456,6 +487,7 @@ export function Rules() {
           rowProps={rowProps}
         />
         {canEdit && !query && rows.length > 1 && <p className="gc-note">{t('policy.dragNote')}</p>}
+        {history.data && <p className="gc-note">{t('policy.historyHint')}</p>}
         {hits.data && (
           <p className="gc-note">
             {t('policy.hitsNote', {

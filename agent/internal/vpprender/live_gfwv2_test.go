@@ -47,6 +47,9 @@ func TestLiveGfwV2(t *testing.T) {
 		t.Fatalf("gfw v2 not read back: %v %v", st.GfwV2, err)
 	}
 	before, _ := vpp.GfwV2Stats(ctx)
+	// The denied ring outlives a test, and the ACL indexes of an earlier test's denials may now
+	// be other ACLs': judge only this test's.
+	start := time.Now()
 
 	// Stage 1 enforces as before.
 	if !tcp("h1", "10.0.2.2", "5000") {
@@ -76,7 +79,7 @@ func TestLiveGfwV2(t *testing.T) {
 	h1, h2 := netip.MustParseAddr("10.0.1.2"), netip.MustParseAddr("10.0.2.2")
 	var byRule, byDefault bool
 	for _, d := range denied {
-		if time.Since(d.At) > time.Minute {
+		if d.At.Before(start) {
 			continue
 		}
 		switch {

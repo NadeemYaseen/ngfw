@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -403,8 +405,10 @@ type RuleHitsInfo struct {
 // ConnectionKey identifies a tracked connection.
 type ConnectionKey struct {
 	Proto  uint8  `json:"proto" jsonschema:"required"`
-	Inside string `json:"inside" jsonschema:"required,description=Inside address:port"`
-	Remote string `json:"remote" jsonschema:"required,description=Remote (external) address:port"`
+	Inside string `json:"inside" jsonschema:"required,description=Inside address:port (source firewall: the side that opened it)"`
+	Remote string `json:"remote" jsonschema:"required,description=Remote (external) address:port (source firewall: the side it was opened to)"`
+	// Session names a connection of source firewall to close (FW-05).
+	Session string `json:"session,omitempty" jsonschema:"description=Source firewall: the connection's session handle from the list; closes that session"`
 }
 
 // Connection is one live connection with its NAT translation.
@@ -415,7 +419,13 @@ type Connection struct {
 	Bytes       uint64 `json:"bytes"`
 	IdleSeconds uint64 `json:"idle_seconds"`
 	Static      bool   `json:"static" jsonschema:"description=Port forward (static mapping)"`
-	Source      string `json:"source" jsonschema:"enum=nat,description=Where the data plane tracks it"`
+	Source      string `json:"source" jsonschema:"enum=nat,enum=firewall,description=Where the data plane tracks it: nat44 (with counters) or the session firewall v2 (connections without NAT; no counters)"`
+	// Source firewall (gfw v2, FW-05): zones, the deciding rule, SFDP's state.
+	SrcZone  string `json:"src_zone,omitempty"`
+	DstZone  string `json:"dst_zone,omitempty"`
+	Rule     string `json:"rule,omitempty" jsonschema:"description=The rule id\\, default / intra:<zone> for the zone default\\, or alg"`
+	RuleName string `json:"rule_name,omitempty"`
+	State    string `json:"state,omitempty"`
 }
 
 // ConnectionsInfo is the live connection table.
@@ -427,6 +437,9 @@ type ConnectionsInfo struct {
 
 // connectionsNote says what stage 1 cannot list (ADR-0030 §3).
 const connectionsNote = "Stage 1 lists connections through NAT. Connections the firewall allows without NAT are tracked by VPP but not exposed; see analytics sessions for them."
+
+// connectionsNoteV2: with the session firewall v2 every connection is listed.
+const connectionsNoteV2 = "Connections through NAT have counters; the others are listed by the session firewall v2, with the rule that allowed them."
 
 func (s *Server) firewall() (FirewallSource, error) {
 	if s.opts.Firewall == nil {
@@ -468,10 +481,14 @@ func (s *Server) handleConnections(_ http.ResponseWriter, r *http.Request, _ *Pr
 	if err != nil {
 		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "%v", err)
 	}
+	note := connectionsNote
+	if s.firewallV2Tracks(r.Context(), fw) {
+		note = connectionsNoteV2
+	}
 	if cs == nil {
 		cs = []Connection{}
 	}
-	return ConnectionsInfo{Connections: cs, At: time.Now().UTC(), Note: connectionsNote}, nil
+	return ConnectionsInfo{Connections: cs, At: time.Now().UTC(), Note: note}, nil
 }
 
 // CloseClientRequest names the client whose connections are ended.
@@ -505,6 +522,10 @@ func (s *Server) handleCloseClient(_ http.ResponseWriter, r *http.Request, _ *Pr
 	var res CloseClientResult
 	for _, c := range cs {
 		in, err := netip.ParseAddrPort(c.Inside)
+		if err != nil { // ICMP listed by gfw v2: an address alone
+			a, aerr := netip.ParseAddr(c.Inside)
+			in, err = netip.AddrPortFrom(a, 0), aerr
+		}
 		if err != nil || in.Addr() != ip || c.Static {
 			continue
 		}
@@ -526,13 +547,40 @@ func (s *Server) handleCloseConnection(_ http.ResponseWriter, r *http.Request, _
 	if err := decodeJSON(r, &k, false); err != nil {
 		return nil, err
 	}
-	in, err1 := netip.ParseAddrPort(k.Inside)
-	rem, err2 := netip.ParseAddrPort(k.Remote)
-	if err1 != nil || err2 != nil || !in.Addr().Is4() || !rem.Addr().Is4() || k.Proto == 0 {
-		return nil, errf(http.StatusUnprocessableEntity, "request.invalid", "inside and remote must be IPv4 address:port and proto a protocol number")
+	if k.Session != "" {
+		if _, _, ok := ParseSessionHandle(k.Session); !ok {
+			return nil, errf(http.StatusUnprocessableEntity, "request.invalid", "session must be a handle from the connection list")
+		}
+	} else {
+		in, err1 := netip.ParseAddrPort(k.Inside)
+		rem, err2 := netip.ParseAddrPort(k.Remote)
+		if err1 != nil || err2 != nil || !in.Addr().Is4() || !rem.Addr().Is4() || k.Proto == 0 {
+			return nil, errf(http.StatusUnprocessableEntity, "request.invalid", "inside and remote must be IPv4 address:port and proto a protocol number")
+		}
 	}
 	if err := fw.CloseConnection(r.Context(), k); err != nil {
 		return nil, errf(http.StatusNotFound, "connection.not_found", "%v", err)
 	}
 	return nil, nil
+}
+
+// SessionHandle names a gfw v2 session for closing: SFDP's index and session id.
+func SessionHandle(index uint32, id uint64) string { return fmt.Sprintf("%d:%x", index, id) }
+
+// ParseSessionHandle reads a SessionHandle.
+func ParseSessionHandle(h string) (index uint32, id uint64, ok bool) {
+	i, x, found := strings.Cut(h, ":")
+	if !found {
+		return 0, 0, false
+	}
+	a, err1 := strconv.ParseUint(i, 10, 32)
+	b, err2 := strconv.ParseUint(x, 16, 64)
+	return uint32(a), b, err1 == nil && err2 == nil
+}
+
+// firewallV2Tracks says whether the session firewall v2 runs (shadow or enforce), and so lists
+// connections without NAT.
+func (s *Server) firewallV2Tracks(ctx context.Context, fw FirewallSource) bool {
+	st, err := fw.GfwV2(ctx)
+	return err == nil && st.Available && st.Mode != "off"
 }

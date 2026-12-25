@@ -143,6 +143,9 @@ typedef struct
   u32 lc_index;	 /* the ACL plugin lookup context for acl_index, ~0 */
   u8 is_set;
   u8 default_allow;
+  /* Deny logging while v2 enforces (FW-09): denies by these ACL entries, and by the default. */
+  u8 log_default;
+  uword *logged; /* bitmap of entry indexes in acl_index */
 } gfw_v2_pair_t;
 
 /* A session that was (or in shadow mode would have been) denied. */
@@ -193,6 +196,7 @@ typedef struct
   CLIB_CACHE_LINE_ALIGN_MARK (cacheline0);
   gfw_v2_counters_t c;
   gfw_v2_denied_t denied[GFW_V2_DENIED_RING];
+  u8 log_pending;   /* deny records written this frame: flush them at its end */
   u32 denied_next; /* ring position; entries written = denied_n */
   u64 denied_n;
   u32 seed; /* random early drop */
@@ -243,7 +247,8 @@ clib_error_t *gfw_v2_set_mode (u8 mode);
 int gfw_v2_import (vlib_main_t *vm, u8 zone, u8 is_ip6, u8 proto, const ip46_address_t *src, const ip46_address_t *dst,
 		   u16 sport, u16 dport);
 clib_error_t *gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone, u8 post_nat);
-clib_error_t *gfw_v2_pair_set (u8 src_zone, u8 dst_zone, u32 acl_index, u8 default_allow, u8 is_add);
+clib_error_t *gfw_v2_pair_set (u8 src_zone, u8 dst_zone, u32 acl_index, u8 default_allow, u8 is_add,
+			       u8 log_default, u32 *logged);
 void gfw_v2_rematch (void);
 int gfw_v2_sfdp_available (void);
 void gfw_v2_counters (gfw_v2_counters_t *sum);

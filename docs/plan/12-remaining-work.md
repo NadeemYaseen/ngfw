@@ -9,12 +9,12 @@ done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; t
 lab test is left). IDS-10 doing (ADR-0126; built, appliance run left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
 2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Then DPI-08 done
 (ADR-0128) and DPI-11 added. 2026-12-25: QA-05 done (chaos suite, 9 defects fixed); FW-08
-doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Later: FW-10 doing (ADR-0139), CEN-09 and DPI-11 done (ADR-0136, ADR-0137; DPI-12 added, then done with ADR-0142), FW-11 doing (ADR-0140), AGT-11 doing (ADR-0141). The lab sign-off closed FW-10, SEC-04 and CAP-04. Regenerate it
+doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Later: FW-10 doing (ADR-0139), CEN-09 and DPI-11 done (ADR-0136, ADR-0137; DPI-12 added, then done with ADR-0142), FW-11 doing (ADR-0140), AGT-11 doing (ADR-0141). The lab sign-off closed FW-10, SEC-04 and CAP-04. Then FW-09 and FW-05 done (ADR-0145). Regenerate it
 rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **165 tasks: 81 done, 65 doing, 18 todo, 1 blocked** (LAB-01). Each task
+The task table has **165 tasks: 83 done, 63 doing, 18 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -26,10 +26,10 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | M1 / 0.1 | 57 | 35 | 16 | 6 | 0 | 22 |
 | M2 / 0.5 | 48 | 18 | 28 | 2 | 0 | 30 |
 | **M3 / 0.9 beta (current)** | 25 | 13 | 10 | 2 | 0 | **12** |
-| M4 / 1.0 GA | 15 | 4 | 7 | 4 | 0 | 11 |
+| M4 / 1.0 GA | 15 | 6 | 5 | 4 | 0 | 9 |
 | Phase 5+ | 2 | 1 | 0 | 1 | 0 | 1 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **165** | **81** | **65** | **18** | **1** | **84** |
+| **Total** | **165** | **83** | **63** | **18** | **1** | **82** |
 
 The groups add up to 164 tasks and 64 doing: one doing task in `03-tasks.md` is in no group
 (an older mismatch, found 2026-12-25; the regeneration is to place it).
@@ -65,16 +65,16 @@ has not started.
 | IDS-10 | Optional Zeek sensor | doing | M | The sandboxed unit and the bundled package on an appliance; throughput (lab) |
 | CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest (phase 3; not named in the plan) |
 
-### M4 / 1.0 GA (11 left)
+### M4 / 1.0 GA (9 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DPI-11 | Move gdpi to nDPI 6.x's LGPL core | done | M | ADR-0137; 96.9% parity with 5.0 (97.6% after DPI-12), every difference listed |
 | DPI-12 | Server certificate names (TLS 1.2 and older) and DTLS | done | M | ADR-0142; 77 of the 86 flows match 5.0 again, parity 97.6% |
 | FW-08 | gfw v2 session plugin on SFDP | doing | XL | CI build and lab run in shadow mode, per-hardware table sizing |
-| FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | doing | L | Per-session logging from v2's verdicts (with FW-10) |
+| FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | done | L | Done 2026-12-25 (ADR-0145) |
 | FW-10 | Cut-over to gfw v2 | done | M | lab sign-off 2026-12-25: 28 traffic cases and 18 feature checks under v2; handoff and table sizing go to PERF-06 |
-| FW-05 | Session visibility | doing | M | Non-NAT live connections and per-connection deny logs (FW-08); hit history in ClickHouse |
+| FW-05 | Session visibility | done | M | Done 2026-12-25 (ADR-0145, ClickHouse 015) |
 | FW-11 | CGNAT port blocks per subscriber | doing | L | det44 built (ADR-0140), patch 0010 built on CI; session limit in det44 (patch 0012, ADR-0144) needs the CI build; lab run with 10,000 subscribers |
 | AGT-11 | Session sync for gfw v2 | doing | L | built (ADR-0141); lab failover with two appliances, NAT'd connections (needs a VPP patch) |
 | IDS-09 | Zero-copy Suricata capture module | todo | XL | All; only if PERF-04 misses its target |

@@ -52,7 +52,7 @@ func TestZoneProtection(t *testing.T) {
 		t.Fatalf("applied urpf = %v", cur.URPF)
 	}
 	// A spoofed private source on the WAN matches the protection, not a rule.
-	if got := r.MatchRule("eth2", 6, netip.MustParseAddr("10.0.1.5"), netip.MustParseAddr("10.20.0.10"), 1234, 443); got != "" {
+	if got := r.MatchRule("eth2", "", 6, netip.MustParseAddr("10.0.1.5"), netip.MustParseAddr("10.20.0.10"), 1234, 443); got != "" {
 		t.Fatalf("spoofed source attributed to rule %q", got)
 	}
 	// Turning protection off removes uRPF and the filter.

@@ -5,7 +5,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.5.0";
+option version = "0.6.0";
 
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
@@ -217,7 +217,9 @@ define gfw_v2_interface_details
 };
 
 /** \brief A zone pair's policy: the ACL whose first match decides (~0: none) and the action
-    when nothing matches. Zones are 0 .. 62. is_add 0 removes it. */
+    when nothing matches. Zones are 0 .. 62. is_add 0 removes it.
+    @param log_default - while v2 enforces, log a deny by the default (FW-09)
+    @param logged - while v2 enforces, log denies by these entries of acl_index */
 autoreply define gfw_v2_pair_set
 {
   u32 client_index;
@@ -227,6 +229,9 @@ autoreply define gfw_v2_pair_set
   u32 acl_index;
   bool default_allow;
   bool is_add;
+  bool log_default;
+  u32 n_logged;
+  u32 logged[n_logged];
 };
 
 define gfw_v2_pair_dump
@@ -242,6 +247,9 @@ define gfw_v2_pair_details
   u8 dst_zone;
   u32 acl_index;
   bool default_allow;
+  bool log_default;
+  u32 n_logged;
+  u32 logged[n_logged];
 };
 
 /** \brief The latest sessions denied (or, in shadow mode, that would have been), per worker. */
@@ -269,6 +277,16 @@ define gfw_v2_denied_details
   u32 acl_index;
   u32 rule_index;
   f64 at;
+};
+
+/** \brief End one live session (FW-05): the one at index (gfw_v2_session_details), if its
+    session_id is still that; otherwise the reply is VNET_API_ERROR_NO_SUCH_ENTRY. */
+autoreply define gfw_v2_session_close
+{
+  u32 client_index;
+  u32 context;
+  u32 index;
+  u64 session_id;
 };
 
 /** \brief Live sessions gfw v2 judged, from SFDP's session index start on, at most max (0: 1000).

@@ -322,3 +322,63 @@ func TestGfwV2CutOverKeepsInspection(t *testing.T) {
 		}
 	}
 }
+
+// TestGfwV2DenyLogAndRules: while v2 enforces, its zone pairs carry the deny log's rules
+// (ADR-0056: logged deny rules, the defaults when defaults.log is set), flows are attributed
+// to rules by their zone pair, and a deny by a pair's default is named by its zones (FW-09).
+func TestGfwV2DenyLogAndRules(t *testing.T) {
+	cfg := fwConfig()
+	cfg.Security.FirewallEngine = appconfig.FirewallEngineV2
+	cfg.Policy.Rules[3].Log = policy.LogStart // "no dns from dmz" (deny)
+	cfg.Policy.Defaults.Log = policy.LogStart
+	st, probs := Compile(cfg, fwPorts)
+	if probs.HasErrors() {
+		t.Fatal(probs)
+	}
+	g := st.GfwV2
+	dmzWan := g.Pairs[GfwV2PairKey{1, 2}] // zones lan 0, dmz 1, wan 2
+	if len(dmzWan.Logged) == 0 || !dmzWan.LogDefault {
+		t.Fatalf("dmz>wan: %+v", dmzWan)
+	}
+	for _, e := range dmzWan.Logged {
+		if o := st.ACLOrigins[dmzWan.ACL][e]; o != "4" || st.ACLs[dmzWan.ACL][e].Action != ACLDeny {
+			t.Errorf("logged entry %d: origin %q action %v", e, o, st.ACLs[dmzWan.ACL][e].Action)
+		}
+	}
+	if lan := g.Pairs[GfwV2PairKey{0, 0}]; lan.LogDefault { // intra-zone default allows
+		t.Errorf("lan>lan logs its default: %+v", lan)
+	}
+	cfg.Policy.Defaults.Log = ""
+	if st2, _ := Compile(cfg, fwPorts); st2.GfwV2.Pairs[GfwV2PairKey{1, 2}].LogDefault {
+		t.Error("default logged without defaults.log")
+	}
+	cfg.Policy.Defaults.Log = policy.LogStart
+
+	r := New(Options{})
+	r.origins.Store(newAppliedRules(cfg, st))
+	a := netip.MustParseAddr
+	for _, c := range []struct {
+		in, out  string
+		proto    uint8
+		src, dst string
+		dport    uint16
+		want     string
+	}{
+		{"eth1", "eth2", 6, "10.0.1.5", "8.8.8.8", 443, "1"},          // lan out
+		{"eth1.20", "eth2", 17, "10.20.0.10", "1.1.1.1", 53, "4"},     // no dns from dmz
+		{"eth1.20", "eth2", 6, "10.20.0.10", "203.0.113.9", 443, "5"}, // dmz updates
+		{"eth1", "eth1.20", 6, "10.0.1.50", "10.20.0.10", 22, ""},     // not an admin: default
+		{"eth1", "", 6, "10.0.1.5", "8.8.8.8", 443, ""},               // egress unknown
+	} {
+		if got := r.MatchRule(c.in, c.out, c.proto, a(c.src), a(c.dst), 40000, c.dport); got != c.want {
+			t.Errorf("%s>%s %s -> %s:%d = %q, want %q", c.in, c.out, c.src, c.dst, c.dport, got, c.want)
+		}
+	}
+	index := func(tag string) (uint32, bool) { return 9, tag == dmzWan.ACL }
+	if got := r.DeniedRule(9, dmzWan.Logged[0], index); got != "4" {
+		t.Errorf("deny by the rule's entry: %q", got)
+	}
+	if got := r.DeniedRule(9, ^uint32(0), index); got != OriginDefault {
+		t.Errorf("deny by the pair's default: %q", got)
+	}
+}

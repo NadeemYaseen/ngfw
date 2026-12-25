@@ -52,6 +52,12 @@ type appliedRules struct {
 	profiles []string
 	// gfw v2's zone names by index (ADR-0130).
 	v2Zones []string
+	// While gfw v2 enforces (ADR-0139): each zoned interface's zone, the pair ACLs, and each
+	// pair ACL's zones (MatchRule, DeniedRule).
+	v2Enforce bool
+	v2ZoneOf  map[string]string
+	v2Pairs   map[[2]string]string
+	v2PairOf  map[string][2]string
 }
 
 func newAppliedRules(cfg *appconfig.Config, st *State) *appliedRules {
@@ -85,6 +91,24 @@ func newAppliedRules(cfg *appconfig.Config, st *State) *appliedRules {
 			a.inACL[n] = i.InACL
 		}
 	}
+	if st.GfwV2.Mode == GfwV2Enforce {
+		a.v2Enforce = true
+		a.v2ZoneOf, a.v2Pairs, a.v2PairOf = map[string]string{}, map[[2]string]string{}, map[string][2]string{}
+		for n, z := range st.GfwV2.Zones {
+			if int(z) < len(st.GfwV2.ZoneNames) {
+				a.v2ZoneOf[n] = st.GfwV2.ZoneNames[z]
+			}
+		}
+		for k, p := range st.GfwV2.Pairs {
+			if int(k.Src) < len(st.GfwV2.ZoneNames) && int(k.Dst) < len(st.GfwV2.ZoneNames) {
+				zs := [2]string{st.GfwV2.ZoneNames[k.Src], st.GfwV2.ZoneNames[k.Dst]}
+				a.v2Pairs[zs] = p.ACL
+				if p.ACL != "" {
+					a.v2PairOf[p.ACL] = zs
+				}
+			}
+		}
+	}
 	if cfg != nil {
 		for _, p := range cfg.Security.IPSProfiles {
 			a.profiles = append(a.profiles, p.Name)
@@ -106,12 +130,21 @@ func (r *Renderer) IPSProfileName(i uint8) string {
 // part matched (preamble, intra-zone, default) or nothing is known. Entries of rules with
 // applications are skipped: gdpi decides those per application, which the ACL cannot tell, so
 // such a connection is attributed to the rule that applies without them.
-func (r *Renderer) MatchRule(inIf string, proto uint8, src, dst netip.Addr, sport, dport uint16) string {
+func (r *Renderer) MatchRule(inIf, outIf string, proto uint8, src, dst netip.Addr, sport, dport uint16) string {
 	a := r.origins.Load()
 	if a == nil {
 		return ""
 	}
 	tag := a.inACL[inIf]
+	// While gfw v2 enforces, a zoned interface's connections are decided by their zone pair's
+	// ACL (ADR-0139); stage 1 holds only what v2 has no equivalent for.
+	if from, ok := a.v2ZoneOf[inIf]; a.v2Enforce && ok {
+		to, ok := a.v2ZoneOf[outIf]
+		if !ok {
+			return ""
+		}
+		tag = a.v2Pairs[[2]string{from, to}]
+	}
 	entries, origins := a.acls[tag], a.origins[tag]
 	src, dst = src.Unmap(), dst.Unmap()
 	for k, e := range entries {

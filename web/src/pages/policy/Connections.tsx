@@ -9,16 +9,24 @@ import { errorMessage } from '../system/util'
 
 const PROTO: Record<number, string> = { 1: 'ICMP', 6: 'TCP', 17: 'UDP' }
 const protoName = (p: number) => PROTO[p] ?? String(p)
-const keyOf = (c: Connection) => `${c.proto}|${c.inside}|${c.remote}`
+const keyOf = (c: Connection) => c.session ?? `${c.proto}|${c.inside}|${c.remote}`
+const ruleOf = (c: Connection) =>
+  c.source !== 'firewall'
+    ? ''
+    : c.rule === 'default' || c.rule?.startsWith('intra:')
+      ? t('conn.ruleDefault')
+      : (c.rule_name ?? c.rule ?? '')
+const counted = (c: Connection, v: string) => (c.source === 'firewall' ? '—' : v)
 
 function matches(c: Connection, q: string): boolean {
-  return [protoName(c.proto), c.inside, c.outside, c.remote]
+  return [protoName(c.proto), c.inside, c.outside, c.remote, ruleOf(c), c.src_zone, c.dst_zone]
     .join(' ')
     .toLowerCase()
     .includes(q.toLowerCase())
 }
 
-/** Live connections through NAT, from the data plane (FW-05, ADR-0030). */
+/** Live connections from the data plane (FW-05, ADR-0030): through NAT and, with the session
+ * firewall v2, the others with their zones and rule. */
 export function Connections() {
   const { can } = useAuth()
   const canRead = can('analytics:read')
@@ -47,7 +55,7 @@ export function Connections() {
       accessor: (c) => c.outside,
       cell: (c) => (
         <span className="mono">
-          {c.outside}
+          {c.source === 'firewall' ? '—' : c.outside}
           {c.static && (
             <>
               {' '}
@@ -64,25 +72,41 @@ export function Connections() {
       cell: (c) => <span className="mono">{c.remote}</span>,
     },
     {
+      id: 'rule',
+      header: t('conn.rule'),
+      accessor: ruleOf,
+      cell: (c) =>
+        c.source === 'firewall' && (
+          <span>
+            {ruleOf(c)}{' '}
+            {c.src_zone && (
+              <span className="gc-note">
+                {t('conn.zones', { from: c.src_zone, to: c.dst_zone ?? '' })}
+              </span>
+            )}
+          </span>
+        ),
+    },
+    {
       id: 'packets',
       header: t('conn.packets'),
       numeric: true,
       accessor: (c) => c.packets,
-      cell: (c) => formatNumber(c.packets),
+      cell: (c) => counted(c, formatNumber(c.packets)),
     },
     {
       id: 'bytes',
       header: t('conn.bytes'),
       numeric: true,
       accessor: (c) => c.bytes,
-      cell: (c) => formatBytes(c.bytes),
+      cell: (c) => counted(c, formatBytes(c.bytes)),
     },
     {
       id: 'idle',
       header: t('conn.idle'),
       numeric: true,
       accessor: (c) => c.idle_seconds,
-      cell: (c) => `${formatNumber(c.idle_seconds)} s`,
+      cell: (c) => counted(c, `${formatNumber(c.idle_seconds)} s`),
     },
     {
       id: 'ops',
@@ -158,7 +182,7 @@ export function Connections() {
       >
         {confirm && (
           <p>
-            {t('conn.closeBody', {
+            {t(confirm.source === 'firewall' ? 'conn.closeBodyFirewall' : 'conn.closeBody', {
               proto: protoName(confirm.proto),
               inside: confirm.inside,
               remote: confirm.remote,

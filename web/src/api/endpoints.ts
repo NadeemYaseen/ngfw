@@ -5,6 +5,7 @@ import type {
   APIKey,
   AnalyticsAlertDetail,
   AnalyticsApplications,
+  RuleHistory,
   AnalyticsClient,
   AnalyticsClientDetail,
   AnalyticsDashboard,
@@ -261,6 +262,8 @@ export const analytics = {
     }),
   applications: (window: string) =>
     api<AnalyticsApplications>(`${base}/analytics/applications`, { query: { window } }),
+  ruleHits: (window: string) =>
+    api<RuleHistory>(`${base}/analytics/rule-hits`, { query: { window } }),
   natLog: (q: ExplorerQuery) => api<NATLogPage>(`${base}/analytics/nat-log`, { query: q }),
   liveClients: (limit: number, ip?: string) =>
     api<LiveClients>(`${base}/analytics/live/clients`, { query: { limit, ip } }),
@@ -422,7 +425,9 @@ export const firewall = {
   close: (c: Connection | ConnectionKey) =>
     api<void>(`${base}/firewall/connections/close`, {
       method: 'POST',
-      body: { proto: c.proto, inside: c.inside, remote: c.remote },
+      body: c.session
+        ? { proto: c.proto, inside: c.inside, remote: c.remote, session: c.session }
+        : { proto: c.proto, inside: c.inside, remote: c.remote },
     }),
 }
 

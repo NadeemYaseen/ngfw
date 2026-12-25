@@ -629,7 +629,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 				return fmt.Errorf("gfw v2 pair %d>%d: acl %s missing", op.V2Key.Src, op.V2Key.Dst, op.V2Pair.ACL)
 			}
 		}
-		st.GfwV2.Pairs[op.V2Key] = op.V2Pair
+		p := op.V2Pair
+		p.Logged = slices.Clone(p.Logged)
+		st.GfwV2.Pairs[op.V2Key] = p
 	case OpSetV2Flood:
 		if st.NoGfwV2 {
 			return fmt.Errorf("gfw v2: not in VPP")

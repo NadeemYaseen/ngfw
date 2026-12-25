@@ -64,6 +64,33 @@ gfw_refill (gfw_main_t *gm, gfw_per_thread_t *pt, f64 now)
   pt->inspect_tokens = clib_min (gm->inspect_rate, pt->inspect_tokens + dt * gm->inspect_rate);
 }
 
+/* A connection gfw v2 denied, judged once (FW-09): one record, from the deny log's rate budget
+ * and counted with it. No dedupe: SFDP keeps the denied session, so its later packets are not
+ * judged again. Returns whether a record was written. */
+int
+gfw_deny_log_v2 (vlib_main_t *vm, vlib_buffer_t *b, fa_5tuple_t *t, u8 is_ip6, u32 sw_if_index,
+		 u32 acl_index, u32 entry)
+{
+  gfw_main_t *gm = &gfw_main;
+  if (!gm->enabled || vm->thread_index >= vec_len (gm->per_thread))
+    return 0;
+  gfw_per_thread_t *pt = vec_elt_at_index (gm->per_thread, vm->thread_index);
+  gfw_refill (gm, pt, vlib_time_now (vm));
+  if (pt->tokens < 1)
+    {
+      pt->c.rate_limited++;
+      return 0;
+    }
+  pt->tokens -= 1;
+  if (!gfw_export_record (vm, b, t, is_ip6, 0 /* input */, sw_if_index, acl_index, entry))
+    {
+      pt->c.unexported++;
+      return 0;
+    }
+  pt->c.logged++;
+  return 1;
+}
+
 static_always_inline gfw_result_t
 gfw_inspect (vlib_main_t *vm, gfw_main_t *gm, gfw_per_thread_t *pt, vlib_buffer_t *b, int k, f64 now,
 	     u32 *sw_out, u32 *acl_out, u32 *entry_out)

@@ -25,6 +25,14 @@ func (f *fakeAnalytics) Applications(_ context.Context, window string) (*analyti
 	return &analytics.Applications{Window: window, Applications: []analytics.AppStat{{App: "TLS.YouTube", Bytes: 9000, Clients: 3}}}, f.err
 }
 
+func (f *fakeAnalytics) RuleHits(_ context.Context, window string) (*analytics.RuleHistory, error) {
+	f.window = window
+	if window == "nope" {
+		return nil, analytics.ErrBadWindow
+	}
+	return &analytics.RuleHistory{Window: window, Rules: []analytics.RuleHitHistory{{RuleID: "r-out", Connections: 7}}}, f.err
+}
+
 func (f *fakeAnalytics) NATLog(_ context.Context, nf analytics.NATFilter) ([]analytics.NATTranslation, error) {
 	f.nat = nf
 	if f.err != nil {
@@ -373,4 +381,19 @@ func TestZeekEndpoints(t *testing.T) {
 	if st = decode[ZeekStatus](t, aud.expect(http.MethodGet, "/api/v1/security/zeek", nil, 200)); !st.Enabled || st.Unit != "active" || st.Records["conn"] != 3 {
 		t.Fatalf("managed: %+v", st)
 	}
+}
+
+func TestRuleHitHistoryEndpoint(t *testing.T) {
+	env := newEnv(t, true)
+	aud := env.login("aud", audPW)
+	fa := &fakeAnalytics{}
+	env.srv.opts.Analytics = fa
+	h := decode[analytics.RuleHistory](t, aud.expect(http.MethodGet, "/api/v1/analytics/rule-hits?window=90d", nil, 200))
+	if len(h.Rules) != 1 || h.Rules[0].Connections != 7 || fa.window != "90d" {
+		t.Fatalf("history = %+v (window %s)", h, fa.window)
+	}
+	if body := aud.expect(http.MethodGet, "/api/v1/analytics/rule-hits?window=nope", nil, 400); errCode(t, body) != "request.bad_query" {
+		t.Fatalf("bad window: %s", body)
+	}
+	env.anon().expect(http.MethodGet, "/api/v1/analytics/rule-hits", nil, 401)
 }

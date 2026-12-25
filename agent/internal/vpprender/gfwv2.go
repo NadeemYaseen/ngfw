@@ -91,6 +91,14 @@ type GfwV2PairKey struct{ Src, Dst uint8 }
 type GfwV2Pair struct {
 	ACL          string
 	DefaultAllow bool
+	// Logged are the ACL's deny entries whose denies gfw logs while v2 enforces, LogDefault a
+	// deny by the default (FW-09, ADR-0056's rules).
+	Logged     []uint32
+	LogDefault bool
+}
+
+func (p GfwV2Pair) equal(o GfwV2Pair) bool {
+	return p.ACL == o.ACL && p.DefaultAllow == o.DefaultAllow && p.LogDefault == o.LogDefault && slices.Equal(p.Logged, o.Logged)
 }
 
 func newGfwV2() GfwV2 {
@@ -157,6 +165,7 @@ func v2Timeouts(p *policy.Policy) [3]uint32 {
 // to the destination zone (protection, preamble, the rules from the one zone to the other, in
 // policy order), so verdicts compare one to one in shadow mode.
 func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
+	logged := loggedOrigins(cfg.Policy) // the deny log's rules (ADR-0056), for v2 enforcing
 	st := c.st
 	st.GfwV2 = newGfwV2()
 	// Flood protection rides on v2's sessions (ADR-0134): configured on a zone, it runs v2 in
@@ -252,6 +261,17 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 			if len(rules) > 0 {
 				p.ACL = v2Tag(src, dst)
 				st.ACLs[p.ACL], st.ACLOrigins[p.ACL] = rules, origin
+				for k, e := range rules {
+					if k < len(origin) && e.Action == ACLDeny && logged[origin[k]] {
+						p.Logged = append(p.Logged, uint32(k))
+					}
+				}
+			}
+			if !def {
+				p.LogDefault = logged[OriginDefault]
+				if src == dst {
+					p.LogDefault = logged[OriginIntra+src]
+				}
 			}
 			st.GfwV2.Pairs[GfwV2PairKey{idx[src], idx[dst]}] = p
 		}

@@ -680,7 +680,19 @@ gfw_v2_judge (vlib_main_t *vm, gfw_v2_main_t *vm2, gfw_v2_per_thread_t *pt, vlib
       break;
     }
   if (r->verdict == GFW_V2_VERDICT_DENY_RULE || r->verdict == GFW_V2_VERDICT_DENY_DEFAULT)
-    gfw_v2_note_denied (pt, &t, is_ip6, r);
+    {
+      gfw_v2_note_denied (pt, &t, is_ip6, r);
+      /* While v2 enforces, its denies are the deny log's (in shadow mode stage 1 logs them). */
+      if (vm2->mode == GFW_V2_MODE_ENFORCE && src < GFW_V2_MAX_ZONES && dst < GFW_V2_MAX_ZONES && !again)
+	{
+	  gfw_v2_pair_t *p = &vm2->pairs[src][dst];
+	  u8 logged = r->verdict == GFW_V2_VERDICT_DENY_RULE ? clib_bitmap_get (p->logged, r->rule_index) :
+							       p->log_default;
+	  if (logged && gfw_deny_log_v2 (vm, b, &t, is_ip6, vnet_buffer (b)->sw_if_index[VLIB_RX],
+					 p->acl_index, r->verdict == GFW_V2_VERDICT_DENY_RULE ? r->rule_index : ~0))
+	    pt->log_pending = 1;
+	}
+    }
 }
 
 /* An allowed connection an ALG reads: FTP control connections get gfw-alg in their chain (this
@@ -754,6 +766,11 @@ gfw_v2_policy_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *
 	  t->enforce = enforce;
 	}
       b++, next++, n_left--;
+    }
+  if (PREDICT_FALSE (pt->log_pending))
+    {
+      pt->log_pending = 0;
+      gfw_export_flush (vm);
     }
   vlib_buffer_enqueue_to_next (vm, node, from, nexts, frame->n_vectors);
   return frame->n_vectors;
@@ -1504,7 +1521,7 @@ gfw_v2_interface_zone_set (u32 sw_if_index, u8 zone, u8 post_nat)
 }
 
 clib_error_t *
-gfw_v2_pair_set (u8 src, u8 dst, u32 acl_index, u8 default_allow, u8 is_add)
+gfw_v2_pair_set (u8 src, u8 dst, u32 acl_index, u8 default_allow, u8 is_add, u8 log_default, u32 *logged)
 {
   gfw_v2_main_t *vm2 = &gfw_v2_main;
   gfw_main_t *gm = &gfw_main;
@@ -1541,6 +1558,14 @@ gfw_v2_pair_set (u8 src, u8 dst, u32 acl_index, u8 default_allow, u8 is_add)
   p->acl_index = is_add ? acl_index : ~0;
   p->default_allow = is_add && default_allow;
   p->is_set = is_add;
+  p->log_default = is_add && log_default;
+  clib_bitmap_zero (p->logged);
+  if (is_add && acl_index != ~0)
+    {
+      u32 *e;
+      vec_foreach (e, logged)
+	p->logged = clib_bitmap_set (p->logged, *e, 1);
+    }
   gfw_v2_rematch ();
   return 0;
 }
@@ -1895,7 +1920,7 @@ gfw_v2_set_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd
 	  else
 	    return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
 	}
-      return gfw_v2_pair_set ((u8) src, (u8) dst, acl, allow, !is_del);
+      return gfw_v2_pair_set ((u8) src, (u8) dst, acl, allow, !is_del, 0, 0);
     }
   return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
 }

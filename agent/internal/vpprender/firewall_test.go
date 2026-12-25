@@ -415,7 +415,7 @@ func TestRuleHits(t *testing.T) {
 func TestMatchRule(t *testing.T) {
 	fake := NewFakeDataplane("eth1", "eth2")
 	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }})
-	if got := r.MatchRule("eth1", 6, netip.MustParseAddr("10.0.1.5"), netip.MustParseAddr("8.8.8.8"), 50000, 443); got != "" {
+	if got := r.MatchRule("eth1", "", 6, netip.MustParseAddr("10.0.1.5"), netip.MustParseAddr("8.8.8.8"), 50000, 443); got != "" {
 		t.Fatalf("before any apply: %q", got)
 	}
 	if err := r.Apply(t.Context(), fwConfig(), nil); err != nil {
@@ -440,7 +440,7 @@ func TestMatchRule(t *testing.T) {
 		{"eth1", 6, "::ffff:10.0.1.5", "::ffff:8.8.8.8", 1, 443, "1"}, // IPv4-mapped forms
 		{"nope", 6, "10.0.1.5", "8.8.8.8", 50000, 443, ""},            // unknown interface
 	} {
-		if got := r.MatchRule(c.inIf, c.proto, a(c.src), a(c.dst), c.sport, c.dport); got != c.want {
+		if got := r.MatchRule(c.inIf, "", c.proto, a(c.src), a(c.dst), c.sport, c.dport); got != c.want {
 			t.Errorf("%s %s:%d -> %s:%d = %q, want %q", c.inIf, c.src, c.sport, c.dst, c.dport, got, c.want)
 		}
 	}

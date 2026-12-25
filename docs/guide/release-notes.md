@@ -4,6 +4,20 @@
 
 ### What is new and fixed
 
+- **New: the session firewall (engine v2) logs the connections it denies (ADR-0145).**
+  - A rule's log setting and the default action's log setting now work with engine v2 as with
+    v1. Each denied connection gives one record in the session log, with the rule or "default",
+    under the same rate limit.
+  - Connection records under engine v2 carry the rule that allowed them.
+- **New: every live connection on Policy › Connections with engine v2.**
+  - Connections without NAT are listed too, with their zones, the rule that allowed them and
+    their state. They can be closed like the others; closing a client's connections includes
+    them. They have no packet or byte counters; the session log has those.
+- **New: rule hit history.** Policy › Firewall rules has a "30 days" column: the connections
+  each rule allowed or denied in the last 30 days and its last hit. A rule nothing matched
+  shows "not hit", which helps find rules to remove. `GET /api/v1/analytics/rule-hits` gives
+  24 h to 365 days. History starts from the session records still kept (30 days).
+
 - **Fixed: the CGNAT session limit per subscriber holds (ADR-0144).**
   - **What was wrong:** a `session_limit` below 1000 was counted by the firewall. The firewall
     forgets connections that get no reply after a few seconds, but the NAT keeps them, and

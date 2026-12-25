@@ -436,7 +436,11 @@ func (o Op) String() string {
 	case OpSetV2Zone:
 		return fmt.Sprintf("%s %s %d after-nat %t", o.Kind, o.Interface.Name, o.V2Zone, o.On)
 	case OpSetV2Pair, OpDelV2Pair:
-		return fmt.Sprintf("%s %d>%d %q default-allow %t", o.Kind, o.V2Key.Src, o.V2Key.Dst, o.V2Pair.ACL, o.V2Pair.DefaultAllow)
+		s := fmt.Sprintf("%s %d>%d %q default-allow %t", o.Kind, o.V2Key.Src, o.V2Key.Dst, o.V2Pair.ACL, o.V2Pair.DefaultAllow)
+		if o.Kind == OpSetV2Pair && (len(o.V2Pair.Logged) > 0 || o.V2Pair.LogDefault) {
+			s += fmt.Sprintf(" log %v default %t", o.V2Pair.Logged, o.V2Pair.LogDefault)
+		}
+		return s
 	case OpSetV2Flood:
 		return fmt.Sprintf("%s zone %d %+v", o.Kind, o.V2Zone, o.V2Flood)
 	case OpSetIPSFail:
@@ -1052,7 +1056,7 @@ func Diff(cur, want *State) []Op {
 		for _, k := range sortedPairKeys(want.GfwV2.Pairs) {
 			w := want.GfwV2.Pairs[k]
 			c, ok := cur.GfwV2.Pairs[k]
-			if !ok || c != w || w.ACL != "" && !slices.Equal(cur.ACLs[w.ACL], want.ACLs[w.ACL]) {
+			if !ok || !c.equal(w) || w.ACL != "" && !slices.Equal(cur.ACLs[w.ACL], want.ACLs[w.ACL]) {
 				add(Op{Kind: OpSetV2Pair, V2Key: k, V2Pair: w})
 			}
 		}

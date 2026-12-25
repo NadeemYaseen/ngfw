@@ -23,6 +23,42 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: FW-09 and FW-05 done (ADR-0145)
+
+- **FW-09, per-session logging from gfw v2's verdicts:**
+  - gfw.api 0.6.0: a zone pair carries its logged deny entries and whether its default deny
+    is logged;
+  - gfw-policy exports one ADR-0056 record per denied connection while v2 enforces (shared
+    budget and counters, no dedupe needed);
+  - the agent compiles the log state from the rules' log modes and `defaults.log`, and names
+    a default deny `default` / `intra:<zone>`.
+- **Rule attribution of flows under v2:** the collector passes the egress interface;
+  `MatchRule` uses the zone pair's ACL while v2 enforces.
+- **FW-05:**
+  - `GET /firewall/connections` adds gfw v2's allowed connections that NAT does not list
+    (`source: firewall`, zones, rule, state, session handle);
+  - `gfw_v2_session_close` checks the session id and calls `sfdp_kill_session`;
+  - the UI shows and closes these rows;
+  - hit history: ClickHouse 015 `rule_hits_1h` (uniq connections per hour from flow records,
+    denials, bytes, last hit; two years, in the summaries retention), `GET
+    /analytics/rule-hits`, a "30 days" column on the rules page.
+- **Fixed with it:** `TestLiveGfwV2` read denials from an earlier test (the denied ring
+  outlives a test, and ACL indexes are reused); it now judges only its own.
+- **Verified:**
+  - full live suite on the dev VPP with the rebuilt plugins: 48 pass, 2 skipped as usual;
+  - after the session-close build, the v2, ALG, import and both deny-log tests pass again;
+  - `dataplane/test/meta.sh` passes; `tools/ch-validate.sh` passes (015 included) and the
+    agent's query was run on ClickHouse 26.8;
+  - agent, pkg and web tests pass; lint is clean.
+- **CI on 5f13a24:** ci passed; live failed as expected (old packages without patch 0011);
+  the dataplane build is still running.
+- **Next:**
+  - push, then check the dataplane build of 0011, 0012 and gfw 0.6.0 and a live run on its
+    packages;
+  - lab: engine v2 deny log and connections on the appliance;
+  - the rest of the roadmap: AGT-10/11 failover, PERF, CAP-05, FW-11 at scale, the product
+    image rebuild for ClickHouse 26.8.
+
 ## 2026-12-25: CI fixes, ClickHouse 26.8, sites_1h migration, DPI-12 done
 
 - **CI on c9214d4:** dataplane passed (patch 0010, plugins). The other runs failed and are fixed
