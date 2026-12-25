@@ -23,6 +23,18 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: Multi-tenancy stage 1, data model (CEN-09, in progress)
+
+- Migration 025: `tenants` and the default tenant; every existing row belongs to it, existing
+  users and API tokens become the provider's (no change for single-tenant installs).
+- Tenant column on all tenant-owned tables, per-tenant name uniqueness, composite foreign keys
+  against cross-tenant references, forced row-level security driven by session settings that
+  `central/internal/tenancy` sets from the request context (pool hook in `db.Open`).
+- Store: tenant list/get/create/update/delete (provider scope only; default tenant protected;
+  delete only when empty). Tests on PostgreSQL 16 and 18.
+- Next: scope every store function, API tenant selection and provider roles, per-tenant audit,
+  jobs per tenant, ClickHouse device-set filter, UI, ADR-0136 (see the CEN-09 row).
+
 ## 2026-12-25: FW-08 visibility and shadow fixes; FW-06 flood protection (ADR-0130, ADR-0134)
 
 - **gfw v2 visibility:**
