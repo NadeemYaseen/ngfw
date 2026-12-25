@@ -23,6 +23,45 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: Multi-tenancy stage 2: scoped store, API, jobs and UI (CEN-09 done, ADR-0136)
+
+- **ADR-0136** records the model:
+  - the scope comes from the request context, and RLS is the second check;
+  - `X-Gencore-Tenant` chooses the tenant;
+  - provider-only routes; users and tokens split into tenant and provider ones;
+  - per-tenant audit chains; licences per tenant; jobs per tenant.
+- **Store:**
+  - every tenant-scoped function takes the scope from context, and refuses calls without one;
+  - migration 026 drops the `tenant_id` defaults;
+  - every upsert and unique lookup is keyed per tenant;
+  - enrolment puts the appliance into the token's tenant;
+  - the default tenant's audit chain keeps its old hashes.
+- **API:**
+  - `X-Gencore-Tenant` chooses the tenant;
+  - provider-only routes: `/api/v1/tenants` and `/api/v1/provider/{users,tokens,audit}`, plus
+    IdPs, security settings, forwarding and release keys;
+  - audit entries go to the acting tenant's chain;
+  - Central secrets use a per-tenant AAD;
+  - the CLI gains `-tenant`, and serve warns about an RLS-bypassing database role;
+  - `api/openapi/central.v1.json` is regenerated.
+- **Jobs:**
+  - alerting, reporting and rollouts run once per tenant (`store.ForEachTenant`);
+  - ids_alerts is filtered by the tenant's devices;
+  - the flow collector and SNMP poller write each source in its own tenant.
+- **UI:** a tenant switcher, a Tenants page, and provider/tenant selectors on Users and Audit.
+  Audit exports are fetched with the tenant header.
+- **Docs:** admin guide 10.10 (tenants, accounts, non-superuser database role) and a release
+  note.
+- **Tests:**
+  - `go test -p 1 ./central/... ./agent/internal/integration/` passes on PostgreSQL 18, including
+    the new `TestStoreScopes` and `TestTenantIsolationAPI`;
+  - vitest: 246 tests pass;
+  - golangci-lint: 0 issues.
+- **Next:**
+  - check on the lab with a non-superuser Central role;
+  - per-tenant IdPs and sign-in settings;
+  - a provider fleet view across tenants.
+
 ## 2026-12-25: Multi-tenancy stage 1, data model (CEN-09, in progress)
 
 - Migration 025: `tenants` and the default tenant; every existing row belongs to it, existing

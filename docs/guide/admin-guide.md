@@ -2459,6 +2459,93 @@ appliances there:
 Licences are not bound to the hardware or the VM. Cloning, restoring a snapshot or moving a VM
 to another host does not affect them.
 
+### 10.10 Gencore Central for several customers: tenants
+
+A service provider can run one Central for several customers. Each customer is a **tenant**.
+A tenant has its own appliances, groups, policy objects, templates, secrets, alert rules,
+reports, rollouts, flow sources, licences, users, API tokens and audit log. One tenant cannot
+see or change another tenant's data. Central checks this itself, and the database refuses it
+too (ADR-0136).
+
+**Upgrading from a single-customer Central.** Everything you already have is placed in the
+**default tenant**. Existing users and API tokens become **provider accounts**, which can work
+in every tenant. Nothing changes until you create a second tenant.
+
+**Two kinds of accounts:**
+
+- **Provider accounts** belong to the provider running Central. They manage tenants and the
+  installation-wide settings: sign-in security, identity providers (OIDC, SAML), security-key
+  rules, audit forwarding and release keys. Users who sign in through OIDC or SAML are
+  provider accounts.
+- **Tenant accounts** belong to one tenant. They only ever see that tenant.
+  - Roles are the same as before: auditor, operator, admin, for all of the tenant's groups or
+    for one group.
+  - A tenant admin manages the tenant's own users and API tokens.
+
+**Managing tenants** (provider accounts):
+
+- **Tenants** lists each tenant with how many appliances and users it has. An admin can create,
+  rename and delete tenants, and can disable them.
+  - Disabling a tenant stops its users and API tokens from signing in. Its appliances stay
+    managed and keep their policy.
+  - A tenant can only be deleted when it has no appliances left. The default tenant cannot be
+    deleted.
+- The **Tenant** selector in the page header chooses the tenant you work in. Every page then
+  shows that tenant: Devices, Groups, Alerts, Reports, Licences and so on. **Work in this
+  tenant** on the Tenants page does the same.
+- **Users** and **Audit log** have a selector for the provider's own accounts or audit chain,
+  and the current tenant's.
+
+**Enrolling a customer's appliances:**
+
+1. Choose the tenant in the selector.
+2. Create the enrolment token there.
+
+An appliance that enrols with that token belongs to the tenant. One appliance can belong to
+only one tenant.
+
+**Audit.** Each tenant has its own hash chain, and the provider has one of its own. Each
+chain verifies on its own.
+
+- A tenant's chain records what happened in that tenant, including what provider accounts did
+  there.
+- The provider's chain records tenant management, installation-wide settings, and sign-ins
+  that matched no account.
+
+**API and command line:**
+
+- **Choosing the tenant:** API clients using a provider token choose the tenant with the
+  `X-Gencore-Tenant: <tenant id>` header. Without it they work in the default tenant.
+- **Provider-only routes:** provider users, tokens and audit are under `/api/v1/provider/…`,
+  and tenants are under `/api/v1/tenants`.
+- **Errors:**
+  - a tenant token that names another tenant gets `403 tenant.forbidden`;
+  - a tenant token calling a provider route gets `403 auth.provider_only`;
+  - an unknown tenant id gets `404 tenant.not_found`.
+- **Command line:** `gencore-central create-token -tenant <id> …` and
+  `create-user -tenant <id> …` create tenant accounts. Without `-tenant` they create provider
+  accounts.
+
+**Database role.** Central keeps tenants apart in its own code, and also with PostgreSQL
+row-level security. Row-level security only applies when Central connects as an ordinary
+database role. A superuser, or a role with `BYPASSRLS`, skips it. Central logs a warning at
+start-up when its role does. Create a dedicated role for Central:
+
+```sql
+CREATE ROLE gencore_central LOGIN PASSWORD '…' NOSUPERUSER NOBYPASSRLS;
+GRANT ALL ON DATABASE gencore TO gencore_central;
+ALTER DATABASE gencore OWNER TO gencore_central;
+```
+
+Connect Central with that role (`-db-url`).
+
+**Current limits:**
+
+- Telemetry in ClickHouse is filtered by the tenant's appliances and flow sources.
+- A flow exporter address can belong to only one tenant.
+- Identity providers and sign-in security settings apply to the whole installation.
+  Per-tenant identity providers are planned.
+
 ## 11. Troubleshooting
 
 | Symptom | Check |
