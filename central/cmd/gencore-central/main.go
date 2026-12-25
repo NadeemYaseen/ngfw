@@ -58,6 +58,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/reporting"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/central/migrations"
 	"github.com/gencore/ngfw/pkg/authn"
 	"github.com/gencore/ngfw/pkg/enroll"
@@ -127,6 +128,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			break
 		}
 		err = withDB(ctx, log, func(s *store.Store) error {
+			ctx := tenancy.AllTenants(ctx)
 			k, err := (&release.Service{St: s, Box: box}).Init(ctx)
 			if err != nil {
 				return err
@@ -170,10 +172,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		name := fs.String("name", "bootstrap-admin", "token name")
 		role := fs.String("role", "admin", "auditor | operator | admin")
 		ttl := fs.Duration("ttl", 0, "lifetime (0 = no expiry)")
+		tenant := fs.String("tenant", "", "tenant id for a tenant token (default: a provider token, CEN-09)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
 		err = withDB(ctx, log, func(s *store.Store) error {
+			ctx, err := cliScope(ctx, s, *tenant)
+			if err != nil {
+				return err
+			}
 			tok, secret, err := s.CreateToken(ctx, *name, *role, "cli", *ttl)
 			if err != nil {
 				return err
@@ -188,6 +195,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		name := fs.String("name", "", "user name (lower case)")
 		role := fs.String("role", "admin", "global role: auditor | operator | admin")
 		display := fs.String("display-name", "", "display name")
+		tenant := fs.String("tenant", "", "tenant id for a tenant user (default: a provider user, CEN-09)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -201,6 +209,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 2
 		}
 		err = withDB(ctx, log, func(s *store.Store) error {
+			ctx, err := cliScope(ctx, s, *tenant)
+			if err != nil {
+				return err
+			}
 			hash, err := authn.HashPassword(password)
 			if err != nil {
 				return err
@@ -273,6 +285,19 @@ func dbURL() (string, error) {
 	return "", errors.New("GENCORE_CENTRAL_DB_URL or GENCORE_CENTRAL_DB_URL_FILE is required")
 }
 
+// cliScope scopes a command-line change: to the given tenant, else to the provider.
+func cliScope(ctx context.Context, s *store.Store, tenant string) (context.Context, error) {
+	all := tenancy.AllTenants(ctx)
+	if tenant == "" {
+		return all, nil
+	}
+	t, err := s.GetTenant(all, tenant)
+	if err != nil {
+		return nil, fmt.Errorf("tenant %q: %w", tenant, err)
+	}
+	return tenancy.Tenant(ctx, t.ID), nil
+}
+
 // withDB opens the pool, applies migrations and runs fn.
 func withDB(ctx context.Context, log *slog.Logger, fn func(*store.Store) error) error {
 	url, err := dbURL()
@@ -295,8 +320,12 @@ func withDB(ctx context.Context, log *slog.Logger, fn func(*store.Store) error) 
 }
 
 func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.CA, box *seal.Box) error {
+	// Row-level security is the second tenant check; superusers and BYPASSRLS roles skip it.
+	if bypass, err := s.BypassesRLS(ctx); err == nil && bypass {
+		log.Warn("Central connects to PostgreSQL as a superuser or a BYPASSRLS role: row-level tenant isolation is not enforced by the database; connect as an ordinary owner role (Central guide, ADR-0136)")
+	}
 	if n, err := s.CountTokens(ctx); err == nil && n == 0 {
-		if admins, err := s.CountGlobalAdmins(ctx, ""); err == nil && admins == 0 {
+		if admins, err := s.CountGlobalAdmins(tenancy.AllTenants(ctx), ""); err == nil && admins == 0 {
 			log.Warn("no API tokens or administrators exist; run `gencore-central create-user --name admin` or `create-token`")
 		}
 	}

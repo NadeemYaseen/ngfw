@@ -31,6 +31,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 func testIdPKey(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {
@@ -93,7 +94,7 @@ var formField = regexp.MustCompile(`name="(SAMLResponse|RelayState)" value="([^"
 
 func TestSAMLIntegration(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 
 	var h http.Handler
@@ -123,8 +124,8 @@ func TestSAMLIntegration(t *testing.T) {
 	idpXML, _ := xml.Marshal(idp.Metadata())
 
 	emea, _ := st.CreateGroup(ctx, "emea", "")
-	_, _ = st.CreateUser(ctx, "bob", "", "", "$argon2id$x", "test", nil)
-	_, adminTok, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
+	_, _ = st.CreateUser(provCtx, "bob", "", "", "$argon2id$x", "test", nil)
+	_, adminTok, _ := st.CreateToken(provCtx, "admin", "admin", "test", 0)
 	api := func(method, path string, body any, out any) int {
 		b, _ := json.Marshal(body)
 		req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(string(b)))
@@ -232,7 +233,7 @@ func TestSAMLIntegration(t *testing.T) {
 	if m["name"] != "alice" || len(m["bindings"].([]any)) != 1 {
 		t.Fatalf("me after SAML sign-in: %v", m)
 	}
-	users, _ := st.ListUsers(ctx)
+	users, _ := st.ListUsers(provCtx)
 	for _, u := range users {
 		if u.Username == "alice" && (u.Source != "saml" || u.Email != "alice@example.com" || u.DisplayName != "Alice A") {
 			t.Fatalf("provisioned user: %+v", u)
@@ -339,7 +340,7 @@ func (s *syncBuffer) String() string {
 // SAML single logout in both directions (ADR-0109).
 func TestSAMLSingleLogout(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 	var logs syncBuffer
 	var h http.Handler
@@ -359,7 +360,7 @@ func TestSAMLSingleLogout(t *testing.T) {
 	key, cert := testIdPKey(t)
 	idp = &saml.IdentityProvider{Key: key, Certificate: cert, MetadataURL: *mdURL, SSOURL: *ssoURL, LogoutURL: *sloURL, ServiceProviderProvider: spp, SessionProvider: sess}
 	idpXML, _ := xml.Marshal(idp.Metadata())
-	_, adminTok, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
+	_, adminTok, _ := st.CreateToken(provCtx, "admin", "admin", "test", 0)
 	body, _ := json.Marshal(map[string]any{"name": "IdP", "metadata_xml": string(idpXML)})
 	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/saml-providers", strings.NewReader(string(body)))
 	req.Header.Set("Authorization", "Bearer "+adminTok)

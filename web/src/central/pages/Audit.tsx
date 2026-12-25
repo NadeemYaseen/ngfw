@@ -13,7 +13,8 @@ import {
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { errorMessage, formatDateTime } from '../../pages/system/util'
-import { api, auditExportUrl } from '../api'
+import { api, downloadAuditExport } from '../api'
+import { useCentralAuth } from '../auth'
 import type { AuditEntry, AuditQuery, Compliance } from '../api'
 
 /** Findings worth an operator's attention, derived from the compliance summary. */
@@ -42,15 +43,23 @@ function findings(c: Compliance): string[] {
 
 /** The hash-chained audit log with filters, export, chain verification and a compliance summary. */
 export function Audit() {
+  const { me } = useCentralAuth()
+  // Provider principals read either the current tenant's chain or the provider's own (ADR-0136).
+  const [chain, setChain] = useState<'tenant' | 'provider'>('tenant')
+  const provider = !!me?.provider && chain === 'provider'
   const [before, setBefore] = useState<number | undefined>(undefined)
   const [draft, setDraft] = useState<AuditQuery>({})
   const [filter, setFilter] = useState<AuditQuery>({})
   const page = useQuery({
-    queryKey: ['central', 'audit', before, filter],
-    queryFn: () => api.audit(before, filter),
+    queryKey: ['central', 'audit', provider, before, filter],
+    queryFn: () => api.audit(before, filter, provider),
   })
   const compliance = useQuery({ queryKey: ['central', 'compliance'], queryFn: api.compliance })
-  const verify = useMutation({ mutationFn: api.verifyAudit })
+  const verify = useMutation({ mutationFn: () => api.verifyAudit(provider) })
+  const download = useMutation({
+    mutationFn: (format: 'csv' | 'ndjson') => downloadAuditExport(format, filter, provider),
+  })
+  const tenantName = me?.tenants?.find((x) => x.id === me.tenant)?.name ?? me?.tenant ?? ''
   const entries = page.data?.entries ?? []
   const columns: Column<AuditEntry>[] = [
     { id: 'seq', header: '#', accessor: (e) => e.seq, numeric: true },
@@ -99,16 +108,35 @@ export function Audit() {
         subtitle={t('central.audit.subtitle')}
         actions={
           <>
-            <a className="gc-btn gc-btn--secondary" href={auditExportUrl('csv', filter)} download>
+            {me?.provider && (
+              <Select
+                label={t('central.audit.chain')}
+                value={chain}
+                onChange={(e) => {
+                  setChain(e.target.value as 'tenant' | 'provider')
+                  setBefore(undefined)
+                  verify.reset()
+                }}
+                options={[
+                  { value: 'tenant', label: t('central.audit.chainTenant', { name: tenantName }) },
+                  { value: 'provider', label: t('central.audit.chainProvider') },
+                ]}
+              />
+            )}
+            <Button
+              variant="secondary"
+              onClick={() => download.mutate('csv')}
+              disabled={download.isPending}
+            >
               {t('central.audit.exportCsv')}
-            </a>
-            <a
-              className="gc-btn gc-btn--secondary"
-              href={auditExportUrl('ndjson', filter)}
-              download
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => download.mutate('ndjson')}
+              disabled={download.isPending}
             >
               {t('central.audit.exportJson')}
-            </a>
+            </Button>
             <Button onClick={() => verify.mutate()} disabled={verify.isPending}>
               {t('central.audit.verify')}
             </Button>
@@ -122,6 +150,7 @@ export function Audit() {
           <Alert tone="danger">{verify.data.error ?? t('common.error')}</Alert>
         ))}
       {verify.error && <Alert tone="danger">{errorMessage(verify.error)}</Alert>}
+      {download.error && <Alert tone="danger">{errorMessage(download.error)}</Alert>}
       {compliance.data && (
         <Card
           title={t('central.compliance.title')}

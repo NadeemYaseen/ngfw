@@ -12,8 +12,12 @@ import (
 
 // TouchTelemetry records that a device sent telemetry through the gateway (at most once a minute).
 func (s *Store) TouchTelemetry(ctx context.Context, deviceID string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE devices SET telemetry_at = now()
-		WHERE id = $1 AND (telemetry_at IS NULL OR telemetry_at < now() - interval '1 minute')`, deviceID)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `UPDATE devices SET telemetry_at = now()
+		WHERE id = $1 AND (telemetry_at IS NULL OR telemetry_at < now() - interval '1 minute') AND `+tenantCond("tenant_id", 2), deviceID, ta)
 	return err
 }
 
@@ -24,14 +28,19 @@ type GatewayDevice struct {
 	Rules map[string]string
 }
 
-// GatewayDevices lists active devices that sent telemetry through the gateway within window.
+// GatewayDevices lists active devices in scope that sent telemetry through the gateway within
+// window (the correlator works per device, so it runs in the all-tenant scope).
 func (s *Store) GatewayDevices(ctx context.Context, window time.Duration) ([]GatewayDevice, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, `SELECT d.id::text, c.document -> 'policy' -> 'rules'
 		FROM devices d
 		LEFT JOIN device_configs c ON c.device_id = d.id
 		  AND c.version = CASE WHEN d.applied_version > 0 THEN d.applied_version ELSE d.desired_version END
-		WHERE d.status = 'active' AND d.telemetry_at > now() - $1::interval
-		ORDER BY d.id`, fmt.Sprintf("%d seconds", int(window/time.Second)))
+		WHERE d.status = 'active' AND d.telemetry_at > now() - $1::interval AND `+tenantCond("d.tenant_id", 2)+`
+		ORDER BY d.id`, fmt.Sprintf("%d seconds", int(window/time.Second)), ta)
 	if err != nil {
 		return nil, err
 	}

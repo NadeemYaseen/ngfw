@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 // TestLiveSNMP needs GENCORE_SNMP_TARGET=host:port of a net-snmp agent with the v2c community
@@ -19,7 +21,7 @@ func TestLiveSNMP(t *testing.T) {
 	}
 	host, port, _ := strings.Cut(target, ":")
 	p, _ := strconv.Atoi(port)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	for _, c := range []SNMPCreds{
 		{Version: "2c", Community: "gc-test-community"},
 		{Version: "3", User: "gcv3", AuthProto: "SHA256", AuthPass: "gc-auth-pass-1", PrivProto: "AES", PrivPass: "gc-priv-pass-1"},

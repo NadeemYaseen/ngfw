@@ -8,9 +8,11 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/openapi"
 	"github.com/gencore/ngfw/pkg/syslogfwd"
@@ -80,6 +82,12 @@ func (s *Server) forwardAudit(e store.AuditEntry) {
 		return
 	}
 	text := fmt.Sprintf("%s %s by %s (%s): %s", e.Action, e.Target, e.Actor, e.Method, e.Result)
+	// Sequence numbers count per chain (ADR-0136 §8): name the chain the entry belongs to.
+	if e.TenantID == nil {
+		text = "[provider] " + text
+	} else if *e.TenantID != tenancy.DefaultID {
+		text = "[tenant " + *e.TenantID + "] " + text
+	}
 	s.fwd.Send(syslogfwd.AuditMessage(e.Time, uint64(e.Seq), e.Action, e.Result, e.Actor, "", e.Method, e.SourceIP, e.Target, e.Status, text))
 }
 
@@ -126,10 +134,14 @@ func (s *Server) auditRoutes() []Route {
 					w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 					w.Header().Set("Content-Disposition", `attachment; filename="gencore-central-audit-`+stamp+`.csv"`)
 					cw := csv.NewWriter(w)
-					_ = cw.Write([]string{"seq", "ts", "actor", "method", "action", "target", "result", "status", "src_ip", "detail", "prev_hash", "hash"})
+					_ = cw.Write([]string{"seq", "ts", "actor", "method", "action", "target", "result", "status", "src_ip", "detail", "prev_hash", "hash", "tenant_id"})
 					err = s.b.EachAudit(r.Context(), f, func(e store.AuditEntry) error {
+						tenant := ""
+						if e.TenantID != nil {
+							tenant = *e.TenantID
+						}
 						return cw.Write([]string{strconv.FormatInt(e.Seq, 10), e.Time.UTC().Format(time.RFC3339Nano), csvSafe(e.Actor), e.Method, e.Action, csvSafe(e.Target), e.Result,
-							strconv.Itoa(e.Status), e.SourceIP, csvSafe(string(e.Detail)), e.PrevHash, e.Hash})
+							strconv.Itoa(e.Status), e.SourceIP, csvSafe(string(e.Detail)), e.PrevHash, e.Hash, tenant})
 					})
 					cw.Flush()
 				} else {
@@ -145,13 +157,13 @@ func (s *Server) auditRoutes() []Route {
 			}},
 		{Method: "GET", Path: "/api/v1/compliance", ID: "compliance.summary", Tag: "audit", Summary: "Access hygiene and fleet state for compliance reviews", MinRole: RoleAuditor, Response: store.Compliance{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) { return s.compliance(r.Context()) }},
-		{Method: "GET", Path: "/api/v1/settings/audit-forwarding", ID: "settings.audit_forwarding_get", Tag: "audit", Summary: "SIEM targets that receive every Central audit entry", MinRole: RoleAdmin, Response: AuditForwarding{},
+		{Method: "GET", Path: "/api/v1/settings/audit-forwarding", ID: "settings.audit_forwarding_get", Tag: "audit", Summary: "SIEM targets that receive every Central audit entry", MinRole: RoleAdmin, Response: AuditForwarding{}, Provider: true,
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				af := AuditForwarding{Targets: []appconfig.SyslogTarget{}}
 				_, err := s.b.SettingJSON(r.Context(), auditForwardingKey, &af)
 				return af, err
 			}},
-		{Method: "PUT", Path: "/api/v1/settings/audit-forwarding", ID: "settings.audit_forwarding_put", Tag: "audit", Summary: "Replace the audit SIEM targets (RFC 5424, CEF or JSON over UDP, TCP or TLS)", MinRole: RoleAdmin, Audit: true,
+		{Method: "PUT", Path: "/api/v1/settings/audit-forwarding", ID: "settings.audit_forwarding_put", Tag: "audit", Summary: "Replace the audit SIEM targets (RFC 5424, CEF or JSON over UDP, TCP or TLS)", MinRole: RoleAdmin, Audit: true, Provider: true,
 			Request: AuditForwarding{}, Response: AuditForwarding{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				var in AuditForwarding
@@ -181,4 +193,21 @@ func csvSafe(v string) string {
 		return "'" + v
 	}
 	return v
+}
+
+// providerAuditRoutes serve the provider's own audit chain (ADR-0136 §8): provider-only routes
+// and provider sign-ins. Tenant chains are read with /api/v1/audit in the tenant's scope.
+func (s *Server) providerAuditRoutes() []Route {
+	var out []Route
+	for _, rt := range append(s.routeTable(), s.auditRoutes()...) {
+		switch rt.ID {
+		case "audit.list", "audit.verify", "audit.export":
+			rt.ID = "provider_" + rt.ID
+			rt.Path = strings.Replace(rt.Path, "/api/v1/audit", "/api/v1/provider/audit", 1)
+			rt.Summary += " (the provider's chain)"
+			rt.Provider = true
+			out = append(out, rt)
+		}
+	}
+	return out
 }

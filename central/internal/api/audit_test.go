@@ -15,19 +15,20 @@ import (
 
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/syslogfwd"
 )
 
 func TestAuditExportComplianceAndForwarding(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	fwd := syslogfwd.New(syslogfwd.Options{Hostname: "central-1", AppName: "gencore-central", Product: "Central", Logger: slog.New(slog.DiscardHandler)})
 	defer fwd.Close()
 	srv := New(Options{Backend: st, Forwarder: fwd, Logger: slog.New(slog.DiscardHandler), Version: "test"})
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
-	_, admin, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
-	_, aud, _ := st.CreateToken(ctx, "aud", "auditor", "test", 0)
+	_, admin, _ := st.CreateToken(provCtx, "admin", "admin", "test", 0)
+	_, aud, _ := st.CreateToken(provCtx, "aud", "auditor", "test", 0)
 	_, _ = st.AppendAudit(ctx, store.AuditEntry{Actor: "=cmd|' /C calc'!A0", Method: "user", Action: "devices.update", Target: "d1", Result: "success", Status: 200})
 	_, _ = st.AppendAudit(ctx, store.AuditEntry{Actor: "mallory", Method: "token", Action: "tokens.list", Result: "denied", Status: 403})
 

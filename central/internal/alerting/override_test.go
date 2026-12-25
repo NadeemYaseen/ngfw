@@ -11,6 +11,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/enroll"
 )
 
@@ -23,7 +24,7 @@ func TestLocalOverrideRule(t *testing.T) {
 	}
 
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 	old, fresh := "6f1c2a3e-1b2c-4d5e-8f90-0000000000b1", "6f1c2a3e-1b2c-4d5e-8f90-0000000000b2"
 	for i, id := range []string{old, fresh} {

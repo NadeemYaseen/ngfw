@@ -15,6 +15,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 type nopWriter struct{}
@@ -23,7 +24,7 @@ func (nopWriter) Insert(context.Context, string, []byte) error { return nil }
 
 func TestFlowSourcesAPI(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 	col, err := flows.New(flows.Config{Store: st, Writer: nopWriter{}, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
@@ -33,8 +34,8 @@ func TestFlowSourcesAPI(t *testing.T) {
 	ts := httptest.NewServer(New(Options{Backend: st, Seal: box, Logger: slog.New(slog.DiscardHandler), Version: "test",
 		Flows: FlowsOptions{Collector: col, SNMP: poller, Listen: FlowCollectorListen{NetFlow: ":2055"}}}))
 	defer ts.Close()
-	_, admin, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
-	_, op, _ := st.CreateToken(ctx, "op", "operator", "test", 0)
+	_, admin, _ := st.CreateToken(provCtx, "admin", "admin", "test", 0)
+	_, op, _ := st.CreateToken(provCtx, "op", "operator", "test", 0)
 	call := func(token, method, path, body string) (int, map[string]any, string) {
 		req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/ca"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/enroll"
 )
 
@@ -35,12 +36,12 @@ func serialOf(t *testing.T, certPEM string) string {
 
 func TestEnrollmentLifecycle(t *testing.T) {
 	s := newTestStore(t)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	authority, err := ca.Init(t.TempDir(), "Gencore")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sign := func(csr, id string) (ca.Issued, error) { return authority.SignDevice(csr, id, 0) }
+	sign := func(_ context.Context, csr, id string) (ca.Issued, error) { return authority.SignDevice(csr, id, 0) }
 	g, _ := s.CreateGroup(ctx, "branches", "")
 
 	// Manual approval: pending until approved; polling with the same token delivers the cert.

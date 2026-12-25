@@ -15,22 +15,23 @@ import (
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/reporting"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 // TestReportTemplatesAPI covers validation, roles, schedule restarts and (with GENCORE_CH_URL,
 // whose gencore database must exist) downloading a report.
 func TestReportTemplatesAPI(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	svc := &reporting.Service{St: st}
 	if u := os.Getenv("GENCORE_CH_URL"); u != "" {
 		svc.CH = &reporting.ClickHouse{URL: u}
 	}
 	ts := httptest.NewServer(New(Options{Backend: st, Reports: svc, Logger: slog.New(slog.DiscardHandler), Version: "test"}))
 	defer ts.Close()
-	_, admin, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
-	_, op, _ := st.CreateToken(ctx, "op", "operator", "test", 0)
-	_, aud, _ := st.CreateToken(ctx, "aud", "auditor", "test", 0)
+	_, admin, _ := st.CreateToken(provCtx, "admin", "admin", "test", 0)
+	_, op, _ := st.CreateToken(provCtx, "op", "operator", "test", 0)
+	_, aud, _ := st.CreateToken(provCtx, "aud", "auditor", "test", 0)
 	call := func(token, method, path, body string) (int, map[string]any, http.Header, []byte) {
 		req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)

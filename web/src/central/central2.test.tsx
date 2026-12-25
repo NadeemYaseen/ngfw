@@ -7,6 +7,7 @@ import { ThemeProvider } from '../design/theme/ThemeProvider'
 import { json, mockApi, problem } from '../test/mockApi'
 import { CentralApp } from './App'
 import { CentralAuthProvider } from './auth'
+import { auditExportUrl } from './api'
 import type { Device, Me } from './api'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -394,9 +395,12 @@ describe('Central users and audit', () => {
         calls.some((c) => c.path === '/api/v1/audit' && c.query.get('action') === 'devices.'),
       ).toBe(true),
     )
-    expect(screen.getByRole('link', { name: 'Export CSV' }).getAttribute('href')).toBe(
+    // Exports are fetched (so a provider's tenant header goes along) from the filtered URL.
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument()
+    expect(auditExportUrl('csv', { action: 'devices.' })).toBe(
       '/api/v1/audit/export?format=csv&action=devices.',
     )
+    expect(auditExportUrl('ndjson', {}, true)).toBe('/api/v1/provider/audit/export?format=ndjson')
     const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
     expect(within(nav).queryByRole('link', { name: 'Users' })).not.toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: 'Audit log' })).toBeInTheDocument()

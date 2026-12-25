@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/correlate"
 )
 
@@ -76,7 +77,8 @@ func (r *Runner) engine(dev store.GatewayDevice) (*correlate.Engine, error) {
 
 // Pass correlates every gateway-fed device once; it returns how many succeeded.
 func (r *Runner) Pass(ctx context.Context) (int, error) {
-	devs, err := r.opts.Store.GatewayDevices(ctx, r.opts.Window)
+	// Correlation works device by device, whatever their tenant: the all-tenant scope.
+	devs, err := r.opts.Store.GatewayDevices(tenancy.AllTenants(ctx), r.opts.Window)
 	if err != nil {
 		return 0, err
 	}

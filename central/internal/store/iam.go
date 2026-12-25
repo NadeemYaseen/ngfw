@@ -50,6 +50,8 @@ type User struct {
 	CreatedBy    string     `json:"created_by"`
 	CreatedAt    time.Time  `json:"created_at"`
 	Bindings     []Binding  `json:"bindings"`
+	// TenantID is the user's tenant; null for provider users (CEN-09, ADR-0136).
+	TenantID *string `json:"tenant_id"`
 }
 
 // Credentials are the secret parts used during login.
@@ -59,15 +61,17 @@ type Credentials struct {
 	TOTPPending  string
 	TOTPLastStep uint64
 	FailedLogins int
+	// TenantDisabled is set when the user's tenant is disabled: sign-in is refused.
+	TenantDisabled bool
 }
 
 const userCols = `id::text, username, display_name, email, source, disabled,
 	(totp_sealed IS NOT NULL OR EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = users.id)), totp_sealed IS NOT NULL,
-	(SELECT count(*) FROM webauthn_credentials w WHERE w.user_id = users.id), locked_until, last_login, created_by, created_at`
+	(SELECT count(*) FROM webauthn_credentials w WHERE w.user_id = users.id), locked_until, last_login, created_by, created_at, tenant_id::text`
 
 func scanUser(r pgx.Row) (User, error) {
 	var u User
-	err := r.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Source, &u.Disabled, &u.MFAEnabled, &u.TOTPEnabled, &u.SecurityKeys, &u.LockedUntil, &u.LastLogin, &u.CreatedBy, &u.CreatedAt)
+	err := r.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Source, &u.Disabled, &u.MFAEnabled, &u.TOTPEnabled, &u.SecurityKeys, &u.LockedUntil, &u.LastLogin, &u.CreatedBy, &u.CreatedAt, &u.TenantID)
 	return u, mapErr(err)
 }
 
@@ -141,8 +145,13 @@ func (s *Store) withBindings(ctx context.Context, us []User) ([]User, error) {
 	return us, nil
 }
 
-// CreateUser creates a local user with bindings.
+// CreateUser creates a local user with bindings: a tenant user in a tenant scope, a provider
+// user in the all-tenant scope. User names are unique across the installation.
 func (s *Store) CreateUser(ctx context.Context, username, displayName, email, passwordHash, createdBy string, bs []Binding) (User, error) {
+	owner, err := ownerArg(ctx)
+	if err != nil {
+		return User{}, err
+	}
 	if !ValidUsername(username) {
 		return User{}, fmt.Errorf("%w: user names are 1-64 lower-case letters, digits and . _ @ -", ErrInvalid)
 	}
@@ -150,9 +159,9 @@ func (s *Store) CreateUser(ctx context.Context, username, displayName, email, pa
 		return User{}, err
 	}
 	var id string
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `INSERT INTO users (username, display_name, email, password_hash, password_changed_at, created_by)
-			VALUES ($1, $2, $3, $4, now(), $5) RETURNING id::text`, username, displayName, email, passwordHash, createdBy).Scan(&id); err != nil {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO users (username, display_name, email, password_hash, password_changed_at, created_by, tenant_id)
+			VALUES ($1, $2, $3, $4, now(), $5, $6) RETURNING id::text`, username, displayName, email, passwordHash, createdBy, owner).Scan(&id); err != nil {
 			return err
 		}
 		return setBindings(ctx, tx, id, bs)
@@ -163,7 +172,25 @@ func (s *Store) CreateUser(ctx context.Context, username, displayName, email, pa
 	return s.GetUser(ctx, id)
 }
 
+// setBindings replaces the bindings of user id. A tenant user's group bindings must name groups
+// of its own tenant; a provider user may hold groups of any tenant.
 func setBindings(ctx context.Context, tx pgx.Tx, id string, bs []Binding) error {
+	var groups []string
+	for _, b := range bs {
+		if b.GroupID != nil {
+			groups = append(groups, *b.GroupID)
+		}
+	}
+	if len(groups) > 0 {
+		var foreign int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM unnest($2::uuid[]) g(id) WHERE NOT EXISTS (SELECT 1 FROM device_groups d, users u
+			WHERE d.id = g.id AND u.id = $1 AND (u.tenant_id IS NULL OR u.tenant_id = d.tenant_id))`, id, groups).Scan(&foreign); err != nil {
+			return err
+		}
+		if foreign > 0 {
+			return fmt.Errorf("%w: a binding names a group outside the user's tenant", ErrInvalid)
+		}
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM role_bindings WHERE user_id = $1`, id); err != nil {
 		return err
 	}
@@ -180,9 +207,13 @@ func (s *Store) SetBindings(ctx context.Context, id string, bs []Binding) (User,
 	if err := validBindings(bs); err != nil {
 		return User{}, err
 	}
+	ta, prov, err := visibleArgs(ctx)
+	if err != nil {
+		return User{}, err
+	}
 	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)`, id).Scan(&exists); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND `+visibleCond("tenant_id", 2, 3)+`)`, id, ta, prov).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
@@ -195,9 +226,18 @@ func (s *Store) SetBindings(ctx context.Context, id string, bs []Binding) (User,
 	return s.GetUser(ctx, id)
 }
 
-// GetUser returns a user with bindings.
+// GetUser returns a user visible in the scope, with bindings: the tenant's users, and for
+// provider scopes provider users too (callers check TenantID for the route's kind).
 func (s *Store) GetUser(ctx context.Context, id string) (User, error) {
-	u, err := scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE id = $1`, id))
+	ta, prov, err := visibleArgs(ctx)
+	if err != nil {
+		return User{}, err
+	}
+	return s.getUser(ctx, `id = $1 AND `+visibleCond("tenant_id", 2, 3), id, ta, prov)
+}
+
+func (s *Store) getUser(ctx context.Context, cond string, args ...any) (User, error) {
+	u, err := scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE `+cond, args...))
 	if err != nil {
 		return u, err
 	}
@@ -208,14 +248,16 @@ func (s *Store) GetUser(ctx context.Context, id string) (User, error) {
 	return us[0], nil
 }
 
-// UserByName returns a user and its credentials for login.
+// UserByName returns a user of any tenant and its credentials for login (no scope: sign-in
+// determines it).
 func (s *Store) UserByName(ctx context.Context, username string) (User, Credentials, error) {
 	var c Credentials
 	var hash, sealed, pending *string
 	var last int64
 	var u User
-	err := s.pool.QueryRow(ctx, `SELECT `+userCols+`, password_hash, totp_sealed, totp_pending_sealed, totp_last_step, failed_logins FROM users WHERE username = $1`, username).
-		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Source, &u.Disabled, &u.MFAEnabled, &u.TOTPEnabled, &u.SecurityKeys, &u.LockedUntil, &u.LastLogin, &u.CreatedBy, &u.CreatedAt, &hash, &sealed, &pending, &last, &c.FailedLogins)
+	err := s.pool.QueryRow(ctx, `SELECT `+userCols+`, password_hash, totp_sealed, totp_pending_sealed, totp_last_step, failed_logins,
+		coalesce((SELECT t.disabled FROM tenants t WHERE t.id = users.tenant_id), false) FROM users WHERE username = $1`, username).
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Source, &u.Disabled, &u.MFAEnabled, &u.TOTPEnabled, &u.SecurityKeys, &u.LockedUntil, &u.LastLogin, &u.CreatedBy, &u.CreatedAt, &u.TenantID, &hash, &sealed, &pending, &last, &c.FailedLogins, &c.TenantDisabled)
 	if err != nil {
 		return User{}, c, mapErr(err)
 	}
@@ -236,19 +278,28 @@ func (s *Store) UserByName(ctx context.Context, username string) (User, Credenti
 	return us[0], c, nil
 }
 
-// Credentials returns a user's credentials by id.
+// Credentials returns the credentials of a user visible in the scope.
 func (s *Store) Credentials(ctx context.Context, id string) (Credentials, error) {
+	ta, prov, err := visibleArgs(ctx)
+	if err != nil {
+		return Credentials{}, err
+	}
 	var name string
-	if err := s.pool.QueryRow(ctx, `SELECT username FROM users WHERE id = $1`, id).Scan(&name); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT username FROM users WHERE id = $1 AND `+visibleCond("tenant_id", 2, 3), id, ta, prov).Scan(&name); err != nil {
 		return Credentials{}, mapErr(err)
 	}
 	_, c, err := s.UserByName(ctx, name)
 	return c, err
 }
 
-// ListUsers returns all users.
+// ListUsers returns the users of the scope's owner: the tenant's users, or the provider's for
+// the all-tenant scope.
 func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users ORDER BY username`)
+	owner, err := ownerArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users WHERE `+ownerCond("tenant_id", 1)+` ORDER BY username`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -277,11 +328,16 @@ type UserPatch struct {
 
 // UpdateUser applies p; disabling revokes the user's sessions.
 func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (User, error) {
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	ta, prov, err := visibleArgs(ctx)
+	if err != nil {
+		return User{}, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE users SET display_name = coalesce($2, display_name), email = coalesce($3, email),
 			disabled = coalesce($4, disabled),
 			failed_logins = CASE WHEN $5 THEN 0 ELSE failed_logins END,
-			locked_until = CASE WHEN $5 THEN NULL ELSE locked_until END WHERE id = $1`, id, p.DisplayName, p.Email, p.Disabled, p.Unlock)
+			locked_until = CASE WHEN $5 THEN NULL ELSE locked_until END WHERE id = $1 AND `+visibleCond("tenant_id", 6, 7),
+			id, p.DisplayName, p.Email, p.Disabled, p.Unlock, ta, prov)
 		if err != nil {
 			return err
 		}
@@ -299,9 +355,13 @@ func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (User, e
 	return s.GetUser(ctx, id)
 }
 
-// DeleteUser removes a user (sessions and bindings cascade).
+// DeleteUser removes a user visible in the scope (sessions and bindings cascade).
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
+	ta, prov, err := visibleArgs(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1 AND `+visibleCond("tenant_id", 2, 3), id, ta, prov)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -311,18 +371,29 @@ func (s *Store) DeleteUser(ctx context.Context, id string) error {
 	return nil
 }
 
-// CountGlobalAdmins counts enabled users with a global admin binding (last-admin protection).
+// CountGlobalAdmins counts the enabled users of the scope's owner (ListUsers) with a global
+// admin binding (last-admin protection).
 func (s *Store) CountGlobalAdmins(ctx context.Context, exceptUser string) (int, error) {
+	owner, err := ownerArg(ctx)
+	if err != nil {
+		return 0, err
+	}
 	var n int
-	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM users u JOIN role_bindings b ON b.user_id = u.id
-		WHERE b.role = 'admin' AND b.group_id IS NULL AND NOT u.disabled AND u.id::text <> $1`, exceptUser).Scan(&n)
+	err = s.pool.QueryRow(ctx, `SELECT count(*) FROM users u JOIN role_bindings b ON b.user_id = u.id
+		WHERE b.role = 'admin' AND b.group_id IS NULL AND NOT u.disabled AND u.id::text <> $1 AND `+ownerCond("u.tenant_id", 2), exceptUser, owner).Scan(&n)
 	return n, err
 }
 
-// SetPassword stores a new hash and revokes every session of the user except keepSession.
+// SetPassword stores a new hash for a user visible in the scope and revokes every session of
+// the user except keepSession.
 func (s *Store) SetPassword(ctx context.Context, id, hash, keepSession string) error {
+	ta, prov, err := visibleArgs(ctx)
+	if err != nil {
+		return err
+	}
 	return mapErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2, password_changed_at = now(), failed_logins = 0, locked_until = NULL WHERE id = $1`, id, hash)
+		tag, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2, password_changed_at = now(), failed_logins = 0, locked_until = NULL
+			WHERE id = $1 AND `+visibleCond("tenant_id", 3, 4), id, hash, ta, prov)
 		if err != nil {
 			return err
 		}
@@ -334,7 +405,8 @@ func (s *Store) SetPassword(ctx context.Context, id, hash, keepSession string) e
 	}))
 }
 
-// RecordLoginFailure counts a failure and locks the account after MaxFailedLogins.
+// RecordLoginFailure counts a failure and locks the account after MaxFailedLogins (sign-in; the
+// user id comes from UserByName, so no scope).
 func (s *Store) RecordLoginFailure(ctx context.Context, id string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE users SET failed_logins = failed_logins + 1,
 		locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + $3::interval ELSE locked_until END WHERE id = $1`,
@@ -370,16 +442,20 @@ func (s *Store) ActivateTOTP(ctx context.Context, id string) error {
 	return mapErr(err)
 }
 
-// ClearTOTP removes MFA for a user.
+// ClearTOTP removes MFA for a user visible in the scope.
 func (s *Store) ClearTOTP(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE users SET totp_sealed = NULL, totp_pending_sealed = NULL WHERE id = $1`, id)
+	ta, prov, err := visibleArgs(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE users SET totp_sealed = NULL, totp_pending_sealed = NULL WHERE id = $1 AND `+visibleCond("tenant_id", 2, 3), id, ta, prov)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
 	return mapErr(err)
 }
 
-// Setting reads a boolean setting.
+// Setting reads a boolean installation setting (provider-wide; no scope).
 func (s *Store) Setting(ctx context.Context, key string) (bool, error) {
 	var v bool
 	err := s.pool.QueryRow(ctx, `SELECT value::boolean FROM settings WHERE key = $1`, key).Scan(&v)
@@ -443,7 +519,8 @@ func (s *Store) CreateSession(ctx context.Context, userID string, mfa bool, srcI
 }
 
 // SessionByToken resolves a live session (absolute and idle limits) and slides its idle timer.
-// Sessions of disabled users are refused.
+// Sessions of disabled users and of users of disabled tenants are refused. No scope: the
+// session determines it.
 func (s *Store) SessionByToken(ctx context.Context, secret string) (Session, User, error) {
 	if !strings.HasPrefix(secret, SessionPrefix) || len(secret) != len(SessionPrefix)+64 {
 		return Session{}, User{}, ErrNotFound
@@ -451,14 +528,15 @@ func (s *Store) SessionByToken(ctx context.Context, secret string) (Session, Use
 	var sess Session
 	err := s.pool.QueryRow(ctx, `UPDATE sessions SET last_seen = now()
 		WHERE token_hash = $1 AND expires_at > now() AND last_seen > now() - $2::interval
-		  AND user_id IN (SELECT id FROM users WHERE NOT disabled)
+		  AND user_id IN (SELECT u.id FROM users u WHERE NOT u.disabled
+		      AND NOT coalesce((SELECT t.disabled FROM tenants t WHERE t.id = u.tenant_id), false))
 		RETURNING id::text, user_id::text, mfa, src_ip, user_agent, created_at, last_seen, expires_at, csrf_hash`,
 		hashToken(secret), fmt.Sprintf("%d seconds", int(SessionIdle/time.Second))).
 		Scan(&sess.ID, &sess.UserID, &sess.MFA, &sess.SourceIP, &sess.UserAgent, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt, &sess.csrfHash)
 	if err != nil {
 		return Session{}, User{}, mapErr(err)
 	}
-	u, err := s.GetUser(ctx, sess.UserID)
+	u, err := s.getUser(ctx, `id = $1`, sess.UserID)
 	return sess, u, err
 }
 
@@ -508,7 +586,11 @@ func (s *Store) PurgeSessions(ctx context.Context) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
-// GetEnrollToken returns one enrolment token.
+// GetEnrollToken returns one enrolment token in scope.
 func (s *Store) GetEnrollToken(ctx context.Context, id string) (EnrollToken, error) {
-	return scanEnrollToken(s.pool.QueryRow(ctx, `SELECT `+enrollTokenCols+` FROM enrollment_tokens WHERE id = $1`, id))
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return EnrollToken{}, err
+	}
+	return scanEnrollToken(s.pool.QueryRow(ctx, `SELECT `+enrollTokenCols+` FROM enrollment_tokens WHERE id = $1 AND `+tenantCond("tenant_id", 2), id, ta))
 }

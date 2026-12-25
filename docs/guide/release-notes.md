@@ -4,6 +4,23 @@
 
 ### What is new and fixed
 
+- **Gencore Central serves several customers: tenants (CEN-09, ADR-0136).**
+  - **What each tenant gets:** its own appliances, groups, policy, secrets, alerts, reports,
+    rollouts, flow sources, licences, users, API tokens and audit chain. One tenant cannot
+    see or change another's.
+  - **Provider accounts:** they choose the tenant they work in from the page header (in the
+    API, the `X-Gencore-Tenant` header), and manage tenants on a new Tenants page.
+  - **Upgrading:** everything already in Central moves into the default tenant, and existing
+    accounts become provider accounts, so an installation serving one customer works as
+    before.
+  - **Database role:** connect Central with an ordinary database role, not a superuser, so
+    that PostgreSQL row-level security applies too. Central warns at start-up otherwise. See
+    the admin guide, 10.10.
+  - **Changes for API clients:**
+    - provider users, API tokens and the provider's audit chain moved to
+      `/api/v1/provider/users`, `/api/v1/provider/tokens` and `/api/v1/provider/audit`;
+    - `/api/v1/users`, `/api/v1/tokens` and `/api/v1/audit` now list the current tenant's.
+
 - **The session firewall v2 can enforce (FW-10, ADR-0139).** Engine "v2" on Policy ›
   Defaults lets v2 decide alone; it passes the whole firewall conformance suite. Switch after
   running shadow mode. On NAT outside interfaces v2 now judges after NAT, so NAT replies, port

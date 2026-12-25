@@ -24,6 +24,7 @@ import (
 	protoproducer "github.com/netsampler/goflow2/v2/producer/proto"
 
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 // Table is the ClickHouse table of third-party flows.
@@ -62,6 +63,7 @@ type Config struct {
 // source is a registered source as the collector uses it.
 type source struct {
 	id       string
+	tenant   string
 	enabled  bool
 	sampling uint64 // override; 0: as exported
 	names    map[uint32]string
@@ -86,6 +88,7 @@ type Collector struct {
 	templates map[netip.Addr]netflow.NetFlowTemplateSystem
 	unknown   map[netip.Addr]*Unknown
 	seen      map[string]*store.FlowSourceSeen
+	tenants   map[string]string // source id → tenant id
 
 	queue chan []byte
 
@@ -149,15 +152,18 @@ func New(cfg Config) (*Collector, error) {
 	return c, nil
 }
 
-// Reload reads the sources from the store; call it after a source changes.
+// Reload reads every tenant's sources from the store; call it after a source changes. The
+// collector listens for the whole installation (exporter addresses are unique across
+// tenants), so it loads in the all-tenant scope whatever ctx carries (ADR-0136 §10).
 func (c *Collector) Reload(ctx context.Context) error {
-	list, err := c.cfg.Store.FlowSources(ctx)
+	list, err := c.cfg.Store.FlowSources(tenancy.AllTenants(ctx))
 	if err != nil {
 		return err
 	}
 	next := map[netip.Addr]*source{}
+	tenants := map[string]string{}
 	for _, f := range list {
-		s := &source{id: f.ID, enabled: f.Enabled, sampling: uint64(max(f.SamplingRate, 0)), names: map[uint32]string{}}
+		s := &source{id: f.ID, tenant: f.TenantID, enabled: f.Enabled, sampling: uint64(max(f.SamplingRate, 0)), names: map[uint32]string{}}
 		for k, v := range f.SNMPInterfaces {
 			if i, err := strconv.ParseUint(k, 10, 32); err == nil && v.Name != "" {
 				s.names[uint32(i)] = v.Name
@@ -173,10 +179,11 @@ func (c *Collector) Reload(ctx context.Context) error {
 				next[addr.Unmap()] = s
 			}
 		}
+		tenants[f.ID] = f.TenantID
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.sources = next
+	c.sources, c.tenants = next, tenants
 	for a := range c.templates { // templates of removed sources
 		if _, ok := next[a]; !ok {
 			delete(c.templates, a)
@@ -509,16 +516,20 @@ func (c *Collector) read(conn *net.UDPConn, kind string) {
 
 func (c *Collector) recordSeen(ctx context.Context) {
 	c.mu.Lock()
-	seen := make(map[string]store.FlowSourceSeen, len(c.seen))
+	byTenant := map[string]map[string]store.FlowSourceSeen{}
 	for id, s := range c.seen {
-		seen[id] = *s
+		t := c.tenants[id]
+		if byTenant[t] == nil {
+			byTenant[t] = map[string]store.FlowSourceSeen{}
+		}
+		byTenant[t][id] = *s
 	}
 	c.seen = map[string]*store.FlowSourceSeen{}
 	c.mu.Unlock()
-	if len(seen) == 0 {
-		return
-	}
-	if err := c.cfg.Store.RecordFlowSourcesSeen(ctx, seen); err != nil {
-		c.cfg.Log.Warn("flow sources' last-seen not recorded", "err", err)
+	// Each tenant's sources are written in that tenant's scope.
+	for t, seen := range byTenant {
+		if err := c.cfg.Store.RecordFlowSourcesSeen(tenancy.Tenant(ctx, t), seen); err != nil {
+			c.cfg.Log.Warn("flow sources' last-seen not recorded", "tenant", t, "err", err)
+		}
 	}
 }

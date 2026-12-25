@@ -12,13 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/tufrepo"
 )
 
 // ADR-0085: the export is a static mirror a plain file server serves and a TUF client verifies.
 func TestExportMirror(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	dir := t.TempDir()
 	art := []byte("geoip data")
 	sum := sha256.Sum256(art)

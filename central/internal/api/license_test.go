@@ -18,6 +18,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/ca"
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/license"
 )
@@ -56,12 +57,12 @@ func upload(lic string) string {
 // device they are assigned to, and Central's fleet licence caps how many appliances it brings
 // under management (DOC-04, ADR-0132).
 func TestLicensingIntegration(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	pool := pgtest.Migrated(t)
 	st := store.New(pool)
-	_, admin, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
-	_, operator, _ := st.CreateToken(ctx, "op", "operator", "test", 0)
-	_, auditor, _ := st.CreateToken(ctx, "aud", "auditor", "test", 0)
+	_, admin, _ := st.CreateToken(provCtx, "admin", "admin", "test", 0)
+	_, operator, _ := st.CreateToken(provCtx, "op", "operator", "test", 0)
+	_, auditor, _ := st.CreateToken(provCtx, "aud", "auditor", "test", 0)
 	authority, err := ca.Init(t.TempDir(), "test")
 	if err != nil {
 		t.Fatal(err)

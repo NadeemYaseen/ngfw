@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -70,18 +71,24 @@ type Group struct {
 	Description string    `json:"description"`
 	CreatedAt   time.Time `json:"created_at"`
 	Devices     int       `json:"devices"`
+	TenantID    string    `json:"tenant_id"`
 }
 
-// ListGroups returns all groups with their device counts.
+// ListGroups returns the scope's groups with their device counts.
 func (s *Store) ListGroups(ctx context.Context) ([]Group, error) {
-	rows, err := s.pool.Query(ctx, `SELECT g.id::text, g.name, g.description, g.created_at, count(d.id)
-		FROM device_groups g LEFT JOIN devices d ON d.group_id = g.id GROUP BY g.id ORDER BY g.name`)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT g.id::text, g.name, g.description, g.created_at, count(d.id), g.tenant_id::text
+		FROM device_groups g LEFT JOIN devices d ON d.group_id = g.id AND d.tenant_id = g.tenant_id WHERE `+tenantCond("g.tenant_id", 1)+`
+		GROUP BY g.id ORDER BY g.name`, ta)
 	if err != nil {
 		return nil, err
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Group, error) {
 		var g Group
-		return g, r.Scan(&g.ID, &g.Name, &g.Description, &g.CreatedAt, &g.Devices)
+		return g, r.Scan(&g.ID, &g.Name, &g.Description, &g.CreatedAt, &g.Devices, &g.TenantID)
 	})
 	if out == nil {
 		out = []Group{}
@@ -89,17 +96,25 @@ func (s *Store) ListGroups(ctx context.Context) ([]Group, error) {
 	return out, err
 }
 
-// CreateGroup inserts a group.
+// CreateGroup inserts a group into the scope's tenant.
 func (s *Store) CreateGroup(ctx context.Context, name, description string) (Group, error) {
-	g := Group{Name: name, Description: description}
-	err := s.pool.QueryRow(ctx, `INSERT INTO device_groups (name, description) VALUES ($1, $2) RETURNING id::text, created_at`,
-		name, description).Scan(&g.ID, &g.CreatedAt)
+	tid, err := writeTenant(ctx)
+	if err != nil {
+		return Group{}, err
+	}
+	g := Group{Name: name, Description: description, TenantID: tid}
+	err = s.pool.QueryRow(ctx, `INSERT INTO device_groups (tenant_id, name, description) VALUES ($1, $2, $3) RETURNING id::text, created_at`,
+		tid, name, description).Scan(&g.ID, &g.CreatedAt)
 	return g, mapErr(err)
 }
 
 // DeleteGroup removes a group; its devices become ungrouped.
 func (s *Store) DeleteGroup(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM device_groups WHERE id = $1`, id)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM device_groups WHERE id = $1 AND `+tenantCond("tenant_id", 2), id, ta)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -137,6 +152,8 @@ type Device struct {
 	LocalOverride *enroll.LocalOverride `json:"local_override"`
 	// HA is the device's part in an HA pair as last reported (ADR-0122); null standalone.
 	HA *enroll.HAState `json:"ha"`
+	// TenantID is the tenant the device belongs to (CEN-09).
+	TenantID string `json:"tenant_id"`
 }
 
 // DeviceConfigState is where a device stands against its Central configuration.
@@ -157,14 +174,14 @@ type Health struct {
 
 const deviceCols = `id::text, name, serial, group_id::text, labels, status, agent_version, running_version, last_seen, created_at, updated_at,
 	hostname, pending_csr IS NOT NULL, cert_serial, cert_not_after, enrolled_at, health,
-	desired_version, applied_version, apply_status, apply_error, (applied_version > 0 AND running_hash <> '' AND running_hash <> applied_hash), installed, local_override, ha`
+	desired_version, applied_version, apply_status, apply_error, (applied_version > 0 AND running_hash <> '' AND running_hash <> applied_hash), installed, local_override, ha, tenant_id::text`
 
 func scanDevice(r pgx.Row) (Device, error) {
 	var d Device
 	var labels, health, installed, override, ha []byte
 	err := r.Scan(&d.ID, &d.Name, &d.Serial, &d.GroupID, &labels, &d.Status, &d.AgentVersion, &d.RunningVersion, &d.LastSeen, &d.CreatedAt, &d.UpdatedAt,
 		&d.Hostname, &d.AwaitingApproval, &d.CertSerial, &d.CertNotAfter, &d.EnrolledAt, &health,
-		&d.Config.DesiredVersion, &d.Config.AppliedVersion, &d.Config.Status, &d.Config.Error, &d.Config.Drift, &installed, &override, &ha)
+		&d.Config.DesiredVersion, &d.Config.AppliedVersion, &d.Config.Status, &d.Config.Error, &d.Config.Drift, &installed, &override, &ha, &d.TenantID)
 	if err != nil {
 		return d, mapErr(err)
 	}
@@ -204,8 +221,12 @@ type DeviceFilter struct {
 
 // ListDevices returns devices ordered by name.
 func (s *Store) ListDevices(ctx context.Context, f DeviceFilter) ([]Device, error) {
-	where := []string{"true"}
-	args := []any{}
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	where := []string{tenantCond("tenant_id", 1)}
+	args := []any{ta}
 	add := func(cond string, v any) {
 		args = append(args, v)
 		where = append(where, fmt.Sprintf(cond, len(args)))
@@ -248,9 +269,13 @@ func (s *Store) ListDevices(ctx context.Context, f DeviceFilter) ([]Device, erro
 	return out, mapErr(rows.Err())
 }
 
-// GetDevice returns one device.
+// GetDevice returns one device in scope.
 func (s *Store) GetDevice(ctx context.Context, id string) (Device, error) {
-	return scanDevice(s.pool.QueryRow(ctx, `SELECT `+deviceCols+` FROM devices WHERE id = $1`, id))
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return Device{}, err
+	}
+	return scanDevice(s.pool.QueryRow(ctx, `SELECT `+deviceCols+` FROM devices WHERE id = $1 AND `+tenantCond("tenant_id", 2), id, ta))
 }
 
 // DeviceInput is the writable part of a device.
@@ -280,12 +305,16 @@ func labelsJSON(l map[string]string) (string, error) {
 
 // CreateDevice pre-registers a device (status pending until it enrolls, CEN-02).
 func (s *Store) CreateDevice(ctx context.Context, in DeviceInput) (Device, error) {
+	tid, err := writeTenant(ctx)
+	if err != nil {
+		return Device{}, err
+	}
 	labels, err := labelsJSON(in.Labels)
 	if err != nil {
 		return Device{}, err
 	}
-	return scanDevice(s.pool.QueryRow(ctx, `INSERT INTO devices (id, name, serial, group_id, labels) VALUES ($1, $2, $3, $4, $5::jsonb)
-		RETURNING `+deviceCols, in.ID, in.Name, in.Serial, in.GroupID, labels))
+	return scanDevice(s.pool.QueryRow(ctx, `INSERT INTO devices (id, name, serial, group_id, labels, tenant_id) VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+		RETURNING `+deviceCols, in.ID, in.Name, in.Serial, in.GroupID, labels, tid))
 }
 
 // DevicePatch changes selected fields (nil = unchanged).
@@ -298,6 +327,10 @@ type DevicePatch struct {
 
 // UpdateDevice applies p.
 func (s *Store) UpdateDevice(ctx context.Context, id string, p DevicePatch) (Device, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return Device{}, err
+	}
 	var labels *string
 	if p.Labels != nil {
 		l, err := labelsJSON(*p.Labels)
@@ -320,12 +353,16 @@ func (s *Store) UpdateDevice(ctx context.Context, id string, p DevicePatch) (Dev
 		labels = coalesce($5::jsonb, labels),
 		status = coalesce($6, status),
 		updated_at = now()
-		WHERE id = $1 RETURNING `+deviceCols, id, p.Name, clearGroup, group, labels, p.Status))
+		WHERE id = $1 AND `+tenantCond("tenant_id", 7)+` RETURNING `+deviceCols, id, p.Name, clearGroup, group, labels, p.Status, ta))
 }
 
 // DeleteDevice removes a device.
 func (s *Store) DeleteDevice(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM devices WHERE id = $1`, id)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM devices WHERE id = $1 AND `+tenantCond("tenant_id", 2), id, ta)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -347,6 +384,8 @@ type Token struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	ExpiresAt  *time.Time `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
+	// TenantID is the tenant whose token this is; null for provider tokens (CEN-09).
+	TenantID *string `json:"tenant_id"`
 }
 
 // TokenPrefix marks Central API tokens.
@@ -359,8 +398,13 @@ func hashToken(tok string) []byte {
 	return h[:]
 }
 
-// CreateToken issues a token and returns it with its secret (shown once).
+// CreateToken issues a token and returns it with its secret (shown once): a tenant token in a
+// tenant scope, a provider token in the all-tenant scope.
 func (s *Store) CreateToken(ctx context.Context, name, role, createdBy string, ttl time.Duration) (Token, string, error) {
+	owner, err := ownerArg(ctx)
+	if err != nil {
+		return Token{}, "", err
+	}
 	ok := false
 	for _, r := range Roles {
 		ok = ok || r == role
@@ -378,16 +422,17 @@ func (s *Store) CreateToken(ctx context.Context, name, role, createdBy string, t
 		e := time.Now().Add(ttl)
 		exp = &e
 	}
-	t := Token{Name: name, Role: role, CreatedBy: createdBy}
-	err := s.pool.QueryRow(ctx, `INSERT INTO api_tokens (name, role, token_hash, created_by, expires_at) VALUES ($1, $2, $3, $4, $5)
-		RETURNING id::text, created_at, expires_at`, name, role, hashToken(secret), createdBy, exp).Scan(&t.ID, &t.CreatedAt, &t.ExpiresAt)
+	t := Token{Name: name, Role: role, CreatedBy: createdBy, TenantID: owner}
+	err = s.pool.QueryRow(ctx, `INSERT INTO api_tokens (name, role, token_hash, created_by, expires_at, tenant_id) VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING id::text, created_at, expires_at`, name, role, hashToken(secret), createdBy, exp, owner).Scan(&t.ID, &t.CreatedAt, &t.ExpiresAt)
 	if err != nil {
 		return Token{}, "", mapErr(err)
 	}
 	return t, secret, nil
 }
 
-// Authenticate resolves a token secret to a live token and records its use.
+// Authenticate resolves a token secret to a live token of any tenant and records its use (no
+// scope: it is what determines the scope).
 func (s *Store) Authenticate(ctx context.Context, secret string) (Token, error) {
 	if !strings.HasPrefix(secret, TokenPrefix) || len(secret) != len(TokenPrefix)+64 {
 		return Token{}, ErrNotFound
@@ -395,21 +440,27 @@ func (s *Store) Authenticate(ctx context.Context, secret string) (Token, error) 
 	var t Token
 	err := s.pool.QueryRow(ctx, `UPDATE api_tokens SET last_used_at = now()
 		WHERE token_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
-		RETURNING id::text, name, role, created_by, created_at, expires_at, last_used_at`, hashToken(secret)).
-		Scan(&t.ID, &t.Name, &t.Role, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt)
+		  AND NOT coalesce((SELECT t.disabled FROM tenants t WHERE t.id = api_tokens.tenant_id), false)
+		RETURNING id::text, name, role, created_by, created_at, expires_at, last_used_at, tenant_id::text`, hashToken(secret)).
+		Scan(&t.ID, &t.Name, &t.Role, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.TenantID)
 	return t, mapErr(err)
 }
 
-// ListTokens returns live tokens.
+// ListTokens returns the live tokens of the scope's owner: the tenant's, or the provider's for
+// the all-tenant scope.
 func (s *Store) ListTokens(ctx context.Context) ([]Token, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id::text, name, role, created_by, created_at, expires_at, last_used_at
-		FROM api_tokens WHERE revoked_at IS NULL ORDER BY created_at`)
+	owner, err := ownerArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id::text, name, role, created_by, created_at, expires_at, last_used_at, tenant_id::text
+		FROM api_tokens WHERE revoked_at IS NULL AND `+ownerCond("tenant_id", 1)+` ORDER BY created_at`, owner)
 	if err != nil {
 		return nil, err
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Token, error) {
 		var t Token
-		return t, r.Scan(&t.ID, &t.Name, &t.Role, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt)
+		return t, r.Scan(&t.ID, &t.Name, &t.Role, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.TenantID)
 	})
 	if out == nil {
 		out = []Token{}
@@ -417,9 +468,13 @@ func (s *Store) ListTokens(ctx context.Context) ([]Token, error) {
 	return out, err
 }
 
-// RevokeToken revokes a token.
+// RevokeToken revokes a token of the scope's owner (ListTokens).
 func (s *Store) RevokeToken(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, id)
+	owner, err := ownerArg(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL AND `+ownerCond("tenant_id", 2), id, owner)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -429,7 +484,7 @@ func (s *Store) RevokeToken(ctx context.Context, id string) error {
 	return nil
 }
 
-// CountTokens counts live tokens (bootstrap check).
+// CountTokens counts live tokens of every tenant (bootstrap check; no scope).
 func (s *Store) CountTokens(ctx context.Context) (int, error) {
 	var n int
 	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM api_tokens WHERE revoked_at IS NULL`).Scan(&n)
@@ -450,29 +505,53 @@ type AuditEntry struct {
 	Detail   json.RawMessage `json:"detail,omitempty"`
 	PrevHash string          `json:"prev_hash"`
 	Hash     string          `json:"hash"`
+	// TenantID names the entry's chain: a tenant, or null for the provider (CEN-09).
+	TenantID *string `json:"tenant_id"`
 }
 
 // auditLock serialises appends so the chain stays linear across replicas.
 const auditLock = 0x61756469 // "audi"
 
+// chainHash is an entry's hash. The default tenant's chain hashes as before multi-tenancy, so
+// it continues the chain written then; every other chain (tenants, the provider) hashes its
+// owner too, so an entry cannot be moved between chains (ADR-0136).
 func chainHash(prev string, e AuditEntry) string {
-	b, _ := json.Marshal([]any{prev, e.Time.UTC().Format(time.RFC3339Nano), e.Actor, e.Method, e.Action, e.Target, e.Result, e.Status, e.SourceIP, string(e.Detail)})
+	fields := []any{prev, e.Time.UTC().Format(time.RFC3339Nano), e.Actor, e.Method, e.Action, e.Target, e.Result, e.Status, e.SourceIP, string(e.Detail)}
+	switch {
+	case e.TenantID == nil:
+		fields = append(fields, "provider")
+	case *e.TenantID != tenancy.DefaultID:
+		fields = append(fields, *e.TenantID)
+	}
+	b, _ := json.Marshal(fields)
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
 }
 
-// AppendAudit links e to the previous entry and stores it.
+// AppendAudit links e to the previous entry of the scope's chain and stores it: the tenant's
+// chain in a tenant scope, the provider's in the all-tenant scope.
 func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) (AuditEntry, error) {
+	owner, err := ownerArg(ctx)
+	if err != nil {
+		return e, err
+	}
+	e.TenantID = owner
 	if len(e.Detail) == 0 {
 		e.Detail = json.RawMessage(`{}`)
 	}
 	e.Time = time.Now().UTC().Truncate(time.Microsecond)
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(auditLock)); err != nil {
 			return err
 		}
 		prev := ""
-		if err := tx.QueryRow(ctx, `SELECT hash FROM audit_log ORDER BY seq DESC LIMIT 1`).Scan(&prev); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		last := `SELECT hash FROM audit_log WHERE tenant_id IS NULL ORDER BY seq DESC LIMIT 1`
+		args := []any{}
+		if owner != nil {
+			last = `SELECT hash FROM audit_log WHERE tenant_id = $1 ORDER BY seq DESC LIMIT 1`
+			args = append(args, *owner)
+		}
+		if err := tx.QueryRow(ctx, last, args...).Scan(&prev); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		// Hash the detail in jsonb's canonical text form so verification sees the same bytes.
@@ -483,9 +562,9 @@ func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) (AuditEntry, erro
 		e.Detail = json.RawMessage(norm)
 		e.PrevHash = prev
 		e.Hash = chainHash(prev, e)
-		return tx.QueryRow(ctx, `INSERT INTO audit_log (ts, actor, method, action, target, result, status, src_ip, detail, prev_hash, hash)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11) RETURNING seq`,
-			e.Time, e.Actor, e.Method, e.Action, e.Target, e.Result, e.Status, e.SourceIP, string(e.Detail), e.PrevHash, e.Hash).Scan(&e.Seq)
+		return tx.QueryRow(ctx, `INSERT INTO audit_log (ts, actor, method, action, target, result, status, src_ip, detail, prev_hash, hash, tenant_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12) RETURNING seq`,
+			e.Time, e.Actor, e.Method, e.Action, e.Target, e.Result, e.Status, e.SourceIP, string(e.Detail), e.PrevHash, e.Hash, owner).Scan(&e.Seq)
 	})
 	return e, mapErr(err)
 }
@@ -500,9 +579,10 @@ type AuditFilter struct {
 	Result       string
 }
 
-func (f AuditFilter) where() (string, []any) {
-	conds := []string{"true"}
-	var args []any
+// where is the filter's condition on the chain of owner (ownerArg).
+func (f AuditFilter) where(owner *string) (string, []any) {
+	conds := []string{ownerCond("tenant_id", 1)}
+	args := []any{owner}
 	add := func(cond string, v any) {
 		args = append(args, v)
 		conds = append(conds, fmt.Sprintf(cond, len(args)))
@@ -528,19 +608,23 @@ func (f AuditFilter) where() (string, []any) {
 	return strings.Join(conds, " AND "), args
 }
 
-const auditCols = `seq, ts, actor, method, action, target, result, status, src_ip, detail::text, prev_hash, hash`
+const auditCols = `seq, ts, actor, method, action, target, result, status, src_ip, detail::text, prev_hash, hash, tenant_id::text`
 
 // ListAudit returns entries newest first, older than before (0 = latest).
 func (s *Store) ListAudit(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
 	return s.QueryAudit(ctx, AuditFilter{Before: before, Limit: limit})
 }
 
-// QueryAudit returns filtered entries newest first (at most 1000).
+// QueryAudit returns filtered entries of the scope's chain newest first (at most 1000).
 func (s *Store) QueryAudit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) {
+	owner, err := ownerArg(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if f.Limit <= 0 || f.Limit > 1000 {
 		f.Limit = 100
 	}
-	where, args := f.where()
+	where, args := f.where(owner)
 	args = append(args, f.Limit)
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`SELECT %s FROM audit_log WHERE %s ORDER BY seq DESC LIMIT $%d`, auditCols, where, len(args)), args...)
 	if err != nil {
@@ -553,9 +637,14 @@ func (s *Store) QueryAudit(ctx context.Context, f AuditFilter) ([]AuditEntry, er
 	return out, err
 }
 
-// EachAudit streams filtered entries oldest first (exports); fn stops the walk by returning an error.
+// EachAudit streams filtered entries of the scope's chain oldest first (exports); fn stops the
+// walk by returning an error.
 func (s *Store) EachAudit(ctx context.Context, f AuditFilter, fn func(AuditEntry) error) error {
-	where, args := f.where()
+	owner, err := ownerArg(ctx)
+	if err != nil {
+		return err
+	}
+	where, args := f.where(owner)
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`SELECT %s FROM audit_log WHERE %s ORDER BY seq`, auditCols, where), args...)
 	if err != nil {
 		return err
@@ -576,15 +665,19 @@ func (s *Store) EachAudit(ctx context.Context, f AuditFilter, fn func(AuditEntry
 func scanAudit(r pgx.CollectableRow) (AuditEntry, error) {
 	var e AuditEntry
 	var detail string
-	err := r.Scan(&e.Seq, &e.Time, &e.Actor, &e.Method, &e.Action, &e.Target, &e.Result, &e.Status, &e.SourceIP, &detail, &e.PrevHash, &e.Hash)
+	err := r.Scan(&e.Seq, &e.Time, &e.Actor, &e.Method, &e.Action, &e.Target, &e.Result, &e.Status, &e.SourceIP, &detail, &e.PrevHash, &e.Hash, &e.TenantID)
 	e.Detail = json.RawMessage(detail)
 	return e, err
 }
 
-// VerifyAudit walks the whole chain and returns the number of entries checked, or an error
-// naming the first broken sequence number.
+// VerifyAudit walks the scope's whole chain and returns the number of entries checked, or an
+// error naming the first broken sequence number.
 func (s *Store) VerifyAudit(ctx context.Context) (int64, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+auditCols+` FROM audit_log ORDER BY seq`)
+	owner, err := ownerArg(ctx)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+auditCols+` FROM audit_log WHERE `+ownerCond("tenant_id", 1)+` ORDER BY seq`, owner)
 	if err != nil {
 		return 0, err
 	}

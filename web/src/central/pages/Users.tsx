@@ -16,13 +16,25 @@ import { t } from '../../i18n'
 import { errorMessage, formatDateTime } from '../../pages/system/util'
 import { api } from '../api'
 import type { Binding, Role, User } from '../api'
+import { useCentralAuth } from '../auth'
 
 const ROLES: Role[] = ['auditor', 'operator', 'admin']
 
-/** Users with their role bindings; create, disable, reset MFA, delete (global admins only). */
+/**
+ * Users with their role bindings; create, disable, reset MFA, delete (global admins only).
+ * Provider principals manage either the provider's own accounts or the current tenant's
+ * (ADR-0136); tenant principals see their tenant's only.
+ */
 export function Users() {
   const qc = useQueryClient()
-  const users = useQuery({ queryKey: ['central', 'users'], queryFn: api.users })
+  const { me } = useCentralAuth()
+  const [kind, setKind] = useState<'tenant' | 'provider'>(me?.provider ? 'provider' : 'tenant')
+  const provider = !!me?.provider && kind === 'provider'
+  const tenantName = me?.tenants?.find((x) => x.id === me.tenant)?.name ?? me?.tenant ?? ''
+  const users = useQuery({
+    queryKey: ['central', 'users', provider],
+    queryFn: () => api.users(provider),
+  })
   const groups = useQuery({ queryKey: ['central', 'groups'], queryFn: api.groups })
   const [open, setOpen] = useState(false)
   const [username, setUsername] = useState('')
@@ -35,12 +47,15 @@ export function Users() {
   const onError = (e: unknown) => setNotice({ tone: 'danger', text: errorMessage(e) })
   const create = useMutation({
     mutationFn: () =>
-      api.createUser({
-        username: username.trim().toLowerCase(),
-        display_name: display.trim(),
-        password,
-        bindings: [{ role, group_id: scope || null }],
-      }),
+      api.createUser(
+        {
+          username: username.trim().toLowerCase(),
+          display_name: display.trim(),
+          password,
+          bindings: [{ role, group_id: (!provider && scope) || null }],
+        },
+        provider,
+      ),
     onSuccess: (u) => {
       setOpen(false)
       setUsername('')
@@ -52,17 +67,17 @@ export function Users() {
     onError,
   })
   const toggle = useMutation({
-    mutationFn: (u: User) => api.setUserDisabled(u.id, !u.disabled),
+    mutationFn: (u: User) => api.setUserDisabled(u.id, !u.disabled, provider),
     onSuccess: refresh,
     onError,
   })
   const resetMfa = useMutation({
-    mutationFn: (u: User) => api.resetMfa(u.id),
+    mutationFn: (u: User) => api.resetMfa(u.id, provider),
     onSuccess: refresh,
     onError,
   })
   const remove = useMutation({
-    mutationFn: (u: User) => api.deleteUser(u.id),
+    mutationFn: (u: User) => api.deleteUser(u.id, provider),
     onSuccess: refresh,
     onError,
   })
@@ -158,6 +173,17 @@ export function Users() {
         }
       />
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      {me?.provider && (
+        <Select
+          label={t('central.users.accounts')}
+          value={kind}
+          onChange={(e) => setKind(e.target.value as 'tenant' | 'provider')}
+          options={[
+            { value: 'provider', label: t('central.users.accountsProvider') },
+            { value: 'tenant', label: t('central.users.accountsTenant', { name: tenantName }) },
+          ]}
+        />
+      )}
       <Card flush>
         <DataTable
           columns={columns}
@@ -214,15 +240,17 @@ export function Users() {
           onChange={(e) => setRole(e.target.value as Role)}
           options={ROLES.map((r) => ({ value: r, label: r }))}
         />
-        <Select
-          label={t('central.users.scope')}
-          value={scope}
-          onChange={(e) => setScope(e.target.value)}
-          options={[
-            { value: '', label: t('central.users.global') },
-            ...(groups.data ?? []).map((g) => ({ value: g.id, label: g.name })),
-          ]}
-        />
+        {!provider && (
+          <Select
+            label={t('central.users.scope')}
+            value={scope}
+            onChange={(e) => setScope(e.target.value)}
+            options={[
+              { value: '', label: t('central.users.global') },
+              ...(groups.data ?? []).map((g) => ({ value: g.id, label: g.name })),
+            ]}
+          />
+        )}
       </Dialog>
     </>
   )

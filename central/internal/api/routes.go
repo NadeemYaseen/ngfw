@@ -3,7 +3,6 @@ package api
 import (
 	"net/http"
 	"regexp"
-	"time"
 
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/pkg/openapi"
@@ -223,34 +222,6 @@ func (s *Server) routeTable() []Route {
 					return nil, err
 				}
 				return nil, s.b.DeleteDevice(r.Context(), d.ID)
-			}},
-
-		{Method: "GET", Path: "/api/v1/tokens", ID: "tokens.list", Tag: "access", Summary: "List live API tokens", MinRole: RoleAdmin, Response: []store.Token{},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) { return s.b.ListTokens(r.Context()) }},
-		{Method: "POST", Path: "/api/v1/tokens", ID: "tokens.create", Tag: "access", Summary: "Create an API token (the secret is returned once)", MinRole: RoleAdmin, Audit: true,
-			Request: TokenInput{}, Response: CreatedToken{}, Status: http.StatusCreated,
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				var in TokenInput
-				if err := decode(r, &in); err != nil {
-					return nil, err
-				}
-				if in.Name == "" || len(in.Name) > 64 || in.TTLHours < 0 || in.TTLHours > 87600 {
-					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "name must be 1-64 characters and ttl_hours 0-87600")
-				}
-				tok, secret, err := s.b.CreateToken(r.Context(), in.Name, in.Role, principal(r.Context()).Name, time.Duration(in.TTLHours)*time.Hour)
-				if err != nil {
-					return nil, err
-				}
-				return CreatedToken{Token: tok, Secret: secret}, nil
-			}},
-		{Method: "DELETE", Path: "/api/v1/tokens/{id}", ID: "tokens.revoke", Tag: "access", Summary: "Revoke an API token", MinRole: RoleAdmin, Audit: true,
-			Params: []openapi.Param{idParam},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				id, err := pathID(r)
-				if err != nil {
-					return nil, err
-				}
-				return nil, s.b.RevokeToken(r.Context(), id)
 			}},
 
 		{Method: "GET", Path: "/api/v1/audit", ID: "audit.list", Tag: "audit", Summary: "Audit entries, newest first", MinRole: RoleAuditor, Response: AuditPage{},

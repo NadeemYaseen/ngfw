@@ -1,5 +1,5 @@
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router'
-import { Badge, Button } from '../design/components'
+import { Badge, Button, Select } from '../design/components'
 import { useTheme } from '../design/theme/ThemeProvider'
 import { t } from '../i18n'
 import type { MessageKey } from '../i18n'
@@ -24,7 +24,9 @@ const NAV: Array<{ to: string; key: MessageKey; need?: (me: Me) => boolean }> = 
     need: (me) => can(me, 'operator') || me.bindings.some((b) => b.role !== 'auditor'),
   },
   { to: '/users', key: 'central.nav.users', need: (me) => can(me, 'admin') },
-  { to: '/sign-in', key: 'central.nav.signIn', need: (me) => can(me, 'admin') },
+  // Tenants and sign-in settings belong to the provider operating Central (ADR-0136).
+  { to: '/tenants', key: 'central.nav.tenants', need: (me) => !!me.provider && can(me, 'auditor') },
+  { to: '/sign-in', key: 'central.nav.signIn', need: (me) => !!me.provider && can(me, 'admin') },
   { to: '/licenses', key: 'central.nav.licenses', need: (me) => can(me, 'auditor') },
   { to: '/audit', key: 'central.nav.audit', need: (me) => can(me, 'auditor') },
   { to: '/account', key: 'central.nav.account' },
@@ -32,7 +34,7 @@ const NAV: Array<{ to: string; key: MessageKey; need?: (me: Me) => boolean }> = 
 
 /** Requires a session; restricted sessions (admin without MFA) see a notice instead of pages. */
 export function CentralShell() {
-  const { status, me, logout } = useCentralAuth()
+  const { status, me, logout, switchTenant } = useCentralAuth()
   const { resolved, toggle } = useTheme()
   const location = useLocation()
   if (status === 'loading') return <p className="gc-empty">{t('common.loading')}</p>
@@ -68,6 +70,23 @@ export function CentralShell() {
       <header className="gc-header">
         <Badge tone="info">{t('app.mode.central')}</Badge>
         <div className="gc-header__spacer" />
+        {me?.provider && (me.tenants?.length ?? 0) > 1 && (
+          <Select
+            label={t('central.tenant.switch')}
+            value={me.tenant ?? ''}
+            onChange={(e) => {
+              const next = me.tenants?.find((x) => x.id === e.target.value)
+              void switchTenant(next && !next.default ? next.id : null)
+            }}
+            options={(me.tenants ?? []).map((x) => ({
+              value: x.id,
+              label: x.disabled ? `${x.name} (${t('central.tenants.disabled')})` : x.name,
+            }))}
+          />
+        )}
+        {me && !me.provider && me.tenants?.[0] && (
+          <Badge tone="neutral">{me.tenants[0].name}</Badge>
+        )}
         {me && (
           <span className="gc-header__user">
             <span className="mono">{me.name}</span>

@@ -13,6 +13,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/authn"
 	"github.com/gencore/ngfw/pkg/openapi"
 )
@@ -328,7 +329,7 @@ func (s *Server) webauthnRoutes() []Route {
 				if err != nil {
 					return nil, err
 				}
-				u, err := s.b.GetUser(r.Context(), userID)
+				u, err := s.b.GetUser(tenancy.AllTenants(r.Context()), userID)
 				if err != nil {
 					return nil, err
 				}
@@ -431,7 +432,7 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) (any
 			return nil, errPasskey
 		}
 		h := hex.EncodeToString(userHandle)
-		u, err := s.b.GetUser(r.Context(), h[0:8]+"-"+h[8:12]+"-"+h[12:16]+"-"+h[16:20]+"-"+h[20:32])
+		u, err := s.b.GetUser(tenancy.AllTenants(r.Context()), h[0:8]+"-"+h[8:12]+"-"+h[12:16]+"-"+h[16:20]+"-"+h[20:32])
 		if err != nil {
 			return nil, errPasskey
 		}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/tufrepo"
 )
@@ -98,7 +99,7 @@ func TestValidateRollout(t *testing.T) {
 func rolloutEnv(t *testing.T, n int) (*Fixture, []string, string) {
 	t.Helper()
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	art := []byte("bundle")
 	path := "os/edge/gencoreos-2026.12.0.raucb"
 	if _, err := f.Repo.AddTarget(path, art, tufrepo.Custom{Class: "os", Version: "2026.12.0", Compatible: []string{"gencore-edge"}, Channel: "stable"}); err != nil {
@@ -132,7 +133,7 @@ func offered(t *testing.T, f *Fixture, devices []string) []string {
 	t.Helper()
 	var out []string
 	for _, d := range devices {
-		o, err := f.Svc.Offers(context.Background(), d)
+		o, err := f.Svc.Offers(tenancy.Default(context.Background()), d)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +146,7 @@ func offered(t *testing.T, f *Fixture, devices []string) []string {
 
 func TestRolloutLifecycle(t *testing.T) {
 	f, devices, path := rolloutEnv(t, 40)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	r, err := f.Svc.CreateRollout(ctx, store.Rollout{Name: "os 2026.12", Target: path, MaxFailures: 0,
 		Stages: []store.RolloutStage{{Percent: 25, SoakMinutes: 30}, {Percent: 100}}, Reboot: true, CreatedBy: "t"})
 	if err != nil {
@@ -261,7 +262,7 @@ func TestRolloutLifecycle(t *testing.T) {
 
 func TestRolloutWindowAndGroup(t *testing.T) {
 	f, devices, path := rolloutEnv(t, 4)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	g, err := f.Svc.St.CreateGroup(ctx, "branch", "")
 	if err != nil {
 		t.Fatal(err)

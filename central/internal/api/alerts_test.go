@@ -13,16 +13,17 @@ import (
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 func TestAlertingAPI(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 	ts := httptest.NewServer(New(Options{Backend: st, Seal: box, Logger: slog.New(slog.DiscardHandler), Version: "test"}))
 	defer ts.Close()
-	_, admin, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
-	_, op, _ := st.CreateToken(ctx, "op", "operator", "test", 0)
+	_, admin, _ := st.CreateToken(provCtx, "admin", "admin", "test", 0)
+	_, op, _ := st.CreateToken(provCtx, "op", "operator", "test", 0)
 	call := func(token, method, path, body string) (int, map[string]any) {
 		req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)

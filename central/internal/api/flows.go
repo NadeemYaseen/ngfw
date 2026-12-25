@@ -278,10 +278,12 @@ func (s *Server) flowRoutes() []Route {
 		}
 	}
 	return []Route{
-		{Method: "GET", Path: "/api/v1/flow-collector", ID: "flow_collector.status", Tag: "flows", Summary: "Third-party flow collector state and the unknown exporters it dropped", MinRole: RoleAuditor, Response: FlowCollectorStatus{},
+		{Method: "GET", Path: "/api/v1/flow-collector", ID: "flow_collector.status", Tag: "flows", Summary: "Third-party flow collector state, and for provider principals its counters and the unknown exporters it dropped", MinRole: RoleAuditor, Response: FlowCollectorStatus{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				st := FlowCollectorStatus{Enabled: s.flows.Collector != nil, Listen: s.flows.Listen, SNMP: s.flows.SNMP != nil && s.box != nil, Unknown: []flows.Unknown{}}
-				if s.flows.Collector != nil {
+				// The collector listens for the whole installation: its counters and the unknown
+				// exporters (any network's addresses) are the provider's to see (ADR-0136).
+				if s.flows.Collector != nil && principal(r.Context()).provider() {
 					st.Unknown = s.flows.Collector.Unknown()
 					stats := s.flows.Collector.Stats()
 					st.Stats = &stats

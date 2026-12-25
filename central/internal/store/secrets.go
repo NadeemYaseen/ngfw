@@ -28,9 +28,10 @@ type SealedSecret struct {
 	Epoch  int64
 }
 
-// desiredDocs is the latest deployable (not_before passed) document of every device.
-const desiredDocs = `SELECT DISTINCT ON (device_id) device_id, document FROM device_configs
-	WHERE not_before <= now() ORDER BY device_id, version DESC`
+// desiredDocs is the latest deployable (not_before passed) document of every device of the
+// tenant bound at $1 (tenantArg).
+const desiredDocs = `SELECT DISTINCT ON (c.device_id) c.device_id, c.document FROM device_configs c JOIN devices dd ON dd.id = c.device_id
+	WHERE c.not_before <= now() AND ($1::uuid IS NULL OR dd.tenant_id = $1::uuid) ORDER BY c.device_id, c.version DESC`
 
 // refsOf lists the secret names a document references (strings starting secret://).
 const refsOf = `SELECT DISTINCT substr(r #>> '{}', 10) AS name
@@ -38,10 +39,14 @@ const refsOf = `SELECT DISTINCT substr(r #>> '{}', 10) AS name
 
 // ListSecrets lists the secrets without their values, with how many devices use each.
 func (s *Store) ListSecrets(ctx context.Context) ([]Secret, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, `WITH d AS (`+desiredDocs+`),
 		u AS (SELECT r.name, count(*) AS n FROM d, LATERAL (`+sprintf(refsOf, "d.document")+`) r GROUP BY r.name)
 		SELECT s.name, s.description, s.version, s.updated_at, s.updated_by, COALESCE(u.n, 0)
-		FROM central_secrets s LEFT JOIN u ON u.name = s.name ORDER BY s.name`)
+		FROM central_secrets s LEFT JOIN u ON u.name = s.name WHERE `+tenantCond("s.tenant_id", 1)+` ORDER BY s.name`, ta)
 	if err != nil {
 		return nil, err
 	}
@@ -60,20 +65,28 @@ func (s *Store) ListSecrets(ctx context.Context) ([]Secret, error) {
 // PutSecret creates or replaces a secret's sealed value; every write moves its epoch so the
 // devices using it fetch it again.
 func (s *Store) PutSecret(ctx context.Context, name, sealed, description, by string) (Secret, error) {
+	tid, err := writeTenant(ctx)
+	if err != nil {
+		return Secret{}, err
+	}
 	var x Secret
-	err := s.pool.QueryRow(ctx, `INSERT INTO central_secrets (name, sealed, description, updated_by) VALUES ($1, $2, $3, $4)
+	err = s.pool.QueryRow(ctx, `INSERT INTO central_secrets (name, sealed, description, updated_by, tenant_id) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (tenant_id, name) DO UPDATE SET sealed = EXCLUDED.sealed, description = EXCLUDED.description,
 			version = central_secrets.version + 1, epoch = nextval('central_secrets_epoch'), updated_at = now(), updated_by = EXCLUDED.updated_by
-		RETURNING name, description, version, updated_at, updated_by`, name, sealed, description, by).
+		RETURNING name, description, version, updated_at, updated_by`, name, sealed, description, by, tid).
 		Scan(&x.Name, &x.Description, &x.Version, &x.UpdatedAt, &x.UpdatedBy)
 	return x, mapErr(err)
 }
 
 // SecretUsers lists the devices (names) whose desired configuration references the secret.
 func (s *Store) SecretUsers(ctx context.Context, name string) ([]string, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, `WITH d AS (`+desiredDocs+`)
 		SELECT dev.name FROM d JOIN devices dev ON dev.id = d.device_id
-		WHERE EXISTS (SELECT 1 FROM (`+sprintf(refsOf, "d.document")+`) r WHERE r.name = $1) ORDER BY dev.name`, name)
+		WHERE EXISTS (SELECT 1 FROM (`+sprintf(refsOf, "d.document")+`) r WHERE r.name = $2) ORDER BY dev.name`, ta, name)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +104,11 @@ func (s *Store) SecretUsers(ctx context.Context, name string) ([]string, error) 
 
 // DeleteSecret removes a secret.
 func (s *Store) DeleteSecret(ctx context.Context, name string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM central_secrets WHERE name = $1`, name)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM central_secrets WHERE name = $1 AND `+tenantCond("tenant_id", 2), name, ta)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -103,12 +120,17 @@ func (s *Store) DeleteSecret(ctx context.Context, name string) error {
 
 // DeviceSecrets returns the Central secrets the device's desired configuration references,
 // sealed. Names the document references that Central does not hold are left out: they are
-// the appliance's own (set locally).
+// the appliance's own (set locally). Only the device's own tenant's secrets are returned.
 func (s *Store) DeviceSecrets(ctx context.Context, deviceID string) ([]SealedSecret, error) {
-	rows, err := s.pool.Query(ctx, `WITH d AS (SELECT document FROM device_configs WHERE device_id = $1 AND not_before <= now()
-			ORDER BY version DESC LIMIT 1)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `WITH dev AS (SELECT id, tenant_id FROM devices WHERE id = $1 AND `+tenantCond("tenant_id", 2)+`),
+		d AS (SELECT c.document, dev.tenant_id FROM device_configs c JOIN dev ON dev.id = c.device_id WHERE c.not_before <= now()
+			ORDER BY c.version DESC LIMIT 1)
 		SELECT s.name, s.sealed, s.epoch FROM d, LATERAL (`+sprintf(refsOf, "d.document")+`) r
-		JOIN central_secrets s ON s.name = r.name ORDER BY s.name`, deviceID)
+		JOIN central_secrets s ON s.name = r.name WHERE s.tenant_id = d.tenant_id ORDER BY s.name`, deviceID, ta)
 	if err != nil {
 		return nil, err
 	}

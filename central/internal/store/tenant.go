@@ -49,6 +49,68 @@ func tenantCond(col string, n int) string {
 	return fmt.Sprintf("($%[1]d::uuid IS NULL OR %[2]s = $%[1]d::uuid)", n, col)
 }
 
+// ErrTenantRequired is returned when a write needs one tenant and the scope spans every tenant.
+var ErrTenantRequired = fmt.Errorf("%w: choose a tenant (X-Gencore-Tenant) for this change", ErrInvalid)
+
+// writeTenant is the tenant new rows of tenant tables get: the scope's one tenant.
+func writeTenant(ctx context.Context) (string, error) {
+	sc, err := scopeOf(ctx)
+	if err != nil {
+		return "", err
+	}
+	if sc.All() {
+		return "", ErrTenantRequired
+	}
+	return sc.Tenant, nil
+}
+
+// ownerArg is the owner of provider-or-tenant rows (users, API tokens, audit chains) for the
+// scope: the scope's tenant, or nil (the provider) for the all-tenant scope.
+func ownerArg(ctx context.Context) (*string, error) {
+	sc, err := scopeOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if sc.All() {
+		if !sc.Provider {
+			return nil, ErrProviderOnly
+		}
+		return nil, nil
+	}
+	t := sc.Tenant
+	return &t, nil
+}
+
+// ownerCond matches rows owned exactly by the ownerArg bound at $n.
+func ownerCond(col string, n int) string {
+	return fmt.Sprintf("%[2]s IS NOT DISTINCT FROM $%[1]d::uuid", n, col)
+}
+
+// visibleArgs are the two arguments of visibleCond: the scope's tenant (nil for every tenant)
+// and whether provider rows are visible.
+func visibleArgs(ctx context.Context) (any, bool, error) {
+	sc, err := scopeOf(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if sc.All() {
+		return nil, sc.Provider, nil
+	}
+	return sc.Tenant, sc.Provider, nil
+}
+
+// visibleCond is the store's copy of the row-level security rule for provider-or-tenant rows:
+// every row for the all-tenant scope, else the tenant's rows and, for provider scopes, provider
+// rows. $n is the tenant (visibleArgs), $m the provider flag.
+func visibleCond(col string, n, m int) string {
+	return fmt.Sprintf("($%[1]d::uuid IS NULL OR %[3]s = $%[1]d::uuid OR (%[3]s IS NULL AND $%[2]d::bool))", n, m, col)
+}
+
+// deviceInScope is a condition that device id column col belongs to the tenant bound at $n.
+func deviceInScope(col string, n int) string {
+	return fmt.Sprintf("EXISTS (SELECT 1 FROM devices sd WHERE sd.id = %s AND %s)", col, tenantCond("sd.tenant_id", n))
+}
+
 // Tenant is a customer organisation served by this Central (MSSP model).
 type Tenant struct {
 	ID          string    `json:"id"`
@@ -220,4 +282,40 @@ func (s *Store) GroupTenants(ctx context.Context, groupIDs []string) ([]string, 
 		return nil, mapErr(err)
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// BypassesRLS reports whether Central's database role skips row-level security (a superuser or
+// a BYPASSRLS role): the store's own tenant filter is then the only check (ADR-0136 §3).
+func (s *Store) BypassesRLS(ctx context.Context) (bool, error) {
+	var b bool
+	err := s.pool.QueryRow(ctx, `SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user`).Scan(&b)
+	return b, err
+}
+
+// TenantIDs lists every tenant id (background jobs work tenant by tenant).
+func (s *Store) TenantIDs(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id::text FROM tenants ORDER BY created_at, id`)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// ForEachTenant runs fn once per tenant with ctx scoped to that tenant (background jobs, ADR-0136
+// §10). It goes on after a failing tenant and returns the first error.
+func (s *Store) ForEachTenant(ctx context.Context, fn func(ctx context.Context, tenantID string) error) error {
+	ids, err := s.TenantIDs(ctx)
+	if err != nil {
+		return err
+	}
+	var first error
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := fn(tenancy.Tenant(ctx, id), id); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
 }

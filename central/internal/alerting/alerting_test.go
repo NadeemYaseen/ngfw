@@ -17,6 +17,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 func TestParamsAndChannels(t *testing.T) {
@@ -108,7 +109,7 @@ func fakeSMTP(t *testing.T) (addr string, got chan string) {
 
 func TestEvaluateNotifiesOnTransitions(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 
 	var mu sync.Mutex

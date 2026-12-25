@@ -218,11 +218,16 @@ func (e *Engine) match(ctx context.Context, r store.AlertRule, p Params) ([]stor
 		if e.CH == nil {
 			return nil, errors.New("ids_alerts needs the ClickHouse telemetry store")
 		}
-		counts, err := e.idsCounts(ctx, p)
+		// The rule's tenant's devices only (ADR-0136 §7): ClickHouse rows carry no tenant.
+		devices, err := e.St.DevicesIn(ctx, r.GroupID)
 		if err != nil {
 			return nil, err
 		}
-		devices, err := e.St.DevicesIn(ctx, r.GroupID)
+		ids := make([]string, 0, len(devices))
+		for id := range devices {
+			ids = append(ids, id)
+		}
+		counts, err := e.idsCounts(ctx, p, ids)
 		if err != nil {
 			return nil, err
 		}
@@ -237,9 +242,13 @@ func (e *Engine) match(ctx context.Context, r store.AlertRule, p Params) ([]stor
 	return nil, fmt.Errorf("unknown kind %q", r.Kind)
 }
 
-func (e *Engine) idsCounts(ctx context.Context, p Params) (map[string]int, error) {
+func (e *Engine) idsCounts(ctx context.Context, p Params, devices []string) (map[string]int, error) {
+	if len(devices) == 0 {
+		return map[string]int{}, nil
+	}
 	q := url.Values{}
-	q.Set("query", "SELECT device_id, count() FROM gencore.ids_alerts WHERE ts > now() - toIntervalMinute({w:UInt32}) AND severity <= {s:UInt8} GROUP BY device_id FORMAT TSV")
+	q.Set("query", "SELECT device_id, count() FROM gencore.ids_alerts WHERE ts > now() - toIntervalMinute({w:UInt32}) AND severity <= {s:UInt8} AND has({devs:Array(String)}, device_id) GROUP BY device_id FORMAT TSV")
+	q.Set("param_devs", chArray(devices))
 	q.Set("param_w", strconv.Itoa(p.WindowMinutes))
 	q.Set("param_s", strconv.Itoa(p.Severity))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(e.CH.URL, "/")+"/?"+q.Encode(), nil)
@@ -556,7 +565,7 @@ func syslogSeverity(s string) syslogfwd.Severity {
 
 const leaderKey = 0x616c657274 // "alert"
 
-// Run evaluates rules every interval on the replica that holds the alerting lock.
+// Run evaluates every tenant's rules every interval on the replica that holds the alerting lock.
 func (e *Engine) Run(ctx context.Context, interval time.Duration) error {
 	if interval <= 0 {
 		interval = time.Minute
@@ -569,7 +578,8 @@ func (e *Engine) Run(ctx context.Context, interval time.Duration) error {
 			e.log().Warn("alerting leader election", "err", err)
 		}
 		for leader {
-			if err := e.Evaluate(ctx); err != nil {
+			// Every tenant's rules see only that tenant's devices and telemetry (ADR-0136 §10).
+			if err := e.St.ForEachTenant(ctx, func(ctx context.Context, _ string) error { return e.Evaluate(ctx) }); err != nil {
 				e.log().Warn("alert evaluation", "err", err)
 				break
 			}

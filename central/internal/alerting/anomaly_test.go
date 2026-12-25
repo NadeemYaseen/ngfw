@@ -15,6 +15,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/chmigrate"
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/central/migrations"
 )
 
@@ -68,7 +69,7 @@ func TestTelemetryAnomalyRules(t *testing.T) {
 	if base == "" {
 		t.Skip("GENCORE_CH_URL not set")
 	}
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	st := store.New(pgtest.Migrated(t))
 	chExec(t, base, "DROP DATABASE IF EXISTS gencore SYNC")
 	if _, err := chmigrate.Migrate(ctx, chmigrate.Config{URL: base}, migrations.ClickHouse, "clickhouse", nil); err != nil {

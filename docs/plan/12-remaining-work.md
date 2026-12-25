@@ -84,7 +84,7 @@ has not started.
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DPI-10 | TLS inspection | todo | L | All; after legal and privacy review |
-| CEN-09 | Multi-tenancy (MSSP) | doing | L | stage 1: tenant data model, RLS (migration 025); scoped store, API, UI open |
+| CEN-09 | Multi-tenancy (MSSP) | done | L | data model, RLS, scoped store, API, jobs, UI (ADR-0136); per-tenant IdPs and a cross-tenant fleet view are follow-ups |
 | DP-10 | VPP upgrade cadence | todo | S | Recurring |
 
 ### Carried over: Step 0 (0.0.3, 3 left)

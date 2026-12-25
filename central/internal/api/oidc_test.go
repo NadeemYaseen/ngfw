@@ -16,6 +16,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 func TestBindingsFromGroups(t *testing.T) {
@@ -36,7 +37,7 @@ func TestBindingsFromGroups(t *testing.T) {
 
 func TestOIDCIntegration(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 	idp := oidctest.New("central", "s3cret")
 	defer idp.Close()
@@ -50,8 +51,8 @@ func TestOIDCIntegration(t *testing.T) {
 
 	emea, _ := st.CreateGroup(ctx, "emea", "")
 	_, _ = st.CreateDevice(ctx, store.DeviceInput{ID: "6f1c2a3e-1b2c-4d5e-8f90-00000000000e", Name: "emea-fw", GroupID: &emea.ID})
-	_, _ = st.CreateUser(ctx, "bob", "", "", "$argon2id$x", "test", nil)
-	_, adminTok, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
+	_, _ = st.CreateUser(provCtx, "bob", "", "", "$argon2id$x", "test", nil)
+	_, adminTok, _ := st.CreateToken(provCtx, "admin", "admin", "test", 0)
 
 	api := func(method, path, body string, out any) int {
 		req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
@@ -180,7 +181,7 @@ func TestOIDCIntegration(t *testing.T) {
 	}
 
 	// Disabling a federated user in Central wins over the IdP.
-	users, _ := st.ListUsers(ctx)
+	users, _ := st.ListUsers(provCtx)
 	for _, u := range users {
 		if u.Username == "carol" {
 			disabled := true

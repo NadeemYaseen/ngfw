@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/openapi"
 )
@@ -18,8 +19,15 @@ type SecretInput struct {
 
 var secretNameParam = openapi.Param{Name: "id", In: "path", Description: "Secret name, as in secret://<name>", Schema: map[string]any{"type": "string", "pattern": enroll.SecretNameRE.String()}}
 
-// secretAAD binds a sealed value to its name, so a sealed value cannot be moved to another.
-func secretAAD(name string) string { return "central-secret:" + name }
+// secretAAD binds a sealed value to its tenant and name, so a sealed value cannot be moved to
+// another secret or tenant. The default tenant keeps the form from before multi-tenancy, so
+// its stored values still open (ADR-0136).
+func secretAAD(tenant, name string) string {
+	if tenant == "" || tenant == tenancy.DefaultID {
+		return "central-secret:" + name
+	}
+	return "central-secret:" + tenant + ":" + name
+}
 
 func (s *Server) secretName(r *http.Request) (string, error) {
 	name := r.PathValue("id")
@@ -62,7 +70,7 @@ func (s *Server) secretRoutes() []Route {
 						return nil, errf(http.StatusUnprocessableEntity, "secret.password_hash", "password hashes cannot be distributed as secrets")
 					}
 				}
-				sealed, err := s.box.Seal(in.Value, secretAAD(name))
+				sealed, err := s.box.Seal(in.Value, secretAAD(principal(r.Context()).Scope.Tenant, name))
 				if err != nil {
 					return nil, err
 				}
@@ -102,7 +110,7 @@ func (s *Server) deviceSecrets(r *http.Request, deviceID string) (enroll.SecretB
 		if s.box == nil {
 			return enroll.SecretBundle{}, errf(http.StatusServiceUnavailable, "secret.unavailable", "the secrets key is not configured")
 		}
-		v, err := s.box.Open(x.Sealed, secretAAD(x.Name))
+		v, err := s.box.Open(x.Sealed, secretAAD(principal(r.Context()).Scope.Tenant, x.Name))
 		if err != nil {
 			return enroll.SecretBundle{}, errors.New("secret " + x.Name + ": cannot be opened with the configured secrets key")
 		}

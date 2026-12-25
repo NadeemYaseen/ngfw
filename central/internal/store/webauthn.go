@@ -68,9 +68,14 @@ func (s *Store) TakeWebAuthnChallenge(ctx context.Context, id, purpose string) (
 	return userID, session, nil
 }
 
-// ClearWebAuthn removes all of a user's keys (admin MFA reset).
+// ClearWebAuthn removes all keys of a user visible in the scope (admin MFA reset).
 func (s *Store) ClearWebAuthn(ctx context.Context, userID string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM webauthn_credentials WHERE user_id = $1`, userID)
+	ta, prov, err := visibleArgs(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `DELETE FROM webauthn_credentials WHERE user_id = $1
+		AND user_id IN (SELECT id FROM users WHERE `+visibleCond("tenant_id", 2, 3)+`)`, userID, ta, prov)
 	return mapErr(err)
 }
 
