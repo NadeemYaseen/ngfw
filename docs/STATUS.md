@@ -248,6 +248,27 @@ the rest need the lab appliance after the re-soak.
 
 ## Log
 
+### 2026-12-25 — QA-05 done: chaos tests on the lab appliance (Claude)
+
+- **Suite:** `tests/chaos` (`lab.sh chaos <install.conf> [case ...]`), 13 cases: kill -9 of the
+  agent, VPP, Suricata (fail-open and fail-closed), capd, Kea and Unbound; LAN and WAN link
+  flaps; disk 100 % full; clock ±1 h; a power cut during a commit. Each case measures probe
+  outages (inspected and plain), health and events, restart time, the configuration hash and
+  VPP's programmed state.
+- **Run of record:** fresh install of bundle 06a872c, 13/13 pass. VPP crash: forwarding back in
+  2.4 s. Suricata crash: fail-open with nothing lost, fail-closed drops for 24 s. Services back in
+  about 2 s. Links forward 2.6–3.1 s after link up. Report: `docs/lab/2026-12-24-chaos.md`.
+- **Nine defects fixed**, each with a test: the agent restarted with VPP (`Requires=`); Kea not
+  restarted and unreported (new health check `services`); link changes unreported (new events
+  `interface.link_*`); `vpp.state` missed; the WAN monitor stuck after a VPP restart; a false ARP
+  alert for the export TAP; the audit chain broken by a full disk or a torn line; the startup
+  apply not retried (Suricata stayed stopped after a power cut); an unrecorded commit left
+  applied on a full disk.
+- **HA failover (AGT-10/DP-09) not run:** the lab host (8 CPUs, 7.66 GiB) cannot hold a second
+  appliance, and the lab scripts know one appliance only. Needed: a host with about 12 cores and
+  16 GB, and an `appliance2` in `lab.sh` and `fresh-install.sh`.
+- **Next:** a lab host for the HA pair; run `lab.sh chaos` after each release's feature checks.
+
 ### 2026-12-24 (night) — DPI-08 done: Gencore's TLS, QUIC, DNS and DHCP extractors (Claude)
 
 - **Parsers** (`dataplane/plugins/gdpi/meta.{h,c}`, ADR-0128): plain C, bounds-checked,

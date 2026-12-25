@@ -118,7 +118,8 @@ cat > /etc/systemd/system/gencore-agent.service <<'EOF'
 [Unit]
 Description=Gencore appliance agent
 After=vpp.service
-Requires=vpp.service
+# Wants, not Requires: a VPP restart must not restart the agent (QA-05).
+Wants=vpp.service
 
 [Service]
 ExecStart=/usr/local/bin/gencore-agent -config /etc/gencore/agent.json

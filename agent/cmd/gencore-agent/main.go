@@ -65,6 +65,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/l2guard"
 	"github.com/gencore/ngfw/agent/internal/learned"
+	"github.com/gencore/ngfw/agent/internal/linkwatch"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/macmap"
 	"github.com/gencore/ngfw/agent/internal/netns"
@@ -272,6 +273,9 @@ func run(args []string, stdout, stderr *os.File) int {
 			log.Error("cannot build renderer pipeline", "err", err)
 			return exitStartup
 		}
+		// The engines the running configuration enables, and the capture writer, must be running:
+		// systemd restarts most of them after a crash, Kea's own units do not (QA-05).
+		checks.Register("services", func(ctx context.Context) error { return pipeline.Health(ctx, "gencore-capd.service") })
 		// The ruleset manager follows the engines: it validates against the rendered suricata.yaml
 		// (ADR-0037).
 		ruleMgr = rules.New(rules.Options{RulesDir: filepath.Join(cfg.Renderers.Root, "/var/lib/gencore/suricata/rules"), CacheDir: filepath.Join(cfg.DataDir, "rulesets"),
@@ -451,15 +455,11 @@ func run(args []string, stdout, stderr *os.File) int {
 		// It runs in the background: an engine can wait for interfaces VPP creates only once the
 		// agent has connected (Suricata's capture TAPs; lab run 2026-11-26), and the health
 		// endpoint and the API must not wait for that.
-		go func() {
-			actx, acancel := context.WithTimeout(ctx, 2*time.Minute)
-			defer acancel()
-			if err := pipeline.Apply(actx, runningCfg, runningCfg); err != nil {
-				log.Error("applying the running configuration at startup failed", "version", running.N, "err", err)
-			} else {
-				log.Info("running configuration applied to engines", "version", running.N)
-			}
-		}()
+		// An engine that fails (a service that cannot bind an address VPP has not created yet)
+		// is tried again, and with it every engine after it (applyAtStartup).
+		go applyAtStartup(ctx, log, store.Running,
+			func(actx context.Context, c *appconfig.Config) error { return pipeline.Apply(actx, c, c) },
+			5*time.Second, time.Minute)
 	}
 
 	components := 2
@@ -485,7 +485,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	go func() { errCh <- wrap("vpp connection manager", vpp.Run(ctx)) }()
 	go live.Run(ctx)
 	go liveApps.Run(ctx)
-	go publishVPPState(ctx, vpp, bus)
+	publishVPPState(vpp, bus)
 
 	// E-mail notifications of a standalone appliance (AGT-12, ADR-0044).
 	var wanStatus func() []wanmon.Status
@@ -1490,6 +1490,32 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		reg.MustRegister(inspectionCollector{current: current})
 	}
 	go wan.Run(context.Background())
+	// Carrier changes of the data-plane ports as events (QA-05): a pulled LAN cable was reported
+	// nowhere, only a monitored WAN link was.
+	go linkwatch.New(linkwatch.Options{Logger: log,
+		Read: func(ctx context.Context) ([]linkwatch.Link, error) {
+			g := current.Load()
+			if g == nil {
+				return nil, errors.New("VPP is not connected")
+			}
+			ls, err := g.LinkStatus(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]linkwatch.Link, 0, len(ls))
+			for _, l := range ls {
+				out = append(out, linkwatch.Link{Name: l.Name, AdminUp: l.AdminUp, LinkUp: l.LinkUp})
+			}
+			return out, nil
+		},
+		OnChange: func(name string, up bool) {
+			typ := "interface.link_up"
+			if !up {
+				typ = "interface.link_down"
+			}
+			bus.Publish(typ, map[string]any{"interface": name, "link_up": up})
+		},
+	}).Run(context.Background())
 	// DHCP follows the active node (ADR-0122 §3): the agent steers the local Kea servers' HA
 	// state with the node's VRRP state. The sockets are the renderers' defaults.
 	var ha *hastate.Monitor
@@ -2149,6 +2175,7 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		// ARP spoofing, address conflicts and loops (FW-14, ADR-0103).
 		guard := l2guard.Options{
 			Logger: log, Registerer: reg, LeaseMAC: kea.LeaseMAC, Config: running, OnAlert: l2Alert,
+			Internal: []netip.Prefix{vpprender.ExportSrc.Masked()},
 			Neighbors: func(ctx context.Context) ([]l2guard.Neighbor, error) {
 				ns, err := dynamic(ctx)
 				out := make([]l2guard.Neighbor, 0, len(ns))
@@ -2361,22 +2388,12 @@ func analyticsClient(cfg agentcfg.Config, log *slog.Logger) api.AnalyticsSource 
 	return c
 }
 
-// publishVPPState turns connection-state changes into bus events for API subscribers.
-func publishVPPState(ctx context.Context, vpp *vppconn.Manager, bus *events.Bus) {
-	t := time.NewTicker(time.Second)
-	defer t.Stop()
-	last := vpp.State()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			if st := vpp.State(); st != last {
-				last = st
-				bus.Publish("vpp.state", map[string]string{"state": st.String()})
-			}
-		}
-	}
+// publishVPPState turns connection-state changes into bus events for API subscribers. The
+// manager reports each change as it happens: a VPP restart can be over within a second.
+func publishVPPState(vpp *vppconn.Manager, bus *events.Bus) {
+	vpp.OnState(func(st vppconn.State) {
+		bus.Publish("vpp.state", map[string]string{"state": st.String()})
+	})
 }
 
 // runOpenAPI prints the OpenAPI document (used to refresh the committed copy and by CI).

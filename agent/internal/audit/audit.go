@@ -100,6 +100,9 @@ func Open(dir string, opts Options) (*Log, error) {
 		return nil, fmt.Errorf("audit: create %s: %w", dir, err)
 	}
 	l := &Log{opts: opts, dir: dir, path: filepath.Join(dir, currentName), sync: opts.Sync == nil || *opts.Sync}
+	if err := repairTail(l.path, opts.Now()); err != nil {
+		return nil, err
+	}
 	if err := l.recoverHead(); err != nil {
 		return nil, err
 	}
@@ -131,6 +134,33 @@ func (l *Log) recoverHead() error {
 	}
 	return nil
 }
+
+// repairTail cuts a torn last line off the file: an append that a power cut or a full disk
+// stopped half-way leaves a line without its newline, and the next append would be glued onto
+// it, breaking the chain for good (QA-05 chaos test on the lab, 2026-12-24: with the disk full,
+// entry 100 was written up to `"src_ip":"1`, and the next entry continued the same line). The
+// torn bytes are kept next to the log, as audit.jsonl.torn-<unix time>, for inspection.
+func repairTail(path string, now time.Time) error {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) || len(b) == 0 || b[len(b)-1] == '\n' {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("audit: read %s: %w", path, err)
+	}
+	keep := bytes.LastIndexByte(b, '\n') + 1 // 0 when the only line is torn
+	torn := fmt.Sprintf("%s.torn-%d", path, now.Unix())
+	if err := os.WriteFile(torn, b[keep:], 0o600); err != nil {
+		return fmt.Errorf("audit: keep the torn tail of %s: %w", path, err)
+	}
+	if err := os.Truncate(path, int64(keep)); err != nil {
+		return fmt.Errorf("audit: cut the torn tail of %s: %w", path, err)
+	}
+	return nil
+}
+
+// writeLine writes one line (a seam for tests that simulate a full disk).
+var writeLine = func(f *os.File, line []byte) (int, error) { return f.Write(line) }
 
 // rotatedFiles returns rotated files newest first.
 func (l *Log) rotatedFiles() []string {
@@ -216,7 +246,12 @@ func (l *Log) Append(e Entry) (Entry, error) {
 			return Entry{}, err
 		}
 	}
-	if _, err := l.f.Write(line); err != nil {
+	if _, err := writeLine(l.f, line); err != nil {
+		// A full disk can take part of the line: cut it off, or the next entry would continue
+		// it and break the chain.
+		if terr := l.f.Truncate(l.size); terr != nil {
+			return Entry{}, fmt.Errorf("audit: write: %w (and the partial line could not be removed: %v)", err, terr)
+		}
 		return Entry{}, fmt.Errorf("audit: write: %w", err)
 	}
 	if l.sync {

@@ -69,8 +69,9 @@ type Manager struct {
 	state atomic.Int32
 	conn  atomic.Pointer[core.Connection]
 
-	hooksMu sync.RWMutex
-	hooks   []Hook
+	hooksMu   sync.RWMutex
+	hooks     []Hook
+	observers []func(State)
 
 	connected   prometheus.Gauge
 	reconnects  prometheus.Counter
@@ -141,6 +142,16 @@ func (m *Manager) OnConnect(h Hook) {
 	}
 }
 
+// OnState registers a function called on every change of state, in order, from the manager's
+// goroutine: it must not block. Unlike polling State, it sees a VPP restart that is over within
+// a poll interval (QA-05 chaos test, 2026-12-24: VPP killed and restarted, the agent connected
+// again 0.9 s later, and the 1 s poll published no vpp.state event).
+func (m *Manager) OnState(f func(State)) {
+	m.hooksMu.Lock()
+	m.observers = append(m.observers, f)
+	m.hooksMu.Unlock()
+}
+
 // State returns the current connection state.
 func (m *Manager) State() State { return State(m.state.Load()) }
 
@@ -181,6 +192,12 @@ func (m *Manager) setState(s State) {
 		m.connected.Set(1)
 	} else {
 		m.connected.Set(0)
+	}
+	m.hooksMu.RLock()
+	obs := m.observers
+	m.hooksMu.RUnlock()
+	for _, f := range obs {
+		f(s)
 	}
 }
 

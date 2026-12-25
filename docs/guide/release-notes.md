@@ -299,6 +299,19 @@ Built on master after the next release's content was frozen; it ships once it is
   reports and long periods.
 - **Fixed:** the data plane's error counters in the metrics (`gencore_vpp_errors_total`) stayed
   at their first value until the agent restarted.
+- **Fixed, found by the chaos tests on the lab (QA-05):**
+  - a data-plane crash restarted the agent with it, which logged every user out; the agent now
+    stays up, reports `vpp.state` every time and reprograms the data plane by itself;
+  - a crashed DHCP server stayed down until the next commit, unreported; it is restarted, and
+    the new health check *services* names any configured service that is down;
+  - pulling a LAN or WAN cable was not reported: the events `interface.link_down` and
+    `interface.link_up` say so;
+  - after a data-plane restart, a monitored WAN link stayed "down" for good;
+  - every data-plane restart raised a false ARP spoofing alert for 169.254.255.2;
+  - after a power cut, the IDS/IPS engine could stay stopped until the next commit, if the DNS
+    resolver did not start at once; the agent now tries again;
+  - with the disk full, a commit reported as failed could still be in effect until the next
+    restart; and the audit log's chain broke for good. Both are fixed.
 
 - **Queues** (Policy › Queues): a download and upload limit for every client of a zone, for a
   group of addresses, or for users, set up in one place, as with simple queues on other

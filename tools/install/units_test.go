@@ -3,6 +3,7 @@ package install_test
 import (
 	"bufio"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -89,5 +90,66 @@ func TestDynamicUserUnits(t *testing.T) {
 	}
 	if checked == 0 {
 		t.Fatal("no unit with DynamicUser=yes: update the test")
+	}
+}
+
+// TestAgentSurvivesVPPRestart: the agent unit must not stop when VPP does (QA-05 chaos test on
+// the lab, 2026-12-24). With Requires=vpp.service, systemd's automatic restart of a crashed VPP
+// stopped and restarted the agent with it: every API session was lost (sessions live in the
+// agent's memory), the event stream dropped before it could report vpp.state, and the agent's
+// own reconnect and reprogramming of VPP never ran. The agent reconnects to VPP by itself.
+func TestAgentSurvivesVPPRestart(t *testing.T) {
+	for _, path := range []string{"units/gencore-agent.service", "units/gencore-capd.service"} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			k, v, ok := strings.Cut(strings.TrimSpace(l), "=")
+			if !ok || strings.HasPrefix(k, "#") {
+				continue
+			}
+			switch k {
+			case "Requires", "BindsTo", "PartOf", "Requisite":
+				if strings.Contains(v, "vpp.service") {
+					t.Errorf("%s: %s=%s stops the service whenever VPP restarts; use Wants=", path, k, v)
+				}
+			}
+		}
+	}
+}
+
+// TestNetnsEnginesRestart runs static-setup.sh's loop that writes the data-plane namespace
+// drop-ins (into a temporary directory) and checks that the DHCP servers and the resolver are
+// restarted after a crash. Found by the QA-05 chaos test on the lab, 2026-12-24: Debian's
+// kea-dhcp4-server.service has no Restart=, so a DHCP server killed with SIGKILL stayed dead.
+func TestNetnsEnginesRestart(t *testing.T) {
+	b, err := os.ReadFile("static-setup.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	start := strings.Index(s, "for u in kea-dhcp4-server")
+	if start < 0 {
+		t.Fatal("static-setup.sh: the namespace drop-in loop is gone: update the test")
+	}
+	end := strings.Index(s[start:], "\ndone\n")
+	if end < 0 {
+		t.Fatal("static-setup.sh: end of the namespace drop-in loop not found")
+	}
+	dir := t.TempDir()
+	loop := strings.ReplaceAll(s[start:start+end+len("\ndone\n")], "/etc/systemd/system", dir)
+	cmd := exec.Command("bash", "-euo", "pipefail", "-c", "disable() { :; }\n"+loop)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("loop: %v: %s", err, out)
+	}
+	for _, u := range []string{"kea-dhcp4-server", "kea-dhcp6-server", "unbound"} {
+		keys := unitKeys(t, filepath.Join(dir, u+".service.d", "10-gencore-netns.conf"))
+		if r := keys["Restart"]; len(r) == 0 || r[len(r)-1] != "on-failure" {
+			t.Errorf("%s: Restart=%v, want on-failure", u, r)
+		}
+		if ns := keys["NetworkNamespacePath"]; len(ns) == 0 {
+			t.Errorf("%s: no NetworkNamespacePath", u)
+		}
 	}
 }

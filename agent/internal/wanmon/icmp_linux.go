@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -57,6 +58,9 @@ func NewICMPProber(nsPath string, l Link) (Prober, error) {
 type icmpProber struct {
 	c  net.PacketConn
 	id uint16
+	// stale: the interface the socket is bound to is gone (ENODEV). A VPP restart recreates
+	// the linux-cp interfaces with new indexes, and SO_BINDTODEVICE keeps the old one.
+	stale atomic.Bool
 
 	mu      sync.Mutex
 	seq     uint16
@@ -64,6 +68,9 @@ type icmpProber struct {
 }
 
 func (p *icmpProber) Close() error { return p.c.Close() }
+
+// Stale implements Reopener.
+func (p *icmpProber) Stale() bool { return p.stale.Load() }
 
 // read hands each echo reply of this prober (its identifier) to the probe waiting for it.
 func (p *icmpProber) read() {
@@ -113,6 +120,9 @@ func (p *icmpProber) Round(ctx context.Context, targets []netip.Addr, timeout ti
 		s.at = time.Now()
 		if _, err := p.c.WriteTo(echo(p.id, s.seq), &net.IPAddr{IP: t.AsSlice()}); err != nil {
 			s.ch = nil // lost
+			if errors.Is(err, unix.ENODEV) || errors.Is(err, unix.ENXIO) {
+				p.stale.Store(true)
+			}
 		}
 		probes[i] = s
 	}
