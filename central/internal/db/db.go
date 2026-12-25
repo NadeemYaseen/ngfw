@@ -16,6 +16,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 // Open connects and pings.
@@ -25,6 +27,7 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("db: parse url: %w", err)
 	}
 	cfg.MaxConnLifetime = time.Hour
+	tenancy.Configure(cfg) // tenant scope → session settings for row-level security (ADR-0136)
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
