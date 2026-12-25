@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -42,8 +43,16 @@ func DeviceTLSConfig(authority *ca.CA, hosts []string) (*tls.Config, error) {
 // DeviceHandler serves the device listener (enrolment and the mTLS device channel).
 func (s *Server) DeviceHandler() http.Handler { return s.deviceMux }
 
+// signer issues device certificates. Issuing the first certificate brings a device under
+// management, so it is where Central's licence capacity is enforced (ADR-0132 §4): enrolment
+// with an auto-approving token and manual approval alike; renewals are not affected.
 func (s *Server) signer() store.Signer {
-	return func(csr, id string) (ca.Issued, error) { return s.ca.SignDevice(csr, id, ca.DeviceCertTTL) }
+	return func(csr, id string) (ca.Issued, error) {
+		if err := s.checkCapacity(context.Background(), id); err != nil {
+			return ca.Issued{}, err
+		}
+		return s.ca.SignDevice(csr, id, ca.DeviceCertTTL)
+	}
 }
 
 func (s *Server) needCA() error {
@@ -292,6 +301,11 @@ func (s *Server) deviceRoutes() []Route {
 				} else if !errors.Is(err, store.ErrNotFound) {
 					return nil, err
 				}
+				lh, err := s.licenseHash(r.Context(), p.TokenID)
+				if err != nil {
+					return nil, err
+				}
+				reply.LicenseHash = lh
 				if s.release != nil {
 					offers, err := s.release.Offers(r.Context(), p.TokenID)
 					if err != nil {

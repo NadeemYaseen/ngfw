@@ -28,6 +28,7 @@ import type {
   BuildInfo,
   CandidateResponse,
   CentralInfo,
+  LicenseStatus,
   ConfigDiff,
   ConfigDocument,
   ConfigStatus,
@@ -166,6 +167,10 @@ export const system = {
       method: 'PUT',
       body: { enabled, reason: reason || undefined },
     }),
+  license: () => api<LicenseStatus>(`${base}/system/license`),
+  installLicense: (license: string) =>
+    api<LicenseStatus>(`${base}/system/license`, { method: 'PUT', body: { license } }),
+  removeLicense: () => api<LicenseStatus>(`${base}/system/license`, { method: 'DELETE' }),
   updates: () => api<UpdatesInfo>(`${base}/system/updates`),
   rebootForUpdate: () => api<void>(`${base}/system/updates/reboot`, { method: 'POST' }),
   checkUpdates: () => api<MirrorStatus>(`${base}/system/updates/check`, { method: 'POST' }),

@@ -25,6 +25,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/enroll"
+	"github.com/gencore/ngfw/pkg/license"
 	"github.com/gencore/ngfw/pkg/openapi"
 	"github.com/gencore/ngfw/pkg/syslogfwd"
 )
@@ -158,9 +159,23 @@ type Route struct {
 	MaxBody int64
 }
 
+// LicenseBackend stores licences and their assignments (ADR-0132).
+type LicenseBackend interface {
+	AddLicense(ctx context.Context, l *license.License, by string) (store.StoredLicense, error)
+	ListLicenses(ctx context.Context) ([]store.StoredLicense, error)
+	DeleteLicense(ctx context.Context, id string) error
+	AssignLicense(ctx context.Context, deviceID, licenseID, by string, now time.Time) (store.LicenseAssignment, error)
+	UnassignLicense(ctx context.Context, deviceID string) error
+	LicenseAssignments(ctx context.Context) ([]store.LicenseAssignment, error)
+	DeviceLicenseFile(ctx context.Context, deviceID string) (raw, sha string, err error)
+	ManagedDevices(ctx context.Context) (int, error)
+	DeviceManaged(ctx context.Context, deviceID string) (bool, error)
+}
+
 // Backend is what the API needs from the store.
 type Backend interface {
 	FlowSourceBackend
+	LicenseBackend
 	Ping(ctx context.Context) error
 	Authenticate(ctx context.Context, secret string) (store.Token, error)
 	ListGroups(ctx context.Context) ([]store.Group, error)
@@ -326,6 +341,8 @@ type Options struct {
 	FIDOMetadataURL string
 	// FIDOMetadataRoot replaces FIDO's MDS trust anchor (base64 DER; tests only).
 	FIDOMetadataRoot string
+	// LicenseKeys verify uploaded licence files (license.TrustedKeys; DOC-04, ADR-0132).
+	LicenseKeys license.Keyring
 }
 
 // Server serves the operator API and the device listener.
@@ -355,6 +372,8 @@ type Server struct {
 	deviceMux  *http.ServeMux
 	maxBody    int64
 	version    string
+	// licenseKeys verify licence files (ADR-0132).
+	licenseKeys license.Keyring
 }
 
 // New builds the server.
@@ -368,6 +387,7 @@ func New(o Options) *Server {
 		publicURL: strings.TrimRight(o.PublicURL, "/"), httpClient: o.HTTPClient, ingest: o.Ingest, fwd: o.Forwarder, alerts: o.Alerts, release: o.Release, reports: o.Reports, oidc: oidcCache{m: map[string]cachedProvider{}}}
 	s.mds.url, s.mds.root = o.FIDOMetadataURL, o.FIDOMetadataRoot
 	s.fb, s.flows = o.Backend, o.Flows
+	s.licenseKeys = o.LicenseKeys
 	s.heartbeat = o.HeartbeatInterval
 	if s.heartbeat < 10*time.Second || s.heartbeat > time.Hour {
 		s.heartbeat = HeartbeatInterval
@@ -375,7 +395,9 @@ func New(o Options) *Server {
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), append(s.auditRoutes(), s.secretRoutes()...)...), s.alertRoutes()...)...)
 	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(append(s.webauthnRoutes(), s.samlRoutes()...), s.samlKeyRoutes()...)...)
 	s.routes = append(append(append(s.routes, s.attestationRoutes()...), s.reportRoutes()...), s.flowRoutes()...)
+	s.routes = append(s.routes, s.licenseRoutes()...)
 	s.devRoutes = append(append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...), append(s.deviceReleaseRoutes(), s.deviceSecretRoutes()...)...)
+	s.devRoutes = append(s.devRoutes, s.deviceLicenseRoutes()...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errf(http.StatusNotFound, "request.not_found", "no route for %s %s", r.Method, r.URL.Path))
 	}

@@ -47,6 +47,49 @@ Update at the end of every working session. Newest entry first.
   - lab run of v2 shadow mode;
   - FW-09.
 
+## 2026-12-25: Licensing (DOC-04, ADR-0132) and support processes (DOC-05)
+
+- **ADR-0132** (by industry practice): licences are Ed25519-signed files verified offline.
+  - The kinds are appliance, and fleet (Central seats). Licences name a tier and subscription
+    features, and have a term with warnings from 60 days and a 30-day grace period.
+  - Expiry never stops traffic. Past grace, only ruleset, threat feed (and URL category) and
+    GeoIP updates from Gencore stop; GencoreOS updates never do.
+  - There is no hardware or VM binding, only an optional device-id binding.
+  - Central distributes licences and caps enrolment at its fleet capacity.
+  - Unlicensed appliances are not degraded until licences exist.
+- **Built:**
+  - `pkg/license`;
+  - the `tools/license` issuing CLI (keys generated at run time);
+  - `agent/internal/licensing` with the clock guard, the updater gate and
+    `GET/PUT/DELETE /api/v1/system/license`, plus `license.json` in bundles;
+  - Central migration **024** (`licenses`, `license_assignments`), the licence and assignment
+    API, `/api/v1/licensing`, `/device/v1/license` with `license_hash` in the heartbeat
+    reply, and the capacity check at certificate issue;
+  - System › Licence and Central › Licences in the UI;
+  - guide 10.9 and a release note.
+- **DOC-05:** `docs/plan/13-support-processes.md`:
+  - tiers, severities and response targets;
+  - case intake and bundle handling;
+  - escalation, and the security path to SEC-07;
+  - the knowledge base;
+  - release support and end of life.
+
+  The console `gencore-agent support-bundle` closes the OS-08 open item.
+- **Tested:**
+  - unit tests: signature, tamper, wrong key, dev-key rule, expiry and grace, clock
+    rollback, and a fuzz target;
+  - the agent API;
+  - Central integration on PostgreSQL;
+  - end to end with the real Central binary: assign, deliver, verify, unassign;
+  - the console bundle;
+  - vitest;
+  - the full `go test ./...` with PostgreSQL.
+- **Open (owner, OPEN-Q24):** create the production licence key at the release key ceremony and
+  commit its public line, then issue the customer's licence. Fill in the support contacts and
+  hours.
+- **Next:** expiry e-mail and a Central alert rule; decide when unlicensed installs stop
+  receiving subscription updates.
+
 ## 2026-12-25: DHCP fingerprints and DNS answers (TEL-07, DPI-08 follow-up, ADR-0129)
 
 - **gdpi** exports each DHCP discover/request/inform/ack and each DNS answer to an A/AAAA

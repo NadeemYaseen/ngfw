@@ -25,6 +25,7 @@ const NAV: Array<{ to: string; key: MessageKey; need?: (me: Me) => boolean }> = 
   },
   { to: '/users', key: 'central.nav.users', need: (me) => can(me, 'admin') },
   { to: '/sign-in', key: 'central.nav.signIn', need: (me) => can(me, 'admin') },
+  { to: '/licenses', key: 'central.nav.licenses', need: (me) => can(me, 'auditor') },
   { to: '/audit', key: 'central.nav.audit', need: (me) => can(me, 'auditor') },
   { to: '/account', key: 'central.nav.account' },
 ]

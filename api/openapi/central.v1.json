@@ -46,6 +46,9 @@
       "name": "inventory"
     },
     {
+      "name": "licensing"
+    },
+    {
       "name": "meta"
     },
     {
@@ -2996,6 +2999,124 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/devices/{id}/license": {
+      "delete": {
+        "operationId": "devices.license_unassign",
+        "summary": "Remove a device's licence assignment",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "licensing"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      },
+      "put": {
+        "operationId": "devices.license_assign",
+        "summary": "Assign a licence to a device (delivered with its next heartbeat)",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "licensing"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LicenseAssign"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseAssignment"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/devices/{id}/reset-enrollment": {
       "post": {
         "operationId": "devices.reset_enrollment",
@@ -4044,6 +4165,218 @@
         },
         "x-gencore-permission": "operator",
         "x-gencore-audited": true
+      }
+    },
+    "/api/v1/license-assignments": {
+      "get": {
+        "operationId": "licenses.assignments",
+        "summary": "Which licence each device is assigned",
+        "tags": [
+          "licensing"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LicenseAssignment"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/licenses": {
+      "get": {
+        "operationId": "licenses.list",
+        "summary": "Licence files held by Central, with their state",
+        "tags": [
+          "licensing"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LicenseView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "post": {
+        "operationId": "licenses.add",
+        "summary": "Upload a licence file (verified against Gencore's keys)",
+        "tags": [
+          "licensing"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LicenseUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/licenses/{id}": {
+      "delete": {
+        "operationId": "licenses.delete",
+        "summary": "Delete a licence no device is assigned",
+        "tags": [
+          "licensing"
+        ],
+        "parameters": [
+          {
+            "description": "Licence number",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/licensing": {
+      "get": {
+        "operationId": "licensing.status",
+        "summary": "Central's licence position: state, appliance capacity, managed appliances and warnings",
+        "tags": [
+          "licensing"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicensingStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
       }
     },
     "/api/v1/oidc-providers": {
@@ -7456,6 +7789,49 @@
         "x-gencore-permission": "device"
       }
     },
+    "/device/v1/license": {
+      "get": {
+        "operationId": "device.license",
+        "summary": "The licence file assigned to the caller (empty when none)",
+        "description": "Served on the device listener (default :8443, TLS 1.3, CA-issued server certificate), not on the operator API.",
+        "tags": [
+          "device-channel"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseBundle"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "deviceCert": []
+          }
+        ],
+        "x-gencore-permission": "device"
+      }
+    },
     "/device/v1/renew": {
       "post": {
         "operationId": "device.renew",
@@ -9365,6 +9741,9 @@
           "secrets_hash": {
             "type": "string"
           },
+          "license_hash": {
+            "type": "string"
+          },
           "updates": {
             "items": {
               "$ref": "#/components/schemas/UpdateOffer"
@@ -9416,6 +9795,221 @@
             "type": "integer"
           },
           "flows": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LicenseAssign": {
+        "properties": {
+          "license_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "license_id"
+        ]
+      },
+      "LicenseAssignment": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "license_id": {
+            "type": "string"
+          },
+          "assigned_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assigned_by": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LicenseBundle": {
+        "properties": {
+          "hash": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LicenseStatus": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unlicensed",
+              "not_yet_valid",
+              "valid",
+              "expiring",
+              "grace",
+              "expired"
+            ]
+          },
+          "days_left": {
+            "type": "integer"
+          },
+          "grace_days_left": {
+            "type": "integer"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grace_ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LicenseUpload": {
+        "properties": {
+          "license": {
+            "type": "string",
+            "maxLength": 65536,
+            "minLength": 2,
+            "description": "The .lic file as Gencore issued it"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "license"
+        ]
+      },
+      "LicenseView": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "appliance",
+              "fleet"
+            ]
+          },
+          "customer": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "appliances": {
+            "type": "integer"
+          },
+          "device_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "not_before": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grace_days": {
+            "type": "integer"
+          },
+          "dev": {
+            "type": "boolean"
+          },
+          "dev_key": {
+            "type": "boolean"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by": {
+            "type": "string"
+          },
+          "assigned": {
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LicenseStatus"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LicensingStatus": {
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "enforced": {
+            "type": "boolean"
+          },
+          "capacity": {
+            "type": "integer"
+          },
+          "managed": {
+            "type": "integer"
+          },
+          "fleet": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Fleet licences counted in the capacity"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "device_licenses": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "unlicensed": {
             "type": "integer"
           }
         },

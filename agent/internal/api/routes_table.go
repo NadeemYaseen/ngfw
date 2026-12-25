@@ -8,6 +8,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/backup"
 	"github.com/gencore/ngfw/agent/internal/configstore"
+	"github.com/gencore/ngfw/agent/internal/licensing"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/agent/internal/retention"
@@ -190,6 +191,18 @@ func (s *Server) routeTable() []Route {
 			Summary:     "Turn the local override on or off (refuse Central configuration and updates)",
 			Description: "While on, configuration versions and update offers from Central are not applied and stay pending there; heartbeats, telemetry and certificate renewal continue (ADR-0023). Turning it off applies Central's desired configuration at the next heartbeat, replacing local changes. Admin only.",
 			Request:     OverrideRequest{}, Response: CentralInfo{}, Handler: s.handleSetOverride},
+		{Method: http.MethodGet, Path: "/api/v1/system/license", OperationID: "system.license", Tag: tagSystem, Permission: PermSystemRead,
+			Summary:     "The appliance's licence: state, term, entitlements and warnings",
+			Description: "The licence in effect comes from Gencore Central when Central assigns one, else from the file installed here (DOC-04, ADR-0132). It is verified offline against Gencore's keys. Expiry never stops traffic: past expiry and the grace period, only ruleset, threat feed and GeoIP updates stop. With no licence nothing is withheld (enforced=false).",
+			Response:    licensing.Status{}, Handler: s.handleLicense},
+		{Method: http.MethodPut, Path: "/api/v1/system/license", OperationID: "system.license_install", Tag: tagSystem, Permission: PermSystemReset, Audit: true,
+			Summary:     "Install a licence file",
+			Description: "Verifies the file's signature, that it is an appliance licence bound to no other appliance, and that it has started and is not past its grace period (422 license.signature, license.format or license.invalid otherwise), then replaces the local licence. A licence Central assigns takes precedence. Admin only.",
+			Request:     LicenseInstallRequest{}, Response: licensing.Status{}, Handler: s.handleInstallLicense},
+		{Method: http.MethodDelete, Path: "/api/v1/system/license", OperationID: "system.license_remove", Tag: tagSystem, Permission: PermSystemReset, Audit: true,
+			Summary:     "Remove the locally installed licence",
+			Description: "404 license.none when no local licence is installed. A licence Central assigns is removed in Central. Admin only.",
+			Response:    licensing.Status{}, Handler: s.handleRemoveLicense},
 		{Method: http.MethodGet, Path: "/api/v1/system/updates", OperationID: "system.updates", Tag: tagSystem, Permission: PermSystemRead,
 			Summary:     "Software updates: installed versions, the update being applied, recent outcomes and a pending reboot",
 			Description: "Updates arrive as offers from Gencore Central rollouts or, on an appliance Central does not manage, from the update server in system.updates (mirror: ADR-0085); both are verified against the appliance's TUF root (ADR-0022). enabled=false with a reason when there is no trusted root or updates are disabled.",

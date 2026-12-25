@@ -76,6 +76,10 @@ type Options struct {
 	AgentVersion, Compatible string
 	// Installers by class; a class without one is rejected.
 	Installers map[string]Installer
+	// Gate, when set, may refuse a class before anything is fetched: the licence's hook
+	// (ADR-0132 §3). A refusal is reported as rejected but not recorded as final, so the offer
+	// runs once the licence allows it.
+	Gate func(class string) error
 	// Report receives progress; failures to report are retried with the next offer.
 	Report func(context.Context, enroll.UpdateStatus) error
 	// RebootCommand runs after an install that needs a reboot when the offer allows one.
@@ -313,6 +317,16 @@ func (u *Updater) report(ctx context.Context, s enroll.UpdateStatus) {
 
 // Apply runs one offer to completion and returns its final status.
 func (u *Updater) Apply(ctx context.Context, o enroll.UpdateOffer) enroll.UpdateStatus {
+	if u.o.Gate != nil {
+		if class, ok := tufrepo.ClassOf(o.Target); ok {
+			if err := u.o.Gate(class); err != nil {
+				st := enroll.UpdateStatus{RolloutID: o.RolloutID, Target: o.Target, State: enroll.UpdateRejected, Detail: clip(err.Error())}
+				u.report(ctx, st)
+				u.o.Log.Debug("update not installed", "target", o.Target, "rollout", o.RolloutID, "reason", st.Detail)
+				return st
+			}
+		}
+	}
 	st := u.apply(ctx, o)
 	u.mu.Lock()
 	u.cur = nil

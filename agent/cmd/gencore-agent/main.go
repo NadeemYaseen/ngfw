@@ -65,6 +65,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/l2guard"
 	"github.com/gencore/ngfw/agent/internal/learned"
+	"github.com/gencore/ngfw/agent/internal/licensing"
 	"github.com/gencore/ngfw/agent/internal/linkwatch"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/macmap"
@@ -134,6 +135,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runPortal(args[1:], stdout, stderr)
 		case "verify-bundle":
 			return runVerifyBundle(args[1:], stdout, stderr)
+		case "support-bundle":
+			return runSupportBundle(args[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("gencore-agent", flag.ContinueOnError)
@@ -529,6 +532,10 @@ func run(args []string, stdout, stderr *os.File) int {
 	if err := central.RecoverPair(cfg.DataDir); err != nil {
 		log.Error("cannot recover interrupted certificate renewal", "err", err)
 	}
+	lic := openLicense(cfg, log)
+	if lic != nil {
+		go licenseLoop(ctx, lic, log)
+	}
 	updates := api.Updates{Off: "this appliance is not enrolled in Gencore Central; updates are delivered by Central rollouts"}
 	var link api.CentralLink
 	var tufUpdater *updater.Updater
@@ -541,7 +548,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		} else {
 			log.Error("Central secrets cannot be stored", "err", err)
 		}
-		u, off := setupUpdater(cfg, log, centralSource(cc), dpLink, ruleMgr)
+		if lic != nil {
+			cc.SetLicense(lic)
+		}
+		u, off := setupUpdater(cfg, log, centralSource(cc), dpLink, ruleMgr, licenseGate(lic))
 		if u != nil {
 			cc.SetUpdater(u)
 			updates = api.Updates{Source: u}
@@ -569,7 +579,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	} else {
 		// Not managed by Central: the update server of the configuration (ADR-0085).
 		settings := mirrorSettings(store)
-		if u, off := setupUpdater(cfg, log, updateSource{urls: updater.URLs(settings)}, dpLink, ruleMgr); u != nil {
+		if u, off := setupUpdater(cfg, log, updateSource{urls: updater.URLs(settings)}, dpLink, ruleMgr, licenseGate(lic)); u != nil {
 			mirror := &updater.Mirror{U: u, Settings: settings, Log: log}
 			updates = api.Updates{Source: u, Mirror: mirror}
 			tufUpdater = u
@@ -594,7 +604,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), haFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink), zk)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), haFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink), zk, lic)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -674,7 +684,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() api.HAStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink, zk *zeekLink) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() api.HAStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink, zk *zeekLink, lic *licensing.Manager) (func(context.Context) error, error) {
 	sec, err := openSecrets(cfg)
 	if err != nil {
 		return nil, err
@@ -790,6 +800,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		Zeek:          zk.status,
 		URLCategories: urlCategories,
 		Central:       link,
+		License:       licenseSource(lic),
 		EngineRoot:    cfg.Renderers.Root,
 		Runner:        render.ExecRunner{},
 	})
@@ -2786,7 +2797,7 @@ func mirrorSettings(store *configstore.Store) func() (string, string) {
 	}
 }
 
-func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource, dp *dataplaneLink, ruleMgr *rules.Manager) (*updater.Updater, string) {
+func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource, dp *dataplaneLink, ruleMgr *rules.Manager, gate func(string) error) (*updater.Updater, string) {
 	uc := cfg.Updates
 	if uc.Disabled {
 		return nil, "updates are disabled in the agent configuration (updates.disabled)"
@@ -2828,7 +2839,7 @@ func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource, dp *d
 	u, err := updater.New(updater.Options{
 		Dir: filepath.Join(cfg.DataDir, "updater"), SeedRoot: uc.SeedRoot, MetadataURL: src.metaURL, TargetsURL: src.targetsURL, URLs: src.urls,
 		HTTP: src.http, AgentVersion: version.Version, Compatible: compatible, Installers: installers,
-		Report: src.report, RebootCommand: uc.RebootCommand, Log: log,
+		Report: src.report, RebootCommand: uc.RebootCommand, Log: log, Gate: gate,
 	})
 	if err != nil {
 		log.Error("updater disabled", "err", err)

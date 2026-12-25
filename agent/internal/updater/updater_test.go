@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -296,5 +297,40 @@ func TestInstallers(t *testing.T) {
 	}
 	if _, err := g.Install(context.Background(), src, Target{Path: "geoip/other.csv"}); err == nil {
 		t.Fatal("unknown geoip file accepted")
+	}
+}
+
+// The licence gate (ADR-0132 §3) refuses a subscription class before anything is fetched, does
+// not make the refusal final, and lets the same offer install once the licence allows it.
+func TestLicenceGate(t *testing.T) {
+	e := newEnv(t)
+	geo := &fakeInstaller{rec: e.rec}
+	e.opts.Installers[tufrepo.ClassGeoIP] = geo
+	e.m.Add(t, "geoip/dbip-2027.01.csv", []byte("db"), tufrepo.Custom{Class: tufrepo.ClassGeoIP, Version: "2027.01", Channel: tufrepo.ChannelStable})
+	e.m.Publish(t, t0)
+	refuse := true
+	var asked []string
+	e.opts.Gate = func(class string) error {
+		asked = append(asked, class)
+		if refuse && class == tufrepo.ClassGeoIP {
+			return errors.New("licence: geoip updates are not entitled")
+		}
+		return nil
+	}
+	u := e.updater(t)
+	ctx := context.Background()
+	offer := enroll.UpdateOffer{RolloutID: "g1", Target: "geoip/dbip-2027.01.csv"}
+	if st := u.Apply(ctx, offer); st.State != enroll.UpdateRejected || !strings.Contains(st.Detail, "not entitled") || len(geo.data) != 0 {
+		t.Fatalf("gated: %+v", st)
+	}
+	if got := strings.Join(e.rec.states(), ","); got != "rejected" {
+		t.Fatalf("reported %s (nothing may be downloaded)", got)
+	}
+	refuse = false
+	if st := u.Apply(ctx, offer); st.State != enroll.UpdateInstalled || string(geo.data) != "db" {
+		t.Fatalf("after renewal: %+v", st)
+	}
+	if strings.Join(asked, ",") != "geoip,geoip" {
+		t.Fatalf("gate asked for %v", asked)
 	}
 }

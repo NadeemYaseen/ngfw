@@ -109,6 +109,10 @@ type HeartbeatReply struct {
 	// ("" = none); when it differs from the bundle the device last fetched, the device fetches
 	// PathSecrets (ADR-0106).
 	SecretsHash string `json:"secrets_hash,omitempty"`
+	// LicenseHash is the SHA-256 of the licence file Central assigns this device ("" = none);
+	// when it differs from the one the device holds, the device fetches PathLicense
+	// (DOC-04, ADR-0132 §9).
+	LicenseHash string `json:"license_hash,omitempty"`
 	// Updates are the artefacts Central asks this device to install now (inside the rollout's
 	// maintenance window and stage).
 	Updates []UpdateOffer `json:"updates,omitempty"`
@@ -164,7 +168,19 @@ const (
 	// PathSecrets serves the Central secrets the caller's desired configuration references
 	// (GET → SecretBundle, ADR-0106).
 	PathSecrets = "/device/v1/secrets"
+	// PathLicense serves the licence Central assigns the caller (GET → LicenseBundle;
+	// ADR-0132 §9).
+	PathLicense = "/device/v1/license"
 )
+
+// LicenseBundle is the licence file Central assigns a device. The device verifies it offline
+// against its own trusted keys: Central cannot make a licence, only hand one out.
+type LicenseBundle struct {
+	// Hash is the SHA-256 of License (hex); the heartbeat reply's LicenseHash announces it.
+	Hash string `json:"hash"`
+	// License is the licence file as Gencore issued it ("" = none assigned).
+	License string `json:"license"`
+}
 
 // SecretBundle is the set of Central secrets a device's desired configuration references.
 type SecretBundle struct {

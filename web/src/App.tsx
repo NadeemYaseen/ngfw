@@ -38,6 +38,7 @@ import { Diagnostics } from './pages/diagnostics/Diagnostics'
 import { Applications } from './pages/explore/Applications'
 import { Backup } from './pages/system/Backup'
 import { CentralLink } from './pages/system/CentralLink'
+import { License } from './pages/system/License'
 import { Configuration } from './pages/system/Configuration'
 import { Hardware } from './pages/system/Hardware'
 import { About } from './pages/system/About'
@@ -112,6 +113,7 @@ export default function App() {
             <Route path="logging" element={<Logging />} />
             <Route path="retention" element={<Retention />} />
             <Route path="central" element={<CentralLink />} />
+            <Route path="license" element={<License />} />
             <Route path="updates" element={<Updates />} />
             <Route path="support" element={<Support />} />
           </Route>
