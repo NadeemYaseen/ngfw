@@ -23,6 +23,33 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-25: lab run of gfw v2 shadow mode (FW-08), two defects fixed
+
+- **Bundles:** built from this branch (master 7a0e46b → 38718dc plus fixes) with locally built
+  Gencore plugins on VPP 26.10 of 2026-12-16; fresh installs on the lab appliance.
+- **Defect 1 (04771e0):** every fresh install failed at the ClickHouse schema step, because the
+  installer split `013_dhcp_dns.sql` at a `;` inside a comment. It now splits statements as
+  `pkg/chschema` does (`TestInstallerSplitsMigrationsAsCentral`).
+- **Defect 2 (b08fea5, ADR-0130 addendum):** gfw v2 allowed every port forward. It judges
+  before nat44-ed, on the appliance's own public address, which the preamble admits. Forward
+  entries now come ahead of the preamble in the pairs that own the public address
+  (`TestGfwV2PortForwards`).
+- **Shadow results:**
+  - 26 traffic cases had the same results as v1, with no unexplained would-be deny and
+    `table_full` 0;
+  - feature checks 18/18 with v2-shadow and 18/18 with v1 (one earlier shadow run had an
+    inline-IPS failure that did not come back);
+  - cost on the virtual lab: about 340–480 clocks per packet (6–12 %; unverified for hardware).
+- **Open, found by the run:** masqueraded replies on the WAN do not match their session (gfw
+  runs before `out2in`) and keep recreating "to the appliance" sessions: 6,000 sessions for 24
+  iperf3 connections. This is FW-09/FW-10 design work. A fragmented ping does not cross the
+  appliance in v1 either (not investigated).
+- **Not run (session stopped at the coordinator's request):**
+  - TEL-07 on the lab, DPI-08 SNI/JA4, IDS-10 Zeek on the appliance;
+  - SEC-04 scan and lockout, CAP-01/04 alert → pcap, DP-13 PPPoE.
+- **Lab:** base configuration committed again (version 15, engine v1). The test listeners and
+  IPv6 addresses were removed.
+
 ## 2026-12-25: DHCP fingerprints and DNS answers (TEL-07, DPI-08 follow-up, ADR-0129)
 
 - **gdpi** exports each DHCP discover/request/inform/ack and each DNS answer to an A/AAAA
