@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \
            -X github.com/gencore/ngfw/agent/internal/version.Commit=$(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
-.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check clean live conformance e2e
+.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check clean live conformance conformance-v2 e2e
 
 all: fmt lint test build
 
@@ -46,6 +46,9 @@ live: ## data-plane tests against a disposable VPP (start it with tools/vpp-dev/
 
 conformance: ## firewall and NAT conformance suite (FW-07) against the disposable VPP
 	GENCORE_VPP_CONTAINER=gc-vpp GENCORE_VPP_SOCKET=$$(tools/vpp-dev/vpp-dev.sh socket) $(GO) test -count=1 -v -run 'TestLiveConformance' ./agent/internal/vpprender/
+
+conformance-v2: ## the conformance suite with gfw v2 judging in shadow mode (ADR-0130): no verdict may change
+	GENCORE_CONFORMANCE_ENGINE=v2-shadow GENCORE_VPP_CONTAINER=gc-vpp GENCORE_VPP_SOCKET=$$(tools/vpp-dev/vpp-dev.sh socket) $(GO) test -count=1 -v -run 'TestLiveConformance' ./agent/internal/vpprender/
 
 appliance: web-build agent ## agent binary with the web UI embedded (web/dist)
 

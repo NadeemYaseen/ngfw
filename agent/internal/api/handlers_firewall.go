@@ -45,9 +45,20 @@ type GfwV2Status struct {
 	ToAppliance  uint64 `json:"to_appliance" jsonschema:"description=Connections to the appliance's own addresses"`
 	NoZone       uint64 `json:"no_zone" jsonschema:"description=Connections whose destination zone was not found (no route or an unzoned interface): denied by default"`
 	Rejudged     uint64 `json:"rejudged" jsonschema:"description=Live connections judged again after policy changes"`
+	// Packets v2 does not judge and leaves to the current firewall: ICMP errors, fragments,
+	// other protocols (ICMPv6 neighbour discovery among them), and when the table is full.
+	Unjudged GfwV2Unjudged `json:"unjudged"`
 	// Denied are the latest connections denied (in shadow mode: that would have been), up to 64
 	// per worker, newest last.
 	Denied []GfwV2Connection `json:"denied"`
+}
+
+// GfwV2Unjudged counts packets gfw v2 passes to the current firewall without a verdict.
+type GfwV2Unjudged struct {
+	ICMPErrors uint64 `json:"icmp_errors"`
+	Fragments  uint64 `json:"fragments"`
+	Other      uint64 `json:"other"`
+	TableFull  uint64 `json:"table_full" jsonschema:"description=Non-zero means the session table is too small for the traffic"`
 }
 
 // GfwV2Connection is a connection as gfw v2 judged it.

@@ -3009,6 +3009,9 @@ type GfwV2Stats struct {
 	Mode                                      uint8
 	Judged, AllowRule, AllowDefault, DenyRule uint64
 	DenyDefault, ToSelf, NoDstZone, Rejudged  uint64
+	// Passed to stage 1 unjudged (SFDP's slow paths): ICMP errors, fragments, other protocols
+	// (ICMPv6 neighbour discovery among them), and a full session table.
+	UnjudgedICMPError, UnjudgedFragment, UnjudgedOther, UnjudgedOverflow uint64
 }
 
 // GfwV2Denied is a connection gfw v2 denied, or in shadow mode would have denied.
@@ -3073,7 +3076,8 @@ func (g *GoVPP) GfwV2Stats(ctx context.Context) (GfwV2Stats, error) {
 		return GfwV2Stats{}, fmt.Errorf("gfw_v2_get: %w", err)
 	}
 	return GfwV2Stats{Available: r.SfdpReady, MaxSessions: r.MaxSessions, Mode: r.Mode, Judged: r.Judged, AllowRule: r.AllowRule, AllowDefault: r.AllowDefault, DenyRule: r.DenyRule,
-		DenyDefault: r.DenyDefault, ToSelf: r.ToSelf, NoDstZone: r.NoDstZone, Rejudged: r.Rejudged}, nil
+		DenyDefault: r.DenyDefault, ToSelf: r.ToSelf, NoDstZone: r.NoDstZone, Rejudged: r.Rejudged,
+		UnjudgedICMPError: r.UnjudgedICMPError, UnjudgedFragment: r.UnjudgedFragment, UnjudgedOther: r.UnjudgedOther, UnjudgedOverflow: r.UnjudgedOverflow}, nil
 }
 
 // GfwV2Denied lists the latest denied (or would-be denied) connections, oldest first per

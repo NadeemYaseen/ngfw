@@ -158,6 +158,14 @@ function FirewallV2Card({ config }: { config: ApplianceConfig }) {
       )}
       {s && s.available && s.mode !== 'off' && (
         <>
+          {s.unjudged.table_full > 0 && (
+            <Alert tone="warning">
+              {t('policy.v2TableFull', {
+                n: formatNumber(s.unjudged.table_full),
+                max: formatNumber(s.max_sessions),
+              })}
+            </Alert>
+          )}
           <dl className="gc-kv">
             <dt>{t('policy.v2Judged')}</dt>
             <dd>{formatNumber(s.judged)}</dd>

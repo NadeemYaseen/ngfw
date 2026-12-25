@@ -3041,5 +3041,6 @@
   "policy.v2Zones": "Zones",
   "policy.v2Origin": "Decided by",
   "policy.v2Default": "zone default",
-  "policy.v2When": "When"
+  "policy.v2When": "When",
+  "policy.v2TableFull": "The session table ({max} connections) was full: {n} packets passed to the current firewall without a v2 verdict. A bigger table needs more memory (sfdp sessions-log2)."
 }

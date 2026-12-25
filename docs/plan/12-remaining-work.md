@@ -66,7 +66,7 @@ has not started.
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DPI-11 | Move gdpi to nDPI 6.x's LGPL core | todo | M | All (new 2026-12-24, after DPI-08; phase 4) |
-| FW-08 | gfw v2 session plugin on SFDP | doing | XL | CI build and lab run in shadow mode, IPv6 live, per-hardware table sizing |
+| FW-08 | gfw v2 session plugin on SFDP | doing | XL | CI build and lab run in shadow mode, per-hardware table sizing |
 | FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | todo | L | All |
 | FW-10 | Cut-over to gfw v2 | todo | M | All |
 | FW-05 | Session visibility | doing | M | Non-NAT live connections and per-connection deny logs (FW-08); hit history in ClickHouse |

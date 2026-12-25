@@ -913,6 +913,8 @@ export interface GfwV2Status {
   to_appliance: number
   no_zone: number
   rejudged: number
+  /** Packets left to the current firewall without a v2 verdict. */
+  unjudged: { icmp_errors: number; fragments: number; other: number; table_full: number }
   denied: GfwV2Connection[]
 }
 
