@@ -49,6 +49,68 @@ func tenantCond(col string, n int) string {
 	return fmt.Sprintf("($%[1]d::uuid IS NULL OR %[2]s = $%[1]d::uuid)", n, col)
 }
 
+// ErrTenantRequired is returned when a write needs one tenant and the scope spans every tenant.
+var ErrTenantRequired = fmt.Errorf("%w: choose a tenant (X-Gencore-Tenant) for this change", ErrInvalid)
+
+// writeTenant is the tenant new rows of tenant tables get: the scope's one tenant.
+func writeTenant(ctx context.Context) (string, error) {
+	sc, err := scopeOf(ctx)
+	if err != nil {
+		return "", err
+	}
+	if sc.All() {
+		return "", ErrTenantRequired
+	}
+	return sc.Tenant, nil
+}
+
+// ownerArg is the owner of provider-or-tenant rows (users, API tokens, audit chains) for the
+// scope: the scope's tenant, or nil (the provider) for the all-tenant scope.
+func ownerArg(ctx context.Context) (*string, error) {
+	sc, err := scopeOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if sc.All() {
+		if !sc.Provider {
+			return nil, ErrProviderOnly
+		}
+		return nil, nil
+	}
+	t := sc.Tenant
+	return &t, nil
+}
+
+// ownerCond matches rows owned exactly by the ownerArg bound at $n.
+func ownerCond(col string, n int) string {
+	return fmt.Sprintf("%[2]s IS NOT DISTINCT FROM $%[1]d::uuid", n, col)
+}
+
+// visibleArgs are the two arguments of visibleCond: the scope's tenant (nil for every tenant)
+// and whether provider rows are visible.
+func visibleArgs(ctx context.Context) (any, bool, error) {
+	sc, err := scopeOf(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if sc.All() {
+		return nil, sc.Provider, nil
+	}
+	return sc.Tenant, sc.Provider, nil
+}
+
+// visibleCond is the store's copy of the row-level security rule for provider-or-tenant rows:
+// every row for the all-tenant scope, else the tenant's rows and, for provider scopes, provider
+// rows. $n is the tenant (visibleArgs), $m the provider flag.
+func visibleCond(col string, n, m int) string {
+	return fmt.Sprintf("($%[1]d::uuid IS NULL OR %[3]s = $%[1]d::uuid OR (%[3]s IS NULL AND $%[2]d::bool))", n, m, col)
+}
+
+// deviceInScope is a condition that device id column col belongs to the tenant bound at $n.
+func deviceInScope(col string, n int) string {
+	return fmt.Sprintf("EXISTS (SELECT 1 FROM devices sd WHERE sd.id = %s AND %s)", col, tenantCond("sd.tenant_id", n))
+}
+
 // Tenant is a customer organisation served by this Central (MSSP model).
 type Tenant struct {
 	ID          string    `json:"id"`

@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gencore/ngfw/central/internal/db"
 	"github.com/gencore/ngfw/central/internal/pgtest"
@@ -50,7 +52,13 @@ func TestMigrationMovesDataToDefaultTenant(t *testing.T) {
 		}
 	}
 	s := New(pool)
-	if _, err := s.AppendAudit(ctx, AuditEntry{Actor: "admin", Method: "user", Action: "devices.create", Result: "success"}); err != nil {
+	// An audit entry as the code before CEN-09 wrote it (no tenant column, no tenant hashed).
+	def := tenancy.DefaultID
+	old := AuditEntry{Time: time.Now().UTC().Truncate(time.Microsecond), Actor: "admin", Method: "user", Action: "devices.create", Result: "success",
+		Detail: json.RawMessage(`{}`), TenantID: &def}
+	old.Hash = chainHash("", old)
+	if _, err := pool.Exec(ctx, `INSERT INTO audit_log (ts, actor, method, action, target, result, status, src_ip, detail, prev_hash, hash)
+		VALUES ($1, $2, $3, $4, '', $5, 0, '', '{}', '', $6)`, old.Time, old.Actor, old.Method, old.Action, old.Result, old.Hash); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Migrate(ctx, pool, rest, nil); err != nil {
@@ -68,8 +76,21 @@ func TestMigrationMovesDataToDefaultTenant(t *testing.T) {
 			t.Fatalf("%s of the provider: %d %v", table, n, err)
 		}
 	}
-	if n, err := s.VerifyAudit(ctx); err != nil || n != 1 {
+	inDefault := tenancy.Default(ctx)
+	if n, err := s.VerifyAudit(inDefault); err != nil || n != 1 {
 		t.Fatalf("audit chain after the migration: %d %v", n, err)
+	}
+	// The default tenant's chain continues from the old entry with the old hash.
+	e, err := s.AppendAudit(inDefault, AuditEntry{Actor: "admin", Method: "user", Action: "devices.update", Result: "success"})
+	if err != nil || e.PrevHash != old.Hash {
+		t.Fatalf("append after the migration: %+v %v", e, err)
+	}
+	if n, err := s.VerifyAudit(inDefault); err != nil || n != 2 {
+		t.Fatalf("audit chain continued: %d %v", n, err)
+	}
+	// Migration 026 dropped the defaults: an insert without a tenant fails.
+	if _, err := pool.Exec(ctx, `INSERT INTO device_groups (name) VALUES ('nodefault')`); err == nil {
+		t.Fatal("insert without a tenant succeeded")
 	}
 	ts, err := s.ListTenants(tenancy.AllTenants(ctx))
 	if err != nil || len(ts) != 1 || !ts[0].Default || ts[0].Devices != 1 {

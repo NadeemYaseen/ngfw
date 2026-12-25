@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"testing"
 
 	"github.com/gencore/ngfw/central/internal/pgtest"
@@ -13,7 +14,7 @@ func newTestStore(t *testing.T) *Store { return New(pgtest.Migrated(t)) }
 
 func TestInventory(t *testing.T) {
 	s := newTestStore(t)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	g, err := s.CreateGroup(ctx, "branch-offices", "all branches")
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +62,7 @@ func TestInventory(t *testing.T) {
 
 func TestTokensAndAudit(t *testing.T) {
 	s := newTestStore(t)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	tok, secret, err := s.CreateToken(ctx, "ci", "operator", "bootstrap", 0)
 	if err != nil {
 		t.Fatal(err)

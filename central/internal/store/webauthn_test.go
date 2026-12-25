@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 func TestWebAuthnChallengesAndKeys(t *testing.T) {
 	pool := pgtest.Migrated(t)
 	s := New(pool)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	u, err := s.CreateUser(ctx, "alice", "", "", "x", "test", []Binding{{Role: "auditor"}})
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +70,7 @@ func TestWebAuthnChallengesAndKeys(t *testing.T) {
 func TestSAMLKeyRotationStore(t *testing.T) {
 	pool := pgtest.Migrated(t)
 	s := New(pool)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	gen := func() (string, string, error) { return "sealed-1", "cert-1", nil }
 	k, err := s.SAMLServiceKeys(ctx, gen)
 	if err != nil || k.Certificate != "cert-1" || k.Generation != 1 {
@@ -103,7 +104,7 @@ func TestSAMLKeyRotationStore(t *testing.T) {
 
 func TestFIDOMetadataNoRollback(t *testing.T) {
 	s := New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	if n, err := s.FIDOMetadataNumber(ctx); err != nil || n != 0 {
 		t.Fatalf("empty: %d %v", n, err)
 	}

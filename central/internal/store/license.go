@@ -66,21 +66,26 @@ func scanLicense(row pgx.Row) (StoredLicense, error) {
 // AddLicense stores a verified licence. The same file again is answered with the stored one;
 // another file with the same licence id is a conflict.
 func (s *Store) AddLicense(ctx context.Context, l *license.License, by string) (StoredLicense, error) {
+	tid, err := writeTenant(ctx)
+	if err != nil {
+		return StoredLicense{}, err
+	}
 	ids := l.DeviceIDs
 	if ids == nil {
 		ids = []string{}
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO licenses (id, kind, customer, tier, appliances, device_ids, features, issued_at, not_before, expires_at,
-			grace_days, dev, dev_key, key_id, sha256, raw, uploaded_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+	_, err = s.pool.Exec(ctx, `INSERT INTO licenses (id, kind, customer, tier, appliances, device_ids, features, issued_at, not_before, expires_at,
+			grace_days, dev, dev_key, key_id, sha256, raw, uploaded_by, tenant_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		l.ID, l.Kind, l.Customer, l.Tier, l.Appliances, ids, l.Features, l.IssuedAt, l.NotBefore, l.ExpiresAt,
-		l.GraceDays, l.Dev, l.DevKey, l.KeyID, l.SHA256, string(l.Raw), by)
+		l.GraceDays, l.Dev, l.DevKey, l.KeyID, l.SHA256, string(l.Raw), by, tid)
 	if err != nil {
 		err = mapErr(err)
 		if errors.Is(err, ErrConflict) {
 			if cur, gerr := s.GetLicense(ctx, l.ID); gerr == nil && cur.SHA256 == l.SHA256 {
 				return cur, nil
 			}
+			// Licence ids are unique across the installation: a licence belongs to one tenant.
 			return StoredLicense{}, fmt.Errorf("%w: another licence file with id %s is stored", ErrConflict, l.ID)
 		}
 		return StoredLicense{}, err
@@ -90,7 +95,11 @@ func (s *Store) AddLicense(ctx context.Context, l *license.License, by string) (
 
 // ListLicenses lists the stored licences, newest expiry first.
 func (s *Store) ListLicenses(ctx context.Context) ([]StoredLicense, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+licenseCols+` FROM licenses l ORDER BY l.expires_at DESC, l.id`)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+licenseCols+` FROM licenses l WHERE `+tenantCond("l.tenant_id", 1)+` ORDER BY l.expires_at DESC, l.id`, ta)
 	if err != nil {
 		return nil, err
 	}
@@ -108,12 +117,20 @@ func (s *Store) ListLicenses(ctx context.Context) ([]StoredLicense, error) {
 
 // GetLicense returns one licence.
 func (s *Store) GetLicense(ctx context.Context, id string) (StoredLicense, error) {
-	return scanLicense(s.pool.QueryRow(ctx, `SELECT `+licenseCols+` FROM licenses l WHERE l.id = $1`, id))
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return StoredLicense{}, err
+	}
+	return scanLicense(s.pool.QueryRow(ctx, `SELECT `+licenseCols+` FROM licenses l WHERE l.id = $1 AND `+tenantCond("l.tenant_id", 2), id, ta))
 }
 
 // DeleteLicense removes a licence no device is assigned.
 func (s *Store) DeleteLicense(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM licenses WHERE id = $1`, id)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM licenses WHERE id = $1 AND `+tenantCond("tenant_id", 2), id, ta)
 	if err != nil {
 		err = mapErr(err)
 		if errors.Is(err, ErrInvalid) { // foreign key: still assigned
@@ -129,19 +146,21 @@ func (s *Store) DeleteLicense(ctx context.Context, id string) error {
 
 // AssignLicense assigns the licence to the device, replacing the device's previous one. An
 // appliance licence goes to one device, a fleet licence to at most its number of appliances; a
-// bound licence only to the devices it names; a licence past its grace period to none.
+// bound licence only to the devices it names; a licence past its grace period to none. Licence
+// and device must be of the same tenant (the scope's).
 func (s *Store) AssignLicense(ctx context.Context, deviceID, licenseID, by string, now time.Time) (LicenseAssignment, error) {
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		l, err := scanLicense(tx.QueryRow(ctx, `SELECT `+licenseCols+` FROM licenses l WHERE l.id = $1 FOR UPDATE`, licenseID))
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return LicenseAssignment{}, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var tid string
+		if err := tx.QueryRow(ctx, `SELECT tenant_id::text FROM devices WHERE id = $1 AND `+tenantCond("tenant_id", 2), deviceID, ta).Scan(&tid); err != nil {
+			return err
+		}
+		l, err := scanLicense(tx.QueryRow(ctx, `SELECT `+licenseCols+` FROM licenses l WHERE l.id = $1 AND l.tenant_id = $2 FOR UPDATE`, licenseID, tid))
 		if err != nil {
 			return err
-		}
-		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1)`, deviceID).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
-			return ErrNotFound
 		}
 		if l.License().StateAt(now) == license.StateExpired {
 			return fmt.Errorf("%w: licence %s expired on %s and its grace period has ended", ErrConflict, l.ID, l.ExpiresAt.Format(time.DateOnly))
@@ -156,9 +175,9 @@ func (s *Store) AssignLicense(ctx context.Context, deviceID, licenseID, by strin
 		if others >= l.Appliances {
 			return fmt.Errorf("%w: licence %s covers %d appliance(s), all assigned", ErrConflict, l.ID, l.Appliances)
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO license_assignments (device_id, license_id, assigned_by) VALUES ($1, $2, $3)
+		_, err = tx.Exec(ctx, `INSERT INTO license_assignments (device_id, license_id, assigned_by, tenant_id) VALUES ($1, $2, $3, $4)
 			ON CONFLICT (device_id) DO UPDATE SET license_id = EXCLUDED.license_id, assigned_at = now(), assigned_by = EXCLUDED.assigned_by`,
-			deviceID, licenseID, by)
+			deviceID, licenseID, by, tid)
 		return err
 	})
 	if err != nil {
@@ -169,7 +188,11 @@ func (s *Store) AssignLicense(ctx context.Context, deviceID, licenseID, by strin
 
 // UnassignLicense removes the device's licence.
 func (s *Store) UnassignLicense(ctx context.Context, deviceID string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM license_assignments WHERE device_id = $1`, deviceID)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM license_assignments WHERE device_id = $1 AND `+tenantCond("tenant_id", 2), deviceID, ta)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -184,14 +207,24 @@ const assignmentCols = `a.device_id::text, d.name, a.license_id, a.assigned_at, 
 // DeviceLicenseAssignment is the device's assignment (ErrNotFound: none).
 func (s *Store) DeviceLicenseAssignment(ctx context.Context, deviceID string) (LicenseAssignment, error) {
 	var a LicenseAssignment
-	err := s.pool.QueryRow(ctx, `SELECT `+assignmentCols+` FROM license_assignments a JOIN devices d ON d.id = a.device_id WHERE a.device_id = $1`, deviceID).
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return a, err
+	}
+	err = s.pool.QueryRow(ctx, `SELECT `+assignmentCols+` FROM license_assignments a JOIN devices d ON d.id = a.device_id
+		WHERE a.device_id = $1 AND `+tenantCond("a.tenant_id", 2), deviceID, ta).
 		Scan(&a.DeviceID, &a.DeviceName, &a.LicenseID, &a.AssignedAt, &a.AssignedBy)
 	return a, mapErr(err)
 }
 
 // LicenseAssignments lists every assignment, by device name.
 func (s *Store) LicenseAssignments(ctx context.Context) ([]LicenseAssignment, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+assignmentCols+` FROM license_assignments a JOIN devices d ON d.id = a.device_id ORDER BY d.name`)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+assignmentCols+` FROM license_assignments a JOIN devices d ON d.id = a.device_id
+		WHERE `+tenantCond("a.tenant_id", 1)+` ORDER BY d.name`, ta)
 	if err != nil {
 		return nil, err
 	}
@@ -210,22 +243,36 @@ func (s *Store) LicenseAssignments(ctx context.Context) ([]LicenseAssignment, er
 // DeviceLicenseFile is the raw licence file assigned to the device and its SHA-256
 // (ErrNotFound: none).
 func (s *Store) DeviceLicenseFile(ctx context.Context, deviceID string) (raw, sha string, err error) {
-	err = s.pool.QueryRow(ctx, `SELECT l.raw, l.sha256 FROM license_assignments a JOIN licenses l ON l.id = a.license_id WHERE a.device_id = $1`, deviceID).
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	err = s.pool.QueryRow(ctx, `SELECT l.raw, l.sha256 FROM license_assignments a JOIN licenses l ON l.id = a.license_id AND l.tenant_id = a.tenant_id
+		WHERE a.device_id = $1 AND `+tenantCond("a.tenant_id", 2), deviceID, ta).
 		Scan(&raw, &sha)
 	return raw, sha, mapErr(err)
 }
 
 // ManagedDevices counts the devices Central manages: enrolled (a certificate was issued) and
-// not disabled. Central's licence capacity is compared with it.
+// not disabled, in scope. A tenant's fleet licences are compared with its own count.
 func (s *Store) ManagedDevices(ctx context.Context) (int, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return 0, err
+	}
 	var n int
-	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM devices WHERE cert_serial IS NOT NULL AND status <> 'disabled'`).Scan(&n)
+	err = s.pool.QueryRow(ctx, `SELECT count(*) FROM devices WHERE cert_serial IS NOT NULL AND status <> 'disabled' AND `+tenantCond("tenant_id", 1), ta).Scan(&n)
 	return n, err
 }
 
-// DeviceManaged reports whether the device already holds a certificate (counted already).
+// DeviceManaged reports whether the device in scope already holds a certificate (counted already).
 func (s *Store) DeviceManaged(ctx context.Context, deviceID string) (bool, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return false, err
+	}
 	var ok bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1 AND cert_serial IS NOT NULL AND status <> 'disabled')`, deviceID).Scan(&ok)
+	err = s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1 AND cert_serial IS NOT NULL AND status <> 'disabled' AND `+tenantCond("tenant_id", 2)+`)`,
+		deviceID, ta).Scan(&ok)
 	return ok, err
 }

@@ -33,6 +33,8 @@ type FlowSource struct {
 	LastSampling   int                      `json:"last_sampling" jsonschema:"description=The sampling rate last applied"`
 	CreatedAt      time.Time                `json:"created_at"`
 	UpdatedAt      time.Time                `json:"updated_at"`
+	// TenantID is the tenant the source belongs to (CEN-09).
+	TenantID string `json:"tenant_id"`
 }
 
 // Redacted is the source without its sealed SNMP secrets, as the API shows it.
@@ -84,13 +86,13 @@ type FlowSourceInput struct {
 const flowSourceCols = `s.id::text, s.name, s.description,
 	COALESCE((SELECT array_agg(host(a.address) ORDER BY a.address) FROM flow_source_addresses a WHERE a.source_id = s.id), '{}'),
 	s.group_id::text, s.sampling_rate, s.enabled, s.interfaces, s.snmp, s.snmp_interfaces, s.snmp_polled_at, s.snmp_error,
-	s.last_seen, s.last_flow_types, s.last_sampling, s.created_at, s.updated_at`
+	s.last_seen, s.last_flow_types, s.last_sampling, s.created_at, s.updated_at, s.tenant_id::text`
 
 func scanFlowSource(row pgx.Row) (FlowSource, error) {
 	var f FlowSource
 	var ifs, snmp, snmpIfs []byte
 	err := row.Scan(&f.ID, &f.Name, &f.Description, &f.Addresses, &f.GroupID, &f.SamplingRate, &f.Enabled, &ifs, &snmp, &snmpIfs,
-		&f.SNMPPolledAt, &f.SNMPError, &f.LastSeen, &f.LastFlowTypes, &f.LastSampling, &f.CreatedAt, &f.UpdatedAt)
+		&f.SNMPPolledAt, &f.SNMPError, &f.LastSeen, &f.LastFlowTypes, &f.LastSampling, &f.CreatedAt, &f.UpdatedAt, &f.TenantID)
 	if err != nil {
 		return f, mapErr(err)
 	}
@@ -111,7 +113,11 @@ func scanFlowSource(row pgx.Row) (FlowSource, error) {
 
 // FlowSources lists the sources by name, with their SNMP secrets still sealed.
 func (s *Store) FlowSources(ctx context.Context) ([]FlowSource, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+flowSourceCols+` FROM flow_sources s ORDER BY s.name`)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+flowSourceCols+` FROM flow_sources s WHERE `+tenantCond("s.tenant_id", 1)+` ORDER BY s.name`, ta)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +135,11 @@ func (s *Store) FlowSources(ctx context.Context) ([]FlowSource, error) {
 
 // FlowSource returns one source.
 func (s *Store) FlowSource(ctx context.Context, id string) (FlowSource, error) {
-	return scanFlowSource(s.pool.QueryRow(ctx, `SELECT `+flowSourceCols+` FROM flow_sources s WHERE s.id::text = $1`, id))
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return FlowSource{}, err
+	}
+	return scanFlowSource(s.pool.QueryRow(ctx, `SELECT `+flowSourceCols+` FROM flow_sources s WHERE s.id::text = $1 AND `+tenantCond("s.tenant_id", 2), id, ta))
 }
 
 // ErrAddressTaken is returned when an export address belongs to another source.
@@ -145,20 +155,30 @@ func (s *Store) PutFlowSource(ctx context.Context, id string, in FlowSourceInput
 	if err != nil {
 		return FlowSource{}, err
 	}
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return FlowSource{}, err
+	}
+	tid := ""
+	if id == "" {
+		if tid, err = writeTenant(ctx); err != nil {
+			return FlowSource{}, err
+		}
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return FlowSource{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	if id == "" {
-		err = tx.QueryRow(ctx, `INSERT INTO flow_sources (name, description, group_id, sampling_rate, enabled, interfaces)
-			VALUES ($1, $2, $3::uuid, $4, $5, $6) RETURNING id::text`,
-			in.Name, in.Description, in.GroupID, in.SamplingRate, in.Enabled, ifs).Scan(&id)
+		err = tx.QueryRow(ctx, `INSERT INTO flow_sources (name, description, group_id, sampling_rate, enabled, interfaces, tenant_id)
+			VALUES ($1, $2, $3::uuid, $4, $5, $6, $7) RETURNING id::text`,
+			in.Name, in.Description, in.GroupID, in.SamplingRate, in.Enabled, ifs, tid).Scan(&id)
 	} else {
 		var tag interface{ RowsAffected() int64 }
 		tag, err = tx.Exec(ctx, `UPDATE flow_sources SET name = $2, description = $3, group_id = $4::uuid, sampling_rate = $5,
-			enabled = $6, interfaces = $7, updated_at = now() WHERE id::text = $1`,
-			id, in.Name, in.Description, in.GroupID, in.SamplingRate, in.Enabled, ifs)
+			enabled = $6, interfaces = $7, updated_at = now() WHERE id::text = $1 AND `+tenantCond("tenant_id", 8),
+			id, in.Name, in.Description, in.GroupID, in.SamplingRate, in.Enabled, ifs, ta)
 		if err == nil && tag.RowsAffected() == 0 {
 			err = ErrNotFound
 		}
@@ -200,10 +220,14 @@ func (s *Store) SetFlowSourceSNMP(ctx context.Context, id string, set *SNMPSetti
 			return err
 		}
 	}
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
 	tag, err := s.pool.Exec(ctx, `UPDATE flow_sources SET snmp = $2,
 		snmp_interfaces = CASE WHEN $2::jsonb IS NULL THEN '{}' ELSE snmp_interfaces END,
 		snmp_polled_at = CASE WHEN $2::jsonb IS NULL THEN NULL ELSE snmp_polled_at END,
-		snmp_error = '', updated_at = now() WHERE id::text = $1`, id, raw)
+		snmp_error = '', updated_at = now() WHERE id::text = $1 AND `+tenantCond("tenant_id", 3), id, raw, ta)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -216,15 +240,19 @@ func (s *Store) SetFlowSourceSNMP(ctx context.Context, id string, set *SNMPSetti
 // RecordSNMPPoll stores the interfaces a poll found, or its error (keeping the last good
 // interfaces).
 func (s *Store) RecordSNMPPoll(ctx context.Context, id string, ifs map[string]SNMPInterface, pollErr string) error {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
 	if pollErr != "" {
-		_, err := s.pool.Exec(ctx, `UPDATE flow_sources SET snmp_error = $2, snmp_polled_at = now() WHERE id::text = $1`, id, pollErr)
+		_, err := s.pool.Exec(ctx, `UPDATE flow_sources SET snmp_error = $2, snmp_polled_at = now() WHERE id::text = $1 AND `+tenantCond("tenant_id", 3), id, pollErr, ta)
 		return mapErr(err)
 	}
 	raw, err := json.Marshal(ifs)
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `UPDATE flow_sources SET snmp_interfaces = $2, snmp_error = '', snmp_polled_at = now() WHERE id::text = $1`, id, raw)
+	_, err = s.pool.Exec(ctx, `UPDATE flow_sources SET snmp_interfaces = $2, snmp_error = '', snmp_polled_at = now() WHERE id::text = $1 AND `+tenantCond("tenant_id", 3), id, raw, ta)
 	return mapErr(err)
 }
 
@@ -237,16 +265,25 @@ type FlowSourceSeen struct {
 
 // RecordFlowSourcesSeen updates when sources were last seen.
 func (s *Store) RecordFlowSourcesSeen(ctx context.Context, seen map[string]FlowSourceSeen) error {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
 	b := &pgx.Batch{}
 	for id, v := range seen {
-		b.Queue(`UPDATE flow_sources SET last_seen = $2, last_flow_types = $3, last_sampling = $4 WHERE id::text = $1`, id, v.At, v.FlowTypes, v.Sampling)
+		b.Queue(`UPDATE flow_sources SET last_seen = $2, last_flow_types = $3, last_sampling = $4 WHERE id::text = $1 AND `+tenantCond("tenant_id", 5),
+			id, v.At, v.FlowTypes, v.Sampling, ta)
 	}
 	return s.pool.SendBatch(ctx, b).Close()
 }
 
 // DeleteFlowSource removes a source; its stored flows age out.
 func (s *Store) DeleteFlowSource(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM flow_sources WHERE id::text = $1`, id)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM flow_sources WHERE id::text = $1 AND `+tenantCond("tenant_id", 2), id, ta)
 	if err != nil {
 		return mapErr(err)
 	}

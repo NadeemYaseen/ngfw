@@ -3,12 +3,13 @@ package store
 import (
 	"context"
 	"errors"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"testing"
 )
 
 func TestUsersSessionsAndLockout(t *testing.T) {
 	s := newTestStore(t)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	g, _ := s.CreateGroup(ctx, "emea", "")
 	u, err := s.CreateUser(ctx, "alice", "Alice", "a@example.com", "$argon2id$x", "cli",
 		[]Binding{{Role: "auditor"}, {Role: "operator", GroupID: &g.ID}})

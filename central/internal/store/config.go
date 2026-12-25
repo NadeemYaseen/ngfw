@@ -85,7 +85,11 @@ func scanPackage(r pgx.Row) (PolicyPackage, error) {
 
 // ListTemplates returns all templates.
 func (s *Store) ListTemplates(ctx context.Context) ([]Template, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+templateCols+` FROM config_templates ORDER BY name`)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+templateCols+` FROM config_templates WHERE `+tenantCond("tenant_id", 1)+` ORDER BY name`, ta)
 	if err != nil {
 		return nil, err
 	}
@@ -103,23 +107,39 @@ func (s *Store) ListTemplates(ctx context.Context) ([]Template, error) {
 
 // GetTemplate returns one template.
 func (s *Store) GetTemplate(ctx context.Context, id string) (Template, error) {
-	return scanTemplate(s.pool.QueryRow(ctx, `SELECT `+templateCols+` FROM config_templates WHERE id = $1`, id))
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return Template{}, err
+	}
+	return scanTemplate(s.pool.QueryRow(ctx, `SELECT `+templateCols+` FROM config_templates WHERE id = $1 AND `+tenantCond("tenant_id", 2), id, ta))
 }
 
 // CreateTemplate stores a template.
 func (s *Store) CreateTemplate(ctx context.Context, in TemplateInput, by string) (Template, error) {
-	return scanTemplate(s.pool.QueryRow(ctx, `INSERT INTO config_templates (name, description, document, defaults, updated_by)
-		VALUES ($1, $2, $3::jsonb, $4::jsonb, $5) RETURNING `+templateCols, in.Name, in.Description, string(in.Document), jsonOrEmpty(in.Defaults), by))
+	tid, err := writeTenant(ctx)
+	if err != nil {
+		return Template{}, err
+	}
+	return scanTemplate(s.pool.QueryRow(ctx, `INSERT INTO config_templates (name, description, document, defaults, updated_by, tenant_id)
+		VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6) RETURNING `+templateCols, in.Name, in.Description, string(in.Document), jsonOrEmpty(in.Defaults), by, tid))
 }
 
 // UpdateTemplate replaces a template and bumps its revision.
 func (s *Store) UpdateTemplate(ctx context.Context, id string, in TemplateInput, by string) (Template, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return Template{}, err
+	}
 	return scanTemplate(s.pool.QueryRow(ctx, `UPDATE config_templates SET name = $2, description = $3, document = $4::jsonb, defaults = $5::jsonb,
-		revision = revision + 1, updated_by = $6, updated_at = now() WHERE id = $1 RETURNING `+templateCols,
-		id, in.Name, in.Description, string(in.Document), jsonOrEmpty(in.Defaults), by))
+		revision = revision + 1, updated_by = $6, updated_at = now() WHERE id = $1 AND `+tenantCond("tenant_id", 7)+` RETURNING `+templateCols,
+		id, in.Name, in.Description, string(in.Document), jsonOrEmpty(in.Defaults), by, ta))
 }
 
 func (s *Store) deleteAssignable(ctx context.Context, table, column, id string) error {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
 	var used int
 	if err := s.pool.QueryRow(ctx, fmt.Sprintf(`SELECT (SELECT count(*) FROM devices WHERE %[1]s = $1) + (SELECT count(*) FROM device_groups WHERE %[1]s = $1)`, column), id).Scan(&used); err != nil {
 		return mapErr(err)
@@ -127,7 +147,7 @@ func (s *Store) deleteAssignable(ctx context.Context, table, column, id string) 
 	if used > 0 {
 		return fmt.Errorf("%w: still assigned to %d devices or groups", ErrConflict, used)
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM `+table+` WHERE id = $1`, id)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM `+table+` WHERE id = $1 AND `+tenantCond("tenant_id", 2), id, ta)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -144,7 +164,11 @@ func (s *Store) DeleteTemplate(ctx context.Context, id string) error {
 
 // ListPackages returns all policy packages.
 func (s *Store) ListPackages(ctx context.Context) ([]PolicyPackage, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+packageCols+` FROM policy_packages ORDER BY name`)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+packageCols+` FROM policy_packages WHERE `+tenantCond("tenant_id", 1)+` ORDER BY name`, ta)
 	if err != nil {
 		return nil, err
 	}
@@ -162,19 +186,32 @@ func (s *Store) ListPackages(ctx context.Context) ([]PolicyPackage, error) {
 
 // GetPackage returns one policy package.
 func (s *Store) GetPackage(ctx context.Context, id string) (PolicyPackage, error) {
-	return scanPackage(s.pool.QueryRow(ctx, `SELECT `+packageCols+` FROM policy_packages WHERE id = $1`, id))
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return PolicyPackage{}, err
+	}
+	return scanPackage(s.pool.QueryRow(ctx, `SELECT `+packageCols+` FROM policy_packages WHERE id = $1 AND `+tenantCond("tenant_id", 2), id, ta))
 }
 
 // CreatePackage stores a policy package.
 func (s *Store) CreatePackage(ctx context.Context, in PackageInput, by string) (PolicyPackage, error) {
-	return scanPackage(s.pool.QueryRow(ctx, `INSERT INTO policy_packages (name, description, document, updated_by)
-		VALUES ($1, $2, $3::jsonb, $4) RETURNING `+packageCols, in.Name, in.Description, string(in.Document), by))
+	tid, err := writeTenant(ctx)
+	if err != nil {
+		return PolicyPackage{}, err
+	}
+	return scanPackage(s.pool.QueryRow(ctx, `INSERT INTO policy_packages (name, description, document, updated_by, tenant_id)
+		VALUES ($1, $2, $3::jsonb, $4, $5) RETURNING `+packageCols, in.Name, in.Description, string(in.Document), by, tid))
 }
 
 // UpdatePackage replaces a policy package and bumps its revision.
 func (s *Store) UpdatePackage(ctx context.Context, id string, in PackageInput, by string) (PolicyPackage, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return PolicyPackage{}, err
+	}
 	return scanPackage(s.pool.QueryRow(ctx, `UPDATE policy_packages SET name = $2, description = $3, document = $4::jsonb,
-		revision = revision + 1, updated_by = $5, updated_at = now() WHERE id = $1 RETURNING `+packageCols, id, in.Name, in.Description, string(in.Document), by))
+		revision = revision + 1, updated_by = $5, updated_at = now() WHERE id = $1 AND `+tenantCond("tenant_id", 6)+` RETURNING `+packageCols,
+		id, in.Name, in.Description, string(in.Document), by, ta))
 }
 
 // DeletePackage removes an unassigned policy package.
@@ -193,8 +230,13 @@ type ConfigAssignment struct {
 // GroupConfig returns a group's assignment.
 func (s *Store) GroupConfig(ctx context.Context, groupID string) (ConfigAssignment, error) {
 	var a ConfigAssignment
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return a, err
+	}
 	var vars []byte
-	err := s.pool.QueryRow(ctx, `SELECT template_id::text, package_id::text, variables FROM device_groups WHERE id = $1`, groupID).Scan(&a.TemplateID, &a.PackageID, &vars)
+	err = s.pool.QueryRow(ctx, `SELECT template_id::text, package_id::text, variables FROM device_groups WHERE id = $1 AND `+tenantCond("tenant_id", 2), groupID, ta).
+		Scan(&a.TemplateID, &a.PackageID, &vars)
 	if err != nil {
 		return a, mapErr(err)
 	}
@@ -204,8 +246,12 @@ func (s *Store) GroupConfig(ctx context.Context, groupID string) (ConfigAssignme
 
 // SetGroupConfig replaces a group's assignment.
 func (s *Store) SetGroupConfig(ctx context.Context, groupID string, a ConfigAssignment) (ConfigAssignment, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE device_groups SET template_id = $2, package_id = $3, variables = $4::jsonb WHERE id = $1`,
-		groupID, a.TemplateID, a.PackageID, jsonOrEmpty(a.Variables))
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return a, err
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE device_groups SET template_id = $2, package_id = $3, variables = $4::jsonb WHERE id = $1 AND `+tenantCond("tenant_id", 5),
+		groupID, a.TemplateID, a.PackageID, jsonOrEmpty(a.Variables), ta)
 	if err != nil {
 		return a, mapErr(err)
 	}
@@ -218,8 +264,13 @@ func (s *Store) SetGroupConfig(ctx context.Context, groupID string, a ConfigAssi
 // DeviceConfig returns a device's own assignment (not the inherited one).
 func (s *Store) DeviceConfig(ctx context.Context, deviceID string) (ConfigAssignment, error) {
 	var a ConfigAssignment
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return a, err
+	}
 	var vars, ov []byte
-	err := s.pool.QueryRow(ctx, `SELECT template_id::text, package_id::text, variables, overrides FROM devices WHERE id = $1`, deviceID).Scan(&a.TemplateID, &a.PackageID, &vars, &ov)
+	err = s.pool.QueryRow(ctx, `SELECT template_id::text, package_id::text, variables, overrides FROM devices WHERE id = $1 AND `+tenantCond("tenant_id", 2), deviceID, ta).
+		Scan(&a.TemplateID, &a.PackageID, &vars, &ov)
 	if err != nil {
 		return a, mapErr(err)
 	}
@@ -234,8 +285,12 @@ func (s *Store) SetDeviceConfig(ctx context.Context, deviceID string, a ConfigAs
 	if len(a.Overrides) == 0 || ov == "null" {
 		ov = "{}"
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE devices SET template_id = $2, package_id = $3, variables = $4::jsonb, overrides = $5::jsonb, updated_at = now() WHERE id = $1`,
-		deviceID, a.TemplateID, a.PackageID, jsonOrEmpty(a.Variables), ov)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return a, err
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE devices SET template_id = $2, package_id = $3, variables = $4::jsonb, overrides = $5::jsonb, updated_at = now()
+		WHERE id = $1 AND `+tenantCond("tenant_id", 6), deviceID, a.TemplateID, a.PackageID, jsonOrEmpty(a.Variables), ov, ta)
 	if err != nil {
 		return a, mapErr(err)
 	}
@@ -273,7 +328,7 @@ func (s *Store) CompileLayers(ctx context.Context, deviceID string) (Layers, err
 		if err != nil {
 			return Layers{}, err
 		}
-		if err := s.pool.QueryRow(ctx, `SELECT name FROM device_groups WHERE id = $1`, *d.GroupID).Scan(&l.GroupName); err != nil {
+		if err := s.pool.QueryRow(ctx, `SELECT name FROM device_groups WHERE id = $1 AND tenant_id = $2`, *d.GroupID, d.TenantID).Scan(&l.GroupName); err != nil {
 			return Layers{}, mapErr(err)
 		}
 		l.GroupVars = gc.Variables
@@ -333,9 +388,14 @@ func (s *Store) CreateConfigVersion(ctx context.Context, deviceID string, v NewC
 	if v.NotBefore.IsZero() {
 		v.NotBefore = time.Now()
 	}
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return ConfigVersion{}, err
+	}
 	var n int
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `UPDATE devices SET desired_version = desired_version + 1, apply_status = 'pending', apply_error = '' WHERE id = $1 RETURNING desired_version`, deviceID).Scan(&n); err != nil {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `UPDATE devices SET desired_version = desired_version + 1, apply_status = 'pending', apply_error = ''
+			WHERE id = $1 AND `+tenantCond("tenant_id", 2)+` RETURNING desired_version`, deviceID, ta).Scan(&n); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO device_configs (device_id, version, document, content_hash, author, message, template_id, template_rev, package_id, package_rev, redeploy_of, not_before)
@@ -369,16 +429,26 @@ func scanConfigVersion(r pgx.Row, withDoc bool) (ConfigVersion, error) {
 
 // GetConfigVersion returns one version, with its document when withDoc.
 func (s *Store) GetConfigVersion(ctx context.Context, deviceID string, n int, withDoc bool) (ConfigVersion, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return ConfigVersion{}, err
+	}
 	cols := configVersionCols
 	if withDoc {
 		cols += ", document"
 	}
-	return scanConfigVersion(s.pool.QueryRow(ctx, `SELECT `+cols+` FROM device_configs WHERE device_id = $1 AND version = $2`, deviceID, n), withDoc)
+	return scanConfigVersion(s.pool.QueryRow(ctx, `SELECT `+cols+` FROM device_configs WHERE device_id = $1 AND version = $2 AND `+deviceInScope("device_id", 3),
+		deviceID, n, ta), withDoc)
 }
 
 // ListConfigVersions returns a device's versions, newest first (without documents).
 func (s *Store) ListConfigVersions(ctx context.Context, deviceID string) ([]ConfigVersion, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+configVersionCols+` FROM device_configs WHERE device_id = $1 ORDER BY version DESC LIMIT 200`, deviceID)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+configVersionCols+` FROM device_configs WHERE device_id = $1 AND `+deviceInScope("device_id", 2)+`
+		ORDER BY version DESC LIMIT 200`, deviceID, ta)
 	if err != nil {
 		return nil, err
 	}
@@ -396,12 +466,16 @@ func (s *Store) ListConfigVersions(ctx context.Context, deviceID string) ([]Conf
 
 // DesiredConfig returns the newest version whose not_before has passed (ErrNotFound if none).
 func (s *Store) DesiredConfig(ctx context.Context, deviceID string, withDoc bool) (ConfigVersion, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return ConfigVersion{}, err
+	}
 	cols := configVersionCols
 	if withDoc {
 		cols += ", document"
 	}
-	return scanConfigVersion(s.pool.QueryRow(ctx, `SELECT `+cols+` FROM device_configs WHERE device_id = $1 AND not_before <= now()
-		ORDER BY version DESC LIMIT 1`, deviceID), withDoc)
+	return scanConfigVersion(s.pool.QueryRow(ctx, `SELECT `+cols+` FROM device_configs WHERE device_id = $1 AND not_before <= now() AND `+deviceInScope("device_id", 2)+`
+		ORDER BY version DESC LIMIT 1`, deviceID, ta), withDoc)
 }
 
 // ApplyReport is the agent's outcome for a version.
@@ -417,8 +491,13 @@ var ErrStaleReport = errors.New("store: report for an unknown version")
 
 // RecordApply stores an agent's apply report.
 func (s *Store) RecordApply(ctx context.Context, deviceID string, r ApplyReport) error {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
 	var hash string
-	if err := s.pool.QueryRow(ctx, `SELECT content_hash FROM device_configs WHERE device_id = $1 AND version = $2`, deviceID, r.Version).Scan(&hash); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT content_hash FROM device_configs WHERE device_id = $1 AND version = $2 AND `+deviceInScope("device_id", 3),
+		deviceID, r.Version, ta).Scan(&hash); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrStaleReport
 		}
@@ -428,7 +507,6 @@ func (s *Store) RecordApply(ctx context.Context, deviceID string, r ApplyReport)
 	if len(errText) > 4096 {
 		errText = errText[:4096]
 	}
-	var err error
 	if r.Applied {
 		_, err = s.pool.Exec(ctx, `UPDATE devices SET applied_version = $2, applied_hash = $3, running_hash = $4, apply_error = '', apply_reported_at = now(),
 			apply_status = CASE WHEN desired_version = $2 THEN 'applied' ELSE apply_status END WHERE id = $1`, deviceID, r.Version, hash, r.RunningHash)

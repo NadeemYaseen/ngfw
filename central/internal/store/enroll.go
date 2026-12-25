@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/gencore/ngfw/central/internal/ca"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/enroll"
 )
 
@@ -36,18 +37,23 @@ type EnrollToken struct {
 	CreatedBy   string     `json:"created_by"`
 	CreatedAt   time.Time  `json:"created_at"`
 	RevokedAt   *time.Time `json:"revoked_at"`
+	TenantID    string     `json:"tenant_id"`
 }
 
-const enrollTokenCols = `id::text, name, group_id::text, max_uses, uses, auto_approve, expires_at, created_by, created_at, revoked_at`
+const enrollTokenCols = `id::text, name, group_id::text, max_uses, uses, auto_approve, expires_at, created_by, created_at, revoked_at, tenant_id::text`
 
 func scanEnrollToken(r pgx.Row) (EnrollToken, error) {
 	var t EnrollToken
-	err := r.Scan(&t.ID, &t.Name, &t.GroupID, &t.MaxUses, &t.Uses, &t.AutoApprove, &t.ExpiresAt, &t.CreatedBy, &t.CreatedAt, &t.RevokedAt)
+	err := r.Scan(&t.ID, &t.Name, &t.GroupID, &t.MaxUses, &t.Uses, &t.AutoApprove, &t.ExpiresAt, &t.CreatedBy, &t.CreatedAt, &t.RevokedAt, &t.TenantID)
 	return t, mapErr(err)
 }
 
 // CreateEnrollToken issues an enrolment token; ttl is capped at 30 days.
 func (s *Store) CreateEnrollToken(ctx context.Context, name string, groupID *string, maxUses int, ttl time.Duration, autoApprove bool, createdBy string) (EnrollToken, string, error) {
+	tid, err := writeTenant(ctx)
+	if err != nil {
+		return EnrollToken{}, "", err
+	}
 	if ttl <= 0 || ttl > 30*24*time.Hour {
 		return EnrollToken{}, "", fmt.Errorf("%w: ttl must be between 1 second and 30 days", ErrInvalid)
 	}
@@ -59,15 +65,19 @@ func (s *Store) CreateEnrollToken(ctx context.Context, name string, groupID *str
 		return EnrollToken{}, "", err
 	}
 	secret := enroll.TokenPrefix + hex.EncodeToString(raw)
-	t, err := scanEnrollToken(s.pool.QueryRow(ctx, `INSERT INTO enrollment_tokens (name, token_hash, group_id, max_uses, auto_approve, expires_at, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+enrollTokenCols, name, hashToken(secret), groupID, maxUses, autoApprove, time.Now().Add(ttl), createdBy))
+	t, err := scanEnrollToken(s.pool.QueryRow(ctx, `INSERT INTO enrollment_tokens (name, token_hash, group_id, max_uses, auto_approve, expires_at, created_by, tenant_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+enrollTokenCols, name, hashToken(secret), groupID, maxUses, autoApprove, time.Now().Add(ttl), createdBy, tid))
 	return t, secret, err
 }
 
 // ListEnrollTokens returns tokens that are neither revoked nor expired for more than a day.
 func (s *Store) ListEnrollTokens(ctx context.Context) ([]EnrollToken, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, `SELECT `+enrollTokenCols+` FROM enrollment_tokens
-		WHERE revoked_at IS NULL AND expires_at > now() - interval '1 day' ORDER BY created_at DESC`)
+		WHERE revoked_at IS NULL AND expires_at > now() - interval '1 day' AND `+tenantCond("tenant_id", 1)+` ORDER BY created_at DESC`, ta)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +95,11 @@ func (s *Store) ListEnrollTokens(ctx context.Context) ([]EnrollToken, error) {
 
 // RevokeEnrollToken revokes a token; devices still waiting on it can no longer collect a certificate.
 func (s *Store) RevokeEnrollToken(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE enrollment_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, id)
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE enrollment_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL AND `+tenantCond("tenant_id", 2), id, ta)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -119,7 +133,8 @@ func samePublicKey(certPEM, csrPEM string) bool {
 }
 
 // Enroll processes an enrolment request (ADR-0015 §3). Re-sending the same request polls: it
-// returns the certificate once the device is approved.
+// returns the certificate once the device is approved. No scope: the enrolment token names the
+// tenant, and a new device joins it; a device registered in another tenant is refused.
 func (s *Store) Enroll(ctx context.Context, req enroll.Request, sign Signer) (EnrollResult, error) {
 	if !enroll.ValidDeviceID(req.DeviceID) {
 		return EnrollResult{}, fmt.Errorf("%w: device_id must be a lower-case UUID", ErrInvalid)
@@ -128,27 +143,31 @@ func (s *Store) Enroll(ctx context.Context, req enroll.Request, sign Signer) (En
 		return EnrollResult{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	var res EnrollResult
+	var tenant string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var tokID string
 		var groupID *string
 		var maxUses, uses int
 		var auto, expired, revoked bool
-		err := tx.QueryRow(ctx, `SELECT id::text, group_id::text, max_uses, uses, auto_approve, expires_at <= now(), revoked_at IS NOT NULL
+		err := tx.QueryRow(ctx, `SELECT id::text, group_id::text, max_uses, uses, auto_approve, expires_at <= now(), revoked_at IS NOT NULL, tenant_id::text
 			FROM enrollment_tokens WHERE token_hash = $1 FOR UPDATE`, hashToken(req.Token)).
-			Scan(&tokID, &groupID, &maxUses, &uses, &auto, &expired, &revoked)
+			Scan(&tokID, &groupID, &maxUses, &uses, &auto, &expired, &revoked, &tenant)
 		if errors.Is(err, pgx.ErrNoRows) || revoked {
 			return fmt.Errorf("%w: unknown or revoked enrolment token", ErrDenied)
 		}
 		if err != nil {
 			return err
 		}
-		var serial, status string
+		var serial, status, devTenant string
 		var certSerial, certPEM, pendingCSR, via *string
-		err = tx.QueryRow(ctx, `SELECT serial, status, cert_serial, cert_pem, pending_csr, enrolled_via::text FROM devices WHERE id = $1 FOR UPDATE`, req.DeviceID).
-			Scan(&serial, &status, &certSerial, &certPEM, &pendingCSR, &via)
+		err = tx.QueryRow(ctx, `SELECT serial, status, cert_serial, cert_pem, pending_csr, enrolled_via::text, tenant_id::text FROM devices WHERE id = $1 FOR UPDATE`, req.DeviceID).
+			Scan(&serial, &status, &certSerial, &certPEM, &pendingCSR, &via, &devTenant)
 		exists := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+		if exists && devTenant != tenant {
+			return fmt.Errorf("%w: the device is registered in another tenant", ErrDenied)
 		}
 		sameToken := via != nil && *via == tokID
 		switch {
@@ -188,13 +207,13 @@ func (s *Store) Enroll(ctx context.Context, req enroll.Request, sign Signer) (En
 				name = "device-" + req.DeviceID[:8]
 			}
 			var taken bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE name = $1)`, name).Scan(&taken); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE tenant_id = $2 AND name = $1)`, name, tenant).Scan(&taken); err != nil {
 				return err
 			}
 			if taken {
 				name = name + "-" + req.DeviceID[:8]
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO devices (id, name, serial, group_id) VALUES ($1, $2, $3, $4)`, req.DeviceID, name, req.Serial, groupID); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO devices (id, name, serial, group_id, tenant_id) VALUES ($1, $2, $3, $4, $5)`, req.DeviceID, name, req.Serial, groupID, tenant); err != nil {
 				return mapErr(err)
 			}
 		} else if groupID != nil {
@@ -217,7 +236,7 @@ func (s *Store) Enroll(ctx context.Context, req enroll.Request, sign Signer) (En
 	if err != nil {
 		return EnrollResult{}, mapErr(err)
 	}
-	d, err := s.GetDevice(ctx, req.DeviceID)
+	d, err := s.GetDevice(tenancy.Tenant(ctx, tenant), req.DeviceID)
 	res.Device = d
 	return res, err
 }
@@ -240,9 +259,13 @@ func issue(ctx context.Context, tx pgx.Tx, deviceID, csr, reason string, sign Si
 
 // ApproveDevice issues the certificate for a device awaiting approval.
 func (s *Store) ApproveDevice(ctx context.Context, id string, sign Signer) (Device, error) {
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return Device{}, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var csr *string
-		if err := tx.QueryRow(ctx, `SELECT pending_csr FROM devices WHERE id = $1 FOR UPDATE`, id).Scan(&csr); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT pending_csr FROM devices WHERE id = $1 AND `+tenantCond("tenant_id", 2)+` FOR UPDATE`, id, ta).Scan(&csr); err != nil {
 			return err
 		}
 		if csr == nil {
@@ -259,12 +282,17 @@ func (s *Store) ApproveDevice(ctx context.Context, id string, sign Signer) (Devi
 
 // ResetEnrollment invalidates the device's certificate so it must enrol again with a new token.
 func (s *Store) ResetEnrollment(ctx context.Context, id string) (Device, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return Device{}, err
+	}
 	return scanDevice(s.pool.QueryRow(ctx, `UPDATE devices SET cert_pem = NULL, cert_serial = NULL, prev_cert_serial = NULL, cert_not_after = NULL,
-		pending_csr = NULL, enrolled_via = NULL, enrolled_at = NULL, status = 'pending', updated_at = now() WHERE id = $1 RETURNING `+deviceCols, id))
+		pending_csr = NULL, enrolled_via = NULL, enrolled_at = NULL, status = 'pending', updated_at = now() WHERE id = $1 AND `+tenantCond("tenant_id", 2)+` RETURNING `+deviceCols, id, ta))
 }
 
 // DeviceByCertificate authorises a device-channel call: the device must be active and the
 // presented serial its current certificate, or the previous one until the current is first used.
+// No scope: the certificate identifies the device, whose tenant then scopes the call.
 func (s *Store) DeviceByCertificate(ctx context.Context, id, serial string) (Device, error) {
 	var status string
 	var cur, prev *string
@@ -288,15 +316,19 @@ func (s *Store) DeviceByCertificate(ctx context.Context, id, serial string) (Dev
 	default:
 		return Device{}, fmt.Errorf("%w: certificate is not current for this device", ErrDenied)
 	}
-	return s.GetDevice(ctx, id)
+	return s.GetDevice(tenancy.AllTenants(ctx), id)
 }
 
 // RenewCertificate issues a new certificate; presented is the serial the device authenticated with.
 func (s *Store) RenewCertificate(ctx context.Context, id, presented, csr string, sign Signer) (string, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return "", err
+	}
 	var out string
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var status string
-		if err := tx.QueryRow(ctx, `SELECT status FROM devices WHERE id = $1 FOR UPDATE`, id).Scan(&status); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT status FROM devices WHERE id = $1 AND `+tenantCond("tenant_id", 2)+` FOR UPDATE`, id, ta).Scan(&status); err != nil {
 			return err
 		}
 		if status != "active" {
@@ -321,6 +353,10 @@ func (s *Store) RenewCertificate(ctx context.Context, id, presented, csr string,
 
 // RecordHeartbeat stores reported device state.
 func (s *Store) RecordHeartbeat(ctx context.Context, id string, hb enroll.Heartbeat) error {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return err
+	}
 	health, _ := json.Marshal(Health{Healthy: hb.Healthy, Checks: hb.Checks})
 	var installed *string // nil keeps the stored value (agents without an updater send none)
 	if hb.Installed != nil {
@@ -340,8 +376,9 @@ func (s *Store) RecordHeartbeat(ctx context.Context, id string, hb enroll.Heartb
 		v := string(b)
 		ha = &v
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE devices SET last_seen = now(), agent_version = $2, running_version = $3, hostname = $4, health = $5::jsonb,
-		running_hash = CASE WHEN $6 <> '' THEN $6 ELSE running_hash END, installed = COALESCE($7::jsonb, installed), local_override = $8::jsonb, ha = $9::jsonb WHERE id = $1`,
-		id, hb.AgentVersion, hb.RunningVersion, hb.Hostname, string(health), hb.RunningHash, installed, override, ha)
+	_, err = s.pool.Exec(ctx, `UPDATE devices SET last_seen = now(), agent_version = $2, running_version = $3, hostname = $4, health = $5::jsonb,
+		running_hash = CASE WHEN $6 <> '' THEN $6 ELSE running_hash END, installed = COALESCE($7::jsonb, installed), local_override = $8::jsonb, ha = $9::jsonb
+		WHERE id = $1 AND `+tenantCond("tenant_id", 10),
+		id, hb.AgentVersion, hb.RunningVersion, hb.Hostname, string(health), hb.RunningHash, installed, override, ha, ta)
 	return mapErr(err)
 }

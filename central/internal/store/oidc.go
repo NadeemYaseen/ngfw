@@ -238,7 +238,9 @@ type FederatedIdentity struct {
 // ErrIdentityConflict means the user name is taken by a local user or another provider's user.
 var ErrIdentityConflict = errors.New("store: user name belongs to another identity")
 
-// UpsertFederatedUser provisions or refreshes a federated user (ADR-0017 §4–5).
+// UpsertFederatedUser provisions or refreshes a federated user (ADR-0017 §4–5). Identity
+// providers are the provider's (ADR-0136), so new federated users are provider users; mapped
+// group bindings may still give them groups of any tenant. No scope: sign-in determines it.
 func (s *Store) UpsertFederatedUser(ctx context.Context, id FederatedIdentity) (User, error) {
 	if !ValidUsername(id.Username) {
 		return User{}, fmt.Errorf("%w: the IdP user name %q is not a valid Central user name", ErrInvalid, id.Username)
@@ -285,7 +287,7 @@ func (s *Store) UpsertFederatedUser(ctx context.Context, id FederatedIdentity) (
 		}
 		return User{}, mapErr(err)
 	}
-	return s.GetUser(ctx, userID)
+	return s.getUser(ctx, `id = $1`, userID)
 }
 
 func trunc(s string, n int) string {

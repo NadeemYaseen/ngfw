@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"testing"
 	"time"
 
@@ -35,7 +36,7 @@ func serialOf(t *testing.T, certPEM string) string {
 
 func TestEnrollmentLifecycle(t *testing.T) {
 	s := newTestStore(t)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	authority, err := ca.Init(t.TempDir(), "Gencore")
 	if err != nil {
 		t.Fatal(err)
