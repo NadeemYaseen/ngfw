@@ -20,6 +20,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/tufrepo"
 )
 
@@ -32,7 +33,7 @@ type Fixture struct {
 
 func newFixture(t *testing.T) *Fixture {
 	t.Helper()
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 	f := &Fixture{Now: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)}
 	f.Svc = &Service{St: store.New(pgtest.Migrated(t)), Box: box, Dir: t.TempDir(), Now: func() time.Time { return f.Now }}
@@ -105,7 +106,7 @@ func tufClient(t *testing.T, url string, root []byte, now time.Time) *updater.Up
 
 func TestReleaseServiceServesVerifiableRepository(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	art := []byte("gencoreos bundle bytes")
 	sum := sha256.Sum256(art)
 	path := "os/edge/gencoreos-2026.12.0.raucb"
@@ -187,7 +188,7 @@ func TestReleaseServiceServesVerifiableRepository(t *testing.T) {
 
 func TestReleaseServiceRejects(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	f.publish(t)
 	root, _ := f.Repo.Root().ToBytes(false)
 	if err := f.Svc.InstallRoot(ctx, root, "test"); !errors.Is(err, tufrepo.ErrRejected) {

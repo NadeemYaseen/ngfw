@@ -16,6 +16,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/chmigrate"
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/central/migrations"
 )
 
@@ -39,7 +40,7 @@ func TestCorrelatorIntegration(t *testing.T) {
 	if ch == "" {
 		t.Skip("GENCORE_CH_URL not set")
 	}
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	st := store.New(pgtest.Migrated(t))
 	chExec(t, ch, "DROP DATABASE IF EXISTS gencore SYNC")
 	if _, err := chmigrate.Migrate(ctx, chmigrate.Config{URL: ch}, migrations.ClickHouse, "clickhouse", nil); err != nil {

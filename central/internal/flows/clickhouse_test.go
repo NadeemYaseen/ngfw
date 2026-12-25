@@ -13,6 +13,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/chmigrate"
 	"github.com/gencore/ngfw/central/internal/ingest"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/central/migrations"
 )
 
@@ -37,7 +38,7 @@ func TestStoreInClickHouse(t *testing.T) {
 	if base == "" {
 		t.Skip("GENCORE_CH_URL not set")
 	}
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	chQuery(t, base, "DROP DATABASE IF EXISTS gencore SYNC")
 	if _, err := chmigrate.Migrate(ctx, chmigrate.Config{URL: base}, migrations.ClickHouse, "clickhouse", nil); err != nil {
 		t.Fatal(err)

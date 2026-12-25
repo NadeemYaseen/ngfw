@@ -283,3 +283,39 @@ func (s *Store) GroupTenants(ctx context.Context, groupIDs []string) ([]string, 
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
+
+// BypassesRLS reports whether Central's database role skips row-level security (a superuser or
+// a BYPASSRLS role): the store's own tenant filter is then the only check (ADR-0136 §3).
+func (s *Store) BypassesRLS(ctx context.Context) (bool, error) {
+	var b bool
+	err := s.pool.QueryRow(ctx, `SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user`).Scan(&b)
+	return b, err
+}
+
+// TenantIDs lists every tenant id (background jobs work tenant by tenant).
+func (s *Store) TenantIDs(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id::text FROM tenants ORDER BY created_at, id`)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// ForEachTenant runs fn once per tenant with ctx scoped to that tenant (background jobs, ADR-0136
+// §10). It goes on after a failing tenant and returns the first error.
+func (s *Store) ForEachTenant(ctx context.Context, fn func(ctx context.Context, tenantID string) error) error {
+	ids, err := s.TenantIDs(ctx)
+	if err != nil {
+		return err
+	}
+	var first error
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := fn(tenancy.Tenant(ctx, id), id); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}

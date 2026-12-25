@@ -1,6 +1,7 @@
 package alerting
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/gencore/ngfw/central/internal/ca"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/enroll"
 )
 
@@ -19,11 +21,11 @@ func signer(t *testing.T) store.Signer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return func(csr, id string) (ca.Issued, error) { return authority.SignDevice(csr, id, 0) }
+	return func(_ context.Context, csr, id string) (ca.Issued, error) { return authority.SignDevice(csr, id, 0) }
 }
 
 func enrollReq(t *testing.T, st *store.Store, dev string) enroll.Request {
-	_, tok, err := st.CreateEnrollToken(t.Context(), "t", nil, 1, time.Hour, true, "test")
+	_, tok, err := st.CreateEnrollToken(tenancy.Default(t.Context()), "t", nil, 1, time.Hour, true, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

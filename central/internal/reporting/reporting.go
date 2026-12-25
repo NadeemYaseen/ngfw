@@ -38,6 +38,7 @@ type Store interface {
 	DesiredConfig(ctx context.Context, deviceID string, withDoc bool) (store.ConfigVersion, error)
 	GetChannel(ctx context.Context, id string) (store.AlertChannel, error)
 	TryLeader(ctx context.Context, key int64) (release func(), ok bool, err error)
+	ForEachTenant(ctx context.Context, fn func(ctx context.Context, tenantID string) error) error
 }
 
 // Service generates and delivers fleet reports.
@@ -305,7 +306,8 @@ func (s *Service) Run(ctx context.Context, interval time.Duration) {
 			s.log().Warn("reporting leader election", "err", err)
 		}
 		for leader {
-			if err := s.Tick(ctx); err != nil {
+			// Each tenant's templates report on that tenant's devices only (ADR-0136 §7, §10).
+			if err := s.St.ForEachTenant(ctx, func(ctx context.Context, _ string) error { return s.Tick(ctx) }); err != nil {
 				s.log().Warn("report scheduling", "err", err)
 			}
 			select {

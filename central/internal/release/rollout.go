@@ -323,7 +323,8 @@ func (s *Service) RunRollouts(ctx context.Context, every time.Duration) {
 	defer t.Stop()
 	for {
 		if release, leader, err := s.St.TryLeader(ctx, rolloutLeaderKey); err == nil && leader {
-			if err := s.Evaluate(ctx); err != nil && ctx.Err() == nil {
+			// Each tenant's rollouts cover that tenant's devices only (ADR-0136 §10).
+			if err := s.St.ForEachTenant(ctx, func(ctx context.Context, _ string) error { return s.Evaluate(ctx) }); err != nil && ctx.Err() == nil {
 				s.log().Warn("rollout evaluation failed", "err", err)
 			}
 			release()

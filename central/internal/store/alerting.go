@@ -289,7 +289,7 @@ func (s *Store) FiringFor(ctx context.Context, ruleID string) (map[string]Firing
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT subject, subject_name, value, firing_since FROM alert_state WHERE rule_id = $1 AND `+ruleInScope(2), ruleID, ta)
+	rows, err := s.pool.Query(ctx, `SELECT subject, subject_name, value, firing_since FROM alert_state WHERE rule_id = $1 AND `+ruleInScope("rule_id", 2), ruleID, ta)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +311,7 @@ func (s *Store) SetFiring(ctx context.Context, ruleID, subject, name string, val
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO alert_state (rule_id, subject, subject_name, value) SELECT $1, $2, $3, $4 WHERE `+ruleInScope(5)+`
+	tag, err := s.pool.Exec(ctx, `INSERT INTO alert_state (rule_id, subject, subject_name, value) SELECT $1, $2, $3, $4 WHERE `+ruleInScope("$1::uuid", 5)+`
 		ON CONFLICT (rule_id, subject) DO UPDATE SET value = excluded.value, subject_name = excluded.subject_name`, ruleID, subject, name, value, ta)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -319,9 +319,9 @@ func (s *Store) SetFiring(ctx context.Context, ruleID, subject, name string, val
 	return mapErr(err)
 }
 
-// ruleInScope is a condition that column rule_id names a rule of the tenant bound at $n.
-func ruleInScope(n int) string {
-	return fmt.Sprintf("EXISTS (SELECT 1 FROM alert_rules sr WHERE sr.id = rule_id AND %s)", tenantCond("sr.tenant_id", n))
+// ruleInScope is a condition that col names a rule of the tenant bound at $n.
+func ruleInScope(col string, n int) string {
+	return fmt.Sprintf("EXISTS (SELECT 1 FROM alert_rules sr WHERE sr.id = %s AND %s)", col, tenantCond("sr.tenant_id", n))
 }
 
 // Resolve removes a firing subject.
@@ -330,7 +330,7 @@ func (s *Store) Resolve(ctx context.Context, ruleID, subject string) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `DELETE FROM alert_state WHERE rule_id = $1 AND subject = $2 AND `+ruleInScope(3), ruleID, subject, ta)
+	_, err = s.pool.Exec(ctx, `DELETE FROM alert_state WHERE rule_id = $1 AND subject = $2 AND `+ruleInScope("rule_id", 3), ruleID, subject, ta)
 	return err
 }
 

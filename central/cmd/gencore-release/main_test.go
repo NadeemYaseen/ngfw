@@ -15,6 +15,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/release"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 func cli(t *testing.T, args ...string) string {
@@ -36,7 +37,7 @@ func TestPublishToCentral(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, token, err := st.CreateToken(ctx, "release", "admin", "test", time.Hour)
+	_, token, err := st.CreateToken(tenancy.AllTenants(ctx), "release", "admin", "test", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

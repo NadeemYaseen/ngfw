@@ -12,6 +12,7 @@ import (
 	"github.com/gosnmp/gosnmp"
 
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 // IF-MIB columns.
@@ -179,7 +180,8 @@ func NewSNMPPoller(st SNMPStore, open Opener, log *slog.Logger) *SNMPPoller {
 
 // due polls source only (when set) or every source whose last poll is older than Interval.
 func (p *SNMPPoller) due(ctx context.Context, only string) {
-	list, err := p.Store.FlowSources(ctx)
+	// The poller serves every tenant; each source's results are written in its tenant's scope.
+	list, err := p.Store.FlowSources(tenancy.AllTenants(ctx))
 	if err != nil {
 		p.Log.Warn("snmp: flow sources not loaded", "err", err)
 		return
@@ -209,7 +211,7 @@ func (p *SNMPPoller) due(ctx context.Context, only string) {
 		} else {
 			changed = true
 		}
-		if err := p.Store.RecordSNMPPoll(ctx, f.ID, ifs, msg); err != nil {
+		if err := p.Store.RecordSNMPPoll(tenancy.Tenant(ctx, f.TenantID), f.ID, ifs, msg); err != nil {
 			p.Log.Warn("snmp poll not recorded", "source", f.Name, "err", err)
 		}
 	}
