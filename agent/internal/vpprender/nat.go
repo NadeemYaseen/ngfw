@@ -644,6 +644,40 @@ func (c *fwCompiler) checkNATAddresses(nat *NAT) {
 			}
 		}
 	}
+	// One mapping per public address, protocol and port: nat44-ed refuses a second one at apply
+	// time, so a port two forwards publish (or a forward of a port the appliance's own VPN or
+	// routing service holds) is refused here, on the later rule.
+	type pubPort struct {
+		addr  netip.Addr
+		proto uint8
+		port  uint16
+	}
+	owner := map[pubPort]string{}
+	var forwards []string
+	for _, tag := range sortedKeys(nat.Statics) {
+		m := nat.Statics[tag]
+		if m.AddrOnly {
+			continue
+		}
+		if _, ok := ruleOf(tag); ok {
+			forwards = append(forwards, tag)
+		} else {
+			owner[pubPort{m.External, m.Proto, m.ExternalPort}] = "the appliance's own service"
+		}
+	}
+	slices.SortStableFunc(forwards, func(a, b string) int { ka, _ := ruleOf(a); kb, _ := ruleOf(b); return ka - kb })
+	for _, tag := range forwards {
+		m := nat.Statics[tag]
+		k, _ := ruleOf(tag)
+		key := pubPort{m.External, m.Proto, m.ExternalPort}
+		name := fmt.Sprintf("NAT rule %q", c.pol.NATRules[k].Name)
+		if o, ok := owner[key]; ok && o != name {
+			c.probs = append(c.probs, problem(fmt.Sprintf("/policy/nat_rules/%d/match/service", k), "dataplane.unsupported",
+				"NAT rule %q: protocol %d port %d of %s is already forwarded by %s", c.pol.NATRules[k].Name, m.Proto, m.ExternalPort, m.External, o))
+			continue
+		}
+		owner[key] = name
+	}
 	var addrs []netip.Addr
 	for a := range nat.Pool {
 		addrs = append(addrs, a)
