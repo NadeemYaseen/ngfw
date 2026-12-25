@@ -555,12 +555,22 @@ if [ "$CLICKHOUSE" != none ]; then
   for _ in $(seq 60); do curl -sf "$ch_url/ping" >/dev/null && break; sleep 1; done
   curl -sf "$ch_url/ping" >/dev/null || die "ClickHouse at $ch_url does not answer"
   for f in "$here"/clickhouse/schema/*.sql; do
-    # One statement per request: the HTTP interface runs a single query.
+    # One statement per request: the HTTP interface runs a single query. Statements are split
+    # as Central's migrator does (pkg/chschema): comment lines dropped, a statement ends at a
+    # line ending with ';' (a ';' inside a trailing comment does not end it).
     python3 - "$f" "$ch_url" <<'EOF'
-import re, sys, urllib.request
-sql = open(sys.argv[1]).read()
-sql = "\n".join(l for l in sql.splitlines() if not l.strip().startswith("--"))
-for stmt in [s.strip() for s in sql.split(";") if s.strip()]:
+import sys, urllib.request
+stmts, cur = [], []
+for l in open(sys.argv[1]).read().split("\n"):
+    t = l.strip()
+    if t.startswith("--"):
+        continue
+    cur.append(l)
+    if t.endswith(";"):
+        stmts.append("\n".join(cur).strip()[:-1])
+        cur = []
+stmts.append("\n".join(cur))
+for stmt in [s.strip() for s in stmts if s.strip()]:
     req = urllib.request.Request(sys.argv[2] + "/", data=stmt.encode(), method="POST")
     try:
         urllib.request.urlopen(req, timeout=60).read()
