@@ -615,3 +615,29 @@ func TestCustomRules(t *testing.T) {
 		t.Fatalf("not rebuilt:\n%s", got)
 	}
 }
+
+// After a restart the installed ruleset's status is reported at once, not 0 rules until the
+// first rebuild (lab, 2026-12-25); a feed whose URL changed starts afresh.
+func TestStatusSurvivesRestart(t *testing.T) {
+	m, _, url, _ := setup(t)
+	ctx := context.Background()
+	cfg := cfgWith(url, appconfig.IPSProfile{Name: "p", Mode: "ids"})
+	_ = m.Apply(ctx, cfg, nil)
+	m.Refresh(ctx)
+	before := m.Status()[0]
+	if before.Rules == 0 || before.Error != "" {
+		t.Fatalf("not installed: %+v", before)
+	}
+	m2 := New(m.opts)
+	_ = m2.Apply(ctx, cfg, nil)
+	after := m2.Status()[0]
+	if after.Rules != before.Rules || after.Categories != before.Categories || !after.LastSuccess.Equal(before.LastSuccess) || !after.LastAttempt.IsZero() {
+		t.Fatalf("after restart %+v, before %+v", after, before)
+	}
+	m3 := New(m.opts)
+	moved := cfgWith(url+"/other", appconfig.IPSProfile{Name: "p", Mode: "ids"})
+	_ = m3.Apply(ctx, moved, nil)
+	if st := m3.Status()[0]; st.Rules != 0 {
+		t.Fatalf("a new URL kept the old status: %+v", st)
+	}
+}

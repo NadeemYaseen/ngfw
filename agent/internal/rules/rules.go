@@ -129,6 +129,40 @@ type Manager struct {
 	built   string // inputs hash of the installed ruleset
 	classes map[string]int
 	custom  CustomStatus
+	// saved is the status of the installed ruleset from before a restart (statusFile), read
+	// once, until each feed has its own again.
+	saved     map[string]FeedStatus
+	savedRead bool
+}
+
+// statusFile, in RulesDir beside the ruleset it describes, keeps the feeds' status across
+// restarts: Suricata keeps its rules, and the API must not report none until the first
+// rebuild after the restart, about a minute for ET Open (lab, 2026-12-25: "et-open 0 rules"
+// right after an agent restart).
+const statusFile = ".status.json"
+
+// savedStatus reads statusFile once; nothing when the ruleset it describes is gone.
+func (m *Manager) savedStatus() map[string]FeedStatus {
+	if m.savedRead {
+		return m.saved
+	}
+	m.savedRead = true
+	if m.opts.RulesDir == "" {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(m.opts.RulesDir, FileName)); err != nil {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(m.opts.RulesDir, statusFile))
+	if err != nil {
+		return nil
+	}
+	var saved map[string]FeedStatus
+	if json.Unmarshal(b, &saved) != nil {
+		return nil
+	}
+	m.saved = saved
+	return saved
 }
 
 // New returns a manager; call Run to start fetching.
@@ -170,7 +204,14 @@ func (m *Manager) Apply(_ context.Context, desired, _ *appconfig.Config) error {
 	m.feeds, m.sel = feeds, sel
 	for _, f := range feeds {
 		if m.status[f.Name] == nil || m.status[f.Name].URL != f.URL {
-			m.status[f.Name] = &FeedStatus{Name: f.Name, URL: f.URL, Source: sourceOf(f)}
+			st := &FeedStatus{Name: f.Name, URL: f.URL, Source: sourceOf(f)}
+			// What the installed ruleset holds of this feed, until the next build says again.
+			// Not its fetch times: a restart fetches as before (a conditional GET).
+			if sv, ok := m.savedStatus()[f.Name]; ok && sv.URL == f.URL {
+				st.LastSuccess, st.Categories, st.Rules, st.Drops = sv.LastSuccess, sv.Categories, sv.Rules, sv.Drops
+				st.Skipped, st.GPLRules, st.Licenses = sv.Skipped, sv.GPLRules, sv.Licenses
+			}
+			m.status[f.Name] = st
 		}
 	}
 	for n := range m.status {
@@ -761,7 +802,16 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 			}
 		}
 	}
+	saved := map[string]FeedStatus{}
+	for n, st := range m.status {
+		saved[n] = *st
+	}
 	m.mu.Unlock()
+	if b, err := json.Marshal(saved); err == nil {
+		if err := writeAtomic(filepath.Join(m.opts.RulesDir, statusFile), b, 0o644); err != nil {
+			m.log.Warn("ruleset status not saved", "err", err)
+		}
+	}
 	m.log.Info("ruleset installed", "feeds", len(all), "categories", sel.Categories, "drop_on_severity", sel.DropSev)
 	return nil
 }
