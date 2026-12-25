@@ -5,9 +5,14 @@ VPP_REPO=https://github.com/FDio/vpp
 # DPDK_VERSION is informational, for CVE monitoring (tools/cvewatch, SEC-07); the build does not
 # read it. Check it against VPP's build/external/packages/dpdk.mk at each VPP upgrade (DP-10).
 DPDK_VERSION=26.07
-# nDPI: 5.0 only (ADR-0031): 6.x makes the TLS/QUIC/DNS/DHCP dissectors dual-licensed (commercial for for-profit use)
+# nDPI: 5.0 only (ADR-0031) until DPI-11 (ADR-0137) is finished: 6.x makes the TLS/QUIC/DNS/DHCP
+# dissectors dual-licensed (commercial for for-profit use).
 NDPI_TAG=5.0
 NDPI_REPO=https://github.com/ntop/nDPI
+# DPI-11 target, not built yet: 6.0's LGPL core (dataplane/ndpi/prepare.sh removes the dual-licensed
+# dissectors). Tag 6.0 = commit 1a5293396337f9a72dfee1fa070b2c4b0a0a3aaf.
+NDPI_NEXT_TAG=6.0
+NDPI_NEXT_COMMIT=1a5293396337f9a72dfee1fa070b2c4b0a0a3aaf
 SURICATA_TAG=suricata-8.0.8
 SURICATA_REPO=https://github.com/OISF/suricata
 # Release tarball (bundles the vendored Rust crates); signature checked against the OISF release
