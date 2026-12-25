@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/openapi"
 	"github.com/gencore/ngfw/pkg/syslogfwd"
@@ -81,6 +82,12 @@ func (s *Server) forwardAudit(e store.AuditEntry) {
 		return
 	}
 	text := fmt.Sprintf("%s %s by %s (%s): %s", e.Action, e.Target, e.Actor, e.Method, e.Result)
+	// Sequence numbers count per chain (ADR-0136 §8): name the chain the entry belongs to.
+	if e.TenantID == nil {
+		text = "[provider] " + text
+	} else if *e.TenantID != tenancy.DefaultID {
+		text = "[tenant " + *e.TenantID + "] " + text
+	}
 	s.fwd.Send(syslogfwd.AuditMessage(e.Time, uint64(e.Seq), e.Action, e.Result, e.Actor, "", e.Method, e.SourceIP, e.Target, e.Status, text))
 }
 
