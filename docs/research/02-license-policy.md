@@ -169,4 +169,5 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | Snort 3 Subscriber rules | commercial |
 | JA4+ methods other than JA4 (JA4S, JA4H, JA4L, JA4X, JA4SSH, JA4T and later) | FoxIO License 1.1: a vendor selling them needs an OEM licence (ADR-0102) |
 | Fingerbank device database and cloud API | sold per database licence or metered API, and the API sends client data out (ADR-0100) |
+| Satori DHCP fingerprint files and other community DHCP fingerprint lists | licence terms for commercial redistribution not confirmed (unverified); Gencore writes its own option 55/60 rules instead (ADR-0129) |
 | libdaq (Snort DAQ), and with it the VPP snort plugin | GPL-2.0 and linked statically into the plugin (`libdaq.a`); not in Debian 13 either. IDS uses Suricata over memif (ADR-0004) |
