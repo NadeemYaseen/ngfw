@@ -478,6 +478,29 @@ export interface AnalyticsClient {
   hostname: string
   user: string
   zone: string
+  /** The host name the client's DHCP request gave (ADR-0129). */
+  dhcp_hostname?: string
+  dhcp_vendor?: string
+  dhcp_fingerprint?: string
+  /** Device type and OS family from the host name, MAC and DHCP fingerprint (ADR-0129). */
+  device_type?: string
+  os?: string
+}
+
+/** A MAC's DHCP identity (GET /analytics/dhcp-devices, the client detail's dhcp; ADR-0129). */
+export interface AnalyticsDHCPDevice {
+  mac: string
+  first_seen: number
+  last_seen: number
+  hostname: string
+  /** Option 60. */
+  vendor_class: string
+  /** Option 55 in order, as 1,3,6,15. */
+  fingerprint: string
+  os_family: string
+  device_type: string
+  addr: string
+  messages: number
 }
 
 /** GET /analytics/users: one user's traffic in a window (ADR-0055). */
@@ -659,6 +682,8 @@ export interface AnalyticsClientDetail {
     random_mac: boolean
     evidence: string[]
   }
+  /** The client's DHCP identity (ADR-0129); null when gdpi saw no DHCP message of it. */
+  dhcp?: AnalyticsDHCPDevice | null
   detail_window?: string
 }
 

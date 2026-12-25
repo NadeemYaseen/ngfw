@@ -20,6 +20,7 @@ import { formatBytes, formatNumber, t } from '../../i18n'
 import { errorMessage } from '../system/util'
 import { endpoint, formatDateTimeMs, protoName, useFilters, WindowSelect } from './common'
 import { BlockedClients } from './Blocking'
+import { deviceLabel } from './device'
 import { NetworkAccess } from './NetworkAccess'
 import { LiveClientsView } from './LiveClients'
 import { NATLog } from './NATLog'
@@ -183,10 +184,22 @@ function ClientList({ filters: f }: { filters: Filters }) {
         <Link
           to={`/clients/${encodeURIComponent(c.ip)}?window=${f.get('window')}`}
           aria-label={t('clients.detailsOf', { ip: c.ip })}
+          title={
+            c.dhcp_hostname && c.dhcp_hostname !== c.hostname
+              ? t('clients.dhcpName', { name: c.dhcp_hostname })
+              : undefined
+          }
         >
-          {c.hostname || t('clients.details')}
+          {c.hostname || c.dhcp_hostname || t('clients.details')}
         </Link>
       ),
+    },
+    {
+      id: 'device',
+      header: t('clients.device'),
+      accessor: (c) => deviceLabel(c.device_type, c.os),
+      sortable: true,
+      cell: (c) => deviceLabel(c.device_type, c.os) || '—',
     },
     {
       id: 'user',
