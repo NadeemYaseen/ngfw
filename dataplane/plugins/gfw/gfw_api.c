@@ -270,6 +270,51 @@ vl_api_gfw_v2_denied_dump_t_handler (vl_api_gfw_v2_denied_dump_t *mp)
     }
 }
 
+static void
+vl_api_gfw_v2_session_dump_t_handler (vl_api_gfw_v2_session_dump_t *mp)
+{
+  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
+  if (!reg)
+    return;
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  sfdp_main_t *sfdp = &sfdp_main;
+  u32 start = ntohl (mp->start), max = ntohl (mp->max), sent = 0;
+  if (!max)
+    max = 1000;
+  if (!sfdp->sessions)
+    return;
+  for (u32 i = start; i < vec_len (sfdp->sessions) && i < vec_len (vm2->sessions) && sent < max; i++)
+    {
+      if (pool_is_free_index (sfdp->sessions, i))
+	continue;
+      sfdp_session_t *ss = sfdp->sessions + i;
+      gfw_v2_session_t *r = &vm2->sessions[i];
+      if (ss->state == SFDP_SESSION_STATE_FREE || r->session_id != ss->session_id || r->verdict == GFW_V2_VERDICT_NONE)
+	continue;
+      vl_api_gfw_v2_session_details_t *rmp = vl_msg_api_alloc_zero (sizeof (*rmp));
+      rmp->_vl_msg_id = htons (VL_API_GFW_V2_SESSION_DETAILS + gfw_main.msg_id_base);
+      rmp->context = mp->context;
+      rmp->index = htonl (i);
+      rmp->session_id = clib_host_to_net_u64 (ss->session_id);
+      rmp->thread_index = htons (ss->owning_thread_index);
+      rmp->state = ss->state;
+      ip46_type_t ty = r->is_ip6 ? IP46_TYPE_IP6 : IP46_TYPE_IP4;
+      ip_address_encode (&r->src, ty, &rmp->src);
+      ip_address_encode (&r->dst, ty, &rmp->dst);
+      rmp->sport = htons (r->sport);
+      rmp->dport = htons (r->dport);
+      rmp->proto = r->proto;
+      rmp->src_zone = r->src_zone;
+      rmp->dst_zone = r->dst_zone;
+      rmp->verdict = r->verdict;
+      rmp->acl_index = htonl (r->acl_index);
+      rmp->rule_index = htonl (r->rule_index);
+      rmp->judged_at = clib_host_to_net_f64 (r->judged_at);
+      vl_api_send_msg (reg, (u8 *) rmp);
+      sent++;
+    }
+}
+
 #include <gfw/gfw.api.c>
 
 clib_error_t *

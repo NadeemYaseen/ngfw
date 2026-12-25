@@ -24,6 +24,7 @@ export const keys = {
   connections: ['firewall', 'connections'] as const,
   inspection: ['firewall', 'inspection'] as const,
   denyLog: ['firewall', 'deny-log'] as const,
+  gfwV2: ['firewall', 'v2'] as const,
   bandwidth: ['firewall', 'bandwidth'] as const,
   blocks: ['security', 'blocks'] as const,
   access: ['access'] as const,
@@ -184,6 +185,16 @@ export const useDenyLog = (enabled: boolean) =>
   useQuery({
     queryKey: keys.denyLog,
     queryFn: firewall.denyLog,
+    enabled,
+    retry: false,
+    refetchInterval: 10_000,
+  })
+
+/** The session firewall v2 (ADR-0130); refreshed every 10 s. */
+export const useGfwV2 = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.gfwV2,
+    queryFn: firewall.gfwV2,
     enabled,
     retry: false,
     refetchInterval: 10_000,

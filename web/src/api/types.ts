@@ -885,6 +885,37 @@ export interface RulesetsInfo {
   note?: string
 }
 
+/** A connection as gfw v2 judged it (ADR-0130). */
+export interface GfwV2Connection {
+  src: string
+  dst: string
+  proto: number
+  src_zone: string
+  dst_zone: string
+  verdict: 'allow' | 'deny'
+  /** The rule id, or default / intra:<zone> for the zone default. */
+  origin: string
+  rule_name?: string
+  state?: string
+  at: string
+}
+
+/** GET /api/v1/firewall/v2: the session firewall v2 (ADR-0130). Counters since VPP started. */
+export interface GfwV2Status {
+  available: boolean
+  mode: 'off' | 'shadow' | 'enforce'
+  max_sessions: number
+  judged: number
+  allow_rule: number
+  allow_default: number
+  deny_rule: number
+  deny_default: number
+  to_appliance: number
+  no_zone: number
+  rejudged: number
+  denied: GfwV2Connection[]
+}
+
 /** GET /api/v1/firewall/deny-log: logging of denied connections by gfw (ADR-0056). Counters
  *  are since VPP started. */
 export interface DenyLogStatus {

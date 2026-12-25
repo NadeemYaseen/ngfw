@@ -3022,6 +3022,47 @@ type GfwV2Denied struct {
 	At               time.Time
 }
 
+// GfwV2Session is a live connection gfw v2 judged (ADR-0130).
+type GfwV2Session struct {
+	Index            uint32
+	State            uint8 // SFDP: 0 embryonic, 1 established, 2 time-wait
+	Src, Dst         netip.Addr
+	SrcPort, DstPort uint16
+	Proto            uint8
+	SrcZone, DstZone uint8
+	Verdict          uint8 // 1 allow (rule), 2 allow (default), 3 deny (rule), 4 deny (default)
+	ACLIndex, Entry  uint32
+	JudgedAt         time.Time
+}
+
+// GfwV2Sessions lists up to max live sessions gfw v2 judged, in pages of 1000.
+func (g *GoVPP) GfwV2Sessions(ctx context.Context, max int) ([]GfwV2Session, error) {
+	c := gfw.NewServiceClient(g.conn)
+	var out []GfwV2Session
+	for start := uint32(0); len(out) < max; {
+		page := min(1000, max-len(out))
+		s, err := c.GfwV2SessionDump(ctx, &gfw.GfwV2SessionDump{Start: start, Max: uint32(page)})
+		if err != nil {
+			return nil, fmt.Errorf("gfw_v2_session_dump: %w", err)
+		}
+		ds, err := collect(s.Recv)
+		if err != nil {
+			return nil, fmt.Errorf("gfw_v2_session_dump: %w", err)
+		}
+		for _, d := range ds {
+			sec, frac := math.Modf(d.JudgedAt)
+			out = append(out, GfwV2Session{Index: d.Index, State: d.State, Src: fromAddress(d.Src), Dst: fromAddress(d.Dst), SrcPort: d.Sport, DstPort: d.Dport,
+				Proto: d.Proto, SrcZone: d.SrcZone, DstZone: d.DstZone, Verdict: d.Verdict, ACLIndex: d.ACLIndex, Entry: d.RuleIndex,
+				JudgedAt: time.Unix(int64(sec), int64(frac*1e9))})
+		}
+		if len(ds) < page {
+			break
+		}
+		start = ds[len(ds)-1].Index + 1
+	}
+	return out, nil
+}
+
 // GfwV2Stats reads gfw v2's counters; Available is false without v2.
 func (g *GoVPP) GfwV2Stats(ctx context.Context) (GfwV2Stats, error) {
 	r, err := gfw.NewServiceClient(g.conn).GfwV2Get(ctx, &gfw.GfwV2Get{})

@@ -96,6 +96,31 @@ func TestLiveGfwV2(t *testing.T) {
 		t.Fatalf("denied list (rule %t, default %t): %+v", byRule, byDefault, denied)
 	}
 
+	// The live sessions: the allowed connection with its rule, named by the applied policy.
+	if !tcp("h1", "10.0.2.2", "5000") {
+		t.Fatal("allowed port unreachable")
+	}
+	sessions, err := vpp.GfwV2Sessions(ctx, 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, x := range sessions {
+		if x.Src == h1 && x.Dst == h2 && x.Proto == 6 && x.DstPort == 5000 && x.Verdict == 1 {
+			src, dst, origin, name := r.GfwV2Verdict(x.SrcZone, x.DstZone, x.ACLIndex, x.Entry, vpp.ACLIndex)
+			if src != "lan" || dst != "wan" || origin != "r-out" || name != "lan out" {
+				t.Fatalf("session %+v named %s>%s %s %q", x, src, dst, origin, name)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("allowed connection not among %d sessions: %+v", len(sessions), sessions)
+	}
+	if _, _, origin, _ := r.GfwV2Verdict(1, 0, ^uint32(0), 0, vpp.ACLIndex); origin != OriginDefault {
+		t.Fatalf("zone default named %q", origin)
+	}
+
 	// Engine v1: gfw v2 goes, stage 1 stays.
 	cfg.Security.FirewallEngine = ""
 	if err := r.Apply(ctx, cfg, nil); err != nil {

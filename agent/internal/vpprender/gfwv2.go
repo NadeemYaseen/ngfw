@@ -224,16 +224,29 @@ func permits(rules []ACLRule) []ACLRule {
 	return out
 }
 
-// GfwV2Origin is the policy origin of a gfw v2 verdict: the rule id of the matching entry, or
-// for the zone default, default or intra:<zone>. "" when unknown.
-func (r *Renderer) GfwV2Origin(srcZone, dstZone string, aclIndex, entry uint32, index func(tag string) (uint32, bool)) string {
-	if aclIndex == ^uint32(0) {
-		if srcZone == dstZone && srcZone != "" {
-			return OriginIntra + srcZone
-		}
-		return OriginDefault
+// GfwV2Verdict names a gfw v2 verdict in the applied configuration: the zones by name (""
+// when unknown), and its origin, the rule id of the matching entry, or for the zone default
+// default or intra:<zone>, with the rule's name. index resolves an ACL tag to its acl_index.
+func (r *Renderer) GfwV2Verdict(srcZone, dstZone uint8, aclIndex, entry uint32, index func(tag string) (uint32, bool)) (src, dst, origin, name string) {
+	a := r.origins.Load()
+	if a == nil {
+		return "", "", "", ""
 	}
-	return r.DeniedRule(aclIndex, entry, index)
+	zone := func(i uint8) string {
+		if int(i) < len(a.v2Zones) {
+			return a.v2Zones[i]
+		}
+		return ""
+	}
+	src, dst = zone(srcZone), zone(dstZone)
+	if aclIndex == ^uint32(0) {
+		if src != "" && src == dst {
+			return src, dst, OriginIntra + src, ""
+		}
+		return src, dst, OriginDefault, ""
+	}
+	origin = r.DeniedRule(aclIndex, entry, index)
+	return src, dst, origin, a.names[origin]
 }
 
 // lowerGfwV2 drops gfw v2 when VPP has none: v1 enforces as before, nothing is compared.
