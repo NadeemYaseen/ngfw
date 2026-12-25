@@ -1,0 +1,18 @@
+# GencoreOS (ADR-0131 §5): the recovery key the initrd enrolled for a new encrypted data partition
+# (in /run, memory only) is kept on that partition until an administrator has recorded it from
+# the agent API (ADR-0131 §6), which then deletes it.
+[Unit]
+Description=GencoreOS: keep the data partition's new recovery key for the administrator
+DefaultDependencies=no
+ConditionPathExists=/run/gencore-os/recovery-key.new
+RequiresMountsFor=/var/lib/gencore-os
+After=local-fs.target
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/bin/sh -c 'mkdir -p /var/lib/gencore-os && install -m 0600 /run/gencore-os/recovery-key.new /var/lib/gencore-os/recovery-key.tmp && mv /var/lib/gencore-os/recovery-key.tmp /var/lib/gencore-os/recovery-key && sync && rm -f /run/gencore-os/recovery-key.new'
+
+[Install]
+WantedBy=sysinit.target

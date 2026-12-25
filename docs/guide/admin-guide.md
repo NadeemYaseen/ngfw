@@ -600,7 +600,42 @@ Good to know:
   its secrets.
 - To insist on a TPM, set `"key_protection": "tpm"` in `/etc/gencore/agent.json`: the agent then
   refuses to start without one. `"file"` never uses the TPM.
-- The whole disk is not encrypted by this (the operating system image will offer that).
+- The whole disk is not encrypted by this; the GencoreOS image encrypts its data partition
+  (section 4.7).
+
+### 4.7 Secure Boot and the encrypted data partition (GencoreOS image)
+
+Applies to appliances installed from the GencoreOS image or ISO, not to the bundle installed on
+your own Debian. `GET /api/v1/system/boot-security` shows the state (a web UI page follows).
+
+**The data partition.** On first boot, when the machine has a TPM 2.0 (a vTPM in a VM), the
+appliance makes its data partition (configuration, logs, captures) a LUKS2 volume whose key is
+sealed to the TPM. It opens by itself at every start. Without a TPM it is not encrypted. To turn
+this off, put `DATA_ENCRYPTION=off` in the installer's answers. An existing partition is never
+encrypted by an update: back up, reinstall, restore.
+
+**The recovery key.** First boot also makes a recovery key (eight groups of eight letters). Show
+it once with an admin login (`GET /api/v1/system/boot-security/recovery-key`), store it away from
+the appliance, then confirm (`DELETE` on the same address); until then the boot-security report
+reminds you. When the TPM does not release the key (Secure Boot turned on or off, firmware or
+its keys changed, the disk moved to another machine, the TPM cleared), the appliance stops at
+start and asks for the recovery key on the console and the serial line. After the right key it
+seals the key to the TPM again, so the next start is unattended. Typing `ERASE` (then
+`ERASE-ALL-DATA`) deletes the data partition instead: the appliance starts as new and you restore
+the configuration from a backup.
+
+**Turning Secure Boot on.** The appliance boots through Microsoft-signed shim, so the firmware's
+usual keys (VMware, KVM, servers) are enough; Gencore's certificate is added once as a machine
+owner key:
+1. Appliances installed before this release: replace the ESP's boot loaders first
+   (`POST /api/v1/system/boot-security/esp`, admin).
+2. Have the recovery key at hand: the change of Secure Boot state makes the TPM refuse once.
+3. Enable Secure Boot (VMware: VM options › Boot options › Secure Boot) and start the VM with its
+   console open. The appliance shows "Verification failed" and MokManager: choose *Enroll key
+   from disk*, the ESP, `gencore`, `secureboot.der`, confirm, *Reboot*.
+4. Enter the recovery key when asked.
+Limits: under Secure Boot the per-machine CPU isolation arguments are not applied; install from
+the ISO with Secure Boot off, then turn it on.
 
 ## 5. How configuration changes work
 

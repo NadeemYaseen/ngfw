@@ -7,6 +7,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/access"
 	"github.com/gencore/ngfw/agent/internal/analytics"
 	"github.com/gencore/ngfw/agent/internal/backup"
+	"github.com/gencore/ngfw/agent/internal/bootsec"
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/osslot"
@@ -219,6 +220,22 @@ func (s *Server) routeTable() []Route {
 			Summary:     "Reboot into an installed GencoreOS update",
 			Description: "Only while an installed update waits for its reboot (409 otherwise). Admin session only.",
 			Status:      http.StatusAccepted, Handler: s.handleOSReboot},
+		{Method: http.MethodGet, Path: "/api/v1/system/boot-security", OperationID: "system.boot_security", Tag: tagSystem, Permission: PermSystemRead,
+			Summary:     "Boot security: Secure Boot, kernel lockdown, the TPM, the machine owner key and the data partition's encryption",
+			Description: "Read from the firmware's variables, sysfs and the initrd's report on the data partition (ADR-0131): whether it is a LUKS2 volume sealed to the TPM, how it was opened on this boot (tpm2, recovery-key), whether it was sealed again after a recovery, and whether a new recovery key waits to be recorded. notes say what to do. On the software edition data.managed is false.",
+			Response:    bootsec.Status{}, Handler: s.handleBootSecurity},
+		{Method: http.MethodGet, Path: "/api/v1/system/boot-security/recovery-key", OperationID: "system.boot_security_recovery_key", Tag: tagSystem, Permission: PermSystemReset, SessionOnly: true, Audit: true,
+			Summary:     "Show the data partition's new recovery key",
+			Description: "Only while it waits to be recorded (404 otherwise): the appliance keeps it, on the encrypted partition, from first boot until DELETE confirms that it was recorded. Keep it away from the appliance; it is typed at the console when the TPM refuses the key (Secure Boot or firmware changed, disk in another machine). Admin session only, audited.",
+			Response:    RecoveryKeyInfo{}, Handler: s.handleRecoveryKey},
+		{Method: http.MethodDelete, Path: "/api/v1/system/boot-security/recovery-key", OperationID: "system.boot_security_recovery_key_confirm", Tag: tagSystem, Permission: PermSystemReset, SessionOnly: true, Audit: true,
+			Summary:     "Confirm that the recovery key was recorded",
+			Description: "Deletes the appliance's copy; the key stays enrolled in the volume. Admin session only, audited.",
+			Handler:     s.handleRecoveryKeyConfirm},
+		{Method: http.MethodPost, Path: "/api/v1/system/boot-security/esp", OperationID: "system.boot_security_esp", Tag: tagSystem, Permission: PermSystemReset, SessionOnly: true, Audit: true,
+			Summary:     "Replace the ESP's boot loaders with the running release's (shim, GRUB, MokManager)",
+			Description: "For an appliance installed before Secure Boot support (ADR-0131 §8): updates never change the ESP, so its GRUB cannot start signed kernel images. Do this before turning Secure Boot on. Each step leaves an ESP that boots. 409 on the software edition. Admin session only, audited.",
+			Response:    ESPUpdateResult{}, Timeout: 2 * time.Minute, Handler: s.handleESPUpdate},
 		{Method: http.MethodGet, Path: "/api/v1/firewall/rule-hits", OperationID: "firewall.rule_hits", Tag: "firewall", Permission: PermAnalyticsRead,
 			Summary:     "Per-rule hit counters from the data plane",
 			Description: "For allow rules: connections opened; for deny rules: packets dropped. Built-in parts (preamble, intra-zone, default) are listed after the policy rules. Counters restart with VPP (ADR-0030).",

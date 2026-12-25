@@ -27,6 +27,17 @@ touch /usr/selftest 2>/dev/null && r "FAIL /usr writable" || r "ok /usr read-onl
 touch /etc/selftest && r "ok /etc writable" || r "FAIL /etc not writable"
 touch /var/selftest && r "ok /var writable" || r "FAIL /var not writable"
 r "machine-id $(cat /etc/machine-id)"
+# Secure Boot and the data partition (ADR-0131).
+r "secureboot $(mokutil --sb-state 2>&1 | head -1)"
+r "lockdown $(cat /sys/kernel/security/lockdown 2>/dev/null)"
+r "stub $(tail -c +5 /sys/firmware/efi/efivars/StubInfo-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f 2>/dev/null | tr -d '\0')"
+r "tpm version $(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null || echo none)"
+sed 's/^/SELFTEST data /' /run/gencore-os/data.env 2>/dev/null
+r "data source $(findmnt -no SOURCE /var) $(lsblk -no TYPE "$(findmnt -no SOURCE /var)" 2>/dev/null)"
+r "data keyslots $(systemd-cryptenroll /dev/disk/by-partlabel/gencore-var 2>/dev/null | awk 'NR>1 {print $2}' | tr '\n' ' ')"
+# Development image only: the test types this key at the recovery prompt (os/test-image.sh
+# --secureboot). A product image never prints it.
+[ -s /var/lib/gencore-os/recovery-key ] && r "recovery-key $(cat /var/lib/gencore-os/recovery-key)"
 lsblk -no NAME,PARTLABEL,SIZE,FSTYPE | sed 's/^/SELFTEST disk /'
 # The management port's static configuration (ISO installer answers, ADR-0086).
 [ -f /etc/systemd/network/05-gencore-mgmt.network ] && sed -n 's/^Address=/SELFTEST mgmt static /p' /etc/systemd/network/05-gencore-mgmt.network

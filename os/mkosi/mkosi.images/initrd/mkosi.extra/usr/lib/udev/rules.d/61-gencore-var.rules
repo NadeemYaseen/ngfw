@@ -1,0 +1,9 @@
+# GencoreOS (ADR-0062, ADR-0131 §3): /dev/gencore/var is the data partition's file system, whether
+# the partition holds it directly or in a LUKS2 volume opened as /dev/mapper/gencore-var. /etc/fstab
+# mounts /var from it. The same file is in the initrd.
+SUBSYSTEM!="block", GOTO="gencore_var_end"
+ACTION=="remove", GOTO="gencore_var_end"
+ENV{ID_FS_TYPE}!="ext4", GOTO="gencore_var_end"
+ENV{ID_PART_ENTRY_NAME}=="gencore-var", SYMLINK+="gencore/var"
+ENV{DM_NAME}=="gencore-var", SYMLINK+="gencore/var"
+LABEL="gencore_var_end"

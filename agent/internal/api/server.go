@@ -105,6 +105,9 @@ type Options struct {
 	Updates Updates
 	// OS installs uploaded GencoreOS bundles (ADR-0081 §8); nil on the software edition.
 	OS OSSource
+	// BootSecurity reports Secure Boot, the TPM and the data partition (ADR-0131); nil reads
+	// the running system (bootsec.Reader).
+	BootSecurity BootSecuritySource
 	// Firewall is the live firewall state (FW-05); nil when the data-plane renderer is off.
 	Firewall FirewallSource
 	// Blocks is alert-driven blocking (IDS-12, ADR-0054); nil when the data-plane renderer is off.

@@ -1,0 +1,28 @@
+#!/bin/sh
+# GencoreOS (ADR-0131 §8): replace the ESP's boot loaders with the booted release's copy (the esp/
+# directory of the slot's boot partition): shim as the removable-media loader, our signed GRUB,
+# MokManager, grub.cfg and the image certificate. Run by the agent (POST
+# /api/v1/system/boot-security/esp) on an appliance installed before Secure Boot support. Order:
+# every intermediate state boots (new GRUB with the old grub.cfg boots the kernel and initrd; the
+# new grub.cfg is written last, once shim and the new GRUB are in place).
+set -eu
+slot=$(sed -n 's/.*rauc\.slot=\([AB]\).*/\1/p' /proc/cmdline)
+[ -n "$slot" ] || { echo "not booted from a GencoreOS slot" >&2; exit 1; }
+esp=/efi
+mountpoint -q "$esp" || { echo "the ESP is not mounted at $esp" >&2; exit 1; }
+src=$(mktemp -d)
+trap 'umount "$src" 2>/dev/null; rmdir "$src"' EXIT
+mount -o ro "/dev/disk/by-partlabel/gc-boot-$slot" "$src"
+for f in BOOTX64.EFI grubx64.efi mmx64.efi grub.cfg secureboot.der; do
+  [ -s "$src/esp/$f" ] || { echo "slot $slot's boot partition has no esp/$f (a release before ADR-0131)" >&2; exit 1; }
+done
+put() { # <source> <target>
+  cp "$1" "$2.new" && sync && mv -f "$2.new" "$2" && sync
+}
+mkdir -p "$esp/EFI/BOOT" "$esp/EFI/gencore" "$esp/gencore"
+put "$src/esp/grubx64.efi" "$esp/EFI/BOOT/grubx64.efi"
+put "$src/esp/mmx64.efi" "$esp/EFI/BOOT/mmx64.efi"
+put "$src/esp/secureboot.der" "$esp/gencore/secureboot.der"
+put "$src/esp/BOOTX64.EFI" "$esp/EFI/BOOT/BOOTX64.EFI"
+put "$src/esp/grub.cfg" "$esp/EFI/gencore/grub.cfg"
+echo "ESP boot loaders replaced from slot $slot: shim, GRUB, MokManager, grub.cfg"
