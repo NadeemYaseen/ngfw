@@ -1,6 +1,7 @@
 package vpprender
 
 import (
+	"context"
 	"fmt"
 	"net/netip"
 	"strings"
@@ -32,6 +33,9 @@ func TestLiveCGNAT(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Whatever fails below, det44 and its addresses do not outlive the test (they break the
+	// traffic of the tests after it).
+	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
 	cfg := natLiveConfig([]policy.NATRule{{ID: "c1", Name: "cgnat", Enabled: true, Type: policy.NATCGNAT,
 		Match:     policy.NATMatch{FromZone: "lan", ToZone: "wan", Src: "subscribers"},
 		Translate: policy.NATTranslate{Pool: "cgn-pool"}, CGNAT: &policy.CGNATOptions{PortsPerSubscriber: 4032}}},
