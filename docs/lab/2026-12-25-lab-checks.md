@@ -245,7 +245,7 @@ Each fix has a test that fails without it.
 | 4 | Two port forwards of the same public port (10.2.0.1:8085) passed validation; the apply then failed with `VPPApiError: Value already exists (-81)` and rolled back. | 6d35b7b: the compiler refuses the later rule, also against the appliance's own identity mappings (VPN, BGP). | `TestCompileNATRefusals` case |
 | 5 | A commit failed while reading VPP's state back: `lcp_itf_pair_get: Retry stream call with cursor (-165)`. VPP's cursor-paged dumps stop past their time slice or when the client's queue fills, and return the cursor to resume from. | b5f63c5: `paged()` resumes at the cursor; used for linux-cp pairs, NAT output interfaces and MSS clamps. | `TestPagedResumes` |
 | 6 | `feature-checks.sh` (and `soak.sh`) carried on after their test configuration was refused: the agent answers with problem+json (`status`, `code`), not an `error` field. Every feature was then reported failed. | 2eb950e | none (a lab script); the matched pattern was checked against the refusal bodies above |
-| 7 | The client's web view named the site of 10.2.0.10 (an HTTP Host that is an address) "0.10". | c33fe04: addresses and single labels are their own site in the agent's query. Central's `sites_1h` view (migration 010) still has it: open. | `TestClientWeb`; expression checked in `clickhouse local` 25.8 |
+| 7 | The client's web view named the site of 10.2.0.10 (an HTTP Host that is an address) "0.10". | c33fe04: addresses and single labels are their own site in the agent's query. Central's `sites_1h` view (migration 010): fixed by migration 014 (2026-12-25). | `TestClientWeb`; expression checked in `clickhouse local` 25.8 |
 
 ### Check 1: the 26 traffic cases with v2 enforcing
 

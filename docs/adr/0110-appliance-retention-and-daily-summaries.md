@@ -82,3 +82,22 @@ The summaries of decision 4 are hourly, not daily: `usage_1h` and `sites_1h` (mi
 renamed before release). Reports then begin their days at local midnight in the appliance's
 time zone. `sites_1h` keeps a flow's web categories as an array, so a site's bytes count once.
 The data set is called "summaries" (`telemetry.retention.summary_days`).
+
+## Addendum 2026-12-25: site names of addresses (migration 014)
+
+`sites_1h` named a site with `cutToFirstSignificantSubdomain` alone. That turned the address
+10.2.0.10 into "0.10", and an IPv6 address or a single label such as "printer" into ''. These
+values reach the view when an HTTP Host header or an SNI is an address (lab 2026-12-25).
+
+Migration 014 replaces the view: an address, or a name without a registrable domain, is now its
+own site, as in the agent's web view. It also rebuilds, from the flows still kept, the hours that
+have misnamed rows, then deletes those rows. A row is misnamed when its site is '' or two numeric
+labels; no real name gives either, since top-level domains are not numeric.
+
+- **Older rows:** misnamed rows in hours whose flows have aged out stay, and age out with the
+  table.
+- **Rerunning the file:** safe, as the appliance installer does on every install. The rebuild
+  only touches hours that still have a misnamed row.
+- **One second of flows:** flows ingested in the second the view is replaced in are left out
+  of the rebuild. The view's creation time has one-second resolution, and leaving them out
+  cannot count a flow twice.
