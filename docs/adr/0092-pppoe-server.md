@@ -15,6 +15,7 @@ sessions to the agent. It left points to a spike. The spike ran on the dev VPP o
 with a Linux pppd client in a test namespace.
 
 **What worked as proposed.**
+
 - Discovery, PAP and IPCP ran through a control tap in the data-plane namespace.
 - The session was registered in VPP (`pppoe_add_del_session`), and its IP traffic went through
   `pppoe_session0` both ways. The kernel's `ppp0` saw no data packets.
@@ -23,6 +24,7 @@ with a Linux pppd client in a test namespace.
   The session ID comes from `/proc/net/pppoe`, as for the WAN client.
 
 **What the spike found.**
+
 1. The plugin has one control plane for the whole appliance.
    - Without the uplink setting of patch 0002, it takes discovery from every interface,
      including the WAN. A host on the Internet side could dial in.

@@ -352,6 +352,7 @@ off (run the installer again and reboot); `VPP_WORKERS` chooses the CPUs yoursel
 
 The number of workers on a first install depends on the server's class, which the installer
 detects:
+
 - **Small servers and virtual machines** get 2 to 4 workers.
 - **Servers with 16 or more CPUs and 48 GB or more** get about 40% of the physical cores on
   the data ports' NUMA node; at 32 CPUs and 120 GB or more, 45%. The maximum is 16.
@@ -548,6 +549,7 @@ API, SSH) is on the management network only and never on the data networks. A su
 ### 4.5 Management access: who can reach the appliance itself
 
 The server the appliance runs on answers only:
+
 - the web interface and API;
 - SSH, on the ports its SSH server uses;
 - the other services you list under **System › Management access**.
@@ -627,6 +629,7 @@ the configuration from a backup.
 **Turning Secure Boot on.** The appliance boots through Microsoft-signed shim, so the firmware's
 usual keys (VMware, KVM, servers) are enough; Gencore's certificate is added once as a machine
 owner key:
+
 1. Appliances installed before this release: replace the ESP's boot loaders first
    (`POST /api/v1/system/boot-security/esp`, admin).
 2. Have the recovery key at hand: the change of Secure Boot state makes the TPM refuse once.
@@ -1332,6 +1335,7 @@ An object that a rule uses cannot be deleted.
 **Policy › Firewall rules** lists the rules in order, with the **hits** each one had since the
 data plane started. **Add rule** creates one; **Edit**, **Duplicate**, **Delete** and the
 *On* checkbox manage them.
+
 - **Order:** drag a rule to its new place, or use the arrows. Dragging works on the full list,
   not on search results.
 - **Several rules at once:** tick them in the first column (or the header for all shown), then
@@ -1375,6 +1379,7 @@ login ends at the controller's Stop message, or 12 hours after its last update.
 **Network users.** **Policy › Users › Network users** is the appliance's own list of people who
 connect by VPN, PPPoE or the captive portal (7.5), with one password for every method. They cannot
 sign in to this management interface. For each user you set:
+
 - a **password**, typed or generated. It is kept in the appliance's secret store, never in the
   configuration or in backups without secrets;
 - **groups**, defined under **User groups**;
@@ -1557,6 +1562,7 @@ gives each subscriber one public address and a fixed block of ports on it (deter
 RFC 7422, ADR-0140).
 
 **What it needs:**
+
 - an address object of type *prefix* holding one IPv4 prefix for the subscribers, usually from
   the shared address space 100.64.0.0/10 (RFC 6598);
 - one for the outside pool;
@@ -1565,6 +1571,7 @@ RFC 7422, ADR-0140).
   ISP must route the pool to the appliance on it.
 
 **Block size.** The block follows from the two prefixes:
+
 - 2^(pool bits − subscriber bits) subscribers share one pool address;
 - each subscriber gets 64,512 ports divided by that number, from port 1024.
 
@@ -1573,12 +1580,14 @@ the prefixes give a different block, and names the pool size that would give the
 entered.
 
 **Sessions per subscriber.** At most 1000 concurrent sessions, the data plane's own limit.
+
 - A lower value is enforced by the session firewall v2 per source address in the subscriber
   zone (ADR-0134). v2 then runs, in shadow mode if you have not chosen it.
 - A subscriber at the limit gets "host unreachable" for new connections. When NAT logging is
   on, the NAT log records a "quota exceeded" event.
 
 **No connection log is needed.** The mapping itself tells who used an address and port.
+
 - **Policy › NAT › CGNAT lookup** answers *address:port → subscriber* and *subscriber →
   address and ports* (API `GET /api/v1/nat/cgnat`; `?blocks=true` exports the whole table).
 - Every lookup is audited.
@@ -1589,6 +1598,7 @@ entered.
   requests. A lookup for a past time is only right if the mapping was the same then.
 
 **Constraints:**
+
 - A CGNAT interface cannot also carry source NAT, port forwards or 1:1 NAT. Subscribers cannot
   reach port forwards by their public address (hairpinning).
 - Traffic from other sources, traffic to the appliance itself, and traffic leaving by other
@@ -1616,6 +1626,7 @@ sign-in page. Until then it can still get an address, use the appliance's DNS re
 open the sign-in page; nothing else.
 
 **Turning it on.** In **Policy › Users › Network access control**, choose **Turn on**, then set:
+
 - **Controlled zones**: usually the guest or Wi-Fi zone. The DNS resolver (6.3) must listen on
   those interfaces. Phones and laptops then open the sign-in page by themselves when they join;
   without it, users browse to the appliance's address (for example `http://10.0.2.1`).
@@ -1644,6 +1655,7 @@ exempt, so approve the important ones first (see below), or exempt them.
 
 **Approving devices.** **Clients › Network access** lists every device seen in the controlled
 zones, with its addresses and status:
+
 - *Waiting*: it is restricted. **Approve** it with a name, until revoked or for a day, a week
   or 30 days;
 - *Approved*;
@@ -1655,6 +1667,7 @@ the access away; **Sign out** ends a sign-in. Approvals are not part of the conf
 configuration restored from a backup or pushed from Central keeps them.
 
 **Users and reports.** A signed-in user becomes the device's user, as with RADIUS accounting:
+
 - rules with **Users or groups** apply to them;
 - flows, the client pages and the reports show their name.
 
@@ -1665,6 +1678,7 @@ for a minute.
 
 **Security notes.** The sign-in page is plain HTTP, as on most guest networks: the appliance
 has no certificate that phones would trust for it.
+
 - For staff, prefer WPA2/3-Enterprise on the Wi-Fi, or the VPN.
 - Approval works by MAC address. A device that copies an approved device's MAC address and
   address on the same network gets in too, as with every MAC-based access control. Address
@@ -1796,7 +1810,6 @@ Good to know:
   considered.
 - Address blocks survive a restart of the appliance's services and of the data plane.
 
-
 ### 8.4 Keeping the packets: capture profiles
 
 A capture profile keeps the packets of the connections a rule allows, to download later as a
@@ -1869,6 +1882,7 @@ An ongoing alert is repeated every 5 minutes. Critical alerts are also sent to s
 you select the *ARP spoofing…* event under **System › Notifications**, by mail.
 
 Settings, under **Policy › Profiles › ARP spoofing and loops**:
+
 - the broadcast storm threshold, 2000 packets a second by default;
 - the MAC-flapping threshold, 20 moves a second by default;
 - **Protected addresses**: servers whose MAC change is critical. Gateways always are.
@@ -1877,6 +1891,7 @@ The alerts are on by default. They never block anything. To block a device, add 
 MAC object and a deny rule (section 6).
 
 Good to know:
+
 - The appliance sees only the ARP that reaches it. A spoofer that targets one PC without ever
   talking to the appliance shows up only once the appliance's own entries change. Switches
   with dynamic ARP inspection close that gap.
@@ -2117,6 +2132,7 @@ Filters:
 
 **Records** on a session opens **Clients › Flow records**, the raw records the session was
 built from: each direction of the connection per export interval, with:
+
 - the interfaces, the TCP flags seen (S SYN, A ACK, F FIN, R RST, P PSH, U URG);
 - packets and bytes, the verdict and rule;
 - the application, server name and JA4.
@@ -2329,6 +2345,7 @@ The log is tamper-evident (each entry is chained to the previous one).
 
 **System › Remote logging** sends the appliance's events to syslog servers or a SIEM: firewall
 events, intrusion alerts, system messages and the audit log.
+
 - **Destination:** each one is `host:port`. Write an IPv6 address in brackets, for example
   `[2001:db8::1]:514`.
 - **Transport:** UDP (port 514) can lose messages and is not encrypted. TCP (514) is reliable.
@@ -2398,12 +2415,14 @@ history are shared by both slots and stay as they were.
 
 **Updates from an update server.** An image-installed appliance that Gencore Central does not
 manage can fetch updates by itself. Set it up in **System › Updates › Update server › Edit**:
+
 - **Server:** the address Gencore gives you, or your own mirror.
   - It must start with `https://`. `http://` is accepted only for a private address on an
     isolated site.
 - **Channel:** *Stable*, or *Beta* to receive beta releases too.
 
 Then **Commit** the change. After that, the appliance:
+
 - checks the server 5 minutes after it starts, then every 6 hours; **Check now** checks at once;
 - installs **GeoIP data** by itself;
 - lists a newer **GencoreOS** release under *Available updates*. Nothing is installed until you
@@ -2417,6 +2436,7 @@ Central's rollouts decide instead and this setting is not used.
 **Running your own mirror** (sites without Internet access): Gencore Central writes one with
 `gencore-central export-mirror -dir /srv/gencore-mirror` (with `GENCORE_CENTRAL_RELEASE_DIR`
 and the database settings of the service).
+
 - Serve the directory with any web server, and set **Server** to its URL, for example
   `https://mirror.example.com/gencore-mirror`.
 - Run the export **every hour** from a timer: the signed index expires after a day, and

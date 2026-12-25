@@ -10,6 +10,7 @@ DPI-03 leaves two items open: per-application counters in VPP's stats segment, a
 application summary over the API.
 
 What exists today:
+
 - The Applications page reads ClickHouse.
 - A flow reaches ClickHouse a minute or more after it ends, or every 30 s while it lasts.
 - Nothing shows what the network is used for right now.

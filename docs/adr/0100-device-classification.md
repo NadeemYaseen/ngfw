@@ -10,6 +10,7 @@ TEL-07 asks for each client's device type (phone, computer, TV, printer and so o
 system and maker. NGFWs and NAC products infer these passively.
 
 Their usual signals:
+
 - the DHCP parameter request list (option 55) and vendor class (option 60);
 - the host name;
 - the MAC address prefix (OUI);
@@ -19,6 +20,7 @@ Their usual signals:
 They match these signals against a fingerprint database.
 
 What the appliance has today (2026-12-24):
+
 - the host name from Kea leases;
 - the MAC from leases or the neighbour tables (TEL-05);
 - HTTP user agents (`http_events`);
@@ -28,6 +30,7 @@ DHCP options are not captured: Kea's lease API does not return them, and the Gen
 extractor is DPI-08, phase 3.
 
 Licence constraints (`docs/research/02-license-policy.md`):
+
 - **Fingerbank**, the common open database, is now sold as a licensed database or a metered
   cloud API. The 2012 ODbL release is stale and share-alike. Neither fits.
 - **Nmap's OS database** is under the NPSL, which restricts commercial redistribution.

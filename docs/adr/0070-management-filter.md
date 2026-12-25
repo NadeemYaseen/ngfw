@@ -9,11 +9,13 @@
 ADR-0068 closed the data-plane namespace. The appliance host's own namespace was still open:
 anything that listens there answers every address that can reach the host. The product's
 own listeners there are few:
+
 - the management API (`agent.json` `api.listen_addr`, port 443 by default);
 - SSH, on the software edition (GencoreOS has no SSH server, ADR-0069);
 - loopback-only services: agent metrics, ClickHouse.
 
 The host may run more, though:
+
 - on the software edition, services the customer installs on their Debian (a monitoring agent,
   SNMP) or that Debian starts;
 - in future, services added to the product.
@@ -25,6 +27,7 @@ server, management is simply the host's own network. A filter scoped to "managem
 would therefore cover nothing at the customer's site.
 
 Industry practice for appliances is a management-plane ACL:
+
 - a list of permitted management hosts or networks applied to every management protocol
   (HTTPS, SSH, SNMP);
 - everything else addressed to the box dropped;

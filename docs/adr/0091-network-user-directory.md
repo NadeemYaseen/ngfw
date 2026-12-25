@@ -16,17 +16,20 @@ OpenVPN (DP-20) and the captive portal (FW-15) would each add another. A user wh
 methods would be kept twice, and disabling them would take two edits.
 
 The methods need different secrets:
+
 - PAP compares the password.
 - CHAP and MS-CHAPv2, including EAP-MSCHAPv2 for IKEv2, need the clear-text password or, for
   MS-CHAPv2, its NT hash. No one-way hash serves CHAP.
 
 So the passwords must be stored recoverably. Industry practice is the same:
+
 - MikroTik's PPP secrets and User Manager, and FreeRADIUS's `Cleartext-Password`, keep them
   readable.
 - Fortinet's and Palo Alto's local user databases keep them recoverably wherever CHAP or
   MS-CHAP is offered.
 
 Each consumer is a separate daemon with mature authentication code:
+
 - `pppd`, for PAP, CHAP and MS-CHAPv2 from `chap-secrets` or RADIUS;
 - strongSwan, for EAP-MSCHAPv2 from loaded shared secrets or `eap-radius`;
 - later, OpenVPN and the portal.

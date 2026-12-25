@@ -59,6 +59,7 @@ on Linux-based NOSes, and a protected data plane that is the last process to be 
 
 In the second PERF-05 soak, the agent's RSS grew by 40 MB a day while its Go heap stayed flat
 (+5.5 MB a day).
+
 - **Cause:** the appliance runs with transparent huge pages set to "always" (Debian's default)
   and `khugepaged/max_ptes_none` at 511, and 260 MB of the agent's RSS were huge pages.
   khugepaged folds the heap pages the Go runtime has returned to the kernel back into huge

@@ -21,6 +21,7 @@ full costs most of Suricata's capacity. Yet the detection they give is limited:
   to hold every packet until Suricata returns it.
 
 Industry practice:
+
 - **Suricata:** `stream.bypass` gives up on a flow once it passes the reassembly depth. With a
   capture method that supports it, the flow is also bypassed in the kernel or NIC.
 - **Cisco Secure Firewall:** has elephant-flow detection with a bypass or throttle remedy. It is

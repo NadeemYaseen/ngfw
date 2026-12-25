@@ -13,6 +13,7 @@ server's BMC, written to a USB stick for bare metal.
 
 Firewall and appliance distributions all ship one. pfSense and OPNsense, VyOS, TrueNAS, Sophos
 and Fortinet's VM ISO all work the same way:
+
 - boot the media;
 - answer a few questions on a text console that also works on a serial line;
 - confirm that the disk is erased;
@@ -21,6 +22,7 @@ and Fortinet's VM ISO all work the same way:
 Most also take an answer file for unattended installs.
 
 The slot's initrd (mkosi-initrd) already has everything an installer environment needs:
+
 - systemd and udev;
 - `mount`, `blkid`, `wipefs` and `partx`;
 - drivers for the storage an appliance boots from: NVMe, AHCI, virtio, VMware PVSCSI and

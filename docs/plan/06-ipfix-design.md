@@ -91,6 +91,7 @@ ACL, 1 output ACL), flowStartMilliseconds, octetDeltaCount, packetDeltaCount (1)
 gencoreVerdict (2) and IEs 18 and 19. gdpi uses domain 2, port 4740.
 
 gdpi's end-of-flow records (ADR-0101) share its stream, with their own template per family:
+
 - every classification record field;
 - flowStartMilliseconds (152), flowEndMilliseconds (153);
 - flowEndReason (136): 1 idle, 3 end detected;

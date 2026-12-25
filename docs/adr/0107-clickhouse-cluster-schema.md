@@ -12,6 +12,7 @@ rollups and L2 events (ADR-0020). The schema is written for one server, and appl
 the same migrations to their local ClickHouse. A fleet beyond one server's ingest rate or
 disk, or one that must survive a server loss, needs a sharded, replicated cluster. The
 queries must keep working unchanged:
+
 - the agent's analytics catalogue, run by Central for gateway-fed devices;
 - the correlation engine's INSERT…SELECT with JOINs (`pkg/correlate`);
 - the ingest gateway's inserts.

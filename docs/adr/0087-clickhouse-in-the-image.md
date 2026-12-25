@@ -18,6 +18,7 @@ Packages on an image cannot be installed after the fact (ADR-0062 §5: updates a
 server has to be in the image's read-only root, and turned on per machine.
 
 Three questions follow:
+
 1. how the packages enter the image build reproducibly;
 2. when an appliance runs it;
 3. how its state directories exist on a data partition that starts empty.

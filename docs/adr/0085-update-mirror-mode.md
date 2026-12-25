@@ -8,6 +8,7 @@
 ## Context
 
 The updater (ADR-0022) installs signed artefacts only on offers from Gencore Central:
+
 - GencoreOS bundles;
 - GeoIP data;
 - later, rulesets and feeds.
@@ -15,6 +16,7 @@ The updater (ADR-0022) installs signed artefacts only on offers from Gencore Cen
 ADR-0022 §4 says that appliances without Central "use the same client against a plain HTTPS
 mirror URL", but nothing builds a mirror or uses one. Today an appliance without Central has
 two ways to update:
+
 - GencoreOS: the operator uploads a bundle by hand (ADR-0081 §8);
 - GeoIP: nothing.
 

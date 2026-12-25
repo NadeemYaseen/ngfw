@@ -35,7 +35,7 @@ it needs.
 1. **Each process gets the sandbox its needs allow.** The baseline is the systemd profile below.
    Each unit widens it only by what the table above names, and the unit file says why:
 
-   ```
+   ```text
    CapabilityBoundingSet=            (empty, or the named capability)
    NoNewPrivileges=yes
    ProtectSystem=strict              ReadWritePaths= only the unit's own directories
@@ -114,6 +114,7 @@ it needs.
 
 charon gets the profile as a drop-in to Debian's `strongswan.service`
 (`20-gencore-sandbox.conf`, written by `static-setup.sh`). It widens the profile as follows:
+
 - **Capabilities:** `CAP_NET_ADMIN` (XFRM SAs, netlink), `CAP_NET_BIND_SERVICE` (UDP 500) and
   `CAP_NET_RAW`.
 - **Writable paths:** `/run` (the VICI socket and pid file).

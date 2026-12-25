@@ -198,6 +198,7 @@ The conformance suite (FW-07), run with gfw v2 in shadow mode, failed three ways
 lost, ICMPv6 neighbour discovery was lost (so IPv6 broke), and shadow mode changed verdicts.
 
 **Cause.** Every SFDP tenant sends its slow-path packets to `error-drop` by default:
+
 - ICMP errors;
 - protocols other than TCP, UDP and ping, which include ICMPv6 neighbour discovery and MLD;
 - fragments it would reassemble;
@@ -207,6 +208,7 @@ SFDP's own ICMP-error node is no alternative: it drops an error whose inner pack
 such as an error about the appliance's own traffic (path-MTU discovery).
 
 **Decision.** gfw sets every slow path of its tenants to its own node, `gfw-sp-ip4/6`:
+
 - the node counts the packet by class (`unjudged_*` in `gfw_v2_get`, `unjudged` in the API);
 - it then resumes the feature arc;
 - stage 1 decides these packets exactly as it does without v2. This holds in both modes, so v2
@@ -214,12 +216,14 @@ such as an error about the appliance's own traffic (path-MTU discovery).
 - A full table shows in Policy › Defaults as a warning.
 
 **For FW-10.** Before stage 1 can be removed, each class needs a v2 verdict:
+
 - ICMP errors: judged by the inner packet's session;
 - fragments: reassembled;
 - other protocols: judged statelessly by the pair's rules;
 - a full table: dropped or admitted, by a fail-closed setting.
 
 **Tests.**
+
 - `make conformance-v2`, a CI step in live.yml, runs the whole FW-07 suite with v2 in shadow mode.
   It requires identical verdicts, and that v2 judged the traffic.
 - It passes on the dev VPP, IPv6 included.

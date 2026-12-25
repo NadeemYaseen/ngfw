@@ -8,12 +8,14 @@
 ## Context
 
 Customers want the traffic of their routers and switches next to the firewall's. Examples:
+
 - WAN interface load on the branch router;
 - top talkers on a core switch that the firewall never sees;
 - east-west traffic inside a site.
 
 These devices export NetFlow v5, NetFlow v9, IPFIX or sFlow v5, mostly sampled. Every network
 traffic analyser does the same three things with such data:
+
 1. it accepts flows only from known exporters;
 2. it scales sampled counters back up by the sampling rate;
 3. it names interfaces (ifIndex to ifName/ifAlias) from SNMP or a manual table.

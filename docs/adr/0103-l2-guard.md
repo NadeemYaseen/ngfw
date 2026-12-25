@@ -7,6 +7,7 @@
 ## Context
 
 FW-14 (customer list 2026-12-09) asks for alerts on:
+
 - ARP spoofing, with impersonation of the gateway as critical;
 - IP-address conflicts, checked against DHCP leases and history;
 - loops, seen as broadcast storms and MAC flapping on bridges.
@@ -14,6 +15,7 @@ FW-14 (customer list 2026-12-09) asks for alerts on:
 Acceptance: arpspoof and a bridged loop in the lab raise alerts within 5 s.
 
 How others do it:
+
 - Switches do dynamic ARP inspection, checked against the DHCP-snooping table, and storm control
   per port.
 - arpwatch and XArp watch IP-to-MAC pairs for "flip flop" and "changed ethernet address".
@@ -21,11 +23,13 @@ How others do it:
   addresses.
 
 The appliance is the LAN's gateway. It sees:
+
 - the ARP/ND traffic addressed to it, through VPP's neighbour table;
 - the ARP packets that claim one of its addresses;
 - every frame on its bridges.
 
 What VPP 26.06 offers, verified on the dev data plane:
+
 - **The neighbour table** (`ip_neighbor_dump`). A forged ARP reply rewrites the entry of the
   address it names, so a poisoning attempt changes the MAC the appliance holds for a client.
 - **`/err/arp-reply/l3_src_address_is_local`** counts ARP packets whose sender address is one

@@ -9,6 +9,7 @@
 ## Context
 
 The configuration has had `security.feeds` since FW-01:
+
 - name, type (`ip`, `domain`, `url`, `suricata-rules`), URL, interval;
 - an empty URL means "distributed by Gencore Central".
 
@@ -16,11 +17,13 @@ Only `suricata-rules` feeds were used, by the IDS rules manager. An `ip` feed va
 did nothing.
 
 Every NGFW blocks known-bad addresses from feeds:
+
 - Palo Alto External Dynamic Lists;
 - FortiGate external threat feeds ("connectors");
 - pfSense pfBlockerNG, OPNsense aliases of type URL table.
 
 They share one shape:
+
 - a plain-text list of addresses or networks behind a URL;
 - fetched on an interval;
 - used as an address object in rules.

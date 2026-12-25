@@ -9,14 +9,17 @@
 
 DP-19 asks for remote access with the VPN clients built into Windows, macOS, iOS and Android.
 Those clients speak IKEv2 with:
+
 - EAP-MSCHAPv2 (user name and password) or certificates;
 - a configuration payload: an address from a pool and DNS servers.
 
 VPP 26.10's IKEv2 plugin (ADR-0042) has neither:
+
 - `ikev2_profile_set_auth` takes a shared key or an RSA signature only;
 - the API has no configuration payload.
 
 The plugin also has the limits that ADR-0042 lists:
+
 - no elliptic-curve groups that interoperate;
 - no PFS;
 - the appliance only initiates;
@@ -26,6 +29,7 @@ The plugin and another IKE daemon cannot share UDP 500 and 4500 on one address. 
 in a second daemon means site-to-site moves there too.
 
 How other products do it:
+
 - TNSR (VPP) uses strongSwan.
 - VyOS, OPNsense and pfSense use strongSwan.
 - strongSwan is the reference open-source IKEv2 and works with the native clients.
@@ -35,6 +39,7 @@ headers, is tested only with 5.9, and is unmaintained. Here strongSwan stays sto
 6.0.1). The agent copies its SAs into VPP through the kernel's stable XFRM interface.
 
 **Spike on the dev VPP (2026-12-15).** Set-up:
+
 - charon (Debian 6.0.1) runs in the data-plane namespace, a strongSwan client in h3.
 - The client signs in with EAP-MSCHAPv2 against a server certificate and is given 10.97.0.1 and
   a DNS server.
@@ -202,4 +207,3 @@ headers, is tested only with 5.9, and is unmaintained. Here strongSwan stays sto
   clients.
 - **Identity:** the EAP identities of connected users join the login table (source `ipsec`)
   for user rules and flows, with control characters stripped.
-

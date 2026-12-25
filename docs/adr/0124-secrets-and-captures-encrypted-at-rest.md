@@ -18,6 +18,7 @@ protocols included. capd writes them as pcapng segments; the agent serves downlo
 sandboxed with no network, write access only to its directory and no secret (OS-06, ADR-0069).
 
 Constraints:
+
 - Most deployments are VMs (the first customer runs VMware) or servers that may or may not have
   a TPM 2.0. The dev box has none. The solution must work, and say what it does, without one.
 - No purchase, permissive licences only, no Python in product paths; Go stdlib crypto preferred.
@@ -74,6 +75,7 @@ offsets (the STREAM construction used by age and Tink's streaming AEAD).
   each operation.
 
 What each form protects (stated in the admin guide):
+
 - **File KEK**: the secrets are useless in copies of the secrets directory, support material
   and anything that takes the store without `keys/`; it does **not** protect a stolen disk or
   a full image of the data partition, because the key file is on it.

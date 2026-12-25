@@ -9,6 +9,7 @@
 
 Central signs users in through SAML IdPs (ADR-0025), but signing out ended only Central's
 session. Enterprises expect SAML Single Logout (saml-profiles-2.0 §4.4) for two reasons:
+
 - signing out of the IdP portal (or an IdP-side "revoke sessions") ends the Central sessions
   it started;
 - signing out of Central can end the IdP session.

@@ -15,6 +15,7 @@ anything. The data partition (`/var`: configuration, secrets, logs, captures) is
 ADR-0124 encrypts the secret store under a KEK sealed to the TPM, but not the rest.
 
 Constraints:
+
 - The first customer runs a VMware VM (0.0.2, software edition). VMware VMs, KVM with OVMF's
   "ms" variables and almost every server ship firmware whose db trusts only Microsoft's keys.
   Enrolling our own key into db needs the platform owner's key (custom mode), which VMware does

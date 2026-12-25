@@ -12,6 +12,7 @@ Stage 1, the ACL plugin, has no rate meters and no per-source counts. gfw v2 (AD
 every connection one SFDP session, judged on its first packet.
 
 Industry practice for this:
+
 - **PAN-OS zone protection profiles:** flood protection per ingress zone for SYN, UDP, ICMP,
   ICMPv6 and other IP. Each has *alarm*, *activate* and *maximum* rates in connections per
   second, with random early drop (RED) between activate and maximum. Separately, DoS

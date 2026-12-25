@@ -108,6 +108,7 @@ Update at the end of every working session. Newest entry first.
   - merge; the lab and appliance run with the next data-plane build;
   - DPI-12 (certificate names);
   - regenerate `12-remaining-work.md`.
+
 ## 2026-12-25: CGNAT on det44, deterministic port blocks (FW-11, ADR-0140, in progress)
 
 - **Decision (ADR-0140):** deterministic NAT per RFC 7422 on VPP's det44, not port-block
@@ -132,6 +133,7 @@ Update at the end of every working session. Newest entry first.
   IPv6, UsersSchedules, AccessControl), as do TestLiveNAT, NATStatic and NATSeveral.
 - **Next:** CI build with patch 0010, a lab run with 10,000 simulated subscribers, and NAT log
   search over the mapping history.
+
 ## 2026-12-25: FW-10 lab sign-off, gfw v2 enforcing (ADR-0139 addendum)
 
 - **Lab run** (bundle d686057, plugins built locally against vpp-1215; report in
@@ -695,6 +697,7 @@ the rest need the lab appliance after the re-soak.
   failed while the box was loaded by two agents, and passed when rerun alone. TestLivePPPoE's
   redial check ("h1 → ISP ping after the redial failed") fails about one run in two with any
   plugin set, including the CI packages of 2026-12-09: a flaky test, still to fix.
+
 ### 2026-12-24 — IDS-10: optional Zeek sensor on the mirror (Claude)
 
 - **Merged into master** (Claude, main session). Two fixes at the merge:
@@ -744,6 +747,7 @@ the rest need the lab appliance after the re-soak.
 - Checked: unit tests with fakes; sealing, unsealing and the file-to-TPM move against swtpm with
   tpm2-tools 5.6 (`GENCORE_TEST_TPM_TCTI`), and a blob refused by another TPM. Not checked: a
   hardware TPM or VMware vTPM through /dev/tpmrm0, encryption throughput (CAP-05).
+
 ### 2026-12-24 (late night) — CAP-03 done: sessions know their capture (Claude)
 
 - The correlator gets a fourth statement per tick: sessions without `capture_ref` that have

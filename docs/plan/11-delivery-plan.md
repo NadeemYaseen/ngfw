@@ -79,7 +79,6 @@ A feature is done when all of these hold:
 | Docs | Admin guide. Release notes. OpenAPI. License register for any new component |
 | Scale | The documented limit (sessions, entries, users) measured in the lab, or marked unverified until the hardware run |
 
-
 ## 4. The plan by milestone
 
 Phases overlap today: much of Phases 1 and 2 was built in the virtual lab before the hardware
@@ -92,6 +91,7 @@ Customer requests are in **bold** with the request in brackets.
 ### Step 0: release 0.0.3, stabilise what is built (now, 1–2 weeks)
 
 Already Phase 1 and 2 work, checked and shipped:
+
 - PERF-05 soak verdict;
 - the open lab checks of §1: TEL-13 with RADIUS accounting, DP-13 VLAN uplink and reconnect,
   alert-triggered capture, IDS-05 with Suricata 8, and the features since 0.0.2 (ADR-0064,
@@ -142,6 +142,7 @@ remainder.
 ### M4 / 1.0 GA
 
 Unchanged:
+
 - FW-08..10 session engine on SFDP, with FW-05/06 remainders (live connections without NAT,
   SYN-flood and per-source limits: the customer's "DDoS protection" beyond ADR-0041). FW-05
   and FW-06 keep their phase (1 and 2) in the task table because their first parts shipped
@@ -158,12 +159,14 @@ Unchanged:
 legal and privacy review. **CEN-09 multi-tenancy (MSSP)** is also Phase 5+.
 
 Not planned:
+
 - **PPTP:** broken encryption.
 - **WebVPN portals:** a leading source of firewall vulnerabilities.
 
 ## 5. Customer drops
 
 The customer gets what the backbone has finished, not a release per theme:
+
 - a 0.0.x release from master every 4–6 weeks, holding whatever the lanes completed and
   lab-checked;
 - an out-of-band release only for a security or stability fix.
@@ -219,10 +222,10 @@ can add capacity), not to skip its prerequisites.
 | Features that face users widen the attack surface | Compromise from the LAN | SEC-08 gate, sandboxing, fuzzing. An external penetration test (SEC-06) before 1.0 |
 | Personal data in history and reports | Privacy and legal exposure | Retention settings and audit of searches (as the NAT log does). TLS inspection only after review |
 
-
 ## 8. Decisions for the product owner
 
 Settled by industry practice unless the owner decides otherwise:
+
 1. The roadmap order stands, with the requests embedded as above.
 2. The captive portal (FW-15) moves from Phase 5+ to M3, because the customer asked for network
    authentication and AGT-13 makes it cheap there.

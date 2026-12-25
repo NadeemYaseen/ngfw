@@ -7,6 +7,7 @@
 ## Context
 
 UI-07 leaves "rule tuning" open. The profile settings already cover a signature as a whole:
+
 - `suppress`: no alert anywhere;
 - `disable_sids` / `enable_sids`: the rule is left out or loaded;
 - `drop_sids` / `alert_sids`: the action changes.
@@ -14,6 +15,7 @@ UI-07 leaves "rule tuning" open. The profile settings already cover a signature 
 The common false positive is narrower than that. One host trips a signature that is useful
 everywhere else: a vulnerability scanner, a build server fetching with curl, a backup system.
 Analysts silence it for that host only.
+
 - Suricata's threshold file does this with `suppress … track by_src|by_dst|by_either, ip …`.
 - Security Onion, pfSense and OPNsense offer it from the alert ("suppress for this source").
 

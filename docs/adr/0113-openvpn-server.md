@@ -12,6 +12,7 @@ The customer asked (2026-12-09) for an OpenVPN server for Windows and Android cl
 ("OpenVPN Connect"), next to IPsec (ADR-0077) and WireGuard (ADR-0040).
 
 Constraints:
+
 - **License:** OpenVPN 2.6 is GPL-2.0, so it runs as a separate process and we never link
   it. This is the same rule as for strongSwan.
 - **Data path:** VPP has no OpenVPN data path. OpenVPN's own data channel is userspace (a tun

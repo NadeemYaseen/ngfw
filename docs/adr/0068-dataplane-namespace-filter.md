@@ -18,11 +18,13 @@ itself. These services are:
 
 The VPP interface ACLs let every packet to the appliance's own addresses through, from every
 zone, including the Internet (ADR-0027 §4). That permit is load-bearing:
+
 - port forwards and hairpin NAT are translated after the input check (ADR-0028);
 - WireGuard, IKEv2 and ESP end in VPP itself.
 
 ADR-0027 left the filtering of local services to the management plane (SEC-04). It was never
 built: the namespace has no packet filter. Each service is then its own only guard:
+
 - Unbound refuses clients outside its networks;
 - Kea answers only on its interfaces;
 - BGP's TCP port accepts handshakes from anyone before FRR rejects unknown peers.
@@ -32,6 +34,7 @@ services: the PPPoE server, a captive portal and VPN servers.
 
 Industry practice is a filter for traffic to the device itself, separate from the transit
 policy, and closed by default:
+
 - Juniper's loopback filter;
 - Cisco's control-plane policing and management-plane protection;
 - Fortinet's and Palo Alto's per-interface "allow access" or "management profile".

@@ -9,6 +9,7 @@
 
 Query rules (ADR-0117) alert when a measure crosses a fixed threshold. Many conditions have no
 good fixed threshold:
+
 - a client that normally moves 200 MB at this hour suddenly moves 8 GB;
 - a branch that is busy at 10:00 on a weekday goes quiet;
 - blocked connections triple during the night.

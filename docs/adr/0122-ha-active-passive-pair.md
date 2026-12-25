@@ -12,12 +12,14 @@ Customers want a second appliance to take over when the first fails, without tou
 hosts. This is what pfSense and OPNsense do with CARP, pfsync and XMLRPC sync, FortiGate with
 FGCP in active-passive mode, Sophos with its HA pair, and keepalived on Linux routers.
 The pattern has three parts:
+
 - a shared virtual gateway address per segment, owned by the active node;
 - tracking of what makes a node unfit, such as an uplink down;
 - configuration kept the same on both nodes, except what is per node.
 
 VPP ships a VRRPv3 plugin (RFC 5798; Apache-2.0, already on our plugin allow-list). We tried
 it on two dev VPPs on one segment, 2026-12-24:
+
 - **Accept mode:** the master adds each virtual address to its interface and answers ARP
   with the virtual MAC `00:00:5e:00:01:<vrid>`.
 - **Failover:** with the master's port down, the backup took over in about 3 s (1 s

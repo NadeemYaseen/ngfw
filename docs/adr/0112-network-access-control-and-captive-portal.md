@@ -9,12 +9,14 @@
 ## Context
 
 The customer asked (2026-12-09) for:
+
 - unknown devices to be kept in a restricted state until an operator approves them or their
   user logs in at a captive portal;
 - the login to become the client's user (rules, flows, reports);
 - approval or login to take effect within 5 seconds.
 
 What is in place today:
+
 - **The firewall** is VPP's ACL plugin. Each interface carries an input and an output ACL,
   compiled from the policy (ADR-0027). Its matches are positive address sets: there is no
   "source not in". MAC objects (ADR-0072) and user rules (ADR-0050) are dynamic address sets,
@@ -24,6 +26,7 @@ What is in place today:
   reached through DNS answers, opens the operating system's captive-portal window.
 
 Industry practice:
+
 - **Enforcement** is at the gateway, deny-by-default for unknown MACs: UniFi guest
   authorization, Sophos and FortiGate captive portals, pfSense/OPNsense captive portal.
 - **Captive-portal detection** works by the OS's HTTP probe (Android `generate_204`, Apple

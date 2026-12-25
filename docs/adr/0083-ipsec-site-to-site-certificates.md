@@ -9,6 +9,7 @@
 Site-to-site IPsec authenticates with a pre-shared key only (ADR-0042, ADR-0077). DP-07 lists
 certificates as open. ECP groups and PFS are no longer open: they became available when IKE
 moved to strongSwan (ADR-0077). Certificates matter in practice:
+
 - Corporate security policies and audits often forbid shared keys between sites.
 - A PSK is a password that both administrators must exchange and keep secret.
 - With many sites, revoking one site's access means changing the key everywhere.

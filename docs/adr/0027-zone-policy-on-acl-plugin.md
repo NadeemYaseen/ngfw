@@ -124,6 +124,7 @@ connection the appliance had never seen. The FW-07 packet crafter found this: a 
 published port reached the LAN host.
 
 Stateful firewalls open TCP state only on an initial SYN:
+
 - pf's default is `flags S/SA keep state`;
 - Linux conntrack does the same with `nf_conntrack_tcp_loose=0`;
 - commercial firewalls drop "non-SYN without session" packets by default.
@@ -140,6 +141,7 @@ The compiler now does the same:
   appliance) and deny rules.
 
 Consequences:
+
 - A TCP connection whose session is gone has to reconnect. This happens after a data-plane
   restart, or after 24 hours idle, the plugin's established timeout. Most applications and BGP
   reconnect by themselves.

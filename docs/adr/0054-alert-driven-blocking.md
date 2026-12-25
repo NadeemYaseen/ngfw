@@ -13,6 +13,7 @@ only alert: the original packets have already been forwarded. The customer's pac
 session (IDS-12).
 
 Products that run IDS out of the forwarding path do this the same way:
+
 - Snort's and Suricata's "block offenders" on pfSense and OPNsense;
 - Palo Alto's and FortiGate's quarantine of the attacker IP for a period.
 
@@ -20,6 +21,7 @@ The alert's flow, and optionally its source or destination address, is blocked f
 The block expires, operators keep an exception list, and every block is logged.
 
 The pieces exist:
+
 - **gdpi** tracks every flow on DPI interfaces. One owner thread holds each flow, and gdpi
   already drops the packets of flows that application control blocks (ADR-0034).
 - **The IPS mode:** gdpi knows each flow's IPS mode from the firewall rule the flow matched
@@ -27,6 +29,7 @@ The pieces exist:
 - **The agent** consumes Suricata's alerts (ADR-0036).
 
 What is missing:
+
 - a way to block one flow, or one address, from the agent;
 - knowing which IPS profile a flow belongs to. Suricata only sees the capture interface, so
   the alert alone cannot be tied to the firewall rule and its profile.

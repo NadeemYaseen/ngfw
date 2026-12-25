@@ -130,6 +130,7 @@ carries an image whose keyring holds both.
 ## Ceremony log
 
 Keep a dated log, signed by the key holder and the witness:
+
 - the date, place and people;
 - the fingerprint of each key created;
 - where drives A and B are stored;

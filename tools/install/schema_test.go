@@ -50,7 +50,9 @@ func TestInstallerSplitsMigrationsAsCentral(t *testing.T) {
 		t.Fatal("no migrations")
 	}
 	for _, f := range files {
+		mu.Lock()
 		got = nil
+		mu.Unlock()
 		if out, err := exec.Command("python3", "-I", script, f, srv.URL).CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v: %s", f, err, out)
 		}
@@ -63,8 +65,11 @@ func TestInstallerSplitsMigrationsAsCentral(t *testing.T) {
 			}
 			return out
 		}
-		if !slices.Equal(norm(got), norm(want)) {
-			t.Errorf("%s: the installer sends %d statements, Central %d; first difference:\n%s", filepath.Base(f), len(got), len(want), firstDiff(norm(got), norm(want)))
+		mu.Lock()
+		sent := slices.Clone(got)
+		mu.Unlock()
+		if !slices.Equal(norm(sent), norm(want)) {
+			t.Errorf("%s: the installer sends %d statements, Central %d; first difference:\n%s", filepath.Base(f), len(sent), len(want), firstDiff(norm(sent), norm(want)))
 		}
 	}
 }

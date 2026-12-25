@@ -13,6 +13,7 @@ and so on, from a list of 60 or more categories. Commercial NGFWs use a vendor U
 (PAN-DB, FortiGuard), which is proprietary and forbidden by our licence policy.
 
 The open alternative is the Université Toulouse Capitole blacklists (UT1).
+
 - **Coverage:** about 90 downloadable lists, maintained since 2000.
 - **Use elsewhere:** pfSense (SquidGuard), OPNsense and IPFire use it.
 - **Licence:** CC BY-SA 4.0, registered as "separate data files with attribution".
@@ -22,6 +23,7 @@ The open alternative is the Université Toulouse Capitole blacklists (UT1).
   millions.
 
 Where a category can be enforced:
+
 - **TLS SNI, HTTP Host and QUIC SNI:**
   - gdpi already reads the flow's host name through nDPI at classification;
   - application rules (ADR-0034) already re-verdict a flow at that moment;

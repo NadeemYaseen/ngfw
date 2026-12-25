@@ -94,6 +94,7 @@ follows; Decisions 1–6 are unchanged.
 
 The release tests of 0.0.2 found VPP's main thread 93% busy on the lab appliance, once gsteer no
 longer polled there (ADR-0035 addendum of the same day).
+
 - **Cause:** a defect in flowprobe's timer process (VPP 26.10). It picks a 100 µs sleep when
   `expired_passive_per_worker[i] > 0`, which tests the vector's pointer, not its length. A
   worker's vector stays allocated after its first expired flow, so from then on the process woke

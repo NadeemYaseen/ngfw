@@ -99,6 +99,7 @@ and before `ip4-lookup`. It gets a **WAN link table** (up to 8 links) and pins e
 Policy routes are the policy document's `wan_rules`, an ordered list like `nat_rules`: they
 match the same address objects and services as firewall rules, and the links are in the
 appliance configuration. Each rule has:
+
 - the match: source and destination address objects (including MAC objects, ADR-0072, and
   users through their logins, ADR-0050) and services;
 - its link, by name;

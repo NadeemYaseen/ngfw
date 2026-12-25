@@ -22,6 +22,7 @@ settles the open points of that decision:
   lists every process with its arguments.
 
 Practice in the class:
+
 - OPNsense and pfSense ship net-snmp's `snmpd` (v2c communities; v3 as a plugin);
 - Fortinet, Palo Alto and Cisco offer v2c communities limited to manager hosts, and v3 users
   with authentication and privacy;

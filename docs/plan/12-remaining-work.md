@@ -175,6 +175,7 @@ has not started.
 ## 3. Blocked on things outside the code
 
 **Virtual lab (available, needs an operator run):**
+
 - 0.0.3 release: the candidate has passed the fresh-install and upgrade tests. Tagging and
   delivery wait for the owner.
 - Lab checks still open:
@@ -192,30 +193,36 @@ has not started.
   - DP-08: short-RTT probe.
 
 **Client devices (lab or customer site):**
+
 - DP-20: OpenVPN Connect on Windows and Android.
 - DP-19: the built-in IKEv2 clients on Windows, macOS, iOS and Android.
 - DP-17: Windows and MikroTik PPPoE clients.
 
 **Customer site (VMware):**
+
 - Upgrade of the hand-patched 0.0.2 to 0.0.3.
 - The OVA has only been booted on QEMU's pvscsi/vmxnet3, not on ESXi (STATUS 2026-12-23).
 
 **Hardware (LAB-01):** OPEN-Q2 was resolved on 2026-11-26: no reference hardware will be
 bought. These tasks have no path as written:
+
 - LAB-01..03, DP-03, OS-07, INF-06;
 - PERF-02..06, CAP-05, IDS-09 (decided by PERF-04);
 - the hardware parts of DP-12, FW-04, DPI-07, AGT-03, CEN-10 and DP-05 (physical LACP: no
   budget).
 
 **CI runs:**
+
 - the dataplane build of patch 0009 (DP-17);
 - the rerun after the gdpi changes (IDS-04 entry).
 
 **Third parties:**
+
 - SEC-06: external penetration test.
 - QA-03: interop with Cisco, Fortinet and other vendors' devices.
 
 **Product-owner decisions (OPEN-QUESTIONS):**
+
 - Q23: release key ceremony (numbered Q20 until 2026-12-24). Holds SEC-02, the production feeds key (ENG-05) and the PKCS#11
   signer (CEN-05).
 - Q12, Q13: HSMs and root officers.
@@ -230,6 +237,7 @@ bought. These tasks have no path as written:
 ## 4. Effort estimate (rough)
 
 **Conversion:**
+
 - 1 working session for S, 2 for M, 4 for L, 8 for XL.
 - Todo and blocked tasks count at their full size.
 - Doing tasks count at a quarter of their size, because what is left is mostly lab checks and

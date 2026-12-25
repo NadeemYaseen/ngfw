@@ -11,6 +11,7 @@ DPI-03 asks for TLS client fingerprints. The schema, the IPFIX design (Gencore I
 a JA4. Nothing filled it yet.
 
 The options:
+
 - **JA3** (Salesforce, BSD-3-Clause), an MD5 over the client hello. Since 2023 Chromium-based
   browsers shuffle the order of TLS extensions, so one browser yields many JA3 hashes. JA3 has
   been largely replaced by JA4 in current products and threat intelligence. nDPI 5.0 no longer
