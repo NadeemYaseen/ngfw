@@ -1,0 +1,391 @@
+From 84f1905a7b5c2503692eedf2ba29e266e6a9fc1c Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Fri, 25 Dec 2026 05:34:21 +0000
+Subject: [PATCH] det44: pass untranslated traffic, keep the feature arc
+
+Type: fix
+
+det44 was usable only on interfaces that carry nothing but CGNAT. On an
+inside interface, det44-in2out dropped every TCP/UDP packet from a
+source without a mapping ("no translation") and translated subscriber
+traffic to the router's own addresses, which ip4-local then dropped as
+spoofed. On the outside interface, det44-out2in dropped every TCP/UDP
+packet not addressed to a det44 address, so BGP, IKE, WireGuard and
+management to the router's own address on that interface failed. Both
+nodes answered TTL-1 packets for the router itself with ICMP
+time-exceeded. Translated packets went straight to ip4-lookup, skipping
+the features after det44 on the arc.
+
+Now:
+- in2out passes, untranslated, packets from sources without a mapping,
+  and packets without a session that are for a local address or do not
+  leave by a det44 outside interface (the FIB lookup is done only for
+  packets without a session);
+- out2in passes packets not addressed to a det44 outside address;
+- the TTL-1 check applies to packets det44 translates only;
+- both nodes continue on the feature arc (vnet_feature_next);
+- det44-in2out runs after, and det44-out2in before, the firewall, DPI,
+  flow export and IPS steering nodes of the Gencore plugins and
+  flowprobe, so those see the subscriber's own address on both sides.
+
+Change-Id: I0a10de44c0ffee0000000000000000000000d044
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/plugins/nat/det44/det44.c         | 10 ++++-
+ src/plugins/nat/det44/det44_in2out.c  | 54 +++++++++++++++------------
+ src/plugins/nat/det44/det44_inlines.h | 20 ++++++++++
+ src/plugins/nat/det44/det44_out2in.c  | 43 ++++++++++-----------
+ 4 files changed, 78 insertions(+), 49 deletions(-)
+
+diff --git a/src/plugins/nat/det44/det44.c b/src/plugins/nat/det44/det44.c
+index 0f0667c..199a96a 100644
+--- a/src/plugins/nat/det44/det44.c
++++ b/src/plugins/nat/det44/det44.c
+@@ -22,8 +22,12 @@ det44_main_t det44_main;
+ VNET_FEATURE_INIT (ip4_det44_in2out, static) = {
+   .arc_name = "ip4-unicast",
+   .node_name = "det44-in2out",
++  /* Gencore: the firewall, DPI, flow export and IPS steering see the subscriber's
++   * own address on the inside, as they do with nat44-ed's output feature. */
+   .runs_after = VNET_FEATURES ("acl-plugin-in-ip4-fa",
+-                               "ip4-sv-reassembly-feature"),
++                               "ip4-sv-reassembly-feature", "gfw-input-ip4",
++                               "gdpi-ip4-input", "flowprobe-input-ip4",
++                               "gsteer-ip4-input"),
+ };
+ VNET_FEATURE_INIT (ip4_det44_out2in, static) = {
+   .arc_name = "ip4-unicast",
+@@ -31,6 +35,10 @@ VNET_FEATURE_INIT (ip4_det44_out2in, static) = {
+   .runs_after = VNET_FEATURES ("acl-plugin-in-ip4-fa",
+                                "ip4-sv-reassembly-feature",
+                                "ip4-dhcp-client-detect"),
++  /* Gencore: replies are translated back before gfw v2's after-NAT node, DPI, flow
++   * export and IPS steering see them (ADR-0139, ADR-0140). */
++  .runs_before = VNET_FEATURES ("gfw-input-ip4-nat", "gdpi-ip4-input",
++                                "flowprobe-input-ip4", "gsteer-ip4-input"),
+ };
+ VLIB_PLUGIN_REGISTER () = {
+     .version = VPP_BUILD_VER,
+diff --git a/src/plugins/nat/det44/det44_in2out.c b/src/plugins/nat/det44/det44_in2out.c
+index 6bbed36..963218b 100644
+--- a/src/plugins/nat/det44/det44_in2out.c
++++ b/src/plugins/nat/det44/det44_in2out.c
+@@ -98,7 +98,6 @@ icmp_match_in2out_det (vlib_node_runtime_t * node,
+   vlib_main_t *vm = vlib_get_main ();
+   icmp46_header_t *icmp0;
+   u32 sw_if_index0;
+-  u32 rx_fib_index0;
+   nat_protocol_t protocol;
+   snat_det_out_key_t key0;
+   u32 next0 = ~0;
+@@ -117,7 +116,6 @@ icmp_match_in2out_det (vlib_node_runtime_t * node,
+   icmp0 = (icmp46_header_t *) ip4_next_header (ip0);
+   echo0 = (icmp_echo_header_t *) (icmp0 + 1);
+   sw_if_index0 = vnet_buffer (b0)->sw_if_index[VLIB_RX];
+-  rx_fib_index0 = ip4_fib_table_get_index_for_sw_if_index (sw_if_index0);
+ 
+   if (!icmp_type_is_error_message
+       (vnet_buffer (b0)->ip.reass.icmp_type_or_tcp_flags))
+@@ -154,14 +152,8 @@ icmp_match_in2out_det (vlib_node_runtime_t * node,
+   mp0 = snat_det_map_by_user (&in_addr);
+   if (PREDICT_FALSE (!mp0))
+     {
+-      if (PREDICT_FALSE (det44_translate (node, sw_if_index0, ip0,
+-					  IP_PROTOCOL_ICMP, rx_fib_index0)))
+-	{
+-	  *dont_translate = 1;
+-	  goto out;
+-	}
+-      next0 = DET44_IN2OUT_NEXT_DROP;
+-      b0->error = node->errors[DET44_IN2OUT_ERROR_NO_TRANSLATION];
++      /* Gencore: not a subscriber, passes untranslated. */
++      *dont_translate = 1;
+       goto out;
+     }
+ 
+@@ -173,8 +165,7 @@ icmp_match_in2out_det (vlib_node_runtime_t * node,
+   ses0 = snat_det_find_ses_by_in (mp0, &in_addr, in_port, key0);
+   if (PREDICT_FALSE (!ses0))
+     {
+-      if (PREDICT_FALSE (det44_translate (node, sw_if_index0, ip0,
+-					  IP_PROTOCOL_ICMP, rx_fib_index0)))
++      if (PREDICT_FALSE (det44_in2out_pass (node, sw_if_index0, ip0)))
+ 	{
+ 	  *dont_translate = 1;
+ 	  goto out;
+@@ -445,8 +436,8 @@ VLIB_NODE_FN (det44_in2out_node) (vlib_main_t * vm,
+ 	  clib_prefetch_load (p3->data);
+ 	}
+ 
+-      next0 = DET44_IN2OUT_NEXT_LOOKUP;
+-      next1 = DET44_IN2OUT_NEXT_LOOKUP;
++      vnet_feature_next (&next0, b0);
++      vnet_feature_next (&next1, b1);
+ 
+       ip0 = vlib_buffer_get_current (b0);
+       udp0 = ip4_next_header (ip0);
+@@ -454,7 +445,11 @@ VLIB_NODE_FN (det44_in2out_node) (vlib_main_t * vm,
+ 
+       sw_if_index0 = vnet_buffer (b0)->sw_if_index[VLIB_RX];
+ 
+-      if (PREDICT_FALSE (ip0->ttl == 1))
++      /* Gencore: TTL 1 for the router itself or for untranslated traffic is not
++       * answered here; ip4-local or ip4-rewrite decide. */
++      if (PREDICT_FALSE (ip0->ttl == 1) &&
++	  snat_det_map_by_user (&ip0->src_address) &&
++	  !det44_in2out_pass (node, sw_if_index0, ip0))
+ 	{
+ 	  vnet_buffer (b0)->sw_if_index[VLIB_TX] = (u32) ~ 0;
+ 	  icmp4_error_set_vnet_buffer (b0, ICMP4_time_exceeded,
+@@ -484,8 +479,7 @@ VLIB_NODE_FN (det44_in2out_node) (vlib_main_t * vm,
+ 	{
+ 	  det44_log_info ("no match for internal host %U",
+ 			  format_ip4_address, &ip0->src_address);
+-	  next0 = DET44_IN2OUT_NEXT_DROP;
+-	  b0->error = node->errors[DET44_IN2OUT_ERROR_NO_TRANSLATION];
++	  /* Gencore: not a subscriber, passes untranslated. */
+ 	  goto trace0;
+ 	}
+ 
+@@ -498,6 +492,8 @@ VLIB_NODE_FN (det44_in2out_node) (vlib_main_t * vm,
+ 	snat_det_find_ses_by_in (mp0, &ip0->src_address, tcp0->src, key0);
+       if (PREDICT_FALSE (!ses0))
+ 	{
++	  if (det44_in2out_pass (node, sw_if_index0, ip0))
++	    goto trace0;
+ 	  for (i0 = 0; i0 < mp0->ports_per_host; i0++)
+ 	    {
+ 	      key0.out_port = clib_host_to_net_u16 (lo_port0 +
+@@ -625,7 +621,11 @@ VLIB_NODE_FN (det44_in2out_node) (vlib_main_t * vm,
+ 
+       sw_if_index1 = vnet_buffer (b1)->sw_if_index[VLIB_RX];
+ 
+-      if (PREDICT_FALSE (ip1->ttl == 1))
++      /* Gencore: TTL 1 for the router itself or for untranslated traffic is not
++       * answered here; ip4-local or ip4-rewrite decide. */
++      if (PREDICT_FALSE (ip1->ttl == 1) &&
++	  snat_det_map_by_user (&ip1->src_address) &&
++	  !det44_in2out_pass (node, sw_if_index1, ip1))
+ 	{
+ 	  vnet_buffer (b1)->sw_if_index[VLIB_TX] = (u32) ~ 0;
+ 	  icmp4_error_set_vnet_buffer (b1, ICMP4_time_exceeded,
+@@ -654,8 +654,7 @@ VLIB_NODE_FN (det44_in2out_node) (vlib_main_t * vm,
+ 	{
+ 	  det44_log_info ("no match for internal host %U",
+ 			  format_ip4_address, &ip0->src_address);
+-	  next1 = DET44_IN2OUT_NEXT_DROP;
+-	  b1->error = node->errors[DET44_IN2OUT_ERROR_NO_TRANSLATION];
++	  /* Gencore: not a subscriber, passes untranslated. */
+ 	  goto trace1;
+ 	}
+ 
+@@ -668,6 +667,8 @@ VLIB_NODE_FN (det44_in2out_node) (vlib_main_t * vm,
+ 	snat_det_find_ses_by_in (mp1, &ip1->src_address, tcp1->src, key1);
+       if (PREDICT_FALSE (!ses1))
+ 	{
++	  if (det44_in2out_pass (node, sw_if_index1, ip1))
++	    goto trace1;
+ 	  for (i1 = 0; i1 < mp1->ports_per_host; i1++)
+ 	    {
+ 	      key1.out_port = clib_host_to_net_u16 (lo_port1 +
+@@ -815,7 +816,7 @@ VLIB_NODE_FN (det44_in2out_node) (vlib_main_t * vm,
+ 
+       b0 = *b;
+       b++;
+-      next0 = DET44_IN2OUT_NEXT_LOOKUP;
++      vnet_feature_next (&next0, b0);
+ 
+       ip0 = vlib_buffer_get_current (b0);
+       udp0 = ip4_next_header (ip0);
+@@ -823,7 +824,11 @@ VLIB_NODE_FN (det44_in2out_node) (vlib_main_t * vm,
+ 
+       sw_if_index0 = vnet_buffer (b0)->sw_if_index[VLIB_RX];
+ 
+-      if (PREDICT_FALSE (ip0->ttl == 1))
++      /* Gencore: TTL 1 for the router itself or for untranslated traffic is not
++       * answered here; ip4-local or ip4-rewrite decide. */
++      if (PREDICT_FALSE (ip0->ttl == 1) &&
++	  snat_det_map_by_user (&ip0->src_address) &&
++	  !det44_in2out_pass (node, sw_if_index0, ip0))
+ 	{
+ 	  vnet_buffer (b0)->sw_if_index[VLIB_TX] = (u32) ~ 0;
+ 	  icmp4_error_set_vnet_buffer (b0, ICMP4_time_exceeded,
+@@ -852,8 +857,7 @@ VLIB_NODE_FN (det44_in2out_node) (vlib_main_t * vm,
+ 	{
+ 	  det44_log_info ("no match for internal host %U",
+ 			  format_ip4_address, &ip0->src_address);
+-	  next0 = DET44_IN2OUT_NEXT_DROP;
+-	  b0->error = node->errors[DET44_IN2OUT_ERROR_NO_TRANSLATION];
++	  /* Gencore: not a subscriber, passes untranslated. */
+ 	  goto trace00;
+ 	}
+ 
+@@ -866,6 +870,8 @@ VLIB_NODE_FN (det44_in2out_node) (vlib_main_t * vm,
+ 	snat_det_find_ses_by_in (mp0, &ip0->src_address, tcp0->src, key0);
+       if (PREDICT_FALSE (!ses0))
+ 	{
++	  if (det44_in2out_pass (node, sw_if_index0, ip0))
++	    goto trace00;
+ 	  for (i0 = 0; i0 < mp0->ports_per_host; i0++)
+ 	    {
+ 	      key0.out_port = clib_host_to_net_u16 (lo_port0 +
+diff --git a/src/plugins/nat/det44/det44_inlines.h b/src/plugins/nat/det44/det44_inlines.h
+index efd1343..186e864 100644
+--- a/src/plugins/nat/det44/det44_inlines.h
++++ b/src/plugins/nat/det44/det44_inlines.h
+@@ -104,4 +104,24 @@ det44_translate (vlib_node_runtime_t * node, u32 sw_if_index0,
+   return 1;
+ }
+ 
++/* Gencore: true when an inside packet must pass untranslated: it is for one of the
++ * router's own addresses, or it does not leave by a det44 outside interface. Only asked
++ * for packets without a session, so established flows do not pay the FIB lookup. */
++static_always_inline int
++det44_in2out_pass (vlib_node_runtime_t *node, u32 sw_if_index0, ip4_header_t *ip0)
++{
++  u32 rx_fib_index0 = ip4_fib_table_get_index_for_sw_if_index (sw_if_index0);
++  fib_prefix_t pfx = {
++    .fp_proto = FIB_PROTOCOL_IP4,
++    .fp_len = 32,
++    .fp_addr = { .ip4.as_u32 = ip0->dst_address.as_u32 },
++  };
++  fib_node_index_t fei = fib_table_lookup (rx_fib_index0, &pfx);
++
++  if (FIB_NODE_INDEX_INVALID != fei &&
++      (fib_entry_get_flags (fei) & FIB_ENTRY_FLAG_LOCAL))
++    return 1;
++  return det44_translate (node, sw_if_index0, ip0, ip0->protocol, rx_fib_index0);
++}
++
+ #endif /* __included_det44_inlines_h__ */
+diff --git a/src/plugins/nat/det44/det44_out2in.c b/src/plugins/nat/det44/det44_out2in.c
+index 4ca1af2..f58265e 100644
+--- a/src/plugins/nat/det44/det44_out2in.c
++++ b/src/plugins/nat/det44/det44_out2in.c
+@@ -154,18 +154,8 @@ icmp_match_out2in_det (vlib_node_runtime_t * node,
+   mp0 = snat_det_map_by_out (&out_addr);
+   if (PREDICT_FALSE (!mp0))
+     {
+-      /* Don't NAT packet aimed at the intfc address */
+-      if (PREDICT_FALSE (!det44_is_interface_addr (node, sw_if_index0,
+-						   ip0->dst_address.as_u32)))
+-	{
+-	  *dont_translate = 1;
+-	  goto out;
+-	}
+-      det44_log_info ("unknown dst address:  %U",
+-		      format_ip4_address, &ip0->dst_address);
+-      b0->error = node->errors[DET44_OUT2IN_ERROR_NO_TRANSLATION];
+-      next0 = DET44_OUT2IN_NEXT_DROP;
+-
++      /* Gencore: not a det44 address, passes untranslated. */
++      *dont_translate = 1;
+       goto out;
+     }
+ 
+@@ -376,8 +366,7 @@ VLIB_NODE_FN (det44_out2in_node) (vlib_main_t * vm,
+   while (n_left_from >= 2)
+     {
+       vlib_buffer_t *b0, *b1;
+-      u32 next0 = DET44_OUT2IN_NEXT_LOOKUP;
+-      u32 next1 = DET44_OUT2IN_NEXT_LOOKUP;
++      u32 next0, next1;
+       u32 sw_if_index0, sw_if_index1;
+       ip4_header_t *ip0, *ip1;
+       ip_csum_t sum0, sum1;
+@@ -413,13 +402,16 @@ VLIB_NODE_FN (det44_out2in_node) (vlib_main_t * vm,
+ 	}
+ 
+ 
++      vnet_feature_next (&next0, b0);
+       ip0 = vlib_buffer_get_current (b0);
+       udp0 = ip4_next_header (ip0);
+       tcp0 = (tcp_header_t *) udp0;
+ 
+       sw_if_index0 = vnet_buffer (b0)->sw_if_index[VLIB_RX];
+ 
+-      if (PREDICT_FALSE (ip0->ttl == 1))
++      /* Gencore: only packets det44 translates are answered here. */
++      if (PREDICT_FALSE (ip0->ttl == 1) &&
++	  snat_det_map_by_out (&ip0->dst_address))
+ 	{
+ 	  vnet_buffer (b0)->sw_if_index[VLIB_TX] = (u32) ~ 0;
+ 	  icmp4_error_set_vnet_buffer (b0, ICMP4_time_exceeded,
+@@ -452,8 +444,7 @@ VLIB_NODE_FN (det44_out2in_node) (vlib_main_t * vm,
+ 	{
+ 	  det44_log_info ("unknown dst address:  %U",
+ 			  format_ip4_address, &ip0->dst_address);
+-	  next0 = DET44_OUT2IN_NEXT_DROP;
+-	  b0->error = node->errors[DET44_OUT2IN_ERROR_NO_TRANSLATION];
++	  /* Gencore: not a det44 address, passes untranslated. */
+ 	  goto trace0;
+ 	}
+ 
+@@ -531,13 +522,16 @@ VLIB_NODE_FN (det44_out2in_node) (vlib_main_t * vm,
+ 
+       pkts_processed += next0 != DET44_OUT2IN_NEXT_DROP;
+ 
++      vnet_feature_next (&next1, b1);
+       ip1 = vlib_buffer_get_current (b1);
+       udp1 = ip4_next_header (ip1);
+       tcp1 = (tcp_header_t *) udp1;
+ 
+       sw_if_index1 = vnet_buffer (b1)->sw_if_index[VLIB_RX];
+ 
+-      if (PREDICT_FALSE (ip1->ttl == 1))
++      /* Gencore: only packets det44 translates are answered here. */
++      if (PREDICT_FALSE (ip1->ttl == 1) &&
++	  snat_det_map_by_out (&ip1->dst_address))
+ 	{
+ 	  vnet_buffer (b1)->sw_if_index[VLIB_TX] = (u32) ~ 0;
+ 	  icmp4_error_set_vnet_buffer (b1, ICMP4_time_exceeded,
+@@ -570,8 +564,7 @@ VLIB_NODE_FN (det44_out2in_node) (vlib_main_t * vm,
+ 	{
+ 	  det44_log_info ("unknown dst address:  %U",
+ 			  format_ip4_address, &ip1->dst_address);
+-	  next1 = DET44_OUT2IN_NEXT_DROP;
+-	  b1->error = node->errors[DET44_OUT2IN_ERROR_NO_TRANSLATION];
++	  /* Gencore: not a det44 address, passes untranslated. */
+ 	  goto trace1;
+ 	}
+ 
+@@ -658,7 +651,7 @@ VLIB_NODE_FN (det44_out2in_node) (vlib_main_t * vm,
+   while (n_left_from > 0)
+     {
+       vlib_buffer_t *b0;
+-      u32 next0 = DET44_OUT2IN_NEXT_LOOKUP;
++      u32 next0;
+       u32 sw_if_index0;
+       ip4_header_t *ip0;
+       ip_csum_t sum0;
+@@ -676,13 +669,16 @@ VLIB_NODE_FN (det44_out2in_node) (vlib_main_t * vm,
+       b0 = *b;
+       b++;
+ 
++      vnet_feature_next (&next0, b0);
+       ip0 = vlib_buffer_get_current (b0);
+       udp0 = ip4_next_header (ip0);
+       tcp0 = (tcp_header_t *) udp0;
+ 
+       sw_if_index0 = vnet_buffer (b0)->sw_if_index[VLIB_RX];
+ 
+-      if (PREDICT_FALSE (ip0->ttl == 1))
++      /* Gencore: only packets det44 translates are answered here. */
++      if (PREDICT_FALSE (ip0->ttl == 1) &&
++	  snat_det_map_by_out (&ip0->dst_address))
+ 	{
+ 	  vnet_buffer (b0)->sw_if_index[VLIB_TX] = (u32) ~ 0;
+ 	  icmp4_error_set_vnet_buffer (b0, ICMP4_time_exceeded,
+@@ -715,8 +711,7 @@ VLIB_NODE_FN (det44_out2in_node) (vlib_main_t * vm,
+ 	{
+ 	  det44_log_info ("unknown dst address:  %U",
+ 			  format_ip4_address, &ip0->dst_address);
+-	  next0 = DET44_OUT2IN_NEXT_DROP;
+-	  b0->error = node->errors[DET44_OUT2IN_ERROR_NO_TRANSLATION];
++	  /* Gencore: not a det44 address, passes untranslated. */
+ 	  goto trace00;
+ 	}
+ 
+-- 
+2.43.0
+
