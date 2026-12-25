@@ -56,6 +56,9 @@
     },
     {
       "name": "reports"
+    },
+    {
+      "name": "tenants"
     }
   ],
   "paths": {
@@ -65,6 +68,18 @@
         "summary": "List notification channels",
         "tags": [
           "alerting"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -89,6 +104,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -100,6 +118,18 @@
         "summary": "Create a notification channel (webhook, email, syslog)",
         "tags": [
           "alerting"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -168,6 +198,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -211,6 +251,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -284,6 +334,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -329,6 +389,18 @@
         "tags": [
           "alerting"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -352,6 +424,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -363,6 +438,18 @@
         "summary": "Create an alert rule",
         "tags": [
           "alerting"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -431,6 +518,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -474,6 +571,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -537,6 +644,18 @@
         "tags": [
           "alerting"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -559,6 +678,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -584,6 +706,16 @@
               "maximum": 1000,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
             }
           }
         ],
@@ -700,6 +832,16 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -804,6 +946,16 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -849,6 +1001,18 @@
         "tags": [
           "audit"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -868,6 +1032,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -1157,6 +1324,18 @@
         "tags": [
           "auth"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1202,6 +1381,18 @@
         "tags": [
           "auth"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1222,6 +1413,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -1235,6 +1429,18 @@
         "summary": "Remove the caller's TOTP (password required)",
         "tags": [
           "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -1285,6 +1491,18 @@
         "tags": [
           "auth"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1332,6 +1550,18 @@
         "summary": "Confirm TOTP enrolment with a first code",
         "tags": [
           "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -1387,6 +1617,18 @@
         "tags": [
           "auth"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1409,6 +1651,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -1433,6 +1678,16 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
             }
           }
         ],
@@ -1479,6 +1734,18 @@
         "summary": "Finish registering a security key",
         "tags": [
           "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -1544,6 +1811,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -1733,6 +2010,18 @@
         "summary": "Change the caller's password (other sessions are signed out)",
         "tags": [
           "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -1940,6 +2229,18 @@
         "tags": [
           "auth"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1963,6 +2264,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -1984,6 +2288,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -2059,6 +2373,18 @@
         "tags": [
           "enrollment"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2079,6 +2405,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           },
@@ -2095,6 +2424,18 @@
         "summary": "Access hygiene and fleet state for compliance reviews",
         "tags": [
           "audit"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -2115,6 +2456,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -2175,6 +2519,16 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2215,6 +2569,18 @@
         "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "inventory"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -2284,6 +2650,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2332,6 +2708,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2376,6 +2762,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -2450,6 +2846,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2510,6 +2916,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2554,6 +2970,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -2624,6 +3050,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -2718,6 +3154,16 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2764,6 +3210,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -2820,6 +3276,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -2887,6 +3353,16 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2946,6 +3422,16 @@
             "schema": {
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
             }
           }
         ],
@@ -3017,6 +3503,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3061,6 +3557,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -3135,6 +3641,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3182,6 +3698,18 @@
         "tags": [
           "enrollment"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3205,6 +3733,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -3217,6 +3748,18 @@
         "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
         "tags": [
           "enrollment"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -3289,6 +3832,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3324,9 +3877,21 @@
     "/api/v1/flow-collector": {
       "get": {
         "operationId": "flow_collector.status",
-        "summary": "Third-party flow collector state and the unknown exporters it dropped",
+        "summary": "Third-party flow collector state, and for provider principals its counters and the unknown exporters it dropped",
         "tags": [
           "flows"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -3348,6 +3913,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -3361,6 +3929,18 @@
         "summary": "List third-party flow sources (routers, switches)",
         "tags": [
           "flows"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -3385,6 +3965,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -3396,6 +3979,18 @@
         "summary": "Register a flow source",
         "tags": [
           "flows"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -3464,6 +4059,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3511,6 +4116,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3554,6 +4169,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -3627,6 +4252,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3670,6 +4305,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -3743,6 +4388,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3802,6 +4457,16 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3842,6 +4507,18 @@
         "tags": [
           "inventory"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3865,6 +4542,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -3876,6 +4556,18 @@
         "summary": "Create a device group",
         "tags": [
           "inventory"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -3944,6 +4636,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3994,6 +4696,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4038,6 +4750,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -4112,6 +4834,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -4174,6 +4906,18 @@
         "tags": [
           "licensing"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -4197,6 +4941,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -4210,6 +4957,18 @@
         "summary": "Licence files held by Central, with their state",
         "tags": [
           "licensing"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -4234,6 +4993,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -4245,6 +5007,18 @@
         "summary": "Upload a licence file (verified against Gencore's keys)",
         "tags": [
           "licensing"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -4313,6 +5087,16 @@
               "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4352,6 +5136,18 @@
         "tags": [
           "licensing"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -4372,6 +5168,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -4383,6 +5182,7 @@
       "get": {
         "operationId": "oidc_providers.list",
         "summary": "List identity providers",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -4418,6 +5218,7 @@
       "post": {
         "operationId": "oidc_providers.create",
         "summary": "Add an OIDC identity provider",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -4475,6 +5276,7 @@
       "delete": {
         "operationId": "oidc_providers.delete",
         "summary": "Remove an identity provider (its users can no longer sign in through it)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -4522,6 +5324,7 @@
       "put": {
         "operationId": "oidc_providers.update",
         "summary": "Replace an identity provider's settings (omit client_secret to keep it)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -4623,6 +5426,18 @@
         "tags": [
           "config"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -4646,6 +5461,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -4657,6 +5475,18 @@
         "summary": "Create a policy package (validated as a pkg/policy document)",
         "tags": [
           "config"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -4725,6 +5555,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4773,6 +5613,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4816,6 +5666,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -4872,10 +5732,860 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/provider/audit": {
+      "get": {
+        "operationId": "provider_audit.list",
+        "summary": "Audit entries, newest first (the provider's chain)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "audit"
+        ],
+        "parameters": [
+          {
+            "description": "Only entries with seq below this (paging cursor)",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Entries at or after this time (RFC 3339)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Entries before this time (RFC 3339)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact actor name",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Action prefix, e.g. devices. or auth.login",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "success | failure | denied",
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "success",
+                "failure",
+                "denied"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/provider/audit/export": {
+      "get": {
+        "operationId": "provider_audit.export",
+        "summary": "Export filtered audit entries, oldest first, as CSV or NDJSON (includes hashes for offline verification) (the provider's chain)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "audit"
+        ],
+        "parameters": [
+          {
+            "description": "csv (default) | ndjson",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "enum": [
+                "csv",
+                "ndjson"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Entries at or after this time (RFC 3339)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Entries before this time (RFC 3339)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact actor name",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Action prefix, e.g. devices. or auth.login",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "success | failure | denied",
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "success",
+                "failure",
+                "denied"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Export"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/provider/audit/verify": {
+      "get": {
+        "operationId": "provider_audit.verify",
+        "summary": "Verify the audit hash chain (the provider's chain)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "audit"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditVerification"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/provider/tokens": {
+      "get": {
+        "operationId": "provider_tokens.list",
+        "summary": "List the provider's live API tokens",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "access"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Token"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      },
+      "post": {
+        "operationId": "provider_tokens.create",
+        "summary": "Create an API token of the provider's (the secret is returned once)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "access"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedToken"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/provider/tokens/{id}": {
+      "delete": {
+        "operationId": "provider_tokens.revoke",
+        "summary": "Revoke an API token of the provider's",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "access"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/provider/users": {
+      "get": {
+        "operationId": "provider_users.list",
+        "summary": "List the provider's users with their bindings",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "iam"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      },
+      "post": {
+        "operationId": "provider_users.create",
+        "summary": "Create a local user of the provider's",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "iam"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/provider/users/{id}": {
+      "delete": {
+        "operationId": "provider_users.delete",
+        "summary": "Delete a user",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      },
+      "get": {
+        "operationId": "provider_users.get",
+        "summary": "Get a user of the provider's",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      },
+      "patch": {
+        "operationId": "provider_users.update",
+        "summary": "Change name, e-mail, disable/enable or unlock a user",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/provider/users/{id}/bindings": {
+      "put": {
+        "operationId": "provider_users.bindings",
+        "summary": "Replace a user's role bindings",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/Binding"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/provider/users/{id}/mfa": {
+      "delete": {
+        "operationId": "provider_users.mfa_reset",
+        "summary": "Remove a user's TOTP and security keys (lost authenticator)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/provider/users/{id}/password": {
+      "post": {
+        "operationId": "provider_users.password_reset",
+        "summary": "Set a user's password (signs all their sessions out)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordReset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/releases/blobs/{sha256}": {
       "put": {
         "operationId": "releases.upload_blob",
         "summary": "Upload an artefact (raw body); stored only when its SHA-256 matches the path",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "releases"
         ],
@@ -4945,6 +6655,7 @@
       "post": {
         "operationId": "releases.upload_metadata",
         "summary": "Upload signed root, targets and delegation metadata; everything is verified against the trusted chain before it is stored",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "releases"
         ],
@@ -5002,6 +6713,7 @@
       "get": {
         "operationId": "releases.online_key",
         "summary": "Central's snapshot/timestamp public key in TUF form, for the release team's root metadata",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "releases"
         ],
@@ -5036,6 +6748,7 @@
       "post": {
         "operationId": "releases.install_root",
         "summary": "Install the first TUF root (out-of-band trust anchor); later roots arrive through the root chain",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "releases"
         ],
@@ -5089,6 +6802,18 @@
         "tags": [
           "releases"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -5109,6 +6834,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -5122,6 +6850,18 @@
         "summary": "Published targets and whether their artefacts have been uploaded",
         "tags": [
           "releases"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -5146,6 +6886,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -5159,6 +6902,18 @@
         "summary": "List fleet report templates with their delivery state",
         "tags": [
           "reports"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -5183,6 +6938,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -5194,6 +6952,18 @@
         "summary": "Create a fleet report template",
         "tags": [
           "reports"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -5262,6 +7032,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5309,6 +7089,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5352,6 +7142,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -5421,6 +7221,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -5501,6 +7311,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5546,6 +7366,18 @@
         "summary": "Generate an unsaved fleet report (preview) as PDF or CSV (zip)",
         "tags": [
           "reports"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -5611,6 +7443,18 @@
         "tags": [
           "releases"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -5634,6 +7478,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -5645,6 +7492,18 @@
         "summary": "Start a staged rollout of a published target",
         "tags": [
           "releases"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -5713,6 +7572,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5776,6 +7645,16 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5819,6 +7698,7 @@
       "get": {
         "operationId": "saml_providers.list",
         "summary": "List SAML identity providers",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -5854,6 +7734,7 @@
       "post": {
         "operationId": "saml_providers.create",
         "summary": "Add a SAML identity provider from its metadata",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -5911,6 +7792,7 @@
       "delete": {
         "operationId": "saml_providers.delete",
         "summary": "Remove a SAML identity provider (its users can no longer sign in through it)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -5958,6 +7840,7 @@
       "put": {
         "operationId": "saml_providers.update",
         "summary": "Replace a SAML identity provider's settings (paste new metadata for a certificate rollover)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6027,6 +7910,7 @@
       "get": {
         "operationId": "saml_sp_keys.get",
         "summary": "Central's SAML signing and encryption keys and the state of their rotation",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6061,6 +7945,7 @@
       "post": {
         "operationId": "saml_sp_keys.activate",
         "summary": "Sign with the prepared SAML key; the old key still decrypts for 30 days (rotation step 2)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6105,6 +7990,7 @@
       "post": {
         "operationId": "saml_sp_keys.cancel",
         "summary": "Discard the prepared SAML key",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6149,6 +8035,7 @@
       "post": {
         "operationId": "saml_sp_keys.prepare",
         "summary": "Generate the next SAML key and publish it in the metadata (rotation step 1)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6193,6 +8080,7 @@
       "post": {
         "operationId": "saml_sp_keys.retire",
         "summary": "Delete the previous SAML key now (rotation step 3)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6240,6 +8128,18 @@
         "tags": [
           "config"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -6263,6 +8163,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -6285,6 +8188,16 @@
             "required": true,
             "schema": {
               "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
               "type": "string"
             }
           }
@@ -6332,6 +8245,16 @@
             "required": true,
             "schema": {
               "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
               "type": "string"
             }
           }
@@ -6390,6 +8313,7 @@
       "get": {
         "operationId": "settings.audit_forwarding_get",
         "summary": "SIEM targets that receive every Central audit entry",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "audit"
         ],
@@ -6422,6 +8346,7 @@
       "put": {
         "operationId": "settings.audit_forwarding_put",
         "summary": "Replace the audit SIEM targets (RFC 5424, CEF or JSON over UDP, TCP or TLS)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "audit"
         ],
@@ -6479,6 +8404,7 @@
       "get": {
         "operationId": "settings.fido_metadata_get",
         "summary": "The FIDO Metadata Service blob Central holds",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6511,6 +8437,7 @@
       "put": {
         "operationId": "settings.fido_metadata_put",
         "summary": "Upload a FIDO Metadata Service blob (verified; older than the stored one is refused)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6568,6 +8495,7 @@
       "post": {
         "operationId": "settings.fido_metadata_refresh",
         "summary": "Download the FIDO Metadata Service blob now",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6612,6 +8540,7 @@
       "get": {
         "operationId": "settings.security_get",
         "summary": "Login security settings",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6644,6 +8573,7 @@
       "put": {
         "operationId": "settings.security_put",
         "summary": "Change login security settings",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6701,6 +8631,7 @@
       "get": {
         "operationId": "settings.webauthn_attestation_get",
         "summary": "Which security keys and passkeys may be registered",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6733,6 +8664,7 @@
       "put": {
         "operationId": "settings.webauthn_attestation_put",
         "summary": "Change the authenticator attestation policy",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
         "tags": [
           "iam"
         ],
@@ -6794,6 +8726,18 @@
         "tags": [
           "config"
         ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -6817,6 +8761,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -6828,6 +8775,18 @@
         "summary": "Create a config template",
         "tags": [
           "config"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -6896,6 +8855,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6944,6 +8913,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6987,6 +8966,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -7043,12 +9032,284 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/tenants": {
+      "get": {
+        "operationId": "tenants.list",
+        "summary": "List the tenants with their device and user counts (provider)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "tenants"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Tenant"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "post": {
+        "operationId": "tenants.create",
+        "summary": "Create a tenant (provider)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "tenants"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tenant"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/tenants/{id}": {
+      "delete": {
+        "operationId": "tenants.delete",
+        "summary": "Delete an empty tenant: no devices, users, API tokens or identity providers (provider)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "tenants"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      },
+      "get": {
+        "operationId": "tenants.get",
+        "summary": "Get a tenant (provider)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "tenants"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tenant"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "put": {
+        "operationId": "tenants.update",
+        "summary": "Rename, describe, disable or enable a tenant (provider; disabling signs its users out)",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "tags": [
+          "tenants"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tenant"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/tokens": {
       "get": {
         "operationId": "tokens.list",
-        "summary": "List live API tokens",
+        "summary": "List the tenant's live API tokens",
         "tags": [
           "access"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -7073,6 +9334,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -7081,9 +9345,21 @@
       },
       "post": {
         "operationId": "tokens.create",
-        "summary": "Create an API token (the secret is returned once)",
+        "summary": "Create an API token of the tenant's (the secret is returned once)",
         "tags": [
           "access"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -7138,7 +9414,7 @@
     "/api/v1/tokens/{id}": {
       "delete": {
         "operationId": "tokens.revoke",
-        "summary": "Revoke an API token",
+        "summary": "Revoke an API token of the tenant's",
         "tags": [
           "access"
         ],
@@ -7148,6 +9424,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -7187,9 +9473,21 @@
     "/api/v1/users": {
       "get": {
         "operationId": "users.list",
-        "summary": "List users with their bindings",
+        "summary": "List the tenant's users with their bindings",
         "tags": [
           "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -7214,6 +9512,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -7222,9 +9523,21 @@
       },
       "post": {
         "operationId": "users.create",
-        "summary": "Create a local user",
+        "summary": "Create a local user of the tenant's",
         "tags": [
           "iam"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "content": {
@@ -7293,6 +9606,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -7326,7 +9649,7 @@
       },
       "get": {
         "operationId": "users.get",
-        "summary": "Get a user",
+        "summary": "Get a user of the tenant's",
         "tags": [
           "iam"
         ],
@@ -7336,6 +9659,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -7383,6 +9716,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -7452,6 +9795,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -7528,6 +9881,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -7573,6 +9936,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -8574,6 +10947,9 @@
           },
           "hash": {
             "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -8943,6 +11319,9 @@
             "type": "string",
             "format": "date-time"
           },
+          "tenant_id": {
+            "type": "string"
+          },
           "secret": {
             "type": "string"
           },
@@ -8982,6 +11361,9 @@
           "last_used_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "tenant_id": {
+            "type": "string"
           },
           "secret": {
             "type": "string",
@@ -9137,6 +11519,9 @@
           },
           "ha": {
             "$ref": "#/components/schemas/HAState"
+          },
+          "tenant_id": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -9262,6 +11647,9 @@
           "revoked_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "tenant_id": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -9545,6 +11933,9 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "tenant_id": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -9607,6 +11998,9 @@
           },
           "devices": {
             "type": "integer"
+          },
+          "tenant_id": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -10187,6 +12581,21 @@
           },
           "restricted": {
             "type": "boolean"
+          },
+          "provider": {
+            "type": "boolean"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "tenant": {
+            "type": "string"
+          },
+          "tenants": {
+            "items": {
+              "$ref": "#/components/schemas/TenantRef"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,
@@ -10669,6 +13078,9 @@
           },
           "last_error": {
             "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -10921,6 +13333,9 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "tenant_id": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -10997,6 +13412,9 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "tenant_id": {
+            "type": "string"
           },
           "summary": {
             "$ref": "#/components/schemas/RolloutSummary"
@@ -11786,6 +14204,87 @@
           "document"
         ]
       },
+      "Tenant": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "A disabled tenant's users and API tokens cannot sign in; its appliances stay managed"
+          },
+          "default": {
+            "type": "boolean",
+            "description": "The tenant of a single-tenant installation; it cannot be deleted"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "devices": {
+            "type": "integer"
+          },
+          "users": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      },
+      "TenantInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      },
+      "TenantRef": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "default": {
+            "type": "boolean"
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "Token": {
         "properties": {
           "id": {
@@ -11811,6 +14310,9 @@
           "last_used_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "tenant_id": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -12001,6 +14503,9 @@
               "$ref": "#/components/schemas/Binding"
             },
             "type": "array"
+          },
+          "tenant_id": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

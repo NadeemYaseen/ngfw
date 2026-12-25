@@ -23,6 +23,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/reporting"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/license"
@@ -92,6 +93,12 @@ type Principal struct {
 	// Restricted sessions (admin without MFA while require_admin_mfa is on) may only use
 	// self-service routes.
 	Restricted bool
+	// Tenant is the tenant a tenant principal or device belongs to; empty for provider
+	// principals (CEN-09, ADR-0136).
+	Tenant string
+	// Scope is the tenant scope the request runs in (selectTenant).
+	Scope  tenancy.Scope
+	scoped bool
 }
 
 // level is the caller's role level for a device group (nil = ungrouped / fleet-wide).
@@ -157,6 +164,9 @@ type Route struct {
 	RawSuccess        map[string]any
 	// MaxBody overrides the default request body limit.
 	MaxBody int64
+	// Provider routes are installation-wide and only for provider principals; they run in the
+	// all-tenant scope (ADR-0136 §5).
+	Provider bool
 }
 
 // LicenseBackend stores licences and their assignments (ADR-0132).
@@ -176,6 +186,7 @@ type LicenseBackend interface {
 type Backend interface {
 	FlowSourceBackend
 	LicenseBackend
+	TenantBackend
 	Ping(ctx context.Context) error
 	Authenticate(ctx context.Context, secret string) (store.Token, error)
 	ListGroups(ctx context.Context) ([]store.Group, error)
@@ -307,6 +318,19 @@ type Backend interface {
 	TakeSAMLLogoutRequest(ctx context.Context, requestID string) (string, error)
 }
 
+// providerOnly are the installation-wide routes of other files that only provider principals
+// may use (ADR-0136 §5): sign-in configuration, security-key policy and release publishing.
+// Tenant management, provider users, tokens and audit, and the security and audit-forwarding
+// settings set Provider in their own route tables.
+var providerOnly = map[string]bool{
+	"oidc_providers.list": true, "oidc_providers.create": true, "oidc_providers.update": true, "oidc_providers.delete": true,
+	"saml_providers.list": true, "saml_providers.create": true, "saml_providers.update": true, "saml_providers.delete": true,
+	"saml_sp_keys.get": true, "saml_sp_keys.prepare": true, "saml_sp_keys.activate": true, "saml_sp_keys.cancel": true, "saml_sp_keys.retire": true,
+	"settings.webauthn_attestation_get": true, "settings.webauthn_attestation_put": true,
+	"settings.fido_metadata_get": true, "settings.fido_metadata_put": true, "settings.fido_metadata_refresh": true,
+	"releases.online_key": true, "releases.install_root": true, "releases.upload_metadata": true, "releases.upload_blob": true,
+}
+
 // Options configures the server.
 type Options struct {
 	Backend Backend
@@ -395,7 +419,16 @@ func New(o Options) *Server {
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), append(s.auditRoutes(), s.secretRoutes()...)...), s.alertRoutes()...)...)
 	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(append(s.webauthnRoutes(), s.samlRoutes()...), s.samlKeyRoutes()...)...)
 	s.routes = append(append(append(s.routes, s.attestationRoutes()...), s.reportRoutes()...), s.flowRoutes()...)
-	s.routes = append(s.routes, s.licenseRoutes()...)
+	s.routes = append(append(s.routes, s.licenseRoutes()...), s.tenantRoutes()...)
+	for _, k := range []accountKind{tenantAccounts, providerAccounts} {
+		s.routes = append(append(s.routes, s.userRoutes(k)...), s.tokenRoutes(k)...)
+	}
+	s.routes = append(s.routes, s.providerAuditRoutes()...)
+	for i := range s.routes {
+		if providerOnly[s.routes[i].ID] {
+			s.routes[i].Provider = true
+		}
+	}
 	s.devRoutes = append(append(append(s.deviceRoutes(), s.deviceConfigRoutes()...), s.telemetryRoutes()...), append(s.deviceReleaseRoutes(), s.deviceSecretRoutes()...)...)
 	s.devRoutes = append(s.devRoutes, s.deviceLicenseRoutes()...)
 	notFound := func(w http.ResponseWriter, r *http.Request) {
@@ -487,8 +520,13 @@ func (s *Server) wrap(rt Route) http.Handler {
 		if err == nil {
 			pp := &p
 			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, pp))
-			out, err = rt.Handler(w, r)
+			if r, err = s.selectTenant(r, rt, pp); err == nil {
+				out, err = rt.Handler(w, r)
+			}
 			p = *pp
+		} else if p.Kind != "" && p.Kind != KindDevice {
+			// Refused after authentication: audit the refusal in the tenant it was aimed at.
+			_, _ = s.selectTenant(r, rt, &p)
 		}
 		status := rt.Status
 		if status == 0 {
@@ -566,6 +604,9 @@ func (s *Server) credential(r *http.Request) (Principal, error) {
 			return Principal{}, errf(http.StatusForbidden, "auth.csrf", "cookie-authenticated changes must send %s", CSRFHeader)
 		}
 		p := Principal{Kind: KindUser, TokenID: u.ID, Name: u.Username, Groups: map[string]string{}, SessionID: sess.ID, MFA: sess.MFA}
+		if u.TenantID != nil {
+			p.Tenant = *u.TenantID
+		}
 		admin := false
 		for _, b := range u.Bindings {
 			if b.GroupID == nil {
@@ -590,7 +631,11 @@ func (s *Server) credential(r *http.Request) (Principal, error) {
 	if err != nil {
 		return Principal{}, err
 	}
-	return Principal{Kind: KindToken, TokenID: tok.ID, Name: tok.Name, Role: tok.Role}, nil
+	p := Principal{Kind: KindToken, TokenID: tok.ID, Name: tok.Name, Role: tok.Role}
+	if tok.TenantID != nil {
+		p.Tenant = *tok.TenantID
+	}
+	return p, nil
 }
 
 func (s *Server) audit(r *http.Request, rt Route, p Principal, status int) {
@@ -622,7 +667,7 @@ func (s *Server) audit(r *http.Request, rt Route, p Principal, status int) {
 			target = p.TokenID
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	ctx, cancel := context.WithTimeout(auditScope(context.WithoutCancel(r.Context()), p), 5*time.Second)
 	defer cancel()
 	e, err := s.b.AppendAudit(ctx, store.AuditEntry{Actor: actor, Method: method, Action: rt.ID, Target: target, Result: result, Status: status, SourceIP: clientIP(r)})
 	if err != nil {
@@ -694,6 +739,10 @@ func queryInt(r *http.Request, name string) (int64, error) {
 	return n, nil
 }
 
+var tenantParam = openapi.Param{Name: TenantHeader, In: "header",
+	Description: "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+	Schema:      map[string]any{"type": "string", "format": "uuid"}}
+
 // OpenAPI renders the document for this server's routes.
 func (s *Server) OpenAPI() ([]byte, error) {
 	return GenerateOpenAPI(append(append([]Route{}, s.routes...), s.devRoutes...))
@@ -714,6 +763,13 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		op.SessionOnly = rt.SessionOnly
 		if rt.Scoped {
 			op.Description = "Group-scoped: callers holding the role on a device group see and change only that group's resources."
+		}
+		if rt.Provider {
+			op.Description = "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant."
+		} else if rt.MinRole != RolePublic && rt.MinRole != RoleDevice {
+			// Tenant-scoped (ADR-0136 §4): provider principals choose the tenant.
+			op.Params = append(append([]openapi.Param{}, op.Params...), tenantParam)
+			op.NotFound = true
 		}
 		if rt.ID == "auth.login" {
 			op.Errors = append(op.Errors, "TooManyRequests", "ServiceUnavailable")

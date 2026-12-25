@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"encoding/xml"
 	"html"
@@ -64,7 +63,6 @@ func (f *frozenSP) refresh(t *testing.T, c *http.Client) string {
 // metadata it fetched during Prepare.
 func TestSAMLKeyRotation(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 
 	var h http.Handler
@@ -94,8 +92,8 @@ func TestSAMLKeyRotation(t *testing.T) {
 	idpSrv.Config.Handler = http.HandlerFunc(idp.ServeSSO)
 	idpXML, _ := xml.Marshal(idp.Metadata())
 
-	_, adminTok, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
-	_, opTok, _ := st.CreateToken(ctx, "op", "operator", "test", 0)
+	_, adminTok, _ := st.CreateToken(provCtx, "admin", "admin", "test", 0)
+	_, opTok, _ := st.CreateToken(provCtx, "op", "operator", "test", 0)
 	call := func(tok, method, path string, body any, out any) int {
 		t.Helper()
 		b, _ := json.Marshal(body)

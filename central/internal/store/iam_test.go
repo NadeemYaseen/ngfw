@@ -3,8 +3,9 @@ package store
 import (
 	"context"
 	"errors"
-	"github.com/gencore/ngfw/central/internal/tenancy"
 	"testing"
+
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 func TestUsersSessionsAndLockout(t *testing.T) {

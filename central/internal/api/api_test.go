@@ -14,6 +14,7 @@ import (
 
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/openapi"
 )
 
@@ -81,12 +82,11 @@ func (c client) do(token, method, path, body string) (int, map[string]any, []any
 }
 
 func TestAPIIntegration(t *testing.T) {
-	ctx := context.Background()
 	pool := pgtest.Migrated(t)
 	st := store.New(pool)
-	_, admin, _ := st.CreateToken(ctx, "admin", "admin", "test", 0)
-	_, operator, _ := st.CreateToken(ctx, "op", "operator", "test", 0)
-	_, auditor, _ := st.CreateToken(ctx, "aud", "auditor", "test", 0)
+	_, admin, _ := st.CreateToken(provCtx, "admin", "admin", "test", 0)
+	_, operator, _ := st.CreateToken(provCtx, "op", "operator", "test", 0)
+	_, auditor, _ := st.CreateToken(provCtx, "aud", "auditor", "test", 0)
 	ts := httptest.NewServer(New(Options{Backend: st, Logger: slog.New(slog.DiscardHandler), Version: "test"}))
 	defer ts.Close()
 	c := client{t, ts.URL}
@@ -157,11 +157,15 @@ func TestAPIIntegration(t *testing.T) {
 	}
 
 	// Mutations and denials were audited, and the chain verifies.
-	_, page, _ := c.do(auditor, "GET", "/api/v1/audit?limit=1000", "")
+	// Requests in the default tenant are in its chain; a request with an unknown token has no
+	// tenant and is in the provider's chain (ADR-0136 §8).
 	actions := map[string]int{}
-	for _, e := range page["entries"].([]any) {
-		m := e.(map[string]any)
-		actions[m["action"].(string)+"/"+m["result"].(string)]++
+	for _, path := range []string{"/api/v1/audit?limit=1000", "/api/v1/provider/audit?limit=1000"} {
+		_, page, _ := c.do(auditor, "GET", path, "")
+		for _, e := range page["entries"].([]any) {
+			m := e.(map[string]any)
+			actions[m["action"].(string)+"/"+m["result"].(string)]++
+		}
 	}
 	for _, want := range []string{"groups.create/success", "groups.create/denied", "groups.create/failure", "devices.delete/success", "tokens.list/denied", "tokens.revoke/success", "devices.list/denied"} {
 		if actions[want] == 0 {
@@ -228,3 +232,7 @@ func TestServesCentralUI(t *testing.T) {
 		t.Fatalf("healthz with UI: %d", rec.Code)
 	}
 }
+
+// provCtx scopes test set-up to the provider: tokens and users created with it are provider ones
+// (as every token and user was before multi-tenancy).
+var provCtx = tenancy.AllTenants(context.Background())

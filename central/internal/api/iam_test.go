@@ -15,6 +15,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/authn"
 )
 
@@ -70,7 +71,7 @@ func (b *browser) login(user, password, otp string) (int, map[string]any) {
 
 func TestIAMIntegration(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 	srv := New(Options{Backend: st, Seal: box, Logger: slog.New(slog.DiscardHandler), Version: "test"})
 	srv.limiter.burst = 1000 // every test login comes from 127.0.0.1
@@ -84,8 +85,8 @@ func TestIAMIntegration(t *testing.T) {
 	apac, _ := st.CreateGroup(ctx, "apac", "")
 	hash := func(p string) string { h, _ := authn.HashPassword(p); return h }
 	const pw = "correct horse battery staple"
-	admin, _ := st.CreateUser(ctx, "root", "", "", hash(pw), "test", []store.Binding{{Role: "admin"}})
-	_, _ = st.CreateUser(ctx, "emea-op", "", "", hash(pw), "test", []store.Binding{{Role: "operator", GroupID: &emea.ID}})
+	admin, _ := st.CreateUser(provCtx, "root", "", "", hash(pw), "test", []store.Binding{{Role: "admin"}})
+	_, _ = st.CreateUser(provCtx, "emea-op", "", "", hash(pw), "test", []store.Binding{{Role: "operator", GroupID: &emea.ID}})
 	for _, d := range []store.DeviceInput{
 		{ID: "6f1c2a3e-1b2c-4d5e-8f90-00000000000e", Name: "emea-fw", GroupID: &emea.ID},
 		{ID: "6f1c2a3e-1b2c-4d5e-8f90-00000000000a", Name: "apac-fw", GroupID: &apac.ID},
@@ -179,7 +180,7 @@ func TestIAMIntegration(t *testing.T) {
 	if code, _, _ := rootB.csrfDo("PUT", "/api/v1/settings/security", `{"require_admin_mfa":true}`); code != 200 {
 		t.Fatal("enable require_admin_mfa")
 	}
-	_, _ = st.CreateUser(ctx, "admin2", "", "", hash(pw), "test", []store.Binding{{Role: "admin"}})
+	_, _ = st.CreateUser(provCtx, "admin2", "", "", hash(pw), "test", []store.Binding{{Role: "admin"}})
 	a2 := newBrowser(t, ts.URL)
 	if code, out := a2.login("admin2", pw, ""); code != 200 || out["restricted"] != true {
 		t.Fatalf("restricted login: %d %v", code, out)
@@ -204,17 +205,17 @@ func TestIAMIntegration(t *testing.T) {
 	}
 
 	// Last global admin: demoting both admins is refused for the last one.
-	users, _ := st.ListUsers(ctx)
+	users, _ := st.ListUsers(provCtx)
 	var a2ID string
 	for _, u := range users {
 		if u.Username == "admin2" {
 			a2ID = u.ID
 		}
 	}
-	if code, _, _ := rootB.csrfDo("PUT", "/api/v1/users/"+a2ID+"/bindings", `[{"role":"auditor","group_id":null}]`); code != 200 {
+	if code, _, _ := rootB.csrfDo("PUT", "/api/v1/provider/users/"+a2ID+"/bindings", `[{"role":"auditor","group_id":null}]`); code != 200 {
 		t.Fatalf("demote admin2: %d", code)
 	}
-	if code, out, _ := rootB.csrfDo("PUT", "/api/v1/users/"+admin.ID+"/bindings", `[{"role":"operator","group_id":null}]`); code != 409 || out["code"] != "iam.last_admin" {
+	if code, out, _ := rootB.csrfDo("PUT", "/api/v1/provider/users/"+admin.ID+"/bindings", `[{"role":"operator","group_id":null}]`); code != 409 || out["code"] != "iam.last_admin" {
 		t.Fatalf("demote last admin: %d %v", code, out)
 	}
 
@@ -234,7 +235,7 @@ func TestIAMIntegration(t *testing.T) {
 		t.Fatalf("current session after password change: %d", code)
 	}
 	// Bearer session tokens work without CSRF (API clients).
-	ops, _ := st.ListUsers(ctx)
+	ops, _ := st.ListUsers(provCtx)
 	var opID string
 	for _, u := range ops {
 		if u.Username == "emea-op" {

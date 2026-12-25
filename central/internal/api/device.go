@@ -47,8 +47,8 @@ func (s *Server) DeviceHandler() http.Handler { return s.deviceMux }
 // management, so it is where Central's licence capacity is enforced (ADR-0132 §4): enrolment
 // with an auto-approving token and manual approval alike; renewals are not affected.
 func (s *Server) signer() store.Signer {
-	return func(csr, id string) (ca.Issued, error) {
-		if err := s.checkCapacity(context.Background(), id); err != nil {
+	return func(ctx context.Context, csr, id string) (ca.Issued, error) {
+		if err := s.checkCapacity(context.WithoutCancel(ctx), id); err != nil {
 			return ca.Issued{}, err
 		}
 		return s.ca.SignDevice(csr, id, ca.DeviceCertTTL)
@@ -76,13 +76,15 @@ func (s *Server) deviceFromTLS(r *http.Request) (Principal, string, error) {
 		return Principal{}, "", errf(http.StatusUnauthorized, "auth.device_cert", "%v", err)
 	}
 	serial := ca.SerialHex(leaf)
-	if _, err := s.b.DeviceByCertificate(r.Context(), id, serial); err != nil {
+	d, err := s.b.DeviceByCertificate(r.Context(), id, serial)
+	if err != nil {
 		if errors.Is(err, store.ErrDenied) {
 			return Principal{Kind: KindDevice, Name: "device:" + id, Role: RoleDevice}, "", errf(http.StatusForbidden, "auth.device_denied", "%v", err)
 		}
 		return Principal{}, "", err
 	}
-	return Principal{Kind: KindDevice, TokenID: id, Name: "device:" + id, Role: RoleDevice}, serial, nil
+	// The device works in its own tenant (ADR-0136 §1).
+	return Principal{Kind: KindDevice, TokenID: id, Name: "device:" + id, Role: RoleDevice, Tenant: d.TenantID}, serial, nil
 }
 
 func hasClientAuth(c *x509.Certificate) bool {
@@ -237,6 +239,9 @@ func (s *Server) deviceRoutes() []Route {
 					return nil, err
 				}
 				res, err := s.b.Enroll(r.Context(), req, s.signer())
+				if err == nil {
+					setTenant(r, &res.Device.TenantID) // audited in the device's tenant
+				}
 				if errors.Is(err, store.ErrDenied) {
 					return nil, errf(http.StatusForbidden, "enroll.denied", "%v", err)
 				}

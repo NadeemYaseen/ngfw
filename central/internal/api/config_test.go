@@ -13,6 +13,7 @@ import (
 
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
@@ -29,10 +30,10 @@ func factoryTemplate(t *testing.T) string {
 
 func TestConfigIntegration(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	ts := httptest.NewServer(New(Options{Backend: st, Logger: slog.New(slog.DiscardHandler), Version: "test"}))
 	defer ts.Close()
-	_, op, _ := st.CreateToken(ctx, "op", "operator", "test", 0)
+	_, op, _ := st.CreateToken(provCtx, "op", "operator", "test", 0)
 	emea, _ := st.CreateGroup(ctx, "emea", "")
 	apac, _ := st.CreateGroup(ctx, "apac", "")
 	devA := "6f1c2a3e-1b2c-4d5e-8f90-00000000000a"
@@ -166,7 +167,7 @@ func TestConfigIntegration(t *testing.T) {
 	if code := call(op, "DELETE", "/api/v1/templates/"+tplID, "", &prob); code != 409 {
 		t.Fatalf("delete assigned template: %d", code)
 	}
-	scoped, _ := st.CreateUser(ctx, "apac-op", "", "", "$argon2id$x", "t", []store.Binding{{Role: "operator", GroupID: &apac.ID}})
+	scoped, _ := st.CreateUser(provCtx, "apac-op", "", "", "$argon2id$x", "t", []store.Binding{{Role: "operator", GroupID: &apac.ID}})
 	_, sess, _, _ := st.CreateSession(ctx, scoped.ID, false, "", "")
 	if code := call(sess, "POST", "/api/v1/devices/"+devA+"/config/deploy", `{"message":"x"}`, nil); code != 404 {
 		t.Fatalf("scoped deploy outside group: %d", code)

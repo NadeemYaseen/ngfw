@@ -3,10 +3,10 @@ package store
 import (
 	"context"
 	"errors"
-	"github.com/gencore/ngfw/central/internal/tenancy"
 	"testing"
 
 	"github.com/gencore/ngfw/central/internal/pgtest"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 // newTestStore returns a store on a freshly migrated database of its own, or skips.

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -127,7 +126,6 @@ func (m *testMDS) attestedKey(t *testing.T, aaguid string) *softKey {
 // under the policy and sign-in with a key whose model is later reported compromised.
 func TestAttestationPolicy(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 	mds := newTestMDS(t)
 	const good, revoked, unknown = "11111111-2222-3333-4444-555555555555", "66666666-7777-8888-9999-aaaaaaaaaaaa", "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
@@ -155,7 +153,7 @@ func TestAttestationPolicy(t *testing.T) {
 
 	const pw = "correct horse battery staple"
 	h, _ := authn.HashPassword(pw)
-	root, _ := st.CreateUser(ctx, "root", "", "", h, "test", []store.Binding{{Role: "admin"}})
+	root, _ := st.CreateUser(provCtx, "root", "", "", h, "test", []store.Binding{{Role: "admin"}})
 	userHandle := waUser{u: root}.WebAuthnID()
 	b := newBrowser(t, ts.URL)
 	if code, out := b.login("root", pw, ""); code != 200 {

@@ -101,6 +101,14 @@ type Me struct {
 	TOTPEnabled  bool `json:"totp_enabled"`
 	SecurityKeys int  `json:"security_keys"`
 	Restricted   bool `json:"restricted"`
+	// Provider is true for principals of the provider operating Central; TenantID is the
+	// tenant of a tenant principal (CEN-09, ADR-0136).
+	Provider bool    `json:"provider"`
+	TenantID *string `json:"tenant_id"`
+	// Tenant is the tenant this request ran in; Tenants are those the caller may choose with
+	// the X-Gencore-Tenant header.
+	Tenant  string      `json:"tenant"`
+	Tenants []TenantRef `json:"tenants"`
 }
 
 // PasswordChange changes the caller's password.
@@ -163,7 +171,10 @@ func (s *Server) checkPassword(w http.ResponseWriter, r *http.Request, username,
 	setActor(r, username)
 	ctx := r.Context()
 	u, creds, err := s.b.UserByName(ctx, username)
-	if err != nil || u.Disabled || creds.PasswordHash == "" {
+	if err == nil {
+		setTenant(r, u.TenantID)
+	}
+	if err != nil || u.Disabled || creds.TenantDisabled || creds.PasswordHash == "" {
 		authn.BurnVerification(password)
 		if err != nil && err != store.ErrNotFound {
 			return u, creds, err
@@ -247,6 +258,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 // startSession records a successful sign-in and issues the session cookie.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u store.User) (any, error) {
 	ctx := r.Context()
+	setTenant(r, u.TenantID)
 	if err := s.b.RecordLoginSuccess(ctx, u.ID); err != nil {
 		return nil, err
 	}
@@ -314,7 +326,16 @@ func (s *Server) iamRoutes() []Route {
 		self(Route{Method: "GET", Path: "/api/v1/auth/me", ID: "auth.me", Tag: "auth", Summary: "The caller: kind, global role, group bindings, MFA state", Response: Me{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				p := principal(r.Context())
-				me := Me{Kind: p.Kind, ID: p.TokenID, Name: p.Name, Role: p.Role, Bindings: []store.Binding{}, Restricted: p.Restricted}
+				me := Me{Kind: p.Kind, ID: p.TokenID, Name: p.Name, Role: p.Role, Bindings: []store.Binding{}, Restricted: p.Restricted,
+					Provider: p.provider(), Tenant: p.Scope.Tenant}
+				if !p.provider() {
+					me.TenantID = &p.Tenant
+				}
+				ts, err := s.availableTenants(r.Context(), p)
+				if err != nil {
+					return nil, err
+				}
+				me.Tenants = ts
 				if p.Kind == KindUser {
 					u, err := s.b.GetUser(r.Context(), p.TokenID)
 					if err != nil {
@@ -446,127 +467,12 @@ func (s *Server) iamRoutes() []Route {
 				return nil, s.b.DeleteSession(r.Context(), principal(r.Context()).TokenID, id)
 			}}),
 
-		{Method: "GET", Path: "/api/v1/users", ID: "users.list", Tag: "iam", Summary: "List users with their bindings", MinRole: RoleAdmin, Response: []store.User{},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) { return s.b.ListUsers(r.Context()) }},
-		{Method: "POST", Path: "/api/v1/users", ID: "users.create", Tag: "iam", Summary: "Create a local user", MinRole: RoleAdmin, Audit: true,
-			Request: UserInput{}, Response: store.User{}, Status: http.StatusCreated,
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				var in UserInput
-				if err := decode(r, &in); err != nil {
-					return nil, err
-				}
-				if err := authn.CheckPasswordPolicy(in.Password, in.Username); err != nil {
-					return nil, errf(http.StatusUnprocessableEntity, "auth.weak_password", "%v", err)
-				}
-				hash, err := authn.HashPassword(in.Password)
-				if err != nil {
-					return nil, err
-				}
-				return s.b.CreateUser(r.Context(), in.Username, in.DisplayName, in.Email, hash, principal(r.Context()).Name, in.Bindings)
-			}},
-		{Method: "GET", Path: "/api/v1/users/{id}", ID: "users.get", Tag: "iam", Summary: "Get a user", MinRole: RoleAdmin, Response: store.User{},
-			Params: []openapi.Param{idParam},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				id, err := pathID(r)
-				if err != nil {
-					return nil, err
-				}
-				return s.b.GetUser(r.Context(), id)
-			}},
-		{Method: "PATCH", Path: "/api/v1/users/{id}", ID: "users.update", Tag: "iam", Summary: "Change name, e-mail, disable/enable or unlock a user", MinRole: RoleAdmin, Audit: true,
-			Params: []openapi.Param{idParam}, Request: store.UserPatch{}, Response: store.User{},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				id, err := pathID(r)
-				if err != nil {
-					return nil, err
-				}
-				var in store.UserPatch
-				if err := decode(r, &in); err != nil {
-					return nil, err
-				}
-				if in.Disabled != nil && *in.Disabled {
-					if u, err := s.b.GetUser(r.Context(), id); err == nil && isGlobalAdmin(u.Bindings) {
-						if err := s.lastAdminGuard(r, id); err != nil {
-							return nil, err
-						}
-					}
-				}
-				return s.b.UpdateUser(r.Context(), id, in)
-			}},
-		{Method: "PUT", Path: "/api/v1/users/{id}/bindings", ID: "users.bindings", Tag: "iam", Summary: "Replace a user's role bindings", MinRole: RoleAdmin, Audit: true,
-			Params: []openapi.Param{idParam}, Request: []store.Binding{}, Response: store.User{},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				id, err := pathID(r)
-				if err != nil {
-					return nil, err
-				}
-				var in []store.Binding
-				if err := decode(r, &in); err != nil {
-					return nil, err
-				}
-				if !isGlobalAdmin(in) {
-					if err := s.lastAdminGuard(r, id); err != nil {
-						return nil, err
-					}
-				}
-				return s.b.SetBindings(r.Context(), id, in)
-			}},
-		{Method: "POST", Path: "/api/v1/users/{id}/password", ID: "users.password_reset", Tag: "iam", Summary: "Set a user's password (signs all their sessions out)", MinRole: RoleAdmin, Audit: true,
-			Params: []openapi.Param{idParam}, Request: PasswordReset{},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				id, err := pathID(r)
-				if err != nil {
-					return nil, err
-				}
-				var in PasswordReset
-				if err := decode(r, &in); err != nil {
-					return nil, err
-				}
-				u, err := s.b.GetUser(r.Context(), id)
-				if err != nil {
-					return nil, err
-				}
-				if err := authn.CheckPasswordPolicy(in.Password, u.Username); err != nil {
-					return nil, errf(http.StatusUnprocessableEntity, "auth.weak_password", "%v", err)
-				}
-				hash, err := authn.HashPassword(in.Password)
-				if err != nil {
-					return nil, err
-				}
-				return nil, s.b.SetPassword(r.Context(), id, hash, "")
-			}},
-		{Method: "DELETE", Path: "/api/v1/users/{id}/mfa", ID: "users.mfa_reset", Tag: "iam", Summary: "Remove a user's TOTP and security keys (lost authenticator)", MinRole: RoleAdmin, Audit: true,
-			Params: []openapi.Param{idParam},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				id, err := pathID(r)
-				if err != nil {
-					return nil, err
-				}
-				if err := s.b.ClearTOTP(r.Context(), id); err != nil {
-					return nil, err
-				}
-				return nil, s.b.ClearWebAuthn(r.Context(), id)
-			}},
-		{Method: "DELETE", Path: "/api/v1/users/{id}", ID: "users.delete", Tag: "iam", Summary: "Delete a user", MinRole: RoleAdmin, Audit: true,
-			Params: []openapi.Param{idParam},
-			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
-				id, err := pathID(r)
-				if err != nil {
-					return nil, err
-				}
-				if u, err := s.b.GetUser(r.Context(), id); err == nil && isGlobalAdmin(u.Bindings) {
-					if err := s.lastAdminGuard(r, id); err != nil {
-						return nil, err
-					}
-				}
-				return nil, s.b.DeleteUser(r.Context(), id)
-			}},
-		{Method: "GET", Path: "/api/v1/settings/security", ID: "settings.security_get", Tag: "iam", Summary: "Login security settings", MinRole: RoleAdmin, Response: SecuritySettings{},
+		{Method: "GET", Path: "/api/v1/settings/security", ID: "settings.security_get", Tag: "iam", Summary: "Login security settings", MinRole: RoleAdmin, Response: SecuritySettings{}, Provider: true,
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				v, err := s.b.Setting(r.Context(), "require_admin_mfa")
 				return SecuritySettings{RequireAdminMFA: v}, err
 			}},
-		{Method: "PUT", Path: "/api/v1/settings/security", ID: "settings.security_put", Tag: "iam", Summary: "Change login security settings", MinRole: RoleAdmin, Audit: true,
+		{Method: "PUT", Path: "/api/v1/settings/security", ID: "settings.security_put", Tag: "iam", Summary: "Change login security settings", MinRole: RoleAdmin, Audit: true, Provider: true,
 			Request: SecuritySettings{}, Response: SecuritySettings{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				var in SecuritySettings

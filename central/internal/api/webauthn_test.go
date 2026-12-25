@@ -18,6 +18,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/authn"
 )
 
@@ -162,7 +163,7 @@ func challengeOf(t *testing.T, out map[string]any) (id, challenge string) {
 
 func TestWebAuthnSecondFactor(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 	srv := New(Options{Backend: st, Seal: box, Logger: slog.New(slog.DiscardHandler), Version: "test", PublicURL: testOrigin})
 	srv.limiter.burst = 1000
@@ -174,7 +175,7 @@ func TestWebAuthnSecondFactor(t *testing.T) {
 
 	const pw = "correct horse battery staple"
 	h, _ := authn.HashPassword(pw)
-	root, _ := st.CreateUser(ctx, "root", "", "", h, "test", []store.Binding{{Role: "admin"}})
+	root, _ := st.CreateUser(provCtx, "root", "", "", h, "test", []store.Binding{{Role: "admin"}})
 	userHandle := []byte(nil)
 	if wu := (waUser{u: root}); len(wu.WebAuthnID()) == 16 {
 		userHandle = wu.WebAuthnID()
@@ -314,7 +315,7 @@ func TestWebAuthnSecondFactor(t *testing.T) {
 	if code, _ := finish(cid, k2.create(chal), "spare"); code != 201 {
 		t.Fatalf("second registration: %d", code)
 	}
-	if code, _, _ := b.csrfDo("DELETE", "/api/v1/users/"+root.ID+"/mfa", ""); code != 204 {
+	if code, _, _ := b.csrfDo("DELETE", "/api/v1/provider/users/"+root.ID+"/mfa", ""); code != 204 {
 		t.Fatalf("admin MFA reset: %d", code)
 	}
 	if left, _ := st.WebAuthnCredentials(ctx, root.ID); len(left) != 0 {
@@ -331,7 +332,7 @@ func TestWebAuthnSecondFactor(t *testing.T) {
 // Passwordless passkey sign-in (ADR-0108).
 func TestPasskeySignIn(t *testing.T) {
 	st := store.New(pgtest.Migrated(t))
-	ctx := context.Background()
+	ctx := tenancy.Default(context.Background())
 	box, _ := seal.New([]byte(strings.Repeat("k", 32)))
 	srv := New(Options{Backend: st, Seal: box, Logger: slog.New(slog.DiscardHandler), Version: "test", PublicURL: testOrigin})
 	srv.limiter.burst = 1000
@@ -343,7 +344,7 @@ func TestPasskeySignIn(t *testing.T) {
 
 	const pw = "correct horse battery staple"
 	h, _ := authn.HashPassword(pw)
-	root, _ := st.CreateUser(ctx, "root", "", "", h, "test", []store.Binding{{Role: "admin"}})
+	root, _ := st.CreateUser(provCtx, "root", "", "", h, "test", []store.Binding{{Role: "admin"}})
 	handle := waUser{u: root}.WebAuthnID()
 
 	b := newBrowser(t, ts.URL)

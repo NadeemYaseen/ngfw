@@ -64,9 +64,9 @@ type Compliance struct {
 	SAMLCertExpiring bool `json:"saml_cert_expiring"`
 }
 
-// ComplianceSummary computes the summary of the scope in one round trip: users, API tokens and
-// audit entries of the scope's owner (a tenant, or the provider for the all-tenant scope), and
-// the devices and enrolment tokens in scope.
+// ComplianceSummary computes the summary of the scope in one round trip: the users and API
+// tokens that can act in it (the tenant's, plus the provider's for provider scopes), the
+// entries of its audit chain, and the devices and enrolment tokens in scope.
 func (s *Store) ComplianceSummary(ctx context.Context) (Compliance, error) {
 	var c Compliance
 	ta, err := tenantArg(ctx)
@@ -77,16 +77,22 @@ func (s *Store) ComplianceSummary(ctx context.Context) (Compliance, error) {
 	if err != nil {
 		return c, err
 	}
+	_, prov, err := visibleArgs(ctx)
+	if err != nil {
+		return c, err
+	}
 	dev := tenantCond("tenant_id", 1)
+	// Accounts that can act in the scope: the tenant's, and for provider scopes the provider's.
+	acc := visibleCond("tenant_id", 1, 3)
 	own := ownerCond("tenant_id", 2)
 	err = s.pool.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM users WHERE `+own+`),
-		(SELECT count(*) FROM users WHERE disabled AND `+own+`),
+		(SELECT count(*) FROM users WHERE `+acc+`),
+		(SELECT count(*) FROM users WHERE disabled AND `+acc+`),
 		(SELECT count(DISTINCT u.id) FROM users u JOIN role_bindings b ON b.user_id = u.id
-		   WHERE b.role = 'admin' AND NOT u.disabled AND u.source = 'local' AND u.totp_sealed IS NULL AND `+ownerCond("u.tenant_id", 2)+`
+		   WHERE b.role = 'admin' AND NOT u.disabled AND u.source = 'local' AND u.totp_sealed IS NULL AND `+visibleCond("u.tenant_id", 1, 3)+`
 		     AND NOT EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = u.id)),
 		coalesce((SELECT value::boolean FROM settings WHERE key = 'require_admin_mfa'), false),
-		(SELECT count(*) FROM api_tokens WHERE revoked_at IS NULL AND expires_at IS NULL AND `+own+`),
+		(SELECT count(*) FROM api_tokens WHERE revoked_at IS NULL AND expires_at IS NULL AND `+acc+`),
 		(SELECT count(*) FROM enrollment_tokens WHERE revoked_at IS NULL AND expires_at > now() AND auto_approve AND uses < max_uses AND `+dev+`),
 		(SELECT count(*) FROM audit_log WHERE ts > now() - interval '30 days' AND result = 'success' AND `+own+`),
 		(SELECT count(*) FROM audit_log WHERE ts > now() - interval '30 days' AND result = 'denied' AND `+own+`),
@@ -97,8 +103,8 @@ func (s *Store) ComplianceSummary(ctx context.Context) (Compliance, error) {
 		(SELECT count(*) FROM devices WHERE status = 'active' AND (last_seen IS NULL OR last_seen < now() - interval '24 hours') AND `+dev+`),
 		(SELECT count(*) FROM audit_log WHERE `+own+`),
 		(SELECT count(*) FROM webauthn_credentials w JOIN users u ON u.id = w.user_id
-		   WHERE (w.attestation_type IS NULL OR w.attestation_type IN ('none', 'self')) AND `+ownerCond("u.tenant_id", 2)+`),
-		coalesce((SELECT (value->>'require_attestation')::boolean FROM settings WHERE key = 'webauthn_attestation'), false)`, ta, owner).Scan(
+		   WHERE (w.attestation_type IS NULL OR w.attestation_type IN ('none', 'self')) AND `+visibleCond("u.tenant_id", 1, 3)+`),
+		coalesce((SELECT (value->>'require_attestation')::boolean FROM settings WHERE key = 'webauthn_attestation'), false)`, ta, owner, prov).Scan(
 		&c.Users, &c.DisabledUsers, &c.AdminsWithoutMFA, &c.RequireAdminMFA, &c.TokensNoExpiry, &c.AutoApproveTokens,
 		&c.Changes30d, &c.Denied30d, &c.Devices, &c.DevicesDrift, &c.DevicesFailed, &c.CertsExpiring30d, &c.DevicesOffline24h, &c.AuditEntries,
 		&c.SecurityKeysUnattested, &c.RequireAttestation)

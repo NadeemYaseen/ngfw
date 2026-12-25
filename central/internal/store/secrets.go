@@ -130,7 +130,7 @@ func (s *Store) DeviceSecrets(ctx context.Context, deviceID string) ([]SealedSec
 		d AS (SELECT c.document, dev.tenant_id FROM device_configs c JOIN dev ON dev.id = c.device_id WHERE c.not_before <= now()
 			ORDER BY c.version DESC LIMIT 1)
 		SELECT s.name, s.sealed, s.epoch FROM d, LATERAL (`+sprintf(refsOf, "d.document")+`) r
-		JOIN central_secrets s ON s.name = r.name AND s.tenant_id = d.tenant_id ORDER BY s.name`, deviceID, ta)
+		JOIN central_secrets s ON s.name = r.name WHERE s.tenant_id = d.tenant_id ORDER BY s.name`, deviceID, ta)
 	if err != nil {
 		return nil, err
 	}

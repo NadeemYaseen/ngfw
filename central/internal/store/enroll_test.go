@@ -8,11 +8,11 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
-	"github.com/gencore/ngfw/central/internal/tenancy"
 	"testing"
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/ca"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/enroll"
 )
 
@@ -41,7 +41,7 @@ func TestEnrollmentLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sign := func(csr, id string) (ca.Issued, error) { return authority.SignDevice(csr, id, 0) }
+	sign := func(_ context.Context, csr, id string) (ca.Issued, error) { return authority.SignDevice(csr, id, 0) }
 	g, _ := s.CreateGroup(ctx, "branches", "")
 
 	// Manual approval: pending until approved; polling with the same token delivers the cert.

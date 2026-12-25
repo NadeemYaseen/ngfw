@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/gencore/ngfw/central/internal/tenancy"
 	"testing"
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/pgtest"
+	"github.com/gencore/ngfw/central/internal/tenancy"
 )
 
 func TestWebAuthnChallengesAndKeys(t *testing.T) {
