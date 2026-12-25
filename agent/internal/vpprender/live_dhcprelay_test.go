@@ -31,26 +31,31 @@ func TestLiveDHCPRelay(t *testing.T) {
 		t.Skip("kea-dhcp4 or dhcpcd missing in the dev container (tools/vpp-dev/Dockerfile)")
 	}
 	const dir = "/tmp/gc-kea4-relay"
-	stopAll := `dhcpcd -4 -x veth-ap >/dev/null 2>&1; pkill -x kea-dhcp4; pkill -x dhcpcd; sleep 0.5; true`
-	sh(stopAll + "; rm -rf " + dir + " /var/lib/kea/kea-leases4.csv* /var/lib/dhcpcd/veth-ap.lease; mkdir -p " + dir + " /run/kea /var/lib/kea /run/dhcpcd; chmod 750 /run/kea")
+	stopAll := `dhcpcd -4 -x veth-ap >/dev/null 2>&1; dhcpcd -4 -x veth-cp >/dev/null 2>&1; pkill -x kea-dhcp4; pkill -x dhcpcd; sleep 0.5
+		ip -n h4 addr flush dev veth-cp; true`
+	sh(stopAll + "; rm -rf " + dir + " /var/lib/kea/kea-leases4.csv* /var/lib/dhcpcd/veth-ap.lease /var/lib/dhcpcd/veth-cp.lease; mkdir -p " + dir + " /run/kea /var/lib/kea /run/dhcpcd; chmod 750 /run/kea")
 	t.Cleanup(func() { _ = exec.Command("docker", "exec", ctr, "sh", "-c", stopAll).Run() })
-	// The "central" DHCP server on h2 serves the LAN subnet; it answers relayed requests only.
+	// The "central" DHCP server on h2 serves both LAN subnets; it answers relayed requests only.
 	kea := `{"Dhcp4": {"interfaces-config": {"interfaces": ["veth-bp"], "dhcp-socket-type": "udp"},
 		"lease-database": {"type": "memfile", "persist": false},
 		"valid-lifetime": 600,
 		"subnet4": [{"id": 1, "subnet": "10.0.1.0/24", "pools": [{"pool": "10.0.1.100 - 10.0.1.110"}],
-			"option-data": [{"name": "routers", "data": "10.0.1.1"}]}],
+			"option-data": [{"name": "routers", "data": "10.0.1.1"}]},
+			{"id": 4, "subnet": "10.0.4.0/24", "pools": [{"pool": "10.0.4.100 - 10.0.4.110"}],
+			"option-data": [{"name": "routers", "data": "10.0.4.1"}]}],
 		"loggers": [{"name": "kea-dhcp4", "output-options": [{"output": "stdout"}], "severity": "DEBUG", "debuglevel": 40}]}}`
 	sh("cat > " + dir + "/kea-dhcp4.conf <<'EOF'\n" + kea + "\nEOF")
-	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}},
+	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}, "eth3": {Host: "veth-c"}},
 		Dataplane: func() (Dataplane, error) { return vpp, nil }})
 	c := &appconfig.Config{}
 	c.Network.Interfaces = []appconfig.Interface{
 		{Name: "eth1", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.1.1/24"}}},
 		{Name: "eth2", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.2.1/24"}}},
+		{Name: "eth3", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.4.1/24"}}},
 	}
-	c.Network.DHCP.Relay = &appconfig.DHCPRelay{Interfaces: []string{"eth1"}, Servers: []string{"10.0.2.2"}}
-	c.Policy = &policy.Policy{SchemaVersion: 1, Zones: []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
+	// Two relayed subnets: one relay address (eth1's), the link selection tells them apart.
+	c.Network.DHCP.Relay = &appconfig.DHCPRelay{Interfaces: []string{"eth1", "eth3"}, Servers: []string{"10.0.2.2"}}
+	c.Policy = &policy.Policy{SchemaVersion: 1, Zones: []policy.Zone{{Name: "lan", Interfaces: []string{"eth1", "eth3"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
 		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}}
 	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
 		t.Fatal(err)
@@ -76,15 +81,18 @@ func TestLiveDHCPRelay(t *testing.T) {
 	_ = exec.CommandContext(ctx, "docker", "exec", "-d", ctr, "sh", "-c",
 		"ip netns exec h2 timeout 40 tcpdump -lni veth-bp -vv 'udp port 67 or udp port 68' > "+dir+"/tcpdump-h2.txt 2>&1").Run()
 	sh("ip netns exec h1 dhcpcd -4 -b -f /dev/null -c /bin/true veth-ap >" + dir + "/dhcpcd.log 2>&1")
-	var out string
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(300 * time.Millisecond) {
-		out = sh("ip -n h1 -4 addr show dev veth-ap")
-		if strings.Contains(out, "inet 10.0.1.10") || strings.Contains(out, "inet 10.0.1.110") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no lease through the relay: %s\nkea: %s\ndhcpcd: %s\ntcpdump: %s\nvpp: %s", out, sh("tail -20 "+dir+"/kea.log"),
-				sh("tail -20 "+dir+"/dhcpcd.log"), sh("tail -40 "+dir+"/tcpdump-h2.txt"), sh("vppctl show errors | grep -i dhcp; true"))
+	sh("ip netns exec h4 dhcpcd -4 -b -f /dev/null -c /bin/true veth-cp >" + dir + "/dhcpcd4.log 2>&1")
+	for _, c := range []struct{ host, dev, subnet string }{{"h1", "veth-ap", "10.0.1."}, {"h4", "veth-cp", "10.0.4."}} {
+		var out string
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(300 * time.Millisecond) {
+			out = sh("ip -n " + c.host + " -4 addr show dev " + c.dev)
+			if strings.Contains(out, "inet "+c.subnet+"10") || strings.Contains(out, "inet "+c.subnet+"110") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: no lease in %s0/24 through the relay: %s\nkea: %s\ndhcpcd: %s\ntcpdump: %s\nvpp: %s", c.host, c.subnet, out, sh("tail -20 "+dir+"/kea.log"),
+					sh("tail -20 "+dir+"/dhcpcd*.log"), sh("tail -40 "+dir+"/tcpdump-h2.txt"), sh("vppctl show errors | grep -i dhcp; true"))
+			}
 		}
 	}
 	// Kea saw the relay: the request came from the relay address, which is giaddr (VPP keeps the
