@@ -224,13 +224,28 @@ func (c *fwCompiler) hairpinPieces(i Interface, zone string) []aclPiece {
 	if !c.st.NAT.Inside[i.Name] {
 		return nil
 	}
+	return c.forwardPieces(zone, i.Table, func(netip.Addr) bool { return true }, ACLReflect, true)
+}
+
+// forwardPieces decides the port forwards whose public address owned accepts, reached from
+// zone, as the connections they become (see hairpinPieces). gfw v2 uses them for every zone
+// pair whose destination owns the public address (ADR-0130 §2): gfw judges before nat44-ed
+// too. allow is the action of an allow (reflect for stage 1, a plain permit for v2); warn
+// reports the rules with applications (once, from the interface ACLs).
+func (c *fwCompiler) forwardPieces(zone string, table uint32, owned func(netip.Addr) bool, allow ACLAction, warn bool) []aclPiece {
+	actionOf := func(a policy.Action) ACLAction {
+		if a == policy.ActionAllow {
+			return allow
+		}
+		return ACLDeny
+	}
 	var out []aclPiece
 	for _, tag := range sortedKeys(c.st.NAT.Statics) {
 		m := c.st.NAT.Statics[tag]
-		if m.Identity || !m.Local.Is4() {
+		if m.Identity || !m.Local.Is4() || !owned(m.External) {
 			continue
 		}
-		to := c.zoneOfAddr(i.Table, m.Local)
+		to := c.zoneOfAddr(table, m.Local)
 		public := []netip.Prefix{netip.PrefixFrom(m.External, 32)}
 		for k := range c.pol.Rules {
 			r := &c.pol.Rules[k]
@@ -256,19 +271,19 @@ func (c *fwCompiler) hairpinPieces(i Interface, zone string) []aclPiece {
 				}
 			}
 			act := actionOf(r.Action)
-			if len(r.Apps) > 0 {
+			if len(r.Apps) > 0 && warn {
 				c.probs = append(c.probs, warning(fmt.Sprintf("/policy/rules/%d", k), "dataplane.hairpin_apps",
 					"rule %q names applications and matches hosts in zone %q reaching the port forward %s:%d by its public address: for those connections it %s",
 					r.Name, zoneName(zone), m.External, m.ExternalPort, map[bool]string{true: "denies every application", false: "grants nothing"}[act == ACLDeny]))
-				if act != ACLDeny {
-					continue
-				}
+			}
+			if len(r.Apps) > 0 && act != ACLDeny {
+				continue
 			}
 			out = append(out, aclPiece{origin: r.ID, rules: emit(nil, act, src, public, svcs)})
 		}
 		svc := []service{{proto: m.Proto, srcPort: AnyPort, dstPort: PortRange{m.ExternalPort, m.ExternalPort}}}
 		if zone != "" && zone == to {
-			intra := ACLReflect
+			intra := allow
 			if a := c.zones[zone].IntraZoneAction; a != "" {
 				intra = actionOf(a)
 			}

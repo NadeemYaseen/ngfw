@@ -223,3 +223,22 @@ such as an error about the appliance's own traffic (path-MTU discovery).
 - `make conformance-v2`, a CI step in live.yml, runs the whole FW-07 suite with v2 in shadow mode.
   It requires identical verdicts, and that v2 judged the traffic.
 - It passes on the dev VPP, IPv6 included.
+
+## Addendum 2026-12-25: port forwards are judged as the connection they become
+
+**Found on the lab** (shadow mode, `docs/lab/2026-12-25-lab-checks.md`): a port forward with no
+rule allowing it, which stage 1 refuses, was "allowed by a rule" in v2.
+
+**Cause.** gfw-input runs before nat44-ed, so gfw sees a forwarded connection with its public
+destination. That address is the appliance's own (a receive DPO), in the zone of the interface
+that owns it, and the pair's preamble admits anything to the appliance. Stage 1 decides a
+forward after the translation (the inside interface's output ACL) or, for hairpin connections,
+with entries ahead of the preamble (ADR-0028 addendum 2026-12-05).
+
+**Decision.** Each zone pair whose destination zone owns a forward's public address gets the
+forward's entries ahead of the preamble, built as stage 1's hairpin entries are: the rules from
+the source zone to the zone of the internal address, matched on the public address and port,
+then that pair's default. Allows are plain permits. Test `TestGfwV2PortForwards`.
+
+The judgement stays on the pre-NAT tuple, so the session's record names the public address. Moving
+NAT into the session (FW-09/FW-11) would judge the translated tuple instead.
