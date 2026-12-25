@@ -99,7 +99,7 @@ func (s *Store) ListLicenses(ctx context.Context) ([]StoredLicense, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+licenseCols+` FROM licenses l WHERE `+tenantCond("l.tenant_id", 1)+` ORDER BY l.expires_at DESC, l.id`, ta)
+	rows, err := s.q(ctx).Query(ctx, `SELECT `+licenseCols+` FROM licenses l WHERE `+tenantCond("l.tenant_id", 1)+` ORDER BY l.expires_at DESC, l.id`, ta)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +223,7 @@ func (s *Store) LicenseAssignments(ctx context.Context) ([]LicenseAssignment, er
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+assignmentCols+` FROM license_assignments a JOIN devices d ON d.id = a.device_id
+	rows, err := s.q(ctx).Query(ctx, `SELECT `+assignmentCols+` FROM license_assignments a JOIN devices d ON d.id = a.device_id
 		WHERE `+tenantCond("a.tenant_id", 1)+` ORDER BY d.name`, ta)
 	if err != nil {
 		return nil, err
@@ -261,7 +261,7 @@ func (s *Store) ManagedDevices(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	var n int
-	err = s.pool.QueryRow(ctx, `SELECT count(*) FROM devices WHERE cert_serial IS NOT NULL AND status <> 'disabled' AND `+tenantCond("tenant_id", 1), ta).Scan(&n)
+	err = s.q(ctx).QueryRow(ctx, `SELECT count(*) FROM devices WHERE cert_serial IS NOT NULL AND status <> 'disabled' AND `+tenantCond("tenant_id", 1), ta).Scan(&n)
 	return n, err
 }
 
@@ -272,7 +272,7 @@ func (s *Store) DeviceManaged(ctx context.Context, deviceID string) (bool, error
 		return false, err
 	}
 	var ok bool
-	err = s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1 AND cert_serial IS NOT NULL AND status <> 'disabled' AND `+tenantCond("tenant_id", 2)+`)`,
+	err = s.q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1 AND cert_serial IS NOT NULL AND status <> 'disabled' AND `+tenantCond("tenant_id", 2)+`)`,
 		deviceID, ta).Scan(&ok)
 	return ok, err
 }

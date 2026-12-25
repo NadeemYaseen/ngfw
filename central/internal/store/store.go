@@ -33,6 +33,29 @@ type Store struct{ pool *pgxpool.Pool }
 // New returns a store on pool.
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
+// querier is what a read needs: the pool, or a transaction.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+type txKey struct{}
+
+// inTx returns ctx carrying tx, for a callback the store runs inside a transaction (the Signer's
+// licence check). A store read that the callback makes on that ctx runs on tx, rather than
+// taking a second connection from the pool while tx holds one: with every connection held by
+// a transaction waiting for another, Central would stall (CI, 2026-12-25: the device enrolment
+// timed out on a 2-CPU runner, where pgxpool's default is 4 connections).
+func inTx(ctx context.Context, tx pgx.Tx) context.Context { return context.WithValue(ctx, txKey{}, tx) }
+
+// q returns the transaction ctx carries, or the pool.
+func (s *Store) q(ctx context.Context) querier {
+	if tx, ok := ctx.Value(txKey{}).(pgx.Tx); ok {
+		return tx
+	}
+	return s.pool
+}
+
 // Ping checks the database (readiness).
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 

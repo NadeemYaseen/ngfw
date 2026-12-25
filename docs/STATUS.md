@@ -70,7 +70,20 @@ Update at the end of every working session. Newest entry first.
     test now dumps the ACLs and a packet trace when it fails;
   - found on the way: the CGNAT per-subscriber session limit erodes when the test reruns on the
     same VPP (FW-11, open).
+- **ci on f7aaeab and d51ed64:** central-postgres and clickhouse-cluster failed in
+  TestTelemetryGatewayEndToEnd: device enrolment timed out. Reproduced locally on 2 CPUs.
+  pgxpool's default on a 2-CPU host is 4 connections. Central's four background leaders
+  (correlator, alerting, reporting, rollouts) each held one for their advisory lock, and
+  enrolment's licence check took a second connection while its transaction held one. Fixed
+  both: leader locks use a connection of their own outside the pool, and the store's reads in
+  a Signer run on the caller's transaction. The same stall would have hit a fleet enrolling
+  many appliances at once. Regression test TestEnrollOneConnection (one-connection pool).
+- **PPPoE notice-mode leak, reproduced in the full live suite:** the ping was admitted by an
+  existing ACL session (`acl -1`) on the reused PPPoE session interface, not by a rule. The
+  notice ACLs were bound. VPP's PPPoE plugin reuses session interfaces, and the session from
+  the subscriber's earlier, unrestricted connection survived. Next to fix (security).
 - **Next:**
+  - stop ACL sessions surviving on a reused PPPoE session interface (notice mode);
   - fix the CGNAT session-limit counting (FW-11);
   - the user fetches the dataplane run's packages so that FW-11 (TestLiveCGNAT) runs on them;
   - the product image rebuild for ClickHouse 26.8;

@@ -23,7 +23,9 @@ import (
 var ErrDenied = errors.New("store: denied")
 
 // Signer issues a device certificate from a CSR. ctx is scoped to the device's tenant (its
-// licence capacity is checked there).
+// licence capacity is checked there) and carries the store's transaction: the Signer may read
+// through the store's methods on ctx, but must not begin another transaction or use a
+// connection of its own (see inTx).
 type Signer func(ctx context.Context, csrPEM, deviceID string) (ca.Issued, error)
 
 // EnrollToken is an enrolment token (the secret is only returned on creation).
@@ -248,7 +250,7 @@ func issue(ctx context.Context, tx pgx.Tx, deviceID, csr, reason string, sign Si
 	if err := tx.QueryRow(ctx, `SELECT tenant_id::text FROM devices WHERE id = $1`, deviceID).Scan(&tid); err != nil {
 		return "", err
 	}
-	iss, err := sign(tenancy.Tenant(ctx, tid), csr, deviceID)
+	iss, err := sign(inTx(tenancy.Tenant(ctx, tid), tx), csr, deviceID)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -339,7 +341,7 @@ func (s *Store) RenewCertificate(ctx context.Context, id, presented, csr string,
 		if status != "active" {
 			return fmt.Errorf("%w: device is %s", ErrDenied, status)
 		}
-		iss, err := sign(ctx, csr, id)
+		iss, err := sign(inTx(ctx, tx), csr, id)
 		if err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalid, err)
 		}

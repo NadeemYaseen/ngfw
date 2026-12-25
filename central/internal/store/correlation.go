@@ -91,19 +91,23 @@ func (w Watermark) SaveWatermark(t time.Time) error {
 	return err
 }
 
-// TryLeader takes a session-level advisory lock on a dedicated connection; the returned release
-// function unlocks and returns the connection. ok is false when another replica holds it.
+// TryLeader takes a session-level advisory lock on a connection of its own, outside the pool;
+// the returned release function unlocks and closes it. ok is false when another replica holds
+// the lock. A leader holds its connection for as long as it leads, so taking it from the pool
+// would shrink the pool for requests by one per background service (correlator, alerting,
+// reporting, rollouts): on a 2-CPU host, pgxpool's default of 4 connections left too few, and
+// device enrolment stalled (CI, 2026-12-25).
 func (s *Store) TryLeader(ctx context.Context, key int64) (release func(), ok bool, err error) {
-	conn, err := s.pool.Acquire(ctx)
+	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
 	if err != nil {
 		return nil, false, err
 	}
 	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, key).Scan(&ok); err != nil || !ok {
-		conn.Release()
+		_ = conn.Close(context.Background())
 		return nil, false, err
 	}
 	return func() {
 		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, key)
-		conn.Release()
+		_ = conn.Close(context.Background())
 	}, true, nil
 }

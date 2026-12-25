@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/ca"
+	"github.com/gencore/ngfw/central/internal/pgtest"
 	"github.com/gencore/ngfw/central/internal/tenancy"
 	"github.com/gencore/ngfw/pkg/enroll"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func newCSR(t *testing.T) string {
@@ -158,5 +160,55 @@ func TestEnrollmentLifecycle(t *testing.T) {
 	}
 	if _, err := s.Enroll(ctx, enroll.Request{Token: "gce_nope", DeviceID: id, CSR: newCSR(t)}, sign); !errors.Is(err, ErrDenied) {
 		t.Fatalf("unknown token: %v", err)
+	}
+}
+
+// TestEnrollOneConnection: with a one-connection pool, a Signer reading through the store (the
+// licence check) and a held leader lock must not wait for a second connection.
+func TestEnrollOneConnection(t *testing.T) {
+	cfg := pgtest.Migrated(t).Config()
+	cfg.MaxConns, cfg.MinConns = 1, 0
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	s := New(pool)
+	ctx, cancel := context.WithTimeout(tenancy.Default(context.Background()), 10*time.Second)
+	defer cancel()
+	release, leader, err := s.TryLeader(ctx, 4242)
+	if err != nil || !leader {
+		t.Fatalf("leader: %v %v", leader, err)
+	}
+	defer release()
+	authority, err := ca.Init(t.TempDir(), "Gencore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := false
+	sign := func(ctx context.Context, csr, id string) (ca.Issued, error) {
+		if _, err := s.DeviceManaged(ctx, id); err != nil {
+			return ca.Issued{}, err
+		}
+		if _, err := s.ManagedDevices(ctx); err != nil {
+			return ca.Issued{}, err
+		}
+		if _, err := s.ListLicenses(ctx); err != nil {
+			return ca.Issued{}, err
+		}
+		checked = true
+		return authority.SignDevice(csr, id, 0)
+	}
+	_, tok, err := s.CreateEnrollToken(ctx, "auto", nil, 1, time.Hour, true, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "6f1c2a3e-1b2c-4d5e-8f90-0000000000c1"
+	r, err := s.Enroll(ctx, enroll.Request{Token: tok, DeviceID: id, CSR: newCSR(t)}, sign)
+	if err != nil || r.CertPEM == "" || !checked {
+		t.Fatalf("enrol: %v (checked %v)", err, checked)
+	}
+	if _, err := s.RenewCertificate(ctx, id, serialOf(t, r.CertPEM), newCSR(t), sign); err != nil {
+		t.Fatalf("renew: %v", err)
 	}
 }
