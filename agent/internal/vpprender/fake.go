@@ -255,6 +255,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("nat44-ed is not enabled")
 		}
 		st.NAT.Timeouts = op.NATTimeouts
+	case OpNATSessionLimit:
+		if !st.NAT.Enabled {
+			return fmt.Errorf("nat44-ed is not enabled")
+		}
+		st.NAT.SessionLimit = op.Rate
 	case OpNATLogging:
 		if op.On && !st.NAT.Enabled {
 			return fmt.Errorf("nat44-ed is not enabled")

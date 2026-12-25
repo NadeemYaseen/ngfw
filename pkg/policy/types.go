@@ -327,7 +327,17 @@ type Defaults struct {
 	Log             LogMode `json:"log,omitempty" jsonschema:"enum=none,enum=start,enum=end,enum=both,default=none"`
 	// SessionTimeouts are how long an idle connection is kept (ADR-0065).
 	SessionTimeouts *SessionTimeouts `json:"session_timeouts,omitempty"`
+	// NATSessionLimit caps the NAT translation table per data-plane thread (FW-03); when it is
+	// full, new connections that need NAT are dropped and existing ones go on. Zero or absent:
+	// the table size.
+	NATSessionLimit uint32 `json:"nat_session_limit,omitempty" jsonschema:"minimum=0,maximum=262144,description=Most NAT sessions per data-plane thread (1000 to 262144); empty: the table size\\, 262144"`
 }
+
+// NAT session limit bounds (FW-03): the nat44-ed table holds MaxNATSessions per thread.
+const (
+	MinNATSessions = 1000
+	MaxNATSessions = 1 << 18
+)
 
 // SessionTimeouts are the idle times, in seconds, after which the data plane forgets a
 // connection and its translation (ADR-0065). Zero or absent: the default.

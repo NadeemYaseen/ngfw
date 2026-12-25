@@ -91,6 +91,8 @@ func TestInvalidCases(t *testing.T) {
 		{"queue rate too high", func(p *Policy) { p.Queues[0].DownloadKbps = MaxBandwidthKbps + 1 }, "rates are at most"},
 		{"icmp timeout too short", func(p *Policy) { p.Defaults.SessionTimeouts = &SessionTimeouts{ICMP: 2} }, "session_timeouts.icmp 2 is out of range"},
 		{"tcp timeout too long", func(p *Policy) { p.Defaults.SessionTimeouts = &SessionTimeouts{TCPEstablished: 90000} }, "session_timeouts.tcp_established 90000 is out of range"},
+		{"nat session limit too small", func(p *Policy) { p.Defaults.NATSessionLimit = 10 }, "nat_session_limit 10 is out of range"},
+		{"nat session limit too large", func(p *Policy) { p.Defaults.NATSessionLimit = 1 << 20 }, "nat_session_limit 1048576 is out of range"},
 		{"unknown to zone", func(p *Policy) { p.Rules[1].To = []string{"wan", "nope"} }, `unknown zone "nope"`},
 		{"any mixed with zone", func(p *Policy) { p.Rules[1].To = []string{"any", "wan"} }, `cannot combine "any"`},
 		{"empty from", func(p *Policy) { p.Rules[1].From = nil }, "from must list at least one zone"},

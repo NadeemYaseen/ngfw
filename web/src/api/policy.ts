@@ -164,6 +164,8 @@ export interface Policy {
     inter_zone_action: Action
     log?: LogMode
     session_timeouts?: SessionTimeouts
+    /** Most NAT sessions per data-plane thread (FW-03); unset: the table size. */
+    nat_session_limit?: number
   }
 }
 

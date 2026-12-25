@@ -355,13 +355,17 @@ function NatDialog({
         </div>
         <div className="gc-form__row">
           <Select
-            label={t('policy.source')}
+            label={type === 'static' ? t('nat.insideHost') : t('policy.source')}
             value={src}
             onChange={(e) => setSrc(e.target.value)}
             options={addrOpts}
           />
           <Select
-            label={type === 'dnat' ? t('nat.publicAddress') : t('policy.destination')}
+            label={
+              type === 'dnat' || type === 'static'
+                ? t('nat.publicAddress')
+                : t('policy.destination')
+            }
             value={dst}
             onChange={(e) => setDst(e.target.value)}
             options={addrOpts}
@@ -373,6 +377,7 @@ function NatDialog({
             options={svcOpts}
           />
         </div>
+        {type === 'static' && <p className="gc-note">{t('nat.staticHint')}</p>}
         {type === 'snat' && (
           <Select
             label={t('nat.translateTo')}
@@ -404,7 +409,13 @@ function NatDialog({
         {effMode === 'address' && (
           <div className="gc-form__row">
             <Input
-              label={type === 'dnat' ? t('nat.internalAddress') : t('nat.address')}
+              label={
+                type === 'dnat' || (type === 'static' && !src)
+                  ? t('nat.internalAddress')
+                  : type === 'static'
+                    ? t('nat.publicAddress')
+                    : t('nat.address')
+              }
               value={address}
               onChange={(e) => setAddress(e.target.value)}
             />

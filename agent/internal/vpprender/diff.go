@@ -39,6 +39,7 @@ const (
 	OpNATLogging        OpKind = "nat-logging"
 	OpNATForward        OpKind = "nat-forwarding"
 	OpNATTimeouts       OpKind = "nat-timeouts"
+	OpNATSessionLimit   OpKind = "nat-session-limit"
 	OpSetURPF           OpKind = "set-urpf"
 	OpSetCoPP           OpKind = "set-copp"
 	OpSetLLDP           OpKind = "set-lldp"
@@ -160,7 +161,7 @@ type Op struct {
 	WGPeer WGPeer
 	// URPF is the mode of OpSetURPF on Interface ("" = off).
 	URPF string
-	// Rate is OpSetCoPP's packets per second (0 = off).
+	// Rate is OpSetCoPP's packets per second (0 = off) and OpNATSessionLimit's sessions.
 	Rate uint32
 	// LLDPName is OpSetLLDP's system name; LLDPPort OpSetLLDPPort's announcement (with On).
 	LLDPName string
@@ -215,6 +216,9 @@ func (n NATObject) String() string {
 		return fmt.Sprintf("pool %s", n.Address)
 	case NATStatic:
 		m := n.Static
+		if m.AddrOnly {
+			return fmt.Sprintf("static %s 1:1 %s -> %s", n.Tag, m.External, m.Local)
+		}
 		return fmt.Sprintf("static %s proto %d %s:%d -> %s:%d", n.Tag, m.Proto, m.External, m.ExternalPort, m.Local, m.LocalPort)
 	}
 	return fmt.Sprintf("%s %s", n.Kind, n.Interface)
@@ -294,6 +298,8 @@ func (o Op) String() string {
 	case OpNATTimeouts:
 		t := o.NATTimeouts
 		return fmt.Sprintf("%s tcp %d/%d udp %d icmp %d", o.Kind, t.TCPEstablished, t.TCPTransitory, t.UDP, t.ICMP)
+	case OpNATSessionLimit:
+		return fmt.Sprintf("%s %d", o.Kind, o.Rate)
 	case OpDelIKE:
 		return fmt.Sprintf("%s %s (%s)", o.Kind, o.IKE.Conn, o.IKE.Name)
 	case OpSetCoPP:
@@ -835,6 +841,9 @@ func Diff(cur, want *State) []Op {
 	}
 	if want.NAT.Enabled && want.NAT.Timeouts != cur.NAT.Timeouts {
 		add(Op{Kind: OpNATTimeouts, NATTimeouts: want.NAT.Timeouts})
+	}
+	if want.NAT.Enabled && want.NAT.SessionLimit != cur.NAT.SessionLimit {
+		add(Op{Kind: OpNATSessionLimit, Rate: want.NAT.SessionLimit})
 	}
 	have := map[NATObject]bool{}
 	for _, o := range curNAT {

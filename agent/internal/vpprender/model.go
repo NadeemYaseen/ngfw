@@ -552,6 +552,9 @@ type NAT struct {
 	Pool    map[netip.Addr]bool
 	// Statics are keyed by tag (gc:nat:<rule>:<n>).
 	Statics map[string]StaticMapping
+	// SessionLimit is the most sessions per thread in the default VRF (FW-03); set whenever NAT
+	// is enabled (natSessions by default).
+	SessionLimit uint32
 }
 
 // StaticMapping is one port forward.
@@ -562,6 +565,9 @@ type StaticMapping struct {
 	// Identity is an identity mapping: External:ExternalPort stays the appliance's own (a VPN
 	// listener on a NAT outside address), so nat44-ed does not drop it as untranslated.
 	Identity bool
+	// AddrOnly is a 1:1 mapping (policy type static): every protocol and port of External is
+	// Local's, both ways, and Local's own connections leave with External (FW-03).
+	AddrOnly bool
 }
 
 func newNAT() NAT {
@@ -575,7 +581,7 @@ func (n NAT) used() bool {
 
 func (n NAT) clone() NAT {
 	c := newNAT()
-	c.Enabled, c.Logging, c.Forwarding, c.Timeouts = n.Enabled, n.Logging, n.Forwarding, n.Timeouts
+	c.Enabled, c.Logging, c.Forwarding, c.Timeouts, c.SessionLimit = n.Enabled, n.Logging, n.Forwarding, n.Timeouts, n.SessionLimit
 	for k := range n.Outputs {
 		c.Outputs[k] = true
 	}
