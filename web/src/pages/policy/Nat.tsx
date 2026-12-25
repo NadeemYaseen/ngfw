@@ -18,6 +18,8 @@ import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
 import { dataInterfaces, usePolicy } from './common'
+import { cgnatBlock, prefixBits } from './cgnat'
+import { CgnatLookup } from './CgnatLookup'
 
 interface Row {
   index: number
@@ -29,6 +31,7 @@ const TYPES: Array<{ value: NATType; label: string }> = [
   { value: 'dnat', label: t('nat.dnat') },
   { value: 'static', label: t('nat.static') },
   { value: 'nat64', label: t('nat.nat64') },
+  { value: 'cgnat', label: t('nat.cgnat') },
 ]
 
 function translateSummary(r: NATRule): string {
@@ -199,6 +202,7 @@ export function Nat() {
           emptyMessage={t('nat.none')}
         />
       </Card>
+      {(policy.nat_rules ?? []).some((n) => n.type === 'cgnat') && <CgnatLookup />}
       {editing && (
         <NatDialog
           policy={policy}
@@ -239,7 +243,14 @@ function NatDialog({
   const [pool, setPool] = useState(r?.translate.pool ?? '')
   const [port, setPort] = useState(r?.translate.port ? String(r.translate.port) : '')
   const [description, setDescription] = useState(r?.description ?? '')
+  const [portsPer, setPortsPer] = useState(
+    r?.cgnat?.ports_per_subscriber ? String(r.cgnat.ports_per_subscriber) : '',
+  )
+  const [sessions, setSessions] = useState(
+    r?.cgnat?.session_limit ? String(r.cgnat.session_limit) : '',
+  )
   const { save, busy, error } = useSave(onClose)
+  const cgnat = type === 'cgnat'
 
   const zoneOpts = [
     { value: '', label: t('policy.any') },
@@ -253,16 +264,41 @@ function NatDialog({
     { value: '', label: t('policy.any') },
     ...(policy.service_objects ?? []).map((o) => ({ value: o.name, label: o.name })),
   ]
-  const poolOpts = (policy.address_objects ?? [])
-    .filter((o) => o.type === 'prefix' || o.type === 'range')
+  // A CGNAT rule's subscribers and pool are prefix objects of one IPv4 prefix each.
+  const onePrefix = (name: string) => {
+    const o = (policy.address_objects ?? []).find((x) => x.name === name)
+    return o?.type === 'prefix' && o.values?.length === 1 ? prefixBits(o.values[0]) : undefined
+  }
+  const prefixOpts = (policy.address_objects ?? [])
+    .filter((o) => onePrefix(o.name) !== undefined)
     .map((o) => ({ value: o.name, label: o.name }))
+  const poolOpts = cgnat
+    ? prefixOpts
+    : (policy.address_objects ?? [])
+        .filter((o) => o.type === 'prefix' || o.type === 'range')
+        .map((o) => ({ value: o.name, label: o.name }))
+  const inBits = onePrefix(src)
+  const outBits = onePrefix(pool)
+  const block =
+    cgnat && inBits !== undefined && outBits !== undefined ? cgnatBlock(inBits, outBits) : undefined
+  const portsPerNum = portsPer === '' ? undefined : Number(portsPer)
+  const portsPerBad =
+    cgnat && portsPerNum !== undefined && block?.ok === true && portsPerNum !== block.ports
+  const sessionsNum = sessions === '' ? undefined : Number(sessions)
+  const sessionsBad =
+    cgnat &&
+    sessionsNum !== undefined &&
+    (!Number.isInteger(sessionsNum) || sessionsNum < 1 || sessionsNum > 1000)
   const portNum = port === '' ? undefined : Number(port)
   const portBad =
     portNum !== undefined && (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535)
-  const effMode = type === 'snat' ? mode : type === 'nat64' ? 'pool' : 'address'
+  const effMode = type === 'snat' ? mode : type === 'nat64' || cgnat ? 'pool' : 'address'
   const targetOk =
     effMode === 'interface' ? !!iface : effMode === 'pool' ? !!pool : address.trim() !== ''
-  const ok = name.trim() !== '' && targetOk && !portBad
+  const cgnatOk =
+    !cgnat ||
+    (!!fromZone && !!toZone && !!src && block?.ok === true && !portsPerBad && !sessionsBad)
+  const ok = name.trim() !== '' && targetOk && !portBad && cgnatOk
 
   const submit = () => {
     const rule: NATRule = compact({
@@ -274,16 +310,20 @@ function NatDialog({
         from_zone: fromZone || undefined,
         to_zone: toZone || undefined,
         src: src || undefined,
-        dst: dst || undefined,
-        service: service || undefined,
+        dst: cgnat ? undefined : dst || undefined,
+        service: cgnat ? undefined : service || undefined,
       }),
       translate: compact({
         interface: effMode === 'interface' ? iface : undefined,
         pool: effMode === 'pool' ? pool : undefined,
         address: effMode === 'address' ? address.trim() : undefined,
         port: type === 'dnat' ? portNum : undefined,
-        port_range: r?.translate.port_range,
+        port_range: cgnat ? undefined : r?.translate.port_range,
       }),
+      cgnat:
+        cgnat && (portsPerNum !== undefined || sessionsNum !== undefined)
+          ? compact({ ports_per_subscriber: portsPerNum, session_limit: sessionsNum })
+          : undefined,
       description: description.trim() || undefined,
     })
     rule.enabled = enabled
@@ -353,29 +393,40 @@ function NatDialog({
             options={zoneOpts}
           />
         </div>
+        {cgnat && <p className="gc-note">{t('nat.cgnatHint')}</p>}
         <div className="gc-form__row">
           <Select
-            label={type === 'static' ? t('nat.insideHost') : t('policy.source')}
+            label={
+              type === 'static'
+                ? t('nat.insideHost')
+                : cgnat
+                  ? t('nat.subscribers')
+                  : t('policy.source')
+            }
             value={src}
             onChange={(e) => setSrc(e.target.value)}
-            options={addrOpts}
+            options={cgnat ? [{ value: '', label: '—' }, ...prefixOpts] : addrOpts}
           />
-          <Select
-            label={
-              type === 'dnat' || type === 'static'
-                ? t('nat.publicAddress')
-                : t('policy.destination')
-            }
-            value={dst}
-            onChange={(e) => setDst(e.target.value)}
-            options={addrOpts}
-          />
-          <Select
-            label={type === 'dnat' ? t('nat.publicService') : t('policy.services')}
-            value={service}
-            onChange={(e) => setService(e.target.value)}
-            options={svcOpts}
-          />
+          {!cgnat && (
+            <>
+              <Select
+                label={
+                  type === 'dnat' || type === 'static'
+                    ? t('nat.publicAddress')
+                    : t('policy.destination')
+                }
+                value={dst}
+                onChange={(e) => setDst(e.target.value)}
+                options={addrOpts}
+              />
+              <Select
+                label={type === 'dnat' ? t('nat.publicService') : t('policy.services')}
+                value={service}
+                onChange={(e) => setService(e.target.value)}
+                options={svcOpts}
+              />
+            </>
+          )}
         </div>
         {type === 'static' && <p className="gc-note">{t('nat.staticHint')}</p>}
         {type === 'snat' && (
@@ -400,11 +451,47 @@ function NatDialog({
         )}
         {effMode === 'pool' && (
           <Select
-            label={t('nat.pool')}
+            label={cgnat ? t('nat.cgnatPool') : t('nat.pool')}
             value={pool}
             onChange={(e) => setPool(e.target.value)}
             options={[{ value: '', label: '—' }, ...poolOpts]}
           />
+        )}
+        {cgnat && block && (
+          <p className="gc-note" role="status">
+            {block.ok === true
+              ? t('nat.cgnatBlock', { ratio: block.ratio, ports: block.ports })
+              : t('nat.cgnatBlockBad', {
+                  reason: t(
+                    block.reason === 'pool_too_big'
+                      ? 'nat.cgnatPoolTooBig'
+                      : 'nat.cgnatRatioTooHigh',
+                  ),
+                })}
+          </p>
+        )}
+        {cgnat && (
+          <div className="gc-form__row">
+            <Input
+              label={t('nat.cgnatPortsPer')}
+              inputMode="numeric"
+              value={portsPer}
+              onChange={(e) => setPortsPer(e.target.value)}
+              error={
+                portsPerBad && block?.ok
+                  ? t('nat.cgnatPortsBad', { ports: block.ports })
+                  : undefined
+              }
+            />
+            <Input
+              label={t('nat.cgnatSessions')}
+              inputMode="numeric"
+              value={sessions}
+              onChange={(e) => setSessions(e.target.value)}
+              hint={t('nat.cgnatSessionsHint')}
+              error={sessionsBad ? t('nat.cgnatSessionsBad') : undefined}
+            />
+          </div>
         )}
         {effMode === 'address' && (
           <div className="gc-form__row">

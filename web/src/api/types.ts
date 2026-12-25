@@ -1275,3 +1275,42 @@ export interface AccessStatus {
   devices: AccessDevice[]
   sessions: PortalSession[]
 }
+
+/** GET /api/v1/nat/cgnat: deterministic CGNAT mappings (FW-11, ADR-0140, RFC 7422). */
+export interface CGNATMapping {
+  rule: string
+  rule_id: string
+  subscribers: string
+  pool: string
+  subscriber_count: number
+  per_address: number
+  ports_per_subscriber: number
+  first_port: number
+  session_limit: number
+  installed: boolean
+  sessions: number
+  sessions_per_subscriber_max: number
+}
+
+export interface CGNATSession {
+  inside_port: number
+  outside_port: number
+  remote: string
+  state: string
+}
+
+export interface CGNATBlock {
+  rule: string
+  subscriber: string
+  address: string
+  first_port: number
+  last_port: number
+  sessions?: CGNATSession[]
+}
+
+export interface CGNATStatus {
+  available: boolean
+  mappings: CGNATMapping[]
+  lookup?: CGNATBlock
+  blocks?: CGNATBlock[]
+}

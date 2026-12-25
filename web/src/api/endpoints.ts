@@ -27,6 +27,7 @@ import type {
   BlocksInfo,
   BuildInfo,
   CandidateResponse,
+  CGNATStatus,
   CentralInfo,
   LicenseStatus,
   ConfigDiff,
@@ -386,6 +387,11 @@ export const firewall = {
   appsLive: () => api<AppsLive>(`${base}/firewall/applications/live`),
   denyLog: () => api<DenyLogStatus>(`${base}/firewall/deny-log`),
   gfwV2: () => api<GfwV2Status>(`${base}/firewall/v2`),
+  /** CGNAT mappings; query: { subscriber } or { address, port } for a lookup (ADR-0140). */
+  cgnat: (query: Record<string, string> = {}) => {
+    const q = new URLSearchParams(query).toString()
+    return api<CGNATStatus>(`${base}/nat/cgnat${q ? `?${q}` : ''}`)
+  },
   bandwidth: () => api<BandwidthStatus>(`${base}/firewall/bandwidth`),
   rulesets: () => api<RulesetsInfo>(`${base}/security/rulesets`),
   threatFeeds: () => api<ThreatFeedsInfo>(`${base}/security/threat-feeds`),
