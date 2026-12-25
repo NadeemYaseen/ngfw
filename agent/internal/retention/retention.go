@@ -44,7 +44,7 @@ var Datasets = []Dataset{
 		{"dhcp_events", "toDateTime(ts)"}, {"dns_answers", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.WebDays }},
 	{ID: "alerts", Tables: []Table{{"ids_alerts", "toDateTime(ts)"}, {"l2_events", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.AlertsDays }},
 	{ID: "nat", Tables: []Table{{"nat_events", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.NATDays }},
-	{ID: "stats", Tables: []Table{{"client_stats_1m", "ts"}, {"app_stats_1m", "ts"}, {"user_stats_1m", "ts"},
+	{ID: "stats", Tables: []Table{{"client_stats_1m", "ts"}, {"app_stats_1m", "ts"}, {"user_stats_1m", "ts"}, {"country_stats_1m", "ts"},
 		{"dhcp_devices", "toDateTime(last_seen)"}}, days: func(r appconfig.Retention) int { return r.StatsDays }},
 	{ID: "traffic", Tables: []Table{{"client_traffic_1h", "ts"}}, days: func(r appconfig.Retention) int { return r.TrafficDays }},
 	{ID: "summaries", Tables: []Table{{"usage_1h", "ts"}, {"sites_1h", "ts"}, {"rule_hits_1h", "ts"}}, days: func(r appconfig.Retention) int { return r.SummaryDays }},

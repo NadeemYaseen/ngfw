@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBits, formatBytes, t } from './index'
+import { countryName, formatBits, formatBytes, t } from './index'
 
 describe('i18n', () => {
   it('translates keys and interpolates params', () => {
@@ -15,5 +15,13 @@ describe('i18n', () => {
     expect(formatBits(10_400_000_000)).toBe('10.4 Gbps')
     expect(formatBytes(1024)).toBe('1 KB')
     expect(formatBytes(3.5 * 1024 ** 3)).toBe('3.5 GB')
+  })
+})
+
+describe('countryName', () => {
+  it('names a country by its ISO code, and keeps an unknown code', () => {
+    expect(countryName('US')).toBe('United States (US)')
+    expect(countryName('GB')).toBe('United Kingdom (GB)')
+    expect(countryName('X1')).toBe('X1')
   })
 })

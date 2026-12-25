@@ -180,8 +180,10 @@ type Dashboard struct {
 	Traffic     []Series  `json:"traffic"`
 	TopApps     []TopItem `json:"top_apps"`
 	TopClients  []TopItem `json:"top_clients"`
-	Alerts      []Alert   `json:"alerts"`
-	Totals      Totals    `json:"totals"`
+	// TopCountries: traffic by the far end's country (ISO 3166 code), migration 016.
+	TopCountries []TopItem `json:"top_countries"`
+	Alerts       []Alert   `json:"alerts"`
+	Totals       Totals    `json:"totals"`
 }
 
 // Fixed query catalogue. {device:String} is always bound to this appliance.
@@ -200,6 +202,11 @@ GROUP BY label ORDER BY value DESC LIMIT {limit:UInt16}`
 
 	qTopClients = `SELECT IPv6NumToString(src_addr) AS label, toFloat64(sum(bytes)) AS value
 FROM client_stats_1m
+WHERE device_id = {device:String} AND ts >= now() - toIntervalMinute({minutes:UInt32})
+GROUP BY label ORDER BY value DESC LIMIT {limit:UInt16}`
+
+	qTopCountries = `SELECT country AS label, toFloat64(sum(bytes)) AS value
+FROM country_stats_1m
 WHERE device_id = {device:String} AND ts >= now() - toIntervalMinute({minutes:UInt32})
 GROUP BY label ORDER BY value DESC LIMIT {limit:UInt16}`
 
@@ -236,7 +243,7 @@ func (c *Client) Dashboard(ctx context.Context, window string) (*Dashboard, erro
 	}
 	m := strconv.Itoa(minutes)
 	bucket := bucketFor(minutes)
-	out := &Dashboard{Window: window, GeneratedAt: time.Now().UTC(), Traffic: []Series{}, TopApps: []TopItem{}, TopClients: []TopItem{}, Alerts: []Alert{}}
+	out := &Dashboard{Window: window, GeneratedAt: time.Now().UTC(), Traffic: []Series{}, TopApps: []TopItem{}, TopClients: []TopItem{}, TopCountries: []TopItem{}, Alerts: []Alert{}}
 
 	var traffic []struct {
 		T    float64 `json:"t"`
@@ -245,7 +252,7 @@ func (c *Client) Dashboard(ctx context.Context, window string) (*Dashboard, erro
 	}
 	var totals []Totals
 	var wg sync.WaitGroup
-	errs := make([]error, 5)
+	errs := make([]error, 6)
 	run := func(i int, f func() error) {
 		wg.Add(1)
 		go func() { defer wg.Done(); errs[i] = f() }()
@@ -263,6 +270,9 @@ func (c *Client) Dashboard(ctx context.Context, window string) (*Dashboard, erro
 		return c.query(ctx, qAlerts, map[string]string{"minutes": "1440", "limit": "20"}, &out.Alerts)
 	})
 	run(4, func() error { return c.query(ctx, qTotals, map[string]string{"minutes": m}, &totals) })
+	run(5, func() error {
+		return c.query(ctx, qTopCountries, map[string]string{"minutes": m, "limit": "10"}, &out.TopCountries)
+	})
 	wg.Wait()
 	if err := errors.Join(errs...); err != nil {
 		return nil, err

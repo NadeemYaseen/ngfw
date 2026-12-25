@@ -22,7 +22,7 @@ import {
   StatTile,
 } from '../design/components'
 import type { Column } from '../design/components'
-import { formatBits, formatBytes, formatNumber, formatTime, t } from '../i18n'
+import { countryName, formatBits, formatBytes, formatNumber, formatTime, t } from '../i18n'
 import type { WANLinksStatus } from './network/MultiWan'
 
 const WINDOWS = ['15m', '1h', '6h', '24h', '7d'].map((w) => ({
@@ -380,7 +380,7 @@ export function Dashboard() {
         )}
       </Card>
 
-      <div className="gc-grid gc-grid--2" style={{ marginTop: 'var(--space-4)' }}>
+      <div className="gc-grid gc-grid--3" style={{ marginTop: 'var(--space-4)' }}>
         <Card title={t('dashboard.topApps')} subtitle={label}>
           {d && d.top_apps.length > 0 ? (
             <TopNBarChart
@@ -398,6 +398,17 @@ export function Dashboard() {
               items={d.top_clients}
               valueFormatter={formatBytes}
               ariaLabel={t('dashboard.topClients')}
+            />
+          ) : (
+            <Empty text={q.isLoading ? t('common.loading') : t('dashboard.noFlows')} />
+          )}
+        </Card>
+        <Card title={t('dashboard.topCountries')} subtitle={label}>
+          {d && (d.top_countries ?? []).length > 0 ? (
+            <TopNBarChart
+              items={(d.top_countries ?? []).map((c) => ({ ...c, label: countryName(c.label) }))}
+              valueFormatter={formatBytes}
+              ariaLabel={t('dashboard.topCountries')}
             />
           ) : (
             <Empty text={q.isLoading ? t('common.loading') : t('dashboard.noFlows')} />

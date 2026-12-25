@@ -49,6 +49,7 @@ const dashboard = {
   ],
   top_apps: [{ label: 'TLS.YouTube', value: 9000 }],
   top_clients: [{ label: '10.20.10.5', value: 9000 }],
+  top_countries: [{ label: 'US', value: 9500 }],
   alerts: [
     {
       ts: 1763290800000,
@@ -358,7 +359,7 @@ describe('Dashboard', () => {
     })
     renderAt('/dashboard')
     expect(await screen.findByText('Analytics unavailable')).toBeInTheDocument()
-    expect(screen.getAllByText('No flow data in this window yet.').length).toBe(3)
+    expect(screen.getAllByText('No flow data in this window yet.').length).toBe(4)
   })
 
   it('shows live interface rates and asks only for newer points', async () => {

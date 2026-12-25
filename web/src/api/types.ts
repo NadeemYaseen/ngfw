@@ -352,6 +352,8 @@ export interface AnalyticsDashboard {
   traffic: Array<{ name: string; points: Array<[number, number]> }>
   top_apps: Array<{ label: string; value: number }>
   top_clients: Array<{ label: string; value: number }>
+  /** Traffic by the far end's country (ISO 3166 code); absent from older agents. */
+  top_countries?: Array<{ label: string; value: number }>
   alerts: AnalyticsAlert[]
   totals: {
     bytes_window: number

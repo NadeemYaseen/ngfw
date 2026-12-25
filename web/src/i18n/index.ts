@@ -65,3 +65,15 @@ export function formatMonth(ms: number): string {
     timeZone: 'UTC',
   }).format(ms)
 }
+
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
+
+/** "United States (US)" for an ISO 3166 code; the code alone when the browser has no name. */
+export function countryName(code: string): string {
+  try {
+    const name = regionNames.of(code)
+    return name && name !== code ? `${name} (${code})` : code
+  } catch {
+    return code
+  }
+}

@@ -126,7 +126,7 @@ has not started.
 | ENG-02 | Kea renderer | doing | M | DHCP relay renderer (config and UI exist, the agent does not apply it) |
 | AGT-03 | govpp renderer framework | doing | L | Lab run on DPDK NICs (LAB-01) |
 | AGT-04 | Engine renderers | doing | L | Suricata, systemd units, readback/drift, lab run with real binaries |
-| UI-05 | Dashboards v1 | doing | M | Countries card (its data, TEL-08, is done), sessions (TEL-06) |
+| UI-05 | Dashboards v1 | doing | M | Sessions (TEL-06); the countries card is done (ClickHouse 016) |
 | INF-06 | Nightly performance CI on the physical lab | todo | M | All; hardware |
 | PERF-02 | Phase-1 targets validation | todo | M | All; hardware |
 | QA-03 | Conformance and VPN/routing interop | todo | L | All; needs third-party devices |

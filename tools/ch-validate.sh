@@ -65,4 +65,16 @@ VALUES (now64(3), toDateTime64('2026-12-25 10:00:00', 3), now64(3), 'dev-r', 'la
 docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/015_rule_hits_1h.sql
 got=$(docker exec $name clickhouse-client -q "SELECT rule_id, uniqMerge(connections), uniqMerge(denied), sum(bytes) FROM gencore.rule_hits_1h WHERE device_id = 'dev-r' GROUP BY rule_id ORDER BY rule_id FORMAT TSV")
 [ "$got" = "$(printf 'r-out\t1\t0\t10000\nr-telnet\t0\t1\t60')" ] || { echo "rule_hits_1h: got '$got'"; exit 1; }
+# Countries (016): the far end's country, forward and reverse records alike, the client's
+# for an inbound connection; flows without a public address are not counted; a second run of
+# the file adds nothing.
+docker exec $name clickhouse-client -n -q "
+INSERT INTO gencore.flows (ts, flow_start, flow_end, device_id, in_zone, out_zone, direction, ip_version, proto, src_addr, dst_addr, src_port, dst_port, packets, bytes, verdict, src_country, dst_country, exporter)
+VALUES (now64(3), now64(3), now64(3), 'dev-c', 'lan', 'wan', 'fwd', 4, 6, toIPv6('10.0.1.5'), toIPv6('8.8.8.8'), 50000, 443, 5, 500, 'allow', '', 'US', 'vpp'),
+       (now64(3), now64(3), now64(3), 'dev-c', 'wan', 'lan', 'rev', 4, 6, toIPv6('8.8.8.8'), toIPv6('10.0.1.5'), 443, 50000, 9, 9000, 'allow', 'US', '', 'vpp'),
+       (now64(3), now64(3), now64(3), 'dev-c', 'wan', 'dmz', 'fwd', 4, 6, toIPv6('81.2.69.1'), toIPv6('10.0.3.5'), 40000, 443, 2, 200, 'allow', 'GB', '', 'vpp'),
+       (now64(3), now64(3), now64(3), 'dev-c', 'lan', 'dmz', 'fwd', 4, 6, toIPv6('10.0.1.5'), toIPv6('10.0.3.5'), 40001, 22, 2, 777, 'allow', '', '', 'vpp');"
+docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/016_country_stats_1m.sql
+got=$(docker exec $name clickhouse-client -q "SELECT country, sum(bytes), sum(flows) FROM gencore.country_stats_1m WHERE device_id = 'dev-c' GROUP BY country ORDER BY country FORMAT TSV")
+[ "$got" = "$(printf 'GB\t200\t1\nUS\t9500\t1')" ] || { echo "country_stats_1m: got '$got'"; exit 1; }
 echo "ClickHouse schema OK"

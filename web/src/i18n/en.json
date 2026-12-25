@@ -25,6 +25,7 @@
   "dashboard.trafficByZone": "Traffic by zone",
   "dashboard.topApps": "Top applications",
   "dashboard.topClients": "Top clients",
+  "dashboard.topCountries": "Top countries",
   "dashboard.recentAlerts": "Recent alerts",
   "common.loading": "Loading…",
   "common.error": "Something went wrong",

@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- **New: "Top countries" on the dashboard.** Traffic by the country of the far end, for the
+  dashboard's period. It counts flows with a public address that the GeoIP data places in a
+  country; earlier flows still kept are counted after the upgrade.
 - **New: the session firewall's counters on the metrics endpoint.** `/metrics` has
   `gencore_gfw_v2_*`: the engine's mode, its verdicts by kind (allowed by rule or default,
   denied by rule, default or state), packets passed unjudged, ALG events and HA connection-sync

@@ -55,6 +55,8 @@ func (f *fakeCH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[{"t":1000,"zone":"lan","bps":800},{"t":1000,"zone":"wan","bps":200},{"t":2000,"zone":"lan","bps":900},{"t":2000,"zone":"wan","bps":100}]}`))
 	case strings.Contains(query, "FROM app_stats_1m") && strings.Contains(query, "AS label"):
 		_, _ = w.Write([]byte(`{"data":[{"label":"TLS.YouTube","value":5000},{"label":"Unknown","value":10}]}`))
+	case strings.Contains(query, "FROM country_stats_1m") && strings.Contains(query, "AS label"):
+		_, _ = w.Write([]byte(`{"data":[{"label":"US","value":9500},{"label":"GB","value":200}]}`))
 	case strings.Contains(query, "FROM client_stats_1m") && strings.Contains(query, "AS label"):
 		_, _ = w.Write([]byte(`{"data":[{"label":"::ffff:10.20.10.5","value":4000},{"label":"2001:db8::5","value":3}]}`))
 	case strings.Contains(query, "FROM ids_alerts") && strings.Contains(query, "signature"):
@@ -95,7 +97,10 @@ func TestDashboard(t *testing.T) {
 		t.Fatalf("totals = %+v", d.Totals)
 	}
 	// Every query is a GET (read-only) bound to this device, with no caller text in the SQL.
-	if len(ch.queries) != 5 {
+	if len(d.TopCountries) != 2 || d.TopCountries[0].Label != "US" || d.TopCountries[0].Value != 9500 {
+		t.Fatalf("countries = %+v", d.TopCountries)
+	}
+	if len(ch.queries) != 6 {
 		t.Fatalf("queries = %d", len(ch.queries))
 	}
 	for i, q := range ch.queries {
