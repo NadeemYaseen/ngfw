@@ -45,7 +45,8 @@ func mapErr(err error) error {
 		switch pe.Code {
 		case "23505":
 			return fmt.Errorf("%w: %s", ErrConflict, pe.ConstraintName)
-		case "23514", "22P02", "23503":
+		// 23001: a RESTRICT foreign key, which PostgreSQL 18 reports apart from 23503.
+		case "23514", "22P02", "23503", "23001":
 			if pe.Code == "22P02" {
 				return fmt.Errorf("%w: malformed value", ErrInvalid)
 			}
