@@ -127,3 +127,37 @@ another namespace; the kernel SAs with their keys appear in the namespace. Expos
 9.6 for Debian's unit. EAP-MSCHAPv2 was exercised by TestLiveIPsec without the profile, and
 under it only the pre-shared-key exchange: the lab check of the bundle covers EAP under the
 profile.
+
+## Addendum 2026-12-26: the agent, step A
+
+`gencore-agent.service` gets step A. Its capabilities were measured, not guessed:
+`tools/lab/cap-trace.sh` counts every `cap_capable()` call of the agent's cgroup (bpftrace on
+the lab appliance only; kernel 6.12 has no `capable` tracepoint) while the agent restarts and
+the smoke test, the feature checks and the operations they do not reach run (backup, inspect and
+restore, support bundle, ping, traceroute, packet capture, WireGuard key pair, password change).
+
+- **Measured** (bundle v0.0.2-279-g60e41a0, twice): `CAP_CHOWN`, `CAP_DAC_READ_SEARCH`,
+  `CAP_NET_ADMIN`, `CAP_NET_BIND_SERVICE`, `CAP_NET_RAW` and `CAP_SETUID` (ping), and
+  `CAP_SYS_ADMIN` (`setns` into the data-plane namespace, by the agent and `ip`). systemctl,
+  hostnamectl and timedatectl ask `CAP_NET_ADMIN` for socket buffer sizes they do without.
+- **Kept for paths the lab cannot run:** `CAP_DAC_OVERRIDE` (GencoreOS: the TPM device belongs to
+  the `tss` user), `CAP_FOWNER`, `CAP_KILL`, and `CAP_SETGID` with `CAP_SETUID` (`suricata -T`,
+  `vtysh --dryrun` and `tcpdump` drop to their own users).
+- **Bounding set:** those eleven. Left out among others: `CAP_SYS_MODULE`, `CAP_SYS_RAWIO`,
+  `CAP_SYS_PTRACE`, `CAP_SYS_BOOT`, `CAP_SYS_TIME`, `CAP_SYS_RESOURCE`, `CAP_MKNOD`, `CAP_BPF`,
+  `CAP_SETPCAP`, `CAP_SETFCAP`, `CAP_LINUX_IMMUTABLE`, `CAP_MAC_*`, `CAP_AUDIT_*`. Reboot, time and
+  host name go to systemd over D-Bus. Under the set, systemctl cannot read `/proc/1/root` (it asks
+  `CAP_SYS_PTRACE`) and still acts: checked by restarting a unit from inside the sandbox.
+- **Directives:** `ProtectSystem=yes` with `ReadWritePaths=-/efi`, because GencoreOS's ESP update
+  (`/api/v1/system/boot-security/esp`) writes the ESP. Also `ProtectHome`, `ProtectKernelModules`,
+  `ProtectKernelLogs`, `ProtectClock`, `RestrictSUIDSGID`, `LockPersonality` and
+  `SystemCallArchitectures=native`. Modules the kernel loads on demand (nf_tables, vrf) still load:
+  the kernel runs modprobe, not the agent. `MemoryDenyWriteExecute` stays off (PCRE2 JIT).
+- **Checked:** with the unit on the lab appliance, the whole run above passed again (smoke test,
+  feature checks, every operation). The agent logged no permission error. Exposure
+  (`systemd-analyze security`) is 7.0, against 9.6 before. The rest is step B's: the agent is
+  still uid 0 with network access and a writable `/etc` and `/var`.
+- **Not measured:** the GencoreOS paths (RAUC install, ESP update, TPM sealing). They are
+  covered by reasoning above, and by the image's own boot test once it runs them.
+  `TestAgentUnitHardening` pins the set: widening it is a reviewed change, made after measuring
+  again.

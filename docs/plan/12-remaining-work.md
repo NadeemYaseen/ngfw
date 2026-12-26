@@ -112,7 +112,7 @@ has not started.
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
-| OS-06 | systemd hardening of all services | doing | S | Agent step A (capability bound), step B privilege separation |
+| OS-06 | systemd hardening of all services | doing | S | Step B privilege separation (step A done 2026-12-26) |
 | OS-07 | Hardware compatibility list, NIC matrix | todo | S | All; hardware |
 | DP-03 | Baseline benchmarks | todo | M | All; hardware |
 | DP-05 | L2 features | doing | M | Filtering bridge, physical LACP check (on hold, no budget) |
@@ -131,7 +131,7 @@ has not started.
 | QA-03 | Conformance and VPN/routing interop | todo | L | All; needs third-party devices |
 | SEC-02 | Key ceremony and signing policy | doing | S | The ceremony itself (owner, Q23) |
 | SEC-04 | Management-plane hardening | done | S | commit-confirmed lockout recovery checked on the lab (2026-12-25) |
-| SEC-08 | Hardening of network-facing services | doing | M | Agent privilege (OS-06 A/B), Suricata profile |
+| SEC-08 | Hardening of network-facing services | doing | M | Agent privilege (OS-06 B; A done), Suricata profile |
 | DOC-01 | Docs site | doing | M | Static versioned site, rendered API reference, HCL (OS-07) |
 
 ### Carried over: M2 / 0.5 (30 left)

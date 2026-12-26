@@ -23,6 +23,22 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-26: OS-06 step A (agent capability bound), capture and ruleset-status fixes
+
+- **OS-06 step A** (ADR-0069 addendum): `tools/lab/cap-trace.sh` (bpftrace on `cap_capable`, lab
+  only) measured the agent's capabilities over the smoke test, the feature checks and the other
+  privileged operations: CHOWN, DAC_READ_SEARCH, NET_ADMIN, NET_BIND_SERVICE, NET_RAW, SETUID,
+  SYS_ADMIN. The unit keeps those plus DAC_OVERRIDE, FOWNER, KILL and SETGID, with
+  ProtectSystem=yes (/efi writable), ProtectHome, ProtectKernelModules/Logs, ProtectClock,
+  RestrictSUIDSGID, LockPersonality and native syscalls. Every check passed again under it on
+  the lab; exposure 9.6 → 7.0. Step B (privilege separation) stays open.
+- **Found by the trace runs and fixed:** an idle diagnostics capture answered 400 (533df8e,
+  `TestLiveDiagCaptureIdle`); the rulesets showed 0 rules for a minute after every agent restart
+  (4d6b613, status saved beside the ruleset).
+- **Lab:** the appliance runs bundle v0.0.2-279-g60e41a0 with the hardened agent unit
+  (`/root/gencore-agent.service.orig` on it is the previous unit).
+- Next: push and watch CI (patch 0013's dataplane build); AGT-11 lab failover; FW-11 at scale.
+
 ## 2026-12-25: TEL-01 done, dashboard countries, QA-04 on a VMware-like VM, IDS reload fix
 
 - **TEL-01 done** (cd15723): gfw v2's counters on `/metrics` (`gencore_gfw_v2_*`), checked

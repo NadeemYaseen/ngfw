@@ -153,3 +153,25 @@ func TestNetnsEnginesRestart(t *testing.T) {
 		}
 	}
 }
+
+// TestAgentUnitHardening pins OS-06 step A (ADR-0069): the agent's bounding set is the measured
+// one (tools/lab/cap-trace.sh) and widening it is a reviewed change of this test; the ESP update
+// keeps /efi writable under ProtectSystem.
+func TestAgentUnitHardening(t *testing.T) {
+	k := unitKeys(t, "units/gencore-agent.service")
+	want := "CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_KILL CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_SETGID CAP_SETUID CAP_SYS_ADMIN"
+	if got := strings.Join(k["CapabilityBoundingSet"], " "); got != want {
+		t.Fatalf("CapabilityBoundingSet=%s, want %s (measure again with tools/lab/cap-trace.sh)", got, want)
+	}
+	for _, kv := range []string{"ProtectSystem=yes", "ReadWritePaths=-/efi", "ProtectHome=yes", "ProtectKernelModules=yes",
+		"ProtectKernelLogs=yes", "ProtectClock=yes", "RestrictSUIDSGID=yes", "LockPersonality=yes", "SystemCallArchitectures=native"} {
+		key, val, _ := strings.Cut(kv, "=")
+		if got := k[key]; len(got) != 1 || got[0] != val {
+			t.Errorf("%s: %v, want %s", key, got, val)
+		}
+	}
+	// MemoryDenyWriteExecute stays off: suricata -T, which the agent runs, uses PCRE2's JIT.
+	if _, ok := k["MemoryDenyWriteExecute"]; ok {
+		t.Error("MemoryDenyWriteExecute breaks suricata -T (PCRE2 JIT)")
+	}
+}

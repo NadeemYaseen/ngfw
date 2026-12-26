@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- **Hardened: the agent runs with only the privileges it needs.** Its service keeps 11 of
+  Linux's 41 capabilities (those measured in use, plus a margin for the GencoreOS update paths)
+  and cannot write `/usr` or `/boot`, load kernel modules, read the kernel log or set the clock.
 - **Fixed: a packet capture on a quiet interface failed.** Diagnostics › Capture answered an
   error when no packet matched; it now downloads an empty capture.
 - **Fixed: the IPS rulesets showed 0 rules after an agent restart** (and after every upgrade)
