@@ -108,13 +108,20 @@ func ospfArea(id string) (string, error) {
 
 // ospfInterfaces writes one interface stanza per OSPF member (FRR attaches areas per interface).
 func (f FRR) ospfInterfaces(c *Context, areas []appconfig.OSPFArea, w func(string, ...any)) error {
-	type member struct{ iface, area string }
+	type member struct {
+		iface, area string
+		bfd         bool
+	}
 	var members []member
 	seen := map[string]string{}
 	for _, a := range areas {
 		area, err := ospfArea(a.ID)
 		if err != nil {
 			return err
+		}
+		passive := map[string]bool{}
+		for _, p := range a.Passive {
+			passive[p] = true
 		}
 		for _, i := range append(append([]string{}, a.Interfaces...), a.Passive...) {
 			n, err := tokName("interface", i)
@@ -131,12 +138,16 @@ func (f FRR) ospfInterfaces(c *Context, areas []appconfig.OSPFArea, w func(strin
 				continue
 			}
 			seen[n] = area
-			members = append(members, member{n, area})
+			// BFD only where adjacencies form: a passive interface has no neighbors.
+			members = append(members, member{n, area, a.BFD && !passive[i]})
 		}
 	}
 	for _, m := range members {
 		w("interface %s", m.iface)
 		w(" ip ospf area %s", m.area)
+		if m.bfd {
+			w(" ip ospf bfd")
+		}
 		w("exit")
 		w("!")
 	}

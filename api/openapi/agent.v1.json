@@ -13420,6 +13420,10 @@
             },
             "type": "array",
             "description": "Interfaces advertised but not forming adjacencies"
+          },
+          "bfd": {
+            "type": "boolean",
+            "description": "Bidirectional Forwarding Detection with the neighbors on the area's interfaces; the neighbors must enable it too"
           }
         },
         "additionalProperties": false,
@@ -13441,6 +13445,9 @@
             "type": "string"
           },
           "state": {
+            "type": "string"
+          },
+          "bfd": {
             "type": "string"
           }
         },

@@ -75,3 +75,26 @@ func TestFRRNeighborPolicy(t *testing.T) {
 		}
 	}
 }
+
+// TestFRROSPFBFD (ENG-01): an area's BFD runs on its interfaces that form adjacencies, not on
+// the passive ones.
+func TestFRROSPFBFD(t *testing.T) {
+	cfg := example(t)
+	cfg.Network.Routing.OSPF = &appconfig.OSPF{Areas: []appconfig.OSPFArea{
+		{ID: "0", Interfaces: []string{"bond0.10", "bond0.20"}, Passive: []string{"bond0.20"}, BFD: true},
+	}}
+	out, err := FRR{}.Render(&Context{Config: cfg, Secret: secret, Net: NewNetInfo(cfg)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := string(out.Files[0].Content)
+	if !strings.Contains(conf, "interface bond0.10\n ip ospf area 0\n ip ospf bfd\nexit\n") ||
+		!strings.Contains(conf, "interface bond0.20\n ip ospf area 0\nexit\n") {
+		t.Fatalf("ospf bfd:\n%s", conf)
+	}
+	cfg.Network.Routing.OSPF.Areas[0].BFD = false
+	out, _ = FRR{}.Render(&Context{Config: cfg, Secret: secret, Net: NewNetInfo(cfg)})
+	if strings.Contains(string(out.Files[0].Content), "bfd") && cfg.Network.Routing.BGP == nil {
+		t.Fatalf("bfd without the setting:\n%s", out.Files[0].Content)
+	}
+}

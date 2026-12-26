@@ -1840,6 +1840,7 @@
   "routing.passiveHint": "Announced, but no neighbor is formed there (for example user subnets).",
   "routing.ospfOff": "OSPF is off.",
   "routing.bfd": "Fast failure detection (BFD)",
+  "routing.ospfBfdHint": "Notices a broken path to a neighbor in about a second instead of the dead interval (40 seconds by default). Runs on the area's interfaces, not the passive ones; the neighbors must enable BFD too.",
   "routing.bfdHint": "Notices a broken path in about a second instead of up to 3 minutes. The neighbor must enable BFD too.",
   "bond.linkDown": "link down",
   "bond.noPartner": "no LACP partner",

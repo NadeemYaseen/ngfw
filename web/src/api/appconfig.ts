@@ -144,6 +144,8 @@ export interface OSPFArea {
   id: string
   interfaces: string[]
   passive?: string[]
+  /** BFD with the neighbors on the area's non-passive interfaces (ENG-01). */
+  bfd?: boolean
 }
 
 export interface Routing {

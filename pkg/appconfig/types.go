@@ -776,6 +776,10 @@ type OSPFArea struct {
 	ID         string   `json:"id" jsonschema:"required,description=Area id (dotted quad or integer)"`
 	Interfaces []string `json:"interfaces" jsonschema:"required,minItems=1"`
 	Passive    []string `json:"passive,omitempty" jsonschema:"description=Interfaces advertised but not forming adjacencies"`
+	// BFD runs Bidirectional Forwarding Detection with the neighbors on the area's interfaces
+	// (not the passive ones): a failed path is noticed in about a second (300 ms x 3) instead
+	// of the dead interval (40 s by default).
+	BFD bool `json:"bfd,omitempty" jsonschema:"description=Bidirectional Forwarding Detection with the neighbors on the area's interfaces; the neighbors must enable it too"`
 }
 
 // DHCP holds server and relay configuration (rendered to Kea).

@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- **New: BFD for OSPF.** An OSPF area can use fast failure detection: a broken path to a
+  neighbor is noticed in about a second instead of the dead interval (40 seconds by default).
+  The routing status shows each OSPF neighbor's BFD state.
 - **New: the DHCP relay relays DHCPv6.** Add IPv6 addresses to the relay's servers and the
   appliance relays the clients' DHCPv6 requests to them, from each client interface's global
   IPv6 address. Set the interface's router advertisements to mode DHCPv6 or assisted so that

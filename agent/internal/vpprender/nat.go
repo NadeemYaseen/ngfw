@@ -181,14 +181,17 @@ func compileNAT(c *fwCompiler) {
 		}
 		// BGP (TCP 179) on the outside addresses: a peer's connection to the appliance otherwise
 		// meets an ICMP error from nat44-ed (lab, 2026-11-27).
-		if c.bgp {
+		if c.bgp || c.bfd {
 			for n := range nat.Outputs {
 				for _, a := range st.Interfaces[n].Addresses {
-					if a.Addr().Is4() {
+					if !a.Addr().Is4() {
+						continue
+					}
+					if c.bgp {
 						nat.Statics[fmt.Sprintf("%snat:id:bgp:%s", TagPrefix, a.Addr())] = StaticMapping{External: a.Addr(), Proto: protoTCP, ExternalPort: 179, Identity: true}
-						if c.bfd { // single-hop BFD control packets (RFC 5881)
-							nat.Statics[fmt.Sprintf("%snat:id:bfd:%s", TagPrefix, a.Addr())] = StaticMapping{External: a.Addr(), Proto: protoUDP, ExternalPort: 3784, Identity: true}
-						}
+					}
+					if c.bfd { // single-hop BFD control packets (RFC 5881), for BGP or OSPF
+						nat.Statics[fmt.Sprintf("%snat:id:bfd:%s", TagPrefix, a.Addr())] = StaticMapping{External: a.Addr(), Proto: protoUDP, ExternalPort: 3784, Identity: true}
 					}
 				}
 			}

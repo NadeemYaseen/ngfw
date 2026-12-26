@@ -136,6 +136,27 @@ describe('DHCP leases', () => {
 })
 
 describe('Dynamic routing', () => {
+  it('adds an OSPF area with BFD', async () => {
+    const { calls } = setup(false)
+    const user = userEvent.setup()
+    renderAt('/network/routing')
+    await user.click(await screen.findByRole('button', { name: 'Add area' }))
+    const dialog = screen.getByRole('dialog')
+    const boxes = within(dialog).getAllByRole('checkbox')
+    await user.click(boxes[0])
+    await user.click(within(dialog).getByLabelText(/^Fast failure detection/))
+    expect(within(dialog).getByText(/instead of the dead interval/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    const [op] = calls.find((c) => c.method === 'PATCH')!.body as Array<{
+      value: { ospf: { areas: Array<{ id: string; interfaces: string[]; bfd?: boolean }> } }
+    }>
+    const area = op.value.ospf.areas[0]
+    expect(area.id).toBe('0')
+    expect(area.interfaces).toHaveLength(1)
+    expect(area.bfd).toBe(true)
+  })
+
   it('enables BGP by adding the routing section', async () => {
     const { calls } = setup(false)
     const user = userEvent.setup()

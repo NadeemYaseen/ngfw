@@ -32,7 +32,8 @@ func TestRead(t *testing.T) {
 		case strings.Contains(cmd, "ipv6 unicast summary"):
 			return []byte("{}"), nil
 		case strings.Contains(cmd, "bfd peers"):
-			return []byte(`[{"multihop":false,"peer":"10.2.0.10","local":"10.2.0.1","vrf":"default","interface":"wan","id":1,"status":"up","uptime":12}]`), nil
+			return []byte(`[{"multihop":false,"peer":"10.2.0.10","local":"10.2.0.1","vrf":"default","interface":"wan","id":1,"status":"up","uptime":12},
+				{"multihop":false,"peer":"10.1.0.254","local":"10.1.0.1","vrf":"default","interface":"lan","id":2,"status":"down","uptime":0}]`), nil
 		case strings.Contains(cmd, "ospf neighbor"):
 			return []byte(ospfNeighbors), nil
 		}
@@ -51,7 +52,7 @@ func TestRead(t *testing.T) {
 		t.Fatalf("peer: %+v", p)
 	}
 	o := st.OSPF[0]
-	if o.RouterID != "10.9.9.9" || o.Address != "10.1.0.254" || o.Interface != "lan" || o.State != "Full/DR" {
+	if o.RouterID != "10.9.9.9" || o.Address != "10.1.0.254" || o.Interface != "lan" || o.State != "Full/DR" || o.BFD != "down" {
 		t.Fatalf("ospf: %+v", o)
 	}
 }

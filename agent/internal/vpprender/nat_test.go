@@ -187,6 +187,16 @@ func TestBGPThroughNAT(t *testing.T) {
 	if m := st.NAT.Statics[TagPrefix+"nat:id:bfd:192.0.2.1"]; !m.Identity || m.Proto != protoUDP || m.ExternalPort != 3784 {
 		t.Fatalf("bfd identity mapping: %+v", m)
 	}
+	// BFD for OSPF alone (ENG-01) needs it too, without the BGP one.
+	cfg.Network.Routing.BGP = nil
+	cfg.Network.Routing.OSPF = &appconfig.OSPF{Areas: []appconfig.OSPFArea{{ID: "0", Interfaces: []string{"eth2"}, BFD: true}}}
+	st, _ = Compile(cfg, fwPorts)
+	if m := st.NAT.Statics[TagPrefix+"nat:id:bfd:192.0.2.1"]; !m.Identity || m.ExternalPort != 3784 {
+		t.Fatalf("bfd identity mapping for OSPF: %+v", m)
+	}
+	if _, ok := st.NAT.Statics[TagPrefix+"nat:id:bgp:192.0.2.1"]; ok {
+		t.Fatal("bgp identity mapping without BGP")
+	}
 }
 
 // TestHairpin: with port forwards, the routed inside interfaces get the inside feature, and a

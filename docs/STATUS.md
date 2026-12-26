@@ -45,6 +45,8 @@ Update at the end of every working session. Newest entry first.
   guard and RA O flag; `TestLiveDHCPv6Relay` passes on the dev VPP. VPP's details leave the
   address family unset (decoded by `is_ipv6`), and its to-client node mishandles offloaded
   checksums on af_packet (dev-only).
+- **ENG-01 BFD for OSPF:** per area, on its non-passive interfaces; BFD NAT identity for OSPF
+  alone; BFD state per OSPF neighbor. Unit-tested; lab check open.
 - **CI:** the dataplane build of f88e833 (patch 0013) passed; `ci` and `live` of a0bc188 passed.
 - Next:
   - push;

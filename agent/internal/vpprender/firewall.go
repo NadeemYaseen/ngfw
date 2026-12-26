@@ -48,7 +48,8 @@ type fwCompiler struct {
 	engine string
 	// bgp is set when the appliance has BGP neighbors (TCP 179 must reach FRR through NAT).
 	bgp bool
-	// bfd is set when a BGP neighbor uses BFD (UDP 3784 must reach bfdd through NAT).
+	// bfd is set when a BGP neighbor or an OSPF area uses BFD (UDP 3784 must reach bfdd
+	// through NAT).
 	bfd bool
 	// openvpn is the OpenVPN server's listener (zero: none), which must reach it through NAT.
 	openvpnProto uint8
@@ -104,7 +105,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 		zoneOf: map[string]string{}, downOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
 		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: o.FQDN, mac: o.MAC, geo: o.Geo, feed: o.Feed,
 		engine: cfg.Security.FirewallEngine,
-		bgp:    cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: o.Learned, users: o.Users, identity: identitySource(cfg)}
+		bgp:    cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: routingBFD(cfg), learned: o.Learned, users: o.Users, identity: identitySource(cfg)}
 	if ov := cfg.VPN.OpenVPN; ov != nil && !ov.Disabled {
 		c.openvpnProto, c.openvpnPort = protoUDP, uint16(ov.ListenPort())
 		if ov.Proto() == "tcp" {
@@ -921,11 +922,18 @@ func (c *fwCompiler) devicePrefixes(names []string) []netip.Prefix {
 	return normalise(out)
 }
 
-// bgpBFD reports whether any BGP neighbor uses BFD.
-func bgpBFD(cfg *appconfig.Config) bool {
+// routingBFD reports whether any BGP neighbor or OSPF area uses BFD.
+func routingBFD(cfg *appconfig.Config) bool {
 	if b := cfg.Network.Routing.BGP; b != nil {
 		for _, n := range b.Neighbors {
 			if n.BFD {
+				return true
+			}
+		}
+	}
+	if o := cfg.Network.Routing.OSPF; o != nil {
+		for _, a := range o.Areas {
+			if a.BFD {
 				return true
 			}
 		}

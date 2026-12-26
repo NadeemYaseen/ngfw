@@ -40,7 +40,13 @@ interface RoutingStatus {
     prefixes_sent: number
     bfd?: string
   }>
-  ospf: Array<{ router_id: string; address: string; interface: string; state: string }>
+  ospf: Array<{
+    router_id: string
+    address: string
+    interface: string
+    state: string
+    bfd?: string
+  }>
 }
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
@@ -147,6 +153,13 @@ function StatusCard({ configured }: { configured: boolean }) {
       cell: (n) => (
         <Badge tone={n.state.startsWith('Full') ? 'success' : 'warning'}>{n.state}</Badge>
       ),
+    },
+    {
+      id: 'bfd',
+      header: 'BFD',
+      accessor: (n) => n.bfd ?? '',
+      cell: (n) =>
+        n.bfd ? <Badge tone={n.bfd === 'up' ? 'success' : 'danger'}>{n.bfd}</Badge> : '—',
     },
   ]
   return (
@@ -691,6 +704,12 @@ function OSPFCard({
       accessor: (r) => (r.a.passive ?? []).join(', '),
     },
     {
+      id: 'bfd',
+      header: 'BFD',
+      accessor: (r) => (r.a.bfd ? 'on' : ''),
+      cell: (r) => (r.a.bfd ? <Badge tone="info">BFD</Badge> : '—'),
+    },
+    {
       id: 'problems',
       header: '',
       accessor: () => '',
@@ -771,6 +790,7 @@ function AreaDialog({
   const [id, setId] = useState(ospf?.areas?.length ? '' : '0')
   const [ifs, setIfs] = useState<string[]>([])
   const [passive, setPassive] = useState<string[]>([])
+  const [bfd, setBfd] = useState(false)
   const { save, busy, error } = useSave(onClose)
   const idBad = id !== '' && !/^\d+$/.test(id) && !IPV4.test(id)
   const dup = (ospf?.areas ?? []).some((a) => a.id === id)
@@ -780,6 +800,7 @@ function AreaDialog({
       id,
       interfaces: ifs,
       passive: passive.filter((p) => ifs.includes(p)),
+      bfd: bfd || undefined,
     })
     const path = ptr('network', 'routing', 'ospf')
     save([
@@ -838,6 +859,12 @@ function AreaDialog({
             onChange={setPassive}
           />
         )}
+        <Checkbox
+          label={t('routing.bfd')}
+          hint={t('routing.ospfBfdHint')}
+          checked={bfd}
+          onChange={(e) => setBfd(e.target.checked)}
+        />
       </div>
     </Dialog>
   )

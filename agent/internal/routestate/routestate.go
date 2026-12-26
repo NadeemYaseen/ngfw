@@ -39,6 +39,8 @@ type OSPFNeighbor struct {
 	Interface string `json:"interface"`
 	// State is FRR's, e.g. Full/DR, 2-Way/DROther.
 	State string `json:"state"`
+	// BFD is the BFD session state (up, down, init, ...) when the area uses BFD.
+	BFD string `json:"bfd,omitempty"`
 }
 
 // Status is the routing state.
@@ -99,13 +101,6 @@ func (r *Reader) Read(ctx context.Context) (*Status, error) {
 			return nil, fmt.Errorf("bgp %s summary: %w", fam, err)
 		}
 	}
-	// BFD sessions (bfdd may not run: then no state).
-	if out, err := r.vtysh(ctx, "show bfd peers json"); err == nil {
-		bfd := parseBFD(out)
-		for i := range st.BGP {
-			st.BGP[i].BFD = bfd[st.BGP[i].Address]
-		}
-	}
 	out, err := r.vtysh(ctx, "show ip ospf neighbor json")
 	switch {
 	case errors.Is(err, ErrNotRunning):
@@ -114,6 +109,16 @@ func (r *Reader) Read(ctx context.Context) (*Status, error) {
 	default:
 		if err := parseOSPF(out, st); err != nil {
 			return nil, fmt.Errorf("ospf neighbors: %w", err)
+		}
+	}
+	// BFD sessions (bfdd may not run: then no state), by the BGP or OSPF neighbor's address.
+	if out, err := r.vtysh(ctx, "show bfd peers json"); err == nil {
+		bfd := parseBFD(out)
+		for i := range st.BGP {
+			st.BGP[i].BFD = bfd[st.BGP[i].Address]
+		}
+		for i := range st.OSPF {
+			st.OSPF[i].BFD = bfd[st.OSPF[i].Address]
 		}
 	}
 	sort.Slice(st.BGP, func(i, j int) bool { return st.BGP[i].Address < st.BGP[j].Address })
