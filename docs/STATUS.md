@@ -47,7 +47,11 @@ Update at the end of every working session. Newest entry first.
   checksums on af_packet (dev-only).
 - **ENG-01 BFD for OSPF:** per area, on its non-passive interfaces; BFD NAT identity for OSPF
   alone; BFD state per OSPF neighbor. Unit-tested; lab check open.
-- **CI:** the dataplane build of f88e833 (patch 0013) passed; `ci` and `live` of a0bc188 passed.
+- **FW-02 ACL size:** sources and destinations are aggregated (siblings merged) before each
+  rule's product is written; same addresses, fewer entries for adjacent networks. Conformance
+  and live firewall tests pass.
+- **CI:** the dataplane build of f88e833 (patch 0013) passed; `ci` and `live` of a0bc188 and
+  a8d1e35 passed.
 - Next:
   - push;
   - download the 0013 packages (`gh run download 52001925405`), build a bundle with the fixed

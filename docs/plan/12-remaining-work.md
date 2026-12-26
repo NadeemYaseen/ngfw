@@ -119,10 +119,10 @@ has not started.
 | DP-11 | Upstream contributions process | todo | S | All |
 | DP-18 | Multi-WAN | doing | L | Step 5: lab acceptance with two WANs |
 | DP-19 | IKEv2 remote access | doing | M | Four native clients on the lab; RADIUS servers; user certificates |
-| FW-02 | gfw compiler | doing | L | ACL size reduction for large source-zone sets; dynamic-route zones |
+| FW-02 | gfw compiler | doing | L | Reduction measured on real country data (aggregation built 2026-12-26; dynamic-route zones done) |
 | FW-03 | NAT compiler | doing | M | CI build of VPP patch 0014 (NAT64, built 2026-12-26) and a lab check with real clients |
 | TEL-03 | IPFIX collector | doing | M | sFlow, IPv6 flows, real ClickHouse check, production PEN (Q7) |
-| ENG-01 | FRR renderer | doing | L | General route maps; lab check of OSPF BFD (built 2026-12-26) |
+| ENG-01 | FRR renderer | doing | L | Lab check of OSPF BFD (built 2026-12-26); free-form route maps deferred by ADR-0082 |
 | ENG-02 | Kea renderer | doing | M | Relay beside the local server and per-interface relaying (VPP patch); lab check (DHCPv4 and DHCPv6 relay built) |
 | AGT-03 | govpp renderer framework | doing | L | Lab run on DPDK NICs (LAB-01) |
 | AGT-04 | Engine renderers | doing | L | Suricata, systemd units, readback/drift, lab run with real binaries |

@@ -562,7 +562,12 @@ func actionOf(a policy.Action) ACLAction {
 // state and does not open one (FW-07). A TCP service carries the flags in its rule; a rule for
 // every protocol is preceded by the TCP rule with the flags and a deny for the rest of TCP, so
 // those segments cannot reach it.
+//
+// The sources and destinations are aggregated first: every entry of the product has the same
+// action and services, so the fewest prefixes covering the same addresses match the same
+// packets with fewer entries (FW-02).
 func emit(rules []ACLRule, act ACLAction, srcs, dsts []netip.Prefix, svcs []service) []ACLRule {
+	srcs, dsts = aggregate(srcs), aggregate(dsts)
 	for _, s := range srcs {
 		for _, d := range dsts {
 			if s.Addr().Is4() != d.Addr().Is4() {

@@ -28,9 +28,13 @@ func TestZoneProtection(t *testing.T) {
 		t.Fatalf("urpf = %v", st.URPF)
 	}
 	in, origins := st.ACLs[inTag("eth2")], st.ACLOrigins[inTag("eth2")]
-	n := len(bogonSources) + len(privateSources)
-	if len(in) < n || origins[0] != OriginProtection || origins[n-1] != OriginProtection || origins[n] == OriginProtection {
-		t.Fatalf("eth2 input ACL does not start with the %d protection entries: %v", n, origins[:min(len(origins), n+1)])
+	// The bogon and private sources come first, sibling prefixes merged (FW-02).
+	n := 0
+	for n < len(origins) && origins[n] == OriginProtection {
+		n++
+	}
+	if max := len(bogonSources) + len(privateSources); n == 0 || n > max || slices.Contains(origins[n:], OriginProtection) {
+		t.Fatalf("eth2 input ACL does not start with the protection entries (%d, at most %d): %v", n, max, origins)
 	}
 	for _, e := range in[:n] {
 		if e.Action != ACLDeny {

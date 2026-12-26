@@ -84,6 +84,31 @@ func normalise(ps []netip.Prefix) []netip.Prefix {
 	return out
 }
 
+// aggregate is normalise, then each pair of sibling prefixes merged into their parent, again
+// until none is left (10.0.0.0/25 and 10.0.0.128/25 become 10.0.0.0/24): the fewest prefixes
+// that cover the same addresses. The ACL entries of a rule are its sources × destinations, so
+// this is where large zone sets, ranges and country objects shrink (FW-02).
+func aggregate(ps []netip.Prefix) []netip.Prefix {
+	ps = normalise(ps)
+	out := ps[:0]
+	for _, p := range ps {
+		out = append(out, p)
+		// Sorted and disjoint: a sibling pair is always the last two kept.
+		for len(out) >= 2 {
+			a, b := out[len(out)-2], out[len(out)-1]
+			if a.Bits() != b.Bits() || a.Bits() == 0 || a.Addr().Is4() != b.Addr().Is4() {
+				break
+			}
+			parent := netip.PrefixFrom(a.Addr(), a.Bits()-1).Masked()
+			if lo, hi := halves(parent); lo != a || hi != b {
+				break
+			}
+			out = append(out[:len(out)-2], parent)
+		}
+	}
+	return out
+}
+
 // rangePrefixes converts an inclusive address range into CIDRs.
 func rangePrefixes(lo, hi netip.Addr) []netip.Prefix {
 	var out []netip.Prefix

@@ -487,8 +487,10 @@ func TestGeoObjects(t *testing.T) {
 	}
 	// 40000 disjoint /24s for CN, one /22 for KP.
 	big := make([]netip.Prefix, 0, 40000)
+	// Every other /24, so that the prefixes stay apart (siblings would be merged).
 	for i := range 40000 {
-		big = append(big, netip.PrefixFrom(netip.AddrFrom4([4]byte{byte(1 + i/65536), byte(i / 256), byte(i), 0}), 24))
+		a := 2 * i
+		big = append(big, netip.PrefixFrom(netip.AddrFrom4([4]byte{byte(1 + a/65536), byte(a / 256), byte(a), 0}), 24))
 	}
 	geo := func(cc string) []netip.Prefix {
 		switch cc {
@@ -523,8 +525,11 @@ func TestGeoObjects(t *testing.T) {
 	in := func(src string) bool {
 		return sim.send("eth2", pkt{netip.MustParseAddr(src), netip.MustParseAddr("10.20.0.10"), protoTCP, 40000, 443})
 	}
-	if in("175.45.177.9") || in("1.0.5.9") {
+	if in("175.45.177.9") || in("1.0.4.9") {
 		t.Error("traffic from a blocked country passed")
+	}
+	if !in("1.0.5.9") {
+		t.Error("traffic from between the country's networks refused")
 	}
 	if !in("198.51.100.20") {
 		t.Error("publish web from elsewhere refused")
