@@ -64,6 +64,7 @@ function DnsForm({
   const [listen, setListen] = useState<string[]>(resolver?.listen_interfaces ?? [])
   const [upstreams, setUpstreams] = useState((resolver?.upstreams ?? []).join('\n'))
   const [dot, setDot] = useState(!!resolver?.dot)
+  const [dns64, setDns64] = useState(!!resolver?.dns64)
   const [cache, setCache] = useState(resolver?.cache_size_mb ? String(resolver.cache_size_mb) : '')
   const [rpz, setRpz] = useState(rpzToText(resolver?.rpz))
   const [saved, setSaved] = useState(false)
@@ -84,6 +85,7 @@ function DnsForm({
       upstreams: splitList(upstreams),
       dot: dot || undefined,
       cache_size_mb: cacheNum,
+      dns64: dns64 || undefined,
       rpz: textToRpz(rpz),
     })
     save([{ op: resolver ? 'replace' : 'add', path: '/network/dns/resolver', value: next }])
@@ -131,6 +133,13 @@ function DnsForm({
               label={t('dns.dot')}
               checked={dot}
               onChange={(e) => setDot(e.target.checked)}
+              disabled={!canEdit}
+            />
+            <Checkbox
+              label={t('dns.dns64')}
+              hint={t('dns.dns64Hint')}
+              checked={dns64}
+              onChange={(e) => setDns64(e.target.checked)}
               disabled={!canEdit}
             />
             <Input

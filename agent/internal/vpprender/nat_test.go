@@ -68,7 +68,8 @@ func TestCompileNAT(t *testing.T) {
 
 func TestCompileNATRefusals(t *testing.T) {
 	cases := map[string]func(*policy.Policy){
-		"/policy/nat_rules/3/type dataplane.unsupported": func(p *policy.Policy) { p.NATRules[3].Enabled = true },
+		// An empty NAT64 rule names no zones (the NAT64 cases are in nat64_test.go).
+		"/policy/nat_rules/3/match/from_zone dataplane.unsupported": func(p *policy.Policy) { p.NATRules[3].Enabled = true },
 		// A public address in another zone (a LAN address), or another interface's address.
 		"/policy/nat_rules/1/match/dst dataplane.unsupported": func(p *policy.Policy) {
 			p.AddressObjects = append(p.AddressObjects, policy.AddressObject{Name: "other", Type: policy.AddressPrefix, Values: []string{"10.0.1.50/32"}})

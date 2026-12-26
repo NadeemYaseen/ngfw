@@ -177,11 +177,16 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 	w("  num-threads: %d", threads)
 	w("  msg-cache-size: %dm", max(1, cacheMB/3))
 	w("  rrset-cache-size: %dm", max(2, cacheMB*2/3))
+	// DNS64 (FW-03) runs first, ahead of respip and the validator (Unbound's module order).
+	modules := "validator iterator"
 	if len(r.RPZ) > 0 || len(plan) > 0 {
-		w(`  module-config: "respip validator iterator"`)
-	} else {
-		w(`  module-config: "validator iterator"`)
+		modules = "respip " + modules
 	}
+	if pf, ok := c.Config.Policy.NAT64Prefix(); r.DNS64 && ok {
+		modules = "dns64 " + modules
+		w("  dns64-prefix: %s", pf)
+	}
+	w(`  module-config: "%s"`, modules)
 	for _, v := range views {
 		w("view:")
 		w(`  name: "%s"`, v.name)

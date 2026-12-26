@@ -43,6 +43,7 @@ const (
 	OpNATSessionLimit   OpKind = "nat-session-limit"
 	OpEnableDet44       OpKind = "enable-det44"
 	OpDet44Timeouts     OpKind = "det44-timeouts"
+	OpEnableNAT64       OpKind = "enable-nat64"
 	OpSetURPF           OpKind = "set-urpf"
 	OpSetCoPP           OpKind = "set-copp"
 	OpSetLLDP           OpKind = "set-lldp"
@@ -214,6 +215,11 @@ const (
 	NATDetOutside NATKind = "det44-outside" // det44 outside feature on Interface
 	NATDetMap     NATKind = "det44-map"     // mapping Prefix → Pool
 	NATDetLimit   NATKind = "det44-limit"   // Limit sessions per subscriber of mapping Prefix
+	// nat64 (FW-03, patch 0014): prefix and pool, then the interface features.
+	NAT64Prefix  NATKind = "nat64-prefix"  // NAT64 Prefix of the default table
+	NAT64Pool    NATKind = "nat64-pool"    // Address in the NAT64 pool
+	NAT64Inside  NATKind = "nat64-inside"  // nat64 inside feature on Interface
+	NAT64Outside NATKind = "nat64-outside" // nat64 outside feature on Interface
 )
 
 // NATObject identifies one nat44-ed object.
@@ -243,6 +249,10 @@ func (n NATObject) String() string {
 		return fmt.Sprintf("det44-map %s -> %s", n.Prefix, n.Pool)
 	case NATDetLimit:
 		return fmt.Sprintf("det44-limit %s %d sessions", n.Prefix, n.Limit)
+	case NAT64Prefix:
+		return fmt.Sprintf("nat64-prefix %s", n.Prefix)
+	case NAT64Pool:
+		return fmt.Sprintf("nat64-pool %s", n.Address)
 	}
 	return fmt.Sprintf("%s %s", n.Kind, n.Interface)
 }
@@ -292,6 +302,18 @@ func natObjects(n NAT) []NATObject {
 			out = append(out, NATObject{Kind: NATDetLimit, Prefix: p, Limit: l})
 		}
 	}
+	for _, p := range slices.SortedFunc(maps.Keys(n.N64.Prefixes), netip.Prefix.Compare) {
+		out = append(out, NATObject{Kind: NAT64Prefix, Prefix: p})
+	}
+	for _, a := range slices.SortedFunc(maps.Keys(n.N64.Pool), netip.Addr.Compare) {
+		out = append(out, NATObject{Kind: NAT64Pool, Address: a})
+	}
+	for _, i := range sortedKeys(n.N64.Inside) {
+		out = append(out, NATObject{Kind: NAT64Inside, Interface: i})
+	}
+	for _, i := range sortedKeys(n.N64.Outside) {
+		out = append(out, NATObject{Kind: NAT64Outside, Interface: i})
+	}
 	return out
 }
 
@@ -327,7 +349,7 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s", o.Kind, o.NAT)
 	case OpAddDHCPRelay, OpDelDHCPRelay:
 		return fmt.Sprintf("%s %s", o.Kind, o.DHCPRelay)
-	case OpEnableNAT, OpEnableDet44, OpAddExport, OpDelExport:
+	case OpEnableNAT, OpEnableDet44, OpEnableNAT64, OpAddExport, OpDelExport:
 		return string(o.Kind)
 	case OpAddPPPoESrvCP, OpSetPPPoESrvCP, OpDelPPPoESrvCP:
 		return fmt.Sprintf("%s on %s", o.Kind, strings.Join(o.PPPoEServer.Interfaces, ","))
@@ -906,6 +928,10 @@ func Diff(cur, want *State) []Op {
 	}
 	if want.NAT.Det.Enabled && want.NAT.Det.Timeouts != cur.NAT.Det.Timeouts {
 		add(Op{Kind: OpDet44Timeouts, NATTimeouts: want.NAT.Det.Timeouts})
+	}
+	// nat64 (FW-03): enabled once, like nat44-ed and det44.
+	if want.NAT.N64.Enabled && !cur.NAT.N64.Enabled {
+		add(Op{Kind: OpEnableNAT64})
 	}
 	have := map[NATObject]bool{}
 	for _, o := range curNAT {

@@ -1,0 +1,312 @@
+From fc7b12f453bfbb3ead5713af64b7b415abb65234 Mon Sep 17 00:00:00 2001
+From: gencore <dev@gencore.invalid>
+Date: Sat, 26 Dec 2026 20:29:35 +0000
+Subject: [PATCH] nat64: translate only the NAT64 prefix and pool, after the
+ input ACL
+
+nat64 could not share an interface with anything else:
+
+- nat64-in2out translated every IPv6 packet not addressed to the
+  interface itself, not only the NAT64 prefix, and sent the ones it
+  left alone straight to ip6-lookup, past the rest of the arc. It ran
+  before acl-plugin-in-ip6-fa, so the IPv6 input ACL never saw a
+  NAT64 connection.
+- nat64-out2in dropped every IPv4 packet without a NAT64 translation
+  ("no translation"), so an outside interface carrying NAT44, VPN or
+  management traffic stopped answering on its own address.
+
+Now:
+
+- in2out (and its handoff) translates only destinations in the
+  tenant's NAT64 prefix (the one nat64_extract_ip4 uses: the tenant's,
+  else VRF 0's, else 64:ff9b::/96); other IPv6 goes on along the
+  feature arc. It runs after acl-plugin-in-ip6-fa, so the policy judges
+  the IPv6 connection first.
+- out2in (and its handoff) translates only packets addressed to a
+  NAT64 pool address; other IPv4 goes on along the arc. It runs before
+  acl-plugin-in-ip4-fa, whose sessions know nothing of NAT64's, and
+  before nat44-ed's out2in nodes, which would take replies to the pool
+  and send them straight to ip4-lookup on an interface that also does
+  source NAT.
+- The handoff nodes keep packets that are not NAT64's on their own
+  thread.
+
+Type: fix
+Change-Id: I0000000000000000000000000000000000000014
+Signed-off-by: gencore <dev@gencore.invalid>
+---
+ src/plugins/nat/nat64/nat64.c        | 59 ++++++++++++++++++++++++++--
+ src/plugins/nat/nat64/nat64.h        | 12 ++++++
+ src/plugins/nat/nat64/nat64_in2out.c | 37 +++++++++++++----
+ src/plugins/nat/nat64/nat64_out2in.c | 34 +++++++++++++---
+ 4 files changed, 126 insertions(+), 16 deletions(-)
+
+diff --git a/src/plugins/nat/nat64/nat64.c b/src/plugins/nat/nat64/nat64.c
+index 84e27a8..ea6618c 100644
+--- a/src/plugins/nat/nat64/nat64.c
++++ b/src/plugins/nat/nat64/nat64.c
+@@ -22,24 +22,32 @@ VNET_FEATURE_INIT (nat64_in2out, static) = {
+   .arc_name = "ip6-unicast",
+   .node_name = "nat64-in2out",
+   .runs_before = VNET_FEATURES ("ip6-lookup"),
+-  .runs_after = VNET_FEATURES ("ip6-sv-reassembly-feature"),
++  /* Gencore: after the IPv6 input ACL, so the policy judges the connection (patch 0014). */
++  .runs_after = VNET_FEATURES ("ip6-sv-reassembly-feature", "acl-plugin-in-ip6-fa"),
+ };
+ VNET_FEATURE_INIT (nat64_out2in, static) = {
+   .arc_name = "ip4-unicast",
+   .node_name = "nat64-out2in",
+-  .runs_before = VNET_FEATURES ("ip4-lookup"),
++  /* Gencore (patch 0014): replies to the pool are the NAT64 session's. The IPv4 input ACL has
++     no state for them, and nat44-ed's out2in nodes would take them and send them straight to
++     ip4-lookup when the interface also does source NAT. */
++  .runs_before = VNET_FEATURES ("ip4-lookup", "acl-plugin-in-ip4-fa", "nat-pre-out2in",
++				"nat44-ed-classify", "nat44-handoff-classify",
++				"nat44-out2in-worker-handoff", "nat44-ed-out2in"),
+   .runs_after = VNET_FEATURES ("ip4-sv-reassembly-feature"),
+ };
+ VNET_FEATURE_INIT (nat64_in2out_handoff, static) = {
+   .arc_name = "ip6-unicast",
+   .node_name = "nat64-in2out-handoff",
+   .runs_before = VNET_FEATURES ("ip6-lookup"),
+-  .runs_after = VNET_FEATURES ("ip6-sv-reassembly-feature"),
++  .runs_after = VNET_FEATURES ("ip6-sv-reassembly-feature", "acl-plugin-in-ip6-fa"),
+ };
+ VNET_FEATURE_INIT (nat64_out2in_handoff, static) = {
+   .arc_name = "ip4-unicast",
+   .node_name = "nat64-out2in-handoff",
+-  .runs_before = VNET_FEATURES ("ip4-lookup"),
++  .runs_before = VNET_FEATURES ("ip4-lookup", "acl-plugin-in-ip4-fa", "nat-pre-out2in",
++				"nat44-ed-classify", "nat44-handoff-classify",
++				"nat44-out2in-worker-handoff", "nat44-ed-out2in"),
+   .runs_after = VNET_FEATURES ("ip4-sv-reassembly-feature"),
+ };
+ VLIB_PLUGIN_REGISTER () = {
+@@ -1312,6 +1320,49 @@ nat64_compose_ip6 (ip6_address_t * ip6, ip4_address_t * ip4, u32 fib_index)
+     }
+ }
+ 
++int
++nat64_is_pool_addr (ip4_address_t *addr)
++{
++  nat64_main_t *nm = &nat64_main;
++  nat64_address_t *a;
++
++  vec_foreach (a, nm->addr_pool)
++    if (a->addr.as_u32 == addr->as_u32)
++      return 1;
++  return 0;
++}
++
++int
++nat64_ip6_in_prefix (ip6_address_t *ip6, u32 fib_index)
++{
++  nat64_main_t *nm = &nat64_main;
++  nat64_prefix_t *p, *fp = 0, *gp = 0;
++  u8 *pfx, plen;
++  int i;
++
++  /* The prefix nat64_extract_ip4 uses: the tenant's, else VRF 0's, else 64:ff9b::/96. */
++  vec_foreach (p, nm->pref64)
++    {
++      if (p->fib_index == fib_index)
++	{
++	  fp = p;
++	  break;
++	}
++      if (p->vrf_id == 0)
++	gp = p;
++    }
++  if (!fp)
++    fp = gp;
++  pfx = fp ? fp->prefix.as_u8 : well_known_prefix;
++  plen = fp ? fp->plen : 96;
++  for (i = 0; i < plen / 8; i++)
++    if (ip6->as_u8[i] != pfx[i])
++      return 0;
++  if (plen % 8 && ((ip6->as_u8[i] ^ pfx[i]) & (u8) (0xff << (8 - plen % 8))))
++    return 0;
++  return 1;
++}
++
+ void
+ nat64_extract_ip4 (ip6_address_t * ip6, ip4_address_t * ip4, u32 fib_index)
+ {
+diff --git a/src/plugins/nat/nat64/nat64.h b/src/plugins/nat/nat64/nat64.h
+index aee347a..e52bbb5 100644
+--- a/src/plugins/nat/nat64/nat64.h
++++ b/src/plugins/nat/nat64/nat64.h
+@@ -415,6 +415,18 @@ void nat64_prefix_walk (nat64_prefix_walk_fn_t fn, void *ctx);
+ void nat64_compose_ip6 (ip6_address_t * ip6, ip4_address_t * ip4,
+ 			u32 fib_index);
+ 
++/**
++ * Gencore (patch 0014): whether the address is in the NAT64 prefix of the tenant, the prefix
++ * nat64_extract_ip4 uses. Only such destinations are translated in2out.
++ */
++int nat64_ip6_in_prefix (ip6_address_t *ip6, u32 fib_index);
++
++/**
++ * Gencore (patch 0014): whether the address is a NAT64 pool address. Only packets to these are
++ * translated out2in.
++ */
++int nat64_is_pool_addr (ip4_address_t *addr);
++
+ /**
+  * Extract IPv4 address from the IPv4-embedded IPv6 addresses.
+  *
+diff --git a/src/plugins/nat/nat64/nat64_in2out.c b/src/plugins/nat/nat64/nat64_in2out.c
+index 9003e16..bbf3b59 100644
+--- a/src/plugins/nat/nat64/nat64_in2out.c
++++ b/src/plugins/nat/nat64/nat64_in2out.c
+@@ -1067,9 +1067,15 @@ nat64_in2out_node_fn_inline (vlib_main_t * vm, vlib_node_runtime_t * node,
+ 	      goto trace0;
+ 	    }
+ 
+-	  if (nat64_not_translate (sw_if_index0, ip60->dst_address))
++	  /* Gencore (patch 0014): IPv6 not addressed to the NAT64 prefix is not NAT64's; it goes
++	     on along the feature arc (the output ACL, other features), not straight to
++	     ip6-lookup. */
++	  if (nat64_not_translate (sw_if_index0, ip60->dst_address) ||
++	      !nat64_ip6_in_prefix (
++		&ip60->dst_address,
++		fib_table_get_index_for_sw_if_index (FIB_PROTOCOL_IP6, sw_if_index0)))
+ 	    {
+-	      next0 = NAT64_IN2OUT_NEXT_IP6_LOOKUP;
++	      vnet_feature_next (&next0, b0);
+ 	      goto trace0;
+ 	    }
+ 
+@@ -1309,6 +1315,9 @@ VLIB_NODE_FN (nat64_in2out_handoff_node) (vlib_main_t * vm,
+   u32 fq_index;
+   u32 thread_index = vm->thread_index;
+   u32 do_handoff = 0, same_worker = 0;
++  /* Gencore (patch 0014): buffers NAT64 does not translate. */
++  u32 pass[VLIB_FRAME_SIZE], hand[VLIB_FRAME_SIZE], n_pass = 0, n_hand = 0, i = 0;
++  u16 pass_next[VLIB_FRAME_SIZE];
+ 
+   from = vlib_frame_vector_args (frame);
+   n_left_from = frame->n_vectors;
+@@ -1324,6 +1333,15 @@ VLIB_NODE_FN (nat64_in2out_handoff_node) (vlib_main_t * vm,
+       ip6_header_t *ip0;
+ 
+       ip0 = vlib_buffer_get_current (b[0]);
++      if (!nat64_ip6_in_prefix (&ip0->dst_address, fib_table_get_index_for_sw_if_index (FIB_PROTOCOL_IP6, vnet_buffer (b[0])->sw_if_index[VLIB_RX])))
++	{
++	  u32 next;
++	  vnet_feature_next (&next, b[0]);
++	  pass[n_pass] = from[i];
++	  pass_next[n_pass++] = next;
++	  goto next_buffer;
++	}
++      hand[n_hand++] = from[i];
+       ti[0] = nat64_get_worker_in2out (&ip0->src_address);
+ 
+       if (ti[0] != thread_index)
+@@ -1339,19 +1357,24 @@ VLIB_NODE_FN (nat64_in2out_handoff_node) (vlib_main_t * vm,
+ 	    vlib_add_trace (vm, node, b[0], sizeof (*t));
+ 	  t->next_worker_index = ti[0];
+ 	}
++      ti += 1;
+ 
++    next_buffer:
+       n_left_from -= 1;
+-      ti += 1;
+       b += 1;
++      i += 1;
+     }
+ 
+-  n_enq =
+-    vlib_buffer_enqueue_to_thread (vm, node, fq_index, from, thread_indices, frame->n_vectors);
++  if (n_pass)
++    vlib_buffer_enqueue_to_next (vm, node, pass, pass_next, n_pass);
++  n_enq = n_hand ? vlib_buffer_enqueue_to_thread (vm, node, fq_index, hand,
++						   thread_indices, n_hand) :
++		   0;
+ 
+-  if (n_enq < frame->n_vectors)
++  if (n_enq < n_hand)
+     vlib_node_increment_counter (vm, node->node_index,
+ 				 NAT64_IN2OUT_HANDOFF_ERROR_CONGESTION_DROP,
+-				 frame->n_vectors - n_enq);
++				 n_hand - n_enq);
+   vlib_node_increment_counter (vm, node->node_index,
+ 			       NAT64_IN2OUT_HANDOFF_ERROR_SAME_WORKER,
+ 			       same_worker);
+diff --git a/src/plugins/nat/nat64/nat64_out2in.c b/src/plugins/nat/nat64/nat64_out2in.c
+index 7e1a259..7a56bd7 100644
+--- a/src/plugins/nat/nat64/nat64_out2in.c
++++ b/src/plugins/nat/nat64/nat64_out2in.c
+@@ -550,6 +550,13 @@ VLIB_NODE_FN (nat64_out2in_node) (vlib_main_t * vm,
+ 
+ 	  proto0 = ip_proto_to_nat_proto (ip40->protocol);
+ 	  sw_if_index0 = vnet_buffer (b0)->sw_if_index[VLIB_RX];
++	  /* Gencore (patch 0014): IPv4 not addressed to a NAT64 pool address is not NAT64's
++	     (NAT44, VPN, management on a shared interface); it goes on along the arc. */
++	  if (!nat64_is_pool_addr (&ip40->dst_address))
++	    {
++	      vnet_feature_next (&next0, b0);
++	      goto trace0;
++	    }
+ 	  if (PREDICT_FALSE (proto0 == NAT_PROTOCOL_OTHER))
+ 	    {
+ 	      if (nat64_out2in_unk_proto (vm, b0, &ctx0))
+@@ -704,6 +711,9 @@ VLIB_NODE_FN (nat64_out2in_handoff_node) (vlib_main_t * vm,
+   u32 fq_index;
+   u32 thread_index = vm->thread_index;
+   u32 do_handoff = 0, same_worker = 0;
++  /* Gencore (patch 0014): buffers NAT64 does not translate. */
++  u32 pass[VLIB_FRAME_SIZE], hand[VLIB_FRAME_SIZE], n_pass = 0, n_hand = 0, i = 0;
++  u16 pass_next[VLIB_FRAME_SIZE];
+ 
+   from = vlib_frame_vector_args (frame);
+   n_left_from = frame->n_vectors;
+@@ -719,6 +729,15 @@ VLIB_NODE_FN (nat64_out2in_handoff_node) (vlib_main_t * vm,
+       ip4_header_t *ip0;
+ 
+       ip0 = vlib_buffer_get_current (b[0]);
++      if (!nat64_is_pool_addr (&ip0->dst_address))
++	{
++	  u32 next;
++	  vnet_feature_next (&next, b[0]);
++	  pass[n_pass] = from[i];
++	  pass_next[n_pass++] = next;
++	  goto next_buffer;
++	}
++      hand[n_hand++] = from[i];
+       ti[0] = nat64_get_worker_out2in (b[0], ip0);
+ 
+       if (ti[0] != thread_index)
+@@ -734,19 +753,24 @@ VLIB_NODE_FN (nat64_out2in_handoff_node) (vlib_main_t * vm,
+ 	    vlib_add_trace (vm, node, b[0], sizeof (*t));
+ 	  t->next_worker_index = ti[0];
+ 	}
++      ti += 1;
+ 
++    next_buffer:
+       n_left_from -= 1;
+-      ti += 1;
+       b += 1;
++      i += 1;
+     }
+ 
+-  n_enq =
+-    vlib_buffer_enqueue_to_thread (vm, node, fq_index, from, thread_indices, frame->n_vectors);
++  if (n_pass)
++    vlib_buffer_enqueue_to_next (vm, node, pass, pass_next, n_pass);
++  n_enq = n_hand ? vlib_buffer_enqueue_to_thread (vm, node, fq_index, hand,
++						   thread_indices, n_hand) :
++		   0;
+ 
+-  if (n_enq < frame->n_vectors)
++  if (n_enq < n_hand)
+     vlib_node_increment_counter (vm, node->node_index,
+ 				 NAT64_OUT2IN_HANDOFF_ERROR_CONGESTION_DROP,
+-				 frame->n_vectors - n_enq);
++				 n_hand - n_enq);
+   vlib_node_increment_counter (vm, node->node_index,
+ 			       NAT64_OUT2IN_HANDOFF_ERROR_SAME_WORKER,
+ 			       same_worker);
+-- 
+2.43.0
+

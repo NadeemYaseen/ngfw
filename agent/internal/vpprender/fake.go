@@ -247,6 +247,8 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		st.NAT.Enabled = true
 	case OpEnableDet44:
 		st.NAT.Det.Enabled = true
+	case OpEnableNAT64:
+		st.NAT.N64.Enabled = true
 	case OpDet44Timeouts:
 		if !st.NAT.Det.Enabled {
 			return fmt.Errorf("det44 timeouts: det44 is not enabled")
@@ -932,10 +934,15 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 func (f *FakeDataplane) natOp(op Op) error {
 	n, o, add := &f.st.NAT, op.NAT, op.Kind == OpAddNAT
 	det := o.Kind == NATDetInside || o.Kind == NATDetOutside || o.Kind == NATDetMap || o.Kind == NATDetLimit
+	n64 := o.Kind == NAT64Prefix || o.Kind == NAT64Pool || o.Kind == NAT64Inside || o.Kind == NAT64Outside
+	if add && n64 && !n.N64.Enabled {
+		return fmt.Errorf("nat64 is not enabled")
+	}
+	det = det || n64
 	if add && !det && !n.Enabled {
 		return fmt.Errorf("nat44-ed is not enabled")
 	}
-	if add && det && !n.Det.Enabled {
+	if add && det && !n64 && !n.Det.Enabled {
 		return fmt.Errorf("det44 is not enabled")
 	}
 	if o.Interface != "" {
@@ -993,6 +1000,18 @@ func (f *FakeDataplane) natOp(op Op) error {
 		}
 		_, ok := n.Det.Limits[o.Prefix]
 		return set(ok, func() { n.Det.Limits[o.Prefix] = o.Limit }, func() { delete(n.Det.Limits, o.Prefix) })
+	case NAT64Prefix:
+		// nat64 holds one prefix per table: a second replaces the first.
+		if add && len(n.N64.Prefixes) > 0 {
+			return fmt.Errorf("nat %s: the table has a NAT64 prefix", o)
+		}
+		return set(n.N64.Prefixes[o.Prefix], func() { n.N64.Prefixes[o.Prefix] = true }, func() { delete(n.N64.Prefixes, o.Prefix) })
+	case NAT64Pool:
+		return set(n.N64.Pool[o.Address], func() { n.N64.Pool[o.Address] = true }, func() { delete(n.N64.Pool, o.Address) })
+	case NAT64Inside:
+		return set(n.N64.Inside[o.Interface], func() { n.N64.Inside[o.Interface] = true }, func() { delete(n.N64.Inside, o.Interface) })
+	case NAT64Outside:
+		return set(n.N64.Outside[o.Interface], func() { n.N64.Outside[o.Interface] = true }, func() { delete(n.N64.Outside, o.Interface) })
 	}
 	return fmt.Errorf("unknown nat object %s", o.Kind)
 }

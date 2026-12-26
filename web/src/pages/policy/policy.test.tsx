@@ -1520,6 +1520,33 @@ describe('Policy pages', () => {
       translate: { pool: 'cgn-pool' },
       cgnat: { ports_per_subscriber: 4032, session_limit: 300 },
     })
+
+    // NAT64 translates its whole client zone: no source or service, and the destination is the
+    // NAT64 prefix, the well-known one by default.
+    await user.click(screen.getByRole('button', { name: 'Add NAT rule' }))
+    const d64 = screen.getByRole('dialog')
+    await user.type(within(d64).getByLabelText('Name'), 'v6 clients')
+    await user.selectOptions(within(d64).getByLabelText('Type'), 'nat64')
+    expect(within(d64).getByText(/IPv4-embedded addresses in the NAT64 prefix/)).toBeInTheDocument()
+    expect(within(d64).queryByRole('combobox', { name: 'Source' })).not.toBeInTheDocument()
+    expect(within(d64).queryByRole('combobox', { name: 'Services' })).not.toBeInTheDocument()
+    expect(within(d64).getByRole('combobox', { name: 'NAT64 prefix' })).toHaveDisplayValue(
+      '64:ff9b::/96 (well-known prefix)',
+    )
+    await user.selectOptions(within(d64).getByLabelText('From zone'), 'lan')
+    await user.selectOptions(within(d64).getByLabelText('To zone'), 'wan')
+    await user.selectOptions(within(d64).getByLabelText('Pool'), 'cgn-pool')
+    await user.click(within(d64).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(2))
+    const [op64] = patches[1] as Array<{ op: string; path: string; value: unknown }>
+    expect(op64.value).toEqual({
+      id: expect.stringMatching(UUID),
+      name: 'v6 clients',
+      enabled: true,
+      type: 'nat64',
+      match: { from_zone: 'lan', to_zone: 'wan' },
+      translate: { pool: 'cgn-pool' },
+    })
   })
 
   it('shows data-plane hits per rule and the default action', async () => {

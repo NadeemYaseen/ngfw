@@ -853,6 +853,9 @@ type Resolver struct {
 	DoT              bool      `json:"dot,omitempty" jsonschema:"description=Use DNS over TLS to upstreams"`
 	RPZ              []RPZFeed `json:"rpz,omitempty" jsonschema:"description=Response policy zones for DNS filtering"`
 	CacheSizeMB      int       `json:"cache_size_mb,omitempty" jsonschema:"minimum=4,maximum=4096,default=64"`
+	// DNS64 synthesizes AAAA records for names that have only A records, in the NAT64 rule's
+	// prefix (RFC 6147; FW-03), so IPv6-only clients reach IPv4 hosts through NAT64.
+	DNS64 bool `json:"dns64,omitempty" jsonschema:"description=Synthesize AAAA records in the NAT64 rule's prefix for names with only A records (DNS64\\, RFC 6147); needs an enabled NAT64 rule"`
 }
 
 // RPZFeed is a response-policy-zone source.

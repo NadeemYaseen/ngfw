@@ -14857,6 +14857,10 @@
             "maximum": 4096,
             "minimum": 4,
             "default": 64
+          },
+          "dns64": {
+            "type": "boolean",
+            "description": "Synthesize AAAA records in the NAT64 rule's prefix for names with only A records (DNS64, RFC 6147); needs an enabled NAT64 rule"
           }
         },
         "additionalProperties": false,

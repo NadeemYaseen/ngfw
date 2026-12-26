@@ -120,7 +120,7 @@ has not started.
 | DP-18 | Multi-WAN | doing | L | Step 5: lab acceptance with two WANs |
 | DP-19 | IKEv2 remote access | doing | M | Four native clients on the lab; RADIUS servers; user certificates |
 | FW-02 | gfw compiler | doing | L | ACL size reduction for large source-zone sets; dynamic-route zones |
-| FW-03 | NAT compiler | doing | M | Static 1:1 and extra public addresses, NAT64, several SNAT rules, session limits |
+| FW-03 | NAT compiler | doing | M | CI build of VPP patch 0014 (NAT64, built 2026-12-26) and a lab check with real clients |
 | TEL-03 | IPFIX collector | doing | M | sFlow, IPv6 flows, real ClickHouse check, production PEN (Q7) |
 | ENG-01 | FRR renderer | doing | L | General route maps, BFD for OSPF |
 | ENG-02 | Kea renderer | doing | M | DHCP relay renderer (config and UI exist, the agent does not apply it) |

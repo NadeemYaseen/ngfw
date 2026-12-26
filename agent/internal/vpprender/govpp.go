@@ -47,6 +47,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/memif"
 	"github.com/gencore/ngfw/agent/internal/vppapi/mss_clamp"
 	nat "github.com/gencore/ngfw/agent/internal/vppapi/nat44_ed"
+	"github.com/gencore/ngfw/agent/internal/vppapi/nat64"
 	"github.com/gencore/ngfw/agent/internal/vppapi/nat_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/policer"
 	"github.com/gencore/ngfw/agent/internal/vppapi/policer_types"
@@ -775,6 +776,17 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		}
 		if err != nil {
 			return fmt.Errorf("det44_plugin_enable_disable: %w", err)
+		}
+		return nil
+	case OpEnableNAT64:
+		// nat64 answers 1 when it is already enabled, like det44; its read-back infers it from
+		// its objects. Table sizes are nat64's defaults (DP-03 sizes them per hardware).
+		_, err := nat64.NewServiceClient(g.conn).Nat64PluginEnableDisable(ctx, &nat64.Nat64PluginEnableDisable{Enable: true})
+		if errors.Is(err, api.VPPApiError(1)) {
+			err = nil
+		}
+		if err != nil {
+			return fmt.Errorf("nat64_plugin_enable_disable: %w", err)
 		}
 		return nil
 	case OpDet44Timeouts:
@@ -1515,6 +1527,9 @@ func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
 	if err := g.dumpDet44(ctx, st); err != nil {
 		return err
 	}
+	if err := g.dumpNAT64(ctx, st); err != nil {
+		return err
+	}
 	nc := nat.NewServiceClient(g.conn)
 	cfg, err := nc.Nat44ShowRunningConfig(ctx, &nat.Nat44ShowRunningConfig{})
 	if err != nil || cfg.Sessions == 0 {
@@ -1613,9 +1628,73 @@ func (g *GoVPP) dumpNAT(ctx context.Context, st *State) error {
 	}
 	for _, d := range ids {
 		if strings.HasPrefix(d.Tag, TagPrefix) {
-			st.NAT.Statics[d.Tag] = StaticMapping{External: netip.AddrFrom4(d.IPAddress), Proto: d.Protocol, ExternalPort: d.Port, Identity: true}
+			st.NAT.Statics[d.Tag] = StaticMapping{External: netip.AddrFrom4(d.IPAddress), Proto: d.Protocol, ExternalPort: d.Port, Identity: true,
+				AddrOnly: d.Flags&nat_types.NAT_IS_ADDR_ONLY != 0}
 		}
 	}
+	return nil
+}
+
+// dumpNAT64 reads nat64 back (FW-03): interfaces, the default table's prefix and the pool.
+// Without the plugin there is nothing to read. Like det44, nat64 cannot report whether it is
+// enabled; it is taken as enabled when it holds an object.
+func (g *GoVPP) dumpNAT64(ctx context.Context, st *State) error {
+	nc := nat64.NewServiceClient(g.conn)
+	ifs, err := dumpOptional(func() ([]*nat64.Nat64InterfaceDetails, error) {
+		s, err := nc.Nat64InterfaceDump(ctx, &nat64.Nat64InterfaceDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("nat64_interface_dump: %w", err)
+	}
+	pfx, err := dumpOptional(func() ([]*nat64.Nat64PrefixDetails, error) {
+		s, err := nc.Nat64PrefixDump(ctx, &nat64.Nat64PrefixDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("nat64_prefix_dump: %w", err)
+	}
+	pool, err := dumpOptional(func() ([]*nat64.Nat64PoolAddrDetails, error) {
+		s, err := nc.Nat64PoolAddrDump(ctx, &nat64.Nat64PoolAddrDump{})
+		if err != nil {
+			return nil, err
+		}
+		return collect(s.Recv)
+	})
+	if err != nil {
+		return fmt.Errorf("nat64_pool_addr_dump: %w", err)
+	}
+	n := &st.NAT.N64
+	for _, i := range ifs {
+		name, ok := g.names[i.SwIfIndex]
+		if !ok {
+			continue
+		}
+		if i.Flags&nat_types.NAT_IS_INSIDE != 0 {
+			n.Inside[name] = true
+		}
+		if i.Flags&nat_types.NAT_IS_OUTSIDE != 0 {
+			n.Outside[name] = true
+		}
+	}
+	for _, p := range pfx {
+		if p.VrfID == 0 {
+			n.Prefixes[netip.PrefixFrom(netip.AddrFrom16(p.Prefix.Address), int(p.Prefix.Len))] = true
+		}
+	}
+	// The agent adds pool addresses for every tenant (vrf ~0, as the CLI does without tenant-vrf).
+	for _, a := range pool {
+		if a.VrfID == ^uint32(0) || a.VrfID == 0 {
+			n.Pool[netip.AddrFrom4(a.Address)] = true
+		}
+	}
+	n.Enabled = n.used()
 	return nil
 }
 
@@ -1771,6 +1850,18 @@ func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 		if isUnknownMsg(err) {
 			return fmt.Errorf("det44 %s: this VPP has no per-subscriber session limit (patch 0012)", o.Prefix)
 		}
+	case NAT64Prefix:
+		_, err = nat64.NewServiceClient(g.conn).Nat64AddDelPrefix(ctx, &nat64.Nat64AddDelPrefix{IsAdd: add,
+			Prefix: ip_types.IP6Prefix{Address: o.Prefix.Addr().As16(), Len: uint8(o.Prefix.Bits())}})
+	case NAT64Pool:
+		a := o.Address.As4()
+		_, err = nat64.NewServiceClient(g.conn).Nat64AddDelPoolAddrRange(ctx, &nat64.Nat64AddDelPoolAddrRange{IsAdd: add, StartAddr: a, EndAddr: a, VrfID: ^uint32(0)})
+	case NAT64Inside, NAT64Outside:
+		flags := nat_types.NAT_IS_OUTSIDE
+		if o.Kind == NAT64Inside {
+			flags = nat_types.NAT_IS_INSIDE
+		}
+		_, err = nat64.NewServiceClient(g.conn).Nat64AddDelInterface(ctx, &nat64.Nat64AddDelInterface{IsAdd: add, Flags: flags, SwIfIndex: sw})
 	case NATOutput:
 		_, err = nc.Nat44EdAddDelOutputInterface(ctx, &nat.Nat44EdAddDelOutputInterface{IsAdd: add, SwIfIndex: sw})
 	case NATInside:
@@ -1783,7 +1874,11 @@ func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 	case NATStatic:
 		m := o.Static
 		if m.Identity {
-			_, err = nc.Nat44AddDelIdentityMapping(ctx, &nat.Nat44AddDelIdentityMapping{IsAdd: add, IPAddress: m.External.As4(), Protocol: m.Proto,
+			var flags nat_types.NatConfigFlags
+			if m.AddrOnly {
+				flags = nat_types.NAT_IS_ADDR_ONLY // every protocol and port of the address
+			}
+			_, err = nc.Nat44AddDelIdentityMapping(ctx, &nat.Nat44AddDelIdentityMapping{IsAdd: add, Flags: flags, IPAddress: m.External.As4(), Protocol: m.Proto,
 				Port: m.ExternalPort, SwIfIndex: interface_types.InterfaceIndex(noInterface), Tag: o.Tag})
 			break
 		}

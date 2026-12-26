@@ -235,3 +235,62 @@ FW-07 suite and `TestLiveNAT`/`TestLiveFirewall` unchanged).
 
      plus the `nat64` binding (`tools/gen-binapi.sh`) and the compiler: the prefix in the
      outside zone's IPv6 set, and the pool among the appliance's addresses.
+
+## Addendum 2026-12-26: NAT64 built (FW-03)
+
+The design in the addendum of 2026-12-25 (§5) is built, with two additions found on the dev VPP.
+
+1. **VPP patch 0014** (`nat64-translate-only-prefix-and-pool`) makes nat64 share its interfaces:
+   - `nat64-in2out` and its handoff translate only destinations in the tenant's NAT64 prefix
+     (the one `nat64_extract_ip4` uses). They run after `acl-plugin-in-ip6-fa`, so the IPv6
+     input ACL judges the connection first.
+   - `nat64-out2in` and its handoff translate only packets addressed to a pool address. They run
+     before `acl-plugin-in-ip4-fa`, whose sessions know nothing of NAT64's.
+   - Everything else goes on along the feature arc (`vnet_feature_next`), not straight to
+     `ip6-lookup`, and the handoffs keep it on its own thread.
+2. **The policy model:** a `nat64` rule names the client zone (`match.from_zone`), the outside
+   zone (`match.to_zone`), the IPv4 pool (`translate.pool`) and, optionally, the prefix
+   (`match.dst`, one IPv6 prefix object of length 32, 40, 48, 56, 64 or 96, RFC 6052). Without
+   one it is the well-known `64:ff9b::/96`, nat64's default.
+   - The compiler puts the prefix in the outside zone's IPv6 address set, so the rules decide
+     NAT64 connections as IPv6 connections from the client zone to that zone. A rule that
+     allows `lan → wan` allows them; a deny for a port denies them.
+   - **Refused:** more than one NAT64 rule (nat64 holds one prefix per table), `match.src` and
+     `match.service` (select with firewall rules instead), `translate.interface`, a pool address
+     the appliance or another NAT already holds, interfaces outside the default VRF or on CGNAT,
+     and firewall engine v2 (see Consequences).
+   - **`translate.interface` is refused** because NAT64 and source NAT on one address would hand
+     out the same ports from two allocators. Jool and other NAT64 implementations ask for a pool
+     of their own for the same reason.
+3. **Source NAT on the same outside interface** (measured on the dev VPP): nat44-ed's output
+   feature translated NAT64's IPv4 packets a second time, to the masquerade address. Its out2in
+   then took the replies and sent them straight to `ip4-lookup`, so nat64 never saw them.
+   - The patch orders `nat64-out2in` before nat44-ed's out2in nodes.
+   - The compiler adds an address-only identity mapping of each pool address to nat44-ed when
+     an outside interface also does source NAT. nat44-ed then leaves those packets alone, as it
+     does for the VPN listeners.
+4. **DNS64** (`network.dns.resolver.dns64`, opt-in): Unbound's `dns64` module synthesizes AAAA
+   records in the rule's prefix (RFC 6147). It is opt-in because dual-stack clients would then
+   also reach IPv4-only names through NAT64. Validation refuses it without an enabled NAT64
+   rule.
+5. **The installer loads `nat64_plugin.so`**, together with det44, vrrp and lldp, which it had
+   left out (see the release notes). `tools/install/plugins_test.go` checks the installer's
+   plugin list against the VPP bindings the agent imports.
+
+### Consequences
+
+- **Tested:**
+  - unit tests of the compiler (rule, refusals, the zone set, the identity mappings) and of the
+    reconcile;
+  - `TestLiveNAT64` on the dev VPP with the patched plugin, main thread and 2 workers. It covers
+    NAT64 through the pool beside masquerade on the same interface, a policy deny of one port,
+    the interface's own address and plain IPv6 still reachable, a network-specific prefix, and
+    clean removal.
+  - With the stock plugin the same test fails on NAT64, masquerade, the own address and plain
+    IPv6, which is the shared-interface problem the patch fixes.
+  - The CI build of patch 0014 and a lab run with real clients are left.
+- **Engine v2 is refused for now.** SFDP's input node takes packets off the feature arc, so where
+  nat64 sits relative to gfw v2 needs its own design.
+- **Not covered:** static BIB entries (inbound NAT64 port forwards), several prefixes and
+  tenants, NAT64 for the appliance's own traffic, and 464XLAT's CLAT side.
+- nat64's tables keep their default sizes; DP-03 sizes them per hardware.

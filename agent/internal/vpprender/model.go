@@ -561,7 +561,25 @@ type NAT struct {
 	SessionLimit uint32
 	// Det is CGNAT on det44, VPP's deterministic NAT44 (FW-11, ADR-0140).
 	Det DetNAT
+	// N64 is NAT64 (FW-03, VPP patch 0014).
+	N64 NAT64
 }
+
+// NAT64 is the nat64 configuration (FW-03; ADR-0028 addendum 2026-12-26): the agent owns all
+// of it. IPv6 clients on the inside interfaces reach IPv4 hosts at addresses in the prefix
+// (RFC 6052); their connections leave the outside interfaces from the pool. With VPP patch 0014
+// nat64 translates only that prefix and pool and passes everything else on.
+type NAT64 struct {
+	Enabled bool
+	Inside  map[string]bool
+	Outside map[string]bool
+	// Prefixes are the default table's NAT64 prefix when it is not the well-known
+	// 64:ff9b::/96, which nat64 uses when none is set (at most one).
+	Prefixes map[netip.Prefix]bool
+	Pool     map[netip.Addr]bool
+}
+
+func (n NAT64) used() bool { return len(n.Inside)+len(n.Outside)+len(n.Prefixes)+len(n.Pool) > 0 }
 
 // DetNAT is the det44 configuration (ADR-0140): the agent owns all of it. Inside interfaces
 // translate their subscribers' traffic on input (in2out), the outside interface translates the
@@ -595,7 +613,8 @@ type StaticMapping struct {
 
 func newNAT() NAT {
 	return NAT{Outputs: map[string]bool{}, Inside: map[string]bool{}, IfAddrs: map[string]bool{}, Pool: map[netip.Addr]bool{}, Statics: map[string]StaticMapping{},
-		Det: DetNAT{Inside: map[string]bool{}, Outside: map[string]bool{}, Maps: map[netip.Prefix]netip.Prefix{}, Limits: map[netip.Prefix]uint16{}}}
+		Det: DetNAT{Inside: map[string]bool{}, Outside: map[string]bool{}, Maps: map[netip.Prefix]netip.Prefix{}, Limits: map[netip.Prefix]uint16{}},
+		N64: NAT64{Inside: map[string]bool{}, Outside: map[string]bool{}, Prefixes: map[netip.Prefix]bool{}, Pool: map[netip.Addr]bool{}}}
 }
 
 // used reports whether any NAT is configured.
@@ -626,6 +645,11 @@ func (n NAT) clone() NAT {
 	maps.Copy(c.Det.Outside, n.Det.Outside)
 	maps.Copy(c.Det.Maps, n.Det.Maps)
 	maps.Copy(c.Det.Limits, n.Det.Limits)
+	c.N64.Enabled = n.N64.Enabled
+	maps.Copy(c.N64.Inside, n.N64.Inside)
+	maps.Copy(c.N64.Outside, n.N64.Outside)
+	maps.Copy(c.N64.Prefixes, n.N64.Prefixes)
+	maps.Copy(c.N64.Pool, n.N64.Pool)
 	return c
 }
 

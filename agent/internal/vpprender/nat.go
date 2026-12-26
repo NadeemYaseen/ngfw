@@ -44,7 +44,7 @@ func compileNAT(c *fwCompiler) {
 		return out
 	}
 	var snats []snatPlan
-	var cgnats []int
+	var cgnats, nat64s []int
 	claimed := map[string]int{} // egress interface → the source NAT rule translating it
 	for k, r := range pol.NATRules {
 		if !r.Enabled {
@@ -140,12 +140,15 @@ func compileNAT(c *fwCompiler) {
 			c.compileDNAT(&nat, k, r, ifacesOf, fail)
 		case policy.NATCGNAT:
 			cgnats = append(cgnats, k)
+		case policy.NAT64:
+			nat64s = append(nat64s, k)
 		default:
 			fail("type", "%s rules are not supported by the stage-1 data plane yet", r.Type)
 		}
 	}
 	c.emitSNAT(&nat, snats)
 	c.compileCGNAT(&nat, cgnats, ifacesOf)
+	c.compileNAT64(&nat, nat64s, ifacesOf)
 	c.checkNATAddresses(&nat)
 	// Tunnel listeners on a NAT outside address need an identity mapping, or nat44-ed drops
 	// their packets as untranslated (DP-07; lab, 2026-11-27).

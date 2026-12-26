@@ -101,6 +101,8 @@ export interface Resolver {
   dot?: boolean
   rpz?: RPZFeed[]
   cache_size_mb?: number
+  /** DNS64 (RFC 6147) in the NAT64 rule's prefix; needs an enabled NAT64 rule (FW-03). */
+  dns64?: boolean
 }
 
 export interface BGPNeighbor {

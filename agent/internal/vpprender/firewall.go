@@ -44,6 +44,8 @@ var anyService = []service{{0, AnyPort, AnyPort}}
 
 // fwCompiler holds what one compile needs.
 type fwCompiler struct {
+	// engine is the session firewall engine (security.firewall_engine, ADR-0130).
+	engine string
 	// bgp is set when the appliance has BGP neighbors (TCP 179 must reach FRR through NAT).
 	bgp bool
 	// bfd is set when a BGP neighbor uses BFD (UDP 3784 must reach bfdd through NAT).
@@ -101,7 +103,8 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 	c := &fwCompiler{pol: pol, st: st, addrs: map[string]policy.AddressObject{}, svcs: map[string]policy.ServiceObject{},
 		zoneOf: map[string]string{}, downOf: map[string]string{}, zones: map[string]policy.Zone{}, sets: map[uint32]map[string][]netip.Prefix{}, own: map[uint32][]netip.Prefix{},
 		ipsMode: map[string]string{}, dpiOff: cfg.Security.DPI.Disabled, fqdn: o.FQDN, mac: o.MAC, geo: o.Geo, feed: o.Feed,
-		bgp: cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: o.Learned, users: o.Users, identity: identitySource(cfg)}
+		engine: cfg.Security.FirewallEngine,
+		bgp:    cfg.Network.Routing.BGP != nil && len(cfg.Network.Routing.BGP.Neighbors) > 0, bfd: bgpBFD(cfg), learned: o.Learned, users: o.Users, identity: identitySource(cfg)}
 	if ov := cfg.VPN.OpenVPN; ov != nil && !ov.Disabled {
 		c.openvpnProto, c.openvpnPort = protoUDP, uint16(ov.ListenPort())
 		if ov.Proto() == "tcp" {
@@ -267,6 +270,8 @@ func (c *fwCompiler) zoneSets(cfg *appconfig.Config) {
 			byTable[0] = append(byTable[0], entry{p, zone})
 		}
 	}
+	// NAT64 prefixes are reached through their rule's outside zone (FW-03).
+	c.nat64Zones(func(p netip.Prefix, zone string) { byTable[0] = append(byTable[0], entry{p, zone}) })
 	for table, es := range byTable {
 		owner := map[netip.Prefix]string{}
 		for _, e := range es {

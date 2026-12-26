@@ -10,6 +10,12 @@
   shown. The development data plane loads them, so the automated tests passed; the first
   two-appliance lab run found it. The installer now loads every plugin the agent uses, and a
   test checks the two lists against each other.
+- **New: NAT64 with DNS64.** A NAT64 rule lets the IPv6-only clients of a zone reach IPv4
+  servers, at addresses in the NAT64 prefix (64:ff9b::/96 by default, or a prefix of your own),
+  translated to an IPv4 pool of their own. The firewall rules decide which connections are
+  allowed, as for any IPv6 connection, and the outside interface keeps its source NAT, VPN and
+  management traffic. DNS › Resolver has a DNS64 switch that answers the clients with addresses
+  in the prefix. NAT64 needs firewall engine v1 for now.
 - **Hardened: the agent runs with only the privileges it needs.** Its service keeps 11 of
   Linux's 41 capabilities (those measured in use, plus a margin for the GencoreOS update paths)
   and cannot write `/usr` or `/boot`, load kernel modules, read the kernel log or set the clock.

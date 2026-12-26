@@ -1610,6 +1610,11 @@ func (v *validator) dns() {
 			v.err(up, "dns.upstream_ip", "%q must be an IP[:port] unless dot is enabled", u)
 		}
 	}
+	if r.DNS64 {
+		if _, ok := v.c.Policy.NAT64Prefix(); !ok {
+			v.err(p+"/dns64", "dns.dns64_without_nat64", "DNS64 needs an enabled NAT64 rule whose prefix is one IPv6 prefix (or the well-known 64:ff9b::/96)")
+		}
+	}
 	if r.CacheSizeMB != 0 && (r.CacheSizeMB < 4 || r.CacheSizeMB > 4096) {
 		v.err(p+"/cache_size_mb", "dns.cache", "cache_size_mb out of range 4..4096")
 	}

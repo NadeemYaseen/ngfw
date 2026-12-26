@@ -251,6 +251,9 @@ function NatDialog({
   )
   const { save, busy, error } = useSave(onClose)
   const cgnat = type === 'cgnat'
+  // NAT64 translates its whole client zone: no source or service, and the destination is the
+  // NAT64 prefix (one IPv6 prefix object; empty: the well-known 64:ff9b::/96).
+  const nat64 = type === 'nat64'
 
   const zoneOpts = [
     { value: '', label: t('policy.any') },
@@ -271,6 +274,9 @@ function NatDialog({
   }
   const prefixOpts = (policy.address_objects ?? [])
     .filter((o) => onePrefix(o.name) !== undefined)
+    .map((o) => ({ value: o.name, label: o.name }))
+  const v6PrefixOpts = (policy.address_objects ?? [])
+    .filter((o) => o.type === 'prefix' && o.values?.length === 1 && o.values[0].includes(':'))
     .map((o) => ({ value: o.name, label: o.name }))
   const poolOpts = cgnat
     ? prefixOpts
@@ -309,9 +315,9 @@ function NatDialog({
       match: compact({
         from_zone: fromZone || undefined,
         to_zone: toZone || undefined,
-        src: src || undefined,
+        src: nat64 ? undefined : src || undefined,
         dst: cgnat ? undefined : dst || undefined,
-        service: cgnat ? undefined : service || undefined,
+        service: cgnat || nat64 ? undefined : service || undefined,
       }),
       translate: compact({
         interface: effMode === 'interface' ? iface : undefined,
@@ -394,7 +400,16 @@ function NatDialog({
           />
         </div>
         {cgnat && <p className="gc-note">{t('nat.cgnatHint')}</p>}
-        <div className="gc-form__row">
+        {nat64 && <p className="gc-note">{t('nat.nat64Hint')}</p>}
+        {nat64 && (
+          <Select
+            label={t('nat.nat64Prefix')}
+            value={dst}
+            onChange={(e) => setDst(e.target.value)}
+            options={[{ value: '', label: t('nat.nat64WellKnown') }, ...v6PrefixOpts]}
+          />
+        )}
+        <div className="gc-form__row" hidden={nat64}>
           <Select
             label={
               type === 'static'
