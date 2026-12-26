@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/gencore/ngfw/pkg/urlcat"
 )
 
 // RPZ zones for the categories the DNS resolver enforces (ADR-0094 §3).
@@ -122,15 +120,12 @@ func (m *Manager) writeZone(cat string, withList bool) error {
 	bw := bufio.NewWriterSize(tmp, 1<<20)
 	fmt.Fprintf(bw, "$ORIGIN %s.cat.gencore.\n$TTL 300\n@ SOA localhost. hostmaster.localhost. 1 3600 600 86400 300\n@ NS localhost.\n", cat)
 	if withList {
-		f, err := os.Open(m.archivePath(cat))
-		if err != nil {
-			_ = tmp.Close()
-			return err
-		}
-		err = urlcat.ScanUT1(f, func(d string) {
+		m.mu.Lock()
+		feed := m.cats[cat] != nil && m.cats[cat].feedURL != ""
+		m.mu.Unlock()
+		err := m.scan(cat, feed, func(d string) {
 			fmt.Fprintf(bw, "%s CNAME .\n*.%s CNAME .\n", d, d)
 		})
-		_ = f.Close()
 		if err != nil {
 			_ = tmp.Close()
 			return err

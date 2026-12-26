@@ -155,7 +155,7 @@ type AppObject struct {
 	Categories  []string `json:"categories,omitempty" jsonschema:"description=DPI categories (e.g. Streaming\\, SocialNetwork)"`
 	// WebCategories are URL categories of the site a flow goes to (ADR-0089): UT1 list names
 	// such as gambling or adult, looked up by the flow's TLS/QUIC server name or HTTP host.
-	WebCategories []string `json:"web_categories,omitempty" jsonschema:"description=URL categories (UT1 list names\\, e.g. gambling\\, adult)"`
+	WebCategories []string `json:"web_categories,omitempty" jsonschema:"description=URL categories (UT1 list names\\, e.g. gambling\\, adult; feed-<name> for a domain feed in security.feeds)"`
 }
 
 // Weekday is a three-letter lowercase weekday abbreviation (mon..sun).

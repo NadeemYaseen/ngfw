@@ -1259,6 +1259,13 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
      rule. A rule from **any** to the object stops infected machines reaching their
      controllers; a rule from the object to **any** keeps the listed addresses out.
 
+  A feed of type *Domains* lists malicious sites by name instead: one domain per line, a hosts
+  file (`0.0.0.0 example.com`) or Adblock rules (`||example.com^`). Name it in an
+  application group as the web category `feed-<name>` (the dialog offers it), and use the group
+  in a deny rule. Like a web category, it blocks the listed sites and their subdomains by TLS
+  name and HTTP host, and by DNS for clients of the appliance's resolver. Domain feeds need a
+  URL; they are not distributed through Gencore updates yet.
+
   How the appliance handles feeds:
   - It applies each change to the list without a commit.
   - If a download fails, the feed keeps its last good list, and the tab shows the error.

@@ -1,9 +1,17 @@
 import { useState } from 'react'
 import { compact, ptr } from '../../api/appconfig'
 import type { ApplianceConfig, Feed } from '../../api/appconfig'
-import { useThreatFeeds } from '../../api/hooks'
-import type { ThreatFeed } from '../../api/types'
-import { Alert, Badge, Button, Card, DataTable, Dialog, Input } from '../../design/components'
+import { useThreatFeeds, useURLCategories } from '../../api/hooks'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  Dialog,
+  Input,
+  Select,
+} from '../../design/components'
 import type { Column } from '../../design/components'
 import { formatNumber, t } from '../../i18n'
 import { useAuth } from '../../auth/AuthProvider'
@@ -15,16 +23,26 @@ const FEODO = 'https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.t
 
 /** IP feed names: a file name on the appliance (pkg/appconfig feedNameRe). */
 const FEED_NAME_RE = /^[a-zA-Z0-9_.-]{1,64}$/
+/** Domain feed names: the web category feed-<name> (pkg/urlcat FeedNameRe, ADR-0148). */
+const DOMAIN_FEED_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,25}$/
 const DURATION_RE = /^(\d+(h|m))+$/
+
+/** A feed's state: an IP feed's from the threat feeds, a domain feed's from its web category. */
+interface FeedState {
+  entries: number
+  checked?: string
+  updated?: string
+  error?: string
+}
 
 interface Row {
   index: number // in security.feeds
   feed: Feed
-  status?: ThreatFeed
+  status?: FeedState
 }
 
-/** Threat-intelligence IP feeds (security.feeds of type ip, ADR-0088): used through address
- *  objects of type feed. */
+/** Threat-intelligence feeds: IP feeds (ADR-0088) are used through address objects of type
+ *  feed, domain feeds (ADR-0148) as the web category feed-<name> in app objects. */
 export function ThreatFeeds({
   config,
   problems,
@@ -32,25 +50,54 @@ export function ThreatFeeds({
 }: {
   config: ApplianceConfig
   problems: WorkingConfig['problems']
-  /** Address objects naming each feed. */
-  usedBy: (feed: string) => string[]
+  /** Address objects (IP feeds) or app objects (domain feeds) naming a feed. */
+  usedBy: (feed: Feed) => string[]
 }) {
   const canEdit = useCanEdit()
   const canRead = useAuth().can('analytics:read')
   const status = useThreatFeeds(canRead)
+  const cats = useURLCategories(canRead)
   const [adding, setAdding] = useState(false)
   const del = useSave()
   const feeds = config.security?.feeds ?? []
-  const byName = new Map((status.data?.feeds ?? []).map((s) => [s.name, s]))
+  const ipState = new Map(
+    (status.data?.feeds ?? []).map((s): [string, FeedState] => [
+      s.name,
+      { ...s, entries: s.networks },
+    ]),
+  )
+  const catState = new Map(
+    (cats.data?.in_use ?? []).map((c): [string, FeedState] => [
+      c.name,
+      { ...c, entries: c.domains },
+    ]),
+  )
   const rows: Row[] = feeds
-    .map((feed, index) => ({ index, feed, status: byName.get(feed.name) }))
-    .filter((r) => r.feed.type === 'ip')
+    .map((feed, index) => ({
+      index,
+      feed,
+      status: feed.type === 'domain' ? catState.get(`feed-${feed.name}`) : ipState.get(feed.name),
+    }))
+    .filter((r) => r.feed.type === 'ip' || r.feed.type === 'domain')
   const columns: Column<Row>[] = [
     {
       id: 'name',
       header: t('network.name'),
       accessor: (r) => r.feed.name,
       cell: (r) => <span className="mono">{r.feed.name}</span>,
+    },
+    {
+      id: 'type',
+      header: t('policy.feedType'),
+      accessor: (r) => r.feed.type,
+      cell: (r) =>
+        r.feed.type === 'domain' ? (
+          <span title={t('policy.domainFeedCategory', { category: `feed-${r.feed.name}` })}>
+            {t('policy.feedTypeDomain')} <span className="mono">feed-{r.feed.name}</span>
+          </span>
+        ) : (
+          t('policy.feedTypeIP')
+        ),
     },
     {
       id: 'url',
@@ -67,21 +114,23 @@ export function ThreatFeeds({
     },
     {
       id: 'networks',
-      header: t('policy.threatFeedNetworks'),
+      header: t('policy.threatFeedEntries'),
       numeric: true,
-      accessor: (r) => r.status?.networks ?? 0,
-      cell: (r) => (r.status ? formatNumber(r.status.networks) : '—'),
+      accessor: (r) => r.status?.entries ?? 0,
+      cell: (r) => (r.status ? formatNumber(r.status.entries) : '—'),
     },
     {
       id: 'used',
       header: t('policy.usedBy'),
-      accessor: (r) => usedBy(r.feed.name).join(', '),
+      accessor: (r) => usedBy(r.feed).join(', '),
       cell: (r) => {
-        const objs = usedBy(r.feed.name)
+        const objs = usedBy(r.feed)
         return objs.length ? (
           <span className="mono">{objs.join(', ')}</span>
         ) : (
-          <span className="gc-note">{t('policy.threatFeedUnused')}</span>
+          <span className="gc-note">
+            {r.feed.type === 'domain' ? t('policy.domainFeedUnused') : t('policy.threatFeedUnused')}
+          </span>
         )
       },
     },
@@ -96,8 +145,8 @@ export function ThreatFeeds({
         if (s.error)
           return (
             <span title={s.error}>
-              <Badge tone={s.networks > 0 ? 'warning' : 'danger'}>
-                {s.networks > 0 ? t('policy.threatFeedStale') : t('policy.feedError')}
+              <Badge tone={s.entries > 0 ? 'warning' : 'danger'}>
+                {s.entries > 0 ? t('policy.threatFeedStale') : t('policy.feedError')}
               </Badge>{' '}
               {s.error}
             </span>
@@ -130,8 +179,8 @@ export function ThreatFeeds({
             size="sm"
             variant="danger"
             aria-label={t('network.deleteNamed', { name: r.feed.name })}
-            disabled={usedBy(r.feed.name).length > 0}
-            title={usedBy(r.feed.name).length > 0 ? t('policy.threatFeedInUse') : undefined}
+            disabled={usedBy(r.feed).length > 0}
+            title={usedBy(r.feed).length > 0 ? t('policy.threatFeedInUse') : undefined}
             onClick={() =>
               del.save([
                 { op: 'test', path: ptr('security', 'feeds', r.index, 'name'), value: r.feed.name },
@@ -187,19 +236,23 @@ function ThreatFeedDialog({
   onClose: () => void
 }) {
   const first = !names.includes('feodo')
+  const [type, setType] = useState<'ip' | 'domain'>('ip')
   const [name, setName] = useState(first ? 'feodo' : '')
   const [url, setUrl] = useState(first ? FEODO : '')
   const [interval, setInterval] = useState('')
   const { save, busy, error } = useSave(onClose)
   const dup = names.includes(name)
-  const urlOk = url === '' || /^https:\/\/\S+$/.test(url)
+  const domain = type === 'domain'
+  // Domain feeds are not distributed by Central yet: they need a URL.
+  const urlOk = (url === '' && !domain) || /^https:\/\/\S+$/.test(url)
   const ivOk = interval === '' || DURATION_RE.test(interval)
-  const ok = FEED_NAME_RE.test(name) && !dup && urlOk && ivOk
+  const nameOk = (domain ? DOMAIN_FEED_NAME_RE : FEED_NAME_RE).test(name)
+  const ok = nameOk && !dup && urlOk && ivOk
 
   const submit = () => {
     const feed: Feed = compact({
       name,
-      type: 'ip',
+      type,
       url: url || undefined,
       interval: interval || undefined,
     })
@@ -227,18 +280,35 @@ function ThreatFeedDialog({
     >
       <div className="gc-form">
         {error && <Alert tone="danger">{error}</Alert>}
+        <Select
+          label={t('policy.feedType')}
+          value={type}
+          onChange={(e) => {
+            const next = e.target.value as 'ip' | 'domain'
+            setType(next)
+            if (next === 'domain' && url === FEODO) {
+              setName('')
+              setUrl('')
+            }
+          }}
+          options={[
+            { value: 'ip', label: t('policy.feedTypeIP') },
+            { value: 'domain', label: t('policy.feedTypeDomain') },
+          ]}
+        />
         <Input
           label={t('network.name')}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          error={name && (!FEED_NAME_RE.test(name) || dup) ? t('policy.nameBad') : undefined}
+          hint={domain ? t('policy.domainFeedNameHint') : undefined}
+          error={name && (!nameOk || dup) ? t('policy.nameBad') : undefined}
         />
         <Input
           label={t('policy.feedUrl')}
           value={url}
           onChange={(e) => setUrl(e.target.value.trim())}
-          hint={t('policy.threatFeedUrlHint')}
-          error={!urlOk ? t('policy.feedUrlBad') : undefined}
+          hint={domain ? t('policy.domainFeedUrlHint') : t('policy.threatFeedUrlHint')}
+          error={url !== '' && !urlOk ? t('policy.feedUrlBad') : undefined}
         />
         <Input
           label={t('policy.feedInterval')}

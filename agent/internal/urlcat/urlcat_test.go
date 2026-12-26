@@ -226,3 +226,77 @@ func TestManagerUpdateRepository(t *testing.T) {
 		t.Fatal("wanted with an Internet source")
 	}
 }
+
+// TestManagerDomainFeed (ADR-0148): a domain feed's category is fetched from the feed's URL,
+// parsed in the feed formats, built into the database beside a UT1 category and written as an
+// RPZ zone; a changed URL fetches again; the update repository is not asked for it.
+func TestManagerDomainFeed(t *testing.T) {
+	u := &ut1{
+		lists:    map[string][]byte{"gambling": archive("gambling", "casino.example\n")},
+		modified: map[string]string{"gambling": "Mon, 21 Dec 2026 10:00:00 GMT"},
+		gets:     map[string]int{},
+	}
+	var feedGets []string
+	feedBody := "# malware domains\n0.0.0.0 c2.example\n||phish.example^\nplain.example\n"
+	mux := http.NewServeMux()
+	mux.Handle("/ut1/", u)
+	mux.HandleFunc("/feeds/", func(w http.ResponseWriter, r *http.Request) {
+		feedGets = append(feedGets, r.URL.Path)
+		if r.Header.Get("If-Modified-Since") == "Tue, 22 Dec 2026 10:00:00 GMT" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Last-Modified", "Tue, 22 Dec 2026 10:00:00 GMT")
+		_, _ = w.Write([]byte(feedBody))
+	})
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	dir, rpz := t.TempDir(), t.TempDir()
+	cfg := config(srv.URL+"/ut1/", "gambling", "feed-malware")
+	cfg.Security.Feeds = []appconfig.Feed{{Name: "malware", Type: "domain", URL: srv.URL + "/feeds/a.txt"}}
+	m := New(Options{Dir: dir, Client: srv.Client(), RPZDir: rpz, Now: func() time.Time { return now }, Config: func() *appconfig.Config { return cfg }})
+	step := func() {
+		m.Set(cfg)
+		m.refreshDue(context.Background())
+		m.rebuildIfDirty()
+		m.syncZones([]string{"feed-malware"})
+	}
+	step()
+	path, id := m.Current()
+	if id == 0 {
+		t.Fatal("not built")
+	}
+	for host, want := range map[string][]string{
+		"www.c2.example": {"feed-malware"}, "phish.example": {"feed-malware"}, "plain.example": {"feed-malware"},
+		"casino.example": {"gambling"}, "other.example": nil,
+	} {
+		if got := lookup(t, path, host); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", host, got, want)
+		}
+	}
+	if st, _ := m.Status(); len(st) != 2 || st[0].Name != "feed-malware" || st[0].Domains != 3 || st[0].Error != "" || st[0].DNS != DNSEnforced {
+		t.Errorf("status: %+v", st)
+	}
+	zone, err := os.ReadFile(filepath.Join(rpz, "feed-malware.cat.gencore.zone"))
+	if err != nil || !strings.Contains(string(zone), "c2.example CNAME .\n*.c2.example CNAME .\n") {
+		t.Errorf("zone: %v\n%s", err, zone)
+	}
+	// The feed's own interval (1h by default), not the categories' 24h; unchanged: a
+	// conditional request.
+	now = now.Add(61 * time.Minute)
+	step()
+	if len(feedGets) != 2 || u.gets["gambling"] != 1 {
+		t.Errorf("feed gets %v, UT1 gets %v", feedGets, u.gets)
+	}
+	// A new URL is fetched at once.
+	cfg.Security.Feeds[0].URL = srv.URL + "/feeds/b.txt"
+	step()
+	if len(feedGets) != 3 || feedGets[2] != "/feeds/b.txt" {
+		t.Errorf("feed gets after the URL change: %v", feedGets)
+	}
+	// The update repository is for UT1 lists only.
+	if m.Wants("feed-malware") {
+		t.Error("the updater is asked for a feed's list")
+	}
+}

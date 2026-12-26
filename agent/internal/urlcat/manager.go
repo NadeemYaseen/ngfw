@@ -62,6 +62,53 @@ type category struct {
 	err      string
 	next     time.Time
 	have     bool // a cached archive exists
+	// feedURL is set for a domain feed's category (ADR-0148): its list comes from there, every
+	// feedEvery, instead of the category source.
+	feedURL   string
+	feedEvery time.Duration
+}
+
+// FeedInterval is a domain feed's refresh interval when it sets none, as for IP feeds.
+const FeedInterval = time.Hour
+
+// domainFeeds maps the categories of the enabled domain feeds with a URL to their feed.
+func domainFeeds(cfg *appconfig.Config) map[string]appconfig.Feed {
+	out := map[string]appconfig.Feed{}
+	if cfg == nil {
+		return out
+	}
+	for _, f := range cfg.Security.Feeds {
+		if f.Type == "domain" && !f.Disabled && f.URL != "" && urlcat.FeedNameRe.MatchString(f.Name) {
+			out[urlcat.FeedCategory(f.Name)] = f
+		}
+	}
+	return out
+}
+
+// src is where a category's list comes from. m.mu is held.
+func (m *Manager) src(c *category) string {
+	if c.feedURL != "" {
+		return c.feedURL
+	}
+	return m.source
+}
+
+// scan reads the domains of a category's cached list.
+func (m *Manager) scan(name string, feed bool, fn func(string)) error {
+	if feed {
+		f, err := os.Open(m.feedPath(name))
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		return urlcat.ScanFeed(f, fn)
+	}
+	f, err := os.Open(m.archivePath(name))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return urlcat.ScanUT1(f, fn)
 }
 
 // meta is kept beside each cached archive.
@@ -175,6 +222,7 @@ func (m *Manager) Categories(host string) []string {
 
 func (m *Manager) dbPath() string              { return filepath.Join(m.o.Dir, DBName) }
 func (m *Manager) archivePath(n string) string { return filepath.Join(m.o.Dir, n+".tar.gz") }
+func (m *Manager) feedPath(n string) string    { return filepath.Join(m.o.Dir, n+".list") }
 func (m *Manager) metaPath(n string) string    { return filepath.Join(m.o.Dir, n+".json") }
 
 // Wanted returns the categories the configuration's app objects name, sorted.
@@ -209,36 +257,50 @@ func (m *Manager) Set(cfg *appconfig.Config) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	feeds := domainFeeds(cfg)
 	if source != m.source {
 		// Another source: its archives are other files, fetch them again.
 		for _, c := range m.cats {
-			c.next = time.Time{}
+			if c.feedURL == "" {
+				c.next = time.Time{}
+			}
 		}
 	}
 	m.source, m.every = source, every
-	for n := range m.cats {
-		if !slices.Contains(want, n) {
+	for n, c := range m.cats {
+		// A category no longer used, or a feed whose URL changed (or that is gone): forgotten,
+		// and read again below from its own state.
+		if !slices.Contains(want, n) || c.feedURL != feeds[n].URL {
 			delete(m.cats, n)
 		}
 	}
 	for _, n := range want {
-		if m.cats[n] == nil {
-			c := &category{name: n}
-			var md meta
-			if b, err := os.ReadFile(m.metaPath(n)); err == nil && json.Unmarshal(b, &md) == nil {
-				if _, err := os.Stat(m.archivePath(n)); err == nil {
-					c.have, c.domains, c.updated, c.checked = true, md.Domains, md.Updated, md.Checked
-					if md.Source == source {
-						c.modified = md.Modified
-						c.next = md.Checked.Add(every)
-						if source == appconfig.URLCategorySourceUpdates {
-							c.next = time.Time{} // only a stat of the installed copy
-						}
+		if c := m.cats[n]; c != nil {
+			if f, ok := feeds[n]; ok {
+				c.feedEvery = feedEvery(f)
+			}
+			continue
+		}
+		c := &category{name: n}
+		src, path, every := source, m.archivePath(n), every
+		if f, ok := feeds[n]; ok {
+			c.feedURL, c.feedEvery = f.URL, feedEvery(f)
+			src, path, every = f.URL, m.feedPath(n), c.feedEvery
+		}
+		var md meta
+		if b, err := os.ReadFile(m.metaPath(n)); err == nil && json.Unmarshal(b, &md) == nil {
+			if _, err := os.Stat(path); err == nil {
+				c.have, c.domains, c.updated, c.checked = true, md.Domains, md.Updated, md.Checked
+				if md.Source == src {
+					c.modified = md.Modified
+					c.next = md.Checked.Add(every)
+					if c.feedURL == "" && source == appconfig.URLCategorySourceUpdates {
+						c.next = time.Time{} // only a stat of the installed copy
 					}
 				}
 			}
-			m.cats[n] = c
 		}
+		m.cats[n] = c
 	}
 	if !slices.Equal(m.db.Categories, m.built()) {
 		m.dirty = true
@@ -248,6 +310,13 @@ func (m *Manager) Set(cfg *appconfig.Config) {
 			m.dirty = true // an archive newer than the database (stopped before it was built)
 		}
 	}
+}
+
+func feedEvery(f appconfig.Feed) time.Duration {
+	if d := f.Interval.Std(); d >= 5*time.Minute {
+		return d
+	}
+	return FeedInterval
 }
 
 // built lists the categories that have an archive, sorted: what the database should hold.
@@ -359,33 +428,45 @@ func (m *Manager) fetch(ctx context.Context, name string) {
 		m.mu.Unlock()
 		return
 	}
-	source, every, modified := m.source, m.every, c.modified
+	source, every, modified, feed := m.src(c), m.every, c.modified, c.feedURL != ""
+	if feed {
+		every = c.feedEvery
+	}
 	m.mu.Unlock()
 
 	var body []byte
 	var newModified string
 	var notModified bool
 	var err error
-	local := source == appconfig.URLCategorySourceUpdates
-	if local {
+	local := !feed && source == appconfig.URLCategorySourceUpdates
+	switch {
+	case local:
 		body, newModified, notModified, err = m.readUpdate(name, modified)
-	} else {
+	case feed:
+		body, newModified, notModified, err = m.download(ctx, source, modified)
+	default:
 		body, newModified, notModified, err = m.download(ctx, source+name+".tar.gz", modified)
 	}
 	var domains int
 	if err == nil && !notModified {
-		err = urlcat.ScanUT1(bytes.NewReader(body), func(string) { domains++ })
+		count := func(string) { domains++ }
+		path := m.archivePath(name)
+		if feed {
+			err, path = urlcat.ScanFeed(bytes.NewReader(body), count), m.feedPath(name)
+		} else {
+			err = urlcat.ScanUT1(bytes.NewReader(body), count)
+		}
 		if err == nil && domains == 0 {
 			err = fmt.Errorf("the list has no domains")
 		}
 		if err == nil {
-			err = writeAtomic(m.archivePath(name), body)
+			err = writeAtomic(path, body)
 		}
 	}
 	now := m.o.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.cats[name] != c || m.source != source {
+	if m.cats[name] != c || m.src(c) != source {
 		return // the configuration changed meanwhile
 	}
 	if err != nil {
@@ -415,7 +496,8 @@ func (m *Manager) fetch(ctx context.Context, name string) {
 func (m *Manager) Wants(category string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.source == appconfig.URLCategorySourceUpdates && m.cats[category] != nil
+	c := m.cats[category]
+	return m.source == appconfig.URLCategorySourceUpdates && c != nil && c.feedURL == ""
 }
 
 // Installed is the updater's report that a category's copy was replaced: it is read now.
@@ -497,8 +579,10 @@ func (m *Manager) rebuildIfDirty() bool {
 	m.dirty = false
 	names := m.built()
 	mods := map[string]string{}
+	feeds := map[string]bool{}
 	for _, n := range names {
 		mods[n] = m.cats[n].modified
+		feeds[n] = m.cats[n].feedURL != ""
 	}
 	m.mu.Unlock()
 
@@ -506,12 +590,7 @@ func (m *Manager) rebuildIfDirty() bool {
 	var used, bad []string
 	for _, n := range names {
 		err := b.AddList(n, func(add func(string)) error {
-			f, err := os.Open(m.archivePath(n))
-			if err != nil {
-				return err
-			}
-			defer f.Close()
-			return urlcat.ScanUT1(f, add)
+			return m.scan(n, feeds[n], add)
 		})
 		if err != nil {
 			bad = append(bad, n+": "+err.Error())

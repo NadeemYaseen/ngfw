@@ -963,6 +963,58 @@ describe('Policy pages', () => {
     ])
   })
 
+  it('adds a domain feed and blocks it through an application group (ADR-0148)', async () => {
+    const patches = setup()
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('tab', { name: 'Threat feeds' }))
+    await user.click(await screen.findByRole('button', { name: 'Add threat feed' }))
+    const dialog = screen.getByRole('dialog')
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'domain')
+    const saveBtn = within(dialog).getByRole('button', { name: 'Save to candidate' })
+    await user.type(within(dialog).getByLabelText('Name'), 'Malware')
+    expect(saveBtn).toBeDisabled() // lower case only, and a URL is needed
+    await user.clear(within(dialog).getByLabelText('Name'))
+    await user.type(within(dialog).getByLabelText('Name'), 'malware')
+    expect(saveBtn).toBeDisabled()
+    await user.type(within(dialog).getByLabelText('URL'), 'https://lists.example/malware.txt')
+    await user.click(saveBtn)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/security',
+        value: {
+          feeds: [{ name: 'malware', type: 'domain', url: 'https://lists.example/malware.txt' }],
+        },
+      },
+    ])
+  })
+
+  it('offers a domain feed as a web category in an application group', async () => {
+    const patches = setup(true, true, {
+      security: { feeds: [{ name: 'malware', type: 'domain', url: 'https://lists.example/m' }] },
+    })
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('tab', { name: 'Applications' }))
+    await user.click(await screen.findByRole('button', { name: 'Add application group' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'threats')
+    await user.click(
+      await within(dialog).findByRole('checkbox', { name: /domain threat feed malware/ }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/policy/app_objects',
+        value: [{ name: 'threats', web_categories: ['feed-malware'] }],
+      },
+    ])
+  })
+
   it('asks for a threat feed before a feed object', async () => {
     setup()
     const user = userEvent.setup()

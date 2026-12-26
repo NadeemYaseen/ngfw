@@ -32,6 +32,10 @@ Update at the end of every working session. Newest entry first.
   same NAT, iperf3 kept (5 of 80 s under 1 Mbit/s); longest gap TCP 7.0 s, UDP 4.2 s.
   Failback: A took its groups back 11 s after its API answered (run 1: 2 s, with no
   connections), TCP 1194/1194, UDP 1164/1194, iperf3 never under 1 Mbit/s.
+- **ENG-05 domain threat feeds** (ADR-0148): `domain` feeds are the web category
+  `feed-<name>` (URL category manager, gdpi database, RPZ zones); validation, UI, guide.
+- **ENG-04 dnstap** is parked: whether gdpi already sees the resolver's own answers
+  (ADR-0129, unverified) decides whether dnstap rows would duplicate them; needs a lab check.
 - **ENG-04 per-zone filtering feeds** (16ef14f, ADR-0094 addendum): `rpz[].zones`, an Unbound
   tag per feed merged with the category tags; validation and UI (`zones=guest` on the feed line).
 - **CI `live` failed** for a8d1e35 (run 52013642538) and 027809e (run 52018139909), the first

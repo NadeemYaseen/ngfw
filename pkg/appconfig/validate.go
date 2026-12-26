@@ -17,6 +17,7 @@ import (
 
 	"github.com/gencore/ngfw/pkg/mailer"
 	"github.com/gencore/ngfw/pkg/policy"
+	"github.com/gencore/ngfw/pkg/urlcat"
 )
 
 var (
@@ -2152,9 +2153,33 @@ func (v *validator) security() {
 			if f.URL == "" && !feedNameRe.MatchString(f.Name) {
 				v.err(fp+"/name", "sec.feed_name", "rule feed name %q: letters, digits, '.', '_' and '-', up to 64", f.Name)
 			}
-		case "domain", "url":
+		case "domain":
+			// The feed is the web category feed-<name> (ADR-0148).
+			if !urlcat.FeedNameRe.MatchString(f.Name) {
+				v.err(fp+"/name", "sec.feed_name", "domain feed name %q: lower-case letters, digits, '_' and '-', up to 26, starting with a letter or digit", f.Name)
+			}
+			if f.URL == "" {
+				v.err(fp+"/url", "sec.feed_url_required", "domain feed %q needs a URL (domain feeds are not distributed by Central yet)", f.Name)
+			}
+		case "url":
 			if !f.Disabled {
-				v.warn(fp+"/type", "sec.feed_unused", "feed %q: %s feeds are not used yet (URL categories, DPI-09); IP feeds are used through address objects of type feed", f.Name, f.Type)
+				v.warn(fp+"/type", "sec.feed_unused", "feed %q: url feeds are not used; a domain feed blocks whole sites by name (web category feed-<name>)", f.Name)
+			}
+		}
+	}
+	// Web categories of domain feeds name an enabled domain feed (ADR-0148).
+	if v.c.Policy != nil {
+		domain := map[string]bool{}
+		for _, f := range v.c.Security.Feeds {
+			if f.Type == "domain" && !f.Disabled {
+				domain[f.Name] = true
+			}
+		}
+		for i, a := range v.c.Policy.AppObjects {
+			for j, w := range a.WebCategories {
+				if n, ok := urlcat.FeedOf(w); ok && !domain[n] {
+					v.err(ptr("policy", "app_objects", i, "web_categories", j), "sec.feed_unknown", "app object %q: web category %q needs an enabled domain feed %q in security.feeds", a.Name, w, n)
+				}
 			}
 		}
 	}

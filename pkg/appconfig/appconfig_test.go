@@ -729,21 +729,52 @@ func TestFeedObjectsValidate(t *testing.T) {
 	c.Security.Feeds = append(c.Security.Feeds,
 		Feed{Name: "feodo", Type: "ip", URL: "https://feodotracker.abuse.ch/downloads/ipblocklist.txt"},
 		Feed{Name: "bad name", Type: "ip", URL: "https://example.com/x"},
-		Feed{Name: "sites", Type: "domain", URL: "https://example.com/d"})
+		Feed{Name: "sites", Type: "domain", URL: "https://example.com/d"},
+		Feed{Name: "urls", Type: "url", URL: "https://example.com/u"},
+		Feed{Name: "Bad.Domain", Type: "domain"})
 	c.Policy.AddressObjects = append(c.Policy.AddressObjects,
 		policy.AddressObject{Name: "c2", Type: policy.AddressFeed, Values: []string{"feodo"}},
 		policy.AddressObject{Name: "missing", Type: policy.AddressFeed, Values: []string{"nope"}},
 		policy.AddressObject{Name: "wrongtype", Type: policy.AddressFeed, Values: []string{"sites"}})
 	probs := Validate(c)
 	n := len(c.Security.Feeds)
-	mustHave(t, probs, "sec.feed_name", fmt.Sprintf("/security/feeds/%d/name", n-2))
-	mustHave(t, probs, "sec.feed_unused", fmt.Sprintf("/security/feeds/%d/type", n-1))
+	mustHave(t, probs, "sec.feed_name", fmt.Sprintf("/security/feeds/%d/name", n-4))
+	mustHave(t, probs, "sec.feed_unused", fmt.Sprintf("/security/feeds/%d/type", n-2))
+	mustHave(t, probs, "sec.feed_name", fmt.Sprintf("/security/feeds/%d/name", n-1))
+	mustHave(t, probs, "sec.feed_url_required", fmt.Sprintf("/security/feeds/%d/url", n-1))
 	m := len(c.Policy.AddressObjects)
 	mustHave(t, probs, "sec.feed_unknown", fmt.Sprintf("/policy/address_objects/%d/values/0", m-2))
 	mustHave(t, probs, "sec.feed_not_ip", fmt.Sprintf("/policy/address_objects/%d/values/0", m-1))
 	for _, p := range probs {
-		if p.Path == fmt.Sprintf("/policy/address_objects/%d/values/0", m-3) {
-			t.Fatalf("valid feed object reported: %v", p)
+		if p.Path == fmt.Sprintf("/policy/address_objects/%d/values/0", m-3) || p.Path == fmt.Sprintf("/security/feeds/%d/type", n-3) {
+			t.Fatalf("valid feed or feed object reported: %v", p)
+		}
+	}
+}
+
+// TestDomainFeedCategories (ADR-0148): an app object's feed-<name> category needs an enabled
+// domain feed of that name.
+func TestDomainFeedCategories(t *testing.T) {
+	c := load(t)
+	if c.Policy == nil {
+		t.Skip("example has no policy")
+	}
+	c.Security.Feeds = append(c.Security.Feeds,
+		Feed{Name: "malware", Type: "domain", URL: "https://example.com/d"},
+		Feed{Name: "off", Type: "domain", URL: "https://example.com/o", Disabled: true},
+		Feed{Name: "addrs", Type: "ip", URL: "https://example.com/i"})
+	c.Policy.AppObjects = append(c.Policy.AppObjects,
+		policy.AppObject{Name: "threats", WebCategories: []string{"feed-malware", "feed-off", "feed-addrs", "feed-nope", "gambling"}})
+	probs := Validate(c)
+	k := len(c.Policy.AppObjects) - 1
+	for j, bad := range []bool{false, true, true, true, false} {
+		path := fmt.Sprintf("/policy/app_objects/%d/web_categories/%d", k, j)
+		found := false
+		for _, p := range probs {
+			found = found || (p.Code == "sec.feed_unknown" && p.Path == path)
+		}
+		if found != bad {
+			t.Errorf("%s: reported %v, want %v", path, found, bad)
 		}
 	}
 }

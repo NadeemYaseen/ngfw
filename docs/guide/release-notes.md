@@ -4,6 +4,10 @@
 
 ### What is new and fixed
 
+- Domain threat feeds: a feed of type *Domains* (a domain list, hosts file or Adblock list)
+  becomes the web category `feed-<name>`, which a deny rule blocks by TLS name, HTTP host and
+  DNS.
+
 - DNS filtering feeds (RPZ) can apply to some policy zones only, such as a blocklist for the
   guest network: add `zones=guest` to the feed's line on the DNS page.
 

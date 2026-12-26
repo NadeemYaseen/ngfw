@@ -1180,7 +1180,8 @@ type CaptureProfile struct {
 // MaxCaptureProfiles is the data plane's limit (gdpi).
 const MaxCaptureProfiles = 64
 
-// Feed is a threat-intelligence or category list source.
+// Feed is a threat-intelligence or category list source. An ip feed is used through address
+// objects of type feed (ADR-0088), a domain feed as the web category feed-<name> (ADR-0148).
 type Feed struct {
 	Name     string   `json:"name" jsonschema:"required"`
 	Type     string   `json:"type" jsonschema:"required,enum=ip,enum=domain,enum=url,enum=suricata-rules"`

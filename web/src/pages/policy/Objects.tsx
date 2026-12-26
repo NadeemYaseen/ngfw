@@ -79,9 +79,13 @@ export function Objects() {
               config={data.config}
               problems={data.problems}
               usedBy={(feed) =>
-                (data.policy.address_objects ?? [])
-                  .filter((o) => o.type === 'feed' && o.values?.includes(feed))
-                  .map((o) => o.name)
+                feed.type === 'domain'
+                  ? (data.policy.app_objects ?? [])
+                      .filter((o) => o.web_categories?.includes(`feed-${feed.name}`))
+                      .map((o) => o.name)
+                  : (data.policy.address_objects ?? [])
+                      .filter((o) => o.type === 'feed' && o.values?.includes(feed.name))
+                      .map((o) => o.name)
               }
             />
           ),
@@ -94,7 +98,15 @@ export function Objects() {
         {
           id: 'app',
           label: t('policy.appObjects'),
-          content: <AppObjects policy={data.policy} problems={data.problems} />,
+          content: (
+            <AppObjects
+              policy={data.policy}
+              problems={data.problems}
+              domainFeeds={(data.config.security?.feeds ?? [])
+                .filter((f) => f.type === 'domain' && !f.disabled)
+                .map((f) => f.name)}
+            />
+          ),
         },
         {
           id: 'custom-apps',
@@ -643,7 +655,16 @@ function ServiceDialog({
 // ---------------------------------------------------------------------------------------------
 
 /** App objects: nDPI application names and categories that rules match (ADR-0034). */
-function AppObjects({ policy, problems }: { policy: Policy; problems: Problems }) {
+function AppObjects({
+  policy,
+  problems,
+  domainFeeds,
+}: {
+  policy: Policy
+  problems: Problems
+  /** Enabled domain feeds: offered as the web categories feed-<name> (ADR-0148). */
+  domainFeeds: string[]
+}) {
   const canEdit = useCanEdit()
   const [editing, setEditing] = useState<{ index: number; obj: AppObject } | 'new' | null>(null)
   const del = useSave()
@@ -755,6 +776,7 @@ function AppObjects({ policy, problems }: { policy: Policy; problems: Problems }
           current={editing === 'new' ? null : editing}
           names={list.map((o) => o.name)}
           hasList={!!policy.app_objects}
+          domainFeeds={domainFeeds}
           onClose={() => setEditing(null)}
         />
       )}
@@ -766,11 +788,13 @@ function AppDialog({
   current,
   names,
   hasList,
+  domainFeeds,
   onClose,
 }: {
   current: { index: number; obj: AppObject } | null
   names: string[]
   hasList: boolean
+  domainFeeds: string[]
   onClose: () => void
 }) {
   const o = current?.obj
@@ -790,7 +814,19 @@ function AppDialog({
         </>
       ),
     })),
-    ...web.filter((w) => !catalog.some((e) => e.name === w)).map((w) => ({ value: w })),
+    ...domainFeeds.map((f) => ({
+      value: `feed-${f}`,
+      label: (
+        <>
+          <span className="mono">feed-{f}</span> — {t('policy.domainFeedOption', { name: f })}
+        </>
+      ),
+    })),
+    ...web
+      .filter(
+        (w) => !catalog.some((e) => e.name === w) && !domainFeeds.some((f) => `feed-${f}` === w),
+      )
+      .map((w) => ({ value: w })),
   ]
   const dup = !current && names.includes(name)
   const appList = splitList(apps)

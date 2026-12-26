@@ -261,7 +261,7 @@
             "type": "string"
           },
           "type": "array",
-          "description": "URL categories (UT1 list names, e.g. gambling, adult)"
+          "description": "URL categories (UT1 list names, e.g. gambling, adult; feed-\u003cname\u003e for a domain feed in security.feeds)"
         }
       },
       "additionalProperties": false,
