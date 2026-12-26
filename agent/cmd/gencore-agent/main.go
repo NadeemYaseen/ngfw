@@ -1422,7 +1422,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	wan := wanMonitor(cfg, log, bus, current, func() *vpprender.Renderer { return r })
 	r = vpprender.New(vpprender.Options{
 		WANHealth: wan.Healthy, HAHold: haHold,
-		Ports:     ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, MAC: devices.Lookup, Geo: countries, Feed: feeds.Networks, URLDB: urlcats.Current,
+		Ports: ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, MAC: devices.Lookup, Geo: countries, Feed: feeds.Networks, URLDB: urlcats.Current,
 		Learned: routes.Routes, Users: logins.Addresses, Authorized: acc.authorized,
 		// Per-user bandwidth budgets follow the logins (ADR-0057).
 		Logins: func() map[netip.Addr]string {
