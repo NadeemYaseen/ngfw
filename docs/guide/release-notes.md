@@ -4,6 +4,12 @@
 
 ### What is new and fixed
 
+- **Fixed: HA, CGNAT and LLDP did nothing on an installed appliance.** The installer did not
+  load VPP's VRRP, det44 and LLDP plugins: an HA pair never elected an active node ("the data
+  plane has no virtual routers"), CGNAT rules could not be applied, and no LLDP neighbours were
+  shown. The development data plane loads them, so the automated tests passed; the first
+  two-appliance lab run found it. The installer now loads every plugin the agent uses, and a
+  test checks the two lists against each other.
 - **Hardened: the agent runs with only the privileges it needs.** Its service keeps 11 of
   Linux's 41 capabilities (those measured in use, plus a margin for the GencoreOS update paths)
   and cannot write `/usr` or `/boot`, load kernel modules, read the kernel log or set the clock.

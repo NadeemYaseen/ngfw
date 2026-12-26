@@ -451,7 +451,13 @@ plugins="  plugin default { disable }
   plugin ipip_plugin.so { enable }
   plugin mss_clamp_plugin.so { enable }
   plugin lacp_plugin.so { enable }
-  plugin pppoe_plugin.so { enable }"
+  plugin pppoe_plugin.so { enable }
+  plugin det44_plugin.so { enable }
+  plugin nat64_plugin.so { enable }
+  plugin vrrp_plugin.so { enable }
+  plugin lldp_plugin.so { enable }"
+# Every plugin the agent drives must be here (CGNAT det44, NAT64, HA's VRRP, LLDP neighbours):
+# tools/install/plugins_test.go checks it against the agent's VPP bindings.
 # gfw logs denied connections (ADR-0056); gfw v2 runs on SFDP's services (ADR-0130).
 [ "$gfw" = 1 ] && plugins="$plugins
   plugin sfdp_services_plugin.so { enable }
