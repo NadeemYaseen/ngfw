@@ -12,6 +12,10 @@
 # Run on the lab host from tools/lab. The current appliance disk is kept as
 # <disk>.before-fresh-install, to restore the previous appliance: stop the VM and move it back.
 # The appliance's memory comes from lab.env (APPLIANCE_MEM_MB; override it in lab.env.local).
+#
+# LAB_NODE=appliance2 installs the second appliance of an HA pair (LAB_HA=1, ha-failover.sh)
+# instead of the first. LAB_SKIP_SMOKE=1 stops once the appliance is ready: no IDS ruleset wait
+# and no smoke test (an HA node's addresses are not the smoke test's).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 bundle=${1:?usage: fresh-install.sh <bundle.tar.gz> <install.conf>}
@@ -19,8 +23,10 @@ conf=${2:?usage: fresh-install.sh <bundle.tar.gz> <install.conf>}
 # shellcheck disable=SC1091
 source "$here/lab.env"
 SSH_OPTS=${SSH_OPTS:-"-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5"}
-ip=$IP_MGMT_appliance
-vm=gencore-appliance
+node=${LAB_NODE:-appliance}
+ipvar=IP_MGMT_$node
+ip=${!ipvar:?unknown LAB_NODE $node}
+vm=${LAB_PREFIX}-$node
 log() { printf '\e[1;34m[fresh]\e[0m %s\n' "$*"; }
 # shellcheck disable=SC2086
 on() { ssh $SSH_OPTS "gencore@$ip" "$@"; }
@@ -150,6 +156,7 @@ for i in $(seq 1 90); do
 done
 on "curl -s http://127.0.0.1:9090/readyz" | sed 's/^/    /'; echo
 on "curl -sk -o /dev/null -w '    web UI: HTTP %{http_code}\n' https://127.0.0.1/"
+[ "${LAB_SKIP_SMOKE:-0}" = 1 ] && { log "ready (LAB_SKIP_SMOKE: no ruleset wait, no smoke test)"; exit 0; }
 
 # The first ET Open download runs after the reboot (a minute or more); the IDS check needs it.
 log "waiting for the IDS ruleset (first ET Open download)"

@@ -28,6 +28,8 @@ export LIBVIRT_DEFAULT_URI="$LIBVIRT_URI"
 
 VMS=(client appliance server)
 [ "${WITH_TREX}" = "1" ] && VMS+=(trex)
+# LAB_HA=1: a second appliance, the other node of an HA pair (tools/lab/ha-failover.sh)
+[ "${LAB_HA:-0}" = "1" ] && VMS+=(appliance2)
 
 log()  { printf '\e[1;34m[lab]\e[0m %s\n' "$*" >&2; }
 die()  { printf '\e[1;31m[lab] ERROR:\e[0m %s\n' "$*" >&2; exit 1; }
@@ -35,7 +37,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "missing command: $1 ($2)"; }
 
 vm_name() { echo "${LAB_PREFIX}-$1"; }
 # Deterministic MACs: MAC_BASE:<vm idx>:<nic idx>
-vm_idx()  { case "$1" in client) echo 01;; appliance) echo 02;; server) echo 03;; trex) echo 04;; *) die "unknown vm $1";; esac; }
+vm_idx()  { case "$1" in client) echo 01;; appliance) echo 02;; server) echo 03;; trex) echo 04;; appliance2) echo 05;; *) die "unknown vm $1";; esac; }
 mac()     { echo "${MAC_BASE}:$(vm_idx "$1"):0$2"; }
 var()     { local n="$1"; echo "${!n:-}"; }
 
@@ -123,7 +125,7 @@ EOF
 }
 extra_packages() {
   case "$1" in
-    appliance) printf '  - linux-headers-cloud-amd64\n  - driverctl\n  - python3\n  - numactl\n';;
+    appliance|appliance2) printf '  - linux-headers-cloud-amd64\n  - driverctl\n  - python3\n  - numactl\n';;
     trex)      printf '  - python3\n  - python3-yaml\n  - zlib1g\n  - numactl\n  - driverctl\n';;
     *) :;;
   esac
@@ -138,9 +140,9 @@ hugepages_for() {
 runcmd() {
   # LAB_PLAIN_APPLIANCE=1: the appliance is left as plain Debian (no IOMMU or hugepage kernel
   # arguments, no reboot), as a customer's machine is before the installer (fresh-install.sh).
-  if [ "$1" = appliance ] && [ -n "${LAB_PLAIN_APPLIANCE:-}" ]; then return 0; fi
+  case "$1" in appliance|appliance2) [ -n "${LAB_PLAIN_APPLIANCE:-}" ] && return 0;; esac
   case "$1" in
-    appliance|trex) local hp; hp=$(hugepages_for "$1"); sed "s/__HUGEPAGES__/$hp/g" <<'EOF'
+    appliance|appliance2|trex) local hp; hp=$(hugepages_for "$1"); sed "s/__HUGEPAGES__/$hp/g" <<'EOF'
   - [ sh, -c, "echo 'vm.nr_hugepages = __HUGEPAGES__' > /etc/sysctl.d/80-hugepages.conf && sysctl --system" ]
   - [ sh, -c, "sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=\"/GRUB_CMDLINE_LINUX_DEFAULT=\"intel_iommu=on iommu=pt default_hugepagesz=2M hugepagesz=2M hugepages=__HUGEPAGES__ /' /etc/default/grub && update-grub" ]
   - [ sh, -c, "echo vfio-pci > /etc/modules-load.d/vfio.conf" ]
@@ -152,7 +154,7 @@ EOF
     *) :;;
   esac
 }
-ip_forward() { case "$1" in appliance) echo 1;; *) echo 0;; esac; }
+ip_forward() { case "$1" in appliance|appliance2) echo 1;; *) echo 0;; esac; }
 
 make_seed() {
   local vm=$1 d="$LAB_DIR/seeds/$(vm_name "$vm")" iso="$LAB_DIR/seeds/$(vm_name "$vm").iso"
@@ -181,7 +183,7 @@ make_seed() {
 render_domain() {
   local vm=$1 disk=$2 seed=$3 tmpl out="$LAB_DIR/domains/$(vm_name "$vm").xml"
   case "$vm" in
-    appliance) tmpl="$here/domains/appliance.xml.tmpl"
+    appliance|appliance2) tmpl="$here/domains/appliance.xml.tmpl"
       sed -e "s|__NAME__|$(vm_name "$vm")|g" -e "s|__MEM_MB__|$APPLIANCE_MEM_MB|g" -e "s|__VCPUS__|$APPLIANCE_VCPUS|g" \
           -e "s|__LASTCPU__|$((APPLIANCE_VCPUS - 1))|g" -e "s|__QUEUES__|$APPLIANCE_QUEUES|g" \
           -e "s|__MAC_MGMT__|$(mac "$vm" 1)|g" -e "s|__MAC_LAN__|$(mac "$vm" 2)|g" -e "s|__MAC_WAN__|$(mac "$vm" 3)|g" \
@@ -238,7 +240,7 @@ cmd_up() {
   for vm in "${VMS[@]}"; do wait_ssh "$vm"; done
   # appliance/trex reboot once after cloud-init (IOMMU kernel args); wait for them to come back
   for vm in "${VMS[@]}"; do
-    case "$vm" in appliance|trex) sleep 20; wait_ssh "$vm";; esac
+    case "$vm" in appliance|appliance2|trex) sleep 20; wait_ssh "$vm";; esac
   done
   cmd_status
 }
@@ -317,11 +319,11 @@ cmd_status() {
   echo "== domains"; virsh list --all | grep -E "${LAB_PREFIX}-|Id" || true
   echo "== networks"; virsh net-list --all | grep -E 'gencore-|Name' || true
   echo "== mgmt addresses"
-  local vm ipvar; for vm in client appliance server trex; do ipvar="IP_MGMT_$vm"; printf '  %-10s %s\n' "$vm" "${!ipvar}"; done
+  local vm ipvar; for vm in client appliance appliance2 server trex; do ipvar="IP_MGMT_$vm"; printf '  %-10s %s\n' "$vm" "${!ipvar}"; done
 }
 
 cmd_ssh() {
-  local vm=${1:-}; [ -n "$vm" ] || die "usage: $0 ssh <client|appliance|server|trex> [command]"; shift || true
+  local vm=${1:-}; [ -n "$vm" ] || die "usage: $0 ssh <client|appliance|appliance2|server|trex> [command]"; shift || true
   local ipvar="IP_MGMT_$vm"; [ -n "${!ipvar:-}" ] || die "unknown vm $vm"
   # shellcheck disable=SC2086
   exec ssh $SSH_OPTS "gencore@${!ipvar}" "$@"
@@ -332,7 +334,7 @@ cmd_console() { local vm=${1:-}; [ -n "$vm" ] || die "usage: $0 console <vm>"; e
 cmd_down() {
   local purge=0; [ "${1:-}" = "--purge" ] && purge=1
   local vm
-  for vm in client appliance server trex; do
+  for vm in client appliance appliance2 server trex; do
     if virsh dominfo "$(vm_name "$vm")" >/dev/null 2>&1; then
       log "removing $vm"
       virsh destroy "$(vm_name "$vm")" >/dev/null 2>&1 || true

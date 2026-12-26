@@ -90,6 +90,24 @@ make lab-up && make lab-provision && make lab-test; rc=$?; make lab-down; exit $
 Artifacts to collect on failure: `virsh console` logs (`lab.sh console <vm>`), `journalctl -u vpp`,
 `/var/log/vpp/vpp.log` from the appliance.
 
+## HA pair (AGT-10, AGT-11)
+
+`LAB_HA=1` adds a second appliance, `appliance2` (mgmt 10.99.0.14), on the same lan and wan
+segments. `ha-failover.sh <bundle> <install.conf>` installs the bundle on both (lan and wan .2
+and .3, without IDS or ClickHouse so two fit in 2100 host hugepages at 2048 MB each: set
+`APPLIANCE_MEM_MB=2048` in `lab.env.local`), pairs them through the API (VRRP on lan and wan
+with the virtual addresses 10.1.0.1 and 10.2.0.1 that the client and server route through,
+gfw v2 enforcing, session sync over lan), and then:
+
+1. runs a TCP and a UDP flow (`ha-probe.py`, whose server echoes the source address it sees)
+   and an iperf3 stream from the client through the pair's source NAT;
+2. cuts the active node's power (`virsh destroy`) and checks that the flows go on through the
+   other node with the same translation;
+3. starts the first node again, lets it take its groups back (preempt) and checks the same
+   across the failback.
+
+`HA_SKIP_INSTALL=1` reuses an installed pair; `HA_FAILBACK=0` skips step 3.
+
 ## Files
 
 | Path | Purpose |
@@ -101,6 +119,7 @@ Artifacts to collect on failure: `virsh console` logs (`lab.sh console <vm>`), `
 | `cloud-init/*.tmpl` | NoCloud `meta-data`, `network-config` (v2, MAC-matched), `user-data` (user, key, packages, IOMMU kernel args + reboot) |
 | `provision/appliance.sh` | VPP install + vfio bind + startup.conf + lab firewall/NAT config |
 | `smoke-test.sh` | end-to-end check used by `make lab-test` |
+| `ha-failover.sh`, `ha-probe.py` | HA pair failover and failback test with running connections |
 | `Makefile.inc` | `lab-*` targets |
 
 ## Not yet verified here
