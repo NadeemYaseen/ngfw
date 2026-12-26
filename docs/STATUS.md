@@ -41,7 +41,11 @@ Update at the end of every working session. Newest entry first.
   start with none of B's connections, so **ADR-0147** holds preempt until a full session sync
   is imported (at most 60 s). It also makes the step after a failed one full and never restarts
   a master for a preempt change.
-- **CI:** the dataplane build of f88e833 (patch 0013) passed.
+- **ENG-02 DHCPv6 relay** (ADR-0133 addendum): IPv6 relay servers on VPP's DHCPv6 proxy,
+  guard and RA O flag; `TestLiveDHCPv6Relay` passes on the dev VPP. VPP's details leave the
+  address family unset (decoded by `is_ipv6`), and its to-client node mishandles offloaded
+  checksums on af_packet (dev-only).
+- **CI:** the dataplane build of f88e833 (patch 0013) passed; `ci` and `live` of a0bc188 passed.
 - Next:
   - push;
   - download the 0013 packages (`gh run download 52001925405`), build a bundle with the fixed

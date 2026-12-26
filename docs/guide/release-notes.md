@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **New: the DHCP relay relays DHCPv6.** Add IPv6 addresses to the relay's servers and the
+  appliance relays the clients' DHCPv6 requests to them, from each client interface's global
+  IPv6 address. Set the interface's router advertisements to mode DHCPv6 or assisted so that
+  clients ask. The DHCPv4 relay now also keeps running beside a DHCPv6 server on the
+  appliance, and the other way round.
 - **Improved: an HA node that comes back waits for the connections before it takes over
   again.** A primary node that restarted took its virtual addresses back at once, before the
   other node had sent it the connections opened meanwhile, so those broke. It now waits until

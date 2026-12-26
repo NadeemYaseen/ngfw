@@ -126,3 +126,56 @@ this ADR; the points marked *measured* were checked on the dev VPP):
 - No DHCPv6 relay yet. VPP has one (`dhcp_proxy_config` with IPv6 addresses); it needs the same
   per-table guard and its own live test.
 - The dev VPP image now carries `kea-dhcp4-server` for the live test.
+
+## Addendum 2026-12-26: DHCPv6 relay (ENG-02)
+
+VPP's dhcp plugin relays DHCPv6 in the same way as DHCPv4. It keeps one relay per table and
+family, accepts Solicits to ff02::1:2 on every interface of the table, and sends each one to
+the server in a Relay-forward (RFC 8415):
+
+- from the configured source address, keeping the client's port 546;
+- with the receiving interface's first global address as link-address, by which the server
+  picks the subnet;
+- with an interface-id option, by which it sends the Relay-reply's message back to the client
+  from that interface's global address.
+
+The agent now uses it:
+
+1. **The servers' family decides.** IPv4 servers get the DHCPv4 relay, IPv6 servers the
+   DHCPv6 relay (the same `dhcp_proxy_config` call). The source is the first relay interface's
+   global IPv6 address in that table. A relay interface without one is warned about and
+   relays only DHCPv4. A missing IPv6 address is a warning, not an error, because
+   configurations listing an IPv6 server committed while it was only warned about.
+2. **The two families are refused separately**, because VPP takes UDP 547 apart from UDP 67.
+   The DHCPv6 server on the appliance turns the DHCPv6 relay off (with a warning) and leaves
+   the DHCPv4 relay running, and the DHCPv4 server does the same the other way round.
+3. **The guard of §2 covers DHCPv6.** On the other interfaces of a table that relays DHCPv6,
+   the input ACL drops UDP 546 → 547 to ff02::1:2 and to the appliance's addresses.
+4. **Router advertisements:**
+   - relay interfaces get the O flag, as DHCPv6 server interfaces do;
+   - validation warns (`dhcp.relay6_without_managed_ra`) when a relay interface's
+     advertisements do not set the managed flag (mode `dhcpv6` or `assisted`), since clients
+     then never ask DHCPv6 for an address.
+5. **The read-back decodes by family.** VPP's `dhcp_proxy_details` leaves the addresses'
+   family unset, so the agent decodes them by the message's `is_ipv6` (found by the live
+   test: the first read-back showed 2001:db8:: as 32.1.13.184).
+
+### Consequences
+
+- **Tested:**
+  - `TestLiveDHCPv6Relay` on the dev VPP: dhcpcd on h1 follows the M flag; VPP relays to Kea
+    DHCPv6 on h2 behind eth2, under a default-deny zone policy, beside the DHCPv4 relay; h1
+    gets a /128 from its own subnet;
+  - `TestLiveDHCPRelay` and `TestLiveDHCP6` still pass;
+  - unit tests of the compile, the guard, the O flag and the refusal beside the DHCPv6 server.
+- **A VPP flaw that shows only in the dev setup:** `dhcpv6-proxy-to-client` keeps a received
+  buffer's checksum-offload flag and its old header offsets.
+  - When the server's reply arrives with a partial checksum (a veth with TX checksum offload,
+    as in the dev containers), af_packet hands the kernel a wrong checksum position and the
+    rewritten reply is corrupted.
+  - DPDK NICs do not mark received packets for offload, so appliances are not affected. The
+    live test turns off TX checksum offload on h2.
+  - A carried patch (clear the offload flags in that node) is deferred until a lab run shows
+    it on a real path.
+- **Still open:** a relay beside the local server of the same family and per-interface
+  relaying (both need a VPP patch), and the lab check.

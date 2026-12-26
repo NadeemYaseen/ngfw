@@ -15,7 +15,8 @@ func relayConfig() *appconfig.Config {
 }
 
 // TestDHCPRelay: one relay server per IPv4 server in the relay interfaces' table, from the
-// first relay interface's address; IPv6 servers and a running DHCPv4 server are reported.
+// first relay interface's address; an IPv6 server without a global IPv6 address on the relay
+// interface, and a running DHCPv4 server, are reported.
 func TestDHCPRelay(t *testing.T) {
 	st, probs := Compile(relayConfig(), fwPorts)
 	if probs.HasErrors() {
@@ -25,8 +26,8 @@ func TestDHCPRelay(t *testing.T) {
 	if len(st.DHCPRelay) != 1 || !st.DHCPRelay[want] {
 		t.Fatalf("relay: %v", st.DHCPRelay)
 	}
-	if !hasProblem(probs, "/network/dhcp/relay/servers/1", "dataplane.not_enforced") {
-		t.Errorf("no warning for the IPv6 server: %v", probs)
+	if !hasProblem(probs, "/network/dhcp/relay/interfaces/0", "dataplane.not_enforced") {
+		t.Errorf("no warning for DHCPv6 on an interface without a global IPv6 address: %v", probs)
 	}
 
 	// The input ACLs keep VPP's per-table relay to the relay interface: requests on eth1 and
@@ -124,5 +125,48 @@ func TestDHCPRelayReconcile(t *testing.T) {
 	cfg.Network.DHCP.Relay = nil
 	if got := apply(cfg); !strings.HasPrefix(got, "del-dhcp-relay") || strings.Contains(got, "add") {
 		t.Fatalf("removal: %s", got)
+	}
+}
+
+// TestDHCPv6Relay (ADR-0133 addendum 2026-12-26): an IPv6 server relays from the relay
+// interface's global address beside the IPv4 relay; the other interfaces of the table drop
+// DHCPv6 requests; the relay interfaces advertise the O flag; a DHCPv6 server on the
+// appliance turns the DHCPv6 relay off and leaves the DHCPv4 one.
+func TestDHCPv6Relay(t *testing.T) {
+	cfg := relayConfig()
+	cfg.Network.VLANs[0].Addresses = append(cfg.Network.VLANs[0].Addresses, "fe80::1/64", "2001:db8:20::1/64")
+	cfg.Network.RouterAdverts = []appconfig.RouterAdvert{{Interface: "eth1.20", Mode: appconfig.RADHCPv6}}
+	st, probs := Compile(cfg, fwPorts)
+	if len(probs) != 0 {
+		t.Fatal(probs)
+	}
+	ip := netip.MustParseAddr
+	if len(st.DHCPRelay) != 2 || !st.DHCPRelay[DHCPRelay{Server: ip("10.0.1.53"), Source: ip("10.20.0.1")}] ||
+		!st.DHCPRelay[DHCPRelay{Server: ip("2001:db8::53"), Source: ip("2001:db8:20::1")}] {
+		t.Fatalf("relay: %v", st.DHCPRelay)
+	}
+	solicit := func(to string) pkt { return pkt{ip("fe80::99"), ip(to), protoUDP, 546, 547} }
+	for _, c := range []struct {
+		in, to string
+		ok     bool
+	}{
+		{"eth1.20", "ff02::1:2", true},
+		{"eth1", "ff02::1:2", false},
+		{"eth2", "ff02::1:2", false},
+		{"eth2", "2001:db8:20::1", false},
+	} {
+		if got := (&aclSim{st: st, sessions: map[string]bool{}}).check(c.in, st.Interfaces[c.in].InACL, solicit(c.to)); got != c.ok {
+			t.Errorf("solicit on %s to %s: %t, want %t", c.in, c.to, got, c.ok)
+		}
+	}
+	if len(st.RA) != 1 || !st.RA[0].Managed || !st.RA[0].OtherConfig {
+		t.Errorf("router advertisement: %+v", st.RA)
+	}
+
+	cfg.Network.DHCP.Server6 = &appconfig.DHCPServer6{Subnets: []appconfig.DHCPSubnet6{{Interface: "eth1", Subnet: "2001:db8:1::/64", Pools: []string{"2001:db8:1::100-2001:db8:1::1ff"}}}}
+	st, probs = Compile(cfg, fwPorts)
+	if len(st.DHCPRelay) != 1 || !st.DHCPRelay[DHCPRelay{Server: ip("10.0.1.53"), Source: ip("10.20.0.1")}] ||
+		!hasProblem(probs, "/network/dhcp/relay", "dataplane.dhcp_relay_with_server") {
+		t.Fatalf("with the DHCPv6 server: %v %v", st.DHCPRelay, probs)
 	}
 }

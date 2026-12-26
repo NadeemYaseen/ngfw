@@ -25,6 +25,13 @@ func compileRA(cfg *appconfig.Config, st *State) {
 			dhcp6On[sn.Interface] = true
 		}
 	}
+	// A DHCPv6 relay interface reaches a server too (ADR-0133 addendum 2026-12-26). The relay
+	// compiles after this, so the configuration decides.
+	if dhcp6Relayed(cfg) {
+		for _, n := range cfg.Network.DHCP.Relay.Interfaces {
+			dhcp6On[n] = true
+		}
+	}
 	for _, ra := range cfg.Network.RouterAdverts {
 		i, ok := st.Interfaces[ra.Interface]
 		if !ok || !i.LCP || !i.Up || st.Down[ra.Interface] {

@@ -6,20 +6,26 @@ import { Alert, Button, Card, Checkbox, Textarea } from '../../design/components
 import { t } from '../../i18n'
 import { ProblemList } from '../system/util'
 import { problemsUnder, useCanEdit, useSave } from './shared'
+import { v6 } from './vpnutil'
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
 
 /** DHCP relay (UI-03): forwards client requests on the chosen interfaces to central servers. */
 export function DhcpRelayCard({ net, problems }: { net: Network; problems: Problem[] }) {
   const relay = net.dhcp?.relay
-  // Interfaces with an IPv4 address, outside management: the relay answers from that address.
+  // Interfaces with an IPv4 or a global IPv6 address, outside management: the relay answers
+  // from that address (DHCPv6: the global one, ADR-0133 addendum 2026-12-26).
   const candidates = [
     ...(net.interfaces ?? []),
     ...(net.vlans ?? []),
     ...(net.bonds ?? []),
     ...(net.bridges ?? []),
   ]
-    .filter((i) => !i.management && (i.addresses ?? []).some((a) => a.includes('.')))
+    .filter(
+      (i) =>
+        !i.management &&
+        (i.addresses ?? []).some((a) => a.includes('.') || !a.toLowerCase().startsWith('fe80')),
+    )
     .map((i) => i.name)
   // Remount whenever the stored relay changes so the form starts from the document.
   return (
@@ -31,6 +37,7 @@ export function DhcpRelayCard({ net, problems }: { net: Network; problems: Probl
         (s) => s.interface,
       )}
       served4={(net.dhcp?.server?.subnets ?? []).map((s) => s.interface)}
+      served6={(net.dhcp?.server6?.subnets ?? []).map((s) => s.interface)}
       problems={problemsUnder(problems, '/network/dhcp/relay')}
     />
   )
@@ -41,12 +48,14 @@ function RelayForm({
   candidates,
   served,
   served4,
+  served6,
   problems,
 }: {
   relay?: DHCPRelay
   candidates: string[]
   served: string[]
   served4: string[]
+  served6: string[]
   problems: Problem[]
 }) {
   const canEdit = useCanEdit()
@@ -56,7 +65,9 @@ function RelayForm({
   const [saved, setSaved] = useState(false)
   const { save, busy, error } = useSave(() => setSaved(true))
   const serverList = splitList(servers)
-  const badServer = serverList.find((s) => !IPV4.test(s))
+  const badServer = serverList.find((s) => !IPV4.test(s) && v6(s) === null)
+  const has4 = serverList.some((s) => IPV4.test(s))
+  const has6 = serverList.some((s) => v6(s) !== null)
   const both = ifaces.filter((i) => served.includes(i))
 
   const submit = () => {
@@ -102,9 +113,14 @@ function RelayForm({
             {both.length > 0 && (
               <Alert tone="warning">{t('dhcp.relayServed', { ifaces: both.join(', ') })}</Alert>
             )}
-            {served4.length > 0 && (
+            {served4.length > 0 && has4 && (
               <Alert tone="warning">
                 {t('dhcp.relayWithServer', { ifaces: [...new Set(served4)].join(', ') })}
+              </Alert>
+            )}
+            {served6.length > 0 && has6 && (
+              <Alert tone="warning">
+                {t('dhcp.relayWithServer6', { ifaces: [...new Set(served6)].join(', ') })}
               </Alert>
             )}
             <Textarea
@@ -117,6 +133,7 @@ function RelayForm({
               error={badServer ? t('dhcp.relayBadServer', { value: badServer }) : undefined}
             />
             <p className="gc-note">{t('dhcp.relayNote')}</p>
+            {has6 && <p className="gc-note">{t('dhcp.relayNote6')}</p>}
           </>
         )}
         {canEdit && (

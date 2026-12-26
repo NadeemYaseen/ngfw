@@ -1376,9 +1376,20 @@ func (v *validator) dhcp() {
 		if len(r.Servers) == 0 {
 			v.err(p+"/servers", "dhcp.relay_servers", "relay needs at least one server")
 		}
+		relay6 := false
 		for i, s := range r.Servers {
-			if _, err := netip.ParseAddr(s); err != nil {
+			a, err := netip.ParseAddr(s)
+			if err != nil {
 				v.err(p+ptr("servers", i), "dhcp.relay_server", "%q is not an IP address", s)
+			} else if !a.Unmap().Is4() {
+				relay6 = true
+			}
+		}
+		// Clients ask DHCPv6 for an address only when the router advertisements say so.
+		for i, name := range r.Interfaces {
+			if relay6 && v.c.Network.DHCP.Server6 == nil && !v.managedRA(name) {
+				v.warn(p+ptr("interfaces", i), "dhcp.relay6_without_managed_ra",
+					"DHCPv6 is relayed on %q, but its router advertisements do not send clients to DHCPv6 (mode dhcpv6 or assisted)", name)
 			}
 		}
 		if v.c.Network.DHCP.Server != nil {
@@ -1450,6 +1461,16 @@ func (v *validator) ipv6Clients() {
 }
 
 // servesDHCP6 says whether network.dhcp.server6 has a subnet on the interface.
+// managedRA reports whether the interface's router advertisements set the managed flag.
+func (v *validator) managedRA(iface string) bool {
+	for _, ra := range v.c.Network.RouterAdverts {
+		if ra.Interface == iface && (ra.Mode == RADHCPv6 || ra.Mode == RAAssisted) {
+			return true
+		}
+	}
+	return false
+}
+
 func (v *validator) servesDHCP6(iface string) bool {
 	s := v.c.Network.DHCP.Server6
 	return s != nil && slices.ContainsFunc(s.Subnets, func(sn DHCPSubnet6) bool { return sn.Interface == iface })

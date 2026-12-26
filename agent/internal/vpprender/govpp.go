@@ -1905,27 +1905,39 @@ func (g *GoVPP) natOp(ctx context.Context, o NATObject, add bool) error {
 
 // ---- DHCP relay (ADR-0133)
 
-// dumpDHCPRelay reads VPP's DHCPv4 relays; without the dhcp plugin there are none.
+// dumpDHCPRelay reads VPP's DHCPv4 and DHCPv6 relays; without the dhcp plugin there are none.
 func (g *GoVPP) dumpDHCPRelay(ctx context.Context, st *State) error {
-	ps, err := dumpOptional(func() ([]*dhcp.DHCPProxyDetails, error) {
-		s, err := dhcp.NewServiceClient(g.conn).DHCPProxyDump(ctx, &dhcp.DHCPProxyDump{})
+	var ps []*dhcp.DHCPProxyDetails
+	for _, v6 := range []bool{false, true} {
+		got, err := dumpOptional(func() ([]*dhcp.DHCPProxyDetails, error) {
+			s, err := dhcp.NewServiceClient(g.conn).DHCPProxyDump(ctx, &dhcp.DHCPProxyDump{IsIP6: v6})
+			if err != nil {
+				return nil, err
+			}
+			return collect(s.Recv)
+		})
 		if err != nil {
-			return nil, err
+			return fmt.Errorf("dhcp_proxy_dump: %w", err)
 		}
-		return collect(s.Recv)
-	})
-	if err != nil {
-		return fmt.Errorf("dhcp_proxy_dump: %w", err)
+		for _, p := range got {
+			if p.IsIPv6 == v6 {
+				ps = append(ps, p)
+			}
+		}
 	}
 	for _, p := range ps {
-		if p.IsIPv6 {
-			continue
-		}
 		for _, sv := range p.Servers {
 			if st.DHCPRelay == nil {
 				st.DHCPRelay = map[DHCPRelay]bool{}
 			}
-			st.DHCPRelay[DHCPRelay{Table: p.RxVrfID, Server: fromAddress(sv.DHCPServer), Source: fromAddress(p.DHCPSrcAddress)}] = true
+			// VPP's details leave the addresses' family unset (encoded as IPv4): is_ipv6 tells.
+			addr := func(a ip_types.Address) netip.Addr {
+				if p.IsIPv6 {
+					return netip.AddrFrom16(a.Un.GetIP6())
+				}
+				return netip.AddrFrom4(a.Un.GetIP4())
+			}
+			st.DHCPRelay[DHCPRelay{Table: p.RxVrfID, Server: addr(sv.DHCPServer), Source: addr(p.DHCPSrcAddress)}] = true
 		}
 	}
 	return nil

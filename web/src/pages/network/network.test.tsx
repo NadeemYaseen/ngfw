@@ -278,9 +278,11 @@ describe('Network pages', () => {
     ).toBeInTheDocument()
     const servers = screen.getByLabelText('DHCP servers')
     await user.type(servers, 'dhcp1')
-    expect(screen.getByText('dhcp1 is not an IPv4 address.')).toBeInTheDocument()
+    expect(screen.getByText('dhcp1 is not an IP address.')).toBeInTheDocument()
     await user.clear(servers)
-    await user.type(servers, '10.0.0.5{enter}10.0.0.6')
+    // An IPv6 server relays DHCPv6 (ADR-0133 addendum 2026-12-26), with its note.
+    await user.type(servers, '10.0.0.5{enter}10.0.0.6{enter}2001:db8::53')
+    expect(screen.getByText(/DHCPv6 is relayed from each client interface/)).toBeInTheDocument()
     const card = screen.getByText('Relay DHCP requests').closest('section') ?? document.body
     await user.click(within(card as HTMLElement).getByRole('button', { name: 'Save to candidate' }))
     await waitFor(() => expect(patches).toHaveLength(1))
@@ -288,7 +290,7 @@ describe('Network pages', () => {
       {
         op: 'add',
         path: '/network/dhcp/relay',
-        value: { interfaces: ['bond0.10'], servers: ['10.0.0.5', '10.0.0.6'] },
+        value: { interfaces: ['bond0.10'], servers: ['10.0.0.5', '10.0.0.6', '2001:db8::53'] },
       },
     ])
   })
