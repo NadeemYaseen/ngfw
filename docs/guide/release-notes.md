@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **Fixed: a bandwidth limit or DSCP mark on an application rule also hit other traffic.**
+  Until the appliance had recognised a connection's application, the connection was limited
+  and marked as if it were that application, so with "YouTube at 2 Mbit/s" every new connection
+  of the same zones started inside YouTube's budget. A connection now gets its limit and mark
+  once its application is known.
 - **New: BFD for OSPF.** An OSPF area can use fast failure detection: a broken path to a
   neighbor is noticed in about a second instead of the dead interval (40 seconds by default).
   The routing status shows each OSPF neighbor's BFD state.

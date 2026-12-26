@@ -145,7 +145,7 @@ has not started.
 | FW-04 | FQDN and geo-IP objects | doing | M | Throughput with large ACLs on hardware |
 | DPI-01 | nDPI packaging | doing | S | ABI check; licence audit for any 6.x cherry-pick |
 | DPI-02 | gdpi plugin core | doing | L | Buffer-metadata result; IPv6 client rates, queues, multi-WAN |
-| DPI-04 | Application policy integration | doing | M | Rate limit and DSCP per application |
+| DPI-04 | Application policy integration | doing | M | Per-application rate limit measured in the lab (built; class fix 2026-12-26) |
 | DPI-05 | DPI records export | doing | M | Real PEN (Q7); export cost (PERF-04) |
 | DPI-07 | gdpi tuning and fuzzing | doing | M | Handoff cost on hardware, memory caps |
 | DPI-09 | URL category filtering | doing | L | Lab check with real sites |

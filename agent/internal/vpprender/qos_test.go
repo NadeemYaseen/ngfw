@@ -115,6 +115,19 @@ func TestQoSAppRule(t *testing.T) {
 	if !segMapped {
 		t.Fatalf("app segment not mapped: %v", st.QoS.ACLs)
 	}
+	// The rule's pending entries in the interface ACLs carry no class: every flow that might be
+	// video matches them until gdpi decides, and would be charged to the video budget. The
+	// interfaces keep a point all the same: gdpi applies QoS only through it.
+	if len(st.QoS.Points) == 0 {
+		t.Fatal("no QoS point: the app segment's class would never apply")
+	}
+	for key, tag := range st.QoS.Points {
+		for e, c := range st.QoS.ACLs[tag] {
+			if c != QoSNone && st.ACLOrigins[tag][e] == "v" {
+				t.Fatalf("%v: pending entry %d of the app rule has class %d", key, e, c)
+			}
+		}
+	}
 }
 
 // TestQoSReconcile applies QoS to the fake data plane, converges, and removes it with the

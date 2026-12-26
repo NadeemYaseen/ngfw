@@ -50,6 +50,8 @@ Update at the end of every working session. Newest entry first.
 - **FW-02 ACL size:** sources and destinations are aggregated (siblings merged) before each
   rule's product is written; same addresses, fewer entries for adjacent networks. Conformance
   and live firewall tests pass.
+- **DPI-04 per-app QoS fix** (ADR-0057 addendum): undecided flows took the app rule's class;
+  the app segment's class only applied through it. `TestLiveQoSApp` (new) passes.
 - **CI:** the dataplane build of f88e833 (patch 0013) passed; `ci` and `live` of a0bc188 and
   a8d1e35 passed.
 - Next:

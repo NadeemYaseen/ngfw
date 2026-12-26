@@ -242,22 +242,39 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string, 
 		classOf[r.ID] = i
 		st.QoS.Rules[i] = append(st.QoS.Rules[i], r.ID)
 	}
-	mapACL := func(tag string, origins []string) bool {
+	// A rule with applications is pending in the interface ACLs: its entries take every flow
+	// that might be the application until gdpi decides. Their class would go to all of those
+	// flows (another flow's first packets charged to the application's budget, or marked as
+	// it), so they carry none; the app walk gives the deciding rule's class (its app segment,
+	// or the plain segment of the rules after it). Found by TestLiveQoSApp.
+	pending := map[string]bool{}
+	for _, r := range cfg.Policy.Rules {
+		if r.Enabled && len(r.Apps) > 0 {
+			pending[r.ID] = true
+		}
+	}
+	mapACL := func(tag string, origins []string, point, force bool) bool {
 		classes := make([]uint16, len(st.ACLs[tag]))
 		any := false
 		for e := range classes {
 			classes[e] = QoSNone
-			if e < len(origins) {
+			if e < len(origins) && !(point && pending[origins[e]]) {
 				if i, ok := classOf[origins[e]]; ok && st.ACLs[tag][e].Action != ACLDeny {
 					classes[e], any = i, true
 				}
 			}
 		}
-		if any {
+		if any || force {
 			st.QoS.ACLs[tag] = classes
 		}
-		return any
+		return any || force
 	}
+	for _, tag := range sortedKeys(st.SegmentOrigins) {
+		mapACL(tag, st.SegmentOrigins[tag], false, false)
+	}
+	// gdpi applies QoS on an interface only through its point, so an interface whose app
+	// segments carry classes gets one even when none of its own entries does (an app rule's
+	// pending entries are classless).
 	for _, n := range sortedKeys(st.DPI) {
 		i := st.Interfaces[n]
 		for _, out := range []bool{false, true} {
@@ -265,13 +282,15 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string, 
 			if out {
 				tag = i.OutACL
 			}
-			if tag != "" && mapACL(tag, st.ACLOrigins[tag]) {
-				st.QoS.Points[AppPolicyKey{Interface: n, Output: out}] = tag
+			key := AppPolicyKey{Interface: n, Output: out}
+			segs := slices.ContainsFunc(st.AppPolicy[key], func(s AppSegment) bool {
+				_, ok := st.QoS.ACLs[s.ACL]
+				return ok
+			})
+			if tag != "" && mapACL(tag, st.ACLOrigins[tag], true, segs) {
+				st.QoS.Points[key] = tag
 			}
 		}
-	}
-	for _, tag := range sortedKeys(st.SegmentOrigins) {
-		mapACL(tag, st.SegmentOrigins[tag])
 	}
 	// Per-user budgets follow the logins: users numbered by name.
 	perUser := false

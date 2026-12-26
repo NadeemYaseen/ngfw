@@ -121,3 +121,35 @@ What the data plane offers:
 - New gdpi API messages (classes, entry classes, segment classes, user map, counters) and a
   binding regeneration.
 - Follow-ups: IPv6 in gdpi (all its features at once), DP-12 shaping and priority queues.
+
+## Addendum 2026-12-26: an app rule's class only once the application is known (DPI-04)
+
+The first live test of a QoS class on an app rule (`TestLiveQoSApp`: DSCP 46 on a custom
+application by port, above a plain allow of the same zones) found two faults in how §3 was
+compiled:
+
+1. **Every undecided flow took the app rule's class.** An app rule's allow stays in the
+   interface ACL as a pending permit (ADR-0034 §1), so every flow that might be the
+   application matches it on its first packet, and gdpi gave the flow that entry's class.
+   - A plain flow of the same zones was marked DSCP 46 until gdpi decided it was not the
+     application.
+   - With a rate limit, every other flow's first packets would be charged to the
+     application's budget ("YouTube at 2 Mbit/s" slowing the opening of every connection).
+2. **The app segment's class applied only through that pending entry.** gdpi applies QoS on an
+   interface only through its point (the class map of the interface ACL), so the class of the
+   deciding app segment was in VPP but never reached a flow on its own.
+
+Decision:
+
+- An app rule's pending entries in the interface ACLs carry no class. A flow gets its class
+  when the app walk decides it: the app segment's for the application, the plain segment's
+  for the rules after it.
+- This is how App-ID firewalls apply QoS: after the application is identified. The first
+  packets of a flow already pass before identification, and the commit's `app_pending`
+  warning says so.
+- An interface whose app segments carry classes keeps a point, with every entry classless if
+  need be.
+
+Tested: `TestLiveQoSApp` passes on the dev VPP (the application's segments are marked 46, the
+other flow's 0). `TestLiveQoS`, `TestLiveQueues`, `TestLiveCustomApps` and
+`TestLiveURLCategories` still pass. `TestQoSAppRule` fails without the change.
