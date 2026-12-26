@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **165 tasks: 83 done, 63 doing, 18 todo, 1 blocked** (LAB-01). Each task
+The task table has **165 tasks: 84 done, 62 doing, 18 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -25,11 +25,11 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 35 | 16 | 6 | 0 | 22 |
 | M2 / 0.5 | 48 | 18 | 28 | 2 | 0 | 30 |
-| **M3 / 0.9 beta (current)** | 25 | 13 | 10 | 2 | 0 | **12** |
+| **M3 / 0.9 beta (current)** | 25 | 14 | 9 | 2 | 0 | **11** |
 | M4 / 1.0 GA | 15 | 6 | 5 | 4 | 0 | 9 |
 | Phase 5+ | 2 | 1 | 0 | 1 | 0 | 1 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **165** | **83** | **63** | **18** | **1** | **82** |
+| **Total** | **165** | **84** | **62** | **18** | **1** | **81** |
 
 The groups add up to 164 tasks and 64 doing: one doing task in `03-tasks.md` is in no group
 (an older mismatch, found 2026-12-25; the regeneration is to place it).
@@ -37,24 +37,23 @@ The groups add up to 164 tasks and 64 doing: one doing task in `03-tasks.md` is 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
-is docs and cloud images (DOC-03, OS-09); chaos testing (QA-05) is done, and HA (DP-09, AGT-10)
-is built but needs a lab host that holds two appliances. M4 has started: the session engine
+is docs and cloud images (DOC-03, OS-09); chaos testing (QA-05) is done, and the HA pair (AGT-10)
+passed its two-appliance lab failover on 2026-12-26. M4 has started: the session engine
 (FW-08..11, AGT-11) is built: v2 can enforce (FW-10), CGNAT (FW-11) and HA session sync
-(AGT-11) are built; lab runs and the CI builds of the det44 and nat44-ed patches (0012, 0013) are left.
+(AGT-11) are built, and the HA lab failover with NAT session sync passed (2026-12-26); CGNAT at scale is left.
 
 ## 2. Tasks not done, by milestone
 
 "Left" is taken from the task's own notes ("Open:", "Next:", "Left:"). "All" means the task
 has not started.
 
-### M3 / 0.9 beta (12 left)
+### M3 / 0.9 beta (11 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DP-20 | OpenVPN server as a separate process | doing | M | OpenVPN Connect on Windows and Android against an appliance (lab or site) |
 | FW-14 | ARP spoofing and loop alerts | doing | M | Lab run with arpspoof and real switches |
 | FW-15 | Network access control and captive portal | doing | L | A phone through the portal on an appliance; the sandboxed unit there |
-| AGT-10 | HA pair: discovery, config sync, VRRP, failover | doing | L | Failover test on two lab appliances: needs a lab host with about 12 cores and 16 GB (QA-05 report) |
 | DP-09 | VRRP with interface tracking | doing | S | Link-state tracking on DPDK NICs and VMware (lab) |
 | SEC-07 | Vulnerability disclosure policy, CVE monitoring SLA | doing | S | Owner's reporting address and PGP key; triage of the first findings (ClickHouse CVE-2026-111497) |
 | OS-09 | Cloud images (AWS, Azure, GCP) with cloud-init | todo | M | All; OPEN-Q11 (at GA or later) |
@@ -76,7 +75,7 @@ has not started.
 | FW-10 | Cut-over to gfw v2 | done | M | lab sign-off 2026-12-25: 28 traffic cases and 18 feature checks under v2; handoff and table sizing go to PERF-06 |
 | FW-05 | Session visibility | done | M | Done 2026-12-25 (ADR-0145, ClickHouse 015) |
 | FW-11 | CGNAT port blocks per subscriber | doing | L | det44 built (ADR-0140), patch 0010 built on CI; session limit in det44 (patch 0012, ADR-0144) needs the CI build; lab run with 10,000 subscribers |
-| AGT-11 | Session sync for gfw v2 | doing | L | built (ADR-0141); NAT'd connections built (ADR-0146, VPP patch 0013, needs its CI build); lab failover with two appliances |
+| AGT-11 | Session sync for gfw v2 | doing | L | Sync-link load at scale (lab failover and failback passed 2026-12-26) |
 | IDS-09 | Zero-copy Suricata capture module | todo | XL | All; only if PERF-04 misses its target |
 | CAP-05 | Capture at 10 Gbit/s sustained | todo | M | All; hardware |
 | PERF-06 | GA targets validation, datasheet numbers | todo | L | All; hardware |

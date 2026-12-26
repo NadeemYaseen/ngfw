@@ -23,6 +23,27 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-26 (evening): HA lab failover passed, per-zone DNS feeds
+
+- **AGT-10 done, AGT-11 lab run 2 passed** (bundle v0.0.2-290-g027809e: patches 0013 and
+  0014 from dataplane run 52008307876, the fixed installer and the ADR-0147 hold; fresh install
+  of both nodes; log `/root/ha-run2.log` on the lab host): 16 of 16 checks. Failover: B active
+  5 s after the power cut, TCP kept (450/450 replies, same source NAT), UDP 430/450 with the
+  same NAT, iperf3 kept (5 of 80 s under 1 Mbit/s); longest gap TCP 7.0 s, UDP 4.2 s.
+  Failback: A took its groups back 11 s after its API answered (run 1: 2 s, with no
+  connections), TCP 1194/1194, UDP 1164/1194, iperf3 never under 1 Mbit/s.
+- **ENG-04 per-zone filtering feeds** (16ef14f, ADR-0094 addendum): `rpz[].zones`, an Unbound
+  tag per feed merged with the category tags; validation and UI (`zones=guest` on the feed line).
+- **CI `live` failed** for a8d1e35 (run 52013642538) and 027809e (run 52018139909), the first
+  live runs on the 0012 to 0014 packages; the earlier "passed" live runs had skipped the tests
+  because the dataplane build was running. The full live suite on the same packages passes
+  locally (53 passed; VRRP pair and IPS Suricata skip as without their setup), so the CI failure
+  is environment-specific or flaky; its log needs `gh run view 52018139909 --log-failed`.
+- Next:
+  - read the CI live log and fix;
+  - lab checks: NAT64, OSPF BFD, DHCPv6 relay, per-app rate limits;
+  - FW-11 at scale; sync-link load at scale (AGT-11); ENG-04 dnstap.
+
 ## 2026-12-26 (later): NAT64 with DNS64, HA lab pair, installer plugins, preempt hold
 
 - **FW-03 NAT64** (ADR-0028 addendum 2026-12-26, VPP patch 0014): a `nat64` rule (prefix from
