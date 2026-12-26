@@ -15899,6 +15899,9 @@
             "type": "string",
             "format": "date-time"
           },
+          "preempt_hold": {
+            "type": "boolean"
+          },
           "received": {
             "type": "integer"
           },

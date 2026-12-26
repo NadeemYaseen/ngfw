@@ -55,6 +55,8 @@ export interface HAStatus {
     known: number
     sent: number
     last_full?: string
+    /** Just started: not taking its groups back until it has the peer's connections (ADR-0147). */
+    preempt_hold?: boolean
     received: number
     imported: number
     refreshed: number

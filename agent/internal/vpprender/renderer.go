@@ -68,6 +68,8 @@ type Options struct {
 	MAC func(mac string) []netip.Addr
 	// WANHealth reports whether a multi-WAN link is healthy (ADR-0073 §2); nil: every link is.
 	WANHealth func(link string) bool
+	// HAHold reports the HA preempt hold (ADR-0147); Resync after it ends. nil: no hold.
+	HAHold func() bool
 	// Geo returns the prefixes of a country (country address objects, FW-04); nil: no GeoIP data.
 	Geo func(cc string) []netip.Prefix
 	// Feed returns the current networks of an IP feed (feed address objects, ADR-0088).
@@ -545,7 +547,7 @@ func (r *Renderer) objectValues(t policy.AddressType) []string {
 
 func (r *Renderer) compileOptions() CompileOptions {
 	o := CompileOptions{Secret: r.opts.Secret, FQDN: r.opts.FQDN, MAC: r.opts.MAC, Geo: r.opts.Geo, Feed: r.opts.Feed, URLDB: r.opts.URLDB, Users: r.opts.Users, Authorized: r.opts.Authorized, PPPoE: r.opts.PPPoE, PPPoEServer: r.opts.PPPoEServer, Logins: r.opts.Logins,
-		WANHealth: r.opts.WANHealth}
+		WANHealth: r.opts.WANHealth, HAHold: r.opts.HAHold}
 	if p := r.v6dyn.Load(); p != nil {
 		o.V6Dynamic = *p
 	}

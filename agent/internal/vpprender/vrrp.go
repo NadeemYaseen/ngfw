@@ -51,6 +51,18 @@ func (v VRRP) equal(o VRRP) bool {
 		slices.Equal(v.Addrs, o.Addrs) && slices.Equal(v.Peers, o.Peers) && slices.Equal(v.Track, o.Track)
 }
 
+// running reports whether the running VR c may stay as it is for the wanted v. A master keeps
+// running when only preempt differs: preempt is a backup's setting, and VPP can change it only
+// by restarting the VR (vrrp_vr_update stops it too), which would hand its addresses away. That
+// is how the preempt hold (ADR-0147) begins and ends on an active node without a blip.
+func (v VRRP) running(c VRRP) bool {
+	if v.equal(c) {
+		return true
+	}
+	c.Preempt = v.Preempt
+	return c.State == VRRPMaster && v.equal(c)
+}
+
 func (v VRRP) clone() VRRP {
 	v.Addrs, v.Peers, v.Track = slices.Clone(v.Addrs), slices.Clone(v.Peers), slices.Clone(v.Track)
 	return v
@@ -65,7 +77,10 @@ const (
 )
 
 // compileVRRP turns ha.vrrp into virtual routers at this node's priority (ADR-0122 §1).
-func compileVRRP(cfg *appconfig.Config, st *State) {
+//
+// hold is the preempt hold (ADR-0147): a node that has just started does not take its groups
+// back from a peer until it has the peer's connections, so the VRs run without preempt.
+func compileVRRP(cfg *appconfig.Config, st *State, hold bool) {
 	h := cfg.HA
 	if h.Mode != "active-passive" {
 		return
@@ -75,7 +90,7 @@ func compileVRRP(cfg *appconfig.Config, st *State) {
 			continue
 		}
 		v := VRRP{VRRPKey: VRRPKey{Interface: g.Interface, VRID: uint8(g.VRID)},
-			Priority: uint8(g.RunPriority(h.Role)), Preempt: g.PreemptOn()}
+			Priority: uint8(g.RunPriority(h.Role)), Preempt: g.PreemptOn() && !hold}
 		ms := g.AdvertisementMS
 		if ms == 0 {
 			ms = appconfig.VRRPDefaultAdvertMS
@@ -178,7 +193,7 @@ func diffVRRPDel(cur, want *State, gone func(string) bool, recreate map[string]b
 		for _, t := range vrrpTracks(c) {
 			touched = touched || gone(t) || recreate[t]
 		}
-		if !ok || !w.equal(c) || touched {
+		if !ok || !w.running(c) || touched {
 			add(Op{Kind: OpDelVRRP, VRRP: c})
 		}
 	}
@@ -193,7 +208,7 @@ func diffVRRPAdd(cur, want *State, recreate map[string]bool, add func(Op)) {
 		for _, t := range vrrpTracks(w) {
 			touched = touched || recreate[t]
 		}
-		if !ok || !w.equal(c) || touched {
+		if !ok || !w.running(c) || touched {
 			add(Op{Kind: OpAddVRRP, VRRP: w})
 		}
 	}

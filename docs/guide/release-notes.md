@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **Improved: an HA node that comes back waits for the connections before it takes over
+  again.** A primary node that restarted took its virtual addresses back at once, before the
+  other node had sent it the connections opened meanwhile, so those broke. It now waits until
+  it has them (about a second, at most a minute), and the HA page shows "Waiting for the
+  peer's connections" meanwhile.
 - **Fixed: HA, CGNAT and LLDP did nothing on an installed appliance.** The installer did not
   load VPP's VRRP, det44 and LLDP plugins: an HA pair never elected an active node ("the data
   plane has no virtual routers"), CGNAT rules could not be applied, and no LLDP neighbours were

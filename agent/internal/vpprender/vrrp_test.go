@@ -127,3 +127,62 @@ func TestVRRPPriority(t *testing.T) {
 		t.Fatal("floor")
 	}
 }
+
+// TestVRRPPreemptHold: during the hold the VRs run without preempt; when it ends a backup is
+// re-created with preempt, and a master keeps running untouched (ADR-0147).
+func TestVRRPPreemptHold(t *testing.T) {
+	cfg := haConfig(appconfig.HAPrimary)
+	hold := true
+	o := CompileOptions{HAHold: func() bool { return hold }}
+	fake := NewFakeDataplane("eth1", "eth3")
+	converge := func() []Op {
+		t.Helper()
+		var all []Op
+		for range 3 {
+			want, probs := CompileWith(cfg, ports, o)
+			if probs.HasErrors() {
+				t.Fatal(probs)
+			}
+			cur, _ := fake.Dump(t.Context())
+			ops := Diff(cur, want)
+			if len(ops) == 0 {
+				return all
+			}
+			for _, op := range ops {
+				if err := fake.Exec(t.Context(), op); err != nil {
+					t.Fatalf("%s: %v", op, err)
+				}
+			}
+			all = append(all, ops...)
+		}
+		t.Fatal("no convergence")
+		return nil
+	}
+	converge()
+	k7 := VRRPKey{Interface: "eth1", VRID: 7}
+	if fake.st.VRRP[k7].Preempt {
+		t.Fatal("preempt on during the hold")
+	}
+	// The hold ends on a backup: the VR is re-created with preempt.
+	hold = false
+	v := fake.st.VRRP[k7]
+	v.State = VRRPBackup
+	fake.st.VRRP[k7] = v
+	ops := converge()
+	if len(ops) != 2 || ops[0].Kind != OpDelVRRP || ops[1].Kind != OpAddVRRP || !fake.st.VRRP[k7].Preempt {
+		t.Fatalf("backup after the hold:\n%s", plan(ops))
+	}
+	// A hold on a master (an agent restart on the active node) leaves the VR alone.
+	hold = true
+	v = fake.st.VRRP[k7]
+	v.State = VRRPMaster
+	fake.st.VRRP[k7] = v
+	if ops := converge(); len(ops) != 0 {
+		t.Fatalf("master during the hold:\n%s", plan(ops))
+	}
+	// Any other change still re-creates a master's VR.
+	cfg.HA.VRRP[0].Priority = 120
+	if ops := converge(); len(ops) != 2 {
+		t.Fatalf("priority change on a master:\n%s", plan(ops))
+	}
+}

@@ -13,7 +13,7 @@ Update at the end of every working session. Newest entry first.
 - **Where the roadmap is:** M3 / 0.9 beta work is in progress (TEL-15 and CEN-03 done; FW-14,
   FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
   lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
-  0001–0115.
+  0001–0147.
 - **Task table** (`docs/plan/03-tasks.md`, 163 tasks): 62 done, 62 doing, 38 todo, 1 blocked
   (LAB-01: no reference hardware will be bought, OPEN-Q2). What is left, by milestone, with an
   effort estimate: `docs/plan/12-remaining-work.md`. Order and gates:
@@ -22,6 +22,32 @@ Update at the end of every working session. Newest entry first.
   2026-12-15). Hardware performance numbers do not exist; KVM-lab numbers are marked
   unverified.
 - **Next:** see the newest log entry.
+
+## 2026-12-26 (later): NAT64 with DNS64, HA lab pair, installer plugins, preempt hold
+
+- **FW-03 NAT64** (ADR-0028 addendum 2026-12-26, VPP patch 0014): a `nat64` rule (prefix from
+  match.dst or 64:ff9b::/96, own IPv4 pool), with the prefix in the outside zone's IPv6 set so
+  the rules decide the connections; address-only nat44-ed identity mappings for the pool when
+  the interface also does source NAT; opt-in DNS64 in Unbound (`resolver.dns64`); UI. Patch
+  0014 makes nat64 translate only its prefix and pool. `TestLiveNAT64` passes with the patched
+  plugin (0 and 2 workers) and fails with the stock one. Its CI build is next.
+- **Installer bug (6908602):** vrrp, det44 and lldp (and now nat64) were never loaded on
+  installed appliances, so HA, CGNAT and LLDP did nothing there. `tools/install/plugins_test.go`
+  checks the installer against the agent's VPP bindings.
+- **AGT-11 lab:** `tools/lab/ha-failover.sh` (efaab48) installs and pairs two appliances
+  (LAB_HA=1) and cuts power under traffic. Run 1 (debs without 0013, nodes hot-fixed for the
+  plugins): pairing and failover work, B imported A's connections, UDP kept its translation; TCP
+  stalled (no NAT sync without 0013, as expected). On failback A took its groups back 2 s after
+  start with none of B's connections, so **ADR-0147** holds preempt until a full session sync
+  is imported (at most 60 s). It also makes the step after a failed one full and never restarts
+  a master for a preempt change.
+- **CI:** the dataplane build of f88e833 (patch 0013) passed.
+- Next:
+  - push;
+  - download the 0013 packages (`gh run download 52001925405`), build a bundle with the fixed
+    installer and the hold, and run `ha-failover.sh` with a fresh install;
+  - watch the CI build of patch 0014;
+  - FW-11 at scale.
 
 ## 2026-12-26: OS-06 step A (agent capability bound), capture and ruleset-status fixes
 

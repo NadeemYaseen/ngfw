@@ -1421,7 +1421,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	// the links.
 	wan := wanMonitor(cfg, log, bus, current, func() *vpprender.Renderer { return r })
 	r = vpprender.New(vpprender.Options{
-		WANHealth: wan.Healthy,
+		WANHealth: wan.Healthy, HAHold: haHold,
 		Ports:     ports, Logger: log, Registerer: reg, IPSMemif: cfg.Dataplane.IPS.Transport == "memif", Secret: secret, FQDN: names.Lookup, MAC: devices.Lookup, Geo: countries, Feed: feeds.Networks, URLDB: urlcats.Current,
 		Learned: routes.Routes, Users: logins.Addresses, Authorized: acc.authorized,
 		// Per-user bandwidth budgets follow the logins (ADR-0057).
@@ -1810,6 +1810,19 @@ func haMonitor(log *slog.Logger, bus *events.Bus, current *atomic.Pointer[vppren
 // haSync is the configuration sync of an HA pair; the store's event hook kicks it.
 var haSync atomic.Pointer[hasync.Node]
 
+// agentStart is when the agent started: the preempt hold runs from it until the session sync
+// starts (ADR-0147).
+var agentStart = time.Now()
+
+// haHold is the HA preempt hold (ADR-0147). Before the sync node exists it holds for the
+// sync's default hold, so a first render does not preempt either.
+func haHold() bool {
+	if n := haSync.Load(); n != nil {
+		return n.HoldPreempt()
+	}
+	return time.Since(agentStart) < time.Minute
+}
+
 // haSyncNode builds the configuration sync (ADR-0122 §4): it listens and dials in the
 // data-plane namespace, where the sync link is.
 func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, dp *dataplaneLink) (*hasync.Node, error) {
@@ -1824,6 +1837,17 @@ func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store,
 	}
 	return hasync.New(hasync.Options{Logger: log, DeviceID: id, StateFile: filepath.Join(cfg.DataDir, "ha-sync.json"),
 		Sessions: v2Sessions{dp}, NAT: natSessions{dp},
+		// The hold ended: the VRs take preempt back (ADR-0147).
+		OnHoldEnd: func() {
+			if dp.r == nil {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if _, err := dp.r.Resync(ctx); err != nil {
+				log.Warn("turning VRRP preempt back on after the HA hold failed; the drift check retries", "err", err)
+			}
+		},
 		HAState: func() string {
 			if dp.ha == nil {
 				return ""

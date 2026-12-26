@@ -69,8 +69,13 @@ type Options struct {
 	NAT                          NATTable
 	HAState                      func() string
 	SessionInterval, SessionFull time.Duration
-	Logger                       *slog.Logger
-	Now                          func() time.Time
+	// PreemptHold is how long, at most, a node that has just started holds preempt off until
+	// it has imported a full session sync from the active peer (ADR-0147; default 60 s,
+	// negative: no hold); OnHoldEnd is called once when the hold ends (to re-render the VRs).
+	PreemptHold time.Duration
+	OnHoldEnd   func()
+	Logger      *slog.Logger
+	Now         func() time.Time
 }
 
 // Status is the sync state of the node.
@@ -109,6 +114,10 @@ type Node struct {
 	natSent map[NATSession]bool
 	fullAt  time.Time
 	ss      SessionStatus
+	// Preempt hold (ADR-0147): until when, and whether it has ended.
+	holdUntil time.Time
+	holdOver  bool
+	holdEnd   sync.Once
 }
 
 // New returns a Node; Run starts it.
@@ -131,6 +140,9 @@ func New(o Options) *Node {
 	if o.SessionFull <= 0 {
 		o.SessionFull = 30 * time.Second
 	}
+	if o.PreemptHold == 0 {
+		o.PreemptHold = time.Minute
+	}
 	if o.HAState == nil {
 		o.HAState = func() string { return "" }
 	}
@@ -142,6 +154,8 @@ func New(o Options) *Node {
 		o.Dial = d.DialContext
 	}
 	n := &Node{o: o, kick: make(chan struct{}, 1), lastSeq: map[string]uint64{}}
+	n.holdUntil = o.Now().Add(o.PreemptHold)
+	n.holdOver = o.PreemptHold < 0 || (o.Sessions == nil && o.NAT == nil)
 	n.loadState()
 	return n
 }
@@ -168,6 +182,12 @@ func (n *Node) Run(ctx context.Context) {
 	defer n.closeListener()
 	if n.o.Sessions != nil || n.o.NAT != nil {
 		go n.runSessions(ctx)
+	}
+	if !n.HoldPreempt() {
+		n.endHold("")
+	} else {
+		hold := time.AfterFunc(n.o.PreemptHold, func() { n.endHold("timeout") })
+		defer hold.Stop()
 	}
 	kicked := true
 	for {

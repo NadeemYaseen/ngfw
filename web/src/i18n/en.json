@@ -2974,6 +2974,8 @@
   "ha.syncProblem": "Problem",
   "ha.sessions": "Connection sync",
   "ha.sessionsActive": "{n} connections sent to the standby, all of them last {at}",
+  "ha.preemptHold": "Waiting for the peer's connections",
+  "ha.preemptHoldHint": "This node has just started and takes its virtual addresses back only once it has the active node's connections, so that they keep going (at most a minute).",
   "ha.sessionsStandby": "{n} connections taken from the active node ({r} refused), last {at}",
   "ha.natSessions": "NAT session sync",
   "ha.natActive": "{n} NAT sessions sent to the standby",

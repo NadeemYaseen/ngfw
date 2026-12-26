@@ -69,8 +69,10 @@ type SessionTable interface {
 }
 
 type sessionPush struct {
-	From     string       `json:"from"`
-	Full     bool         `json:"full"`
+	From string `json:"from"`
+	Full bool   `json:"full"`
+	// End marks the last message of a full step: the standby then has all the connections.
+	End      bool         `json:"end,omitempty"`
 	Sessions []Session    `json:"sessions"`
 	NAT      []NATSession `json:"nat,omitempty"`
 }
@@ -95,10 +97,14 @@ type NATSyncStatus struct {
 
 // SessionStatus is the session sync's state.
 type SessionStatus struct {
-	// Active node: connections known, and sent at the last step; when the last full send was.
+	// Active node: connections known, and sent at the last step; when the last full send was
+	// (standby: when the last full sync was received).
 	Known    int        `json:"known"`
 	Sent     int        `json:"sent"`
 	LastFull *time.Time `json:"last_full,omitempty"`
+	// PreemptHold: this node has just started and does not take its groups back from the
+	// active peer until it has a full session sync (ADR-0147).
+	PreemptHold bool `json:"preempt_hold,omitempty"`
 	// Standby: totals imported since the agent started.
 	Received     int        `json:"received"`
 	Imported     int        `json:"imported"`
@@ -112,9 +118,11 @@ type SessionStatus struct {
 
 // SessionStatus is the node's session sync state.
 func (n *Node) SessionStatus() SessionStatus {
+	hold := n.HoldPreempt()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	out := n.ss
+	out.PreemptHold = hold
 	if out.NAT != nil {
 		c := *out.NAT
 		out.NAT = &c
@@ -231,12 +239,49 @@ func sessionMessages(from string, full bool, send []Session, nat []NATSession) [
 		}
 		out = append(out, p)
 	}
+	if full {
+		out[len(out)-1].End = true
+	}
 	return out
 }
 
+// HoldPreempt reports the preempt hold (ADR-0147): a node that has just started runs its VRs
+// without preempt, so that it does not take its groups back from the active peer before it
+// has the peer's connections (as pfsync holds CARP back until its bulk update is in). It ends
+// with the first full session sync imported, or after PreemptHold. A node without a master
+// still becomes master: preempt only decides whether a backup takes over a running master.
+func (n *Node) HoldPreempt() bool {
+	n.mu.Lock()
+	over, until := n.holdOver, n.holdUntil
+	n.mu.Unlock()
+	if over || !n.o.Now().Before(until) {
+		return false
+	}
+	cfg, _ := n.o.Running()
+	return cfg != nil && cfg.HA.Mode == "active-passive"
+}
+
+// endHold ends the preempt hold, once.
+func (n *Node) endHold(why string) {
+	n.mu.Lock()
+	n.holdOver = true
+	n.mu.Unlock()
+	n.holdEnd.Do(func() {
+		if why != "" {
+			n.o.Logger.Info("HA preempt hold ended", "reason", why)
+		}
+		if n.o.OnHoldEnd != nil {
+			n.o.OnHoldEnd()
+		}
+	})
+}
+
+// sessionFail records a failed step. The next step is a full one: a peer that was away (a
+// restart, a power cut) has lost what it was sent, and holds preempt until it has it all.
 func (n *Node) sessionFail(err error) {
 	n.mu.Lock()
 	n.ss.Error = err.Error()
+	n.sent, n.natSent = nil, nil
 	n.mu.Unlock()
 }
 
@@ -330,6 +375,10 @@ func (n *Node) importSessions(ctx context.Context, p sessionPush) sessionAck {
 		return ack
 	}
 	n.ss.Error = ""
+	if p.Full && p.End {
+		n.ss.LastFull = &now
+		defer func() { go n.endHold("full session sync received") }()
+	}
 	return ack
 }
 

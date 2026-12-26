@@ -305,21 +305,35 @@ func TestSessionSync(t *testing.T) {
 	sec := &fakeNode{doc: nodeDoc(appconfig.HASecondary, "10.9.0.3", "10.9.0.2"), secrets: map[string]string{"secret://ha-pair": key}}
 	ta, tb := &fakeTable{imported: map[Session]int{}}, &fakeTable{imported: map[Session]int{}}
 	stA, stB := "active", "standby"
+	holdEnded := make(chan string, 2)
 	mk := func(f *fakeNode, id string, tab *fakeTable, st *string) *Node {
 		return New(Options{Running: f.running, Commit: f.commit, Secret: f.secret, SetSecret: f.setSecret, DeviceID: id,
 			Listen: listen, Dial: dial, StateFile: filepath.Join(t.TempDir(), "sync.json"), Now: clock,
-			Sessions: tab, HAState: func() string { return *st }, SessionFull: 30 * time.Second})
+			Sessions: tab, HAState: func() string { return *st }, SessionFull: 30 * time.Second,
+			OnHoldEnd: func() { holdEnded <- id }})
 	}
 	a, b := mk(prim, "dev-a", ta, &stA), mk(sec, "dev-b", tb, &stB)
 	ctx := context.Background()
 	b.Step(ctx, false)
 	a.Step(ctx, false)
+	// ADR-0147: a node that has just started holds preempt until it has a full session sync.
+	if !b.HoldPreempt() {
+		t.Fatal("no preempt hold at start")
+	}
 	s1 := Session{Zone: "lan", Proto: 6, Src: netip.MustParseAddr("10.0.1.5"), Dst: netip.MustParseAddr("10.0.2.7"), SPort: 40000, DPort: 443}
 	s2 := Session{Zone: "lan", Proto: 17, Src: netip.MustParseAddr("10.0.1.5"), Dst: netip.MustParseAddr("10.0.2.7"), SPort: 5000, DPort: 53}
 	ta.export = []Session{s1}
 	a.StepSessions(ctx)
 	if st := a.SessionStatus(); st.Error != "" || st.Sent != 1 || st.LastFull == nil {
 		t.Fatalf("first step %+v", st)
+	}
+	select {
+	case id := <-holdEnded:
+		if id != "dev-b" || b.HoldPreempt() {
+			t.Fatalf("hold ended on %s, holding %t", id, b.HoldPreempt())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the full sync did not end the hold")
 	}
 	ta.export = []Session{s1, s2}
 	a.StepSessions(ctx) // only the new one
@@ -336,6 +350,26 @@ func TestSessionSync(t *testing.T) {
 	}
 	if st := b.SessionStatus(); st.Imported != 2 || st.Refreshed != 2 || st.Received != 4 {
 		t.Fatalf("standby %+v", st)
+	}
+	// The standby goes away: the failed step makes the next one full, so a peer that comes
+	// back gets every connection at once, not in up to SessionFull.
+	amu.Lock()
+	saved := addrs
+	addrs = map[string]string{}
+	amu.Unlock()
+	s3 := s2
+	s3.SPort++
+	ta.export = []Session{s1, s2, s3}
+	a.StepSessions(ctx)
+	if st := a.SessionStatus(); st.Error == "" {
+		t.Fatalf("no error with the peer away: %+v", st)
+	}
+	amu.Lock()
+	addrs = saved
+	amu.Unlock()
+	a.StepSessions(ctx)
+	if st := a.SessionStatus(); st.Error != "" || st.Sent != 3 {
+		t.Fatalf("after the peer came back %+v", st)
 	}
 	// A standby sends nothing; an active peer refuses.
 	stA, stB = "standby", "active"
@@ -479,10 +513,39 @@ func TestSessionMessages(t *testing.T) {
 		len(ms[1].Sessions) != 5 || len(ms[1].NAT) != sessionBatch-5 || len(ms[2].NAT) != 5 {
 		t.Fatalf("split %d", len(ms))
 	}
-	if ms := sessionMessages("a", true, nil, nil); len(ms) != 1 || !ms[0].Full {
+	if ms := sessionMessages("a", true, s, n); len(ms) != 3 || ms[1].End || !ms[2].End || !ms[2].Full {
+		t.Fatalf("full step end %+v", ms[2].End)
+	}
+	if ms := sessionMessages("a", true, nil, nil); len(ms) != 1 || !ms[0].Full || !ms[0].End {
 		t.Fatalf("empty full step %+v", ms)
 	}
 	if ms := sessionMessages("a", false, nil, nil); len(ms) != 0 {
 		t.Fatalf("empty delta %+v", ms)
+	}
+}
+
+// TestPreemptHoldTimeout: without a full sync the hold ends after PreemptHold; without HA, or
+// without session sync, there is none (ADR-0147).
+func TestPreemptHoldTimeout(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	f := &fakeNode{doc: nodeDoc(appconfig.HASecondary, "10.9.0.3", "10.9.0.2")}
+	n := New(Options{Running: f.running, Commit: f.commit, Secret: f.secret, SetSecret: f.setSecret,
+		Now: func() time.Time { return now }, Sessions: &fakeTable{}})
+	if !n.HoldPreempt() {
+		t.Fatal("no hold")
+	}
+	now = now.Add(time.Minute)
+	if n.HoldPreempt() {
+		t.Fatal("hold after a minute")
+	}
+	if New(Options{Running: f.running, Now: func() time.Time { return now }}).HoldPreempt() {
+		t.Fatal("hold without session sync")
+	}
+	if New(Options{Running: f.running, Sessions: &fakeTable{}, PreemptHold: -1}).HoldPreempt() {
+		t.Fatal("hold switched off")
+	}
+	f.doc.HA.Mode = ""
+	if New(Options{Running: f.running, Sessions: &fakeTable{}}).HoldPreempt() {
+		t.Fatal("hold without HA")
 	}
 }

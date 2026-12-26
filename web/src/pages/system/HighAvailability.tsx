@@ -168,6 +168,12 @@ function StatusCard({ status, error }: { status?: HAStatus; error: unknown }) {
                   <dd>{sessions.error}</dd>
                 </>
               )}
+              {sessions.preempt_hold && (
+                <>
+                  <dt>{t('ha.preemptHold')}</dt>
+                  <dd>{t('ha.preemptHoldHint')}</dd>
+                </>
+              )}
               {sessions.nat && (
                 <>
                   <dt>{t('ha.natSessions')}</dt>

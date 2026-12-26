@@ -92,6 +92,9 @@ type CompileOptions struct {
 	// Authorized returns the addresses of the devices approved or logged in at the captive
 	// portal (network access control, ADR-0112); nil: none is.
 	Authorized func() []netip.Addr
+	// HAHold reports the HA preempt hold (ADR-0147): the VRs run without preempt until this node
+	// has the peer's connections. nil: no hold.
+	HAHold func() bool
 }
 
 // CompileWith compiles with the given outside inputs.
@@ -261,7 +264,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 	}
 	compileRA(cfg, st)
 	compileLLDP(cfg, st)
-	compileVRRP(cfg, st)
+	compileVRRP(cfg, st, o.HAHold != nil && o.HAHold())
 	probs = append(probs, compileDHCPRelay(cfg, st)...)
 	if !probs.HasErrors() {
 		probs = append(probs, compileFirewall(cfg, st, o)...)

@@ -150,6 +150,7 @@ describe('High availability (ADR-0122)', () => {
           refreshed: 9,
           refused: 0,
           last_received: '2026-12-24T10:01:00Z',
+          preempt_hold: true,
           nat: {
             known: 12,
             sent: 1,
@@ -170,6 +171,7 @@ describe('High availability (ADR-0122)', () => {
     expect(screen.getByText(/12 NAT sessions sent to the standby/)).toBeInTheDocument()
     expect(screen.getByText('Not synced')).toBeInTheDocument()
     expect(screen.getByText(/needs VPP patch 0013/)).toBeInTheDocument()
+    expect(screen.getByText("Waiting for the peer's connections")).toBeInTheDocument()
     expect(screen.getByText(/version 12/)).toBeInTheDocument()
     expect(screen.getByText(/This is the secondary/)).toBeInTheDocument()
     // The stored key is kept unless a new one is typed.
