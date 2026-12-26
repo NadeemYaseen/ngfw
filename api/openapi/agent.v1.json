@@ -14607,6 +14607,13 @@
               "passthru"
             ],
             "default": "nxdomain"
+          },
+          "zones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Policy zones whose clients the feed applies to; empty: every client"
           }
         },
         "additionalProperties": false,

@@ -158,7 +158,7 @@ has not started.
 | TEL-06 | Correlation engine v1 | doing | L | gfw session ids, Central-side execution, capture refs, GeoIP |
 | TEL-07 | Client analytics | doing | M | Classification in the clients list; DHCP option rules (DPI-08); OUI makers (Q22) |
 | TEL-14 | Web and e-mail activity | doing | M | E-mail metadata from EVE; fleet-wide web report; unlisted categories |
-| ENG-04 | Unbound renderer | doing | M | Per-zone views, dnstap |
+| ENG-04 | Unbound renderer | doing | M | dnstap (per-zone feeds done 2026-12-26) |
 | ENG-05 | Threat feed pipeline | doing | M | Domain/URL feeds; Tor exits after licence check; production feeds key (SEC-02) |
 | AGT-07 | Central link | doing | M | gRPC stream for commands; lower push latency |
 | UI-06 | Explorers | doing | L | Saved views shared across browsers |

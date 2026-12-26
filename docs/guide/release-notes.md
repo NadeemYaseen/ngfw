@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- DNS filtering feeds (RPZ) can apply to some policy zones only, such as a blocklist for the
+  guest network: add `zones=guest` to the feed's line on the DNS page.
+
 - **Fixed: a bandwidth limit or DSCP mark on an application rule also hit other traffic.**
   Until the appliance had recognised a connection's application, the connection was limited
   and marked as if it were that application, so with "YouTube at 2 Mbit/s" every new connection

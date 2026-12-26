@@ -867,6 +867,9 @@ type RPZFeed struct {
 	Name   string `json:"name" jsonschema:"required"`
 	URL    string `json:"url" jsonschema:"required"`
 	Action string `json:"action,omitempty" jsonschema:"enum=nxdomain,enum=nodata,enum=drop,enum=passthru,default=nxdomain"`
+	// Zones limits the feed to the resolver's clients in these policy zones (ENG-04): a
+	// blocklist for the guest zone only. Empty: every client.
+	Zones []string `json:"zones,omitempty" jsonschema:"description=Policy zones whose clients the feed applies to; empty: every client"`
 }
 
 // ---------------------------------------------------------------------------------------------

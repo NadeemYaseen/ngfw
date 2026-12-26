@@ -502,7 +502,7 @@
   "dns.cache": "Cache size (MB)",
   "dns.cacheRange": "Between 4 and 4096 MB.",
   "dns.rpz": "Filtering feeds (RPZ)",
-  "dns.rpzHint": "One per line: name, URL, optional action (nxdomain, nodata, drop, passthru).",
+  "dns.rpzHint": "One per line: name, URL, optional action (nxdomain, nodata, drop, passthru), optional zones=guest,lan to apply the feed only to clients in those policy zones.",
   "advanced.subtitle": "Sections without a dedicated form yet, edited as JSON. The agent validates every save.",
   "advanced.section": "Section",
   "advanced.json": "JSON",

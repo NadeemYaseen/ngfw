@@ -1,0 +1,87 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from '../../App'
+import { AuthProvider } from '../../auth/AuthProvider'
+import { ThemeProvider } from '../../design/theme/ThemeProvider'
+import { adminSession, json, mockApi, version2 } from '../../test/mockApi'
+
+vi.mock('../../design/charts/EChart', () => ({
+  EChart: ({ ariaLabel }: { ariaLabel: string }) => <div role="img" aria-label={ariaLabel} />,
+}))
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  sessionStorage.clear()
+})
+
+function renderAt(path: string) {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={qc}>
+      <ThemeProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <App />
+          </MemoryRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    </QueryClientProvider>,
+  )
+}
+
+const config = {
+  schema_version: 1,
+  system: { hostname: 'bo-fw-01' },
+  network: {
+    interfaces: [
+      { name: 'mgmt0', addresses: ['10.10.0.1/24'], management: true },
+      { name: 'eth1', addresses: ['10.0.1.1/24'] },
+    ],
+    dns: {
+      resolver: {
+        listen_interfaces: ['eth1'],
+        rpz: [{ name: 'guestblock', url: 'https://lists.example/g.rpz', zones: ['guest'] }],
+      },
+    },
+  },
+}
+
+function routes() {
+  const patches: unknown[] = []
+  mockApi({
+    'GET /api/v1/auth/setup': () => json({ required: false }),
+    'GET /api/v1/auth/session': () => json(adminSession),
+    'GET /api/v1/config/status': () =>
+      json({ running: version2, has_candidate: false, schema_version: 1, versions: 2 }),
+    'GET /api/v1/config/running': () => json({ version: version2, config }),
+    'GET /api/v1/config/candidate': () => json({ config, problems: [], base: 2 }),
+    'PATCH /api/v1/config/candidate': ({ body }) => {
+      patches.push(typeof body === 'string' ? JSON.parse(body) : body)
+      return json({ config, problems: [], base: 2 })
+    },
+  })
+  return patches
+}
+
+describe('DNS resolver', () => {
+  it('limits a filtering feed to policy zones', async () => {
+    const patches = routes()
+    const user = userEvent.setup()
+    renderAt('/network/dns')
+    const feeds = await screen.findByLabelText('Filtering feeds (RPZ)')
+    expect(feeds).toHaveValue('guestblock https://lists.example/g.rpz zones=guest')
+    await user.clear(feeds)
+    await user.type(feeds, 'kids https://lists.example/k.rpz drop zones=guest,lan')
+    await user.click(screen.getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    const value = (patches[0] as { value: { rpz: unknown } }[])[0].value
+    expect(value.rpz).toEqual([
+      { name: 'kids', url: 'https://lists.example/k.rpz', action: 'drop', zones: ['guest', 'lan'] },
+    ])
+  })
+})

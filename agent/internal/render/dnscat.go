@@ -23,6 +23,34 @@ type DNSCategoryRule struct {
 	Categories []string
 }
 
+// RPZFeedPlan lists the resolver's RPZ feeds that apply to some zones only (ENG-04), by the
+// feed's index in resolver.rpz: a tag per feed and the served networks of its zones.
+func RPZFeedPlan(cfg *appconfig.Config, n *NetInfo) map[int]DNSCategoryRule {
+	r := cfg.Network.DNS.Resolver
+	if r == nil {
+		return nil
+	}
+	served := resolverNetworks(cfg, n)
+	zoneNets := map[string][]netip.Prefix{}
+	pol := cfg.Policy
+	if pol != nil {
+		for _, z := range pol.Zones {
+			for _, i := range z.Interfaces {
+				zoneNets[z.Name] = append(zoneNets[z.Name], ifaceNetworks(cfg, n, i)...)
+			}
+		}
+	}
+	out := map[int]DNSCategoryRule{}
+	for k, f := range r.RPZ {
+		if len(f.Zones) == 0 {
+			continue
+		}
+		clients, _ := ruleClients(pol, zoneNets, served, policy.Rule{From: f.Zones})
+		out[k] = DNSCategoryRule{Tag: fmt.Sprintf("gc_f%d", k), Clients: clients}
+	}
+	return out
+}
+
 // CategoryZone is the RPZ zone of a web category.
 func CategoryZone(category string) string { return category + ".cat.gencore." }
 

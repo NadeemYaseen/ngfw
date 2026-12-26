@@ -1657,6 +1657,30 @@ func (v *validator) dns() {
 		default:
 			v.err(fp+"/action", "dns.rpz_action", "unknown action %q", f.Action)
 		}
+		// A feed for some zones (ENG-04): the zones exist, and the resolver serves some of their
+		// interfaces (else no client of the zone asks it).
+		for j, z := range f.Zones {
+			var zone *policy.Zone
+			if v.c.Policy != nil {
+				for k := range v.c.Policy.Zones {
+					if v.c.Policy.Zones[k].Name == z {
+						zone = &v.c.Policy.Zones[k]
+					}
+				}
+			}
+			zp := fp + ptr("zones", j)
+			if zone == nil {
+				v.err(zp, "dns.rpz_zone", "RPZ %q: zone %q is not defined", f.Name, z)
+				continue
+			}
+			served := false
+			for _, i := range zone.Interfaces {
+				served = served || slices.Contains(r.ListenInterfaces, i)
+			}
+			if !served {
+				v.warn(zp, "dns.rpz_zone_not_served", "RPZ %q: the resolver listens on no interface of zone %q, so no client there uses the feed", f.Name, z)
+			}
+		}
 	}
 }
 

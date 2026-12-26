@@ -3,6 +3,7 @@ package render
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/netip"
 	"path/filepath"
 	"slices"
@@ -130,10 +131,17 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 	// Web categories blocked by DNS (ADR-0094): a tag per enforced rule; each client network
 	// carries the tags of every rule that covers it, as Unbound uses the most specific element.
 	plan := DNSCategoryPlan(c.Config, c.Net)
-	if len(plan) > 0 {
+	// Feeds for some zones only (ENG-04) take part with a tag each, so that a client network
+	// carries every tag that covers it.
+	feeds := RPZFeedPlan(c.Config, c.Net)
+	tagged := slices.Clone(plan)
+	for _, k := range slices.Sorted(maps.Keys(feeds)) {
+		tagged = append(tagged, feeds[k])
+	}
+	if len(tagged) > 0 {
 		var tags []string
 		var elems []netip.Prefix
-		for _, r := range plan {
+		for _, r := range tagged {
 			tags = append(tags, r.Tag)
 			elems = append(elems, r.Clients...)
 		}
@@ -147,7 +155,7 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 		elems = slices.Compact(elems)
 		for _, e := range elems {
 			var on []string
-			for _, r := range plan {
+			for _, r := range tagged {
 				for _, cl := range r.Clients {
 					if cl.Bits() <= e.Bits() && cl.Contains(e.Addr()) {
 						on = append(on, r.Tag)
@@ -207,7 +215,7 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 	// Debian's AppArmor profile for unbound allows this control socket path.
 	w("  control-interface: /run/unbound.ctl")
 	seenRPZ := map[string]bool{}
-	for _, z := range r.RPZ {
+	for k, z := range r.RPZ {
 		name, err := tokDNSName(z.Name)
 		if err != nil {
 			return nil, fmt.Errorf("rpz name: %w", err)
@@ -228,6 +236,9 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 		w("  name: %s", name)
 		w("  url: %s", u)
 		w("  zonefile: %s", filepath.Join(rpzDir, name+".zone"))
+		if f, ok := feeds[k]; ok {
+			w(`  tags: "%s"`, f.Tag) // only the clients of its zones
+		}
 		w("  rpz-action-override: %s", action)
 		w("  rpz-log: yes")
 		w("  rpz-log-name: %s", name)

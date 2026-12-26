@@ -134,3 +134,36 @@ func TestUnboundCategoryZones(t *testing.T) {
 		t.Errorf("a source outside the zone reached the resolver's access control:\n%s", s)
 	}
 }
+
+// TestUnboundRPZZones (ENG-04): a feed for the guest zone only carries a tag that only the
+// guest network has; a feed without zones applies to every client; a network covered by a
+// category rule and a zone feed carries both tags.
+func TestUnboundRPZZones(t *testing.T) {
+	cfg := dnsCatConfig()
+	cfg.Network.DNS.Resolver.RPZ = []appconfig.RPZFeed{
+		{Name: "urlhaus", URL: "https://urlhaus.example/rpz"},
+		{Name: "guestblock", URL: "https://lists.example/guest.rpz", Zones: []string{"guest"}},
+		{Name: "lanblock", URL: "https://lists.example/lan.rpz", Zones: []string{"lan"}},
+	}
+	cfg.Policy.Rules = []policy.Rule{{ID: "1", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Apps: []string{"bet"}, Action: policy.ActionDeny}}
+	out, err := Unbound{RPZDir: "/var/lib/unbound/rpz"}.Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out.Files[0].Content)
+	for _, want := range []string{
+		`define-tag: "gc_r1 gc_f1 gc_f2"`,
+		`access-control-tag: 10.0.2.0/24 "gc_f1"`,
+		`access-control-tag: 10.0.1.0/24 "gc_r1 gc_f2"`,
+		"name: urlhaus\n  url: https://urlhaus.example/rpz\n  zonefile: /var/lib/unbound/rpz/urlhaus.zone\n  rpz-action-override",
+		"name: guestblock\n  url: https://lists.example/guest.rpz\n  zonefile: /var/lib/unbound/rpz/guestblock.zone\n  tags: \"gc_f1\"\n",
+		"name: lanblock\n  url: https://lists.example/lan.rpz\n  zonefile: /var/lib/unbound/rpz/lanblock.zone\n  tags: \"gc_f2\"\n",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %q in\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, `access-control-tag: 100.64.0.0/20`) {
+		t.Errorf("the subscribers carry a tag though no zone feed or rule covers them:\n%s", s)
+	}
+}

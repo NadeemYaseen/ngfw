@@ -8,9 +8,15 @@ import { t } from '../../i18n'
 import { problemsUnder, useCanEdit, useSave } from './shared'
 import { ProblemList } from '../system/util'
 
-/** RPZ feeds are edited as lines "name url [action]". */
+/** RPZ feeds are edited as lines "name url [action] [zones=a,b]" (zones: ENG-04). */
 function rpzToText(list?: RPZFeed[]): string {
-  return (list ?? []).map((r) => [r.name, r.url, r.action].filter(Boolean).join(' ')).join('\n')
+  return (list ?? [])
+    .map((r) =>
+      [r.name, r.url, r.action, r.zones?.length ? `zones=${r.zones.join(',')}` : '']
+        .filter(Boolean)
+        .join(' '),
+    )
+    .join('\n')
 }
 
 function textToRpz(text: string): RPZFeed[] {
@@ -18,7 +24,12 @@ function textToRpz(text: string): RPZFeed[] {
     .split('\n')
     .map((l) => l.trim().split(/\s+/))
     .filter((p) => p.length >= 2 && p[0] !== '')
-    .map(([name, url, action]) => compact({ name, url, action: action as RPZFeed['action'] }))
+    .map(([name, url, ...rest]) => {
+      const z = rest.find((w) => w.startsWith('zones='))
+      const action = rest.find((w) => !w.startsWith('zones='))
+      const zones = z ? splitList(z.slice('zones='.length)) : undefined
+      return compact({ name, url, action: action as RPZFeed['action'], zones })
+    })
 }
 
 export function Dns() {

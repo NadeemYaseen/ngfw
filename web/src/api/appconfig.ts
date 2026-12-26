@@ -93,6 +93,8 @@ export interface RPZFeed {
   name: string
   url: string
   action?: 'nxdomain' | 'nodata' | 'drop' | 'passthru'
+  /** Policy zones whose clients the feed applies to; empty: every client (ENG-04). */
+  zones?: string[]
 }
 
 export interface Resolver {

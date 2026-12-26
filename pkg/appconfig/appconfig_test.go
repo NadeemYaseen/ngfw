@@ -313,6 +313,11 @@ func TestDHCPAndDNS(t *testing.T) {
 	c.Network.DHCP.Server6 = nil
 	c.Network.DHCP.Relay.Servers = append(c.Network.DHCP.Relay.Servers, "2001:db8::53")
 	mustHave(t, Validate(c), "dhcp.relay6_without_managed_ra", "/network/dhcp/relay/interfaces/0")
+	c = load(t)
+	c.Network.DNS.Resolver.RPZ[0].Zones = []string{"nowhere", "wan"}
+	ps = Validate(c)
+	mustHave(t, ps, "dns.rpz_zone", "/network/dns/resolver/rpz/0/zones/0")
+	mustHave(t, ps, "dns.rpz_zone_not_served", "/network/dns/resolver/rpz/0/zones/1")
 }
 
 func TestPolicyCrossReferences(t *testing.T) {

@@ -96,3 +96,13 @@ netblock, and RPZ zones restricted by `tags:`.
   identity-tagged netblocks.
 - The resolver's memory grows with the DNS categories, bounded by the limit above.
 - DPI-09 remains open for offline distribution and the lab check with real sites.
+
+## Addendum 2026-12-26: filtering feeds for some zones (ENG-04)
+
+A resolver RPZ feed may name policy zones (`rpz[].zones`). It uses the same mechanism as the
+category rules: the feed gets an Unbound tag (`gc_f<index>`), its `rpz:` clause carries `tags:`,
+and every served network inside the zones gets the tag through `access-control-tag`, merged
+with the category tags so that the most specific element still carries every tag that covers
+it. Tags rather than views: Unbound's `rpz:` clauses are global (a view holds local zones and
+data, not RPZ), and tags are how a client selects RPZ zones. A feed without zones applies to
+every client, as before.
