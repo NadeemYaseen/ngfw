@@ -258,7 +258,7 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string, 
 		any := false
 		for e := range classes {
 			classes[e] = QoSNone
-			if e < len(origins) && !(point && pending[origins[e]]) {
+			if e < len(origins) && (!point || !pending[origins[e]]) {
 				if i, ok := classOf[origins[e]]; ok && st.ACLs[tag][e].Action != ACLDeny {
 					classes[e], any = i, true
 				}
