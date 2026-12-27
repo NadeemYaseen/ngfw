@@ -242,7 +242,7 @@ func TestIAMIntegration(t *testing.T) {
 			opID = u.ID
 		}
 	}
-	_, bearer, _, _ := st.CreateSession(ctx, opID, false, "127.0.0.1", "cli")
+	_, bearer, _, _ := st.CreateSession(ctx, opID, false, "127.0.0.1", "cli", time.Time{})
 	api := newBrowser(t, ts.URL)
 	if code, _, _ := api.do("PATCH", "/api/v1/devices/6f1c2a3e-1b2c-4d5e-8f90-00000000000e", `{"labels":{}}`, map[string]string{"Authorization": "Bearer " + bearer}); code != 200 {
 		t.Fatalf("bearer session without CSRF: %d", code)

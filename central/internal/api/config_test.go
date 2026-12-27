@@ -168,7 +168,7 @@ func TestConfigIntegration(t *testing.T) {
 		t.Fatalf("delete assigned template: %d", code)
 	}
 	scoped, _ := st.CreateUser(provCtx, "apac-op", "", "", "$argon2id$x", "t", []store.Binding{{Role: "operator", GroupID: &apac.ID}})
-	_, sess, _, _ := st.CreateSession(ctx, scoped.ID, false, "", "")
+	_, sess, _, _ := st.CreateSession(ctx, scoped.ID, false, "", "", time.Time{})
 	if code := call(sess, "POST", "/api/v1/devices/"+devA+"/config/deploy", `{"message":"x"}`, nil); code != 404 {
 		t.Fatalf("scoped deploy outside group: %d", code)
 	}

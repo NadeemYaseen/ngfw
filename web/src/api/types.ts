@@ -19,6 +19,8 @@ export interface ApiProblem {
   request_id?: string
   problems?: Problem[]
   version?: ConfigVersion
+  /** How to re-authenticate (Central auth.reauth_required, ADR-0159). */
+  reauth_methods?: string[]
 }
 
 export interface ConfigVersion {

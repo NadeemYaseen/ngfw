@@ -24,6 +24,9 @@ type User struct {
 	Subject, Username, Name, Email string
 	Groups                         []string
 	AMR                            []string
+	// AuthTime is when the provider's own session authenticated the user (auth_time): zero
+	// omits the claim. A request with prompt=login or max_age=0 authenticates now.
+	AuthTime time.Time
 }
 
 // IdP is a running test provider.
@@ -37,12 +40,15 @@ type IdP struct {
 	codes map[string]grant
 	// BadNonce makes the next ID token carry a wrong nonce.
 	BadNonce bool
+	// ForcedLogins counts authorisation requests with prompt=login or max_age=0.
+	ForcedLogins int
 }
 
 type grant struct {
 	user             User
 	nonce, challenge string
 	redirect         string
+	authTime         time.Time
 }
 
 // New starts a provider.
@@ -69,7 +75,12 @@ func New(clientID, clientSecret string) *IdP {
 		}
 		code := base64.RawURLEncoding.EncodeToString([]byte(time.Now().String()))
 		p.mu.Lock()
-		p.codes[code] = grant{user: p.user, nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri")}
+		at := p.user.AuthTime
+		if q.Get("prompt") == "login" || q.Get("max_age") == "0" {
+			at = time.Now()
+			p.ForcedLogins++
+		}
+		p.codes[code] = grant{user: p.user, nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri"), authTime: at}
 		p.mu.Unlock()
 		u, _ := url.Parse(q.Get("redirect_uri"))
 		v := u.Query()
@@ -111,6 +122,9 @@ func New(clientID, clientSecret string) *IdP {
 		}
 		if g.user.AMR != nil {
 			claims["amr"] = g.user.AMR
+		}
+		if !g.authTime.IsZero() {
+			claims["auth_time"] = g.authTime.Unix()
 		}
 		signer, _ := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: p.key}, (&jose.SignerOptions{}).WithHeader("kid", "k1"))
 		payload, _ := json.Marshal(claims)

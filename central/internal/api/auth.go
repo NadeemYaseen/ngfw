@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"sync"
@@ -225,34 +226,43 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx := r.Context()
-	if u.MFAEnabled {
-		if in.OTP == "" {
-			return nil, &mfaRequiredError{httpError: &httpError{http.StatusUnauthorized, "auth.mfa_required", "a second factor is required"}, Methods: mfaMethods(u)}
-		}
-		if !u.TOTPEnabled {
-			return nil, errf(http.StatusUnauthorized, "auth.invalid_otp", "this account signs in with a security key, not a code")
-		}
-		if s.box == nil {
-			return nil, errf(http.StatusServiceUnavailable, "secrets.unavailable", "the secrets key is not configured")
-		}
-		secret, err := s.box.Open(creds.TOTPSealed, u.ID)
-		if err != nil {
-			return nil, err
-		}
-		step, match := authn.MatchTOTP(secret, in.OTP, time.Now(), creds.TOTPLastStep)
-		if match {
-			match, err = s.b.UseTOTPStep(ctx, u.ID, step)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if !match {
-			_ = s.b.RecordLoginFailure(ctx, u.ID)
-			return nil, errf(http.StatusUnauthorized, "auth.invalid_otp", "the code is wrong or was already used")
-		}
+	if err := s.secondFactor(r.Context(), u, creds, in.OTP); err != nil {
+		return nil, err
 	}
 	return s.startSession(w, r, u)
+}
+
+// secondFactor checks a user's TOTP code after the password, when the user has a second
+// factor: none given asks for one (auth.mfa_required with the methods to offer).
+func (s *Server) secondFactor(ctx context.Context, u store.User, creds store.Credentials, otp string) error {
+	if !u.MFAEnabled {
+		return nil
+	}
+	if otp == "" {
+		return &mfaRequiredError{httpError: &httpError{http.StatusUnauthorized, "auth.mfa_required", "a second factor is required"}, Methods: mfaMethods(u)}
+	}
+	if !u.TOTPEnabled {
+		return errf(http.StatusUnauthorized, "auth.invalid_otp", "this account signs in with a security key, not a code")
+	}
+	if s.box == nil {
+		return errf(http.StatusServiceUnavailable, "secrets.unavailable", "the secrets key is not configured")
+	}
+	secret, err := s.box.Open(creds.TOTPSealed, u.ID)
+	if err != nil {
+		return err
+	}
+	step, match := authn.MatchTOTP(secret, otp, time.Now(), creds.TOTPLastStep)
+	if match {
+		match, err = s.b.UseTOTPStep(ctx, u.ID, step)
+		if err != nil {
+			return err
+		}
+	}
+	if !match {
+		_ = s.b.RecordLoginFailure(ctx, u.ID)
+		return errf(http.StatusUnauthorized, "auth.invalid_otp", "the code is wrong or was already used")
+	}
+	return nil
 }
 
 // startSession records a successful sign-in and issues the session cookie.
@@ -262,7 +272,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u store.Us
 	if err := s.b.RecordLoginSuccess(ctx, u.ID); err != nil {
 		return nil, err
 	}
-	sess, token, csrf, err := s.b.CreateSession(ctx, u.ID, u.MFAEnabled, clientIP(r), r.UserAgent())
+	sess, token, csrf, err := s.b.CreateSession(ctx, u.ID, u.MFAEnabled, clientIP(r), r.UserAgent(), time.Time{})
 	if err != nil {
 		return nil, err
 	}

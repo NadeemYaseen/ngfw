@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/gencore/ngfw/central/internal/tenancy"
 )
@@ -40,11 +41,11 @@ func TestUsersSessionsAndLockout(t *testing.T) {
 	}
 
 	// Sessions: lookup, CSRF, password change revokes the others, disable revokes all.
-	s1, tok1, csrf1, err := s.CreateSession(ctx, u.ID, false, "192.0.2.1", "test")
+	s1, tok1, csrf1, err := s.CreateSession(ctx, u.ID, false, "192.0.2.1", "test", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, tok2, _, _ := s.CreateSession(ctx, u.ID, true, "192.0.2.2", "test")
+	_, tok2, _, _ := s.CreateSession(ctx, u.ID, true, "192.0.2.2", "test", time.Time{})
 	sess, owner, err := s.SessionByToken(ctx, tok1)
 	if err != nil || sess.ID != s1.ID || owner.Username != "alice" || !sess.CSRFMatches(csrf1) || sess.CSRFMatches("nope") {
 		t.Fatalf("session lookup: %+v %v", sess, err)

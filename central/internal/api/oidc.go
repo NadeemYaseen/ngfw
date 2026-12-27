@@ -188,7 +188,13 @@ func (s *Server) oidcStart(w http.ResponseWriter, r *http.Request) (any, error) 
 	if err := s.b.SaveOIDCState(r.Context(), state, store.OIDCState{ProviderID: cfg.ID, Nonce: nonce, Verifier: verifier, ReturnTo: localPath(r.URL.Query().Get("return_to"))}); err != nil {
 		return nil, err
 	}
-	http.Redirect(w, r, oc.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+	opts := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
+	if r.URL.Query().Get("reauth") == "1" {
+		// Step-up (ADR-0159): the provider must authenticate the user again, whatever session it
+		// holds, and report when (auth_time, required with max_age).
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "login"), oauth2.SetAuthURLParam("max_age", "0"))
+	}
+	http.Redirect(w, r, oc.AuthCodeURL(state, opts...), http.StatusFound)
 	return nil, nil
 }
 
@@ -271,7 +277,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) (any, erro
 		}
 	}
 	_ = s.b.RecordLoginSuccess(r.Context(), u.ID)
-	sess, token, csrf, err := s.b.CreateSession(r.Context(), u.ID, mfa || u.MFAEnabled, clientIP(r), r.UserAgent())
+	sess, token, csrf, err := s.b.CreateSession(r.Context(), u.ID, mfa || u.MFAEnabled, clientIP(r), r.UserAgent(), idpAuthTime(claims["auth_time"]))
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +348,7 @@ func (s *Server) oidcRoutes() []Route {
 				}
 				return out, nil
 			}},
-		{Method: "POST", Path: "/api/v1/oidc-providers", ID: "oidc_providers.create", Tag: "iam", Summary: "Add an OIDC identity provider", MinRole: RoleAdmin, Audit: true,
+		{Method: "POST", Path: "/api/v1/oidc-providers", ID: "oidc_providers.create", Tag: "iam", StepUp: true, Summary: "Add an OIDC identity provider", MinRole: RoleAdmin, Audit: true,
 			Request: store.ProviderInput{}, Response: OIDCProviderView{}, Status: http.StatusCreated,
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				var in store.ProviderInput
@@ -354,7 +360,7 @@ func (s *Server) oidcRoutes() []Route {
 				}
 				return s.oidcView(s.b.CreateProvider(r.Context(), in, s.sealProviderSecret()))
 			}},
-		{Method: "PUT", Path: "/api/v1/oidc-providers/{id}", ID: "oidc_providers.update", Tag: "iam", Summary: "Replace an identity provider's settings (omit client_secret to keep it)", MinRole: RoleAdmin, Audit: true,
+		{Method: "PUT", Path: "/api/v1/oidc-providers/{id}", ID: "oidc_providers.update", Tag: "iam", StepUp: true, Summary: "Replace an identity provider's settings (omit client_secret to keep it)", MinRole: RoleAdmin, Audit: true,
 			Params: []openapi.Param{idParam}, Request: store.ProviderInput{}, Response: OIDCProviderView{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				id, err := pathID(r)
@@ -373,7 +379,7 @@ func (s *Server) oidcRoutes() []Route {
 				s.oidc.mu.Unlock()
 				return s.oidcView(s.b.UpdateProvider(r.Context(), id, in, s.sealProviderSecret()))
 			}},
-		{Method: "DELETE", Path: "/api/v1/oidc-providers/{id}", ID: "oidc_providers.delete", Tag: "iam", Summary: "Remove an identity provider (its users can no longer sign in through it)", MinRole: RoleAdmin, Audit: true,
+		{Method: "DELETE", Path: "/api/v1/oidc-providers/{id}", ID: "oidc_providers.delete", Tag: "iam", StepUp: true, Summary: "Remove an identity provider (its users can no longer sign in through it)", MinRole: RoleAdmin, Audit: true,
 			Params: []openapi.Param{idParam},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				id, err := pathID(r)
@@ -383,4 +389,14 @@ func (s *Server) oidcRoutes() []Route {
 				return nil, s.b.DeleteProvider(r.Context(), id)
 			}},
 	}
+}
+
+// idpAuthTime is the session's authentication time from an ID token's auth_time claim (seconds).
+// A provider that does not say has authenticated the user at an unknown time: the session counts
+// as authenticated long ago, so a step-up asks for a forced sign-in (ADR-0159).
+func idpAuthTime(v any) time.Time {
+	if f, ok := v.(float64); ok && f > 0 {
+		return time.Unix(int64(f), 0)
+	}
+	return time.Unix(1, 0)
 }

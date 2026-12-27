@@ -4,6 +4,10 @@
 
 ### What is new and fixed
 
+- Gencore Central asks administrators to confirm their identity before a downgrade rollout,
+  creating an API token or changing an identity provider, if they signed in more than five
+  minutes ago (admin guide 10.11). API tokens are not affected.
+
 - A new service, `gencore-privd`, prepares the agent to run without root privileges. It is
   installed and idle in this release; nothing changes for administrators.
 

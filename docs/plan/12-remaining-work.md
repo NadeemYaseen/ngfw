@@ -154,7 +154,7 @@ has not started.
 | ENG-05 | Threat feed pipeline | doing | M | Tor exits after licence check; production feeds key (SEC-02) (domain feeds done 2026-12-27) |
 | UI-08 | Central mode UI | doing | XL | Form-based policy editing in Central |
 | CEN-04 | Policy and config service | doing | XL | Shared object libraries across packages; staged/canary group rollout |
-| CEN-05 | Release service | doing | M | PKCS#11 signer (SEC-02), step-up re-auth for `allow_downgrade`, S3 store |
+| CEN-05 | Release service | doing | M | PKCS#11 signer (SEC-02), S3 store (step-up re-auth done 2026-12-27, ADR-0159) |
 | CEN-06 | Telemetry ingest at scale | doing | L | NATS for large fleets; third-party flows (TEL-09); ingest benchmark (CEN-10) |
 | PERF-03 | gdpi overhead measurement | todo | M | All; hardware |
 | PERF-04 | Suricata memif IPS benchmark | todo | M | All; hardware; decides IDS-09 |

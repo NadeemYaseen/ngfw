@@ -337,34 +337,7 @@ func (s *Server) webauthnRoutes() []Route {
 				if u.Disabled || (u.LockedUntil != nil && u.LockedUntil.After(time.Now())) {
 					return nil, errBadCredentials
 				}
-				wu, rows, err := s.waUser(r, u)
-				if err != nil {
-					return nil, err
-				}
-				fail := func(format string, a ...any) (any, error) {
-					_ = s.b.RecordLoginFailure(r.Context(), u.ID)
-					return nil, errf(http.StatusUnauthorized, "auth.webauthn_failed", format, a...)
-				}
-				parsed, err := protocol.ParseCredentialRequestResponseBytes(in.Credential)
-				if err != nil {
-					return fail("the security key's response is malformed: %v", protocolDetail(err))
-				}
-				cred, err := rp.ValidateLogin(wu, sd, parsed)
-				if err != nil {
-					return fail("the security key did not verify: %v", protocolDetail(err))
-				}
-				if cred.Authenticator.CloneWarning {
-					return fail("the security key's signature counter went backwards; it may have been cloned. Remove it and register it again")
-				}
-				if err := s.keyRevoked(r.Context(), rows, cred.ID); err != nil {
-					_ = s.b.RecordLoginFailure(r.Context(), u.ID)
-					return nil, err
-				}
-				rec, err := json.Marshal(cred)
-				if err != nil {
-					return nil, err
-				}
-				if err := s.b.TouchWebAuthnCredential(r.Context(), u.ID, cred.ID, rec); err != nil {
+				if err := s.verifyAssertion(r, rp, u, sd, in.Credential); err != nil {
 					return nil, err
 				}
 				return s.startSession(w, r, u)
@@ -493,4 +466,37 @@ func protocolDetail(err error) string {
 		return pe.Details + ": " + pe.DevInfo
 	}
 	return err.Error()
+}
+
+// verifyAssertion checks a security key's or passkey's assertion for u against the ceremony sd
+// and records the key's new counter; a failure counts as a failed sign-in.
+func (s *Server) verifyAssertion(r *http.Request, rp *webauthn.WebAuthn, u store.User, sd webauthn.SessionData, credential json.RawMessage) error {
+	wu, rows, err := s.waUser(r, u)
+	if err != nil {
+		return err
+	}
+	fail := func(format string, a ...any) error {
+		_ = s.b.RecordLoginFailure(r.Context(), u.ID)
+		return errf(http.StatusUnauthorized, "auth.webauthn_failed", format, a...)
+	}
+	parsed, err := protocol.ParseCredentialRequestResponseBytes(credential)
+	if err != nil {
+		return fail("the security key's response is malformed: %v", protocolDetail(err))
+	}
+	cred, err := rp.ValidateLogin(wu, sd, parsed)
+	if err != nil {
+		return fail("the security key did not verify: %v", protocolDetail(err))
+	}
+	if cred.Authenticator.CloneWarning {
+		return fail("the security key's signature counter went backwards; it may have been cloned. Remove it and register it again")
+	}
+	if err := s.keyRevoked(r.Context(), rows, cred.ID); err != nil {
+		_ = s.b.RecordLoginFailure(r.Context(), u.ID)
+		return err
+	}
+	rec, err := json.Marshal(cred)
+	if err != nil {
+		return err
+	}
+	return s.b.TouchWebAuthnCredential(r.Context(), u.ID, cred.ID, rec)
 }

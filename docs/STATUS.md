@@ -55,7 +55,13 @@ Update at the end of every working session. Newest entry first.
   `netns.Socket`; host routes, tunnels, XFRM and PPPoE are typed privd operations, so nothing
   in the agent enters the namespace with privsep on. B3: privd runs the agent's commands from
   compiled-in templates as transient units (OS updates, diagnostics, host name). Next: B4
-  `User=gencore` measured on the lab. **The next ADR is 0159.**
+  `User=gencore` measured on the lab.
+- CEN-05 step-up re-authentication (ADR-0159, PostgreSQL 028): downgrade rollouts, API token
+  creation and identity-provider changes need a sign-in within five minutes; SSO sessions count
+  from the provider's auth_time/AuthnInstant; the UI prompts and retries. Lab privsep run
+  (`tools/lab/privsep-check.sh`): config applied through privd, but node A's VPP predates
+  patch 0015, so the master agent's flowprobe reconcile fails there; it needs the CI VPP debs
+  of run 52037211141. **The next ADR is 0160; the next PostgreSQL migration is 029.**
 - **AGT-07 done: device wake** (ADR-0157, migration 027): instead of the gRPC stream, the
   agent holds a `GET /device/v1/wait` long-poll; PostgreSQL triggers notify
   `gencore_device_wake` and every Central replica wakes the devices it holds; the heartbeat

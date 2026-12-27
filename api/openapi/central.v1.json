@@ -2067,6 +2067,269 @@
         "x-gencore-session-only": true
       }
     },
+    "/api/v1/auth/reauth": {
+      "post": {
+        "operationId": "auth.reauth",
+        "summary": "Re-authenticate the session with the password (and the TOTP code) for a sensitive change",
+        "description": "A sensitive change answers 403 auth.reauth_required when the session last proved a credential more than five minutes ago (ADR-0159). An account with security keys only answers auth.mfa_required here: use /api/v1/auth/reauth/webauthn.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReauthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReauthResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/reauth/sso": {
+      "get": {
+        "operationId": "auth.reauth_sso",
+        "summary": "Re-authenticate at the account's identity provider (a forced sign-in), then return",
+        "description": "Redirects to the provider's sign-in with prompt=login and max_age=0 (OIDC) or ForceAuthn (SAML). The new session counts as authenticated at the provider's authentication time.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Local path to open afterwards",
+            "in": "query",
+            "name": "return_to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the identity provider"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/reauth/webauthn/begin": {
+      "post": {
+        "operationId": "auth.reauth_webauthn_begin",
+        "summary": "Re-authenticate with a security key (with the password) or a passkey (without), step 1: assertion options",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReauthWebAuthnBegin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebAuthnBegin"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-session-only": true
+      }
+    },
+    "/api/v1/auth/reauth/webauthn/finish": {
+      "post": {
+        "operationId": "auth.reauth_webauthn_finish",
+        "summary": "Re-authenticate with a security key or passkey, step 2: verify the assertion",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebAuthnLoginFinish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReauthResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-audited": true,
+        "x-gencore-session-only": true
+      }
+    },
     "/api/v1/auth/saml/acs": {
       "post": {
         "operationId": "auth.saml_acs",
@@ -5218,7 +5481,7 @@
       "post": {
         "operationId": "oidc_providers.create",
         "summary": "Add an OIDC identity provider",
-        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant. Needs a recent sign-in: a session that authenticated more than five minutes ago gets 403 auth.reauth_required (POST /api/v1/auth/reauth, ADR-0159).",
         "tags": [
           "iam"
         ],
@@ -5276,7 +5539,7 @@
       "delete": {
         "operationId": "oidc_providers.delete",
         "summary": "Remove an identity provider (its users can no longer sign in through it)",
-        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant. Needs a recent sign-in: a session that authenticated more than five minutes ago gets 403 auth.reauth_required (POST /api/v1/auth/reauth, ADR-0159).",
         "tags": [
           "iam"
         ],
@@ -5324,7 +5587,7 @@
       "put": {
         "operationId": "oidc_providers.update",
         "summary": "Replace an identity provider's settings (omit client_secret to keep it)",
-        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant. Needs a recent sign-in: a session that authenticated more than five minutes ago gets 403 auth.reauth_required (POST /api/v1/auth/reauth, ADR-0159).",
         "tags": [
           "iam"
         ],
@@ -6031,7 +6294,7 @@
       "post": {
         "operationId": "provider_tokens.create",
         "summary": "Create an API token of the provider's (the secret is returned once)",
-        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant. Needs a recent sign-in: a session that authenticated more than five minutes ago gets 403 auth.reauth_required (POST /api/v1/auth/reauth, ADR-0159).",
         "tags": [
           "access"
         ],
@@ -7734,7 +7997,7 @@
       "post": {
         "operationId": "saml_providers.create",
         "summary": "Add a SAML identity provider from its metadata",
-        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant. Needs a recent sign-in: a session that authenticated more than five minutes ago gets 403 auth.reauth_required (POST /api/v1/auth/reauth, ADR-0159).",
         "tags": [
           "iam"
         ],
@@ -7792,7 +8055,7 @@
       "delete": {
         "operationId": "saml_providers.delete",
         "summary": "Remove a SAML identity provider (its users can no longer sign in through it)",
-        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant. Needs a recent sign-in: a session that authenticated more than five minutes ago gets 403 auth.reauth_required (POST /api/v1/auth/reauth, ADR-0159).",
         "tags": [
           "iam"
         ],
@@ -7840,7 +8103,7 @@
       "put": {
         "operationId": "saml_providers.update",
         "summary": "Replace a SAML identity provider's settings (paste new metadata for a certificate rollover)",
-        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant.",
+        "description": "Provider only: installation-wide, for principals of the provider operating Central (not tenant users or tokens); runs across every tenant. Needs a recent sign-in: a session that authenticated more than five minutes ago gets 403 auth.reauth_required (POST /api/v1/auth/reauth, ADR-0159).",
         "tags": [
           "iam"
         ],
@@ -9346,6 +9609,7 @@
       "post": {
         "operationId": "tokens.create",
         "summary": "Create an API token of the tenant's (the secret is returned once)",
+        "description": "Needs a recent sign-in: a session that authenticated more than five minutes ago gets 403 auth.reauth_required (POST /api/v1/auth/reauth, ADR-0159).",
         "tags": [
           "access"
         ],
@@ -11786,6 +12050,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "reauth_methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,
@@ -12925,6 +13195,44 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ReauthRequest": {
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "otp": {
+            "type": "string",
+            "description": "TOTP code (accounts with TOTP)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "password"
+        ]
+      },
+      "ReauthResult": {
+        "properties": {
+          "authenticated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "valid_for": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ReauthWebAuthnBegin": {
+        "properties": {
+          "password": {
             "type": "string"
           }
         },
@@ -14071,6 +14379,10 @@
             "format": "date-time"
           },
           "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "authenticated_at": {
             "type": "string",
             "format": "date-time"
           },

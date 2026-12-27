@@ -482,8 +482,11 @@ type Session struct {
 	CreatedAt time.Time `json:"created_at"`
 	LastSeen  time.Time `json:"last_seen"`
 	ExpiresAt time.Time `json:"expires_at"`
-	Current   bool      `json:"current"`
-	csrfHash  []byte
+	// AuthenticatedAt is when the user last proved a credential (ADR-0159): the sign-in, a
+	// re-authentication, or the identity provider's authentication time for SSO.
+	AuthenticatedAt time.Time `json:"authenticated_at"`
+	Current         bool      `json:"current"`
+	csrfHash        []byte
 }
 
 // CSRFMatches compares a presented CSRF token with the session's.
@@ -501,17 +504,23 @@ func randomHex(n int) string {
 }
 
 // CreateSession starts a session and returns it with its secret and CSRF token.
-func (s *Store) CreateSession(ctx context.Context, userID string, mfa bool, srcIP, userAgent string) (Session, string, string, error) {
+// CreateSession opens a session. authAt is when the user proved a credential: the zero time is
+// now (a local sign-in); an SSO sign-in passes the identity provider's authentication time.
+func (s *Store) CreateSession(ctx context.Context, userID string, mfa bool, srcIP, userAgent string, authAt time.Time) (Session, string, string, error) {
 	secret := SessionPrefix + randomHex(32)
 	csrf := randomHex(24)
 	if len(userAgent) > 256 {
 		userAgent = userAgent[:256]
 	}
 	sess := Session{UserID: userID, MFA: mfa, SourceIP: srcIP, UserAgent: userAgent}
-	err := s.pool.QueryRow(ctx, `INSERT INTO sessions (token_hash, csrf_hash, user_id, mfa, src_ip, user_agent, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, now() + $7::interval) RETURNING id::text, created_at, last_seen, expires_at`,
-		hashToken(secret), hashToken(csrf), userID, mfa, srcIP, userAgent, fmt.Sprintf("%d seconds", int(SessionLifetime/time.Second))).
-		Scan(&sess.ID, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt)
+	var at *time.Time
+	if !authAt.IsZero() {
+		at = &authAt
+	}
+	err := s.pool.QueryRow(ctx, `INSERT INTO sessions (token_hash, csrf_hash, user_id, mfa, src_ip, user_agent, expires_at, authenticated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, now() + $7::interval, least(coalesce($8, now()), now())) RETURNING id::text, created_at, last_seen, expires_at, authenticated_at`,
+		hashToken(secret), hashToken(csrf), userID, mfa, srcIP, userAgent, fmt.Sprintf("%d seconds", int(SessionLifetime/time.Second)), at).
+		Scan(&sess.ID, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt, &sess.AuthenticatedAt)
 	if err != nil {
 		return Session{}, "", "", mapErr(err)
 	}
@@ -530,14 +539,45 @@ func (s *Store) SessionByToken(ctx context.Context, secret string) (Session, Use
 		WHERE token_hash = $1 AND expires_at > now() AND last_seen > now() - $2::interval
 		  AND user_id IN (SELECT u.id FROM users u WHERE NOT u.disabled
 		      AND NOT coalesce((SELECT t.disabled FROM tenants t WHERE t.id = u.tenant_id), false))
-		RETURNING id::text, user_id::text, mfa, src_ip, user_agent, created_at, last_seen, expires_at, csrf_hash`,
+		RETURNING id::text, user_id::text, mfa, src_ip, user_agent, created_at, last_seen, expires_at, authenticated_at, csrf_hash`,
 		hashToken(secret), fmt.Sprintf("%d seconds", int(SessionIdle/time.Second))).
-		Scan(&sess.ID, &sess.UserID, &sess.MFA, &sess.SourceIP, &sess.UserAgent, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt, &sess.csrfHash)
+		Scan(&sess.ID, &sess.UserID, &sess.MFA, &sess.SourceIP, &sess.UserAgent, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt, &sess.AuthenticatedAt, &sess.csrfHash)
 	if err != nil {
 		return Session{}, User{}, mapErr(err)
 	}
 	u, err := s.getUser(ctx, `id = $1`, sess.UserID)
 	return sess, u, err
+}
+
+// MarkAuthenticated records that the session's user proved a credential again (step-up
+// re-authentication, ADR-0159).
+func (s *Store) MarkAuthenticated(ctx context.Context, sessionID string) error {
+	t, err := s.pool.Exec(ctx, `UPDATE sessions SET authenticated_at = now() WHERE id = $1 AND expires_at > now()`, sessionID)
+	if err != nil {
+		return err
+	}
+	if t.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UserProvider is the identity provider a federated user signs in with: source "oidc" or
+// "saml" and the provider's id; "local" and "" for a local user.
+func (s *Store) UserProvider(ctx context.Context, userID string) (string, string, error) {
+	var source string
+	var oidcID, samlID *string
+	err := s.pool.QueryRow(ctx, `SELECT source, provider_id::text, saml_provider_id::text FROM users WHERE id = $1`, userID).Scan(&source, &oidcID, &samlID)
+	if err != nil {
+		return "", "", mapErr(err)
+	}
+	switch {
+	case source == "oidc" && oidcID != nil:
+		return source, *oidcID, nil
+	case source == "saml" && samlID != nil:
+		return source, *samlID, nil
+	}
+	return source, "", nil
 }
 
 // ListSessions returns a user's live sessions.

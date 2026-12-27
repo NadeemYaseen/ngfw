@@ -7,6 +7,7 @@ import '../layout/shell.css'
 import { can } from './access'
 import type { Me } from './api'
 import { useCentralAuth } from './auth'
+import { ReauthProvider } from './Reauth'
 
 /** Navigation; `need` hides entries the caller cannot use (the API enforces it regardless). */
 const NAV: Array<{ to: string; key: MessageKey; need?: (me: Me) => boolean }> = [
@@ -109,6 +110,7 @@ export function CentralShell() {
           <Outlet />
         )}
       </main>
+      <ReauthProvider />
     </div>
   )
 }

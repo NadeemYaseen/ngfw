@@ -187,6 +187,11 @@ func (s *Server) samlStart(w http.ResponseWriter, r *http.Request) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	if r.URL.Query().Get("reauth") == "1" {
+		// Step-up (ADR-0159): the IdP must authenticate the user again (its AuthnInstant is now).
+		force := true
+		req.ForceAuthn = &force
+	}
 	relay, nonce := randomString(24), randomString(32)
 	sum := sha256.Sum256([]byte(nonce))
 	if err := s.b.SaveSAMLRequest(r.Context(), relay, store.SAMLRequest{RequestID: req.ID, ProviderID: cfg.ID, BindingHash: sum[:],
@@ -316,7 +321,11 @@ func (s *Server) samlACS(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	mfa := cfg.TrustIdPMFA && samlMFA(a, attrs)
 	_ = s.b.RecordLoginSuccess(r.Context(), u.ID)
-	sess, token, csrf, err := s.b.CreateSession(r.Context(), u.ID, mfa || u.MFAEnabled, clientIP(r), r.UserAgent())
+	authAt := time.Unix(1, 0) // unknown: not a fresh authentication
+	if len(a.AuthnStatements) > 0 && !a.AuthnStatements[0].AuthnInstant.IsZero() {
+		authAt = a.AuthnStatements[0].AuthnInstant
+	}
+	sess, token, csrf, err := s.b.CreateSession(r.Context(), u.ID, mfa || u.MFAEnabled, clientIP(r), r.UserAgent(), authAt)
 	if err != nil {
 		return nil, err
 	}
@@ -425,7 +434,7 @@ func (s *Server) samlRoutes() []Route {
 				}
 				return out, err
 			}},
-		{Method: "POST", Path: "/api/v1/saml-providers", ID: "saml_providers.create", Tag: "iam", Summary: "Add a SAML identity provider from its metadata", MinRole: RoleAdmin, Audit: true,
+		{Method: "POST", Path: "/api/v1/saml-providers", ID: "saml_providers.create", Tag: "iam", StepUp: true, Summary: "Add a SAML identity provider from its metadata", MinRole: RoleAdmin, Audit: true,
 			Request: store.SAMLProviderInput{}, Response: SAMLProviderView{}, Status: http.StatusCreated, MaxBody: 1 << 20,
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				in, entityID, err := s.samlInput(r)
@@ -438,7 +447,7 @@ func (s *Server) samlRoutes() []Route {
 				}
 				return s.samlView(p), nil
 			}},
-		{Method: "PUT", Path: "/api/v1/saml-providers/{id}", ID: "saml_providers.update", Tag: "iam", Summary: "Replace a SAML identity provider's settings (paste new metadata for a certificate rollover)", MinRole: RoleAdmin, Audit: true,
+		{Method: "PUT", Path: "/api/v1/saml-providers/{id}", ID: "saml_providers.update", Tag: "iam", StepUp: true, Summary: "Replace a SAML identity provider's settings (paste new metadata for a certificate rollover)", MinRole: RoleAdmin, Audit: true,
 			Params: []openapi.Param{idParam}, Request: store.SAMLProviderInput{}, Response: SAMLProviderView{}, MaxBody: 1 << 20,
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				id, err := pathID(r)
@@ -455,7 +464,7 @@ func (s *Server) samlRoutes() []Route {
 				}
 				return s.samlView(p), nil
 			}},
-		{Method: "DELETE", Path: "/api/v1/saml-providers/{id}", ID: "saml_providers.delete", Tag: "iam", Summary: "Remove a SAML identity provider (its users can no longer sign in through it)", MinRole: RoleAdmin, Audit: true,
+		{Method: "DELETE", Path: "/api/v1/saml-providers/{id}", ID: "saml_providers.delete", Tag: "iam", StepUp: true, Summary: "Remove a SAML identity provider (its users can no longer sign in through it)", MinRole: RoleAdmin, Audit: true,
 			Params: []openapi.Param{idParam},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				id, err := pathID(r)

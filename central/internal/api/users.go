@@ -180,7 +180,7 @@ func (s *Server) tokenRoutes(k accountKind) []Route {
 	return []Route{
 		k.route(Route{Method: "GET", Path: "/tokens", ID: "tokens.list", Tag: "access", Summary: "List " + k.noun + " live API tokens", MinRole: RoleAdmin, Response: []store.Token{},
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) { return s.b.ListTokens(r.Context()) }}),
-		k.route(Route{Method: "POST", Path: "/tokens", ID: "tokens.create", Tag: "access", Summary: "Create an API token of " + k.noun + " (the secret is returned once)", MinRole: RoleAdmin, Audit: true,
+		k.route(Route{Method: "POST", Path: "/tokens", ID: "tokens.create", Tag: "access", StepUp: true, Summary: "Create an API token of " + k.noun + " (the secret is returned once)", MinRole: RoleAdmin, Audit: true,
 			Request: TokenInput{}, Response: CreatedToken{}, Status: http.StatusCreated,
 			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
 				var in TokenInput

@@ -59,6 +59,9 @@ type Error struct {
 	Problems appconfig.Problems `json:"problems,omitempty"`
 	// MFAMethods lists the second factors to offer (code auth.mfa_required): totp, webauthn.
 	MFAMethods []string `json:"mfa_methods,omitempty"`
+	// ReauthMethods lists how to re-authenticate (code auth.reauth_required): password, totp,
+	// webauthn for a local user; sso for one who signs in through an identity provider.
+	ReauthMethods []string `json:"reauth_methods,omitempty"`
 }
 
 type httpError struct {
@@ -91,6 +94,8 @@ type Principal struct {
 	Groups    map[string]string
 	SessionID string
 	MFA       bool
+	// AuthAt is when a session's user last proved a credential (step-up, ADR-0159).
+	AuthAt time.Time
 	// Restricted sessions (admin without MFA while require_admin_mfa is on) may only use
 	// self-service routes.
 	Restricted bool
@@ -157,6 +162,9 @@ type Route struct {
 	Scoped bool
 	// SelfService routes stay available to restricted sessions.
 	SelfService bool
+	// StepUp routes need a recent sign-in (ADR-0159): a session that proved a credential within
+	// ReauthWindow; API tokens are not asked.
+	StepUp bool
 	// SessionOnly routes need a user session (not an API token).
 	SessionOnly       bool
 	Audit             bool
@@ -242,7 +250,9 @@ type Backend interface {
 	ClearWebAuthn(ctx context.Context, userID string) error
 	Setting(ctx context.Context, key string) (bool, error)
 	SetSetting(ctx context.Context, key string, v bool) error
-	CreateSession(ctx context.Context, userID string, mfa bool, srcIP, userAgent string) (store.Session, string, string, error)
+	CreateSession(ctx context.Context, userID string, mfa bool, srcIP, userAgent string, authAt time.Time) (store.Session, string, string, error)
+	MarkAuthenticated(ctx context.Context, sessionID string) error
+	UserProvider(ctx context.Context, userID string) (string, string, error)
 	SessionByToken(ctx context.Context, secret string) (store.Session, store.User, error)
 	ListSessions(ctx context.Context, userID string) ([]store.Session, error)
 	DeleteSession(ctx context.Context, userID, id string) error
@@ -424,7 +434,7 @@ func New(o Options) *Server {
 		s.heartbeat = HeartbeatInterval
 	}
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), append(s.auditRoutes(), s.secretRoutes()...)...), s.alertRoutes()...)...)
-	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(append(s.webauthnRoutes(), s.samlRoutes()...), s.samlKeyRoutes()...)...)
+	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(append(append(s.webauthnRoutes(), s.reauthRoutes()...), s.samlRoutes()...), s.samlKeyRoutes()...)...)
 	s.routes = append(append(append(s.routes, s.attestationRoutes()...), s.reportRoutes()...), s.flowRoutes()...)
 	s.routes = append(append(s.routes, s.licenseRoutes()...), s.tenantRoutes()...)
 	for _, k := range []accountKind{tenantAccounts, providerAccounts} {
@@ -586,6 +596,9 @@ func (s *Server) authenticate(r *http.Request, rt Route) (Principal, error) {
 	case rt.Scoped && p.maxLevel() < roleLevel[rt.MinRole], !rt.Scoped && !p.global(rt.MinRole):
 		return p, errf(http.StatusForbidden, "auth.forbidden", "%s may not %s (needs %s%s)", p.Name, rt.ID, rt.MinRole, map[bool]string{true: " on a device group", false: " globally"}[rt.Scoped])
 	}
+	if rt.StepUp {
+		return p, s.stepUpFor(r, p, rt.ID)
+	}
 	return p, nil
 }
 
@@ -610,7 +623,7 @@ func (s *Server) credential(r *http.Request) (Principal, error) {
 		if !bearer && r.Method != http.MethodGet && r.Method != http.MethodHead && !sess.CSRFMatches(r.Header.Get(CSRFHeader)) {
 			return Principal{}, errf(http.StatusForbidden, "auth.csrf", "cookie-authenticated changes must send %s", CSRFHeader)
 		}
-		p := Principal{Kind: KindUser, TokenID: u.ID, Name: u.Username, Groups: map[string]string{}, SessionID: sess.ID, MFA: sess.MFA}
+		p := Principal{Kind: KindUser, TokenID: u.ID, Name: u.Username, Groups: map[string]string{}, SessionID: sess.ID, MFA: sess.MFA, AuthAt: sess.AuthenticatedAt}
 		if u.TenantID != nil {
 			p.Tenant = *u.TenantID
 		}
@@ -691,6 +704,13 @@ func writeError(w http.ResponseWriter, err error) int {
 		w.WriteHeader(pe.status)
 		_ = json.NewEncoder(w).Encode(Error{Type: "about:blank", Title: http.StatusText(pe.status), Status: pe.status, Code: pe.code, Detail: pe.detail, Problems: pe.Problems})
 		return pe.status
+	}
+	var re *reauthRequiredError
+	if errors.As(err, &re) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(re.status)
+		_ = json.NewEncoder(w).Encode(Error{Type: "about:blank", Title: http.StatusText(re.status), Status: re.status, Code: re.code, Detail: re.detail, ReauthMethods: re.Methods})
+		return re.status
 	}
 	var me *mfaRequiredError
 	if errors.As(err, &me) {
@@ -778,6 +798,9 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 			// Tenant-scoped (ADR-0136 §4): provider principals choose the tenant.
 			op.Params = append(append([]openapi.Param{}, op.Params...), tenantParam)
 			op.NotFound = true
+		}
+		if rt.StepUp {
+			op.Description = strings.TrimSpace(op.Description + " Needs a recent sign-in: a session that authenticated more than five minutes ago gets 403 auth.reauth_required (POST /api/v1/auth/reauth, ADR-0159).")
 		}
 		if rt.ID == "auth.login" {
 			op.Errors = append(op.Errors, "TooManyRequests", "ServiceUnavailable")

@@ -2720,6 +2720,28 @@ Connect Central with that role (`-db-url`).
 - Identity providers and sign-in security settings apply to the whole installation.
   Per-tenant identity providers are planned.
 
+### 10.11 Confirming your identity for sensitive changes
+
+Some changes in Central need a recent sign-in (ADR-0159):
+
+- a rollout that allows a **downgrade** (`allow_downgrade`);
+- creating an **API token**;
+- adding, changing or removing an **identity provider** (OIDC or SAML).
+
+If you signed in more than five minutes ago, Central asks you to confirm it's you, then makes
+the change:
+
+- **A local account** enters its password, and its authenticator code if it has one. It can
+  use a security key or a passkey instead.
+- **An account of an identity provider** chooses **Sign in again**, signs in at the provider
+  and repeats the change. A sign-in that the provider completes on its own, without asking,
+  does not count as a recent one.
+
+Reading is never asked. **API tokens** are not asked either: a script with an administrator's
+token works as before, and each use is in the audit log. API clients that use a browser session
+get `403 auth.reauth_required`, with the methods in `reauth_methods`. They confirm with
+`POST /api/v1/auth/reauth` and send the request again.
+
 ## 11. Troubleshooting
 
 | Symptom | Check |

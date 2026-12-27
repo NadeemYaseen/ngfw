@@ -49,10 +49,50 @@ export interface CallOptions {
   body?: unknown
   query?: Record<string, string | number | undefined>
   quiet401?: boolean
+  /** Do not ask for a re-authentication on auth.reauth_required (the re-authentication calls). */
+  noReauth?: boolean
 }
 
-/** Calls the Central API with the session cookie; returns parsed JSON (undefined for 204). */
+/**
+ * Asks the user to confirm their identity for a sensitive change (ADR-0159): resolves true once
+ * the session re-authenticated, false when the user cancelled. Registered by ReauthProvider.
+ */
+export type ReauthHandler = (methods: string[]) => Promise<boolean>
+
+let reauthHandler: ReauthHandler | null = null
+let reauthPending: Promise<boolean> | null = null
+
+/** Registers (or with null removes) the re-authentication prompt. */
+export function setReauthHandler(h: ReauthHandler | null): void {
+  reauthHandler = h
+}
+
+/**
+ * Calls the Central API with the session cookie; returns parsed JSON (undefined for 204). A
+ * sensitive change on an old session (403 auth.reauth_required) asks the user to re-authenticate
+ * and is sent once more; concurrent ones share one prompt.
+ */
 export async function call<T>(path: string, opts: CallOptions = {}): Promise<T> {
+  try {
+    return await callOnce<T>(path, opts)
+  } catch (err) {
+    if (
+      opts.noReauth ||
+      !reauthHandler ||
+      !(err instanceof ApiError) ||
+      err.status !== 403 ||
+      err.code !== 'auth.reauth_required'
+    )
+      throw err
+    reauthPending ??= reauthHandler(err.body?.reauth_methods ?? ['password']).finally(() => {
+      reauthPending = null
+    })
+    if (!(await reauthPending)) throw err
+    return callOnce<T>(path, { ...opts, noReauth: true })
+  }
+}
+
+async function callOnce<T>(path: string, opts: CallOptions): Promise<T> {
   const method = (opts.method ?? 'GET').toUpperCase()
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (selectedTenant) headers[TENANT_HEADER] = selectedTenant
@@ -90,6 +130,17 @@ export async function call<T>(path: string, opts: CallOptions = {}): Promise<T> 
 }
 
 export type Role = 'auditor' | 'operator' | 'admin'
+
+/** When the session counts as authenticated from (step-up, ADR-0159). */
+export interface ReauthResult {
+  authenticated_at: string
+  valid_for: number
+}
+
+/** The step-up sign-in at an identity provider, returning to the current page. */
+export function ssoReauthURL(returnTo: string): string {
+  return `/api/v1/auth/reauth/sso?return_to=${encodeURIComponent(returnTo)}`
+}
 
 export interface Binding {
   role: Role
@@ -790,6 +841,25 @@ export const api = {
     }),
   /** redirect: the IdP's single logout URL after a SAML sign-in (ADR-0109). */
   logout: () => call<{ redirect?: string } | undefined>('/api/v1/auth/logout', { method: 'POST' }),
+  /** Step-up re-authentication of the session (ADR-0159). */
+  reauth: (password: string, otp?: string) =>
+    call<ReauthResult>('/api/v1/auth/reauth', {
+      method: 'POST',
+      body: { password, otp: otp || undefined },
+      noReauth: true,
+    }),
+  reauthWebauthnBegin: (password?: string) =>
+    call<WebAuthnBegin>('/api/v1/auth/reauth/webauthn/begin', {
+      method: 'POST',
+      body: { password: password || undefined },
+      noReauth: true,
+    }),
+  reauthWebauthnFinish: (challenge_id: string, credential: unknown) =>
+    call<ReauthResult>('/api/v1/auth/reauth/webauthn/finish', {
+      method: 'POST',
+      body: { challenge_id, credential },
+      noReauth: true,
+    }),
   webauthnLoginBegin: (username: string, password: string) =>
     call<WebAuthnBegin>('/api/v1/auth/login/webauthn/begin', {
       method: 'POST',

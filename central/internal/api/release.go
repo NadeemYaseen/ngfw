@@ -210,6 +210,13 @@ func (s *Server) rolloutRoutes() []Route {
 				if err := tufrepo.ValidPath(in.Target); err != nil {
 					return nil, errf(http.StatusUnprocessableEntity, "resource.invalid", "%v", err)
 				}
+				// A downgrade can bring back fixed vulnerabilities: a rollback attack the update
+				// framework otherwise refuses (ADR-0022). It needs a recent sign-in (ADR-0159).
+				if in.AllowDowngrade {
+					if err := s.stepUp(r, "a rollout with allow_downgrade"); err != nil {
+						return nil, err
+					}
+				}
 				reboot := in.Reboot == nil || *in.Reboot
 				ro, err := s.release.CreateRollout(r.Context(), store.Rollout{Name: in.Name, Target: in.Target, GroupID: in.GroupID, Stages: in.Stages,
 					MaxFailures: in.MaxFailures, MaxFailurePercent: in.MaxFailurePercent, Window: in.Window, AllowDowngrade: in.AllowDowngrade, Reboot: reboot,
