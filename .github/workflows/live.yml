@@ -16,8 +16,10 @@ on:
     types: [completed]
   workflow_dispatch:
 permissions: { contents: read, actions: read }
+# One group per trigger: a push run (which skips while a dataplane build is pending) must not
+# cancel the run testing the packages that build produced (2026-12-27 it did).
 concurrency:
-  group: live-${{ github.ref }}
+  group: live-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 jobs:
   live:
