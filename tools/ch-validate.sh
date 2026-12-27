@@ -82,4 +82,10 @@ echo '{"ts":"2026-12-26T23:52:34.865Z","device_id":"dev-m","session_id":0,"flow_
   docker exec -i $name clickhouse-client -q "INSERT INTO gencore.email_events FORMAT JSONEachRow"
 got=$(docker exec $name clickhouse-client -q "SELECT mail_from, rcpt_to[1], subject, attachments[1] FROM gencore.email_events WHERE device_id = 'dev-m' AND src_addr = toIPv6('192.168.1.20') FORMAT TSV")
 [ "$got" = "$(printf 'alice@corp.example\tbob@partner.example\tQ4\tq4.pdf')" ] || { echo "email_events: got '$got'"; exit 1; }
+# file_events (018): a row as the agent writes it (eve.FileRow, JSONEachRow).
+docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/018_file_events.sql
+echo '{"ts":"2026-12-27T00:49:05.823Z","device_id":"dev-f","session_id":0,"flow_id":7,"src_addr":"::ffff:203.0.113.80","src_port":80,"dst_addr":"::ffff:192.168.1.20","dst_port":48002,"proto":"TCP","app_proto":"http","filename":"/report.pdf","magic":"PDF document, version 1.4","size":31,"state":"CLOSED","gaps":0,"sha256":"360f7d69ec96e0d588db7c9d877dbdb6dd71b7f922ada0027a8eabf19476b285","host":"files.example","url":"/report.pdf","content_type":"application/pdf","mail_from":""}' |
+  docker exec -i $name clickhouse-client -q "INSERT INTO gencore.file_events FORMAT JSONEachRow"
+got=$(docker exec $name clickhouse-client -q "SELECT filename, size, state, substring(sha256, 1, 8) FROM gencore.file_events WHERE device_id = 'dev-f' AND dst_addr = toIPv6('192.168.1.20') FORMAT TSV")
+[ "$got" = "$(printf '/report.pdf\t31\tCLOSED\t360f7d69')" ] || { echo "file_events: got '$got'"; exit 1; }
 echo "ClickHouse schema OK"

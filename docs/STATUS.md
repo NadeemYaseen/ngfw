@@ -13,7 +13,7 @@ Update at the end of every working session. Newest entry first.
 - **Where the roadmap is:** M3 / 0.9 beta work is in progress (TEL-15 and CEN-03 done; FW-14,
   FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
   lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
-  0001–0147.
+  0001–0150.
 - **Task table** (`docs/plan/03-tasks.md`, 163 tasks): 62 done, 62 doing, 38 todo, 1 blocked
   (LAB-01: no reference hardware will be bought, OPEN-Q2). What is left, by milestone, with an
   effort estimate: `docs/plan/12-remaining-work.md`. Order and gates:
@@ -22,6 +22,36 @@ Update at the end of every working session. Newest entry first.
   2026-12-15). Hardware performance numbers do not exist; KVM-lab numbers are marked
   unverified.
 - **Next:** see the newest log entry.
+
+## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
+
+- **IDS-05 done: file transfer metadata** (ADR-0150): Suricata's `fileinfo` records (name,
+  libmagic type, size, state, SHA-256; HTTP host/URL, SMTP sender) into `file_events`
+  (ClickHouse 018), API `/analytics/clients/{ip}/files`, the client page's Files card. Checked
+  with Suricata 8.0.8 on captured HTTP downloads, an upload and an SMTP attachment, and on
+  ClickHouse 26.8 (`TestFileAndEmailQueries`). Found with it: the product's `suricata.yaml` had
+  no `app-layer` section, so HTTP bodies ran on the compiled-in limit (4 KiB inspected; a
+  20 KB file reported closed at 4 KiB with a wrong hash); now 100 KiB, Suricata's packaged
+  default. libmagic registered. **The next ClickHouse migration is 019; the next ADR is 0151.**
+- **CI live gate:** the push-triggered run of 80fd381 tested the old packages because its gate
+  ran 10 s after the dataplane build was created and did not see it (the known shadow-mode
+  failure, main live tests passed). The gate now also skips when the push changes `dataplane/`.
+
+- **TEL-03 IPv6 flows** (ADR-0029 addendum, patch 0015): flowprobe's ip4 and ip6 variants on
+  every observed interface. The patch lifts flowprobe's one-variant-per-interface rule and gives
+  ip6 a template slot of its own (stock flowprobe sent one family's records under the other's
+  template when both were in use). Verified out of tree on the dev VPP
+  (`TestLiveFlowRecordsBothFamilies`). **The next VPP patch is 0016.** TEL-03 is done: sFlow
+  from other devices goes to Central (TEL-09), ClickHouse ran on 2026-11-25, the PEN is
+  deferred by the owner (Q7).
+- **ENG-05 domain feeds through updates** (edbe365): a domain feed without a URL takes
+  `feeds/domains/<name>.txt` from the signed update repository (`gencore-release feeds
+  --domain-feed`).
+- **gfw fix pushed** (80fd381): `ci` passed; dataplane run 52032535821 and the live run after
+  it are on the way.
+- Next:
+  - the dataplane build of 0015 and the gfw fix, then the live run on it;
+  - lab checks: NAT64, OSPF BFD, DHCPv6 relay, per-app rate limits.
 
 ## 2026-12-26 (evening): HA lab failover passed, per-zone DNS feeds
 

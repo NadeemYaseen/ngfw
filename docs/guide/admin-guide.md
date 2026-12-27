@@ -2084,7 +2084,13 @@ for. Live rates need the data plane with DPI.
   (the SMTP envelope), subject, attachment names and the mail server. Search by sender,
   recipient or subject. The intrusion detection reads them, so the client's zone needs an IDS
   or IPS profile. Most mail today is encrypted (STARTTLS, SMTPS, webmail); such messages are
-  not listed, and their connections show only the server.
+  not listed, and their connections show only the server;
+- its **files**: files it downloaded or sent in clear text (HTTP, e-mail attachments, FTP,
+  SMB), newest first: direction, name, type, size, the server, and the SHA-256 of a complete
+  file, to look up in threat intelligence. Search by name or host, or by the start of a hash.
+  The intrusion detection tracks them, so the client's zone needs an IDS or IPS profile. No
+  file content is kept. HTTP bodies are tracked up to 100 KiB: a larger download is listed as
+  truncated, without a hash. Files in HTTPS and other encrypted connections are not listed.
 
 For periods longer than 30 days, destinations, risks, fingerprints and web activity cover the last 30 days
 (connection details are kept that long); the traffic figures cover the whole period.

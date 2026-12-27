@@ -125,6 +125,10 @@ func (Suricata) Unit() string { return "gencore-suricata.service" }
 // Section implements Engine.
 func (Suricata) Section() string { return "/security/ips_profiles" }
 
+// HTTPBodyLimit is how much of each HTTP request and response body Suricata tracks: the rules
+// inspect it, and files are hashed up to it (ADR-0150).
+const HTTPBodyLimit = "100 KiB"
+
 // idsScope returns the zones that enabled allow rules with an ids-mode profile select, and the
 // SIDs those profiles suppress (the same selection as the VPP side, vpprender.compileIDS), for
 // ids- and ips-mode profiles.
@@ -348,6 +352,22 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 	// checked on a captured session).
 	w("        - smtp:")
 	w("            custom: [subject, message-id]")
+	// File transfer metadata (IDS-05, ADR-0150): name, type, size, state and SHA-256 of each
+	// file Suricata tracks; no file is stored.
+	w("        - files:")
+	w("            force-magic: yes")
+	w("            force-hash: [sha256]")
+	// HTTP bodies are tracked and inspected up to 100 KiB, Suricata's packaged default. Without
+	// this the compiled-in limit applies: 4 KiB inspected, and a larger file reported as closed
+	// at 4 KiB with the hash of that part (Suricata 8.0.8, captured downloads, ADR-0150).
+	w("app-layer:")
+	w("  protocols:")
+	w("    http:")
+	w("      enabled: yes")
+	w("      libhtp:")
+	w("        default-config:")
+	w("          request-body-limit: %s", HTTPBodyLimit)
+	w("          response-body-limit: %s", HTTPBodyLimit)
 	// Vectorscan (Hyperscan) pattern matching, as Suricata's tuning guide recommends: the full
 	// ET Open loads in 449 MB instead of over 720 MB with the default matcher (lab, ADR-0037
 	// addendum). Its compiled databases are cached so restarts skip most of the compile.

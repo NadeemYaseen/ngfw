@@ -419,3 +419,78 @@ func TestDHCPAndDNSQueries(t *testing.T) {
 		t.Fatalf("dns answers by cname = %+v", a)
 	}
 }
+
+// TestFileAndEmailQueries runs the client page's file and e-mail queries on real ClickHouse
+// (IDS-05 ADR-0150, TEL-14 ADR-0149): rows as the EVE consumer writes them, the client on
+// either side of a file, the hash shown only for a complete file, the filters.
+func TestFileAndEmailQueries(t *testing.T) {
+	base := strings.TrimRight(chURL(t), "/")
+	applySchema(t, base)
+	sink, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{URL: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Now().UTC()
+	at := func(d time.Duration) string { return now.Add(d).Format("2006-01-02T15:04:05.000Z07:00") }
+	write := func(table string, rows ...any) {
+		t.Helper()
+		var b strings.Builder
+		for _, r := range rows {
+			j, _ := json.Marshal(r)
+			b.Write(j)
+			b.WriteByte('\n')
+		}
+		if err := sink.Write(ctx, table, []byte(b.String()), len(rows)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const sum = "360f7d69ec96e0d588db7c9d877dbdb6dd71b7f922ada0027a8eabf19476b285"
+	client, server := "::ffff:10.0.9.20", "::ffff:203.0.113.80"
+	write("file_events",
+		// A download: the server sends.
+		eve.FileRow{TS: at(-2 * time.Minute), DeviceID: "dev-1", FlowID: 1, SrcAddr: server, SrcPort: 80, DstAddr: client, DstPort: 48002, Proto: "TCP", AppProto: "http",
+			Filename: "/report.pdf", Magic: "PDF document, version 1.4", Size: 31, State: "CLOSED", SHA256: sum, Host: "files.example", URL: "/report.pdf", ContentType: "application/pdf"},
+		// A download past the tracking limit: its hash covers part of the file.
+		eve.FileRow{TS: at(-time.Minute), DeviceID: "dev-1", FlowID: 2, SrcAddr: server, SrcPort: 80, DstAddr: client, DstPort: 48004, Proto: "TCP", AppProto: "http",
+			Filename: "/big.bin", Magic: "data", Size: 102400, State: "TRUNCATED", SHA256: strings.Repeat("ab", 32), Host: "files.example", URL: "/big.bin"},
+		// An attachment: the client sends; no hash given.
+		eve.FileRow{TS: at(0), DeviceID: "dev-1", FlowID: 3, SrcAddr: client, SrcPort: 40556, DstAddr: "::ffff:203.0.113.25", DstPort: 25, Proto: "TCP", AppProto: "smtp",
+			Filename: "q4.pdf", Size: 13, State: "CLOSED", Gaps: 1, MailFrom: "alice@corp.example"},
+	)
+	write("email_events", eve.EmailRow{TS: at(0), DeviceID: "dev-1", FlowID: 3, SrcAddr: client, SrcPort: 40556, DstAddr: "::ffff:203.0.113.25", DstPort: 25,
+		Helo: "ws12", MailFrom: "alice@corp.example", RcptTo: []string{"bob@partner.example"}, HdrFrom: "Alice <alice@corp.example>",
+		HdrTo: []string{"bob@partner.example"}, HdrCc: []string{}, Subject: "Q4 figures", Attachments: []string{"q4.pdf"}, Status: "PARSE_DONE"})
+	ac, err := analytics.New(analytics.Config{URL: base, DeviceID: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fa, err := ac.ClientFiles(ctx, "10.0.9.20", "1h", "", 0)
+	if err != nil || len(fa.Files) != 3 {
+		t.Fatalf("files = %+v %v", fa, err)
+	}
+	mail, big, pdf := fa.Files[0], fa.Files[1], fa.Files[2]
+	if pdf.Direction != "received" || pdf.Peer != "203.0.113.80" || pdf.PeerPort != 80 || !pdf.Complete || pdf.SHA256 != sum ||
+		pdf.Type != "PDF document, version 1.4" || pdf.Host != "files.example" || pdf.URL != "/report.pdf" || pdf.Size != 31 {
+		t.Fatalf("download = %+v", pdf)
+	}
+	if big.Complete || big.SHA256 != "" || big.State != "TRUNCATED" {
+		t.Fatalf("truncated download = %+v", big)
+	}
+	if mail.Direction != "sent" || mail.Peer != "203.0.113.25" || mail.PeerPort != 25 || mail.Complete || mail.SHA256 != "" || mail.MailFrom != "alice@corp.example" {
+		t.Fatalf("attachment = %+v", mail)
+	}
+	if f, err := ac.ClientFiles(ctx, "10.0.9.20", "1h", sum[:12], 0); err != nil || len(f.Files) != 1 || f.Files[0].Filename != "/report.pdf" {
+		t.Fatalf("by hash prefix = %+v %v", f, err)
+	}
+	if f, _ := ac.ClientFiles(ctx, "10.0.9.20", "1h", "FILES.example", 0); len(f.Files) != 2 {
+		t.Fatalf("by host = %+v", f)
+	}
+	if f, _ := ac.ClientFiles(ctx, "203.0.113.80", "1h", "", 0); len(f.Files) != 2 || f.Files[0].Direction != "sent" {
+		t.Fatalf("the server's view = %+v", f)
+	}
+	em, err := ac.ClientEmail(ctx, "10.0.9.20", "1h", "q4", 0)
+	if err != nil || len(em.Messages) != 1 || em.Messages[0].Server != "203.0.113.25" || em.Messages[0].Attachments[0] != "q4.pdf" {
+		t.Fatalf("email = %+v %v", em, err)
+	}
+}

@@ -67,7 +67,7 @@ func setup(t *testing.T) (*Consumer, *telemetry.Pipeline, *tables, *captureSink)
 }
 
 func flushAll(p *telemetry.Pipeline) {
-	for _, tbl := range []string{TableAlerts, TableDNS, TableTLS, TableHTTP, TableEmail} {
+	for _, tbl := range []string{TableAlerts, TableDNS, TableTLS, TableHTTP, TableEmail, TableFiles} {
 		p.Flush(context.Background(), tbl)
 	}
 }
@@ -291,4 +291,45 @@ func FuzzHandle(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		c.handle(data, tb, "dev") // must never panic
 	})
+}
+
+// Suricata 8.0.8's fileinfo records of an HTTP download and an SMTP attachment (captured
+// 2026-12-27, addresses changed): the source is the sender.
+const (
+	fileHTTPJSON = `{"timestamp":"2026-12-27T00:49:05.823890+0000","flow_id":424669263331375,"pcap_cnt":11,"event_type":"fileinfo","src_ip":"203.0.113.80","src_port":80,"dest_ip":"192.168.1.20","dest_port":48002,"proto":"TCP","ip_v":4,"pkt_src":"wire/pcap","http":{"hostname":"files.example","url":"/report.pdf","http_user_agent":"test","http_content_type":"application/pdf","http_method":"GET","protocol":"HTTP/1.1","status":200,"length":31},"app_proto":"http","fileinfo":{"filename":"/report.pdf","magic":"PDF document, version 1.4","gaps":false,"state":"CLOSED","sha256":"360f7d69ec96e0d588db7c9d877dbdb6dd71b7f922ada0027a8eabf19476b285","stored":false,"size":31,"tx_id":0}}`
+	fileSMTPJSON = `{"timestamp":"2026-12-26T23:52:34.865915+0000","flow_id":616893023095572,"pcap_cnt":21,"event_type":"fileinfo","src_ip":"192.168.1.20","src_port":40556,"dest_ip":"203.0.113.25","dest_port":25,"proto":"TCP","ip_v":4,"pkt_src":"wire/pcap","smtp":{"helo":"ws12.corp.example","mail_from":"<alice@corp.example>","rcpt_to":["<bob@partner.example>"]},"email":{"from":"Alice <alice@corp.example>","status":"PARSE_DONE","attachment":["q4.pdf"]},"app_proto":"smtp","fileinfo":{"filename":"q4.pdf","magic":"PDF document, version 1.4","gaps":true,"state":"TRUNCATED","sha256":"D663640088750CF16276D623C2588D7233F2B84B45F4B2E20832F47B16AA5618","stored":false,"size":13,"tx_id":0}}`
+)
+
+func TestFileMapping(t *testing.T) {
+	c, p, tb, sink := setup(t)
+	bad := `{"event_type":"fileinfo","src_ip":"192.168.1.20","dest_ip":"203.0.113.25","fileinfo":{"filename":"x","sha256":"not-a-hash"}}`
+	in := strings.Join([]string{fileHTTPJSON, fileSMTPJSON, bad, `{"event_type":"fileinfo"}`}, "\n") + "\n"
+	if err := c.Consume(strings.NewReader(in), tb, "dev-1"); err != nil {
+		t.Fatal(err)
+	}
+	flushAll(p)
+	rows := sink.get(TableFiles)
+	if len(rows) != 3 {
+		t.Fatalf("file rows = %d (a record without fileinfo is not one)", len(rows))
+	}
+	h := decode[FileRow](t, rows[0])
+	if h.TS != "2026-12-27T00:49:05.823Z" || h.SrcAddr != "::ffff:203.0.113.80" || h.SrcPort != 80 || h.DstAddr != "::ffff:192.168.1.20" || h.Proto != "TCP" || h.AppProto != "http" {
+		t.Errorf("addressing = %+v", h)
+	}
+	if h.Filename != "/report.pdf" || h.Magic != "PDF document, version 1.4" || h.Size != 31 || h.State != "CLOSED" || h.Gaps != 0 ||
+		h.SHA256 != "360f7d69ec96e0d588db7c9d877dbdb6dd71b7f922ada0027a8eabf19476b285" ||
+		h.Host != "files.example" || h.URL != "/report.pdf" || h.ContentType != "application/pdf" || h.MailFrom != "" {
+		t.Errorf("HTTP file = %+v", h)
+	}
+	m := decode[FileRow](t, rows[1])
+	if m.AppProto != "smtp" || m.MailFrom != "alice@corp.example" || m.Filename != "q4.pdf" || m.State != "TRUNCATED" || m.Gaps != 1 ||
+		m.SHA256 != "d663640088750cf16276d623c2588d7233f2b84b45f4b2e20832f47b16aa5618" || m.Host != "" {
+		t.Errorf("SMTP file = %+v", m)
+	}
+	if b := decode[FileRow](t, rows[2]); b.SHA256 != "" || b.Filename != "x" {
+		t.Errorf("a malformed hash is dropped: %+v", b)
+	}
+	if got := testutil.ToFloat64(c.mLines.WithLabelValues("fileinfo")); got != 3 {
+		t.Errorf("events{fileinfo} = %v", got)
+	}
 }

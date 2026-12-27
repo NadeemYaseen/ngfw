@@ -64,6 +64,17 @@ outputs:
             extended: yes
         - smtp:
             custom: [subject, message-id]
+        - files:
+            force-magic: yes
+            force-hash: [sha256]
+app-layer:
+  protocols:
+    http:
+      enabled: yes
+      libhtp:
+        default-config:
+          request-body-limit: 100 KiB
+          response-body-limit: 100 KiB
 mpm-algo: hs
 spm-algo: hs
 detect:

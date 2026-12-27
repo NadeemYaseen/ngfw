@@ -821,9 +821,49 @@ describe('Client detail', () => {
             },
           ],
         }),
+      'GET /api/v1/analytics/clients/10.0.0.5/files': () =>
+        json({
+          ip: '10.0.0.5',
+          window: '6h',
+          files: [
+            {
+              ts: 1766490000000,
+              direction: 'received',
+              peer: '203.0.113.80',
+              peer_port: 80,
+              app_proto: 'http',
+              filename: '/report.pdf',
+              type: 'PDF document, version 1.4',
+              size: 31,
+              state: 'CLOSED',
+              complete: true,
+              sha256: '360f7d69ec96e0d588db7c9d877dbdb6dd71b7f922ada0027a8eabf19476b285',
+              host: 'files.example',
+              url: '/report.pdf',
+            },
+            {
+              ts: 1766490001000,
+              direction: 'received',
+              peer: '203.0.113.80',
+              peer_port: 80,
+              app_proto: 'http',
+              filename: '/big.bin',
+              type: 'data',
+              size: 102400,
+              state: 'TRUNCATED',
+              complete: false,
+              host: 'files.example',
+            },
+          ],
+        }),
     })
     const user = userEvent.setup()
     renderAt('/clients/10.0.0.5?window=6h')
+    // Files in clear text (IDS-05, ADR-0150): a hash only for a complete file.
+    const files = await screen.findByRole('table', { name: 'Files' })
+    expect(await within(files).findByText('/report.pdf')).toBeInTheDocument()
+    expect(within(files).getByText('360f7d69ec96e0d5…')).toBeInTheDocument()
+    expect(within(files).getByText('No hash (truncated)')).toBeInTheDocument()
     // E-mail from clear-text SMTP (TEL-14, ADR-0149).
     const mail = await screen.findByRole('table', { name: 'E-mail' })
     expect(await within(mail).findByText('Quarterly figures')).toBeInTheDocument()

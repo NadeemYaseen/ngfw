@@ -126,6 +126,10 @@ func (f *fakeAnalytics) ClientEmail(_ context.Context, ip, window, text string, 
 	return &analytics.EmailActivity{IP: ip, Window: window, Messages: []analytics.Email{}}, nil
 }
 
+func (f *fakeAnalytics) ClientFiles(_ context.Context, ip, window, text string, limit int) (*analytics.FileActivity, error) {
+	return &analytics.FileActivity{IP: ip, Window: window, Files: []analytics.File{}}, nil
+}
+
 func (f *fakeAnalytics) ClientWeb(_ context.Context, ip, window, text, category string, limit int) (*analytics.WebActivity, error) {
 	f.window = window
 	if category == "Bad" {

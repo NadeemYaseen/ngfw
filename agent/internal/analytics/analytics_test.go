@@ -47,6 +47,8 @@ func (f *fakeCH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[{"ts":1000,"bytes":1000}]}`))
 	case strings.Contains(query, "FROM user_stats_1m"):
 		_, _ = w.Write([]byte(`{"data":[{"bytes":1000,"flows":5}]}`))
+	case strings.Contains(query, "FROM file_events"):
+		_, _ = w.Write([]byte(`{"data":[{"ts":1766800000000,"direction":"received","peer":"::ffff:203.0.113.80","peer_port":80,"app_proto":"http","filename":"/report.pdf","type":"PDF document, version 1.4","size":31,"state":"CLOSED","complete":true,"sha256":"360f7d69ec96e0d588db7c9d877dbdb6dd71b7f922ada0027a8eabf19476b285","host":"files.example","url":"/report.pdf","mail_from":""}]}`))
 	case strings.Contains(query, "FROM email_events"):
 		_, _ = w.Write([]byte(`{"data":[{"ts":2000,"server":"::ffff:203.0.113.25","port":25,"mail_from":"alice@corp.example","rcpt_to":["bob@partner.example"],"from":"Alice <alice@corp.example>","to":["bob@partner.example"],"cc":null,"subject":"Q4","attachments":["q4.pdf"]}]}`))
 	case strings.Contains(query, "AS site"):
@@ -175,6 +177,24 @@ func TestClientEmail(t *testing.T) {
 		t.Fatalf("params = %v", p)
 	}
 	if _, err := c.ClientEmail(context.Background(), "", "24h", "", 0); !errors.Is(err, ErrBadFilter) {
+		t.Fatalf("no ip: %v", err)
+	}
+}
+
+func TestClientFiles(t *testing.T) {
+	ch := &fakeCH{}
+	c := client(t, ch)
+	a, err := c.ClientFiles(context.Background(), "192.168.1.20", "7d", "REPORT", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Files) != 1 || a.Files[0].Peer != "203.0.113.80" || a.Files[0].Direction != "received" || !a.Files[0].Complete || a.DetailWindow != "" {
+		t.Fatalf("files = %+v", a)
+	}
+	if p := ch.params[0]; p["minutes"] != "10080" || p["text"] != "report" || p["ip"] != "::ffff:192.168.1.20" || p["limit"] != "200" {
+		t.Fatalf("params = %v", p)
+	}
+	if _, err := c.ClientFiles(context.Background(), "", "24h", "", 0); !errors.Is(err, ErrBadFilter) {
 		t.Fatalf("no ip: %v", err)
 	}
 }

@@ -26,6 +26,7 @@ const (
 	TableTLS    = "tls_events"
 	TableHTTP   = "http_events"
 	TableEmail  = "email_events"
+	TableFiles  = "file_events"
 )
 
 // Options configures the consumer.
@@ -116,7 +117,7 @@ func New(opts Options) *Consumer {
 func (c *Consumer) Name() string { return "eve" }
 
 type tables struct {
-	alerts, dns, tls, http, email *telemetry.Table
+	alerts, dns, tls, http, email, files *telemetry.Table
 }
 
 func (c *Consumer) tables(p *telemetry.Pipeline) (*tables, error) {
@@ -135,6 +136,9 @@ func (c *Consumer) tables(p *telemetry.Pipeline) (*tables, error) {
 		return nil, err
 	}
 	if t.email, err = p.Table(TableEmail, c.opts.EventPolicy); err != nil {
+		return nil, err
+	}
+	if t.files, err = p.Table(TableFiles, c.opts.EventPolicy); err != nil {
 		return nil, err
 	}
 	return &t, nil
@@ -308,8 +312,11 @@ func (c *Consumer) handle(line []byte, tb *tables, device string) {
 	case ev.EventType == "smtp" && (ev.SMTP != nil || ev.Email != nil):
 		c.mLines.WithLabelValues("smtp").Inc()
 		push(tb.email, emailRow(&ev, device, now))
+	case ev.EventType == "fileinfo" && ev.FileInfo != nil:
+		c.mLines.WithLabelValues("fileinfo").Inc()
+		push(tb.files, fileRow(&ev, device, now))
 	default:
-		// flow/netflow come from IPFIX; stats/anomaly/fileinfo have no table in schema v1.
+		// flow/netflow come from IPFIX; stats and anomaly have no table.
 		c.mLines.WithLabelValues("other").Inc()
 	}
 }

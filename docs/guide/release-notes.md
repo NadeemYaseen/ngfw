@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- Traffic records cover IPv6 connections as well as IPv4 ones.
+
+- The client page lists the files a client downloaded or sent in clear text (name, type, size
+  and SHA-256). The intrusion detection now inspects up to 100 KiB of each HTTP body, not 4 KiB.
+
 - The client page lists the e-mail a client sent over unencrypted SMTP (sender, recipients,
   subject, attachment names), read by the intrusion detection.
 

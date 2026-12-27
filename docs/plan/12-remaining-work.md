@@ -14,22 +14,22 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **165 tasks: 84 done, 62 doing, 18 todo, 1 blocked** (LAB-01). Each task
+The task table has **165 tasks: 86 done, 60 doing, 18 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
 
 | Group | Tasks | Done | Doing | Todo | Blocked | Left |
 | --- | --- | --- | --- | --- | --- | --- |
-| Step 0 (0.0.3) | 4 | 1 | 3 | 0 | 0 | 3 |
+| Step 0 (0.0.3) | 4 | 2 | 2 | 0 | 0 | 2 |
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
-| M1 / 0.1 | 57 | 35 | 16 | 6 | 0 | 22 |
+| M1 / 0.1 | 57 | 36 | 15 | 6 | 0 | 21 |
 | M2 / 0.5 | 48 | 18 | 28 | 2 | 0 | 30 |
 | **M3 / 0.9 beta (current)** | 25 | 14 | 9 | 2 | 0 | **11** |
 | M4 / 1.0 GA | 15 | 6 | 5 | 4 | 0 | 9 |
 | Phase 5+ | 2 | 1 | 0 | 1 | 0 | 1 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **165** | **84** | **62** | **18** | **1** | **81** |
+| **Total** | **165** | **86** | **60** | **18** | **1** | **79** |
 
 The groups add up to 164 tasks and 64 doing: one doing task in `03-tasks.md` is in no group
 (an older mismatch, found 2026-12-25; the regeneration is to place it).
@@ -91,12 +91,11 @@ has not started.
 | CEN-09 | Multi-tenancy (MSSP) | done | L | data model, RLS, scoped store, API, jobs, UI (ADR-0136); per-tenant IdPs and a cross-tenant fleet view are follow-ups |
 | DP-10 | VPP upgrade cadence | todo | S | Recurring |
 
-### Carried over: Step 0 (0.0.3, 3 left)
+### Carried over: Step 0 (0.0.3, 2 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DP-13 | PPPoE WAN client | doing | M | Lab run (VLAN uplink, reconnect after server restart); ISP DNS for the resolver; dial-on-demand |
-| IDS-05 | EVE consumer in the agent | doing | M | `fileinfo` table (schema v2); end-to-end check with Suricata 8 in the lab |
 | QA-04 | Upgrade and rollback matrix per release | doing | S | N-2 → N (0.0.1 → 0.0.3); then per release. The site's hand-patched 0.0.2 → master on a VMware-like VM passed 2026-12-25 |
 
 ### Carried over: Phase 0 (3 left)
@@ -120,7 +119,6 @@ has not started.
 | DP-19 | IKEv2 remote access | doing | M | Four native clients on the lab; RADIUS servers; user certificates |
 | FW-02 | gfw compiler | doing | L | Reduction measured on real country data (aggregation built 2026-12-26; dynamic-route zones done) |
 | FW-03 | NAT compiler | doing | M | CI build of VPP patch 0014 (NAT64, built 2026-12-26) and a lab check with real clients |
-| TEL-03 | IPFIX collector | doing | M | sFlow, IPv6 flows, real ClickHouse check, production PEN (Q7) |
 | ENG-01 | FRR renderer | doing | L | Lab check of OSPF BFD (built 2026-12-26); free-form route maps deferred by ADR-0082 |
 | ENG-02 | Kea renderer | doing | M | Relay beside the local server and per-interface relaying (VPP patch); lab check (DHCPv4 and DHCPv6 relay built) |
 | AGT-03 | govpp renderer framework | doing | L | Lab run on DPDK NICs (LAB-01) |

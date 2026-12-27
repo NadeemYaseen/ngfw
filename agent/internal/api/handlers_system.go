@@ -478,6 +478,12 @@ func (s *Server) handleClientWeb(_ http.ResponseWriter, r *http.Request, _ *Prin
 	})
 }
 
+func (s *Server) handleClientFiles(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		return s.opts.Analytics.ClientFiles(r.Context(), r.PathValue("ip"), f.Window, f.Text, f.Limit)
+	})
+}
+
 func (s *Server) handleClientEmail(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	return s.explore(r, func(f analytics.Filter) (any, error) {
 		return s.opts.Analytics.ClientEmail(r.Context(), r.PathValue("ip"), f.Window, f.Text, f.Limit)

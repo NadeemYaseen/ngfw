@@ -41,7 +41,7 @@ var Datasets = []Dataset{
 	{ID: "flows", Tables: []Table{{"flows", "toDateTime(ts)"}, {"session_ends", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.FlowsDays }},
 	{ID: "sessions", Tables: []Table{{"sessions", "toDateTime(start_ts)"}}, days: func(r appconfig.Retention) int { return r.SessionsDays }},
 	{ID: "web", Tables: []Table{{"dns_events", "toDateTime(ts)"}, {"tls_events", "toDateTime(ts)"}, {"http_events", "toDateTime(ts)"},
-		{"dhcp_events", "toDateTime(ts)"}, {"dns_answers", "toDateTime(ts)"}, {"email_events", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.WebDays }},
+		{"dhcp_events", "toDateTime(ts)"}, {"dns_answers", "toDateTime(ts)"}, {"email_events", "toDateTime(ts)"}, {"file_events", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.WebDays }},
 	{ID: "alerts", Tables: []Table{{"ids_alerts", "toDateTime(ts)"}, {"l2_events", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.AlertsDays }},
 	{ID: "nat", Tables: []Table{{"nat_events", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.NATDays }},
 	{ID: "stats", Tables: []Table{{"client_stats_1m", "ts"}, {"app_stats_1m", "ts"}, {"user_stats_1m", "ts"}, {"country_stats_1m", "ts"},

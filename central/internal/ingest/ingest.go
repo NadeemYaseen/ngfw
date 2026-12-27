@@ -29,6 +29,7 @@ var Tables = map[string]bool{
 	"dhcp_events": true, "dns_answers": true,
 	// E-mail metadata from Suricata's SMTP parser (ADR-0149).
 	"email_events": true,
+	"file_events":  true,
 	// The Zeek sensor's logs (IDS-10, ADR-0126).
 	"zeek_conn": true, "zeek_dns": true, "zeek_http": true, "zeek_ssl": true, "zeek_files": true, "zeek_notice": true, "zeek_weird": true,
 }

@@ -34,7 +34,19 @@ type Event struct {
 	HTTP             *HTTP           `json:"http"`
 	SMTP             *SMTP           `json:"smtp"`
 	Email            *Email          `json:"email"`
+	FileInfo         *FileInfo       `json:"fileinfo"`
 	Metadata         json.RawMessage `json:"metadata"`
+}
+
+// FileInfo is eve.fileinfo, one file Suricata tracked (field names as Suricata 8.0.8 writes them,
+// checked on captured HTTP and SMTP transfers 2026-12-27). The record's source is the sender.
+type FileInfo struct {
+	Filename string `json:"filename"`
+	Magic    string `json:"magic"`
+	Gaps     bool   `json:"gaps"`
+	State    string `json:"state"`
+	SHA256   string `json:"sha256"`
+	Size     uint64 `json:"size"`
 }
 
 // SMTP is eve.smtp: the envelope (field names as Suricata 8.0.8 writes them, checked on a
@@ -249,6 +261,59 @@ func emailRow(ev *Event, device string, now time.Time) EmailRow {
 		r.HdrTo, r.HdrCc, r.Attachments = clipList(e.To, nil), clipList(e.Cc, nil), clipList(e.Attachment, nil)
 	}
 	return r
+}
+
+// FileRow mirrors gencore.file_events (migration 018, ADR-0150).
+type FileRow struct {
+	TS          string `json:"ts"`
+	DeviceID    string `json:"device_id"`
+	SessionID   uint64 `json:"session_id"`
+	FlowID      uint64 `json:"flow_id"`
+	SrcAddr     string `json:"src_addr"`
+	SrcPort     uint16 `json:"src_port"`
+	DstAddr     string `json:"dst_addr"`
+	DstPort     uint16 `json:"dst_port"`
+	Proto       string `json:"proto"`
+	AppProto    string `json:"app_proto"`
+	Filename    string `json:"filename"`
+	Magic       string `json:"magic"`
+	Size        uint64 `json:"size"`
+	State       string `json:"state"`
+	Gaps        uint8  `json:"gaps"`
+	SHA256      string `json:"sha256"`
+	Host        string `json:"host"`
+	URL         string `json:"url"`
+	ContentType string `json:"content_type"`
+	MailFrom    string `json:"mail_from"`
+}
+
+func fileRow(ev *Event, device string, now time.Time) FileRow {
+	f := ev.FileInfo
+	r := FileRow{
+		TS: ts(ev.Timestamp, now), DeviceID: device, FlowID: ev.FlowID, SrcAddr: ip6(ev.SrcIP), SrcPort: ev.SrcPort, DstAddr: ip6(ev.DestIP), DstPort: ev.DestPort,
+		Proto: clip(ev.Proto, 16), AppProto: clip(ev.AppProto, 32),
+		Filename: clip(f.Filename, maxString), Magic: clip(f.Magic, 255), Size: f.Size, State: clip(f.State, 32), SHA256: sha256Hex(f.SHA256),
+	}
+	if f.Gaps {
+		r.Gaps = 1
+	}
+	if h := ev.HTTP; h != nil {
+		r.Host, r.URL, r.ContentType = clip(h.Hostname, 255), clip(h.URL, maxString), clip(h.ContentType, 255)
+	}
+	if s := ev.SMTP; s != nil {
+		r.MailFrom = clip(envelope(s.MailFrom), 320)
+	}
+	return r
+}
+
+// sha256Hex keeps a hash only when it is one: 64 hex digits, lower case (the column is a
+// FixedString(64)).
+func sha256Hex(s string) string {
+	s = strings.ToLower(s)
+	if len(s) != 64 || strings.Trim(s, "0123456789abcdef") != "" {
+		return ""
+	}
+	return s
 }
 
 // envelope strips the angle brackets of an SMTP path ("<a@b>").

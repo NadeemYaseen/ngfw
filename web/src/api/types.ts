@@ -922,6 +922,36 @@ export interface EmailMessage {
   attachments: string[]
 }
 
+/** A file a client received or sent in clear text, as Suricata tracked it (IDS-05, ADR-0150). */
+export interface FileTransfer {
+  ts: number
+  /** from the client's side */
+  direction: 'received' | 'sent'
+  peer: string
+  peer_port: number
+  app_proto: string
+  filename: string
+  /** libmagic's file type */
+  type: string
+  size: number
+  /** CLOSED (complete), TRUNCATED (past the tracking limit), ERROR, ... */
+  state: string
+  complete: boolean
+  /** only for a complete file */
+  sha256?: string
+  host?: string
+  url?: string
+  mail_from?: string
+}
+
+/** GET /analytics/clients/{ip}/files. */
+export interface FileActivity {
+  ip: string
+  window: string
+  files: FileTransfer[]
+  detail_window?: string
+}
+
 /** GET /analytics/clients/{ip}/email. */
 export interface EmailActivity {
   ip: string

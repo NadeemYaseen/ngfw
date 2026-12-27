@@ -26,6 +26,7 @@ import {
 } from './ClientSections'
 import { formatDateTimeMs } from './common'
 import { ClientEmail } from './ClientEmail'
+import { ClientFiles } from './ClientFiles'
 import { ClientWeb } from './ClientWeb'
 
 type Dest = AnalyticsClientDetail['destinations'][number]
@@ -245,6 +246,7 @@ export function ClientDetail() {
       </div>
       <ClientWeb ip={ip} window={window} />
       <ClientEmail ip={ip} window={window} />
+      <ClientFiles ip={ip} window={window} />
       {d?.detail_window && (
         <p className="gc-note">
           {t('clientDetail.detailWindow', {

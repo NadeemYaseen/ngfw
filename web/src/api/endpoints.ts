@@ -59,6 +59,7 @@ import type {
   URLCategoriesInfo,
   WebActivity,
   EmailActivity,
+  FileActivity,
   Session,
   SessionInfo,
   SetupStatus,
@@ -286,6 +287,10 @@ export const analytics = {
     }),
   clientEmail: (ip: string, window: string, q: string) =>
     api<EmailActivity>(`${base}/analytics/clients/${encodeURIComponent(ip)}/email`, {
+      query: { window, q: q || undefined },
+    }),
+  clientFiles: (ip: string, window: string, q: string) =>
+    api<FileActivity>(`${base}/analytics/clients/${encodeURIComponent(ip)}/files`, {
       query: { window, q: q || undefined },
     }),
 }

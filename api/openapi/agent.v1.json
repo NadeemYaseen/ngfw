@@ -654,6 +654,85 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/analytics/clients/{ip}/files": {
+      "get": {
+        "operationId": "analytics.client_files",
+        "summary": "One client's file transfers: files it received or sent in clear text",
+        "description": "Files Suricata tracked to or from the client (HTTP bodies, SMTP attachments, FTP, SMB, NFS), newest first: direction, the other side, protocol, name, type, size, state and, for a complete file, its SHA-256 (IDS-05, ADR-0150). No content is kept. Files in encrypted connections are not listed. HTTP bodies are tracked up to 100 KiB, so a larger file is TRUNCATED and has no hash. Needs an IDS/IPS profile on the client's zone. Covers at most the 30 days file events are kept.",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "Client address (IPv4 or IPv6)",
+            "in": "path",
+            "name": "ip",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "15m, 1h, 6h, 24h (default), 7d or 30d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive substring of the file name or HTTP host, or the start of a SHA-256",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most files returned (default 200, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileActivity"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/analytics/clients/{ip}/web": {
       "get": {
         "operationId": "analytics.client_web",
@@ -11083,6 +11162,90 @@
           "name",
           "type"
         ]
+      },
+      "File": {
+        "properties": {
+          "ts": {
+            "type": "integer"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "received",
+              "sent"
+            ],
+            "description": "From the client's side: received (a download) or sent (an upload or attachment)"
+          },
+          "peer": {
+            "type": "string",
+            "description": "The other side's address"
+          },
+          "peer_port": {
+            "type": "integer"
+          },
+          "app_proto": {
+            "type": "string",
+            "description": "Application protocol Suricata parsed (http"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "File type (libmagic)"
+          },
+          "size": {
+            "type": "integer",
+            "description": "Bytes Suricata saw"
+          },
+          "state": {
+            "type": "string",
+            "description": "CLOSED (complete)"
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "Seen whole: state CLOSED and no missing packets"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the file; only for a complete file"
+          },
+          "host": {
+            "type": "string",
+            "description": "HTTP host"
+          },
+          "url": {
+            "type": "string",
+            "description": "HTTP URL"
+          },
+          "mail_from": {
+            "type": "string",
+            "description": "SMTP envelope sender"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "FileActivity": {
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "window": {
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/File"
+            },
+            "type": "array"
+          },
+          "detail_window": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "FloodClass": {
         "properties": {

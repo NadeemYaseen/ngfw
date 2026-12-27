@@ -10338,6 +10338,7 @@
                 "dns_answers",
                 "dns_events",
                 "email_events",
+                "file_events",
                 "flows",
                 "http_events",
                 "ids_alerts",
