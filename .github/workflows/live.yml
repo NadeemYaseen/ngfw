@@ -34,9 +34,19 @@ jobs:
       - name: Leave the tests to the run after a dataplane build in progress
         id: gate
         if: github.event_name == 'push'
-        env: { GH_TOKEN: "${{ github.token }}" }
+        env:
+          GH_TOKEN: "${{ github.token }}"
+          BEFORE: "${{ github.event.before }}"
         run: |
           n=0
+          # A push that changes the data plane starts a dataplane build of its own, which the run
+          # list may not show yet (2026-12-27: this gate ran 10 s after that build was created and
+          # did not see it, so the tests ran on the old packages). Decide from the push's files too.
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] &&
+            gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq '.files[].filename' |
+            grep -qE '^(dataplane/|\.github/workflows/dataplane\.yml$)'; then
+            n=1
+          fi
           for st in queued in_progress waiting pending requested; do
             c=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow dataplane.yml --branch master \
               --status "$st" --json databaseId --jq length)
