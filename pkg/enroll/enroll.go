@@ -116,6 +116,33 @@ type HeartbeatReply struct {
 	// Updates are the artefacts Central asks this device to install now (inside the rollout's
 	// maintenance window and stage).
 	Updates []UpdateOffer `json:"updates,omitempty"`
+	// State fingerprints everything above that the device acts on (StateOf); the device passes
+	// it to PathWait, which answers at once when it no longer matches (ADR-0157).
+	State string `json:"state,omitempty"`
+}
+
+// StateOf fingerprints what a heartbeat reply asks of the device: the desired configuration,
+// secrets, licence and update offers. Interval and RenewAfter are left out: they change
+// nothing the device must fetch.
+func StateOf(r HeartbeatReply) string {
+	r.RenewAfter, r.Interval, r.State = "", 0, ""
+	b, _ := json.Marshal(r)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:16])
+}
+
+// PathWait is the device's wake long-poll (GET, mTLS; ADR-0157): Central holds it until
+// something the device should fetch changes, or up to WaitMax, and answers WaitReply.
+// Query: state (the last HeartbeatReply.State) and timeout (seconds, 1 to WaitMax).
+const PathWait = "/device/v1/wait"
+
+// WaitMax is the longest wait Central holds, in seconds: under the device listener's write
+// timeout (60 s) and the idle timeouts of common proxies and NAT tables.
+const WaitMax = 50
+
+// WaitReply ends a wait. Wake true means a heartbeat now will find something new.
+type WaitReply struct {
+	Wake bool `json:"wake"`
 }
 
 // UpdateOffer asks the device to install one TUF target (ADR-0022 §5). It is a request, not a

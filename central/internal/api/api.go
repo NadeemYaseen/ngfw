@@ -24,6 +24,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/central/internal/tenancy"
+	"github.com/gencore/ngfw/central/internal/wake"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/license"
@@ -149,6 +150,8 @@ func forbidden(p Principal, op string) error {
 type Route struct {
 	Method, Path, ID, Tag, Summary string
 	MinRole                        string
+	// Description is the longer explanation in the OpenAPI document.
+	Description string
 	// Scoped routes accept callers holding MinRole on any device group; the handler checks the
 	// specific group. Other routes need MinRole globally.
 	Scoped bool
@@ -367,6 +370,8 @@ type Options struct {
 	FIDOMetadataRoot string
 	// LicenseKeys verify uploaded licence files (license.TrustedKeys; DOC-04, ADR-0132).
 	LicenseKeys license.Keyring
+	// Wake serves the devices' wait long-poll (nil: it answers 503; ADR-0157).
+	Wake *wake.Hub
 }
 
 // Server serves the operator API and the device listener.
@@ -398,6 +403,7 @@ type Server struct {
 	version    string
 	// licenseKeys verify licence files (ADR-0132).
 	licenseKeys license.Keyring
+	wake        *wake.Hub
 }
 
 // New builds the server.
@@ -412,6 +418,7 @@ func New(o Options) *Server {
 	s.mds.url, s.mds.root = o.FIDOMetadataURL, o.FIDOMetadataRoot
 	s.fb, s.flows = o.Backend, o.Flows
 	s.licenseKeys = o.LicenseKeys
+	s.wake = o.Wake
 	s.heartbeat = o.HeartbeatInterval
 	if s.heartbeat < 10*time.Second || s.heartbeat > time.Hour {
 		s.heartbeat = HeartbeatInterval
@@ -761,6 +768,7 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 			op.Security = deviceSecurity
 		}
 		op.SessionOnly = rt.SessionOnly
+		op.Description = rt.Description
 		if rt.Scoped {
 			op.Description = "Group-scoped: callers holding the role on a device group see and change only that group's resources."
 		}

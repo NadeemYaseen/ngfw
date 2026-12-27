@@ -6,10 +6,12 @@ import (
 	"crypto/x509"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gencore/ngfw/central/internal/ca"
 	"github.com/gencore/ngfw/central/internal/store"
+	"github.com/gencore/ngfw/central/internal/wake"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/openapi"
 	"github.com/gencore/ngfw/pkg/tufrepo"
@@ -297,30 +299,88 @@ func (s *Server) deviceRoutes() []Route {
 				leaf := r.TLS.VerifiedChains[0][0]
 				life := leaf.NotAfter.Sub(leaf.NotBefore)
 				renew := leaf.NotAfter.Add(-life / 3)
-				reply := enroll.HeartbeatReply{RenewAfter: renew.UTC().Format(time.RFC3339), Interval: int(s.heartbeat / time.Second)}
-				if v, err := s.b.DesiredConfig(r.Context(), p.TokenID, false); err == nil {
-					reply.DesiredVersion, reply.DesiredHash = v.Version, v.ContentHash
-					if reply.SecretsHash, err = s.secretsHash(r, p.TokenID); err != nil {
-						return nil, err
-					}
-				} else if !errors.Is(err, store.ErrNotFound) {
-					return nil, err
-				}
-				lh, err := s.licenseHash(r.Context(), p.TokenID)
+				reply, err := s.desiredState(r, p.TokenID)
 				if err != nil {
 					return nil, err
 				}
-				reply.LicenseHash = lh
-				if s.release != nil {
-					offers, err := s.release.Offers(r.Context(), p.TokenID)
+				reply.RenewAfter, reply.Interval = renew.UTC().Format(time.RFC3339), int(s.heartbeat/time.Second)
+				return reply, nil
+			}},
+		{Method: "GET", Path: enroll.PathWait, ID: "device.wait", Tag: "device-channel", Summary: "Wait until the device has something new to fetch (long-poll)", MinRole: RoleDevice,
+			Description: "Held until a change to the device's desired configuration, secrets, licence or update offers, or for timeout seconds (at most 50). Answers wake true at once when state no longer matches the last heartbeat reply's state. On wake the device sends a heartbeat. Lowers the delay of a deploy from the heartbeat interval to about a second (AGT-07, ADR-0157).",
+			Params: []openapi.Param{
+				{Name: "state", In: "query", Description: "The state of the device's last heartbeat reply", Schema: map[string]any{"type": "string"}},
+				{Name: "timeout", In: "query", Description: "Seconds to wait, 1 to 50 (default 50)", Schema: map[string]any{"type": "integer", "minimum": 1, "maximum": enroll.WaitMax}},
+			},
+			Response: enroll.WaitReply{},
+			Handler: func(w http.ResponseWriter, r *http.Request) (any, error) {
+				if s.wake == nil {
+					return nil, errf(http.StatusServiceUnavailable, "wake.unavailable", "device wake is not running on this Central")
+				}
+				timeout := enroll.WaitMax
+				if v := r.URL.Query().Get("timeout"); v != "" {
+					n, err := strconv.Atoi(v)
+					if err != nil || n < 1 || n > enroll.WaitMax {
+						return nil, errf(http.StatusBadRequest, "request.invalid", "timeout must be 1 to %d seconds", enroll.WaitMax)
+					}
+					timeout = n
+				}
+				id := principal(r.Context()).TokenID
+				// Subscribe before reading the state, so a change in between is not missed.
+				woken, cancel, ok := s.wake.Subscribe(id)
+				defer cancel()
+				if !ok {
+					return nil, errf(http.StatusTooManyRequests, "wake.too_many", "this device already holds %d waits", wake.MaxPerDevice)
+				}
+				if st := r.URL.Query().Get("state"); st != "" {
+					cur, err := s.desiredState(r, id)
 					if err != nil {
 						return nil, err
 					}
-					reply.Updates = offers
+					if cur.State != st {
+						return enroll.WaitReply{Wake: true}, nil
+					}
 				}
-				return reply, nil
+				t := time.NewTimer(time.Duration(timeout) * time.Second)
+				defer t.Stop()
+				select {
+				case <-woken:
+					return enroll.WaitReply{Wake: true}, nil
+				case <-t.C:
+					return enroll.WaitReply{}, nil
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				}
 			}},
 	}
+}
+
+// desiredState is what device id should fetch: its desired configuration and secrets, licence
+// and update offers, with their fingerprint (the heartbeat reply without its timing fields).
+func (s *Server) desiredState(r *http.Request, id string) (enroll.HeartbeatReply, error) {
+	var reply enroll.HeartbeatReply
+	if v, err := s.b.DesiredConfig(r.Context(), id, false); err == nil {
+		reply.DesiredVersion, reply.DesiredHash = v.Version, v.ContentHash
+		if reply.SecretsHash, err = s.secretsHash(r, id); err != nil {
+			return reply, err
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return reply, err
+	}
+	lh, err := s.licenseHash(r.Context(), id)
+	if err != nil {
+		return reply, err
+	}
+	reply.LicenseHash = lh
+	if s.release != nil {
+		offers, err := s.release.Offers(r.Context(), id)
+		if err != nil {
+			return reply, err
+		}
+		reply.Updates = offers
+	}
+	reply.State = enroll.StateOf(reply)
+	return reply, nil
 }
 
 func serialFrom(r *http.Request) string { return ca.SerialHex(r.TLS.VerifiedChains[0][0]) }

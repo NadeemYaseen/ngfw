@@ -33,6 +33,9 @@ type Store struct{ pool *pgxpool.Pool }
 // New returns a store on pool.
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
+// Pool returns the connection pool, for the device wake listener (ADR-0157).
+func (s *Store) Pool() *pgxpool.Pool { return s.pool }
+
 // querier is what a read needs: the pool, or a transaction.
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)

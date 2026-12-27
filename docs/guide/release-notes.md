@@ -4,6 +4,10 @@
 
 ### What is new and fixed
 
+- Appliances managed by Gencore Central receive a deployed configuration, licence, secret or
+  update offer within seconds instead of at their next heartbeat (up to a minute by default).
+  Each appliance keeps one more HTTPS connection open to Central's device port.
+
 - The bundle carries a documentation site (`docs/site/index.html`): the guide, release notes,
   features, and a readable reference of the appliance and Central APIs.
 

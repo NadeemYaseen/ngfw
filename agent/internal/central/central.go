@@ -355,6 +355,14 @@ type Client struct {
 	license    LicenseSink           // ADR-0132; nil = not followed
 	// licenseRefused is the hash of a licence file the sink refused (not fetched again).
 	licenseRefused string
+
+	// Wake long-poll (ADR-0157): waitHTTP allows the long wait; state is the last heartbeat
+	// reply's; kick asks the heartbeat loop for a heartbeat now; hbDone is closed (and
+	// replaced) when a heartbeat ends.
+	waitHTTP *http.Client
+	state    string
+	kick     chan struct{}
+	hbDone   chan struct{}
 }
 
 // UpdateHandler installs offered updates (agent/internal/updater, ADR-0022 §6).
@@ -402,7 +410,7 @@ func Open(dataDir string, log *slog.Logger) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{dir: dir, log: log.With("component", "central")}
+	c := &Client{dir: dir, log: log.With("component", "central"), kick: make(chan struct{}, 1), hbDone: make(chan struct{})}
 	if err := json.Unmarshal(b, &c.st); err != nil {
 		return nil, err
 	}
@@ -419,11 +427,15 @@ func Open(dataDir string, log *slog.Logger) (*Client, error) {
 	if err := c.loadOverride(); err != nil {
 		return nil, err
 	}
-	c.http = pinnedClient(c.ca, func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+	getCert := func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		return c.cert, nil
-	})
+	}
+	c.http = pinnedClient(c.ca, getCert)
+	c.waitHTTP = pinnedClient(c.ca, getCert)
+	c.waitHTTP.Timeout = (enroll.WaitMax + 20) * time.Second
+	c.waitHTTP.Transport.(*http.Transport).ResponseHeaderTimeout = (enroll.WaitMax + 15) * time.Second
 	return c, nil
 }
 
@@ -559,7 +571,10 @@ func (c *Client) Health(context.Context) error {
 func (c *Client) Run(ctx context.Context, report func(context.Context) enroll.Heartbeat) error {
 	interval := time.Minute
 	backoff := 5 * time.Second
+	go c.runWait(ctx)
+	var last time.Time
 	for {
+		last = time.Now()
 		hb := report(ctx)
 		c.mu.Lock()
 		if c.applier != nil {
@@ -578,6 +593,11 @@ func (c *Client) Run(ctx context.Context, report func(context.Context) enroll.He
 			c.lastContact = time.Now()
 		}
 		c.lastHBErr = err
+		if err == nil {
+			c.state = reply.State
+		}
+		close(c.hbDone)
+		c.hbDone = make(chan struct{})
 		c.mu.Unlock()
 		var ae *apiError
 		switch {
@@ -588,6 +608,14 @@ func (c *Client) Run(ctx context.Context, report func(context.Context) enroll.He
 			}
 			if err := c.Sync(ctx, reply); err != nil {
 				c.log.Warn("configuration sync failed", "err", err)
+			}
+			c.mu.Lock()
+			pending := c.cfgState.PendingVersion != 0
+			c.mu.Unlock()
+			if pending {
+				// A provisional commit is confirmed by the next heartbeat, which proves Central is
+				// still reachable under it: sent soon, so a deploy completes in seconds (ADR-0157).
+				interval = min(interval, 10*time.Second)
 			}
 			if err := c.SyncLicense(ctx, reply.LicenseHash); err != nil {
 				c.log.Warn("licence from Central not taken", "err", err)
@@ -623,6 +651,92 @@ func (c *Client) Run(ctx context.Context, report func(context.Context) enroll.He
 		case <-ctx.Done():
 			return nil
 		case <-time.After(interval):
+		case <-c.kick:
+			// Woken by Central (ADR-0157); at most one heartbeat a second.
+			if d := time.Second - time.Since(last); d > 0 {
+				select {
+				case <-ctx.Done():
+					return nil
+				case <-time.After(d):
+				}
+			}
+		}
+	}
+}
+
+// Wait holds one wake long-poll (ADR-0157) and reports whether Central woke the device.
+func (c *Client) Wait(ctx context.Context, timeout int) (bool, error) {
+	c.mu.Lock()
+	state := c.state
+	c.mu.Unlock()
+	q := url.Values{"timeout": {strconv.Itoa(timeout)}}
+	if state != "" {
+		q.Set("state", state)
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.st.URL+enroll.PathWait+"?"+q.Encode(), nil)
+	resp, err := c.waitHTTP.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode != http.StatusOK {
+		var p struct{ Code, Detail string }
+		_ = json.Unmarshal(body, &p)
+		return false, &apiError{resp.StatusCode, p.Code, p.Detail}
+	}
+	var r enroll.WaitReply
+	if err := json.Unmarshal(body, &r); err != nil {
+		return false, fmt.Errorf("central: bad wait response: %w", err)
+	}
+	return r.Wake, nil
+}
+
+// runWait keeps a wake long-poll open and kicks the heartbeat loop when Central wakes the
+// device. A Central without the wait route (older, or wake not running) is asked again hourly;
+// other failures back off. The heartbeat loop runs regardless, so this only lowers latency.
+func (c *Client) runWait(ctx context.Context) {
+	backoff := 5 * time.Second
+	for ctx.Err() == nil {
+		woken, err := c.Wait(ctx, enroll.WaitMax)
+		var pause time.Duration
+		var ae *apiError
+		switch {
+		case err == nil:
+			backoff = 5 * time.Second
+			if woken {
+				// Wait for the heartbeat this asks for: it refreshes the state, and waiting with the
+				// old one would return at once.
+				c.mu.Lock()
+				done := c.hbDone
+				c.mu.Unlock()
+				select {
+				case c.kick <- struct{}{}:
+				default:
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-done:
+				case <-time.After(time.Minute):
+				}
+			}
+		case ctx.Err() != nil:
+			return
+		case errors.As(err, &ae) && (ae.Status == http.StatusNotFound || ae.Status == http.StatusServiceUnavailable || ae.Status == http.StatusMethodNotAllowed):
+			c.log.Info("Central does not offer device wake; configuration reaches this device at its heartbeat interval", "status", ae.Status)
+			pause = time.Hour
+		default:
+			c.log.Debug("wake wait failed", "err", err, "retry_in", backoff)
+			pause = backoff
+			backoff = min(2*backoff, 5*time.Minute)
+		}
+		if pause > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(pause):
+			}
 		}
 	}
 }

@@ -13,7 +13,7 @@ Update at the end of every working session. Newest entry first.
 - **Where the roadmap is:** M3 / 0.9 beta work is in progress (TEL-15 and CEN-03 done; FW-14,
   FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
   lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
-  0001–0156.
+  0001–0157.
 - **Task table** (`docs/plan/03-tasks.md`, 163 tasks): 62 done, 62 doing, 38 todo, 1 blocked
   (LAB-01: no reference hardware will be bought, OPEN-Q2). What is left, by milestone, with an
   effort estimate: `docs/plan/12-remaining-work.md`. Order and gates:
@@ -46,12 +46,18 @@ Update at the end of every working session. Newest entry first.
   errors, template IDs, clock drift, the walker being disabled. Next: find whether stock
   flowprobe does it too (IPv4 only, no patch 0015), then the flow table and timer handling
   (`flowprobe_clear_state_if_index` stops timers that may have expired).
+- **AGT-07 done: device wake** (ADR-0157, migration 027): instead of the gRPC stream, the
+  agent holds a `GET /device/v1/wait` long-poll; PostgreSQL triggers notify
+  `gencore_device_wake` and every Central replica wakes the devices it holds; the heartbeat
+  reply's `state` fingerprint closes the race. A deploy with a 10-minute heartbeat interval was
+  applied and confirmed in 10.2 s on real binaries. Route descriptions now reach Central's
+  OpenAPI (`Route.Description`). **The next ADR is 0158; the next PostgreSQL migration 028.**
 - **DOC-01: the documentation site** (ADR-0156): `tools/docsite/build.mjs` (`make docsite`,
   pinned Playwright container with marked) renders the guide, release notes, features and both
   OpenAPI documents (operations by tag with permission/session/audit marks, parameters, types,
   every schema cross-linked; no dangling anchors checked in Chromium) into
   `<out>/<version>/` plus a version index; offline, no JavaScript. The bundle carries it in
-  `docs/site/`. DOC-01 now waits only for the HCL (OS-07). **The next ADR is 0157.**
+  `docs/site/`. DOC-01 now waits only for the HCL (OS-07).
 - **TEL-14 done: categories for reports** (ADR-0089 addendum): `security.url_categories.report`
   adds categories to the downloaded database for web activity and reports only (never
   enforced: gdpi matches only rules' categories, the resolver only deny rules'), validated with

@@ -59,6 +59,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/central/internal/tenancy"
+	"github.com/gencore/ngfw/central/internal/wake"
 	"github.com/gencore/ngfw/central/migrations"
 	"github.com/gencore/ngfw/pkg/authn"
 	"github.com/gencore/ngfw/pkg/enroll"
@@ -431,8 +432,11 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 	if err != nil {
 		log.Warn("licence keys", "err", err)
 	}
+	// Device wake (ADR-0157): database notifications wake the devices this replica holds.
+	hub := wake.NewHub()
+	go wake.Listen(ctx, s.Pool(), hub, log.With("component", "wake"))
 	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel, Reports: rep,
-		HeartbeatInterval: heartbeat, FIDOMetadataURL: os.Getenv("GENCORE_CENTRAL_FIDO_MDS_URL"), Flows: flowOpts, LicenseKeys: licKeys})
+		HeartbeatInterval: heartbeat, FIDOMetadataURL: os.Getenv("GENCORE_CENTRAL_FIDO_MDS_URL"), Flows: flowOpts, LicenseKeys: licKeys, Wake: hub})
 	// The FIDO metadata, when the attestation policy wants it downloaded (ADR-0115): at start and
 	// daily; every replica tries, the store keeps the newest.
 	go func() {

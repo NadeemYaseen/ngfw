@@ -80,3 +80,9 @@ device channel (ADR-0015), which has no server push yet.
   catches an incomplete one before anything is stored.
 - Push latency is the heartbeat interval. Central can shorten it for devices with pending
   versions later.
+
+## Addendum 2026-12-27: device wake (ADR-0157)
+
+The stream deferred here is not built. Central wakes a device through an HTTPS long-poll
+(`GET /device/v1/wait`) driven by PostgreSQL notifications, and the device pulls as before.
+A deploy now reaches a device in seconds rather than at its heartbeat interval.

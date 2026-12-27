@@ -74,3 +74,9 @@ is CEN-04 and telemetry at scale is CEN-06.
   with a new token after an admin reset.
 - Without a TPM, enrolment security depends on keeping tokens secret. Mitigations are short
   expiry, single use, manual approval and serial binding.
+
+## Addendum 2026-12-27: device wake (ADR-0157)
+
+The stream deferred here is not built. Central wakes a device through an HTTPS long-poll
+(`GET /device/v1/wait`) driven by PostgreSQL notifications, and the device pulls as before.
+A deploy now reaches a device in seconds rather than at its heartbeat interval.
