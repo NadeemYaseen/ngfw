@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-27 the task table has **165 tasks: 111 done, 36 doing, 17 todo, 1 blocked**
+On 2026-12-27 the task table has **165 tasks: 112 done, 35 doing, 17 todo, 1 blocked**
 (LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
@@ -116,7 +116,7 @@ has not started.
 | SEC-02 | Key ceremony and signing policy | doing | S | The ceremony itself (owner, Q23) |
 | DOC-01 | Docs site | doing | M | The HCL (OS-07, needs hardware); the versioned site and API reference done 2026-12-27 |
 
-### Carried over: M2 / 0.5 (17 left)
+### Carried over: M2 / 0.5 (16 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -125,7 +125,6 @@ has not started.
 | FW-04 | FQDN and geo-IP objects | doing | M | Throughput with large ACLs on hardware |
 | DPI-01 | nDPI packaging | doing | S | ABI check; licence audit for any 6.x cherry-pick |
 | DPI-02 | gdpi plugin core | doing | L | Buffer-metadata result; IPv6 client rates, queues, multi-WAN |
-| DPI-04 | Application policy integration | doing | M | Per-application rate limit measured in the lab (built; class fix 2026-12-26) |
 | DPI-05 | DPI records export | doing | M | Real PEN (Q7); export cost (PERF-04) |
 | DPI-07 | gdpi tuning and fuzzing | doing | M | Handoff cost on hardware, memory caps |
 | DPI-09 | URL category filtering | doing | L | Lab check with real sites |

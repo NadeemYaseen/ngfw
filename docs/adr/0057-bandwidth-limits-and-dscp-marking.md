@@ -169,3 +169,12 @@ the lab appliance (lab doc 2026-12-27).
 This is policing's known weakness for TCP and not a defect of the bucket. Rule limits stay
 policers, as decided. The shaper (ADR-0059) is the alternative where a short-round-trip
 connection must reach its rate.
+
+## Addendum 2026-12-27: limits per application on the lab
+
+`tools/lab/app-limit-check.sh` (lab doc 2026-12-27) measured allow rules with an application
+and a rate limit. Two runs, with 20 ms of delay on the server's side:
+
+- a custom application by port (DPI-06) reached 96% to 98% of 8 Mbit/s each way;
+- nDPI's YouTube, recognised from the HTTP Host, reached 97% of 4 Mbit/s;
+- traffic of the same zones without the application ran unlimited (136 to 659 Mbit/s).

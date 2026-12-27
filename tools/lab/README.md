@@ -125,6 +125,7 @@ gfw v2 enforcing, session sync over lan), and then:
 | `policer-rtt-probe.sh` | One TCP connection through a rule limit against the round trip, NAT on and off (DP-08) |
 | `capture-v6-check.sh` | Alert-triggered capture of an IPv6 connection with Suricata: the session, its endpoints, the pcap from the SYN (CAP-01) |
 | `nat64-check.sh` | NAT64 with an IPv6 client and an IPv4 server beside masquerade on the wan (FW-03) |
+| `app-limit-check.sh` | Rate limits per application (a custom app by port, YouTube by HTTP Host) against the same zones' other traffic (DPI-04) |
 | `ospf-bfd-check.sh` | OSPF with BFD against the server's FRR: adjacency, BFD, learned route, failure detection time, recovery |
 | `Makefile.inc` | `lab-*` targets |
 

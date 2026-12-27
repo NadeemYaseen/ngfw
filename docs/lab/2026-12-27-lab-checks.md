@@ -355,6 +355,29 @@ The IPv6 client fd00:1::10 reaches the IPv4 server at 64:ff9b::10.2.0.10. Both r
 
 DNS64 (Unbound synthesizing AAAA records) was not part of this check.
 
+## DPI-04: rate limits per application
+
+`tools/lab/app-limit-check.sh` puts two allow rules with applications and a limit before the
+LAN-to-Internet rule:
+
+- `al bulk`: the custom application GencoreBulk (tcp 5202), 8 Mbit/s;
+- `al yt`: nDPI's YouTube, recognised from the HTTP Host, 4 Mbit/s.
+
+Measured with 20 ms of delay on the server's side (Mbit/s; iperf3 with 4 streams for 10 s, or a
+12 MB curl download):
+
+| Traffic | Limit | Run 1 | Run 2 |
+| --- | --- | --- | --- |
+| GencoreBulk download | 8 | 7.86 (98%) | 7.66 (96%) |
+| GencoreBulk upload | 8 | 7.74 (97%) | 7.64 (96%) |
+| Same zones, tcp 5201 (no application) | none | 659 | 596 |
+| `Host: www.youtube.com` download | 4 | 3.87 (97%) | 3.87 (97%) |
+| Same server, `Host: files.example.org` | none | 150 | 137 |
+
+Both runs passed. The limit is the application's: traffic of the same zones that is not the
+application was not held to it. YouTube was recognised from a plain HTTP request; TLS (SNI) and
+QUIC traffic of real sites was not part of this check.
+
 ## Left on the lab
 
 - The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),

@@ -25,6 +25,10 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **DPI-04 done: rate limits per application on the lab** (`tools/lab/app-limit-check.sh`).
+  - A custom application by port reached 96-98% of 8 Mbit/s; YouTube (HTTP Host) 97% of
+    4 Mbit/s.
+  - The same zones without the application ran unlimited. Two runs.
 - **FW-03 done: NAT64 with real hosts** (`tools/lab/nat64-check.sh`; ADR-0028 addendum), with VPP
   from the CI build with patch 0014.
   - TCP and UDP from an IPv6 client to an IPv4 server via 64:ff9b::/96, from the pool.
