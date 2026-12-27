@@ -73,7 +73,11 @@ Update at the end of every working session. Newest entry first.
 - FW-08 session id in flow records (ADR-0130 addendum): gdpi keys flows gfw v2 judged by the
   SFDP session id; gdpi's own ids are odd. Syntax-checked against the 26.10 headers; the CI
   dataplane build and `TestLiveSessionIDs` are to run.
-  **The next ADR is 0164; the next PostgreSQL migration is 031.**
+- CEN-06 done (ADR-0164): optional NATS JetStream buffer between the ingest gateway and
+  ClickHouse (bounded work-queue stream, content-derived ids and insert deduplication tokens,
+  writers on every replica, per-message rejection; Helm `ingest.nats.*`). The benchmark is
+  CEN-10's.
+  **The next ADR is 0165; the next PostgreSQL migration is 031.**
 - **AGT-07 done: device wake** (ADR-0157, migration 027): instead of the gRPC stream, the
   agent holds a `GET /device/v1/wait` long-poll; PostgreSQL triggers notify
   `gencore_device_wake` and every Central replica wakes the devices it holds; the heartbeat

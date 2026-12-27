@@ -14,7 +14,9 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **165 tasks: 93 done, 53 doing, 18 todo, 1 blocked** (LAB-01). Each task
+On 2026-12-27 the task table has **165 tasks: 98 done, 48 doing, 18 todo, 1 blocked**
+(LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
+been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -62,7 +64,7 @@ has not started.
 | CAP-04 | Capture UI | done | M | alert → pcap checked on the lab with v2 enforcing (2026-12-25) |
 | DPI-06 | Custom app signatures from UI and Central | doing | S | Dataplane CI build and `TestLiveCustomApps` on the dev VPP |
 | IDS-10 | Optional Zeek sensor | doing | M | The sandboxed unit and the bundled package on an appliance; throughput (lab) |
-| CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest (phase 3; not named in the plan) |
+| CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest, with and without the JetStream buffer (ADR-0164; phase 3; not named in the plan) |
 
 ### M4 / 1.0 GA (9 left)
 
@@ -153,7 +155,6 @@ has not started.
 | TEL-07 | Client analytics | doing | M | Rule check on the lab and a customer network (classification in the list, DHCP rules and OUI makers done) |
 | ENG-05 | Threat feed pipeline | doing | M | Tor exits after licence check; production feeds key (SEC-02) (domain feeds done 2026-12-27) |
 | CEN-05 | Release service | doing | M | PKCS#11 signer (SEC-02) (step-up re-auth, ADR-0159, and S3 store, ADR-0163, done 2026-12-27) |
-| CEN-06 | Telemetry ingest at scale | doing | L | NATS for large fleets; third-party flows (TEL-09); ingest benchmark (CEN-10) |
 | PERF-03 | gdpi overhead measurement | todo | M | All; hardware |
 | PERF-04 | Suricata memif IPS benchmark | todo | M | All; hardware; decides IDS-09 |
 | PERF-05 | 72 h soak | doing | S | Hardware run (virtual-lab verdict passed 2026-12-15) |

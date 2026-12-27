@@ -40,6 +40,20 @@ spec:
               value: /var/run/gencore-central/clickhouse/password
             {{- end }}
             {{- end }}
+            {{- if and .Values.clickhouse.url .Values.ingest.nats.url }}
+            - name: GENCORE_CENTRAL_INGEST_NATS_URL
+              value: {{ .Values.ingest.nats.url | quote }}
+            - name: GENCORE_CENTRAL_INGEST_NATS_REPLICAS
+              value: {{ .Values.ingest.nats.replicas | quote }}
+            - name: GENCORE_CENTRAL_INGEST_NATS_MAX_GB
+              value: {{ .Values.ingest.nats.maxGB | quote }}
+            - name: GENCORE_CENTRAL_INGEST_NATS_MAX_AGE
+              value: {{ .Values.ingest.nats.maxAge | quote }}
+            {{- if .Values.ingest.nats.credentialsSecret }}
+            - name: GENCORE_CENTRAL_INGEST_NATS_CREDS_FILE
+              value: /var/run/gencore-central/nats/creds
+            {{- end }}
+            {{- end }}
             {{- if .Values.flowCollector.enabled }}
             {{- if .Values.flowCollector.netflowPort }}
             - name: GENCORE_CENTRAL_FLOW_LISTEN
@@ -105,7 +119,7 @@ spec:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5
           resources: {{- toYaml .Values.resources | nindent 12 }}
-          {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret .Values.clickhouse.passwordSecret .Values.release.existingClaim .Values.release.s3.bucket }}
+          {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret .Values.clickhouse.passwordSecret .Values.release.existingClaim .Values.release.s3.bucket .Values.ingest.nats.credentialsSecret }}
           volumeMounts:
             {{- if or .Values.release.existingClaim .Values.release.s3.bucket }}
             - { name: release, mountPath: /var/lib/gencore-central/release }
@@ -119,12 +133,15 @@ spec:
             {{- if .Values.clickhouse.passwordSecret }}
             - { name: clickhouse-password, mountPath: /var/run/gencore-central/clickhouse, readOnly: true }
             {{- end }}
+            {{- if .Values.ingest.nats.credentialsSecret }}
+            - { name: nats-creds, mountPath: /var/run/gencore-central/nats, readOnly: true }
+            {{- end }}
           {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
-      {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret .Values.clickhouse.passwordSecret .Values.release.existingClaim .Values.release.s3.bucket }}
+      {{- if or .Values.deviceCA.existingSecret .Values.secretsKey.existingSecret .Values.clickhouse.passwordSecret .Values.release.existingClaim .Values.release.s3.bucket .Values.ingest.nats.credentialsSecret }}
       volumes:
         {{- if .Values.release.existingClaim }}
         - name: release
@@ -152,6 +169,12 @@ spec:
         - name: clickhouse-password
           secret:
             secretName: {{ .Values.clickhouse.passwordSecret }}
+            defaultMode: 0400
+        {{- end }}
+        {{- if .Values.ingest.nats.credentialsSecret }}
+        - name: nats-creds
+          secret:
+            secretName: {{ .Values.ingest.nats.credentialsSecret }}
             defaultMode: 0400
         {{- end }}
       {{- end }}

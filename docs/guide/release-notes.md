@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- Gencore Central can buffer telemetry in NATS JetStream before ClickHouse. Appliances are
+  answered at once, and a ClickHouse outage no longer makes them retry (Helm `ingest.nats`,
+  ADR-0164).
+- Flow records, DHCP and DNS records and captures of a connection the gfw v2 engine judged now
+  carry the firewall's session id, so they match the session table.
 - Gencore Central can deploy a group's configuration in stages: a canary share of the devices
   first, the rest only after they applied it. A failure or rollback pauses the rollout (admin
   guide 10.11).

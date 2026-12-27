@@ -377,6 +377,19 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 			return err
 		}
 		log.Info("telemetry ingest gateway enabled", "clickhouse", u)
+		if n := os.Getenv("GENCORE_CENTRAL_INGEST_NATS_URL"); n != "" {
+			bc, err := ingestBufferConfig(n)
+			if err != nil {
+				return err
+			}
+			bc.Logger = log
+			if err := gw.EnableBuffer(ctx, bc); err != nil {
+				return err
+			}
+			defer gw.Close()
+			go gw.RunWriter(ctx)
+			log.Info("telemetry ingest buffered in NATS JetStream", "nats", n, "stream", bc.Stream)
+		}
 		if os.Getenv("GENCORE_CENTRAL_CORRELATE") != "false" {
 			r := correlator.New(correlator.Options{Store: s, URL: u, Username: chUser, Password: pw, Logger: log})
 			go func() { _ = r.Run(ctx) }()
@@ -599,4 +612,31 @@ func releaseBlobs() (release.BlobStore, string, error) {
 		return release.FSStore{Dir: dir}, dir, nil
 	}
 	return nil, "", nil
+}
+
+// ingestBufferConfig reads the JetStream buffer's settings (ADR-0164).
+func ingestBufferConfig(url string) (ingest.BufferConfig, error) {
+	bc := ingest.BufferConfig{URL: url, CredsFile: os.Getenv("GENCORE_CENTRAL_INGEST_NATS_CREDS_FILE"), Stream: os.Getenv("GENCORE_CENTRAL_INGEST_NATS_STREAM")}
+	if v := os.Getenv("GENCORE_CENTRAL_INGEST_NATS_REPLICAS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 5 {
+			return bc, fmt.Errorf("GENCORE_CENTRAL_INGEST_NATS_REPLICAS: 1 to 5, got %q", v)
+		}
+		bc.Replicas = n
+	}
+	if v := os.Getenv("GENCORE_CENTRAL_INGEST_NATS_MAX_GB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return bc, fmt.Errorf("GENCORE_CENTRAL_INGEST_NATS_MAX_GB: a positive number of GiB, got %q", v)
+		}
+		bc.MaxBytes = int64(n) << 30
+	}
+	if v := os.Getenv("GENCORE_CENTRAL_INGEST_NATS_MAX_AGE"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Hour {
+			return bc, fmt.Errorf("GENCORE_CENTRAL_INGEST_NATS_MAX_AGE: a duration of 1h or more, got %q", v)
+		}
+		bc.MaxAge = d
+	}
+	return bc, nil
 }

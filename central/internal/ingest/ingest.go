@@ -71,6 +71,8 @@ type Gateway struct {
 
 	mRows    *prometheus.CounterVec
 	mBatches *prometheus.CounterVec
+	// buf, when set, stores device batches in JetStream instead of writing them (ADR-0164).
+	buf *buffer
 }
 
 // New builds a gateway.
@@ -187,6 +189,14 @@ func (g *Gateway) Ingest(ctx context.Context, deviceID, table string, body io.Re
 	if n == 0 {
 		return 0, nil
 	}
+	if g.buf != nil {
+		if err := g.buf.publish(ctx, deviceID, table, rows, n); err != nil {
+			outcome = "unavailable"
+			return 0, err
+		}
+		outcome = "buffered"
+		return n, nil
+	}
 	if err := g.forward(ctx, table, rows); err != nil {
 		outcome = map[bool]string{true: "unavailable", false: "rejected"}[errors.Is(err, ErrUnavailable)]
 		return 0, err
@@ -207,6 +217,11 @@ func (g *Gateway) Insert(ctx context.Context, table string, rows []byte) error {
 }
 
 func (g *Gateway) forward(ctx context.Context, table string, rows []byte) error {
+	return g.forwardToken(ctx, table, rows, "")
+}
+
+// forwardToken inserts rows; a non-empty token is ClickHouse's insert_deduplication_token.
+func (g *Gateway) forwardToken(ctx context.Context, table string, rows []byte, token string) error {
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
 	_, _ = zw.Write(rows)
@@ -215,6 +230,9 @@ func (g *Gateway) forward(ctx context.Context, table string, rows []byte) error 
 	q.Set("query", fmt.Sprintf("INSERT INTO %s.%s FORMAT JSONEachRow", g.cfg.Database, table))
 	q.Set("input_format_skip_unknown_fields", "1")
 	q.Set("date_time_input_format", "best_effort")
+	if token != "" {
+		q.Set("insert_deduplication_token", token)
+	}
 	u := *g.base
 	u.Path += "/"
 	u.RawQuery = q.Encode()

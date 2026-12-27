@@ -16,6 +16,17 @@ clickhouse:
   url: ""
   user: ""
   passwordSecret: ""
+# NATS JetStream between the ingest gateway and ClickHouse for large fleets (CEN-06, ADR-0164).
+# Devices are answered once JetStream stored a batch; every replica writes from one shared
+# consumer, retrying while ClickHouse is down. Needs clickhouse.url and a NATS server with
+# JetStream (run separately, e.g. the nats Helm chart with jetstream.enabled).
+ingest:
+  nats:
+    url: ""                    # e.g. nats://nats:4222
+    replicas: 1                # stream replicas: 3 on a 3-node NATS cluster
+    maxGB: 10                  # a full stream refuses batches; devices keep and retry them
+    maxAge: 72h                # what ClickHouse never took is dropped after this
+    credentialsSecret: ""      # Secret with key "creds": a NATS credentials file
 # Secret with key "key" holding 64 hex characters (openssl rand -hex 32) that seals TOTP secrets.
 # Empty disables TOTP enrolment.
 secretsKey:
