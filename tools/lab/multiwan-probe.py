@@ -100,7 +100,7 @@ def tcp_flow(fl, host, port, t0, end, interval):
 
 
 def udp_flow(fl, host, port, t0, end, interval):
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_DGRAM)
     s.connect((host, port))
     s.settimeout(interval)
     while time.monotonic() < end:

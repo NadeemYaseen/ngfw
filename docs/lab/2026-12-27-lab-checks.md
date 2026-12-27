@@ -332,6 +332,29 @@ With the fix (agent `v0.0.2-343-gcb39c14-dirty`), the check passed:
 The first run failed before the capture step, because the requests ran before IPv6 neighbor
 discovery had finished after the commit. The check now waits until a ping passes.
 
+## FW-03: NAT64 with real hosts
+
+`tools/lab/nat64-check.sh` runs on node A, whose nat64 plugin is byte-identical to CI run
+52037211141's, the build with patch 0014. The appliance gets:
+
+- fd00:1::1/64 on lan and fd00:2::1/64 on wan;
+- a NAT64 rule lan -> wan from the pool 10.2.0.64;
+- a deny rule for tcp 5001 out of the lan.
+
+The IPv6 client fd00:1::10 reaches the IPv4 server at 64:ff9b::10.2.0.10. Both runs passed:
+
+- **TCP:** 20 of 20 connections, seen by the server from 10.2.0.64.
+- **UDP:** 15 of 15 replies, from 10.2.0.64.
+- **Deny:** tcp 5001 through NAT64 is refused by the policy. The control showed that the echo
+  on 5001 answers on the server itself.
+- **VPP:** its NAT64 session table has the sessions from 10.2.0.64.
+- **The wan keeps its other traffic:**
+  - IPv4 masquerade, seen from 10.2.0.1;
+  - plain IPv6 TCP to fd00:2::10;
+  - the server pings the appliance's 10.2.0.1, and the client its fd00:1::1.
+
+DNS64 (Unbound synthesizing AAAA records) was not part of this check.
+
 ## Left on the lab
 
 - The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),

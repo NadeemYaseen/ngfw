@@ -294,3 +294,13 @@ The design in the addendum of 2026-12-25 (§5) is built, with two additions foun
 - **Not covered:** static BIB entries (inbound NAT64 port forwards), several prefixes and
   tenants, NAT64 for the appliance's own traffic, and 464XLAT's CLAT side.
 - nat64's tables keep their default sizes; DP-03 sizes them per hardware.
+
+## Addendum 2026-12-27: NAT64 checked with real hosts
+
+The NAT64 of the 2026-12-25 addendum passed on the lab appliance (`tools/lab/nat64-check.sh`,
+lab doc 2026-12-27), with VPP from the CI build that carries patch 0014.
+
+- An IPv6 client reached an IPv4 server through 64:ff9b::/96 by TCP and UDP, from the pool
+  address.
+- The policy's deny held for NAT64 traffic.
+- Masquerade, plain IPv6 and the appliance's own addresses kept working on the same wan.

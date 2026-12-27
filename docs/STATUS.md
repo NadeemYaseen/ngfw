@@ -25,6 +25,13 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **FW-03 done: NAT64 with real hosts** (`tools/lab/nat64-check.sh`; ADR-0028 addendum), with VPP
+  from the CI build with patch 0014.
+  - TCP and UDP from an IPv6 client to an IPv4 server via 64:ff9b::/96, from the pool.
+  - The policy's deny holds for NAT64; masquerade and plain IPv6 are unaffected.
+  - DNS64 was not lab-checked.
+- **IDS-02 done:** its last open item, IPv6 inline with Suricata on the lab, had passed on
+  2026-12-24 (§6b) and was not closed then.
 - **CAP-01 done: alert-triggered capture over IPv6** (`tools/lab/capture-v6-check.sh`; ADR-0060
   addendum).
   - Defect found (in 0.0.2): capd's index read IPv4 only, so IPv6 sessions were listed as
