@@ -177,3 +177,10 @@ Industry practice:
   - vouchers and self-registration (guest Wi-Fi extras) if asked.
 - PPPoE login (DP-17) stays the other authenticated path. A PPPoE session's interface is not
   in a controlled zone unless the operator puts it there.
+
+## Addendum 2026-12-27: connections end with the access
+
+Established connections survived a revocation, a sign-out or an expiry (lab 2026-12-24, §2).
+ADR-0169 ends them: gdpi cuts the device's flows once the reconcile that restricts it
+converges, and keeps its flows with the appliance's own addresses. Checked on the lab
+(`tools/lab/access-cut-check.sh`) and in `TestLiveConformanceAccessControl`.

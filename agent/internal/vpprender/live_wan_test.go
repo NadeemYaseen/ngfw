@@ -171,7 +171,8 @@ func TestLiveWANPinning(t *testing.T) {
 	}
 	for _, s := range ss {
 		if s.Outside.Addr() == netip.MustParseAddr("100.64.2.1") && !s.Static {
-			if err := vpp.CloseNATSession(ctx, s.Proto, s.Inside, s.Remote); err != nil {
+			// A session can expire between the dump and the close: gone is what is wanted.
+			if err := vpp.CloseNATSession(ctx, s.Proto, s.Inside, s.Remote); err != nil && !strings.Contains(err.Error(), "No such entry") {
 				t.Fatal(err)
 			}
 		}

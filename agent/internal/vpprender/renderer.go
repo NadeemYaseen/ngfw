@@ -145,6 +145,11 @@ type Renderer struct {
 	// wanHost are the links' kernel routes and rules last mirrored (under mu).
 	wanHost      []hostroute.Route
 	wanHostRules []hostroute.Rule
+	// access is network access control as last applied (under mu), for the cuts (ADR-0169);
+	// accessKnown is set once a reconcile has applied it.
+	access      AccessState
+	accessKnown bool
+	noCut       atomic.Bool // warned that a device's access ended but gdpi cannot end its flows
 	// ra are the router advertisements of the configuration last applied (ADR-0074).
 	ra atomic.Pointer[[]radv.Interface]
 	// ha is the HA pair of the configuration last applied (ADR-0122).
@@ -408,6 +413,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			if left, err := settleKernelRoutes(ctx, dp, withdrawn); len(left) > 0 || err != nil {
 				r.log.Warn("linux-cp still holds withdrawn kernel routes in VPP", "routes", left, "error", err)
 			}
+			ops = r.cutAccess(ctx, dp, cur, want, ops)
 			infos := wanInfos(want, len(want.WAN.Links) > 0)
 			r.wan.Store(&infos)
 			r.v6watch = v6Watched(want)
@@ -720,4 +726,51 @@ func (r *Renderer) ActiveSchedules(now time.Time) string {
 	cfg := r.running
 	r.mu.Unlock()
 	return ActiveSchedules(cfg, now)
+}
+
+// cutAccess ends the established flows of devices whose network access ended since the last
+// reconcile (ADR-0169): revoked, signed out, expired, or no longer admitted. It runs once VPP
+// matches, so the firewall already restricts their new connections. Flows with the appliance's
+// own addresses continue: a restricted device still reaches the appliance. A device allowed
+// again has its cut removed, so a flow that outlived the cut (a ping) passes again.
+func (r *Renderer) cutAccess(ctx context.Context, dp Dataplane, cur, want *State, ops []Op) []Op {
+	cuts, uncuts, all := AccessChanges(r.access, want.Access, r.accessKnown)
+	r.access = AccessState{On: want.Access.On, Allowed: slices.Clone(want.Access.Allowed)}
+	r.accessKnown = true
+	if cur.NoDPI || len(want.DPI) == 0 {
+		if len(cuts) > 0 && !r.noCut.Swap(true) {
+			r.log.Warn("network access of devices ended, but gdpi does not run (security.dpi.disabled, or no gdpi plugin); their established connections continue until they end", "devices", len(cuts))
+		}
+		return ops
+	}
+	var todo []Op
+	if all {
+		todo = append(todo, Op{Kind: OpUncutAddr})
+	}
+	for _, a := range uncuts {
+		todo = append(todo, Op{Kind: OpUncutAddr, Cut: a})
+	}
+	keep := OwnAddresses(want)
+	for _, a := range cuts {
+		todo = append(todo, Op{Kind: OpCutAddr, Cut: a, Keep: keep})
+	}
+	for _, op := range todo {
+		err := dp.Exec(ctx, op)
+		if errors.Is(err, ErrNoCut) {
+			if len(cuts) > 0 && !r.noCut.Swap(true) {
+				r.log.Warn("network access of devices ended, but VPP's gdpi cannot end their established connections (older than ADR-0169)", "devices", len(cuts))
+			}
+			return ops
+		}
+		if err != nil {
+			r.log.Warn("could not change a device's cut", "op", op.String(), "error", err)
+			continue
+		}
+		r.opsTotal.Inc()
+		ops = append(ops, op)
+		if op.Kind == OpCutAddr {
+			r.log.Info("network access ended: the device's established connections are ended", "addr", op.Cut)
+		}
+	}
+	return ops
 }

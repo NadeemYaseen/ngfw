@@ -156,6 +156,7 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 	c.checkUnsupported()
 	c.checkApps(cfg)
 	c.accessControl(cfg, o.Authorized)
+	st.Access = AccessState{On: c.nac != nil, Allowed: slices.Clone(c.allowed)}
 	c.compileQueues()
 	compileNAT(c)
 	if c.probs.HasErrors() {

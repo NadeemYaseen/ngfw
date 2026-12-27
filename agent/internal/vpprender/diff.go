@@ -111,6 +111,11 @@ const (
 	OpDelPPPoESrvCP     OpKind = "del-pppoe-server-control"
 	OpSetPPPoESrvCP     OpKind = "set-pppoe-server-interfaces"
 	OpSetPunt           OpKind = "set-punt-redirect"
+	// OpCutAddr ends the live flows of a device whose network access ended (ADR-0169), and
+	// OpUncutAddr lets them pass again once it is allowed (an invalid Cut: every device). The
+	// renderer issues them after a reconcile, not Diff: it does not read cuts back from VPP.
+	OpCutAddr   OpKind = "cut-address"
+	OpUncutAddr OpKind = "uncut-address"
 )
 
 // Op is one change. Interface holds the full desired (or, for deletes, observed) interface.
@@ -202,6 +207,10 @@ type Op struct {
 	Bypass         IPSBypass  // OpSetIPSBypass: zero clears
 	CaptureIndex   uint8
 	CaptureProfile CaptureProfile
+	// Cut is the device of OpCutAddr and OpUncutAddr; Keep, for OpCutAddr, the appliance's
+	// addresses its flows with continue.
+	Cut  netip.Addr
+	Keep []netip.Addr
 }
 
 // NATKind is one kind of nat44-ed object.
@@ -361,6 +370,13 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s on %s", o.Kind, strings.Join(o.PPPoEServer.Interfaces, ","))
 	case OpSetPunt:
 		return fmt.Sprintf("%s %s via %q", o.Kind, o.Interface.Name, o.Interface.Punt)
+	case OpCutAddr:
+		return fmt.Sprintf("%s %s (keeping %d)", o.Kind, o.Cut, len(o.Keep))
+	case OpUncutAddr:
+		if !o.Cut.IsValid() {
+			return fmt.Sprintf("%s all", o.Kind)
+		}
+		return fmt.Sprintf("%s %s", o.Kind, o.Cut)
 	case OpAddPPPoECP, OpDelPPPoECP:
 		return fmt.Sprintf("%s uplink %s", o.Kind, o.PPPoE.Source)
 	case OpNATLogging, OpNATForward:

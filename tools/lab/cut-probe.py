@@ -6,8 +6,8 @@
       the line "attack", the line after 2 s is an attack response ("uid=0(root) ..."), which
       Suricata's "ATTACK_RESPONSE id check returned root" rule matches; with "clean" it is not.
 
-  cut-probe.py client <host> <port> attack|clean
-      Connects, asks for the stream and prints JSON: when (on this clock, seconds from the
+  cut-probe.py client <host> <port> attack|clean [seconds]
+      Connects, asks for the stream (12 s, or seconds) and prints JSON: when (on this clock, seconds from the
       connection) the attack line arrived, when data last arrived, the lines received, and
       whether the stream was cut before its end. cut_s is the time from receiving the attack
       line to the last data: an upper bound of the alert-to-block time, plus at most one tick.
@@ -25,10 +25,12 @@ ATTACK_AT = 2.0
 
 class Stream(socketserver.StreamRequestHandler):
     def handle(self):
-        mode = self.rfile.readline().strip()
+        ask = self.rfile.readline().split()
+        mode = ask[0] if ask else b""
+        length = float(ask[1]) if len(ask) > 1 else LENGTH
         t0, n, sent_attack = time.monotonic(), 0, False
         try:
-            while time.monotonic() - t0 < LENGTH:
+            while time.monotonic() - t0 < length:
                 n += 1
                 if mode == b"attack" and not sent_attack and time.monotonic() - t0 >= ATTACK_AT:
                     self.wfile.write(b"uid=0(root) gid=0(root) groups=0(root)\n")
@@ -46,11 +48,11 @@ class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
 
 
-def client(host, port, mode):
+def client(host, port, mode, length=LENGTH):
     s = socket.create_connection((host, port), timeout=5)
     s.settimeout(3)
     t0 = time.monotonic()
-    s.sendall(mode.encode() + b"\n")
+    s.sendall(b"%s %g\n" % (mode.encode(), length))
     buf, lines, attack_at, last, error = b"", 0, None, None, None
     try:
         while True:
@@ -69,7 +71,7 @@ def client(host, port, mode):
         error = "no data for 3 s"
     except OSError as e:
         error = str(e)
-    cut = last is not None and last < LENGTH - 0.5
+    cut = last is not None and last < length - 0.5
     print(json.dumps({"mode": mode, "attack_at_s": attack_at, "last_data_s": last, "lines": lines,
                       "cut": cut, "cut_s": round(last - attack_at, 3) if cut and attack_at is not None else None,
                       "error": error}))
@@ -79,7 +81,7 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["server"] and len(a) == 2:
         Server(("0.0.0.0", int(a[1])), Stream).serve_forever()
-    elif a[:1] == ["client"] and len(a) == 4 and a[3] in ("attack", "clean"):
-        client(a[1], int(a[2]), a[3])
+    elif a[:1] == ["client"] and len(a) in (4, 5) and a[3] in ("attack", "clean"):
+        client(a[1], int(a[2]), a[3], float(a[4]) if len(a) == 5 else LENGTH)
     else:
         sys.exit(__doc__)

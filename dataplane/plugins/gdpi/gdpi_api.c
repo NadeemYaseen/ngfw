@@ -400,6 +400,30 @@ vl_api_gdpi_addr_block_t_handler (vl_api_gdpi_addr_block_t *mp)
   REPLY_MACRO (VL_API_GDPI_ADDR_BLOCK_REPLY);
 }
 
+/* Not mp-safe: the barrier lets the handler change what the workers read. */
+static void
+vl_api_gdpi_addr_cut_t_handler (vl_api_gdpi_addr_cut_t *mp)
+{
+  vl_api_gdpi_addr_cut_reply_t *rmp;
+  int rv = 0;
+  gdpi_addr_t a, *keep = 0;
+  gdpi_addr_decode (&mp->addr, &a);
+  if (mp->is_add && ip46_address_is_zero (&a.addr))
+    rv = VNET_API_ERROR_INVALID_VALUE;
+  else
+    {
+      for (u32 i = 0; mp->is_add && i < mp->n_keep; i++)
+	{
+	  gdpi_addr_t k;
+	  gdpi_addr_decode (&mp->keep[i], &k);
+	  vec_add1 (keep, k);
+	}
+      gdpi_addr_cut (&gdpi_main, &a, mp->is_add, keep, vlib_time_now (vlib_get_main ()));
+      vec_free (keep);
+    }
+  REPLY_MACRO (VL_API_GDPI_ADDR_CUT_REPLY);
+}
+
 static void
 vl_api_gdpi_addr_block_dump_t_handler (vl_api_gdpi_addr_block_dump_t *mp)
 {

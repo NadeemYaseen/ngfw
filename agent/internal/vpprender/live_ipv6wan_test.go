@@ -175,7 +175,8 @@ func TestLiveIPv6WAN(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, op := range ops {
-		if op.Kind != OpSetIPv6 {
+		// A restarted renderer also clears the cuts it did not record (ADR-0169).
+		if op.Kind != OpSetIPv6 && op.Kind != OpUncutAddr {
 			t.Errorf("after a restart: %s", op)
 		}
 	}

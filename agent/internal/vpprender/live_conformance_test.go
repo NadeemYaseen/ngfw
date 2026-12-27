@@ -522,11 +522,23 @@ func TestLiveConformanceAccessControl(t *testing.T) {
 	} else {
 		t.Logf("approval effective after %s", d.Round(time.Millisecond))
 	}
+	// A connection opened while approved ends with the revocation (ADR-0169).
+	held := make(chan string, 1)
+	go func() { held <- probe("h1", "hold", "10.0.2.2:5002", "4") }()
+	time.Sleep(1500 * time.Millisecond)
 	authorize(netip.MustParseAddr("10.0.1.99"))
 	if _, err := r.Resync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	runCases(t, "revoked, another device approved", []conformanceCase{{"lan→wan TCP", web, `timeout`}})
+	runCases(t, "revoked, another device approved", []conformanceCase{
+		{"lan→wan TCP", web, `timeout`},
+		{"connection opened while approved", func() string { return <-held }, `broken after \d+.*`},
+	})
+	authorize(netip.MustParseAddr("10.0.1.2"))
+	if _, err := r.Resync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	runCases(t, "approved again", []conformanceCase{{"lan→wan TCP", web, `ok from 10\.0\.1\.2:\d+`}})
 }
 
 // TestLiveFloodProtection: zone flood protection (FW-06, ADR-0134) with engine v1, which runs

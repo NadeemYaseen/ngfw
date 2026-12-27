@@ -7,7 +7,7 @@
 //
 // Contents:
 // -  6 structs
-// - 78 messages
+// - 80 messages
 package gdpi
 
 import (
@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.14.0"
-	VersionCrc = 0xdbf96172
+	APIVersion = "0.15.0"
+	VersionCrc = 0x88b2dd6e
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -204,6 +204,117 @@ func (m *GdpiAddrBlockReply) Marshal(b []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 func (m *GdpiAddrBlockReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
+// End a device's network access in the data plane (ADR-0169), or restore it. Added, its
+//
+//	flows that began by now are dropped from their next packet, except flows whose other end is
+//	an address of keep (the appliance's own, which a restricted device still reaches); flows
+//	that begin later are not affected, the firewall decides them; keep replaces the list of
+//	earlier calls. Removed, the flows it blocked pass again; removing the zero address (either
+//	family) removes every cut.
+//	- addr - the device's address
+//	- is_add - cut, or remove the cut
+//	- n_keep, keep - the addresses whose flows with it continue (when adding)
+//
+// GdpiAddrCut defines message 'gdpi_addr_cut'.
+type GdpiAddrCut struct {
+	Addr  ip_types.Address   `binapi:"address,name=addr" json:"addr,omitempty"`
+	IsAdd bool               `binapi:"bool,name=is_add" json:"is_add,omitempty"`
+	NKeep uint8              `binapi:"u8,name=n_keep" json:"-"`
+	Keep  []ip_types.Address `binapi:"address[n_keep],name=keep" json:"keep,omitempty"`
+}
+
+func (m *GdpiAddrCut) Reset()               { *m = GdpiAddrCut{} }
+func (*GdpiAddrCut) GetMessageName() string { return "gdpi_addr_cut" }
+func (*GdpiAddrCut) GetCrcString() string   { return "ee1ad3f3" }
+func (*GdpiAddrCut) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *GdpiAddrCut) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1      // m.Addr.Af
+	size += 1 * 16 // m.Addr.Un
+	size += 1      // m.IsAdd
+	size += 1      // m.NKeep
+	for j1 := 0; j1 < len(m.Keep); j1++ {
+		var s1 ip_types.Address
+		_ = s1
+		if j1 < len(m.Keep) {
+			s1 = m.Keep[j1]
+		}
+		size += 1      // s1.Af
+		size += 1 * 16 // s1.Un
+	}
+	return size
+}
+func (m *GdpiAddrCut) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint8(uint8(m.Addr.Af))
+	buf.EncodeBytes(m.Addr.Un.XXX_UnionData[:], 16)
+	buf.EncodeBool(m.IsAdd)
+	buf.EncodeUint8(uint8(len(m.Keep)))
+	for j0 := 0; j0 < len(m.Keep); j0++ {
+		var v0 ip_types.Address // Keep
+		if j0 < len(m.Keep) {
+			v0 = m.Keep[j0]
+		}
+		buf.EncodeUint8(uint8(v0.Af))
+		buf.EncodeBytes(v0.Un.XXX_UnionData[:], 16)
+	}
+	return buf.Bytes(), nil
+}
+func (m *GdpiAddrCut) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Addr.Af = ip_types.AddressFamily(buf.DecodeUint8())
+	copy(m.Addr.Un.XXX_UnionData[:], buf.DecodeBytes(16))
+	m.IsAdd = buf.DecodeBool()
+	m.NKeep = buf.DecodeUint8()
+	m.Keep = make([]ip_types.Address, m.NKeep)
+	for j0 := 0; j0 < len(m.Keep); j0++ {
+		m.Keep[j0].Af = ip_types.AddressFamily(buf.DecodeUint8())
+		copy(m.Keep[j0].Un.XXX_UnionData[:], buf.DecodeBytes(16))
+	}
+	return nil
+}
+
+// GdpiAddrCutReply defines message 'gdpi_addr_cut_reply'.
+type GdpiAddrCutReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *GdpiAddrCutReply) Reset()               { *m = GdpiAddrCutReply{} }
+func (*GdpiAddrCutReply) GetMessageName() string { return "gdpi_addr_cut_reply" }
+func (*GdpiAddrCutReply) GetCrcString() string   { return "e8d4e804" }
+func (*GdpiAddrCutReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *GdpiAddrCutReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *GdpiAddrCutReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *GdpiAddrCutReply) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
 	m.Retval = buf.DecodeInt32()
 	return nil
@@ -3450,6 +3561,8 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiAddrBlockDetails)(nil), "gdpi_addr_block_details_440f9931")
 	api.RegisterMessage((*GdpiAddrBlockDump)(nil), "gdpi_addr_block_dump_51077d14")
 	api.RegisterMessage((*GdpiAddrBlockReply)(nil), "gdpi_addr_block_reply_e8d4e804")
+	api.RegisterMessage((*GdpiAddrCut)(nil), "gdpi_addr_cut_ee1ad3f3")
+	api.RegisterMessage((*GdpiAddrCutReply)(nil), "gdpi_addr_cut_reply_e8d4e804")
 	api.RegisterMessage((*GdpiAppPolicyDetails)(nil), "gdpi_app_policy_details_2369217d")
 	api.RegisterMessage((*GdpiAppPolicyDump)(nil), "gdpi_app_policy_dump_51077d14")
 	api.RegisterMessage((*GdpiAppPolicySet)(nil), "gdpi_app_policy_set_243f3fa4")
@@ -3533,6 +3646,8 @@ func AllMessages() []api.Message {
 		(*GdpiAddrBlockDetails)(nil),
 		(*GdpiAddrBlockDump)(nil),
 		(*GdpiAddrBlockReply)(nil),
+		(*GdpiAddrCut)(nil),
+		(*GdpiAddrCutReply)(nil),
 		(*GdpiAppPolicyDetails)(nil),
 		(*GdpiAppPolicyDump)(nil),
 		(*GdpiAppPolicySet)(nil),

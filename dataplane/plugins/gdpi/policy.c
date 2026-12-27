@@ -432,6 +432,72 @@ gdpi_addr_block (gdpi_main_t *gm, const gdpi_addr_t *addr, int is_add)
   gm->addr_gen++;
 }
 
+/* Cuts (ADR-0169). */
+
+static_always_inline int
+gdpi_cut_same (const gdpi_cut_t *c, const ip46_address_t *a, u8 is_ip6)
+{
+  return c->is_ip6 == is_ip6 &&
+	 (is_ip6 ? ip6_address_is_equal (&c->addr.ip6, &a->ip6) : c->addr.ip4.as_u32 == a->ip4.as_u32);
+}
+
+/* Whether a cut applies to a flow: it began by the cut's time with the cut address at one end,
+ * and its other end is not kept. Worker context, once per flow and change of addr_gen while
+ * cuts exist. */
+int
+gdpi_cut_matches (gdpi_main_t *gm, gdpi_flow_t *f)
+{
+  gdpi_cut_t *c, *k;
+  vec_foreach (c, gm->cuts)
+    {
+      if (f->first_seen > c->at)
+	continue;
+      for (int e = 0; e < 2; e++)
+	{
+	  if (!gdpi_cut_same (c, &f->addr[e], f->is_ip6))
+	    continue;
+	  int kept = 0;
+	  vec_foreach (k, gm->cut_keep)
+	    kept |= gdpi_cut_same (k, &f->addr[!e], f->is_ip6);
+	  if (!kept)
+	    return 1;
+	}
+    }
+  return 0;
+}
+
+#define GDPI_MAX_CUTS 4096
+
+/* Adds or removes a cut (ADR-0169). Adding ends the device's flows of before now; keep (a
+ * vector) replaces the kept addresses. Removing lets the flows it blocked pass again; removing
+ * the zero address removes every cut. The agent removes a cut once the device is allowed
+ * again; past GDPI_MAX_CUTS the oldest goes. Main thread, under the barrier. */
+void
+gdpi_addr_cut (gdpi_main_t *gm, const gdpi_addr_t *addr, int is_add, const gdpi_addr_t *keep,
+	       f64 now)
+{
+  if (!is_add && ip46_address_is_zero (&addr->addr))
+    vec_reset_length (gm->cuts);
+  for (int i = vec_len (gm->cuts) - 1; i >= 0; i--)
+    if (gdpi_cut_same (&gm->cuts[i], &addr->addr, addr->is_ip6))
+      vec_delete (gm->cuts, 1, i);
+  if (is_add)
+    {
+      if (vec_len (gm->cuts) >= GDPI_MAX_CUTS)
+	vec_delete (gm->cuts, 1, 0);
+      gdpi_cut_t c = { .addr = addr->addr, .is_ip6 = addr->is_ip6, .at = now };
+      vec_add1 (gm->cuts, c);
+      vec_reset_length (gm->cut_keep);
+      const gdpi_addr_t *a;
+      vec_foreach (a, keep)
+	{
+	  gdpi_cut_t k = { .addr = a->addr, .is_ip6 = a->is_ip6 };
+	  vec_add1 (gm->cut_keep, k);
+	}
+    }
+  gm->addr_gen++;
+}
+
 void
 gdpi_show_ips_policy (vlib_main_t *vm, gdpi_main_t *gm)
 {

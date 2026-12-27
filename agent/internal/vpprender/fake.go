@@ -82,6 +82,8 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 	i := op.Interface
 	cur, exists := st.Interfaces[i.Name]
 	switch op.Kind {
+	case OpCutAddr, OpUncutAddr:
+		// No state: only recorded in Ops (ADR-0169).
 	case OpAddPPPoECP:
 		if st.PPPoE != nil {
 			return fmt.Errorf("pppoe control plane exists")

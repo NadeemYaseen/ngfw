@@ -328,6 +328,9 @@ type State struct {
 	AppPolicy map[AppPolicyKey][]AppSegment
 	// PPPoE is the PPPoE control plane (ADR-0051); nil: none.
 	PPPoE *PPPoEControl
+	// Access is network access control as compiled (ADR-0112, ADR-0169). Compile-only: VPP
+	// keeps no such state; the renderer compares it with the last applied one.
+	Access AccessState
 	// PPPoEServer is the PPPoE server's control plane (ADR-0092); nil: none.
 	PPPoEServer *PPPoEServerControl
 	// Down are configured interfaces that have no VPP interface now: a PPPoE interface without
@@ -763,6 +766,7 @@ func (s *State) Clone() *State {
 	}
 	c.NoVRRP = s.NoVRRP
 	c.IPsec = s.IPsec.clone()
+	c.Access = AccessState{On: s.Access.On, Allowed: slices.Clone(s.Access.Allowed)}
 	for _, ra := range s.RA {
 		ra.Prefixes, ra.DNS, ra.Domains = slices.Clone(ra.Prefixes), slices.Clone(ra.DNS), slices.Clone(ra.Domains)
 		c.RA = append(c.RA, ra)
@@ -836,4 +840,65 @@ func (s *State) orderedRoutes() []Route {
 		return cmp.Compare(a.Interface, b.Interface)
 	})
 	return out
+}
+
+// AccessState is network access control as compiled: whether some zone is controlled, and the
+// sources allowed out of the controlled zones (authorized devices and exempt objects).
+type AccessState struct {
+	On      bool
+	Allowed []netip.Prefix
+}
+
+// AccessChanges are the cuts (ADR-0169) for a change of access control from before to after.
+// Cut are single addresses allowed before and no longer, while access control stays on.
+// Uncut are single addresses allowed now and not before (all of them when before is not
+// known), so a device allowed again is not held by its old cut; uncutAll is set when access
+// control is off now and was on, or is not known to have been off. The agent keeps no cut
+// state across restarts: what it sends is right whatever gdpi holds.
+func AccessChanges(before, after AccessState, known bool) (cut, uncut []netip.Addr, uncutAll bool) {
+	if !after.On {
+		return nil, nil, !known || before.On
+	}
+	singles := func(s AccessState) []netip.Addr {
+		var out []netip.Addr
+		for _, p := range s.Allowed {
+			if p.IsSingleIP() {
+				out = append(out, p.Addr())
+			}
+		}
+		return out
+	}
+	covered := func(s AccessState, a netip.Addr) bool {
+		return slices.ContainsFunc(s.Allowed, func(q netip.Prefix) bool { return q.Contains(a) })
+	}
+	for _, a := range singles(after) {
+		if !known || !before.On || !covered(before, a) {
+			uncut = append(uncut, a)
+		}
+	}
+	if known && before.On {
+		for _, a := range singles(before) {
+			if !covered(after, a) {
+				cut = append(cut, a)
+			}
+		}
+	}
+	return cut, uncut, false
+}
+
+// OwnAddresses are the appliance's addresses on its data-plane interfaces, sorted.
+func OwnAddresses(st *State) []netip.Addr {
+	var out []netip.Addr
+	for _, i := range st.Interfaces {
+		for _, p := range i.Addresses {
+			out = append(out, p.Addr())
+		}
+	}
+	for _, ps := range st.V6Dynamic {
+		for _, p := range ps {
+			out = append(out, p.Addr())
+		}
+	}
+	slices.SortFunc(out, func(a, b netip.Addr) int { return a.Compare(b) })
+	return slices.Compact(out)
 }

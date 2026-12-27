@@ -15,6 +15,7 @@ import (
 type RPCService interface {
 	GdpiAddrBlock(ctx context.Context, in *GdpiAddrBlock) (*GdpiAddrBlockReply, error)
 	GdpiAddrBlockDump(ctx context.Context, in *GdpiAddrBlockDump) (RPCService_GdpiAddrBlockDumpClient, error)
+	GdpiAddrCut(ctx context.Context, in *GdpiAddrCut) (*GdpiAddrCutReply, error)
 	GdpiAppPolicyDump(ctx context.Context, in *GdpiAppPolicyDump) (RPCService_GdpiAppPolicyDumpClient, error)
 	GdpiAppPolicySet(ctx context.Context, in *GdpiAppPolicySet) (*GdpiAppPolicySetReply, error)
 	GdpiAppRuleDump(ctx context.Context, in *GdpiAppRuleDump) (RPCService_GdpiAppRuleDumpClient, error)
@@ -112,6 +113,15 @@ func (c *serviceClient_GdpiAddrBlockDumpClient) Recv() (*GdpiAddrBlockDetails, e
 	default:
 		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
 	}
+}
+
+func (c *serviceClient) GdpiAddrCut(ctx context.Context, in *GdpiAddrCut) (*GdpiAddrCutReply, error) {
+	out := new(GdpiAddrCutReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
 }
 
 func (c *serviceClient) GdpiAppPolicyDump(ctx context.Context, in *GdpiAppPolicyDump) (RPCService_GdpiAppPolicyDumpClient, error) {

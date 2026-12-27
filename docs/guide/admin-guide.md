@@ -1734,7 +1734,9 @@ zones, with its addresses and status:
 - *Exempt*.
 
 An approval or sign-in takes effect within a second or two, without a commit. **Revoke** takes
-the access away; **Sign out** ends a sign-in. Approvals are not part of the configuration, so a
+the access away; **Sign out** ends a sign-in. Either also ends the device's open connections
+within about a second, as does an expiry. Its connections with the appliance itself continue.
+This needs DPI, which is on unless you turned it off. Approvals are not part of the configuration, so a
 configuration restored from a backup or pushed from Central keeps them.
 
 **Users and reports.** A signed-in user becomes the device's user, as with RADIUS accounting:

@@ -428,12 +428,13 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
   gdpi_app_sum_t *sums = 0, *s;
   uword *by_key = hash_create (0, sizeof (uword));
   u64 created = 0, classified = 0, gave_up = 0, expired = 0, full = 0, active = 0, inspecting = 0,
-      exported = 0, blocked = 0, alert_blocked = 0, addr_blocked = 0;
+      exported = 0, blocked = 0, alert_blocked = 0, addr_blocked = 0, cut_blocked = 0;
   vec_foreach (pt, gm->per_thread)
     {
       blocked += pt->blocked;
       alert_blocked += pt->alert_blocked;
       addr_blocked += pt->addr_blocked;
+      cut_blocked += pt->cut_blocked;
       created += pt->created;
       classified += pt->classified;
       gave_up += pt->gave_up;
@@ -480,6 +481,8 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 		   "  blocked by alerts (ADR-0054): %llu flows by alert, %llu by address; "
 		   "%u blocked addresses",
 		   alert_blocked, addr_blocked, hash_elts (gm->blocked_addrs) + gm->n_blocked6);
+  vlib_cli_output (vm, "  cut (ADR-0169): %llu flows, %u devices cut, %u addresses kept", cut_blocked,
+		   vec_len (gm->cuts), vec_len (gm->cut_keep));
   u64 meta[GDPI_META_N] = { 0 };
   vec_foreach (pt, gm->per_thread)
     for (int i = 0; i < GDPI_META_N; i++)

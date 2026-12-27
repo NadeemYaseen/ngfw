@@ -89,6 +89,7 @@ typedef enum
 #define GDPI_BLOCK_APP	 1 /* application control (ADR-0034) */
 #define GDPI_BLOCK_ALERT 2 /* an IDS alert on the flow (ADR-0054) */
 #define GDPI_BLOCK_ADDR	 3 /* an endpoint is a blocked address (ADR-0054) */
+#define GDPI_BLOCK_CUT	 4 /* an endpoint lost its network access after the flow began (ADR-0169) */
 /* Bandwidth limits and marking (ADR-0057). */
 #define GDPI_QOS_NONE	     0xffff /* a flow without a QoS class */
 #define GDPI_QOS_MAX_CLASSES 1024
@@ -210,6 +211,7 @@ typedef struct
   u64 meta[GDPI_META_N]; /* gdpi_meta_counter_t (ADR-0128) */
   u64 meta_exported[2];	 /* DHCP and DNS records exported (ADR-0129) */
   u64 alert_blocked, addr_blocked; /* flows blocked by an alert, by a blocked address */
+  u64 cut_blocked;		   /* flows blocked by a cut (ADR-0169) */
   u64 bypassed[2][GDPI_IPS_MAX_PROFILES]; /* flows bypassed by size, by application (ADR-0090) */
   u64 next_session;
   u64 fw_sessions; /* flows that took gfw v2's session id (FW-08) */
@@ -344,6 +346,15 @@ typedef struct
   u8 *profiles; /* by ACL entry: the IPS profile, GDPI_PROFILE_NONE (ADR-0054) */
 } gdpi_ips_t;
 
+/* A cut (ADR-0169): a device whose network access ended at the time at. Also an address of
+ * the cut_keep list (at unused). IPv4 in .ip4 with a zero pad, as flows keep it. */
+typedef struct
+{
+  ip46_address_t addr;
+  u8 is_ip6;
+  f64 at;
+} gdpi_cut_t;
+
 typedef struct
 {
   gdpi_per_thread_t *per_thread;
@@ -376,6 +387,12 @@ typedef struct
   clib_bihash_24_8_t blocked_addrs6; /* key: the address, 0 */
   u32 n_blocked6;
   u32 addr_gen;
+  /* Cuts (ADR-0169): a flow that began by a cut's time with the cut address at one end is
+   * blocked, unless its other end is an address of cut_keep (the appliance's own), until the
+   * cut is removed. Changed only on the main thread under the barrier; a change bumps addr_gen,
+   * and the flows they blocked are checked again, as for blocked addresses. */
+  gdpi_cut_t *cuts;
+  gdpi_cut_t *cut_keep;
   /* Bandwidth limits and marking (ADR-0057). Classes, maps, points and the user map change on
    * the main thread under the barrier; budgets are allocated by workers under qos_lock. */
   gdpi_qos_class_t *qos_classes; /* by class index */
@@ -591,6 +608,8 @@ void gdpi_ips_decide (gdpi_main_t *gm, gdpi_flow_t *f);
 int gdpi_flow_block (gdpi_main_t *gm, const gdpi_addr_t *src, const gdpi_addr_t *dst, u16 sport,
 		     u16 dport, u8 proto, u64 profile_mask, u8 *found, u8 *profile);
 void gdpi_addr_block (gdpi_main_t *gm, const gdpi_addr_t *addr, int is_add);
+void gdpi_addr_cut (gdpi_main_t *gm, const gdpi_addr_t *addr, int is_add, const gdpi_addr_t *keep,
+		    f64 now);
 
 int gdpi_point_set (gdpi_ips_t **v, u32 sw_if_index, int is_output, int is_add, u32 acl_index,
 		    clib_error_t **err);
@@ -708,6 +727,8 @@ gdpi_addr6_blocked (gdpi_main_t *gm, const ip6_address_t *a)
   return clib_bihash_search_inline_24_8 (&gm->blocked_addrs6, &kv) == 0;
 }
 
+int gdpi_cut_matches (gdpi_main_t *gm, gdpi_flow_t *f);
+
 /* Re-checks a flow's endpoints when the blocked addresses changed since it last looked
  * (ADR-0054): one comparison per packet while the list does not change. A flow with a blocked
  * endpoint is blocked; a flow blocked only for an address that was removed passes again, so an
@@ -718,7 +739,8 @@ gdpi_addr_check (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
   if (PREDICT_TRUE (f->addr_gen == gm->addr_gen))
     return;
   f->addr_gen = gm->addr_gen;
-  if (f->blocked && f->blocked != GDPI_BLOCK_ADDR)
+  u8 was = f->blocked;
+  if (was && was != GDPI_BLOCK_ADDR && was != GDPI_BLOCK_CUT)
     return;
   int hit;
   if (f->is_ip6)
@@ -727,12 +749,19 @@ gdpi_addr_check (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f)
   else
     hit = hash_elts (gm->blocked_addrs) && (hash_get (gm->blocked_addrs, f->addr[0].ip4.as_u32) ||
 					    hash_get (gm->blocked_addrs, f->addr[1].ip4.as_u32));
-  if (hit && !f->blocked)
+  if (hit)
     {
+      if (was != GDPI_BLOCK_ADDR)
+	pt->addr_blocked++;
       f->blocked = GDPI_BLOCK_ADDR;
-      pt->addr_blocked++;
     }
-  else if (!hit && f->blocked == GDPI_BLOCK_ADDR)
+  else if (PREDICT_FALSE (vec_len (gm->cuts) > 0) && gdpi_cut_matches (gm, f))
+    {
+      if (was != GDPI_BLOCK_CUT)
+	pt->cut_blocked++;
+      f->blocked = GDPI_BLOCK_CUT;
+    }
+  else
     f->blocked = 0;
 }
 

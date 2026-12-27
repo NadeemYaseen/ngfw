@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.14.0";
+option version = "0.15.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
 
@@ -202,6 +202,25 @@ autoreply define gdpi_addr_block
   u32 context;
   vl_api_address_t addr;
   bool is_add;
+};
+
+/** \\brief End a device's network access in the data plane (ADR-0169), or restore it. Added, its
+    flows that began by now are dropped from their next packet, except flows whose other end is
+    an address of keep (the appliance's own, which a restricted device still reaches); flows
+    that begin later are not affected, the firewall decides them; keep replaces the list of
+    earlier calls. Removed, the flows it blocked pass again; removing the zero address (either
+    family) removes every cut.
+    @param addr - the device's address
+    @param is_add - cut, or remove the cut
+    @param n_keep, keep - the addresses whose flows with it continue (when adding) */
+autoreply define gdpi_addr_cut
+{
+  u32 client_index;
+  u32 context;
+  vl_api_address_t addr;
+  bool is_add;
+  u8 n_keep;
+  vl_api_address_t keep[n_keep];
 };
 
 define gdpi_addr_block_dump

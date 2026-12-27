@@ -752,6 +752,14 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return g.delPPPoEServerCP(ctx)
 	case OpSetPunt:
 		return g.setPunt(ctx, op.Interface, op.Interface.Punt != "")
+	case OpCutAddr:
+		return g.cutAddr(ctx, op.Cut, true, op.Keep)
+	case OpUncutAddr:
+		a := op.Cut
+		if !a.IsValid() {
+			a = netip.IPv4Unspecified() // every cut
+		}
+		return g.cutAddr(ctx, a, false, nil)
 	case OpAddPPPoECP:
 		return g.addPPPoECP(ctx, op.PPPoE)
 	case OpDelPPPoECP:
@@ -3840,4 +3848,25 @@ func (g *GoVPP) DenyLogStats(ctx context.Context) (DenyLogStats, error) {
 	return DenyLogStats{Available: true, Enabled: r.Enable, ExportReady: r.ExportReady, RecordsPerSecond: r.RecordsPerSecond, DedupeMs: r.DedupeMs,
 		ACLDrops: r.ACLDrops, Logged: r.Logged, Deduplicated: r.Deduplicated, RateLimited: r.RateLimited, NotLogged: r.NotLogged + r.NoPolicy,
 		InspectSkipped: r.InspectSkipped, Unexported: r.Unexported}, nil
+}
+
+// ErrNoCut: VPP's gdpi has no gdpi_addr_cut (older than ADR-0169).
+var ErrNoCut = errors.New("gdpi cannot cut a device's flows (older than ADR-0169)")
+
+// cutAddr ends the flows of a device whose access ended, except those with keep, or removes
+// its cut (ADR-0169).
+func (g *GoVPP) cutAddr(ctx context.Context, a netip.Addr, on bool, keep []netip.Addr) error {
+	if len(keep) > 255 {
+		keep = keep[:255]
+	}
+	m := &gdpi.GdpiAddrCut{Addr: toAddress(a.Unmap()), IsAdd: on}
+	for _, k := range keep {
+		m.Keep = append(m.Keep, toAddress(k.Unmap()))
+	}
+	m.NKeep = uint8(len(m.Keep))
+	_, err := gdpi.NewServiceClient(g.conn).GdpiAddrCut(ctx, m)
+	if isUnknownMsg(err) {
+		return ErrNoCut
+	}
+	return err
 }

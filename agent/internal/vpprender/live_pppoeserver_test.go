@@ -382,7 +382,7 @@ func TestLivePPPoEServer(t *testing.T) {
 	// The connections of the session before are gone: notice mode starts with none.
 	live := func() string {
 		out, _ := sh("sw=$(vppctl show int | awk '/^pppoe_session/{print $2; exit}'); " +
-			"vppctl show acl-plugin sessions | grep -E \"^ +sw_if_index $sw:\" | sed 's/.*= *\\([0-9]*\\);.*/\\1/'")
+			"vppctl show acl-plugin sessions | grep -E \"^ +sw_if_index $sw:\" | sed 's/.*= *\\([0-9]*\\);.*/\\1/' | awk '{n+=$1} END {print n+0}'")
 		return strings.TrimSpace(out)
 	}
 	for deadline := time.Now().Add(3 * time.Second); live() != "0" && time.Now().Before(deadline); {
