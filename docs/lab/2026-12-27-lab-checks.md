@@ -1,0 +1,81 @@
+# Lab checks 2026-12-27: fresh install of a7e8322 and privilege separation
+
+Master `a7e8322` was tested on the KVM lab: first a fresh install, then the privilege
+separation check (OS-06 step B, B1 to B3, ADR-0158).
+
+Raw logs are on the lab host:
+
+- `/root/lab-smoke/results/fresh-a7e8322.log` (the install);
+- `smoke-a7e8322-rerun*.log` in the same folder (the smoke test reruns);
+- `/root/privsep-run-a7e8322/run.log` (the privsep check).
+
+## Bundle
+
+`tools/install/bundle.sh` built `gencore-ngfw-v0.0.2-327-ga7e8322` (79 MB) from:
+
+- VPP 26.10 from dataplane CI run 52037211141, which includes patch 0015 (flowprobe);
+- the Gencore plugins built locally from the tree with `dataplane/scripts/build-plugins.sh`
+  against that run's packages. These include the FW-08 change that keys gdpi flows by the
+  gfw v2 session id: the first real compile of that change;
+- `gencore-suricata` 8.0.8.
+
+The lab host had rebooted at 15:17, and the lab VMs do not start on their own; they were
+started first.
+
+## Fresh install
+
+`tools/lab/fresh-install.sh` with `/root/install.conf`, which sets inline IPS (`IPS_MODE=ips`).
+
+- The install, the reboot and the repair run succeeded. The smoke test passed everything except
+  check 8, inline IPS: the request for the drop rule (`/uploads/cmd.php`, signature 9000004)
+  returned HTTP 404 instead of being blocked.
+- **Cause: the test, not the product.** Signature 9000004 is in `tools/demo/demo.rules`, which
+  only the lab provisioning (`lab.sh`) installs. A bundle install has an empty `local.rules`.
+  Earlier fresh installs skipped check 8 ("gsteer not loaded or no inline interface"), so this
+  was the first fresh install where it ran.
+- **Fix in `tools/lab/smoke-test.sh`.** When the signature is not loaded, check 8 adds the demo
+  drop rule as a custom rule (`security.custom_rules`, IDS-06) through the API, as a customer
+  would, then commits the original configuration back.
+  - A first rerun still failed. Suricata reloads the whole ruleset (53,292 rules) in about 30 s
+    on the lab VM, and the test sent its request 10 s after the commit.
+  - The check now waits for Suricata's next `rule reload complete` (up to 3 minutes).
+- Rerun: **SMOKE TEST PASSED**. Inline IPS passed: normal HTTP 200 and the drop-rule request
+  blocked; gsteer sent 1,895,016 copies and released 1,891,933 originals.
+
+## Privilege separation (OS-06 B1 to B3)
+
+`tools/lab/privsep-check.sh` with the bundle's agent: renderers.privsep on, `gencore-privd`
+started, and the agent still root (B4 is not built). **Exit 0.**
+
+- **Smoke test:** passed, iperf3 0.62 Gbit/s.
+- **Feature checks:** all passed. Each check and its result:
+
+  | Check | Result |
+  | --- | --- |
+  | bandwidth limit | the `fc-5m` counters move |
+  | shaping | passed |
+  | denied-connection logging | port 9 blocked |
+  | hairpin NAT | works |
+  | capture | session 144115188075855929 captured, pcap of 47,014 bytes |
+  | alert blocking | ET "curl User-Agent to Dotted Quad" blocked 10.1.0.10, its traffic dropped, unblocked from the API, recorded as blocked |
+  | inline IPS (Prevent profile) | passed |
+
+  The captured session id is odd: this appliance runs engine v1, so gdpi uses its own ids
+  (ADR-0130 addendum 2026-12-27).
+- **Privileged paths:** these went through privd:
+  - a ping and a traceroute from the data plane;
+  - the routing, boot security, OS, VPN and PPPoE status.
+- **Refusals and errors:** privd refused nothing, and the agent logged no privd error. privd ran
+  35 commands.
+- The original agent and configuration were put back.
+
+This closes the lab run left open on 2026-12-27 morning. That run had stopped because node A's
+VPP predated patch 0015. Next for OS-06: B4 (`User=gencore`, groups for the control sockets,
+the TPM and the journal, polkit, data ownership), measured on the lab.
+
+## Left on the lab
+
+- The appliance runs the fresh install of `a7e8322`. Its previous disk is kept as
+  `<disk>.before-fresh-install`.
+- The lab VMs `gencore-appliance`, `gencore-client` and `gencore-server` are running;
+  `gencore-appliance2` is off.

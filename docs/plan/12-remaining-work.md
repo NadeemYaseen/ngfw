@@ -111,7 +111,7 @@ has not started.
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
-| OS-06 | systemd hardening of all services | doing | S | Step B: B4 (groups for the control sockets, TPM and journal; `User=gencore`; lab) (ADR-0158; B1 to B3 built 2026-12-27) |
+| OS-06 | systemd hardening of all services | doing | S | Step B: B4 (groups for the control sockets, TPM and journal; `User=gencore`; lab) (ADR-0158; B1 to B3 built and passed on the lab 2026-12-27) |
 | OS-07 | Hardware compatibility list, NIC matrix | todo | S | All; hardware |
 | DP-03 | Baseline benchmarks | todo | M | All; hardware |
 | DP-05 | L2 features | doing | M | Filtering bridge, physical LACP check (on hold, no budget) |

@@ -59,9 +59,10 @@ Update at the end of every working session. Newest entry first.
 - CEN-05 step-up re-authentication (ADR-0159, PostgreSQL 028): downgrade rollouts, API token
   creation and identity-provider changes need a sign-in within five minutes; SSO sessions count
   from the provider's auth_time/AuthnInstant; the UI prompts and retries. Lab privsep run
-  (`tools/lab/privsep-check.sh`): config applied through privd, but node A's VPP predates
-  patch 0015, so the master agent's flowprobe reconcile fails there; it needs the CI VPP debs
-  of run 52037211141. - CEN-04 staged configuration rollouts (ADR-0160, PostgreSQL 029): a group's configuration
+  (`tools/lab/privsep-check.sh`) done later the same day on a fresh install of a7e8322 with the
+  VPP of CI run 52037211141: smoke test, feature checks and privileged paths pass, privd refused
+  nothing (`docs/lab/2026-12-27-lab-checks.md`). The smoke test's inline IPS check now adds its
+  drop rule as a custom rule on bundle installs and waits for Suricata's rule reload. - CEN-04 staged configuration rollouts (ADR-0160, PostgreSQL 029): a group's configuration
   deploys stage by stage, gated on apply reports; failures pause it; group page card.
 - CEN-04 shared object libraries (ADR-0161, PostgreSQL 030): address, service and app objects
   and schedules shared by policy packages; package objects take precedence; edits that would

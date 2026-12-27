@@ -11,7 +11,9 @@
 #   7. when the agent runs gencore-suricata: two demo attacks raise IDS alerts that reach the
 #      agent's EVE consumer (ADR-0033)
 #   8. with gsteer and an inline profile: Suricata drops a request its drop rule matches, and
-#      other requests pass (ADR-0035); a rule without a profile is not inspected (ADR-0038)
+#      other requests pass (ADR-0035); a rule without a profile is not inspected (ADR-0038).
+#      A bundle install has no lab demo rules: the drop rule is then added as a custom rule
+#      (security.custom_rules) for the check, and the original configuration committed back
 #   9. when the appliance serves DHCP: the client obtains a lease through VPP (Kea in the netns)
 #  10. when routing is configured: every BGP session Established, every OSPF neighbor Full
 #      (ADR-0048), and BFD up where enabled
@@ -150,14 +152,58 @@ echo "== 8. inline IPS (gsteer, when the profile is inline)"
 gst=$(rsh appliance "sudo vppctl show gsteer" 2>/dev/null || true) # not piped: grep -q + pipefail
 if grep -qE ': (inline|per-flow \(fallback inline\))' <<<"$gst"; then
   web
+  # Signature 9000004 (drop: a web shell request), tools/demo/demo.rules. The lab provisioning
+  # installs those rules; on a bundle install, add the rule through the configuration as a
+  # customer would (IDS-06), and put the configuration back afterwards.
+  ips_restore=""
+  if ! rsh appliance "sudo sh -c 'grep -qs sid:9000004 /var/lib/gencore/suricata/rules/*.rules'"; then
+    if [ "$api_ok" = 1 ]; then
+      ips_work=$(mktemp -d)
+      api GET /api/v1/config/running >"$ips_work/running.json"
+      if python3 -I - "$ips_work/running.json" "$here/../demo/demo.rules" "$ips_work/base.json" "$ips_work/test.json" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1]))["config"]
+json.dump(c, open(sys.argv[3], "w"))
+rule = next(l for l in open(sys.argv[2]) if "sid:9000004;" in l).strip()
+sec = c.setdefault("security", {})
+sec["custom_rules"] = (sec.get("custom_rules", "").rstrip("\n") + "\n" + rule + "\n").lstrip("\n")
+json.dump(c, open(sys.argv[4], "w"))
+PY
+      then
+        ips_commit() { # ips_commit <config file> <message>
+          local r
+          r=$(api PUT /api/v1/config/candidate "$1")
+          if grep -qE '"error"|"status":[45][0-9][0-9]' <<<"$r"; then echo "candidate refused: $r" >&2; return 1; fi
+          printf '{"message":"%s"}' "$2" >"$ips_work/commit.json"
+          r=$(api POST /api/v1/config/commit "$ips_work/commit.json")
+          if grep -qE '"error"|"status":[45][0-9][0-9]' <<<"$r"; then echo "commit refused: $r" >&2; return 1; fi
+        }
+        # Suricata reloads the whole ruleset (about 30 s for ET Open on the lab VM): wait for the
+        # reload the commit starts to complete, not just for the rule file.
+        reloads() { rsh appliance "sudo grep -c 'rule reload complete' /var/log/gencore-suricata/suricata.log 2>/dev/null" || echo 0; }
+        n0=$(reloads)
+        if ips_commit "$ips_work/test.json" "smoke test: demo drop rule"; then
+          ips_restore=1
+          echo "  INFO drop rule 9000004 added as a custom rule for this check"
+          for _ in $(seq 180); do
+            [ "$(reloads)" -gt "$n0" ] && break; sleep 1
+          done
+          [ "$(reloads)" -gt "$n0" ] || echo "  INFO Suricata did not report a completed rule reload within 3 minutes"
+        fi
+      fi
+    fi
+  fi
   pass=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 http://$IP_WAN_server:8080/" || true)
-  # Signature 9000004 (drop: a web shell request), tools/demo/demo.rules.
   dropped=$(rsh client "curl -s -o /dev/null -w '%{http_code}' -m 5 http://$IP_WAN_server:8080/uploads/cmd.php" || true)
   st=$(rsh appliance "sudo vppctl show gsteer" 2>/dev/null || true)
   if [ "$pass" = 200 ] && [ "$dropped" = 000 ] && grep -q 'Suricata healthy' <<<"$st"; then
     ok "inline IPS: normal HTTP $pass, drop-rule request blocked"
     grep -E '^ +(sent|released|dropped) ' <<<"$st" | sed 's/^/       /'
   else bad "inline IPS: normal HTTP $pass (want 200), drop-rule request HTTP $dropped (want none); $(head -1 <<<"$st")"; fi
+  if [ -n "$ips_restore" ]; then
+    if ips_commit "$ips_work/base.json" "smoke test: original configuration"; then echo "  INFO original configuration committed back"
+    else bad "original configuration not restored: commit $ips_work/base.json by hand"; fi
+  fi
   # Per rule (ADR-0038): the same request to 8081 matches a rule without an IPS profile. The lab
   # provisioning (provision/agent.sh) adds that rule; an appliance set up by the customer
   # installer has none, and there 8081 is inspected like the rest.
