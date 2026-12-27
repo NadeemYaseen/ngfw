@@ -437,6 +437,8 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 	go wake.Listen(ctx, s.Pool(), hub, log.With("component", "wake"))
 	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel, Reports: rep,
 		HeartbeatInterval: heartbeat, FIDOMetadataURL: os.Getenv("GENCORE_CENTRAL_FIDO_MDS_URL"), Flows: flowOpts, LicenseKeys: licKeys, Wake: hub})
+	// Staged configuration rollouts (ADR-0160), on the replica holding their leader lock.
+	go h.RunConfigRollouts(ctx, 15*time.Second)
 	// The FIDO metadata, when the attestation policy wants it downloaded (ADR-0115): at start and
 	// daily; every replica tries, the store keeps the newest.
 	go func() {

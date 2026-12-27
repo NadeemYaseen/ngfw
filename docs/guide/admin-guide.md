@@ -2720,7 +2720,27 @@ Connect Central with that role (`-db-url`).
 - Identity providers and sign-in security settings apply to the whole installation.
   Per-tenant identity providers are planned.
 
-### 10.11 Confirming your identity for sensitive changes
+### 10.11 Staged rollouts of a group's configuration
+
+A group deploy gives every device in the group the new configuration at once. A **staged
+rollout** gives it to a share of the devices first, and to the rest only when they took it well
+(ADR-0160). Start one on the group's page with **Start staged rollout**:
+
+- **Stages**: the share of the group's devices each stage reaches, and how long to wait
+  (soak) after the stage's devices applied the change. The default is a 10% canary with a
+  30-minute soak, then everyone. The same devices are in the first stage if you raise its
+  share.
+- **Failures allowed**: how many devices may fail before the rollout pauses. A device fails
+  when applying the version fails, when it rolls the change back because it lost Central
+  (commit-confirmed), or when its configuration does not validate.
+
+Each stage waits until all its devices have reported. A device that is offline holds its
+stage. The page shows the stage, each device's outcome and the reason for a pause. **Pause**,
+**Resume** and **Cancel rollout** act at once. Devices that already got the new version keep
+it; to undo it, deploy the previous version again. While a rollout is active, group deploys to
+that group are refused.
+
+### 10.12 Confirming your identity for sensitive changes
 
 Some changes in Central need a recent sign-in (ADR-0159):
 

@@ -646,6 +646,61 @@ export interface RolloutStage {
   soak_minutes: number
 }
 
+/** A group's configuration deployed stage by stage (ADR-0160). */
+export interface ConfigRollout {
+  id: string
+  group_id: string
+  name: string
+  message: string
+  stages: RolloutStage[]
+  max_failures: number
+  max_failure_percent: number
+  maintenance_window: MaintenanceWindow | null
+  status: 'running' | 'paused' | 'completed' | 'cancelled'
+  stage: number
+  stage_started_at: string
+  status_reason: string
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface ConfigRolloutInput {
+  name: string
+  message: string
+  stages: RolloutStage[]
+  max_failures?: number
+  max_failure_percent?: number
+  maintenance_window?: MaintenanceWindow
+}
+
+export type ConfigRolloutDeviceState = 'deployed' | 'applied' | 'failed' | 'invalid' | 'superseded'
+
+export interface ConfigRolloutDevice {
+  device_id: string
+  name: string
+  stage: number
+  version: number
+  state: ConfigRolloutDeviceState
+  detail: string
+  deployed_at: string
+  finished_at?: string
+}
+
+export interface ConfigRolloutDetail extends ConfigRollout {
+  summary: {
+    devices: number
+    in_stage: number
+    waiting: number
+    deployed: number
+    applied: number
+    failed: number
+    invalid: number
+    superseded: number
+  }
+  devices: ConfigRolloutDevice[]
+}
+
 export interface MaintenanceWindow {
   /** Weekdays, 0 = Sunday. */
   days: number[]
@@ -980,6 +1035,20 @@ export const api = {
   deviceConfig: (id: string) => call<Assignment>(`/api/v1/devices/${id}/config`),
   setDeviceConfig: (id: string, a: Assignment) =>
     call<Assignment>(`/api/v1/devices/${id}/config`, { method: 'PUT', body: a }),
+  /** Staged configuration rollouts of a group (ADR-0160). */
+  configRollouts: (groupId: string) =>
+    call<ConfigRollout[]>(`/api/v1/groups/${groupId}/config/rollouts`),
+  configRollout: (groupId: string, id: string) =>
+    call<ConfigRolloutDetail>(`/api/v1/groups/${groupId}/config/rollouts/${id}`),
+  createConfigRollout: (groupId: string, input: ConfigRolloutInput) =>
+    call<ConfigRollout>(`/api/v1/groups/${groupId}/config/rollouts`, {
+      method: 'POST',
+      body: input,
+    }),
+  configRolloutAction: (groupId: string, id: string, action: 'pause' | 'resume' | 'cancel') =>
+    call<ConfigRollout>(`/api/v1/groups/${groupId}/config/rollouts/${id}/${action}`, {
+      method: 'POST',
+    }),
   groupDeploy: (id: string, message: string) =>
     call<DeployResult[]>(`/api/v1/groups/${id}/config/deploy`, {
       method: 'POST',

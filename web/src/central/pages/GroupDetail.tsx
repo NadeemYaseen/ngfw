@@ -19,6 +19,7 @@ import { api } from '../api'
 import type { DeployResult, Device } from '../api'
 import { useCentralAuth } from '../auth'
 import { AssignmentCard } from './AssignmentCard'
+import { ConfigRolloutsCard } from './ConfigRollouts'
 import { configBadge } from './deviceState'
 
 /** One group: its configuration assignment, its devices and a group-wide deploy. */
@@ -117,6 +118,7 @@ export function GroupDetail() {
           />
         </Card>
       </div>
+      <ConfigRolloutsCard groupId={id} writable={writable} members={members.length} />
       <Dialog
         open={open}
         title={t('central.groups.deployTitle', { name: group?.name ?? '' })}

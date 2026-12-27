@@ -82,11 +82,20 @@ func ValidateRollout(r store.Rollout) error {
 	if !reRolloutName.MatchString(r.Name) {
 		return invalid("name: 1-64 letters, digits, space, '.', '_' or '-'")
 	}
-	if len(r.Stages) == 0 || len(r.Stages) > 10 {
+	return ValidateStages(r.Stages, r.MaxFailures, r.MaxFailurePercent, r.Window)
+}
+
+// ValidName reports whether a rollout name is valid (release and configuration rollouts).
+func ValidName(name string) bool { return reRolloutName.MatchString(name) }
+
+// ValidateStages checks the stages, failure thresholds and window of a staged rollout, of a
+// release (ADR-0022 §5) or of a configuration (ADR-0160).
+func ValidateStages(stages []store.RolloutStage, maxFailures, maxFailurePercent int, w *store.MaintenanceWindow) error {
+	if len(stages) == 0 || len(stages) > 10 {
 		return invalid("1-10 stages")
 	}
 	prev := 0
-	for i, st := range r.Stages {
+	for i, st := range stages {
 		if st.Percent <= prev || st.Percent > 100 {
 			return invalid("stage %d: percentages must increase strictly within 1-100", i+1)
 		}
@@ -98,10 +107,10 @@ func ValidateRollout(r store.Rollout) error {
 	if prev != 100 {
 		return invalid("the last stage must cover 100%% of the devices")
 	}
-	if r.MaxFailures < 0 || r.MaxFailurePercent < 0 || r.MaxFailurePercent > 100 {
+	if maxFailures < 0 || maxFailurePercent < 0 || maxFailurePercent > 100 {
 		return invalid("max_failures >= 0, max_failure_percent 0-100")
 	}
-	if w := r.Window; w != nil {
+	if w != nil {
 		if len(w.Days) == 0 || len(w.Days) > 7 {
 			return invalid("maintenance_window.days: 1-7 weekdays")
 		}

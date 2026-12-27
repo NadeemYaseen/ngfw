@@ -5162,6 +5162,308 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/groups/{id}/config/rollouts": {
+      "get": {
+        "operationId": "groups.config_rollouts",
+        "summary": "The group's configuration rollouts, newest first",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConfigRollout"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "post": {
+        "operationId": "groups.config_rollout_create",
+        "summary": "Deploy the group's configuration in stages (a canary first)",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigRolloutInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigRollout"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/groups/{id}/config/rollouts/{rid}": {
+      "get": {
+        "operationId": "groups.config_rollout",
+        "summary": "A configuration rollout with its counts and each device's outcome",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Rollout id",
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigRolloutDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      }
+    },
+    "/api/v1/groups/{id}/config/rollouts/{rid}/{action}": {
+      "post": {
+        "operationId": "groups.config_rollout_action",
+        "summary": "Pause, resume or cancel a configuration rollout (versions already deployed stay)",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Rollout id",
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "pause",
+                "resume",
+                "cancel"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigRollout"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/license-assignments": {
       "get": {
         "operationId": "licenses.assignments",
@@ -11525,6 +11827,263 @@
             "type": "string"
           },
           "document": true
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ConfigRollout": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/RolloutStage"
+            },
+            "type": "array"
+          },
+          "max_failures": {
+            "type": "integer"
+          },
+          "max_failure_percent": {
+            "type": "integer"
+          },
+          "maintenance_window": {
+            "$ref": "#/components/schemas/MaintenanceWindow"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "stage": {
+            "type": "integer",
+            "description": "Index of the current stage"
+          },
+          "stage_started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status_reason": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tenant_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ConfigRolloutDetail": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/RolloutStage"
+            },
+            "type": "array"
+          },
+          "max_failures": {
+            "type": "integer"
+          },
+          "max_failure_percent": {
+            "type": "integer"
+          },
+          "maintenance_window": {
+            "$ref": "#/components/schemas/MaintenanceWindow"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "stage": {
+            "type": "integer",
+            "description": "Index of the current stage"
+          },
+          "stage_started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status_reason": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ConfigRolloutSummary"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigRolloutDevice"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ConfigRolloutDevice": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "deployed",
+              "applied",
+              "failed",
+              "invalid",
+              "superseded"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "deployed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ConfigRolloutInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "description": "Commit message of each device's version"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/RolloutStage"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "minItems": 1,
+            "description": "Percentages strictly increasing; the last is 100"
+          },
+          "max_failures": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Pause when more devices than this failed"
+          },
+          "max_failure_percent": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 0,
+            "description": "Pause when more than this share of the finished devices failed (0: off)"
+          },
+          "maintenance_window": {
+            "$ref": "#/components/schemas/MaintenanceWindow",
+            "description": "Deploy only inside this window"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "message",
+          "stages"
+        ]
+      },
+      "ConfigRolloutSummary": {
+        "properties": {
+          "devices": {
+            "type": "integer"
+          },
+          "in_stage": {
+            "type": "integer"
+          },
+          "waiting": {
+            "type": "integer"
+          },
+          "deployed": {
+            "type": "integer"
+          },
+          "applied": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "invalid": {
+            "type": "integer"
+          },
+          "superseded": {
+            "type": "integer"
+          }
         },
         "additionalProperties": false,
         "type": "object"

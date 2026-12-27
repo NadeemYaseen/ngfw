@@ -61,7 +61,9 @@ Update at the end of every working session. Newest entry first.
   from the provider's auth_time/AuthnInstant; the UI prompts and retries. Lab privsep run
   (`tools/lab/privsep-check.sh`): config applied through privd, but node A's VPP predates
   patch 0015, so the master agent's flowprobe reconcile fails there; it needs the CI VPP debs
-  of run 52037211141. **The next ADR is 0160; the next PostgreSQL migration is 029.**
+  of run 52037211141. - CEN-04 staged configuration rollouts (ADR-0160, PostgreSQL 029): a group's configuration
+  deploys stage by stage, gated on apply reports; failures pause it; group page card.
+  **The next ADR is 0161; the next PostgreSQL migration is 030.**
 - **AGT-07 done: device wake** (ADR-0157, migration 027): instead of the gRPC stream, the
   agent holds a `GET /device/v1/wait` long-poll; PostgreSQL triggers notify
   `gencore_device_wake` and every Central replica wakes the devices it holds; the heartbeat

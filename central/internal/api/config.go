@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,14 +92,19 @@ func validatePackage(doc json.RawMessage) error {
 
 // compileDevice builds the device document from its layers.
 func (s *Server) compileDevice(r *http.Request, deviceID, message string) (compile.Result, store.Layers, error) {
-	l, err := s.b.CompileLayers(r.Context(), deviceID)
+	return s.compileFor(r.Context(), deviceID, message, principal(r.Context()).Name)
+}
+
+// compileFor compiles a device's configuration on behalf of actor (a principal, or a rollout).
+func (s *Server) compileFor(ctx context.Context, deviceID, message, actor string) (compile.Result, store.Layers, error) {
+	l, err := s.b.CompileLayers(ctx, deviceID)
 	if err != nil {
 		return compile.Result{}, l, err
 	}
 	in := compile.Input{
 		Override: l.Overrides, GroupVars: l.GroupVars, DeviceVars: l.DeviceVars,
 		Builtins: map[string]any{"device.name": l.Device.Name, "device.id": l.Device.ID, "device.serial": l.Device.Serial, "group.name": l.GroupName},
-		Metadata: appconfig.Metadata{Author: "central:" + principal(r.Context()).Name, Source: "central", Message: message},
+		Metadata: appconfig.Metadata{Author: "central:" + actor, Source: "central", Message: message},
 	}
 	if l.Template != nil {
 		in.Template, in.TemplateDefaults = l.Template.Document, l.Template.Defaults
@@ -157,14 +163,19 @@ func prettyJSON(doc json.RawMessage) string {
 }
 
 func (s *Server) deploy(r *http.Request, d store.Device, req DeployRequest) (store.ConfigVersion, compile.Result, error) {
-	res, l, err := s.compileDevice(r, d.ID, req.Message)
+	return s.deployAs(r.Context(), principal(r.Context()).Name, d, req)
+}
+
+// deployAs compiles, validates and stores a new desired version for d on behalf of actor.
+func (s *Server) deployAs(ctx context.Context, actor string, d store.Device, req DeployRequest) (store.ConfigVersion, compile.Result, error) {
+	res, l, err := s.compileFor(ctx, d.ID, req.Message, actor)
 	if err != nil {
 		return store.ConfigVersion{}, res, err
 	}
 	if res.Problems.HasErrors() {
 		return store.ConfigVersion{}, res, errf(http.StatusUnprocessableEntity, "config.invalid", "the compiled configuration has %d validation error(s)", countErrors(res.Problems))
 	}
-	nv := store.NewConfigVersion{Document: res.Document, ContentHash: res.ContentHash, Author: principal(r.Context()).Name, Msg: req.Message}
+	nv := store.NewConfigVersion{Document: res.Document, ContentHash: res.ContentHash, Author: actor, Msg: req.Message}
 	if l.Template != nil {
 		nv.TemplateID, nv.TemplateRev = &l.Template.ID, l.Template.Revision
 	}
@@ -174,7 +185,7 @@ func (s *Server) deploy(r *http.Request, d store.Device, req DeployRequest) (sto
 	if req.NotBefore != nil {
 		nv.NotBefore = *req.NotBefore
 	}
-	v, err := s.b.CreateConfigVersion(r.Context(), d.ID, nv)
+	v, err := s.b.CreateConfigVersion(ctx, d.ID, nv)
 	return v, res, err
 }
 
@@ -412,6 +423,14 @@ func (s *Server) configRoutes() []Route {
 				var in DeployRequest
 				if err := decode(r, &in); err != nil {
 					return nil, err
+				}
+				// A staged rollout owns the group's deploys while it is active (ADR-0160).
+				if b, err := s.configRolloutBackend(); err == nil {
+					if ro, err := b.ActiveConfigRollout(r.Context(), id); err == nil {
+						return nil, errf(http.StatusConflict, "config_rollouts.active", "rollout %q is %s on this group; finish or cancel it first", ro.Name, ro.Status)
+					} else if !errors.Is(err, store.ErrNotFound) {
+						return nil, err
+					}
 				}
 				devices, err := s.b.ListDevices(r.Context(), store.DeviceFilter{GroupID: id})
 				if err != nil {
