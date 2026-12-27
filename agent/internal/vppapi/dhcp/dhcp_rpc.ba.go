@@ -24,6 +24,8 @@ type RPCService interface {
 	DHCPPluginGetVersion(ctx context.Context, in *DHCPPluginGetVersion) (*DHCPPluginGetVersionReply, error)
 	DHCPProxyConfig(ctx context.Context, in *DHCPProxyConfig) (*DHCPProxyConfigReply, error)
 	DHCPProxyDump(ctx context.Context, in *DHCPProxyDump) (RPCService_DHCPProxyDumpClient, error)
+	DHCPProxyItfDump(ctx context.Context, in *DHCPProxyItfDump) (RPCService_DHCPProxyItfDumpClient, error)
+	DHCPProxyItfEnableDisable(ctx context.Context, in *DHCPProxyItfEnableDisable) (*DHCPProxyItfEnableDisableReply, error)
 	DHCPProxySetVss(ctx context.Context, in *DHCPProxySetVss) (*DHCPProxySetVssReply, error)
 	WantDHCP6PdReplyEvents(ctx context.Context, in *WantDHCP6PdReplyEvents) (*WantDHCP6PdReplyEventsReply, error)
 	WantDHCP6ReplyEvents(ctx context.Context, in *WantDHCP6ReplyEvents) (*WantDHCP6ReplyEventsReply, error)
@@ -202,6 +204,58 @@ func (c *serviceClient_DHCPProxyDumpClient) Recv() (*DHCPProxyDetails, error) {
 	default:
 		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
 	}
+}
+
+func (c *serviceClient) DHCPProxyItfDump(ctx context.Context, in *DHCPProxyItfDump) (RPCService_DHCPProxyItfDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_DHCPProxyItfDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_DHCPProxyItfDumpClient interface {
+	Recv() (*DHCPProxyItfDetails, error)
+	api.Stream
+}
+
+type serviceClient_DHCPProxyItfDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_DHCPProxyItfDumpClient) Recv() (*DHCPProxyItfDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *DHCPProxyItfDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) DHCPProxyItfEnableDisable(ctx context.Context, in *DHCPProxyItfEnableDisable) (*DHCPProxyItfEnableDisableReply, error) {
+	out := new(DHCPProxyItfEnableDisableReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
 }
 
 func (c *serviceClient) DHCPProxySetVss(ctx context.Context, in *DHCPProxySetVss) (*DHCPProxySetVssReply, error) {

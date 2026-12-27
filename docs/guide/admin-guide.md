@@ -922,10 +922,12 @@ link after a recovery, and policy routes do not apply; the Multi-WAN card says s
     subnets.
   - Clients renew their leases directly with the server: allow UDP port 67 from the relayed
     zones to the servers in the policy.
-  - Requests on the other interfaces are not relayed.
-  - The relay and the appliance's own DHCPv4 server cannot run at the same time. While the
-    DHCPv4 server is configured, the relay is not applied and the commit warns. After turning
-    the relay off, restart the appliance before turning the DHCPv4 server on. IPv4 servers only.
+  - Requests on the other interfaces are not relayed. The appliance's own DHCP server can serve
+    those interfaces at the same time.
+  - An interface either relays or is served: if a chosen interface is also in the DHCP server's
+    subnets, it is served, not relayed, and the commit warns.
+  - IPv6 servers in the list relay DHCPv6 the same way, from each chosen interface's first
+    global IPv6 address.
 - **Network › DNS resolver**: the firewall can answer DNS queries for the LAN and block domains
   with response-policy (RPZ) lists.
   - By default it looks names up itself, from the root servers. **Upstream servers** send every

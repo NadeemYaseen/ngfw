@@ -112,3 +112,10 @@ that safely needs four answers.
     about 30 % more clocks per packet than the ACL plugin's. Most of it is `sfdp-lookup`,
     `sfdp-tcp-check` and `sfdp-handoff`, which moves a third to a half of the packets to the
     session's worker before NAT hands them off again. This is PERF-06 work on hardware.
+
+## Addendum 2026-12-27: no stage-1 ACL under v2
+
+Stage 1 kept only the DHCP relay guard on the zoned interfaces (§3). ADR-0166 removed the guard,
+because VPP patch 0016 relays only on the relay interfaces. Under engine v2 the zoned interfaces
+therefore have no stage-1 ACL bound. The full ACLs that gdpi's lookup contexts use still stay,
+unbound (addendum 2026-12-25).

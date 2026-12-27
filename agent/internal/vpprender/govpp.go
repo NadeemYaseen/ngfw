@@ -903,6 +903,17 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return nil
 	case OpAddNAT, OpDelNAT:
 		return g.natOp(ctx, op.NAT, op.Kind == OpAddNAT)
+	case OpAddDHCPRelayItf, OpDelDHCPRelayItf:
+		idx, err := g.idx(op.DHCPRelayItf.Interface)
+		if err != nil {
+			return err
+		}
+		_, err = dhcp.NewServiceClient(g.conn).DHCPProxyItfEnableDisable(ctx, &dhcp.DHCPProxyItfEnableDisable{
+			SwIfIndex: idx, IsIPv6: op.DHCPRelayItf.V6, Enable: op.Kind == OpAddDHCPRelayItf})
+		if isUnknownMsg(err) {
+			return fmt.Errorf("%s: VPP's dhcp plugin has no per-interface relay (VPP patch 0016 missing)", op)
+		}
+		return err
 	case OpAddDHCPRelay, OpDelDHCPRelay:
 		r := op.DHCPRelay
 		_, err := dhcp.NewServiceClient(g.conn).DHCPProxyConfig(ctx, &dhcp.DHCPProxyConfig{RxVrfID: r.Table, ServerVrfID: r.Table,
@@ -1948,6 +1959,29 @@ func (g *GoVPP) dumpDHCPRelay(ctx context.Context, st *State) error {
 				return netip.AddrFrom4(a.Un.GetIP4())
 			}
 			st.DHCPRelay[DHCPRelay{Table: p.RxVrfID, Server: addr(sv.DHCPServer), Source: addr(p.DHCPSrcAddress)}] = true
+		}
+	}
+	// The relay interfaces (patch 0016); a VPP without them has none.
+	for _, v6 := range []bool{false, true} {
+		got, err := dumpOptional(func() ([]*dhcp.DHCPProxyItfDetails, error) {
+			s, err := dhcp.NewServiceClient(g.conn).DHCPProxyItfDump(ctx, &dhcp.DHCPProxyItfDump{IsIPv6: v6})
+			if err != nil {
+				return nil, err
+			}
+			return collect(s.Recv)
+		})
+		if err != nil {
+			return fmt.Errorf("dhcp_proxy_itf_dump: %w", err)
+		}
+		for _, d := range got {
+			n := g.Name(uint32(d.SwIfIndex))
+			if n == "" {
+				continue // not the agent's
+			}
+			if st.DHCPRelayItfs == nil {
+				st.DHCPRelayItfs = map[DHCPRelayItf]bool{}
+			}
+			st.DHCPRelayItfs[DHCPRelayItf{Interface: n, V6: v6}] = true
 		}
 	}
 	return nil

@@ -62,6 +62,9 @@ func TestLiveDHCPRelay(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
 	if err := r.Apply(ctx, c, nil); err != nil {
+		if strings.Contains(err.Error(), "patch 0016 missing") {
+			t.Skip("this VPP has no per-interface DHCP relay (patch 0016)")
+		}
 		t.Fatal(err)
 	}
 	if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {

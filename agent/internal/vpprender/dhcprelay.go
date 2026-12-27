@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
@@ -18,6 +19,9 @@ import (
 //     interface-id option, by which VPP sends the Relay-reply's message back.
 //
 // The family is the server's. The agent owns all of VPP's DHCP relays.
+//
+// VPP patch 0016 limits a family's relay to the interfaces named for it (DHCPRelayItf): a
+// request on another interface goes to the host stack, where Kea can serve it (ADR-0166).
 type DHCPRelay struct {
 	Table          uint32
 	Server, Source netip.Addr
@@ -27,9 +31,23 @@ func (r DHCPRelay) String() string {
 	return fmt.Sprintf("table %d server %s source %s", r.Table, r.Server, r.Source)
 }
 
+// DHCPRelayItf is an interface VPP relays one family's requests on (patch 0016, ADR-0166).
+type DHCPRelayItf struct {
+	Interface string
+	V6        bool
+}
+
+func (r DHCPRelayItf) String() string {
+	if r.V6 {
+		return r.Interface + " dhcpv6"
+	}
+	return r.Interface + " dhcpv4"
+}
+
 // compileDHCPRelay fills st.DHCPRelay from network.dhcp.relay (ENG-02, ADR-0133): one relay
 // per table and family of the relay interfaces, its source the first relay interface's address
-// of that family in that table (IPv6: a global one). After the interfaces.
+// of that family in that table (IPv6: a global one), and st.DHCPRelayItfs, the interfaces that
+// relay each family (ADR-0166). After the interfaces.
 func compileDHCPRelay(cfg *appconfig.Config, st *State) appconfig.Problems {
 	r := cfg.Network.DHCP.Relay
 	if r == nil {
@@ -49,18 +67,18 @@ func compileDHCPRelay(cfg *appconfig.Config, st *State) appconfig.Problems {
 			servers6 = append(servers6, a)
 		}
 	}
-	// While VPP relays a family, it takes every request of that family addressed to the
-	// appliance (UDP 67, or 547), in every table: the local server (Kea) would get none
-	// (ADR-0133 §3).
-	if cfg.Network.DHCP.Server != nil && len(servers4) > 0 {
-		probs = append(probs, warning(path, "dataplane.dhcp_relay_with_server",
-			"the DHCPv4 relay is not applied while the DHCPv4 server runs: VPP's relay takes every DHCP request to the appliance, so one of them must be off"))
-		servers4 = nil
+	// The appliance's own DHCP servers serve the other interfaces (ADR-0166): an interface
+	// either relays a family or is served for it.
+	served4, served6 := map[string]bool{}, map[string]bool{}
+	if s := cfg.Network.DHCP.Server; s != nil {
+		for _, sn := range s.Subnets {
+			served4[sn.Interface] = true
+		}
 	}
-	if cfg.Network.DHCP.Server6 != nil && len(servers6) > 0 {
-		probs = append(probs, warning(path, "dataplane.dhcp_relay_with_server",
-			"the DHCPv6 relay is not applied while the DHCPv6 server runs: VPP's relay takes every DHCPv6 request to the appliance, so one of them must be off"))
-		servers6 = nil
+	if s := cfg.Network.DHCP.Server6; s != nil {
+		for _, sn := range s.Subnets {
+			served6[sn.Interface] = true
+		}
 	}
 	if len(servers4) == 0 && len(servers6) == 0 {
 		return probs
@@ -107,6 +125,21 @@ func compileDHCPRelay(cfg *appconfig.Config, st *State) appconfig.Problems {
 				continue
 			}
 		}
+		// A configuration committed before ADR-0166 could list a served interface (the relay was
+		// then off): a warning, so it still applies.
+		if ok4 && served4[n] {
+			probs = append(probs, warning(p, "dataplane.dhcp_relay_with_server",
+				"DHCP relay on %s: DHCPv4 is not relayed, the appliance's DHCPv4 server serves the interface", n))
+			ok4 = false
+		}
+		if ok6 && served6[n] {
+			probs = append(probs, warning(p, "dataplane.dhcp_relay_with_server",
+				"DHCP relay on %s: DHCPv6 is not relayed, the appliance's DHCPv6 server serves the interface", n))
+			ok6 = false
+		}
+		if !ok4 && !ok6 {
+			continue
+		}
 		if !ok6 {
 			v6 = netip.Addr{}
 		}
@@ -119,10 +152,15 @@ func compileDHCPRelay(cfg *appconfig.Config, st *State) appconfig.Problems {
 		if _, ok := source6[i.Table]; !ok && v6.IsValid() {
 			source6[i.Table] = v6
 		}
-		if st.DHCPRelayIfaces == nil {
-			st.DHCPRelayIfaces = map[string]bool{}
+		if st.DHCPRelayItfs == nil {
+			st.DHCPRelayItfs = map[DHCPRelayItf]bool{}
 		}
-		st.DHCPRelayIfaces[n] = true
+		if ok4 {
+			st.DHCPRelayItfs[DHCPRelayItf{Interface: n}] = true
+		}
+		if ok6 {
+			st.DHCPRelayItfs[DHCPRelayItf{Interface: n, V6: true}] = true
+		}
 	}
 	add := func(servers []netip.Addr, source map[uint32]netip.Addr) {
 		for _, a := range servers {
@@ -143,11 +181,10 @@ func compileDHCPRelay(cfg *appconfig.Config, st *State) appconfig.Problems {
 	return probs
 }
 
-// dhcp6Relayed reports whether the configuration relays DHCPv6: an IPv6 relay server and no
-// DHCPv6 server on the appliance.
+// dhcp6Relayed reports whether the configuration relays DHCPv6: an IPv6 relay server.
 func dhcp6Relayed(cfg *appconfig.Config) bool {
 	r := cfg.Network.DHCP.Relay
-	if r == nil || cfg.Network.DHCP.Server6 != nil {
+	if r == nil {
 		return false
 	}
 	for _, s := range r.Servers {
@@ -158,57 +195,31 @@ func dhcp6Relayed(cfg *appconfig.Config) bool {
 	return false
 }
 
-// relayTables are the tables VPP relays DHCP in, by family (true: IPv6).
-func (s *State) relayTables(v6 bool) map[uint32]bool {
-	out := map[uint32]bool{}
-	for r := range s.DHCPRelay {
-		if r.Server.Is6() == v6 {
-			out[r.Table] = true
-		}
-	}
-	return out
-}
-
-// dhcp6AllAgents is All_DHCP_Relay_Agents_and_Servers (RFC 8415), where DHCPv6 clients send.
-var dhcp6AllAgents = netip.MustParsePrefix("ff02::1:2/128")
-
-// relayGuard keeps VPP's relay to the relay interfaces (ADR-0133 §2): VPP relays per table, so
-// on the other interfaces of a relaying table the input ACL drops DHCP requests to the
-// appliance (client port 68 to server port 67, broadcast or to its addresses; DHCPv6: 546 to
-// 547, to ff02::1:2 or its addresses) ahead of the preamble, which admits DHCP. DHCP clients
-// and servers on those interfaces are unaffected: replies to a client go to the client port,
-// and a server's own requests do not exist.
-func (c *fwCompiler) relayGuard(i Interface) []aclPiece {
-	if c.st.DHCPRelayIfaces[i.Name] {
-		return nil
-	}
-	var rules []ACLRule
-	var own4, own6 []netip.Prefix
-	for _, p := range c.own[i.Table] {
-		if p.Addr().Is4() {
-			own4 = append(own4, p)
-		} else {
-			own6 = append(own6, p)
-		}
-	}
-	if c.st.relayTables(false)[i.Table] {
-		dsts := append([]netip.Prefix{netip.MustParsePrefix("255.255.255.255/32")}, own4...)
-		rules = emit(rules, ACLDeny, []netip.Prefix{all4}, normalise(dsts), []service{{protoUDP, PortRange{68, 68}, PortRange{67, 67}}})
-	}
-	if c.st.relayTables(true)[i.Table] {
-		dsts := append([]netip.Prefix{dhcp6AllAgents}, own6...)
-		rules = emit(rules, ACLDeny, []netip.Prefix{all6}, normalise(dsts), []service{{protoUDP, PortRange{546, 546}, PortRange{547, 547}}})
-	}
-	if len(rules) == 0 {
-		return nil
-	}
-	return []aclPiece{{origin: OriginPreamble, rules: rules}}
-}
-
 // dhcpRelayDiff deletes the relay servers no longer wanted (dels) or adds the missing ones.
 // A new source replaces every server of the table: VPP sets a table's source with its first
-// server.
-func dhcpRelayDiff(cur, want *State, dels bool, add func(Op)) {
+// server. The relay interfaces are named before the servers are added and unnamed after they
+// are deleted, so no other interface relays meanwhile; an interface that is replaced (gone,
+// recreate) is unnamed first and named again (VPP forgets a deleted interface's name).
+func dhcpRelayDiff(cur, want *State, dels bool, gone func(string) bool, recreate map[string]bool, add func(Op)) {
+	itfs := func(m map[DHCPRelayItf]bool) []DHCPRelayItf {
+		out := make([]DHCPRelayItf, 0, len(m))
+		for k := range m {
+			out = append(out, k)
+		}
+		slices.SortFunc(out, func(a, b DHCPRelayItf) int {
+			if c := strings.Compare(a.Interface, b.Interface); c != 0 {
+				return c
+			}
+			if a.V6 == b.V6 {
+				return 0
+			}
+			if a.V6 {
+				return 1
+			}
+			return -1
+		})
+		return out
+	}
 	keys := func(m map[DHCPRelay]bool) []DHCPRelay {
 		out := make([]DHCPRelay, 0, len(m))
 		for k := range m {
@@ -231,7 +242,17 @@ func dhcpRelayDiff(cur, want *State, dels bool, add func(Op)) {
 				add(Op{Kind: OpDelDHCPRelay, DHCPRelay: r})
 			}
 		}
+		for _, r := range itfs(cur.DHCPRelayItfs) {
+			if !want.DHCPRelayItfs[r] || gone(r.Interface) {
+				add(Op{Kind: OpDelDHCPRelayItf, DHCPRelayItf: r})
+			}
+		}
 		return
+	}
+	for _, r := range itfs(want.DHCPRelayItfs) {
+		if !cur.DHCPRelayItfs[r] || recreate[r.Interface] {
+			add(Op{Kind: OpAddDHCPRelayItf, DHCPRelayItf: r})
+		}
 	}
 	for _, r := range keys(want.DHCPRelay) {
 		if !cur.DHCPRelay[r] {

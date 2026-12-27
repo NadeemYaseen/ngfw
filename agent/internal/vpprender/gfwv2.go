@@ -46,16 +46,6 @@ type GfwV2 struct {
 	// AfterNAT are the zoned interfaces whose arriving IPv4 gfw judges after nat44-ed
 	// translates it: NAT outside interfaces (ADR-0139 §2).
 	AfterNAT map[string]bool
-	// StageOne is what stage 1 keeps on each zoned interface while v2 enforces (ADR-0139 §3):
-	// the entries v2 has no equivalent for, ahead of a permit for the rest; an interface
-	// without any is not in it (compile only; not read back).
-	StageOne map[string]stageOneACL
-}
-
-// stageOneACL is an interface's reduced input ACL under engine v2.
-type stageOneACL struct {
-	rules  []ACLRule
-	origin []string
 }
 
 // gfw v2's ALGs, as gfw.api's alg_off has them.
@@ -126,7 +116,7 @@ func v2Flood(p *policy.ZoneProtection) (f GfwV2Flood, ok bool) {
 
 func (g GfwV2) clone() GfwV2 {
 	return GfwV2{Mode: g.Mode, Timeouts: g.Timeouts, Zones: maps.Clone(g.Zones), Pairs: maps.Clone(g.Pairs), ZoneNames: slices.Clone(g.ZoneNames), Flood: maps.Clone(g.Flood), ALGOff: g.ALGOff,
-		AfterNAT: maps.Clone(g.AfterNAT), StageOne: maps.Clone(g.StageOne)}
+		AfterNAT: maps.Clone(g.AfterNAT)}
 }
 
 // v2Tag is a zone pair's ACL tag.
@@ -231,7 +221,6 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 	st.GfwV2.Mode = GfwV2Shadow
 	if engine == appconfig.FirewallEngineV2 {
 		st.GfwV2.Mode = GfwV2Enforce
-		c.stageOneUnderV2()
 		for _, n := range st.ordered() {
 			if i := st.Interfaces[n]; c.zoneOf[n] == "" && !i.l2() && len(i.Addresses) > 0 {
 				c.probs = append(c.probs, warning("/security/firewall_engine", "dataplane.v2_unzoned",
@@ -398,24 +387,8 @@ func (r *Renderer) GfwV2ZoneName(i uint8) string {
 	return ""
 }
 
-// stageOneUnderV2 computes what stage 1 keeps on the zoned interfaces once v2 enforces
-// (ADR-0139 §3): only the DHCP relay guard, which is per interface where v2 is per zone. The
-// interfaces' full ACLs stay in the state until lowering knows VPP has v2.
-func (c *fwCompiler) stageOneUnderV2() {
-	any := []netip.Prefix{all4, all6}
-	c.st.GfwV2.StageOne = map[string]stageOneACL{}
-	for n := range c.st.GfwV2.Zones {
-		guard := c.relayGuard(c.st.Interfaces[n])
-		if len(guard) == 0 {
-			continue
-		}
-		rules, origin := flatten(append(guard, aclPiece{origin: OriginPreamble, rules: emit(nil, ACLPermit, any, any, anyService)}))
-		c.st.GfwV2.StageOne[n] = stageOneACL{rules: rules, origin: origin}
-	}
-}
-
-// cutStageOne replaces the zoned interfaces' stage-1 ACLs by what stage 1 keeps under v2
-// (ADR-0139 §3): the DHCP relay guard, under a tag of its own. A full ACL that gdpi matches
+// cutStageOne unbinds the zoned interfaces' stage-1 ACLs under v2 (ADR-0139 §3). Stage 1 kept
+// only the DHCP relay guard, which VPP patch 0016 replaced (ADR-0166). A full ACL that gdpi matches
 // flows against in a lookup context of its own (IPS profiles, QoS classes, deny logging) stays,
 // unbound: those features name rules through it, and the ACL plugin refuses to delete an ACL a
 // lookup context uses.
@@ -442,16 +415,9 @@ func cutStageOne(want *State) {
 			}
 		}
 		i.InACL, i.OutACL = "", ""
-		if s, ok := want.GfwV2.StageOne[n]; ok {
-			i.InACL = guardTag(n)
-			want.ACLs[i.InACL], want.ACLOrigins[i.InACL] = s.rules, s.origin
-		}
 		want.Interfaces[n] = i
 	}
 }
-
-// guardTag is the ACL stage 1 keeps on a zoned interface under v2 (the DHCP relay guard).
-func guardTag(iface string) string { return TagPrefix + "guard:" + iface }
 
 // lowerGfwV2 drops gfw v2 when VPP has none: v1 enforces as before, nothing is compared (with
 // engine v2 too: the interfaces keep their full stage-1 ACLs). With v2 in VPP and engine v2,

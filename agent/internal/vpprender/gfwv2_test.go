@@ -280,7 +280,7 @@ func TestGfwV2Enforce(t *testing.T) {
 // contexts of its own (IPS profiles, ADR-0038; QoS, ADR-0057; deny logging, ADR-0056), and the
 // ACL plugin refuses to delete an ACL a lookup context uses: the lab's first switch to v2
 // failed with "del-acl gc:in:lan: ACL in use by a lookup context" (2026-12-25). Under v2 those
-// ACLs stay, unbound; the relay guard has a tag of its own.
+// ACLs stay, unbound.
 func TestGfwV2CutOverKeepsInspection(t *testing.T) {
 	ctx := t.Context()
 	fake := NewFakeDataplane("eth1", "eth2")

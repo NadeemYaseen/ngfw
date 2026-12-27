@@ -8,7 +8,7 @@
 // Contents:
 // -  3 enums
 // -  6 structs
-// - 31 messages
+// - 35 messages
 package dhcp
 
 import (
@@ -29,8 +29,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "dhcp"
-	APIVersion = "3.0.1"
-	VersionCrc = 0xc519013a
+	APIVersion = "3.1.0"
+	VersionCrc = 0x6c3eef8e
 )
 
 // DHCPClientState defines enum 'dhcp_client_state'.
@@ -1633,6 +1633,168 @@ func (m *DHCPProxyDump) Unmarshal(b []byte) error {
 	return nil
 }
 
+// A named relay interface
+//   - sw_if_index - the interface
+//   - is_ipv6 - the DHCPv6 relay, else DHCPv4
+//
+// DHCPProxyItfDetails defines message 'dhcp_proxy_itf_details'.
+type DHCPProxyItfDetails struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	IsIPv6    bool                           `binapi:"bool,name=is_ipv6" json:"is_ipv6,omitempty"`
+}
+
+func (m *DHCPProxyItfDetails) Reset()               { *m = DHCPProxyItfDetails{} }
+func (*DHCPProxyItfDetails) GetMessageName() string { return "dhcp_proxy_itf_details" }
+func (*DHCPProxyItfDetails) GetCrcString() string   { return "eb152d07" }
+func (*DHCPProxyItfDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *DHCPProxyItfDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.SwIfIndex
+	size += 1 // m.IsIPv6
+	return size
+}
+func (m *DHCPProxyItfDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBool(m.IsIPv6)
+	return buf.Bytes(), nil
+}
+func (m *DHCPProxyItfDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.IsIPv6 = buf.DecodeBool()
+	return nil
+}
+
+// Dump the named relay interfaces of a family
+//   - is_ipv6 - the DHCPv6 relay, else DHCPv4
+//
+// DHCPProxyItfDump defines message 'dhcp_proxy_itf_dump'.
+type DHCPProxyItfDump struct {
+	IsIPv6 bool `binapi:"bool,name=is_ipv6" json:"is_ipv6,omitempty"`
+}
+
+func (m *DHCPProxyItfDump) Reset()               { *m = DHCPProxyItfDump{} }
+func (*DHCPProxyItfDump) GetMessageName() string { return "dhcp_proxy_itf_dump" }
+func (*DHCPProxyItfDump) GetCrcString() string   { return "98d231ca" }
+func (*DHCPProxyItfDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *DHCPProxyItfDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 1 // m.IsIPv6
+	return size
+}
+func (m *DHCPProxyItfDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeBool(m.IsIPv6)
+	return buf.Bytes(), nil
+}
+func (m *DHCPProxyItfDump) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.IsIPv6 = buf.DecodeBool()
+	return nil
+}
+
+// Name an interface as a DHCP relay interface, or no longer
+//
+//	While no interface of a family is named, every interface of a table with a relay relays
+//	(as before). Once one is, only the named interfaces relay; a request on another interface
+//	is punted as an unclaimed UDP port is, so a local DHCP server can answer it.
+//	- sw_if_index - the interface
+//	- is_ipv6 - the DHCPv6 relay, else DHCPv4
+//	- enable - relay on it, or no longer
+//
+// DHCPProxyItfEnableDisable defines message 'dhcp_proxy_itf_enable_disable'.
+type DHCPProxyItfEnableDisable struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	IsIPv6    bool                           `binapi:"bool,name=is_ipv6" json:"is_ipv6,omitempty"`
+	Enable    bool                           `binapi:"bool,name=enable" json:"enable,omitempty"`
+}
+
+func (m *DHCPProxyItfEnableDisable) Reset()               { *m = DHCPProxyItfEnableDisable{} }
+func (*DHCPProxyItfEnableDisable) GetMessageName() string { return "dhcp_proxy_itf_enable_disable" }
+func (*DHCPProxyItfEnableDisable) GetCrcString() string   { return "65247409" }
+func (*DHCPProxyItfEnableDisable) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *DHCPProxyItfEnableDisable) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.SwIfIndex
+	size += 1 // m.IsIPv6
+	size += 1 // m.Enable
+	return size
+}
+func (m *DHCPProxyItfEnableDisable) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBool(m.IsIPv6)
+	buf.EncodeBool(m.Enable)
+	return buf.Bytes(), nil
+}
+func (m *DHCPProxyItfEnableDisable) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	m.IsIPv6 = buf.DecodeBool()
+	m.Enable = buf.DecodeBool()
+	return nil
+}
+
+// DHCPProxyItfEnableDisableReply defines message 'dhcp_proxy_itf_enable_disable_reply'.
+type DHCPProxyItfEnableDisableReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *DHCPProxyItfEnableDisableReply) Reset() { *m = DHCPProxyItfEnableDisableReply{} }
+func (*DHCPProxyItfEnableDisableReply) GetMessageName() string {
+	return "dhcp_proxy_itf_enable_disable_reply"
+}
+func (*DHCPProxyItfEnableDisableReply) GetCrcString() string { return "e8d4e804" }
+func (*DHCPProxyItfEnableDisableReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *DHCPProxyItfEnableDisableReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *DHCPProxyItfEnableDisableReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *DHCPProxyItfEnableDisableReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
 // DHCP Proxy set / unset vss request
 //   - tbl_id - table id
 //     @vss_type - 0: use ASCI vpn_id; 1: use oui/vpn_index; 255: global vpn
@@ -1909,6 +2071,10 @@ func file_dhcp_binapi_init() {
 	api.RegisterMessage((*DHCPProxyConfigReply)(nil), "dhcp_proxy_config_reply_e8d4e804")
 	api.RegisterMessage((*DHCPProxyDetails)(nil), "dhcp_proxy_details_dcbaf540")
 	api.RegisterMessage((*DHCPProxyDump)(nil), "dhcp_proxy_dump_5c5b063f")
+	api.RegisterMessage((*DHCPProxyItfDetails)(nil), "dhcp_proxy_itf_details_eb152d07")
+	api.RegisterMessage((*DHCPProxyItfDump)(nil), "dhcp_proxy_itf_dump_98d231ca")
+	api.RegisterMessage((*DHCPProxyItfEnableDisable)(nil), "dhcp_proxy_itf_enable_disable_65247409")
+	api.RegisterMessage((*DHCPProxyItfEnableDisableReply)(nil), "dhcp_proxy_itf_enable_disable_reply_e8d4e804")
 	api.RegisterMessage((*DHCPProxySetVss)(nil), "dhcp_proxy_set_vss_50537301")
 	api.RegisterMessage((*DHCPProxySetVssReply)(nil), "dhcp_proxy_set_vss_reply_e8d4e804")
 	api.RegisterMessage((*WantDHCP6PdReplyEvents)(nil), "want_dhcp6_pd_reply_events_c5e2af94")
@@ -1945,6 +2111,10 @@ func AllMessages() []api.Message {
 		(*DHCPProxyConfigReply)(nil),
 		(*DHCPProxyDetails)(nil),
 		(*DHCPProxyDump)(nil),
+		(*DHCPProxyItfDetails)(nil),
+		(*DHCPProxyItfDump)(nil),
+		(*DHCPProxyItfEnableDisable)(nil),
+		(*DHCPProxyItfEnableDisableReply)(nil),
 		(*DHCPProxySetVss)(nil),
 		(*DHCPProxySetVssReply)(nil),
 		(*WantDHCP6PdReplyEvents)(nil),

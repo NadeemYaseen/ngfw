@@ -254,10 +254,10 @@ type State struct {
 	WGPeers map[string]WGPeer
 	NAT     NAT
 	Flows   FlowExport
-	// DHCPRelay are VPP's DHCPv4 relay servers (ADR-0133); DHCPRelayIfaces the interfaces the
-	// relay serves (compile-only, for the input ACLs).
-	DHCPRelay       map[DHCPRelay]bool
-	DHCPRelayIfaces map[string]bool
+	// DHCPRelay are VPP's DHCP relay servers (ADR-0133); DHCPRelayItfs the interfaces that
+	// relay each family (VPP patch 0016, ADR-0166).
+	DHCPRelay     map[DHCPRelay]bool
+	DHCPRelayItfs map[DHCPRelayItf]bool
 	// Zones maps interfaces to policy zones. It is compiled, never read back from VPP: flow
 	// records use it (ADR-0029 §6).
 	Zones map[string]string
@@ -695,6 +695,7 @@ func (s *State) Clone() *State {
 	}
 	c.NAT = s.NAT.clone()
 	c.DHCPRelay = maps.Clone(s.DHCPRelay)
+	c.DHCPRelayItfs = maps.Clone(s.DHCPRelayItfs)
 	c.Flows = s.Flows.clone()
 	for k := range s.DPI {
 		c.DPI[k] = true

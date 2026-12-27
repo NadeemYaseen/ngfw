@@ -282,6 +282,19 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("dhcp relay %s missing", op.DHCPRelay)
 		}
 		delete(st.DHCPRelay, op.DHCPRelay)
+	case OpAddDHCPRelayItf, OpDelDHCPRelayItf:
+		r := op.DHCPRelayItf
+		if _, ok := st.Interfaces[r.Interface]; !ok {
+			return fmt.Errorf("dhcp relay interface %s: no such interface", r)
+		}
+		if op.Kind == OpDelDHCPRelayItf {
+			delete(st.DHCPRelayItfs, r)
+			break
+		}
+		if st.DHCPRelayItfs == nil {
+			st.DHCPRelayItfs = map[DHCPRelayItf]bool{}
+		}
+		st.DHCPRelayItfs[r] = true
 	case OpNATSessionLimit:
 		if !st.NAT.Enabled {
 			return fmt.Errorf("nat44-ed is not enabled")
@@ -794,6 +807,12 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		for _, x := range st.Interfaces {
 			if x.Punt == i.Name || x.Unnumbered == i.Name {
 				return fmt.Errorf("interface %s is still the anchor of %s", i.Name, x.Name)
+			}
+		}
+		// VPP would forget it (patch 0016); the diff unnames it first.
+		for r := range st.DHCPRelayItfs {
+			if r.Interface == i.Name {
+				return fmt.Errorf("interface %s still relays (%s)", i.Name, r)
 			}
 		}
 		if cur.LCP {

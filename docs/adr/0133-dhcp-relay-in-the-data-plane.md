@@ -179,3 +179,13 @@ The agent now uses it:
     it on a real path.
 - **Still open:** a relay beside the local server of the same family and per-interface
   relaying (both need a VPP patch), and the lab check.
+
+## Addendum 2026-12-27: per-interface relay (ADR-0166)
+
+ADR-0166 supersedes decisions 3 and 4. VPP patch 0016 relays only on the interfaces the agent
+names, and hands the requests of the other interfaces to the host stack. So:
+
+- the input-ACL guard is gone;
+- the relay runs beside the appliance's own DHCP server of the same family (an interface either
+  relays or is served);
+- turning the relay off needs no restart before the server gets requests again.

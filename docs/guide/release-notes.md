@@ -4,6 +4,11 @@
 
 ### What is new and fixed
 
+- **New: the DHCP relay runs beside the appliance's own DHCP server.** The data plane now relays
+  only on the interfaces you choose for the relay, and the appliance's DHCPv4 and DHCPv6
+  servers answer on the others. Before, the relay was not applied while a server of the same
+  family was configured, and turning the relay off needed a restart before the server got
+  requests again. An interface that is both relayed and served is served, with a warning.
 - Fixed: on virtual appliances, intrusion detection without inline inspection could miss
   parts of TCP connections (large segments from the virtual NIC never reached Suricata or
   Zeek). The mirror interface is recreated on the first commit after the update.

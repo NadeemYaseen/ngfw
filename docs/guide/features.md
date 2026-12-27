@@ -29,7 +29,7 @@ of the administrator guide.
 | Dynamic routing: OSPF | Exchanges routes with internal routers. | 0.0.1 | 6.2 | Default routing table only |
 | Appliance's own traffic routed | The appliance's own connections (DNS upstreams, NTP, updates) follow the static and default routes, like forwarded traffic. | 0.0.2 | 6.2 | |
 | DHCP server | Hands out addresses on the LAN (range, gateway, DNS, reservations by MAC). The active-lease table shows every device, and one click turns a lease into a reservation. | 0.0.1 | 6.3 | |
-| DHCP relay | Forwards the DHCP requests of chosen interfaces to central DHCP servers, several subnets through one relay. | next | 6.3 | IPv4; not together with the appliance's own DHCPv4 server |
+| DHCP relay | Forwards the DHCP requests of chosen interfaces to central DHCP servers, several subnets through one relay. | next | 6.3 | DHCPv4 and DHCPv6; beside the appliance's own DHCP server on other interfaces |
 | DNS resolver with filtering | Answers DNS for the LAN and blocks domains with response-policy (RPZ) lists. | 0.0.1 | 6.3 | |
 | WireGuard remote access | VPN for users' laptops and phones; the appliance creates each client's configuration, as text and QR code. | 0.0.1 | 6.4 | |
 | IPsec site-to-site | Connects branch offices or a partner network over IKEv2 with pre-shared keys. | 0.0.1 | 6.4 | Pre-shared keys only; peers by IP address |

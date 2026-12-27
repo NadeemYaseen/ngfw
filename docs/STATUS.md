@@ -25,6 +25,24 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **ENG-02: the DHCP relay runs beside the local DHCP server** (ADR-0166, VPP patch 0016).
+  - VPP's relay worked per table and, once configured, held UDP 67/547 for the whole data plane,
+    so Kea got nothing (ADR-0133 §3–4).
+  - Patch 0016 lets the agent name the relay interfaces per family. Requests on the other
+    interfaces are punted to the host stack, where Kea answers them, and no restart is needed
+    after the relay is removed. A deleted interface is unnamed. There is a CLI for setting and
+    showing the relay interfaces.
+  - Agent: `DHCPRelayItfs` are named before the servers are added and unnamed after they go,
+    and read back. The input-ACL guard is gone, and with it stage 1 under engine v2.
+  - An interface listed both for the relay and for the server is served, with a warning; the
+    whole-appliance warnings are gone, in the UI too.
+  - Checked on the dev VPP, with the dhcp plugin built out of tree (v26.10 plus 0016) against the
+    CI run's vpp-dev, by four live tests:
+    - `TestLiveDHCPRelayBesideServer`: DHCPv4, the relayed client and the locally served
+      client each get a lease, and the served one still does after the relay is removed;
+    - `TestLiveDHCPv6RelayBesideServer`: the same for DHCPv6;
+    - `TestLiveDHCPRelay` and `TestLiveDHCPv6Relay`, which still pass.
+  - Left: the lab check, once CI has built VPP with 0016.
 - **OS-06 done: the agent runs without root** (B4, ADR-0165).
   - The agent and capd run as the system user `gencore-agent`. ADR-0158's `gencore` is often
     the administrators' login account, so it was not used.

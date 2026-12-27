@@ -271,8 +271,8 @@ describe('Network pages', () => {
     renderAt('/network/dhcp')
     await user.click(await screen.findByLabelText('Relay DHCP requests'))
     await user.click(screen.getByRole('checkbox', { name: 'bond0.10' }))
-    // No DHCPv4 server in the fixture: no warning that the relay waits for it (ADR-0133).
-    expect(screen.queryByText(/relay is applied only once the DHCPv4 server is off/)).toBeNull()
+    // bond0.10 is not served by the appliance: no warning (ADR-0166).
+    expect(screen.queryByText(/This appliance also serves DHCP on/)).toBeNull()
     expect(
       screen.getByText(/Clients renew their leases directly with the server/),
     ).toBeInTheDocument()

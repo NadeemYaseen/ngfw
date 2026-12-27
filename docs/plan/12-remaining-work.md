@@ -120,7 +120,7 @@ has not started.
 | FW-02 | gfw compiler | doing | L | Reduction measured on real country data (aggregation built 2026-12-26; dynamic-route zones done) |
 | FW-03 | NAT compiler | doing | M | CI build of VPP patch 0014 (NAT64, built 2026-12-26) and a lab check with real clients |
 | ENG-01 | FRR renderer | doing | L | Lab check of OSPF BFD (built 2026-12-26); free-form route maps deferred by ADR-0082 |
-| ENG-02 | Kea renderer | doing | M | Relay beside the local server and per-interface relaying (VPP patch); lab check (DHCPv4 and DHCPv6 relay built) |
+| ENG-02 | Kea renderer | doing | S | Lab check of the relay, once CI has built VPP with patch 0016 (per-interface relay beside the local server built, ADR-0166) |
 | AGT-03 | govpp renderer framework | doing | L | Lab run on DPDK NICs (LAB-01) |
 | AGT-04 | Engine renderers | doing | L | Suricata, systemd units, readback/drift, lab run with real binaries |
 | INF-06 | Nightly performance CI on the physical lab | todo | M | All; hardware |

@@ -1,0 +1,481 @@
+From 49cac5e95e68d535189c4d621694c2e2bc2f7dce Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Sun, 27 Dec 2026 19:46:51 +0000
+Subject: [PATCH] dhcp: relay on named interfaces only, punt the others
+
+Type: improvement
+
+The DHCP relay (proxy) is keyed by the receiving interface's table: once
+a table has a relay, every interface of it relays, and while any relay
+exists the dhcp plugin holds UDP 67 (and 547) for the whole data plane,
+dropping requests in tables without a relay ("no server"). A router
+cannot then relay on some interfaces and serve DHCP locally (a host
+stack server reached by punt, e.g. through linux-cp) on others. The
+DHCPv4 port registration also outlives the last relay, so the local
+server gets nothing until VPP restarts.
+
+Relay interfaces can now be named per family (API
+dhcp_proxy_itf_enable_disable and dhcp_proxy_itf_dump, CLI "set dhcp
+proxy relay-interface" and "show dhcp proxy relay-interfaces"). While
+none is named, nothing changes. Once one is, only the named interfaces
+relay; a request received on another interface is punted as udp-local
+punts an unclaimed port (when UDP punting is on), counted as "not a
+relay interface: punted". With UDP punting on, a request is also punted
+rather than dropped once no relay of its family is left. A deleted
+interface is no longer named.
+
+Change-Id: I0bc2d9d19cb31df7a6208211ed40f0d32b7720e8
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/plugins/dhcp/dhcp.api              | 45 ++++++++++++-
+ src/plugins/dhcp/dhcp4_proxy_error.def |  1 +
+ src/plugins/dhcp/dhcp4_proxy_node.c    | 22 ++++++-
+ src/plugins/dhcp/dhcp6_proxy_error.def |  1 +
+ src/plugins/dhcp/dhcp6_proxy_node.c    | 18 +++++-
+ src/plugins/dhcp/dhcp_api.c            | 37 +++++++++++
+ src/plugins/dhcp/dhcp_proxy.c          | 88 ++++++++++++++++++++++++++
+ src/plugins/dhcp/dhcp_proxy.h          | 38 +++++++++++
+ src/plugins/dhcp/dhcp_test.c           | 17 +++++
+ 9 files changed, 261 insertions(+), 6 deletions(-)
+
+diff --git a/src/plugins/dhcp/dhcp.api b/src/plugins/dhcp/dhcp.api
+index 7f55912..05e2cce 100644
+--- a/src/plugins/dhcp/dhcp.api
++++ b/src/plugins/dhcp/dhcp.api
+@@ -13,7 +13,7 @@
+  * limitations under the License.
+  */
+ 
+-option version = "3.0.1";
++option version = "3.1.0";
+ 
+ import "vnet/interface_types.api";
+ import "vnet/ip/ip_types.api";
+@@ -244,6 +244,49 @@ define dhcp_client_details
+   vl_api_dhcp_lease_t lease;
+ };
+ 
++/** \brief Name an interface as a DHCP relay interface, or no longer
++    While no interface of a family is named, every interface of a table with a relay relays
++    (as before). Once one is, only the named interfaces relay; a request on another interface
++    is punted as an unclaimed UDP port is, so a local DHCP server can answer it.
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++    @param sw_if_index - the interface
++    @param is_ipv6 - the DHCPv6 relay, else DHCPv4
++    @param enable - relay on it, or no longer
++*/
++autoreply define dhcp_proxy_itf_enable_disable
++{
++  u32 client_index;
++  u32 context;
++  vl_api_interface_index_t sw_if_index;
++  bool is_ipv6;
++  bool enable;
++};
++
++/** \brief Dump the named relay interfaces of a family
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++    @param is_ipv6 - the DHCPv6 relay, else DHCPv4
++*/
++define dhcp_proxy_itf_dump
++{
++  u32 client_index;
++  u32 context;
++  bool is_ipv6;
++};
++
++/** \brief A named relay interface
++    @param context - sender context, to match reply w/ request
++    @param sw_if_index - the interface
++    @param is_ipv6 - the DHCPv6 relay, else DHCPv4
++*/
++define dhcp_proxy_itf_details
++{
++  u32 context;
++  vl_api_interface_index_t sw_if_index;
++  bool is_ipv6;
++};
++
+ /** \brief Dump DHCP proxy table
+     @param client_index - opaque cookie to identify the sender
+     @param True for IPv6 proxy table
+diff --git a/src/plugins/dhcp/dhcp4_proxy_error.def b/src/plugins/dhcp/dhcp4_proxy_error.def
+index bd814e3..31376ea 100644
+--- a/src/plugins/dhcp/dhcp4_proxy_error.def
++++ b/src/plugins/dhcp/dhcp4_proxy_error.def
+@@ -16,6 +16,7 @@
+  */
+ 
+ dhcp_proxy_error (NONE, "no error")
++dhcp_proxy_error (NOT_RELAYED, "not a relay interface: punted")
+ dhcp_proxy_error (NO_SERVER, "no dhcp server configured")
+ dhcp_proxy_error (RELAY_TO_SERVER, "DHCP packets relayed to the server")
+ dhcp_proxy_error (RELAY_TO_CLIENT, "DHCP packets relayed to clients")
+diff --git a/src/plugins/dhcp/dhcp4_proxy_node.c b/src/plugins/dhcp/dhcp4_proxy_node.c
+index 7634ee4..afd0185 100644
+--- a/src/plugins/dhcp/dhcp4_proxy_node.c
++++ b/src/plugins/dhcp/dhcp4_proxy_node.c
+@@ -8,6 +8,7 @@
+ #include <dhcp/dhcp_proxy.h>
+ #include <dhcp/client.h>
+ #include <vnet/fib/ip4_fib.h>
++#include <vnet/udp/udp.h>
+ 
+ static char *dhcp_proxy_error_strings[] = {
+ #define dhcp_proxy_error(n,s) s,
+@@ -18,7 +19,8 @@ static char *dhcp_proxy_error_strings[] = {
+ #define foreach_dhcp_proxy_to_server_input_next \
+   _ (DROP, "error-drop")			\
+   _ (LOOKUP, "ip4-lookup")			\
+-  _ (SEND_TO_CLIENT, "dhcp-proxy-to-client")
++  _ (SEND_TO_CLIENT, "dhcp-proxy-to-client")	\
++  _ (PUNT, "ip4-punt")
+ 
+ typedef enum
+ {
+@@ -102,7 +104,7 @@ dhcp_proxy_to_server_input (vlib_main_t * vm,
+   dhcp_proxy_main_t *dpm = &dhcp_proxy_main;
+   from = vlib_frame_vector_args (from_frame);
+   n_left_from = from_frame->n_vectors;
+-  u32 pkts_to_server = 0, pkts_to_client = 0, pkts_no_server = 0;
++  u32 pkts_to_server = 0, pkts_to_client = 0, pkts_no_server = 0, pkts_punted = 0;
+   u32 pkts_no_interface_address = 0;
+   u32 pkts_too_big = 0;
+   ip4_main_t *im = &ip4_main;
+@@ -167,8 +169,20 @@ dhcp_proxy_to_server_input (vlib_main_t * vm,
+ 	  fib_index = im->fib_index_by_sw_if_index[rx_sw_if_index];
+ 	  proxy = dhcp_get_proxy (dpm, fib_index, FIB_PROTOCOL_IP4);
+ 
+-	  if (PREDICT_FALSE (NULL == proxy))
++	  if (PREDICT_FALSE (!dhcp_proxy_relays (dpm, FIB_PROTOCOL_IP4, rx_sw_if_index, proxy)))
+ 	    {
++	      if (dhcp_proxy_punts (dpm, FIB_PROTOCOL_IP4, udp_main.punt_unknown4))
++		{
++		  /* As udp-local punts an unclaimed port: from the IP header. */
++		  if (b0->flags & VNET_BUFFER_F_L3_HDR_OFFSET_VALID)
++		    vlib_buffer_advance (b0, vnet_buffer (b0)->l3_hdr_offset - b0->current_data);
++		  else
++		    vlib_buffer_advance (b0, -(word) sizeof (ip4_header_t));
++		  error0 = DHCP_PROXY_ERROR_NOT_RELAYED;
++		  next0 = DHCP_PROXY_TO_SERVER_INPUT_NEXT_PUNT;
++		  pkts_punted++;
++		  goto do_trace;
++		}
+ 	      error0 = DHCP_PROXY_ERROR_NO_SERVER;
+ 	      next0 = DHCP_PROXY_TO_SERVER_INPUT_NEXT_DROP;
+ 	      pkts_no_server++;
+@@ -445,6 +459,8 @@ dhcp_proxy_to_server_input (vlib_main_t * vm,
+ 			       pkts_to_server);
+   vlib_node_increment_counter (vm, dhcp_proxy_to_server_node.index,
+ 			       DHCP_PROXY_ERROR_NO_SERVER, pkts_no_server);
++  vlib_node_increment_counter (vm, dhcp_proxy_to_server_node.index,
++			       DHCP_PROXY_ERROR_NOT_RELAYED, pkts_punted);
+   vlib_node_increment_counter (vm, dhcp_proxy_to_server_node.index,
+ 			       DHCP_PROXY_ERROR_NO_INTERFACE_ADDRESS,
+ 			       pkts_no_interface_address);
+diff --git a/src/plugins/dhcp/dhcp6_proxy_error.def b/src/plugins/dhcp/dhcp6_proxy_error.def
+index 5a85c42..6e44e1d 100644
+--- a/src/plugins/dhcp/dhcp6_proxy_error.def
++++ b/src/plugins/dhcp/dhcp6_proxy_error.def
+@@ -16,6 +16,7 @@
+  */
+ 
+ dhcpv6_proxy_error (NONE, "no error")
++dhcpv6_proxy_error (NOT_RELAYED, "not a relay interface: punted")
+ dhcpv6_proxy_error (NO_SERVER, "no dhcpv6 server configured")
+ dhcpv6_proxy_error (RELAY_TO_SERVER, "DHCPV6 packets relayed to the server")
+ dhcpv6_proxy_error (RELAY_TO_CLIENT, "DHCPV6 packets relayed to clients")
+diff --git a/src/plugins/dhcp/dhcp6_proxy_node.c b/src/plugins/dhcp/dhcp6_proxy_node.c
+index 55348ff..66c7a93 100644
+--- a/src/plugins/dhcp/dhcp6_proxy_node.c
++++ b/src/plugins/dhcp/dhcp6_proxy_node.c
+@@ -9,6 +9,7 @@
+ #include <dhcp/dhcp6_packet.h>
+ #include <vnet/mfib/mfib_table.h>
+ #include <vnet/mfib/ip6_mfib.h>
++#include <vnet/udp/udp.h>
+ #include <vnet/fib/fib.h>
+ 
+ static char *dhcpv6_proxy_error_strings[] = {
+@@ -20,7 +21,8 @@ static char *dhcpv6_proxy_error_strings[] = {
+ #define foreach_dhcpv6_proxy_to_server_input_next \
+   _ (DROP, "error-drop")			\
+   _ (LOOKUP, "ip6-lookup")                      \
+-  _ (SEND_TO_CLIENT, "dhcpv6-proxy-to-client")
++  _ (SEND_TO_CLIENT, "dhcpv6-proxy-to-client")  \
++  _ (PUNT, "ip6-punt")
+ 
+ 
+ typedef enum
+@@ -128,6 +130,7 @@ dhcpv6_proxy_to_server_input (vlib_main_t * vm,
+   u32 pkts_no_src_address = 0;
+   u32 pkts_wrong_msg_type = 0;
+   u32 pkts_too_big = 0;
++  u32 pkts_punted = 0;
+   ip6_main_t *im = &ip6_main;
+   ip6_address_t *src;
+   int bogus_length;
+@@ -219,8 +222,17 @@ dhcpv6_proxy_to_server_input (vlib_main_t * vm,
+ 	  rx_fib_idx = im->mfib_index_by_sw_if_index[rx_sw_if_index];
+ 	  proxy = dhcp_get_proxy (dpm, rx_fib_idx, FIB_PROTOCOL_IP6);
+ 
+-	  if (PREDICT_FALSE (NULL == proxy))
++	  if (PREDICT_FALSE (!dhcp_proxy_relays (dpm, FIB_PROTOCOL_IP6, rx_sw_if_index, proxy)))
+ 	    {
++	      if (dhcp_proxy_punts (dpm, FIB_PROTOCOL_IP6, udp_main.punt_unknown6))
++		{
++		  /* As udp-local punts an unclaimed port: from the IP header. */
++		  vlib_buffer_advance (b0, (u8 *) ip0 - (u8 *) vlib_buffer_get_current (b0));
++		  error0 = DHCPV6_PROXY_ERROR_NOT_RELAYED;
++		  next0 = DHCPV6_PROXY_TO_SERVER_INPUT_NEXT_PUNT;
++		  pkts_punted++;
++		  goto do_trace;
++		}
+ 	      error0 = DHCPV6_PROXY_ERROR_NO_SERVER;
+ 	      next0 = DHCPV6_PROXY_TO_SERVER_INPUT_NEXT_DROP;
+ 	      goto do_trace;
+@@ -511,6 +523,8 @@ dhcpv6_proxy_to_server_input (vlib_main_t * vm,
+   vlib_node_increment_counter (vm, dhcpv6_proxy_to_server_node.index,
+ 			       DHCPV6_PROXY_ERROR_WRONG_MESSAGE_TYPE,
+ 			       pkts_wrong_msg_type);
++  vlib_node_increment_counter (vm, dhcpv6_proxy_to_server_node.index,
++			       DHCPV6_PROXY_ERROR_NOT_RELAYED, pkts_punted);
+   vlib_node_increment_counter (vm, dhcpv6_proxy_to_server_node.index,
+ 			       DHCPV6_PROXY_ERROR_NO_SRC_ADDRESS,
+ 			       pkts_no_src_address);
+diff --git a/src/plugins/dhcp/dhcp_api.c b/src/plugins/dhcp/dhcp_api.c
+index fce7aea..110a281 100644
+--- a/src/plugins/dhcp/dhcp_api.c
++++ b/src/plugins/dhcp/dhcp_api.c
+@@ -109,6 +109,43 @@ vl_api_dhcp_proxy_set_vss_t_handler (vl_api_dhcp_proxy_set_vss_t * mp)
+ }
+ 
+ 
++static void
++vl_api_dhcp_proxy_itf_enable_disable_t_handler (vl_api_dhcp_proxy_itf_enable_disable_t *mp)
++{
++  vl_api_dhcp_proxy_itf_enable_disable_reply_t *rmp;
++  int rv;
++
++  VALIDATE_SW_IF_INDEX (mp);
++  rv = dhcp_proxy_itf_enable_disable (mp->is_ipv6 ? FIB_PROTOCOL_IP6 : FIB_PROTOCOL_IP4,
++				      ntohl (mp->sw_if_index), mp->enable);
++  BAD_SW_IF_INDEX_LABEL;
++  REPLY_MACRO (VL_API_DHCP_PROXY_ITF_ENABLE_DISABLE_REPLY);
++}
++
++static void
++vl_api_dhcp_proxy_itf_dump_t_handler (vl_api_dhcp_proxy_itf_dump_t *mp)
++{
++  dhcp_proxy_main_t *dm = &dhcp_proxy_main;
++  fib_protocol_t proto = mp->is_ipv6 ? FIB_PROTOCOL_IP6 : FIB_PROTOCOL_IP4;
++  vl_api_dhcp_proxy_itf_details_t *rmp;
++  vl_api_registration_t *reg;
++  u32 sw_if_index;
++
++  reg = vl_api_client_index_to_registration (mp->client_index);
++  if (!reg)
++    return;
++  clib_bitmap_foreach (sw_if_index, dm->relay_itfs[proto])
++    {
++      rmp = vl_msg_api_alloc (sizeof (*rmp));
++      clib_memset (rmp, 0, sizeof (*rmp));
++      rmp->_vl_msg_id = ntohs (VL_API_DHCP_PROXY_ITF_DETAILS + REPLY_MSG_ID_BASE);
++      rmp->context = mp->context;
++      rmp->sw_if_index = htonl (sw_if_index);
++      rmp->is_ipv6 = mp->is_ipv6;
++      vl_api_send_msg (reg, (u8 *) rmp);
++    }
++}
++
+ static void vl_api_dhcp_proxy_config_t_handler
+   (vl_api_dhcp_proxy_config_t * mp)
+ {
+diff --git a/src/plugins/dhcp/dhcp_proxy.c b/src/plugins/dhcp/dhcp_proxy.c
+index 7724bbb..dabd1ac 100644
+--- a/src/plugins/dhcp/dhcp_proxy.c
++++ b/src/plugins/dhcp/dhcp_proxy.c
+@@ -13,6 +13,94 @@
+  */
+ dhcp_proxy_main_t dhcp_proxy_main;
+ 
++int
++dhcp_proxy_itf_enable_disable (fib_protocol_t proto, u32 sw_if_index, int enable)
++{
++  dhcp_proxy_main_t *dm = &dhcp_proxy_main;
++  vnet_main_t *vnm = vnet_get_main ();
++
++  if (proto >= DHCP_N_PROTOS)
++    return VNET_API_ERROR_INVALID_VALUE;
++  if (pool_is_free_index (vnm->interface_main.sw_interfaces, sw_if_index))
++    return VNET_API_ERROR_INVALID_SW_IF_INDEX;
++  dm->relay_itfs[proto] = clib_bitmap_set (dm->relay_itfs[proto], sw_if_index, enable != 0);
++  return 0;
++}
++
++/* A deleted interface relays no longer: its index can be reused. */
++static clib_error_t *
++dhcp_proxy_sw_interface_add_del (vnet_main_t *vnm, u32 sw_if_index, u32 is_add)
++{
++  dhcp_proxy_main_t *dm = &dhcp_proxy_main;
++  int proto;
++
++  if (!is_add)
++    for (proto = 0; proto < DHCP_N_PROTOS; proto++)
++      dm->relay_itfs[proto] = clib_bitmap_set (dm->relay_itfs[proto], sw_if_index, 0);
++  return 0;
++}
++
++VNET_SW_INTERFACE_ADD_DEL_FUNCTION (dhcp_proxy_sw_interface_add_del);
++
++static clib_error_t *
++dhcp_proxy_itf_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
++{
++  vnet_main_t *vnm = vnet_get_main ();
++  u32 sw_if_index = ~0;
++  int enable = 1, ip6 = 0, rv;
++
++  while (unformat_check_input (input) != UNFORMAT_END_OF_INPUT)
++    {
++      if (unformat (input, "%U", unformat_vnet_sw_interface, vnm, &sw_if_index))
++	;
++      else if (unformat (input, "ip6"))
++	ip6 = 1;
++      else if (unformat (input, "del"))
++	enable = 0;
++      else
++	return clib_error_return (0, "unknown input '%U'", format_unformat_error, input);
++    }
++  if (sw_if_index == ~0)
++    return clib_error_return (0, "interface required");
++  rv = dhcp_proxy_itf_enable_disable (ip6 ? FIB_PROTOCOL_IP6 : FIB_PROTOCOL_IP4, sw_if_index,
++				      enable);
++  if (rv)
++    return clib_error_return (0, "failed: %d", rv);
++  return 0;
++}
++
++VLIB_CLI_COMMAND (dhcp_proxy_itf_command, static) = {
++  .path = "set dhcp proxy relay-interface",
++  .short_help = "set dhcp proxy relay-interface <interface> [ip6] [del]",
++  .function = dhcp_proxy_itf_command_fn,
++};
++
++static clib_error_t *
++dhcp_proxy_itf_show_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
++{
++  dhcp_proxy_main_t *dm = &dhcp_proxy_main;
++  vnet_main_t *vnm = vnet_get_main ();
++  int proto;
++  u32 i;
++
++  for (proto = 0; proto < DHCP_N_PROTOS; proto++)
++    {
++      vlib_cli_output (vm, "%s: %s", proto == FIB_PROTOCOL_IP6 ? "DHCPv6" : "DHCPv4",
++		       clib_bitmap_is_zero (dm->relay_itfs[proto]) ?
++			 "every interface of a relaying table" :
++			 "only these interfaces relay");
++      clib_bitmap_foreach (i, dm->relay_itfs[proto])
++	vlib_cli_output (vm, "  %U", format_vnet_sw_if_index_name, vnm, i);
++    }
++  return 0;
++}
++
++VLIB_CLI_COMMAND (dhcp_proxy_itf_show_command, static) = {
++  .path = "show dhcp proxy relay-interfaces",
++  .short_help = "show dhcp proxy relay-interfaces",
++  .function = dhcp_proxy_itf_show_fn,
++};
++
+ static void
+ dhcp_proxy_rx_table_lock (fib_protocol_t proto, u32 fib_index)
+ {
+diff --git a/src/plugins/dhcp/dhcp_proxy.h b/src/plugins/dhcp/dhcp_proxy.h
+index c3df79b..d6275d2 100644
+--- a/src/plugins/dhcp/dhcp_proxy.h
++++ b/src/plugins/dhcp/dhcp_proxy.h
+@@ -144,6 +144,12 @@ typedef struct
+   /* flags to indicate which udp ports have been registered */
+   int udp_ports_registered;
+ 
++  /* Interfaces that relay (bitmap by sw_if_index). Empty: every interface of a table with a
++   * relay relays, as before. Not empty: only these; a request on another interface goes on as
++   * if no relay held the port (punted when UDP punting is on), so a local server can answer
++   * it. */
++  uword *relay_itfs[DHCP_N_PROTOS];
++
+   /* convenience */
+   vlib_main_t *vlib_main;
+ 
+@@ -151,6 +157,38 @@ typedef struct
+ 
+ extern dhcp_proxy_main_t dhcp_proxy_main;
+ 
++/**
++ * @brief Name an interface as a relay interface, or no longer.
++ */
++int dhcp_proxy_itf_enable_disable (fib_protocol_t proto, u32 sw_if_index, int enable);
++
++/**
++ * @brief Whether a request received on sw_if_index is relayed by the relay of its table
++ * (proxy, NULL for none). Not relayed: punted as an unclaimed UDP port would be.
++ */
++static_always_inline int
++dhcp_proxy_relays (dhcp_proxy_main_t *dm, fib_protocol_t proto, u32 sw_if_index,
++		   const dhcp_proxy_t *proxy)
++{
++  uword *bm = dm->relay_itfs[proto];
++  if (clib_bitmap_is_zero (bm))
++    return proxy != NULL;
++  return proxy != NULL && clib_bitmap_get (bm, sw_if_index);
++}
++
++/**
++ * @brief Whether a request not relayed is punted (as udp-local does for an unclaimed port)
++ * rather than dropped: when relay interfaces are named, or when no relay of this family is
++ * left (the port registration outlives the last relay).
++ */
++static_always_inline int
++dhcp_proxy_punts (dhcp_proxy_main_t *dm, fib_protocol_t proto, int udp_punt_unknown)
++{
++  if (!udp_punt_unknown)
++    return 0;
++  return !clib_bitmap_is_zero (dm->relay_itfs[proto]) || pool_elts (dm->dhcp_servers[proto]) == 0;
++}
++
+ /**
+  * @brief Register the dhcp client and/or server ports, if not already done
+  */
+diff --git a/src/plugins/dhcp/dhcp_test.c b/src/plugins/dhcp/dhcp_test.c
+index 0727b0c..82ba859 100644
+--- a/src/plugins/dhcp/dhcp_test.c
++++ b/src/plugins/dhcp/dhcp_test.c
+@@ -169,6 +169,23 @@ vl_api_dhcp_proxy_details_t_handler (vl_api_dhcp_proxy_details_t * mp)
+     }
+ }
+ 
++static int
++api_dhcp_proxy_itf_enable_disable (vat_main_t *vam)
++{
++  return -1;
++}
++
++static int
++api_dhcp_proxy_itf_dump (vat_main_t *vam)
++{
++  return -1;
++}
++
++static void
++vl_api_dhcp_proxy_itf_details_t_handler (vl_api_dhcp_proxy_itf_details_t *mp)
++{
++}
++
+ static int
+ api_dhcp_proxy_dump (vat_main_t * vam)
+ {
+-- 
+2.43.0
+

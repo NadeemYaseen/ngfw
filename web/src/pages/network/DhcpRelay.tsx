@@ -36,8 +36,6 @@ export function DhcpRelayCard({ net, problems }: { net: Network; problems: Probl
       served={[...(net.dhcp?.server?.subnets ?? []), ...(net.dhcp?.server6?.subnets ?? [])].map(
         (s) => s.interface,
       )}
-      served4={(net.dhcp?.server?.subnets ?? []).map((s) => s.interface)}
-      served6={(net.dhcp?.server6?.subnets ?? []).map((s) => s.interface)}
       problems={problemsUnder(problems, '/network/dhcp/relay')}
     />
   )
@@ -47,15 +45,11 @@ function RelayForm({
   relay,
   candidates,
   served,
-  served4,
-  served6,
   problems,
 }: {
   relay?: DHCPRelay
   candidates: string[]
   served: string[]
-  served4: string[]
-  served6: string[]
   problems: Problem[]
 }) {
   const canEdit = useCanEdit()
@@ -66,7 +60,6 @@ function RelayForm({
   const { save, busy, error } = useSave(() => setSaved(true))
   const serverList = splitList(servers)
   const badServer = serverList.find((s) => !IPV4.test(s) && v6(s) === null)
-  const has4 = serverList.some((s) => IPV4.test(s))
   const has6 = serverList.some((s) => v6(s) !== null)
   const both = ifaces.filter((i) => served.includes(i))
 
@@ -112,16 +105,6 @@ function RelayForm({
             </fieldset>
             {both.length > 0 && (
               <Alert tone="warning">{t('dhcp.relayServed', { ifaces: both.join(', ') })}</Alert>
-            )}
-            {served4.length > 0 && has4 && (
-              <Alert tone="warning">
-                {t('dhcp.relayWithServer', { ifaces: [...new Set(served4)].join(', ') })}
-              </Alert>
-            )}
-            {served6.length > 0 && has6 && (
-              <Alert tone="warning">
-                {t('dhcp.relayWithServer6', { ifaces: [...new Set(served6)].join(', ') })}
-              </Alert>
             )}
             <Textarea
               label={t('dhcp.relayServers')}
