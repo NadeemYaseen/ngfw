@@ -153,3 +153,19 @@ Decision:
 Tested: `TestLiveQoSApp` passes on the dev VPP (the application's segments are marked 46, the
 other flow's 0). `TestLiveQoS`, `TestLiveQueues`, `TestLiveCustomApps` and
 `TestLiveURLCategories` still pass. `TestQoSAppRule` fails without the change.
+
+## Addendum 2026-12-27: one TCP connection at short round trips (lab probe)
+
+`tools/lab/policer-rtt-probe.sh` measured one TCP connection through a 5 Mbit/s rule limit on
+the lab appliance (lab doc 2026-12-27).
+
+- **Rates:** about 50% of the limit at 0 ms of added delay, 52% to 71% at 1 ms, and 96% at 5 and
+  20 ms. Download and upload are alike, and so are NAT on and NAT off. The limit was never
+  exceeded.
+- **Not the cause:** NAT's handoff, and the client's segmentation offload (its bursts).
+- **At short round trips:** the sender recovers from the policer's drops with retransmission
+  timeouts (56 in a 12 s upload) instead of fast retransmit, as at 20 ms.
+
+This is policing's known weakness for TCP and not a defect of the bucket. Rule limits stay
+policers, as decided. The shaper (ADR-0059) is the alternative where a short-round-trip
+connection must reach its rate.

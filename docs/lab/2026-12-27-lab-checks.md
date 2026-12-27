@@ -248,6 +248,55 @@ Both runs passed. The rules were unchanged.
 - The exception took the more specific queue.
 - Each client kept its own budget while the other loaded the link.
 
+## DP-08: one TCP connection through a rule limit, against the round trip
+
+`tools/lab/policer-rtt-probe.sh` limits the LAN-to-Internet rule to 5 Mbit/s. It runs one
+iperf3 stream for 10 s each way:
+
+- with NAT on (the lab's masquerade) and off;
+- at 0, 1, 5 and 20 ms of delay added on the server's side. The lab's own round trip is about
+  0.5 ms.
+
+Rate reached, with TCP's retransmitted segments in brackets:
+
+| NAT | Delay | Download | Upload |
+| --- | --- | --- | --- |
+| on | 0 ms | 2.41 (463), 48% | 2.52 (501), 50% |
+| on | 1 ms | 3.57 (433), 71% | 2.62 (407), 52% |
+| on | 5 ms | 4.82 (279), 96% | 4.82 (311), 96% |
+| on | 20 ms | 4.82 (137), 96% | 4.81 (121), 96% |
+| off | 0 ms | 2.41 (504), 48% | 2.52 (500), 50% |
+| off | 1 ms | 2.73 (466), 55% | 2.73 (463), 55% |
+| off | 5 ms | 4.82 (263), 96% | 4.82 (302), 96% |
+| off | 20 ms | 4.82 (132), 96% | 4.81 (113), 96% |
+
+The limit was never exceeded.
+
+Earlier candidates for the shortfall (DP-08, 2026-12-07) that this probe rules out:
+
+- **NAT's handoff**: the results with NAT off are the same.
+- **The client's segmentation offload**: with TSO and GSO off on the client, 0 ms and 1 ms gave
+  the same 48% to 52%.
+
+The client's TCP counters during an upload show what differs instead. At 0 ms TCP recovers
+from losses with retransmission timeouts, at 20 ms with fast retransmit only:
+
+| Upload | Retransmitted segments | Fast retransmits | Timeouts | Tail-loss probes |
+| --- | --- | --- | --- | --- |
+| 0 ms | 669 | 217 | 56 | 47 |
+| 20 ms | 297 | 297 | 0 | 0 |
+
+Our reading:
+
+- At sub-millisecond round trips, TCP's window holds few packets.
+- When the policer drops a burst, too few acknowledgements follow for fast retransmit, so the
+  sender waits for its retransmission timer (at least 200 ms on Linux), which is long against
+  the round trip.
+
+This is the general weakness of policing for TCP. The guide's limitation (section 12) stands,
+with the shaper (7.3) as the exact alternative. Not measured: the split over VPP's workers,
+which would need a VPP restart with another worker count.
+
 ## Left on the lab
 
 - The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),

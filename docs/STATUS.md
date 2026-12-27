@@ -25,6 +25,13 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **DP-08 done: lab probe of one TCP connection through a rule limit** (`tools/lab/policer-rtt-probe.sh`;
+  ADR-0057 addendum).
+  - At 5 Mbit/s: about 50% of the limit at 0 ms, 52-71% at 1 ms, 96% at 5 and 20 ms.
+  - The same with NAT off and with the client's offloads off, so neither is the cause.
+  - At 0 ms TCP recovers by retransmission timeouts, at 20 ms by fast retransmit. This is
+    policing's known weakness (guide 12; the shaper is the alternative).
+  - The limit was never exceeded.
 - **DP-16 done: queues checked on the lab** (`tools/lab/queues-check.sh`).
   - An every-client queue (8 Mbit/s) and a single-client exception (16 Mbit/s), with no rule
     change.

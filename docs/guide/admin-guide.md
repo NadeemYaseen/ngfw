@@ -2862,8 +2862,8 @@ Known limits of this release, with work planned:
   disk yet.
 - **Bandwidth limits** (7.3) drop what exceeds the limit rather than queueing it. Over the
   Internet a TCP connection reaches 90–97% of its limit; between local networks with very short
-  round trips (under 1 ms), a single TCP connection may reach only about half of it. Shaping
-  (7.3) on the Internet link queues instead of dropping.
+  round trips (about 1 ms or less), a single TCP connection may reach only half to two thirds of
+  it. Shaping (7.3) on the Internet link queues instead of dropping.
 - Throughput figures in 2.1 are from virtual machines; your hardware will differ.
 
 ## 13. Command reference

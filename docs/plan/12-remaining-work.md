@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-27 the task table has **165 tasks: 107 done, 40 doing, 17 todo, 1 blocked**
+On 2026-12-27 the task table has **165 tasks: 108 done, 39 doing, 17 todo, 1 blocked**
 (LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
@@ -118,11 +118,10 @@ has not started.
 | SEC-02 | Key ceremony and signing policy | doing | S | The ceremony itself (owner, Q23) |
 | DOC-01 | Docs site | doing | M | The HCL (OS-07, needs hardware); the versioned site and API reference done 2026-12-27 |
 
-### Carried over: M2 / 0.5 (19 left)
+### Carried over: M2 / 0.5 (18 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
-| DP-08 | Policing per rule, application, user | doing | M | Lab probe (one TCP flow at short round trips) |
 | DP-12 | Egress shaping, priority queues | doing | L | Measurement on real NICs (per core); ECN |
 | DP-17 | PPPoE server | doing | L | Lab with Windows and MikroTik clients, rate within 5%; dataplane CI of patch 0009 |
 | FW-04 | FQDN and geo-IP objects | doing | M | Throughput with large ACLs on hardware |
