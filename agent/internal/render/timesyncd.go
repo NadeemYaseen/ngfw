@@ -13,7 +13,9 @@ type Timesyncd struct{}
 // TimesyncdDropIn is the rendered drop-in.
 const TimesyncdDropIn = "/etc/systemd/timesyncd.conf.d/gencore.conf"
 
-func (Timesyncd) Name() string    { return "timesyncd" }
+func (Timesyncd) Name() string  { return "timesyncd" }
+func (Timesyncd) Owns() []Owned { return []Owned{{Path: TimesyncdDropIn}} }
+
 func (Timesyncd) Unit() string    { return "systemd-timesyncd.service" }
 func (Timesyncd) Section() string { return "/system/ntp" }
 

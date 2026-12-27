@@ -161,3 +161,9 @@ restore, support bundle, ping, traceroute, packet capture, WireGuard key pair, p
   covered by reasoning above, and by the image's own boot test once it runs them.
   `TestAgentUnitHardening` pins the set: widening it is a reviewed change, made after measuring
   again.
+
+## Addendum 2026-12-27: step B design (ADR-0158)
+
+Step B is designed in ADR-0158: the agent runs as `gencore`, and `gencore-privd` does a closed
+set of typed operations from compiled-in allow lists. B1 (engine files and units) is built and
+off by default; the agent stays root until B4.

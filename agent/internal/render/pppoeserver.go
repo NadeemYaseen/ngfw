@@ -33,6 +33,8 @@ type PPPoEServer struct {
 	Restarted func()
 }
 
+func (p PPPoEServer) Owns() []Owned { return []Owned{{Path: p.dir() + "/"}} }
+
 func (p PPPoEServer) dir() string {
 	if p.Dir != "" {
 		return p.Dir

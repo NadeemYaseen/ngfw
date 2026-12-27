@@ -175,3 +175,26 @@ func TestAgentUnitHardening(t *testing.T) {
 		t.Error("MemoryDenyWriteExecute breaks suricata -T (PCRE2 JIT)")
 	}
 }
+
+// privd (OS-06 step B1, ADR-0158) writes engine files and runs systemctl: three capabilities,
+// unix sockets only, and @chown allowed (the engines' groups; denying @privileged denied it).
+func TestPrivdUnitHardening(t *testing.T) {
+	k := unitKeys(t, "units/gencore-privd.service")
+	if got := strings.Join(k["CapabilityBoundingSet"], " "); got != "CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER" {
+		t.Fatalf("CapabilityBoundingSet=%s", got)
+	}
+	for _, kv := range []string{"NoNewPrivileges=yes", "ProtectSystem=yes", "ProtectHome=yes", "PrivateDevices=yes",
+		"RestrictAddressFamilies=AF_UNIX", "IPAddressDeny=any", "MemoryDenyWriteExecute=yes", "SystemCallArchitectures=native"} {
+		key, val, _ := strings.Cut(kv, "=")
+		if got := k[key]; len(got) != 1 || got[0] != val {
+			t.Errorf("%s: %v, want %s", key, got, val)
+		}
+	}
+	filters := strings.Join(k["SystemCallFilter"], "\n")
+	if !strings.Contains(filters, "@chown") || strings.Contains(filters, "@privileged") {
+		t.Errorf("SystemCallFilter must allow @chown and not deny @privileged: %s", filters)
+	}
+	if ex := k["ExecStart"]; len(ex) != 1 || !strings.HasSuffix(ex[0], "gencore-agent privd -config /etc/gencore/agent.json") {
+		t.Errorf("ExecStart=%v", ex)
+	}
+}

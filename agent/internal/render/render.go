@@ -54,6 +54,37 @@ type Output struct {
 	Applied func()
 }
 
+// Owned is a path an engine writes: a file, or a directory (ending in "/") whose files it
+// writes, not below. Group is the group a file there may be given ("" = none).
+type Owned struct {
+	Path  string
+	Group string
+}
+
+// Covers reports whether file path p, with group g, is within o.
+func (o Owned) Covers(p, g string) bool {
+	if g != "" && g != o.Group {
+		return false
+	}
+	if p != filepath.Clean(p) || !filepath.IsAbs(p) {
+		return false
+	}
+	if strings.HasSuffix(o.Path, "/") {
+		return filepath.Dir(p)+"/" == o.Path
+	}
+	return p == o.Path
+}
+
+// owns reports whether engine e declares file f.
+func owns(e Engine, f File) bool {
+	for _, o := range e.Owns() {
+		if o.Covers(f.Path, f.Group) {
+			return true
+		}
+	}
+	return false
+}
+
 // Context is passed to engines while rendering.
 type Context struct {
 	Config *appconfig.Config
@@ -68,6 +99,9 @@ type Engine interface {
 	Name() string
 	// Unit is the systemd unit to reload/stop.
 	Unit() string
+	// Owns declares every path the engine writes, with the group each may be given (ADR-0158).
+	// The pipeline refuses a rendered file outside it, and privd builds its allow list from it.
+	Owns() []Owned
 	// Section is the JSON Pointer of the configuration section the engine renders, used as the
 	// path of problems it reports.
 	Section() string
@@ -109,6 +143,8 @@ type Options struct {
 	Root     string
 	Runner   Runner
 	Services ServiceManager
+	// Files reads and writes the engines' files (default LocalFiles{Root}; ADR-0158).
+	Files Files
 	// Secret resolves secret:// references for engines that need plaintext (BGP passwords).
 	Secret func(ref string) (string, error)
 	// Strict turns a missing validator into an error (appliance builds); otherwise a warning.
@@ -139,6 +175,9 @@ func New(opts Options) (*Pipeline, error) {
 	}
 	if opts.Root == "" {
 		opts.Root = "/"
+	}
+	if opts.Files == nil {
+		opts.Files = LocalFiles{Root: opts.Root}
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
@@ -176,6 +215,10 @@ func (p *Pipeline) DryRun(ctx context.Context, desired *appconfig.Config) (appco
 			continue
 		}
 		if !out.Enabled {
+			continue
+		}
+		if err := checkOwned(e, out.Files); err != nil {
+			problems = append(problems, appconfig.Problem{Path: e.Section(), Code: "engine." + e.Name() + ".render", Message: err.Error(), Severity: appconfig.SeverityError})
 			continue
 		}
 		// Files identical to those on disk were validated when they were applied: checking them
@@ -231,6 +274,11 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 	if err != nil {
 		return err
 	}
+	if out.Enabled {
+		if err := checkOwned(e, out.Files); err != nil {
+			return err
+		}
+	}
 	cctx, cancel := context.WithTimeout(ctx, p.opts.Timeout)
 	defer cancel()
 	if !out.Enabled {
@@ -250,18 +298,17 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 	var backups []backup
 	var changed []File
 	for _, f := range out.Files {
-		full := filepath.Join(p.opts.Root, f.Path)
-		old, err := os.ReadFile(full)
+		old, err := p.opts.Files.Read(f.Path)
 		switch {
 		case err == nil:
 			if bytes.Equal(old, f.Content) {
 				continue
 			}
-			backups = append(backups, backup{path: full, content: old, existed: true})
+			backups = append(backups, backup{path: f.Path, content: old, existed: true})
 		case errors.Is(err, os.ErrNotExist):
-			backups = append(backups, backup{path: full})
+			backups = append(backups, backup{path: f.Path})
 		default:
-			return fmt.Errorf("read %s: %w", full, err)
+			return fmt.Errorf("read %s: %w", f.Path, err)
 		}
 		changed = append(changed, f)
 	}
@@ -273,8 +320,8 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 	// Ownership is enforced even when the content is unchanged (a file written by an earlier
 	// version may lack the group).
 	defer func() {
-		for _, f := range out.Files {
-			setGroup(filepath.Join(p.opts.Root, f.Path), f.Group)
+		if err := p.opts.Files.Own(out.Files); err != nil {
+			p.log.Warn("engine file ownership not set", "engine", e.Name(), "err", err)
 		}
 	}()
 	if len(changed) == 0 {
@@ -296,13 +343,13 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 	restore := func() {
 		for _, b := range backups {
 			if b.existed {
-				_ = writeAtomic(b.path, b.content, 0o640)
+				_ = p.opts.Files.Write([]File{{Path: b.path, Content: b.content, Mode: 0o640}})
 			} else {
-				_ = os.Remove(b.path)
+				_ = p.opts.Files.Remove(b.path)
 			}
 		}
 	}
-	if err := writeFiles(p.opts.Root, changed); err != nil {
+	if err := p.opts.Files.Write(changed); err != nil {
 		restore()
 		return err
 	}
@@ -325,6 +372,16 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 	p.markUnit(e.Unit(), true)
 	done()
 	p.log.Info("engine configuration applied", "engine", e.Name(), "files", len(changed), "restart", out.Restart)
+	return nil
+}
+
+// checkOwned refuses a rendered file the engine does not declare (ADR-0158).
+func checkOwned(e Engine, files []File) error {
+	for _, f := range files {
+		if !owns(e, f) {
+			return fmt.Errorf("render: %s rendered %s (group %q), which it does not declare", e.Name(), f.Path, f.Group)
+		}
+	}
 	return nil
 }
 
@@ -404,7 +461,7 @@ func trimOutput(s string) string {
 // onDisk reports whether every file exists on disk with exactly this content.
 func (p *Pipeline) onDisk(files []File) bool {
 	for _, f := range files {
-		old, err := os.ReadFile(filepath.Join(p.opts.Root, f.Path))
+		old, err := p.opts.Files.Read(f.Path)
 		if err != nil || !bytes.Equal(old, f.Content) {
 			return false
 		}

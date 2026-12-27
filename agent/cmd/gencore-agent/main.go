@@ -78,6 +78,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/prefs"
+	"github.com/gencore/ngfw/agent/internal/privd"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/radv"
 	"github.com/gencore/ngfw/agent/internal/render"
@@ -138,6 +139,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runCapd(args[1:], stdout, stderr)
 		case "portal":
 			return runPortal(args[1:], stdout, stderr)
+		case "privd":
+			return runPrivd(args[1:], stdout, stderr)
 		case "verify-bundle":
 			return runVerifyBundle(args[1:], stdout, stderr)
 		case "support-bundle":
@@ -2341,6 +2344,27 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 	if err != nil {
 		return nil, err
 	}
+	ovpnKeys := func(o *appconfig.OpenVPNServer) (*render.OpenVPNKeys, error) { return openvpn.Keys(sec, o) }
+	opts := render.Options{
+		Engines: applianceEngines(cfg, ids, pppoeSrv.engine(), ovpnKeys),
+		Root:    cfg.Renderers.Root,
+		Runner:  render.ExecRunner{},
+		Secret:  sec.Resolve,
+		Strict:  cfg.Renderers.Strict,
+		Logger:  log,
+	}
+	if cfg.Renderers.Privsep {
+		// OS-06 step B1 (ADR-0158): privd writes the files and controls the units.
+		c := &privd.Client{Path: cfg.Renderers.PrivdSocket}
+		opts.Files, opts.Services = c, c
+		log.Info("engine files and units go through privd", "socket", cfg.Renderers.PrivdSocket)
+	}
+	return render.New(opts)
+}
+
+// applianceEngines is the render engines in apply order. The agent renders with them, and
+// privd builds its allow list from their declarations (ADR-0158), so both use this one list.
+func applianceEngines(cfg agentcfg.Config, ids idsHooks, pppoeServer render.PPPoEServer, ovpnKeys func(*appconfig.OpenVPNServer) (*render.OpenVPNKeys, error)) []render.Engine {
 	frr := render.FRR{}
 	apiPort, sshPorts := cfg.HostFilterPorts()
 	// Kea (_kea) and Unbound (unbound) keep their state in their packages' directories, which
@@ -2348,45 +2372,38 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 	kea := render.Kea{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns}
 	kea6 := render.Kea6{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns}
 	unbound := render.Unbound{RPZDir: unboundRPZDir}
-	ovpn := render.OpenVPN{Keys: func(o *appconfig.OpenVPNServer) (*render.OpenVPNKeys, error) { return openvpn.Keys(sec, o) }}
-	return render.New(render.Options{
-		Engines: []render.Engine{
-			// First: a service that is added is reachable when it starts, one that is removed is
-			// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
-			// listed here; one that is not is unreachable.
-			render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}, render.Portal{}, ovpn, render.HASync{}}, IPFIXInterface: vpprender.ExportHostIf},
-			// The host's own services (ADR-0070).
-			render.MgmtFilter{Off: cfg.API.HostFilter == "off", APIPort: apiPort, SSHPorts: sshPorts},
-			frr,
-			kea,
-			kea6,
-			unbound,
-			// The appliance's own time servers (ENG-06, ADR-0076).
-			render.Timesyncd{},
-			// The captive portal of network access control (FW-15, ADR-0112).
-			render.Portal{},
-			// Read-only SNMP in the host's namespace; IF-MIB comes from the agent (ADR-0080).
-			render.SNMPD{Product: "Gencore NGFW " + version.Version, EngineSeed: machineID()},
-			// pppd dials on the control tap the VPP renderer creates (ADR-0051).
-			render.PPPoE{Device: vpprender.PPPoEHostIf},
-			// pppoe-server on the server's control tap; pppd asks the agent (ADR-0092).
-			pppoeSrv.engine(),
-			// IKE in strongSwan, ESP in VPP (ADR-0077): charon runs while IPsec is configured; the
-			// agent's IPsec service loads it over VICI.
-			render.StrongSwan{},
-			// OpenVPN in the namespace on the agent's tun; the agent decides logins (ADR-0113).
-			ovpn,
-			render.Suricata{EVESocket: cfg.Telemetry.EVESocket, AlertDir: alertSpoolDir(cfg), Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
-				Memif: cfg.Dataplane.IPS.Transport == "memif", WorkerCPUs: cfg.Dataplane.IPS.WorkerCPUs, ManagementCPU: cfg.Dataplane.IPS.ManagementCPU},
-			// The optional Zeek sensor on its own VPP mirror (IDS-10, ADR-0126).
-			render.Zeek{Recreated: ids.zeekRecreated, Restarted: ids.zeekRestarted},
-		},
-		Root:   cfg.Renderers.Root,
-		Runner: render.ExecRunner{},
-		Secret: sec.Resolve,
-		Strict: cfg.Renderers.Strict,
-		Logger: log,
-	})
+	ovpn := render.OpenVPN{Keys: ovpnKeys}
+	return []render.Engine{
+		// First: a service that is added is reachable when it starts, one that is removed is
+		// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
+		// listed here; one that is not is unreachable.
+		render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}, render.Portal{}, ovpn, render.HASync{}}, IPFIXInterface: vpprender.ExportHostIf},
+		// The host's own services (ADR-0070).
+		render.MgmtFilter{Off: cfg.API.HostFilter == "off", APIPort: apiPort, SSHPorts: sshPorts},
+		frr,
+		kea,
+		kea6,
+		unbound,
+		// The appliance's own time servers (ENG-06, ADR-0076).
+		render.Timesyncd{},
+		// The captive portal of network access control (FW-15, ADR-0112).
+		render.Portal{},
+		// Read-only SNMP in the host's namespace; IF-MIB comes from the agent (ADR-0080).
+		render.SNMPD{Product: "Gencore NGFW " + version.Version, EngineSeed: machineID()},
+		// pppd dials on the control tap the VPP renderer creates (ADR-0051).
+		render.PPPoE{Device: vpprender.PPPoEHostIf},
+		// pppoe-server on the server's control tap; pppd asks the agent (ADR-0092).
+		pppoeServer,
+		// IKE in strongSwan, ESP in VPP (ADR-0077): charon runs while IPsec is configured; the
+		// agent's IPsec service loads it over VICI.
+		render.StrongSwan{},
+		// OpenVPN in the namespace on the agent's tun; the agent decides logins (ADR-0113).
+		ovpn,
+		render.Suricata{EVESocket: cfg.Telemetry.EVESocket, AlertDir: alertSpoolDir(cfg), Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
+			Memif: cfg.Dataplane.IPS.Transport == "memif", WorkerCPUs: cfg.Dataplane.IPS.WorkerCPUs, ManagementCPU: cfg.Dataplane.IPS.ManagementCPU},
+		// The optional Zeek sensor on its own VPP mirror (IDS-10, ADR-0126).
+		render.Zeek{Recreated: ids.zeekRecreated, Restarted: ids.zeekRestarted},
+	}
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.

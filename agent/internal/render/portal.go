@@ -49,7 +49,9 @@ var CaptiveProbeNames = []string{
 	"networkcheck.kde.org", // KDE
 }
 
-func (Portal) Name() string    { return "portal" }
+func (Portal) Name() string  { return "portal" }
+func (Portal) Owns() []Owned { return []Owned{{Path: PortalConfigPath}} }
+
 func (Portal) Unit() string    { return "gencore-portal.service" }
 func (Portal) Section() string { return "/identity/access_control" }
 

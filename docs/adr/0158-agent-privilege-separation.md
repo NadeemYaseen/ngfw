@@ -1,0 +1,97 @@
+# ADR-0158: Agent privilege separation (OS-06 step B)
+
+- Status: accepted
+- Date: 2026-12-27
+- Deciders: Gencore engineering (Claude)
+
+## Context
+
+ADR-0069 step A limited the agent to eleven capabilities and a read-only `/usr`. It is still
+uid 0 with network access and writable `/etc` and `/var`. The agent serves the HTTPS API (login,
+SAML, OIDC and WebAuthn before authentication), RADIUS accounting, the HA sync peer link and the
+Central link, and parses IPFIX and EVE records derived from traffic. A logic flaw in any of these
+(path traversal, an injection, an authorisation bypass) runs as root on the appliance.
+
+Step B, planned in ADR-0069, splits the agent: the network-facing work runs as an unprivileged
+user, and a small privileged service does a closed set of operations for it.
+
+How others do it: OpenSSH and Postfix separate a privileged monitor from unprivileged network
+workers. OPNsense's `configd` runs root actions from a fixed action list on behalf of its web
+interface. systemd's own services take the same shape: a root manager and unprivileged clients
+over D-Bus with polkit.
+
+Go removes memory corruption from our own parsers, so the risk left is logic flaws. Those are
+contained by limiting what a compromised process may ask for. A root helper that accepts
+arbitrary commands contains nothing.
+
+### What the agent does as root today (inventory, 2026-12-27)
+
+| Kind | Where | Step B |
+| --- | --- | --- |
+| Engine files under `/etc` and `/var/lib` (Kea, Unbound, FRR, strongSwan, Suricata, SNMP, PPPoE, OpenVPN, Zeek, nftables, timesyncd, portal) | `render` pipeline | **privd `files.install` and `files.read`**, paths from the engines' compiled-in declarations |
+| Engine units: reload, restart, stop | `render.Systemd`, `main.go` | **privd `unit.*`**, units from the engines' declarations |
+| Validators (`kea-dhcp4 -t`, `unbound-checkconf`, `vtysh --dryrun`, `suricata -T`) on staged files | `render` | unprivileged, on the agent's own staging directory |
+| Control sockets: VPP API and stats, Kea, Unbound, charon VICI, Suricata, OpenVPN management, FRR vtysh, SNMP AgentX | many | **group membership**: each socket gets a group the agent's user joins (`vpp`, `_kea`, `frrvty`, and Gencore groups for the units we ship) |
+| Sockets inside the data-plane namespace (RADIUS, WAN monitor ICMP, PPPoE notice, portal) | `netns.Do` | **privd `netns.socket`**: privd opens the socket in the namespace and passes the descriptor (`SCM_RIGHTS`); using a passed socket needs no capability |
+| Netlink in the namespace (host routes, XFRM for IPsec) | `hostroute`, `ipsec` | **privd `netns.socket`** for a netlink socket, same as above |
+| Reboot, time, host name | systemd over D-Bus | polkit rule for the agent's user, limited to those actions |
+| OS update (RAUC), ESP update, TPM, recovery key | `osslot`, `bootsec`, `keyring` | **privd `os.*`**, each a fixed command with checked arguments |
+| Packet capture, ping, traceroute in the namespace | `diagnostics`, `capture` | **privd `diag.*`** with checked arguments, output streamed back |
+| Support bundle (journal, logs) | `support` | group `systemd-journal` and `adm` for reading |
+| Its own data (`/var/lib/gencore`, configuration store, secrets, audit) | everywhere | owned by the agent's user |
+
+## Decision
+
+1. **Two processes from the one binary.** `gencore-agent` runs as the system user `gencore`,
+   with only `CAP_NET_BIND_SERVICE` (port 443) and the full ADR-0069 profile. `gencore-agent
+   privd` runs as root in `gencore-privd.service`, with the step A capability set, no network
+   (`PrivateNetwork` is not possible because it enters the data-plane namespace, so
+   `RestrictAddressFamilies=AF_UNIX AF_NETLINK` plus `AF_INET`/`AF_INET6` for the sockets it
+   opens for the agent) and no listener other than its socket.
+2. **Protocol.** One unix socket, `/run/gencore/privd.sock`, mode 0660, group `gencore`. Each
+   connection's peer is checked with `SO_PEERCRED`: only the agent's uid is served. Requests
+   are JSON `{"op": "...", "args": {...}}`, one per line, answered `{"ok": true, ...}` or
+   `{"error": {"code": "...", "message": "..."}}`. The operation set is closed and typed: an
+   unknown operation or field is refused. Descriptors travel as `SCM_RIGHTS` beside the answer.
+3. **privd decides what is allowed, from compiled-in tables, never from the request.** Paths
+   and units come from the render engines' declarations, which the agent and privd share as
+   code. Every engine declares the paths it writes and its unit. A test renders each engine
+   and fails if a file falls outside its declaration. privd checks paths after cleaning,
+   refuses symbolic links on the way (`openat2` with `RESOLVE_NO_SYMLINKS`), writes atomically
+   and sets only the groups the declaration names.
+4. **privd holds no state and makes no decisions about configuration.** It does not render,
+   validate or parse the configuration. A compromised agent can still change the firewall's
+   configuration, as an administrator could. It cannot write `/etc/shadow`, add a unit, or run
+   a program of its choice.
+5. **Phases**, each shipped and tested before the next. The agent stays uid 0 until the last.
+   - **B1:** privd, its protocol and the engine files and units. The render pipeline goes
+     through a `Host` interface. It is in-process by default and the privd client when
+     `agent.privsep` is on.
+   - **B2:** sockets in the namespace by descriptor passing (RADIUS, WAN monitor, PPPoE
+     notice, netlink for host routes and XFRM).
+   - **B3:** OS, boot, TPM and diagnostic operations.
+   - **B4:** groups for the control sockets, the polkit rule, data ownership migration on
+     upgrade (0.0.2 sites: `chown -R gencore` of the data directory, done once by the installer),
+     then `User=gencore` in the unit. Measured on the lab with `tools/lab/cap-trace.sh`, the smoke
+     test and the feature checks, as step A was.
+
+## Alternatives considered
+
+- **Unprivileged front for the pre-authentication endpoints only** (TLS, login, SAML, OIDC):
+  smaller, but every authenticated request is still parsed and handled by root, and a
+  low-privilege account (auditor) that finds a flaw becomes root. Rejected as the end state.
+- **Capabilities instead of a helper**: `CAP_DAC_OVERRIDE` to write `/etc` is root in all but
+  name. Rejected.
+- **A generic "run this command as root" helper**: contains nothing. Rejected.
+- **Move the listeners (RADIUS, PPPoE notice) to their own sandboxed units first, as the
+  captive portal is**: those parsers are small and authenticated (RADIUS checks the client's
+  shared secret before parsing). They follow in B2 by descriptor passing, without new units.
+
+## Consequences
+
+- One more unit and socket. privd restarts independently; the agent retries a failed call
+  once privd is back.
+- Every new engine path or unit needs a declaration, and the declaration test catches a
+  forgotten one.
+- Until B4 the agent is still root: B1 to B3 add structure, not protection. The STATUS log and
+  OS-06 say so.

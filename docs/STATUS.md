@@ -13,7 +13,7 @@ Update at the end of every working session. Newest entry first.
 - **Where the roadmap is:** M3 / 0.9 beta work is in progress (TEL-15 and CEN-03 done; FW-14,
   FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
   lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
-  0001–0157.
+  0001–0158.
 - **Task table** (`docs/plan/03-tasks.md`, 163 tasks): 62 done, 62 doing, 38 todo, 1 blocked
   (LAB-01: no reference hardware will be bought, OPEN-Q2). What is left, by milestone, with an
   effort estimate: `docs/plan/12-remaining-work.md`. Order and gates:
@@ -46,12 +46,19 @@ Update at the end of every working session. Newest entry first.
   errors, template IDs, clock drift, the walker being disabled. Next: find whether stock
   flowprobe does it too (IPv4 only, no patch 0015), then the flow table and timer handling
   (`flowprobe_clear_state_if_index` stops timers that may have expired).
+- **OS-06 step B designed and B1 built** (ADR-0158): `gencore-agent privd` in
+  `gencore-privd.service` (3 capabilities, `AF_UNIX` only; run under that sandbox with
+  `systemd-run` on the dev box: writes, groups and systemctl work) serves only
+  `renderers.privd_user` and only the files and units the engines declare (`Engine.Owns`). The
+  render pipeline writes through it with `renderers.privsep` (off). Next: B2 descriptor passing
+  for namespace sockets, B3 OS/boot/diagnostics, B4 `User=gencore` measured on the lab. **The
+  next ADR is 0159.**
 - **AGT-07 done: device wake** (ADR-0157, migration 027): instead of the gRPC stream, the
   agent holds a `GET /device/v1/wait` long-poll; PostgreSQL triggers notify
   `gencore_device_wake` and every Central replica wakes the devices it holds; the heartbeat
   reply's `state` fingerprint closes the race. A deploy with a 10-minute heartbeat interval was
   applied and confirmed in 10.2 s on real binaries. Route descriptions now reach Central's
-  OpenAPI (`Route.Description`). **The next ADR is 0158; the next PostgreSQL migration 028.**
+  OpenAPI (`Route.Description`). **The next PostgreSQL migration is 028.**
 - **DOC-01: the documentation site** (ADR-0156): `tools/docsite/build.mjs` (`make docsite`,
   pinned Playwright container with marked) renders the guide, release notes, features and both
   OpenAPI documents (operations by tag with permission/session/audit marks, parameters, types,

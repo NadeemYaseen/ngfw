@@ -27,6 +27,8 @@ type Kea struct {
 	ControlSocket string
 }
 
+func (k Kea) Owns() []Owned { return []Owned{{Path: k.path(), Group: "_kea"}} }
+
 func (k Kea) path() string {
 	if k.ConfigPath != "" {
 		return k.ConfigPath

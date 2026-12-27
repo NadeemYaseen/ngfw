@@ -1,0 +1,231 @@
+package privd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/gencore/ngfw/agent/internal/render"
+	"github.com/gencore/ngfw/pkg/appconfig"
+)
+
+type exitErr int
+
+func (e exitErr) Error() string { return "exit status" }
+func (e exitErr) ExitCode() int { return int(e) }
+
+type fakeServices struct {
+	mu    sync.Mutex
+	calls []string
+	fail  map[string]error
+}
+
+func (f *fakeServices) do(verb, unit string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, verb+" "+unit)
+	return f.fail[unit]
+}
+func (f *fakeServices) ReloadOrRestart(_ context.Context, u string) error { return f.do("reload", u) }
+func (f *fakeServices) Restart(_ context.Context, u string) error         { return f.do("restart", u) }
+func (f *fakeServices) Start(_ context.Context, u string) error           { return f.do("start", u) }
+func (f *fakeServices) Stop(_ context.Context, u string) error            { return f.do("stop", u) }
+
+var engines = []render.Engine{render.FRR{}, render.Kea{}, render.OpenVPN{}, render.StrongSwan{}}
+
+func example(t *testing.T) *appconfig.Config {
+	t.Helper()
+	b, err := os.ReadFile("../../../pkg/appconfig/testdata/example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c appconfig.Config
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	return &c
+}
+
+// start serves a privd on a temporary socket and root for peer uid.
+func start(t *testing.T, uid int) (*Client, string, *fakeServices) {
+	t.Helper()
+	root := t.TempDir()
+	// Socket paths are limited to 108 bytes; t.TempDir() can be longer.
+	dir, err := os.MkdirTemp("", "privd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "s")
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &fakeServices{fail: map[string]error{}}
+	srv := &Server{Policy: PolicyFor(engines), Files: render.LocalFiles{Root: root}, Services: svc, UID: uid, Logger: slog.New(slog.DiscardHandler)}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = srv.Serve(ctx, l); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return &Client{Path: sock}, root, svc
+}
+
+func code(err error) string {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return ""
+}
+
+func TestFiles(t *testing.T) {
+	c, root, _ := start(t, os.Getuid())
+	if _, err := c.Read("/etc/frr/frr.conf"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("absent file: %v", err)
+	}
+	if err := c.Write([]render.File{{Path: "/etc/frr/frr.conf", Content: []byte("hostname x\n"), Mode: 0o640}}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := c.Read("/etc/frr/frr.conf")
+	if err != nil || string(b) != "hostname x\n" {
+		t.Fatalf("read back %q %v", b, err)
+	}
+	if fi, _ := os.Stat(filepath.Join(root, "etc/frr/frr.conf")); fi == nil || fi.Mode().Perm() != 0o640 {
+		t.Fatalf("written file: %v", fi)
+	}
+	if err := c.Own([]render.File{{Path: "/etc/frr/frr.conf", Group: "frr"}}); err != nil {
+		t.Fatalf("own with the declared group: %v", err)
+	}
+	if err := c.Write([]render.File{{Path: "/etc/gencore/openvpn/server.conf", Content: []byte("x")}}); err != nil {
+		t.Fatalf("a file in a declared directory: %v", err)
+	}
+	if err := c.Remove("/etc/frr/frr.conf"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "etc/frr/frr.conf")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("not removed")
+	}
+}
+
+func TestRefusals(t *testing.T) {
+	c, root, _ := start(t, os.Getuid())
+	for name, f := range map[string]render.File{
+		"undeclared path":      {Path: "/etc/shadow", Content: []byte("x")},
+		"traversal":            {Path: "/etc/gencore/openvpn/../../shadow", Content: []byte("x")},
+		"below a declared dir": {Path: "/etc/gencore/openvpn/a/b", Content: []byte("x")},
+		"relative":             {Path: "etc/frr/frr.conf", Content: []byte("x")},
+		"undeclared group":     {Path: "/etc/frr/frr.conf", Content: []byte("x"), Group: "root"},
+		"executable mode":      {Path: "/etc/frr/frr.conf", Content: []byte("x"), Mode: 0o755},
+		"setuid mode":          {Path: "/etc/frr/frr.conf", Content: []byte("x"), Mode: 0o4644},
+	} {
+		if err := c.Write([]render.File{f}); code(err) != "denied" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := c.Read("/etc/passwd"); code(err) != "denied" {
+		t.Errorf("read of an undeclared file: %v", err)
+	}
+	// A symbolic link where an engine file goes must not redirect the write.
+	if err := os.MkdirAll(filepath.Join(root, "etc/kea"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "victim")
+	if err := os.Symlink(target, filepath.Join(root, "etc/kea/kea-dhcp4.conf")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Write([]render.File{{Path: "/etc/kea/kea-dhcp4.conf", Content: []byte("x")}}); code(err) != "denied" {
+		t.Errorf("write through a symlink: %v", err)
+	}
+	if _, err := c.Read("/etc/kea/kea-dhcp4.conf"); code(err) != "denied" {
+		t.Errorf("read through a symlink: %v", err)
+	}
+	// A symlinked directory on the way too.
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "etc/frr")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Write([]render.File{{Path: "/etc/frr/frr.conf", Content: []byte("x")}}); code(err) != "denied" {
+		t.Errorf("write through a symlinked directory: %v", err)
+	}
+	if _, err := os.Stat(target); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("the symlink's target was written")
+	}
+	// Unknown operations and fields.
+	if _, err := c.call(context.Background(), "exec", map[string]string{"cmd": "sh"}); code(err) != "invalid" {
+		t.Errorf("unknown op: %v", err)
+	}
+	if _, err := c.call(context.Background(), OpRead, map[string]string{"path": "/etc/frr/frr.conf", "follow": "yes"}); code(err) != "invalid" {
+		t.Errorf("unknown field: %v", err)
+	}
+}
+
+func TestUnits(t *testing.T) {
+	c, _, svc := start(t, os.Getuid())
+	ctx := context.Background()
+	if err := c.ReloadOrRestart(ctx, "frr.service"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Stop(ctx, "strongswan.service"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Restart(ctx, "sshd.service"); code(err) != "denied" {
+		t.Fatalf("a unit no engine owns: %v", err)
+	}
+	if _, err := c.call(ctx, OpUnit, UnitArgs{Action: "enable", Unit: "frr.service"}); code(err) != "invalid" {
+		t.Fatalf("unknown action: %v", err)
+	}
+	svc.fail["kea-dhcp4-server.service"] = exitErr(5)
+	err := c.Start(ctx, "kea-dhcp4-server.service")
+	var ec interface{ ExitCode() int }
+	if !errors.As(err, &ec) || ec.ExitCode() != 5 {
+		t.Fatalf("systemctl's exit status must reach the agent: %v", err)
+	}
+	if got := strings.Join(svc.calls, ","); got != "reload frr.service,stop strongswan.service,start kea-dhcp4-server.service" {
+		t.Fatalf("calls %s", got)
+	}
+}
+
+func TestPeerRefused(t *testing.T) {
+	c, _, _ := start(t, os.Getuid()+1)
+	if _, err := c.Read("/etc/frr/frr.conf"); err == nil || code(err) != "" {
+		t.Fatalf("another uid must get no answer: %v", err)
+	}
+}
+
+// The render pipeline applies through privd as it does locally (ADR-0158 B1).
+func TestPipelineThroughPrivd(t *testing.T) {
+	c, root, svc := start(t, os.Getuid())
+	p, err := render.New(render.Options{Engines: []render.Engine{render.FRR{}}, Runner: render.ExecRunner{}, Files: c, Services: c,
+		Secret: func(string) (string, error) { return "s3cret", nil },
+		Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Apply(context.Background(), example(t), nil); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "etc/frr/frr.conf"))
+	if err != nil || !strings.Contains(string(b), "frr defaults") {
+		t.Fatalf("frr.conf through privd: %v\n%s", err, b)
+	}
+	if len(svc.calls) != 1 || svc.calls[0] != "reload frr.service" {
+		t.Fatalf("calls %v", svc.calls)
+	}
+	// A failed reload restores the previous file through privd too.
+	svc.fail["frr.service"] = errors.New("reload failed")
+	cfg := example(t)
+	cfg.System.Hostname = "other"
+	if err := p.Apply(context.Background(), cfg, nil); err == nil {
+		t.Fatal("a failed reload must fail the apply")
+	}
+	if b2, _ := os.ReadFile(filepath.Join(root, "etc/frr/frr.conf")); string(b2) != string(b) {
+		t.Fatal("the previous frr.conf was not restored")
+	}
+}

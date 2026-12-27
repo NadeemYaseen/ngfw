@@ -25,6 +25,8 @@ type MgmtFilter struct {
 	Path string
 }
 
+func (f MgmtFilter) Owns() []Owned { return []Owned{{Path: f.path()}} }
+
 func (f MgmtFilter) path() string {
 	if f.Path != "" {
 		return f.Path

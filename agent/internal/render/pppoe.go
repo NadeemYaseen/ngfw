@@ -23,6 +23,8 @@ type PPPoE struct {
 	Device string
 }
 
+func (p PPPoE) Owns() []Owned { return []Owned{{Path: p.path()}} }
+
 func (p PPPoE) path() string {
 	if p.PeerPath != "" {
 		return p.PeerPath

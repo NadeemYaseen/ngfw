@@ -47,6 +47,8 @@ const ZeekRotation = "1 min"
 // ZeekLogs are the Zeek log streams written (and stored); every other stream is vetoed.
 var ZeekLogs = []string{"Conn::LOG", "DNS::LOG", "HTTP::LOG", "SSL::LOG", "Files::LOG", "Notice::LOG", "Weird::LOG"}
 
+func (z Zeek) Owns() []Owned { return []Owned{{Path: z.dir() + "/"}} }
+
 func (z Zeek) dir() string {
 	if z.ConfigDir != "" {
 		return z.ConfigDir

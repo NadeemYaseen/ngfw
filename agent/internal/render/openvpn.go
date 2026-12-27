@@ -37,6 +37,8 @@ type OpenVPN struct {
 func (OpenVPN) Name() string { return "openvpn" }
 
 // Unit implements Engine.
+func (OpenVPN) Owns() []Owned { return []Owned{{Path: OpenVPNDir + "/"}} }
+
 func (OpenVPN) Unit() string { return "gencore-openvpn.service" }
 
 // Section implements Engine.

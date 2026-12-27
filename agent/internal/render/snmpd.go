@@ -31,6 +31,8 @@ type SNMPD struct {
 // SNMPDAgentXSocket is the AgentX master socket the subagent connects to.
 const SNMPDAgentXSocket = "/run/gencore-snmp/agentx"
 
+func (s SNMPD) Owns() []Owned { return []Owned{{Path: s.path(), Group: "Debian-snmp"}} }
+
 func (s SNMPD) path() string {
 	if s.Path != "" {
 		return s.Path

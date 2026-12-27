@@ -1,0 +1,42 @@
+[Unit]
+Description=Gencore agent privileged helper (OS-06 step B, ADR-0158)
+After=local-fs.target
+# The agent's engine files and units go through it when renderers.privsep is on; it serves
+# only the user named by renderers.privd_user (SO_PEERCRED) and only the engines' declared files
+# and units.
+
+[Service]
+ExecStart=/usr/local/bin/gencore-agent privd -config /etc/gencore/agent.json
+Restart=always
+RestartSec=1
+MemoryMax=128M
+# B1: writes the engines' files (/etc, owned by root and by the engines' users) and gives them
+# their groups; systemctl needs no capability as uid 0. B2 and B3 add what they measure.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+NoNewPrivileges=yes
+ProtectSystem=yes
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# Its socket and systemctl's bus are unix sockets; it opens no other.
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+# @chown for the engines' groups (in @privileged, so that group is not denied as a whole).
+SystemCallFilter=@system-service @chown
+SystemCallFilter=~@resources @mount @swap @reboot @module @raw-io @debug @obsolete @cpu-emulation
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

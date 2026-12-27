@@ -21,6 +21,8 @@ type Unbound struct {
 	RPZDir string
 }
 
+func (u Unbound) Owns() []Owned { return []Owned{{Path: u.path()}} }
+
 func (u Unbound) path() string {
 	if u.ConfigPath != "" {
 		return u.ConfigPath

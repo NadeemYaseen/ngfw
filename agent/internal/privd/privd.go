@@ -1,0 +1,353 @@
+// Package privd is the agent's privileged helper (OS-06 step B, ADR-0158). It runs as root in
+// gencore-privd.service and does a closed set of operations for the agent over a unix socket:
+// read, write and remove the engines' files, and start, stop and reload the engines' units.
+// What is allowed comes from the render engines' compiled-in declarations (render.Engine.Owns
+// and Unit), never from the request.
+//
+// Protocol: one JSON request per line, {"op": "...", "args": {...}}, answered by one JSON line,
+// {"ok": true, "content": ...} or {"error": {"code": "...", "message": "...", "exit_code": n}}.
+// Only the agent's uid is served (SO_PEERCRED).
+package privd
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/gencore/ngfw/agent/internal/render"
+)
+
+// MaxRequest bounds one request line: the largest engine file (a Suricata configuration with
+// its thresholds) is well under a megabyte.
+const MaxRequest = 8 << 20
+
+// Operations.
+const (
+	OpRead   = "files.read"
+	OpWrite  = "files.write"
+	OpRemove = "files.remove"
+	OpOwn    = "files.own"
+	OpUnit   = "unit"
+)
+
+// Unit actions.
+const (
+	UnitReloadOrRestart = "reload-or-restart"
+	UnitRestart         = "restart"
+	UnitStart           = "start"
+	UnitStop            = "stop"
+)
+
+// Request is one call.
+type Request struct {
+	Op   string          `json:"op"`
+	Args json.RawMessage `json:"args"`
+}
+
+// File is a file in a request (render.File on the wire).
+type File struct {
+	Path    string `json:"path"`
+	Content []byte `json:"content,omitempty"`
+	Mode    uint32 `json:"mode,omitempty"`
+	Group   string `json:"group,omitempty"`
+}
+
+// PathArgs names one file.
+type PathArgs struct {
+	Path string `json:"path"`
+}
+
+// FilesArgs carries files to write or own.
+type FilesArgs struct {
+	Files []File `json:"files"`
+}
+
+// UnitArgs is a unit action.
+type UnitArgs struct {
+	Action string `json:"action"`
+	Unit   string `json:"unit"`
+}
+
+// Response answers a call.
+type Response struct {
+	OK      bool   `json:"ok,omitempty"`
+	Content []byte `json:"content,omitempty"`
+	Error   *Error `json:"error,omitempty"`
+}
+
+// Error is a refused or failed call. Code "not_found" is a file that does not exist; "exit" a
+// systemctl that failed with exit status Exit; "denied" a path, group, mode or unit outside the policy;
+// "invalid" a malformed request; "failed" anything else.
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Exit    int    `json:"exit_code,omitempty"`
+}
+
+func (e *Error) Error() string { return "privd: " + e.Message }
+
+// ExitCode is systemctl's exit status for code "exit" (render tells a unit that is not
+// installed by it), else 0.
+func (e *Error) ExitCode() int { return e.Exit }
+
+// Policy is what privd allows: the engines' declared paths and their units.
+type Policy struct {
+	owned []render.Owned
+	units []string
+}
+
+// PolicyFor builds the policy from the appliance's engines.
+func PolicyFor(engines []render.Engine) Policy {
+	var p Policy
+	for _, e := range engines {
+		p.owned = append(p.owned, e.Owns()...)
+		if !slices.Contains(p.units, e.Unit()) {
+			p.units = append(p.units, e.Unit())
+		}
+	}
+	return p
+}
+
+// allows reports whether path may be written with group.
+func (p Policy) allows(path, group string) bool {
+	for _, o := range p.owned {
+		if o.Covers(path, group) {
+			return true
+		}
+	}
+	return false
+}
+
+// Units lists the units privd controls.
+func (p Policy) Units() []string { return slices.Clone(p.units) }
+
+// Server serves the agent.
+type Server struct {
+	Policy Policy
+	// Files does the file work (render.LocalFiles{Root: "/"} on the appliance).
+	Files render.LocalFiles
+	// Services controls units (render.Systemd on the appliance).
+	Services render.ServiceManager
+	// UID is the only peer served.
+	UID    int
+	Logger *slog.Logger
+	// Timeout bounds one unit action (default 60 s).
+	Timeout time.Duration
+}
+
+// Serve accepts connections on l until ctx ends.
+func (s *Server) Serve(ctx context.Context, l *net.UnixListener) error {
+	if s.Logger == nil {
+		s.Logger = slog.Default()
+	}
+	if s.Timeout <= 0 {
+		s.Timeout = time.Minute
+	}
+	go func() {
+		<-ctx.Done()
+		_ = l.Close()
+	}()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for {
+		c, err := l.AcceptUnix()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.conn(ctx, c)
+		}()
+	}
+}
+
+// peerUID returns the uid of the process at the other end.
+func peerUID(c *net.UnixConn) (int, error) {
+	raw, err := c.SyscallConn()
+	if err != nil {
+		return -1, err
+	}
+	var cred *unix.Ucred
+	var serr error
+	if err := raw.Control(func(fd uintptr) { cred, serr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED) }); err != nil {
+		return -1, err
+	}
+	if serr != nil {
+		return -1, serr
+	}
+	return int(cred.Uid), nil
+}
+
+func (s *Server) conn(ctx context.Context, c *net.UnixConn) {
+	defer c.Close()
+	uid, err := peerUID(c)
+	if err != nil || uid != s.UID {
+		s.Logger.Warn("privd: connection refused", "uid", uid, "err", err)
+		return
+	}
+	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
+	defer stop()
+	sc := bufio.NewScanner(c)
+	sc.Buffer(make([]byte, 64<<10), MaxRequest)
+	enc := json.NewEncoder(c)
+	for sc.Scan() {
+		resp := s.handle(ctx, sc.Bytes())
+		if err := enc.Encode(resp); err != nil {
+			return
+		}
+	}
+}
+
+func decodeStrict(raw json.RawMessage, v any) error {
+	d := json.NewDecoder(strings.NewReader(string(raw)))
+	d.DisallowUnknownFields()
+	return d.Decode(v)
+}
+
+func fail(code, format string, a ...any) Response {
+	return Response{Error: &Error{Code: code, Message: fmt.Sprintf(format, a...)}}
+}
+
+// handle runs one request.
+func (s *Server) handle(ctx context.Context, line []byte) Response {
+	var req Request
+	d := json.NewDecoder(strings.NewReader(string(line)))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&req); err != nil {
+		return fail("invalid", "bad request: %v", err)
+	}
+	switch req.Op {
+	case OpRead:
+		var a PathArgs
+		if err := decodeStrict(req.Args, &a); err != nil {
+			return fail("invalid", "%s: %v", req.Op, err)
+		}
+		if !s.Policy.allows(a.Path, "") {
+			return fail("denied", "%s: %q is not an engine file", req.Op, a.Path)
+		}
+		if err := s.noSymlink(a.Path); err != nil {
+			return fail("denied", "%s: %v", req.Op, err)
+		}
+		b, err := s.Files.Read(a.Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return fail("not_found", "%s does not exist", a.Path)
+		} else if err != nil {
+			return fail("failed", "%v", err)
+		}
+		return Response{OK: true, Content: b}
+	case OpWrite, OpOwn:
+		var a FilesArgs
+		if err := decodeStrict(req.Args, &a); err != nil {
+			return fail("invalid", "%s: %v", req.Op, err)
+		}
+		files := make([]render.File, 0, len(a.Files))
+		for _, f := range a.Files {
+			if !s.Policy.allows(f.Path, f.Group) {
+				return fail("denied", "%s: %q (group %q) is not an engine file", req.Op, f.Path, f.Group)
+			}
+			if f.Mode&^0o644 != 0 {
+				return fail("denied", "%s: mode %o of %q: engine files are at most 0644", req.Op, f.Mode, f.Path)
+			}
+			if err := s.noSymlink(f.Path); err != nil {
+				return fail("denied", "%s: %v", req.Op, err)
+			}
+			files = append(files, render.File{Path: f.Path, Content: f.Content, Mode: fs.FileMode(f.Mode), Group: f.Group})
+		}
+		var err error
+		if req.Op == OpWrite {
+			err = s.Files.Write(files)
+			s.Logger.Info("privd: engine files written", "files", len(files))
+		} else {
+			err = s.Files.Own(files)
+		}
+		if err != nil {
+			return fail("failed", "%v", err)
+		}
+		return Response{OK: true}
+	case OpRemove:
+		var a PathArgs
+		if err := decodeStrict(req.Args, &a); err != nil {
+			return fail("invalid", "%s: %v", req.Op, err)
+		}
+		if !s.Policy.allows(a.Path, "") {
+			return fail("denied", "%s: %q is not an engine file", req.Op, a.Path)
+		}
+		if err := s.noSymlink(a.Path); err != nil {
+			return fail("denied", "%s: %v", req.Op, err)
+		}
+		if err := s.Files.Remove(a.Path); err != nil {
+			return fail("failed", "%v", err)
+		}
+		return Response{OK: true}
+	case OpUnit:
+		var a UnitArgs
+		if err := decodeStrict(req.Args, &a); err != nil {
+			return fail("invalid", "%s: %v", req.Op, err)
+		}
+		if !slices.Contains(s.Policy.units, a.Unit) {
+			return fail("denied", "unit %q is not an engine's", a.Unit)
+		}
+		act := map[string]func(context.Context, string) error{
+			UnitReloadOrRestart: s.Services.ReloadOrRestart, UnitRestart: s.Services.Restart,
+			UnitStart: s.Services.Start, UnitStop: s.Services.Stop,
+		}[a.Action]
+		if act == nil {
+			return fail("invalid", "unknown unit action %q", a.Action)
+		}
+		cctx, cancel := context.WithTimeout(ctx, s.Timeout)
+		defer cancel()
+		if err := act(cctx, a.Unit); err != nil {
+			var ec interface{ ExitCode() int }
+			if errors.As(err, &ec) {
+				return Response{Error: &Error{Code: "exit", Message: err.Error(), Exit: ec.ExitCode()}}
+			}
+			return fail("failed", "%v", err)
+		}
+		s.Logger.Info("privd: unit action", "action", a.Action, "unit", a.Unit)
+		return Response{OK: true}
+	default:
+		return fail("invalid", "unknown operation %q", req.Op)
+	}
+}
+
+// noSymlink refuses a path whose file or any directory on the way is a symbolic link: the
+// agent must not be able to point an engine path at another file. The directories are root's,
+// so they cannot change between the check and the write.
+func (s *Server) noSymlink(path string) error {
+	root := s.Files.Root
+	if root == "" {
+		root = "/"
+	}
+	cur := root
+	for _, part := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if fi.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s: %s is a symbolic link", path, cur)
+		}
+	}
+	return nil
+}

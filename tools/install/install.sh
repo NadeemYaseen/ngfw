@@ -666,7 +666,9 @@ fi
 systemctl enable gencore-agent >/dev/null 2>&1
 # The bundle's package enabled Suricata; the image keeps it off until its first boot (ADR-0063).
 [ "$firstboot" = 1 ] && [ "$ids" = 1 ] && systemctl enable gencore-suricata >/dev/null 2>&1
-systemctl enable gencore-capd >/dev/null 2>&1
+systemctl enable gencore-capd gencore-privd >/dev/null 2>&1
+# privd idles until renderers.privsep is on (ADR-0158): a failure is reported, not fatal.
+systemctl restart gencore-privd || warn "gencore-privd did not start: journalctl -u gencore-privd"
 systemctl restart gencore-agent gencore-capd
 for _ in $(seq 60); do curl -sf http://127.0.0.1:9090/healthz >/dev/null && break; sleep 1; done
 curl -sf http://127.0.0.1:9090/healthz >/dev/null || die "the agent is not healthy: journalctl -u gencore-agent"

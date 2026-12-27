@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- A new service, `gencore-privd`, prepares the agent to run without root privileges. It is
+  installed and idle in this release; nothing changes for administrators.
+
 - Appliances managed by Gencore Central receive a deployed configuration, licence, secret or
   update offer within seconds instead of at their next heartbeat (up to a minute by default).
   Each appliance keeps one more HTTPS connection open to Central's device port.

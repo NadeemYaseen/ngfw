@@ -18,6 +18,9 @@ type StrongSwan struct{}
 func (StrongSwan) Name() string { return "strongswan" }
 
 // Unit implements Engine.
+// Owns implements Engine: charon is configured over VICI, no file is written.
+func (StrongSwan) Owns() []Owned { return nil }
+
 func (StrongSwan) Unit() string { return "strongswan.service" }
 
 // Section implements Engine.

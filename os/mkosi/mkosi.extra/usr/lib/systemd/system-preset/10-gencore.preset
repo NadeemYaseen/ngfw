@@ -22,6 +22,8 @@ disable gencore-suricata.service
 disable gencore-agent.service
 disable gencore-capd.service
 disable gencore-portal.service
+# The agent's privileged helper (ADR-0158); first boot enables it with the agent.
+disable gencore-privd.service
 # OpenVPN runs from the agent's unit while vpn.openvpn is configured (ADR-0113).
 disable gencore-openvpn.service
 # The optional Zeek sensor runs while security.zeek is enabled (ADR-0126).

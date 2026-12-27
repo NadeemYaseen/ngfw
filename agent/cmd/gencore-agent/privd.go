@@ -1,0 +1,91 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"os/signal"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"syscall"
+
+	"github.com/gencore/ngfw/agent/internal/agentcfg"
+	"github.com/gencore/ngfw/agent/internal/privd"
+	"github.com/gencore/ngfw/agent/internal/render"
+)
+
+// runPrivd serves the agent's privileged operations (OS-06 step B, ADR-0158): engine files and
+// units, from the allow list of the same engines the agent renders with.
+func runPrivd(args []string, _, stderr *os.File) int {
+	fs := flag.NewFlagSet("privd", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cfgPath := fs.String("config", "/etc/gencore/agent.json", "the agent's process configuration")
+	agentUser := fs.String("user", "", "the only user served, name or uid (default renderers.privd_user)")
+	if err := fs.Parse(args); err != nil {
+		return exitConfig
+	}
+	log := slog.New(slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo})).With("component", "privd")
+	cfg, err := agentcfg.Load(*cfgPath)
+	if err != nil {
+		fmt.Fprintln(stderr, "privd:", err)
+		return exitConfig
+	}
+	if *agentUser == "" {
+		*agentUser = cfg.Renderers.PrivdUser
+	}
+	uid, err := lookupUID(*agentUser)
+	if err != nil {
+		fmt.Fprintln(stderr, "privd:", err)
+		return exitConfig
+	}
+	// Declarations only: no hook, secret or key is needed to know what an engine owns.
+	engines := applianceEngines(cfg, idsHooks{}, render.PPPoEServer{}, nil)
+	policy := privd.PolicyFor(engines)
+	sock := cfg.Renderers.PrivdSocket
+	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+		fmt.Fprintln(stderr, "privd:", err)
+		return exitRunFailed
+	}
+	if err := os.Remove(sock); err != nil && !errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintln(stderr, "privd:", err)
+		return exitRunFailed
+	}
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+	if err != nil {
+		fmt.Fprintln(stderr, "privd:", err)
+		return exitRunFailed
+	}
+	// Owner root, group the agent's primary group, 0660: SO_PEERCRED is the real check.
+	if u, err := user.LookupId(strconv.Itoa(uid)); err == nil {
+		if gid, err := strconv.Atoi(u.Gid); err == nil {
+			_ = os.Chown(sock, 0, gid)
+		}
+	}
+	_ = os.Chmod(sock, 0o660)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	srv := &privd.Server{Policy: policy, Files: render.LocalFiles{Root: cfg.Renderers.Root}, Services: render.Systemd{Runner: render.ExecRunner{}},
+		UID: uid, Logger: log}
+	log.Info("privd serving", "socket", sock, "uid", uid, "units", policy.Units())
+	if err := srv.Serve(ctx, l); err != nil {
+		log.Error("privd stopped", "err", err)
+		return exitRunFailed
+	}
+	return 0
+}
+
+func lookupUID(name string) (int, error) {
+	if n, err := strconv.Atoi(name); err == nil {
+		return n, nil
+	}
+	u, err := user.Lookup(name)
+	if err != nil {
+		return -1, fmt.Errorf("user %q: %w", name, err)
+	}
+	return strconv.Atoi(u.Uid)
+}

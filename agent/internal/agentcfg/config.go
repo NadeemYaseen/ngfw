@@ -136,6 +136,14 @@ type Renderers struct {
 	Strict bool `json:"strict"`
 	// KeaHookDir overrides the Kea hook library directory (architecture-specific).
 	KeaHookDir string `json:"kea_hook_dir"`
+	// Privsep sends the engines' file writes and unit actions to gencore-privd instead of doing
+	// them in the agent (OS-06 step B1, ADR-0158). Off by default until the agent drops root (B4).
+	Privsep bool `json:"privsep,omitempty"`
+	// PrivdSocket is privd's socket (default /run/gencore/privd.sock).
+	PrivdSocket string `json:"privd_socket,omitempty"`
+	// PrivdUser is the only user privd serves (default gencore, the agent's user from B4; root
+	// while the agent still runs as root).
+	PrivdUser string `json:"privd_user,omitempty"`
 }
 
 // DataplanePort binds a logical interface to a NIC (ADR-0026 §2): Device names a VPP device
@@ -262,7 +270,7 @@ func Default() Config {
 			GeoIPASNFile:     "/var/lib/gencore/geoip/dbip-asn-lite.csv.gz",
 			Correlate:        true,
 		},
-		Renderers: Renderers{Root: "/", Strict: true},
+		Renderers: Renderers{Root: "/", Strict: true, PrivdSocket: "/run/gencore/privd.sock", PrivdUser: "gencore"},
 		Dataplane: Dataplane{DriftInterval: Duration(time.Minute), Netns: "dataplane", CharonSocket: "/run/charon.vici",
 			Flows: DataplaneFlows{Active: Duration(time.Minute), Passive: Duration(5 * time.Minute)}},
 		Updates: Updates{

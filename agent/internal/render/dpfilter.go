@@ -24,6 +24,8 @@ type DPFilter struct {
 	Path string
 }
 
+func (f DPFilter) Owns() []Owned { return []Owned{{Path: f.path()}} }
+
 func (f DPFilter) path() string {
 	if f.Path != "" {
 		return f.Path

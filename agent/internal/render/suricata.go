@@ -102,6 +102,8 @@ const (
 	IPSRxIf      = "gc-ips1"
 )
 
+func (s Suricata) Owns() []Owned { return []Owned{{Path: s.dir() + "/"}} }
+
 func (s Suricata) dir() string {
 	if s.ConfigDir != "" {
 		return s.ConfigDir

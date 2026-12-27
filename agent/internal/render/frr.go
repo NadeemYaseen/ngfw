@@ -19,6 +19,8 @@ type FRR struct {
 	ConfigPath string
 }
 
+func (f FRR) Owns() []Owned { return []Owned{{Path: f.path(), Group: "frr"}} }
+
 func (f FRR) path() string {
 	if f.ConfigPath != "" {
 		return f.ConfigPath

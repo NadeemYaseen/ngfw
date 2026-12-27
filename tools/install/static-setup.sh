@@ -182,13 +182,17 @@ UNIT
 disable snmpd
 
 # --- the agent's units ----------------------------------------------------------------------
-for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer gencore-dp-filter.service gencore-mgmt-filter.service gencore-portal.service gencore-openvpn.service gencore-zeek.service; do
+for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer gencore-dp-filter.service gencore-mgmt-filter.service gencore-portal.service gencore-openvpn.service gencore-zeek.service gencore-privd.service; do
   install -m 0644 "$src/units/$u" /etc/systemd/system/$u
 done
 # The captive portal (ADR-0112 §4) runs as a dynamic user in this group, which alone may reach
 # the agent's portal socket; the agent starts it while network access control is configured.
 getent group gencore-portal >/dev/null || groupadd --system gencore-portal
 disable gencore-portal
+# The agent's privileged helper (OS-06 step B, ADR-0158) and the user the agent will run as.
+# The agent uses privd only with renderers.privsep; privd idles otherwise. install.sh enables it
+# with the agent.
+getent passwd gencore >/dev/null || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin gencore
 # OpenVPN (ADR-0113) runs from the agent's unit, not Debian's openvpn@/openvpn-server@ units,
 # which stay disabled; the agent starts it while vpn.openvpn is configured.
 disable gencore-openvpn
