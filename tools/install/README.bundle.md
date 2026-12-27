@@ -6,7 +6,9 @@ This bundle installs Gencore NGFW on a server running Debian 13. The administrat
 `docs/`: `admin-guide.pdf` to print, `admin-guide.html` to open in a browser, and
 `admin-guide.md` with its screenshots in `docs/img/`. `docs/release-notes.md` lists what
 this release contains and what is not yet verified. `docs/features.md` lists every feature of the product
-and the release it came with.
+and the release it came with. `docs/site/index.html` opens the documentation site of this
+release in a browser: the guide, the release notes, the features and the API reference of the
+appliance and of Central.
 
 ## Contents
 

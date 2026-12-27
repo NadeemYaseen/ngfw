@@ -2,11 +2,13 @@
 # go on PATH (CI's setup-go), else the local toolchain under ~/.local/go.
 GO      ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/go/bin/go)
 PNPM    ?= pnpm
+SITE    ?= site
+DOCS_VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo dev)
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \
            -X github.com/gencore/ngfw/agent/internal/version.Commit=$(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
-.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check oui clean live conformance conformance-v2 conformance-v2-enforce e2e
+.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check docsite oui clean live conformance conformance-v2 conformance-v2-enforce e2e
 
 all: fmt lint test build
 
@@ -86,6 +88,12 @@ sbom: ## CycloneDX SBOM of the source tree (needs syft)
 
 scan: sbom ## CVE scan of the SBOM with the CI policy (needs grype)
 	grype sbom:sbom.cdx.json --config .grype.yaml
+
+docsite: ## build the versioned documentation site into $(SITE)/$(DOCS_VERSION) (DOC-01, ADR-0156)
+	mkdir -p $(SITE)
+	docker run --rm -v "$(CURDIR):/w:ro" -v "$(abspath $(SITE)):/out" -e VERSION=$(DOCS_VERSION) -e OUT=/out \
+	  mcr.microsoft.com/playwright:v1.49.1-noble sh -c \
+	  'cd /tmp && npm i --no-save marked@15.0.4 >/dev/null 2>&1 && cp /w/tools/docsite/build.mjs . && node build.mjs'
 
 docs-check:
 	@grep -rl "TODO(" docs && exit 1 || echo "docs ok"

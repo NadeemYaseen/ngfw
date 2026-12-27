@@ -52,6 +52,11 @@ echo "rendering the administrator guide"
 docker run --rm -v "$repo:/w" mcr.microsoft.com/playwright:v1.49.1-noble sh -c \
   'cd /tmp && npm i --no-save playwright@1.49.1 marked@15.0.4 >/dev/null 2>&1 && cp /w/tools/install/guide-render.mjs . && node guide-render.mjs' >/dev/null
 cp -r "$repo"/docs/guide/. "$b"/docs/
+# The documentation site of this release (guide, notes, features, API references; ADR-0156).
+echo "building the documentation site"
+mkdir -p "$b"/docs/site
+docker run --rm -v "$repo:/w:ro" -v "$b/docs/site:/out" -e VERSION="$ver" -e OUT=/out mcr.microsoft.com/playwright:v1.49.1-noble sh -c \
+  'cd /tmp && npm i --no-save marked@15.0.4 >/dev/null 2>&1 && cp /w/tools/docsite/build.mjs . && node build.mjs' >/dev/null
 sed "s/@VERSION@/$ver/" "$repo"/tools/install/README.bundle.md > "$b"/README.md
 # Every file is covered, the installer and the guide included: a changed install.sh must fail
 # the check as much as a changed package.

@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- The bundle carries a documentation site (`docs/site/index.html`): the guide, release notes,
+  features, and a readable reference of the appliance and Central APIs.
+
 - Web categories for reports only (Policy › Objects › Web categories): web activity and
   reports name sites' categories without a rule blocking them; a common set adds 23 at once.
 

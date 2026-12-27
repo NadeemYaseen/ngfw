@@ -31,6 +31,9 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
    `docs/guide/features.md`: a row for each new feature, with the release and its limits.
    Check `docs/security/network-service-checklist.md` (SEC-08): every service that faces
    network users has its row, and the release notes list any item marked ✗.
+   The bundle carries the documentation site of the release (`docs/site/`, ADR-0156). To
+   publish it, run `make docsite DOCS_VERSION=vX.Y.Z SITE=<copy of the published site>` and
+   upload that directory: earlier versions stay listed.
 4. **Tag** the commit locally: `git tag -a vX.Y.Z -m "..."`. It is pushed only after the tests
    pass; if they fail, fix, commit and move the tag (`git tag -f -a`).
 5. **Bundle**: `tools/install/bundle.sh /root/work/.vpp-debs-ci/vpp /root/work/release`.

@@ -128,7 +128,7 @@ has not started.
 | SEC-02 | Key ceremony and signing policy | doing | S | The ceremony itself (owner, Q23) |
 | SEC-04 | Management-plane hardening | done | S | commit-confirmed lockout recovery checked on the lab (2026-12-25) |
 | SEC-08 | Hardening of network-facing services | doing | M | Agent privilege (OS-06 B; A done), Suricata profile |
-| DOC-01 | Docs site | doing | M | Static versioned site, rendered API reference, HCL (OS-07) |
+| DOC-01 | Docs site | doing | M | The HCL (OS-07, needs hardware); the versioned site and API reference done 2026-12-27 |
 
 ### Carried over: M2 / 0.5 (25 left)
 
