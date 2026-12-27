@@ -109,7 +109,7 @@ has not started.
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
-| OS-06 | systemd hardening of all services | doing | S | Step B phases B2-B4 (ADR-0158; B1, privd for engine files and units, built 2026-12-27) |
+| OS-06 | systemd hardening of all services | doing | S | Step B: netlink and tunnel operations, B3, B4 (ADR-0158; B1 files and units, B2 sockets built 2026-12-27) |
 | OS-07 | Hardware compatibility list, NIC matrix | todo | S | All; hardware |
 | DP-03 | Baseline benchmarks | todo | M | All; hardware |
 | DP-05 | L2 features | doing | M | Filtering bridge, physical LACP check (on hold, no budget) |

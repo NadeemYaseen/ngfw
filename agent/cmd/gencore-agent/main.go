@@ -1915,24 +1915,11 @@ func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store,
 		SetSecret: func(ref, value string) error {
 			return sec.Set(strings.TrimPrefix(ref, secrets.Scheme), value)
 		},
-		Listen: func(addr string) (net.Listener, error) {
-			var l net.Listener
-			err := netns.Do(ns, func() error {
-				var err error
-				l, err = net.Listen("tcp", addr)
-				return err
-			})
-			return l, err
-		},
+		// In the data-plane namespace; sockets opened by privd once the agent runs without root
+		// (ADR-0158 B2).
+		Listen: func(addr string) (net.Listener, error) { return netns.ListenTCP(context.Background(), ns, "tcp", addr) },
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			var c net.Conn
-			err := netns.Do(ns, func() error {
-				var d net.Dialer
-				var err error
-				c, err = d.DialContext(ctx, network, addr)
-				return err
-			})
-			return c, err
+			return netns.DialTCP(ctx, ns, network, addr)
 		},
 	}), nil
 }
@@ -2357,7 +2344,10 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 		// OS-06 step B1 (ADR-0158): privd writes the files and controls the units.
 		c := &privd.Client{Path: cfg.Renderers.PrivdSocket}
 		opts.Files, opts.Services = c, c
-		log.Info("engine files and units go through privd", "socket", cfg.Renderers.PrivdSocket)
+		// B2: sockets in the data-plane namespace too (RADIUS, WAN monitor, router
+		// advertisements, PPPoE server, HA peer link, IPFIX collector).
+		netns.SetOpener(c.Socket)
+		log.Info("engine files, units and namespace sockets go through privd", "socket", cfg.Renderers.PrivdSocket)
 	}
 	return render.New(opts)
 }

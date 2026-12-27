@@ -2,17 +2,24 @@ package privd
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/gencore/ngfw/agent/internal/netns"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
@@ -55,7 +62,7 @@ func example(t *testing.T) *appconfig.Config {
 }
 
 // start serves a privd on a temporary socket and root for peer uid.
-func start(t *testing.T, uid int) (*Client, string, *fakeServices) {
+func start(t *testing.T, uid int, nss ...string) (*Client, string, *fakeServices) {
 	t.Helper()
 	root := t.TempDir()
 	// Socket paths are limited to 108 bytes; t.TempDir() can be longer.
@@ -70,7 +77,7 @@ func start(t *testing.T, uid int) (*Client, string, *fakeServices) {
 		t.Fatal(err)
 	}
 	svc := &fakeServices{fail: map[string]error{}}
-	srv := &Server{Policy: PolicyFor(engines), Files: render.LocalFiles{Root: root}, Services: svc, UID: uid, Logger: slog.New(slog.DiscardHandler)}
+	srv := &Server{Policy: PolicyFor(engines).WithNetns(nss...), Files: render.LocalFiles{Root: root}, Services: svc, UID: uid, Logger: slog.New(slog.DiscardHandler)}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { _ = srv.Serve(ctx, l); close(done) }()
@@ -227,5 +234,72 @@ func TestPipelineThroughPrivd(t *testing.T) {
 	}
 	if b2, _ := os.ReadFile(filepath.Join(root, "etc/frr/frr.conf")); string(b2) != string(b) {
 		t.Fatal("the previous frr.conf was not restored")
+	}
+}
+
+// tempNetns creates a namespace (root only), removed after the test.
+func tempNetns(t *testing.T) string {
+	t.Helper()
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to create a network namespace")
+	}
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	name := "gc-privd-" + hex.EncodeToString(b)
+	if out, err := exec.Command("ip", "netns", "add", name).CombinedOutput(); err != nil {
+		t.Skipf("ip netns add: %v %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("ip", "netns", "del", name).Run() })
+	if out, err := exec.Command("ip", "-n", name, "link", "set", "lo", "up").CombinedOutput(); err != nil {
+		t.Fatalf("lo up: %v %s", err, out)
+	}
+	return "/run/netns/" + name
+}
+
+// B2: privd opens sockets in an allowed namespace and passes them; the agent binds them there.
+func TestSocket(t *testing.T) {
+	ns := tempNetns(t)
+	c, _, _ := start(t, os.Getuid(), ns)
+	ctx := context.Background()
+	netns.SetOpener(c.Socket)
+	defer netns.SetOpener(nil)
+	l, err := netns.ListenTCP(ctx, ns, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		if conn, err := l.Accept(); err == nil {
+			_, _ = conn.Write([]byte("ok"))
+			_ = conn.Close()
+		}
+	}()
+	conn, err := netns.DialTCP(ctx, ns, "tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(conn)
+	_ = conn.Close()
+	if string(b) != "ok" {
+		t.Fatalf("read %q through sockets privd opened", b)
+	}
+	fd, err := c.Socket(ctx, ns, netns.ICMP6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if idx, err := netns.IfIndex(fd, "lo"); err != nil || idx != 1 {
+		t.Fatalf("lo in the passed socket's namespace: %d %v", idx, err)
+	}
+	_ = unix.Close(fd)
+
+	if _, err := c.Socket(ctx, "/proc/1/ns/net", netns.UDP4); code(err) != "denied" {
+		t.Fatalf("a namespace outside the policy: %v", err)
+	}
+	if _, err := c.Socket(ctx, ns, "packet"); code(err) != "denied" {
+		t.Fatalf("a socket kind outside the policy: %v", err)
+	}
+	// The connection used for files is unaffected by socket calls.
+	if _, err := c.Read("/etc/frr/frr.conf"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("files after sockets: %v", err)
 	}
 }

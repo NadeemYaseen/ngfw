@@ -176,19 +176,23 @@ func TestAgentUnitHardening(t *testing.T) {
 	}
 }
 
-// privd (OS-06 step B1, ADR-0158) writes engine files and runs systemctl: three capabilities,
-// unix sockets only, and @chown allowed (the engines' groups; denying @privileged denied it).
+// privd (OS-06 step B, ADR-0158) writes engine files, runs systemctl (B1) and opens sockets in
+// the data-plane namespace (B2); @chown allowed (the engines' groups; denying @privileged
+// denied it). IPAddressDeny would follow the sockets it passes, so it is absent.
 func TestPrivdUnitHardening(t *testing.T) {
 	k := unitKeys(t, "units/gencore-privd.service")
-	if got := strings.Join(k["CapabilityBoundingSet"], " "); got != "CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER" {
+	if got := strings.Join(k["CapabilityBoundingSet"], " "); got != "CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_NET_RAW CAP_SYS_ADMIN" {
 		t.Fatalf("CapabilityBoundingSet=%s", got)
 	}
 	for _, kv := range []string{"NoNewPrivileges=yes", "ProtectSystem=yes", "ProtectHome=yes", "PrivateDevices=yes",
-		"RestrictAddressFamilies=AF_UNIX", "IPAddressDeny=any", "MemoryDenyWriteExecute=yes", "SystemCallArchitectures=native"} {
+		"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "RestrictNamespaces=net", "MemoryDenyWriteExecute=yes", "SystemCallArchitectures=native"} {
 		key, val, _ := strings.Cut(kv, "=")
 		if got := k[key]; len(got) != 1 || got[0] != val {
 			t.Errorf("%s: %v, want %s", key, got, val)
 		}
+	}
+	if _, ok := k["IPAddressDeny"]; ok {
+		t.Error("IPAddressDeny would apply to the sockets privd passes to the agent")
 	}
 	filters := strings.Join(k["SystemCallFilter"], "\n")
 	if !strings.Contains(filters, "@chown") || strings.Contains(filters, "@privileged") {

@@ -95,17 +95,18 @@ func (s *Service) ServeNotice(ctx context.Context) {
 func (s *Service) openNotice(a netip.Addr) error {
 	var udp *net.UDPConn
 	var tcp net.Listener
-	err := netns.Do(s.Netns, func() error {
+	err := func() error {
 		var err error
-		if udp, err = net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(a, 53))); err != nil {
+		ctx := context.Background()
+		if udp, err = netns.ListenUDPNetwork(ctx, s.Netns, "udp4", netip.AddrPortFrom(a, 53).String()); err != nil {
 			return err
 		}
-		if tcp, err = net.Listen("tcp4", netip.AddrPortFrom(a, 80).String()); err != nil {
+		if tcp, err = netns.ListenTCP(ctx, s.Netns, "tcp4", netip.AddrPortFrom(a, 80).String()); err != nil {
 			_ = udp.Close()
 			return err
 		}
 		return nil
-	})
+	}()
 	if err != nil {
 		return err
 	}

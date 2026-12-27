@@ -3,7 +3,6 @@ package netns
 
 import (
 	"fmt"
-	"net"
 	"os"
 	"runtime"
 
@@ -49,22 +48,4 @@ func Do(path string, fn func() error) error {
 		ch <- ferr
 	}()
 	return <-ch
-}
-
-// ListenUDP binds a UDP socket inside the network namespace at path.
-func ListenUDP(path, addr string) (*net.UDPConn, error) {
-	var conn *net.UDPConn
-	err := Do(path, func() error {
-		udp, err := net.ResolveUDPAddr("udp", addr)
-		if err != nil {
-			return err
-		}
-		conn, err = net.ListenUDP("udp", udp)
-		return err
-	})
-	if err != nil && conn != nil {
-		_ = conn.Close() // opened, but the thread could not leave the namespace
-		conn = nil
-	}
-	return conn, err
 }

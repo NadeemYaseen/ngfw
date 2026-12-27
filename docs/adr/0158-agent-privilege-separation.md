@@ -95,3 +95,25 @@ arbitrary commands contains nothing.
   forgotten one.
 - Until B4 the agent is still root: B1 to B3 add structure, not protection. The STATUS log and
   OS-06 say so.
+
+## Addendum 2026-12-27: B2, sockets by descriptor passing
+
+- **Built:** privd operation `netns.socket` opens one of six socket kinds (UDP, TCP, each IPv4
+  or IPv6, and raw ICMP and ICMPv6) in the data-plane namespace and passes it with `SCM_RIGHTS`.
+  Each call uses its own connection, so the descriptor cannot be lost in a read buffer. The
+  agent binds and configures the socket itself. That needs no privilege, except
+  `CAP_NET_BIND_SERVICE` for ports 53 and 80, which the agent keeps. Interface index and MAC
+  come from ioctls on the socket, which answer for the socket's namespace.
+- **Moved:** every socket the agent opened by entering the namespace now goes through
+  `netns.Socket`, which is local by default and privd with `renderers.privsep`. That covers
+  RADIUS accounting, the IPFIX collector, the WAN monitor's ICMP, router advertisements, the
+  PPPoE server's RADIUS and notice page, and the HA peer link (listen and dial).
+- **privd's unit** gains `CAP_NET_RAW` and `CAP_SYS_ADMIN` (`setns`), `RestrictNamespaces=net`
+  and the inet address families. `IPAddressDeny` is removed, because the cgroup filter would
+  follow the passed sockets. Run under that sandbox with `systemd-run`, all four kinds tried
+  opened and bound.
+- **Left for a later step:** netlink in the namespace (host routes, tunnels, XFRM), the tun
+  ioctls and `/proc/sys/net` writes, and the PPPoE session probe. The netlink library cannot
+  use a socket it did not open, and tunnels need ioctls and sysctls in the namespace, so these
+  become typed privd operations (`hostroute.sync`, `tunnels.sync`, `xfrm.list` and
+  `xfrm.watch`, `pppoe.sessions`) rather than passed sockets.

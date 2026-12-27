@@ -50,9 +50,10 @@ Update at the end of every working session. Newest entry first.
   `gencore-privd.service` (3 capabilities, `AF_UNIX` only; run under that sandbox with
   `systemd-run` on the dev box: writes, groups and systemctl work) serves only
   `renderers.privd_user` and only the files and units the engines declare (`Engine.Owns`). The
-  render pipeline writes through it with `renderers.privsep` (off). Next: B2 descriptor passing
-  for namespace sockets, B3 OS/boot/diagnostics, B4 `User=gencore` measured on the lab. **The
-  next ADR is 0159.**
+  render pipeline writes through it with `renderers.privsep` (off). B2 sockets built: privd
+  passes sockets opened in the data-plane namespace; every agent socket there goes through
+  `netns.Socket`. Next: netlink/tunnel typed operations, B3 OS/boot/diagnostics, B4
+  `User=gencore` measured on the lab. **The next ADR is 0159.**
 - **AGT-07 done: device wake** (ADR-0157, migration 027): instead of the gRPC stream, the
   agent holds a `GET /device/v1/wait` long-poll; PostgreSQL triggers notify
   `gencore_device_wake` and every Central replica wakes the devices it holds; the heartbeat

@@ -23,13 +23,13 @@ import (
 // to the link's table, ADR-0073 §2) and only the link's answers come back to it. The agent runs
 // with CAP_NET_RAW (root).
 func NewICMPProber(nsPath string, l Link) (Prober, error) {
-	var fd int
-	err := netns.Do(nsPath, func() error {
-		var err error
-		fd, err = unix.Socket(unix.AF_INET, unix.SOCK_RAW|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, unix.IPPROTO_ICMP)
-		if err != nil {
-			return fmt.Errorf("icmp socket: %w", err)
-		}
+	// Opened in the namespace (by privd once the agent runs without root, ADR-0158 B2); bound
+	// and filtered here, which needs no privilege.
+	fd, err := netns.Socket(context.Background(), nsPath, netns.ICMP4)
+	if err != nil {
+		return nil, fmt.Errorf("icmp socket: %w", err)
+	}
+	err = func() error {
 		if err := unix.BindToDevice(fd, l.Dev); err != nil {
 			_ = unix.Close(fd)
 			return fmt.Errorf("bind to %s: %w", l.Dev, err)
@@ -39,8 +39,12 @@ func NewICMPProber(nsPath string, l Link) (Prober, error) {
 			return fmt.Errorf("bind to %s: %w", l.Source, err)
 		}
 		// Only echo replies (type 0) reach the socket.
-		return unix.SetsockoptInt(fd, unix.SOL_RAW, unix.ICMP_FILTER, ^(1 << 0))
-	})
+		if err := unix.SetsockoptInt(fd, unix.SOL_RAW, unix.ICMP_FILTER, ^(1 << 0)); err != nil {
+			_ = unix.Close(fd)
+			return err
+		}
+		return nil
+	}()
 	if err != nil {
 		return nil, err
 	}

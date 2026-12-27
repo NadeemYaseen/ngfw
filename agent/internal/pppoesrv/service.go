@@ -216,16 +216,16 @@ func fingerprint(pw string) string {
 // Serve answers pppd's RADIUS requests on 127.0.0.1 in the data-plane namespace until ctx ends.
 func (s *Service) Serve(ctx context.Context) error {
 	var conns []*net.UDPConn
-	err := netns.Do(s.Netns, func() error {
+	err := func() error {
 		for _, port := range []int{AuthPort, AcctPort} {
-			c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+			c, err := netns.ListenUDPNetwork(ctx, s.Netns, "udp4", "127.0.0.1:"+strconv.Itoa(port))
 			if err != nil {
 				return err
 			}
 			conns = append(conns, c)
 		}
 		return nil
-	})
+	}()
 	if err != nil {
 		for _, c := range conns {
 			_ = c.Close()

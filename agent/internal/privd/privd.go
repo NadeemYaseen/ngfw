@@ -27,6 +27,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/gencore/ngfw/agent/internal/netns"
 	"github.com/gencore/ngfw/agent/internal/render"
 )
 
@@ -41,6 +42,8 @@ const (
 	OpRemove = "files.remove"
 	OpOwn    = "files.own"
 	OpUnit   = "unit"
+	// OpSocket opens a socket in a namespace and passes it (SCM_RIGHTS) with the answer (B2).
+	OpSocket = "netns.socket"
 )
 
 // Unit actions.
@@ -81,6 +84,12 @@ type UnitArgs struct {
 	Unit   string `json:"unit"`
 }
 
+// SocketArgs asks for a socket of Kind in the namespace at Netns.
+type SocketArgs struct {
+	Netns string     `json:"netns"`
+	Kind  netns.Kind `json:"kind"`
+}
+
 // Response answers a call.
 type Response struct {
 	OK      bool   `json:"ok,omitempty"`
@@ -103,10 +112,18 @@ func (e *Error) Error() string { return "privd: " + e.Message }
 // installed by it), else 0.
 func (e *Error) ExitCode() int { return e.Exit }
 
-// Policy is what privd allows: the engines' declared paths and their units.
+// Policy is what privd allows: the engines' declared paths and their units, and the
+// namespaces sockets may be opened in.
 type Policy struct {
 	owned []render.Owned
 	units []string
+	netns []string
+}
+
+// WithNetns allows sockets in the namespaces at paths (the data-plane namespace).
+func (p Policy) WithNetns(paths ...string) Policy {
+	p.netns = append(slices.Clone(p.netns), paths...)
+	return p
 }
 
 // PolicyFor builds the policy from the appliance's engines.
@@ -206,10 +223,20 @@ func (s *Server) conn(ctx context.Context, c *net.UnixConn) {
 	defer stop()
 	sc := bufio.NewScanner(c)
 	sc.Buffer(make([]byte, 64<<10), MaxRequest)
-	enc := json.NewEncoder(c)
 	for sc.Scan() {
-		resp := s.handle(ctx, sc.Bytes())
-		if err := enc.Encode(resp); err != nil {
+		resp, fd := s.handle(ctx, sc.Bytes())
+		b, err := json.Marshal(resp)
+		if err != nil {
+			return
+		}
+		b = append(b, '\n')
+		if fd >= 0 {
+			_, _, err = c.WriteMsgUnix(b, unix.UnixRights(fd), nil)
+			_ = unix.Close(fd) // the agent holds its own copy now
+		} else {
+			_, err = c.Write(b)
+		}
+		if err != nil {
 			return
 		}
 	}
@@ -226,13 +253,35 @@ func fail(code, format string, a ...any) Response {
 }
 
 // handle runs one request.
-func (s *Server) handle(ctx context.Context, line []byte) Response {
+func (s *Server) handle(ctx context.Context, line []byte) (Response, int) {
 	var req Request
 	d := json.NewDecoder(strings.NewReader(string(line)))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&req); err != nil {
-		return fail("invalid", "bad request: %v", err)
+		return fail("invalid", "bad request: %v", err), -1
 	}
+	if req.Op == OpSocket {
+		var a SocketArgs
+		if err := decodeStrict(req.Args, &a); err != nil {
+			return fail("invalid", "%s: %v", req.Op, err), -1
+		}
+		if !slices.Contains(s.Policy.netns, a.Netns) {
+			return fail("denied", "%s: namespace %q is not allowed", req.Op, a.Netns), -1
+		}
+		if _, _, _, ok := a.Kind.Params(); !ok {
+			return fail("denied", "%s: socket kind %q is not allowed", req.Op, a.Kind), -1
+		}
+		fd, err := netns.Local(ctx, a.Netns, a.Kind)
+		if err != nil {
+			return fail("failed", "%v", err), -1
+		}
+		return Response{OK: true}, fd
+	}
+	return s.handleFiles(ctx, req), -1
+}
+
+// handleFiles runs a file or unit request.
+func (s *Server) handleFiles(ctx context.Context, req Request) Response {
 	switch req.Op {
 	case OpRead:
 		var a PathArgs

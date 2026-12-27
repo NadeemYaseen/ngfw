@@ -2,6 +2,7 @@ package privd
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/gencore/ngfw/agent/internal/netns"
 	"github.com/gencore/ngfw/agent/internal/render"
 )
 
@@ -30,6 +34,7 @@ type Client struct {
 var (
 	_ render.Files          = (*Client)(nil)
 	_ render.ServiceManager = (*Client)(nil)
+	_ netns.Opener          = (*Client)(nil).Socket
 )
 
 func (c *Client) call(ctx context.Context, op string, args any) (*Response, error) {
@@ -158,3 +163,97 @@ func (c *Client) Start(ctx context.Context, unit string) error { return c.unit(c
 
 // Stop implements render.ServiceManager.
 func (c *Client) Stop(ctx context.Context, unit string) error { return c.unit(ctx, UnitStop, unit) }
+
+// Socket opens a socket of kind in the namespace at path through privd (ADR-0158 B2); it is a
+// netns.Opener. Each call uses its own connection, so the descriptor arrives with its answer.
+func (c *Client) Socket(ctx context.Context, path string, kind netns.Kind) (int, error) {
+	line, err := json.Marshal(struct {
+		Op   string     `json:"op"`
+		Args SocketArgs `json:"args"`
+	}{OpSocket, SocketArgs{Netns: path, Kind: kind}})
+	if err != nil {
+		return -1, err
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "unix", c.Path)
+	if err != nil {
+		return -1, fmt.Errorf("privd: %w", err)
+	}
+	defer conn.Close()
+	uc := conn.(*net.UnixConn)
+	timeout := c.Timeout
+	if timeout <= 0 {
+		timeout = 90 * time.Second
+	}
+	_ = uc.SetDeadline(time.Now().Add(timeout))
+	if _, err := uc.Write(append(line, '\n')); err != nil {
+		return -1, fmt.Errorf("privd: %s: %w", OpSocket, err)
+	}
+	buf := make([]byte, 0, 512)
+	oob := make([]byte, unix.CmsgSpace(4))
+	fd := -1
+	for !bytes.Contains(buf, []byte{'\n'}) {
+		chunk := make([]byte, 4096)
+		n, oobn, _, _, err := uc.ReadMsgUnix(chunk, oob)
+		if oobn > 0 {
+			if f, perr := rightsFD(oob[:oobn]); perr == nil && fd < 0 {
+				fd = f
+			}
+		}
+		buf = append(buf, chunk[:n]...)
+		if err != nil {
+			break
+		}
+		if n == 0 {
+			break
+		}
+	}
+	var resp Response
+	if err := json.Unmarshal(bytes.TrimSpace(buf), &resp); err != nil {
+		if fd >= 0 {
+			_ = unix.Close(fd)
+		}
+		return -1, fmt.Errorf("privd: %s: bad answer: %w", OpSocket, err)
+	}
+	if resp.Error != nil {
+		if fd >= 0 {
+			_ = unix.Close(fd)
+		}
+		return -1, resp.Error
+	}
+	if fd < 0 {
+		return -1, fmt.Errorf("privd: %s: no descriptor in the answer", OpSocket)
+	}
+	unix.CloseOnExec(fd)
+	if err := unix.SetNonblock(fd, true); err != nil {
+		_ = unix.Close(fd)
+		return -1, err
+	}
+	return fd, nil
+}
+
+// rightsFD returns the one descriptor of an SCM_RIGHTS message; extra ones are closed.
+func rightsFD(oob []byte) (int, error) {
+	msgs, err := unix.ParseSocketControlMessage(oob)
+	if err != nil {
+		return -1, err
+	}
+	fd := -1
+	for _, m := range msgs {
+		fds, err := unix.ParseUnixRights(&m)
+		if err != nil {
+			continue
+		}
+		for _, f := range fds {
+			if fd < 0 {
+				fd = f
+			} else {
+				_ = unix.Close(f)
+			}
+		}
+	}
+	if fd < 0 {
+		return -1, fmt.Errorf("no descriptor")
+	}
+	return fd, nil
+}

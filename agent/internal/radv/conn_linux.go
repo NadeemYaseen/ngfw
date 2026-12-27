@@ -1,6 +1,7 @@
 package radv
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -19,20 +20,27 @@ var allRouters = net.ParseIP("ff02::2")
 // all-routers group, passing only router solicitations, sending with hop limit 255 (RFC 4861
 // §6.1.2 drops anything else). The agent runs with CAP_NET_RAW (root).
 func Open(nsPath, dev string) (Conn, error) {
-	var fd int
-	var ifi *net.Interface
-	err := netns.Do(nsPath, func() error {
-		var err error
-		if ifi, err = net.InterfaceByName(dev); err != nil {
-			return err
-		}
-		fd, err = unix.Socket(unix.AF_INET6, unix.SOCK_RAW|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, unix.IPPROTO_ICMPV6)
-		if err != nil {
-			return fmt.Errorf("icmpv6 socket: %w", err)
-		}
+	// Opened in the namespace (by privd once the agent runs without root, ADR-0158 B2); the
+	// interface is looked up through the socket, which answers for its own namespace.
+	fd, err := netns.Socket(context.Background(), nsPath, netns.ICMP6)
+	if err != nil {
+		return nil, fmt.Errorf("icmpv6 socket: %w", err)
+	}
+	var ifi struct {
+		Index        int
+		HardwareAddr net.HardwareAddr
+	}
+	err = func() error {
 		fail := func(what string, err error) error {
 			_ = unix.Close(fd)
 			return fmt.Errorf("%s on %s: %w", what, dev, err)
+		}
+		var err error
+		if ifi.Index, err = netns.IfIndex(fd, dev); err != nil {
+			return fail("index", err)
+		}
+		if ifi.HardwareAddr, err = netns.HardwareAddr(fd, dev); err != nil {
+			return fail("address", err)
 		}
 		if err := unix.BindToDevice(fd, dev); err != nil {
 			return fail("bind", err)
@@ -65,7 +73,7 @@ func Open(nsPath, dev string) (Conn, error) {
 			return fail("join ff02::2", err)
 		}
 		return nil
-	})
+	}()
 	if err != nil {
 		return nil, err
 	}
