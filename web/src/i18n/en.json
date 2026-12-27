@@ -498,6 +498,8 @@
   "dns.upstreamsHint": "One per line (IP, IP:port or host name). Empty = full recursion.",
   "dns.dot": "Use DNS over TLS to upstreams",
   "dns.dns64": "DNS64 for NAT64 clients",
+  "dns.ispDns": "Use the ISP's DNS servers",
+  "dns.ispDnsHint": "With no upstream servers: forward to the DNS servers the WAN links learned (PPPoE sessions, DHCP leases), and follow them when a redial or a lease changes them. While none are known, the resolver queries the root servers itself. Some ISPs allow DNS only to their own servers. DNSSEC validation stays on: an ISP server that strips DNSSEC makes signed names fail.",
   "dns.dns64Hint": "Answers IPv6 clients with addresses in the NAT64 rule's prefix for names that have only IPv4 addresses (RFC 6147). Needs an enabled NAT64 rule. Dual-stack clients may then also reach IPv4-only sites through NAT64.",
   "dns.cache": "Cache size (MB)",
   "dns.cacheRange": "Between 4 and 4096 MB.",

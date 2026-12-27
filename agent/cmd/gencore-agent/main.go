@@ -62,6 +62,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
 	"github.com/gencore/ngfw/agent/internal/ipsec"
+	"github.com/gencore/ngfw/agent/internal/ispdns"
 	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/l2guard"
 	"github.com/gencore/ngfw/agent/internal/learned"
@@ -411,6 +412,12 @@ func run(args []string, stdout, stderr *os.File) int {
 		// IPv6 from the ISP: delegated prefixes and learned addresses reach the firewall and the
 		// router advertisements within seconds (ADR-0079).
 		go vppRender.RunIPv6Watch(ctx, 5*time.Second)
+		// The ISP's DNS servers for the resolver, when isp_dns asks for them (ADR-0151).
+		go ispdns.New(ispdns.Options{
+			Config:  func() *appconfig.Config { c, _ := store.Running(); return c },
+			Learned: func() []netip.Addr { return wanDNS(vppRender, sessions) },
+			Logger:  log.With("component", "ispdns"),
+		}).Run(ctx, 15*time.Second)
 	}
 	fwd.Configure(runningCfg.System.Hostname, runningCfg.System.Logging.Remote)
 	if ruleMgr != nil {
@@ -3854,4 +3861,20 @@ func (f firewallSource) CGNATSessions(ctx context.Context, sub netip.Addr) ([]ap
 		out = append(out, api.CGNATSession{InsidePort: s.InsidePort, OutsidePort: s.OutsidePort, Remote: s.Remote.String(), State: st})
 	}
 	return out, nil
+}
+
+// wanDNS lists the DNS servers the WAN links learned: the DHCP leases VPP holds (as of its last
+// read-back) and the PPPoE sessions (ADR-0151).
+func wanDNS(r *vpprender.Renderer, sessions *pppoe.Watcher) []netip.Addr {
+	var out []netip.Addr
+	for _, n := range slices.Sorted(maps.Keys(r.DHCPDNS())) {
+		out = append(out, r.DHCPDNS()[n]...)
+	}
+	if sessions != nil {
+		ss := sessions.Sessions()
+		for _, n := range slices.Sorted(maps.Keys(ss)) {
+			out = append(out, ss[n].DNS...)
+		}
+	}
+	return out
 }

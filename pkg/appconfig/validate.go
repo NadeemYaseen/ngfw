@@ -1618,6 +1618,9 @@ func (v *validator) dns() {
 	for i, name := range r.ListenInterfaces {
 		v.requireDataIface(p+ptr("listen_interfaces", i), name, "dns.listen_interface")
 	}
+	if r.ISPDNS && len(r.Upstreams) > 0 {
+		v.warn(p+"/isp_dns", "dns.isp_dns_ignored", "the ISP's DNS servers are not used while upstreams are set")
+	}
 	for i, u := range r.Upstreams {
 		up := p + ptr("upstreams", i)
 		host := u

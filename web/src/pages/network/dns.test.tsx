@@ -84,4 +84,18 @@ describe('DNS resolver', () => {
       { name: 'kids', url: 'https://lists.example/k.rpz', action: 'drop', zones: ['guest', 'lan'] },
     ])
   })
+
+  it("forwards to the ISP's DNS servers only without upstreams", async () => {
+    const patches = routes()
+    const user = userEvent.setup()
+    renderAt('/network/dns')
+    const isp = await screen.findByRole('checkbox', { name: /^Use the ISP's DNS servers/ })
+    await user.click(isp)
+    await user.click(screen.getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect((patches[0] as { value: { isp_dns?: boolean } }[])[0].value.isp_dns).toBe(true)
+    // Upstreams take precedence: the setting cannot be changed beside them.
+    await user.type(screen.getByLabelText('Upstream servers'), '9.9.9.9')
+    expect(isp).toBeDisabled()
+  })
 })

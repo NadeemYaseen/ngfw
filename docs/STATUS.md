@@ -13,7 +13,7 @@ Update at the end of every working session. Newest entry first.
 - **Where the roadmap is:** M3 / 0.9 beta work is in progress (TEL-15 and CEN-03 done; FW-14,
   FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
   lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
-  0001–0150.
+  0001–0151.
 - **Task table** (`docs/plan/03-tasks.md`, 163 tasks): 62 done, 62 doing, 38 todo, 1 blocked
   (LAB-01: no reference hardware will be bought, OPEN-Q2). What is left, by milestone, with an
   effort estimate: `docs/plan/12-remaining-work.md`. Order and gates:
@@ -32,7 +32,12 @@ Update at the end of every working session. Newest entry first.
   ClickHouse 26.8 (`TestFileAndEmailQueries`). Found with it: the product's `suricata.yaml` had
   no `app-layer` section, so HTTP bodies ran on the compiled-in limit (4 KiB inspected; a
   20 KB file reported closed at 4 KiB with a wrong hash); now 100 KiB, Suricata's packaged
-  default. libmagic registered. **The next ClickHouse migration is 019; the next ADR is 0151.**
+  default. libmagic registered. **The next ClickHouse migration is 019.**
+- **DP-13 ISP DNS for the resolver** (ADR-0151): `network.dns.resolver.isp_dns` forwards to
+  the DNS servers of PPPoE sessions and DHCP leases (VPP's lease read-back), set through
+  Unbound's control socket every 15 s (no restart, repairs an Unbound restart), recursion while
+  none are known. Checked against Unbound 1.26 (`TestRealUnbound`) and the dev VPP with a Kea
+  server on the WAN side (`TestLiveDHCPLeaseDNS`). **The next ADR is 0152.**
 - **CI live gate:** the push-triggered run of 80fd381 tested the old packages because its gate
   ran 10 s after the dataplane build was created and did not see it (the known shadow-mode
   failure, main live tests passed). The gate now also skips when the push changes `dataplane/`.

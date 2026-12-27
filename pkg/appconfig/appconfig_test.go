@@ -300,6 +300,7 @@ func TestDHCPAndDNS(t *testing.T) {
 	c.Network.DNS.Resolver.Upstreams = []string{"dns.google"}  // hostname without DoT
 	c.Network.DNS.Resolver.ListenInterfaces = []string{"eth1"} // bond member
 	c.Network.DNS.Resolver.DNS64 = true                        // no NAT64 rule
+	c.Network.DNS.Resolver.ISPDNS = true                       // ignored beside upstreams
 	ps := Validate(c)
 	mustHave(t, ps, "dhcp.pool_outside", "/network/dhcp/server/subnets/0/pools/0")
 	mustHave(t, ps, "dhcp.pool", "/network/dhcp/server/subnets/0/pools/1")
@@ -309,6 +310,7 @@ func TestDHCPAndDNS(t *testing.T) {
 	mustHave(t, ps, "dns.upstream_ip", "/network/dns/resolver/upstreams/0")
 	mustHave(t, ps, "dns.listen_interface_member", "/network/dns/resolver/listen_interfaces/0")
 	mustHave(t, ps, "dns.dns64_without_nat64", "/network/dns/resolver/dns64")
+	mustHave(t, ps, "dns.isp_dns_ignored", "/network/dns/resolver/isp_dns")
 	c = load(t)
 	c.Network.DHCP.Server6 = nil
 	c.Network.DHCP.Relay.Servers = append(c.Network.DHCP.Relay.Servers, "2001:db8::53")

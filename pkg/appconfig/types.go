@@ -852,11 +852,14 @@ type DNSService struct {
 
 // Resolver is the client-facing recursive resolver.
 type Resolver struct {
-	ListenInterfaces []string  `json:"listen_interfaces" jsonschema:"required,minItems=1"`
-	Upstreams        []string  `json:"upstreams,omitempty" jsonschema:"description=Forwarders (IP[:port] or hostname for DoT); empty = full recursion"`
-	DoT              bool      `json:"dot,omitempty" jsonschema:"description=Use DNS over TLS to upstreams"`
-	RPZ              []RPZFeed `json:"rpz,omitempty" jsonschema:"description=Response policy zones for DNS filtering"`
-	CacheSizeMB      int       `json:"cache_size_mb,omitempty" jsonschema:"minimum=4,maximum=4096,default=64"`
+	ListenInterfaces []string `json:"listen_interfaces" jsonschema:"required,minItems=1"`
+	Upstreams        []string `json:"upstreams,omitempty" jsonschema:"description=Forwarders (IP[:port] or hostname for DoT); empty = full recursion"`
+	DoT              bool     `json:"dot,omitempty" jsonschema:"description=Use DNS over TLS to upstreams"`
+	// ISPDNS forwards to the DNS servers the WAN links learned (PPPoE sessions, DHCP leases)
+	// when no upstreams are set; with none learned, the resolver recurses (ADR-0151).
+	ISPDNS      bool      `json:"isp_dns,omitempty" jsonschema:"description=With no upstreams: forward to the DNS servers the WAN links learned (PPPoE\\, DHCP); recursion while none are known"`
+	RPZ         []RPZFeed `json:"rpz,omitempty" jsonschema:"description=Response policy zones for DNS filtering"`
+	CacheSizeMB int       `json:"cache_size_mb,omitempty" jsonschema:"minimum=4,maximum=4096,default=64"`
 	// DNS64 synthesizes AAAA records for names that have only A records, in the NAT64 rule's
 	// prefix (RFC 6147; FW-03), so IPv6-only clients reach IPv4 hosts through NAT64.
 	DNS64 bool `json:"dns64,omitempty" jsonschema:"description=Synthesize AAAA records in the NAT64 rule's prefix for names with only A records (DNS64\\, RFC 6147); needs an enabled NAT64 rule"`

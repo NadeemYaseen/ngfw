@@ -76,6 +76,7 @@ function DnsForm({
   const [upstreams, setUpstreams] = useState((resolver?.upstreams ?? []).join('\n'))
   const [dot, setDot] = useState(!!resolver?.dot)
   const [dns64, setDns64] = useState(!!resolver?.dns64)
+  const [ispDns, setIspDns] = useState(!!resolver?.isp_dns)
   const [cache, setCache] = useState(resolver?.cache_size_mb ? String(resolver.cache_size_mb) : '')
   const [rpz, setRpz] = useState(rpzToText(resolver?.rpz))
   const [saved, setSaved] = useState(false)
@@ -97,6 +98,7 @@ function DnsForm({
       dot: dot || undefined,
       cache_size_mb: cacheNum,
       dns64: dns64 || undefined,
+      isp_dns: ispDns || undefined,
       rpz: textToRpz(rpz),
     })
     save([{ op: resolver ? 'replace' : 'add', path: '/network/dns/resolver', value: next }])
@@ -145,6 +147,13 @@ function DnsForm({
               checked={dot}
               onChange={(e) => setDot(e.target.checked)}
               disabled={!canEdit}
+            />
+            <Checkbox
+              label={t('dns.ispDns')}
+              hint={t('dns.ispDnsHint')}
+              checked={ispDns}
+              onChange={(e) => setIspDns(e.target.checked)}
+              disabled={!canEdit || splitList(upstreams).length > 0}
             />
             <Checkbox
               label={t('dns.dns64')}

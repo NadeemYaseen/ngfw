@@ -95,7 +95,7 @@ has not started.
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
-| DP-13 | PPPoE WAN client | doing | M | Lab run (VLAN uplink, reconnect after server restart); ISP DNS for the resolver; dial-on-demand |
+| DP-13 | PPPoE WAN client | doing | M | Lab run (VLAN uplink, reconnect after server restart); dial-on-demand (ISP DNS for the resolver done 2026-12-27) |
 | QA-04 | Upgrade and rollback matrix per release | doing | S | N-2 → N (0.0.1 → 0.0.3); then per release. The site's hand-patched 0.0.2 → master on a VMware-like VM passed 2026-12-25 |
 
 ### Carried over: Phase 0 (3 left)

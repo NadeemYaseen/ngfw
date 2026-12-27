@@ -928,6 +928,14 @@ link after a recovery, and policy routes do not apply; the Multi-WAN card says s
     the relay off, restart the appliance before turning the DHCPv4 server on. IPv4 servers only.
 - **Network › DNS resolver**: the firewall can answer DNS queries for the LAN and block domains
   with response-policy (RPZ) lists.
+  - By default it looks names up itself, from the root servers. **Upstream servers** send every
+    query to the servers you name instead.
+  - **Use the ISP's DNS servers** (with no upstream servers) sends queries to the DNS servers the
+    WAN links learned from the ISP (PPPoE sessions, DHCP leases). It follows them when a redial
+    or a lease changes them, without restarting the resolver. While none are known, the resolver
+    looks names up itself. Use it when the ISP allows DNS only to its own servers.
+  - DNSSEC validation stays on with either: an upstream or ISP server that strips DNSSEC makes
+    signed names fail to resolve.
 
 Clients that get their address from the firewall's DHCP server also appear by host name and MAC
 address in the connection history.

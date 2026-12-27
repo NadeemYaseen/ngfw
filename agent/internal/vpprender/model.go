@@ -337,6 +337,9 @@ type State struct {
 	// DHCPRouters is, per interface with a bound DHCP client lease, the lease's router: VPP's
 	// DHCP client installs the default route through it. Readback only.
 	DHCPRouters map[string]netip.Addr
+	// DHCPDNS is, per interface with a bound DHCP client lease, the lease's DNS servers (option
+	// 6): read back only, for the resolver's ISP forwarders (ADR-0151).
+	DHCPDNS map[string][]netip.Addr
 	// V6Dynamic are, per interface with IPv6 from the ISP or a delegated prefix, the IPv6
 	// addresses VPP learned there (ADR-0079): compile input from the last readback, for the
 	// zones' address sets, the appliance's own addresses and the router advertisements. Not
@@ -656,7 +659,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, Zeek: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, Bypass: map[uint8]IPSBypass{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}, V6Dynamic: map[string][]netip.Prefix{},
+		IDS: IDSMirror{Mirror: map[string]bool{}}, Zeek: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, Bypass: map[uint8]IPSBypass{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}, DHCPDNS: map[string][]netip.Addr{}, V6Dynamic: map[string][]netip.Prefix{},
 		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}, GfwV2: newGfwV2(), WAN: newWAN()}
 }
 
@@ -740,6 +743,9 @@ func (s *State) Clone() *State {
 		c.Down[k] = true
 	}
 	maps.Copy(c.DHCPRouters, s.DHCPRouters)
+	for k, v := range s.DHCPDNS {
+		c.DHCPDNS[k] = slices.Clone(v)
+	}
 	for k, v := range s.V6Dynamic {
 		c.V6Dynamic[k] = slices.Clone(v)
 	}

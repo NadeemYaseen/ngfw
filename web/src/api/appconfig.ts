@@ -105,6 +105,8 @@ export interface Resolver {
   cache_size_mb?: number
   /** DNS64 (RFC 6147) in the NAT64 rule's prefix; needs an enabled NAT64 rule (FW-03). */
   dns64?: boolean
+  /** with no upstreams: forward to the DNS servers the WAN links learned (ADR-0151) */
+  isp_dns?: boolean
 }
 
 export interface BGPNeighbor {

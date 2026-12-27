@@ -2716,6 +2716,10 @@
           "type": "boolean",
           "description": "Use DNS over TLS to upstreams"
         },
+        "isp_dns": {
+          "type": "boolean",
+          "description": "With no upstreams: forward to the DNS servers the WAN links learned (PPPoE, DHCP); recursion while none are known"
+        },
         "rpz": {
           "items": {
             "$ref": "#/$defs/RPZFeed"

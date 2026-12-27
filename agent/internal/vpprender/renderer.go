@@ -154,6 +154,7 @@ type Renderer struct {
 	// readback (ADR-0079), a compile input (DryRun reads it without mu); v6watch the interfaces
 	// that learn them, with their static addresses, for the watcher (under mu).
 	v6dyn   atomic.Pointer[map[string][]netip.Prefix]
+	dhcpDNS atomic.Pointer[map[string][]netip.Addr]
 	v6watch map[string][]netip.Prefix
 
 	opsTotal    prometheus.Counter
@@ -332,6 +333,8 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		if err != nil {
 			return ops, fmt.Errorf("vpprender: read back VPP state: %w", err)
 		}
+		dns := maps.Clone(cur.DHCPDNS)
+		r.dhcpDNS.Store(&dns)
 		// Addresses VPP learned from the ISP or a delegation are a compile input (ADR-0079 §4):
 		// when they differ from the ones compiled with, compile again.
 		if dyn := V6DynamicOf(cur, want); !sameV6(dyn, r.learnedV6()) {
@@ -576,6 +579,15 @@ func (r *Renderer) HA() HAInfo {
 // reconcile.
 func (r *Renderer) WANLinks() []WANInfo {
 	if p := r.wan.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// DHCPDNS returns, per interface with a bound DHCP lease, the lease's DNS servers as of the last
+// read-back of VPP (ADR-0151); nil before the first.
+func (r *Renderer) DHCPDNS() map[string][]netip.Addr {
+	if p := r.dhcpDNS.Load(); p != nil {
 		return *p
 	}
 	return nil

@@ -6,6 +6,9 @@
 
 - Traffic records cover IPv6 connections as well as IPv4 ones.
 
+- The DNS resolver can use the ISP's DNS servers learned on PPPoE and DHCP WAN links, and
+  follows them when they change (Network › DNS resolver).
+
 - The client page lists the files a client downloaded or sent in clear text (name, type, size
   and SHA-256). The intrusion detection now inspects up to 100 KiB of each HTTP body, not 4 KiB.
 
