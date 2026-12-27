@@ -24,6 +24,7 @@ import { deviceLabel } from './device'
 import { NetworkAccess } from './NetworkAccess'
 import { LiveClientsView } from './LiveClients'
 import { NATLog } from './NATLog'
+import { WebReport } from './WebReport'
 import { Flows } from './Flows'
 import { SavedViews } from './SavedViews'
 
@@ -98,6 +99,16 @@ export function Clients() {
           {t('flows.tab')}
         </a>
         <a
+          href="?view=web"
+          className={view === 'web' ? 'is-active' : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            f.set({ view: 'web', ip: '', port: '', app: '', verdict: '' })
+          }}
+        >
+          {t('webReport.tab')}
+        </a>
+        <a
           href="?view=blocked"
           className={view === 'blocked' ? 'is-active' : undefined}
           onClick={(e) => {
@@ -130,6 +141,8 @@ export function Clients() {
       </nav>
       {view === 'live' ? (
         <LiveClientsView />
+      ) : view === 'web' ? (
+        <WebReport filters={f} />
       ) : view === 'blocked' ? (
         <BlockedClients />
       ) : view === 'access' ? (

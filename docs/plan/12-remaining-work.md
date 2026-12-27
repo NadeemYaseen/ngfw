@@ -152,7 +152,7 @@ has not started.
 | IDS-12 | Alert-driven blocking | doing | M | Cut time measured below 1 s (lab-checked 2026-12-07 to the second) |
 | TEL-06 | Correlation engine v1 | doing | L | gfw session ids, Central-side execution, capture refs, GeoIP |
 | TEL-07 | Client analytics | doing | M | Classification in the clients list; DHCP option rules (DPI-08); OUI makers (Q22) |
-| TEL-14 | Web and e-mail activity | doing | M | Fleet-wide web report; unlisted categories (e-mail metadata done 2026-12-26) |
+| TEL-14 | Web and e-mail activity | doing | M | Categories of sites the URL database does not list (web report across clients done 2026-12-27) |
 | ENG-05 | Threat feed pipeline | doing | M | Tor exits after licence check; production feeds key (SEC-02) (domain feeds done 2026-12-27) |
 | AGT-07 | Central link | doing | M | gRPC stream for commands; lower push latency |
 | UI-06 | Explorers | doing | L | Saved views shared across browsers |

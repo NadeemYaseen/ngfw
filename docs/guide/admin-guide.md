@@ -2163,6 +2163,16 @@ not pass the firewall and is not blocked.
 
 ![Client details](img/22-client-detail.png)
 
+**Clients › Web** shows the web activity of all clients together: the sites with the most
+traffic over 24 hours to 12 months, each with its web categories, how many clients and users
+visited it, volume, connections and blocked connections, and the totals per web category. Search
+by site name, or narrow to a category, a zone or a user. Click a site to see the clients that
+visited it, with the user signed in on each, linking to the client's page; click a category to
+show only its sites. The figures are counted per hour, so a period starts on the hour, and they
+are kept as long as the hourly summaries (**System › Data retention**, *Summaries*). Sites are
+named as on a client's page (the name the browser connected to); categories are recorded only
+for categories an application group names. The API is `GET /api/v1/analytics/web`.
+
 **Clients › Users** lists the users seen in the period's traffic, with their data volume,
 connections, the addresses they used and their top application. Click a user for their page:
 their traffic over time and by month for the period you choose (up to 12 months), their

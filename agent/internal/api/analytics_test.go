@@ -130,6 +130,16 @@ func (f *fakeAnalytics) ClientFiles(_ context.Context, ip, window, text string, 
 	return &analytics.FileActivity{IP: ip, Window: window, Files: []analytics.File{}}, nil
 }
 
+func (f *fakeAnalytics) WebReport(_ context.Context, w analytics.WebReportFilter) (*analytics.WebReport, error) {
+	out := &analytics.WebReport{Window: w.Window, Totals: analytics.WebReportTotals{Sites: 1, Clients: 2, Bytes: 3000},
+		Sites:      []analytics.WebReportSite{{Site: "example.com", Categories: []string{"news"}, Clients: 2, Bytes: 3000}},
+		Categories: []analytics.WebReportCategory{{Category: "news", Sites: 1, Clients: 2, Bytes: 3000}}}
+	if w.Site != "" {
+		out.Clients = []analytics.WebReportClient{{IP: "10.0.1.20", User: w.User, Bytes: 3000}}
+	}
+	return out, nil
+}
+
 func (f *fakeAnalytics) DNSBlocks(_ context.Context, ip, window, text string, limit int) (*analytics.DNSBlocks, error) {
 	return &analytics.DNSBlocks{IP: ip, Window: window, Total: 1, Names: []analytics.DNSBlockCount{{Key: "x.bad.example", Blocks: 1, Clients: 1}},
 		Clients: []analytics.DNSBlockCount{}, Lists: []analytics.DNSBlockCount{}, Recent: []analytics.DNSBlock{}}, nil
@@ -272,6 +282,10 @@ func TestDHCPAndDNSEndpoints(t *testing.T) {
 	b := decode[analytics.DNSBlocks](t, aud.expect(http.MethodGet, "/api/v1/analytics/dns/blocks?ip=10.0.1.20&window=7d", nil, 200))
 	if b.Total != 1 || b.IP != "10.0.1.20" || b.Window != "7d" || len(b.Names) != 1 {
 		t.Fatalf("dns blocks = %+v", b)
+	}
+	wr := decode[analytics.WebReport](t, aud.expect(http.MethodGet, "/api/v1/analytics/web?window=90d&site=example.com&user=alice", nil, 200))
+	if wr.Window != "90d" || len(wr.Sites) != 1 || len(wr.Clients) != 1 || wr.Clients[0].User != "alice" {
+		t.Fatalf("web report = %+v", wr)
 	}
 }
 

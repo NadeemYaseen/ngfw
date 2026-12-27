@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- **Clients › Web** shows the sites all clients visited, with their categories, clients, users
+  and traffic over up to 12 months, and which clients visited a given site.
+
 - Traffic records cover IPv6 connections as well as IPv4 ones.
 
 - The DNS resolver logs what its filtering feeds and web categories blocked, per client

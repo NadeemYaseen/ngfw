@@ -670,6 +670,76 @@ describe('NAT log', () => {
   })
 })
 
+describe('Web report', () => {
+  it('lists the sites of all clients and who visited one', async () => {
+    const { calls } = mockApi({
+      ...base,
+      'GET /api/v1/analytics/web': ({ url }) =>
+        json({
+          window: url.searchParams.get('window'),
+          totals: { sites: 2, clients: 3, bytes: 8100, blocked: 1 },
+          sites: [
+            {
+              site: 'news.example',
+              categories: ['news'],
+              clients: 2,
+              users: 1,
+              bytes: 8000,
+              flows: 3,
+              blocked: 0,
+              first: 1763290800000,
+              last: 1763294400000,
+            },
+            {
+              site: 'casino.example',
+              categories: ['gambling'],
+              clients: 1,
+              users: 0,
+              bytes: 100,
+              flows: 1,
+              blocked: 1,
+              first: 1763290800000,
+              last: 1763290800000,
+            },
+          ],
+          categories: [{ category: 'news', sites: 1, clients: 2, bytes: 8000, blocked: 0 }],
+          clients: url.searchParams.get('site')
+            ? [
+                {
+                  ip: '10.0.7.20',
+                  user: 'alice',
+                  bytes: 6000,
+                  flows: 2,
+                  blocked: 0,
+                  first: 1763290800000,
+                  last: 1763294400000,
+                },
+              ]
+            : undefined,
+        }),
+    })
+    const user = userEvent.setup()
+    renderAt('/clients?view=web&window=90d')
+    expect(await screen.findByText('casino.example')).toBeInTheDocument()
+    expect(screen.getByText('1 blocked')).toBeInTheDocument()
+    expect(calls.find((c) => c.path === '/api/v1/analytics/web')?.query.get('window')).toBe('90d')
+    await user.click(screen.getByRole('button', { name: 'Clients that visited news.example' }))
+    const card =
+      (await screen.findByRole('link', { name: '10.0.7.20' })).closest('section') ?? document.body
+    expect(within(card as HTMLElement).getByText('alice')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '10.0.7.20' })).toHaveAttribute(
+      'href',
+      '/clients/10.0.7.20',
+    )
+    expect(
+      calls
+        .filter((c) => c.path === '/api/v1/analytics/web')
+        .at(-1)
+        ?.query.get('site'),
+    ).toBe('news.example')
+  })
+})
+
 describe('Client detail', () => {
   it('shows traffic, identity, destinations with country, risks and alerts for one client', async () => {
     const { calls } = mockApi({

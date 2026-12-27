@@ -1979,6 +1979,112 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/analytics/web": {
+      "get": {
+        "operationId": "analytics.web",
+        "summary": "Web activity of all clients: sites and URL categories by traffic, and who visited a site",
+        "description": "From the hourly site summary (TEL-14): sites by TLS/QUIC server name or HTTP host, as their registrable domain, with their URL categories, clients, users, traffic and blocked connections. With site, the clients that visited it. Hours start on the hour; covers as long as the summaries are kept.",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "24h (default), 7d, 30d, 90d or 365d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive substring of the site",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only sites in this URL category",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only clients in this zone",
+            "in": "query",
+            "name": "zone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this user's traffic",
+            "in": "query",
+            "name": "user",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "List the clients of this site (exact)",
+            "in": "query",
+            "name": "site",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most sites returned (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/analytics/zeek": {
       "get": {
         "operationId": "analytics.zeek",
@@ -18385,6 +18491,147 @@
             "type": "number"
           },
           "flows": {
+            "type": "number"
+          },
+          "blocked": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebReport": {
+        "properties": {
+          "window": {
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/WebReportTotals"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/WebReportSite"
+            },
+            "type": "array"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/WebReportCategory"
+            },
+            "type": "array"
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/WebReportClient"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebReportCategory": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "sites": {
+            "type": "number"
+          },
+          "clients": {
+            "type": "number"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "blocked": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebReportClient": {
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string",
+            "description": "The user stamped on the client's traffic most recently"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "flows": {
+            "type": "number"
+          },
+          "blocked": {
+            "type": "number"
+          },
+          "first": {
+            "type": "integer"
+          },
+          "last": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebReportSite": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "description": "Registrable domain"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "URL categories (ADR-0089)"
+          },
+          "clients": {
+            "type": "number",
+            "description": "Distinct client addresses"
+          },
+          "users": {
+            "type": "number",
+            "description": "Distinct signed-in users (traffic without a user is not counted)"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "flows": {
+            "type": "number",
+            "description": "Flow records (both directions)"
+          },
+          "blocked": {
+            "type": "number",
+            "description": "Flow records the policy denied or rejected"
+          },
+          "first": {
+            "type": "integer",
+            "description": "Start of the first hour seen (unix ms)"
+          },
+          "last": {
+            "type": "integer",
+            "description": "Start of the last hour seen (unix ms)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebReportTotals": {
+        "properties": {
+          "sites": {
+            "type": "number"
+          },
+          "clients": {
+            "type": "number"
+          },
+          "bytes": {
             "type": "number"
           },
           "blocked": {

@@ -60,6 +60,7 @@ import type {
   WebActivity,
   EmailActivity,
   DNSBlocks,
+  WebReport,
   FileActivity,
   Session,
   SessionInfo,
@@ -295,6 +296,9 @@ export const analytics = {
     api<DNSBlocks>(`${base}/analytics/dns/blocks`, {
       query: { window, ip: ip || undefined, q: q || undefined },
     }),
+  /** Web activity of all clients (TEL-14); site: also list who visited it. */
+  web: (query: Record<string, string | undefined>) =>
+    api<WebReport>(`${base}/analytics/web`, { query }),
   clientFiles: (ip: string, window: string, q: string) =>
     api<FileActivity>(`${base}/analytics/clients/${encodeURIComponent(ip)}/files`, {
       query: { window, q: q || undefined },

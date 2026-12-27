@@ -490,6 +490,15 @@ func (s *Server) handleDNSBlocks(_ http.ResponseWriter, r *http.Request, _ *Prin
 	})
 }
 
+// handleWebReport is the web activity of all clients (TEL-14) from the hourly site summary.
+func (s *Server) handleWebReport(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		q := r.URL.Query()
+		return s.opts.Analytics.WebReport(r.Context(), analytics.WebReportFilter{Window: f.Window, Text: f.Text,
+			Category: q.Get("category"), Zone: f.Zone, User: f.User, Site: q.Get("site"), Limit: f.Limit})
+	})
+}
+
 func (s *Server) handleClientEmail(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	return s.explore(r, func(f analytics.Filter) (any, error) {
 		return s.opts.Analytics.ClientEmail(r.Context(), r.PathValue("ip"), f.Window, f.Text, f.Limit)

@@ -46,6 +46,12 @@ Update at the end of every working session. Newest entry first.
   errors, template IDs, clock drift, the walker being disabled. Next: find whether stock
   flowprobe does it too (IPv4 only, no patch 0015), then the flow table and timer handling
   (`flowprobe_clear_state_if_index` stops timers that may have expired).
+- **TEL-14: web report across all clients.** `GET /api/v1/analytics/web` reads sites_1h (24 h to
+  365 days): sites by traffic with categories, client and user counts, blocked connections;
+  category totals; filters by site text, category, zone and user; with `site=`, the clients that
+  visited it. Clients › Web shows it, with links to each client. Integration test on ClickHouse
+  26.8 through the summary's materialized view; web test added (259 pass). Open in TEL-14:
+  categories of sites the URL database does not list.
 - **ENG-04 done: the DNS filter log** (ADR-0153): the agent follows Unbound's `rpz-log` lines in
   the journal (log names now `feed:<name>` / `category:<name>`) into ClickHouse `dns_blocks`
   (migration 019); `GET /api/v1/analytics/dns/blocks`; Blocked lookups on the DNS page and each

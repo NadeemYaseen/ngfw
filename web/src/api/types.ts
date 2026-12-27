@@ -972,6 +972,47 @@ export interface DNSBlockCount {
 }
 
 /** GET /analytics/dns/blocks. */
+/** One site across all clients (GET /analytics/web, TEL-14). */
+export interface WebReportSite {
+  site: string
+  categories: string[]
+  clients: number
+  users: number
+  bytes: number
+  flows: number
+  blocked: number
+  /** start of the first and last hour seen (unix ms) */
+  first: number
+  last: number
+}
+
+export interface WebReportCategory {
+  category: string
+  sites: number
+  clients: number
+  bytes: number
+  blocked: number
+}
+
+/** A client of the report's site filter. */
+export interface WebReportClient {
+  ip: string
+  user: string
+  bytes: number
+  flows: number
+  blocked: number
+  first: number
+  last: number
+}
+
+export interface WebReport {
+  window: string
+  totals: { sites: number; clients: number; bytes: number; blocked: number }
+  sites: WebReportSite[]
+  categories: WebReportCategory[]
+  clients?: WebReportClient[]
+}
+
 export interface DNSBlocks {
   window: string
   ip?: string
