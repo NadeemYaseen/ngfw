@@ -25,6 +25,10 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **DPI-06 done:** `TestLiveCustomApps` passes on the dev VPP. Custom applications by host
+  name (denied by an app rule, while another name to the same server passes) and by server port
+  are matched. The dataplane CI build with gdpi 0.14.0 had already passed (run 52037211141).
+  Categories for custom applications stay a follow-up (ADR-0120 addendum).
 - **CEN-05 done: TUF release keys on PKCS#11 tokens** (ADR-0168).
   - `tufrepo.KeyStore` replaces the hard-wired key files. A repository with `keys/store.json`
     signs only through its store.

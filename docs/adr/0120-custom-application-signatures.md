@@ -103,3 +103,16 @@ What exists:
   before the feature ships.
 - Follow-up: the live test; categories for custom applications (nDPI takes a numeric category
   id); an explicit "extend a built-in application" option; a signed signature feed if asked.
+
+## Addendum 2026-12-27: live check
+
+`TestLiveCustomApps` passes on the dev VPP, with gdpi built from source at the CI build's level
+(run 52037211141).
+
+- A custom application matched by host name is denied by an app rule; a TLS connection with
+  another name to the same server passes.
+- A custom application matched by server port is classified.
+- A name nDPI already has fails the commit and leaves the loaded set.
+
+Host-name and port matching are therefore no longer unverified. Categories for custom
+applications, extending a built-in application, and a signed signature feed stay follow-ups.
