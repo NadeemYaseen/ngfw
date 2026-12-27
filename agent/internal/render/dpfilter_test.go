@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -214,5 +215,36 @@ func TestNftCheckWithoutRoot(t *testing.T) {
 	run = &fakeRunner{fail: map[string]string{"nft": "x.nft:1:1: Error: syntax error"}}
 	if err := nftCheck(context.Background(), run, f); err == nil || len(run.calls) != 1 {
 		t.Fatalf("a syntax error: %v %q", err, run.calls)
+	}
+}
+
+// TestNetnsCheckWithoutRoot: Kea's check in the data-plane namespace falls back to a namespace
+// of its own with dummy interfaces of the configuration's names when the agent may not enter it.
+func TestNetnsCheckWithoutRoot(t *testing.T) {
+	eperm := `setting the network namespace "dataplane" failed: Operation not permitted`
+	out := &Output{Files: []File{{Content: []byte(`{"Dhcp4": {"interfaces-config": {"interfaces": ["lan", "lan.20/10.20.0.1", "lan"]}}}`)}}}
+	ifaces := keaInterfaces(out, "Dhcp4")
+	if !slices.Equal(ifaces, []string{"lan", "lan.20"}) {
+		t.Fatalf("interfaces %q", ifaces)
+	}
+	f := filepath.Join(t.TempDir(), "kea-dhcp4.conf")
+	if err := os.WriteFile(f, out.Files[0].Content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := &fakeRunner{fail: map[string]string{"ip": eperm}}
+	if err := netnsCheck(context.Background(), run, "dataplane", ifaces, "kea-dhcp4", "-t", f); err != nil {
+		t.Fatalf("eperm then a passing check: %v", err)
+	}
+	if len(run.calls) != 2 || !strings.HasPrefix(run.calls[1], "unshare --user --map-root-user --net sh -c ") ||
+		!strings.HasSuffix(run.calls[1], " sh lan lan.20 -- kea-dhcp4 -t "+f) {
+		t.Fatalf("calls %q", run.calls)
+	}
+	run = &fakeRunner{fail: map[string]string{"ip": eperm, "unshare": "DHCP4_CONFIG_LOAD_FAIL: interface lan.30 does not exist"}}
+	if err := netnsCheck(context.Background(), run, "dataplane", ifaces, "kea-dhcp4", "-t", f); err == nil || !strings.Contains(err.Error(), "lan.30") {
+		t.Fatalf("the fallback's error: %v", err)
+	}
+	run = &fakeRunner{fail: map[string]string{"ip": "DHCP4_CONFIG_LOAD_FAIL: syntax"}}
+	if err := netnsCheck(context.Background(), run, "dataplane", ifaces, "kea-dhcp4", "-t", f); err == nil || len(run.calls) != 1 {
+		t.Fatalf("a configuration error: %v %q", err, run.calls)
 	}
 }

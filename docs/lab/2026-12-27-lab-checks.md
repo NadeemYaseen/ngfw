@@ -435,6 +435,101 @@ the list gambling and the action `nxdomain`.
 - **Result:** after the fix the whole check passed, and the agent logged a restart for each of
   the three module changes.
 
+## FW-15: a revoked device's connections end (ADR-0169)
+
+**The 2026-12-24 finding:** established connections survived a revocation.
+
+**First try, VPP's `reclassify sessions`** (set at runtime on node A, then set back). Under it
+the ACL plugin deletes a session from an older policy at its next packet and checks that
+packet again. An approved device's iperf3 stream of 50 Mbit/s ran as follows:
+
+| Reclassify | Unrelated commit at 8 s | Revocation at 18 s |
+| --- | --- | --- |
+| off | went on | went on (the defect) |
+| on | stopped for good | (already stopped) |
+
+With it on, the counters showed one stale-session deletion on the lan interface. After that no
+packet of the flow reached the ACL nodes. The option is unusable, so it was not adopted.
+
+**The fix:** gdpi ends the flows of a device whose access ended (`gdpi_addr_cut`, gdpi API
+0.15.0), and keeps its flows with the appliance's own addresses. The renderer issues the cut
+once the reconcile that restricts the device converges. It removes the cut when the device is
+allowed again.
+
+`tools/lab/access-cut-check.sh` turns on access control on the lan in approval mode and
+approves the client. It then runs, for 20 to 25 s:
+
+- a 20 s stream from the server;
+- a ping to the appliance;
+- a ping to the server.
+
+Times are seconds from the start; the revocation and approval times are when the API call
+returned.
+
+| Check | Run 1 | Run 2 |
+| --- | --- | --- |
+| Stream through an unrelated commit at 4 s | went on | went on |
+| Revocation | 11.28 s | 11.02 s |
+| Stream's last data | 11.08 s | 10.82 s |
+| New connection while revoked | refused | refused |
+| Approved again | 16.8 s | 16.54 s |
+| Ping to the server: replies before, while revoked, after | 51, 0, 31 | 50, 0, 33 |
+| Ping to the appliance, whole run | 0% loss | 0% loss |
+| New connection after the approval | passed | passed |
+
+The ping to the server is one ICMP flow from before the revocation. Its replies after the
+approval show that the cut was removed. `show gdpi` counted 2 cut flows per run (the stream
+and the ping) and no cut left after the approval.
+
+A first version forgot cuts after twice the idle timeout, and never removed them. It passed an
+earlier form of this check (without the ping to the server). The live suite then found pings
+from a device approved again still blocked. The renderer now removes the cut.
+
+The agent and the gdpi plugin on node A were built from this change, against the VPP of CI run
+52037211141. The previous plugin is kept as `/usr/local/lib/gdpi_plugin.so.prev`.
+
+## TEL-07: a real DHCP client and Internet names (ADR-0129)
+
+`tools/lab/tel07-check.sh` sets up the following for the check only, and restores it after:
+
+- the server forwards and masquerades 10.2.0.0/24 out of its management link;
+- the appliance gets a default route to the server, its resolver on the lan (forwarding to
+  1.1.1.1) and a Kea DHCP server on the lan;
+- on the client VM, systemd-networkd takes a lease on a macvlan (`00:16:3e:5a:01:02`, host name
+  `gc-lab-client`), with its default parameter request list;
+- dig asks the appliance's resolver for example.com and wikipedia.org from the lease.
+
+The first runs found five problems:
+
+| Finding | Cause | Fix |
+| --- | --- | --- |
+| A commit with a DHCP server failed: "setting the network namespace "dataplane" failed: Operation not permitted" | Kea's check runs in the data-plane namespace; the privilege-separated agent (ADR-0165) may not enter it | The check runs in a namespace of its own, as mapped root, with dummy interfaces of the configuration's names (`netnsCheck`, as the nft check does) |
+| `dhcp_devices` had no address for the client | gdpi does not see the acks of the appliance's own Kea (they leave through linux-cp) | ClickHouse migration 020: a request's requested address (option 50) also gives the address |
+| No OS family for `1,3,6,12,15,33,42,114,120,121,162` | No rule for systemd-networkd's sorted list | Rule `^1,3,6,12,15(,\|$)`: Linux (also BusyBox udhcpc's default) |
+| The client page showed the VM's NIC MAC `52:54:00:9c:01:02`, marked private | The lab: the lease's packets left through the VM's lan NIC, which also answered ARP for it | The check routes the lease's packets through the macvlan and sets `arp_ignore=1` on lan |
+| The live suite's DHCP and DNS records test lost the DNS record | gdpi sent a worker's buffer at a frame's end only after a flow record | A DHCP or DNS record sends it as well |
+
+The last one is not a lab finding: the live suite found it in the same session (in the dev VPP
+container, twice). It passed three times after the fix.
+
+Results after the fixes (two runs, the second with the final gdpi and agent builds):
+
+| Check | Run 1 | Run 2 |
+| --- | --- | --- |
+| Lease from the appliance's Kea | 10.1.0.150 | 10.1.0.150 |
+| example.com, wikipedia.org answered by the appliance | yes | yes |
+| `dhcp_devices`: host name, fingerprint | gc-lab-client, networkd's | gc-lab-client, networkd's |
+| `dhcp_devices`: OS family, address | Linux, 10.1.0.150 | Linux, 10.1.0.150 |
+| `dns_answers` for both names, client 10.1.0.150 | NOERROR, addresses | NOERROR, addresses |
+| Client page: identity (source), OS, maker | the lease's MAC (dhcp), Linux, Xensource | the same |
+
+The MAC's `dhcp_devices` row already held messages from the first runs. Migration 020 was
+also checked on its own, in a throwaway ClickHouse: a discover, then a request with option 50,
+gives the address; a discover alone with option 50 does not.
+
+The resolver's answers pass gdpi on this linux-cp setup, so ADR-0129's open point is settled
+for DNS. Not checked here: Windows, Apple and Android clients, which need real devices.
+
 ## Left on the lab
 
 - The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),
@@ -444,6 +539,8 @@ the list gambling and the action `nxdomain`.
 - The OSPF configuration is removed again, and the server's BFD and dummy prefix with it.
 - Node A's agent is now `v0.0.2-343-gcb39c14-dirty` (the IPv6 capture fix as well); the binary
   before it is `/usr/local/bin/gencore-agent.prev2`.
+- Node A's gdpi plugin and agent are builds of the FW-15 and TEL-07 changes (the agent
+  `v0.0.2-349-g7ada949-dirty`); the original plugin is `/usr/local/lib/gdpi_plugin.so.prev`.
 - The configuration of every check above was restored after it.
 - The lab VMs `gencore-appliance`, `gencore-client` and `gencore-server` are running;
   `gencore-appliance2` is off.

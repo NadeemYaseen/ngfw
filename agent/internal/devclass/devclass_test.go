@@ -54,6 +54,8 @@ func TestClassify(t *testing.T) {
 		{"Raspberry Pi", Evidence{DHCPVendor: "dhcpcd-9.4.1:Linux-6.1.21-v8+:aarch64:Raspberry Pi 4 Model B Rev 1.4"},
 			Computer, "Linux", "Raspberry Pi", "medium", false},
 		{"Linux dhclient", Evidence{DHCPParams: "1,28,2,3,15,6,119,12,44,47,26,121,42"}, "", "Linux", "", "medium", false},
+		{"systemd-networkd", Evidence{DHCPParams: "1,3,6,12,15,33,42,114,120,121,162"}, "", "Linux", "", "medium", false},
+		{"udhcpc", Evidence{DHCPParams: "1,3,6,12,15,28,42"}, "", "Linux", "", "medium", false},
 		{"BusyBox device", Evidence{DHCPVendor: "udhcp 1.36.1"}, IoT, "Linux", "", "medium", false},
 		{"HP printer by DHCP", Evidence{DHCPVendor: "Hewlett-Packard JetDirect", Hostname: "HP3C2AF4"}, Printer, "", "HP", "high", false},
 		{"IP phone", Evidence{DHCPVendor: "Cisco Systems, Inc. IP Phone CP-8841"}, VoIP, "", "", "medium", false},

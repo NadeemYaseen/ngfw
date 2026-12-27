@@ -231,19 +231,23 @@ gdpi_dhcp_port (u16 port)
   return port == clib_host_to_net_u16 (67) || port == clib_host_to_net_u16 (68);
 }
 
-static_always_inline void
+/* Returns 1 when a record was written: the frame's end then sends it (a DNS answer alone in a
+ * frame waited in the buffer for the worker's next flow record). */
+static_always_inline u32
 gdpi_meta_export (vlib_main_t *vm, gdpi_per_thread_t *pt, gdpi_flow_t *f, const u8 *l3p, i32 avail,
 		  i32 l4, u16 l3_len, int is_ip6, u16 sport, u16 dport)
 {
   u16 s = clib_net_to_host_u16 (sport), d = clib_net_to_host_u16 (dport);
   int dhcp = (s == 67 || s == 68) && (d == 67 || d == 68);
   if (s != 53 && !dhcp)
-    return;
+    return 0;
   i32 end = clib_min (avail, (i32) l3_len), pay = l4 + 8;
   if (pay >= end)
-    return;
-  if (gdpi_export_meta (vm, f, l3p, is_ip6, s, d, l3p + pay, (u32) (end - pay)))
-    pt->meta_exported[!dhcp]++;
+    return 0;
+  if (!gdpi_export_meta (vm, f, l3p, is_ip6, s, d, l3p + pay, (u32) (end - pay)))
+    return 0;
+  pt->meta_exported[!dhcp]++;
+  return 1;
 }
 
 /* Classification is final: record it and export it (one IPFIX record per flow). */
@@ -479,7 +483,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
       f->last_seen = now;
       if (PREDICT_FALSE (proto == IP_PROTOCOL_UDP && gm->export_ready &&
 			 (sport == clib_host_to_net_u16 (53) || gdpi_dhcp_port (sport))))
-	gdpi_meta_export (vm, pt, f, l3p, avail, l4, len, is_ip6, sport, dport);
+	exported += gdpi_meta_export (vm, pt, f, l3p, avail, l4, len, is_ip6, sport, dport);
       if (f->done)
 	vlib_increment_combined_counter (&gm->app_traffic, vm->thread_index, f->app_index, 1, len);
       if (proto == IP_PROTOCOL_TCP)

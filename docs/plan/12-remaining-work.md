@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-27 the task table has **165 tasks: 114 done, 33 doing, 17 todo, 1 blocked**
+On 2026-12-27 the task table has **165 tasks: 115 done, 32 doing, 17 todo, 1 blocked**
 (LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
@@ -55,7 +55,7 @@ has not started.
 | --- | --- | --- | --- | --- |
 | DP-20 | OpenVPN server as a separate process | doing | M | OpenVPN Connect on Windows and Android against an appliance (lab or site) |
 | FW-14 | ARP spoofing and loop alerts | doing | M | Lab run with arpspoof and real switches |
-| FW-15 | Network access control and captive portal | doing | L | A phone through the portal on an appliance; the sandboxed unit there |
+| FW-15 | Network access control and captive portal | doing | L | A real phone through the portal (the sandboxed unit and revocation checked on the lab, ADR-0169) |
 | DP-09 | VRRP with interface tracking | doing | S | Link-state tracking on DPDK NICs and VMware (lab) |
 | SEC-07 | Vulnerability disclosure policy, CVE monitoring SLA | doing | S | Owner's reporting address and PGP key; triage of the first findings (ClickHouse CVE-2026-111497) |
 | OS-09 | Cloud images (AWS, Azure, GCP) with cloud-init | todo | M | All; OPEN-Q11 (at GA or later) |
@@ -98,7 +98,7 @@ has not started.
 | LAB-02 | TRex install and profiles | todo | S | All; needs LAB-01 |
 | LAB-03 | Out-of-band management, PXE | todo | S | All; needs LAB-01 |
 
-### Carried over: M1 / 0.1 (13 left)
+### Carried over: M1 / 0.1 (12 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -109,7 +109,6 @@ has not started.
 | FW-02 | gfw compiler | doing | L | Reduction measured on real country data (aggregation built 2026-12-26; dynamic-route zones done) |
 | ENG-02 | Kea renderer | doing | S | Lab check of the relay, once CI has built VPP with patch 0016 (per-interface relay beside the local server built, ADR-0166) |
 | AGT-03 | govpp renderer framework | doing | L | Lab run on DPDK NICs (LAB-01) |
-| AGT-04 | Engine renderers | doing | L | Suricata, systemd units, readback/drift, lab run with real binaries |
 | INF-06 | Nightly performance CI on the physical lab | todo | M | All; hardware |
 | PERF-02 | Phase-1 targets validation | todo | M | All; hardware |
 | QA-03 | Conformance and VPN/routing interop | todo | L | All; needs third-party devices |
@@ -129,7 +128,7 @@ has not started.
 | DPI-07 | gdpi tuning and fuzzing | doing | M | Handoff cost on hardware, memory caps |
 | IDS-01 | Suricata 8 packaging | doing | S | Core pinning from the hardware profile, CI job, binary size |
 | IDS-03 | Suricata memif config generator | doing | M | Throughput per thread count (PERF-04), mempool sizing, lossless reload |
-| TEL-07 | Client analytics | doing | M | Rule check on the lab and a customer network (classification in the list, DHCP rules and OUI makers done) |
+| TEL-07 | Client analytics | doing | M | The DHCP rules on real Windows, Apple and Android devices (hardware; the lab check with a Linux client is done) |
 | ENG-05 | Threat feed pipeline | doing | M | Tor exits after licence check; production feeds key (SEC-02) (domain feeds done 2026-12-27) |
 | PERF-03 | gdpi overhead measurement | todo | M | All; hardware |
 | PERF-04 | Suricata memif IPS benchmark | todo | M | All; hardware; decides IDS-09 |

@@ -188,3 +188,34 @@ shipped.
   - which of the appliance's own DHCP and DNS replies gdpi sees on the lab's linux-cp setup.
 
   The live test checks a forwarded DHCP request and DNS answer in the dev VPP container.
+
+## Addendum 2026-12-27: the appliance's own DHCP server, record flush, networkd
+
+Lab check (`tools/lab/tel07-check.sh`, docs/lab/2026-12-27-lab-checks.md, TEL-07): a
+systemd-networkd client on the lab's lan, served by the appliance's Kea, asking the appliance's
+resolver for Internet names. Three findings, fixed:
+
+- **gdpi does not see the acks of the appliance's own Kea:** they leave through linux-cp, not
+  through gdpi's arcs. `dhcp_devices.addr` came only from acks and `ciaddr`, so such a device had
+  no address, and its client page no DHCP device. ClickHouse migration 020 rebuilds
+  `dhcp_devices_mv`: a request's requested address (option 50) also gives the address. An ack
+  or `ciaddr` still wins when it is the latest message with an address. A request the server
+  refuses (NAK) leaves the address it asked for until the next message with one. Rows already
+  aggregated keep their empty address until the device's next request.
+- **Records waited in the worker's buffer:** a worker sent its buffers at the end of a frame
+  only when a flow record had been written in it. A DNS answer or DHCP message alone in a frame
+  waited for that worker's next flow record (the live test failed when nothing followed). Now
+  a DHCP or DNS record also sends them.
+- **systemd-networkd** sends its parameter request list sorted
+  (`1,3,6,12,15,33,42,114,120,121,162` on the lab). BusyBox udhcpc's default list
+  (`1,3,6,12,15,28,42`) starts the same way. Rule `^1,3,6,12,15(,|$)`: OS family Linux, no
+  device type.
+
+Verified on the lab:
+
+- the DHCP host name, fingerprint, OS family and address of the networkd client;
+- `dns_answers` for example.com and wikipedia.org, answered by the appliance's resolver;
+- the client page: OS Linux and the MAC's maker.
+
+The appliance's resolver answers do pass gdpi on the lab's linux-cp setup, which answers the
+last unverified point above for DNS. For DHCP, the acks do not pass.

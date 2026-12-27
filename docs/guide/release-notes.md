@@ -4,6 +4,13 @@
 
 ### What is new and fixed
 
+- **Fixed: clients that took their address from the appliance had no device on their page.**
+  Clients › Devices listed them without an address, so their client page showed no DHCP host
+  name, fingerprint or OS. The data plane does not see the replies of the appliance's own DHCP
+  server. A device's address now also comes from the address its request asks for. Also fixed:
+  a DNS answer or DHCP message could reach the analytics minutes late on a quiet network, and
+  only when other traffic followed on the same data-plane core. Linux devices that use
+  systemd-networkd or BusyBox udhcpc are now recognised from their DHCP request.
 - **Fixed: removing the last DNS filter could not be committed.** With the appliance's resolver
   on, a commit that removed the last RPZ feed (or, now, the last web category the resolver
   blocks) failed with "reload unbound.service", and the previous configuration stayed. The
@@ -399,7 +406,8 @@
   approves them or their user signs in on the sign-in page, which phones and laptops open by
   themselves. Users sign in with a network user's password or through your RADIUS server and
   then count as the device's user in rules, flows and reports. Approvals take effect within
-  seconds and are kept across configuration changes.
+  seconds and are kept across configuration changes. Revoking a device, or ending its sign-in,
+  also ends its open connections.
 
 - **Flow records and saved views** (Explore › Clients): the raw records behind each session,
   with interfaces and TCP flags, searchable by server name or JA4; save filter sets as named

@@ -208,10 +208,10 @@ func (k Kea6) Render(c *Context) (*Output, error) {
 }
 
 // Validate implements Engine (kea-dhcp6 -t), in the server's namespace: Kea checks that the
-// subnets' interfaces exist.
-func (k Kea6) Validate(ctx context.Context, run Runner, root string, _ *Output) error {
+// subnets' interfaces exist (netnsCheck).
+func (k Kea6) Validate(ctx context.Context, run Runner, root string, out *Output) error {
 	if k.Netns != "" {
-		return runValidator(ctx, run, "ip", "netns", "exec", k.Netns, "kea-dhcp6", "-t", filepath.Join(root, k.path()))
+		return netnsCheck(ctx, run, k.Netns, keaInterfaces(out, "Dhcp6"), "kea-dhcp6", "-t", filepath.Join(root, k.path()))
 	}
 	return runValidator(ctx, run, "kea-dhcp6", "-t", filepath.Join(root, k.path()))
 }

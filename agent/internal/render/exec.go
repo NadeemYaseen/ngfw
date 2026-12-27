@@ -3,10 +3,12 @@ package render
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -122,3 +124,47 @@ func (s Systemd) Stop(ctx context.Context, unit string) error {
 // systemctlNotLoaded is systemctl's exit status for an unknown unit (LSB "program is not
 // installed").
 const systemctlNotLoaded = 5
+
+// netnsScript creates a dummy interface for each argument before "--", then runs the rest.
+const netnsScript = `for i do [ "$i" = -- ] && break; ip link add "$i" type dummy || exit 1; ip link set "$i" up; shift; done; shift; exec "$@"`
+
+// netnsCheck runs a validator in the network namespace netns, where the interfaces it looks up
+// exist. When the agent may not enter it (under privd it has no CAP_SYS_ADMIN, ADR-0158 B4:
+// "setting the network namespace ... failed: Operation not permitted"), the validator runs in a
+// namespace of its own instead, as mapped root, with dummy interfaces of the names ifaces: it
+// checks the configuration, and it only looks the interfaces up by name (Kea's -t).
+func netnsCheck(ctx context.Context, run Runner, netns string, ifaces []string, argv ...string) error {
+	err := runValidator(ctx, run, "ip", append([]string{"netns", "exec", netns}, argv...)...)
+	if err == nil || !strings.Contains(err.Error(), "Operation not permitted") {
+		return err
+	}
+	args := append([]string{"--user", "--map-root-user", "--net", "sh", "-c", netnsScript, "sh"}, ifaces...)
+	args = append(append(args, "--"), argv...)
+	if uerr := runValidator(ctx, run, "unshare", args...); !errors.Is(uerr, ErrValidatorMissing) {
+		return uerr
+	}
+	return err
+}
+
+// keaInterfaces are the interface names of a rendered Kea configuration (interfaces-config),
+// without an address suffix ("eth0/192.0.2.1").
+func keaInterfaces(out *Output, top string) []string {
+	if out == nil || len(out.Files) == 0 {
+		return nil
+	}
+	var doc map[string]struct {
+		InterfacesConfig struct {
+			Interfaces []string `json:"interfaces"`
+		} `json:"interfaces-config"`
+	}
+	if json.Unmarshal(out.Files[0].Content, &doc) != nil {
+		return nil
+	}
+	var names []string
+	for _, i := range doc[top].InterfacesConfig.Interfaces {
+		if n, _, _ := strings.Cut(i, "/"); n != "" && n != "*" && !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	return names
+}

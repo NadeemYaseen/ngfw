@@ -183,6 +183,9 @@ var dhcpParamsRules = []struct {
 	{r(`^1,121,3,6,15,(108,114,)?119,252`, "", "iOS", "Apple"), "iOS/iPadOS"},
 	{r(`^1,3,6,15,26,28,51,58,59,43`, "", "Android", ""), "Android"},
 	{r(`^1,28,2,3,15,6,119,12,44,47,26,121,42`, "", "Linux", ""), "ISC dhclient (Linux)"},
+	// systemd-networkd sends its list sorted (lab 2026-12-27: "1,3,6,12,15,33,42,114,120,121,162"),
+	// as BusyBox udhcpc's default "1,3,6,12,15,28,42" starts: both Linux, of any device type.
+	{r(`^1,3,6,12,15(,|$)`, "", "Linux", ""), "systemd-networkd or udhcpc (Linux)"},
 }
 
 // appRules: applications that only one platform uses (nDPI names).

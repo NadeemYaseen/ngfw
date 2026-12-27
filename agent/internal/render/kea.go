@@ -213,10 +213,11 @@ func (k Kea) Render(c *Context) (*Output, error) {
 }
 
 // Validate implements Engine (kea-dhcp4 -t). Kea checks that the subnets' interfaces exist, so
-// the check runs in the namespace the server runs in (Netns).
-func (k Kea) Validate(ctx context.Context, run Runner, root string, _ *Output) error {
+// the check runs in the namespace the server runs in (Netns), or one with interfaces of those
+// names when the agent may not enter it (netnsCheck).
+func (k Kea) Validate(ctx context.Context, run Runner, root string, out *Output) error {
 	if k.Netns != "" {
-		return runValidator(ctx, run, "ip", "netns", "exec", k.Netns, "kea-dhcp4", "-t", filepath.Join(root, k.path()))
+		return netnsCheck(ctx, run, k.Netns, keaInterfaces(out, "Dhcp4"), "kea-dhcp4", "-t", filepath.Join(root, k.path()))
 	}
 	return runValidator(ctx, run, "kea-dhcp4", "-t", filepath.Join(root, k.path()))
 }

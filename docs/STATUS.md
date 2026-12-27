@@ -25,6 +25,47 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **TEL-07: a real DHCP client and Internet names on the lab** (`tools/lab/tel07-check.sh`,
+  ADR-0129 addendum, two runs pass).
+  - The client was systemd-networkd on a macvlan of the client VM, served by the appliance's
+    Kea. Its names went through the appliance's resolver.
+  - Results: host name, fingerprint, OS family and address in `dhcp_devices`; both names in
+    `dns_answers`; OS and maker on the client page.
+  - **Fixed** (0.0.2 has them):
+    - devices served by the appliance's own DHCP had no address, because gdpi does not see
+      Kea's acks. ClickHouse migration 020 also takes the address from option 50;
+    - gdpi kept a DHCP or DNS record in the worker's buffer until the next flow record (found
+      by the live suite);
+    - there was no rule for networkd's list.
+  - **Fixed** (unreleased, ADR-0165): Kea's configuration check failed under the
+    privilege-separated agent. It now falls back to a namespace of its own with dummy
+    interfaces.
+  - TEL-07 is left with real Windows, Apple and Android devices.
+  - **Next numbers:** ADR 0170, PostgreSQL migration 031, ClickHouse migration 021, VPP patch
+    0017.
+- **Live suite** (dev VPP, redesigned cut plugin, three full runs):
+  - fixed in the tests: a restarted renderer's uncut, the PPPoE session count with two
+    workers, and a NAT session that expires before the WAN test closes it;
+  - left as the known flake: the flowprobe "Unspecified Error" pair (FlowRecordsBothFamilies,
+    GfwV2), which passes alone and in two of the three full runs.
+- **AGT-04 done: engine drift repair** (ADR-0011 addendum).
+  - Every 5 minutes, under the commit lock, the agent applies the running configuration to
+    the engines again: files changed by hand are written back, and stopped engines are
+    started.
+  - Checked on node A with timesyncd: its drop-in was changed and the unit stopped by hand;
+    the next pass repaired both.
+- **FW-15: a revoked device's connections now end** (ADR-0169).
+  - gdpi has `gdpi_addr_cut` (API 0.15.0). The renderer cuts each device whose authorization
+    ended, once the restricting reconcile converges, and keeps its flows with the appliance.
+    It removes the cut when the device is allowed again.
+  - VPP's `reclassify sessions` was tried first and rejected: it stopped an allowed stream at
+    an unrelated commit.
+  - Lab check `tools/lab/access-cut-check.sh` (two runs) and the extended
+    `TestLiveConformanceAccessControl` pass.
+  - The plugin was built locally; the CI build of plugins with API 0.15.0 has not run yet.
+    Node A runs the local build (with the TEL-07 flush fix), with the previous plugin kept as
+    `.prev`.
+  - FW-15 is left with a real phone through the portal.
 - **DPI-09 done: web categories by the resolver on real sites** (`tools/lab/dns-category-check.sh`).
   - The gambling category's sites got NXDOMAIN and other sites resolved. The DNS filter log
     listed the blocks with the client's address.
