@@ -164,8 +164,10 @@ type Message struct {
 	Sequence          uint32
 	ObservationDomain uint32
 	Records           []Record
-	// Templates counts template records seen in this message.
-	Templates int
+	// Templates counts template records seen in this message; TemplateIDs are the data
+	// templates' IDs.
+	Templates   int
+	TemplateIDs []uint16
 	// Undecodable counts data sets whose template is not known yet.
 	Undecodable int
 }
@@ -215,6 +217,9 @@ func (d *Decoder) collect(msg *Message, sets []interface{}) {
 		switch fs := set.(type) {
 		case netflow.TemplateFlowSet:
 			msg.Templates += len(fs.Records)
+			for _, r := range fs.Records {
+				msg.TemplateIDs = append(msg.TemplateIDs, r.TemplateId)
+			}
 		case netflow.IPFIXOptionsTemplateFlowSet, netflow.NFv9OptionsTemplateFlowSet:
 			msg.Templates++
 		case netflow.RawFlowSet:

@@ -151,10 +151,31 @@ func TestLiveL2Guard(t *testing.T) {
 	if n := strings.Count(sh("vppctl -s /run/vpp/cli.sock show interface features host-veth-a"), "stats-collect-rx"); n != 1 {
 		t.Fatalf("stats-collect-rx enabled %d times", n)
 	}
-	for _, c := range must(stats.InterfaceCounters(ctx)) {
-		if vpp.Name(c.Index) == "eth1" && (c.RxBroadcast == 0 || c.RxBroadcast > c.RxPackets) {
-			t.Fatalf("eth1 counters: %d broadcast of %d received", c.RxBroadcast, c.RxPackets)
+	// The packet and broadcast counters are separate vectors read one after the other: compare
+	// them once the flood's last packets are through (two readings alike).
+	eth1 := func() (rx, bcast uint64) {
+		for _, c := range must(stats.InterfaceCounters(ctx)) {
+			if vpp.Name(c.Index) == "eth1" {
+				return c.RxPackets, c.RxBroadcast
+			}
 		}
+		return 0, 0
+	}
+	rx, bcast := eth1()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		time.Sleep(300 * time.Millisecond)
+		r2, b2 := eth1()
+		if r2 == rx && b2 == bcast {
+			break
+		}
+		rx, bcast = r2, b2
+	}
+	// Counted once: an extra enable would count each broadcast twice. The broadcast counter
+	// (stats-collect-rx) runs a few hundred packets ahead of the device's received counter (about
+	// 250 in 450,000 on VPP 26.10, before and after the gfw fix; cause not known), so compare
+	// with a margin.
+	if bcast == 0 || bcast > rx+rx/100 {
+		t.Fatalf("eth1 counters: %d broadcast of %d received", bcast, rx)
 	}
 
 	// A loop between bridge ports: eth1 and eth2 bridged, and one source MAC arriving on both in
