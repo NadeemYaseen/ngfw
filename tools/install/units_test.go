@@ -225,3 +225,33 @@ func TestAgentPrivsepDropIn(t *testing.T) {
 		t.Errorf("capd SupplementaryGroups=%v, want vpp", got)
 	}
 }
+
+// Suricata's sandbox (SEC-08): the capabilities measured with tools/lab/cap-trace.sh and
+// TestLiveIPSSuricata, the namespace joined by systemd (not ip netns exec, which needs
+// CAP_SYS_ADMIN), and the start-up steps outside the sandbox.
+func TestSuricataUnitHardening(t *testing.T) {
+	k := unitKeys(t, "../../engines/suricata/gencore-suricata.service")
+	if got := strings.Join(k["CapabilityBoundingSet"], " "); got != "CAP_NET_ADMIN CAP_NET_RAW CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH" {
+		t.Fatalf("CapabilityBoundingSet=%s (measure again with CAPTRACE_UNIT=gencore-suricata.service tools/lab/cap-trace.sh)", got)
+	}
+	for _, kv := range []string{"NoNewPrivileges=yes", "ProtectSystem=strict", "PrivateDevices=yes", "ProtectKernelTunables=yes",
+		"RestrictNamespaces=yes", "NetworkNamespacePath=/run/netns/dataplane", "SystemCallArchitectures=native",
+		"RestrictAddressFamilies=AF_UNIX AF_PACKET AF_NETLINK AF_INET AF_INET6"} {
+		key, val, _ := strings.Cut(kv, "=")
+		if got := k[key]; len(got) != 1 || got[0] != val {
+			t.Errorf("%s: %v, want %s", key, got, val)
+		}
+	}
+	if s := k["ExecStart"]; len(s) != 1 || strings.Contains(s[0], "netns exec") {
+		t.Errorf("ExecStart=%v: systemd joins the namespace", s)
+	}
+	for _, pre := range k["ExecStartPre"] {
+		if !strings.HasPrefix(pre, "+") {
+			t.Errorf("ExecStartPre=%s runs inside the sandbox; the start-up steps need \"+\"", pre)
+		}
+	}
+	// PCRE2's JIT and Vectorscan generate code.
+	if _, ok := k["MemoryDenyWriteExecute"]; ok {
+		t.Error("MemoryDenyWriteExecute breaks PCRE2's JIT and Vectorscan")
+	}
+}

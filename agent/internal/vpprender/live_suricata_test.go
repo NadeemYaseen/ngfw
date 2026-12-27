@@ -113,8 +113,12 @@ func TestLiveIPSSuricata(t *testing.T) {
 	const name = "gc-suricata-live"
 	start := func() {
 		_ = exec.Command("docker", "rm", "-f", name).Run()
+		// The capabilities gencore-suricata.service bounds Suricata to (SEC-08): memif needs none
+		// of them, so the profile must not be what makes it work here.
 		if b, err := exec.CommandContext(ctx, "docker", "run", "-d", "--rm", "--name", name, "--network", "none",
-			"-v", "gc-vpp-run:/run/vpp", "-v", dir+":/cfg", image, "sh", "-c",
+			"--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW", "--cap-add", "DAC_OVERRIDE", "--cap-add", "DAC_READ_SEARCH",
+			"-v", ctr+"-run:/run/vpp", // the VPP container's socket volume (vpp-dev.sh: <name>-run)
+			"-v", dir+":/cfg", image, "sh", "-c",
 			"mkdir -p "+render.MPMCacheDir+" /run/gencore-suricata /var/log/gencore-suricata && exec suricata -c /cfg/suricata.yaml --dpdk").CombinedOutput(); err != nil {
 			t.Fatalf("suricata: %v %s", err, b)
 		}

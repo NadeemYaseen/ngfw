@@ -206,13 +206,17 @@ disable gencore-zeek
 # A fresh installation has no agent.json yet at this point (install.sh writes it later).
 dd=
 [ -r /etc/gencore/agent.json ] && dd=$(sed -n 's/.*"data_dir": *"\([^"]*\)".*/\1/p' /etc/gencore/agent.json | head -1)
-rm -f /etc/systemd/system/gencore-capd.service.d/10-data-dir.conf
+rm -f /etc/systemd/system/gencore-capd.service.d/10-data-dir.conf /etc/systemd/system/gencore-suricata.service.d/10-data-dir.conf
 if [ -n "$dd" ] && [ "$dd" != /var/lib/gencore-agent ]; then
   case "$dd" in
     /*[!A-Za-z0-9_./-]*|*..*) echo "static-setup: data_dir $dd not used for capd's sandbox" >&2 ;;
     /*) mkdir -p /etc/systemd/system/gencore-capd.service.d "$dd/captures"
         chmod 0700 "$dd/captures"; chown gencore-agent:gencore-agent "$dd" "$dd/captures"
-        printf '[Service]\nReadWritePaths=%s/captures\n' "$dd" > /etc/systemd/system/gencore-capd.service.d/10-data-dir.conf ;;
+        printf '[Service]\nReadWritePaths=%s/captures\n' "$dd" > /etc/systemd/system/gencore-capd.service.d/10-data-dir.conf
+        # Suricata writes the agent's alert spool (SEC-08 sandbox).
+        mkdir -p /etc/systemd/system/gencore-suricata.service.d "$dd/eve-alerts"
+        chown gencore-agent:gencore-agent "$dd/eve-alerts"; chmod 0750 "$dd/eve-alerts"
+        printf '[Service]\nReadWritePaths=-%s/eve-alerts\n' "$dd" > /etc/systemd/system/gencore-suricata.service.d/10-data-dir.conf ;;
   esac
 fi
 # The data-plane namespace filter (ADR-0068): loaded at boot once the agent has rendered it.
@@ -248,6 +252,8 @@ f /var/lib/gencore/suricata/rules/local.rules 0644 root root -
 d /var/lib/gencore/geoip 0755 root root -
 d /var/lib/gencore-agent 0750 gencore-agent gencore-agent -
 d /var/lib/gencore-agent/captures 0700 gencore-agent gencore-agent -
+# Suricata's sandbox can write it only if it exists when Suricata starts (ADR-0069).
+d /var/lib/gencore-agent/eve-alerts 0750 gencore-agent gencore-agent -
 # The captive portal's socket directory, which the agent's user creates its socket in.
 d /run/gencore 0755 root root -
 d /run/gencore/portal 0750 gencore-agent gencore-portal -

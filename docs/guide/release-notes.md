@@ -33,6 +33,10 @@
   packet capture writer runs as the same user. The upgrade hands the agent's data over to its
   user once. For diagnosis, `AGENT_PRIVSEP=off` in `install.conf` runs the agent as root as
   before.
+- Suricata runs in a restricted sandbox. It keeps only the four privileges it needs to capture
+  packets and hand alerts to the agent, cannot change the system's files or load kernel
+  modules, and no longer enters the data plane's network through a root helper. Its package
+  is updated to 8.0.8-2.
 
 - Appliances managed by Gencore Central receive a deployed configuration, licence, secret or
   update offer within seconds instead of at their next heartbeat (up to a minute by default).

@@ -10,18 +10,23 @@ Wants=vpp.service
 Type=simple
 RuntimeDirectory=gencore-suricata
 LogsDirectory=gencore-suricata
+# The start-up steps (prefixed "+") run with full privileges outside the sandbox below: they
+# create directories, enter the namespace and set its interfaces up. DPDK's runtime directory
+# (memif, IDS-03) is shared with others, so it is created here, not as a RuntimeDirectory=.
 # Managed rulesets may not be downloaded yet (IDS-06); Suricata refuses missing rule files.
-ExecStartPre=/usr/bin/install -d -m 0755 /var/lib/gencore/suricata/rules /var/lib/gencore/suricata/cache
-ExecStartPre=/bin/sh -c 'for f in gencore.rules local.rules; do [ -e /var/lib/gencore/suricata/rules/$$f ] || : > /var/lib/gencore/suricata/rules/$$f; done'
+ExecStartPre=+/usr/bin/install -d -m 0755 /var/lib/gencore/suricata/rules /var/lib/gencore/suricata/cache /run/dpdk
+ExecStartPre=+/bin/sh -c 'for f in gencore.rules local.rules; do [ -e /var/lib/gencore/suricata/rules/$$f ] || : > /var/lib/gencore/suricata/rules/$$f; done'
 # The TAPs are created by the agent's VPP renderer when an IDS/IPS profile is in use: wait for
 # every capture interface the configuration names, then bring it up without IPv6 (the kernel
 # would otherwise send router solicitations into VPP).
-ExecStartPre=/bin/sh -c 'ifs=$$(sed -n "s/^  - interface: //p" /etc/gencore/suricata/suricata.yaml); if [ -z "$$ifs" ]; then grep -q "^dpdk:" /etc/gencore/suricata/suricata.yaml || { echo "no capture interface in suricata.yaml" >&2; exit 1; }; for i in $$(seq 30); do [ -S /run/vpp/gsteer.sock ] && exit 0; sleep 1; done; echo "no VPP memif socket /run/vpp/gsteer.sock" >&2; exit 1; fi; for i in $$(seq 30); do ok=1; for f in $$ifs; do ip netns exec dataplane ip link show "$$f" >/dev/null 2>&1 || ok=0; done; [ $$ok = 1 ] && break; sleep 1; done; [ $$ok = 1 ] || { echo "capture interfaces missing in netns dataplane: $$ifs" >&2; exit 1; }; for f in $$ifs; do ip netns exec dataplane sysctl -qw "net.ipv6.conf.$$f.disable_ipv6=1"; ip netns exec dataplane ip link set "$$f" up || exit 1; done'
+ExecStartPre=+/bin/sh -c 'ifs=$$(sed -n "s/^  - interface: //p" /etc/gencore/suricata/suricata.yaml); if [ -z "$$ifs" ]; then grep -q "^dpdk:" /etc/gencore/suricata/suricata.yaml || { echo "no capture interface in suricata.yaml" >&2; exit 1; }; for i in $$(seq 30); do [ -S /run/vpp/gsteer.sock ] && exit 0; sleep 1; done; echo "no VPP memif socket /run/vpp/gsteer.sock" >&2; exit 1; fi; for i in $$(seq 30); do ok=1; for f in $$ifs; do ip netns exec dataplane ip link show "$$f" >/dev/null 2>&1 || ok=0; done; [ $$ok = 1 ] && break; sleep 1; done; [ $$ok = 1 ] || { echo "capture interfaces missing in netns dataplane: $$ifs" >&2; exit 1; }; for f in $$ifs; do ip netns exec dataplane sysctl -qw "net.ipv6.conf.$$f.disable_ipv6=1"; ip netns exec dataplane ip link set "$$f" up || exit 1; done'
 # The capture method follows gsteer's transport: af-packet (TAP pair, SPAN mirror) or DPDK (memif,
 # IDS-03); the agent writes capture.env with the configuration.
 Environment=GENCORE_SURICATA_CAPTURE=--af-packet
 EnvironmentFile=-/etc/gencore/suricata/capture.env
-ExecStart=/usr/sbin/ip netns exec dataplane /usr/bin/suricata -c /etc/gencore/suricata/suricata.yaml $GENCORE_SURICATA_CAPTURE
+# systemd joins the data-plane namespace (no `ip netns exec`, which needs CAP_SYS_ADMIN).
+NetworkNamespacePath=/run/netns/dataplane
+ExecStart=/usr/bin/suricata -c /etc/gencore/suricata/suricata.yaml $GENCORE_SURICATA_CAPTURE
 # Rule and configuration reload without restart.
 ExecReload=/bin/kill -USR2 $MAINPID
 # Suricata can hang on shutdown when its capture interface was deleted (VPP recreated the TAP;
@@ -29,6 +34,37 @@ ExecReload=/bin/kill -USR2 $MAINPID
 TimeoutStopSec=15
 Restart=on-failure
 RestartSec=5
+# Sandbox (SEC-08, ADR-0069 addendum 2026-12-27). Suricata parses everything on the inspected
+# networks. Capabilities measured on the lab with tools/lab/cap-trace.sh (af-packet IDS and
+# inline IPS) and in TestLiveIPSSuricata (memif): packet sockets and interface flags
+# (NET_RAW, NET_ADMIN); the agent's EVE socket and alert spool, which belong to the agent's
+# user (DAC_OVERRIDE, DAC_READ_SEARCH; ADR-0165). Still root, so that its files stay root's.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Written: its MPM cache, the agent's alert spool (static-setup adds a drop-in for another
+# data_dir), DPDK's runtime directory; its RuntimeDirectory= and LogsDirectory= are writable.
+ReadWritePaths=/var/lib/gencore/suricata/cache -/var/lib/gencore-agent/eve-alerts -/run/dpdk
+ProtectHome=yes
+PrivateTmp=yes
+# memif regions are memfd and DPDK runs without hugepages (render.Suricata): no devices.
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# No MemoryDenyWriteExecute: PCRE2's JIT and Vectorscan generate code.
+RestrictAddressFamilies=AF_UNIX AF_PACKET AF_NETLINK AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@mount @swap @reboot @module @raw-io @debug @obsolete @cpu-emulation @clock
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

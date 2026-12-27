@@ -43,7 +43,21 @@ Update at the end of every working session. Newest entry first.
     the agent's CapEff and CapBnd only CAP_NET_BIND_SERVICE, no permission errors. The first
     run found three gaps (snapshot, try-restart, Suricata's classification file mode), all
     fixed.
-  - SEC-08 has only the Suricata profile left.
+- **SEC-08 done: Suricata in a systemd sandbox** (ADR-0069 addendum, package 8.0.8-2).
+  - The bounding set is NET_ADMIN, NET_RAW, DAC_OVERRIDE and DAC_READ_SEARCH, the ones the
+    lab's capability trace showed Suricata itself using.
+  - It joins the data-plane namespace through `NetworkNamespacePath=`. The setup steps run
+    outside the sandbox (`+`).
+  - ProtectSystem=strict, with write access only to its cache, the agent's alert spool
+    (`eve-alerts`, a drop-in for another data_dir) and `/run/dpdk`.
+  - Exposure 9.4 → 2.7. On the lab, the upgrade test and `privsep-check.sh --installed`
+    passed, inline IPS included.
+  - TestLiveIPSSuricata now runs the container with only those four capabilities.
+- **IDS-11 done: one IDS copy between two inspected zones.**
+  - gsteer marks a packet it has copied, so traffic between two IDS zones reaches Suricata
+    once, not twice (`TestLiveIPSCopyOnce`: 20 pings give exactly 40 copies).
+  - The SPAN fallback cannot tell; the renderer warns once when more than one mirror is
+    configured (ADR-0033 addendum).
 - **CI watcher:** two of its test fixes were taken. They make the export captures in five
   live tests lossless (`-s 2048 -B 8192`, the cause of the "one run in eight, no record" item
   below: tcpdump dropped the template burst), and make TestLiveDHCPv6Relay wait for its

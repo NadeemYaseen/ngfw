@@ -6,6 +6,8 @@
 # system.
 #
 #   tools/lab/cap-trace.sh [install.conf]
+#   CAPTRACE_UNIT=gencore-suricata.service tools/lab/cap-trace.sh [install.conf]
+#      another unit's cgroups (SEC-08: Suricata's profile); the same checks exercise it
 #
 # Run on the lab host from tools/lab after fresh-install.sh. On the appliance it installs
 # bpftrace (lab only, not part of the product), counts every cap_capable() call by cgroup,
@@ -22,6 +24,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/lab.env"
 [ -f "$here/lab.env.local" ] && source "$here/lab.env.local"
 conf=${1:-}
+unit=${CAPTRACE_UNIT:-gencore-agent.service}
+case "$unit" in *[!A-Za-z0-9@._-]*) echo "bad unit name $unit" >&2; exit 1 ;; esac
 rsh() { local vm=$1; shift; local ipvar="IP_MGMT_$vm"; ssh $SSH_OPTS "gencore@${!ipvar}" "$@"; }
 log() { printf '\e[1;34m[cap-trace]\e[0m %s\n' "$*"; }
 work=$(mktemp -d)
@@ -31,11 +35,11 @@ log "installing bpftrace on the appliance (lab only)"
 rsh appliance "command -v bpftrace >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bpftrace >/dev/null" ||
   { echo "cannot install bpftrace" >&2; exit 1; }
 # The agent's cgroup id changes when it restarts: a loop notes every id it has.
-rsh appliance "sudo tee /root/captrace.sh >/dev/null" <<'EOF'
+rsh appliance "sudo tee /root/captrace.sh >/dev/null" <<EOF
 #!/bin/bash
 : > /root/captrace.ids
-( while :; do stat -c %i /sys/fs/cgroup/system.slice/gencore-agent.service 2>/dev/null >> /root/captrace.ids; sleep 0.2; done ) &
-echo $! > /root/captrace.loop
+( while :; do stat -c %i /sys/fs/cgroup/system.slice/$unit 2>/dev/null >> /root/captrace.ids; sleep 0.2; done ) &
+echo \$! > /root/captrace.loop
 exec bpftrace -q -e 'kprobe:cap_capable { @caps[cgroup, comm, arg2] = count(); }' > /root/captrace.out 2>&1
 EOF
 rsh appliance "sudo chmod +x /root/captrace.sh && sudo systemd-run --unit=gc-captrace --collect /root/captrace.sh" >/dev/null ||
@@ -43,13 +47,18 @@ rsh appliance "sudo chmod +x /root/captrace.sh && sudo systemd-run --unit=gc-cap
 sleep 5
 rsh appliance "systemctl is-active -q gc-captrace" || { echo "the trace did not start" >&2; exit 1; }
 
-log "restarting the agent (start-up)"
+log "restarting $unit (start-up)"
 t0=$(rsh appliance "date '+%Y-%m-%d %H:%M:%S'")
-rsh appliance "sudo systemctl restart gencore-agent"
-for _ in $(seq 60); do rsh appliance "curl -sk -o /dev/null https://127.0.0.1/api/v1/auth/setup || curl -s -o /dev/null http://127.0.0.1:8443/api/v1/auth/setup" && break; sleep 2; done
-# The restarted agent rebuilds the ruleset and has Suricata reload it before the checks.
-log "waiting for the agent's ruleset rebuild"
-for _ in $(seq 60); do rsh appliance "sudo journalctl -u gencore-agent --since '$t0' -o cat | grep -q 'ruleset installed'" && break; sleep 5; done
+rsh appliance "sudo systemctl restart $unit"
+if [ "$unit" = gencore-agent.service ]; then
+  for _ in $(seq 60); do rsh appliance "curl -sk -o /dev/null https://127.0.0.1/api/v1/auth/setup || curl -s -o /dev/null http://127.0.0.1:8443/api/v1/auth/setup" && break; sleep 2; done
+  # The restarted agent rebuilds the ruleset and has Suricata reload it before the checks.
+  log "waiting for the agent's ruleset rebuild"
+  for _ in $(seq 60); do rsh appliance "sudo journalctl -u gencore-agent --since '$t0' -o cat | grep -q 'ruleset installed'" && break; sleep 5; done
+else
+  for _ in $(seq 60); do rsh appliance "systemctl is-active -q $unit" && break; sleep 2; done
+  sleep 30 # the ruleset load
+fi
 
 log "smoke test"
 "$here/smoke-test.sh" $conf >"$work/smoke.log" 2>&1 || log "the smoke test reported failures (see below)"
@@ -99,7 +108,7 @@ rsh appliance "cat /tmp/captrace.ids" >"$work/ids"
 rsh appliance "cat /tmp/captrace.out" >"$work/out"
 [ -s "$work/ids" ] && [ -s "$work/out" ] || { echo "no trace output" >&2; exit 1; }
 cp "$work/out" "${CAPTRACE_OUT:-/root/captrace.out}"
-log "capabilities of gencore-agent's cgroups ($(wc -l <"$work/ids") ids; raw: ${CAPTRACE_OUT:-/root/captrace.out})"
+log "capabilities of $unit's cgroups ($(wc -l <"$work/ids") ids; raw: ${CAPTRACE_OUT:-/root/captrace.out})"
 python3 -I - "$work/ids" "$work/out" <<'PY'
 import re, sys
 names = ["chown", "dac_override", "dac_read_search", "fowner", "fsetid", "kill", "setgid", "setuid",

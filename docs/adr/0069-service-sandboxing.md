@@ -167,3 +167,56 @@ restore, support bundle, ping, traceroute, packet capture, WireGuard key pair, p
 Step B is designed in ADR-0158: the agent runs as `gencore`, and `gencore-privd` does a closed
 set of typed operations from compiled-in allow lists. B1 (engine files and units) is built and
 off by default; the agent stays root until B4.
+
+## Addendum 2026-12-27: Suricata (SEC-08)
+
+Suricata parses everything on the inspected networks, and it ran as full root through
+`ip netns exec`. Its unit, `gencore-suricata.service` in package revision 8.0.8-2, now has
+the profile below.
+
+### How the capabilities were measured
+
+- **af-packet:** on the lab with `CAPTRACE_UNIT=gencore-suricata.service
+  tools/lab/cap-trace.sh`, through the smoke test and the feature checks. These cover IDS on
+  the mirror TAP, inline IPS on the TAP pair, rule reloads over the command socket and
+  alert blocking.
+  - Suricata itself used CAP_NET_RAW (packet sockets) and CAP_NET_ADMIN (interface flags).
+  - It also used CAP_DAC_OVERRIDE and CAP_DAC_READ_SEARCH: the agent's EVE socket and alert
+    spool belong to the agent's user (ADR-0165).
+  - Everything else came from `ip netns exec` (CAP_SYS_ADMIN) and the start-up shell steps.
+- **memif (IDS-03):** in `TestLiveIPSSuricata`, with a bpftrace probe on `cap_capable`.
+  Suricata asked only for CAP_SYS_ADMIN, which the test container never granted, and it worked
+  without it (DPDK's optional probes). The test now runs Suricata with only the four
+  capabilities below, and it passes.
+
+### The profile
+
+- **Capabilities:** a bounding set of CAP_NET_ADMIN, CAP_NET_RAW, CAP_DAC_OVERRIDE and
+  CAP_DAC_READ_SEARCH, with NoNewPrivileges. Suricata stays uid 0, so its files stay
+  root's.
+- **The namespace:** `NetworkNamespacePath=/run/netns/dataplane`, so systemd joins it.
+  `ip netns exec` is no longer used.
+- **The start-up steps** (directories, waiting for the TAPs, interface set-up) run with `+`,
+  outside the sandbox.
+- **File system:**
+  - ProtectSystem=strict;
+  - writable: the MPM cache, the agent's alert spool (with a drop-in for another
+    `data_dir`), `/run/dpdk`, and its runtime and log directories;
+  - PrivateDevices (memif uses memfd, and DPDK runs without hugepages), PrivateTmp,
+    ProtectHome.
+- **Kernel and system:** ProtectKernelTunables, ProtectKernelModules, ProtectKernelLogs,
+  ProtectControlGroups, ProtectClock and ProtectHostname.
+- **Namespaces and privileges:** RestrictNamespaces, RestrictRealtime, RestrictSUIDSGID and
+  LockPersonality.
+- **Sockets:** AF_UNIX, AF_PACKET, AF_NETLINK, AF_INET and AF_INET6.
+- **System calls:** `@system-service`, minus mount, swap, reboot, module, raw-io, debug,
+  obsolete, cpu-emulation and clock. Refused calls fail with EPERM.
+- **No MemoryDenyWriteExecute:** PCRE2's JIT and Vectorscan generate code.
+
+### Checked
+
+- On the lab the exposure score went from 9.4 to 2.7 (`systemd-analyze security --offline` on the old and new units).
+- The smoke test and the feature checks pass under the profile.
+- `TestSuricataUnitHardening` pins it.
+- The memif transport under the systemd profile itself (as opposed to the capability set) has
+  not been run: the lab uses the TAP pair. **Unverified** until a lab with memif runs it.

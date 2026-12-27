@@ -119,9 +119,25 @@ built from the same tree. It ran on node A from `/root/b4-run2/tools/lab`.
   same `control.connect` path as Suricata's command socket, which the IPS checks used. It is
   covered by `TestControlConnect`.
 
+## SEC-08: Suricata in a systemd sandbox (ADR-0069 addendum)
+
+- **Bundle:** `gencore-ngfw-v0.0.2-332-g5b0e9da-dirty`, B4 plus the Suricata package
+  `8.0.8-2` with the sandboxed unit.
+- **Capability trace** (`tools/lab/cap-trace.sh` with `CAPTRACE_UNIT=gencore-suricata.service`,
+  before the change): Suricata itself used CAP_NET_ADMIN, CAP_NET_RAW, CAP_DAC_OVERRIDE and
+  CAP_DAC_READ_SEARCH. Every other request came from the `ip`, `sh`, `install` and `sysctl`
+  run by ExecStartPre, which now run outside the sandbox (`+`).
+- **Upgrade test** a7e8322 → this bundle, rollback included: passed.
+- **`privsep-check.sh --installed`** exited 0, the inline IPS checks included (drop, the
+  blocked alert, gsteer verdicts).
+- **On node A afterwards:**
+  - `gencore-suricata` is active from the packaged unit, with no override;
+  - `systemd-analyze security` gives an exposure of 2.7, against 9.4 before.
+  - The data_dir drop-in is absent, as expected with the default data_dir.
+
 ## Left on the lab
 
-- The appliance runs the B4 bundle `v0.0.2-331-ge52b1a0-dirty`, upgraded from a fresh
-  install of `a7e8322`.
+- The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),
+  upgraded from a fresh install of `a7e8322`.
 - The lab VMs `gencore-appliance`, `gencore-client` and `gencore-server` are running;
   `gencore-appliance2` is off.
