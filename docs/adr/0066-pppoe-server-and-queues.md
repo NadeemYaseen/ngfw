@@ -123,3 +123,13 @@ superseded):
   firewall, DPI and NAT, and at a fraction of the speed.
 - **accel-ppp from the start**: not in Debian (we would build and patch it), and its value
   (thousands of sessions, IPoE) is not needed for the first customer.
+
+## Addendum 2026-12-27: queues checked on the lab
+
+`tools/lab/queues-check.sh` (lab doc 2026-12-27) gave every lan client an 8 Mbit/s queue and one
+client a 16 Mbit/s exception, with no rule change.
+
+- With 20 ms of delay, the clients reached 94% to 97% of their limits in both directions, alone
+  and both at once, in two runs, and never exceeded them.
+- The exception took the more specific queue (§1).
+- The lab appliance has 2 workers, NAT and virtio.

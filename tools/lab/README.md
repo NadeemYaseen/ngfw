@@ -121,6 +121,7 @@ gfw v2 enforcing, session sync over lan), and then:
 | `smoke-test.sh` | end-to-end check used by `make lab-test` |
 | `ha-failover.sh`, `ha-probe.py` | HA pair failover and failback test with running connections |
 | `multiwan-check.sh`, `multiwan-probe.py` | Multi-WAN acceptance with a second WAN on VLAN 100: weights, failover of running flows, stickiness, recovery (ha-probe.py is the echo) |
+| `queues-check.sh` | Queues per client: an every-client queue and a single-client exception under load (DP-16) |
 | `ospf-bfd-check.sh` | OSPF with BFD against the server's FRR: adjacency, BFD, learned route, failure detection time, recovery |
 | `Makefile.inc` | `lab-*` targets |
 

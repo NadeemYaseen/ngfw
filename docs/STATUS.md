@@ -25,6 +25,11 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **DP-16 done: queues checked on the lab** (`tools/lab/queues-check.sh`).
+  - An every-client queue (8 Mbit/s) and a single-client exception (16 Mbit/s), with no rule
+    change.
+  - At 94-97% of their limits in both directions, alone and both at once; two runs, never over
+    the limit.
 - **DP-18 done: multi-WAN lab acceptance** (`tools/lab/multiwan-check.sh`; ADR-0073 addendum;
   lab doc 2026-12-27). The second WAN is VLAN 100 on the wan link.
   - Four complete runs passed. The weight-3 link took 73.3-76.3% of 1000 connections.

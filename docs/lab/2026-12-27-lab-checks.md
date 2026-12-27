@@ -224,6 +224,30 @@ Notes:
   reply after 1 s, a SYN retransmission. The echo's listen backlog (Python's default, 5) is
   the likely cause; it is now 64, and runs 5 and 6 had no such delay.
 
+## DP-16: queues per client
+
+`tools/lab/queues-check.sh` commits two queues and no rule change:
+
+- `qc-every`: every client of zone lan, 8 Mbit/s each way, per client;
+- `qc-vip`: an exception for 10.1.0.11 (a second address on the client VM), 16 Mbit/s.
+
+It measures with iperf3, 4 streams for 10 s, through 20 ms of delay on the server's side.
+
+| Measurement | Run 1 | Run 2 |
+| --- | --- | --- |
+| 10.1.0.10 download (8 Mbit/s) | 7.65 (96%) | 7.76 (97%) |
+| 10.1.0.10 upload (8) | 7.74 (97%) | 7.74 (97%) |
+| 10.1.0.11 download (16, the exception) | 15.41 (96%) | 15.31 (96%) |
+| 10.1.0.11 upload (16) | 15.38 (96%) | 15.49 (97%) |
+| Both at once: 10.1.0.10 download (8) | 7.55 (94%) | 7.65 (96%) |
+| Both at once: 10.1.0.11 download (16) | 15.41 (96%) | 15.41 (96%) |
+
+Both runs passed. The rules were unchanged.
+
+- No measurement exceeded its limit (the acceptance: within 5%).
+- The exception took the more specific queue.
+- Each client kept its own budget while the other loaded the link.
+
 ## Left on the lab
 
 - The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),
