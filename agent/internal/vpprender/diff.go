@@ -1094,22 +1094,22 @@ func Diff(cur, want *State) []Op {
 	}
 	// 9e. IDS mirror TAP, then SPAN of the inspected interfaces into it.
 	if want.IDS.Enabled {
-		if !cur.IDS.Enabled {
+		if !cur.IDS.Enabled || cur.IDS.NoGSO {
 			add(Op{Kind: OpAddIDS})
 		}
 		for _, n := range sortedKeys(want.IDS.Mirror) {
-			if !cur.IDS.Mirror[n] || recreate[n] || !cur.IDS.Enabled {
+			if !cur.IDS.Mirror[n] || recreate[n] || !cur.IDS.Enabled || cur.IDS.NoGSO {
 				add(Op{Kind: OpAddMirror, Interface: want.Interfaces[n]})
 			}
 		}
 	}
 	// 9e'. Zeek mirror TAP, then SPAN of the monitored interfaces into it (ADR-0126).
 	if want.Zeek.Enabled {
-		if !cur.Zeek.Enabled {
+		if !cur.Zeek.Enabled || cur.Zeek.NoGSO {
 			add(Op{Kind: OpAddZeek})
 		}
 		for _, n := range sortedKeys(want.Zeek.Mirror) {
-			if !cur.Zeek.Mirror[n] || recreate[n] || !cur.Zeek.Enabled {
+			if !cur.Zeek.Mirror[n] || recreate[n] || !cur.Zeek.Enabled || cur.Zeek.NoGSO {
 				add(Op{Kind: OpAddZeekMirror, Interface: want.Interfaces[n]})
 			}
 		}

@@ -150,7 +150,7 @@ has not started.
 | IDS-01 | Suricata 8 packaging | doing | S | Core pinning from the hardware profile, CI job, binary size |
 | IDS-02 | gsteer plugin | doing | L | IPv6 inline in the lab with Suricata |
 | IDS-03 | Suricata memif config generator | doing | M | Throughput per thread count (PERF-04), mempool sizing, lossless reload |
-| IDS-11 | Stage-1 IDS via SPAN | doing | M | GSO-capable mirror TAP; dedupe between two inspected zones |
+| IDS-11 | Stage-1 IDS via SPAN | doing | M | Dedupe between two inspected zones (GSO mirror TAP done 2026-12-27) |
 | IDS-12 | Alert-driven blocking | doing | M | Cut time measured below 1 s (lab-checked 2026-12-07 to the second) |
 | TEL-07 | Client analytics | doing | M | Rule check on the lab and a customer network (classification in the list, DHCP rules and OUI makers done) |
 | ENG-05 | Threat feed pipeline | doing | M | Tor exits after licence check; production feeds key (SEC-02) (domain feeds done 2026-12-27) |

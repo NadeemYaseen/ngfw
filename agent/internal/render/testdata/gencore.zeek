@@ -9,6 +9,7 @@
 
 redef LogAscii::use_json = T;
 redef ignore_checksums = T;
+redef Pcap::snaplen = 65535;
 redef Log::default_rotation_interval = 1 min;
 redef Log::default_rotation_dir = "rotated";
 redef Site::local_nets += { 10.20.10.0/24, 10.20.20.0/24, 198.51.100.0/24, [2001:db8:10::]/64 };

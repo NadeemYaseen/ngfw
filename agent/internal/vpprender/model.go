@@ -424,6 +424,9 @@ type IDSMirror struct {
 	Enabled bool
 	// Mirror are the interfaces copied into the IDS TAP.
 	Mirror map[string]bool
+	// NoGSO (read back only): the TAP was made without GSO by an agent before IDS-11, and VPP
+	// drops TCP super-frames on it. The diff recreates it, and its mirrors, while it is wanted.
+	NoGSO bool
 }
 
 // Inspection through gsteer (IDS-02 stage 1, ADR-0035): a TAP pair whose host ends sit in the
@@ -708,11 +711,11 @@ func (s *State) Clone() *State {
 	c.URLDB, c.NoURLDB = s.URLDB, s.NoURLDB
 	c.CustomApps, c.NoCustomApps = s.CustomApps, s.NoCustomApps
 	c.Bypass, c.NoBypass = maps.Clone(s.Bypass), s.NoBypass
-	c.IDS.Enabled = s.IDS.Enabled
+	c.IDS.Enabled, c.IDS.NoGSO = s.IDS.Enabled, s.IDS.NoGSO
 	for k := range s.IDS.Mirror {
 		c.IDS.Mirror[k] = true
 	}
-	c.Zeek.Enabled = s.Zeek.Enabled
+	c.Zeek.Enabled, c.Zeek.NoGSO = s.Zeek.Enabled, s.Zeek.NoGSO
 	for k := range s.Zeek.Mirror {
 		c.Zeek.Mirror[k] = true
 	}

@@ -48,6 +48,8 @@ af-packet:
     cluster-id: 99
     cluster-type: cluster_flow
     defrag: yes
+    tpacket-v3: yes
+    block-size: 131072
     checksum-checks: no
 outputs:
   - eve-log:

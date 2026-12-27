@@ -77,6 +77,11 @@ Update at the end of every working session. Newest entry first.
   ClickHouse (bounded work-queue stream, content-derived ids and insert deduplication tokens,
   writers on every replica, per-message rejection; Helm `ingest.nats.*`). The benchmark is
   CEN-10's.
+- IDS-11 GSO mirror TAP (ADR-0033 addendum): VPP dropped TCP super-frames on the non-GSO
+  mirror TAP, so Suricata missed them on virtual appliances. The IDS and Zeek TAPs are now
+  GSO, Suricata's mirror block is 128 KiB, and old TAPs are replaced on commit. Verified with
+  real Suricata (`TestLiveIDSMirrorGSO`; the negative control fails). Left: dedupe between two
+  inspected zones.
   **The next ADR is 0165; the next PostgreSQL migration is 031.**
 - **AGT-07 done: device wake** (ADR-0157, migration 027): instead of the gRPC stream, the
   agent holds a `GET /device/v1/wait` long-poll; PostgreSQL triggers notify

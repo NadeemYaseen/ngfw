@@ -361,10 +361,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		delete(st.AppPolicy, op.AppKey)
 	case OpAddIDS:
-		if st.IDS.Enabled {
+		if st.IDS.Enabled && !st.IDS.NoGSO {
 			return fmt.Errorf("ids tap exists")
 		}
-		st.IDS.Enabled = true
+		// A TAP without GSO is replaced with its mirrors, as GoVPP.addIDS does (IDS-11).
+		st.IDS = IDSMirror{Enabled: true, Mirror: map[string]bool{}}
 	case OpDelIDS:
 		if len(st.IDS.Mirror) > 0 {
 			return fmt.Errorf("ids tap still mirrored into")
@@ -381,10 +382,10 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		}
 		delete(st.IDS.Mirror, i.Name)
 	case OpAddZeek:
-		if st.Zeek.Enabled {
+		if st.Zeek.Enabled && !st.Zeek.NoGSO {
 			return fmt.Errorf("zeek tap exists")
 		}
-		st.Zeek.Enabled = true
+		st.Zeek = IDSMirror{Enabled: true, Mirror: map[string]bool{}}
 	case OpDelZeek:
 		if len(st.Zeek.Mirror) > 0 {
 			return fmt.Errorf("zeek tap still mirrored into")

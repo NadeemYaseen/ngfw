@@ -93,6 +93,9 @@ type GoVPP struct {
 	hasIDS    bool
 	zeekIdx   interface_types.InterfaceIndex
 	hasZeek   bool
+	// idsGSO and zeekGSO: the mirror TAP carries GSO super-frames (IDS-11). An agent before
+	// that made TAPs without GSO, which VPP drops super-frames on; they are recreated.
+	idsGSO, zeekGSO bool
 	// gsteer TAP pair (ADR-0035): [0] to Suricata, [1] back.
 	ipsIdx   [2]interface_types.InterfaceIndex
 	hasIPS   [2]bool
@@ -2579,18 +2582,51 @@ func (g *GoVPP) dumpApps(ctx context.Context, st *State) error {
 	return nil
 }
 
+// dropMirrorTap deletes a mirror TAP and the SPAN entries into it, so that none is left
+// pointing at a deleted interface.
+func (g *GoVPP) dropMirrorTap(ctx context.Context, idx interface_types.InterfaceIndex) error {
+	sc := span.NewServiceClient(g.conn)
+	s, err := sc.SwInterfaceSpanDump(ctx, &span.SwInterfaceSpanDump{})
+	if err != nil {
+		return err
+	}
+	ds, err := collect(s.Recv)
+	if err != nil {
+		return fmt.Errorf("sw_interface_span_dump: %w", err)
+	}
+	for _, d := range ds {
+		if d.SwIfIndexTo == idx && d.State != span.SPAN_STATE_API_DISABLED {
+			if _, err := sc.SwInterfaceSpanEnableDisable(ctx, &span.SwInterfaceSpanEnableDisable{SwIfIndexFrom: d.SwIfIndexFrom, SwIfIndexTo: idx, State: span.SPAN_STATE_API_DISABLED, IsL2: d.IsL2}); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = tapv2.NewServiceClient(g.conn).TapDeleteV2(ctx, &tapv2.TapDeleteV2{SwIfIndex: idx})
+	return err
+}
+
 // addIDS creates the IDS mirror TAP: no address, no table, admin up; its host end (gc-ids) in
-// the dataplane netns is what Suricata captures (ADR-0033).
+// the dataplane netns is what Suricata captures (ADR-0033). It is a GSO TAP (IDS-11): VPP drops
+// TCP super-frames (from virtio, veth or LRO on virtual appliances) on a TAP without GSO, so
+// Suricata would miss them; with GSO they reach af-packet whole. A TAP made by an earlier
+// agent without GSO is replaced.
 func (g *GoVPP) addIDS(ctx context.Context) error {
 	if g.hasIDS {
-		return nil
+		if g.idsGSO {
+			return nil
+		}
+		if err := g.dropMirrorTap(ctx, g.idsIdx); err != nil {
+			return fmt.Errorf("ids tap without gso: %w", err)
+		}
+		g.hasIDS = false
 	}
 	r, err := tapv2.NewServiceClient(g.conn).TapCreateV3(ctx, &tapv2.TapCreateV3{ID: idsTapID, UseRandomMac: true, NumRxQueues: 1, NumTxQueues: 1,
-		TxRingSz: 1024, RxRingSz: 256, HostNamespaceSet: true, HostNamespace: g.Netns, HostIfNameSet: true, HostIfName: IDSHostIf, Tag: IDSTag})
+		TxRingSz: 1024, RxRingSz: 256, HostNamespaceSet: true, HostNamespace: g.Netns, HostIfNameSet: true, HostIfName: IDSHostIf, Tag: IDSTag,
+		TapFlags: tapv2.TAP_API_FLAG_GSO})
 	if err != nil {
 		return fmt.Errorf("ids tap: %w", err)
 	}
-	g.idsIdx, g.hasIDS = r.SwIfIndex, true
+	g.idsIdx, g.hasIDS, g.idsGSO = r.SwIfIndex, true, true
 	_, err = interfaces.NewServiceClient(g.conn).SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: r.SwIfIndex, Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP})
 	return err
 }
@@ -2599,14 +2635,21 @@ func (g *GoVPP) addIDS(ctx context.Context) error {
 // host end (gc-zeek) in the dataplane netns is what Zeek captures with af-packet.
 func (g *GoVPP) addZeek(ctx context.Context) error {
 	if g.hasZeek {
-		return nil
+		if g.zeekGSO {
+			return nil
+		}
+		if err := g.dropMirrorTap(ctx, g.zeekIdx); err != nil {
+			return fmt.Errorf("zeek tap without gso: %w", err)
+		}
+		g.hasZeek = false
 	}
 	r, err := tapv2.NewServiceClient(g.conn).TapCreateV3(ctx, &tapv2.TapCreateV3{ID: zeekTapID, UseRandomMac: true, NumRxQueues: 1, NumTxQueues: 1,
-		TxRingSz: 1024, RxRingSz: 256, HostNamespaceSet: true, HostNamespace: g.Netns, HostIfNameSet: true, HostIfName: ZeekHostIf, Tag: ZeekTag})
+		TxRingSz: 1024, RxRingSz: 256, HostNamespaceSet: true, HostNamespace: g.Netns, HostIfNameSet: true, HostIfName: ZeekHostIf, Tag: ZeekTag,
+		TapFlags: tapv2.TAP_API_FLAG_GSO})
 	if err != nil {
 		return fmt.Errorf("zeek tap: %w", err)
 	}
-	g.zeekIdx, g.hasZeek = r.SwIfIndex, true
+	g.zeekIdx, g.hasZeek, g.zeekGSO = r.SwIfIndex, true, true
 	_, err = interfaces.NewServiceClient(g.conn).SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: r.SwIfIndex, Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP})
 	return err
 }
@@ -2848,7 +2891,7 @@ func (g *GoVPP) dumpSteer(ctx context.Context, st *State) error {
 
 // dumpIDS reads the IDS TAP and the interfaces mirrored into it.
 func (g *GoVPP) dumpIDS(ctx context.Context, st *State) error {
-	st.IDS.Enabled = g.hasIDS
+	st.IDS.Enabled, st.IDS.NoGSO = g.hasIDS, g.hasIDS && !g.idsGSO
 	if !g.hasIDS {
 		return nil
 	}
@@ -2870,7 +2913,7 @@ func (g *GoVPP) dumpIDS(ctx context.Context, st *State) error {
 
 // dumpZeek reads the Zeek TAP and the interfaces mirrored into it.
 func (g *GoVPP) dumpZeek(ctx context.Context, st *State) error {
-	st.Zeek.Enabled = g.hasZeek
+	st.Zeek.Enabled, st.Zeek.NoGSO = g.hasZeek, g.hasZeek && !g.zeekGSO
 	if !g.hasZeek {
 		return nil
 	}

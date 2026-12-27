@@ -266,3 +266,44 @@ func TestIPSPerRule(t *testing.T) {
 		t.Fatal("per-rule policy without gdpi")
 	}
 }
+
+// IDS-11: a mirror TAP an agent before IDS-11 made without GSO is replaced, with its mirrors,
+// while IDS is wanted, and the capture generation moves so Suricata restarts on it; without
+// IDS it is deleted as before.
+func TestIDSMirrorWithoutGSO(t *testing.T) {
+	ctx := context.Background()
+	fake := noSteer()
+	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }})
+	if err := r.Apply(ctx, idsConfig("ids"), nil); err != nil {
+		t.Fatal(err)
+	}
+	mirrored := func() map[string]bool { st, _ := fake.Dump(ctx); return st.IDS.Mirror }
+	want := len(mirrored())
+	fake.Mutate(func(s *State) { s.IDS.NoGSO = true })
+	gen := r.CaptureGen()
+	ops, err := r.Resync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[OpKind]int{}
+	for _, o := range ops {
+		kinds[o.Kind]++
+	}
+	if kinds[OpAddIDS] != 1 || kinds[OpAddMirror] != want || len(ops) != 1+want {
+		t.Fatalf("replace ops: %v", ops)
+	}
+	if st, _ := fake.Dump(ctx); st.IDS.NoGSO || len(st.IDS.Mirror) != want || r.CaptureGen() == gen {
+		t.Fatalf("after replace: %+v (generation %d → %d)", st.IDS, gen, r.CaptureGen())
+	}
+	if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {
+		t.Fatalf("not idempotent: %v %v", ops, err)
+	}
+	// An old TAP when IDS goes: removed as any.
+	fake.Mutate(func(s *State) { s.IDS.NoGSO = true })
+	if err := r.Apply(ctx, natConfig(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := fake.Dump(ctx); st.IDS.Enabled || len(st.IDS.Mirror) != 0 {
+		t.Fatalf("ids left: %+v", st.IDS)
+	}
+}

@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- Fixed: on virtual appliances, intrusion detection without inline inspection could miss
+  parts of TCP connections (large segments from the virtual NIC never reached Suricata or
+  Zeek). The mirror interface is recreated on the first commit after the update.
 - Gencore Central can buffer telemetry in NATS JetStream before ClickHouse. Appliances are
   answered at once, and a ClickHouse outage no longer makes them retry (Helm `ingest.nats`,
   ADR-0164).

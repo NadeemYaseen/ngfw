@@ -110,3 +110,45 @@ network namespace. Suricata 8.0.8 captures with af-packet.
   change that changes HOME_NET takes effect without a restart. A change to the capture or EVE
   sections was not tested; the agent restarts Suricata when the mirror TAP is recreated, and
   stage 1 renders no other change there.
+
+## Addendum 2026-12-27: a GSO mirror TAP for virtual appliances (IDS-11)
+
+**Cause of the measured limit.**
+
+- A port created with GSO (af_packet with `CKSUM_GSO`, virtio, vmxnet3 with LRO) hands VPP TCP
+  super-frames. SPAN's copy keeps the buffer's GSO flag (`vlib_buffer_copy` keeps all vnet
+  flags).
+- VPP's TAP transmit drops a GSO buffer on a TAP without GSO: the error
+  `gso disabled on itf -- gso packet drop`. Suricata therefore never saw those segments, for
+  example the data of a 6,000-byte write or a 1,578-byte TLS ClientHello.
+- VPP's software segmentation (the `gso-ip4` and `gso-ip6` features) sits on the ip4-output
+  and ip6-output arcs. SPAN copies skip those arcs and go straight to the TAP's output node,
+  so the feature cannot help without a VPP patch.
+
+**Decision.**
+
+- The IDS and Zeek mirror TAPs are created with `TAP_API_FLAG_GSO`. VPP then passes a
+  super-frame to the kernel with its virtio-net header, and af-packet delivers it whole.
+- Suricata's mirror capture uses tpacket-v3 with a 128 KiB block (`block-size: 131072`).
+  In that mode the kernel cuts a packet only at the block size (default 32 KiB). Blocks fill
+  with packets of their real size, so the ring stays about 3 MiB per thread.
+- Zeek's `Pcap::snaplen` is raised to 65,535 (default 9,216).
+- **Upgrades.**
+  - A mirror TAP an earlier agent made without GSO reads back with `NoGSO`.
+  - While it is wanted, the diff replaces it: its SPAN entries are removed, the TAP is
+    recreated, and the mirrors are added again. The capture generation moves, so Suricata and
+    Zeek restart on the new TAP.
+  - When it is not wanted, it is deleted as before.
+- DPDK appliances without LRO deliver wire-sized frames, so for them nothing changes.
+
+**Tests.**
+
+- `TestIDSMirrorWithoutGSO` (unit): the replacement, idempotence and removal.
+- `TestLiveIDSMirrorGSO` runs real Suricata (`GENCORE_SURICATA_IMAGE`) on the mirror of a VPP
+  without gsteer. It starts from a TAP made without GSO, and the host keeps TSO on.
+  - With the fix, a marker at the end of a 6,011-byte super-frame alerts, and VPP counts no
+    GSO drop. This passed in three runs.
+  - With the TAP left without GSO, the data segment is missing on `gc-ids`, as tcpdump showed,
+    and VPP counts `gso packet drop`. The test failed in three runs out of three.
+  - CI's live job sets no Suricata image and its VPP has gsteer, so the test runs locally:
+    start a dev VPP with `gsteer_plugin.so` disabled.

@@ -110,9 +110,18 @@ func (g *GoVPP) tunTaps(ctx context.Context) (map[interface_types.InterfaceIndex
 	if err != nil {
 		return nil, fmt.Errorf("sw_interface_tap_v2_dump: %w", err)
 	}
+	// The same dump says whether the mirror TAPs carry GSO super-frames (IDS-11).
+	g.idsGSO, g.zeekGSO = false, false
 	for _, t := range ts {
 		if t.TapFlags&tapv2.TAP_API_FLAG_TUN != 0 {
 			out[interface_types.InterfaceIndex(t.SwIfIndex)] = t.HostIfName
+		}
+		gso := t.TapFlags&tapv2.TAP_API_FLAG_GSO != 0
+		switch idx := interface_types.InterfaceIndex(t.SwIfIndex); {
+		case g.hasIDS && idx == g.idsIdx:
+			g.idsGSO = gso
+		case g.hasZeek && idx == g.zeekIdx:
+			g.zeekGSO = gso
 		}
 	}
 	return out, nil

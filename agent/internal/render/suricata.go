@@ -98,8 +98,11 @@ func joinInts(v []int) string {
 // are the host ends of the gsteer TAP pair (vpprender.IPSTxHostIf, IPSRxHostIf).
 const (
 	IDSCaptureIf = "gc-ids"
-	IPSTxIf      = "gc-ips0"
-	IPSRxIf      = "gc-ips1"
+	// MirrorBlockSize is the af-packet tpacket-v3 block size on the mirror: room for a 64 KiB
+	// GSO super-frame and its headers (IDS-11).
+	MirrorBlockSize = 131072
+	IPSTxIf         = "gc-ips0"
+	IPSRxIf         = "gc-ips1"
 )
 
 func (s Suricata) Owns() []Owned { return []Owned{{Path: s.dir() + "/"}} }
@@ -321,6 +324,12 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 		w("    cluster-id: 99")
 		w("    cluster-type: cluster_flow")
 		w("    defrag: yes")
+		// The mirror is a GSO TAP (IDS-11): TCP super-frames of up to 64 KiB arrive whole. In
+		// tpacket-v3 the kernel cuts a packet only at the block size (default 32 KiB), so a
+		// block holds the largest one; about 3 MiB of ring per thread, as blocks fill with
+		// packets of their real size.
+		w("    tpacket-v3: yes")
+		w("    block-size: %d", MirrorBlockSize)
 		// The mirror carries VPP's view: checksums of locally offloaded packets are not filled in.
 		w("    checksum-checks: no")
 	}

@@ -136,6 +136,8 @@ func (z Zeek) Render(c *Context) (*Output, error) {
 	// The mirror carries VPP's view: checksums of offloaded packets are not filled in (as
 	// Suricata's checksum-checks: no). Zeek would otherwise drop those packets.
 	w("redef ignore_checksums = T;")
+	// The mirror is a GSO TAP (IDS-11): a TCP super-frame arrives whole, up to 64 KiB.
+	w("redef Pcap::snaplen = 65535;")
 	w("redef Log::default_rotation_interval = %s;", ZeekRotation)
 	w("redef Log::default_rotation_dir = \"rotated\";")
 	if nets := zeekLocalNets(c); len(nets) > 0 {
