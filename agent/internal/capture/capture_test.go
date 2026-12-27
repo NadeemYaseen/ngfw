@@ -164,6 +164,9 @@ func TestCapdWritesSessionsAndPcap(t *testing.T) {
 			s7 = x
 		}
 	}
+	if s7.ProfileName != "web" {
+		t.Fatalf("session 7 profile name %q, want web (the name when captured)", s7.ProfileName)
+	}
 	if s7.Packets != 2 || s7.Src != "10.0.0.2:40000" || s7.Dst != "198.51.100.7:53" || s7.Trigger != "policy" || s7.Bytes != uint64(len(pkt)+len(reply)) {
 		t.Fatalf("session 7: %+v", s7)
 	}
@@ -201,7 +204,8 @@ func TestCapdWritesSessionsAndPcap(t *testing.T) {
 	if !bytes.Contains(raw, []byte("wan")) || !bytes.Contains(raw, []byte("if2")) || le.Uint32(raw) != 0x0A0D0D0A {
 		t.Fatal("pcapng without its interface names")
 	}
-	rows := Rows("dev1", seg[0], mustSummary(t, s, seg[0]), func(i uint8) string { return "web" })
+	// The profile was renamed or its index reused since: rows keep the name it had.
+	rows := Rows("dev1", seg[0], mustSummary(t, s, seg[0]), func(i uint8) string { return "renamed" })
 	if len(rows) != 2 || rows[0].DeviceID != "dev1" || rows[0].Profile != "web" || len(rows[0].FileID) != 36 || rows[0].FirstTS != "2026-12-05 10:00:00.000000" {
 		t.Fatalf("index rows %+v", rows)
 	}

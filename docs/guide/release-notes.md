@@ -4,6 +4,10 @@
 
 ### What is new and fixed
 
+- Captured sessions keep the name of the capture profile they were captured under, even after
+  profiles are added, removed or renamed. Captures made before this release are still listed by
+  the current profile at their position.
+
 - Saved views of Sessions and Flow records are kept on the appliance for each administrator,
   so they are there in any browser.
 

@@ -39,18 +39,21 @@ const (
 
 // Session is one captured session in a segment or, merged, across segments.
 type Session struct {
-	SessionID uint64    `json:"session_id,string"` // above 2^53: a string in JSON
-	Profile   uint8     `json:"profile_index"`
-	Trigger   string    `json:"trigger"` // policy or alert
-	First     time.Time `json:"first"`
-	Last      time.Time `json:"last"`
-	Packets   uint64    `json:"packets"`
-	Bytes     uint64    `json:"bytes"`  // as on the wire (IP length)
-	Stored    uint64    `json:"stored"` // captured bytes (snaplen)
-	Proto     uint8     `json:"proto"`
-	Src       string    `json:"src"` // initiator address:port
-	Dst       string    `json:"dst"`
-	Offset    uint64    `json:"offset"` // of the first packet in the segment
+	SessionID uint64 `json:"session_id,string"` // above 2^53: a string in JSON
+	Profile   uint8  `json:"profile_index"`
+	// ProfileName is the profile's name when the session was captured. Indexes change when
+	// profiles are added or removed; segments written before this field have none.
+	ProfileName string    `json:"profile,omitempty"`
+	Trigger     string    `json:"trigger"` // policy or alert
+	First       time.Time `json:"first"`
+	Last        time.Time `json:"last"`
+	Packets     uint64    `json:"packets"`
+	Bytes       uint64    `json:"bytes"`  // as on the wire (IP length)
+	Stored      uint64    `json:"stored"` // captured bytes (snaplen)
+	Proto       uint8     `json:"proto"`
+	Src         string    `json:"src"` // initiator address:port
+	Dst         string    `json:"dst"`
+	Offset      uint64    `json:"offset"` // of the first packet in the segment
 }
 
 // Summary is a closed segment's .sum.json.
@@ -156,11 +159,12 @@ type segWriter struct {
 	sessions map[uint64]*Session
 	order    []*Session
 	ifName   func(uint32) string
+	profName func(uint8) string // nil: names are not recorded
 	buf      []byte
 }
 
 // openSegment starts a segment; with to, its pcapng is encrypted to that public key (crypt.go).
-func openSegment(dir string, start time.Time, ifName func(uint32) string, to *ecdh.PublicKey) (*segWriter, error) {
+func openSegment(dir string, start time.Time, ifName func(uint32) string, profName func(uint8) string, to *ecdh.PublicKey) (*segWriter, error) {
 	day := filepath.Join(dir, start.UTC().Format("2006-01-02"))
 	if err := os.MkdirAll(day, 0o700); err != nil {
 		return nil, err
@@ -189,7 +193,7 @@ func openSegment(dir string, start time.Time, ifName func(uint32) string, to *ec
 		out = enc
 	}
 	s := &segWriter{base: base, start: start, f: f, idx: idx, enc: enc, w: bufio.NewWriterSize(out, 256<<10), iw: bufio.NewWriterSize(idx, 64<<10),
-		ifaces: map[uint32]uint32{}, sessions: map[uint64]*Session{}, ifName: ifName}
+		ifaces: map[uint32]uint32{}, sessions: map[uint64]*Session{}, ifName: ifName, profName: profName}
 	s.block(0x0A0D0D0A, func(b []byte) []byte {
 		b = binary.LittleEndian.AppendUint32(b, 0x1A2B3C4D)
 		b = binary.LittleEndian.AppendUint16(b, 1)
@@ -273,7 +277,12 @@ func (s *segWriter) write(r *Record) int64 {
 	var ib [idxEntrySize]byte
 	e.put(ib[:])
 	s.iw.Write(ib[:]) //nolint:errcheck // see block
+	n := len(s.order)
 	addToSessions(s.sessions, &s.order, &e)
+	if len(s.order) > n && s.profName != nil {
+		x := s.order[n]
+		x.ProfileName = s.profName(x.Profile)
+	}
 	return s.off - before
 }
 

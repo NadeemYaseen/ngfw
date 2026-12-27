@@ -9966,6 +9966,10 @@
           "profile_index": {
             "type": "integer"
           },
+          "profile": {
+            "type": "string",
+            "description": "Capture profile (security.capture_profiles) the session was captured under"
+          },
           "trigger": {
             "type": "string"
           },
@@ -10000,10 +10004,6 @@
           },
           "segments": {
             "type": "integer"
-          },
-          "profile": {
-            "type": "string",
-            "description": "Capture profile (security.capture_profiles); empty when no longer configured"
           }
         },
         "additionalProperties": false,

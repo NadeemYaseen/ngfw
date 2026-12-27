@@ -24,7 +24,7 @@ type CaptureSource interface {
 // CapturedSession is one captured session.
 type CapturedSession struct {
 	capture.CapturedSession
-	ProfileName string `json:"profile" jsonschema:"description=Capture profile (security.capture_profiles); empty when no longer configured"`
+	ProfileName string `json:"profile" jsonschema:"description=Capture profile (security.capture_profiles) the session was captured under, by its name then; for older captures the current name at its index, empty when no longer configured"`
 }
 
 // CapturesList answers GET /api/v1/captures.
@@ -98,7 +98,11 @@ func (s *Server) handleCaptures(_ http.ResponseWriter, r *http.Request, _ *Princ
 	names := s.captureProfileNames()
 	out := CapturesList{Sessions: make([]CapturedSession, 0, len(list))}
 	for _, x := range list {
-		out.Sessions = append(out.Sessions, CapturedSession{CapturedSession: x, ProfileName: names[x.Profile]})
+		name := x.ProfileName // as when captured
+		if name == "" {
+			name = names[x.Profile] // segments from before names were recorded
+		}
+		out.Sessions = append(out.Sessions, CapturedSession{CapturedSession: x, ProfileName: name})
 	}
 	return out, nil
 }

@@ -284,7 +284,7 @@ func (c *Capd) pass(now time.Time) int {
 				return
 			}
 			if c.seg == nil {
-				s, err := openSegment(c.Dir, now, c.ifName, c.to)
+				s, err := openSegment(c.Dir, now, c.ifName, func(i uint8) string { return c.profile(i).Name }, c.to)
 				if err != nil {
 					c.st.Error = err.Error()
 					c.st.OverBudget++ // not written

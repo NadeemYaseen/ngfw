@@ -104,9 +104,9 @@ func Rows(device, base string, sum *Summary, profileName func(uint8) string) []I
 	id := fmt.Sprintf("%x-%x-%x-%x-%x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
 	out := make([]IndexRow, 0, len(sum.Sessions))
 	for _, s := range sum.Sessions {
-		name := ""
-		if profileName != nil {
-			name = profileName(s.Profile)
+		name := s.ProfileName
+		if name == "" && profileName != nil {
+			name = profileName(s.Profile) // a segment from before names were recorded
 		}
 		out = append(out, IndexRow{DeviceID: device, Profile: name, FileID: id, FilePath: base + ".pcapng", Seq: uint64(baseStart(base)),
 			FirstTS: s.First.UTC().Format(tsLayout), LastTS: s.Last.UTC().Format(tsLayout), SessionID: s.SessionID,
