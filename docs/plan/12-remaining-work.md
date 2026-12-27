@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-27 the task table has **165 tasks: 113 done, 34 doing, 17 todo, 1 blocked**
+On 2026-12-27 the task table has **165 tasks: 114 done, 33 doing, 17 todo, 1 blocked**
 (LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
@@ -116,7 +116,7 @@ has not started.
 | SEC-02 | Key ceremony and signing policy | doing | S | The ceremony itself (owner, Q23) |
 | DOC-01 | Docs site | doing | M | The HCL (OS-07, needs hardware); the versioned site and API reference done 2026-12-27 |
 
-### Carried over: M2 / 0.5 (15 left)
+### Carried over: M2 / 0.5 (14 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -127,7 +127,6 @@ has not started.
 | DPI-02 | gdpi plugin core | doing | L | Buffer-metadata result; IPv6 client rates, queues, multi-WAN |
 | DPI-05 | DPI records export | doing | M | Real PEN (Q7); export cost (PERF-04) |
 | DPI-07 | gdpi tuning and fuzzing | doing | M | Handoff cost on hardware, memory caps |
-| DPI-09 | URL category filtering | doing | L | Lab check with real sites |
 | IDS-01 | Suricata 8 packaging | doing | S | Core pinning from the hardware profile, CI job, binary size |
 | IDS-03 | Suricata memif config generator | doing | M | Throughput per thread count (PERF-04), mempool sizing, lossless reload |
 | TEL-07 | Client analytics | doing | M | Rule check on the lab and a customer network (classification in the list, DHCP rules and OUI makers done) |

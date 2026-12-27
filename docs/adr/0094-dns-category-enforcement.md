@@ -106,3 +106,16 @@ with the category tags so that the most specific element still carries every tag
 it. Tags rather than views: Unbound's `rpz:` clauses are global (a view holds local zones and
 data, not RPZ), and tags are how a client selects RPZ zones. A feed without zones applies to
 every client, as before.
+
+## Addendum 2026-12-27: real sites, and a restart when the module list changes
+
+`tools/lab/dns-category-check.sh` (lab doc 2026-12-27) checked the resolver path on real sites:
+
+- the gambling category's sites answered NXDOMAIN, others resolved;
+- the blocks were in the DNS filter log with the client's address (ADR-0153);
+- the sites resolved again once the rule was removed.
+
+That removal first failed. It dropped the respip module, and Unbound cannot reload without
+respip while it holds RPZ zones. The render pipeline now has an optional `RestartChecker` for
+engines: Unbound asks for a restart when its `module-config` line changes, and is reloaded for
+any other change.

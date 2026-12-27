@@ -4,6 +4,10 @@
 
 ### What is new and fixed
 
+- **Fixed: removing the last DNS filter could not be committed.** With the appliance's resolver
+  on, a commit that removed the last RPZ feed (or, now, the last web category the resolver
+  blocks) failed with "reload unbound.service", and the previous configuration stayed. The
+  resolver is now restarted for such a change, for about a second.
 - **Fixed: captured IPv6 connections had no addresses.** Diagnostics › Captured sessions listed
   them with the address 0.0.0.0, and a search by an IPv6 address found nothing. They now show
   their addresses and ports and are found by either address. The packets were always kept;

@@ -33,6 +33,23 @@ func (u Unbound) path() string {
 // Name implements Engine.
 func (Unbound) Name() string { return "unbound" }
 
+// RestartNeeded implements RestartChecker: a change of the module list is applied by a restart.
+// Unbound keeps its RPZ zones across a reload, so a reload that drops the respip module fails
+// ("RPZ requires the respip module") and the resolver stops (DPI-09 lab check, 2026-12-27).
+func (u Unbound) RestartNeeded(path string, old, new []byte) bool {
+	return path == u.path() && moduleConfig(old) != moduleConfig(new)
+}
+
+// moduleConfig is the module-config line of an unbound.conf ("" without one).
+func moduleConfig(conf []byte) string {
+	for line := range strings.Lines(string(conf)) {
+		if t := strings.TrimSpace(line); strings.HasPrefix(t, "module-config:") {
+			return t
+		}
+	}
+	return ""
+}
+
 // Unit implements Engine.
 func (Unbound) Unit() string { return "unbound.service" }
 

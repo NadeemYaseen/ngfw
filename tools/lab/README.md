@@ -127,6 +127,7 @@ gfw v2 enforcing, session sync over lan), and then:
 | `nat64-check.sh` | NAT64 with an IPv6 client and an IPv4 server beside masquerade on the wan (FW-03) |
 | `app-limit-check.sh` | Rate limits per application (a custom app by port, YouTube by HTTP Host) against the same zones' other traffic (DPI-04) |
 | `ids-cut-check.sh`, `cut-probe.py` | Alert-driven blocking in copy mode: time from an attack response to the cut, a clean stream beside it (IDS-12) |
+| `dns-category-check.sh` | Web categories by the resolver (RPZ) on real sites, the DNS filter log, the rule's removal (DPI-09; the server forwards to the Internet for the check) |
 | `ospf-bfd-check.sh` | OSPF with BFD against the server's FRR: adjacency, BFD, learned route, failure detection time, recovery |
 | `Makefile.inc` | `lab-*` targets |
 

@@ -407,3 +407,34 @@ func TestStopToleratesMissingUnit(t *testing.T) {
 		t.Fatal("reload of a missing unit accepted")
 	}
 }
+
+// TestUnboundModuleChangeRestarts: a change of Unbound's module list (respip added or removed
+// with the RPZ zones) restarts the resolver, since a reload that drops respip fails; other
+// changes reload it.
+func TestUnboundModuleChangeRestarts(t *testing.T) {
+	cfg := example(t)
+	cfg.Network.DNS.Resolver.RPZ = nil // the example has a feed; start without respip
+	run := &fakeRunner{}
+	p, _ := pipeline(t, run, true)
+	ctx := context.Background()
+	if err := p.Apply(ctx, cfg, cfg); err != nil {
+		t.Fatal(err)
+	}
+	step := func(name string, c *appconfig.Config, wantRestart bool) {
+		t.Helper()
+		run.reset()
+		if err := p.Apply(ctx, c, c); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		restarts, reloads := run.has("systemctl restart unbound.service"), run.has("systemctl reload-or-restart unbound.service")
+		if wantRestart && (restarts != 1 || reloads != 0) || !wantRestart && (restarts != 0 || reloads != 1) {
+			t.Fatalf("%s: restarts %d reloads %d, calls %v", name, restarts, reloads, run.calls)
+		}
+	}
+	withRPZ := example(t) // with its RPZ feed
+	step("respip added", withRPZ, true)
+	bigger := example(t)
+	bigger.Network.DNS.Resolver.CacheSizeMB = 128
+	step("cache size changed", bigger, false)
+	step("respip removed", cfg, true)
+}

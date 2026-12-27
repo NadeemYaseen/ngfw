@@ -402,6 +402,39 @@ alert-to-block plus at most one 10 ms tick.
   the match, until the block took effect. Their action is `allowed`, as is right in copy mode,
   where the data plane cuts the flow and Suricata does not.
 
+## DPI-09: web categories by the resolver on real sites
+
+`tools/lab/dns-category-check.sh`. The lab's WAN has no Internet. For this check only, the
+server VM forwarded and masqueraded 10.2.0.0/24 out of its management link, as on 2026-12-24
+(§8d), and the appliance got:
+
+- a default route to the server;
+- its resolver for the lan (forwarding to 1.1.1.1);
+- a deny rule lan -> wan with the web category gambling (UT1, 95,180 domains; the resolver
+  reports it `enforced`).
+
+The client asked the appliance's resolver:
+
+| Name | Answer |
+| --- | --- |
+| `888casino.com`, `www.888casino.com`, `bet365.com` | NXDOMAIN |
+| example.com, wikipedia.org | answered |
+| 888casino.com, the rule removed | answered |
+
+`GET /api/v1/analytics/dns/blocks` listed the three blocked names with the client's address,
+the list gambling and the action `nxdomain`.
+
+**Found and fixed: removing the rule could not be committed.**
+
+- **Cause:** the rule's removal dropped the respip module from Unbound's `module-config`, and
+  the agent reloaded Unbound. Unbound 1.26.3 keeps its RPZ zones across a reload and stopped
+  with "RPZ requires the respip module". The agent then restored the previous configuration.
+- **0.0.2 too:** it has the same defect when the last RPZ feed is removed.
+- **Fix:** the agent now restarts Unbound when its module list changes, and reloads it for any
+  other change.
+- **Result:** after the fix the whole check passed, and the agent logged a restart for each of
+  the three module changes.
+
 ## Left on the lab
 
 - The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),

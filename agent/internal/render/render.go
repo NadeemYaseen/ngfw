@@ -111,6 +111,12 @@ type Engine interface {
 	Validate(ctx context.Context, run Runner, root string, out *Output) error
 }
 
+// RestartChecker is an Engine for which some changes of a file cannot be reloaded: the pipeline
+// restarts the unit when RestartNeeded says so for a changed file (old is its current content).
+type RestartChecker interface {
+	RestartNeeded(path string, old, new []byte) bool
+}
+
 // SlowValidator is an Engine whose validator needs longer than Options.Timeout (Suricata loads
 // its whole ruleset to check a configuration).
 type SlowValidator interface {
@@ -305,6 +311,10 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 				continue
 			}
 			backups = append(backups, backup{path: f.Path, content: old, existed: true})
+			if rc, ok := e.(RestartChecker); ok && !out.Restart && rc.RestartNeeded(f.Path, old, f.Content) {
+				p.log.Info("engine change needs a restart", "engine", e.Name(), "file", f.Path)
+				out.Restart = true
+			}
 		case errors.Is(err, os.ErrNotExist):
 			backups = append(backups, backup{path: f.Path})
 		default:

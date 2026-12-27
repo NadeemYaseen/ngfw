@@ -25,6 +25,14 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **DPI-09 done: web categories by the resolver on real sites** (`tools/lab/dns-category-check.sh`).
+  - The gambling category's sites got NXDOMAIN and other sites resolved. The DNS filter log
+    listed the blocks with the client's address.
+  - **Fixed** (0.0.2 has it too): a commit that dropped Unbound's respip module (the last RPZ
+    feed or blocked category removed) failed, because Unbound cannot reload without it.
+    - The render pipeline now has `RestartChecker`: Unbound restarts when `module-config`
+      changes.
+    - A test was added, and the fix was checked on the lab (ADR-0094 addendum, release notes).
 - **IDS-12 done: the cut time measured** (`tools/lab/ids-cut-check.sh`). In copy mode an alert cut
   its connection 0.06-0.16 s after the attack response arrived (five trials, acceptance 1 s); a
   clean connection on the same rule was unaffected.
