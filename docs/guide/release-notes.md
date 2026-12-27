@@ -7,10 +7,12 @@
 - Gencore Central can deploy a group's configuration in stages: a canary share of the devices
   first, the rest only after they applied it. A failure or rollback pauses the rollout (admin
   guide 10.11).
+- Policy packages can share address, service and application objects and schedules through
+  object libraries: an object is changed once for every package (admin guide 10.12).
 
 - Gencore Central asks administrators to confirm their identity before a downgrade rollout,
   creating an API token or changing an identity provider, if they signed in more than five
-  minutes ago (admin guide 10.12). API tokens are not affected.
+  minutes ago (admin guide 10.13). API tokens are not affected.
 
 - A new service, `gencore-privd`, prepares the agent to run without root privileges. It is
   installed and idle in this release; nothing changes for administrators.

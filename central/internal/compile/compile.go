@@ -22,7 +22,9 @@ import (
 type Input struct {
 	Template json.RawMessage // object; required
 	Package  json.RawMessage // policy document; optional
-	Override json.RawMessage // RFC 7386 merge patch; optional
+	// Libraries are the package's shared object libraries, in its order (ADR-0161).
+	Libraries []Library
+	Override  json.RawMessage // RFC 7386 merge patch; optional
 	// Vars in increasing precedence: built-ins, template defaults, group, device.
 	Builtins, TemplateDefaults, GroupVars, DeviceVars map[string]any
 	Metadata                                          appconfig.Metadata
@@ -140,8 +142,12 @@ func Compile(in Input) (Result, error) {
 		return Result{}, &Error{Path: "template", Message: "the template must be a JSON object"}
 	}
 	if len(bytes.TrimSpace(in.Package)) > 0 {
+		merged, err := MergeLibraries(in.Package, in.Libraries)
+		if err != nil {
+			return Result{}, err
+		}
 		var pol map[string]any
-		if err := json.Unmarshal(in.Package, &pol); err != nil || pol == nil {
+		if err := json.Unmarshal(merged, &pol); err != nil || pol == nil {
 			return Result{}, &Error{Path: "policy_package", Message: "the policy package must be a JSON object"}
 		}
 		doc["policy"] = pol

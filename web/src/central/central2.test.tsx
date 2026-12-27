@@ -95,6 +95,41 @@ describe('Central configuration objects', () => {
   })
 })
 
+describe('Central object libraries (ADR-0161)', () => {
+  it('lists libraries and lets a package use one', async () => {
+    const lib = {
+      id: 'l1',
+      name: 'corp-objects',
+      description: '',
+      document: { address_objects: [] },
+      revision: 2,
+      updated_by: 'op',
+      updated_at: '2026-12-27T10:00:00Z',
+      created_at: '2026-12-27T10:00:00Z',
+    }
+    const pkg = { ...lib, id: 'p1', name: 'branch', document: { schema_version: 1 }, libraries: [] }
+    const { calls } = mockApi({
+      'GET /api/v1/auth/me': () => json(admin),
+      'GET /api/v1/templates': () => json([]),
+      'GET /api/v1/policy-packages': () => json([pkg]),
+      'GET /api/v1/object-libraries': () => json([lib]),
+      'PUT /api/v1/policy-packages/p1': ({ body }) => json({ ...pkg, ...(body as object) }),
+    })
+    const user = userEvent.setup()
+    renderAt('/config')
+    await user.click(await screen.findByRole('tab', { name: 'Object libraries' }))
+    const table = await screen.findByRole('table', { name: 'Object libraries' })
+    expect(within(table).getByText('corp-objects')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Policy packages' }))
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(await within(dialog).findByLabelText('corp-objects'))
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
+    expect(calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ libraries: ['l1'] })
+  })
+})
+
 describe('Central secrets', () => {
   it('lists secrets without values, creates one and replaces a value', async () => {
     const sec = {

@@ -434,7 +434,7 @@ func New(o Options) *Server {
 		s.heartbeat = HeartbeatInterval
 	}
 	s.routes = append(append(append(append(s.routeTable(), s.enrollmentRoutes()...), s.iamRoutes()...), s.oidcRoutes()...), append(append(s.configRoutes(), append(s.auditRoutes(), s.secretRoutes()...)...), s.alertRoutes()...)...)
-	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(append(append(append(s.webauthnRoutes(), s.reauthRoutes()...), s.configRolloutRoutes()...), s.samlRoutes()...), s.samlKeyRoutes()...)...)
+	s.routes = append(append(append(s.routes, s.releaseRoutes()...), s.rolloutRoutes()...), append(append(append(append(append(s.webauthnRoutes(), s.reauthRoutes()...), s.configRolloutRoutes()...), s.libraryRoutes()...), s.samlRoutes()...), s.samlKeyRoutes()...)...)
 	s.routes = append(append(append(s.routes, s.attestationRoutes()...), s.reportRoutes()...), s.flowRoutes()...)
 	s.routes = append(append(s.routes, s.licenseRoutes()...), s.tenantRoutes()...)
 	for _, k := range []accountKind{tenantAccounts, providerAccounts} {

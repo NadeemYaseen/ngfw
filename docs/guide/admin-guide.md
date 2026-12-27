@@ -2740,7 +2740,25 @@ stage. The page shows the stage, each device's outcome and the reason for a paus
 it; to undo it, deploy the previous version again. While a rollout is active, group deploys to
 that group are refused.
 
-### 10.12 Confirming your identity for sensitive changes
+### 10.12 Object libraries shared by policy packages
+
+Objects that several policy packages need, such as the corporate DNS servers, the management
+networks or the internal applications, can be kept once in an **object library**
+(**Configuration → Object libraries**, ADR-0161). A library holds `address_objects`,
+`service_objects`, `app_objects` and `schedules` in the same format as a package. Tick the
+libraries a package uses in the package editor; its rules can then name their objects.
+
+- An object the package defines itself takes precedence over a library object with the same
+  name.
+- Two libraries that define the same name cannot be used by one package: Central refuses to
+  save it and names both.
+- An edit to a library is checked against every package that uses it. If a rule would lose
+  its object, the edit is refused and the package is named.
+- Library changes reach the devices at their next deploy or staged rollout, like package
+  changes.
+- A library that a package uses cannot be deleted.
+
+### 10.13 Confirming your identity for sensitive changes
 
 Some changes in Central need a recent sign-in (ADR-0159):
 

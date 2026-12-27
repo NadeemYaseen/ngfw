@@ -5743,6 +5743,322 @@
         "x-gencore-permission": "auditor"
       }
     },
+    "/api/v1/object-libraries": {
+      "get": {
+        "operationId": "libraries.list",
+        "summary": "List shared object libraries",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ObjectLibrary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "post": {
+        "operationId": "libraries.create",
+        "summary": "Create a shared object library",
+        "description": "A library holds address_objects, service_objects, app_objects and schedules in the policy format. Groups in a library name members of the same library. Policy packages list the libraries they use.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectLibrary"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/object-libraries/{id}": {
+      "delete": {
+        "operationId": "libraries.delete",
+        "summary": "Delete a library no policy package uses",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      },
+      "get": {
+        "operationId": "libraries.get",
+        "summary": "Get a shared object library",
+        "description": "Group-scoped: callers holding the role on a device group see and change only that group's resources.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectLibrary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "auditor"
+      },
+      "put": {
+        "operationId": "libraries.update",
+        "summary": "Replace a shared object library (deploy to apply)",
+        "description": "Refused when a policy package that uses the library would no longer validate, for example when a rule still names an object the edit removes.",
+        "tags": [
+          "config"
+        ],
+        "parameters": [
+          {
+            "description": "Resource id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectLibrary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/oidc-providers": {
       "get": {
         "operationId": "oidc_providers.list",
@@ -13098,6 +13414,23 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "LibraryInput": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "document": true
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "document"
+        ]
+      },
       "LicenseAssign": {
         "properties": {
           "license_id": {
@@ -13562,6 +13895,42 @@
           "client_id"
         ]
       },
+      "ObjectLibrary": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "document": {
+            "description": "address_objects, service_objects, app_objects and schedules (pkg/policy)"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "document"
+        ]
+      },
       "PackageInput": {
         "properties": {
           "name": {
@@ -13570,7 +13939,16 @@
           "description": {
             "type": "string"
           },
-          "document": true
+          "document": true,
+          "libraries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "uniqueItems": true,
+            "description": "Object library ids in order; the package's own objects override theirs"
+          }
         },
         "additionalProperties": false,
         "type": "object",
@@ -13636,6 +14014,12 @@
           },
           "document": {
             "description": "Security policy document (pkg/policy)"
+          },
+          "libraries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "revision": {
             "type": "integer"

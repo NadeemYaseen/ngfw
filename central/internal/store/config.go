@@ -29,10 +29,12 @@ type PolicyPackage struct {
 	Name        string          `json:"name" jsonschema:"required"`
 	Description string          `json:"description"`
 	Document    json.RawMessage `json:"document" jsonschema:"required,description=Security policy document (pkg/policy)"`
-	Revision    int             `json:"revision"`
-	UpdatedBy   string          `json:"updated_by"`
-	UpdatedAt   time.Time       `json:"updated_at"`
-	CreatedAt   time.Time       `json:"created_at"`
+	// Libraries are the shared object libraries the package uses, in order (ADR-0161).
+	Libraries []string  `json:"libraries"`
+	Revision  int       `json:"revision"`
+	UpdatedBy string    `json:"updated_by"`
+	UpdatedAt time.Time `json:"updated_at"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // TemplateInput creates or replaces a template.
@@ -48,6 +50,7 @@ type PackageInput struct {
 	Name        string          `json:"name" jsonschema:"required"`
 	Description string          `json:"description,omitempty"`
 	Document    json.RawMessage `json:"document" jsonschema:"required"`
+	Libraries   []string        `json:"libraries,omitempty" jsonschema:"maxItems=16,uniqueItems=true,description=Object library ids in order; the package's own objects override theirs"`
 }
 
 func jsonOrEmpty(m map[string]any) string {
@@ -71,12 +74,13 @@ func scanTemplate(r pgx.Row) (Template, error) {
 	return t, json.Unmarshal(defs, &t.Defaults)
 }
 
-const packageCols = `id::text, name, description, document, revision, updated_by, updated_at, created_at`
+const packageCols = `id::text, name, description, document, revision, updated_by, updated_at, created_at,
+	ARRAY(SELECT library_id::text FROM policy_package_libraries l WHERE l.package_id = policy_packages.id ORDER BY position)`
 
 func scanPackage(r pgx.Row) (PolicyPackage, error) {
 	var p PolicyPackage
 	var doc []byte
-	if err := r.Scan(&p.ID, &p.Name, &p.Description, &doc, &p.Revision, &p.UpdatedBy, &p.UpdatedAt, &p.CreatedAt); err != nil {
+	if err := r.Scan(&p.ID, &p.Name, &p.Description, &doc, &p.Revision, &p.UpdatedBy, &p.UpdatedAt, &p.CreatedAt, &p.Libraries); err != nil {
 		return p, mapErr(err)
 	}
 	p.Document = doc
@@ -199,8 +203,32 @@ func (s *Store) CreatePackage(ctx context.Context, in PackageInput, by string) (
 	if err != nil {
 		return PolicyPackage{}, err
 	}
-	return scanPackage(s.pool.QueryRow(ctx, `INSERT INTO policy_packages (name, description, document, updated_by, tenant_id)
-		VALUES ($1, $2, $3::jsonb, $4, $5) RETURNING `+packageCols, in.Name, in.Description, string(in.Document), by, tid))
+	var id string
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO policy_packages (name, description, document, updated_by, tenant_id)
+			VALUES ($1, $2, $3::jsonb, $4, $5) RETURNING id::text`, in.Name, in.Description, string(in.Document), by, tid).Scan(&id); err != nil {
+			return err
+		}
+		return setPackageLibraries(ctx, tx, tid, id, in.Libraries)
+	})
+	if err != nil {
+		return PolicyPackage{}, mapErr(err)
+	}
+	return s.GetPackage(ctx, id)
+}
+
+// setPackageLibraries replaces a package's library list.
+func setPackageLibraries(ctx context.Context, tx pgx.Tx, tenantID, packageID string, libs []string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM policy_package_libraries WHERE package_id = $1`, packageID); err != nil {
+		return err
+	}
+	for i, l := range libs {
+		if _, err := tx.Exec(ctx, `INSERT INTO policy_package_libraries (tenant_id, package_id, library_id, position) VALUES ($1, $2, $3, $4)`,
+			tenantID, packageID, l, i); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // UpdatePackage replaces a policy package and bumps its revision.
@@ -209,9 +237,19 @@ func (s *Store) UpdatePackage(ctx context.Context, id string, in PackageInput, b
 	if err != nil {
 		return PolicyPackage{}, err
 	}
-	return scanPackage(s.pool.QueryRow(ctx, `UPDATE policy_packages SET name = $2, description = $3, document = $4::jsonb,
-		revision = revision + 1, updated_by = $5, updated_at = now() WHERE id = $1 AND `+tenantCond("tenant_id", 6)+` RETURNING `+packageCols,
-		id, in.Name, in.Description, string(in.Document), by, ta))
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var tid string
+		if err := tx.QueryRow(ctx, `UPDATE policy_packages SET name = $2, description = $3, document = $4::jsonb,
+			revision = revision + 1, updated_by = $5, updated_at = now() WHERE id = $1 AND `+tenantCond("tenant_id", 6)+` RETURNING tenant_id::text`,
+			id, in.Name, in.Description, string(in.Document), by, ta).Scan(&tid); err != nil {
+			return err
+		}
+		return setPackageLibraries(ctx, tx, tid, id, in.Libraries)
+	})
+	if err != nil {
+		return PolicyPackage{}, mapErr(err)
+	}
+	return s.GetPackage(ctx, id)
 }
 
 // DeletePackage removes an unassigned policy package.
@@ -302,10 +340,12 @@ func (s *Store) SetDeviceConfig(ctx context.Context, deviceID string, a ConfigAs
 
 // Layers are the resolved inputs for compiling one device.
 type Layers struct {
-	Device     Device
-	GroupName  string
-	Template   *Template
-	Package    *PolicyPackage
+	Device    Device
+	GroupName string
+	Template  *Template
+	Package   *PolicyPackage
+	// Libraries are the package's object libraries, in its order.
+	Libraries  []ObjectLibrary
 	GroupVars  map[string]any
 	DeviceVars map[string]any
 	Overrides  json.RawMessage
@@ -352,6 +392,9 @@ func (s *Store) CompileLayers(ctx context.Context, deviceID string) (Layers, err
 			return Layers{}, err
 		}
 		l.Package = &p
+		if l.Libraries, err = s.GetLibraries(ctx, p.Libraries); err != nil {
+			return Layers{}, err
+		}
 	}
 	return l, nil
 }

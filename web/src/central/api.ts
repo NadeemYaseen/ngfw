@@ -448,11 +448,25 @@ export interface Template {
   updated_at: string
 }
 
+/** Address, service and application objects and schedules shared by packages (ADR-0161). */
+export interface ObjectLibrary {
+  id: string
+  name: string
+  description: string
+  document: unknown
+  revision: number
+  updated_by: string
+  updated_at: string
+  created_at: string
+}
+
 export interface PolicyPackage {
   id: string
   name: string
   description: string
   document: unknown
+  /** Shared object libraries the package uses, in order (ADR-0161). */
+  libraries: string[]
   revision: number
   updated_by: string
   updated_at: string
@@ -1023,12 +1037,21 @@ export const api = {
   packages: () => call<PolicyPackage[]>('/api/v1/policy-packages'),
   savePackage: (
     id: string | null,
-    body: { name: string; description: string; document: unknown },
+    body: { name: string; description: string; document: unknown; libraries: string[] },
   ) =>
     id
       ? call<PolicyPackage>(`/api/v1/policy-packages/${id}`, { method: 'PUT', body })
       : call<PolicyPackage>('/api/v1/policy-packages', { method: 'POST', body }),
   deletePackage: (id: string) => call<void>(`/api/v1/policy-packages/${id}`, { method: 'DELETE' }),
+  libraries: () => call<ObjectLibrary[]>('/api/v1/object-libraries'),
+  saveLibrary: (
+    id: string | null,
+    body: { name: string; description: string; document: unknown },
+  ) =>
+    id
+      ? call<ObjectLibrary>(`/api/v1/object-libraries/${id}`, { method: 'PUT', body })
+      : call<ObjectLibrary>('/api/v1/object-libraries', { method: 'POST', body }),
+  deleteLibrary: (id: string) => call<void>(`/api/v1/object-libraries/${id}`, { method: 'DELETE' }),
   groupConfig: (id: string) => call<Assignment>(`/api/v1/groups/${id}/config`),
   setGroupConfig: (id: string, a: Assignment) =>
     call<Assignment>(`/api/v1/groups/${id}/config`, { method: 'PUT', body: a }),

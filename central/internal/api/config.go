@@ -111,6 +111,7 @@ func (s *Server) compileFor(ctx context.Context, deviceID, message, actor string
 	}
 	if l.Package != nil {
 		in.Package = l.Package.Document
+		in.Libraries = compileLibraries(l.Libraries)
 	}
 	res, err := compile.Compile(in)
 	if compile.IsCompileError(err) {
@@ -271,7 +272,7 @@ func (s *Server) configRoutes() []Route {
 				if err := decode(r, &in); err != nil {
 					return nil, err
 				}
-				if err := validatePackage(in.Document); err != nil {
+				if err := s.validatePackageInput(r.Context(), in); err != nil {
 					return nil, err
 				}
 				return s.b.CreatePackage(r.Context(), in, principal(r.Context()).Name)
@@ -296,7 +297,7 @@ func (s *Server) configRoutes() []Route {
 				if err := decode(r, &in); err != nil {
 					return nil, err
 				}
-				if err := validatePackage(in.Document); err != nil {
+				if err := s.validatePackageInput(r.Context(), in); err != nil {
 					return nil, err
 				}
 				return s.b.UpdatePackage(r.Context(), id, in, principal(r.Context()).Name)

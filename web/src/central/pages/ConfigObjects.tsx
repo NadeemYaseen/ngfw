@@ -4,6 +4,7 @@ import {
   Alert,
   Button,
   Card,
+  Checkbox,
   DataTable,
   Dialog,
   Input,
@@ -13,14 +14,40 @@ import {
 } from '../../design/components'
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
+import type { MessageKey } from '../../i18n'
 import { errorMessage, formatDateTime } from '../../pages/system/util'
 import { can } from '../access'
 import { api, parseJSON } from '../api'
-import type { CentralSecret, PolicyPackage, Template } from '../api'
+import type { CentralSecret, ObjectLibrary, PolicyPackage, Template } from '../api'
 import { useCentralAuth } from '../auth'
 
-type Kind = 'template' | 'package'
-type Editing = { kind: Kind; item: Template | PolicyPackage | null }
+type Kind = 'template' | 'package' | 'library'
+type Item = Template | PolicyPackage | ObjectLibrary
+type Editing = { kind: Kind; item: Item | null }
+
+const titles: Record<
+  Kind,
+  { edit: MessageKey; create: MessageKey; doc: MessageKey; hint: MessageKey }
+> = {
+  template: {
+    edit: 'central.config.editTemplate',
+    create: 'central.config.newTemplate',
+    doc: 'central.config.templateDocument',
+    hint: 'central.config.templateHint',
+  },
+  package: {
+    edit: 'central.config.editPackage',
+    create: 'central.config.newPackage',
+    doc: 'central.config.packageDocument',
+    hint: 'central.config.packageHint',
+  },
+  library: {
+    edit: 'central.config.editLibrary',
+    create: 'central.config.newLibrary',
+    doc: 'central.config.libraryDocument',
+    hint: 'central.config.libraryHint',
+  },
+}
 
 const pretty = (v: unknown) => JSON.stringify(v ?? {}, null, 2)
 
@@ -41,11 +68,19 @@ function ObjectEditor({
   const [defaults, setDefaults] = useState(
     kind === 'template' && item ? pretty((item as Template).defaults) : '{}',
   )
+  const [libs, setLibs] = useState<string[]>(
+    kind === 'package' && item ? (item as PolicyPackage).libraries : [],
+  )
+  const libraries = useQuery({
+    queryKey: ['central', 'libraries'],
+    queryFn: api.libraries,
+    enabled: kind === 'package',
+  })
   const [error, setError] = useState<string | null>(null)
   const docParsed = parseJSON(doc)
   const defParsed = parseJSON(defaults)
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (): Promise<Item> =>
       kind === 'template'
         ? api.saveTemplate(item?.id ?? null, {
             name: name.trim(),
@@ -53,19 +88,22 @@ function ObjectEditor({
             document: docParsed.value,
             defaults: (defParsed.value ?? {}) as Record<string, unknown>,
           })
-        : api.savePackage(item?.id ?? null, {
-            name: name.trim(),
-            description,
-            document: docParsed.value,
-          }),
+        : kind === 'package'
+          ? api.savePackage(item?.id ?? null, {
+              name: name.trim(),
+              description,
+              document: docParsed.value,
+              libraries: libs,
+            })
+          : api.saveLibrary(item?.id ?? null, {
+              name: name.trim(),
+              description,
+              document: docParsed.value,
+            }),
     onSuccess: onSaved,
     onError: (e) => setError(errorMessage(e)),
   })
-  const title = item
-    ? t(kind === 'template' ? 'central.config.editTemplate' : 'central.config.editPackage', {
-        name: item.name,
-      })
-    : t(kind === 'template' ? 'central.config.newTemplate' : 'central.config.newPackage')
+  const title = item ? t(titles[kind].edit, { name: item.name }) : t(titles[kind].create)
   return (
     <Dialog
       open
@@ -107,12 +145,8 @@ function ObjectEditor({
         maxLength={512}
       />
       <Textarea
-        label={t(
-          kind === 'template'
-            ? 'central.config.templateDocument'
-            : 'central.config.packageDocument',
-        )}
-        hint={t(kind === 'template' ? 'central.config.templateHint' : 'central.config.packageHint')}
+        label={t(titles[kind].doc)}
+        hint={t(titles[kind].hint)}
         error={doc.trim() ? docParsed.error : undefined}
         value={doc}
         onChange={(e) => setDoc(e.target.value)}
@@ -120,6 +154,22 @@ function ObjectEditor({
         className="mono"
         spellCheck={false}
       />
+      {kind === 'package' && (libraries.data ?? []).length > 0 && (
+        <fieldset className="gc-fieldset">
+          <legend className="gc-field__label">{t('central.config.packageLibraries')}</legend>
+          <p className="gc-field__hint">{t('central.config.packageLibrariesHint')}</p>
+          {(libraries.data ?? []).map((l) => (
+            <Checkbox
+              key={l.id}
+              label={l.name}
+              checked={libs.includes(l.id)}
+              onChange={(e) =>
+                setLibs(e.target.checked ? [...libs, l.id] : libs.filter((x) => x !== l.id))
+              }
+            />
+          ))}
+        </fieldset>
+      )}
       {kind === 'template' && (
         <Textarea
           label={t('central.config.defaults')}
@@ -143,16 +193,22 @@ export function ConfigObjects() {
   const writable = can(me, 'operator')
   const templates = useQuery({ queryKey: ['central', 'templates'], queryFn: api.templates })
   const packages = useQuery({ queryKey: ['central', 'packages'], queryFn: api.packages })
+  const libraries = useQuery({ queryKey: ['central', 'libraries'], queryFn: api.libraries })
   const [editing, setEditing] = useState<Editing | null>(null)
   const [editorKey, setEditorKey] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['central', 'templates'] })
     void qc.invalidateQueries({ queryKey: ['central', 'packages'] })
+    void qc.invalidateQueries({ queryKey: ['central', 'libraries'] })
   }
   const remove = useMutation({
     mutationFn: ({ kind, id }: { kind: Kind; id: string }) =>
-      kind === 'template' ? api.deleteTemplate(id) : api.deletePackage(id),
+      kind === 'template'
+        ? api.deleteTemplate(id)
+        : kind === 'package'
+          ? api.deletePackage(id)
+          : api.deleteLibrary(id),
     onSuccess: refresh,
     onError: (e) => setNotice(errorMessage(e)),
   })
@@ -161,7 +217,7 @@ export function ConfigObjects() {
     setEditing(e)
   }
 
-  function columns<T extends Template | PolicyPackage>(kind: Kind): Column<T>[] {
+  function columns<T extends Item>(kind: Kind): Column<T>[] {
     return [
       { id: 'name', header: t('central.config.name'), accessor: (x) => x.name, sortable: true },
       {
@@ -270,6 +326,36 @@ export function ConfigObjects() {
                   loading={packages.isLoading}
                   caption={t('central.config.packages')}
                   emptyMessage={t('central.config.noPackages')}
+                />
+              </Card>
+            ),
+          },
+          {
+            id: 'libraries',
+            label: t('central.config.libraries'),
+            content: (
+              <Card
+                flush
+                subtitle={t('central.config.librariesHelp')}
+                actions={
+                  writable && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => open({ kind: 'library', item: null })}
+                    >
+                      {t('central.config.newLibrary')}
+                    </Button>
+                  )
+                }
+              >
+                <DataTable
+                  columns={columns<ObjectLibrary>('library')}
+                  rows={libraries.data ?? []}
+                  rowKey={(x) => x.id}
+                  loading={libraries.isLoading}
+                  caption={t('central.config.libraries')}
+                  emptyMessage={t('central.config.noLibraries')}
                 />
               </Card>
             ),
